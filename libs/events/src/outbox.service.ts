@@ -35,14 +35,26 @@ export class OutboxService {
    * `occurredAt`) are denormalized for indexing and ordering.
    */
   async enqueue(tx: DbClient, event: DomainEvent): Promise<void> {
+    // Assign a monotonic per-(tenant, stream) sequence within this transaction,
+    // rather than trusting the caller's `event.seq`. Computed as MAX(seq)+1 for
+    // the stream so ordering is meaningful. NOTE: for strict correctness under
+    // highly-concurrent writers to the same stream, back this with a unique
+    // constraint on (tenant_id, stream_key, seq) + retry, or a DB sequence.
+    const agg = await tx.outboxEvent.aggregate({
+      _max: { seq: true },
+      where: { tenantId: event.tenantId, streamKey: event.streamKey },
+    });
+    const seq = (agg._max.seq ?? 0n) + 1n;
+    const stored: DomainEvent = { ...event, seq: Number(seq) };
+
     await tx.outboxEvent.create({
       data: {
         id: event.id,
         tenantId: event.tenantId,
         type: event.type,
         streamKey: event.streamKey,
-        seq: BigInt(event.seq),
-        payload: event as unknown as Prisma.InputJsonValue,
+        seq,
+        payload: stored as unknown as Prisma.InputJsonValue,
         occurredAt: new Date(event.occurredAt),
       },
     });

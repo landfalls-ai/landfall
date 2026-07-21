@@ -5,19 +5,25 @@
 // build time — only typechecked — so the heavy work happens when a test calls
 // `startPostgres()` and friends and awaits the returned handle.
 //
-// TODO: add `startKeycloak()` / `startOpenFGA()` fixtures once SSO / authz
-// integration tests need them. Those images are heavy (JVM / auth server
-// bootstrap) so they are intentionally left out of the default fixture set.
+// A `startKeycloak()` fixture is still intentionally omitted (heavy JVM boot);
+// enterprise-SSO integration tests broker Keycloak best-effort and do not need
+// it. `startOpenFga()` and `startMailhog()` below back the US2/US3/US4
+// core-api integration suites (T033 / T040 / T047).
 
 import { GenericContainer, StartedTestContainer, Wait } from 'testcontainers';
 
 const POSTGRES_IMAGE = 'pgvector/pgvector:pg16';
 const REDIS_IMAGE = 'valkey/valkey:8-alpine';
 const NATS_IMAGE = 'nats:2.10-alpine';
+const OPENFGA_IMAGE = 'openfga/openfga:latest';
+const MAILHOG_IMAGE = 'mailhog/mailhog:latest';
 
 const POSTGRES_PORT = 5432;
 const REDIS_PORT = 6379;
 const NATS_PORT = 4222;
+const OPENFGA_HTTP_PORT = 8080;
+const MAILHOG_SMTP_PORT = 1025;
+const MAILHOG_HTTP_PORT = 8025;
 
 const POSTGRES_USER = 'situ';
 const POSTGRES_PASSWORD = 'situ';
@@ -41,6 +47,26 @@ export interface StartedRedis {
 export interface StartedNats {
   readonly container: StartedTestContainer;
   readonly natsUrl: string;
+  stop(): Promise<void>;
+}
+
+/** A running OpenFGA (in-memory datastore) fixture. */
+export interface StartedOpenFga {
+  readonly container: StartedTestContainer;
+  /** Base HTTP API URL, e.g. `http://localhost:54xxx`. */
+  readonly apiUrl: string;
+  stop(): Promise<void>;
+}
+
+/** A running MailHog fixture (SMTP sink + query API). */
+export interface StartedMailhog {
+  readonly container: StartedTestContainer;
+  /** SMTP host the app should send through. */
+  readonly smtpHost: string;
+  /** Dynamically mapped SMTP port. */
+  readonly smtpPort: number;
+  /** Base HTTP API URL for reading captured messages, no trailing slash. */
+  readonly apiUrl: string;
   stop(): Promise<void>;
 }
 
@@ -117,6 +143,63 @@ export async function startNats(): Promise<StartedNats> {
   return {
     container,
     natsUrl,
+    stop: async () => {
+      await container.stop();
+    },
+  };
+}
+
+/**
+ * Start an ephemeral `openfga/openfga:latest` server backed by the in-memory
+ * datastore (`OPENFGA_DATASTORE_ENGINE=memory`, `run` subcommand). Waits until
+ * the HTTP health endpoint reports serving, then builds the API base URL from
+ * the dynamically mapped HTTP port. The Situ app creates its own store +
+ * authorization model against this endpoint on boot.
+ */
+export async function startOpenFga(): Promise<StartedOpenFga> {
+  const container = await new GenericContainer(OPENFGA_IMAGE)
+    .withCommand(['run'])
+    .withEnvironment({ OPENFGA_DATASTORE_ENGINE: 'memory' })
+    .withExposedPorts(OPENFGA_HTTP_PORT)
+    .withWaitStrategy(
+      Wait.forHttp('/healthz', OPENFGA_HTTP_PORT).forStatusCode(200),
+    )
+    .start();
+
+  const host = container.getHost();
+  const port = container.getMappedPort(OPENFGA_HTTP_PORT);
+  const apiUrl = `http://${host}:${port}`;
+
+  return {
+    container,
+    apiUrl,
+    stop: async () => {
+      await container.stop();
+    },
+  };
+}
+
+/**
+ * Start an ephemeral `mailhog/mailhog:latest` container exposing the SMTP sink
+ * (1025) and the HTTP query API (8025). Tests send mail through `smtpHost:
+ * smtpPort` and read captured messages from `${apiUrl}/api/v2/messages`. Waits
+ * until both ports are listening.
+ */
+export async function startMailhog(): Promise<StartedMailhog> {
+  const container = await new GenericContainer(MAILHOG_IMAGE)
+    .withExposedPorts(MAILHOG_SMTP_PORT, MAILHOG_HTTP_PORT)
+    .withWaitStrategy(Wait.forListeningPorts())
+    .start();
+
+  const host = container.getHost();
+  const smtpPort = container.getMappedPort(MAILHOG_SMTP_PORT);
+  const httpPort = container.getMappedPort(MAILHOG_HTTP_PORT);
+
+  return {
+    container,
+    smtpHost: host,
+    smtpPort,
+    apiUrl: `http://${host}:${httpPort}`,
     stop: async () => {
       await container.stop();
     },
