@@ -9,6 +9,7 @@ import { AppController } from './app.controller';
 import { OnboardingModule } from './onboarding/onboarding.module';
 import { OrganizationsModule } from './organizations/organizations.module';
 import { InvitationsModule } from './invitations/invitations.module';
+import { IncidentsModule } from './incidents/incidents.module';
 import { SsoModule } from './sso/sso.module';
 
 @Module({
@@ -26,6 +27,8 @@ import { SsoModule } from './sso/sso.module';
     InvitationsModule,
     // US4 per-org enterprise OIDC SSO configuration (T048).
     SsoModule,
+    // US7 incident event backbone (append-only timeline + projection).
+    IncidentsModule,
   ],
   controllers: [AppController],
 })

@@ -216,15 +216,15 @@
 
 ### Tests for User Story 7
 
-- [ ] T067 [P] [US7] Contract test for incident endpoints (create, append event, get state, replay via `throughSeq`) in `apps/core-api/test/incidents.contract.spec.ts`
-- [ ] T068 [P] [US7] Integration test: append-only immutability, total order, optimistic-concurrency conflict (409), replay correctness, concurrent appends in `apps/core-api/test/incidents.e2e-spec.ts` (SC-008, FR-018)
+- [X] T067 [P] [US7] Contract test for incident endpoints (create, append event, get state, replay via `throughSeq`) in `apps/core-api/test/incidents.contract.spec.ts`
+- [X] T068 [P] [US7] Integration test: append-only immutability, total order, optimistic-concurrency conflict (409), replay correctness, concurrent appends in `apps/core-api/test/incidents.e2e-spec.ts` (SC-008, FR-018)
 
 ### Implementation for User Story 7
 
-- [ ] T069 [US7] Create `Incident` + append-only `TimelineEvent` migrations (UNIQUE(incident_id, seq), no UPDATE/DELETE grants) in `libs/persistence` (FR-014, FR-015, FR-018)
-- [ ] T070 [US7] Implement event-store repository: append with expectedSeq optimistic concurrency + outbox publish in `libs/events/src/store` (FR-018, FR-036)
-- [ ] T071 [US7] Implement projection handlers (event stream → Incident read-model) via `@nestjs/cqrs` in `apps/core-api/src/incidents/projections` (FR-016)
-- [ ] T072 [US7] Implement incident endpoints: create, append event, get timeline, get state (current + `throughSeq` replay) in `apps/core-api/src/incidents` (FR-017, FR-031)
+- [X] T069 [US7] Create `Incident` + append-only `TimelineEvent` migrations (UNIQUE(incident_id, seq), no UPDATE/DELETE grants) in `libs/persistence` (FR-014, FR-015, FR-018)
+- [X] T070 [US7] Implement event-store repository: append with expectedSeq optimistic concurrency + outbox publish in `libs/events/src/store` (FR-018, FR-036)
+- [X] T071 [US7] Implement projection handlers (event stream → Incident read-model) via `@nestjs/cqrs` in `apps/core-api/src/incidents/projections` (FR-016)
+- [X] T072 [US7] Implement incident endpoints: create, append event, get timeline, get state (current + `throughSeq` replay) in `apps/core-api/src/incidents` (FR-017, FR-031)
 
 **Checkpoint**: The event-sourced spine is usable by future features.
 

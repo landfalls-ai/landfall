@@ -1,0 +1,293 @@
+import {
+  ConflictException,
+  Injectable,
+  Logger,
+  NotFoundException,
+} from '@nestjs/common';
+import {
+  Prisma,
+  PrismaService,
+  withTenant,
+  type DbClient,
+  type TimelineEvent as TimelineRow,
+} from '@situ/persistence';
+import { OpenFgaService } from '@situ/auth';
+import { OutboxService, type DomainEvent } from '@situ/events';
+import type {
+  AppendEvent,
+  IncidentState as IncidentStateDto,
+  TimelineEvent as TimelineEventDto,
+} from '@situ/contracts';
+import { randomUUID } from 'node:crypto';
+import { projectState, type ProjectableEvent } from './incident-events';
+
+/** The projected incident record returned by create / reads. */
+export interface IncidentView {
+  id: string;
+  createdAt: string;
+  title: string | null;
+  status: string | null;
+  severity: string | null;
+}
+
+/**
+ * The incident event backbone (US7, T070–T072).
+ *
+ * An incident is an append-only stream of {@link TimelineEvent} rows, totally
+ * ordered per incident by `seq` and guarded by a UNIQUE(incident_id, seq)
+ * constraint. That stream is the source of truth (FR-016/FR-031): the incident's
+ * current state — and any historical state — is a pure fold over its events. On
+ * every append we (1) enforce optimistic concurrency via the caller's
+ * `expectedSeq`, (2) refresh the denormalized read-model columns from the fold,
+ * and (3) enqueue a domain event on the transactional outbox — all in one
+ * transaction so they commit atomically.
+ */
+@Injectable()
+export class IncidentsService {
+  private readonly logger = new Logger(IncidentsService.name);
+
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly outbox: OutboxService,
+    private readonly openfga: OpenFgaService,
+  ) {}
+
+  /**
+   * Creates an incident with an empty timeline under the org identified by
+   * `slug`. Writes a best-effort OpenFGA tuple linking the incident to its
+   * parent organization so incident-scoped policy checks can inherit org roles.
+   */
+  async create(slug: string, actor: string): Promise<IncidentView> {
+    const tenantId = await this.resolveTenantId(slug);
+
+    const incident = await withTenant(this.prisma, tenantId, (tx) =>
+      tx.incident.create({ data: { tenantId } }),
+    );
+
+    // Best-effort: a down FGA never breaks incident creation (mirrors org
+    // creation). `incident:<id> parent organization:<tenantId>`.
+    await this.openfga.writeTuples([
+      {
+        user: this.openfga.orgObject(tenantId),
+        relation: 'parent',
+        object: this.openfga.incidentObject(incident.id),
+      },
+    ]);
+
+    this.logger.debug(`Incident ${incident.id} created (actor=${actor})`);
+    return this.toIncidentView(incident);
+  }
+
+  /**
+   * Appends an event to an incident's timeline with optimistic concurrency.
+   *
+   * `expectedSeq` is the next seq the caller believes is free; it is written
+   * verbatim. A concurrent writer that already took that seq trips the
+   * UNIQUE(incident_id, seq) constraint (Prisma P2002) and we translate that to
+   * a 409 so the caller re-reads and retries. In the same transaction we refold
+   * the read-model and enqueue the outbox event, so state, read-model and event
+   * all commit together (FR-018/FR-036).
+   */
+  async appendEvent(
+    slug: string,
+    incidentId: string,
+    dto: AppendEvent,
+    actor: string,
+  ): Promise<TimelineEventDto> {
+    const tenantId = await this.resolveTenantId(slug);
+
+    try {
+      return await withTenant(this.prisma, tenantId, async (tx) => {
+        await this.assertIncidentExists(tx, incidentId);
+
+        const created = await tx.timelineEvent.create({
+          data: {
+            tenantId,
+            incidentId,
+            seq: BigInt(dto.expectedSeq),
+            type: dto.type,
+            actorType: 'human',
+            actorId: actor,
+            payload: dto.payload as Prisma.InputJsonValue,
+          },
+        });
+
+        // Refresh the denormalized read-model by refolding the full stream
+        // (including the event just appended) — authoritative from the stream.
+        await this.refreshReadModel(tx, incidentId);
+
+        const event: DomainEvent = {
+          id: randomUUID(),
+          tenantId,
+          type: dto.type,
+          streamKey: `incident:${incidentId}`,
+          seq: dto.expectedSeq,
+          actorType: 'human',
+          actorId: actor,
+          payload: { incidentId, ...dto.payload },
+          occurredAt: created.occurredAt.toISOString(),
+        };
+        await this.outbox.enqueue(tx, event);
+
+        return this.toTimelineDto(created);
+      });
+    } catch (error) {
+      if (
+        error instanceof Prisma.PrismaClientKnownRequestError &&
+        error.code === 'P2002'
+      ) {
+        throw new ConflictException('expectedSeq stale, retry');
+      }
+      throw error;
+    }
+  }
+
+  /**
+   * Returns the incident's timeline ordered by `seq`, optionally truncated to
+   * events with `seq <= throughSeq` (for replay).
+   */
+  async getTimeline(
+    slug: string,
+    incidentId: string,
+    throughSeq?: number,
+  ): Promise<TimelineEventDto[]> {
+    const tenantId = await this.resolveTenantId(slug);
+
+    const rows = await withTenant(this.prisma, tenantId, async (tx) => {
+      await this.assertIncidentExists(tx, incidentId);
+      return this.loadTimeline(tx, incidentId, throughSeq);
+    });
+
+    return rows.map((row) => this.toTimelineDto(row));
+  }
+
+  /**
+   * Returns the incident's projected state — the fold over its timeline. With
+   * `throughSeq` it returns the historical state as-of that point (FR-031),
+   * authoritative from the stream rather than the denormalized columns.
+   */
+  async getState(
+    slug: string,
+    incidentId: string,
+    throughSeq?: number,
+  ): Promise<IncidentStateDto> {
+    const tenantId = await this.resolveTenantId(slug);
+
+    const rows = await withTenant(this.prisma, tenantId, async (tx) => {
+      await this.assertIncidentExists(tx, incidentId);
+      return this.loadTimeline(tx, incidentId, throughSeq);
+    });
+
+    const state = projectState(rows.map(toProjectable));
+    return {
+      incidentId,
+      throughSeq,
+      state: { ...state },
+    };
+  }
+
+  /** Loads timeline rows ordered by seq, optionally truncated at throughSeq. */
+  private loadTimeline(
+    tx: DbClient,
+    incidentId: string,
+    throughSeq?: number,
+  ): Promise<TimelineRow[]> {
+    return tx.timelineEvent.findMany({
+      where: {
+        incidentId,
+        ...(throughSeq !== undefined
+          ? { seq: { lte: BigInt(throughSeq) } }
+          : {}),
+      },
+      orderBy: { seq: 'asc' },
+    });
+  }
+
+  /** Refolds the full timeline and writes the read-model columns back. */
+  private async refreshReadModel(
+    tx: DbClient,
+    incidentId: string,
+  ): Promise<void> {
+    const rows = await this.loadTimeline(tx, incidentId);
+    const state = projectState(rows.map(toProjectable));
+    await tx.incident.update({
+      where: { id: incidentId },
+      data: {
+        title: state.title,
+        status: state.status,
+        severity: state.severity,
+      },
+    });
+  }
+
+  /** Throws 404 when no incident with `incidentId` exists in the tenant. */
+  private async assertIncidentExists(
+    tx: DbClient,
+    incidentId: string,
+  ): Promise<void> {
+    const incident = await tx.incident.findUnique({
+      where: { id: incidentId },
+      select: { id: true },
+    });
+    if (!incident) {
+      throw new NotFoundException(`Incident not found: ${incidentId}`);
+    }
+  }
+
+  /** Resolves the tenant id for a workspace slug (404 if unknown). */
+  private async resolveTenantId(slug: string): Promise<string> {
+    const org = await this.prisma.organization.findUnique({
+      where: { slug },
+      select: { id: true },
+    });
+    if (!org) {
+      throw new NotFoundException(`Organization not found: ${slug}`);
+    }
+    return org.id;
+  }
+
+  private toIncidentView(incident: {
+    id: string;
+    createdAt: Date;
+    title: string | null;
+    status: string | null;
+    severity: string | null;
+  }): IncidentView {
+    return {
+      id: incident.id,
+      createdAt: incident.createdAt.toISOString(),
+      title: incident.title,
+      status: incident.status,
+      severity: incident.severity,
+    };
+  }
+
+  private toTimelineDto(row: TimelineRow): TimelineEventDto {
+    return {
+      id: row.id,
+      incidentId: row.incidentId,
+      seq: Number(row.seq),
+      type: row.type,
+      actorType: row.actorType,
+      actorId: row.actorId,
+      payload: row.payload as Record<string, unknown>,
+      occurredAt: row.occurredAt.toISOString(),
+    };
+  }
+}
+
+/**
+ * Narrows a persisted timeline row to the {@link ProjectableEvent} the fold
+ * needs, coercing the JSON `payload` (which Prisma types as possibly-null /
+ * non-object) to a plain record.
+ */
+function toProjectable(row: TimelineRow): ProjectableEvent {
+  const payload = row.payload;
+  return {
+    type: row.type,
+    payload:
+      payload !== null && typeof payload === 'object' && !Array.isArray(payload)
+        ? (payload as Record<string, unknown>)
+        : {},
+  };
+}
