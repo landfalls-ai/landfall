@@ -41,13 +41,13 @@
 - [X] T009 [P] Implement typed config loader + env schema validation in `libs/config/src` (`@nestjs/config`)
 - [X] T010 [P] Implement observability bootstrap (OpenTelemetry traces/metrics, structured JSON logging, trace correlation) in `libs/observability/src` — logging + OTel bootstrap done; full export pipeline is T083
 - [X] T011 [P] Implement Terminus health module exposing `/health/live` and `/health/ready` in `libs/observability/src/health` (FR-004)
-- [ ] T012 Set up Prisma in `libs/persistence` with `schema.prisma`, migration tooling, and connection module
-- [ ] T013 Implement RLS tenant-GUC helper (sets `SET LOCAL app.tenant_id` per transaction) + Prisma extension in `libs/persistence/src/tenant` (FR-021, FR-026, SC-005)
+- [X] T012 Set up Prisma in `libs/persistence` with `schema.prisma`, migration tooling, and connection module
+- [X] T013 Implement RLS tenant-GUC helper (sets `SET LOCAL app.tenant_id` per transaction) + Prisma extension in `libs/persistence/src/tenant` (FR-021, FR-026, SC-005)
 
 ### Base data model & migrations (from data-model.md)
 
-- [ ] T014 Create migration for `Organization`(=Tenant), `User`, `Membership`, `Role`, `Session` tables with `tenant_id` + RLS policies in `libs/persistence/prisma/migrations`
-- [ ] T015 Seed default system roles (`owner`, `admin`, `billing_admin`, `responder`, `viewer`) in `libs/persistence/src/seed` (FR-020)
+- [X] T014 Create migration for `Organization`(=Tenant), `User`, `Membership`, `Role`, `Session` tables with `tenant_id` + RLS policies in `libs/persistence/prisma/migrations` — SQL authored (RLS + append-only triggers); not yet applied to a live DB
+- [X] T015 Seed default system roles (`owner`, `admin`, `billing_admin`, `responder`, `viewer`) in `libs/persistence/src/seed` (FR-020)
 - [ ] T016 [P] Define shared DTOs/zod schemas and event type unions in `libs/contracts/src` (mirrors contracts/openapi.yaml + events.md)
 
 ### Auth, tenant context & messaging

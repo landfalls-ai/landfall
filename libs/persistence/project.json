@@ -10,6 +10,20 @@
         "command": "echo \"lint persistence (placeholder)\""
       }
     },
+    "db:generate": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "pnpm exec prisma generate --schema prisma/schema.prisma",
+        "cwd": "libs/persistence"
+      }
+    },
+    "db:migrate:diff": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "pnpm exec prisma migrate diff --from-empty --to-schema-datamodel prisma/schema.prisma --script",
+        "cwd": "libs/persistence"
+      }
+    },
     "typecheck": {
       "executor": "nx:run-commands",
       "options": {

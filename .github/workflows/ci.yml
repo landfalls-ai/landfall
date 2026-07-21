@@ -32,6 +32,14 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      # Prisma's client is generated code that typecheck depends on. pnpm blocks
+      # the install build script, so generate it explicitly. No DB connection is
+      # made; DATABASE_URL is a placeholder to satisfy the datasource block.
+      - name: Generate Prisma client
+        run: pnpm nx run persistence:db:generate
+        env:
+          DATABASE_URL: postgresql://situ:situ@localhost:5432/situ
+
       - name: Lint
         run: pnpm lint
 
