@@ -52,9 +52,9 @@
 
 ### Auth, tenant context & messaging
 
-- [ ] T017 Implement JWT/OIDC verification against Keycloak + `TenantContext` request scope resolving tenant from `/o/:slug` in `libs/auth/src` (FR-021)
-- [ ] T018 Implement coarse `RolesGuard` + `@RequireRole`/`@CurrentUser` decorators (default-deny) in `libs/auth/src` (FR-022, FR-023)
-- [ ] T019 Implement events lib: event base classes, NATS JetStream client, transactional outbox relay, `@nestjs/cqrs` projection framework in `libs/events/src` (FR-036, FR-042)
+- [X] T017 Implement JWT/OIDC verification against Keycloak + `TenantContext` request scope resolving tenant from `/o/:slug` in `libs/auth/src` (FR-021)
+- [X] T018 Implement coarse `RolesGuard` + `@RequireRole`/`@CurrentUser` decorators (default-deny) in `libs/auth/src` (FR-022, FR-023)
+- [X] T019 Implement events lib: event base classes, NATS JetStream client, transactional outbox relay, `@nestjs/cqrs` projection framework in `libs/events/src` (FR-036, FR-042)
 - [ ] T020 Implement `AuditLogEntry` table migration + audit Interceptor that appends an entry for every state-changing/security-relevant action in `libs/observability/src/audit` (FR-030, audit-by-default)
 
 ### Platform bootstrap & gateway skeleton

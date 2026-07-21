@@ -1,0 +1,22 @@
+import { Global, Module } from '@nestjs/common';
+import { CqrsModule } from '@nestjs/cqrs';
+import { PersistenceModule } from '@situ/persistence';
+import { NatsEventBus } from './nats-event-bus';
+import { OutboxService } from './outbox.service';
+
+/**
+ * Global events backbone module.
+ *
+ * Wires the CQRS runtime (so feature modules can register command/query/event
+ * handlers and projection builders) and provides the NATS JetStream bus plus
+ * the transactional outbox. Imported once at the application root; because it
+ * is `@Global`, feature modules inject {@link NatsEventBus} / {@link OutboxService}
+ * without re-importing.
+ */
+@Global()
+@Module({
+  imports: [CqrsModule, PersistenceModule],
+  providers: [NatsEventBus, OutboxService],
+  exports: [NatsEventBus, OutboxService, CqrsModule],
+})
+export class EventsModule {}
