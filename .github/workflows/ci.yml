@@ -3,8 +3,10 @@
 # This workflow gates merges to main (FR-005 / SC-003): every pull request and
 # every push to main must pass lint, typecheck, test, and build.
 #
-# NOTE: Integration tests (Testcontainers) run in a later, separate job/task
-# (T025) and are intentionally not part of this workflow yet.
+# The `verify` job gates every PR on lint/typecheck/test/build. The
+# `integration` job runs the Testcontainers-backed core-api e2e suite (T033 /
+# T040 / T047) against ephemeral Postgres / NATS / OpenFGA / MailHog containers;
+# GitHub-hosted ubuntu runners ship with Docker so Testcontainers works.
 name: CI
 
 on:
@@ -51,3 +53,33 @@ jobs:
 
       - name: Build
         run: pnpm build
+
+  integration:
+    runs-on: ubuntu-latest
+    needs: verify
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Enable corepack
+        run: corepack enable
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      # The integration bootstrap runs `prisma db push` against the ephemeral
+      # container DB at runtime, but the app still imports the generated client,
+      # so it must exist before the app boots.
+      - name: Generate Prisma client
+        run: pnpm nx run persistence:db:generate
+        env:
+          DATABASE_URL: postgresql://situ:situ@localhost:5432/situ
+
+      - name: Integration tests (Testcontainers)
+        run: pnpm nx run core-api:test:integration

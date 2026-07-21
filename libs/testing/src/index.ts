@@ -9,9 +9,13 @@ export {
   startPostgres,
   startRedis,
   startNats,
+  startOpenFga,
+  startMailhog,
   type StartedPostgres,
   type StartedRedis,
   type StartedNats,
+  type StartedOpenFga,
+  type StartedMailhog,
 } from './containers';
 
 export {

@@ -100,7 +100,7 @@
 ### Tests for User Story 2
 
 - [ ] T032 [P] [US2] Contract test for `/onboarding/magic-link`, `/onboarding/verify`, `/onboarding/organizations` in `apps/core-api/test/onboarding.contract.spec.ts`
-- [ ] T033 [P] [US2] Integration test: onboard → org created → tenant isolation (org A cannot see org B) in `apps/core-api/test/onboarding.e2e-spec.ts` (SC-004, SC-005)
+- [X] T033 [P] [US2] Integration test: onboard → org created → tenant isolation (org A cannot see org B) in `apps/core-api/test/onboarding.e2e-spec.ts` (SC-004, SC-005)
 
 ### Implementation for User Story 2
 
@@ -123,7 +123,7 @@
 ### Tests for User Story 3
 
 - [ ] T039 [P] [US3] Contract test for invitation endpoints (`/o/{slug}/invitations`, `/invitations/accept`) in `apps/core-api/test/invitations.contract.spec.ts`
-- [ ] T040 [P] [US3] Integration test: invite→accept→membership; revoke/expire denial; cross-tenant placement blocked in `apps/core-api/test/invitations.e2e-spec.ts` (SC-006)
+- [X] T040 [P] [US3] Integration test: invite→accept→membership; revoke/expire denial; cross-tenant placement blocked in `apps/core-api/test/invitations.e2e-spec.ts` (SC-006)
 
 ### Implementation for User Story 3
 
@@ -146,7 +146,7 @@
 ### Tests for User Story 4
 
 - [ ] T046 [P] [US4] Integration test: OIDC SSO login scoped to tenant; per-org IdP isolation in `apps/core-api/test/sso.e2e-spec.ts` (FR-021)
-- [ ] T047 [P] [US4] Integration test: `PoliciesGuard` allows/denies by role + resource-scoped OpenFGA relation; default-deny in `libs/auth/test/policies.spec.ts` (FR-022, FR-023, SC-009)
+- [X] T047 [P] [US4] Integration test: `PoliciesGuard` allows/denies by role + resource-scoped OpenFGA relation; default-deny in `libs/auth/test/policies.spec.ts` (FR-022, FR-023, SC-009)
 
 ### Implementation for User Story 4
 
