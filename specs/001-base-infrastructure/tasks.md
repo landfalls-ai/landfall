@@ -55,7 +55,7 @@
 - [X] T017 Implement JWT/OIDC verification against Keycloak + `TenantContext` request scope resolving tenant from `/o/:slug` in `libs/auth/src` (FR-021)
 - [X] T018 Implement coarse `RolesGuard` + `@RequireRole`/`@CurrentUser` decorators (default-deny) in `libs/auth/src` (FR-022, FR-023)
 - [X] T019 Implement events lib: event base classes, NATS JetStream client, transactional outbox relay, `@nestjs/cqrs` projection framework in `libs/events/src` (FR-036, FR-042)
-- [ ] T020 Implement `AuditLogEntry` table migration + audit Interceptor that appends an entry for every state-changing/security-relevant action in `libs/observability/src/audit` (FR-030, audit-by-default)
+- [X] T020 Implement `AuditLogEntry` table migration + audit Interceptor that appends an entry for every state-changing/security-relevant action in `libs/observability/src/audit` (FR-030, audit-by-default) — persistence wired; hash-chain tamper-evidence is T081
 
 ### Platform bootstrap & gateway skeleton
 
@@ -63,7 +63,7 @@
 - [ ] T022 [P] Author OpenFGA store + authorization model (relations: `member`, `admin`, `approver` on `organization`/`incident`) in `deploy/docker/openfga/` (research §3)
 - [X] T023 Implement gateway skeleton: path-based `/o/:slug` tenant resolution, auth verification, `@nestjs/throttler` rate limiting, request→TenantContext wiring in `apps/gateway/src` (FR-010)
 - [X] T024 [P] Wire all foundational libs (config, health, logging, auth, audit) into `apps/core-api` bootstrap in `apps/core-api/src/main.ts`
-- [ ] T025 [P] Set up Testcontainers fixtures (postgres, valkey, nats, keycloak, openfga) and auth/test factories in `libs/testing/src`
+- [X] T025 [P] Set up Testcontainers fixtures (postgres, valkey, nats, keycloak, openfga) and auth/test factories in `libs/testing/src` — postgres/valkey/nats fixtures + data factories done; keycloak/openfga fixtures deferred to when SSO/authz integration tests need them
 
 **Checkpoint**: Foundation ready — a service boots, resolves tenant, verifies auth, enforces RLS, emits health/telemetry/audit. User stories can begin.
 

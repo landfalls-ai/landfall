@@ -8,6 +8,7 @@ import {
 import { Observable } from 'rxjs';
 import { catchError, tap } from 'rxjs/operators';
 import { createLogger } from '../logging/structured-logger';
+import { AuditService } from './audit.service';
 
 /**
  * HTTP methods that mutate state and therefore require an audit record.
@@ -44,14 +45,19 @@ interface AuditableRequest {
  * request (POST/PUT/PATCH/DELETE) produces an {@link AuditRecord} describing
  * who did what to which target, under which tenant, and whether it succeeded.
  *
- * TODO (T020 / T081): Persist audit records to the append-only, hash-chained
- * audit store instead of only logging them. Each record must be linked to the
- * previous record's hash so the log is tamper-evident. Until that store exists,
- * records are emitted through the structured logger as a stop-gap.
+ * Records are persisted to the append-only audit store via {@link AuditService}
+ * and also emitted through the structured logger. Persistence is best-effort:
+ * a store failure is logged but never propagated, so auditing can never break
+ * the request it is observing.
+ *
+ * TODO (T081): the audit store is not yet hash-chained — each record must be
+ * linked to the previous record's hash so the log is tamper-evident.
  */
 @Injectable()
 export class AuditInterceptor implements NestInterceptor {
   private readonly logger: LoggerService = createLogger(AuditInterceptor.name);
+
+  constructor(private readonly audit: AuditService) {}
 
   intercept(context: ExecutionContext, next: CallHandler): Observable<unknown> {
     if (context.getType() !== 'http') {
@@ -103,7 +109,32 @@ export class AuditInterceptor implements NestInterceptor {
   }
 
   private emit(record: AuditRecord): void {
-    // TODO(T020/T081): replace with a write to the hash-chained audit store.
     this.logger.log(record, 'audit');
+    // Best-effort persistence: never let an audit-store failure break the
+    // request being audited.
+    void this.persist(record);
+  }
+
+  private async persist(record: AuditRecord): Promise<void> {
+    try {
+      await this.audit.record({
+        // A tenant of 'unknown' means we could not resolve one from the
+        // request, so persist as a platform-level (tenant_id null) entry.
+        tenantId: record.tenant === 'unknown' ? null : record.tenant,
+        actorType: 'human',
+        actorId: record.actor,
+        action: record.action,
+        targetType: null,
+        targetId: record.target,
+        outcome: record.outcome === 'success' ? 'allowed' : 'denied',
+        metadata: { emittedAt: record.timestamp },
+        occurredAt: new Date(record.timestamp),
+      });
+    } catch (err) {
+      this.logger.error(
+        { err: err instanceof Error ? err.message : String(err), record },
+        'audit-persist-failed',
+      );
+    }
   }
 }

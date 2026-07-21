@@ -7,7 +7,8 @@
   "dependencies": {
     "@nestjs/common": "^11.0.0",
     "@nestjs/terminus": "^11.0.0",
-    "@opentelemetry/api": "^1.9.0"
+    "@opentelemetry/api": "^1.9.0",
+    "@situ/persistence": "workspace:*"
   },
   "peerDependencies": {
     "@nestjs/core": "^11.0.0",
