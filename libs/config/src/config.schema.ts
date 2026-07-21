@@ -40,6 +40,10 @@ export const configSchema = z.object({
   // App
   PUBLIC_BASE_URL: z.string().default('http://localhost:3000'),
   WEB_BASE_URL: z.string().default('http://localhost:5173'),
+
+  // Native onboarding session JWT (app-level magic-link path). Signs the
+  // short-lived Situ session token; distinct from Keycloak enterprise SSO.
+  AUTH_SESSION_SECRET: z.string().default('dev-only-session-secret-change-me'),
 });
 
 /** Fully parsed + validated configuration shape. */

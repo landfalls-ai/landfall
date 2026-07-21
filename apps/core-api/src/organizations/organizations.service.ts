@@ -1,0 +1,183 @@
+import {
+  ConflictException,
+  ForbiddenException,
+  Injectable,
+  InternalServerErrorException,
+  NotFoundException,
+} from '@nestjs/common';
+import { AppConfigService } from '@situ/config';
+import {
+  Prisma,
+  PrismaService,
+  seedDefaultRoles,
+  withTenant,
+} from '@situ/persistence';
+import { AuditService } from '@situ/observability';
+import { OutboxService, type DomainEvent } from '@situ/events';
+import type { CreateOrganization, Organization } from '@situ/contracts';
+import { randomUUID } from 'node:crypto';
+
+/** A trial lasts 14 days from creation. */
+const TRIAL_PERIOD_MS = 14 * 24 * 60 * 60 * 1000;
+
+/** The seeded default plan every new organization starts on. */
+const STARTER_PLAN_KEY = 'starter';
+
+/** Shape of the persisted Organization row we map into the contract DTO. */
+type OrganizationRow = {
+  id: string;
+  slug: string;
+  name: string;
+  ownerUserId: string | null;
+  ssoEnabled: boolean;
+  scimEnabled: boolean;
+};
+
+/**
+ * Provisions and reads organizations (US2). Creation runs inside a
+ * {@link withTenant} transaction so every write satisfies PostgreSQL RLS, and
+ * atomically seeds roles, the owner membership, a trialing subscription, an
+ * audit entry and an outbox event.
+ */
+@Injectable()
+export class OrganizationsService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly audit: AuditService,
+    private readonly outbox: OutboxService,
+    private readonly config: AppConfigService,
+  ) {}
+
+  /**
+   * Creates an organization owned by `ownerUserId`. Rejects a duplicate slug
+   * with 409. Everything is written under the new org's tenant GUC so RLS is
+   * satisfied (the org's own `id` is its tenant id).
+   */
+  async create(
+    ownerUserId: string,
+    dto: CreateOrganization,
+  ): Promise<Organization> {
+    const newOrgId = randomUUID();
+    const now = new Date();
+    const trialEndsAt = new Date(now.getTime() + TRIAL_PERIOD_MS);
+
+    const starter = await this.prisma.plan.findUnique({
+      where: { key: STARTER_PLAN_KEY },
+    });
+    if (!starter) {
+      throw new InternalServerErrorException(
+        'Default starter plan is not seeded',
+      );
+    }
+
+    let organization: OrganizationRow;
+    try {
+      organization = await withTenant(this.prisma, newOrgId, async (tx) => {
+        // The org's own id IS the tenant id; the tenant GUC is set to newOrgId
+        // for this transaction, so each insert below passes its RLS WITH CHECK.
+        const org = await tx.organization.create({
+          data: {
+            id: newOrgId,
+            ownerUserId,
+            slug: dto.slug,
+            name: dto.name,
+          },
+        });
+
+        await seedDefaultRoles(tx, newOrgId);
+
+        await tx.membership.create({
+          data: {
+            tenantId: newOrgId,
+            userId: ownerUserId,
+            status: 'active',
+            source: 'owner',
+          },
+        });
+
+        await tx.subscription.create({
+          data: {
+            tenantId: newOrgId,
+            planId: starter.id,
+            state: 'trialing',
+            trialEndsAt,
+          },
+        });
+
+        const event: DomainEvent = {
+          id: randomUUID(),
+          tenantId: newOrgId,
+          type: 'org.created',
+          streamKey: 'org',
+          seq: 1,
+          actorType: 'human',
+          actorId: ownerUserId,
+          payload: {
+            organizationId: newOrgId,
+            slug: dto.slug,
+            name: dto.name,
+            ownerUserId,
+          },
+          occurredAt: now.toISOString(),
+        };
+        await this.outbox.enqueue(tx, event);
+
+        return org;
+      });
+    } catch (error) {
+      if (
+        error instanceof Prisma.PrismaClientKnownRequestError &&
+        error.code === 'P2002'
+      ) {
+        throw new ConflictException(`Slug already taken: ${dto.slug}`);
+      }
+      throw error;
+    }
+
+    await this.audit.record({
+      tenantId: newOrgId,
+      actorType: 'human',
+      actorId: ownerUserId,
+      action: 'org.created',
+      targetType: 'organization',
+      targetId: newOrgId,
+      outcome: 'allowed',
+    });
+
+    return this.toContract(organization);
+  }
+
+  /**
+   * Returns the organization for `slug`, enforcing that `userId` is a member.
+   * 404 if no such org; 403 if the caller is not a member.
+   */
+  async getBySlug(slug: string, userId: string): Promise<Organization> {
+    const org = await this.prisma.organization.findUnique({ where: { slug } });
+    if (!org) {
+      throw new NotFoundException(`Organization not found: ${slug}`);
+    }
+
+    const membership = await withTenant(this.prisma, org.id, (tx) =>
+      tx.membership.findUnique({
+        where: { tenantId_userId: { tenantId: org.id, userId } },
+      }),
+    );
+    if (!membership) {
+      throw new ForbiddenException('You are not a member of this organization');
+    }
+
+    return this.toContract(org);
+  }
+
+  private toContract(org: OrganizationRow): Organization {
+    return {
+      id: org.id,
+      slug: org.slug,
+      name: org.name,
+      ownerUserId: org.ownerUserId ?? undefined,
+      ssoEnabled: org.ssoEnabled,
+      scimEnabled: org.scimEnabled,
+      workspaceUrl: `${this.config.publicBaseUrl}/o/${org.slug}`,
+    };
+  }
+}

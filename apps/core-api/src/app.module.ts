@@ -3,11 +3,24 @@
 import { Module } from '@nestjs/common';
 import { AppConfigModule } from '@situ/config';
 import { AuthModule } from '@situ/auth';
+import { EventsModule } from '@situ/events';
 import { AuditModule, HealthModule } from '@situ/observability';
 import { AppController } from './app.controller';
+import { OnboardingModule } from './onboarding/onboarding.module';
+import { OrganizationsModule } from './organizations/organizations.module';
 
 @Module({
-  imports: [AppConfigModule.forRoot(), HealthModule, AuditModule, AuthModule.forRoot()],
+  imports: [
+    AppConfigModule.forRoot(),
+    HealthModule,
+    AuditModule,
+    AuthModule.forRoot(),
+    // Global events backbone — provides OutboxService for domain-event enqueue.
+    EventsModule,
+    // US2 customer onboarding (native app-level magic-link auth + tenancy).
+    OrganizationsModule,
+    OnboardingModule,
+  ],
   controllers: [AppController],
 })
 export class AppModule {}

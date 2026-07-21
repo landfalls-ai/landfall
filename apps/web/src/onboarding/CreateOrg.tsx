@@ -1,0 +1,106 @@
+import React, { useState } from 'react';
+import { createOrganization, type Organization } from '../api';
+
+const SLUG_PATTERN = /^[a-z0-9][a-z0-9-]{1,62}$/;
+
+function slugify(value: string): string {
+  return value
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 63);
+}
+
+export function CreateOrg(): React.ReactElement {
+  const [name, setName] = useState('');
+  const [slug, setSlug] = useState('');
+  const [slugEdited, setSlugEdited] = useState(false);
+  const [status, setStatus] = useState<'idle' | 'loading'>('idle');
+  const [error, setError] = useState<string | null>(null);
+  const [org, setOrg] = useState<Organization | null>(null);
+
+  function onNameChange(value: string): void {
+    setName(value);
+    if (!slugEdited) {
+      setSlug(slugify(value));
+    }
+  }
+
+  const slugValid = SLUG_PATTERN.test(slug);
+
+  async function onSubmit(e: React.FormEvent): Promise<void> {
+    e.preventDefault();
+    setError(null);
+    setStatus('loading');
+    try {
+      const created = await createOrganization(name.trim(), slug);
+      setOrg(created);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not create organization');
+    } finally {
+      setStatus('idle');
+    }
+  }
+
+  if (org) {
+    return (
+      <div className="card">
+        <h1>Welcome to {org.name}</h1>
+        <p className="muted">Your workspace is ready.</p>
+        <a className="button" href={org.workspaceUrl}>
+          Open workspace
+        </a>
+        <p className="muted small">{org.workspaceUrl}</p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="card">
+      <h1>Create your organization</h1>
+      <p className="muted">This is where your team&apos;s work will live.</p>
+      <form onSubmit={onSubmit}>
+        <label htmlFor="org-name">Organization name</label>
+        <input
+          id="org-name"
+          type="text"
+          required
+          autoFocus
+          placeholder="Acme Inc."
+          value={name}
+          onChange={(e) => onNameChange(e.target.value)}
+        />
+
+        <label htmlFor="org-slug">Workspace URL</label>
+        <div className="slug-row">
+          <span className="slug-prefix">situ.app/</span>
+          <input
+            id="org-slug"
+            type="text"
+            required
+            placeholder="acme"
+            value={slug}
+            onChange={(e) => {
+              setSlugEdited(true);
+              setSlug(e.target.value.toLowerCase());
+            }}
+          />
+        </div>
+        {slug !== '' && !slugValid && (
+          <p className="error">
+            Use 2–63 characters: lowercase letters, numbers, and hyphens.
+          </p>
+        )}
+
+        {error && <p className="error">{error}</p>}
+        <button
+          type="submit"
+          disabled={status === 'loading' || name.trim() === '' || !slugValid}
+        >
+          {status === 'loading' ? 'Creating…' : 'Create organization'}
+        </button>
+      </form>
+    </div>
+  );
+}
