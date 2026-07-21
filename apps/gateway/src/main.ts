@@ -1,11 +1,15 @@
-// gateway — Phase 1 scaffold. Implemented in Foundational tasks (see specs/001-base-infrastructure/tasks.md).
-// Health, config, auth, and observability are wired in Foundational tasks.
+// gateway — edge/BFF service entrypoint (T023).
+// Path-based tenant resolution, auth verification, and rate limiting (FR-010).
+import 'reflect-metadata';
 import { NestFactory } from '@nestjs/core';
+import { createLogger, initTelemetry } from '@situ/observability';
 import { AppModule } from './app.module';
 
 async function bootstrap() {
-  const app = await NestFactory.create(AppModule);
-  await app.listen(process.env.PORT ?? 3000);
+  initTelemetry('gateway');
+  const app = await NestFactory.create(AppModule, { logger: createLogger('gateway') });
+  const port = process.env.PORT ?? 3000;
+  await app.listen(port);
 }
 
-bootstrap();
+void bootstrap();

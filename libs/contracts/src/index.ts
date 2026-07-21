@@ -1,2 +1,12 @@
-// @situ/contracts — Phase 1 scaffold. Implemented in Foundational tasks (see specs/001-base-infrastructure/tasks.md).
-export const contractsPlaceholderVersion = '0.1.0';
+// @situ/contracts — shared zod schemas + inferred TypeScript types.
+// Single source of truth for REST DTOs (openapi.yaml) and internal domain
+// events (events.md). Framework-agnostic: pure zod/TS, no NestJS imports.
+
+export * from './dto/onboarding';
+export * from './dto/organizations';
+export * from './dto/members';
+export * from './dto/invitations';
+export * from './dto/billing';
+export * from './dto/incidents';
+export * from './dto/audit';
+export * from './events';
