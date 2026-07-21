@@ -1,0 +1,163 @@
+/* ============================================================
+   esh.OS / Kitty Design System — Core Tokens
+   ============================================================ */
+
+/* ---------- Fonts ---------- */
+@font-face { font-family: "Ploni Esh"; font-weight: 300; src: url("./fonts/ploni-esh-light.otf") format("opentype"); font-display: swap; }
+@font-face { font-family: "Ploni Esh"; font-weight: 400; src: url("./fonts/ploni-esh-regular.otf") format("opentype"); font-display: swap; }
+@font-face { font-family: "Ploni Esh"; font-weight: 500; src: url("./fonts/ploni-esh-medium.otf") format("opentype"); font-display: swap; }
+@font-face { font-family: "Ploni Esh"; font-weight: 600; src: url("./fonts/ploni-esh-demibold.otf") format("opentype"); font-display: swap; }
+@font-face { font-family: "Ploni Esh"; font-weight: 700; src: url("./fonts/ploni-esh-bold.otf") format("opentype"); font-display: swap; }
+@font-face { font-family: "Ploni Esh"; font-weight: 800; src: url("./fonts/ploni-esh-ultrabold.otf") format("opentype"); font-display: swap; }
+@font-face { font-family: "Ploni Esh"; font-weight: 900; src: url("./fonts/ploni-esh-black.otf") format("opentype"); font-display: swap; }
+
+@font-face { font-family: "Ploni ML"; font-weight: 400; src: url("./fonts/ploni-regular.otf") format("opentype"); font-display: swap; }
+@font-face { font-family: "Ploni ML"; font-weight: 500; src: url("./fonts/ploni-medium.otf") format("opentype"); font-display: swap; }
+@font-face { font-family: "Ploni ML"; font-weight: 600; src: url("./fonts/ploni-demibold.otf") format("opentype"); font-display: swap; }
+@font-face { font-family: "Ploni ML"; font-weight: 700; src: url("./fonts/ploni-bold.otf") format("opentype"); font-display: swap; }
+
+:root {
+  /* ---------- Color — Primitives ---------- */
+  /* Ink / text */
+  --ink-900: rgb(20, 27, 52);     /* headline accents / darkest */
+  --ink-800: rgb(28, 31, 48);
+  --ink-700: rgb(34, 35, 42);     /* primary text */
+  --ink-600: rgb(40, 41, 61);
+  --ink-500: rgb(80, 83, 98);     /* secondary text */
+  --ink-400: rgb(106, 109, 130);  /* tertiary / helper */
+  --ink-300: rgb(117, 127, 144);  /* muted / placeholders */
+
+  /* Neutrals / surfaces */
+  --white: #ffffff;
+  --neutral-50: rgb(249, 250, 250);  /* app bg / card well */
+  --neutral-75: rgb(246, 249, 252);
+  --neutral-100: rgb(245, 246, 250); /* subtle panel */
+  --neutral-150: rgb(242, 244, 252); /* subtle tint */
+  --neutral-200: rgb(241, 241, 244); /* hairline */
+  --neutral-300: rgb(213, 214, 221); /* border */
+
+  /* Brand — Indigo */
+  --indigo-50:  rgb(238, 240, 255);
+  --indigo-75:  rgb(237, 238, 251);
+  --indigo-100: rgb(229, 232, 255); /* secondary button fill */
+  --indigo-200: rgb(224, 231, 255);
+  --indigo-300: rgb(80, 96, 216);
+  --indigo-500: rgb(45, 64, 202);   /* BRAND PRIMARY */
+  --indigo-700: rgb(20, 27, 52);
+  --indigo-shadow: rgba(45, 64, 202, 0.06);
+
+  /* Accent — Violet (for illustrations/highlights) */
+  --violet-500: rgb(143, 57, 234);
+
+  /* Semantic */
+  --danger-500: rgb(221, 12, 0);
+  --danger-600: rgb(246, 0, 0);
+  --success-500: #16A34A;
+  --warning-500: #F59E0B;
+  --info-500: rgb(45, 64, 202);
+  --cyan-50: rgb(224, 242, 255);
+
+  /* Backgrounds */
+  --bg-app: var(--neutral-50);
+  --bg-surface: var(--white);
+  --bg-well: var(--neutral-50);
+  --bg-tint-indigo: var(--indigo-50);
+  --bg-overlay: rgba(20, 27, 52, 0.48);
+
+  /* Foreground semantic */
+  --fg-1: var(--ink-700);
+  --fg-2: var(--ink-500);
+  --fg-3: var(--ink-400);
+  --fg-muted: var(--ink-300);
+  --fg-brand: var(--indigo-500);
+  --fg-on-brand: var(--white);
+  --fg-danger: var(--danger-500);
+
+  /* Borders */
+  --border-subtle: rgba(0, 0, 0, 0.08);
+  --border-default: var(--neutral-300);
+  --border-strong: var(--ink-700);
+  --border-brand: var(--indigo-500);
+
+  /* ---------- Shadows ---------- */
+  --shadow-xs: 0 1px 2px rgba(8, 11, 33, 0.03);
+  --shadow-sm: 0 2px 6px rgba(0, 0, 0, 0.04);
+  --shadow-md: 0 8px 20px rgba(0, 0, 0, 0.06);
+  --shadow-lg: 0 12px 30.3px rgba(0, 0, 0, 0.09);
+  --shadow-xl: 0 24px 48px rgba(0, 0, 0, 0.16);
+  --shadow-brand: 0 6px 18px rgba(45, 64, 202, 0.18);
+
+  /* ---------- Radii ---------- */
+  --radius-xs: 4px;
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --radius-xl: 24px;
+  --radius-2xl: 32px;
+  --radius-pill: 10000px;
+
+  /* ---------- Spacing (4pt grid) ---------- */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-10: 40px;
+  --space-12: 48px;
+  --space-16: 64px;
+
+  /* ---------- Typography ---------- */
+  --font-display: "Ploni Esh", system-ui, -apple-system, sans-serif;
+  --font-body: "Ploni ML", "Ploni Esh", system-ui, -apple-system, sans-serif;
+
+  /* Type scale (px) — from Figma usage analysis */
+  --fs-xs: 10px;
+  --fs-sm: 12px;
+  --fs-base: 14px;
+  --fs-md: 16px;
+  --fs-lg: 20px;
+  --fs-xl: 24px;
+  --fs-2xl: 28px;
+  --fs-3xl: 44px;
+  --fs-4xl: 72px;
+
+  --fw-light: 300;
+  --fw-regular: 400;
+  --fw-medium: 500;
+  --fw-demibold: 600;
+  --fw-bold: 700;
+  --fw-ultrabold: 800;
+
+  --lh-tight: 1.1;
+  --lh-snug: 1.2;
+  --lh-normal: 1.4;
+  --lh-relaxed: 1.5;
+
+  /* ---------- Motion ---------- */
+  --ease-standard: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --dur-fast: 120ms;
+  --dur-med: 200ms;
+  --dur-slow: 320ms;
+}
+
+/* ---------- Semantic element styles ---------- */
+html, body { font-family: var(--font-body); color: var(--fg-1); background: var(--bg-app); }
+body { font-size: var(--fs-base); line-height: var(--lh-normal); -webkit-font-smoothing: antialiased; }
+
+h1, .h1 { font-family: var(--font-display); font-weight: var(--fw-bold); font-size: var(--fs-3xl); line-height: var(--lh-tight); color: var(--ink-900); letter-spacing: -0.01em; }
+h2, .h2 { font-family: var(--font-display); font-weight: var(--fw-bold); font-size: var(--fs-2xl); line-height: var(--lh-tight); color: var(--ink-700); }
+h3, .h3 { font-family: var(--font-display); font-weight: var(--fw-demibold); font-size: var(--fs-xl); line-height: var(--lh-snug); color: var(--ink-700); }
+h4, .h4 { font-family: var(--font-display); font-weight: var(--fw-demibold); font-size: var(--fs-lg); line-height: var(--lh-relaxed); color: var(--ink-700); }
+h5, .h5 { font-family: var(--font-display); font-weight: var(--fw-demibold); font-size: var(--fs-md); line-height: var(--lh-snug); color: var(--ink-700); }
+
+.body-lg { font-size: var(--fs-md); line-height: var(--lh-normal); color: var(--fg-1); }
+.body { font-size: var(--fs-base); line-height: var(--lh-normal); color: var(--fg-1); }
+.body-sm { font-size: var(--fs-sm); line-height: var(--lh-normal); color: var(--fg-2); }
+.caption { font-size: var(--fs-xs); line-height: var(--lh-normal); color: var(--fg-3); letter-spacing: 0.01em; }
+.label { font-family: var(--font-body); font-size: var(--fs-base); font-weight: var(--fw-medium); color: var(--ink-700); }
+.eyebrow { font-family: var(--font-display); font-size: var(--fs-xs); font-weight: var(--fw-bold); letter-spacing: 0.08em; text-transform: uppercase; color: var(--fg-brand); }
+
+code, .code, pre { font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, monospace; font-size: 13px; color: var(--ink-700); background: var(--neutral-100); padding: 1px 6px; border-radius: 6px; }

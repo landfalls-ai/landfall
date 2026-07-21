@@ -1,0 +1,674 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+  <link rel="stylesheet" href="_ds/esh-os-kitty-design-system-4cbf67aa-b821-4e61-89b8-70c3d7df0c75/colors_and_type.css">
+  <link rel="stylesheet" href="_ds/esh-os-kitty-design-system-4cbf67aa-b821-4e61-89b8-70c3d7df0c75/ui_kits/esh-os/kit.css">
+  <script src="_ds/esh-os-kitty-design-system-4cbf67aa-b821-4e61-89b8-70c3d7df0c75/_ds_bundle.js"></script>
+  <style>
+    html, body { margin: 0; height: 100%; overflow: hidden; background: #0C111F; }
+    * { box-sizing: border-box; }
+    a { color: #8B97F5; text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    @keyframes wrPulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.3; } }
+    @keyframes wrIn { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+    ::-webkit-scrollbar { width: 10px; height: 10px; }
+    ::-webkit-scrollbar-thumb { background: rgba(140,150,190,0.22); border-radius: 8px; border: 3px solid transparent; background-clip: content-box; }
+    ::-webkit-scrollbar-track { background: transparent; }
+  </style>
+</helmet>
+<div ref="{{ rootRef }}" data-screen-label="War Room" style="--bg:#0C111F;--sf:#131A2C;--wl:#0F1526;--hair:rgba(255,255,255,0.07);--bd:rgba(255,255,255,0.14);--t1:#EDEFF7;--t2:#A6ACC4;--t3:#767C96;--ac:#8B97F5;--ac2:#5060D8;--acdim:rgba(139,151,245,0.12);--acbd:rgba(139,151,245,0.32);--rd:#FF6157;--rddim:rgba(255,97,87,0.12);--am:#F5B14C;--amdim:rgba(245,177,76,0.12);--gn:#3DCB82;--gndim:rgba(61,203,130,0.12);--mono:ui-monospace,'SF Mono',Menlo,monospace;height:100vh;display:flex;flex-direction:column;background:var(--bg);color:var(--t1);font-family:var(--font-body);font-size:14px;overflow:hidden">
+
+  <!-- ============ TOP BAR ============ -->
+  <header style="display:flex;flex-wrap:wrap;align-items:center;gap:12px 18px;padding:12px 20px;border-bottom:1px solid var(--hair);flex:none">
+    <div style="display:flex;align-items:center;gap:12px;min-width:0">
+      <div style="font-family:var(--font-display);font-weight:800;font-size:18px;letter-spacing:-0.01em;white-space:nowrap">esh<span style="color:var(--ac)">.</span>OS</div>
+      <div style="width:1px;height:22px;background:var(--hair)"></div>
+      <div style="display:flex;align-items:center;gap:6px" title="War Room is live">
+        <span style="width:7px;height:7px;border-radius:50%;background:var(--rd);animation:wrPulse 1.5s infinite;flex:none"></span>
+        <span style="font-family:var(--font-display);font-size:10px;font-weight:700;letter-spacing:0.1em;color:var(--t3)">LIVE</span>
+      </div>
+      <span style="background:var(--amdim);color:var(--am);border:1px solid rgba(245,177,76,0.3);padding:2px 8px;border-radius:6px;font-family:var(--font-display);font-weight:700;font-size:12px;white-space:nowrap">SEV-2</span>
+      <div style="font-family:var(--font-display);font-weight:600;font-size:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0">CloudFront 5xx spike — <span style="font-family:var(--mono);font-size:14px;font-weight:400;color:var(--t2)">web-edge / E123</span></div>
+      <span style="display:inline-flex;align-items:center;gap:6px;border:1px solid var(--hair);padding:3px 10px;border-radius:999px;font-size:12px;color:var(--t2);white-space:nowrap"><span style="width:7px;height:7px;border-radius:50%;background:{{ statusDot }}"></span>{{ statusLabel }}</span>
+    </div>
+    <div style="display:flex;align-items:center;gap:18px;margin-left:auto;flex-wrap:wrap">
+      <div style="text-align:right">
+        <div style="font-family:var(--font-display);font-size:10px;font-weight:700;letter-spacing:0.09em;color:var(--t3)">SINCE DETECTION</div>
+        <div style="font-family:var(--mono);font-size:16px;font-weight:600;font-variant-numeric:tabular-nums;color:var(--t1)">{{ timer }}</div>
+      </div>
+      <div style="width:1px;height:26px;background:var(--hair)"></div>
+      <div style="text-align:right" title="Auto-estimated from checkout conversion drop">
+        <div style="font-family:var(--font-display);font-size:10px;font-weight:700;letter-spacing:0.09em;color:var(--t3)">EST. IMPACT <span style="color:var(--ac)">✦</span></div>
+        <div style="font-family:var(--mono);font-size:16px;font-weight:600;font-variant-numeric:tabular-nums;color:var(--am)">{{ costStr }} <span style="font-size:11px;color:var(--t3);font-weight:400">≈ {{ cpmStr }}/min</span></div>
+      </div>
+      <div style="width:1px;height:26px;background:var(--hair)"></div>
+      <div style="display:flex;align-items:center;gap:6px">
+        <div title="Maya Kessler — Incident Commander" style="display:flex;align-items:center;gap:6px;padding:3px 9px 3px 3px;border:1px solid var(--acbd);border-radius:999px">
+          <span style="width:22px;height:22px;border-radius:50%;background:#39415E;color:#C9CFEA;display:flex;align-items:center;justify-content:center;font-family:var(--font-display);font-size:10px;font-weight:700">MK</span>
+          <span style="font-size:11px;color:var(--t2);font-weight:600">IC</span>
+        </div>
+        <div title="Jonah Tran — Comms" style="display:flex;align-items:center;gap:6px;padding:3px 9px 3px 3px;border:1px solid var(--hair);border-radius:999px">
+          <span style="width:22px;height:22px;border-radius:50%;background:#4A3B5E;color:#DCC9EA;display:flex;align-items:center;justify-content:center;font-family:var(--font-display);font-size:10px;font-weight:700">JT</span>
+          <span style="font-size:11px;color:var(--t2);font-weight:600">Comms</span>
+        </div>
+        <div title="Ria Silva — Ops" style="display:flex;align-items:center;gap:6px;padding:3px 9px 3px 3px;border:1px solid var(--hair);border-radius:999px">
+          <span style="width:22px;height:22px;border-radius:50%;background:#2F4A44;color:#BFE6DA;display:flex;align-items:center;justify-content:center;font-family:var(--font-display);font-size:10px;font-weight:700">RS</span>
+          <span style="font-size:11px;color:var(--t2);font-weight:600">Ops</span>
+        </div>
+        <div title="Diagnosis Agent — online" style="display:flex;align-items:center;gap:6px;padding:3px 9px 3px 3px;border:1px solid var(--hair);border-radius:999px">
+          <span style="width:22px;height:22px;border-radius:50%;background:var(--acdim);border:1px solid var(--acbd);color:var(--ac);display:flex;align-items:center;justify-content:center;font-size:11px">✦</span>
+          <span style="font-size:11px;color:var(--t2);font-weight:600">Agent</span>
+        </div>
+      </div>
+      <button style="display:inline-flex;align-items:center;gap:7px;background:transparent;border:1px solid var(--bd);color:var(--t1);padding:7px 16px;border-radius:999px;font-family:var(--font-display);font-weight:600;font-size:13px;cursor:pointer;transition:border-color 120ms" style-hover="border-color:var(--ac);color:var(--ac)">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"></path><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"></path></svg>
+        Share link
+      </button>
+    </div>
+  </header>
+
+  <!-- ============ MAIN ============ -->
+  <div style="display:flex;flex:1;min-height:0">
+
+    <!-- CENTER: generative dashboard -->
+    <main style="flex:1;min-width:0;overflow-y:auto;padding:16px 18px 24px">
+      <div style="display:flex;align-items:baseline;gap:10px;padding:0 2px 12px">
+        <span style="font-family:var(--font-display);font-size:11px;font-weight:700;letter-spacing:0.09em;color:var(--t3)">INCIDENT DASHBOARD</span>
+        <span style="font-size:12px;color:var(--t3)"><span style="color:var(--ac)">✦</span> assembled by Diagnosis Agent for this incident · updated live</span>
+      </div>
+      <div style="display:flex;flex-wrap:wrap;gap:14px;align-content:flex-start">
+
+        <!-- KPI tiles -->
+        <div style="flex:1 1 190px;min-width:0;background:var(--sf);border:1px solid rgba(139,151,245,0.18);border-radius:16px;padding:14px 16px 10px;display:flex;flex-direction:column;gap:6px">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
+            <span style="font-family:var(--font-display);font-size:10px;font-weight:700;letter-spacing:0.08em;color:var(--t3)">5XX ERROR RATE</span>
+            <span style="background:var(--rddim);color:var(--rd);font-size:11px;font-weight:600;padding:1px 7px;border-radius:999px">↑ 22×</span>
+          </div>
+          <div style="font-family:var(--font-display);font-weight:700;font-size:26px;line-height:1;font-variant-numeric:tabular-nums;color:var(--rd)">{{ kpiRate }}</div>
+          <div style="font-size:11px;color:var(--t3)">baseline 0.3%</div>
+          <svg width="100%" height="28" viewBox="0 0 120 32" preserveAspectRatio="none" style="display:block">
+            <path d="M0,26 L12,25 L24,26 L36,24 L48,25 L60,22 L66,12 L78,8 L90,7 L102,5 L114,6 L120,4 L120,32 L0,32 Z" fill="rgba(255,97,87,0.12)"></path>
+            <path d="M0,26 L12,25 L24,26 L36,24 L48,25 L60,22 L66,12 L78,8 L90,7 L102,5 L114,6 L120,4" fill="none" stroke="var(--rd)" stroke-width="1.6" vector-effect="non-scaling-stroke" stroke-linejoin="round"></path>
+          </svg>
+        </div>
+        <div style="flex:1 1 190px;min-width:0;background:var(--sf);border:1px solid rgba(139,151,245,0.18);border-radius:16px;padding:14px 16px 10px;display:flex;flex-direction:column;gap:6px">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
+            <span style="font-family:var(--font-display);font-size:10px;font-weight:700;letter-spacing:0.08em;color:var(--t3)">CACHE HIT RATIO</span>
+            <span style="background:var(--amdim);color:var(--am);font-size:11px;font-weight:600;padding:1px 7px;border-radius:999px">↓ 24%</span>
+          </div>
+          <div style="font-family:var(--font-display);font-weight:700;font-size:26px;line-height:1;font-variant-numeric:tabular-nums">71.2%</div>
+          <div style="font-size:11px;color:var(--t3)">94.1% pre-incident</div>
+          <svg width="100%" height="28" viewBox="0 0 120 32" preserveAspectRatio="none" style="display:block">
+            <path d="M0,6 L12,6 L24,5 L36,7 L48,6 L60,8 L66,16 L78,22 L90,24 L102,26 L114,25 L120,27" fill="none" stroke="var(--am)" stroke-width="1.6" vector-effect="non-scaling-stroke" stroke-linejoin="round"></path>
+          </svg>
+        </div>
+        <div style="flex:1 1 190px;min-width:0;background:var(--sf);border:1px solid rgba(139,151,245,0.18);border-radius:16px;padding:14px 16px 10px;display:flex;flex-direction:column;gap:6px">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
+            <span style="font-family:var(--font-display);font-size:10px;font-weight:700;letter-spacing:0.08em;color:var(--t3)">ORIGIN LATENCY P99</span>
+            <span style="background:var(--rddim);color:var(--rd);font-size:11px;font-weight:600;padding:1px 7px;border-radius:999px">↑ 4.1×</span>
+          </div>
+          <div style="font-family:var(--font-display);font-weight:700;font-size:26px;line-height:1;font-variant-numeric:tabular-nums">2.94s</div>
+          <div style="font-size:11px;color:var(--t3)">baseline 720ms</div>
+          <svg width="100%" height="28" viewBox="0 0 120 32" preserveAspectRatio="none" style="display:block">
+            <path d="M0,25 L12,26 L24,24 L36,25 L48,23 L60,24 L66,15 L78,10 L90,11 L102,7 L114,8 L120,6" fill="none" stroke="var(--rd)" stroke-width="1.6" vector-effect="non-scaling-stroke" stroke-linejoin="round"></path>
+          </svg>
+        </div>
+        <div style="flex:1 1 190px;min-width:0;background:var(--sf);border:1px solid rgba(139,151,245,0.18);border-radius:16px;padding:14px 16px 10px;display:flex;flex-direction:column;gap:6px">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
+            <span style="font-family:var(--font-display);font-size:10px;font-weight:700;letter-spacing:0.08em;color:var(--t3)">REQUESTS</span>
+            <span style="background:rgba(140,150,190,0.12);color:var(--t2);font-size:11px;font-weight:600;padding:1px 7px;border-radius:999px">−3%</span>
+          </div>
+          <div style="font-family:var(--font-display);font-weight:700;font-size:26px;line-height:1;font-variant-numeric:tabular-nums">{{ reqsStr }}<span style="font-size:14px;color:var(--t3);font-weight:500">/s</span></div>
+          <div style="font-size:11px;color:var(--t3)">48.2k/min · normal range</div>
+          <svg width="100%" height="28" viewBox="0 0 120 32" preserveAspectRatio="none" style="display:block">
+            <path d="M0,16 L12,14 L24,17 L36,15 L48,16 L60,15 L72,17 L84,14 L96,16 L108,15 L120,16" fill="none" stroke="var(--t3)" stroke-width="1.6" vector-effect="non-scaling-stroke" stroke-linejoin="round"></path>
+          </svg>
+        </div>
+
+        <!-- Time-series chart -->
+        <div style="flex:2.4 1 480px;min-width:0;height:300px;background:var(--sf);border:1px solid rgba(139,151,245,0.18);border-radius:16px;padding:16px 18px;display:flex;flex-direction:column;gap:10px">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:10px">
+            <span style="font-family:var(--font-display);font-size:11px;font-weight:700;letter-spacing:0.08em;color:var(--t3)">5XX ERROR RATE — E123 <span style="color:var(--ac)" title="Assembled by agent">✦</span></span>
+            <span style="font-size:11px;color:var(--t3)">last 45 min · auto-refresh 5s</span>
+          </div>
+          <div style="flex:1;position:relative;min-height:0">
+            <svg width="100%" height="100%" viewBox="0 0 100 100" preserveAspectRatio="none" style="position:absolute;inset:0;display:block">
+              <defs>
+                <linearGradient id="wr-errg" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0" stop-color="rgba(255,97,87,0.25)"></stop>
+                  <stop offset="1" stop-color="rgba(255,97,87,0)"></stop>
+                </linearGradient>
+              </defs>
+              <line x1="0" y1="6.25" x2="100" y2="6.25" stroke="var(--hair)" vector-effect="non-scaling-stroke"></line>
+              <line x1="0" y1="37.5" x2="100" y2="37.5" stroke="var(--hair)" vector-effect="non-scaling-stroke"></line>
+              <line x1="0" y1="68.75" x2="100" y2="68.75" stroke="var(--am)" stroke-opacity="0.55" stroke-dasharray="5 5" vector-effect="non-scaling-stroke"></line>
+              <path d="{{ errArea }}" fill="url(#wr-errg)"></path>
+              <path d="{{ errLine }}" fill="none" stroke="var(--rd)" stroke-width="1.7" vector-effect="non-scaling-stroke" stroke-linejoin="round"></path>
+            </svg>
+            <span style="position:absolute;left:4px;top:6.25%;transform:translateY(-50%);font-family:var(--mono);font-size:10px;color:var(--t3)">15%</span>
+            <span style="position:absolute;left:4px;top:37.5%;transform:translateY(-50%);font-family:var(--mono);font-size:10px;color:var(--t3)">10%</span>
+            <span style="position:absolute;right:6px;top:68.75%;transform:translateY(-130%);font-family:var(--mono);font-size:10px;color:var(--am)">alert · 5%</span>
+            <div style="position:absolute;top:0;bottom:0;left:{{ deployPct }}%;border-left:1px dashed var(--ac)">
+              <div style="position:absolute;top:4px;left:8px;white-space:nowrap;background:var(--acdim);border:1px solid var(--acbd);color:var(--ac);font-size:11px;font-weight:600;padding:2px 9px;border-radius:999px;font-family:var(--font-display)">deploy #4127 · 14:32</div>
+            </div>
+            <div style="position:absolute;right:-3px;top:{{ lastTop }}%;width:8px;height:8px;border-radius:50%;background:var(--rd);transform:translateY(-50%);animation:wrPulse 1.6s infinite"></div>
+          </div>
+          <div style="display:flex;justify-content:space-between;font-family:var(--mono);font-size:10px;color:var(--t3)">
+            <span>−45m</span><span>−30m</span><span>−15m</span><span>now</span>
+          </div>
+        </div>
+
+        <!-- Hypothesis -->
+        <div style="flex:1 1 300px;min-width:0;background:var(--sf);border:1px solid rgba(139,151,245,0.18);border-radius:16px;padding:16px 18px;display:flex;flex-direction:column;gap:12px">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:10px">
+            <span style="font-family:var(--font-display);font-size:11px;font-weight:700;letter-spacing:0.08em;color:var(--t3)">ROOT-CAUSE HYPOTHESIS <span style="color:var(--ac)" title="Raised by agent">✦</span></span>
+          </div>
+          <div style="font-family:var(--font-display);font-weight:600;font-size:17px;line-height:1.3;text-wrap:pretty">Origin ALB target group <span style="font-family:var(--mono);font-size:14px;color:var(--ac)">web-edge-tg</span> has 2/6 unhealthy hosts since the 14:32 deploy</div>
+          <div>
+            <div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:5px">
+              <span style="font-size:12px;color:var(--t2)">Confidence</span>
+              <span style="font-family:var(--mono);font-size:13px;font-weight:600;color:var(--ac)">78%</span>
+            </div>
+            <div style="height:6px;border-radius:999px;background:var(--wl);overflow:hidden">
+              <div style="width:78%;height:100%;border-radius:999px;background:linear-gradient(90deg,var(--ac2),var(--ac))"></div>
+            </div>
+          </div>
+          <div style="display:flex;flex-direction:column;gap:7px">
+            <span style="font-family:var(--font-display);font-size:10px;font-weight:700;letter-spacing:0.08em;color:var(--t3)">EVIDENCE</span>
+            <div style="display:flex;flex-wrap:wrap;gap:6px">
+              <span style="border:1px solid var(--hair);padding:3px 10px;border-radius:999px;font-size:12px;color:var(--t2);cursor:pointer;transition:border-color 120ms" style-hover="border-color:var(--ac);color:var(--ac)">ALB health checks ↗</span>
+              <span style="border:1px solid var(--hair);padding:3px 10px;border-radius:999px;font-size:12px;color:var(--t2);cursor:pointer;transition:border-color 120ms" style-hover="border-color:var(--ac);color:var(--ac)">deploy diff #4127 ↗</span>
+              <span style="border:1px solid var(--hair);padding:3px 10px;border-radius:999px;font-size:12px;color:var(--t2);cursor:pointer;transition:border-color 120ms" style-hover="border-color:var(--ac);color:var(--ac)">spike↔deploy corr 0.94 ↗</span>
+              <span style="border:1px solid var(--hair);padding:3px 10px;border-radius:999px;font-size:12px;color:var(--t2);cursor:pointer;transition:border-color 120ms" style-hover="border-color:var(--ac);color:var(--ac)">target logs · dub ↗</span>
+            </div>
+          </div>
+          <div style="margin-top:auto;font-size:11px;color:var(--t3)"><span style="color:var(--ac)">✦</span> Raised by Diagnosis Agent · 14:38:30</div>
+        </div>
+
+        <!-- Geo / edge map -->
+        <div style="flex:2.4 1 460px;min-width:0;height:300px;background:var(--sf);border:1px solid rgba(139,151,245,0.18);border-radius:16px;padding:16px 18px;display:flex;flex-direction:column;gap:10px">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
+            <span style="font-family:var(--font-display);font-size:11px;font-weight:700;letter-spacing:0.08em;color:var(--t3)">EDGE / ORIGIN GEOGRAPHY <span style="color:var(--ac)" title="Added by agent in reply to Maya">✦</span></span>
+            <div style="display:flex;gap:12px;font-size:11px;color:var(--t3)">
+              <span style="display:flex;align-items:center;gap:5px"><span style="width:7px;height:7px;border-radius:50%;background:var(--rd)"></span>&gt;5% 5xx</span>
+              <span style="display:flex;align-items:center;gap:5px"><span style="width:7px;height:7px;border-radius:50%;background:var(--am)"></span>elevated</span>
+              <span style="display:flex;align-items:center;gap:5px"><span style="width:7px;height:7px;border-radius:50%;background:var(--gn)"></span>normal</span>
+            </div>
+          </div>
+          <div style="flex:1;position:relative;min-height:0">
+            <canvas id="wr-geo-canvas" ref="{{ canvasRef }}" style="position:absolute;inset:0;width:100%;height:100%"></canvas>
+          </div>
+          <div style="display:flex;gap:16px;flex-wrap:wrap">
+            <span style="font-size:12px;color:var(--t3)"><span style="font-family:var(--mono);font-size:11px">eu-west-1</span> <span style="font-family:var(--font-display);font-weight:700;color:var(--rd)">12.4%</span></span>
+            <span style="font-size:12px;color:var(--t3)"><span style="font-family:var(--mono);font-size:11px">eu-central-1</span> <span style="font-family:var(--font-display);font-weight:700;color:var(--am)">3.2%</span></span>
+            <span style="font-size:12px;color:var(--t3)"><span style="font-family:var(--mono);font-size:11px">us-east-1</span> <span style="font-family:var(--font-display);font-weight:700;color:var(--gn)">0.4%</span></span>
+            <span style="font-size:12px;color:var(--t3)"><span style="font-family:var(--mono);font-size:11px">us-west-2</span> <span style="font-family:var(--font-display);font-weight:700;color:var(--gn)">0.3%</span></span>
+            <span style="font-size:12px;color:var(--t3)"><span style="font-family:var(--mono);font-size:11px">ap-southeast-1</span> <span style="font-family:var(--font-display);font-weight:700;color:var(--gn)">0.3%</span></span>
+          </div>
+        </div>
+
+        <!-- Action card -->
+        <div style="flex:1 1 320px;min-width:0;background:var(--sf);border:1px solid var(--acbd);border-radius:16px;padding:16px 18px;display:flex;flex-direction:column;gap:12px;box-shadow:0 0 0 3px rgba(139,151,245,0.05)">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:10px">
+            <span style="font-family:var(--font-display);font-size:11px;font-weight:700;letter-spacing:0.08em;color:var(--t3)">PROPOSED REMEDIATION <span style="color:var(--ac)" title="Proposed by agent">✦</span></span>
+            <span style="background:{{ apBg }};color:{{ apFg }};font-size:11px;font-weight:600;padding:2px 9px;border-radius:999px;white-space:nowrap">{{ apLabel }}</span>
+          </div>
+          <div style="font-family:var(--font-display);font-weight:600;font-size:17px;line-height:1.3;text-wrap:pretty">Roll back <span style="font-family:var(--mono);font-size:14px;color:var(--ac)">web-edge</span> to previous task definition</div>
+          <div style="display:flex;flex-wrap:wrap;gap:6px">
+            <span style="font-family:var(--mono);font-size:11px;color:var(--t2);background:var(--wl);border:1px solid var(--hair);padding:2px 8px;border-radius:6px">web-edge:47 → :46</span>
+            <span style="font-family:var(--mono);font-size:11px;color:var(--t2);background:var(--wl);border:1px solid var(--hair);padding:2px 8px;border-radius:6px">ECS rolling</span>
+            <span style="font-family:var(--mono);font-size:11px;color:var(--t2);background:var(--wl);border:1px solid var(--hair);padding:2px 8px;border-radius:6px">guardrail: max 1 unavailable</span>
+          </div>
+          <div style="background:var(--wl);border:1px solid var(--hair);border-radius:10px;padding:10px 12px;font-family:var(--mono);font-size:11.5px;line-height:1.65">
+            <div style="color:var(--t3)">$ esh actions dry-run rollback web-edge --to :46</div>
+            <div style="color:var(--gn)">✓ web-edge:46 was healthy at last deploy (6/6 targets)</div>
+            <div style="color:var(--gn)">✓ rolling restart · capacity guardrail respected</div>
+            <div style="color:var(--gn)">✓ est. recovery ≈ 4 min · no data migration</div>
+            <div style="color:var(--am)">⚠ pauses in-flight canary checkout-v2 (25%)</div>
+          </div>
+          <sc-if value="{{ actionPending }}" hint-placeholder-val="{{ true }}">
+            <div style="display:flex;gap:8px;align-items:center">
+              <button onClick="{{ approve }}" style="background:var(--ac2);color:#fff;border:none;padding:8px 18px;border-radius:999px;font-family:var(--font-display);font-weight:600;font-size:13px;cursor:pointer;transition:background 120ms" style-hover="background:#6472E0">Approve rollback</button>
+              <button onClick="{{ deny }}" style="background:transparent;color:var(--t2);border:1px solid var(--bd);padding:8px 16px;border-radius:999px;font-family:var(--font-display);font-weight:600;font-size:13px;cursor:pointer;transition:border-color 120ms" style-hover="border-color:var(--rd);color:var(--rd)">Deny</button>
+              <button style="background:transparent;color:var(--t3);border:none;padding:8px 10px;font-family:var(--font-display);font-weight:600;font-size:13px;cursor:pointer" style-hover="color:var(--ac)">Edit…</button>
+            </div>
+          </sc-if>
+          <sc-if value="{{ actionDecided }}" hint-placeholder-val="{{ false }}">
+            <div style="font-size:12.5px;color:var(--t2);background:var(--wl);border:1px solid var(--hair);border-radius:10px;padding:8px 12px;animation:wrIn 0.25s var(--ease-out)">{{ actionNote }}</div>
+          </sc-if>
+          <div style="font-size:11px;color:var(--t3)">Approval required — the agent never executes without a human. <span style="color:var(--ac)">✦</span></div>
+        </div>
+
+        <!-- Recent changes -->
+        <div style="flex:1 1 340px;min-width:0;background:var(--sf);border:1px solid rgba(139,151,245,0.18);border-radius:16px;padding:16px 18px;display:flex;flex-direction:column;gap:2px">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding-bottom:8px">
+            <span style="font-family:var(--font-display);font-size:11px;font-weight:700;letter-spacing:0.08em;color:var(--t3)">RECENT CHANGES <span style="color:var(--ac)" title="Correlated by agent">✦</span></span>
+            <span style="font-size:11px;color:var(--t3)">last 2h · all services</span>
+          </div>
+          <div style="display:flex;align-items:center;gap:10px;padding:9px 0;border-top:1px solid var(--hair);background:linear-gradient(90deg,rgba(255,97,87,0.05),transparent)">
+            <span style="font-family:var(--mono);font-size:11px;color:var(--t3);flex:none;width:38px">14:32</span>
+            <span style="background:var(--acdim);color:var(--ac);font-size:10px;font-weight:700;padding:1px 7px;border-radius:5px;font-family:var(--font-display);letter-spacing:0.04em;flex:none">DEPLOY</span>
+            <span style="font-size:13px;color:var(--t1);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"><span style="font-family:var(--mono);font-size:12px">web-edge #4127</span> · task def :47</span>
+            <span style="margin-left:auto;background:var(--rddim);color:var(--rd);font-size:10px;font-weight:600;padding:1px 7px;border-radius:999px;flex:none">correlated · 0.94</span>
+          </div>
+          <div style="display:flex;align-items:center;gap:10px;padding:9px 0;border-top:1px solid var(--hair)">
+            <span style="font-family:var(--mono);font-size:11px;color:var(--t3);flex:none;width:38px">14:18</span>
+            <span style="background:rgba(143,57,234,0.14);color:#B98AEC;font-size:10px;font-weight:700;padding:1px 7px;border-radius:5px;font-family:var(--font-display);letter-spacing:0.04em;flex:none">FLAG</span>
+            <span style="font-size:13px;color:var(--t2);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"><span style="font-family:var(--mono);font-size:12px">checkout-v2</span> rollout 25% → 50%</span>
+          </div>
+          <div style="display:flex;align-items:center;gap:10px;padding:9px 0;border-top:1px solid var(--hair)">
+            <span style="font-family:var(--mono);font-size:11px;color:var(--t3);flex:none;width:38px">13:55</span>
+            <span style="background:rgba(140,150,190,0.14);color:var(--t2);font-size:10px;font-weight:700;padding:1px 7px;border-radius:5px;font-family:var(--font-display);letter-spacing:0.04em;flex:none">CONFIG</span>
+            <span style="font-size:13px;color:var(--t2);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">CloudFront <span style="font-family:var(--mono);font-size:12px">E123</span> default TTL 300 → 120</span>
+          </div>
+          <div style="display:flex;align-items:center;gap:10px;padding:9px 0;border-top:1px solid var(--hair)">
+            <span style="font-family:var(--mono);font-size:11px;color:var(--t3);flex:none;width:38px">13:40</span>
+            <span style="background:var(--acdim);color:var(--ac);font-size:10px;font-weight:700;padding:1px 7px;border-radius:5px;font-family:var(--font-display);letter-spacing:0.04em;flex:none">DEPLOY</span>
+            <span style="font-size:13px;color:var(--t2);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"><span style="font-family:var(--mono);font-size:12px">api-gateway #2210</span> · routine</span>
+          </div>
+          <div style="display:flex;align-items:center;gap:10px;padding:9px 0;border-top:1px solid var(--hair)">
+            <span style="font-family:var(--mono);font-size:11px;color:var(--t3);flex:none;width:38px">12:58</span>
+            <span style="background:rgba(143,57,234,0.14);color:#B98AEC;font-size:10px;font-weight:700;padding:1px 7px;border-radius:5px;font-family:var(--font-display);letter-spacing:0.04em;flex:none">FLAG</span>
+            <span style="font-size:13px;color:var(--t2);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"><span style="font-family:var(--mono);font-size:12px">edge-compress</span> enabled · eu-west</span>
+          </div>
+        </div>
+
+        <!-- Top error URLs -->
+        <div style="flex:1.4 1 400px;min-width:0;background:var(--sf);border:1px solid rgba(139,151,245,0.18);border-radius:16px;padding:16px 18px;display:flex;flex-direction:column;gap:8px">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:10px">
+            <span style="font-family:var(--font-display);font-size:11px;font-weight:700;letter-spacing:0.08em;color:var(--t3)">TOP ERROR URLS <span style="color:var(--ac)" title="Assembled by agent">✦</span></span>
+            <span style="font-size:11px;color:var(--t3)">last 5 min · eu-west-1</span>
+          </div>
+          <div style="overflow-x:auto">
+            <div style="min-width:430px">
+              <div style="display:grid;grid-template-columns:1fr 56px 76px 110px;gap:10px;padding:4px 0 8px;font-family:var(--font-display);font-size:10px;font-weight:700;letter-spacing:0.08em;color:var(--t3)">
+                <span>PATH</span><span>CODE</span><span style="text-align:right">COUNT 5M</span><span>SHARE</span>
+              </div>
+              <div style="display:grid;grid-template-columns:1fr 56px 76px 110px;gap:10px;align-items:center;padding:8px 0;border-top:1px solid var(--hair)" style-hover="background:var(--wl)">
+                <span style="font-family:var(--mono);font-size:12px;color:var(--t1);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">/api/checkout/session</span>
+                <span><span style="background:var(--rddim);color:var(--rd);font-family:var(--mono);font-size:11px;padding:1px 6px;border-radius:5px">502</span></span>
+                <span style="font-family:var(--mono);font-size:12px;text-align:right;color:var(--t2)">4,812</span>
+                <span style="display:flex;align-items:center;gap:7px"><span style="flex:1;height:4px;border-radius:999px;background:var(--wl);overflow:hidden"><span style="display:block;width:100%;height:100%;background:var(--rd);opacity:0.75"></span></span><span style="font-family:var(--mono);font-size:11px;color:var(--t3)">18.2%</span></span>
+              </div>
+              <div style="display:grid;grid-template-columns:1fr 56px 76px 110px;gap:10px;align-items:center;padding:8px 0;border-top:1px solid var(--hair)" style-hover="background:var(--wl)">
+                <span style="font-family:var(--mono);font-size:12px;color:var(--t1);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">/api/cart</span>
+                <span><span style="background:var(--rddim);color:var(--rd);font-family:var(--mono);font-size:11px;padding:1px 6px;border-radius:5px">502</span></span>
+                <span style="font-family:var(--mono);font-size:12px;text-align:right;color:var(--t2)">3,109</span>
+                <span style="display:flex;align-items:center;gap:7px"><span style="flex:1;height:4px;border-radius:999px;background:var(--wl);overflow:hidden"><span style="display:block;width:81%;height:100%;background:var(--rd);opacity:0.75"></span></span><span style="font-family:var(--mono);font-size:11px;color:var(--t3)">14.7%</span></span>
+              </div>
+              <div style="display:grid;grid-template-columns:1fr 56px 76px 110px;gap:10px;align-items:center;padding:8px 0;border-top:1px solid var(--hair)" style-hover="background:var(--wl)">
+                <span style="font-family:var(--mono);font-size:12px;color:var(--t1);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">/assets/app.9f3c.js</span>
+                <span><span style="background:var(--rddim);color:var(--rd);font-family:var(--mono);font-size:11px;padding:1px 6px;border-radius:5px">504</span></span>
+                <span style="font-family:var(--mono);font-size:12px;text-align:right;color:var(--t2)">2,441</span>
+                <span style="display:flex;align-items:center;gap:7px"><span style="flex:1;height:4px;border-radius:999px;background:var(--wl);overflow:hidden"><span style="display:block;width:54%;height:100%;background:var(--rd);opacity:0.75"></span></span><span style="font-family:var(--mono);font-size:11px;color:var(--t3)">9.8%</span></span>
+              </div>
+              <div style="display:grid;grid-template-columns:1fr 56px 76px 110px;gap:10px;align-items:center;padding:8px 0;border-top:1px solid var(--hair)" style-hover="background:var(--wl)">
+                <span style="font-family:var(--mono);font-size:12px;color:var(--t1);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">/api/auth/refresh</span>
+                <span><span style="background:var(--rddim);color:var(--rd);font-family:var(--mono);font-size:11px;padding:1px 6px;border-radius:5px">502</span></span>
+                <span style="font-family:var(--mono);font-size:12px;text-align:right;color:var(--t2)">1,876</span>
+                <span style="display:flex;align-items:center;gap:7px"><span style="flex:1;height:4px;border-radius:999px;background:var(--wl);overflow:hidden"><span style="display:block;width:44%;height:100%;background:var(--rd);opacity:0.75"></span></span><span style="font-family:var(--mono);font-size:11px;color:var(--t3)">8.1%</span></span>
+              </div>
+              <div style="display:grid;grid-template-columns:1fr 56px 76px 110px;gap:10px;align-items:center;padding:8px 0;border-top:1px solid var(--hair)" style-hover="background:var(--wl)">
+                <span style="font-family:var(--mono);font-size:12px;color:var(--t1);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">/ <span style="color:var(--t3)">(edge miss)</span></span>
+                <span><span style="background:var(--amdim);color:var(--am);font-family:var(--mono);font-size:11px;padding:1px 6px;border-radius:5px">503</span></span>
+                <span style="font-family:var(--mono);font-size:12px;text-align:right;color:var(--t2)">912</span>
+                <span style="display:flex;align-items:center;gap:7px"><span style="flex:1;height:4px;border-radius:999px;background:var(--wl);overflow:hidden"><span style="display:block;width:19%;height:100%;background:var(--am);opacity:0.75"></span></span><span style="font-family:var(--mono);font-size:11px;color:var(--t3)">3.4%</span></span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+      </div>
+    </main>
+
+    <!-- RIGHT RAIL -->
+    <aside style="flex:0 1 380px;min-width:320px;border-left:1px solid var(--hair);display:flex;flex-direction:column;min-height:0;background:var(--sf)">
+      <div style="display:flex;align-items:center;border-bottom:1px solid var(--hair);padding:0 8px;flex:none">
+        <button onClick="{{ setChat }}" style="background:transparent;border:none;padding:13px 12px;font-family:var(--font-display);font-weight:600;font-size:13px;cursor:pointer;color:{{ chatTabColor }};border-bottom:2px solid {{ chatTabLine }};margin-bottom:-1px">Agent chat</button>
+        <button onClick="{{ setTimeline }}" style="background:transparent;border:none;padding:13px 12px;font-family:var(--font-display);font-weight:600;font-size:13px;cursor:pointer;color:{{ tlTabColor }};border-bottom:2px solid {{ tlTabLine }};margin-bottom:-1px">Timeline</button>
+        <span style="margin-left:auto;display:flex;align-items:center;gap:6px;font-size:11px;color:var(--t3);padding-right:8px"><span style="width:6px;height:6px;border-radius:50%;background:var(--gn)"></span>agent online</span>
+      </div>
+
+      <sc-if value="{{ isChat }}" hint-placeholder-val="{{ true }}">
+        <div style="display:flex;flex-direction:column;flex:1;min-height:0">
+          <div ref="{{ chatRef }}" style="flex:1;overflow-y:auto;padding:16px 14px;display:flex;flex-direction:column;gap:14px">
+            <div style="display:flex;gap:10px">
+              <div style="width:24px;height:24px;border-radius:50%;background:var(--acdim);border:1px solid var(--acbd);color:var(--ac);display:flex;align-items:center;justify-content:center;font-size:12px;flex:none">✦</div>
+              <div style="min-width:0;flex:1">
+                <div style="font-size:11px;color:var(--t3);margin-bottom:3px">Diagnosis Agent · 14:34</div>
+                <div style="background:var(--wl);border:1px solid var(--hair);border-radius:12px;padding:10px 12px;font-size:13px;line-height:1.5;color:var(--t1)">War Room assembled for SEV-2. Scope: CloudFront <span style="font-family:var(--mono);font-size:12px">E123</span> (web-edge). I generated this dashboard from the alert context and correlated the last 60 min of telemetry across CloudFront, ALB and ECS.</div>
+              </div>
+            </div>
+            <div style="display:flex;gap:10px">
+              <div style="width:24px;height:24px;border-radius:50%;background:var(--acdim);border:1px solid var(--acbd);color:var(--ac);display:flex;align-items:center;justify-content:center;font-size:12px;flex:none">✦</div>
+              <div style="min-width:0;flex:1">
+                <div style="font-size:11px;color:var(--t3);margin-bottom:3px">Diagnosis Agent · 14:37</div>
+                <div style="background:var(--wl);border:1px solid var(--hair);border-radius:12px;padding:10px 12px;font-size:13px;line-height:1.5;color:var(--t1)"><strong style="font-weight:600">Finding</strong> — <span style="font-family:var(--mono);font-size:12px">web-edge-tg</span> has 2/6 targets failing health checks since deploy <span style="font-family:var(--mono);font-size:12px">#4127</span> (14:32). Origin p99 is 4.1× baseline. Raising a hypothesis with the evidence attached.</div>
+              </div>
+            </div>
+            <div style="display:flex;gap:10px">
+              <div style="width:24px;height:24px;border-radius:50%;background:#39415E;color:#C9CFEA;display:flex;align-items:center;justify-content:center;font-family:var(--font-display);font-size:10px;font-weight:700;flex:none">MK</div>
+              <div style="min-width:0;flex:1">
+                <div style="font-size:11px;color:var(--t3);margin-bottom:3px">Maya Kessler · IC · 14:38</div>
+                <div style="background:var(--acdim);border:1px solid var(--acbd);border-radius:12px;padding:10px 12px;font-size:13px;line-height:1.5;color:var(--t1)">is this all regions or just eu-west?</div>
+              </div>
+            </div>
+            <div style="display:flex;gap:10px">
+              <div style="width:24px;height:24px;border-radius:50%;background:var(--acdim);border:1px solid var(--acbd);color:var(--ac);display:flex;align-items:center;justify-content:center;font-size:12px;flex:none">✦</div>
+              <div style="min-width:0;flex:1">
+                <div style="font-size:11px;color:var(--t3);margin-bottom:3px">Diagnosis Agent · 14:38</div>
+                <div style="background:var(--wl);border:1px solid var(--hair);border-radius:12px;padding:10px 12px;font-size:13px;line-height:1.5;color:var(--t1)">Concentrated in <strong style="font-weight:600">eu-west-1 — 12.4% 5xx vs 0.4% in us-east-1</strong>. 91% of failing requests route through DUB/LHR edges to the eu-west origin. All other regions are within normal bounds.</div>
+                <div style="margin-top:6px;display:flex;align-items:center;gap:7px;background:var(--acdim);border:1px solid var(--acbd);border-radius:8px;padding:6px 10px;font-size:12px;color:var(--ac)">✦ Added widget — Edge / origin geography</div>
+              </div>
+            </div>
+            <sc-for list="{{ extraMsgs }}" as="m" hint-placeholder-count="0">
+              <div style="display:flex;gap:10px;animation:wrIn 0.25s var(--ease-out)">
+                <div style="width:24px;height:24px;border-radius:50%;background:{{ m.avBg }};border:1px solid {{ m.avBd }};color:{{ m.avFg }};display:flex;align-items:center;justify-content:center;font-family:var(--font-display);font-size:{{ m.avSize }};font-weight:700;flex:none">{{ m.badge }}</div>
+                <div style="min-width:0;flex:1">
+                  <div style="font-size:11px;color:var(--t3);margin-bottom:3px">{{ m.meta }}</div>
+                  <div style="background:{{ m.bubBg }};border:1px solid {{ m.bubBd }};border-radius:12px;padding:10px 12px;font-size:13px;line-height:1.5;color:var(--t1)">{{ m.text }}</div>
+                </div>
+              </div>
+            </sc-for>
+            <sc-if value="{{ typing }}" hint-placeholder-val="{{ false }}">
+              <div style="display:flex;align-items:center;gap:8px;font-size:12px;color:var(--t3);animation:wrPulse 1.4s infinite"><span style="color:var(--ac)">✦</span> Diagnosis Agent is typing…</div>
+            </sc-if>
+          </div>
+          <div style="flex:none;border-top:1px solid var(--hair);padding:12px 14px;display:flex;gap:8px;align-items:center">
+            <input value="{{ draft }}" onChange="{{ onDraft }}" onKeyDown="{{ onKey }}" placeholder="Ask the agent or message the room…" style="flex:1;min-width:0;background:var(--wl);border:1px solid var(--hair);border-radius:999px;padding:9px 15px;color:var(--t1);font-family:var(--font-body);font-size:13px;outline:none;transition:border-color 120ms" style-focus="border-color:var(--ac)">
+            <button onClick="{{ send }}" title="Send" style="width:34px;height:34px;border-radius:50%;background:var(--ac2);color:#fff;border:none;cursor:pointer;display:flex;align-items:center;justify-content:center;flex:none;transition:background 120ms" style-hover="background:#6472E0">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5"></path><path d="M5 12l7-7 7 7"></path></svg>
+            </button>
+          </div>
+        </div>
+      </sc-if>
+
+      <sc-if value="{{ isTimeline }}" hint-placeholder-val="{{ false }}">
+        <div style="flex:1;overflow-y:auto;padding:16px 14px;display:flex;flex-direction:column">
+          <div style="display:flex;gap:10px;padding:9px 0">
+            <div style="width:22px;height:22px;border-radius:50%;background:var(--wl);border:1px solid var(--hair);color:var(--t3);display:flex;align-items:center;justify-content:center;font-size:11px;flex:none">↗</div>
+            <div style="min-width:0"><div style="font-size:13px;color:var(--t2);line-height:1.45">Deploy <span style="font-family:var(--mono);font-size:12px">web-edge #4127</span> shipped task def <span style="font-family:var(--mono);font-size:12px">:47</span></div><div style="font-size:11px;color:var(--t3);font-family:var(--mono)">14:32:05</div></div>
+          </div>
+          <div style="display:flex;gap:10px;padding:9px 0;border-top:1px solid var(--hair)">
+            <div style="width:22px;height:22px;border-radius:50%;background:var(--rddim);color:var(--rd);display:flex;align-items:center;justify-content:center;flex:none"><svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor"><path d="M13 2 6 13h5l-1 9 8-12h-5l1-8z"></path></svg></div>
+            <div style="min-width:0"><div style="font-size:13px;color:var(--t1);line-height:1.45"><strong style="font-weight:600">Datadog alert fired</strong> — 5xx &gt; 5% on <span style="font-family:var(--mono);font-size:12px">E123</span></div><div style="font-size:11px;color:var(--t3);font-family:var(--mono)">14:34:12</div></div>
+          </div>
+          <div style="display:flex;gap:10px;padding:9px 0;border-top:1px solid var(--hair)">
+            <div style="width:22px;height:22px;border-radius:50%;background:var(--acdim);border:1px solid var(--acbd);color:var(--ac);display:flex;align-items:center;justify-content:center;font-size:11px;flex:none">✦</div>
+            <div style="min-width:0"><div style="font-size:13px;color:var(--t2);line-height:1.45">War Room assembled · incident dashboard generated</div><div style="font-size:11px;color:var(--t3);font-family:var(--mono)">14:34:15</div></div>
+          </div>
+          <div style="display:flex;gap:10px;padding:9px 0;border-top:1px solid var(--hair)">
+            <div style="width:22px;height:22px;border-radius:50%;background:#39415E;color:#C9CFEA;display:flex;align-items:center;justify-content:center;font-family:var(--font-display);font-size:9px;font-weight:700;flex:none">MK</div>
+            <div style="min-width:0"><div style="font-size:13px;color:var(--t2);line-height:1.45">Maya Kessler joined as <strong style="font-weight:600;color:var(--t1)">Incident Commander</strong></div><div style="font-size:11px;color:var(--t3);font-family:var(--mono)">14:34:40</div></div>
+          </div>
+          <div style="display:flex;gap:10px;padding:9px 0;border-top:1px solid var(--hair)">
+            <div style="width:22px;height:22px;border-radius:50%;background:var(--acdim);border:1px solid var(--acbd);color:var(--ac);display:flex;align-items:center;justify-content:center;font-size:11px;flex:none">✦</div>
+            <div style="min-width:0"><div style="font-size:13px;color:var(--t2);line-height:1.45">Correlated 5xx spike with deploy <span style="font-family:var(--mono);font-size:12px">#4127</span> (r = 0.94)</div><div style="font-size:11px;color:var(--t3);font-family:var(--mono)">14:35:02</div></div>
+          </div>
+          <div style="display:flex;gap:10px;padding:9px 0;border-top:1px solid var(--hair)">
+            <div style="width:22px;height:22px;border-radius:50%;background:#4A3B5E;color:#DCC9EA;display:flex;align-items:center;justify-content:center;font-family:var(--font-display);font-size:9px;font-weight:700;flex:none">JT</div>
+            <div style="min-width:0"><div style="font-size:13px;color:var(--t2);line-height:1.45">Jonah Tran joined as <strong style="font-weight:600;color:var(--t1)">Comms</strong> · status page updated</div><div style="font-size:11px;color:var(--t3);font-family:var(--mono)">14:36:18</div></div>
+          </div>
+          <div style="display:flex;gap:10px;padding:9px 0;border-top:1px solid var(--hair)">
+            <div style="width:22px;height:22px;border-radius:50%;background:var(--acdim);border:1px solid var(--acbd);color:var(--ac);display:flex;align-items:center;justify-content:center;font-size:11px;flex:none">✦</div>
+            <div style="min-width:0"><div style="font-size:13px;color:var(--t2);line-height:1.45">Finding: <span style="font-family:var(--mono);font-size:12px">web-edge-tg</span> 2/6 targets unhealthy</div><div style="font-size:11px;color:var(--t3);font-family:var(--mono)">14:37:44</div></div>
+          </div>
+          <div style="display:flex;gap:10px;padding:9px 0;border-top:1px solid var(--hair)">
+            <div style="width:22px;height:22px;border-radius:50%;background:var(--acdim);border:1px solid var(--acbd);color:var(--ac);display:flex;align-items:center;justify-content:center;font-size:11px;flex:none">✦</div>
+            <div style="min-width:0"><div style="font-size:13px;color:var(--t1);line-height:1.45"><strong style="font-weight:600">Hypothesis raised</strong> · 78% confidence · 4 evidence links</div><div style="font-size:11px;color:var(--t3);font-family:var(--mono)">14:38:30</div></div>
+          </div>
+          <div style="display:flex;gap:10px;padding:9px 0;border-top:1px solid var(--hair)">
+            <div style="width:22px;height:22px;border-radius:50%;background:var(--acdim);border:1px solid var(--acbd);color:var(--ac);display:flex;align-items:center;justify-content:center;font-size:11px;flex:none">✦</div>
+            <div style="min-width:0"><div style="font-size:13px;color:var(--t1);line-height:1.45"><strong style="font-weight:600">Remediation proposed</strong> — rollback to <span style="font-family:var(--mono);font-size:12px">web-edge:46</span> · awaiting approval</div><div style="font-size:11px;color:var(--t3);font-family:var(--mono)">14:39:56</div></div>
+          </div>
+          <div style="display:flex;gap:10px;padding:9px 0;border-top:1px solid var(--hair)">
+            <div style="width:22px;height:22px;border-radius:50%;background:#2F4A44;color:#BFE6DA;display:flex;align-items:center;justify-content:center;font-family:var(--font-display);font-size:9px;font-weight:700;flex:none">RS</div>
+            <div style="min-width:0"><div style="font-size:13px;color:var(--t2);line-height:1.45">Ria Silva joined as <strong style="font-weight:600;color:var(--t1)">Ops</strong></div><div style="font-size:11px;color:var(--t3);font-family:var(--mono)">14:40:21</div></div>
+          </div>
+        </div>
+      </sc-if>
+    </aside>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props="{
+  &quot;theme&quot;: { &quot;editor&quot;: &quot;enum&quot;, &quot;options&quot;: [&quot;dark&quot;, &quot;light&quot;], &quot;default&quot;: &quot;dark&quot;, &quot;tsType&quot;: &quot;string&quot;, &quot;section&quot;: &quot;Appearance&quot; },
+  &quot;costPerMin&quot;: { &quot;editor&quot;: &quot;int&quot;, &quot;default&quot;: 318, &quot;min&quot;: 50, &quot;max&quot;: 2000, &quot;step&quot;: 10, &quot;unit&quot;: &quot;$/min&quot;, &quot;tsType&quot;: &quot;number&quot;, &quot;section&quot;: &quot;Incident&quot; },
+  &quot;incidentStatus&quot;: { &quot;editor&quot;: &quot;enum&quot;, &quot;options&quot;: [&quot;Investigating&quot;, &quot;Identified&quot;, &quot;Monitoring&quot;], &quot;default&quot;: &quot;Investigating&quot;, &quot;tsType&quot;: &quot;string&quot;, &quot;section&quot;: &quot;Incident&quot; }
+}">
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    const s = [];
+    const ramp = [0.9, 2.1, 3.8, 5.3, 6.2];
+    for (let i = 0; i < 90; i++) {
+      if (i < 71) s.push(0.2 + Math.random() * 0.25);
+      else if (i < 76) s.push(ramp[i - 71]);
+      else s.push(6 + Math.sin(i * 0.7) * 0.7 + Math.random() * 0.6);
+    }
+    this.state = { sec: 425, reqs: 812, series: s, deployIdx: 71, tab: 'chat', draft: '', extraMsgs: [], typing: false, action: 'pending' };
+    this._rootRef = React.createRef();
+    this._canvasRef = React.createRef();
+    this._chatRef = React.createRef();
+    this._replyIdx = 0;
+  }
+
+  componentDidMount() {
+    this._int = setInterval(() => {
+      this.setState(st => {
+        const ns = { sec: st.sec + 1, reqs: 788 + Math.random() * 55 };
+        if (st.sec % 5 === 0) {
+          const sr = st.series.slice(1);
+          sr.push(6.1 + Math.sin(st.sec / 9) * 0.7 + Math.random() * 0.7);
+          ns.series = sr;
+          ns.deployIdx = Math.max(3, st.deployIdx - 1);
+        }
+        return ns;
+      });
+    }, 1000);
+    this._onResize = () => { this._dots = null; };
+    window.addEventListener('resize', this._onResize);
+    this.applyTheme();
+    const loop = (t) => { this.drawMap(t); this._raf = requestAnimationFrame(loop); };
+    this._raf = requestAnimationFrame(loop);
+  }
+
+  componentWillUnmount() {
+    clearInterval(this._int);
+    cancelAnimationFrame(this._raf);
+    window.removeEventListener('resize', this._onResize);
+  }
+
+  componentDidUpdate(pp, ps) {
+    if (pp && pp.theme !== this.props.theme) { this.applyTheme(); }
+    if (ps && (ps.extraMsgs.length !== this.state.extraMsgs.length || ps.typing !== this.state.typing)) {
+      const el = this._chatRef.current;
+      if (el) el.scrollTop = el.scrollHeight;
+    }
+  }
+
+  applyTheme() {
+    const light = (this.props.theme ?? 'dark') === 'light';
+    const D = { '--bg': '#0C111F', '--sf': '#131A2C', '--wl': '#0F1526', '--hair': 'rgba(255,255,255,0.07)', '--bd': 'rgba(255,255,255,0.14)', '--t1': '#EDEFF7', '--t2': '#A6ACC4', '--t3': '#767C96', '--ac': '#8B97F5', '--ac2': '#5060D8', '--acdim': 'rgba(139,151,245,0.12)', '--acbd': 'rgba(139,151,245,0.32)', '--rd': '#FF6157', '--rddim': 'rgba(255,97,87,0.12)', '--am': '#F5B14C', '--amdim': 'rgba(245,177,76,0.12)', '--gn': '#3DCB82', '--gndim': 'rgba(61,203,130,0.12)' };
+    const L = { '--bg': '#F5F6FA', '--sf': '#FFFFFF', '--wl': '#F9FAFA', '--hair': 'rgba(0,0,0,0.08)', '--bd': '#D5D6DD', '--t1': '#22232A', '--t2': '#505362', '--t3': '#6A6D82', '--ac': '#2D40CA', '--ac2': '#2D40CA', '--acdim': 'rgba(45,64,202,0.07)', '--acbd': 'rgba(45,64,202,0.28)', '--rd': '#DD0C00', '--rddim': 'rgba(221,12,0,0.08)', '--am': '#B45309', '--amdim': 'rgba(245,158,11,0.14)', '--gn': '#15803D', '--gndim': 'rgba(22,163,74,0.10)' };
+    const m = light ? L : D;
+    const root = this._rootRef.current;
+    if (root) Object.entries(m).forEach(([k, v]) => root.style.setProperty(k, v));
+    document.body.style.background = m['--bg'];
+    this._light = light;
+    this.forceUpdate();
+  }
+
+  static POLYS = [
+    [[-168,66],[-152,70],[-130,70],[-118,68],[-100,72],[-85,70],[-75,62],[-58,52],[-64,46],[-70,42],[-76,35],[-81,31],[-81,25],[-90,20],[-97,16],[-105,20],[-111,24],[-117,33],[-124,40],[-127,49],[-132,57],[-152,60]],
+    [[-92,15],[-83,9],[-78,7],[-84,13],[-90,17]],
+    [[-52,60],[-40,60],[-20,70],[-25,78],[-55,76],[-53,68]],
+    [[-79,9],[-62,10],[-52,4],[-35,-6],[-39,-15],[-48,-26],[-57,-35],[-65,-42],[-71,-52],[-68,-38],[-73,-18],[-81,-4]],
+    [[-9,37],[-1,36],[3,41],[10,38],[16,38],[22,37],[27,41],[30,46],[40,44],[48,47],[45,56],[30,60],[28,70],[15,69],[10,63],[5,58],[0,50],[-5,48],[-9,43]],
+    [[-5,50],[1,52],[-2,56],[-6,58],[-8,54]],
+    [[-17,15],[-15,22],[-6,32],[0,36],[10,34],[20,32],[32,31],[35,27],[43,11],[51,12],[44,-1],[40,-11],[35,-20],[30,-30],[20,-35],[15,-30],[12,-18],[9,-2],[-8,4],[-16,10]],
+    [[30,60],[45,56],[48,47],[52,45],[60,42],[58,36],[66,38],[72,36],[68,25],[72,20],[78,8],[80,15],[88,22],[92,25],[98,16],[100,8],[104,10],[108,16],[110,20],[117,23],[122,30],[120,38],[127,42],[135,44],[142,53],[152,60],[162,62],[170,66],[178,68],[178,71],[110,76],[75,72],[55,68],[40,66],[32,64]],
+    [[130,32],[136,35],[141,40],[143,44],[140,42],[134,34]],
+    [[96,4],[103,1],[110,-2],[118,-3],[128,-3],[138,-5],[140,-8],[128,-8],[114,-8],[104,-4],[97,0]],
+    [[114,-22],[122,-14],[131,-11],[137,-12],[142,-11],[147,-19],[153,-27],[151,-34],[145,-38],[138,-36],[130,-32],[124,-33],[115,-34],[113,-27]]
+  ];
+
+  static POPS = [
+    { lon: -6, lat: 53, lvl: 'rd', label: 'eu-west-1 · 12.4% 5xx', pulse: true, dx: 10, dy: -10 },
+    { lon: 8.7, lat: 50, lvl: 'am', label: '', pulse: false },
+    { lon: -77, lat: 39, lvl: 'gn', label: 'us-east-1 · 0.4%', pulse: false, dx: -8, dy: 16, right: true },
+    { lon: -120, lat: 45, lvl: 'gn', label: '', pulse: false },
+    { lon: -46, lat: -23, lvl: 'gn', label: '', pulse: false },
+    { lon: 104, lat: 1, lvl: 'gn', label: '', pulse: false },
+    { lon: 139, lat: 35, lvl: 'gn', label: '', pulse: false }
+  ];
+
+  inPoly(lon, lat, poly) {
+    let inside = false;
+    for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+      const xi = poly[i][0], yi = poly[i][1], xj = poly[j][0], yj = poly[j][1];
+      if (((yi > lat) !== (yj > lat)) && (lon < (xj - xi) * (lat - yi) / (yj - yi) + xi)) inside = !inside;
+    }
+    return inside;
+  }
+
+  drawMap(t) {
+    const c = this._canvasRef.current || document.getElementById('wr-geo-canvas');
+    if (!c || !c.parentElement) return;
+    const r = c.parentElement.getBoundingClientRect();
+    if (r.width < 10 || r.height < 10) return;
+    const dpr = window.devicePixelRatio || 1;
+    const W = Math.round(r.width), H = Math.round(r.height);
+    if (c.width !== W * dpr || c.height !== H * dpr) { c.width = W * dpr; c.height = H * dpr; this._dots = null; }
+    const ctx = c.getContext('2d');
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, W, H);
+    const px = lon => (lon + 180) / 360 * W;
+    const py = lat => (76 - lat) / 136 * H;
+    if (!this._dots) {
+      this._dots = [];
+      const step = Math.max(7, W / 68);
+      for (let x = step / 2; x < W; x += step) {
+        for (let y = step / 2; y < H; y += step) {
+          const lon = x / W * 360 - 180, lat = 76 - y / H * 136;
+          if (Component.POLYS.some(p => this.inPoly(lon, lat, p))) this._dots.push([x, y]);
+        }
+      }
+    }
+    const C = this._light
+      ? { dot: 'rgba(34,38,70,0.14)', label: '#505362', rd: '#DD0C00', am: '#B45309', gn: '#15803D', pr: '221,12,0' }
+      : { dot: 'rgba(160,170,205,0.20)', label: '#A6ACC4', rd: '#FF6157', am: '#F5B14C', gn: '#3DCB82', pr: '255,97,87' };
+    ctx.fillStyle = C.dot;
+    for (const [x, y] of this._dots) { ctx.beginPath(); ctx.arc(x, y, 1.4, 0, 7); ctx.fill(); }
+    const sec = (t || 0) / 1000;
+    for (const p of Component.POPS) {
+      const x = px(p.lon), y = py(p.lat), col = C[p.lvl];
+      if (p.pulse) {
+        const ph = (sec % 1.8) / 1.8;
+        ctx.beginPath(); ctx.arc(x, y, 5 + ph * 16, 0, 7);
+        ctx.strokeStyle = 'rgba(' + C.pr + ',' + (0.5 * (1 - ph)).toFixed(2) + ')';
+        ctx.lineWidth = 1.5; ctx.stroke();
+        ctx.beginPath(); ctx.arc(x, y, 8, 0, 7); ctx.fillStyle = 'rgba(' + C.pr + ',0.18)'; ctx.fill();
+      }
+      ctx.beginPath(); ctx.arc(x, y, p.pulse ? 4.5 : 3.5, 0, 7);
+      ctx.fillStyle = col; ctx.fill();
+      if (p.label) {
+        ctx.font = '600 11px "Ploni Esh", sans-serif';
+        ctx.fillStyle = col;
+        ctx.textAlign = p.right ? 'right' : 'left';
+        ctx.fillText(p.label, x + (p.dx || 10), y + (p.dy || -10));
+      }
+    }
+  }
+
+  clock(extra) {
+    const total = 14 * 3600 + 34 * 60 + 12 + this.state.sec - 425 + (extra || 0);
+    const h = Math.floor(total / 3600), m = Math.floor((total % 3600) / 60);
+    return String(h).padStart(2, '0') + ':' + String(m).padStart(2, '0');
+  }
+
+  agentMsg(text) {
+    return { badge: '✦', avBg: 'var(--acdim)', avBd: 'var(--acbd)', avFg: 'var(--ac)', avSize: '12px', meta: 'Diagnosis Agent · ' + this.clock(), bubBg: 'var(--wl)', bubBd: 'var(--hair)', text };
+  }
+
+  send = () => {
+    const text = this.state.draft.trim();
+    if (!text) return;
+    const human = { badge: 'MK', avBg: '#39415E', avBd: 'transparent', avFg: '#C9CFEA', avSize: '10px', meta: 'Maya Kessler · IC · ' + this.clock(), bubBg: 'var(--acdim)', bubBd: 'var(--acbd)', text };
+    this.setState(st => ({ draft: '', extraMsgs: [...st.extraMsgs, human], typing: true }));
+    const replies = [
+      'On it — pulling per-PoP error breakdown for the last 15 minutes.',
+      'Checked: no correlated WAF or rate-limit changes in the window. Deploy #4127 remains the only candidate cause.',
+      'Reminder — the proposed rollback is still awaiting approval. Estimated recovery is ≈ 4 min once approved.'
+    ];
+    const reply = replies[this._replyIdx++ % replies.length];
+    setTimeout(() => {
+      this.setState(st => ({ typing: false, extraMsgs: [...st.extraMsgs, this.agentMsg(reply)] }));
+    }, 1400);
+  };
+
+  renderVals() {
+    const st = this.state;
+    const cpm = this.props.costPerMin ?? 318;
+    const h = Math.floor(st.sec / 3600), mm = Math.floor((st.sec % 3600) / 60), ss = st.sec % 60;
+    const timer = String(h).padStart(2, '0') + ':' + String(mm).padStart(2, '0') + ':' + String(ss).padStart(2, '0');
+    const n = st.series.length;
+    const pts = st.series.map((v, i) => [(i / (n - 1)) * 100, Math.max(2, 100 - (v / 16) * 100)]);
+    const errLine = 'M' + pts.map(p => p[0].toFixed(2) + ',' + p[1].toFixed(2)).join(' L');
+    const status = this.props.incidentStatus ?? 'Investigating';
+    const statusDot = status === 'Investigating' ? 'var(--am)' : (status === 'Identified' ? 'var(--ac)' : 'var(--gn)');
+    const action = st.action;
+    const ap = action === 'pending'
+      ? { l: 'Awaiting approval', bg: 'var(--amdim)', fg: 'var(--am)' }
+      : action === 'approved'
+        ? { l: 'Approved · executing', bg: 'var(--gndim)', fg: 'var(--gn)' }
+        : { l: 'Denied', bg: 'var(--rddim)', fg: 'var(--rd)' };
+    const isChat = st.tab === 'chat';
+    return {
+      rootRef: this._rootRef, canvasRef: this._canvasRef, chatRef: this._chatRef,
+      timer,
+      costStr: '$' + Math.round(cpm * st.sec / 60).toLocaleString(),
+      cpmStr: '$' + cpm,
+      reqsStr: Math.round(st.reqs),
+      kpiRate: st.series[n - 1].toFixed(1) + '%',
+      errLine, errArea: errLine + ' L100,100 L0,100 Z',
+      deployPct: (st.deployIdx / (n - 1) * 100).toFixed(2),
+      lastTop: pts[n - 1][1].toFixed(2),
+      statusLabel: status, statusDot,
+      apLabel: ap.l, apBg: ap.bg, apFg: ap.fg,
+      isChat, isTimeline: !isChat,
+      setChat: () => this.setState({ tab: 'chat' }),
+      setTimeline: () => this.setState({ tab: 'timeline' }),
+      chatTabColor: isChat ? 'var(--t1)' : 'var(--t3)',
+      chatTabLine: isChat ? 'var(--ac)' : 'transparent',
+      tlTabColor: !isChat ? 'var(--t1)' : 'var(--t3)',
+      tlTabLine: !isChat ? 'var(--ac)' : 'transparent',
+      extraMsgs: st.extraMsgs, typing: st.typing,
+      draft: st.draft,
+      onDraft: e => this.setState({ draft: e.target.value }),
+      onKey: e => { if (e.key === 'Enter') this.send(); },
+      send: this.send,
+      actionPending: action === 'pending',
+      actionDecided: action !== 'pending',
+      actionNote: action === 'approved'
+        ? '✓ Approved by Maya Kessler (IC) · ' + this.clock() + ' — executing: draining unhealthy eu-west targets, rolling to web-edge:46. ETA ≈ 4 min.'
+        : 'Denied by Maya Kessler (IC) · ' + this.clock() + ' — the agent will propose alternatives in chat.',
+      approve: () => {
+        this.setState(st2 => ({ action: 'approved', extraMsgs: [...st2.extraMsgs, this.agentMsg('Rollback approved by Maya Kessler. Executing the dry-run-verified plan — draining eu-west targets first, max 1 unavailable. ETA ≈ 4 min. I will report each step here.')] }));
+      },
+      deny: () => {
+        this.setState(st2 => ({ action: 'denied', extraMsgs: [...st2.extraMsgs, this.agentMsg('Understood — rollback denied. Alternatives: (1) shift eu-west traffic to the us-east origin, (2) scale out healthy targets in web-edge-tg. Want me to draft either as a new proposal?')] }));
+      }
+    };
+  }
+}
+</script>
+</body>
+</html>

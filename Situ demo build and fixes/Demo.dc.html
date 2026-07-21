@@ -1,0 +1,553 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+  <link rel="stylesheet" href="_ds/esh-os-kitty-design-system-4cbf67aa-b821-4e61-89b8-70c3d7df0c75/colors_and_type.css">
+  <link rel="stylesheet" href="_ds/esh-os-kitty-design-system-4cbf67aa-b821-4e61-89b8-70c3d7df0c75/ui_kits/esh-os/kit.css">
+  <script src="_ds/esh-os-kitty-design-system-4cbf67aa-b821-4e61-89b8-70c3d7df0c75/_ds_bundle.js"></script>
+  <style>
+    html, body { margin: 0; height: 100%; overflow: hidden; background: #F5F6FA; }
+    * { box-sizing: border-box; }
+    a { color: #2D40CA; text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    @keyframes dPulse { 0%,100% { opacity: 1; } 50% { opacity: 0.3; } }
+    @keyframes dIn { from { opacity: 0; transform: translateY(8px) scale(0.99); } to { opacity: 1; transform: none; } }
+    @keyframes dBlink { 0%,49% { opacity: 1; } 50%,100% { opacity: 0; } }
+    @keyframes dGlow { 0% { box-shadow: 0 0 0 0 rgba(139,151,245,0.55); } 100% { box-shadow: 0 0 0 5px rgba(139,151,245,0); } }
+    ::-webkit-scrollbar { width: 10px; height: 10px; }
+    ::-webkit-scrollbar-thumb { background: rgba(140,150,190,0.22); border-radius: 8px; border: 3px solid transparent; background-clip: content-box; }
+    ::-webkit-scrollbar-track { background: transparent; }
+  </style>
+</helmet>
+<div ref="{{ rootRef }}" data-screen-label="Demo" style="--bg:#F5F6FA;--sf:#FFFFFF;--wl:#F9FAFA;--hair:rgba(0,0,0,0.08);--bd:#D5D6DD;--t1:#22232A;--t2:#505362;--t3:#6A6D82;--ac:#2D40CA;--ac2:#2D40CA;--acdim:rgba(45,64,202,0.07);--acbd:rgba(45,64,202,0.28);--rd:#DD0C00;--rddim:rgba(221,12,0,0.08);--am:#B45309;--amdim:rgba(245,158,11,0.14);--gn:#15803D;--gndim:rgba(22,163,74,0.10);--vi:#8F39EA;--mono:ui-monospace,'SF Mono',Menlo,monospace;height:100vh;display:flex;flex-direction:column;background:var(--bg);color:var(--t1);font-family:var(--font-body);font-size:14px;overflow:hidden">
+
+  <!-- ================= LAUNCHER ================= -->
+  <sc-if value="{{ isLauncher }}" hint-placeholder-val="{{ true }}">
+    <div style="flex:1;overflow-y:auto;display:flex;flex-direction:column">
+      <header style="display:flex;align-items:center;gap:14px;padding:12px 22px;border-bottom:1px solid var(--hair);flex:none">
+        <div style="font-family:var(--font-display);font-weight:800;font-size:18px;letter-spacing:-0.01em">Situ<span style="color:var(--ac)">.</span></div>
+        <span style="font-size:12px;color:var(--t3);font-family:var(--font-display);font-weight:600;letter-spacing:0.04em">GUIDED DEMO</span>
+        <div style="margin-left:auto;display:flex;align-items:center;gap:16px;flex-wrap:wrap">
+          <a href="Status Page.dc.html" style="font-size:13px;color:var(--t2);font-family:var(--font-display);font-weight:600" style-hover="color:var(--ac)">Status page</a>
+          <a href="Postmortem.dc.html" style="font-size:13px;color:var(--t2);font-family:var(--font-display);font-weight:600" style-hover="color:var(--ac)">Postmortem</a>
+          <a href="Integrations.dc.html" style="font-size:13px;color:var(--t2);font-family:var(--font-display);font-weight:600" style-hover="color:var(--ac)">Integrations</a>
+          <a href="War Room.dc.html" style="font-size:13px;color:var(--ac);font-family:var(--font-display);font-weight:600" style-hover="color:var(--t1)">Open the live War Room →</a>
+        </div>
+      </header>
+      <div style="flex:1;display:flex;align-items:center;justify-content:center;padding:40px 24px">
+        <div style="max-width:1000px;width:100%">
+          <div style="font-family:var(--font-display);font-size:11px;font-weight:700;letter-spacing:0.12em;color:var(--ac);text-transform:uppercase">Situ · Incident War Room</div>
+          <h1 style="font-family:var(--font-display);font-weight:700;font-size:38px;line-height:1.1;letter-spacing:-0.015em;margin:10px 0 0;color:var(--t1);max-width:720px;text-wrap:pretty">Pick an event to run the room live</h1>
+          <p style="color:var(--t2);font-size:15px;line-height:1.6;margin:12px 0 0;max-width:640px;text-wrap:pretty">You'll drive the investigation by chat. As you talk, the Diagnosis Agent works the incident and <strong style="color:var(--t1);font-weight:600">materializes the dashboard from what it finds</strong> — the exec status page updates as you go, and a postmortem is drafted at the end. Same engine, any domain.</p>
+          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:16px;margin-top:30px">
+            <sc-for list="{{ launchCards }}" as="c" hint-placeholder-count="3">
+              <div onClick="{{ c.start }}" style="background:var(--sf);border:1px solid {{ c.bd }};border-radius:18px;padding:20px;cursor:{{ c.cursor }};display:flex;flex-direction:column;gap:13px;opacity:{{ c.opacity }};transition:border-color 150ms,transform 150ms" style-hover="border-color:var(--acbd);transform:translateY(-2px)">
+                <div style="display:flex;align-items:center;gap:10px">
+                  <div style="width:40px;height:40px;border-radius:11px;background:{{ c.iconBg }};color:{{ c.iconFg }};display:flex;align-items:center;justify-content:center;flex:none">{{ c.icon }}</div>
+                  <div style="display:flex;flex-direction:column;gap:3px"><span style="background:{{ c.sevBg }};color:{{ c.sevFg }};font-family:var(--font-display);font-weight:700;font-size:11px;padding:1px 8px;border-radius:5px;align-self:flex-start">{{ c.sev }}</span></div>
+                  <span style="margin-left:auto;font-size:11px;color:var(--t3);font-family:var(--font-display);font-weight:600">{{ c.tag }}</span>
+                </div>
+                <div><div style="font-family:var(--font-display);font-weight:600;font-size:17px;line-height:1.25">{{ c.title }}</div><div style="font-size:13px;color:var(--t2);line-height:1.5;margin-top:5px;text-wrap:pretty">{{ c.desc }}</div></div>
+                <div style="display:flex;flex-wrap:wrap;gap:6px">
+                  <sc-for list="{{ c.chips }}" as="ch" hint-placeholder-count="3"><span style="font-size:11px;color:var(--t3);border:1px solid var(--hair);padding:2px 9px;border-radius:999px">{{ ch }}</span></sc-for>
+                </div>
+                <div style="margin-top:4px;font-family:var(--font-display);font-weight:600;font-size:13px;color:{{ c.ctaColor }}">{{ c.cta }}</div>
+              </div>
+            </sc-for>
+          </div>
+        </div>
+      </div>
+    </div>
+  </sc-if>
+
+  <!-- ================= ROOM ================= -->
+  <sc-if value="{{ isRoom }}" hint-placeholder-val="{{ false }}">
+    <div style="height:100%;display:flex;flex-direction:column;min-height:0">
+      <!-- top bar -->
+      <header style="display:flex;flex-wrap:wrap;align-items:center;gap:9px 15px;padding:9px 18px;border-bottom:1px solid var(--hair);flex:none">
+        <div style="display:flex;align-items:center;gap:10px;min-width:0">
+          <div style="font-family:var(--font-display);font-weight:800;font-size:17px;letter-spacing:-0.01em">Situ<span style="color:var(--ac)">.</span></div>
+          <div style="display:flex;align-items:center;gap:5px"><span style="width:6px;height:6px;border-radius:50%;background:var(--rd);animation:dPulse 1.5s infinite"></span><span style="font-family:var(--font-display);font-size:10px;font-weight:700;letter-spacing:0.1em;color:var(--t3)">LIVE</span></div>
+          <div style="width:1px;height:20px;background:var(--hair)"></div>
+          <span style="background:{{ sc.sevBg }};color:{{ sc.sevFg }};border:1px solid var(--hair);padding:2px 8px;border-radius:6px;font-family:var(--font-display);font-weight:700;font-size:12px;white-space:nowrap">{{ sc.sev }}</span>
+          <div style="font-family:var(--font-display);font-weight:600;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0">{{ sc.title }}</div>
+          <span style="display:inline-flex;align-items:center;gap:6px;border:1px solid var(--hair);padding:3px 10px;border-radius:999px;font-size:12px;color:var(--t2);white-space:nowrap"><span style="width:7px;height:7px;border-radius:50%;background:{{ phaseDot }}"></span>{{ phase }}</span>
+        </div>
+        <div style="display:flex;align-items:center;gap:14px;margin-left:auto;flex-wrap:wrap">
+          <div style="text-align:right"><div style="font-family:var(--font-display);font-size:9px;font-weight:700;letter-spacing:0.09em;color:var(--t3)">ELAPSED</div><div style="font-family:var(--mono);font-size:14px;font-weight:600;font-variant-numeric:tabular-nums">{{ timer }}</div></div>
+          <div style="width:1px;height:22px;background:var(--hair)"></div>
+          <div style="text-align:right" title="Auto-estimated business impact"><div style="font-family:var(--font-display);font-size:9px;font-weight:700;letter-spacing:0.09em;color:var(--t3)">EST. IMPACT <span style="color:var(--ac)">✦</span></div><div style="font-family:var(--mono);font-size:14px;font-weight:600;font-variant-numeric:tabular-nums;color:var(--am)">{{ costStr }}</div></div>
+          <div style="width:1px;height:22px;background:var(--hair)"></div>
+          <a href="Status Page.dc.html" style="display:inline-flex;align-items:center;gap:6px;color:var(--t2);padding:5px 10px;border-radius:999px;font-family:var(--font-display);font-weight:600;font-size:12px;text-decoration:none;transition:color 120ms" style-hover="color:var(--ac)"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"></circle><path d="M12 8v4l3 2"></path></svg>Status page</a>
+          <a href="Postmortem.dc.html" style="display:inline-flex;align-items:center;gap:6px;color:var(--t2);padding:5px 10px;border-radius:999px;font-family:var(--font-display);font-weight:600;font-size:12px;text-decoration:none;transition:color 120ms" style-hover="color:var(--ac)"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"></path><path d="M14 3v5h5"></path><path d="M9 13h6"></path><path d="M9 17h4"></path></svg>Postmortem</a>
+          <a href="Integrations.dc.html" style="display:inline-flex;align-items:center;gap:6px;color:var(--t2);padding:5px 10px;border-radius:999px;font-family:var(--font-display);font-weight:600;font-size:12px;text-decoration:none;transition:color 120ms" style-hover="color:var(--ac)"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9V4a1 1 0 0 1 1-1h1a1 1 0 0 1 1 1v5"></path><path d="M15 9V4a1 1 0 0 1 1-1h1a1 1 0 0 1 1 1v5"></path><path d="M4 9h16v3a6 6 0 0 1-6 6h-4a6 6 0 0 1-6-6z"></path><path d="M12 18v3"></path></svg>Integrations</a>
+          <div style="width:1px;height:22px;background:var(--hair)"></div>
+          <button onClick="{{ restart }}" style="background:transparent;border:1px solid var(--bd);color:var(--t2);padding:6px 13px;border-radius:999px;font-family:var(--font-display);font-weight:600;font-size:12px;cursor:pointer" style-hover="border-color:var(--ac);color:var(--ac)">Restart</button>
+          <button onClick="{{ exit }}" style="background:transparent;border:1px solid var(--bd);color:var(--t2);padding:6px 13px;border-radius:999px;font-family:var(--font-display);font-weight:600;font-size:12px;cursor:pointer" style-hover="border-color:var(--ac);color:var(--ac)">Exit demo</button>
+        </div>
+      </header>
+
+      <div style="display:flex;flex:1;min-height:0">
+        <!-- LEFT: conversation -->
+        <section style="flex:2 1 440px;min-width:360px;max-width:600px;border-right:1px solid var(--hair);display:flex;flex-direction:column;min-height:0;background:var(--sf)">
+          <div style="flex:none;padding:11px 14px;border-bottom:1px solid var(--hair);display:flex;align-items:center;gap:7px;flex-wrap:wrap">
+            <span style="font-family:var(--font-display);font-size:10px;font-weight:700;letter-spacing:0.09em;color:var(--t3);margin-right:2px">ROOM</span>
+            <sc-for list="{{ participants }}" as="p" hint-placeholder-count="2">
+              <span style="display:inline-flex;align-items:center;gap:6px;padding:3px 10px 3px 3px;border:1px solid {{ p.bd }};border-radius:999px;animation:dIn 0.25s var(--ease-out)"><span style="width:19px;height:19px;border-radius:50%;background:{{ p.bg }};color:{{ p.fg }};display:flex;align-items:center;justify-content:center;font-family:{{ p.font }};font-size:{{ p.size }};font-weight:700">{{ p.badge }}</span><span style="font-size:11px;color:var(--t2);font-weight:600">{{ p.role }}</span></span>
+            </sc-for>
+          </div>
+
+          <div ref="{{ chatRef }}" style="flex:1;overflow-y:auto;padding:16px 14px;display:flex;flex-direction:column;gap:14px;min-height:0">
+            <sc-for list="{{ msgs }}" as="m" hint-placeholder-count="1">
+              <sc-if value="{{ m.isSystem }}" hint-placeholder-val="{{ false }}">
+                <div style="display:flex;align-items:center;gap:8px;justify-content:center;text-align:center;animation:dIn 0.25s var(--ease-out)"><span style="font-size:11px;color:var(--t3);background:var(--wl);border:1px solid var(--hair);padding:5px 12px;border-radius:999px;line-height:1.4">{{ m.text }}</span></div>
+              </sc-if>
+              <sc-if value="{{ m.isAgent }}" hint-placeholder-val="{{ false }}">
+                <div style="display:flex;gap:10px;animation:dIn 0.25s var(--ease-out)">
+                  <div style="width:26px;height:26px;border-radius:50%;background:var(--acdim);border:1px solid var(--acbd);color:var(--ac);display:flex;align-items:center;justify-content:center;font-size:13px;flex:none">✦</div>
+                  <div style="min-width:0;flex:1"><div style="font-size:11px;color:var(--t3);margin-bottom:4px">{{ m.name }} · {{ m.time }}</div><div style="background:var(--wl);border:1px solid {{ m.bd }};border-radius:12px;padding:10px 13px;font-size:13px;line-height:1.55;color:var(--t1)">{{ m.text }}<sc-if value="{{ m.cursor }}" hint-placeholder-val="{{ false }}"><span style="display:inline-block;width:7px;height:14px;background:var(--ac);margin-left:2px;vertical-align:-2px;animation:dBlink 1s steps(1) infinite;border-radius:1px"></span></sc-if></div></div>
+                </div>
+              </sc-if>
+              <sc-if value="{{ m.isUser }}" hint-placeholder-val="{{ false }}">
+                <div style="display:flex;gap:10px;flex-direction:row-reverse;animation:dIn 0.25s var(--ease-out)">
+                  <div style="width:26px;height:26px;border-radius:50%;background:{{ youBg }};color:{{ youFg }};display:flex;align-items:center;justify-content:center;font-family:var(--font-display);font-size:10px;font-weight:700;flex:none">{{ youBadge }}</div>
+                  <div style="min-width:0;flex:1;display:flex;flex-direction:column;align-items:flex-end"><div style="font-size:11px;color:var(--t3);margin-bottom:4px">{{ youName }} · {{ m.time }}</div><div style="background:var(--acdim);border:1px solid var(--acbd);border-radius:12px;padding:10px 13px;font-size:13px;line-height:1.55;color:var(--t1);max-width:88%">{{ m.text }}</div></div>
+                </div>
+              </sc-if>
+            </sc-for>
+            <sc-if value="{{ working }}" hint-placeholder-val="{{ false }}">
+              <div style="display:flex;align-items:center;gap:8px;font-size:12px;color:var(--t3);animation:dPulse 1.4s infinite"><span style="color:var(--ac)">✦</span> {{ agentName }} is investigating…</div>
+            </sc-if>
+          </div>
+
+          <!-- composer -->
+          <div style="flex:none;border-top:1px solid var(--hair);padding:12px 14px">
+            <sc-if value="{{ awaitUser }}" hint-placeholder-val="{{ true }}">
+              <div style="margin-bottom:8px"><span onClick="{{ fillSuggested }}" style="display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--ac);background:var(--acdim);border:1px solid var(--acbd);padding:5px 11px;border-radius:999px;cursor:pointer" style-hover="background:rgba(139,151,245,0.2)">✦ suggested: "{{ suggested }}"</span></div>
+            </sc-if>
+            <div style="display:flex;gap:8px;align-items:center">
+              <input value="{{ draft }}" onChange="{{ onDraft }}" onKeyDown="{{ onKey }}" placeholder="{{ inputPlaceholder }}" disabled="{{ inputDisabled }}" style="flex:1;min-width:0;background:var(--wl);border:1px solid var(--hair);border-radius:999px;padding:10px 16px;color:var(--t1);font-family:var(--font-body);font-size:13px;outline:none;opacity:{{ inputOpacity }};transition:border-color 120ms" style-focus="border-color:var(--ac)">
+              <button onClick="{{ send }}" title="Send" style="width:36px;height:36px;border-radius:50%;background:{{ sendBg }};color:#fff;border:none;cursor:{{ sendCursor }};display:flex;align-items:center;justify-content:center;flex:none">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5"></path><path d="M5 12l7-7 7 7"></path></svg>
+              </button>
+            </div>
+            <sc-if value="{{ awaitAction }}" hint-placeholder-val="{{ false }}"><div style="margin-top:8px;font-size:11.5px;color:var(--am)">→ Approve or deny the proposed action on the canvas to continue.</div></sc-if>
+            <sc-if value="{{ done }}" hint-placeholder-val="{{ false }}"><div style="margin-top:8px;font-size:11.5px;color:var(--gn)">✓ Incident resolved. The postmortem draft is ready on the canvas.</div></sc-if>
+          </div>
+        </section>
+
+        <!-- RIGHT: canvas -->
+        <main style="flex:3 1 620px;min-width:0;overflow-y:auto;padding:14px 18px 28px;background:var(--bg)">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:0 2px 12px">
+            <div style="display:flex;align-items:baseline;gap:9px;min-width:0"><span style="font-family:var(--font-display);font-size:11px;font-weight:700;letter-spacing:0.09em;color:var(--t3)">CANVAS</span><span style="font-size:12px;color:var(--t3)"><span style="color:var(--ac)">✦</span> built live by {{ agentName }} from this conversation</span></div>
+            <span style="font-size:11px;color:var(--t3)">{{ widgetCount }} widgets</span>
+          </div>
+
+          <!-- exec status card (Comms Agent) -->
+          <div style="background:var(--sf);border:1px solid var(--acbd);border-left:2px solid var(--ac);border-radius:16px;padding:14px 16px;margin-bottom:13px">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
+              <div style="display:flex;align-items:center;gap:9px;min-width:0"><span style="width:10px;height:10px;border-radius:50%;background:{{ phaseDot }};flex:none;animation:dPulse 1.7s infinite"></span><span style="font-family:var(--font-display);font-weight:600;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{ statusHeadline }}</span></div>
+              <span style="font-size:11px;color:var(--t3);white-space:nowrap"><span style="color:var(--ac)">✦</span> Exec status page · Comms Agent · live</span>
+            </div>
+            <sc-for list="{{ statusUpdates }}" as="s" hint-placeholder-count="1">
+              <div style="display:flex;gap:11px;padding:9px 0 0;margin-top:9px;border-top:1px solid var(--hair);animation:dIn 0.3s var(--ease-out)">
+                <div style="flex:none;width:72px"><div style="font-family:var(--mono);font-size:11px;color:var(--t2)">{{ s.t }}</div><div style="font-size:10px;font-weight:600;color:{{ s.color }}">{{ s.label }}</div></div>
+                <div style="min-width:0;font-size:12.5px;line-height:1.5;color:var(--t2)">{{ s.text }}</div>
+              </div>
+            </sc-for>
+          </div>
+
+          <sc-if value="{{ canvasEmpty }}" hint-placeholder-val="{{ true }}">
+            <div style="border:1px dashed var(--hair);border-radius:16px;padding:40px 24px;text-align:center;color:var(--t3)"><div style="font-size:26px;color:var(--acbd);margin-bottom:8px">✦</div><div style="font-size:13.5px;line-height:1.6;max-width:360px;margin:0 auto;text-wrap:pretty">The canvas is empty. As you talk to the agent it will investigate and build the dashboard here — one widget per finding.</div></div>
+          </sc-if>
+
+          <div style="display:flex;flex-wrap:wrap;gap:13px;align-content:flex-start">
+            <sc-for list="{{ widgets }}" as="w" hint-placeholder-count="0">
+              <div style="flex:{{ w.basis }};min-width:0;background:{{ w.cardBg }};border:1px solid {{ w.cardBd }};border-left:2px solid {{ w.accent }};border-radius:16px;padding:14px 16px;display:flex;flex-direction:column;gap:10px;animation:{{ w.anim }}">
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap"><span style="font-family:var(--font-display);font-size:11px;font-weight:700;letter-spacing:0.07em;color:var(--t3)">{{ w.title }}</span><sc-if value="{{ w.badge }}" hint-placeholder-val="{{ false }}"><span style="background:{{ w.badgeBg }};color:{{ w.badgeFg }};font-size:11px;font-weight:600;padding:1px 8px;border-radius:999px">{{ w.badgeText }}</span></sc-if></div>
+
+                <!-- KPIS -->
+                <sc-if value="{{ w.isKpis }}" hint-placeholder-val="{{ false }}">
+                  <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:11px">
+                    <sc-for list="{{ w.tiles }}" as="t" hint-placeholder-count="4">
+                      <div style="background:var(--wl);border:1px solid var(--hair);border-radius:12px;padding:11px 13px 8px;display:flex;flex-direction:column;gap:4px">
+                        <div style="display:flex;align-items:center;justify-content:space-between;gap:6px"><span style="font-family:var(--font-display);font-size:9.5px;font-weight:700;letter-spacing:0.06em;color:var(--t3)">{{ t.label }}</span><span style="font-size:10.5px;font-weight:600;color:{{ t.dColor }}">{{ t.delta }}</span></div>
+                        <div style="font-family:var(--font-display);font-weight:700;font-size:22px;line-height:1;font-variant-numeric:tabular-nums;color:{{ t.color }}">{{ t.val }}</div>
+                        <svg width="100%" height="20" viewBox="0 0 120 30" preserveAspectRatio="none" style="display:block"><path d="{{ t.spark }}" fill="none" stroke="{{ t.sColor }}" stroke-width="1.7" vector-effect="non-scaling-stroke" stroke-linejoin="round"></path></svg>
+                      </div>
+                    </sc-for>
+                  </div>
+                </sc-if>
+
+                <!-- CHART -->
+                <sc-if value="{{ w.isChart }}" hint-placeholder-val="{{ false }}">
+                  <div style="height:172px;position:relative">
+                    <svg width="100%" height="100%" viewBox="0 0 100 100" preserveAspectRatio="none" style="position:absolute;inset:0;display:block">
+                      <line x1="0" y1="25" x2="100" y2="25" stroke="var(--hair)" vector-effect="non-scaling-stroke"></line>
+                      <line x1="0" y1="60" x2="100" y2="60" stroke="var(--hair)" vector-effect="non-scaling-stroke"></line>
+                      <sc-if value="{{ w.hasAlert }}" hint-placeholder-val="{{ false }}"><line x1="0" y1="{{ w.alertY }}" x2="100" y2="{{ w.alertY }}" stroke="var(--am)" stroke-opacity="0.5" stroke-dasharray="5 5" vector-effect="non-scaling-stroke"></line></sc-if>
+                      <sc-for list="{{ w.series }}" as="s" hint-placeholder-count="1"><path d="{{ s.d }}" fill="none" stroke="{{ s.color }}" stroke-width="{{ s.width }}" stroke-dasharray="{{ s.dash }}" vector-effect="non-scaling-stroke" stroke-linejoin="round"></path></sc-for>
+                    </svg>
+                    <sc-if value="{{ w.hasMarker }}" hint-placeholder-val="{{ false }}"><div style="position:absolute;top:0;bottom:0;left:{{ w.markerPct }}%;border-left:1px dashed var(--ac)"><div style="position:absolute;top:2px;left:6px;white-space:nowrap;background:var(--acdim);border:1px solid var(--acbd);color:var(--ac);font-size:10px;font-weight:600;padding:1px 7px;border-radius:999px;font-family:var(--font-display)">{{ w.markerLabel }}</div></div></sc-if>
+                  </div>
+                  <sc-if value="{{ w.hasLegend }}" hint-placeholder-val="{{ false }}"><div style="display:flex;gap:14px;flex-wrap:wrap">
+                    <sc-for list="{{ w.legend }}" as="l" hint-placeholder-count="2"><span style="display:flex;align-items:center;gap:6px;font-size:11px;color:var(--t2)"><span style="width:11px;height:2px;background:{{ l.color }};border-radius:2px"></span>{{ l.label }}</span></sc-for>
+                  </div></sc-if>
+                </sc-if>
+
+                <!-- TABLE -->
+                <sc-if value="{{ w.isTable }}" hint-placeholder-val="{{ false }}">
+                  <div style="overflow-x:auto"><div style="min-width:{{ w.minW }}">
+                    <div style="display:grid;grid-template-columns:{{ w.grid }};gap:10px;padding:2px 0 7px;font-family:var(--font-display);font-size:9.5px;font-weight:700;letter-spacing:0.06em;color:var(--t3)">
+                      <sc-for list="{{ w.cols }}" as="c" hint-placeholder-count="3"><span>{{ c }}</span></sc-for>
+                    </div>
+                    <sc-for list="{{ w.rows }}" as="r" hint-placeholder-count="3">
+                      <div style="display:grid;grid-template-columns:{{ w.grid }};gap:10px;align-items:center;padding:7px 0;border-top:1px solid var(--hair)">
+                        <sc-for list="{{ r.cells }}" as="cell" hint-placeholder-count="3"><span style="font-size:12px;color:{{ cell.color }};font-family:{{ cell.font }};overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{{ cell.t }}</span></sc-for>
+                      </div>
+                    </sc-for>
+                  </div></div>
+                </sc-if>
+
+                <!-- CALLOUT -->
+                <sc-if value="{{ w.isCallout }}" hint-placeholder-val="{{ false }}">
+                  <sc-if value="{{ w.hasBig }}" hint-placeholder-val="{{ false }}"><div style="display:flex;align-items:baseline;gap:8px"><span style="font-family:var(--font-display);font-weight:700;font-size:26px;line-height:1;color:{{ w.bigColor }}">{{ w.big }}</span><span style="font-size:12px;color:var(--t3)">{{ w.bigSub }}</span></div></sc-if>
+                  <div style="display:flex;flex-direction:column;gap:6px">
+                    <sc-for list="{{ w.lines }}" as="ln" hint-placeholder-count="3"><div style="display:flex;gap:8px;font-size:12.5px;line-height:1.45;color:{{ ln.color }}"><span style="flex:none;color:var(--t3);font-family:var(--mono);font-size:11px">{{ ln.t }}</span><span style="min-width:0">{{ ln.text }}</span></div></sc-for>
+                  </div>
+                </sc-if>
+
+                <!-- HYPOTHESIS -->
+                <sc-if value="{{ w.isHypo }}" hint-placeholder-val="{{ false }}">
+                  <div style="font-family:var(--font-display);font-weight:600;font-size:16px;line-height:1.3;text-wrap:pretty">{{ w.statement }}</div>
+                  <div><div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:5px"><span style="font-size:12px;color:var(--t2)">Confidence</span><span style="font-family:var(--mono);font-size:13px;font-weight:600;color:var(--ac)">{{ w.confPct }}%</span></div><div style="height:6px;border-radius:999px;background:var(--wl);overflow:hidden"><div style="width:{{ w.confPct }}%;height:100%;border-radius:999px;background:linear-gradient(90deg,var(--ac2),var(--ac))"></div></div></div>
+                  <div style="display:flex;flex-wrap:wrap;gap:6px"><sc-for list="{{ w.evidence }}" as="e" hint-placeholder-count="2"><span style="border:1px solid var(--hair);padding:3px 10px;border-radius:999px;font-size:12px;color:var(--t2);cursor:pointer" style-hover="border-color:var(--ac);color:var(--ac)">{{ e }} ↗</span></sc-for></div>
+                </sc-if>
+
+                <!-- ACTION -->
+                <sc-if value="{{ w.isAction }}" hint-placeholder-val="{{ false }}">
+                  <div style="font-family:var(--font-display);font-weight:600;font-size:16px;line-height:1.3;text-wrap:pretty">{{ w.statement }}</div>
+                  <div style="display:flex;flex-wrap:wrap;gap:6px"><sc-for list="{{ w.chips }}" as="ch" hint-placeholder-count="2"><span style="font-family:var(--mono);font-size:11px;color:var(--t2);background:var(--wl);border:1px solid var(--hair);padding:2px 8px;border-radius:6px">{{ ch }}</span></sc-for></div>
+                  <div style="background:var(--wl);border:1px solid var(--hair);border-radius:10px;padding:10px 12px;font-family:var(--mono);font-size:11.5px;line-height:1.6"><sc-for list="{{ w.dry }}" as="d" hint-placeholder-count="3"><div style="color:{{ d.color }}">{{ d.t }}</div></sc-for></div>
+                  <sc-if value="{{ w.pending }}" hint-placeholder-val="{{ true }}">
+                    <div style="display:flex;gap:8px;align-items:center"><button onClick="{{ approve }}" style="background:var(--ac2);color:#fff;border:none;padding:8px 18px;border-radius:999px;font-family:var(--font-display);font-weight:600;font-size:13px;cursor:pointer" style-hover="background:#6472E0">{{ w.approveLabel }}</button><button onClick="{{ deny }}" style="background:transparent;color:var(--t2);border:1px solid var(--bd);padding:8px 16px;border-radius:999px;font-family:var(--font-display);font-weight:600;font-size:13px;cursor:pointer" style-hover="border-color:var(--rd);color:var(--rd)">Deny</button><button style="background:transparent;color:var(--t3);border:none;padding:8px 8px;font-family:var(--font-display);font-weight:600;font-size:13px;cursor:pointer">Edit…</button></div>
+                  </sc-if>
+                  <sc-if value="{{ w.decided }}" hint-placeholder-val="{{ false }}"><div style="font-size:12.5px;color:var(--t2);background:var(--wl);border:1px solid var(--hair);border-radius:10px;padding:8px 12px;animation:dIn 0.25s var(--ease-out)">{{ w.decidedNote }}</div></sc-if>
+                  <div style="font-size:11px;color:var(--t3)">Approval required — the agent never executes unattended. <span style="color:var(--ac)">✦</span></div>
+                </sc-if>
+
+                <!-- ACTIVITY -->
+                <sc-if value="{{ w.isActivity }}" hint-placeholder-val="{{ false }}">
+                  <div style="font-family:var(--mono);font-size:11.5px;line-height:1.7">
+                    <sc-for list="{{ w.lines }}" as="ln" hint-placeholder-count="3"><div style="display:flex;gap:9px"><span style="color:var(--t3);flex:none">{{ ln.t }}</span><span style="min-width:0;color:{{ ln.color }}">{{ ln.text }}<sc-if value="{{ ln.cursor }}" hint-placeholder-val="{{ false }}"><span style="display:inline-block;width:7px;height:12px;background:var(--gn);margin-left:2px;vertical-align:-1px;animation:dBlink 1s steps(1) infinite;border-radius:1px"></span></sc-if></span></div></sc-for>
+                  </div>
+                </sc-if>
+
+                <div style="font-size:11px;color:{{ w.provColor }}">{{ w.prov }}</div>
+              </div>
+            </sc-for>
+
+            <!-- postmortem CTA -->
+            <sc-if value="{{ done }}" hint-placeholder-val="{{ false }}">
+              <div style="flex:1 1 100%;background:var(--sf);border:1px solid var(--acbd);border-radius:16px;padding:18px 20px;display:flex;align-items:center;gap:16px;flex-wrap:wrap;animation:dGlow 1s var(--ease-out)">
+                <div style="width:44px;height:44px;border-radius:12px;background:var(--acdim);border:1px solid var(--acbd);color:var(--ac);display:flex;align-items:center;justify-content:center;font-size:20px;flex:none">✦</div>
+                <div style="min-width:0;flex:1"><div style="font-family:var(--font-display);font-weight:600;font-size:16px">Postmortem draft is ready</div><div style="font-size:13px;color:var(--t2);margin-top:3px;text-wrap:pretty">The Scribe Agent compiled the trail — summary, timeline, root cause and action items — with no manual reconstruction.</div></div>
+                <button onClick="{{ openPm }}" style="background:var(--ac2);color:#fff;border:none;padding:10px 20px;border-radius:999px;font-family:var(--font-display);font-weight:600;font-size:13px;cursor:pointer;flex:none" style-hover="background:#6472E0">View postmortem →</button>
+              </div>
+            </sc-if>
+          </div>
+        </main>
+      </div>
+    </div>
+  </sc-if>
+
+  <!-- ================= POSTMORTEM OVERLAY ================= -->
+  <sc-if value="{{ pmOpen }}" hint-placeholder-val="{{ false }}">
+    <div onClick="{{ closePm }}" style="position:fixed;inset:0;background:rgba(20,27,52,0.6);display:flex;justify-content:flex-end;z-index:50">
+      <div onClick="{{ stop }}" style="width:min(680px,94vw);height:100%;background:var(--bg);border-left:1px solid var(--hair);overflow-y:auto;box-shadow:-20px 0 60px rgba(0,0,0,0.4);animation:dIn 0.3s var(--ease-out)">
+        <div style="position:sticky;top:0;background:var(--bg);border-bottom:1px solid var(--hair);padding:14px 22px;display:flex;align-items:center;gap:12px;z-index:1">
+          <span style="font-family:var(--font-display);font-weight:700;font-size:15px">Postmortem draft</span>
+          <span style="background:var(--acdim);color:var(--ac);border:1px solid var(--acbd);padding:2px 9px;border-radius:999px;font-size:11px;font-weight:600">✦ Scribe Agent</span>
+          <button onClick="{{ closePm }}" style="margin-left:auto;width:30px;height:30px;border-radius:50%;background:var(--wl);border:1px solid var(--hair);color:var(--t2);cursor:pointer;font-size:15px" style-hover="border-color:var(--ac);color:var(--ac)">✕</button>
+        </div>
+        <div style="padding:22px">
+          <div style="display:flex;align-items:center;gap:9px;flex-wrap:wrap"><span style="background:var(--gndim);color:var(--gn);border:1px solid rgba(61,203,130,0.3);padding:2px 10px;border-radius:999px;font-family:var(--font-display);font-weight:700;font-size:12px">{{ pm.statusLabel }}</span><span style="background:{{ sc.sevBg }};color:{{ sc.sevFg }};padding:2px 9px;border-radius:6px;font-family:var(--font-display);font-weight:700;font-size:12px">{{ sc.sev }}</span><span style="font-family:var(--mono);font-size:12px;color:var(--t3)">{{ pm.id }}</span></div>
+          <h1 style="font-family:var(--font-display);font-weight:700;font-size:24px;line-height:1.2;margin:12px 0 0">{{ sc.title }}</h1>
+          <div style="margin-top:18px;background:var(--sf);border:1px solid var(--hair);border-left:3px solid var(--acbd);border-radius:12px;padding:14px 16px"><div style="font-family:var(--font-display);font-size:10px;font-weight:700;letter-spacing:0.08em;color:var(--t3);text-transform:uppercase;margin-bottom:7px">Executive summary</div><div style="font-size:14px;line-height:1.65;color:var(--t2);text-wrap:pretty">{{ pm.summary }}</div></div>
+          <div style="font-family:var(--font-display);font-weight:600;font-size:16px;margin:24px 0 9px">Timeline</div>
+          <div style="border:1px solid var(--hair);border-radius:12px;overflow:hidden">
+            <sc-for list="{{ pmTimeline }}" as="e" hint-placeholder-count="4"><div style="display:flex;gap:12px;padding:10px 15px;border-top:1px solid var(--hair);align-items:baseline"><span style="font-family:var(--mono);font-size:11px;color:var(--t3);flex:none;width:52px">{{ e.t }}</span><span style="flex:none;font-size:9.5px;font-weight:700;font-family:var(--font-display);padding:1px 7px;border-radius:5px;background:{{ e.tagBg }};color:{{ e.tagFg }};width:60px;text-align:center">{{ e.tag }}</span><span style="font-size:13px;line-height:1.5;color:var(--t1);min-width:0">{{ e.text }}</span></div></sc-for>
+          </div>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:24px">
+            <div><div style="font-family:var(--font-display);font-weight:600;font-size:15px;margin-bottom:7px">Root cause</div><div style="font-size:13px;line-height:1.6;color:var(--t2);text-wrap:pretty">{{ pm.rootCause }}</div></div>
+            <div><div style="font-family:var(--font-display);font-weight:600;font-size:15px;margin-bottom:7px">Resolution</div><div style="font-size:13px;line-height:1.6;color:var(--t2);text-wrap:pretty">{{ pm.resolution }}</div></div>
+          </div>
+          <div style="font-family:var(--font-display);font-weight:600;font-size:16px;margin:24px 0 9px">Action items</div>
+          <div style="border:1px solid var(--hair);border-radius:12px;overflow:hidden">
+            <div style="display:grid;grid-template-columns:1fr 110px 84px;gap:10px;padding:9px 15px;font-family:var(--font-display);font-size:9.5px;font-weight:700;letter-spacing:0.06em;color:var(--t3);background:var(--wl)"><span>ITEM</span><span>OWNER</span><span>STATUS</span></div>
+            <sc-for list="{{ pm.actions }}" as="a" hint-placeholder-count="3"><div style="display:grid;grid-template-columns:1fr 110px 84px;gap:10px;padding:10px 15px;border-top:1px solid var(--hair);align-items:center"><span style="font-size:12.5px;line-height:1.45;color:var(--t1);min-width:0">{{ a.text }}</span><span style="font-size:12px;color:var(--t2)">{{ a.owner }}</span><span style="justify-self:start;font-size:11px;font-weight:600;padding:2px 9px;border-radius:999px;background:{{ a.stBg }};color:{{ a.stFg }}">{{ a.status }}</span></div></sc-for>
+          </div>
+          <div style="margin-top:22px;background:var(--sf);border:1px solid var(--acbd);border-radius:12px;padding:14px 16px;display:flex;gap:11px"><span style="color:var(--ac);flex:none;font-size:15px">✦</span><div style="font-size:12.5px;color:var(--t2);line-height:1.6;text-wrap:pretty">{{ pm.runbook }}</div></div>
+          <div style="display:flex;gap:9px;margin-top:20px"><button onClick="{{ closePm }}" style="background:var(--ac2);color:#fff;border:none;padding:9px 20px;border-radius:999px;font-family:var(--font-display);font-weight:600;font-size:13px;cursor:pointer" style-hover="background:#6472E0">Looks good</button><a href="Postmortem.dc.html" style="border:1px solid var(--bd);color:var(--t1);padding:9px 18px;border-radius:999px;font-family:var(--font-display);font-weight:600;font-size:13px;text-decoration:none" style-hover="border-color:var(--ac);color:var(--ac)">Open full report →</a></div>
+        </div>
+      </div>
+    </div>
+  </sc-if>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props="{ &quot;$preview&quot;: { &quot;width&quot;: &quot;100%&quot;, &quot;height&quot;: &quot;100%&quot; } }">
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    const SP = { rise: 'M0,25 L40,24 L60,12 L90,6 L120,4', fall: 'M0,6 L40,8 L70,20 L120,25', flat: 'M0,15 L120,15' };
+    const done = { status: 'Done', stBg: 'var(--gndim)', stFg: 'var(--gn)' };
+    const prog = { status: 'In prog', stBg: 'var(--amdim)', stFg: 'var(--am)' };
+    const todo = { status: 'To do', stBg: 'rgba(140,150,190,0.14)', stFg: 'var(--t2)' };
+    const tSys = { tag: 'ROOM', tagBg: 'rgba(140,150,190,0.14)', tagFg: 'var(--t2)' };
+    const tAgent = { tag: 'AGENT', tagBg: 'var(--acdim)', tagFg: 'var(--ac)' };
+    const tHuman = { tag: 'HUMAN', tagBg: 'rgba(140,150,190,0.14)', tagFg: 'var(--t2)' };
+    const tAct = { tag: 'ACTION', tagBg: 'var(--gndim)', tagFg: 'var(--gn)' };
+
+    // ---------- CLOUDFRONT (ops) ----------
+    const cf = {
+      key: 'cloudfront', sev: 'SEV-2', sevBg: 'var(--amdim)', sevFg: 'var(--am)',
+      title: 'CloudFront 5xx spike — web-edge / E123', agentName: 'Diagnosis Agent',
+      cpm: 318, baseHour: 14, baseMin: 34,
+      you: { badge: 'RS', name: 'Ria Silva · Ops', bg: '#2F4A44', fg: '#BFE6DA' },
+      participants: [
+        { badge: '✦', role: 'Diagnosis Agent', bg: 'var(--acdim)', fg: 'var(--ac)', bd: 'var(--acbd)', font: 'sans-serif', size: '11px' },
+        { badge: 'MK', role: 'Maya · IC', bg: '#39415E', fg: '#C9CFEA', bd: 'var(--hair)', font: 'var(--font-display)', size: '9px' },
+        { badge: 'RS', role: 'Ria · Ops', bg: '#2F4A44', fg: '#BFE6DA', bd: 'var(--hair)', font: 'var(--font-display)', size: '9px' }
+      ],
+      script: [
+        { who: 'system', text: 'SEV-2 declared · CloudFront E123 · War Room assembled from the Datadog alert. Diagnosis Agent online.', phase: 'Investigating', status: { t: '14:34', label: 'Detected', color: 'var(--t3)', text: 'Automated monitoring detected elevated edge errors affecting Europe. An incident has been opened.' } },
+        { who: 'agent', text: 'CloudFront E123 — 5xx at 6.2%, started 14:33. Entity resolved: E123 → origin ALB → web-edge. Pulling edge metrics and origin health…', widget: { type: 'kpis', id: 'kpi', title: 'INCIDENT KPIS', prov: '✦ added 14:34 · from: alert context', basis: '1 1 100%', tiles: [ { label: '5XX RATE', val: '6.2%', color: 'var(--rd)', delta: '↑ 22×', dColor: 'var(--rd)', spark: SP.rise, sColor: 'var(--rd)' }, { label: 'CACHE HIT', val: '71.2%', delta: '↓ 24%', dColor: 'var(--am)', spark: SP.fall, sColor: 'var(--am)' }, { label: 'ORIGIN P99', val: '2.94s', delta: '↑ 4.1×', dColor: 'var(--rd)', spark: SP.rise, sColor: 'var(--rd)' }, { label: 'REQUESTS', val: '794/s', delta: '−3%', dColor: 'var(--t2)', spark: SP.flat, sColor: 'var(--t3)' } ] } },
+        { who: 'agent', text: 'Origin latency p99 jumped 4× at 14:32 — the same minute as deploy #4127. Added a chart →', widget: { type: 'chart', id: 'lat', title: 'ORIGIN LATENCY P99', prov: '✦ added 14:36 · from: origin latency finding', basis: '1.6 1 340px', series: [{ d: 'M0,80 L44,78 L45,34 L100,26', color: 'var(--am)', width: '1.9', dash: '' }], hasMarker: true, markerPct: 44, markerLabel: '14:32 deploy' } },
+        { who: 'user', suggested: 'is this all regions or just eu-west?' },
+        { who: 'agent', text: 'eu-west-1 only — us-east and APAC are clean (<0.5%). Splitting the 5xx chart by region →', phase: 'Investigating', status: { t: '14:36', label: 'Investigating', color: 'var(--t3)', text: 'We are investigating elevated error rates affecting checkout for customers in Europe. Teams are engaged.' }, widget: { type: 'chart', id: 'reg', title: '5XX ERROR RATE · BY REGION', prov: '✦ reshaped 14:37 · from: "just eu-west?" — Ria', basis: '2 1 440px', series: [{ d: 'M0,86 L44,85 L52,84 L60,60 L72,34 L86,26 L100,22', color: 'var(--rd)', width: '1.9', dash: '' }, { d: 'M0,90 L100,89', color: 'var(--t3)', width: '1.5', dash: '' }, { d: 'M0,92 L100,91', color: 'var(--t3)', width: '1.3', dash: '3 3' }], hasMarker: true, markerPct: 44, markerLabel: 'deploy #4127', hasAlert: true, alertY: 68, legend: [{ label: 'eu-west-1', color: 'var(--rd)' }, { label: 'us-east-1', color: 'var(--t3)' }, { label: 'ap-se-1', color: 'var(--t3)' }] } },
+        { who: 'user', suggested: 'add the WAF block counts' },
+        { who: 'agent', text: 'WAF is quiet — no block spike, so this is not an attack or a rule change. Added a panel to rule it out →', widget: { type: 'callout', id: 'waf', title: 'WAF BLOCK COUNTS', prov: '✦ added just now · from: "add the WAF block counts" — Ria', basis: '1 1 260px', badgeText: 'nominal', badgeBg: 'var(--gndim)', badgeFg: 'var(--gn)', big: '312', bigColor: 'var(--t1)', bigSub: 'blocks / 5m · flat vs baseline', lines: [{ t: '·', text: 'no correlated rule change', color: 'var(--t2)' }, { t: '·', text: 'not credential-stuffing or L7 flood', color: 'var(--t2)' }] } },
+        { who: 'system', text: 'Jonathan joined from his terminal (Claude Code) via `warroom join` — read-only through the War Room MCP server.', participant: { badge: '›_', role: 'Jonathan · CLI', bg: '#EEF0FA', fg: 'var(--gn)', bd: 'rgba(61,203,130,0.4)', font: 'var(--mono)', size: '10px' }, widget: { type: 'activity', id: 'act', title: 'AGENT ACTIVITY · JONATHAN · CLAUDE CODE', prov: '✦ streamed live via War Room MCP · read-only · attributed in trail', basis: '1.5 1 360px', cardBg: '#EEF0FA', accent: 'var(--gn)', cardBd: 'rgba(61,203,130,0.4)', badgeText: 'live · CLI', badgeBg: 'var(--gndim)', badgeFg: 'var(--gn)', lines: [ { t: '14:38', text: '$ aws elbv2 describe-target-health --tg web-edge-tg', color: 'var(--t2)' }, { t: '14:38', text: '› 2/6 unhealthy — i-a3f, i-b19 draining since 14:32', color: 'var(--gn)' }, { t: '14:39', text: '$ git log --oneline -5 services/web-edge', color: 'var(--t2)' }, { t: '14:39', text: '› #4127 HEAD "tighten health-check path" · 5m ago', color: 'var(--t1)' }, { t: '14:40', text: 'drafting fix PR #4821 — restore ALB health-check path', color: 'var(--ac)', cursor: true } ] } },
+        { who: 'agent', text: "Likely cause: origin ALB target group web-edge-tg has 2/6 unhealthy hosts since the 14:32 deploy — deploy #4127 changed the health-check path. Confidence 78%. Jonathan's repro agrees.", phase: 'Identified', status: { t: '14:40', label: 'Identified', color: 'var(--am)', text: 'We have identified a likely cause in an origin service and prepared a fix. It is in final review before we apply it.' }, widget: { type: 'hypo', id: 'hyp', title: 'ROOT-CAUSE HYPOTHESIS', prov: '✦ raised 14:40 · from: origin-health + deploy correlation + CLI repro', basis: '1 1 300px', statement: 'Origin ALB target group web-edge-tg has 2/6 unhealthy hosts since the 14:32 deploy', confPct: 78, evidence: ['ALB health', 'deploy #4127', 'corr 0.94'] } },
+        { who: 'agent', text: 'Proposed remediation is on the canvas — roll back web-edge to the previous task definition. Dry-run passed. It needs your approval.', gate: true, widget: { type: 'action', id: 'actn', title: 'PROPOSED REMEDIATION ✦', prov: 'Approval required — the agent never executes unattended.', basis: '1 1 340px', accent: 'var(--ac)', cardBd: 'var(--acbd)', statement: 'Roll back web-edge to previous task definition', approveLabel: 'Approve rollback', chips: [':47 → :46', 'ECS rolling', 'max 1 unavailable'], dry: [{ t: '$ esh dry-run rollback web-edge --to :46', color: 'var(--t3)' }, { t: '✓ :46 healthy at last deploy (6/6)', color: 'var(--gn)' }, { t: '✓ est. recovery ≈ 4 min · no migration', color: 'var(--gn)' }, { t: '⚠ pauses checkout-v2 canary (25%)', color: 'var(--am)' }] } },
+        { who: 'agent', text: 'Rollback approved by Maya (IC). Executing — draining unhealthy targets, max 1 unavailable. ETA ≈ 4 min. Watching recovery.', phase: 'Mitigating' },
+        { who: 'agent', text: 'Recovery confirmed — 6/6 targets healthy and 5xx is back to baseline across all regions. Proposing to close.', phase: 'Resolved', final: true, status: { t: '14:53', label: 'Resolved', color: 'var(--gn)', text: 'The fix has been applied and checkout is fully restored across all regions. We are monitoring for stability.' }, widget: { type: 'chart', id: 'rec', title: '5XX — RECOVERY', prov: '✦ added 14:53 · from: recovery verification', basis: '1.6 1 340px', badgeText: 'baseline', badgeBg: 'var(--gndim)', badgeFg: 'var(--gn)', series: [{ d: 'M0,26 L20,24 L40,45 L60,72 L80,84 L100,86', color: 'var(--gn)', width: '1.9', dash: '' }], hasMarker: true, markerPct: 30, markerLabel: 'rollback 14:46' } }
+      ],
+      pm: {
+        id: 'INC-2026-0714', statusLabel: 'Resolved',
+        summary: 'A routine deploy of web-edge (#4127, 14:32) shipped a task definition whose health-check path was not registered on the ALB probe, leaving 2 of 6 origin hosts unhealthy in eu-west-1. CloudFront 5xx for the EU rose from 0.3% to 6.2%, degrading checkout for ~18 minutes. Other regions were unaffected. The agent correlated the spike to the deploy within 3 minutes; after IC approval the service was rolled back and error rates returned to baseline. No data was lost.',
+        rootCause: 'Deploy #4127 changed the container health-check path without updating the ALB target-group probe; two recycled hosts never re-registered, cutting origin capacity by a third under EU peak load.',
+        resolution: 'Rolled web-edge back to task definition :46 via a guardrailed action (max 1 unavailable). All 6 targets returned healthy within 4 minutes and the agent confirmed sustained recovery across all regions before close.',
+        actions: [ { text: 'Add ALB health-check path coverage to deploy validation.', owner: 'Ria Silva', ...prog }, { text: 'Enforce a capacity floor that halts rolling deploys on de-registration.', owner: 'Platform', ...todo }, { text: 'Alert when target-group healthy count drops below 80%.', owner: 'Maya Kessler', ...done } ],
+        runbook: 'The Scribe Agent captured this remediation as a reusable runbook — "Roll back an unhealthy edge deploy" — parameterized by service and task definition, to be suggested automatically on similar incidents.'
+      }
+    };
+
+    // ---------- SECURITY (credential stuffing) ----------
+    const sec = {
+      key: 'security', sev: 'SEV-2 · SEC', sevBg: 'var(--rddim)', sevFg: 'var(--rd)',
+      title: 'Credential stuffing — Okta identity layer', agentName: 'Threat Analyst',
+      cpm: 0, baseHour: 3, baseMin: 12,
+      you: { badge: 'DW', name: 'Dana Wu · IC (Sec)', bg: '#4A3B5E', fg: '#DCC9EA' },
+      participants: [
+        { badge: '✦', role: 'Threat Analyst', bg: 'var(--acdim)', fg: 'var(--ac)', bd: 'var(--acbd)', font: 'sans-serif', size: '11px' },
+        { badge: 'DW', role: 'Dana · IC', bg: '#4A3B5E', fg: '#DCC9EA', bd: 'var(--hair)', font: 'var(--font-display)', size: '9px' }
+      ],
+      script: [
+        { who: 'system', text: 'SEV-2 SECURITY declared · GuardDuty + Okta anomaly · Security War Room assembled. Context pack: Security (crew, data sources & ACLs re-loaded).', phase: 'Investigating', status: { t: '03:12', label: 'Detected', color: 'var(--t3)', text: 'Anomalous authentication activity detected on the identity provider. A security incident has been opened under need-to-know access.' } },
+        { who: 'agent', text: '1,240 failed logins → 18 successes from 3 ASNs in 6 minutes. Pattern matches credential stuffing (MITRE ATT&CK T1110.004). Pulling identity + CloudTrail context…', widget: { type: 'kpis', id: 'skpi', title: 'THREAT KPIS', prov: '✦ added 03:12 · from: GuardDuty + Okta logs', basis: '1 1 100%', tiles: [ { label: 'FAILED LOGINS', val: '1,240', color: 'var(--rd)', delta: '↑ burst', dColor: 'var(--rd)', spark: SP.rise, sColor: 'var(--rd)' }, { label: 'SUCCESSFUL', val: '18', delta: 'anomalous', dColor: 'var(--am)', spark: SP.rise, sColor: 'var(--am)' }, { label: 'SOURCE ASNs', val: '3', delta: 'flagged', dColor: 'var(--rd)', spark: SP.flat, sColor: 'var(--rd)' }, { label: 'IDENTITIES', val: '6', delta: '2 admin', dColor: 'var(--am)', spark: SP.flat, sColor: 'var(--am)' } ] } },
+        { who: 'agent', text: 'Built the attack timeline — mapped to the kill-chain →', widget: { type: 'callout', id: 'kc', title: 'ATTACK TIMELINE · KILL-CHAIN', prov: '✦ added 03:13 · from: auth log sequence', basis: '1.4 1 360px', badgeText: 'T1110.004', badgeBg: 'var(--rddim)', badgeFg: 'var(--rd)', lines: [ { t: '02:58', text: 'credential-stuffing burst begins (3 ASNs)', color: 'var(--t2)' }, { t: '03:04', text: 'first successful auth — jkim@', color: 'var(--rd)' }, { t: '03:07', text: '5 more accounts authenticated', color: 'var(--t2)' }, { t: '03:09', text: 'MFA-fatigue prompt accepted (1 acct)', color: 'var(--am)' }, { t: '—', text: 'no lateral movement observed', color: 'var(--gn)' } ] } },
+        { who: 'user', suggested: 'which identities are compromised?' },
+        { who: 'agent', text: '6 identities with anomalous sessions; 2 hold admin scopes. Added the table →', status: { t: '03:16', label: 'Investigating', color: 'var(--t3)', text: 'Scoping affected accounts. No customer-data access has been confirmed. Access to this incident is restricted to responders.' }, widget: { type: 'table', id: 'ids', title: 'AFFECTED IDENTITIES', prov: '✦ added 03:16 · from: Okta session analysis', basis: '1.3 1 360px', minW: '320px', grid: '1fr 84px 78px', cols: ['USER', 'SESSIONS', 'SCOPE'], rows: [ { cells: [{ t: 'jkim@', font: 'var(--mono)', color: 'var(--t1)' }, { t: '3 anom', font: 'var(--mono)', color: 'var(--t2)' }, { t: 'admin', font: 'var(--font-body)', color: 'var(--rd)' }] }, { cells: [{ t: 'svc-deploy', font: 'var(--mono)', color: 'var(--t1)' }, { t: '1 anom', font: 'var(--mono)', color: 'var(--t2)' }, { t: 'admin', font: 'var(--font-body)', color: 'var(--rd)' }] }, { cells: [{ t: 'rlopez', font: 'var(--mono)', color: 'var(--t1)' }, { t: '2 anom', font: 'var(--mono)', color: 'var(--t2)' }, { t: 'user', font: 'var(--font-body)', color: 'var(--t2)' }] }, { cells: [{ t: 'mchen', font: 'var(--mono)', color: 'var(--t1)' }, { t: '2 anom', font: 'var(--mono)', color: 'var(--t2)' }, { t: 'user', font: 'var(--font-body)', color: 'var(--t2)' }] }, { cells: [{ t: 'tobrien', font: 'var(--mono)', color: 'var(--t1)' }, { t: '1 anom', font: 'var(--mono)', color: 'var(--t2)' }, { t: 'user', font: 'var(--font-body)', color: 'var(--t2)' }] }, { cells: [{ t: 'ang', font: 'var(--mono)', color: 'var(--t1)' }, { t: '1 anom', font: 'var(--mono)', color: 'var(--t2)' }, { t: 'user', font: 'var(--font-body)', color: 'var(--t2)' }] } ] } },
+        { who: 'user', suggested: 'any lateral movement?' },
+        { who: 'agent', text: 'No lateral movement — no privilege escalation or new resource access in CloudTrail. Attack is contained to the identity layer. Added the IOC table →', widget: { type: 'table', id: 'ioc', title: 'INDICATORS OF COMPROMISE', prov: '✦ added 03:18 · from: threat-intel enrichment', basis: '1.1 1 300px', minW: '280px', grid: '1fr 92px', cols: ['INDICATOR', 'TYPE'], rows: [ { cells: [{ t: '185.220.101.44', font: 'var(--mono)', color: 'var(--t1)' }, { t: 'tor-exit', font: 'var(--font-body)', color: 'var(--rd)' }] }, { cells: [{ t: '45.146.166.0/24', font: 'var(--mono)', color: 'var(--t1)' }, { t: 'ASN 3', font: 'var(--font-body)', color: 'var(--am)' }] }, { cells: [{ t: 'python-requests/2.x', font: 'var(--mono)', color: 'var(--t1)' }, { t: 'user-agent', font: 'var(--font-body)', color: 'var(--t2)' }] } ] } },
+        { who: 'system', text: 'Priya joined from CLI (forensics agent) — snapshotting auth logs with chain-of-custody before any change.', participant: { badge: '›_', role: 'Priya · CLI', bg: '#EEF0FA', fg: 'var(--gn)', bd: 'rgba(61,203,130,0.4)', font: 'var(--mono)', size: '10px' }, widget: { type: 'activity', id: 'sact', title: 'AGENT ACTIVITY · PRIYA · FORENSICS', prov: '✦ streamed live via MCP · read-only · chain-of-custody logged', basis: '1.5 1 360px', cardBg: '#EEF0FA', accent: 'var(--gn)', cardBd: 'rgba(61,203,130,0.4)', badgeText: 'live · CLI', badgeBg: 'var(--gndim)', badgeFg: 'var(--gn)', lines: [ { t: '03:19', text: '$ warroom join --agent forensics-ir', color: 'var(--t2)' }, { t: '03:19', text: '› snapshotting okta_system_log (immutable)', color: 'var(--gn)' }, { t: '03:20', text: '$ hash + seal evidence bundle inc-0714-sec', color: 'var(--t2)' }, { t: '03:20', text: 'preserving session tokens before revocation', color: 'var(--ac)', cursor: true } ] } },
+        { who: 'agent', text: 'Credential stuffing succeeded on 6 accounts via reused passwords; contained to the identity layer, no data exfiltration observed. Confidence 84%.', phase: 'Identified', status: { t: '03:21', label: 'Identified', color: 'var(--am)', text: 'Cause identified as credential reuse; containment prepared. Breach assessment underway.' }, widget: { type: 'hypo', id: 'shyp', title: 'ROOT-CAUSE HYPOTHESIS', prov: '✦ raised 03:21 · from: kill-chain + identity analysis', basis: '1 1 300px', statement: 'Credential stuffing succeeded on 6 accounts via reused passwords — no lateral movement', confPct: 84, evidence: ['kill-chain', 'CloudTrail', 'IOC feed'] } },
+        { who: 'agent', text: 'Proposed containment (forensic snapshot already taken): revoke sessions + force reset for the 6 identities and block the 3 source ASNs. Approval required.', gate: true, widget: { type: 'action', id: 'sactn', title: 'PROPOSED CONTAINMENT ✦', prov: 'Approval required · forensic-preservation-first · immutable audit.', basis: '1 1 340px', accent: 'var(--ac)', cardBd: 'var(--acbd)', statement: 'Contain: revoke sessions + force reset (6 identities), block 3 ASNs', approveLabel: 'Approve containment', chips: ['snapshot ✓', 'revoke + reset', 'block IPs'], dry: [{ t: '$ sec dry-run contain --identities 6 --asn 3', color: 'var(--t3)' }, { t: '✓ forensic snapshot sealed (chain-of-custody)', color: 'var(--gn)' }, { t: '✓ 6 sessions revoked · credentials rotated', color: 'var(--gn)' }, { t: '⚠ affected users forced to re-authenticate', color: 'var(--am)' }] } },
+        { who: 'agent', text: 'Containment approved. Sessions revoked, credentials rotated, source IPs blocked. Breach-notification clock started (GDPR 72h). Monitoring for re-attempts.', phase: 'Contained', final: true, status: { t: '03:24', label: 'Contained', color: 'var(--gn)', text: 'The threat has been contained; affected users have been notified and required to reset credentials. Regulatory review is underway.' } }
+      ],
+      pm: {
+        id: 'INC-2026-0715-SEC', statusLabel: 'Contained',
+        summary: 'A credential-stuffing campaign from 3 ASNs made 1,240 login attempts against the Okta tenant over 6 minutes, succeeding on 6 accounts (2 with admin scopes) via reused passwords, including one MFA-fatigue acceptance. No lateral movement, privilege escalation or data exfiltration was observed. Forensic evidence was preserved with chain-of-custody before containment; sessions were revoked and credentials rotated, and the GDPR 72-hour breach-notification clock was started.',
+        rootCause: 'Reused passwords on 6 accounts allowed automated credential stuffing to authenticate; one account accepted an MFA-fatigue push. Attack stayed within the identity layer.',
+        resolution: 'Forensic snapshot sealed first, then a guardrailed containment revoked the 6 sessions, forced credential resets, and blocked the 3 source ASNs. Breach-notification obligations were triggered and tracked.',
+        actions: [ { text: 'Enforce phishing-resistant MFA (WebAuthn) for admin-scoped accounts.', owner: 'IdP team', ...prog }, { text: 'Add impossible-travel + velocity rules to block stuffing at the edge.', owner: 'SecEng', ...todo }, { text: 'Complete GDPR 72h breach assessment and notify DPA if required.', owner: 'Legal', ...prog } ],
+        runbook: 'Captured as the "Identity credential-stuffing containment" runbook — snapshot-first, revoke+rotate, block ASNs, start notification clock — for reuse under the Security context pack.'
+      }
+    };
+
+    this._scenarios = { cloudfront: cf, security: sec };
+    this._tags = { system: tSys, agent: tAgent, user: tHuman, action: tAct };
+    this._rootRef = React.createRef();
+    this._chatRef = React.createRef();
+    this.state = { screen: 'launcher', scenarioKey: null, step: 0, pendingIdx: 0, awaiting: 'user', suggested: '', draft: '', messages: [], widgets: [], statusUpdates: [], participants: [], phase: '', actionState: 'pending', pendingActionId: null, streamId: null, streamFull: '', streamLen: 0, sec: 0, pmOpen: false, newWidgetId: null };
+  }
+
+  componentWillUnmount() { clearInterval(this._si); clearInterval(this._tick); clearTimeout(this._chain); }
+
+  scrollChat() { const el = this._chatRef.current; if (el) el.scrollTop = el.scrollHeight; }
+  clock(extra) { const s = this._scen(); if (!s) return ''; const base = s.baseHour * 60 + s.baseMin + Math.floor(this.state.sec / 30) + (extra || 0); return String(Math.floor(base / 60) % 24).padStart(2, '0') + ':' + String(base % 60).padStart(2, '0'); }
+  _scen() { return this._scenarios[this.state.scenarioKey]; }
+
+  start(key) {
+    const s = this._scenarios[key];
+    clearInterval(this._si); clearInterval(this._tick); clearTimeout(this._chain);
+    this.setState({ screen: 'room', scenarioKey: key, step: 0, pendingIdx: 0, awaiting: 'working', suggested: '', draft: '', messages: [], widgets: [], statusUpdates: [], participants: s.participants.slice(), phase: '', actionState: 'pending', pendingActionId: null, streamId: null, streamFull: '', streamLen: 0, sec: 0, pmOpen: false, newWidgetId: null }, () => {
+      this._tick = setInterval(() => this.setState(st => ({ sec: st.sec + 1 })), 1000);
+      this._chain = setTimeout(() => this.playStep(0), 500);
+    });
+  }
+
+  playStep(i, overrideText) {
+    const step = this._scen().script[i];
+    if (!step) return;
+    const patch = { step: i + 1 };
+    if (step.phase) patch.phase = step.phase;
+    if (step.status) patch.statusUpdates = [...this.state.statusUpdates, step.status];
+    if (step.participant) patch.participants = [...this.state.participants, step.participant];
+    if (step.widget) { patch.widgets = [...this.state.widgets, step.widget]; patch.newWidgetId = step.widget.id; if (step.gate) patch.pendingActionId = step.widget.id; }
+    const text = overrideText != null ? overrideText : step.text;
+    if (text) {
+      const id = 'm' + i;
+      const msg = { id, kind: step.who, name: this._scen().agentName, time: this.clock(), body: text };
+      patch.messages = [...this.state.messages, msg];
+      if (step.who === 'agent') { patch.streamId = id; patch.streamFull = text; patch.streamLen = 0; }
+      this.setState(patch, () => { this.scrollChat(); if (step.who === 'agent') this.startStream(i, text); else this.afterStream(i); });
+    } else {
+      this.setState(patch, () => { this.scrollChat(); this.afterStream(i); });
+    }
+  }
+
+  startStream(i, full) {
+    clearInterval(this._si);
+    let n = 0;
+    this._si = setInterval(() => {
+      n = Math.min(full.length, n + 2);
+      this.setState({ streamLen: n });
+      this.scrollChat();
+      if (n >= full.length) { clearInterval(this._si); this.setState({ streamId: null }); this.afterStream(i); }
+    }, 20);
+  }
+
+  afterStream(i) {
+    const step = this._scen().script[i];
+    if (step.gate) { this.setState({ awaiting: 'action' }); return; }
+    if (step.final) { this.setState({ awaiting: 'done' }); return; }
+    const j = i + 1;
+    const script = this._scen().script;
+    if (j >= script.length) { this.setState({ awaiting: 'done' }); return; }
+    if (script[j].who === 'user') { this.setState({ awaiting: 'user', pendingIdx: j, suggested: script[j].suggested, draft: '' }); return; }
+    this.setState({ awaiting: 'working' });
+    this._chain = setTimeout(() => this.playStep(j), 700);
+  }
+
+  send = () => {
+    if (this.state.awaiting !== 'user') return;
+    const idx = this.state.pendingIdx;
+    const step = this._scen().script[idx];
+    const text = (this.state.draft || step.suggested);
+    this.setState({ draft: '', suggested: '' });
+    this.playStep(idx, text);
+  };
+
+  approve = () => {
+    if (this.state.awaiting !== 'action') return;
+    const gi = this.state.step - 1;
+    this.setState({ actionState: 'approved', awaiting: 'working' }, () => { this._chain = setTimeout(() => this.playStep(this.state.step), 500); });
+  };
+
+  deny = () => {
+    if (this.state.awaiting !== 'action') return;
+    const id = 'deny' + this.state.messages.length;
+    const msg = { id, kind: 'agent', name: this._scen().agentName, time: this.clock(), fixed: 'Understood — action denied. Alternatives: (1) shift affected traffic to a healthy path, (2) scale out healthy capacity. I can draft either as a new proposal, or you can approve the original.' };
+    this.setState({ messages: [...this.state.messages, msg] }, () => this.scrollChat());
+  };
+
+  renderVals() {
+    const st = this.state;
+    // launcher cards
+    const mkIcon = (paths) => React.createElement('svg', { width: 20, height: 20, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'round', strokeLinejoin: 'round' }, paths.map((d, k) => React.createElement('path', { key: k, d })));
+    const launchCards = [
+      { key: 'cloudfront', start: () => this.start('cloudfront'), bd: 'var(--hair)', cursor: 'pointer', opacity: 1, icon: mkIcon(['M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20', 'M2 12h20', 'M12 2a15 15 0 0 1 0 20a15 15 0 0 1 0-20']), iconBg: 'var(--amdim)', iconFg: 'var(--am)', sev: 'SEV-2', sevBg: 'var(--amdim)', sevFg: 'var(--am)', tag: 'Operational', title: 'CloudFront 5xx spike', desc: 'A deploy took origin hosts unhealthy in eu-west. Investigate, roll back, recover.', chips: ['Datadog', 'CloudWatch', 'ECS rollback'], cta: 'Run this incident →', ctaColor: 'var(--ac)' },
+      { key: 'security', start: () => this.start('security'), bd: 'var(--hair)', cursor: 'pointer', opacity: 1, icon: mkIcon(['M12 2l8 4v6c0 5-3.5 8-8 10-4.5-2-8-5-8-10V6z', 'M9 12l2 2 4-4']), iconBg: 'var(--rddim)', iconFg: 'var(--rd)', sev: 'SEV-2 · SEC', sevBg: 'var(--rddim)', sevFg: 'var(--rd)', tag: 'Security pack', title: 'Credential stuffing', desc: 'Same engine, security context: kill-chain, IOCs, identity scope, guardrailed containment.', chips: ['GuardDuty', 'Okta', 'Chain-of-custody'], cta: 'Run this incident →', ctaColor: 'var(--ac)' },
+      { key: 'db', start: () => {}, bd: 'var(--hair)', cursor: 'default', opacity: 0.5, icon: mkIcon(['M4 6c0-1.7 3.6-3 8-3s8 1.3 8 3-3.6 3-8 3-8-1.3-8-3', 'M4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6', 'M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3']), iconBg: 'rgba(140,150,190,0.14)', iconFg: 'var(--t3)', sev: 'SEV-3', sevBg: 'rgba(140,150,190,0.14)', sevFg: 'var(--t2)', tag: 'Coming soon', title: 'Database deadlock', desc: 'A different incident grows a different canvas — topology graph, slow-query table, connection pool.', chips: ['Postgres', 'Traces', 'Topology'], cta: 'Coming soon', ctaColor: 'var(--t3)' }
+    ];
+    if (st.screen === 'launcher') {
+      return { rootRef: this._rootRef, isLauncher: true, isRoom: false, pmOpen: false, launchCards };
+    }
+    const sc = this._scen();
+    const phaseMap = { Investigating: { h: 'Investigating — impact being scoped', d: 'var(--am)' }, Identified: { h: 'Cause identified — fix in review', d: 'var(--am)' }, Mitigating: { h: 'Mitigating — applying the fix', d: 'var(--ac)' }, Resolved: { h: 'Resolved — service restored', d: 'var(--gn)' }, Contained: { h: 'Contained — threat neutralized', d: 'var(--gn)' } };
+    const pinfo = phaseMap[st.phase] || { h: 'Assembling the room…', d: 'var(--t3)' };
+    const h = Math.floor(st.sec / 3600), mm = Math.floor((st.sec % 3600) / 60), ss = st.sec % 60;
+    const timer = String(h).padStart(2, '0') + ':' + String(mm).padStart(2, '0') + ':' + String(ss).padStart(2, '0');
+    // messages
+    const msgs = st.messages.map(m => {
+      const streaming = m.id === st.streamId;
+      return { isSystem: m.kind === 'system', isAgent: m.kind === 'agent', isUser: m.kind === 'user', name: m.name, time: m.time, bd: streaming ? 'var(--acbd)' : 'var(--hair)', cursor: streaming, text: streaming ? st.streamFull.slice(0, st.streamLen) : m.body };
+    });
+    // widgets
+    const widgets = st.widgets.map(w => this._widgetView(w, st));
+    const you = sc.you;
+    const pm = sc.pm;
+    const pmTimeline = st.statusUpdates.map(s => ({ t: s.t, tag: (s.label || '').toUpperCase().slice(0, 7), tagBg: s.color === 'var(--gn)' ? 'var(--gndim)' : (s.color === 'var(--am)' ? 'var(--amdim)' : 'rgba(140,150,190,0.14)'), tagFg: s.color === 'var(--t3)' ? 'var(--t2)' : s.color, text: s.text }));
+    return {
+      rootRef: this._rootRef, chatRef: this._chatRef,
+      isLauncher: false, isRoom: true, launchCards,
+      sc, phase: st.phase || 'Assembling', phaseDot: pinfo.d, statusHeadline: pinfo.h,
+      timer, costStr: sc.cpm > 0 ? '$' + Math.round(sc.cpm * st.sec / 60).toLocaleString() : 'need-to-know',
+      agentName: sc.agentName,
+      participants: st.participants, msgs,
+      widgets, widgetCount: widgets.length, canvasEmpty: widgets.length === 0,
+      statusUpdates: st.statusUpdates,
+      working: st.awaiting === 'working',
+      awaitUser: st.awaiting === 'user', awaitAction: st.awaiting === 'action', done: st.awaiting === 'done',
+      suggested: st.suggested, draft: st.draft,
+      onDraft: e => this.setState({ draft: e.target.value }),
+      onKey: e => { if (e.key === 'Enter') this.send(); },
+      fillSuggested: () => this.setState({ draft: st.suggested }),
+      send: this.send, approve: this.approve, deny: this.deny,
+      inputPlaceholder: st.awaiting === 'user' ? 'Ask the agent, or reshape the canvas…' : (st.awaiting === 'done' ? 'Incident resolved' : 'Agent is working…'),
+      inputDisabled: st.awaiting !== 'user', inputOpacity: st.awaiting === 'user' ? 1 : 0.5,
+      sendBg: st.awaiting === 'user' ? 'var(--ac2)' : 'var(--t3)', sendCursor: st.awaiting === 'user' ? 'pointer' : 'default',
+      youBadge: you.badge, youName: you.name, youBg: you.bg, youFg: you.fg,
+      restart: () => this.start(st.scenarioKey), exit: () => { clearInterval(this._tick); clearInterval(this._si); clearTimeout(this._chain); this.setState({ screen: 'launcher' }); },
+      pmOpen: st.pmOpen, openPm: () => this.setState({ pmOpen: true }), closePm: () => this.setState({ pmOpen: false }), stop: e => { if (e && e.stopPropagation) e.stopPropagation(); },
+      pm, pmTimeline
+    };
+  }
+
+  _widgetView(w, st) {
+    const isNew = w.id === st.newWidgetId;
+    const v = {
+      title: w.title, prov: w.prov, provColor: (w.accent === 'var(--gn)') ? 'var(--gn)' : 'var(--ac)',
+      basis: w.basis || '1 1 300px',
+      cardBg: w.cardBg || 'var(--sf)', cardBd: w.cardBd || 'var(--hair)', accent: w.accent || 'var(--acbd)',
+      anim: (isNew ? 'dIn 0.3s var(--ease-out), dGlow 1s var(--ease-out)' : 'none'),
+      badge: !!w.badgeText, badgeText: w.badgeText, badgeBg: w.badgeBg, badgeFg: w.badgeFg,
+      isKpis: w.type === 'kpis', isChart: w.type === 'chart', isTable: w.type === 'table', isCallout: w.type === 'callout', isHypo: w.type === 'hypo', isAction: w.type === 'action', isActivity: w.type === 'activity'
+    };
+    if (w.type === 'kpis') v.tiles = w.tiles;
+    if (w.type === 'chart') { v.series = w.series.map(s => ({ d: s.d, color: s.color, width: s.width || '1.7', dash: s.dash || '' })); v.hasMarker = !!w.hasMarker; v.markerPct = w.markerPct; v.markerLabel = w.markerLabel; v.hasAlert = !!w.hasAlert; v.alertY = w.alertY; v.hasLegend = !!w.legend; v.legend = w.legend || []; }
+    if (w.type === 'table') { v.minW = w.minW; v.grid = w.grid; v.cols = w.cols; v.rows = w.rows.map(r => ({ cells: r.cells.map(c => ({ t: c.t, color: c.color || 'var(--t2)', font: c.font || 'var(--font-body)' })) })); }
+    if (w.type === 'callout') { v.hasBig = !!w.big; v.big = w.big; v.bigColor = w.bigColor || 'var(--t1)'; v.bigSub = w.bigSub || ''; v.lines = w.lines.map(l => ({ t: l.t, text: l.text, color: l.color || 'var(--t2)' })); }
+    if (w.type === 'hypo') { v.statement = w.statement; v.confPct = w.confPct; v.evidence = w.evidence; }
+    if (w.type === 'activity') { v.lines = w.lines.map(l => ({ t: l.t, text: l.text, color: l.color || 'var(--t2)', cursor: !!l.cursor })); }
+    if (w.type === 'action') {
+      v.statement = w.statement; v.chips = w.chips; v.dry = w.dry; v.approveLabel = w.approveLabel || 'Approve';
+      const isThis = w.id === st.pendingActionId;
+      v.pending = isThis && st.actionState === 'pending';
+      v.decided = isThis && st.actionState !== 'pending';
+      v.decidedNote = st.actionState === 'approved' ? '✓ Approved · executing the dry-run-verified plan. The agent is watching for recovery and will report here.' : '';
+    }
+    return v;
+  }
+}
+</script>
+</body>
+</html>
