@@ -1,0 +1,31 @@
+{
+  "_comment": "Minimal dev realm import for local development only. Multi-tenant Organizations (Keycloak 26 Organizations feature) and the passwordless magic-link authentication flow are configured in Foundational task T021 — they are intentionally NOT defined here to keep this import minimal. Do not use these values in production.",
+  "realm": "situ",
+  "enabled": true,
+  "registrationAllowed": true,
+  "loginWithEmailAllowed": true,
+  "duplicateEmailsAllowed": false,
+  "resetPasswordAllowed": true,
+  "verifyEmail": false,
+  "sslRequired": "external",
+  "clients": [
+    {
+      "clientId": "situ-core",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "secret": "dev-only-not-a-real-secret",
+      "standardFlowEnabled": true,
+      "directAccessGrantsEnabled": true,
+      "serviceAccountsEnabled": false,
+      "redirectUris": [
+        "http://localhost:3000/*",
+        "http://localhost:5173/*"
+      ],
+      "webOrigins": [
+        "http://localhost:3000",
+        "http://localhost:5173"
+      ]
+    }
+  ]
+}

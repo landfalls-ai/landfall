@@ -1,0 +1,24 @@
+# Situ OpenFGA authorization model.
+# Backs the fine-grained authorization implemented in tasks T022 / T049.
+# DSL reference: OpenFGA modeling language, schema version 1.1.
+
+model
+  schema 1.1
+
+type user
+
+type organization
+  relations
+    # A direct member of the organization.
+    define member: [user]
+    # An admin is also implicitly a member.
+    define admin: [user] or member
+
+type incident
+  relations
+    # The organization that owns this incident.
+    define parent: [organization]
+    # Users who may view the incident.
+    define viewer: [user]
+    # Approvers: explicitly granted users, or any admin of the parent org.
+    define approver: [user] or admin from parent

@@ -1,0 +1,20 @@
+// @situ/persistence — Prisma-backed persistence layer for the Situ platform.
+// Provides the Nest PrismaService, the global PersistenceModule, the RLS
+// tenant helper (withTenant), the default-role seeder, and re-exports the
+// generated Prisma client types/enums for convenience.
+
+export { PrismaService } from './prisma.service';
+export { PersistenceModule } from './persistence.module';
+export {
+  withTenant,
+  assertTenantId,
+  type DbClient,
+} from './tenant/with-tenant';
+export {
+  seedDefaultRoles,
+  DEFAULT_SYSTEM_ROLE_KEYS,
+  type DefaultSystemRoleKey,
+} from './seed/default-roles';
+
+// Re-export the generated Prisma namespace, client, model types and enums.
+export * from '@prisma/client';

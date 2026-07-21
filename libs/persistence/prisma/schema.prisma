@@ -1,0 +1,293 @@
+// @situ/persistence — Prisma schema for the Situ base platform.
+// Shared-DB / shared-schema, tenant-isolated by PostgreSQL Row-Level Security
+// on a `tenant_id` column. See specs/001-base-infrastructure/data-model.md.
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+// ---------------------------------------------------------------------------
+// Enums
+// ---------------------------------------------------------------------------
+
+enum MembershipStatus {
+  active
+  invited
+  suspended
+  deprovisioned
+}
+
+enum MembershipSource {
+  owner
+  invite
+  scim
+}
+
+enum InvitationStatus {
+  pending
+  accepted
+  revoked
+  expired
+}
+
+enum SubscriptionState {
+  trialing
+  trial_expired
+  active
+  past_due
+  canceled
+}
+
+enum ActorType {
+  human
+  system
+  agent
+}
+
+enum AuditOutcome {
+  allowed
+  denied
+}
+
+// ---------------------------------------------------------------------------
+// Core tenancy & identity
+// ---------------------------------------------------------------------------
+
+/// The customer account / tenant. `id` IS the RLS tenant id.
+model Organization {
+  id            String    @id @default(uuid(7)) @db.Uuid
+  slug          String    @unique @db.Citext
+  name          String
+  ownerUserId   String?   @map("owner_user_id") @db.Uuid
+  keycloakOrgId String?   @map("keycloak_org_id")
+  ssoEnabled    Boolean   @default(false) @map("sso_enabled")
+  scimEnabled   Boolean   @default(false) @map("scim_enabled")
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  archivedAt    DateTime? @map("archived_at") @db.Timestamptz(6)
+
+  owner           User?           @relation(fields: [ownerUserId], references: [id])
+  memberships     Membership[]
+  invitations     Invitation[]
+  sessions        Session[]
+  roles           Role[]
+  subscription    Subscription?
+  incidents       Incident[]
+  timelineEvents  TimelineEvent[]
+  auditLogEntries AuditLogEntry[]
+  outboxEvents    OutboxEvent[]
+
+  @@map("organizations")
+}
+
+/// A person. Authoritative credentials live in Keycloak. NOT tenant-scoped:
+/// a single person may belong to multiple organizations.
+model User {
+  id            String   @id @default(uuid(7)) @db.Uuid
+  keycloakSub   String   @unique @map("keycloak_sub")
+  email         String   @unique @db.Citext
+  emailVerified Boolean  @default(false) @map("email_verified")
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  memberships         Membership[]
+  sessions            Session[]
+  ownedOrganizations  Organization[]
+  invitationsSent     Invitation[]
+
+  @@map("users")
+}
+
+/// Association of a User to an Organization. Tenant-scoped.
+model Membership {
+  id        String           @id @default(uuid(7)) @db.Uuid
+  tenantId  String           @map("tenant_id") @db.Uuid
+  userId    String           @map("user_id") @db.Uuid
+  status    MembershipStatus  @default(invited)
+  source    MembershipSource
+  createdAt DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime         @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  organization Organization @relation(fields: [tenantId], references: [id])
+  user         User         @relation(fields: [userId], references: [id])
+
+  @@unique([tenantId, userId])
+  @@index([tenantId])
+  @@map("memberships")
+}
+
+/// Pending offer to join an organization. Tenant-scoped.
+model Invitation {
+  id        String           @id @default(uuid(7)) @db.Uuid
+  tenantId  String           @map("tenant_id") @db.Uuid
+  email     String           @db.Citext
+  roleId    String           @map("role_id") @db.Uuid
+  tokenHash String           @map("token_hash")
+  status    InvitationStatus @default(pending)
+  expiresAt DateTime         @map("expires_at") @db.Timestamptz(6)
+  invitedBy String           @map("invited_by") @db.Uuid
+  createdAt DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  organization Organization @relation(fields: [tenantId], references: [id])
+  role         Role         @relation(fields: [roleId], references: [id])
+  inviter      User         @relation(fields: [invitedBy], references: [id])
+
+  @@index([tenantId])
+  @@map("invitations")
+}
+
+/// Time-bounded authenticated context, scoped to one Organization at a time.
+model Session {
+  id        String    @id @default(uuid(7)) @db.Uuid
+  tenantId  String    @map("tenant_id") @db.Uuid
+  userId    String    @map("user_id") @db.Uuid
+  expiresAt DateTime  @map("expires_at") @db.Timestamptz(6)
+  revokedAt DateTime? @map("revoked_at") @db.Timestamptz(6)
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  organization Organization @relation(fields: [tenantId], references: [id])
+  user         User         @relation(fields: [userId], references: [id])
+
+  @@index([tenantId])
+  @@map("sessions")
+}
+
+/// Named permission bundle. May be a seeded system default or per-org. Tenant-scoped.
+model Role {
+  id       String  @id @default(uuid(7)) @db.Uuid
+  tenantId String  @map("tenant_id") @db.Uuid
+  key      String
+  isSystem Boolean @default(false) @map("is_system")
+
+  organization Organization @relation(fields: [tenantId], references: [id])
+  invitations  Invitation[]
+
+  @@unique([tenantId, key])
+  @@index([tenantId])
+  @@map("roles")
+}
+
+// ---------------------------------------------------------------------------
+// Billing & entitlements
+// ---------------------------------------------------------------------------
+
+/// A subscription tier definition. Global config (NOT tenant-scoped).
+model Plan {
+  id               String  @id @default(uuid(7)) @db.Uuid
+  key              String  @unique
+  isDefaultStarter Boolean @default(false) @map("is_default_starter")
+  seatLimit        Int?    @map("seat_limit")
+  featureFlags     Json    @default("{}") @map("feature_flags")
+  stripePriceId    String? @map("stripe_price_id")
+
+  subscriptions Subscription[]
+
+  @@map("plans")
+}
+
+/// An organization's association to a Plan + Stripe state. Tenant-scoped, 1 per org.
+model Subscription {
+  id                   String            @id @default(uuid(7)) @db.Uuid
+  tenantId             String            @unique @map("tenant_id") @db.Uuid
+  planId               String            @map("plan_id") @db.Uuid
+  state                SubscriptionState @default(trialing)
+  stripeCustomerId     String?           @map("stripe_customer_id")
+  stripeSubscriptionId String?           @map("stripe_subscription_id")
+  trialEndsAt          DateTime?         @map("trial_ends_at") @db.Timestamptz(6)
+  currentPeriodEnd     DateTime?         @map("current_period_end") @db.Timestamptz(6)
+
+  organization Organization @relation(fields: [tenantId], references: [id])
+  plan         Plan         @relation(fields: [planId], references: [id])
+
+  @@map("subscriptions")
+}
+
+// ---------------------------------------------------------------------------
+// Incident event backbone
+// ---------------------------------------------------------------------------
+
+/// Tenant-scoped record; current state is a projection of its events.
+model Incident {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  tenantId  String   @map("tenant_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  // read-model columns (projected from events, not authoritative)
+  status   String?
+  severity String?
+  title    String?
+
+  organization   Organization    @relation(fields: [tenantId], references: [id])
+  timelineEvents TimelineEvent[]
+
+  @@index([tenantId])
+  @@map("incidents")
+}
+
+/// Append-only event store. Immutable, totally ordered per incident.
+model TimelineEvent {
+  id         String    @id @default(uuid(7)) @db.Uuid
+  tenantId   String    @map("tenant_id") @db.Uuid
+  incidentId String    @map("incident_id") @db.Uuid
+  seq        BigInt
+  type       String
+  actorType  ActorType @map("actor_type")
+  actorId    String    @map("actor_id")
+  payload    Json
+  occurredAt DateTime  @default(now()) @map("occurred_at") @db.Timestamptz(6)
+
+  organization Organization @relation(fields: [tenantId], references: [id])
+  incident     Incident     @relation(fields: [incidentId], references: [id])
+
+  @@unique([incidentId, seq])
+  @@index([tenantId])
+  @@map("timeline_events")
+}
+
+// ---------------------------------------------------------------------------
+// Audit & platform
+// ---------------------------------------------------------------------------
+
+/// Immutable, hash-chained record of security-relevant/state-changing actions.
+model AuditLogEntry {
+  id         String       @id @default(uuid(7)) @db.Uuid
+  tenantId   String?      @map("tenant_id") @db.Uuid
+  actorType  ActorType    @map("actor_type")
+  actorId    String       @map("actor_id")
+  action     String
+  targetType String?      @map("target_type")
+  targetId   String?      @map("target_id")
+  outcome    AuditOutcome
+  metadata   Json?
+  prevHash   String?      @map("prev_hash")
+  entryHash  String       @map("entry_hash")
+  occurredAt DateTime     @default(now()) @map("occurred_at") @db.Timestamptz(6)
+
+  organization Organization? @relation(fields: [tenantId], references: [id])
+
+  @@index([tenantId])
+  @@index([actorId])
+  @@map("audit_log_entries")
+}
+
+/// Transactional outbox: rows written in the same tx as domain state, then
+/// relayed to NATS by @situ/events. Tenant-scoped.
+model OutboxEvent {
+  id          String    @id @default(uuid(7)) @db.Uuid
+  tenantId    String    @map("tenant_id") @db.Uuid
+  type        String
+  streamKey   String    @map("stream_key")
+  seq         BigInt
+  payload     Json
+  occurredAt  DateTime  @default(now()) @map("occurred_at") @db.Timestamptz(6)
+  publishedAt DateTime? @map("published_at") @db.Timestamptz(6)
+
+  organization Organization @relation(fields: [tenantId], references: [id])
+
+  @@index([tenantId])
+  @@index([publishedAt])
+  @@map("outbox_events")
+}

@@ -1,0 +1,40 @@
+{
+  "$schema": "../../node_modules/nx/schemas/project-schema.json",
+  "name": "persistence",
+  "sourceRoot": "libs/persistence/src",
+  "projectType": "library",
+  "targets": {
+    "lint": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "echo \"lint persistence (placeholder)\""
+      }
+    },
+    "db:generate": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "pnpm exec prisma generate --schema prisma/schema.prisma",
+        "cwd": "libs/persistence"
+      }
+    },
+    "db:migrate:diff": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "pnpm exec prisma migrate diff --from-empty --to-schema-datamodel prisma/schema.prisma --script",
+        "cwd": "libs/persistence"
+      }
+    },
+    "typecheck": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "tsc -p libs/persistence/tsconfig.lib.json --noEmit"
+      }
+    },
+    "test": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "echo \"no tests yet\""
+      }
+    }
+  }
+}

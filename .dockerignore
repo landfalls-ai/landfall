@@ -1,0 +1,11 @@
+node_modules
+dist
+build
+coverage
+.nx
+.git
+**/*.log
+.env
+.env.*
+specs
+*.md

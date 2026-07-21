@@ -1,0 +1,31 @@
+{
+  "compilerOptions": {
+    "target": "ES2023",
+    "module": "commonjs",
+    "moduleResolution": "node",
+    "lib": ["ES2023"],
+    "declaration": true,
+    "emitDecoratorMetadata": true,
+    "experimentalDecorators": true,
+    "esModuleInterop": true,
+    "forceConsistentCasingInFileNames": true,
+    "strict": true,
+    "noImplicitOverride": true,
+    "noUnusedLocals": true,
+    "skipLibCheck": true,
+    "resolveJsonModule": true,
+    "sourceMap": true,
+    "baseUrl": ".",
+    "paths": {
+      "@situ/auth": ["libs/auth/src/index.ts"],
+      "@situ/config": ["libs/config/src/index.ts"],
+      "@situ/contracts": ["libs/contracts/src/index.ts"],
+      "@situ/entitlements": ["libs/entitlements/src/index.ts"],
+      "@situ/events": ["libs/events/src/index.ts"],
+      "@situ/observability": ["libs/observability/src/index.ts"],
+      "@situ/persistence": ["libs/persistence/src/index.ts"],
+      "@situ/testing": ["libs/testing/src/index.ts"]
+    }
+  },
+  "exclude": ["node_modules", "dist"]
+}
