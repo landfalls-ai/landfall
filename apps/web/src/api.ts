@@ -1,0 +1,114 @@
+// Typed fetch helpers for the onboarding API (served by core-api).
+
+const API_BASE: string =
+  (import.meta.env.VITE_API_BASE as string | undefined) ?? 'http://localhost:3001';
+
+const TOKEN_KEY = 'situ.accessToken';
+
+export interface User {
+  id: string;
+  email: string;
+  [key: string]: unknown;
+}
+
+export interface Membership {
+  organizationId: string;
+  role: string;
+  [key: string]: unknown;
+}
+
+export interface VerifyResponse {
+  accessToken: string;
+  user: User;
+  memberships: Membership[];
+}
+
+export interface Organization {
+  id: string;
+  slug: string;
+  name: string;
+  workspaceUrl: string;
+  [key: string]: unknown;
+}
+
+export function getAccessToken(): string | null {
+  try {
+    return window.localStorage.getItem(TOKEN_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function setAccessToken(token: string): void {
+  try {
+    window.localStorage.setItem(TOKEN_KEY, token);
+  } catch {
+    /* ignore storage failures (e.g. private mode) */
+  }
+}
+
+export function clearAccessToken(): void {
+  try {
+    window.localStorage.removeItem(TOKEN_KEY);
+  } catch {
+    /* ignore */
+  }
+}
+
+async function parseError(res: Response): Promise<string> {
+  try {
+    const body = (await res.json()) as { message?: unknown; error?: unknown };
+    const msg = body.message ?? body.error;
+    if (typeof msg === 'string' && msg.length > 0) {
+      return msg;
+    }
+  } catch {
+    /* fall through to status text */
+  }
+  return `Request failed (${res.status})`;
+}
+
+export async function requestMagicLink(email: string): Promise<void> {
+  const res = await fetch(`${API_BASE}/onboarding/magic-link`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email }),
+  });
+  if (!res.ok) {
+    throw new Error(await parseError(res));
+  }
+}
+
+export async function verifyToken(token: string): Promise<VerifyResponse> {
+  const res = await fetch(`${API_BASE}/onboarding/verify`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ token }),
+  });
+  if (!res.ok) {
+    throw new Error(await parseError(res));
+  }
+  return (await res.json()) as VerifyResponse;
+}
+
+export async function createOrganization(
+  name: string,
+  slug: string,
+): Promise<Organization> {
+  const token = getAccessToken();
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+  };
+  if (token) {
+    headers.Authorization = `Bearer ${token}`;
+  }
+  const res = await fetch(`${API_BASE}/onboarding/organizations`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({ name, slug }),
+  });
+  if (!res.ok) {
+    throw new Error(await parseError(res));
+  }
+  return (await res.json()) as Organization;
+}

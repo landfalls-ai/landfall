@@ -72,4 +72,12 @@ export class AppConfigService {
   get webBaseUrl(): string {
     return this.get('WEB_BASE_URL');
   }
+
+  /**
+   * Secret used to sign/verify the short-lived native onboarding session JWT
+   * (app-level magic-link path). Distinct from Keycloak enterprise SSO.
+   */
+  get authSessionSecret(): string {
+    return this.get('AUTH_SESSION_SECRET');
+  }
 }

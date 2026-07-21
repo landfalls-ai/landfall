@@ -104,11 +104,11 @@
 
 ### Implementation for User Story 2
 
-- [ ] T034 [US2] Implement magic-link request/verify flow via Keycloak (single-use, time-limited, replay-resistant) in `apps/core-api/src/onboarding` (FR-011)
-- [ ] T035 [US2] Implement organization creation: provision tenant, generate unique slug, create `owner` Membership, emit `org.created` audit + event in `apps/core-api/src/organizations` (FR-007, FR-008, FR-009)
-- [ ] T036 [US2] Implement default subscription provisioning (starter tier + trial) hook on org creation in `apps/core-api/src/organizations` (FR-008, FR-015 — depends on US5 entitlements lib; stub plan record if US5 not yet done)
-- [ ] T037 [US2] Implement `/o/{slug}` workspace resolution + `GET /o/{slug}/organization` in `apps/core-api/src/organizations` (FR-010)
-- [ ] T038 [P] [US2] Build web onboarding UI (email entry, magic-link landing, create-org form, workspace shell) in `apps/web/src/onboarding`
+- [X] T034 [US2] Implement magic-link request/verify flow via Keycloak (single-use, time-limited, replay-resistant) in `apps/core-api/src/onboarding` (FR-011)
+- [X] T035 [US2] Implement organization creation: provision tenant, generate unique slug, create `owner` Membership, emit `org.created` audit + event in `apps/core-api/src/organizations` (FR-007, FR-008, FR-009)
+- [X] T036 [US2] Implement default subscription provisioning (starter tier + trial) hook on org creation in `apps/core-api/src/organizations` (FR-008, FR-015 — depends on US5 entitlements lib; stub plan record if US5 not yet done)
+- [X] T037 [US2] Implement `/o/{slug}` workspace resolution + `GET /o/{slug}/organization` in `apps/core-api/src/organizations` (FR-010)
+- [X] T038 [P] [US2] Build web onboarding UI (email entry, magic-link landing, create-org form, workspace shell) in `apps/web/src/onboarding`
 
 **Checkpoint**: A new customer can self-onboard to an isolated org workspace.
 
