@@ -24,3 +24,7 @@ export {
   type AuditRecord,
 } from './audit/audit.interceptor';
 export { AuditModule } from './audit/audit.module';
+export {
+  AuditService,
+  type AuditEntryInput,
+} from './audit/audit.service';
