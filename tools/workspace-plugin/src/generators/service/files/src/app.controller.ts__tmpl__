@@ -1,0 +1,13 @@
+import { Controller, Get } from '@nestjs/common';
+
+// Reference endpoint proving the foundations are wired for <%= name %>.
+@Controller()
+export class AppController {
+  @Get()
+  info() {
+    return {
+      service: '<%= name %>',
+      status: 'ok',
+    };
+  }
+}
