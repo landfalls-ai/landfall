@@ -1,0 +1,99 @@
+# Situ local dev dependencies — adopted OSS/services per research.md. Not for production.
+#
+# Ports here match /Users/pickjonathan/war-room/.env.example.
+# Bring up with: docker compose -f deploy/docker/docker-compose.yml up -d
+
+services:
+  # PostgreSQL with pgvector — event store + read models + audit (RLS tenant isolation).
+  postgres:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_USER: situ
+      POSTGRES_PASSWORD: situ
+      POSTGRES_DB: situ
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U situ"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    restart: unless-stopped
+
+  # Valkey (Redis-compatible) — WS pub-sub fan-out, cache, rate limits.
+  valkey:
+    image: valkey/valkey:8-alpine
+    ports:
+      - "6379:6379"
+    volumes:
+      - valkey-data:/data
+    healthcheck:
+      test: ["CMD", "valkey-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+  # NATS with JetStream — async bus + event distribution. -m 8222 exposes monitoring.
+  nats:
+    image: nats:2.10-alpine
+    command: ["-js", "-m", "8222"]
+    ports:
+      - "4222:4222"   # client connections
+      - "8222:8222"   # HTTP monitoring
+    volumes:
+      - nats-data:/data
+    restart: unless-stopped
+
+  # Keycloak — auth, magic link, enterprise OIDC brokering.
+  # NOTE: kept on Keycloak's built-in dev H2 store for simplicity. It is NOT wired to
+  # postgres here; depends_on only ensures Postgres is healthy for other services'
+  # startup ordering. Do not use dev-mode/H2 in production.
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.0
+    command: ["start-dev", "--import-realm"]
+    environment:
+      KEYCLOAK_ADMIN: admin
+      KEYCLOAK_ADMIN_PASSWORD: admin
+    ports:
+      - "8080:8080"
+    volumes:
+      - ./keycloak:/opt/keycloak/data/import
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+
+  # OpenFGA — fine-grained authorization. In-memory datastore for local dev.
+  openfga:
+    image: openfga/openfga:latest
+    command: ["run"]
+    environment:
+      OPENFGA_DATASTORE_ENGINE: memory
+    ports:
+      - "8081:8080"   # host 8081 = OpenFGA HTTP API (matches OPENFGA_API_URL)
+      - "8082:8081"   # gRPC API (optional)
+    restart: unless-stopped
+
+  # MailHog — captures magic-link / outbound mail locally.
+  mailhog:
+    image: mailhog/mailhog:latest
+    ports:
+      - "1025:1025"   # SMTP
+      - "8025:8025"   # web UI
+    restart: unless-stopped
+
+  # stripe-mock — local Stripe API for billing development.
+  stripe-mock:
+    image: stripe/stripe-mock:latest
+    ports:
+      - "12111:12111"
+    restart: unless-stopped
+
+volumes:
+  postgres-data:
+  valkey-data:
+  nats-data:

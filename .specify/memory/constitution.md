@@ -1,50 +1,172 @@
-# [PROJECT_NAME] Constitution
-<!-- Example: Spec Constitution, TaskFlow Constitution, etc. -->
+<!--
+SYNC IMPACT REPORT
+Version change: (unratified template) → 1.0.0
+Bump rationale: Initial ratification of the project constitution (first adoption).
+
+Principles defined (7):
+  I.   Buy/Adopt Over Build — Core-Only Engineering
+  II.  Security & Multi-Tenant Isolation First
+  III. Built for Scale & Statelessness From Day One
+  IV.  Event-Sourced Truth & Immutable Auditability
+  V.   Human-in-the-Loop for State-Changing Actions
+  VI.  Monorepo & Framework Discipline (NestJS)
+  VII. Spec-Driven, Test-Backed Delivery
+
+Sections:
+  Added: "Platform Constraints & Standards" (was [SECTION_2_NAME])
+  Added: "Development Workflow & Quality Gates" (was [SECTION_3_NAME])
+  Added: "Governance"
+
+Templates & docs reviewed for consistency:
+  ✅ .specify/templates/plan-template.md — generic "Constitution Check" gate references the
+     constitution file; compatible, no edit required (this feature's plan.md already gates on
+     these principles via PRODUCT_PLAN §14, which the constitution now formalizes).
+  ✅ .specify/templates/spec-template.md — scope/requirement structure compatible; no mandatory
+     section added or removed by this constitution.
+  ✅ .specify/templates/tasks-template.md — principle-driven task types (security, audit,
+     observability, scale/resilience, tests) are expressible; no edit required.
+  ✅ CLAUDE.md — engineering foundations section already mirrors these principles (§14 source).
+  ✅ specs/001-base-infrastructure/plan.md — Constitution Check section aligns 1:1.
+
+Deferred TODOs: none. RATIFICATION_DATE set to initial adoption date (project is new).
+-->
+
+# Situ Constitution
+
+Situ (the situation-room incident-response platform) is built around a conversation-first,
+agentic core. This constitution defines the non-negotiable principles that govern how the
+platform is designed, built, and operated. It supersedes ad-hoc practice and applies to every
+feature specification, plan, task, and implementation.
 
 ## Core Principles
 
-### [PRINCIPLE_1_NAME]
-<!-- Example: I. Library-First -->
-[PRINCIPLE_1_DESCRIPTION]
-<!-- Example: Every feature starts as a standalone library; Libraries must be self-contained, independently testable, documented; Clear purpose required - no organizational-only libraries -->
+### I. Buy/Adopt Over Build — Core-Only Engineering
 
-### [PRINCIPLE_2_NAME]
-<!-- Example: II. CLI Interface -->
-[PRINCIPLE_2_DESCRIPTION]
-<!-- Example: Every library exposes functionality via CLI; Text in/out protocol: stdin/args → stdout, errors → stderr; Support JSON + human-readable formats -->
+Build **only** Situ's differentiated core: the conversation-driven generative incident room,
+the agent crew, the portable dashboard contract, and the event-sourced incident backbone. For
+every other capability — identity, provisioning, billing/payments, messaging, workflow
+orchestration, secret storage, self-observability, container orchestration — the team MUST adopt
+a proven open-source component (**CNCF-preferred** where infra-shaped) or a proven third-party
+provider, rather than a bespoke build. Any plan that proposes building infrastructure plumbing
+MUST first record which options were evaluated and why the chosen one was selected.
 
-### [PRINCIPLE_3_NAME]
-<!-- Example: III. Test-First (NON-NEGOTIABLE) -->
-[PRINCIPLE_3_DESCRIPTION]
-<!-- Example: TDD mandatory: Tests written → User approved → Tests fail → Then implement; Red-Green-Refactor cycle strictly enforced -->
+**Rationale**: Engineering effort is finite; it must compound on the differentiator, and
+security/scale hardening is inherited for free from mature projects.
 
-### [PRINCIPLE_4_NAME]
-<!-- Example: IV. Integration Testing -->
-[PRINCIPLE_4_DESCRIPTION]
-<!-- Example: Focus areas requiring integration tests: New library contract tests, Contract changes, Inter-service communication, Shared schemas -->
+### II. Security & Multi-Tenant Isolation First
 
-### [PRINCIPLE_5_NAME]
-<!-- Example: V. Observability, VI. Versioning & Breaking Changes, VII. Simplicity -->
-[PRINCIPLE_5_DESCRIPTION]
-<!-- Example: Text I/O ensures debuggability; Structured logging required; Or: MAJOR.MINOR.BUILD format; Or: Start simple, YAGNI principles -->
+Security is a day-one, first-class concern — never a later hardening pass. Every protected action
+MUST be authorization-checked before execution and MUST **default to deny**. The platform MUST
+enforce role-based access control **plus** fine-grained, resource-scoped permissions. Enterprise
+**OIDC** authentication and **SCIM** provisioning MUST be supported and configurable per tenant.
+Tenants MUST be isolated with defense-in-depth such that no identity, token, or request scoped to
+one tenant can read or modify another tenant's data (target: zero cross-tenant leakage). Secrets
+MUST live in a dedicated secret store under least privilege — never in source or plaintext config.
 
-## [SECTION_2_NAME]
-<!-- Example: Additional Constraints, Security Requirements, Performance Standards, etc. -->
+**Rationale**: Situ handles incidents (including security incidents) across many customer
+organizations; a single isolation or authorization failure is catastrophic to trust.
 
-[SECTION_2_CONTENT]
-<!-- Example: Technology stack requirements, compliance standards, deployment policies, etc. -->
+### III. Built for Scale & Statelessness From Day One
 
-## [SECTION_3_NAME]
-<!-- Example: Development Workflow, Review Process, Quality Gates, etc. -->
+Services MUST be **stateless** with respect to correctness; all durable and shared state lives in
+external stores so any instance can serve any request. Inter-service and agent work MUST use
+**asynchronous messaging** that buffers under load rather than synchronous fan-out. The system
+MUST run as multiple replicas behind a load balancer and survive the loss of any single instance
+without losing committed state. The **multi-tenant boundary MUST be designed in** even while
+operating for a single tenant. No single-node assumptions are permitted.
 
-[SECTION_3_CONTENT]
-<!-- Example: Code review requirements, testing gates, deployment approval process, etc. -->
+**Rationale**: Retrofitting horizontal scale, async buffering, or tenancy is a rewrite; building
+them in is cheap only at the start.
+
+### IV. Event-Sourced Truth & Immutable Auditability
+
+The incident **timeline (event log) is the source of truth**; current state is a **projection**
+of that log, not an independently mutated record. Events MUST be appended immutably in a total
+order with timestamp and actor, and state MUST be reconstructable (replayable) to any past point.
+Every security-relevant and state-changing action MUST produce an **immutable, tamper-evident
+audit entry** with actor, action, target, tenant, and outcome. Every agent claim MUST carry
+**provenance** linking it to the query or data it came from — no unsourced assertions.
+
+**Rationale**: Replay, audit-for-free, and postmortem-for-free depend on the log being
+authoritative; provenance is what makes an agentic system trustworthy.
+
+### V. Human-in-the-Loop for State-Changing Actions
+
+Agents and automation **propose**; humans **approve**. Every state-changing action (rollback,
+scale, failover, flag flip, cache invalidation, containment, plan change, etc.) MUST pass through
+an explicit human **approval gate with a dry-run preview** before execution. Automation MUST NOT
+write to production or mutate tenant state unattended. Access to external systems MUST be
+proxied, least-privilege, and auditable; actions MUST be reversible-by-design wherever possible.
+(Tiered auto-execute for well-worn, low-risk runbooks is a future, explicitly-governed exception,
+not a default.)
+
+**Rationale**: Trust in an agentic incident tool is front-loaded; unattended writes forfeit it.
+
+### VI. Monorepo & Framework Discipline (NestJS)
+
+All backend services, the frontend, the CLI, shared contracts, and infrastructure configuration
+MUST live in **one monorepo**. Each deployable service MUST be a **NestJS (TypeScript)** app with
+shared code in monorepo libraries. Teams MUST use the framework's building blocks — Guards
+(authn/authz), Interceptors (audit/tracing), Pipes (validation), typed configuration, CQRS for
+the event-sourced core, health checks, rate limiting, and generated OpenAPI — rather than
+reinventing them. A new service MUST inherit the common foundations (config, health, logging,
+error handling, auth, tenant context, observability) without copying boilerplate.
+
+**Rationale**: One repo enables atomic cross-cutting change; framework discipline keeps services
+consistent, secure, and cheap to add.
+
+### VII. Spec-Driven, Test-Backed Delivery
+
+Features MUST follow the Spec-Driven Development flow (specify → clarify → plan → tasks →
+implement) with review gates. Requirements and success criteria MUST be **testable and
+measurable**. Published **contracts** (OpenAPI, SCIM, event, and realtime schemas) are
+authoritative and MUST be kept in sync with implementation. CI MUST build, lint, and test every
+change and gate merges on success. For agentic behavior, deterministic **scenarios double as
+evals** (a regression suite) so a non-deterministic multi-agent system cannot silently regress.
+
+**Rationale**: A conversation-first, multi-agent product regresses invisibly without measurable
+specs, authoritative contracts, and continuous evals.
+
+## Platform Constraints & Standards
+
+- **Stack**: TypeScript/NestJS services; React frontend; PostgreSQL (event store + projections,
+  tenant-isolated via row-level security) + Redis/Valkey + pgvector; Kubernetes runtime. Go is
+  permitted only for a narrow, profiled hot-path service.
+- **Adopted components** (per Principle I): identity/SSO/magic-link via a proven IdP; fine-grained
+  authz via a Zanzibar-style engine; billing/payments via a proven provider (no raw card data
+  stored); async bus (CNCF-preferred); secrets via a secret manager; self-observability via
+  OpenTelemetry + Prometheus/Grafana. Specific choices are recorded per-feature in `research.md`.
+- **Generic-core discipline**: no org-specific or single-tenant assumptions may leak into core;
+  the integration layer and UI/dashboard contract stay portable and tenant-agnostic.
+- **Compliance readiness**: the audit trail, RBAC, approvals, and isolation are designed to
+  support enterprise compliance evidence (e.g. SOC2/ISO) and regulatory clocks (e.g. GDPR
+  breach-notification) as features build on this foundation.
+
+## Development Workflow & Quality Gates
+
+- **SDD lifecycle**: every non-trivial feature produces `spec.md`, `plan.md`, and `tasks.md`
+  before implementation; the plan MUST include a **Constitution Check** that evaluates the design
+  against these principles and justifies any deviation in a Complexity Tracking table.
+- **Review gates**: spec and plan are reviewed before proceeding; unresolved high-impact
+  ambiguities are clarified (`/speckit-clarify`) before planning.
+- **Definition of Done**: acceptance scenarios pass; contracts updated; authorization + audit
+  cover the new action surface; observability (health/metrics/traces) present; CI green.
+- **Buy-vs-build evidence**: any infrastructure capability introduced MUST cite the OSS/provider
+  evaluation in `research.md` (Principle I).
 
 ## Governance
-<!-- Example: Constitution supersedes all other practices; Amendments require documentation, approval, migration plan -->
 
-[GOVERNANCE_RULES]
-<!-- Example: All PRs/reviews must verify compliance; Complexity must be justified; Use [GUIDANCE_FILE] for runtime development guidance -->
+This constitution supersedes other practices where they conflict. 
 
-**Version**: [CONSTITUTION_VERSION] | **Ratified**: [RATIFICATION_DATE] | **Last Amended**: [LAST_AMENDED_DATE]
-<!-- Example: Version: 2.1.1 | Ratified: 2025-06-13 | Last Amended: 2025-07-16 -->
+- **Amendments** MUST be proposed as a change to this file with rationale, reviewed, and
+  accompanied by a Sync Impact Report and any dependent template/doc updates.
+- **Versioning** follows semantic versioning: **MAJOR** for backward-incompatible governance or
+  principle removals/redefinitions; **MINOR** for a new principle/section or materially expanded
+  guidance; **PATCH** for clarifications and non-semantic refinements.
+- **Compliance review**: every plan's Constitution Check and every PR review MUST verify
+  compliance with these principles; deviations require explicit, documented justification.
+  Complexity that violates a principle without justification MUST be rejected.
+- **Runtime guidance**: `CLAUDE.md` and per-feature `plan.md` provide the operational,
+  day-to-day development guidance consistent with this constitution.
+
+**Version**: 1.0.0 | **Ratified**: 2026-07-21 | **Last Amended**: 2026-07-21

@@ -1,0 +1,376 @@
+openapi: 3.1.0
+info:
+  title: Situ Base Platform API
+  version: 0.1.0
+  description: >
+    Foundational REST contract for Situ: onboarding, organizations/tenancy,
+    memberships & invitations, billing/subscriptions, the incident event
+    backbone, and audit. Identity/SSO is delegated to Keycloak (this API is a
+    relying party); inbound SCIM is specified in scim.md; realtime in
+    realtime-ws.md. All authenticated endpoints require a Keycloak-issued
+    bearer token; the active organization is resolved from the path prefix
+    `/o/{slug}` (path-based workspace URL) and enforced against the token.
+servers:
+  - url: https://situ.app/api
+    description: Single shared domain; tenant scoped via /o/{slug}
+security:
+  - bearerAuth: []
+tags:
+  - name: Onboarding
+  - name: Organizations
+  - name: Members
+  - name: Invitations
+  - name: Billing
+  - name: Incidents
+  - name: Audit
+  - name: System
+
+paths:
+  /health/live:
+    get:
+      tags: [System]
+      security: []
+      summary: Liveness probe (FR-004)
+      responses: { "200": { description: alive } }
+  /health/ready:
+    get:
+      tags: [System]
+      security: []
+      summary: Readiness probe (FR-004)
+      responses:
+        "200": { description: ready }
+        "503": { description: not ready }
+
+  # ---- Onboarding: passwordless magic link (FR-011) ----
+  /onboarding/magic-link:
+    post:
+      tags: [Onboarding]
+      security: []
+      summary: Request a single-use, time-limited magic link
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/MagicLinkRequest' }
+      responses:
+        "202": { description: Link sent if the email is eligible (no account enumeration) }
+        "429": { description: Rate limited }
+  /onboarding/verify:
+    post:
+      tags: [Onboarding]
+      security: []
+      summary: Verify a magic link and establish a verified session
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/MagicLinkVerify' }
+      responses:
+        "200":
+          description: Verified; returns tokens and the user's org memberships
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/VerifyResult' }
+        "400": { $ref: '#/components/responses/BadRequest' }
+        "410": { description: Link expired or already used }
+  /onboarding/organizations:
+    post:
+      tags: [Onboarding, Organizations]
+      summary: Create an organization (provisions a dedicated tenant + default subscription; caller becomes owner) (FR-007..FR-009, FR-015)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateOrganization' }
+      responses:
+        "201":
+          description: Organization created
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Organization' }
+        "409": { description: Slug already taken }
+
+  # ---- Organizations & members (tenant-scoped) ----
+  /o/{slug}/organization:
+    parameters: [ { $ref: '#/components/parameters/Slug' } ]
+    get:
+      tags: [Organizations]
+      summary: Get the current organization
+      responses:
+        "200": { description: ok, content: { application/json: { schema: { $ref: '#/components/schemas/Organization' } } } }
+        "403": { $ref: '#/components/responses/Forbidden' }
+  /o/{slug}/members:
+    parameters: [ { $ref: '#/components/parameters/Slug' } ]
+    get:
+      tags: [Members]
+      summary: List members
+      responses: { "200": { description: ok, content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/Membership' } } } } } }
+  /o/{slug}/members/{userId}:
+    parameters:
+      - { $ref: '#/components/parameters/Slug' }
+      - { name: userId, in: path, required: true, schema: { type: string, format: uuid } }
+    patch:
+      tags: [Members]
+      summary: Change a member's role or status (deprovision revokes access promptly, FR-025)
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/UpdateMembership' } } } }
+      responses:
+        "200": { description: updated }
+        "403": { $ref: '#/components/responses/Forbidden' }
+
+  # ---- Invitations (FR-012, FR-013) ----
+  /o/{slug}/invitations:
+    parameters: [ { $ref: '#/components/parameters/Slug' } ]
+    post:
+      tags: [Invitations]
+      summary: Invite a teammate by email with a role (requires invite permission; blocked if over seat limit)
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/CreateInvitation' } } } }
+      responses:
+        "201": { description: invited, content: { application/json: { schema: { $ref: '#/components/schemas/Invitation' } } } }
+        "402": { description: Seat limit exceeded for current plan — upgrade required (FR-017) }
+        "403": { $ref: '#/components/responses/Forbidden' }
+    get:
+      tags: [Invitations]
+      summary: List invitations
+      responses: { "200": { description: ok, content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/Invitation' } } } } } }
+  /o/{slug}/invitations/{id}:
+    parameters:
+      - { $ref: '#/components/parameters/Slug' }
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    delete:
+      tags: [Invitations]
+      summary: Revoke a pending invitation
+      responses: { "204": { description: revoked } }
+  /invitations/accept:
+    post:
+      tags: [Invitations]
+      security: []
+      summary: Accept an invitation (verifies via magic link if the invitee has no account); joins only the inviting tenant
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/AcceptInvitation' } } } }
+      responses:
+        "200": { description: joined, content: { application/json: { schema: { $ref: '#/components/schemas/VerifyResult' } } } }
+        "410": { description: Invitation expired or revoked }
+
+  # ---- Billing (FR-015..FR-020) ----
+  /o/{slug}/billing/plans:
+    parameters: [ { $ref: '#/components/parameters/Slug' } ]
+    get:
+      tags: [Billing]
+      summary: List available plan tiers (seat limit + feature flags)
+      responses: { "200": { description: ok, content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/Plan' } } } } } }
+  /o/{slug}/billing/subscription:
+    parameters: [ { $ref: '#/components/parameters/Slug' } ]
+    get:
+      tags: [Billing]
+      summary: Get current subscription + effective entitlements
+      responses: { "200": { description: ok, content: { application/json: { schema: { $ref: '#/components/schemas/Subscription' } } } } }
+    post:
+      tags: [Billing]
+      summary: Upgrade/downgrade plan (billing-admin only, FR-020)
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/ChangePlan' } } } }
+      responses:
+        "200": { description: changed; entitlements updated }
+        "403": { description: Not a billing administrator }
+  /o/{slug}/billing/portal-session:
+    parameters: [ { $ref: '#/components/parameters/Slug' } ]
+    post:
+      tags: [Billing]
+      summary: Create a Stripe Customer Portal session (payment method managed off-platform; no card data stored)
+      responses: { "200": { description: ok, content: { application/json: { schema: { type: object, properties: { url: { type: string, format: uri } } } } } } }
+  /billing/webhook:
+    post:
+      tags: [Billing]
+      security: []
+      summary: Stripe webhook (signature-verified) — syncs subscription lifecycle → entitlements (trial end→starter, dunning, cancel)
+      responses: { "200": { description: processed } }
+
+  # ---- Incident event backbone (FR-014..FR-018, FR-031) ----
+  /o/{slug}/incidents:
+    parameters: [ { $ref: '#/components/parameters/Slug' } ]
+    post:
+      tags: [Incidents]
+      summary: Create an incident (empty ordered timeline)
+      responses: { "201": { description: created, content: { application/json: { schema: { $ref: '#/components/schemas/Incident' } } } } }
+  /o/{slug}/incidents/{id}/events:
+    parameters:
+      - { $ref: '#/components/parameters/Slug' }
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    post:
+      tags: [Incidents]
+      summary: Append an event (optimistic concurrency via expectedSeq; append-only, FR-018)
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/AppendEvent' } } } }
+      responses:
+        "201": { description: appended, content: { application/json: { schema: { $ref: '#/components/schemas/TimelineEvent' } } } }
+        "409": { description: Concurrency conflict — expectedSeq stale, retry }
+    get:
+      tags: [Incidents]
+      summary: Read the ordered timeline (optionally up to a point, for replay)
+      parameters:
+        - { name: throughSeq, in: query, required: false, schema: { type: integer }, description: Replay state as of this seq (FR-031) }
+      responses: { "200": { description: ok, content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/TimelineEvent' } } } } } }
+  /o/{slug}/incidents/{id}/state:
+    parameters:
+      - { $ref: '#/components/parameters/Slug' }
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      tags: [Incidents]
+      summary: Get current projected state (or as-of a past point with ?throughSeq)
+      parameters:
+        - { name: throughSeq, in: query, required: false, schema: { type: integer } }
+      responses: { "200": { description: ok, content: { application/json: { schema: { $ref: '#/components/schemas/IncidentState' } } } } }
+
+  # ---- Audit (FR-030, FR-031) ----
+  /o/{slug}/audit:
+    parameters: [ { $ref: '#/components/parameters/Slug' } ]
+    get:
+      tags: [Audit]
+      summary: Query the immutable audit log by actor/time range (authorized operators only)
+      parameters:
+        - { name: actorId, in: query, schema: { type: string } }
+        - { name: from, in: query, schema: { type: string, format: date-time } }
+        - { name: to, in: query, schema: { type: string, format: date-time } }
+      responses: { "200": { description: ok, content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/AuditLogEntry' } } } } } }
+
+components:
+  securitySchemes:
+    bearerAuth: { type: http, scheme: bearer, bearerFormat: JWT }
+  parameters:
+    Slug:
+      name: slug
+      in: path
+      required: true
+      description: Organization workspace slug (path-based tenant address)
+      schema: { type: string, pattern: '^[a-z0-9][a-z0-9-]{1,62}$' }
+  responses:
+    BadRequest: { description: Validation error }
+    Forbidden: { description: Default-deny — missing role/permission (FR-023); recorded in audit }
+  schemas:
+    MagicLinkRequest:
+      type: object
+      required: [email]
+      properties: { email: { type: string, format: email } }
+    MagicLinkVerify:
+      type: object
+      required: [token]
+      properties: { token: { type: string } }
+    VerifyResult:
+      type: object
+      properties:
+        accessToken: { type: string }
+        user: { $ref: '#/components/schemas/User' }
+        memberships: { type: array, items: { $ref: '#/components/schemas/Membership' } }
+    CreateOrganization:
+      type: object
+      required: [name, slug]
+      properties:
+        name: { type: string }
+        slug: { type: string, pattern: '^[a-z0-9][a-z0-9-]{1,62}$' }
+    Organization:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        slug: { type: string }
+        name: { type: string }
+        ownerUserId: { type: string, format: uuid }
+        ssoEnabled: { type: boolean }
+        scimEnabled: { type: boolean }
+        workspaceUrl: { type: string, format: uri, description: 'e.g. https://situ.app/o/{slug}' }
+    User:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        email: { type: string, format: email }
+        emailVerified: { type: boolean }
+    Membership:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        userId: { type: string, format: uuid }
+        role: { type: string }
+        status: { type: string, enum: [active, invited, suspended, deprovisioned] }
+        source: { type: string, enum: [owner, invite, scim] }
+    UpdateMembership:
+      type: object
+      properties:
+        role: { type: string }
+        status: { type: string, enum: [active, suspended, deprovisioned] }
+    CreateInvitation:
+      type: object
+      required: [email, role]
+      properties:
+        email: { type: string, format: email }
+        role: { type: string }
+    AcceptInvitation:
+      type: object
+      required: [token]
+      properties: { token: { type: string } }
+    Invitation:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        email: { type: string, format: email }
+        role: { type: string }
+        status: { type: string, enum: [pending, accepted, revoked, expired] }
+        expiresAt: { type: string, format: date-time }
+    Plan:
+      type: object
+      properties:
+        key: { type: string }
+        isDefaultStarter: { type: boolean }
+        seatLimit: { type: [integer, "null"] }
+        featureFlags: { type: array, items: { type: string } }
+    Subscription:
+      type: object
+      properties:
+        planKey: { type: string }
+        state: { type: string, enum: [trialing, trial_expired, active, past_due, canceled] }
+        trialEndsAt: { type: [string, "null"], format: date-time }
+        entitlements:
+          type: object
+          properties:
+            seatLimit: { type: [integer, "null"] }
+            featureFlags: { type: array, items: { type: string } }
+    ChangePlan:
+      type: object
+      required: [planKey]
+      properties: { planKey: { type: string } }
+    Incident:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        createdAt: { type: string, format: date-time }
+    AppendEvent:
+      type: object
+      required: [type, expectedSeq, payload]
+      properties:
+        type: { type: string }
+        expectedSeq: { type: integer, description: 'Next expected seq for optimistic concurrency (FR-018)' }
+        payload: { type: object, additionalProperties: true }
+    TimelineEvent:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        incidentId: { type: string, format: uuid }
+        seq: { type: integer }
+        type: { type: string }
+        actorType: { type: string, enum: [human, system, agent] }
+        actorId: { type: string }
+        payload: { type: object, additionalProperties: true }
+        occurredAt: { type: string, format: date-time }
+    IncidentState:
+      type: object
+      description: Projection of the event stream (current, or as-of throughSeq)
+      properties:
+        incidentId: { type: string, format: uuid }
+        throughSeq: { type: integer }
+        state: { type: object, additionalProperties: true }
+    AuditLogEntry:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        actorType: { type: string }
+        actorId: { type: string }
+        action: { type: string }
+        targetType: { type: string }
+        targetId: { type: string }
+        outcome: { type: string, enum: [allowed, denied] }
+        occurredAt: { type: string, format: date-time }

@@ -1,4 +1,82 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
 <!-- SPECKIT START -->
-For additional context about technologies to be used, project structure,
-shell commands, and other important information, read the current plan
+Active feature: **001-base-infrastructure**. For technologies, project structure,
+shell commands, and design decisions, read the current plan and its Phase 0/1 artifacts:
+- Plan: `specs/001-base-infrastructure/plan.md`
+- Research / technology decisions: `specs/001-base-infrastructure/research.md`
+- Data model: `specs/001-base-infrastructure/data-model.md`
+- Contracts: `specs/001-base-infrastructure/contracts/`
+- Spec: `specs/001-base-infrastructure/spec.md`
 <!-- SPECKIT END -->
+
+## What this repo is
+
+**Situ** (short for "situation room") — an agentic, conversation-first incident-response platform (see `PRODUCT_PLAN.md` for the full vision). When something breaks, a chat/video **war room** spins up, an AI crew investigates *in the conversation*, and it progressively materializes a custom, prompt-reshapeable dashboard "canvas" from the metrics and logs it finds.
+
+**Naming:** the project/platform is **Situ**; a single per-incident workspace inside it is a **war room**. (The repo directory is still `war-room`.)
+
+**This repository is currently in the planning phase — there is no application source code yet.** It is a [Spec Kit](https://github.com/github/spec-kit) project: work proceeds through a Spec-Driven Development (SDD) workflow that produces `spec.md → plan.md → tasks.md` before any implementation. Do not look for a `package.json`, build, or test setup — none exists until a feature is implemented via the workflow below.
+
+## Source-of-truth documents
+
+Read these before doing product/design work. They are the current "code":
+
+- **`PRODUCT_PLAN.md`** — the canonical product spec (problem, vision, agentic core, architecture §6, data model §7, roadmap §9, decisions §11, and the LocalStack simulation/eval harness §13). When a feature spec is written, it should trace back to this.
+- **`DESIGN_PROMPT.md`** — the prompt that generates the interactive HTML mockup; defines the intended UX (conversation is the hero, canvas is its output).
+- **`COMPETITIVE_LANDSCAPE.md`** — market/competitor reference.
+- **`Situ demo build and fixes/`** — self-contained HTML mockups (`War Room.dc.html`, etc.) of the vision. Reference/demo artifacts, not the app.
+
+## The Spec-Driven Development workflow
+
+Features are built by invoking the `speckit-*` skills (slash commands `/speckit.*`) **in this order**:
+
+1. `/speckit.constitution` — establish project principles. **Note: `.specify/memory/constitution.md` is still the unfilled template** — it must be filled in before meaningful implementation.
+2. `/speckit.specify` — create the feature spec. Creates a feature branch + `specs/NNN-short-name/spec.md`.
+3. `/speckit.clarify` — resolve underspecified areas (up to 5 targeted questions encoded back into the spec).
+4. `/speckit.plan` — generate design artifacts (`plan.md`, `research.md`, `data-model.md`, `contracts/`, `quickstart.md`).
+5. `/speckit.tasks` — generate the dependency-ordered `tasks.md`.
+6. `/speckit.analyze` — cross-artifact consistency check across spec/plan/tasks (non-destructive).
+7. `/speckit.implement` — execute the tasks.
+
+Supporting skills: `/speckit.checklist` (custom quality checklists) and `/speckit.taskstoissues` (convert tasks to GitHub issues). The bundled `speckit` workflow (`.specify/workflows/speckit/`) chains specify → plan → tasks → implement with human review gates between each.
+
+### Per-feature layout
+
+Each feature lives in `specs/NNN-short-name/` on a matching branch `NNN-short-name` (sequential 3+ digit prefix; timestamp form `YYYYMMDD-HHMMSS-name` also valid). Scripts in `.specify/scripts/bash/` resolve paths and enforce this:
+- `create-new-feature.sh` — creates the branch, feature dir, and seeds `spec.md` from the template.
+- `common.sh` — path/branch resolution (`get_feature_paths`, `check_feature_branch`); repo root is located by the `.specify/` marker, not git.
+- `check-prerequisites.sh` / `setup-plan.sh` — validate/prepare prerequisites for a phase.
+
+Templates for each artifact live in `.specify/templates/` (resolved through an override → preset → extension → core priority stack in `resolve_template`).
+
+## Git automation (important)
+
+The **git extension** (`.specify/extensions/git/`, configured in `.specify/extensions.yml`) auto-runs hooks around every speckit phase:
+- `before_specify` → creates a **feature branch** automatically.
+- `before_*` / `after_*` for every phase → **auto-commit** outstanding changes (most are `optional: true`, so they prompt).
+
+Because of this, running a speckit command will create branches and commits on your behalf. Don't manually create feature branches when using `/speckit.specify` — it does that. When committing outside these hooks, follow the repo's normal rules (branch off `main`, don't commit to `main` directly).
+
+## Engineering foundations (binding — PRODUCT_PLAN §14)
+
+These constrain every feature spec and implementation. A `/speckit` plan must comply or explicitly justify a deviation.
+
+- **Monorepo + NestJS.** All backend services, frontend, CLI, shared contracts, and infra config live in **one monorepo**. Each deployable service is a **NestJS** (TypeScript) app; default to **NestJS monorepo mode** — services under `apps/`, shared code under `libs/`, shared `nest-cli.json` (`"monorepo": true`). Use Nest's own building blocks (Guards, Interceptors, Pipes, `@nestjs/config`, `@nestjs/cqrs`, `@nestjs/microservices`, `@nestjs/terminus`, `@nestjs/throttler`, `@nestjs/swagger`) rather than reinventing them.
+- **Built for scale from day one.** Stateless services, event-sourced state, async messaging over a bus (no synchronous fan-out), horizontal-scale-ready on Kubernetes, multi-tenant boundary designed in even while single-tenant. No single-node assumptions.
+- **Security is first-class.** RBAC + fine-grained permissions built in via NestJS **Guards** (`RolesGuard` for coarse roles + CASL `PoliciesGuard` for resource-scoped policies). **OIDC** auth (`@nestjs/passport` + OIDC strategy) and **SCIM 2.0** provisioning, both **configurable per tenant**. Audit-by-default via a global interceptor; approval gates, least-privilege proxied credentials, secrets in a vault. Not a later hardening pass.
+- **Buy/adopt over build; CNCF-first.** Build only Situ's core (the conversation-driven generative room, the agent crew, the portable dashboard contract). For everything infra-shaped — identity/authz, messaging, workflow, secrets, our own observability — adopt a proven **open-source, CNCF-preferred** component. Any plan proposing to build infra plumbing must first record what OSS was evaluated and why it was rejected. See §14.4 for the candidate map (Keycloak/Ory, NATS, Temporal, Kubernetes, OpenTelemetry, Vault, …).
+
+## Intended architecture (from PRODUCT_PLAN §6, for when implementation starts)
+
+Honor these design commitments so the eventual product stays coherent:
+
+- **Event-sourced incident state** — the timeline *is* the source of truth; current state is a projection (enables replay/audit/postmortem-for-free). Fits `@nestjs/cqrs`.
+- **Generative UI over a portable spec** — agents and users emit a validated `widgets + layout + data descriptors` spec, never freeform HTML. Data is resolved on demand at render time through a guardrailed proxy, enforced per-viewer.
+- **Two-way MCP** — *inbound*: each observability/infra system (Datadog, CloudWatch/AWS, Coralogix, Grafana, Slack, PagerDuty, k8s, CI/CD) is a tool adapter with read/write tools separated for guardrails; *outbound*: a Situ MCP server + `warroom` CLI lets external coding agents join a live incident.
+- **Approval gate always** — every state-changing action requires explicit human approval with a dry-run preview (Phase 0–2). Agents propose; they never write unattended.
+- **Realtime sync** — WebSocket/SSE bus pushes state + UI updates to all room members and agents; must support multi-node fan-out (e.g. Redis pub/sub adapter) from the start.
+- **Stack** (§6): NestJS/Node backend (Go only for a proven hot path); Postgres (event store) + Redis + pgvector; Claude via the Anthropic SDK (Opus for orchestration/diagnosis, Haiku for high-frequency tasks); React + typed widget renderer frontend using the `dataviz` design system.
+- **Build/demo/eval without a real outage** — Phase 0 runs entirely on the **LocalStack** simulation harness driven by a scenario engine (§13); scenarios double as deterministic evals. The canonical scenario is the CloudFront 5xx / origin-rollback story used across the plan, mockup, and eval.

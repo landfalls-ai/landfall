@@ -1,12 +1,16 @@
-# War Room — Product Plan
+# Situ (Situation Room) — Product Plan
 
 > A dynamic, agentic incident-response workspace built around a **conversation**. When
-> something breaks — caught by NOC automation or triggered by a human — a chat/video War
-> Room spins up and the right people join via a link. An AI agent investigates *in the
+> something breaks — caught by NOC automation or triggered by a human — a chat/video war
+> room spins up and the right people join via a link. An AI agent investigates *in the
 > conversation* first, then progressively materializes a custom dashboard from the metrics
 > and logs it finds — a live canvas that anyone in the room can reshape with a prompt.
 
 *Status: draft v0.1 · Owner: Jonathan · Last updated: 2026-07-21*
+
+> **Naming.** The project/platform is **Situ** (short for "situation room"). Within Situ, a
+> single per-incident workspace is a **war room**. "Situ" = the product; "a war room" = one
+> incident instance inside it.
 
 ---
 
@@ -311,11 +315,14 @@ Beyond the core loop, features grouped by theme. (⭐ = strong differentiator, �
 - **Realtime sync.** WebSocket/SSE bus pushes state + UI updates to all room members and agents simultaneously.
 - **Ephemeral rooms, permanent record.** The room UI is transient; the incident record (timeline, artifacts, postmortem) is durable and searchable.
 
-**Suggested stack** (opinionated, adjust to your shop):
-- Backend: TypeScript (Node) or Go; Postgres (incident/event store) + Redis (realtime/state) + a vector store (pgvector) for similar-incident search.
+**Stack** (see §14 for the binding engineering decisions):
+- Repo: a **monorepo** (§14.1). Services are **NestJS** (TypeScript) apps; shared code lives in monorepo libraries.
+- Backend: NestJS on Node; Postgres (incident/event store) + Redis (realtime/state) + a vector store (pgvector) for similar-incident search. Go permitted only for a narrow hot-path service if profiling demands it.
 - Agents: Claude (Opus 4.8 for orchestration/diagnosis, Haiku 4.5 for cheap high-frequency tasks), tool-calling via the Anthropic SDK; MCP for integration adapters.
 - Frontend: React + a typed widget renderer; WebSocket client; the `dataviz` design system for charts.
-- Infra: containerized, per-tenant credential isolation, secrets in a vault.
+- Identity & access: **OIDC** login and **SCIM** provisioning (both configurable per tenant); RBAC + fine-grained permissions built in from day one (§14.3).
+- Infra: containerized, built **for scale from day one** (§14.2), per-tenant credential isolation, secrets in a vault.
+- **Buy/adopt over build**: lean on proven **open-source, CNCF-first** components for everything that isn't Situ's core (§14.4).
 
 ## 7. Data model (sketch)
 
@@ -360,6 +367,10 @@ Beyond the core loop, features grouped by theme. (⭐ = strong differentiator, �
 2. **Observability adapters — all four, in priority order.** Ship **Datadog** + **CloudWatch/AWS** first (they cover the NOC-automation trigger and the CloudFront/edge scenarios). Then **Coralogix** (connector already available) and **Grafana/Prometheus**. Normalize all four to a common internal signal model so the agents query one abstraction, not four SDKs.
 3. **Approval gate always (for now).** Every state-changing action (rollback, scale, failover, flag flip, cache invalidation) requires explicit human approval with a **dry-run preview**. Agents investigate and *propose*; they never write unattended. This keeps trust-building front-loaded; tiered/auto-execute for well-worn low-risk runbooks is a Phase 3 candidate, not day one.
 4. **Both surfaces.** Standalone **web app** is the primary rich room (generative UI, join via link). A **Slack/Teams mirror** provides chat, notifications, and quick approvals for responders who don't want to leave chat — messages and approval actions flow both ways. The web app and mirror share one incident state via the realtime bus.
+5. **Monorepo + NestJS.** All services live in one **monorepo**; each service is a **NestJS** (TypeScript) app, with shared contracts/utilities as monorepo libraries. Detail in §14.1.
+6. **Built for scale from day one.** Stateless services, event-sourced state, async messaging, horizontal-scale-ready — no single-node assumptions to unwind later. Detail in §14.2.
+7. **Security is first-class.** RBAC + fine-grained permissions, **OIDC** auth and **SCIM** provisioning (both configurable per tenant), audit-by-default. Not a later hardening pass. Detail in §14.3.
+8. **Buy/adopt over build; CNCF-first.** Anything that isn't Situ's core (identity, messaging, workflow, secrets, observability of *our own* stack) uses proven **open-source, CNCF-preferred** components rather than in-house builds. Detail in §14.4.
 
 ## 12. Remaining open questions
 
@@ -391,4 +402,44 @@ A small **telemetry simulator** publishes these series into mock CloudWatch (and
 **Reference scenario.** The CloudFront 5xx / origin-rollback story above is the canonical Phase 0 scenario — and the same one the design mockup (`DESIGN_PROMPT.md`) depicts — so the demo, the mockup, and the eval all tell one story.
 
 **Beyond AWS.** The pattern generalizes: WireMock/Prism for arbitrary HTTP APIs, mock Datadog/Coralogix/Grafana endpoints for the other observability adapters, and a `kind`/`k3d` cluster for Kubernetes scenarios — each behind the normalized signal model, so scenarios stay backend-agnostic. Ties into the product-facing **game-day / simulation mode** (§5) built on the same harness.
-```
+
+## 14. Engineering foundations (binding decisions)
+
+These are the load-bearing engineering commitments. They constrain every feature spec and implementation. When a `/speckit` plan is written, it must comply with these or explicitly justify a deviation.
+
+### 14.1 Monorepo, NestJS-based services
+
+- **One monorepo** holds all backend services, the frontend, the CLI, shared contracts, and infra config. Single source of truth, atomic cross-cutting changes, shared tooling and CI.
+- **Services are NestJS apps.** Use **NestJS monorepo mode** (`nest generate app <name>`, `nest generate library <name>`): each deployable service lives under `apps/`, shared code under `libs/` (imported via path aliases), with a shared `package.json` and `nest-cli.json` (`"monorepo": true`). Alternatively a workspace manager (pnpm workspaces / Nx / Turborepo) may wrap it if we outgrow the built-in tooling — decide at §14.1 planning time, but **NestJS monorepo mode is the default**.
+- **Lean on NestJS building blocks** rather than reinventing them: **Guards** (authn/authz, §14.3), **Interceptors** (audit logging, tracing, response shaping), **Pipes** (validation via `class-validator`/`zod`), **Exception filters**, **`@nestjs/config`** (typed config), **`@nestjs/microservices`** or a message-broker transport for inter-service comms, **`@nestjs/cqrs`** (fits the event-sourced model in §6), **`@nestjs/terminus`** (health checks), **`@nestjs/throttler`** (rate limiting), and **`@nestjs/swagger`** (OpenAPI). The agent crew and MCP adapters are ordinary Nest providers/modules.
+
+### 14.2 Built for scale from day one
+
+- **Stateless services** — no in-process session/incident state; all durable state in Postgres (event store), Redis (ephemeral/realtime), and the vector store. Any instance can serve any request.
+- **Event-sourced core** (already §6) — the timeline is the log; services are horizontally scalable projections/consumers.
+- **Async by default** — inter-service and agent work flows over a message bus (e.g. NATS/Kafka/Redis Streams), not synchronous fan-out, so load spikes (alert storms) buffer instead of topple.
+- **Horizontal-scale-ready** — containerized, health-checked (`@nestjs/terminus`), designed to run N replicas behind a load balancer on Kubernetes; the realtime WS/SSE bus must support multi-node fan-out (e.g. Redis pub/sub adapter) from the start.
+- **Multi-tenant boundary designed in** (echoes §11.1) even while single-tenant — tenant id threads through data model, auth, and per-tenant credential isolation.
+
+### 14.3 Security as a first-class citizen
+
+- **RBAC + fine-grained permissions built in**, not bolted on. Implement authorization with **NestJS Guards**: a `RolesGuard` for coarse roles and a **policy/attribute-based** layer (CASL `PoliciesGuard`) for resource-scoped permissions (e.g. "can approve prod remediation in this incident"). Permission checks gate both API calls and agent write-proposals.
+- **OIDC authentication (configurable).** Login via any OIDC provider (Okta, Entra ID, Auth0, Google, Keycloak) using `@nestjs/passport` + an OIDC strategy (`openid-client`/`passport-openidconnect`). Providers are per-tenant configuration, not code.
+- **SCIM provisioning (configurable).** Support **SCIM 2.0** for user/group lifecycle (provision, update, deprovision) from the customer's IdP; lean on an existing SCIM library rather than hand-rolling the protocol (§14.4). Configurable/enable-able per tenant.
+- **Guardrails already in the plan stay** — approval gates (§11.3), least-privilege proxied integration credentials, secrets in a vault, need-to-know ACLs for security incidents (§4.7), immutable audit trail. Security-relevant events are audited by default via a global interceptor.
+- Ties to the product features already listed under **Trust, safety, governance** (§5): permission tiers, RBAC+SSO, break-glass, full audit log.
+
+### 14.4 Buy/adopt over build — CNCF-first
+
+**Do not build what already exists.** Situ's core is the *conversation-driven generative incident room, the agent crew, and the portable dashboard contract* — build that. For everything else, **search for and adopt a proven open-source component, preferring CNCF projects** (graduated/incubating) for anything infra-shaped. Every plan that proposes building infra plumbing must first record what OSS was evaluated and why it was rejected.
+
+Non-exhaustive candidate map (evaluate at plan time, don't treat as final):
+- **Identity/authz:** Keycloak or Ory (Hydra/Kratos/Keto) for OIDC/IdP + permissions; CNCF **SPIFFE/SPIRE** for workload identity. SCIM via an established library/service.
+- **Messaging/streaming:** CNCF **NATS**, or Kafka/Redpanda, or Redis Streams.
+- **Workflow/orchestration:** Temporal (durable execution) for long-running incident/remediation workflows.
+- **Runtime/infra:** **Kubernetes** (CNCF), Helm/Argo CD for delivery, cert-manager, external-secrets.
+- **Observability of *our own* stack:** CNCF **OpenTelemetry** + Prometheus + Grafana (distinct from the customer telemetry we *ingest*).
+- **Secrets:** Vault / external-secrets; never home-grown secret storage.
+- **Data:** Postgres, Redis, pgvector — all off-the-shelf.
+
+This keeps engineering focused on the differentiator and inherits the security/scale hardening of mature projects for free.

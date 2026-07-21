@@ -1,0 +1,45 @@
+# CI workflow for the Situ pnpm + Nx monorepo.
+#
+# This workflow gates merges to main (FR-005 / SC-003): every pull request and
+# every push to main must pass lint, typecheck, test, and build.
+#
+# NOTE: Integration tests (Testcontainers) run in a later, separate job/task
+# (T025) and are intentionally not part of this workflow yet.
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Enable corepack
+        run: corepack enable
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Lint
+        run: pnpm lint
+
+      - name: Typecheck
+        run: pnpm typecheck
+
+      - name: Test
+        run: pnpm test
+
+      - name: Build
+        run: pnpm build

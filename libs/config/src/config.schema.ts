@@ -1,0 +1,67 @@
+import { z } from 'zod';
+
+/**
+ * Zod schema for Situ environment configuration.
+ *
+ * Keys mirror `.env.example`. Every key carries a sensible default matching
+ * `.env.example` so the app validates cleanly in local dev without a `.env`
+ * file present.
+ */
+export const configSchema = z.object({
+  NODE_ENV: z.string().default('development'),
+
+  // PostgreSQL (event store + read models + audit)
+  DATABASE_URL: z.string().default('postgresql://situ:situ@localhost:5432/situ'),
+
+  // Redis / Valkey (WS pub-sub fan-out, cache, rate limits)
+  REDIS_URL: z.string().default('redis://localhost:6379'),
+
+  // NATS JetStream (async bus + event distribution)
+  NATS_URL: z.string().default('nats://localhost:4222'),
+
+  // Keycloak (auth, magic link, enterprise OIDC brokering)
+  KEYCLOAK_URL: z.string().default('http://localhost:8080'),
+  KEYCLOAK_REALM: z.string().default('situ'),
+  KEYCLOAK_CLIENT_ID: z.string().default('situ-core'),
+  KEYCLOAK_CLIENT_SECRET: z.string().default('dev-only-not-a-real-secret'),
+
+  // OpenFGA (fine-grained authorization)
+  OPENFGA_API_URL: z.string().default('http://localhost:8081'),
+
+  // Stripe (billing) — use stripe-mock locally
+  STRIPE_API_BASE: z.string().default('http://localhost:12111'),
+  STRIPE_SECRET_KEY: z.string().default('sk_test_dev'),
+  STRIPE_WEBHOOK_SECRET: z.string().default('whsec_dev'),
+
+  // Mail (magic-link delivery) — MailHog locally
+  SMTP_HOST: z.string().default('localhost'),
+  SMTP_PORT: z.coerce.number().int().default(1025),
+
+  // App
+  PUBLIC_BASE_URL: z.string().default('http://localhost:3000'),
+  WEB_BASE_URL: z.string().default('http://localhost:5173'),
+});
+
+/** Fully parsed + validated configuration shape. */
+export type AppConfig = z.infer<typeof configSchema>;
+
+/**
+ * Validates and coerces a raw environment record (typically `process.env`).
+ *
+ * Passed to `ConfigModule.forRoot({ validate })`. Throws an error listing every
+ * missing/invalid variable when parsing fails.
+ */
+export function validate(config: Record<string, unknown>): AppConfig {
+  const result = configSchema.safeParse(config);
+
+  if (!result.success) {
+    const issues = result.error.issues
+      .map((issue) => `  - ${issue.path.join('.') || '(root)'}: ${issue.message}`)
+      .join('\n');
+    throw new Error(
+      `Invalid environment configuration:\n${issues}`,
+    );
+  }
+
+  return result.data;
+}
