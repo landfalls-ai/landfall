@@ -127,11 +127,11 @@
 
 ### Implementation for User Story 3
 
-- [ ] T041 [US3] Create `Invitation` table migration + repository in `libs/persistence` (FR-012)
-- [ ] T042 [US3] Implement invite create/list/revoke (authorized inviter only, expiry, hashed single-use token) in `apps/core-api/src/invitations` (FR-012)
-- [ ] T043 [US3] Implement accept flow (magic-link verify if no account; place only in inviting tenant; multi-org membership) in `apps/core-api/src/invitations` (FR-013)
-- [ ] T044 [US3] Enforce seat-limit check on invite/accept with upgrade-path error in `apps/core-api/src/invitations` (FR-017 — uses entitlements lib from US5)
-- [ ] T045 [P] [US3] Build web invitations UI (send, list, revoke, accept landing) in `apps/web/src/members`
+- [X] T041 [US3] Create `Invitation` table migration + repository in `libs/persistence` (FR-012)
+- [X] T042 [US3] Implement invite create/list/revoke (authorized inviter only, expiry, hashed single-use token) in `apps/core-api/src/invitations` (FR-012)
+- [X] T043 [US3] Implement accept flow (magic-link verify if no account; place only in inviting tenant; multi-org membership) in `apps/core-api/src/invitations` (FR-013)
+- [X] T044 [US3] Enforce seat-limit check on invite/accept with upgrade-path error in `apps/core-api/src/invitations` (FR-017 — uses entitlements lib from US5)
+- [X] T045 [P] [US3] Build web invitations UI (send, list, revoke, accept landing) in `apps/web/src/members`
 
 **Checkpoint**: Teams can be built self-service via invitations.
 

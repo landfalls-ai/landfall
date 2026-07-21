@@ -8,6 +8,7 @@ import { AuditModule, HealthModule } from '@situ/observability';
 import { AppController } from './app.controller';
 import { OnboardingModule } from './onboarding/onboarding.module';
 import { OrganizationsModule } from './organizations/organizations.module';
+import { InvitationsModule } from './invitations/invitations.module';
 
 @Module({
   imports: [
@@ -20,6 +21,8 @@ import { OrganizationsModule } from './organizations/organizations.module';
     // US2 customer onboarding (native app-level magic-link auth + tenancy).
     OrganizationsModule,
     OnboardingModule,
+    // US3 teammate invitations (invite / list / revoke / accept).
+    InvitationsModule,
   ],
   controllers: [AppController],
 })

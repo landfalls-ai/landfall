@@ -1,11 +1,23 @@
 import React, { useState } from 'react';
-import { getAccessToken } from './api';
+import { getAccessToken, type Organization } from './api';
 import { SignIn } from './onboarding/SignIn';
 import { Verify } from './onboarding/Verify';
 import { CreateOrg } from './onboarding/CreateOrg';
+import { AcceptInvite } from './invitations/AcceptInvite';
+import { Invitations } from './members/Invitations';
 import './styles.css';
 
-type Step = 'signin' | 'verify' | 'create-org';
+type Step = 'signin' | 'verify' | 'create-org' | 'workspace';
+
+// The invitation-accept flow and the onboarding magic-link flow both arrive
+// with a `?token=` query param. We disambiguate purely by path: invite emails
+// link to `/invitations/accept`, while magic links land on the app root. An
+// explicit `?invite=` param also forces the accept flow regardless of path.
+function isAcceptRoute(): boolean {
+  const path = window.location.pathname.replace(/\/+$/, '');
+  const params = new URLSearchParams(window.location.search);
+  return path === '/invitations/accept' || params.has('invite');
+}
 
 function initialStep(): Step {
   const token = new URLSearchParams(window.location.search).get('token');
@@ -20,6 +32,18 @@ function initialStep(): Step {
 
 export function App(): React.ReactElement {
   const [step, setStep] = useState<Step>(initialStep);
+  const [org, setOrg] = useState<Organization | null>(null);
+
+  // Invitation-accept flow is decided by the URL and short-circuits the
+  // onboarding router entirely.
+  if (isAcceptRoute()) {
+    return (
+      <main className="app">
+        <div className="brand">Situ</div>
+        <AcceptInvite />
+      </main>
+    );
+  }
 
   function renderStep(): React.ReactElement {
     switch (step) {
@@ -28,7 +52,35 @@ export function App(): React.ReactElement {
         return <Verify token={token} onVerified={() => setStep('create-org')} />;
       }
       case 'create-org':
-        return <CreateOrg />;
+        return (
+          <CreateOrg
+            onCreated={(created) => {
+              setOrg(created);
+              setStep('workspace');
+            }}
+          />
+        );
+      case 'workspace':
+        return org ? (
+          <>
+            <div className="card">
+              <h1>Welcome to {org.name}</h1>
+              <p className="muted">Your workspace is ready.</p>
+              <a className="button" href={org.workspaceUrl}>
+                Open workspace
+              </a>
+              <p className="muted small">{org.workspaceUrl}</p>
+            </div>
+            <Invitations slug={org.slug} />
+          </>
+        ) : (
+          <CreateOrg
+            onCreated={(created) => {
+              setOrg(created);
+              setStep('workspace');
+            }}
+          />
+        );
       case 'signin':
       default:
         return <SignIn />;

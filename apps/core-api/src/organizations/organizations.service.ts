@@ -86,10 +86,22 @@ export class OrganizationsService {
 
         await seedDefaultRoles(tx, newOrgId);
 
+        // Look up the freshly-seeded `owner` role within this tenant tx so the
+        // owner membership carries its role link (schema 0003).
+        const ownerRole = await tx.role.findUnique({
+          where: { tenantId_key: { tenantId: newOrgId, key: 'owner' } },
+        });
+        if (!ownerRole) {
+          throw new InternalServerErrorException(
+            'Owner role was not seeded for the new organization',
+          );
+        }
+
         await tx.membership.create({
           data: {
             tenantId: newOrgId,
             userId: ownerUserId,
+            roleId: ownerRole.id,
             status: 'active',
             source: 'owner',
           },

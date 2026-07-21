@@ -12,7 +12,11 @@ function slugify(value: string): string {
     .slice(0, 63);
 }
 
-export function CreateOrg(): React.ReactElement {
+interface CreateOrgProps {
+  onCreated?: (org: Organization) => void;
+}
+
+export function CreateOrg({ onCreated }: CreateOrgProps = {}): React.ReactElement {
   const [name, setName] = useState('');
   const [slug, setSlug] = useState('');
   const [slugEdited, setSlugEdited] = useState(false);
@@ -35,7 +39,11 @@ export function CreateOrg(): React.ReactElement {
     setStatus('loading');
     try {
       const created = await createOrganization(name.trim(), slug);
-      setOrg(created);
+      if (onCreated) {
+        onCreated(created);
+      } else {
+        setOrg(created);
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not create organization');
     } finally {

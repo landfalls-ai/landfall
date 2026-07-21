@@ -1,0 +1,143 @@
+import React, { useCallback, useEffect, useState } from 'react';
+import {
+  listInvitations,
+  sendInvitation,
+  revokeInvitation,
+  type Invitation,
+} from '../api';
+
+interface InvitationsProps {
+  slug: string;
+}
+
+const ROLES = ['admin', 'responder', 'viewer'] as const;
+type Role = (typeof ROLES)[number];
+
+export function Invitations({ slug }: InvitationsProps): React.ReactElement {
+  const [invitations, setInvitations] = useState<Invitation[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [listError, setListError] = useState<string | null>(null);
+
+  const [email, setEmail] = useState('');
+  const [role, setRole] = useState<Role>('responder');
+  const [sending, setSending] = useState(false);
+  const [sendError, setSendError] = useState<string | null>(null);
+
+  const [revokingId, setRevokingId] = useState<string | null>(null);
+
+  const load = useCallback(async (): Promise<void> => {
+    setLoading(true);
+    setListError(null);
+    try {
+      const result = await listInvitations(slug);
+      setInvitations(result);
+    } catch (err) {
+      setListError(err instanceof Error ? err.message : 'Could not load invitations');
+    } finally {
+      setLoading(false);
+    }
+  }, [slug]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  async function onSend(e: React.FormEvent): Promise<void> {
+    e.preventDefault();
+    setSendError(null);
+    setSending(true);
+    try {
+      const created = await sendInvitation(slug, email.trim(), role);
+      setInvitations((prev) => [created, ...prev.filter((i) => i.id !== created.id)]);
+      setEmail('');
+    } catch (err) {
+      setSendError(err instanceof Error ? err.message : 'Could not send invitation');
+    } finally {
+      setSending(false);
+    }
+  }
+
+  async function onRevoke(id: string): Promise<void> {
+    setRevokingId(id);
+    setListError(null);
+    try {
+      await revokeInvitation(slug, id);
+      setInvitations((prev) => prev.filter((i) => i.id !== id));
+    } catch (err) {
+      setListError(err instanceof Error ? err.message : 'Could not revoke invitation');
+    } finally {
+      setRevokingId(null);
+    }
+  }
+
+  return (
+    <div className="card">
+      <h1>Invite your team</h1>
+      <p className="muted">Send an invitation to add people to this workspace.</p>
+
+      <form onSubmit={onSend}>
+        <label htmlFor="invite-email">Email</label>
+        <input
+          id="invite-email"
+          type="email"
+          required
+          placeholder="teammate@company.com"
+          value={email}
+          onChange={(e) => setEmail(e.target.value)}
+        />
+
+        <label htmlFor="invite-role">Role</label>
+        <select
+          id="invite-role"
+          value={role}
+          onChange={(e) => setRole(e.target.value as Role)}
+        >
+          {ROLES.map((r) => (
+            <option key={r} value={r}>
+              {r.charAt(0).toUpperCase() + r.slice(1)}
+            </option>
+          ))}
+        </select>
+
+        {sendError && <p className="error">{sendError}</p>}
+        <button type="submit" disabled={sending || email.trim() === ''}>
+          {sending ? 'Sending…' : 'Send invitation'}
+        </button>
+      </form>
+
+      <div className="invite-list">
+        <h2 className="section-title">Pending &amp; recent</h2>
+        {loading ? (
+          <p className="muted small">Loading invitations…</p>
+        ) : listError ? (
+          <p className="error">{listError}</p>
+        ) : invitations.length === 0 ? (
+          <p className="muted small">No invitations yet.</p>
+        ) : (
+          <ul className="invite-items">
+            {invitations.map((inv) => (
+              <li key={inv.id} className="invite-item">
+                <div className="invite-info">
+                  <span className="invite-email">{inv.email}</span>
+                  <span className="invite-meta">
+                    {inv.role} · <span className={`status status-${inv.status}`}>{inv.status}</span>
+                  </span>
+                </div>
+                {inv.status === 'pending' && (
+                  <button
+                    type="button"
+                    className="link danger"
+                    disabled={revokingId === inv.id}
+                    onClick={() => void onRevoke(inv.id)}
+                  >
+                    {revokingId === inv.id ? 'Revoking…' : 'Revoke'}
+                  </button>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+    </div>
+  );
+}
