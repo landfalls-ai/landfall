@@ -150,10 +150,10 @@
 
 ### Implementation for User Story 4
 
-- [ ] T048 [US4] Implement per-organization enterprise OIDC brokering config (enable/configure IdP) via Keycloak Organizations in `apps/core-api/src/identity` (FR-014, FR-021)
-- [ ] T049 [US4] Implement OpenFGA client + `PoliciesGuard` + `@RequirePermission(resource, relation)` decorator in `libs/auth/src` (FR-022)
-- [ ] T050 [US4] Write authorization tuples on org/membership/incident lifecycle (e.g. `incident:*#approver@user:*`) in `apps/core-api/src` domain handlers (FR-022)
-- [ ] T051 [P] [US4] Build web admin UI for SSO configuration (per-org IdP) in `apps/web/src/admin/identity`
+- [X] T048 [US4] Implement per-organization enterprise OIDC brokering config (enable/configure IdP) via Keycloak Organizations in `apps/core-api/src/identity` (FR-014, FR-021)
+- [X] T049 [US4] Implement OpenFGA client + `PoliciesGuard` + `@RequirePermission(resource, relation)` decorator in `libs/auth/src` (FR-022)
+- [X] T050 [US4] Write authorization tuples on org/membership/incident lifecycle (e.g. `incident:*#approver@user:*`) in `apps/core-api/src` domain handlers (FR-022)
+- [X] T051 [P] [US4] Build web admin UI for SSO configuration (per-org IdP) in `apps/web/src/admin/identity`
 
 **Checkpoint**: Enterprise SSO works and all actions are authorization-gated.
 

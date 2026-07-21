@@ -271,3 +271,47 @@ select:focus {
   opacity: 0.5;
   cursor: not-allowed;
 }
+
+.success {
+  color: #5bd68c;
+  font-size: 0.85rem;
+  margin: 0.25rem 0 0;
+}
+
+.sso-status {
+  margin: 0 0 1.25rem;
+  padding: 0.9rem 1rem;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.sso-details {
+  margin: 0.75rem 0 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.sso-detail {
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+  min-width: 0;
+}
+
+.sso-detail dt {
+  font-size: 0.72rem;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.sso-detail dd {
+  margin: 0;
+  font-size: 0.9rem;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

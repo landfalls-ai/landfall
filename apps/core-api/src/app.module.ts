@@ -9,6 +9,7 @@ import { AppController } from './app.controller';
 import { OnboardingModule } from './onboarding/onboarding.module';
 import { OrganizationsModule } from './organizations/organizations.module';
 import { InvitationsModule } from './invitations/invitations.module';
+import { SsoModule } from './sso/sso.module';
 
 @Module({
   imports: [
@@ -23,6 +24,8 @@ import { InvitationsModule } from './invitations/invitations.module';
     OnboardingModule,
     // US3 teammate invitations (invite / list / revoke / accept).
     InvitationsModule,
+    // US4 per-org enterprise OIDC SSO configuration (T048).
+    SsoModule,
   ],
   controllers: [AppController],
 })

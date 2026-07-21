@@ -196,6 +196,9 @@ importers:
       '@nestjs/core':
         specifier: ^11.0.0
         version: 11.1.28(@nestjs/common@11.1.28(reflect-metadata@0.2.2)(rxjs@7.8.1))(@nestjs/platform-express@11.1.28)(reflect-metadata@0.2.2)(rxjs@7.8.1)
+      '@openfga/sdk':
+        specifier: ^0.8.0
+        version: 0.8.1
       '@situ/config':
         specifier: workspace:*
         version: link:../config
@@ -1244,6 +1247,10 @@ packages:
     engines: {node: '>= 10'}
     cpu: [x64]
     os: [win32]
+
+  '@openfga/sdk@0.8.1':
+    resolution: {integrity: sha512-fuVYrR/+Zfl80qwWhfccvptFy+xY5JLXPaPebD3m+5zQbuX8QWsb30AR12DScF/du2Jm6MQxaW+tQWaExeBtdw==}
+    engines: {node: '>=16.15.0'}
 
   '@opentelemetry/api@1.9.1':
     resolution: {integrity: sha512-gLyJlPHPZYdAk1JENA9LeHejZe1Ti77/pTeFm/nMXmQH/HFZlcS/O2XJB+L8fkbrNSqhdtlvjBVjxwUYanNH5Q==}
@@ -3871,6 +3878,9 @@ packages:
   text-decoder@1.2.7:
     resolution: {integrity: sha512-vlLytXkeP4xvEq2otHeJfSQIRyWxo/oZGEbXrtEEF9Hnmrdly59sUbzZ/QgyWuLYHctCHxFF4tRQZNQ9k60ExQ==}
 
+  tiny-async-pool@2.1.0:
+    resolution: {integrity: sha512-ltAHPh/9k0STRQqaoUX52NH4ZQYAJz24ZAEwf1Zm+HYg3l9OXTWeqWKyYsHu40wF/F0rxd2N2bk5sLvX2qlSvg==}
+
   tinyexec@1.2.4:
     resolution: {integrity: sha512-SHf/r48b7vOrjve9PxJo3MN5v5yuyjHvdUcrQffT3WXMUfnGmHDVbC4k3sHJaJTgZCwpUplIaAo5ANtMyp3YHg==}
     engines: {node: '>=18'}
@@ -5150,6 +5160,15 @@ snapshots:
 
   '@nx/nx-win32-x64-msvc@20.8.4':
     optional: true
+
+  '@openfga/sdk@0.8.1':
+    dependencies:
+      '@opentelemetry/api': 1.9.1
+      axios: 1.18.1
+      tiny-async-pool: 2.1.0
+    transitivePeerDependencies:
+      - debug
+      - supports-color
 
   '@opentelemetry/api@1.9.1': {}
 
@@ -8102,6 +8121,8 @@ snapshots:
       b4a: 1.8.1
     transitivePeerDependencies:
       - react-native-b4a
+
+  tiny-async-pool@2.1.0: {}
 
   tinyexec@1.2.4: {}
 

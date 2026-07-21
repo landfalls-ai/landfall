@@ -8,12 +8,22 @@
 export { TenantContext } from './tenant-context';
 export { JwtAuthGuard } from './jwt-auth.guard';
 export { RolesGuard } from './roles.guard';
+export { PoliciesGuard } from './policies.guard';
+export { OpenFgaService } from './openfga.service';
+export type { RelationTuple } from './openfga.service';
 export { TenantContextMiddleware } from './tenant-context.middleware';
 export {
   RequireRole,
+  RequirePermission,
   CurrentUser,
   CurrentTenant,
   ROLES_METADATA_KEY,
+  PERMISSION_METADATA_KEY,
+} from './decorators';
+export type {
+  PermissionObjectType,
+  PermissionRequirement,
+  RequirePermissionOptions,
 } from './decorators';
 export { AuthModule } from './auth.module';
 export type { AuthenticatedUser, AuthenticatedRequest } from './types';

@@ -2,6 +2,8 @@ import { DynamicModule, Global, Module } from '@nestjs/common';
 import { AppConfigModule } from '@situ/config';
 import { PersistenceModule } from '@situ/persistence';
 import { JwtAuthGuard } from './jwt-auth.guard';
+import { OpenFgaService } from './openfga.service';
+import { PoliciesGuard } from './policies.guard';
 import { RolesGuard } from './roles.guard';
 import { TenantContext } from './tenant-context';
 
@@ -15,8 +17,20 @@ import { TenantContext } from './tenant-context';
 @Global()
 @Module({
   imports: [AppConfigModule, PersistenceModule],
-  providers: [TenantContext, JwtAuthGuard, RolesGuard],
-  exports: [TenantContext, JwtAuthGuard, RolesGuard],
+  providers: [
+    TenantContext,
+    JwtAuthGuard,
+    RolesGuard,
+    OpenFgaService,
+    PoliciesGuard,
+  ],
+  exports: [
+    TenantContext,
+    JwtAuthGuard,
+    RolesGuard,
+    OpenFgaService,
+    PoliciesGuard,
+  ],
 })
 export class AuthModule {
   /** Convenience factory; the module currently needs no runtime options. */

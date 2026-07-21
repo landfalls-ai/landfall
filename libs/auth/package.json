@@ -6,6 +6,7 @@
   "types": "src/index.ts",
   "dependencies": {
     "@nestjs/common": "^11.0.0",
+    "@openfga/sdk": "^0.8.0",
     "@situ/config": "workspace:*",
     "@situ/persistence": "workspace:*",
     "jose": "^5.9.0"

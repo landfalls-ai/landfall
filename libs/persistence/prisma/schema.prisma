@@ -66,6 +66,7 @@ model Organization {
   ownerUserId   String?   @map("owner_user_id") @db.Uuid
   keycloakOrgId String?   @map("keycloak_org_id")
   ssoEnabled    Boolean   @default(false) @map("sso_enabled")
+  ssoConfig     Json?     @map("sso_config")
   scimEnabled   Boolean   @default(false) @map("scim_enabled")
   createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
   archivedAt    DateTime? @map("archived_at") @db.Timestamptz(6)

@@ -1,0 +1,135 @@
+import { Injectable, NotFoundException } from '@nestjs/common';
+import { Prisma, PrismaService, withTenant } from '@situ/persistence';
+import { AuditService } from '@situ/observability';
+import type { SetSsoConfig, SsoConfigView } from '@situ/contracts';
+import { KeycloakAdminService } from './keycloak-admin.service';
+
+/** Shape persisted in `Organization.ssoConfig` (includes the secret). */
+interface StoredSsoConfig {
+  issuer: string;
+  clientId: string;
+  clientSecret: string;
+}
+
+/**
+ * Per-org enterprise OIDC SSO configuration (US4/T048).
+ *
+ * Persists the org's IdP settings (issuer + client id + client secret) to
+ * `Organization.ssoConfig`, flips `ssoEnabled`, and brokers the provider into
+ * Keycloak best-effort. The client secret is stored but never returned by
+ * {@link getConfig}.
+ */
+@Injectable()
+export class SsoService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly audit: AuditService,
+    private readonly keycloak: KeycloakAdminService,
+  ) {}
+
+  /**
+   * Sets (or replaces) the SSO configuration for the org identified by `slug`.
+   * Stores `{ issuer, clientId, clientSecret }`, enables SSO, brokers the IdP
+   * into Keycloak (best-effort), and records a `sso.configured` audit entry.
+   */
+  async setConfig(
+    actorUserId: string,
+    slug: string,
+    dto: SetSsoConfig,
+  ): Promise<SsoConfigView> {
+    const org = await this.resolveOrg(slug);
+
+    const stored: Prisma.InputJsonObject = {
+      issuer: dto.issuer,
+      clientId: dto.clientId,
+      clientSecret: dto.clientSecret,
+    };
+
+    await withTenant(this.prisma, org.id, (tx) =>
+      tx.organization.update({
+        where: { id: org.id },
+        data: { ssoEnabled: true, ssoConfig: stored },
+      }),
+    );
+
+    // Best-effort IdP brokering — never fails the request (Keycloak may be
+    // unconfigured locally).
+    await this.keycloak.upsertOrgIdentityProvider(
+      { id: org.id, slug: org.slug },
+      {
+        issuer: dto.issuer,
+        clientId: dto.clientId,
+        clientSecret: dto.clientSecret,
+      },
+    );
+
+    await this.audit.record({
+      tenantId: org.id,
+      actorType: 'human',
+      actorId: actorUserId,
+      action: 'sso.configured',
+      targetType: 'organization',
+      targetId: org.id,
+      outcome: 'allowed',
+    });
+
+    return { ssoEnabled: true, issuer: dto.issuer, clientId: dto.clientId };
+  }
+
+  /**
+   * Returns the org's SSO configuration with the client secret redacted. 404 if
+   * no org matches `slug`.
+   */
+  async getConfig(slug: string): Promise<SsoConfigView> {
+    const org = await this.prisma.organization.findUnique({
+      where: { slug },
+      select: { ssoEnabled: true, ssoConfig: true },
+    });
+    if (!org) {
+      throw new NotFoundException(`Organization not found: ${slug}`);
+    }
+
+    const config = this.parseStored(org.ssoConfig);
+    return {
+      ssoEnabled: org.ssoEnabled,
+      issuer: config?.issuer,
+      clientId: config?.clientId,
+    };
+  }
+
+  /** Resolves the org id + slug for a workspace slug (404 if unknown). */
+  private async resolveOrg(
+    slug: string,
+  ): Promise<{ id: string; slug: string }> {
+    const org = await this.prisma.organization.findUnique({
+      where: { slug },
+      select: { id: true, slug: true },
+    });
+    if (!org) {
+      throw new NotFoundException(`Organization not found: ${slug}`);
+    }
+    return org;
+  }
+
+  /** Narrows the persisted JSON into a {@link StoredSsoConfig}, if present. */
+  private parseStored(value: unknown): StoredSsoConfig | undefined {
+    if (value === null || typeof value !== 'object') {
+      return undefined;
+    }
+    const record = value as Record<string, unknown>;
+    if (
+      typeof record['issuer'] === 'string' &&
+      typeof record['clientId'] === 'string'
+    ) {
+      return {
+        issuer: record['issuer'],
+        clientId: record['clientId'],
+        clientSecret:
+          typeof record['clientSecret'] === 'string'
+            ? record['clientSecret']
+            : '',
+      };
+    }
+    return undefined;
+  }
+}

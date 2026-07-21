@@ -12,6 +12,7 @@ import {
   seedDefaultRoles,
   withTenant,
 } from '@situ/persistence';
+import { OpenFgaService } from '@situ/auth';
 import { AuditService } from '@situ/observability';
 import { OutboxService, type DomainEvent } from '@situ/events';
 import type { CreateOrganization, Organization } from '@situ/contracts';
@@ -46,6 +47,7 @@ export class OrganizationsService {
     private readonly audit: AuditService,
     private readonly outbox: OutboxService,
     private readonly config: AppConfigService,
+    private readonly openfga: OpenFgaService,
   ) {}
 
   /**
@@ -155,6 +157,17 @@ export class OrganizationsService {
       targetId: newOrgId,
       outcome: 'allowed',
     });
+
+    // Mirror the owner membership into OpenFGA so PoliciesGuard checks reflect
+    // real membership (US4/T050). Best-effort: OpenFgaService swallows errors,
+    // so a down FGA never breaks org creation.
+    await this.openfga.writeTuples([
+      {
+        user: this.openfga.userSubject(ownerUserId),
+        relation: 'admin',
+        object: this.openfga.orgObject(newOrgId),
+      },
+    ]);
 
     return this.toContract(organization);
   }
