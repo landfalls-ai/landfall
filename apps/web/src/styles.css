@@ -171,3 +171,103 @@ button[type='submit']:disabled {
   font-size: 0.85rem;
   margin: 0.25rem 0 0;
 }
+
+select {
+  width: 100%;
+  padding: 0.7rem 0.8rem;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--text);
+  font-size: 1rem;
+  outline: none;
+}
+
+select:focus {
+  border-color: var(--accent);
+}
+
+.section-title {
+  font-size: 0.95rem;
+  font-weight: 600;
+  color: var(--text);
+  margin: 0 0 0.75rem;
+}
+
+.invite-list {
+  margin-top: 1.75rem;
+  border-top: 1px solid var(--border);
+  padding-top: 1.25rem;
+}
+
+.invite-items {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.invite-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.6rem 0.75rem;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.invite-info {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  min-width: 0;
+}
+
+.invite-email {
+  font-size: 0.9rem;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.invite-meta {
+  font-size: 0.78rem;
+  color: var(--muted);
+  text-transform: capitalize;
+}
+
+.status {
+  text-transform: capitalize;
+}
+
+.status-pending {
+  color: var(--accent);
+}
+
+.status-accepted {
+  color: #5bd68c;
+}
+
+.status-revoked,
+.status-expired {
+  color: var(--muted);
+}
+
+.link.danger {
+  color: var(--error);
+  flex-shrink: 0;
+}
+
+.link.danger:hover:not(:disabled) {
+  color: #ff8f8f;
+}
+
+.link:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}

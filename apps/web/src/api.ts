@@ -91,24 +91,112 @@ export async function verifyToken(token: string): Promise<VerifyResponse> {
   return (await res.json()) as VerifyResponse;
 }
 
+function authHeaders(): Record<string, string> {
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+  };
+  const token = getAccessToken();
+  if (token) {
+    headers.Authorization = `Bearer ${token}`;
+  }
+  return headers;
+}
+
 export async function createOrganization(
   name: string,
   slug: string,
 ): Promise<Organization> {
-  const token = getAccessToken();
-  const headers: Record<string, string> = {
-    'Content-Type': 'application/json',
-  };
-  if (token) {
-    headers.Authorization = `Bearer ${token}`;
-  }
   const res = await fetch(`${API_BASE}/onboarding/organizations`, {
     method: 'POST',
-    headers,
+    headers: authHeaders(),
     body: JSON.stringify({ name, slug }),
   });
   if (!res.ok) {
     throw new Error(await parseError(res));
   }
   return (await res.json()) as Organization;
+}
+
+export type InvitationStatus = 'pending' | 'accepted' | 'revoked' | 'expired';
+
+export interface Invitation {
+  id: string;
+  email: string;
+  role: string;
+  status: string;
+  expiresAt: string;
+}
+
+export interface AcceptInvitationResponse {
+  accessToken: string;
+  user: User;
+  memberships: Membership[];
+}
+
+export async function listInvitations(slug: string): Promise<Invitation[]> {
+  const res = await fetch(
+    `${API_BASE}/o/${encodeURIComponent(slug)}/invitations`,
+    { headers: authHeaders() },
+  );
+  if (!res.ok) {
+    throw new Error(await parseError(res));
+  }
+  return (await res.json()) as Invitation[];
+}
+
+export async function sendInvitation(
+  slug: string,
+  email: string,
+  role: string,
+): Promise<Invitation> {
+  const res = await fetch(
+    `${API_BASE}/o/${encodeURIComponent(slug)}/invitations`,
+    {
+      method: 'POST',
+      headers: authHeaders(),
+      body: JSON.stringify({ email, role }),
+    },
+  );
+  if (!res.ok) {
+    if (res.status === 402) {
+      const detail = await parseError(res);
+      throw new Error(
+        detail && !detail.startsWith('Request failed')
+          ? detail
+          : "You've reached your plan's seat limit — upgrade to invite more people.",
+      );
+    }
+    throw new Error(await parseError(res));
+  }
+  return (await res.json()) as Invitation;
+}
+
+export async function revokeInvitation(
+  slug: string,
+  id: string,
+): Promise<void> {
+  const res = await fetch(
+    `${API_BASE}/o/${encodeURIComponent(slug)}/invitations/${encodeURIComponent(id)}`,
+    {
+      method: 'DELETE',
+      headers: authHeaders(),
+    },
+  );
+  if (!res.ok) {
+    throw new Error(await parseError(res));
+  }
+}
+
+export async function acceptInvitation(
+  token: string,
+): Promise<AcceptInvitationResponse> {
+  const res = await fetch(`${API_BASE}/invitations/accept`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ token }),
+  });
+  if (!res.ok) {
+    throw new Error(await parseError(res));
+  }
+  return (await res.json()) as AcceptInvitationResponse;
 }
