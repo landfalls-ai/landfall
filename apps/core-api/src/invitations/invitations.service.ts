@@ -9,6 +9,7 @@ import {
 } from '@nestjs/common';
 import { AppConfigService } from '@situ/config';
 import { PrismaService, withTenant } from '@situ/persistence';
+import { OpenFgaService } from '@situ/auth';
 import { AuditService } from '@situ/observability';
 import { OutboxService, type DomainEvent } from '@situ/events';
 import type {
@@ -64,6 +65,7 @@ export class InvitationsService {
     private readonly audit: AuditService,
     private readonly outbox: OutboxService,
     private readonly config: AppConfigService,
+    private readonly openfga: OpenFgaService,
   ) {
     const { host, port } = this.config.smtp;
     this.transporter = createTransport({ host, port, secure: false });
@@ -262,7 +264,7 @@ export class InvitationsService {
       },
     });
 
-    await withTenant(this.prisma, tenantId, async (tx) => {
+    const roleKey = await withTenant(this.prisma, tenantId, async (tx) => {
       // Idempotent join: the (tenantId, userId) unique keeps this a no-op for
       // an existing member; a fresh invitee gets an active membership.
       await tx.membership.upsert({
@@ -275,6 +277,13 @@ export class InvitationsService {
           status: 'active',
           source: 'invite',
         },
+      });
+
+      // Resolve the invited role's key so the FGA tuple below reflects whether
+      // the invitee is an org admin or a plain member.
+      const role = await tx.role.findUnique({
+        where: { id: invitation.roleId },
+        select: { key: true },
       });
 
       await tx.invitation.update({
@@ -298,7 +307,23 @@ export class InvitationsService {
         occurredAt: new Date().toISOString(),
       };
       await this.outbox.enqueue(tx, event);
+
+      return role?.key;
     });
+
+    // Mirror the new membership into OpenFGA so PoliciesGuard checks reflect
+    // real membership (US4/T050). Owner/admin invitees become `admin`,
+    // everyone else `member`. Best-effort: a down FGA never breaks accept.
+    await this.openfga.writeTuples([
+      {
+        user: this.openfga.userSubject(user.id),
+        relation:
+          roleKey !== undefined && ADMIN_ROLE_KEYS.has(roleKey)
+            ? 'admin'
+            : 'member',
+        object: this.openfga.orgObject(tenantId),
+      },
+    ]);
 
     await this.audit.record({
       tenantId,

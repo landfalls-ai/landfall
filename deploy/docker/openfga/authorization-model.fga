@@ -9,10 +9,10 @@ type user
 
 type organization
   relations
-    # A direct member of the organization.
-    define member: [user]
-    # An admin is also implicitly a member.
-    define admin: [user] or member
+    # A directly-assigned admin of the organization.
+    define admin: [user]
+    # A member: directly assigned, OR any admin (admin implies member).
+    define member: [user] or admin
 
 type incident
   relations

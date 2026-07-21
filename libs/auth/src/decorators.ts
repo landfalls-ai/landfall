@@ -9,6 +9,30 @@ import type { AuthenticatedRequest, AuthenticatedUser } from './types';
 /** Metadata key under which {@link RequireRole} stores required roles. */
 export const ROLES_METADATA_KEY = 'situ:required-roles';
 
+/** Metadata key under which {@link RequirePermission} stores its requirement. */
+export const PERMISSION_METADATA_KEY = 'situ:required-permission';
+
+/** The kind of object a permission is checked against in OpenFGA. */
+export type PermissionObjectType = 'organization' | 'incident';
+
+/** Options describing how {@link PoliciesGuard} resolves the target object. */
+export interface RequirePermissionOptions {
+  /** Which OpenFGA object type the relation is checked against. */
+  objectType: PermissionObjectType;
+  /**
+   * Route param carrying the object id. For `incident` this defaults to `id`;
+   * for `organization` it names the slug param used to resolve the tenant id
+   * (defaults to `slug`) when no {@link TenantContext.tenantId} is present.
+   */
+  param?: string;
+}
+
+/** The requirement stored by {@link RequirePermission} and read by the guard. */
+export interface PermissionRequirement extends RequirePermissionOptions {
+  /** The OpenFGA relation the caller must hold on the resolved object. */
+  relation: string;
+}
+
 /**
  * Declares the roles required to invoke a route or controller. Read by
  * {@link RolesGuard}; access is granted when the caller holds at least one
@@ -16,6 +40,25 @@ export const ROLES_METADATA_KEY = 'situ:required-roles';
  */
 export const RequireRole = (...roles: string[]): MethodDecorator & ClassDecorator =>
   SetMetadata(ROLES_METADATA_KEY, roles);
+
+/**
+ * Declares a fine-grained permission required to invoke a route or controller
+ * (US4, T049). Read by {@link PoliciesGuard}, which resolves the target object
+ * (an organization or incident) from the request and asks OpenFGA whether the
+ * caller holds `relation` on it. Access is default-deny.
+ *
+ * @example `@RequirePermission('approver', { objectType: 'incident' })`
+ * @example `@RequirePermission('admin', { objectType: 'organization' })`
+ */
+export const RequirePermission = (
+  relation: string,
+  opts: RequirePermissionOptions,
+): MethodDecorator & ClassDecorator =>
+  SetMetadata<string, PermissionRequirement>(PERMISSION_METADATA_KEY, {
+    relation,
+    objectType: opts.objectType,
+    param: opts.param,
+  });
 
 /**
  * Param decorator returning the authenticated {@link AuthenticatedUser} (as set

@@ -23,6 +23,25 @@ export const OrganizationSchema = z.object({
 });
 export type Organization = z.infer<typeof OrganizationSchema>;
 
+/**
+ * Per-org enterprise OIDC SSO configuration (US4/T048). The `clientSecret` is
+ * accepted on write and persisted server-side but is never echoed back.
+ */
+export const SetSsoConfigSchema = z.object({
+  issuer: z.string().url(),
+  clientId: z.string().min(1),
+  clientSecret: z.string().min(1),
+});
+export type SetSsoConfig = z.infer<typeof SetSsoConfigSchema>;
+
+/** SSO configuration as returned to clients (secret redacted). */
+export const SsoConfigViewSchema = z.object({
+  ssoEnabled: z.boolean(),
+  issuer: z.string().url().optional(),
+  clientId: z.string().optional(),
+});
+export type SsoConfigView = z.infer<typeof SsoConfigViewSchema>;
+
 export const UserSchema = z.object({
   id: z.string().uuid().optional(),
   email: z.string().email().optional(),

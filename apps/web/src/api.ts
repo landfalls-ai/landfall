@@ -200,3 +200,52 @@ export async function acceptInvitation(
   }
   return (await res.json()) as AcceptInvitationResponse;
 }
+
+export interface SsoConfig {
+  ssoEnabled: boolean;
+  issuer?: string;
+  clientId?: string;
+}
+
+export interface SsoConfigInput {
+  issuer: string;
+  clientId: string;
+  clientSecret: string;
+}
+
+function ssoForbiddenMessage(fallback: string): string {
+  return fallback && !fallback.startsWith('Request failed')
+    ? fallback
+    : 'You must be an organization admin to manage SSO.';
+}
+
+export async function getSsoConfig(slug: string): Promise<SsoConfig> {
+  const res = await fetch(`${API_BASE}/o/${encodeURIComponent(slug)}/sso`, {
+    headers: authHeaders(),
+  });
+  if (!res.ok) {
+    if (res.status === 403) {
+      throw new Error(ssoForbiddenMessage(await parseError(res)));
+    }
+    throw new Error(await parseError(res));
+  }
+  return (await res.json()) as SsoConfig;
+}
+
+export async function setSsoConfig(
+  slug: string,
+  input: SsoConfigInput,
+): Promise<SsoConfig> {
+  const res = await fetch(`${API_BASE}/o/${encodeURIComponent(slug)}/sso`, {
+    method: 'PUT',
+    headers: authHeaders(),
+    body: JSON.stringify(input),
+  });
+  if (!res.ok) {
+    if (res.status === 403) {
+      throw new Error(ssoForbiddenMessage(await parseError(res)));
+    }
+    throw new Error(await parseError(res));
+  }
+  return (await res.json()) as SsoConfig;
+}
