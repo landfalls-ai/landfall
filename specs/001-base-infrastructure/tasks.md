@@ -48,7 +48,7 @@
 
 - [X] T014 Create migration for `Organization`(=Tenant), `User`, `Membership`, `Role`, `Session` tables with `tenant_id` + RLS policies in `libs/persistence/prisma/migrations` — SQL authored (RLS + append-only triggers); not yet applied to a live DB
 - [X] T015 Seed default system roles (`owner`, `admin`, `billing_admin`, `responder`, `viewer`) in `libs/persistence/src/seed` (FR-020)
-- [ ] T016 [P] Define shared DTOs/zod schemas and event type unions in `libs/contracts/src` (mirrors contracts/openapi.yaml + events.md)
+- [X] T016 [P] Define shared DTOs/zod schemas and event type unions in `libs/contracts/src` (mirrors contracts/openapi.yaml + events.md)
 
 ### Auth, tenant context & messaging
 
@@ -61,8 +61,8 @@
 
 - [ ] T021 [P] Author Keycloak bootstrap (single realm + Organizations enabled, magic-link authentication flow, OIDC clients) in `deploy/docker/keycloak/` (research §2)
 - [ ] T022 [P] Author OpenFGA store + authorization model (relations: `member`, `admin`, `approver` on `organization`/`incident`) in `deploy/docker/openfga/` (research §3)
-- [ ] T023 Implement gateway skeleton: path-based `/o/:slug` tenant resolution, auth verification, `@nestjs/throttler` rate limiting, request→TenantContext wiring in `apps/gateway/src` (FR-010)
-- [ ] T024 [P] Wire all foundational libs (config, health, logging, auth, audit) into `apps/core-api` bootstrap in `apps/core-api/src/main.ts`
+- [X] T023 Implement gateway skeleton: path-based `/o/:slug` tenant resolution, auth verification, `@nestjs/throttler` rate limiting, request→TenantContext wiring in `apps/gateway/src` (FR-010)
+- [X] T024 [P] Wire all foundational libs (config, health, logging, auth, audit) into `apps/core-api` bootstrap in `apps/core-api/src/main.ts`
 - [ ] T025 [P] Set up Testcontainers fixtures (postgres, valkey, nats, keycloak, openfga) and auth/test factories in `libs/testing/src`
 
 **Checkpoint**: Foundation ready — a service boots, resolves tenant, verifies auth, enforces RLS, emits health/telemetry/audit. User stories can begin.
