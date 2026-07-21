@@ -19,12 +19,17 @@
     "format": "prettier --write ."
   },
   "pnpm": {
-    "onlyBuiltDependencies": ["nx", "esbuild", "@swc/core"]
+    "onlyBuiltDependencies": [
+      "nx",
+      "esbuild",
+      "@swc/core"
+    ]
   },
   "devDependencies": {
     "@nestjs/cli": "^11.0.0",
     "@nestjs/schematics": "^11.0.0",
     "@nestjs/testing": "^11.0.0",
+    "@nx/devkit": "^20.8.4",
     "@types/jest": "^29.5.12",
     "@types/node": "^22.0.0",
     "@typescript-eslint/eslint-plugin": "^8.0.0",

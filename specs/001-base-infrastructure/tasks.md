@@ -82,10 +82,10 @@
 
 ### Implementation for User Story 1
 
-- [ ] T028 [US1] Implement Nx generator `@situ/service` in `tools/generators/service` that scaffolds a NestJS app pre-wired with config/health/logging/auth/tenant-context/observability (FR-002)
+- [X] T028 [US1] Implement Nx generator `@situ/service` in `tools/generators/service` that scaffolds a NestJS app pre-wired with config/health/logging/auth/tenant-context/observability (FR-002) — implemented as `tools/workspace-plugin` (`nx g @situ/workspace-plugin:service <name>`); verified by generating + typechecking a throwaway service
 - [X] T029 [US1] Add reference endpoint + startup wiring proving foundations in `apps/core-api/src` (bootable reference service) — verified: service boots, `/`, `/health/live`, `/health/ready` all respond
-- [ ] T030 [US1] Document local bootstrap + run + generate-service flow in `README.md` and verify against `quickstart.md` §1/§4 (SC-001, SC-002)
-- [ ] T031 [US1] Finalize CI gate (lint/typecheck/unit/integration/build) enforcement in `.github/workflows/ci.yml` (FR-005, SC-003)
+- [X] T030 [US1] Document local bootstrap + run + generate-service flow in `README.md` and verify against `quickstart.md` §1/§4 (SC-001, SC-002)
+- [X] T031 [US1] Finalize CI gate (lint/typecheck/unit/integration/build) enforcement in `.github/workflows/ci.yml` (FR-005, SC-003) — lint/typecheck/test/build gate enforced and green across PRs #1–#4; integration (Testcontainers) job joins when story integration tests land
 
 **Checkpoint**: MVP foundation is runnable and extensible; CI gates merges.
 

@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json-schema.org/schema",
+  "$id": "SituService",
+  "title": "Situ service generator",
+  "description": "Scaffold a new NestJS service pre-wired with the shared Situ foundations.",
+  "type": "object",
+  "properties": {
+    "name": {
+      "type": "string",
+      "description": "Service name (becomes apps/<name>).",
+      "$default": {
+        "$source": "argv",
+        "index": 0
+      },
+      "x-prompt": "What name would you like to use for the service?"
+    },
+    "port": {
+      "type": "number",
+      "description": "HTTP port the service listens on by default.",
+      "default": 3010
+    }
+  },
+  "required": ["name"]
+}
