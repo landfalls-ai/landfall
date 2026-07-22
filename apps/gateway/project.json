@@ -13,7 +13,7 @@
     "serve": {
       "executor": "nx:run-commands",
       "options": {
-        "command": "ts-node apps/gateway/src/main.ts"
+        "command": "ts-node --project apps/gateway/tsconfig.app.json -r tsconfig-paths/register apps/gateway/src/main.ts"
       }
     },
     "lint": {
