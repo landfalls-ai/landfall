@@ -8,7 +8,7 @@
   ],
   "mergeGate": "green-required",
   "pauseBetween": false,
-  "maxFeatures": 6,
-  "blockedOn": "Refocus pending confirmation: dropped central Remediation Agent; roadmap now war-room/live-data/edge-agent-consolidation. Awaiting owner OK on the new order before the loop implements 005.",
-  "notes": "continuous green-gated autopilot; runs 005-011 then stops. Hard stops: red verify, failed Constitution Check, blocked decision, repeated failure. Stop anytime: CronDelete the job or set blockedOn."
+  "maxFeatures": 11,
+  "blockedOn": null,
+  "notes": "continuous green-gated autopilot; builds 005-011 (7 backlog features) then stops at completed.length>=11. Focus: active war room = live data + consolidated collaborative debugging; remediation execution IS in scope but always human-initiated + approval-gated (Constitution V), triggerable from BOTH the war room AND a participant's edge agent; all actions consolidated + narrated in postmortem. Hard stops: red verify, failed Constitution Check, blocked decision, repeated failure. Stop anytime: CronDelete the job or set blockedOn."
 }

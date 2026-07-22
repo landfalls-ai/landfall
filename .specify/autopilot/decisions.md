@@ -32,6 +32,33 @@ Format per entry:
   inconsistently correlates the root-cause *change* (the deploy). Prod uses Claude/Bedrock. The eval's
   outcome assertions are the guard; the deterministic cassette-replay CI gate is still WIP.
 
+## Scope correction — 2026-07-23 (product owner)
+### Decisions
+- Landfall is the **active war room**: (a) live incident data, (b) consolidation of collaborative
+  debugging across people each using their own edge agent — why: owner's explicit framing; the value is
+  the shared live room + consolidation, not a central brain. [rejected: central autonomous Remediation
+  Agent + Orchestrator crew as the primary product.]
+- Remediation **execution is in scope** but **dual-path and always human-initiated + approval-gated**:
+  triggerable from (1) the central war room OR (2) a participant's own edge agent on their computer —
+  why: owner wants operators to act from wherever they're working, while Constitution V forbids
+  *unattended/autonomous* execution. The gate (dry-run → human approve → credentialed write adapter) is
+  the invariant, not "never execute". [rejected: suggest-only (too weak per owner); autonomous execute
+  (violates V).]
+- Roadmap reordered: 005 live-canvas-data → 006 edge-agent-consolidation (headline; adds `propose_action`
+  + actor model) → 007 remediation-execution (shared gated path, war-room + edge) → 008 scribe
+  (postmortem narrates investigations AND all remediation actions) → 009 comms → 010 EKS → 011
+  multi-source-triggers. maxFeatures=11, continuous, green-gated.
+### Pitfalls / risks
+- **Execution path = highest-blast-radius surface in the product.** Write adapters + credentials can
+  change production. Impact: a bug or injection that bypasses the approval gate could execute a real
+  change. Mitigation/status: 007 MUST keep write tools segregated from read (separate capability, never
+  under model control), require an explicit human approval event before any write, event-source every
+  proposal/approval/execution with actor+provenance, and default to dry-run. This is a hard guardrail —
+  the loop must STOP rather than weaken it.
+- **Two initiation paths, one gate.** War-room-initiated and edge-initiated remediation must funnel
+  through the *same* approval + provenance path, or one becomes a bypass. Mitigation: 006 establishes the
+  actor model; 007 makes both paths converge on one gated executor.
+
 ## Retrospective — decisions already made (features 001–004, pre-loop)
 ### 001–002
 - Buy/adopt over build (Keycloak/OpenFGA/NATS/Stripe/LocalStack) — Principle I. Pitfall: external-dep
