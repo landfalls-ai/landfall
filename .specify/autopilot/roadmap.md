@@ -28,8 +28,12 @@ Edit/reorder freely — the autopilot always reads the top uncompleted entry.
    Slack/Teams mirror of the room (§4.3, §9 Phase-1/2).
 5. **009 orchestrator-crew** — the multi-agent Orchestrator routing between Diagnosis/Remediation/
    Comms/Scribe with shared incident state + context packs (§4.3, §4.7).
-6. **010 byoa-cli-mcp** — the `warroom` CLI + Landfall MCP server so external coding agents join a
-   live incident as scoped, read-only-by-default participants (§4.5).
+6. **010 byoa-cli-mcp** — multiple **edge agents** (one per team member), each getting incident
+   context via a local **Edge Bridge** (per-participant local MCP over stdio) connected to the same
+   central Landfall incident stream (the shared source of truth); the `warroom` CLI + read-only,
+   credential-proxied MCP tools; a single hosted/shared MCP endpoint is a deferred reduced-capability
+   mode. Full architecture already specified in **`EDGE_AGENT_INTEGRATION.md`** (repo root). §4.5–4.6.
+
 7. **011 multi-source-triggers** — Datadog/Coralogix/Grafana trigger sources + on-call paging + join
    links + similar-incident retrieval (§9 Phase-1 breadth; §11 decision 2 plugin order).
 
