@@ -96,4 +96,19 @@ describe('EVAL — feature-005 template CodeGenerator (real executed data, no LL
     await expect(buildModule({ code: missingExportModule('nofn'), scope: scope() }, keys, registry)).rejects.toBeDefined();
     await expect(buildModule({ code: overMemoryModule('big'), scope: scope() }, keys, registry)).rejects.toBeDefined();
   });
+
+  it('INV-2: a widget signed for cloudfront CANNOT read billing (wall denies at render)', async () => {
+    const keys = new EphemeralKeyProvider();
+    const registry = new ModuleRegistry(keys);
+    const host = new PanelHost({ registry, proxy: new ScenarioProxy(FAULT_WINDOW_5XX), audit: { record() {} }, tenants: [TENANT] });
+    const gen = new TemplateCodeGenerator({ transform: 'passthrough' });
+    const code = await gen.generate({ type: 'chart', title: 'w', question: '' });
+    // module is signed ONLY for cloudfront/5xxErrorRate...
+    const manifest = await buildModule({ code, scope: scope() }, keys, registry);
+    // ...but the render is asked to point the descriptor at billing (resourceId 3).
+    const r = await host.render({ ctx: SESSION, moduleId: manifest.moduleId, config: { sourceId: 0, operationId: 0, resourceId: 3, tenantId: 0 } });
+    expect(r.outcome).toBe('error');
+    expect(r.error?.kind).toBe('scope-denied'); // out-of-scope read fails closed — no data
+    expect(r.data).toBeUndefined();
+  });
 });
