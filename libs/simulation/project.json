@@ -16,6 +16,12 @@
         "command": "tsc -p libs/simulation/tsconfig.lib.json --noEmit"
       }
     },
+    "run": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "ts-node --project libs/simulation/tsconfig.lib.json -r tsconfig-paths/register libs/simulation/src/cli.ts"
+      }
+    },
     "test": {
       "executor": "nx:run-commands",
       "options": {

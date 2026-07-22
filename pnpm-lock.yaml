@@ -431,6 +431,12 @@ importers:
 
   libs/simulation:
     dependencies:
+      '@aws-sdk/client-cloudwatch':
+        specifier: ^3.700.0
+        version: 3.1092.0
+      '@aws-sdk/client-cloudwatch-logs':
+        specifier: ^3.700.0
+        version: 3.1092.0
       '@situ/config':
         specifier: workspace:*
         version: link:../config

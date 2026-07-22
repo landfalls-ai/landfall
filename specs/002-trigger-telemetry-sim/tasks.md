@@ -84,14 +84,14 @@
 **Independent Test**: Run the `cloudfront-5xx` scenario; confirm baseline normal, fault produces the story's signals (5xx ~6%, origin p99 ~4×, ALB 2/6, eu-west-1, "14:32 deploy"), a trigger fires through the real gateway, and recovery returns to baseline — all queryable via US2; no prod AWS.
 
 ### Tests for US3
-- [ ] T025 [P] [US3] Integration test: run the scenario (Testcontainers LocalStack); assert fault-window facts via `SignalsService` and that recovery returns to baseline (SC-006/007)
-- [ ] T026 [P] [US3] Determinism test: run the scenario twice with the same seed/clock → identical observable telemetry at equivalent points (SC-008)
+- [X] T025 [P] [US3] Integration test: run the scenario (Testcontainers LocalStack); assert fault-window facts via `SignalsService` and that recovery returns to baseline (SC-006/007)
+- [X] T026 [P] [US3] Determinism test: run the scenario twice with the same seed/clock → identical observable telemetry at equivalent points (SC-008)
 
 ### Implementation for US3
-- [ ] T027 [P] [US3] Telemetry simulator in `libs/simulation/src/simulator` — drive LocalStack: `PutMetricData` (series), `PutLogEvents` (logs), register/deregister ALB targets (target health), synthetic CloudTrail/change record; on an injected timeline (dev/CI only)
-- [ ] T028 [P] [US3] Deterministic scenario runner in `libs/simulation/src/runner` (phase advance; injected clock + seed; replayable; `fireTrigger` calls the real trigger gateway, FR-016/017)
-- [ ] T029 [US3] `cloudfront-5xx` scenario definition in `libs/simulation/src/scenarios/cloudfront-5xx.ts` (baseline/fault/recovery specs per `contracts/scenario.md` + §13)
-- [ ] T030 [US3] `nx run simulation:run` target (`--scenario <key>`) to drive a scenario against the local stack
+- [X] T027 [P] [US3] Telemetry simulator in `libs/simulation/src/simulator` — drive LocalStack: `PutMetricData` (series), `PutLogEvents` (logs), register/deregister ALB targets (target health), synthetic CloudTrail/change record; on an injected timeline (dev/CI only)
+- [X] T028 [P] [US3] Deterministic scenario runner in `libs/simulation/src/runner` (phase advance; injected clock + seed; replayable; `fireTrigger` calls the real trigger gateway, FR-016/017)
+- [X] T029 [US3] `cloudfront-5xx` scenario definition in `libs/simulation/src/scenarios/cloudfront-5xx.ts` (baseline/fault/recovery specs per `contracts/scenario.md` + §13)
+- [X] T030 [US3] `nx run simulation:run` target (`--scenario <key>`) to drive a scenario against the local stack
 
 **Checkpoint**: the canonical story runs end-to-end on the harness, no production infra.
 
