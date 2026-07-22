@@ -23,18 +23,28 @@ agent loop, tool dispatch, and streaming; more code, less proven (rejected per P
 capable but less aligned with the AWS/Bedrock + MCP direction. **Python Strands** — richer ecosystem
 but forces a polyglot service outside the TS monorepo (rejected — constitution VI).
 
-## D2. Model + provider
+## D2. Model + provider (pluggable; Ollama/Qwen for local, Claude/Bedrock for prod)
 
-**Decision**: **Claude Opus-class** via Strands `BedrockModel` (`anthropic.claude-*` on Amazon
-Bedrock), single-model for the MVP, under an explicit **budget** (max tool-calls, wall-clock, tokens).
-A Haiku-tiered path for high-frequency sub-tasks (e.g. per-log-line classification) is deferred.
+**Decision**: The model provider is **pluggable** via Strands, selected by environment:
+- **Dev + real local live sessions (default)**: **local Ollama + the installed Qwen model**
+  (`qwen3-coder`), via Strands `OpenAIModel` pointed at Ollama's OpenAI-compatible endpoint
+  (`clientConfig.baseURL = http://localhost:11434/v1`, `apiKey` ignored). No cloud creds/cost; runs
+  genuine end-to-end agent sessions on the workstation.
+- **Production**: **Claude Opus-class** via Strands `BedrockModel` (`anthropic.claude-*`).
+- **CI**: cassette replay (D7) — no model call.
+Single-model per run under an explicit **budget** (max tool-calls, wall-clock, tokens). A Haiku/small-
+model tier for high-frequency sub-tasks is deferred.
 
-**Rationale**: Opus-class matches the diagnosis-reasoning quality bar (§6); Bedrock keeps it in the
-AWS stack. CI never calls Bedrock (D7 cassettes), so cost/latency apply only to dev + the gated live
-eval. The budget guarantees a bounded run (SC + FR-005).
+**Validated live**: `qwen3-coder:30b` via Ollama ran the full Strands loop — model → `get_metric` tool
+call → streamed answer — in ~10s, confirming tool-calling + streaming work end to end locally.
 
-**Alternatives**: Anthropic direct provider (fine; Bedrock preferred for AWS alignment/secrets via
-IAM). Multi-model routing from day one — deferred (premature).
+**Rationale**: Ollama/Qwen makes the "test a real live session" loop free and offline (and doubles as
+a cheap local eval signal); Claude/Bedrock is the quality bar for prod (§6); cassettes keep CI
+deterministic. Strands' provider abstraction makes the swap a one-line construction change.
+
+**Alternatives**: Anthropic direct / Bedrock only — no free local live loop (rejected as the *only*
+option). A custom `Model` subclass calling Ollama's native API — unnecessary since Ollama is
+OpenAI-compatible and Strands ships `OpenAIModel`.
 
 ## D3. Capability-scoped tool layer = the prompt-injection defense
 

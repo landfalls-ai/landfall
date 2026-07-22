@@ -72,10 +72,14 @@ sources beyond feature 002's plugins. This feature is the **single Diagnosis Age
   and agent-agnostic (fulfills feature-003 FR-019).
 - Q: Agent framework + model? → A: Build the agent on the **Strands Agents SDK (AWS, open-source)** —
   its agent loop, tool interface, and model-provider abstraction — rather than hand-rolling the loop
-  on a raw model SDK (constitution Principle I: adopt proven OSS). The model is **Claude Opus-class**
-  (via Strands' Anthropic/Bedrock provider), single-model for the MVP under an explicit
-  token/time/query budget; Haiku-tiered sub-tasks deferred. (Refines PRODUCT_PLAN §6, which named the
-  Anthropic SDK — Strands sits above it as the agent framework; the model stays Claude.)
+  on a raw model SDK (constitution Principle I: adopt proven OSS). The model provider is **pluggable**
+  via Strands: **local Ollama + the installed Qwen model** (`qwen3-coder`, via Ollama's
+  OpenAI-compatible endpoint at `localhost:11434/v1`) is the **default for dev + real local live
+  sessions** (no cloud creds/cost, and it lets us run genuine end-to-end agent sessions locally);
+  **Claude Opus-class via Bedrock** is the production provider; **cassette replay** is used in CI.
+  Single-model per run under an explicit token/time/query budget; Haiku-tiered sub-tasks deferred.
+  (Refines PRODUCT_PLAN §6, which named the Anthropic SDK — Strands sits above the model as the agent
+  framework; the model is swappable Qwen-local / Claude-prod.)
 - Q: Where do the agent's outputs live? → A: **Event-sourced on the incident timeline** (feature 001),
   like feature-003's dashboards — findings, hypothesis, and the remediation proposal are timeline
   events with the agent as actor + provenance; the trust score is a projection over eval results.
@@ -358,9 +362,11 @@ attempted write); confirm the agent's trust score reflects the eval history.
   later features. This feature stops at *propose*.
 - **Agent framework & model**: the agent is built on the **Strands Agents SDK (AWS, open-source)** —
   adopting its agent loop / tool interface / model-provider abstraction (constitution Principle I)
-  rather than hand-rolling on a raw model SDK. The model is **Claude Opus-class** via Strands'
-  provider (refines PRODUCT_PLAN §6). Exact model/tiering and cost/latency budgets are a **planning**
-  decision.
+  rather than hand-rolling on a raw model SDK. The model provider is **pluggable**: **local Ollama +
+  the installed Qwen model** (`qwen3-coder`, OpenAI-compatible endpoint) for dev + real local live
+  sessions; **Claude Opus-class via Bedrock** for production; cassette replay for CI. Refines
+  PRODUCT_PLAN §6 (Strands above the model; the model is swappable). Cost/latency budgets are a
+  **planning** detail.
 - **Data**: only feature-002's connected plugins (CloudWatch/Datadog, raw data); no new sources. The
   agent adapts to the providers' raw shapes (per the raw-data decision).
 - **Dashboard**: built exclusively through feature-003's engine + typed widget library; the agent

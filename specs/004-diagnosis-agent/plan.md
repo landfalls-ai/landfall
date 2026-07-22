@@ -11,8 +11,11 @@ is the brain that connects features 001–003 and completes Phase 0.
 
 The agent is built on the **Strands Agents SDK (AWS, open-source; TypeScript)** — we adopt its agent
 loop, Zod-typed tool interface, model-provider abstraction, and streaming rather than hand-rolling a
-loop on a raw model SDK (constitution Principle I). The model is **Claude (Opus-class)** via Strands'
-`BedrockModel` provider.
+loop on a raw model SDK (constitution Principle I). The model provider is **pluggable** via Strands:
+**local Ollama + Qwen** (`qwen3-coder`, via Strands `OpenAIModel` pointed at Ollama's
+OpenAI-compatible endpoint `localhost:11434/v1`) for **dev + real local live sessions**; **Claude
+Opus-class via `BedrockModel`** for production; cassette replay for CI. (Validated live: a Qwen run
+executed the full loop — tool call → streamed answer — in ~10s.)
 
 The agent's only powers are a **fixed, capability-scoped tool set** — this is both the functional
 interface and the primary prompt-injection defense: tenant + incident + plugin scope are injected by

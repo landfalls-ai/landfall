@@ -1,0 +1,11 @@
+{
+  "$schema": "../../node_modules/nx/schemas/project-schema.json",
+  "name": "diagnosis-agent",
+  "sourceRoot": "libs/diagnosis-agent/src",
+  "projectType": "library",
+  "targets": {
+    "lint": { "executor": "nx:run-commands", "options": { "command": "echo \"lint diagnosis-agent (placeholder)\"" } },
+    "live": { "executor": "nx:run-commands", "options": { "command": "node libs/diagnosis-agent/live-session.mjs" } },
+    "smoke": { "executor": "nx:run-commands", "options": { "command": "node libs/diagnosis-agent/smoke.mjs" } }
+  }
+}
