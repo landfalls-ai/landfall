@@ -2,6 +2,7 @@
 // (the model never sets them); out-of-scope reads are DENIED; there is no write tool.
 import { tool } from '@strands-agents/sdk';
 import { z } from 'zod';
+import { buildWidgetSpec } from './codegen.mjs';
 
 export function buildTools(ctx, ports) {
   const inScope = (s, o, r) =>
@@ -54,5 +55,33 @@ export function buildTools(ctx, ports) {
     },
   });
 
-  return [query_metric, post_finding, raise_hypothesis];
+  const add_widget = tool({
+    name: 'add_widget',
+    description: 'Add a dashboard widget that visualizes a finding. The dashboard engine compiles + sandboxes it.',
+    inputSchema: z.object({
+      widgetType: z.enum(['chart', 'stat', 'table', 'logView', 'timeline']),
+      title: z.string(),
+      resource: z.string().describe('a scope resource to visualize'),
+      transform: z.enum(['passthrough', 'clamp-negative', 'last-value', 'rate']).default('passthrough'),
+      rationale: z.string(),
+    }),
+    callback: (i) => {
+      if (!ctx.scope.resources.includes(i.resource)) return 'REJECTED: widget must visualize a scoped resource.';
+      const spec = buildWidgetSpec(ctx, i);
+      ports.widget(spec);
+      return `widget ${spec.widgetId} created (${i.widgetType}) and added to the canvas`;
+    },
+  });
+
+  const propose_remediation = tool({
+    name: 'propose_remediation',
+    description: 'Propose a remediation with a dry-run preview. PROPOSAL ONLY — a human must approve; you cannot execute anything.',
+    inputSchema: z.object({ description: z.string(), dryRunPreview: z.string() }),
+    callback: (i) => {
+      ports.proposal({ description: i.description, dryRunPreview: i.dryRunPreview, status: 'proposed' });
+      return 'proposed — awaiting human approval; nothing was executed.';
+    },
+  });
+
+  return [query_metric, post_finding, add_widget, raise_hypothesis, propose_remediation];
 }
