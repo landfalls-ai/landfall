@@ -1,8 +1,10 @@
 // @situ/simulation — the LocalStack-backed scenario engine + telemetry simulator
 // and eval assertions (feature 002). Dev/CI-only; never shipped in a prod path.
 //
-// The scenario engine, simulator, deterministic runner and golden-scenario evals
-// land in US3/US4. This barrel is intentionally minimal for now.
+// US3 (T027–T030): the telemetry simulator writes a scenario's metrics/logs into
+// LocalStack, the deterministic runner advances baseline → fault → recovery and
+// fires the real trigger gateway, and the canonical `cloudfront-5xx` scenario
+// reproduces PRODUCT_PLAN §13.
 
 /** Ordered phases every scenario progresses through (data-model.md). */
 export type ScenarioPhase = 'baseline' | 'fault' | 'recovery';
@@ -13,3 +15,10 @@ export const SCENARIO_PHASES: readonly ScenarioPhase[] = [
   'fault',
   'recovery',
 ] as const;
+
+export * from './clock';
+export * from './rng';
+export * from './model';
+export * from './simulator';
+export * from './runner';
+export * from './scenarios';
