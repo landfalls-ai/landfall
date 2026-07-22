@@ -1,0 +1,9 @@
+{
+  "currentFeature": "005-remediation-agent",
+  "completed": ["001-base-infrastructure", "002-trigger-telemetry-sim", "003-dashboard-engine", "004-diagnosis-agent"],
+  "mergeGate": "green-required",
+  "pauseBetween": true,
+  "maxFeatures": 7,
+  "blockedOn": null,
+  "notes": "mergeGate: green-required | always | manual. pauseBetween: stop for a human checkpoint after each feature. Edit before/while the loop runs."
+}
