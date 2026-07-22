@@ -22,3 +22,4 @@ export * from './model';
 export * from './simulator';
 export * from './runner';
 export * from './scenarios';
+export * from './evals';

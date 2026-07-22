@@ -104,12 +104,12 @@
 **Independent Test**: Run the eval suite; it asserts entity/root-cause/recovery and reports pass/fail; a deliberately broken run fails with a clear reason.
 
 ### Tests for US4
-- [ ] T031 [P] [US4] `apps/core-api/test/integration/cloudfront-5xx.eval-spec.ts` — run the scenario + assert `EvalExpectation`s (entity from trigger, root-cause signals in fault window, recovery) via `SignalsService` (SC-009, FR-018)
-- [ ] T032 [US4] Negative eval: introduce a controlled fault (break normalization/adapter) and assert the eval fails with a clear `detail` (FR-019)
+- [X] T031 [P] [US4] `apps/core-api/test/integration/cloudfront-5xx.eval-spec.ts` — run the scenario + assert `EvalExpectation`s (entity from trigger, root-cause signals in fault window, recovery) via `SignalsService` (SC-009, FR-018)
+- [X] T032 [US4] Negative eval: introduce a controlled fault (break normalization/adapter) and assert the eval fails with a clear `detail` (FR-019)
 
 ### Implementation for US4
-- [ ] T033 [US4] Implement `EvalExpectation`s + eval harness in `libs/simulation/src/evals` (assert against `SignalsService`/incident; deterministic pass/fail with detail)
-- [ ] T034 [US4] Ensure the eval runs in the CI `integration` job (`pnpm nx run-many -t test:integration`) with the LocalStack module
+- [X] T033 [US4] Implement `EvalExpectation`s + eval harness in `libs/simulation/src/evals` (assert against `SignalsService`/incident; deterministic pass/fail with detail)
+- [X] T034 [US4] Ensure the eval runs in the CI `integration` job (`pnpm nx run-many -t test:integration`) with the LocalStack module
 
 **Checkpoint**: the scenario is a regression gate for the substrate (and future agent).
 
@@ -122,12 +122,12 @@
 **Independent Test**: Run the scenario with a subscribed realtime client; confirm threshold-crossing/change events appear as ordered timeline entries with provenance and reach the client live.
 
 ### Tests for US5
-- [ ] T035 [P] [US5] Integration test: during the scenario, `signal.threshold_crossed` + `change.detected` events are appended in order with provenance and delivered to a subscribed realtime client within budget (SC-010, FR-020/021)
+- [X] T035 [P] [US5] Integration test: during the scenario, `signal.threshold_crossed` + `change.detected` events are appended in order with provenance and delivered to a subscribed realtime client within budget (SC-010, FR-020/021)
 
 ### Implementation for US5
-- [ ] T036 [US5] `timeline-watcher` in `apps/core-api/src/incidents/watcher` — evaluate monitored signals against thresholds during a scenario/incident and detect correlated changes via `SignalsService`
-- [ ] T037 [US5] Append `signal.threshold_crossed` / `change.detected` / `severity.proposed` timeline events (with `payload.provenance`) via the event backbone; rely on existing realtime fan-out for delivery (FR-020/021)
-- [ ] T038 [US5] Wire the watcher into the incident/scenario flow (read-only; observations only)
+- [X] T036 [US5] `timeline-watcher` in `apps/core-api/src/incidents/watcher` — evaluate monitored signals against thresholds during a scenario/incident and detect correlated changes via `SignalsService`
+- [X] T037 [US5] Append `signal.threshold_crossed` / `change.detected` / `severity.proposed` timeline events (with `payload.provenance`) via the event backbone; rely on existing realtime fan-out for delivery (FR-020/021)
+- [X] T038 [US5] Wire the watcher into the incident/scenario flow (read-only; observations only)
 
 **Checkpoint**: the assembling room feels alive — sourced events stream to clients.
 
@@ -135,9 +135,9 @@
 
 ## Phase 8: Polish & Cross-Cutting
 
-- [ ] T039 [P] Validate `quickstart.md` end-to-end (scenario run + queries + eval) and fix gaps
-- [ ] T040 [P] Read-only assurance sweep: confirm no `Put/Update/Delete` reachable on the product adapter surface; confirm `@situ/simulation` is not imported by any production path
-- [ ] T041 [P] Update `README.md` (trigger + telemetry + sim harness usage) and per-lib READMEs for `@situ/signals` / `@situ/simulation`
+- [X] T039 [P] Validate `quickstart.md` end-to-end (scenario run + queries + eval) and fix gaps
+- [X] T040 [P] Read-only assurance sweep: confirm no `Put/Update/Delete` reachable on the product adapter surface; confirm `@situ/simulation` is not imported by any production path
+- [X] T041 [P] Update `README.md` (trigger + telemetry + sim harness usage) and per-lib READMEs for `@situ/signals` / `@situ/simulation`
 
 ---
 
