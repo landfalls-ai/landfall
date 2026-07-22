@@ -33,9 +33,12 @@ done by Claude.
    - `green-required` (default): merge only if verify was green **and** any CI checks pass.
    - `always`: merge regardless (NOT recommended).
    - `manual`: open the PR, do **not** merge; STOP for the human to merge.
-9. **Stage next** — write the next roadmap entry into `specs/NEXT-SPEC.md`; append the finished feature
-   to `state.json.completed`; set `currentFeature` to the next entry.
-10. **Continue** — if `pauseBetween` → STOP and report (human triggers the next iteration); else
+9. **Record** — append a block to `.specify/autopilot/decisions.md`: **every decision** made this
+   iteration (with rationale + rejected alternatives) and the **architectural pitfalls/risks** the
+   decisions carry (impact + mitigation/status). This is what the daily digest narrates.
+10. **Stage next** — write the next roadmap entry into `specs/NEXT-SPEC.md`; append the finished
+    feature to `state.json.completed`; set `currentFeature` to the next entry.
+11. **Continue** — if `pauseBetween` → STOP and report (human triggers the next iteration); else
     schedule the next wakeup and repeat from step 1.
 
 ## Hard stops (never override)
