@@ -163,16 +163,26 @@ export function WarRoom({ slug, incident }: { slug: string; incident: string }):
 
   const agentEvents = events.filter((e) => e.type.startsWith('agent.'));
   const EDGE_STREAM = ['edge.finding', 'edge.query', 'edge.hypothesis', 'edge.action.proposed'];
-  // shared stream = central agent chat + every member's edge contributions; the
-  // sub-tab narrows it to one member's own trail (US3), the shared view is the union.
+  // shared stream = central agent chat + every member's edge contributions +
+  // remediation lifecycle; the sub-tab narrows it to one member's own trail (US3).
   const chatEvents = events.filter((e) => {
     const isAgentChat = e.type.startsWith('agent.') && !e.type.startsWith('agent.widget.');
     const isEdge = EDGE_STREAM.includes(e.type);
-    if (!isAgentChat && !isEdge) return false;
-    if (subTab !== 'all') return isEdge && String((e.payload as { humanActorId?: string }).humanActorId ?? '') === subTab;
+    const isRemediation = e.type.startsWith('remediation.');
+    if (!isAgentChat && !isEdge && !isRemediation) return false;
+    if (subTab !== 'all') return (isEdge || isRemediation) && String((e.payload as { humanActorId?: string }).humanActorId ?? '') === subTab;
     return true;
   });
   const projected = projectWidgets(agentEvents);
+
+  // feature 007 — approve then execute a remediation proposal through the gated
+  // executor (propose-only until a human approves; execution is dry-run/simulated).
+  const approveAndExecute = async (remediationId: string, version: string) => {
+    const auth = { authorization: `Bearer ${token ?? ''}`, 'content-type': 'application/json' };
+    const base = `${API_BASE}/o/${slug}/incidents/${incident}/remediation/proposals/${remediationId}`;
+    await fetch(`${base}/approve`, { method: 'POST', headers: auth, body: JSON.stringify({ version }) });
+    await fetch(`${base}/execute`, { method: 'POST', headers: auth });
+  };
   const concluded = agentEvents.some((e) => e.type === 'agent.run.concluded' || e.type === 'agent.run.gaveup');
 
   // US3 — live per-viewer refresh: for every validated widget, re-resolve its data
@@ -273,8 +283,16 @@ export function WarRoom({ slug, incident }: { slug: string; incident: string }):
                 if (e.type === 'edge.query') return tag('query', <span style={{ fontFamily: 'ui-monospace,monospace', fontSize: 12 }}>✓ {String(p.source)}/{String(p.operation)} · {String(p.resource)}</span>);
                 if (e.type === 'edge.finding') return tag('finding', <>{String(p.text)}</>);
                 if (e.type === 'edge.hypothesis') return tag('hypothesis', <>{String(p.statement)}</>);
-                if (e.type === 'edge.action.proposed') return tag('proposed remediation · needs approval', <><div style={{ marginBottom: 6 }}>{String(p.description)}</div><div style={{ display: 'flex', gap: 8 }}><button style={{ font: '600 12px sans-serif', background: '#2D40CA', color: '#fff', border: 'none', borderRadius: 999, padding: '5px 12px' }}>Approve</button><button style={{ font: '600 12px sans-serif', background: 'transparent', color: '#505362', border: '1px solid #D5D6DD', borderRadius: 999, padding: '5px 12px' }}>Not yet</button></div><div style={{ fontSize: 11, color: '#6A6D82', marginTop: 6 }}>Propose-only — execution needs approval (feature 007). ◆</div></>);
+                if (e.type === 'edge.action.proposed') return tag('proposed remediation · needs approval', <><div style={{ marginBottom: 6 }}>{String(p.description)}</div><div style={{ fontSize: 11, color: '#6A6D82' }}>Propose-only — promote to a remediation proposal to approve + execute (feature 007). ◆</div></>);
               }
+              // feature 007 — remediation lifecycle (approval-gated, dry-run executor)
+              if (e.type === 'remediation.proposed') {
+                const rid = String(p.remediationId ?? ''); const ver = String(p.version ?? '');
+                return bubble(<><div style={{ fontSize: 11, fontWeight: 700, color: '#6A6D82', textTransform: 'uppercase' }}>Remediation proposed <span style={{ color: '#B45309' }}>· needs human approval</span></div><div style={{ margin: '5px 0' }}>{String(p.description)}</div><div style={{ background: '#F9FAFA', border: '1px solid rgba(0,0,0,.08)', borderRadius: 9, padding: '8px 10px', fontFamily: 'ui-monospace,monospace', fontSize: 11, color: '#505362', marginBottom: 8 }}>$ dry-run · {String(p.dryRunPreview ?? '')}</div><div style={{ display: 'flex', gap: 8 }}><button onClick={() => void approveAndExecute(rid, ver)} style={{ font: '600 12px sans-serif', background: '#2D40CA', color: '#fff', border: 'none', borderRadius: 999, padding: '6px 14px', cursor: 'pointer' }}>Approve &amp; run (dry-run)</button><button style={{ font: '600 12px sans-serif', background: 'transparent', color: '#505362', border: '1px solid #D5D6DD', borderRadius: 999, padding: '6px 14px' }}>Not yet</button></div><div style={{ fontSize: 11, color: '#6A6D82', marginTop: 7 }}>Nothing runs until a human approves — execution is dry-run/simulated. ✦</div></>, i);
+              }
+              if (e.type === 'remediation.approved') return <div key={i} style={{ textAlign: 'center', fontSize: 11, color: '#2D40CA' }}>✓ Remediation approved by {String(p.approvedBy ?? 'a human')}</div>;
+              if (e.type === 'remediation.executed') return <div key={i} style={{ textAlign: 'center', fontSize: 11, color: '#15803D' }}>✓ Remediation executed {p.simulated ? '(simulated)' : ''} — {String(p.output ?? '')}</div>;
+              if (e.type === 'remediation.failed') return <div key={i} style={{ textAlign: 'center', fontSize: 11, color: '#DD0C00' }}>Remediation failed: {String(p.reason ?? '')}</div>;
               return null;
             })}
           </div>

@@ -26,6 +26,7 @@
       "@landfall/events": ["libs/events/src/index.ts"],
       "@landfall/observability": ["libs/observability/src/index.ts"],
       "@landfall/persistence": ["libs/persistence/src/index.ts"],
+      "@landfall/remediation": ["libs/remediation/src/index.ts"],
       "@landfall/signals": ["libs/signals/src/index.ts"],
       "@landfall/simulation": ["libs/simulation/src/index.ts"],
       "@landfall/testing": ["libs/testing/src/index.ts"]
