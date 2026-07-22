@@ -176,10 +176,10 @@ replay v1's layout; each widget links to its code + plugin calls.
 
 ## Phase 8: Polish & Cross-Cutting Concerns
 
-- [ ] T052 [P] CloudFront-5xx **dashboard eval** (SC-009): with the stub generator, build a dashboard end-to-end from feature-002 simulated data; assert widgets + provenance; a regression fails clearly. Uses `@situ/simulation`.
-- [ ] T053 [P] Contract sync: generated Swagger for the dashboard API; publish the widget data-contract, module ABI, and manifest schemas from `libs/contracts`.
-- [ ] T054 [P] Observability: worker health/metrics/traces + execution metrics (durations, limit-kills, self-debug attempts, scope-denials).
-- [ ] T055 Run `quickstart.md` validation end-to-end (all traceability rows green).
+- [X] T052 [P] CloudFront-5xx **dashboard eval** (SC-009): with the stub generator, build a dashboard end-to-end from feature-002 simulated data; assert widgets + provenance; a regression fails clearly. Uses `@situ/simulation`.
+- [X] T053 [P] Contract sync: generated Swagger for the dashboard API; publish the widget data-contract, module ABI, and manifest schemas from `libs/contracts`.
+- [X] T054 [P] Observability: worker health/metrics/traces + execution metrics (durations, limit-kills, self-debug attempts, scope-denials).
+- [X] T055 Run `quickstart.md` validation end-to-end (all traceability rows green).
 - [X] T056 [P] Docs: `libs/dashboard-engine` README + `apps/sandbox-worker` README (security model, ABI, running the adversarial suite).
 
 ---

@@ -18,7 +18,15 @@ Key decisions: WASM sandbox with zero ambient authority; **server-side** sandbox
 (microVM/Kata-isolated) pushing to the feature-001 realtime bus; **full build+sign pipeline** (agent
 writes real code → compile→validate-imports→check-ABI→hash→sign→hash-verify→run); the credential
 wall === feature-002 read-only credential-proxied **raw**-data plugins; modules produce **data
-only** (typed widget library renders host-side). Next: `/speckit-tasks`.
+only** (typed widget library renders host-side).
+
+**Status: IMPLEMENTED** (all 56 tasks). `@situ/dashboard-engine` (build pipeline + signing + signed
+registry + runtime host + credential wall + worker-thread/isolation seam + self-debug loop + widget
+data contracts + refresh + event-sourced artifact), `apps/sandbox-worker` (NestJS host), core-api
+`dashboards` module (event-sourced on the incident timeline; REST + realtime + replay), and the
+`apps/web/src/dashboard` typed renderer. 24 engine tests (real WASM adversarial suite + CloudFront-5xx
+eval) + 5 Testcontainers integration tests green. Deferred to infra: the real microVM/Kata boundary
+(T026 — worker-thread fallback in place) and the Vault-held signing key (EphemeralKeyProvider today).
 
 Prior features (implemented): **001-base-infrastructure** (`specs/001-base-infrastructure/`) and
 **002-trigger-telemetry-sim** (`specs/002-trigger-telemetry-sim/` — trigger gateway + raw-data
