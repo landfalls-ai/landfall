@@ -3,33 +3,25 @@
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
 <!-- SPECKIT START -->
-Active feature: **006-edge-agent-consolidation** (the headline). Multiple members each join one incident
-with their own edge agent via the **Edge Bridge** and consolidate findings/queries/hypotheses/proposed
-actions onto the **single shared event-sourced timeline**, each stamped with `humanActorId` +
-`agentInstanceId`. The room derives **presence** (who's here + which agent), a live **"who's doing what"
-activity summary**, and a **per-member sub-tab** (that member's own trail) — all projections over the
-timeline. Edge agents may **propose** remediation (approval-gated, propose-only; execution is 007).
-Read its plan + artifacts:
-- Plan: `specs/006-edge-agent-consolidation/plan.md`
-- Research / decisions: `specs/006-edge-agent-consolidation/research.md`
-- Data model: `specs/006-edge-agent-consolidation/data-model.md`
-- Contracts: `specs/006-edge-agent-consolidation/contracts/edge-consolidation.md`
-- Spec: `specs/006-edge-agent-consolidation/spec.md`
-- Architecture: `EDGE_AGENT_INTEGRATION.md` (root)
+Active feature: **008-scribe-consolidation** (next up). Prior feature just completed:
+**007-remediation-execution** — a single **approval-gated executor** usable from BOTH the war room AND a
+participant's edge agent: **propose → dry-run → explicit HUMAN approval (bound to the proposal version)
+→ execute at-most-once via a write-adapter port → record result**, event-sourced with proposer/approver/
+executor. Pure-TS **`libs/remediation`** holds the state machine + `canExecute` guard (no execution
+without a human approval of the current version; agent approval rejected; at-most-once; no-adapter
+rejected) + the `WriteAdapter` port + a **dry-run `SimulationWriteAdapter` (the ONLY registered adapter —
+no real production writes)**; core-api **`RemediationModule`** exposes `remediation/*`. Read:
+- 007 plan/spec/contracts: `specs/007-remediation-execution/`
+- Roadmap + autopilot state: `.specify/autopilot/roadmap.md`, `.specify/autopilot/state.json`
+- Edge architecture: `EDGE_AGENT_INTEGRATION.md` (root)
 
-Key decisions: a pure-TS **`libs/edge-consolidation`** holds the actor-model types + jest-testable
-projections (presence / activity-summary / member-trail); a thin core-api **`EdgeModule`** exposes the
-server **`edge/*` contract** the Edge Bridge calls (join/heartbeat/leave/contributions + presence/summary
-reads), appending via the existing `IncidentsService` with actor-model payload fields (additive, no
-migration); humanActorId always comes from the verified session (no spoofing); the `warroom` CLI /
-stdio-MCP transport is a documented follow-up (contract-first). Autopilot roadmap:
-`.specify/autopilot/roadmap.md`; next is 007 remediation-execution.
-
-Prior features (implemented, merged to `main`): **001-base-infrastructure**, **002-trigger-telemetry-sim**,
-**003-dashboard-engine**, **004-diagnosis-agent** (`libs/diagnosis-agent`, Strands SDK on Claude/Qwen,
-propose-only), and **005-live-canvas-data** (agent widgets render real executed data via the 003 engine;
-per-viewer live `GET widgets/:id/data` + 15s refresh; `libs/dashboard-engine` `TemplateCodeGenerator` +
-core-api `dashboards/widget-request.ts`). The platform was rebranded Situ → **Landfall**.
+Prior features (merged to `main`): **001-base-infrastructure**, **002-trigger-telemetry-sim**,
+**003-dashboard-engine**, **004-diagnosis-agent** (Strands SDK on Claude/Qwen, propose-only),
+**005-live-canvas-data** (real executed widget data + per-viewer live refresh; `libs/dashboard-engine`
+`TemplateCodeGenerator`), and **006-edge-agent-consolidation** (multi-member shared room + presence +
+"who's doing what" summary + per-member sub-tabs; pure-TS `libs/edge-consolidation` + core-api
+`EdgeModule` `edge/*`; actor model humanActorId + agentInstanceId; `warroom` CLI/stdio-MCP transport is a
+documented follow-up). The platform was rebranded Situ → **Landfall**.
 <!-- SPECKIT END -->
 
 ## What this repo is

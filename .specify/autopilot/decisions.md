@@ -32,6 +32,43 @@ Format per entry:
   inconsistently correlates the root-cause *change* (the deploy). Prod uses Claude/Bedrock. The eval's
   outcome assertions are the guard; the deterministic cassette-replay CI gate is still WIP.
 
+## 007 remediation-execution — 2026-07-23 (highest blast radius; US1+US2+US3)
+### Decisions
+- **The gate is a pure state machine + `canExecute` guard** in `libs/remediation`: execution is allowed
+  ONLY with a human approval bound to the CURRENT proposal version, not already executed, and a
+  registered adapter — every other case returns a specific reason and nothing runs. Why: the safety
+  property must be exhaustively unit-testable + reconstructable, and re-derived server-side so a second
+  entry point can't bypass it. [rejected: enforcing the gate only in the controller.]
+- **Human-only approval (Constitution V)**: approval counts only if actorType is human; agents (central
+  or edge) can only propose. Enforced both by the endpoint (only humans have sessions) and the reducer
+  (actorType check). [rejected: trusted-agent auto-approval — defeats the gate.]
+- **Approval binds to a content version hash** (djb2 over actionType+params+description); changing the
+  proposal invalidates a prior approval (FR-006). **At-most-once** execution (idempotency).
+- **`WriteAdapter` port; dry-run `SimulationWriteAdapter` is the ONLY registered adapter** — no real
+  production writes in this feature; write is segregated from read + credential-proxied + scoped. Real
+  adapters plug into the same port but are a later, human-creds-gated increment. Why: honors the
+  autopilot guardrail (never wire real prod write creds unattended) while making the whole path testable.
+- **Dual path, one executor**: war-room and edge-origin (`origin:'edge'` + agentInstanceId) proposals
+  become the same `remediation.*` lifecycle + the same gated executor (FR-003, no bypass).
+### Pitfalls / risks
+- **This is the highest-blast-radius surface in the product.** Today it is SAFE because the only adapter
+  is dry-run/simulation. Impact: when real write adapters are added, a bug or an injection that reached
+  the write path could cause a real production change. Mitigation/status: the gate + human-only approval
+  + version binding + at-most-once are in place and tested; real adapters MUST stay behind the same port,
+  keep write segregated from read + credential-proxied, default to dry-run, and be enabled only with
+  explicit human-configured credentials — NEVER wired by the autopilot. Documented as a hard stop.
+- **Guard re-reads the full timeline per execute** (to re-derive state) — same O(events) scaling note as
+  006; fine now, cache/window later.
+- **No booted-Nest integration test yet** (standing gap across 005/006/007): the gate is the pure lib
+  spec + typecheck; the HTTP approve/execute wiring is typecheck-verified, not run against a live stack.
+  HIGH-priority follow-up: one integration test (propose→approve→execute + reject-without-approval).
+- **Web promote step** for a 004/006 proposal → a `remediation.proposed` is not yet a one-click UI action
+  (the propose endpoint supports origin/agentInstanceId; the war-room card wiring covers
+  `remediation.proposed`). Small follow-up.
+### Shipped
+- 007: this PR · verify green (typecheck 18 projects + remediation 8 gate tests). 007 COMPLETE (US1
+  gated execution, US2 dual-path, US3 consolidated). Advancing to 008 scribe-consolidation.
+
 ## 006 edge-agent-consolidation — 2026-07-23 (headline; US1+US2+US3)
 ### Decisions
 - **Actor model = additive event payload fields** (`humanActorId` + `agentInstanceId` + `edgeAgentLabel`)
