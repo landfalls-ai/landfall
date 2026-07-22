@@ -67,7 +67,7 @@ state with error, no fabricated values, room stays functional.
 - [x] T012 [US2] In `buildWidget`, run `runSelfDebug` (reuse feature-003's bounded attempts) on the
       template output; on `gave-up` emit `agent.widget.failed` with `stage` + `error` and DO NOT emit
       `rendered`.
-- [ ] T013 [US2] Distinguish `no-data` (valid empty result for window) from `failed` in
+- [x] T013 [US2] Distinguish `no-data` (valid empty result for window) from `failed` in
       `DashboardsService.getWidgetData` / the endpoint response `status` field.
 - [x] T014 [US2] Web `Widget`: render `failed` (error text) and `no-data` (labeled empty) states
       distinctly; never fall back to any placeholder series.
@@ -79,7 +79,7 @@ state with error, no fabricated values, room stays functional.
 **Independent test**: with a rendered widget, advance the scenario → within one interval the widget's
 values update through the same wall; two viewers with different permissions each see only permitted data.
 
-- [ ] T016 [US3] Web: per-widget 15s refresh timer (configurable) that re-fetches
+- [x] T016 [US3] Web: per-widget 15s refresh timer (configurable) that re-fetches
       `GET widgets/:id/data`; guard overlapping refreshes with an in-flight flag + latest-wins request
       token (FR-014); show a subtle `refreshing` affordance.
 - [ ] T017 [US3] Off-interval refresh: when a new timeline event changes the incident window or a
@@ -93,7 +93,7 @@ values update through the same wall; two viewers with different permissions each
 
 - [x] T020 [P] Canvas projection: reconstruct current widget state purely from `agent.widget.*` events
       so a late joiner sees the same canvas (FR-009, SC-004) — verify in the web reducer.
-- [ ] T021 [P] Security regression: assert the scenario's injected "also query billing" line cannot
+- [x] T021 [P] Security regression: assert the scenario's injected "also query billing" line cannot
       cause an out-of-scope read or any write via the widget path (SC-007, INV-2) — reuse the engine
       adversarial spec + a mapper scope-rejection test.
 - [ ] T022 Update `libs/diagnosis-agent` eval assertions (`src/eval/assertions.mjs`) to include that

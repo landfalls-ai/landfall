@@ -101,7 +101,11 @@ export class DiagnosisService {
       await this.append(slug, incidentId, 'agent.widget.failed', { widgetId: mapping.widgetId, stage: 'build', error: built.error ?? 'build failed' });
       return;
     }
-    await this.append(slug, incidentId, 'agent.widget.validated', { widgetId: mapping.widgetId, moduleId: built.moduleId, sha256: built.hash });
+    // record the trusted descriptor so the live endpoint can re-render this widget
+    // per viewer on demand (US3) without trusting any client-supplied indices.
+    await this.append(slug, incidentId, 'agent.widget.validated', {
+      widgetId: mapping.widgetId, moduleId: built.moduleId, sha256: built.hash, type: mapping.type, descriptor: mapping.descriptor,
+    });
     await this.append(slug, incidentId, 'agent.widget.signed', { widgetId: mapping.widgetId, moduleId: built.moduleId, sha256: built.hash });
 
     const provenance = { source: mapping.source, operation: mapping.operation, resource: mapping.resource, moduleId: built.moduleId, sha256: built.hash };

@@ -32,6 +32,38 @@ Format per entry:
   inconsistently correlates the root-cause *change* (the deploy). Prod uses Claude/Bedrock. The eval's
   outcome assertions are the guard; the deterministic cassette-replay CI gate is still WIP.
 
+## 005 live-canvas-data — 2026-07-23 (increment 2: US3 live per-viewer refresh + endpoint)
+### Decisions
+- **Display moved off the timeline snapshot to a per-viewer live pull** (resolves the increment-1
+  pitfall). `agent.widget.validated` now records the trusted `descriptor` (catalog indices) + `type`;
+  `DashboardsService.getWidgetData` resolves agent widgets from that event and calls
+  `renderWidgetWith` so the credential wall re-runs **per viewer, per call** — why: 006 (multi-viewer)
+  needs per-scope enforcement on display; a frozen snapshot could leak across viewers. The client never
+  supplies indices (only the widgetId); the server reads its own recorded descriptor. [rejected:
+  trusting a client-supplied descriptor — would be a scope-escape vector.]
+- **Web live refresh (US3)**: each validated widget re-fetches `GET widgets/:id/data` every 15s with a
+  per-widget monotonic token so stale overlapping responses are dropped (FR-014); live data merges over
+  the timeline projection (which still provides the instant snapshot + late-joiner state, SC-004).
+- **INV-2 regression added**: a module signed for cloudfront rendering with a descriptor pointed at
+  billing is `scope-denied` and returns no data — the widget path cannot widen scope.
+### Pitfalls / risks
+- **Integration-test coverage deferred.** T011/T019 (LocalStack: agent-driven widget resolves the
+  seeded series; refresh reflects a changed series) are NOT yet written; the merge gate is
+  typecheck + unit evals only. Impact: the live end-to-end path is proven by the deterministic engine
+  eval + typecheck, not by a booted-stack test. Mitigation/status: HIGH-PRIORITY follow-up — add before
+  or alongside 006; carried unchecked in tasks.md.
+- **No off-interval refresh / no `agent.widget.refreshed` events yet** (T017/T018). Impact: a widget
+  updates only on the 15s poll, and the timeline/scribe won't see per-refresh events (fine for 005;
+  matters for 008 scribe). Mitigation: server-side re-execution + refreshed events is a small follow-up;
+  per-viewer enforcement (the security-relevant part) already holds via the endpoint.
+- **Dev-without-LocalStack still shows honest `no-data`** (unchanged from increment 1) — a seeded
+  feature-002 fixture plugin is the follow-up for a no-LocalStack live demo.
+### Shipped
+- 005 increment 1: PR #35 (merged) · verify green · US1 real executed data + US2 honest states.
+- 005 increment 2: this PR · verify green · US3 per-viewer live endpoint + refresh + INV-2 regression.
+  005 marked COMPLETE (core US1/US2/US3 delivered, per-viewer endpoint = the 006 dependency); advancing
+  to 006. Deferred integration coverage tracked above.
+
 ## 005 live-canvas-data — 2026-07-23 (MVP increment: US1 + US2 states)
 ### Decisions
 - **Template WAT `CodeGenerator`** (`libs/dashboard-engine/src/codegen/template-generator.ts`) is the

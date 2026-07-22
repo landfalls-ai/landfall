@@ -108,10 +108,33 @@ export class DashboardsService {
     const tenantId = await this.resolveTenantId(slug);
     const dash = await this.getDashboard(slug, incidentId);
     const widget = dash?.widgets.find((w) => w.id === widgetId);
-    if (!widget) throw new NotFoundException(`widget ${widgetId} not found`);
-    if (!widget.moduleId) return { widgetId, error: { kind: 'no-module', message: 'widget failed to build' } };
-    const rendered = await this.engine.renderWidget(tenantId, actor, widget.moduleId, widget.type);
-    return { widgetId, type: widget.type, ...rendered };
+    if (widget) {
+      if (!widget.moduleId) return { widgetId, type: widget.type, status: 'failed', error: { kind: 'no-module', message: 'widget failed to build' } };
+      const rendered = await this.engine.renderWidget(tenantId, actor, widget.moduleId, widget.type);
+      return { widgetId, type: widget.type, status: rendered.error ? 'failed' : 'rendered', ...rendered };
+    }
+    // feature 005: agent-built widgets live on the timeline (agent.widget.*), not in
+    // a dashboard version. Resolve the module + trusted descriptor from the widget's
+    // `validated` event and execute it per viewer (the credential wall re-runs here).
+    return this.getAgentWidgetData(slug, incidentId, widgetId, tenantId, actor);
+  }
+
+  /** Live per-viewer render of an agent-built widget from its timeline provenance. */
+  private async getAgentWidgetData(slug: string, incidentId: string, widgetId: string, tenantId: string, actor: string) {
+    const timeline = await this.incidents.getTimeline(slug, incidentId);
+    const validated = timeline
+      .filter((e) => e.type === 'agent.widget.validated' && (e.payload as { widgetId?: string }).widgetId === widgetId)
+      .map((e) => e.payload as { moduleId?: string; type?: WidgetType; descriptor?: { sourceId: number; operationId: number; resourceId: number; tenantId: number } });
+    const v = validated[validated.length - 1];
+    if (!v?.moduleId || !v.descriptor) {
+      const failed = timeline.some((e) => e.type === 'agent.widget.failed' && (e.payload as { widgetId?: string }).widgetId === widgetId);
+      if (failed) return { widgetId, status: 'failed', error: { kind: 'build-failed', message: 'widget failed to build' } };
+      throw new NotFoundException(`widget ${widgetId} not found`);
+    }
+    const type = v.type ?? 'chart';
+    const rendered = await this.engine.renderWidgetWith(tenantId, actor, v.moduleId, type, v.descriptor);
+    const status = rendered.error ? (rendered.error.kind === 'partial-data' ? 'no-data' : 'failed') : 'rendered';
+    return { widgetId, type, status, ...rendered };
   }
 
   private async versionEvents(slug: string, incidentId: string): Promise<unknown[]> {

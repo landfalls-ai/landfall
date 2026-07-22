@@ -16,6 +16,7 @@ interface ProjWidget {
   type: string;
   title: string;
   resource?: string;
+  moduleId?: string;
   status: WStatus;
   data?: Record<string, unknown> | null;
   error?: string;
@@ -36,6 +37,8 @@ function projectWidgets(events: Ev[]): ProjWidget[] {
         w.title = String(p.title ?? w.title); w.type = String(p.widgetType ?? w.type); w.resource = p.resource as string; break;
       case 'agent.widget.codegen':
         w.type = String(p.type ?? w.type); break;
+      case 'agent.widget.validated':
+        w.moduleId = String(p.moduleId ?? ''); w.type = String(p.type ?? w.type); break;
       case 'agent.widget.executed':
         w.type = String(p.type ?? w.type);
         w.provenance = p.provenance as Record<string, unknown>;
@@ -104,8 +107,11 @@ function Widget({ w }: { w: ProjWidget }) {
   );
 }
 
+interface LiveData { status: WStatus; data: Record<string, unknown> | null; error?: string }
+
 export function WarRoom({ slug, incident }: { slug: string; incident: string }): React.ReactElement {
   const [events, setEvents] = useState<Ev[]>([]);
+  const [live, setLive] = useState<Record<string, LiveData>>({});
   const [running, setRunning] = useState(false);
   const streamRef = useRef<HTMLDivElement>(null);
   const token = getAccessToken();
@@ -132,8 +138,41 @@ export function WarRoom({ slug, incident }: { slug: string; incident: string }):
 
   const agentEvents = events.filter((e) => e.type.startsWith('agent.'));
   const chatEvents = agentEvents.filter((e) => !e.type.startsWith('agent.widget.'));
-  const widgets = projectWidgets(agentEvents);
+  const projected = projectWidgets(agentEvents);
   const concluded = agentEvents.some((e) => e.type === 'agent.run.concluded' || e.type === 'agent.run.gaveup');
+
+  // US3 — live per-viewer refresh: for every validated widget, re-resolve its data
+  // from GET widgets/:id/data on a 15s interval (the credential wall re-runs per
+  // viewer each call). Latest-wins guard drops stale overlapping responses.
+  const validatedIds = projected.filter((w) => w.moduleId).map((w) => w.widgetId);
+  const idsKey = validatedIds.join(',');
+  useEffect(() => {
+    const ids = idsKey ? idsKey.split(',') : [];
+    if (!ids.length) return;
+    let stop = false;
+    const tokens: Record<string, number> = {};
+    const fetchOne = async (id: string) => {
+      const tok = (tokens[id] = (tokens[id] ?? 0) + 1);
+      try {
+        const r = await fetch(`${API_BASE}/o/${slug}/incidents/${incident}/widgets/${id}/data`, { headers: { authorization: `Bearer ${token ?? ''}` } });
+        if (!r.ok || stop) return;
+        const d = (await r.json()) as { status?: string; data?: Record<string, unknown> | null; error?: { message?: string } };
+        if (stop || tok !== tokens[id]) return; // a newer request already returned — drop this
+        const status = (d.status as WStatus) ?? (d.error ? 'failed' : 'rendered');
+        setLive((prev) => ({ ...prev, [id]: { status, data: d.data ?? null, error: d.error?.message } }));
+      } catch { /* keep polling */ }
+    };
+    const tick = () => ids.forEach((id) => void fetchOne(id));
+    tick();
+    const h = setInterval(tick, 15000);
+    return () => { stop = true; clearInterval(h); };
+  }, [idsKey, slug, incident, token]);
+
+  // merge live endpoint data over the timeline projection (live wins once present)
+  const widgets = projected.map((w) => {
+    const l = live[w.widgetId];
+    return l ? { ...w, status: l.status, data: l.data, error: l.error ?? w.error } : w;
+  });
 
   const av = <div style={{ flex: 'none', width: 26, height: 26, borderRadius: '50%', display: 'grid', placeItems: 'center', fontSize: 13, fontWeight: 700, background: 'rgba(45,64,202,.07)', border: '1px solid rgba(45,64,202,.28)', color: '#2D40CA' }}>✦</div>;
   const bubble = (children: React.ReactNode, key: number) => (
