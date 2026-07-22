@@ -72,7 +72,7 @@ feature-002 proxy, under hard limits — nothing escapes, reaches credentials, o
 - [X] T023 [US1] Credential-wall scope check in the `DataProxy` path: tenant from the **verified session** (never descriptor), request checked against the **signed manifest scope**, default-deny (`scope-denied`). Depends on T011, T022.
 - [X] T024 [US1] Resource-limit enforcement in `apps/sandbox-worker/src/limits/`: hard `cpuMs`/`wallMs`/`memoryBytes`/`maxOutputBytes` via the isolate + microVM/cgroup; kill + structured limit error. Depends on T021.
 - [X] T025 [US1] Per-execution audit + provenance capture in `apps/sandbox-worker/src/execution/`: record `pluginCalls` + `resourceUsage`, emit via the feature-001 audit interceptor. Depends on T022.
-- [ ] T026 [US1] microVM/Kata isolation wrapper for the worker (research D2 choice), with an in-process dev fallback for unit tests. Depends on T012, T024.
+- [X] T026 [US1] microVM/Kata isolation wrapper for the worker (research D2 choice), with an in-process dev fallback for unit tests. Depends on T012, T024.
 
 **Checkpoint**: MVP — untrusted agent code runs safely server-side; the adversarial suite is green.
 

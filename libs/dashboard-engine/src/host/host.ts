@@ -25,7 +25,8 @@ import { sha256 } from '../signing/signing';
 import type { AuditSink, CallerContext, DataProxy, RawData } from '../ports/ports';
 import type { ExecutionResult, Limits, DescriptorConfig, Provenance, StructuredError } from '../execution/types';
 import { DEFAULT_LIMITS } from '../execution/types';
-import { runBuildQuery, runTransform, TimeoutError } from './worker-runner';
+import { TimeoutError } from './worker-runner';
+import { InProcessIsolation, type IsolationRunner } from './isolation';
 
 export interface PanelHostDeps {
   registry: ModuleRegistry;
@@ -33,6 +34,8 @@ export interface PanelHostDeps {
   audit: AuditSink;
   /** The trusted tenant vocabulary: descriptor tenant index -> tenantId. Host-owned. */
   tenants: string[];
+  /** How untrusted phases are isolated. Defaults to in-process worker threads; production injects a microVM-backed runner (T026). */
+  isolation?: IsolationRunner;
 }
 
 export interface RenderRequest {
@@ -58,7 +61,10 @@ export function extractValues(raw: unknown): number[] {
 }
 
 export class PanelHost {
-  constructor(private readonly deps: PanelHostDeps) {}
+  private readonly isolation: IsolationRunner;
+  constructor(private readonly deps: PanelHostDeps) {
+    this.isolation = deps.isolation ?? new InProcessIsolation();
+  }
 
   async render(req: RenderRequest): Promise<ExecutionResult> {
     const started = Date.now();
@@ -105,7 +111,7 @@ export class PanelHost {
     let descriptor: number[];
     try {
       const ids = [req.config.sourceId, req.config.operationId, req.config.resourceId, req.config.tenantId];
-      const out = await runBuildQuery(artifact, ids, limits.wallMs);
+      const out = await this.isolation.runBuildQuery(artifact, ids, limits.wallMs);
       descriptor = out.descriptor;
     } catch (e) {
       const kind = e instanceof TimeoutError ? 'timeout' : 'runtime-throw';
@@ -166,7 +172,7 @@ export class PanelHost {
     let produced: number[];
     let rawLen: number;
     try {
-      const out = await runTransform(artifact, values, limits.wallMs);
+      const out = await this.isolation.runTransform(artifact, values, limits.wallMs);
       produced = out.produced;
       rawLen = out.rawLen;
     } catch (e) {

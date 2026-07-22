@@ -27,4 +27,5 @@ export * from './artifact/artifact';
 export * from './build-pipeline/wasm-inspect';
 export * from './host/host';
 export * from './host/worker-runner';
+export * from './host/isolation';
 export * from './proxy/signals-data-proxy';
