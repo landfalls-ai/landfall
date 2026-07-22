@@ -27,7 +27,8 @@
     "reflect-metadata": "^0.2.2",
     "rxjs": "^7.8.1",
     "socket.io": "^4.8.0",
-    "stripe": "^17.0.0"
+    "stripe": "^17.0.0",
+    "@landfall/diagnosis-agent": "workspace:*"
   },
   "devDependencies": {
     "@aws-sdk/client-cloudwatch": "^3.700.0",

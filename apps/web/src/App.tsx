@@ -8,6 +8,7 @@ import { Invitations } from './members/Invitations';
 import { SsoConfig } from './admin/SsoConfig';
 import { Billing } from './billing/Billing';
 import { LiveIncident } from './incidents/LiveIncident';
+import { WarRoom } from './warroom/WarRoom';
 import './styles.css';
 
 type Step = 'signin' | 'verify' | 'create-org' | 'workspace';
@@ -33,7 +34,15 @@ function initialStep(): Step {
   return 'signin';
 }
 
+function warroomParams(): { slug: string; incident: string } | null {
+  const p = new URLSearchParams(window.location.search);
+  if (p.get('warroom')) return { slug: p.get('slug') ?? '', incident: p.get('incident') ?? '' };
+  return null;
+}
+
 export function App(): React.ReactElement {
+  const wr = warroomParams();
+  if (wr) return <WarRoom slug={wr.slug} incident={wr.incident} />;
   const [step, setStep] = useState<Step>(initialStep);
   const [org, setOrg] = useState<Organization | null>(null);
 
