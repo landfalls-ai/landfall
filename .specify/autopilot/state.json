@@ -8,7 +8,7 @@
   ],
   "mergeGate": "green-required",
   "pauseBetween": false,
-  "maxFeatures": 7,
+  "maxFeatures": 8,
   "blockedOn": null,
   "notes": "continuous green-gated autopilot; runs 005-011 then stops. Hard stops: red verify, failed Constitution Check, blocked decision, repeated failure. Stop anytime: CronDelete the job or set blockedOn."
 }
