@@ -13,8 +13,12 @@ import {
   ModuleRegistry,
   PanelHost,
   runSelfDebug,
+  shapeWidgetData,
   SignalsDataProxy,
   StubCodeGenerator,
+  validateWidgetData,
+  WIDGET_TYPES,
+  type WidgetType,
   type AuditSink,
   type CallerContext,
   type DescriptorConfig,
@@ -77,10 +81,26 @@ export class SandboxService {
     ctx: CallerContext,
     config: DescriptorConfig,
   ): Promise<SelfDebugSession> {
+    const widgetType = (WIDGET_TYPES as readonly string[]).includes(intent.type)
+      ? (intent.type as WidgetType)
+      : 'chart';
     return runSelfDebug(intent, {
       generator: this.generator,
       build: (code) => this.build(code, scope),
-      render: (moduleId) => this.host.render({ ctx, moduleId, config }),
+      // render + validate: shape the module's numeric output into the widget
+      // type's contract and validate it; contract-invalid data is turned into an
+      // error result so the self-debug loop retries it (US3, T037) — it never
+      // reaches the renderer as-is.
+      render: async (moduleId) => {
+        const result = await this.host.render({ ctx, moduleId, config });
+        if (result.outcome !== 'ok' || !result.data) return result;
+        const data = shapeWidgetData(widgetType, result.data.series);
+        const check = validateWidgetData(widgetType, data);
+        if (!check.ok) {
+          return { ...result, outcome: 'error', error: { kind: 'contract-invalid', message: check.errors[0] } };
+        }
+        return result;
+      },
       maxAttempts: 3,
       totalBudgetMs: 15_000,
       onGaveUp: (session) => {

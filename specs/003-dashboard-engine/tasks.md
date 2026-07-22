@@ -111,16 +111,16 @@ and routed to self-debug; no HTML/script injectable.
 
 ### Tests for User Story 3 ⚠️
 
-- [ ] T033 [P] [US3] A `chart`/`stat`/`logView` widget with valid data renders in its typed shell.
-- [ ] T034 [P] [US3] Data violating the widget's data contract is rejected (→ self-debug), never rendered raw.
-- [ ] T035 [P] [US3] There is no path for generated code to inject HTML/script into the rendered page (string fields rendered as text; closed contracts).
+- [X] T033 [P] [US3] A `chart`/`stat`/`logView` widget with valid data renders in its typed shell.
+- [X] T034 [P] [US3] Data violating the widget's data contract is rejected (→ self-debug), never rendered raw.
+- [X] T035 [P] [US3] There is no path for generated code to inject HTML/script into the rendered page (string fields rendered as text; closed contracts).
 
 ### Implementation for User Story 3
 
-- [ ] T036 [P] [US3] Widget data-contract schemas + validators (zod) per `WidgetType` in `libs/dashboard-engine/src/contracts/` per `contracts/widget-data-contracts.md`.
-- [ ] T037 [US3] Validate `transform` output against `dataContractRef` before render; on failure raise `contract-invalid` (routes to self-debug). Wire into `apps/sandbox-worker/src/execution/`. Depends on T036, T022, T030.
-- [ ] T038 [P] [US3] Typed widget render shells (chart/table/logView/stat/timeline), text-only, in `apps/web/src/dashboard/widgets/`.
-- [ ] T039 [US3] Dashboard grid renderer + per-widget provenance display in `apps/web/src/dashboard/`. Depends on T038.
+- [X] T036 [P] [US3] Widget data-contract schemas + validators (zod) per `WidgetType` in `libs/dashboard-engine/src/contracts/` per `contracts/widget-data-contracts.md`.
+- [X] T037 [US3] Validate `transform` output against `dataContractRef` before render; on failure raise `contract-invalid` (routes to self-debug). Wire into `apps/sandbox-worker/src/execution/`. Depends on T036, T022, T030.
+- [X] T038 [P] [US3] Typed widget render shells (chart/table/logView/stat/timeline), text-only, in `apps/web/src/dashboard/widgets/`.
+- [X] T039 [US3] Dashboard grid renderer + per-widget provenance display in `apps/web/src/dashboard/`. Depends on T038.
 
 **Checkpoint**: the executed data becomes a safe, typed, on-screen dashboard.
 
