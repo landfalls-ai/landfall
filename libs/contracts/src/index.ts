@@ -10,3 +10,6 @@ export * from './dto/billing';
 export * from './dto/incidents';
 export * from './dto/audit';
 export * from './events';
+
+// Generated, typed API client + the raw OpenAPI types it wraps (T092).
+export * from './client';

@@ -18,7 +18,9 @@ shell commands, and design decisions, read the current plan and its Phase 0/1 ar
 
 **Naming:** the project/platform is **Situ**; a single per-incident workspace inside it is a **war room**. (The repo directory is still `war-room`.)
 
-**This repository is currently in the planning phase — there is no application source code yet.** It is a [Spec Kit](https://github.com/github/spec-kit) project: work proceeds through a Spec-Driven Development (SDD) workflow that produces `spec.md → plan.md → tasks.md` before any implementation. Do not look for a `package.json`, build, or test setup — none exists until a feature is implemented via the workflow below.
+**Status:** the base-platform feature (`001-base-infrastructure`, all 10 user stories) is **implemented** — a pnpm+Nx monorepo of NestJS services + a React SPA, with self-service onboarding, per-org tenancy, invitations, OIDC/SCIM, RBAC + OpenFGA authz, Stripe billing, the incident event backbone, multi-instance realtime, hash-chained audit, OpenTelemetry tracing, and DB-enforced (RLS) tenant isolation — all integration-tested in CI. See `README.md` for run/test commands and `specs/001-base-infrastructure/tasks.md` for task status. New work still follows the Spec-Driven Development (SDD) workflow below.
+
+**Run/verify quickly:** `pnpm install && pnpm dev:up && pnpm nx run persistence:db:generate && pnpm nx serve core-api` (see `README.md`). Tests: `pnpm test` (unit) and `pnpm nx run-many -t test:integration` (Testcontainers).
 
 ## Source-of-truth documents
 
@@ -33,7 +35,7 @@ Read these before doing product/design work. They are the current "code":
 
 Features are built by invoking the `speckit-*` skills (slash commands `/speckit.*`) **in this order**:
 
-1. `/speckit.constitution` — establish project principles. **Note: `.specify/memory/constitution.md` is still the unfilled template** — it must be filled in before meaningful implementation.
+1. `/speckit.constitution` — establish project principles. **The constitution is ratified (v1.0.0)** at `.specify/memory/constitution.md` (7 principles incl. buy-over-build/CNCF-first, security & multi-tenant isolation, scale-from-day-one, event-sourced truth, human-in-the-loop, monorepo/NestJS, test-backed delivery).
 2. `/speckit.specify` — create the feature spec. Creates a feature branch + `specs/NNN-short-name/spec.md`.
 3. `/speckit.clarify` — resolve underspecified areas (up to 5 targeted questions encoded back into the spec).
 4. `/speckit.plan` — generate design artifacts (`plan.md`, `research.md`, `data-model.md`, `contracts/`, `quickstart.md`).

@@ -300,11 +300,11 @@
 
 ## Phase 13: Polish & Cross-Cutting Concerns
 
-- [ ] T091 [P] Provision `pgvector` extension + placeholder migration for future similarity search in `libs/persistence` (data-model.md)
-- [ ] T092 [P] Generate typed API client for the SPA from `contracts/openapi.yaml` in `libs/contracts/src/client`
-- [ ] T093 [P] Run full `quickstart.md` validation end-to-end and fix gaps (SC-001..SC-015 traceability table)
-- [ ] T094 [P] Security hardening pass (default-deny audit, rate limits, secret scan, dependency audit) across services
-- [ ] T095 [P] Documentation: update `README.md` + `CLAUDE.md` operational notes; per-service READMEs
+- [X] T091 [P] Provision `pgvector` extension + placeholder migration for future similarity search in `libs/persistence` (data-model.md)
+- [X] T092 [P] Generate typed API client for the SPA from `contracts/openapi.yaml` in `libs/contracts/src/client`
+- [X] T093 [P] Run full `quickstart.md` validation end-to-end and fix gaps (SC-001..SC-015 traceability table)
+- [X] T094 [P] Security hardening pass (default-deny audit, rate limits, secret scan, dependency audit) across services
+- [X] T095 [P] Documentation: update `README.md` + `CLAUDE.md` operational notes; per-service READMEs
 
 ---
 

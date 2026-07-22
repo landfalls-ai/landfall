@@ -1,6 +1,7 @@
 // core-api service entrypoint.
 import 'reflect-metadata';
 import { NestFactory } from '@nestjs/core';
+import helmet from 'helmet';
 import { createLogger, initTelemetry } from '@situ/observability';
 import { AppModule } from './app.module';
 import { RedisIoAdapter } from './realtime/redis-io.adapter';
@@ -14,6 +15,18 @@ async function bootstrap() {
     logger: createLogger('core-api'),
     rawBody: true,
   });
+
+  // Security headers (T094). core-api serves a cross-origin SPA and a
+  // Socket.IO gateway, so relax the two policies that would otherwise break
+  // them: the CSP (not meaningful for a pure JSON/WS API and it blocks the
+  // Socket.IO client) and Cross-Origin-Resource-Policy (must stay open for
+  // cross-origin XHR/WS from the SPA). CORS itself is handled by enableCors.
+  app.use(
+    helmet({
+      contentSecurityPolicy: false,
+      crossOriginResourcePolicy: false,
+    }),
+  );
 
   // Allow the SPA (served cross-origin in dev) to call the API.
   app.enableCors({ origin: true, credentials: true });

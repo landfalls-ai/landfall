@@ -1,6 +1,8 @@
 // core-api application root module.
 // Wires the shared foundations every service inherits (config + health/observability).
 import { Module } from '@nestjs/common';
+import { APP_GUARD } from '@nestjs/core';
+import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import { AppConfigModule } from '@situ/config';
 import { AuthModule } from '@situ/auth';
 import { EventsModule } from '@situ/events';
@@ -22,6 +24,9 @@ import { AuditModule as AuditQueryModule } from './audit/audit.module';
     HealthModule,
     AuditModule,
     AuthModule.forRoot(),
+    // Global rate limiter (T094). Generous ceiling (300 req / 60s per client)
+    // so it protects against abuse without tripping the integration suite.
+    ThrottlerModule.forRoot([{ ttl: 60000, limit: 300 }]),
     // Global events backbone — provides OutboxService for domain-event enqueue.
     EventsModule,
     // US2 customer onboarding (native app-level magic-link auth + tenancy).
@@ -43,5 +48,6 @@ import { AuditModule as AuditQueryModule } from './audit/audit.module';
     AuditQueryModule,
   ],
   controllers: [AppController],
+  providers: [{ provide: APP_GUARD, useClass: ThrottlerGuard }],
 })
 export class AppModule {}
