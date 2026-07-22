@@ -4,6 +4,16 @@
 
 > Naming: the platform is **Situ**; a single per-incident workspace inside it is a **war room**.
 
+## What the base platform does
+
+The foundation (feature `001-base-infrastructure`) is complete and integration-tested end-to-end:
+
+- **Self-service onboarding** — passwordless magic-link sign-in → create an organization → dedicated, isolated tenant at `/o/<slug>`.
+- **Team & access** — invitations with seat limits; **RBAC + fine-grained authorization** (OpenFGA); enterprise **OIDC SSO** config and **SCIM 2.0** provisioning (with prompt deprovision).
+- **Subscription billing** — Stripe-backed plans/entitlements (seats + feature flags), webhook lifecycle, no card data stored.
+- **Incident event backbone** — append-only, optimistic-concurrency event store with projections and replay; **multi-instance realtime** over WebSocket.
+- **Security & ops** — tenant isolation enforced at the DB via Postgres RLS (non-superuser role); immutable, hash-chained **audit log**; **OpenTelemetry** tracing with cross-service context propagation; helmet + rate limiting.
+
 ## Stack
 
 pnpm + Nx monorepo · NestJS 11 (TypeScript, Node 22) · React + Vite · PostgreSQL 16 (RLS, pgvector) · Redis/Valkey · NATS JetStream · Keycloak · OpenFGA · Stripe · OpenTelemetry. See [`specs/001-base-infrastructure/research.md`](./specs/001-base-infrastructure/research.md) for the technology decisions.
@@ -44,13 +54,21 @@ pnpm nx serve my-service
 ## Test & verify
 
 ```bash
-pnpm lint          # nx run-many -t lint
-pnpm typecheck     # nx run-many -t typecheck (all projects)
-pnpm test          # unit tests
-pnpm build         # build all
+pnpm lint                       # nx run-many -t lint
+pnpm typecheck                  # nx run-many -t typecheck (all projects)
+pnpm test                       # unit tests
+pnpm build                      # build all
+pnpm nx run-many -t test:integration   # integration tests (Testcontainers: real Postgres/Redis/NATS/OpenFGA/MailHog)
+pnpm nx contracts:gen-client    # regenerate the typed API client from contracts/openapi.yaml
 ```
 
-CI (`.github/workflows/ci.yml`) runs install → generate Prisma client → lint → typecheck → test → build, and gates merges to `main`.
+CI (`.github/workflows/ci.yml`) has two jobs: **verify** (install → generate Prisma client → lint → typecheck → test → build) and **integration** (the Testcontainers suites). Both gate merges to `main`.
+
+To run the local observability stack (OTel Collector + Tempo + Prometheus + Grafana on `:3300`):
+
+```bash
+docker compose -f deploy/docker/docker-compose.yml --profile observability up -d
+```
 
 ## Layout
 
@@ -61,6 +79,12 @@ tools/      workspace-plugin (Nx service generator)
 deploy/     docker (compose + Dockerfiles + Keycloak/OpenFGA bootstrap)
 specs/      Spec-Driven Development artifacts (spec, plan, research, data-model, contracts, tasks)
 ```
+
+## Production notes
+
+- **Database role**: production sets `DATABASE_URL` to the least-privilege **`situ_app`** role (created in migration `0006`) — `NOSUPERUSER`/`NOBYPASSRLS`, so Postgres **row-level security is actually enforced** (local dev/tests use the superuser + `db push` for convenience). Apply **migrations** (not `db push`) in production; pre-tenant `/o/:slug` → tenant resolution uses the `situ_resolve_tenant_by_slug` SECURITY DEFINER function. See `libs/persistence/README.md`.
+- **Deploy**: containerized services on Kubernetes via the Helm chart in `deploy/helm/situ` (per-service Deployment/Service/HPA, `/health/live`+`/health/ready` probes, `replicas: 2`), delivered by Argo CD (`deploy/argocd/`), with secrets provisioned by the External Secrets Operator (`deploy/external-secrets/`). Load-test script in `deploy/load/`.
+- **Externally-gated items** not exercised locally: finalizing Keycloak Organizations + the OpenFGA model against a live cluster, and a full enterprise SSO login (needs a real external IdP).
 
 ## Development process
 

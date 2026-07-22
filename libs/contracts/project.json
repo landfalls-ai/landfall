@@ -16,6 +16,12 @@
         "command": "tsc -p libs/contracts/tsconfig.lib.json --noEmit"
       }
     },
+    "gen-client": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "openapi-typescript specs/001-base-infrastructure/contracts/openapi.yaml -o libs/contracts/src/client/api-types.ts"
+      }
+    },
     "test": {
       "executor": "nx:run-commands",
       "options": {
