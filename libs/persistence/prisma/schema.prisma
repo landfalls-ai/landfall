@@ -69,6 +69,7 @@ model Organization {
   ssoConfig     Json?     @map("sso_config")
   scimEnabled   Boolean   @default(false) @map("scim_enabled")
   scimTokenHash String?   @map("scim_token_hash")
+  triggerIngestTokenHash String? @map("trigger_ingest_token_hash")
   createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
   archivedAt    DateTime? @map("archived_at") @db.Timestamptz(6)
 

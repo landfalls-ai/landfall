@@ -1,0 +1,173 @@
+// Entity + proposed-severity resolution (feature 002, T016).
+//
+// Deterministic rules that turn a {@link NormalizedTrigger} into the entity the
+// incident is about and a proposed severity. The canonical Phase-0 story is a
+// CloudFront 5xx: a distribution resolves to its origin ALB target group and the
+// backing service (best-effort from the payload hints). Severity is derived from
+// the source's priority/state/threshold. Pure + deterministic — no I/O.
+
+import type {
+  NormalizedTrigger,
+  ResolvedEntity,
+  TriggerResolution,
+} from './triggers.types';
+
+/** Parsed `key:value` hint. */
+interface Hint {
+  key: string;
+  value: string;
+}
+
+/** CloudFront distribution hint keys (case-insensitive). */
+const DISTRIBUTION_KEYS = ['distributionid', 'distribution_id', 'distribution'];
+/** ALB / target-group hint keys. */
+const ALB_KEYS = ['targetgroup', 'target_group', 'alb', 'loadbalancer'];
+/** Service hint keys. */
+const SERVICE_KEYS = ['service', 'servicename', 'ecs_service'];
+
+function parseHints(entityHints: string[]): Hint[] {
+  const hints: Hint[] = [];
+  for (const raw of entityHints) {
+    const idx = raw.indexOf(':');
+    if (idx === -1) {
+      continue;
+    }
+    const key = raw.slice(0, idx).trim().toLowerCase();
+    const value = raw.slice(idx + 1).trim();
+    if (key && value) {
+      hints.push({ key, value });
+    }
+  }
+  return hints;
+}
+
+/** First hint value whose key matches one of `keys`, or `undefined`. */
+function findHint(hints: Hint[], keys: string[]): string | undefined {
+  return hints.find((h) => keys.includes(h.key))?.value;
+}
+
+/**
+ * Resolve the entity the incident is about. Prefers a CloudFront distribution
+ * (attaching the origin ALB → service chain when present), then an ALB target
+ * group, then a service, and finally an `unknown` entity keyed off the title.
+ */
+function resolveEntity(trigger: NormalizedTrigger): ResolvedEntity {
+  const hints = parseHints(trigger.entityHints);
+
+  const distribution = findHint(hints, DISTRIBUTION_KEYS);
+  const alb = findHint(hints, ALB_KEYS);
+  const service = findHint(hints, SERVICE_KEYS);
+
+  if (distribution) {
+    const relations: Array<{ kind: string; id: string }> = [];
+    if (alb) {
+      relations.push({ kind: 'alb_target_group', id: alb });
+    }
+    if (service) {
+      relations.push({ kind: 'service', id: service });
+    }
+    return {
+      kind: 'cloudfront_distribution',
+      id: distribution,
+      ...(relations.length > 0 ? { relations } : {}),
+    };
+  }
+
+  if (alb) {
+    return {
+      kind: 'alb_target_group',
+      id: alb,
+      ...(service ? { relations: [{ kind: 'service', id: service }] } : {}),
+    };
+  }
+
+  if (service) {
+    return { kind: 'service', id: service };
+  }
+
+  return { kind: 'unknown', id: trigger.title };
+}
+
+/** Maps a Datadog priority (`P1`..`P5`) to a severity, or `undefined`. */
+function severityFromDatadogPriority(
+  priority: string | undefined,
+): string | undefined {
+  switch (priority?.trim().toUpperCase()) {
+    case 'P1':
+      return 'sev1';
+    case 'P2':
+      return 'sev2';
+    case 'P3':
+      return 'sev3';
+    case 'P4':
+    case 'P5':
+      return 'sev4';
+    default:
+      return undefined;
+  }
+}
+
+/** Whether a metric name indicates a 5xx / error-rate signal. */
+function is5xxMetric(metric: string | undefined): boolean {
+  if (!metric) {
+    return false;
+  }
+  const m = metric.toLowerCase();
+  return m.includes('5xx') || m.includes('error');
+}
+
+/**
+ * Propose a severity + its provenance basis from the trigger's severity hints,
+ * per source. Deterministic; defaults to `sev3` when nothing more specific
+ * applies.
+ */
+function resolveSeverity(trigger: NormalizedTrigger): {
+  severity: string;
+  basis: string;
+} {
+  const { priority, state, metric, threshold } = trigger.severityHints;
+
+  if (trigger.source === 'manual') {
+    if (priority && /^sev[1-4]$/.test(priority)) {
+      return { severity: priority, basis: `manual severity=${priority}` };
+    }
+    return { severity: 'sev3', basis: 'manual default' };
+  }
+
+  if (trigger.source === 'datadog') {
+    const fromPriority = severityFromDatadogPriority(priority);
+    if (fromPriority) {
+      return { severity: fromPriority, basis: `datadog priority=${priority}` };
+    }
+    if (state === 'error') {
+      return { severity: 'sev2', basis: 'datadog alert_type=error' };
+    }
+    if (state === 'warning') {
+      return { severity: 'sev3', basis: 'datadog alert_type=warning' };
+    }
+    return { severity: 'sev3', basis: 'datadog default' };
+  }
+
+  // cloudwatch
+  if (state === 'OK') {
+    return { severity: 'sev4', basis: 'cloudwatch state=OK (recovered)' };
+  }
+  if (is5xxMetric(metric)) {
+    const basis =
+      threshold !== undefined
+        ? `cloudwatch state=ALARM metric=${metric} threshold=${threshold}`
+        : `cloudwatch state=ALARM metric=${metric}`;
+    return { severity: 'sev2', basis };
+  }
+  return {
+    severity: 'sev3',
+    basis: `cloudwatch state=${state ?? 'ALARM'}`,
+  };
+}
+
+/** Deterministically resolve a normalized trigger into entity + severity. */
+export function resolveTrigger(trigger: NormalizedTrigger): TriggerResolution {
+  const entity = resolveEntity(trigger);
+  const { severity, basis } = resolveSeverity(trigger);
+  return { entity, proposedSeverity: severity, severityBasis: basis };
+}

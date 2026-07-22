@@ -3,13 +3,17 @@
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
 <!-- SPECKIT START -->
-Active feature: **001-base-infrastructure**. For technologies, project structure,
-shell commands, and design decisions, read the current plan and its Phase 0/1 artifacts:
-- Plan: `specs/001-base-infrastructure/plan.md`
-- Research / technology decisions: `specs/001-base-infrastructure/research.md`
-- Data model: `specs/001-base-infrastructure/data-model.md`
-- Contracts: `specs/001-base-infrastructure/contracts/`
-- Spec: `specs/001-base-infrastructure/spec.md`
+Active feature: **002-trigger-telemetry-sim** (Phase 0 spike substrate — trigger gateway +
+read-only credential-proxied telemetry + LocalStack simulation harness). Read its plan + artifacts:
+- Plan: `specs/002-trigger-telemetry-sim/plan.md`
+- Research / technology decisions: `specs/002-trigger-telemetry-sim/research.md`
+- Data model: `specs/002-trigger-telemetry-sim/data-model.md`
+- Contracts: `specs/002-trigger-telemetry-sim/contracts/`
+- Spec: `specs/002-trigger-telemetry-sim/spec.md`
+
+Base platform (implemented, feature 001): `specs/001-base-infrastructure/`. The next feature after
+002 is **003 — the dynamic dashboard engine** (sandbox + agent-generated code behind a typed widget
+library; hybrid canvas per PRODUCT_PLAN §4.2), which consumes 002's read-only data-access layer.
 <!-- SPECKIT END -->
 
 ## What this repo is

@@ -39,3 +39,6 @@ export {
 } from './factories';
 
 export { resetDatabase } from './database';
+
+// LocalStack fixture for the feature-002 telemetry/simulation suites (T010).
+export { startLocalStack, type StartedLocalStack } from './localstack';

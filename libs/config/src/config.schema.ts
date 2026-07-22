@@ -48,6 +48,20 @@ export const configSchema = z.object({
   // Native onboarding session JWT (app-level magic-link path). Signs the
   // short-lived Situ session token; distinct from Keycloak enterprise SSO.
   AUTH_SESSION_SECRET: z.string().default('dev-only-session-secret-change-me'),
+
+  // AWS (read-only telemetry adapters, feature 002). Endpoint-configurable so
+  // the SDK targets LocalStack locally/CI — never production AWS (SC-006). The
+  // dev credentials are LocalStack's dummy `test`/`test`.
+  AWS_ENDPOINT_URL: z.string().default('http://localhost:4566'),
+  AWS_REGION: z.string().default('us-east-1'),
+  AWS_ACCESS_KEY_ID: z.string().default('test'),
+  AWS_SECRET_ACCESS_KEY: z.string().default('test'),
+
+  // Datadog (read-only telemetry adapter, feature 002). Base-URL-configurable so
+  // it targets the mock Datadog HTTP endpoint for the sim. Dev placeholders.
+  DATADOG_API_BASE: z.string().default('http://localhost:8083'),
+  DATADOG_API_KEY: z.string().default('dev-only-datadog-api-key'),
+  DATADOG_APP_KEY: z.string().default('dev-only-datadog-app-key'),
 });
 
 /** Fully parsed + validated configuration shape. */

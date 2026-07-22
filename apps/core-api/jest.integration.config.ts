@@ -26,6 +26,8 @@ const config: Config = {
     '^@situ/events$': '<rootDir>/../../libs/events/src/index.ts',
     '^@situ/observability$': '<rootDir>/../../libs/observability/src/index.ts',
     '^@situ/persistence$': '<rootDir>/../../libs/persistence/src/index.ts',
+    '^@situ/signals$': '<rootDir>/../../libs/signals/src/index.ts',
+    '^@situ/simulation$': '<rootDir>/../../libs/simulation/src/index.ts',
     '^@situ/testing$': '<rootDir>/../../libs/testing/src/index.ts',
   },
   // Container startup + schema push dominate; keep the ceiling generous.

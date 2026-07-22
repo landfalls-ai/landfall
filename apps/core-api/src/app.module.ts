@@ -13,6 +13,7 @@ import { OrganizationsModule } from './organizations/organizations.module';
 import { InvitationsModule } from './invitations/invitations.module';
 import { BillingModule } from './billing/billing.module';
 import { IncidentsModule } from './incidents/incidents.module';
+import { TriggersModule } from './triggers/triggers.module';
 import { RealtimeModule } from './realtime/realtime.module';
 import { SsoModule } from './sso/sso.module';
 import { ScimModule } from './scim/scim.module';
@@ -42,6 +43,8 @@ import { AuditModule as AuditQueryModule } from './audit/audit.module';
     ScimModule,
     // US7 incident event backbone (append-only timeline + projection).
     IncidentsModule,
+    // Feature 002 US1 — trigger gateway (automated + manual → incident).
+    TriggersModule,
     // US8 realtime propagation (Socket.IO gateway + Redis cross-instance fan-out).
     RealtimeModule,
     // US9 tenant audit-log query (owner/admin-only GET /o/:slug/audit).
