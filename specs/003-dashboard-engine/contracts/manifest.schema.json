@@ -1,0 +1,63 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://situ.dev/contracts/003/module-manifest.schema.json",
+  "title": "ModuleManifest",
+  "description": "Signed security contract binding a widget WASM artifact to its allowed scope. Produced by the build-time boundary; verified by the registry and the runtime worker. Generalized from the reference engine's manifest.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["moduleId", "hash", "scope", "exports", "signedBy", "createdAt", "sig"],
+  "properties": {
+    "moduleId": {
+      "type": "string",
+      "pattern": "^mod_[a-f0-9]{12}$",
+      "description": "Stable id derived from hash(widget-intent + tenant); recompiling overwrites in place."
+    },
+    "hash": {
+      "type": "string",
+      "pattern": "^sha256:[a-f0-9]{64}$",
+      "description": "sha256 of the WASM artifact. The runtime worker refuses to instantiate if sha256(artifact) != this."
+    },
+    "scope": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "The ceiling the credential wall enforces (default-deny outside it).",
+      "required": ["tenantId", "sources", "operations", "resources"],
+      "properties": {
+        "tenantId": {
+          "type": "string",
+          "format": "uuid",
+          "description": "MUST equal the verified session tenant at query time; cross-tenant is denied."
+        },
+        "sources": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "Allowed feature-002 plugin sources (e.g. cloudwatch, datadog)."
+        },
+        "operations": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "Allowed read operations (feature-002 OperationDescriptor ids)."
+        },
+        "resources": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "Allowed resource selectors (namespaces / log groups / metric names / entity ids)."
+        }
+      }
+    },
+    "exports": {
+      "type": "array",
+      "items": { "type": "string" },
+      "description": "The required export ABI present in the artifact (validated at build)."
+    },
+    "signedBy": {
+      "type": "string",
+      "description": "Signing key reference (Vault key ref in production; build-farm/ed25519 in dev)."
+    },
+    "createdAt": { "type": "string", "format": "date-time" },
+    "sig": {
+      "type": "string",
+      "description": "Signature over the canonical manifest bytes (all fields except sig). Registry refuses if invalid."
+    }
+  }
+}

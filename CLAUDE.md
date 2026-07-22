@@ -3,17 +3,26 @@
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
 <!-- SPECKIT START -->
-Active feature: **002-trigger-telemetry-sim** (Phase 0 spike substrate — trigger gateway +
-read-only credential-proxied telemetry + LocalStack simulation harness). Read its plan + artifacts:
-- Plan: `specs/002-trigger-telemetry-sim/plan.md`
-- Research / technology decisions: `specs/002-trigger-telemetry-sim/research.md`
-- Data model: `specs/002-trigger-telemetry-sim/data-model.md`
-- Contracts: `specs/002-trigger-telemetry-sim/contracts/`
-- Spec: `specs/002-trigger-telemetry-sim/spec.md`
+Active feature: **003-dashboard-engine** (the dynamic dashboard engine — a server-side WASM sandbox
+that safely runs agent-generated code to build a per-incident, real-time, versioned dashboard).
+Architecture is derived from a working reference engine the team built at
+`WorkSpacePrivate/dashboard-engine/realtime-engine` (two nested sandboxes + a credential wall).
+Read its plan + artifacts:
+- Plan: `specs/003-dashboard-engine/plan.md`
+- Research / technology decisions: `specs/003-dashboard-engine/research.md`
+- Data model: `specs/003-dashboard-engine/data-model.md`
+- Contracts: `specs/003-dashboard-engine/contracts/` (module ABI, signed manifest schema, dashboard API, realtime events, widget data contracts)
+- Spec: `specs/003-dashboard-engine/spec.md`
 
-Base platform (implemented, feature 001): `specs/001-base-infrastructure/`. The next feature after
-002 is **003 — the dynamic dashboard engine** (sandbox + agent-generated code behind a typed widget
-library; hybrid canvas per PRODUCT_PLAN §4.2), which consumes 002's read-only data-access layer.
+Key decisions: WASM sandbox with zero ambient authority; **server-side** sandbox-worker execution
+(microVM/Kata-isolated) pushing to the feature-001 realtime bus; **full build+sign pipeline** (agent
+writes real code → compile→validate-imports→check-ABI→hash→sign→hash-verify→run); the credential
+wall === feature-002 read-only credential-proxied **raw**-data plugins; modules produce **data
+only** (typed widget library renders host-side). Next: `/speckit-tasks`.
+
+Prior features (implemented): **001-base-infrastructure** (`specs/001-base-infrastructure/`) and
+**002-trigger-telemetry-sim** (`specs/002-trigger-telemetry-sim/` — trigger gateway + raw-data
+credential-proxied plugins + LocalStack sim), which 003 consumes.
 <!-- SPECKIT END -->
 
 ## What this repo is
