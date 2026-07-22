@@ -9,9 +9,17 @@
 
 This feature delivers the **Phase 0 "prove the magic" substrate** (`PRODUCT_PLAN.md` §9 Phase 0, §13): the path from a **trigger** to a populated incident, a **normalized, read-only telemetry layer** the future Diagnosis Agent will query, and a **deterministic simulation harness** that drives the canonical **CloudFront 5xx / origin-rollback** story end-to-end **without any production infrastructure**. It builds directly on the base platform (feature 001): tenancy, auth, the event-sourced incident backbone, realtime, and audit.
 
-It is deliberately **read-only**: no remediation or write actions against any system (those are later phases behind approval gates). The deliverable makes it possible to (a) fire a realistic alert and watch a war room assemble with context on its timeline, and (b) query real-shaped metrics/logs/changes for the incident's entity through one abstraction — so the next feature (the Diagnosis Agent + generative canvas) has something real to investigate, and so scenarios double as a deterministic **eval/regression suite** for the agentic system.
+It is deliberately **read-only**: no remediation or write actions against any system (those are later phases behind approval gates). The deliverable makes it possible to (a) fire a realistic alert and watch a war room assemble with context on its timeline, and (b) query real-shaped metrics/logs/changes for the incident's entity through one **credential-proxied** abstraction — so the later features have something real to build on: the **dynamic dashboard engine (feature 003)** — a sandbox that runs agent-generated custom code behind a typed UI widget library (the hybrid canvas) — and the **Diagnosis Agent** that drives it. Scenarios also double as a deterministic **eval/regression suite** for that agentic system.
 
-**Explicitly out of scope** (later features): the Diagnosis Agent itself, the generative canvas/widgets, any write/remediation actions, and adapters beyond Datadog + CloudWatch/AWS (Coralogix, Grafana/Prometheus come later per §11 decision 2).
+**Explicitly out of scope** (later features): the **dynamic dashboard engine** (the sandbox that runs agent-generated custom code + the real-time codegen that builds the grid) — that is the dedicated **feature 003**, which *consumes* this feature's data-access substrate; the **Diagnosis Agent** that drives it (later still); any **write/remediation** actions; and adapters beyond Datadog + CloudWatch/AWS (Coralogix, Grafana/Prometheus come later per §11 decision 2). This feature provides the **trigger, the read-only credential-proxied data access, and the simulation harness** those later features build on.
+
+## Clarifications
+
+### Session 2026-07-22
+
+- Q: How is the generative canvas / telemetry engine structured, and what belongs in this feature? → A: **Hybrid canvas** — a typed **UI widget library** renders the grid, but the **code behind each widget (data fetch + transform + logic) is dynamic, agent-generated, and executed in a sandbox**. That sandbox + real-time codegen dashboard engine is a **dedicated later feature (003)**. **This feature (002)** provides only the substrate it consumes: the trigger gateway, **read-only, credential-proxied data access** to the sources (Datadog/CloudWatch via LocalStack), and the simulation harness. `PRODUCT_PLAN.md` §4.2 is updated from the pure validated-widget-tree model to this hybrid (typed widget shells + dynamic sandboxed code behind them).
+- Q: Does the trigger gateway handle alert deduplication / correlation? → A: **No.** Situ spins up and runs the war room and aids investigation; it is **not an alert manager** — dedup/correlation of alerts is an upstream/alerting-system concern and is out of scope. (Removed the dedup requirement, alert-storm handling, and the related success criterion.)
+- Q: How do alert sources authenticate to the trigger gateway? → A: Automated sources present a **per-tenant ingest token** (hashed, following the existing SCIM-token pattern); manual (human) triggers use the logged-in user's session.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -28,8 +36,7 @@ An alert source (NOC automation) or a human sends an incident trigger. The syste
 1. **Given** a valid alert payload for a tenant, **When** it reaches the trigger gateway, **Then** an incident is created in that tenant with the trigger as its first, ordered timeline event.
 2. **Given** the trigger payload, **When** the incident is created, **Then** the affected entity (e.g. a CloudFront distribution → origin → service) and a proposed severity are derived from the payload and recorded.
 3. **Given** a human-initiated manual trigger, **When** it is submitted, **Then** an incident is created the same way (same downstream path as an automated alert).
-4. **Given** two payloads describing the same ongoing condition within a short window, **When** they arrive, **Then** they are correlated into one incident rather than creating duplicates.
-5. **Given** an unauthenticated or wrong-tenant trigger, **When** it arrives, **Then** it is rejected and recorded (no cross-tenant incident creation).
+4. **Given** an automated source with a valid per-tenant ingest token (or a manual trigger from an authenticated user), **When** a trigger arrives, **Then** it is accepted and scoped to that tenant; a trigger with a missing/invalid token or wrong tenant is rejected and recorded (no cross-tenant incident creation).
 
 ---
 
@@ -103,8 +110,7 @@ As the scenario progresses, meaningful signal events (the trigger, a metric cros
 ### Edge Cases
 
 - **Malformed / unknown trigger payload**: rejected with a clear error; no partial incident created.
-- **Trigger for an unknown entity/tenant**: handled deterministically (reject or create with an "unidentified entity" flag) without cross-tenant leakage.
-- **Alert storm**: many related alerts within a window correlate into one incident, not many (basic dedup/correlation).
+- **Trigger for an unknown entity/tenant**: handled deterministically (reject, or create with an "unidentified entity" flag) without cross-tenant leakage.
 - **Adapter down / rate-limited / slow**: graceful degradation — partial data returned with a clear indication of what is missing; the query does not hang or fail wholesale.
 - **Attempted write via an adapter or the signal model**: not possible by construction (read-only surface).
 - **LocalStack not running / mock endpoint unreachable**: the harness reports a clear setup error rather than silently returning empty "healthy" data.
@@ -119,16 +125,16 @@ As the scenario progresses, meaningful signal events (the trigger, a metric cros
 - **FR-001**: The system MUST accept an incident trigger from a Datadog/CloudWatch-alarm-shaped payload and from a manual (human-initiated) trigger, both following the same downstream path.
 - **FR-002**: On a valid trigger, the system MUST create a tenant-scoped incident and record the trigger as the first, ordered event on that incident's timeline.
 - **FR-003**: The system MUST derive and record the affected entity (e.g. CloudFront distribution → origin/ALB → service) and a proposed severity from the trigger payload.
-- **FR-004**: The system MUST correlate/deduplicate triggers describing the same ongoing condition within a configurable window into a single incident rather than creating duplicates.
-- **FR-005**: The system MUST authenticate/authorize trigger submissions and scope every created incident to the correct tenant; invalid or cross-tenant triggers MUST be rejected and audited.
+- **FR-004**: The system MUST authenticate triggers — automated sources via a **per-tenant ingest token** (hashed, per the existing SCIM-token pattern); manual triggers via the authenticated user's session — and scope every created incident to the correct tenant; a missing/invalid token or wrong-tenant trigger MUST be rejected and audited. (Situ does NOT deduplicate or correlate alerts — that is an upstream/alerting-system concern and is out of scope.)
 
-#### Normalized signal model & read-only adapters
-- **FR-006**: The system MUST expose a single normalized interface to query **metrics** (time-series for an entity + window), **logs** (filtered/pattern search + window), and **recent changes** (deploys/config/infra events correlated to an entity + window), independent of the underlying source.
-- **FR-007**: The system MUST provide **read-only** adapters for **Datadog** and **CloudWatch/AWS** that satisfy the normalized interface, mapping each source into the common signal model.
-- **FR-008**: The signal model and every adapter MUST be strictly **read-only** — no operation that mutates any external system is exposed or reachable.
+#### Read-only, credential-proxied data access (normalized signal model)
+- **FR-005**: The system MUST expose a single read interface to query **metrics** (time-series for an entity + window), **logs** (filtered/pattern search + window), and **recent changes** (deploys/config/infra events correlated to an entity + window), normalized across sources.
+- **FR-006**: The system MUST provide **read-only** adapters for **Datadog** and **CloudWatch/AWS** satisfying that interface, mapping each source into the common signal model.
+- **FR-007**: The data-access layer and every adapter MUST be strictly **read-only** — no operation that mutates any external system is exposed or reachable.
+- **FR-008**: The data-access layer MUST **proxy source credentials** and be least-privilege, so callers — including the future sandboxed dashboard-engine code (feature 003) — **never hold source or production credentials**; all source access goes through this proxied layer (PRODUCT_PLAN §4.5).
 - **FR-009**: Adapters MUST target configurable endpoints so they can run against local mocks (LocalStack) with **no production credentials**; switching to real backends is configuration, not code change.
-- **FR-010**: Queries MUST degrade gracefully when an adapter is unavailable/rate-limited — returning partial results with an explicit indication of missing data rather than failing entirely.
-- **FR-011**: Telemetry access MUST be tenant-scoped and least-privilege, and MUST be recorded/auditable consistent with the base platform.
+- **FR-010**: Queries MUST degrade gracefully when a source is unavailable/rate-limited — returning partial results with an explicit indication of missing data rather than failing entirely.
+- **FR-011**: Data access MUST be tenant-scoped, least-privilege, and recorded/auditable consistent with the base platform.
 
 #### Simulation harness (scenario engine + telemetry simulator)
 - **FR-012**: The system MUST provide a **scenario engine** that drives an environment through **baseline → fault → recovery** phases deterministically and repeatably.
@@ -166,21 +172,22 @@ As the scenario progresses, meaningful signal events (the trigger, a metric cros
 
 - **SC-001**: A trigger (automated or manual) results in a tenant-scoped incident with the trigger recorded as its first timeline event within 5 seconds of receipt.
 - **SC-002**: For a triggered incident, the affected entity and a proposed severity are derived and recorded automatically for 100% of valid canonical-scenario triggers.
-- **SC-003**: Duplicate/related triggers within the correlation window produce exactly one incident (zero duplicates) in the alert-storm test.
-- **SC-004**: A caller can retrieve normalized metrics, logs, and recent changes for an incident's entity through one interface, with results sourced via both the Datadog and CloudWatch adapters — demonstrated for the canonical scenario.
-- **SC-005**: The read-only guarantee holds — there is no reachable operation that mutates an external system (verified by test/inspection over the adapter + signal-model surface).
+- **SC-003**: A caller can retrieve normalized metrics, logs, and recent changes for an incident's entity through one read interface, with results sourced via both the Datadog and CloudWatch adapters — demonstrated for the canonical scenario.
+- **SC-004**: The read-only guarantee holds — there is no reachable operation that mutates an external system (verified by test/inspection over the adapter + data-access surface).
+- **SC-005**: Callers of the data-access layer never hold source/production credentials — source access is credential-proxied and least-privilege (verified: no source credentials are reachable from a caller/sandbox context).
 - **SC-006**: The entire loop (trigger → assembled incident → queryable telemetry) runs with **no production AWS account or credentials** — only the local mock.
-- **SC-007**: The canonical CloudFront 5xx scenario reproduces the §13 story's key facts in the fault window (5xx ≈ 6%, origin p99 ≈ 4× baseline, origin target group 2/6 healthy, eu-west-1 concentration, a correlated "14:32 deploy"), all queryable through the signal model.
+- **SC-007**: The canonical CloudFront 5xx scenario reproduces the §13 story's key facts in the fault window (5xx ≈ 6%, origin p99 ≈ 4× baseline, origin target group 2/6 healthy, eu-west-1 concentration, a correlated "14:32 deploy"), all queryable through the data-access layer.
 - **SC-008**: Running the same scenario twice yields identical observable telemetry at equivalent points (deterministic/replayable) — 100% agreement in the repeatability test.
 - **SC-009**: The golden scenario runs as an automated eval that asserts entity, root-cause signals, and recovery, and reports pass/fail; a deliberately introduced regression makes it fail with a clear reason.
 - **SC-010**: Trigger and threshold/change events appear on the incident timeline and reach a subscribed realtime client within 2 seconds, each with provenance.
 
 ## Assumptions
 
-- **Scope boundary**: This feature builds the trigger gateway, the read-only normalized signal model + Datadog/CloudWatch adapters, and the LocalStack simulation harness (scenario engine + telemetry simulator + evals) for the canonical CloudFront 5xx scenario. It **excludes** the Diagnosis Agent, the generative canvas/widgets, any write/remediation, and adapters beyond Datadog + CloudWatch (Coralogix, Grafana/Prometheus are later per §11 decision 2). The signal model is designed so the agent (next feature) consumes it.
+- **Scope boundary**: This feature builds the trigger gateway, the read-only **credential-proxied** data-access layer (normalized signal model + Datadog/CloudWatch adapters), and the LocalStack simulation harness (scenario engine + telemetry simulator + evals) for the canonical CloudFront 5xx scenario. It **excludes** the **dynamic dashboard engine** (sandbox + agent-generated code + real-time grid — feature 003), the **Diagnosis Agent** (later), any **write/remediation**, and adapters beyond Datadog + CloudWatch (Coralogix, Grafana/Prometheus are later per §11 decision 2). It also excludes **alert dedup/correlation** (not Situ's job). The data-access layer is designed so feature 003's sandboxed code consumes it through the proxy.
 - **Builds on feature 001**: incidents, the event-sourced timeline, tenancy, auth, realtime, and audit already exist and are reused; this feature adds the trigger/telemetry/simulation layer on top.
 - **Read-only, always**: consistent with §9 Phase 0 ("no write actions") and §11 decision 3; remediation lands in a later, approval-gated phase.
 - **Mocking approach**: LocalStack emulates the AWS services behind real AWS endpoints (Moto acceptable for lighter unit-level mocking); the AWS adapter makes real SDK-shaped calls against the mock, validating the actual integration path, not a stub.
 - **Canonical scenario is the reference**: the CloudFront 5xx / origin-rollback story is the one demo/mockup/eval story (§13), matching `DESIGN_PROMPT.md`.
-- **Signal-model surface for the agent**: how the agent consumes the signal model (e.g. via the platform's tool/query surface) is a planning concern; this spec requires only that the normalized read query capability exists and is tenant-scoped/auditable.
+- **Hybrid canvas (from clarification)**: the generative dashboard uses a **typed UI widget library** for rendering (the grid of widget shells), while the **data-fetch/transform/logic behind each widget is dynamic, agent-generated code executed in a sandbox** — built in feature 003, which calls this feature's credential-proxied read layer. `PRODUCT_PLAN.md` §4.2 is being updated from the pure validated-widget-tree model to this hybrid. The heavy design (sandbox isolation, real-time data pipe, self-debug loop, security model) is deferred to feature 003's plan.
+- **Data-access surface for the engine**: how feature 003's sandboxed code calls this read layer (exact interface) is a planning concern; this spec requires only that a tenant-scoped, read-only, credential-proxied, auditable query capability for metrics/logs/changes exists.
 - **Severity/entity heuristics**: initial auto-severity and entity resolution use simple deterministic rules derived from the trigger payload (blast-radius/ML refinement is later); this suffices for the canonical scenario.
