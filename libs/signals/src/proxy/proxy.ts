@@ -1,89 +1,40 @@
-// Credential-proxy skeleton (feature 002, T008).
+// Credential-proxy (feature 002, US2 — RAW-data plugins).
 //
 // The credential-proxy is the seam between callers (and, later, feature 003's
-// sandboxed dashboard code) and the telemetry sources. It OWNS the source
-// clients — their credentials are resolved from config/the secret store here —
-// and exposes query-only methods. Callers pass a normalized query + tenant
-// context and never hold source credentials (FR-008). Strictly read-only.
-//
-// This is the skeleton: the adapter wiring and concrete source clients land in
-// US2. The read methods therefore throw NotImplemented for now, but the public
-// surface (query-only, tenant-scoped) is fixed.
+// sandboxed dashboard code) and the telemetry sources. It resolves source
+// credentials from config, builds the source plugins — which OWN the credentialed
+// SDK clients internally — and hands back a read-only {@link PluginRegistry}. The
+// credentials are held inside the plugins' private fields and are NEVER returned
+// to a caller (FR-008): the registry exposes only `list`/`get`/`invoke`, all
+// read-only. Callers pass an operation + params and get a `RawResult` envelope.
 
-import { Injectable, NotImplementedException } from '@nestjs/common';
-import type {
-  ChangeQuery,
-  LogQuery,
-  MetricQuery,
-} from '../model/query';
-import type {
-  ChangeResult,
-  LogResult,
-  MetricResult,
-} from '../model/result';
-import { AdapterRegistry } from '../adapters/adapter';
-
-/** The minimal tenant/caller context every proxied read is scoped to + audited under. */
-export interface TenantContext {
-  tenantId: string;
-  actorId: string;
-}
+import { PluginRegistry } from '../registry/registry';
+import {
+  CloudWatchPlugin,
+  type AwsPluginConfig,
+} from '../plugins/cloudwatch/cloudwatch.plugin';
+import {
+  DatadogPlugin,
+  type DatadogPluginConfig,
+} from '../plugins/datadog/datadog.plugin';
 
 /**
  * Source credentials the proxy resolves from config (never exposed to callers).
- * Populated from `@situ/config` at composition time in US2.
+ * Populated from `@situ/config` at composition time.
  */
 export interface SignalsProxyConfig {
-  aws: {
-    endpoint: string;
-    region: string;
-    accessKeyId: string;
-    secretAccessKey: string;
-  };
-  datadog: {
-    apiBase: string;
-    apiKey: string;
-    appKey: string;
-  };
+  aws: AwsPluginConfig;
+  datadog: DatadogPluginConfig;
 }
 
 /**
- * Query-only façade over the registered source adapters. Owns the adapter
- * registry (and, in US2, the credentialed source clients). Every method is
- * read-only and tenant-scoped via {@link TenantContext}.
+ * Build a {@link PluginRegistry} with both source plugins connected from config.
+ * The plugins (not the caller) own the resulting credentialed clients — this
+ * factory is the only place the raw credentials are read.
  */
-@Injectable()
-export class SignalsProxy {
-  constructor(
-    private readonly registry: AdapterRegistry = new AdapterRegistry(),
-  ) {}
-
-  /** The adapter registry the proxy resolves queries against. */
-  get adapters(): AdapterRegistry {
-    return this.registry;
-  }
-
-  /** Read a normalized metric time-series for an entity + window. */
-  async getMetric(
-    _query: MetricQuery,
-    _ctx: TenantContext,
-  ): Promise<MetricResult> {
-    // TODO(US2): resolve the source adapter from the registry and delegate.
-    throw new NotImplementedException('SignalsProxy.getMetric — pending US2');
-  }
-
-  /** Search normalized logs for an entity + window. */
-  async getLogs(_query: LogQuery, _ctx: TenantContext): Promise<LogResult> {
-    // TODO(US2): resolve the source adapter from the registry and delegate.
-    throw new NotImplementedException('SignalsProxy.getLogs — pending US2');
-  }
-
-  /** Fetch recent correlated changes (deploys/config/infra). */
-  async getChanges(
-    _query: ChangeQuery,
-    _ctx: TenantContext,
-  ): Promise<ChangeResult> {
-    // TODO(US2): resolve the source adapter from the registry and delegate.
-    throw new NotImplementedException('SignalsProxy.getChanges — pending US2');
-  }
+export function createPluginRegistry(config: SignalsProxyConfig): PluginRegistry {
+  const registry = new PluginRegistry();
+  registry.register(new CloudWatchPlugin(config.aws));
+  registry.register(new DatadogPlugin(config.datadog));
+  return registry;
 }

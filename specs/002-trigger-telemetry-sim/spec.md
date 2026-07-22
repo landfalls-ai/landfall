@@ -20,6 +20,7 @@ It is deliberately **read-only**: no remediation or write actions against any sy
 - Q: How is the generative canvas / telemetry engine structured, and what belongs in this feature? → A: **Hybrid canvas** — a typed **UI widget library** renders the grid, but the **code behind each widget (data fetch + transform + logic) is dynamic, agent-generated, and executed in a sandbox**. That sandbox + real-time codegen dashboard engine is a **dedicated later feature (003)**. **This feature (002)** provides only the substrate it consumes: the trigger gateway, **read-only, credential-proxied data access** to the sources (Datadog/CloudWatch via LocalStack), and the simulation harness. `PRODUCT_PLAN.md` §4.2 is updated from the pure validated-widget-tree model to this hybrid (typed widget shells + dynamic sandboxed code behind them).
 - Q: Does the trigger gateway handle alert deduplication / correlation? → A: **No.** Situ spins up and runs the war room and aids investigation; it is **not an alert manager** — dedup/correlation of alerts is an upstream/alerting-system concern and is out of scope. (Removed the dedup requirement, alert-storm handling, and the related success criterion.)
 - Q: How do alert sources authenticate to the trigger gateway? → A: Automated sources present a **per-tenant ingest token** (hashed, following the existing SCIM-token pattern); manual (human) triggers use the logged-in user's session.
+- Q: Should the data layer normalize provider data into a common model, or pass it through raw? → A: **RAW, not normalized.** Per-source **plugins** return the provider's raw native response wrapped only in a thin provenance envelope (`{ source, operation, params, fetchedAt, raw }`); **no cross-provider normalization**. Rationale: normalization is brittle — a provider changing its metric/log shape would break it — whereas passing raw through lets the agent's generated code (feature 003) adapt to whatever shape returns and self-debug. A **plugin registry** lets the agent enumerate connected plugins and pick relevant ones by trigger context. (Supersedes the earlier "normalized common signal model" framing and PRODUCT_PLAN §11 decision 2, which is updated.)
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -40,21 +41,21 @@ An alert source (NOC automation) or a human sends an incident trigger. The syste
 
 ---
 
-### User Story 2 - Query telemetry through one normalized signal model (Priority: P1)
+### User Story 2 - Fetch RAW provider data through read-only, credential-proxied plugins (Priority: P1)
 
-A caller (a responder, or later the Diagnosis Agent) queries metrics, logs, and recent changes for an entity over a time window through a single normalized interface — regardless of whether the data originates in Datadog or CloudWatch/AWS. Access is read-only and returns real-shaped results.
+A caller (later, the Diagnosis Agent's sandboxed code) fetches data from a connected source **plugin** (Datadog, CloudWatch/AWS) and receives the provider's **raw native response** wrapped only in a thin provenance envelope (`source, operation, params, fetchedAt, raw`). There is **no cross-provider normalization** — the raw shape is passed through so a provider changing its metric/log format can never break the platform (the agent's generated code adapts to the raw shape and self-debugs). A **plugin registry** lets a caller enumerate the connected plugins and their supported read operations.
 
-**Why this priority**: The agent's investigation (next feature) depends on being able to ask one abstraction for signals rather than four SDKs (§6, §11 decision 2). Building the normalized signal model + read-only adapters now is what makes the spike's investigation possible and keeps future adapters additive.
+**Why this priority**: The agent's investigation (feature 003) depends on fetching real provider data via connected plugins and building a dashboard from whatever comes back. Fetching **raw** (not normalized) is the deliberate resilience choice: no fragile normalization layer to break when a source changes. This feature makes the plugins + credential-proxy + read-only guarantees exist so the agent can safely fetch.
 
-**Independent Test**: Against the running harness, issue normalized queries — a metric time-series for an entity/window, a filtered log search, and a recent-changes lookup — and confirm each returns normalized results sourced through the Datadog and CloudWatch adapters, with no write capability exposed.
+**Independent Test**: Against the running harness, invoke a plugin read operation (a CloudWatch metric fetch, a log fetch, and a Datadog query) and confirm each returns the provider's **raw** response wrapped in the envelope (`source, operation, params, fetchedAt, raw`) — un-normalized — with no write capability exposed and no source credentials reachable by the caller.
 
 **Acceptance Scenarios**:
 
-1. **Given** an entity and time window, **When** a normalized metric query is issued, **Then** a normalized time-series is returned sourced from the appropriate adapter.
-2. **Given** a log filter/pattern and window, **When** a normalized log query is issued, **Then** matching log entries are returned in a normalized shape.
-3. **Given** an incident's entity, **When** a recent-changes query is issued, **Then** correlated change events (e.g. a deploy) within the window are returned.
-4. **Given** any adapter, **When** the caller attempts a state-changing operation, **Then** it is impossible — the interface exposes read operations only.
-5. **Given** an adapter dependency that is unavailable or rate-limited, **When** a query runs, **Then** the system degrades gracefully and reports what data is missing rather than failing the whole request.
+1. **Given** a connected plugin, an operation, and params, **When** a read is invoked, **Then** the **provider's raw response** is returned inside `{ source, operation, params, fetchedAt, raw }` — not mapped to any common model.
+2. **Given** the registry, **When** a caller lists plugins, **Then** it can enumerate the connected plugins (e.g. `cloudwatch`, `datadog`) and their supported read operations, to pick relevant ones by context.
+3. **Given** a plugin, **When** the caller attempts any state-changing operation, **Then** it is impossible — plugins expose read operations only.
+4. **Given** a plugin invocation, **When** it runs, **Then** the caller never receives or holds source/provider credentials — the credential-proxy holds them internally.
+5. **Given** a source that is unavailable or rate-limited, **When** a read runs, **Then** it degrades gracefully and reports the failure/missing source rather than throwing, and never returns a "healthy-looking" empty result silently.
 
 ---
 
@@ -127,9 +128,9 @@ As the scenario progresses, meaningful signal events (the trigger, a metric cros
 - **FR-003**: The system MUST derive and record the affected entity (e.g. CloudFront distribution → origin/ALB → service) and a proposed severity from the trigger payload.
 - **FR-004**: The system MUST authenticate triggers — automated sources via a **per-tenant ingest token** (hashed, per the existing SCIM-token pattern); manual triggers via the authenticated user's session — and scope every created incident to the correct tenant; a missing/invalid token or wrong-tenant trigger MUST be rejected and audited. (Situ does NOT deduplicate or correlate alerts — that is an upstream/alerting-system concern and is out of scope.)
 
-#### Read-only, credential-proxied data access (normalized signal model)
-- **FR-005**: The system MUST expose a single read interface to query **metrics** (time-series for an entity + window), **logs** (filtered/pattern search + window), and **recent changes** (deploys/config/infra events correlated to an entity + window), normalized across sources.
-- **FR-006**: The system MUST provide **read-only** adapters for **Datadog** and **CloudWatch/AWS** satisfying that interface, mapping each source into the common signal model.
+#### Read-only, credential-proxied source plugins (RAW data)
+- **FR-005**: The system MUST expose data through per-source **plugins** that return the provider's **raw native response** wrapped only in a thin provenance envelope (`{ source, operation, params, fetchedAt, raw }`). There MUST be **no cross-provider normalization** — the raw shape is passed through so a provider changing its data format cannot break the platform.
+- **FR-006**: The system MUST provide **read-only** plugins for **Datadog** and **CloudWatch/AWS**, each exposing that source's read operations (e.g. metric fetch, log fetch), and a **plugin registry** that lets a caller enumerate the connected plugins and their supported operations (so the agent can pick relevant plugins by incident context). Adding a plugin is additive.
 - **FR-007**: The data-access layer and every adapter MUST be strictly **read-only** — no operation that mutates any external system is exposed or reachable.
 - **FR-008**: The data-access layer MUST **proxy source credentials** and be least-privilege, so callers — including the future sandboxed dashboard-engine code (feature 003) — **never hold source or production credentials**; all source access goes through this proxied layer (PRODUCT_PLAN §4.5).
 - **FR-009**: Adapters MUST target configurable endpoints so they can run against local mocks (LocalStack) with **no production credentials**; switching to real backends is configuration, not code change.
@@ -183,7 +184,7 @@ As the scenario progresses, meaningful signal events (the trigger, a metric cros
 
 ## Assumptions
 
-- **Scope boundary**: This feature builds the trigger gateway, the read-only **credential-proxied** data-access layer (normalized signal model + Datadog/CloudWatch adapters), and the LocalStack simulation harness (scenario engine + telemetry simulator + evals) for the canonical CloudFront 5xx scenario. It **excludes** the **dynamic dashboard engine** (sandbox + agent-generated code + real-time grid — feature 003), the **Diagnosis Agent** (later), any **write/remediation**, and adapters beyond Datadog + CloudWatch (Coralogix, Grafana/Prometheus are later per §11 decision 2). It also excludes **alert dedup/correlation** (not Situ's job). The data-access layer is designed so feature 003's sandboxed code consumes it through the proxy.
+- **Scope boundary**: This feature builds the trigger gateway, the read-only **credential-proxied source plugins** (Datadog/CloudWatch, returning **raw** provider data + a thin envelope — no normalization), and the LocalStack simulation harness (scenario engine + telemetry simulator + evals) for the canonical CloudFront 5xx scenario. It **excludes** the **dynamic dashboard engine** (sandbox + agent-generated code + real-time grid — feature 003), the **Diagnosis Agent** (later), any **write/remediation**, and adapters beyond Datadog + CloudWatch (Coralogix, Grafana/Prometheus are later per §11 decision 2). It also excludes **alert dedup/correlation** (not Situ's job). The data-access layer is designed so feature 003's sandboxed code consumes it through the proxy.
 - **Builds on feature 001**: incidents, the event-sourced timeline, tenancy, auth, realtime, and audit already exist and are reused; this feature adds the trigger/telemetry/simulation layer on top.
 - **Read-only, always**: consistent with §9 Phase 0 ("no write actions") and §11 decision 3; remediation lands in a later, approval-gated phase.
 - **Mocking approach**: LocalStack emulates the AWS services behind real AWS endpoints (Moto acceptable for lighter unit-level mocking); the AWS adapter makes real SDK-shaped calls against the mock, validating the actual integration path, not a stub.

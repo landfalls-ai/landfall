@@ -14,6 +14,7 @@ import { InvitationsModule } from './invitations/invitations.module';
 import { BillingModule } from './billing/billing.module';
 import { IncidentsModule } from './incidents/incidents.module';
 import { TriggersModule } from './triggers/triggers.module';
+import { SignalsModule } from './signals/signals.module';
 import { RealtimeModule } from './realtime/realtime.module';
 import { SsoModule } from './sso/sso.module';
 import { ScimModule } from './scim/scim.module';
@@ -45,6 +46,8 @@ import { AuditModule as AuditQueryModule } from './audit/audit.module';
     IncidentsModule,
     // Feature 002 US1 — trigger gateway (automated + manual → incident).
     TriggersModule,
+    // Feature 002 US2 — read-only, credential-proxied telemetry (signals).
+    SignalsModule,
     // US8 realtime propagation (Socket.IO gateway + Redis cross-instance fan-out).
     RealtimeModule,
     // US9 tenant audit-log query (owner/admin-only GET /o/:slug/audit).

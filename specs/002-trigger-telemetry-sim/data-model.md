@@ -28,7 +28,7 @@ Persisting eval runs is optional; the eval suite can report via test output. If 
 | `startedAt` / `finishedAt` | timestamptz | |
 | `outcome` | jsonb | eval assertions (expected vs observed), pass/fail |
 
-## Transient / normalized shapes (not persisted)
+## Transient shapes (not persisted)
 
 ### NormalizedTrigger
 Parsed from a Datadog webhook, a CloudWatch-alarm (SNS) payload, or a manual trigger, into one shape before creating the incident.
@@ -44,25 +44,23 @@ The resolved thing an incident is about; used to scope signal queries.
 - `id`: e.g. `E123`, an ARN, `web-edge`
 - `relations`: resolved chain (distribution → origin ALB → service), best-effort from the payload
 
-### SignalQuery
-A normalized read request (source-agnostic).
-- `kind`: `metric` \| `logs` \| `changes`
-- `entity`: EntityRef (or an id + kind)
-- `window`: `{ from, to }`
-- `params`: metric name / statistic / dimensions, or log filter/pattern, or change-type filter
+### PluginInvocation (input)
+A read request to a source plugin — **no normalization**; caller passes the provider operation + params.
+- `source`: `datadog` \| `cloudwatch`
+- `operation`: the plugin's read op (e.g. `getMetricStatistics`, `filterLogEvents`, `queryMetrics`)
+- `params`: operation-specific params (entity ids/dimensions, window, filter, metric name…), shaped for the provider
 - `tenantId` (implicit from caller context)
 
-### SignalResult
-Normalized response with **provenance**.
-- `kind`: matches the query
-- `source`: `datadog` \| `cloudwatch` (which adapter served it)
-- `data`: a **MetricSeries** (points `{ t, value }`, unit, dimensions), or **LogEntry[]** (`{ t, message, fields }`), or **ChangeEvent[]**
-- `partial`: bool + `missing`: which sources/data were unavailable (graceful degradation, FR-010)
+### RawResult (output)
+The provider's **raw native response** wrapped in a thin provenance envelope (see `contracts/signals-query.md`).
+- `source`, `operation`, `params`, `fetchedAt`
+- `raw`: the provider's response **verbatim, un-normalized**
+- `partial?` + `error?`: set when the source failed/was unavailable (graceful degradation, FR-010)
 
-### ChangeEvent
-A recent deploy/config/infra change correlated to an entity + time (e.g. the seeded "14:32 deploy").
-- `type`: `deploy` \| `config` \| `infra`
-- `at`, `entity`, `summary`, `source`
+### Plugin / PluginRegistry (code, `@situ/signals`)
+- A read-only `SourcePlugin` per provider, exposing `operations()` descriptors + `invoke()`.
+- A `PluginRegistry` to `list()` connected plugins (agent picks relevant ones by context) and route `invoke()`.
+- The credential-proxy owns the provider clients (creds from the secret store); plugins never expose creds to callers (FR-008). **No** cross-provider `MetricSeries`/`LogEntry`/`ChangeEvent` normalization.
 
 ### Scenario (code-defined, `@situ/simulation`)
 A named, versioned, deterministic definition — not a DB row.
@@ -78,15 +76,15 @@ Trigger (Datadog|CloudWatch|manual)
    └─(normalize + resolve)→ EntityRef, severity
         └─→ Incident (feature 001) ──< TimelineEvent (incident.triggered, severity.proposed,
                                                        signal.threshold_crossed, change.detected)
-Caller / (future) sandbox ──SignalQuery──▶ @situ/signals credential-proxy ──▶ adapter (Datadog | CloudWatch/AWS→LocalStack)
-                                              └──▶ SignalResult (MetricSeries | LogEntry[] | ChangeEvent[]) + provenance
+Caller / (future) sandbox ──PluginInvocation──▶ @situ/signals credential-proxy ──▶ plugin (Datadog | CloudWatch/AWS→LocalStack)
+                                              └──▶ RawResult { source, operation, params, fetchedAt, raw (verbatim) }
 Scenario (code) ──▶ simulator ──writes──▶ LocalStack (mock)  ⇢ read back via the adapters
 Organization.triggerIngestTokenHash authenticates automated triggers
 ```
 
 ## Traceability
 - FR-001..004 → NormalizedTrigger, EntityRef, Organization.triggerIngestTokenHash, Incident/TimelineEvent.
-- FR-005..011 → SignalQuery/SignalResult, MetricSeries/LogEntry/ChangeEvent, the credential-proxy (no persisted creds).
+- FR-005..011 → PluginInvocation/RawResult (raw envelope, no normalization), SourcePlugin/PluginRegistry, the credential-proxy (no persisted creds).
 - FR-012..017 → Scenario + simulator (LocalStack), deterministic runner.
 - FR-018..019 → Scenario.expectations + ScenarioRun/EvalResult (or test output).
 - FR-020..021 → new TimelineEvent types with provenance + realtime (feature 001).

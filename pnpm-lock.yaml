@@ -128,6 +128,9 @@ importers:
       '@situ/persistence':
         specifier: workspace:*
         version: link:../../libs/persistence
+      '@situ/signals':
+        specifier: workspace:*
+        version: link:../../libs/signals
       '@socket.io/redis-adapter':
         specifier: ^8.3.0
         version: 8.3.0(socket.io-adapter@2.5.8)
@@ -156,6 +159,12 @@ importers:
         specifier: ^17.0.0
         version: 17.7.0
     devDependencies:
+      '@aws-sdk/client-cloudwatch':
+        specifier: ^3.700.0
+        version: 3.1092.0
+      '@aws-sdk/client-cloudwatch-logs':
+        specifier: ^3.700.0
+        version: 3.1092.0
       '@types/nodemailer':
         specifier: ^6.4.0
         version: 6.4.24

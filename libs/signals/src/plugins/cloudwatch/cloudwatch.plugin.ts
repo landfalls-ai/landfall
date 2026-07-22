@@ -1,0 +1,228 @@
+// CloudWatch / AWS read-only source plugin (feature 002, US2).
+//
+// Backs read operations with AWS SDK v3 **read** clients built entirely from an
+// injected endpoint/region/credentials, so they target LocalStack in dev/CI and
+// real AWS in prod (SC-006). Only read commands are imported — there is no
+// Put/Update/Delete/Create anywhere in this file (FR-006/FR-007/FR-009/FR-022).
+//
+// RAW passthrough: every operation calls the SDK and returns the SDK response
+// object **verbatim** as `RawResult.raw`. Nothing is mapped into a normalized
+// shape; the caller (feature 003's agent) adapts to the provider's raw shape.
+
+import {
+  CloudWatchClient,
+  GetMetricStatisticsCommand,
+  GetMetricDataCommand,
+  type GetMetricStatisticsCommandInput,
+  type GetMetricDataCommandInput,
+} from '@aws-sdk/client-cloudwatch';
+import {
+  CloudWatchLogsClient,
+  FilterLogEventsCommand,
+  type FilterLogEventsCommandInput,
+} from '@aws-sdk/client-cloudwatch-logs';
+import {
+  CloudTrailClient,
+  LookupEventsCommand,
+  type LookupEventsCommandInput,
+} from '@aws-sdk/client-cloudtrail';
+import {
+  ElasticLoadBalancingV2Client,
+  DescribeTargetHealthCommand,
+  type DescribeTargetHealthCommandInput,
+} from '@aws-sdk/client-elastic-load-balancing-v2';
+import {
+  ECSClient,
+  DescribeServicesCommand,
+  type DescribeServicesCommandInput,
+} from '@aws-sdk/client-ecs';
+
+import type { OperationDescriptor, RawResult, TenantContext } from '../../model/raw';
+import { rawResult, type SourcePlugin } from '../plugin';
+
+/** Endpoint + region + credentials the AWS read clients are built from. */
+export interface AwsPluginConfig {
+  endpoint: string;
+  region: string;
+  accessKeyId: string;
+  secretAccessKey: string;
+}
+
+/** Coerce a param value to a `Date` (AWS SDK timestamp fields). */
+function toDate(value: unknown): Date | undefined {
+  if (value instanceof Date) {
+    return value;
+  }
+  if (typeof value === 'string' || typeof value === 'number') {
+    return new Date(value);
+  }
+  return undefined;
+}
+
+/** Coerce a param value to epoch-ms number (CloudWatch Logs time fields). */
+function toEpochMs(value: unknown): number | undefined {
+  if (value instanceof Date) {
+    return value.getTime();
+  }
+  if (typeof value === 'number') {
+    return value;
+  }
+  if (typeof value === 'string') {
+    const asNumber = Number(value);
+    return Number.isNaN(asNumber) ? Date.parse(value) : asNumber;
+  }
+  return undefined;
+}
+
+/**
+ * Read-only plugin for the `cloudwatch` source. OWNS its AWS SDK clients (built
+ * from the injected credentials) and never exposes them or the credentials to
+ * callers. Operations map 1:1 onto AWS read commands and return the SDK response
+ * verbatim.
+ */
+export class CloudWatchPlugin implements SourcePlugin {
+  readonly source = 'cloudwatch';
+
+  private readonly cloudWatch: CloudWatchClient;
+  private readonly logs: CloudWatchLogsClient;
+  private readonly cloudTrail: CloudTrailClient;
+  private readonly elbv2: ElasticLoadBalancingV2Client;
+  private readonly ecs: ECSClient;
+
+  constructor(config: AwsPluginConfig) {
+    const clientConfig = {
+      endpoint: config.endpoint,
+      region: config.region,
+      credentials: {
+        accessKeyId: config.accessKeyId,
+        secretAccessKey: config.secretAccessKey,
+      },
+    };
+    this.cloudWatch = new CloudWatchClient(clientConfig);
+    this.logs = new CloudWatchLogsClient(clientConfig);
+    this.cloudTrail = new CloudTrailClient(clientConfig);
+    this.elbv2 = new ElasticLoadBalancingV2Client(clientConfig);
+    this.ecs = new ECSClient(clientConfig);
+  }
+
+  operations(): OperationDescriptor[] {
+    return [
+      {
+        operation: 'getMetricStatistics',
+        description: 'CloudWatch GetMetricStatistics — a metric statistic series.',
+        params: {
+          Namespace: 'e.g. AWS/CloudFront',
+          MetricName: 'e.g. 5xxErrorRate',
+          StartTime: 'RFC3339 or epoch',
+          EndTime: 'RFC3339 or epoch',
+          Period: 'seconds (e.g. 60)',
+          Statistics: 'e.g. ["Average"]',
+          Dimensions: '[{ Name, Value }]',
+        },
+      },
+      {
+        operation: 'getMetricData',
+        description: 'CloudWatch GetMetricData — one or more metric-data queries.',
+        params: {
+          MetricDataQueries: '[{ Id, MetricStat|Expression, ... }]',
+          StartTime: 'RFC3339 or epoch',
+          EndTime: 'RFC3339 or epoch',
+        },
+      },
+      {
+        operation: 'filterLogEvents',
+        description: 'CloudWatch Logs FilterLogEvents — log events in a group/window.',
+        params: {
+          logGroupName: 'the log group to read',
+          startTime: 'epoch ms or RFC3339',
+          endTime: 'epoch ms or RFC3339',
+          filterPattern: 'optional CloudWatch filter pattern',
+          limit: 'optional max events',
+        },
+      },
+      {
+        operation: 'describeTargetHealth',
+        description: 'ELBv2 DescribeTargetHealth — target-group health (Pro-gated on LocalStack).',
+        params: { TargetGroupArn: 'the target group ARN' },
+      },
+      {
+        operation: 'describeServices',
+        description: 'ECS DescribeServices — service task counts/deployments (Pro-gated on LocalStack).',
+        params: { services: '[serviceName|ARN]', cluster: 'optional cluster' },
+      },
+      {
+        operation: 'lookupEvents',
+        description: 'CloudTrail LookupEvents — management events (Pro-gated on LocalStack).',
+        params: {
+          StartTime: 'RFC3339 or epoch',
+          EndTime: 'RFC3339 or epoch',
+          LookupAttributes: 'optional [{ AttributeKey, AttributeValue }]',
+        },
+      },
+    ];
+  }
+
+  async invoke(
+    operation: string,
+    params: Record<string, unknown>,
+    _ctx: TenantContext,
+  ): Promise<RawResult> {
+    const raw = await this.dispatch(operation, params);
+    return rawResult(this.source, operation, params, raw);
+  }
+
+  /** Route to the SDK read command and return its response verbatim. */
+  private async dispatch(
+    operation: string,
+    params: Record<string, unknown>,
+  ): Promise<unknown> {
+    switch (operation) {
+      case 'getMetricStatistics':
+        return this.cloudWatch.send(
+          new GetMetricStatisticsCommand({
+            ...params,
+            StartTime: toDate(params['StartTime']),
+            EndTime: toDate(params['EndTime']),
+          } as unknown as GetMetricStatisticsCommandInput),
+        );
+      case 'getMetricData':
+        return this.cloudWatch.send(
+          new GetMetricDataCommand({
+            ...params,
+            StartTime: toDate(params['StartTime']),
+            EndTime: toDate(params['EndTime']),
+          } as unknown as GetMetricDataCommandInput),
+        );
+      case 'filterLogEvents':
+        return this.logs.send(
+          new FilterLogEventsCommand({
+            ...params,
+            startTime: toEpochMs(params['startTime']),
+            endTime: toEpochMs(params['endTime']),
+          } as unknown as FilterLogEventsCommandInput),
+        );
+      case 'describeTargetHealth':
+        return this.elbv2.send(
+          new DescribeTargetHealthCommand(
+            params as unknown as DescribeTargetHealthCommandInput,
+          ),
+        );
+      case 'describeServices':
+        return this.ecs.send(
+          new DescribeServicesCommand(
+            params as unknown as DescribeServicesCommandInput,
+          ),
+        );
+      case 'lookupEvents':
+        return this.cloudTrail.send(
+          new LookupEventsCommand({
+            ...params,
+            StartTime: toDate(params['StartTime']),
+            EndTime: toDate(params['EndTime']),
+          } as unknown as LookupEventsCommandInput),
+        );
+      default:
+        throw new Error(`Unknown cloudwatch operation: ${operation}`);
+    }
+  }
+}

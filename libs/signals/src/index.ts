@@ -1,8 +1,11 @@
 // @situ/signals — the read-only, credential-proxied telemetry data-access layer
-// (feature 002). Exposes the normalized signal model (metrics/logs/changes), the
-// credential-proxy that owns source clients, and the adapter contract + registry.
-// Strictly read-only: callers pass queries only and never hold source credentials.
+// (feature 002, US2). Exposes the RAW signal model (the `RawResult` provenance
+// envelope — NO cross-provider normalization), the source-plugin contract + the
+// concrete CloudWatch/Datadog plugins, the plugin registry, and the
+// credential-proxy factory that owns the source clients. Strictly read-only:
+// callers pass an operation + params and never hold source credentials.
 
 export * from './model';
-export * from './adapters';
+export * from './plugins';
+export * from './registry';
 export * from './proxy';
