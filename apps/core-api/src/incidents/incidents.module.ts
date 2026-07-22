@@ -12,5 +12,6 @@ import { SessionAuthGuard } from '../onboarding/session-auth.guard';
 @Module({
   controllers: [IncidentsController],
   providers: [IncidentsService, SessionAuthGuard],
+  exports: [IncidentsService],
 })
 export class IncidentsModule {}

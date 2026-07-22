@@ -6,6 +6,7 @@ import { CreateOrg } from './onboarding/CreateOrg';
 import { AcceptInvite } from './invitations/AcceptInvite';
 import { Invitations } from './members/Invitations';
 import { SsoConfig } from './admin/SsoConfig';
+import { LiveIncident } from './incidents/LiveIncident';
 import './styles.css';
 
 type Step = 'signin' | 'verify' | 'create-org' | 'workspace';
@@ -73,6 +74,7 @@ export function App(): React.ReactElement {
               <p className="muted small">{org.workspaceUrl}</p>
             </div>
             <Invitations slug={org.slug} />
+            <LiveIncident slug={org.slug} />
             <SsoConfig slug={org.slug} />
           </>
         ) : (

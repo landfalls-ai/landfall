@@ -20,6 +20,7 @@ import type {
 } from '@situ/contracts';
 import { randomUUID } from 'node:crypto';
 import { projectState, type ProjectableEvent } from './incident-events';
+import { RealtimePublisher } from '../realtime/realtime.publisher';
 
 /** The projected incident record returned by create / reads. */
 export interface IncidentView {
@@ -50,6 +51,7 @@ export class IncidentsService {
     private readonly prisma: PrismaService,
     private readonly outbox: OutboxService,
     private readonly openfga: OpenFgaService,
+    private readonly realtime: RealtimePublisher,
   ) {}
 
   /**
@@ -96,8 +98,9 @@ export class IncidentsService {
   ): Promise<TimelineEventDto> {
     const tenantId = await this.resolveTenantId(slug);
 
+    let appended: TimelineEventDto;
     try {
-      return await withTenant(this.prisma, tenantId, async (tx) => {
+      appended = await withTenant(this.prisma, tenantId, async (tx) => {
         await this.assertIncidentExists(tx, incidentId);
 
         const created = await tx.timelineEvent.create({
@@ -140,6 +143,13 @@ export class IncidentsService {
       }
       throw error;
     }
+
+    // Fan out the committed event to realtime subscribers (US8, FR-033/FR-034).
+    // Best-effort: the publisher swallows its own errors, so a realtime failure
+    // never fails the append that already committed.
+    this.realtime.publishIncidentEvent(tenantId, incidentId, appended);
+
+    return appended;
   }
 
   /**

@@ -1,6 +1,6 @@
 // Typed fetch helpers for the onboarding API (served by core-api).
 
-const API_BASE: string =
+export const API_BASE: string =
   (import.meta.env.VITE_API_BASE as string | undefined) ?? 'http://localhost:3001';
 
 const TOKEN_KEY = 'situ.accessToken';
@@ -217,6 +217,89 @@ function ssoForbiddenMessage(fallback: string): string {
   return fallback && !fallback.startsWith('Request failed')
     ? fallback
     : 'You must be an organization admin to manage SSO.';
+}
+
+// --- Incidents (US7/US8 event backbone) ---------------------------------
+
+/** An incident row (denormalized read-model projected from its timeline). */
+export interface Incident {
+  id: string;
+  createdAt: string;
+  title: string | null;
+  status: string | null;
+  severity: string | null;
+}
+
+/** A single appended timeline event, as returned by the append endpoint. */
+export interface TimelineEvent {
+  id?: string;
+  incidentId?: string;
+  seq?: number;
+  type?: string;
+  actorType?: string;
+  actorId?: string;
+  payload?: Record<string, unknown>;
+  occurredAt?: string;
+}
+
+/** The projected incident state (a fold over the timeline). */
+export interface IncidentState {
+  incidentId?: string;
+  throughSeq?: number;
+  state?: Record<string, unknown>;
+}
+
+export interface AppendEventInput {
+  type: string;
+  expectedSeq: number;
+  payload: Record<string, unknown>;
+}
+
+export async function createIncident(slug: string): Promise<Incident> {
+  const res = await fetch(
+    `${API_BASE}/o/${encodeURIComponent(slug)}/incidents`,
+    {
+      method: 'POST',
+      headers: authHeaders(),
+    },
+  );
+  if (!res.ok) {
+    throw new Error(await parseError(res));
+  }
+  return (await res.json()) as Incident;
+}
+
+export async function appendIncidentEvent(
+  slug: string,
+  id: string,
+  input: AppendEventInput,
+): Promise<TimelineEvent> {
+  const res = await fetch(
+    `${API_BASE}/o/${encodeURIComponent(slug)}/incidents/${encodeURIComponent(id)}/events`,
+    {
+      method: 'POST',
+      headers: authHeaders(),
+      body: JSON.stringify(input),
+    },
+  );
+  if (!res.ok) {
+    throw new Error(await parseError(res));
+  }
+  return (await res.json()) as TimelineEvent;
+}
+
+export async function getIncidentState(
+  slug: string,
+  id: string,
+): Promise<IncidentState> {
+  const res = await fetch(
+    `${API_BASE}/o/${encodeURIComponent(slug)}/incidents/${encodeURIComponent(id)}/state`,
+    { headers: authHeaders() },
+  );
+  if (!res.ok) {
+    throw new Error(await parseError(res));
+  }
+  return (await res.json()) as IncidentState;
 }
 
 export async function getSsoConfig(slug: string): Promise<SsoConfig> {
