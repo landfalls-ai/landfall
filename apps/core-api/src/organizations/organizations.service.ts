@@ -187,7 +187,10 @@ export class OrganizationsService {
         where: { tenantId_userId: { tenantId: org.id, userId } },
       }),
     );
-    if (!membership) {
+    // Prompt revocation (US6/T065): a non-active membership (e.g. a SCIM
+    // `deprovisioned` member) has no access even while its session JWT is still
+    // unexpired — access is gated on the live membership status, not the token.
+    if (!membership || membership.status !== 'active') {
       throw new ForbiddenException('You are not a member of this organization');
     }
 

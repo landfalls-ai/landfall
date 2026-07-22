@@ -13,6 +13,7 @@ import { BillingModule } from './billing/billing.module';
 import { IncidentsModule } from './incidents/incidents.module';
 import { RealtimeModule } from './realtime/realtime.module';
 import { SsoModule } from './sso/sso.module';
+import { ScimModule } from './scim/scim.module';
 
 @Module({
   imports: [
@@ -31,6 +32,8 @@ import { SsoModule } from './sso/sso.module';
     BillingModule,
     // US4 per-org enterprise OIDC SSO configuration (T048).
     SsoModule,
+    // US6 inbound SCIM 2.0 provisioning (enable/disable + Users/Groups).
+    ScimModule,
     // US7 incident event backbone (append-only timeline + projection).
     IncidentsModule,
     // US8 realtime propagation (Socket.IO gateway + Redis cross-instance fan-out).
