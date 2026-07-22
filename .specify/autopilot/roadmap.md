@@ -15,14 +15,16 @@ Edit/reorder freely — the autopilot always reads the top uncompleted entry.
 - **004 diagnosis-agent** — Strands agent (Claude/Qwen) investigates via 002, builds the dashboard,
   hypothesis + approval-gated proposal (this IS the 'suggest remediation' capability); live on local Ollama; in the real app (core-api + web).
 
-## Backlog (autopilot builds top-down) — refocused: the ACTIVE WAR ROOM
-Focus (per product owner): Landfall is **not** about a central agent that executes remediation. It is
-the **active war room** — it (a) surfaces **live incident data**, and (b) **consolidates the
-collaborative debugging** of the people working the incident, each using their **own favorite edge
-agent**. Remediation is **suggested only** (the Diagnosis Agent already proposes, approval-gated,
-004); any action is **initiated by a person from their own edge agent**, never by a central execution
-agent. (Dropped: a central Remediation-Agent execution feature and a central Orchestrator "crew" as
-primary focuses — the model is decentralized people + their agents.)
+## Backlog (autopilot builds top-down) — the ACTIVE WAR ROOM (+ dual-path remediation)
+Focus (per product owner): Landfall is the **active war room** — it (a) surfaces **live incident
+data**, and (b) **consolidates the collaborative debugging** of the people working the incident, each
+using their **own favorite edge agent**. Remediation **execution IS in scope**, but it is always
+**human-initiated + approval-gated** (Constitution V — attended, never autonomous/unattended) and can
+be triggered from **either** path: **(1)** the central war room itself, **or (2)** a participant's own
+**edge agent on their own computer**. Every action + the data it produces is **collected, consolidated
+onto the incident timeline** (actor + provenance, IV), and later **narrated in the postmortem**.
+(Dropped: a central *autonomous* Remediation Agent / Orchestrator "crew" that decides-and-executes on
+its own — the model is decentralized people + their agents, with a shared gated execution path.)
 
 1. **005 live-canvas-data** — the war room shows REAL LIVE DATA: wire the Diagnosis Agent's
    `add_widget` → the feature-003 engine for real (compile→validate→sign→sandbox-execute→
@@ -30,20 +32,28 @@ primary focuses — the model is decentralized people + their agents.)
    Closes the 004↔003 loop so the canvas is genuinely live, not representative.
 2. **006 edge-agent-consolidation** — THE headline. Multiple team members each join the incident with
    their favorite local agent via the **Edge Bridge** (per-participant MCP → the same central incident
-   stream); each gets incident context and **consolidates** findings/evidence/hypotheses into one
-   shared war room + timeline, with presence + per-participant sub-investigations. A member MAY
-   initiate a *suggested* remediation from their own edge agent (propose-only, approval-gated) — no
-   central execution. Full architecture: **`EDGE_AGENT_INTEGRATION.md`** (root). §4.5–4.6.
-3. **007 scribe-consolidation** — maintains the consolidated trail and drafts a postmortem that
-   summarizes **each participant's** investigation (read-only; §4.3–4.4, §9 Phase-1).
-4. **008 comms-collaboration** — status-page + stakeholder update drafts; Slack/Teams mirror to keep
+   stream); each gets incident context and **consolidates** findings/evidence/hypotheses/actions into
+   one shared war room + timeline, with presence + per-participant sub-investigations and the actor
+   model (humanActorId + agentInstanceId). Establishes `propose_action` so an edge agent can **initiate
+   a remediation from the member's own computer** (approval-gated). Full architecture:
+   **`EDGE_AGENT_INTEGRATION.md`** (root). §4.5–4.6.
+3. **007 remediation-execution** — the shared, **approval-gated execution path** for remediation,
+   usable from **BOTH** the central war room **and** a participant's edge agent: dry-run preview →
+   explicit **human approval** → execute via **credentialed write adapters** (002 proxy, write tools
+   segregated from read). Every proposal/approval/execution/result is event-sourced with actor +
+   provenance and consolidated on the timeline. NEVER autonomous (V): an agent proposes, a human
+   approves and triggers. §4 · §6 (approval gate) · Principle V.
+4. **008 scribe-consolidation** — maintains the consolidated trail and drafts a postmortem that
+   narrates **each participant's** investigation **and every remediation action taken** (from the war
+   room and from edge agents), with timeline + provenance (§4.3–4.4, §9 Phase-1).
+5. **009 comms-collaboration** — status-page + stakeholder update drafts; Slack/Teams mirror to keep
    the room's humans in sync (§4.3, §9 Phase-1/2).
-5. **009 platform-deployment-eks** — productionize to **AWS EKS**: multi-stage Docker images for ALL
+6. **010 platform-deployment-eks** — productionize to **AWS EKS**: multi-stage Docker images for ALL
    services (incl. sandbox-worker) built+pushed by **GitHub Actions**; a first-party Helm chart for
    our services (extends `deploy/helm/landfall`); supporting OSS (Keycloak/OpenFGA/NATS/Postgres/
    Redis/observability) via **Artifact Hub** community/official charts, not hand-rolled (Principle I);
    Argo CD app-of-apps sync. Builds on existing `deploy/`. §6 · §14.4 · Principle III.
-6. **010 multi-source-triggers** — Datadog/Coralogix/Grafana trigger sources + on-call paging + join
+7. **011 multi-source-triggers** — Datadog/Coralogix/Grafana trigger sources + on-call paging + join
    links + similar-incident retrieval (§9 Phase-1 breadth).
 
 ## Guardrails baked into every feature (from the constitution)
