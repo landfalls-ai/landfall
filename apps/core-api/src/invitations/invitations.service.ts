@@ -12,6 +12,7 @@ import { PrismaService, withTenant } from '@situ/persistence';
 import { OpenFgaService } from '@situ/auth';
 import { AuditService } from '@situ/observability';
 import { OutboxService, type DomainEvent } from '@situ/events';
+import { resolveEntitlements, seatLimitReached } from '@situ/entitlements';
 import type {
   AcceptInvitation,
   CreateInvitation,
@@ -91,17 +92,19 @@ export class InvitationsService {
       tenantId,
       async (tx) => {
         // Seat limit: active seats + outstanding pending invites (FR-017).
+        // The plan's entitlements (@situ/entitlements) are the authority on the
+        // seat cap; a null limit means unlimited.
         const subscription = await tx.subscription.findUnique({
           where: { tenantId },
           include: { plan: true },
         });
-        const seatLimit = subscription?.plan.seatLimit ?? null;
-        if (seatLimit !== null) {
+        if (subscription) {
+          const entitlements = resolveEntitlements(subscription.plan);
           const [activeMembers, pendingInvites] = await Promise.all([
             tx.membership.count({ where: { tenantId, status: 'active' } }),
             tx.invitation.count({ where: { tenantId, status: 'pending' } }),
           ]);
-          if (activeMembers + pendingInvites >= seatLimit) {
+          if (seatLimitReached(entitlements, activeMembers + pendingInvites)) {
             throw new HttpException(
               'Seat limit reached — upgrade required',
               HttpStatus.PAYMENT_REQUIRED,
