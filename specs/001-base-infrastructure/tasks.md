@@ -192,15 +192,15 @@
 
 ### Tests for User Story 6
 
-- [ ] T061 [P] [US6] Contract test for SCIM `/Users` + `/Groups` (create/update/patch/delete, ServiceProviderConfig) in `apps/core-api/test/scim.contract.spec.ts` (contracts/scim.md)
-- [ ] T062 [P] [US6] Integration test: provision→member; group→role; deprovision revokes sessions promptly in `apps/core-api/test/scim.e2e-spec.ts` (SC-010, FR-025)
+- [X] T061 [P] [US6] Contract test for SCIM `/Users` + `/Groups` (create/update/patch/delete, ServiceProviderConfig) in `apps/core-api/test/scim.contract.spec.ts` (contracts/scim.md)
+- [X] T062 [P] [US6] Integration test: provision→member; group→role; deprovision revokes sessions promptly in `apps/core-api/test/scim.e2e-spec.ts` (SC-010, FR-025)
 
 ### Implementation for User Story 6
 
-- [ ] T063 [US6] Evaluate & integrate Keycloak SCIM extension OR implement thin SCIM adapter (library-backed) in `apps/core-api/src/scim` (research §4 — resolve the flagged risk)
-- [ ] T064 [US6] Implement SCIM Users/Groups → Membership/Role sync + per-org group→role mapping config in `apps/core-api/src/scim` (FR-024)
-- [ ] T065 [US6] Implement prompt deprovision: Membership `deprovisioned` + session revocation in `apps/core-api/src/scim` (FR-025)
-- [ ] T066 [US6] Add per-org SCIM enable + token issuance in admin, with audit in `apps/core-api/src/admin` (FR-014, FR-030)
+- [X] T063 [US6] Evaluate & integrate Keycloak SCIM extension OR implement thin SCIM adapter (library-backed) in `apps/core-api/src/scim` (research §4 — resolve the flagged risk)
+- [X] T064 [US6] Implement SCIM Users/Groups → Membership/Role sync + per-org group→role mapping config in `apps/core-api/src/scim` (FR-024)
+- [X] T065 [US6] Implement prompt deprovision: Membership `deprovisioned` + session revocation in `apps/core-api/src/scim` (FR-025)
+- [X] T066 [US6] Add per-org SCIM enable + token issuance in admin, with audit in `apps/core-api/src/admin` (FR-014, FR-030)
 
 **Checkpoint**: Enterprise auto-provisioning works alongside invites.
 
