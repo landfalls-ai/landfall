@@ -3,34 +3,29 @@
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
 <!-- SPECKIT START -->
-Active feature: **003-dashboard-engine** (the dynamic dashboard engine — a server-side WASM sandbox
-that safely runs agent-generated code to build a per-incident, real-time, versioned dashboard).
-Architecture is derived from a working reference engine the team built at
-`WorkSpacePrivate/dashboard-engine/realtime-engine` (two nested sandboxes + a credential wall).
-Read its plan + artifacts:
-- Plan: `specs/003-dashboard-engine/plan.md`
-- Research / technology decisions: `specs/003-dashboard-engine/research.md`
-- Data model: `specs/003-dashboard-engine/data-model.md`
-- Contracts: `specs/003-dashboard-engine/contracts/` (module ABI, signed manifest schema, dashboard API, realtime events, widget data contracts)
-- Spec: `specs/003-dashboard-engine/spec.md`
+Active feature: **004-diagnosis-agent** (the Diagnosis Agent — the conversation-first AI investigation
+that completes Phase 0). When a trigger opens an incident, a Claude agent built on the **Strands Agents
+SDK (AWS, TypeScript)** investigates via feature-002's read-only plugins, narrates in the conversation,
+builds the dedicated dashboard live via the feature-003 engine, ranks a root-cause hypothesis, and
+proposes (never executes) a remediation. Read its plan + artifacts:
+- Plan: `specs/004-diagnosis-agent/plan.md`
+- Research / decisions: `specs/004-diagnosis-agent/research.md`
+- Data model: `specs/004-diagnosis-agent/data-model.md`
+- Contracts: `specs/004-diagnosis-agent/contracts/` (agent tools, timeline events, eval)
+- Spec: `specs/004-diagnosis-agent/spec.md`
 
-Key decisions: WASM sandbox with zero ambient authority; **server-side** sandbox-worker execution
-(microVM/Kata-isolated) pushing to the feature-001 realtime bus; **full build+sign pipeline** (agent
-writes real code → compile→validate-imports→check-ABI→hash→sign→hash-verify→run); the credential
-wall === feature-002 read-only credential-proxied **raw**-data plugins; modules produce **data
-only** (typed widget library renders host-side).
+Key decisions: **Strands Agents SDK (TypeScript)** for the agent loop/tools/model-provider (Claude via
+Bedrock; buy-over-build, Principle I); the agent's only powers are a **capability-scoped tool set**
+(tenant/scope injected by trusted callbacks, no write tool) = the **prompt-injection defense**; data
+via feature-002 read-only proxy; widgets via a structured-request → template-codegen adapter that
+implements feature-003's CodeGenerator port; findings/hypothesis/proposal **event-sourced on the
+timeline**; **propose-only** (approval-gated, no execution — constitution V); **cassette record/replay
+evals** over the CloudFront-5xx scenario (deterministic CI + gated live mode) feeding a per-agent trust
+score. Next: `/speckit-tasks` (done) → `/speckit-implement`.
 
-**Status: IMPLEMENTED** (all 56 tasks). `@landfall/dashboard-engine` (build pipeline + signing + signed
-registry + runtime host + credential wall + worker-thread/isolation seam + self-debug loop + widget
-data contracts + refresh + event-sourced artifact), `apps/sandbox-worker` (NestJS host), core-api
-`dashboards` module (event-sourced on the incident timeline; REST + realtime + replay), and the
-`apps/web/src/dashboard` typed renderer. 24 engine tests (real WASM adversarial suite + CloudFront-5xx
-eval) + 5 Testcontainers integration tests green. Deferred to infra: the real microVM/Kata boundary
-(T026 — worker-thread fallback in place) and the Vault-held signing key (EphemeralKeyProvider today).
-
-Prior features (implemented): **001-base-infrastructure** (`specs/001-base-infrastructure/`) and
-**002-trigger-telemetry-sim** (`specs/002-trigger-telemetry-sim/` — trigger gateway + raw-data
-credential-proxied plugins + LocalStack sim), which 003 consumes.
+Prior features (implemented, merged to `main`): **001-base-infrastructure**, **002-trigger-telemetry-sim**,
+and **003-dashboard-engine** (`@landfall/dashboard-engine` + `apps/sandbox-worker` + core-api `dashboards`;
+exposes the `CodeGenerator` port that 004 fulfills). The whole platform was rebranded Situ → **Landfall**.
 <!-- SPECKIT END -->
 
 ## What this repo is
