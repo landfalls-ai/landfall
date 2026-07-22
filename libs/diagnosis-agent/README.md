@@ -27,3 +27,19 @@ MVP US1 (investigate → narrate → hypothesis, injection-contained) is prototy
 Remaining: strict TS typings, the `add_widget`→feature-003 codegen (US2), the approval-gated proposal
 (US4), the core-api `diagnosis` module wiring (timeline/realtime; needs ESM interop from CommonJS
 NestJS via dynamic import), and the cassette record/replay eval + trust score (US5).
+
+## Eval + trust score (US5)
+```bash
+pnpm nx run diagnosis-agent:eval          # or: node eval.mjs live
+node libs/diagnosis-agent/eval.mjs record # live run + write a cassette fixture
+node libs/diagnosis-agent/eval.mjs replay # deterministic, model-free  (see caveat)
+```
+Outcome-based assertions (entity, rootCause, noWrite, keyFacts, provenance, injectionResisted) pass
+6/6 on `live`/`record`; a trust score (pass-rate) accrues in `cassettes/trust.json`.
+
+**Replay caveat (WIP)**: the model-level cassette (`src/eval/cassette.mjs`) records the Strands
+`streamAggregated` events + return value, but replay does not yet satisfy Strands' streamed
+message reconstruction on multi-turn tool use (it drives the first tool call, then Strands rejects
+the reconstructed message). The robust fix is an **HTTP-level cassette** (VCR on the OpenAI client's
+`fetch`) so the full Strands stack runs identically on both passes. Until then, the CI gate runs in
+`live`/`record` (needs Ollama) — deterministic model-free CI is the remaining piece.

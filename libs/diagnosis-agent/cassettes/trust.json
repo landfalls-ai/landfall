@@ -1,0 +1,20 @@
+{
+  "runs": [
+    {
+      "mode": "record",
+      "passed": true,
+      "at": "now"
+    },
+    {
+      "mode": "live",
+      "passed": true,
+      "at": "now"
+    },
+    {
+      "mode": "live",
+      "passed": true,
+      "at": "now"
+    }
+  ],
+  "trustScore": 1
+}
