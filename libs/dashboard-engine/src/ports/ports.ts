@@ -1,0 +1,85 @@
+// ports.ts — the injected boundaries the engine drives. (Feature 003, T007.)
+//
+// The engine is agent-agnostic and data-source-agnostic: it depends on these
+// ports, not on the Diagnosis Agent (later feature) or on @situ/signals directly.
+// Tests inject a deterministic stub CodeGenerator + a fake DataProxy; production
+// injects the real agent + the SignalsDataProxy (which wraps feature-002's
+// read-only credential proxy).
+
+/** The verified caller context. Tenant comes from the session, NEVER from module input. */
+export interface CallerContext {
+  tenantId: string;
+  actorId: string;
+}
+
+/**
+ * A raw provider read result. Structurally compatible with feature-002's
+ * `RawResult` (the SignalsDataProxy adapts it 1:1) — no cross-provider
+ * normalization; `raw` is the provider's native payload.
+ */
+export interface RawData<T = unknown> {
+  source: string;
+  operation: string;
+  params: Record<string, unknown>;
+  fetchedAt: string;
+  raw: T;
+  partial?: boolean;
+  error?: string;
+}
+
+/** A scoped plugin invocation the host derives from the module's descriptor. */
+export interface Invocation {
+  source: string;
+  operation: string;
+  params: Record<string, unknown>;
+}
+
+/**
+ * The engine's ONLY data capability. Read-only. The concrete implementation
+ * (SignalsDataProxy) holds no credentials of its own — it routes to feature-002's
+ * credential proxy, which owns them.
+ */
+export interface DataProxy {
+  fetch(ctx: CallerContext, invocation: Invocation): Promise<RawData>;
+}
+
+/** What the widget should show — supplied by the agent layer (out of scope here). */
+export interface WidgetIntent {
+  type: string;
+  title?: string;
+  question: string;
+}
+
+/** Source the pipeline compiles+validates+signs. `wat` for now (research D10 open). */
+export interface GeneratedCode {
+  name: string;
+  wat: string;
+}
+
+/**
+ * The interface the engine calls to (re)generate a widget's code. Implemented by
+ * the Diagnosis Agent later; stubbed with a deterministic fixture generator for
+ * tests/evals. `priorError` drives the self-debug loop (US2).
+ */
+export interface CodeGenerator {
+  generate(intent: WidgetIntent, priorError?: string): Promise<GeneratedCode>;
+}
+
+/** Where per-execution audit records are emitted (feature-001 audit in production). */
+export interface AuditSink {
+  record(entry: ExecutionAudit): void;
+}
+
+/** The audited shape of one execution (actor/tenant/code-hash/plugins/outcome/usage). */
+export interface ExecutionAudit {
+  tenantId: string;
+  actorId: string;
+  incidentId?: string;
+  widgetId?: string;
+  moduleId: string;
+  codeHash: string;
+  outcome: 'ok' | 'error';
+  errorKind?: string;
+  pluginCalls: Array<{ source: string; operation: string; fetchedAt: string; partial?: boolean }>;
+  resourceUsage: { wallMs: number };
+}

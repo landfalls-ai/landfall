@@ -20,6 +20,7 @@
       "@situ/auth": ["libs/auth/src/index.ts"],
       "@situ/config": ["libs/config/src/index.ts"],
       "@situ/contracts": ["libs/contracts/src/index.ts"],
+      "@situ/dashboard-engine": ["libs/dashboard-engine/src/index.ts"],
       "@situ/entitlements": ["libs/entitlements/src/index.ts"],
       "@situ/events": ["libs/events/src/index.ts"],
       "@situ/observability": ["libs/observability/src/index.ts"],

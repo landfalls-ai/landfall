@@ -8,6 +8,7 @@ export * from './dto/members';
 export * from './dto/invitations';
 export * from './dto/billing';
 export * from './dto/incidents';
+export * from './dto/dashboards';
 export * from './dto/audit';
 export * from './events';
 export * from './trigger-events';

@@ -15,6 +15,7 @@ import { BillingModule } from './billing/billing.module';
 import { IncidentsModule } from './incidents/incidents.module';
 import { TriggersModule } from './triggers/triggers.module';
 import { SignalsModule } from './signals/signals.module';
+import { DashboardsModule } from './dashboards/dashboards.module';
 import { WatcherModule } from './incidents/watcher/watcher.module';
 import { RealtimeModule } from './realtime/realtime.module';
 import { SsoModule } from './sso/sso.module';
@@ -51,6 +52,8 @@ import { AuditModule as AuditQueryModule } from './audit/audit.module';
     SignalsModule,
     // Feature 002 US5 — read-only timeline watcher (threshold/change enrichment).
     WatcherModule,
+    // Feature 003 — dynamic dashboard engine (per-incident, event-sourced on the timeline).
+    DashboardsModule,
     // US8 realtime propagation (Socket.IO gateway + Redis cross-instance fan-out).
     RealtimeModule,
     // US9 tenant audit-log query (owner/admin-only GET /o/:slug/audit).

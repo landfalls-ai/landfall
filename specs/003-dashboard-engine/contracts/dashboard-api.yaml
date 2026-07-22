@@ -1,0 +1,150 @@
+openapi: 3.1.0
+info:
+  title: Situ Dynamic Dashboard Engine API
+  version: 0.1.0
+  description: >
+    Per-incident dynamic dashboard: build/modify/get/replay. Served by core-api, tenant-scoped by
+    the verified session (RLS + authz guards, feature 001). The engine runs agent-generated code in
+    the sandbox-worker and reads data ONLY through feature-002's credential-proxied plugins. This
+    surface is READ-ONLY with respect to external systems (no remediation; constitution V).
+servers:
+  - url: https://{tenantSlug}.situ.example/api
+    variables: { tenantSlug: { default: acme } }
+security:
+  - bearerAuth: []
+paths:
+  /o/{slug}/incidents/{incidentId}/dashboard:
+    get:
+      summary: Get the current dashboard artifact for an incident
+      parameters: [{ $ref: '#/components/parameters/slug' }, { $ref: '#/components/parameters/incidentId' }]
+      responses:
+        '200': { description: Current dashboard, content: { application/json: { schema: { $ref: '#/components/schemas/DashboardVersion' } } } }
+        '404': { description: No dashboard yet for this incident }
+    post:
+      summary: Build (or add a widget to) the dashboard for an incident
+      description: >
+        Drives the build-pipeline + self-debug loop for one or more widget intents, producing a new
+        version. The agent (or a stub CodeGenerator in tests) supplies widget intents; the engine
+        generates → compiles → validates → signs → executes each widget.
+      parameters: [{ $ref: '#/components/parameters/slug' }, { $ref: '#/components/parameters/incidentId' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [widgets]
+              properties:
+                widgets:
+                  type: array
+                  items: { $ref: '#/components/schemas/WidgetIntent' }
+      responses:
+        '201': { description: New version created, content: { application/json: { schema: { $ref: '#/components/schemas/DashboardVersion' } } } }
+        '207': { description: Partial — some widgets produced, some gave up (self-debug exhausted), content: { application/json: { schema: { $ref: '#/components/schemas/DashboardVersion' } } } }
+  /o/{slug}/incidents/{incidentId}/dashboard/versions:
+    get:
+      summary: List dashboard versions (each linked to a timeline event)
+      parameters: [{ $ref: '#/components/parameters/slug' }, { $ref: '#/components/parameters/incidentId' }]
+      responses:
+        '200': { description: Versions, content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/VersionSummary' } } } } }
+  /o/{slug}/incidents/{incidentId}/dashboard/versions/{version}:
+    get:
+      summary: Replay a past dashboard version (layout + widget definitions; live data resolves at view time)
+      parameters:
+        - { $ref: '#/components/parameters/slug' }
+        - { $ref: '#/components/parameters/incidentId' }
+        - { name: version, in: path, required: true, schema: { type: integer } }
+      responses:
+        '200': { description: The requested version, content: { application/json: { schema: { $ref: '#/components/schemas/DashboardVersion' } } } }
+  /o/{slug}/incidents/{incidentId}/widgets/{widgetId}/data:
+    get:
+      summary: Resolve a widget's live data now (executes its signed module via the sandbox-worker)
+      description: >
+        Runs the widget's signed module in the sandbox-worker; data is fetched through the
+        feature-002 proxy (tenant + manifest scope enforced). Returns contract-validated widget data
+        or a structured error (stale-with-error rendering on failure).
+      parameters:
+        - { $ref: '#/components/parameters/slug' }
+        - { $ref: '#/components/parameters/incidentId' }
+        - { name: widgetId, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200': { description: Widget data, content: { application/json: { schema: { $ref: '#/components/schemas/WidgetData' } } } }
+        '403': { description: scope-denied (forged tenant/source/resource) or module not licensed for this tenant }
+        '422': { description: contract-invalid or self-debug exhausted }
+components:
+  securitySchemes:
+    bearerAuth: { type: http, scheme: bearer, bearerFormat: JWT }
+  parameters:
+    slug: { name: slug, in: path, required: true, schema: { type: string } }
+    incidentId: { name: incidentId, in: path, required: true, schema: { type: string, format: uuid } }
+  schemas:
+    WidgetIntent:
+      type: object
+      required: [type, question]
+      properties:
+        type: { type: string, enum: [chart, table, logView, stat, timeline], description: A library WidgetType (no freeform types) }
+        title: { type: string }
+        question: { type: string, description: What the widget should show — drives code generation (agent layer) }
+        refresh:
+          type: object
+          properties:
+            mode: { type: string, enum: [poll, push] }
+            intervalSec: { type: integer, minimum: 1 }
+    WidgetData:
+      type: object
+      description: Contract-validated data for a widget (shape depends on WidgetType; see widget-data-contracts.md)
+      required: [widgetId, type, contractVersion, provenance]
+      properties:
+        widgetId: { type: string, format: uuid }
+        type: { type: string }
+        contractVersion: { type: string }
+        data: { description: Payload conforming to the WidgetType data contract }
+        stale: { type: boolean, description: true when this is last-good data after a failed refresh }
+        provenance:
+          type: object
+          properties:
+            moduleId: { type: string }
+            hash: { type: string }
+            pluginCalls:
+              type: array
+              items:
+                type: object
+                properties:
+                  source: { type: string }
+                  operation: { type: string }
+                  fetchedAt: { type: string, format: date-time }
+                  partial: { type: boolean }
+    VersionSummary:
+      type: object
+      properties:
+        version: { type: integer }
+        createdAt: { type: string, format: date-time }
+        createdBy: { type: string }
+        timelineEventId: { type: string, format: uuid }
+    DashboardVersion:
+      type: object
+      properties:
+        artifactId: { type: string, format: uuid }
+        incidentId: { type: string, format: uuid }
+        version: { type: integer }
+        timelineEventId: { type: string, format: uuid }
+        layout:
+          type: array
+          items:
+            type: object
+            properties:
+              widgetId: { type: string, format: uuid }
+              x: { type: integer }
+              y: { type: integer }
+              w: { type: integer }
+              h: { type: integer }
+        widgets:
+          type: array
+          items:
+            type: object
+            properties:
+              id: { type: string, format: uuid }
+              type: { type: string }
+              title: { type: string }
+              moduleId: { type: string }
+              dataContractRef: { type: string }

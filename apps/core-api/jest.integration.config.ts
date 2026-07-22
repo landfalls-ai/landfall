@@ -22,6 +22,7 @@ const config: Config = {
     '^@situ/auth$': '<rootDir>/../../libs/auth/src/index.ts',
     '^@situ/config$': '<rootDir>/../../libs/config/src/index.ts',
     '^@situ/contracts$': '<rootDir>/../../libs/contracts/src/index.ts',
+    '^@situ/dashboard-engine$': '<rootDir>/../../libs/dashboard-engine/src/index.ts',
     '^@situ/entitlements$': '<rootDir>/../../libs/entitlements/src/index.ts',
     '^@situ/events$': '<rootDir>/../../libs/events/src/index.ts',
     '^@situ/observability$': '<rootDir>/../../libs/observability/src/index.ts',
