@@ -2,7 +2,7 @@
 // persisted — a trigger is normalized, resolved to an entity + proposed
 // severity, and then seeded onto the incident timeline. See data-model.md.
 
-import type { TriggerSource } from '@situ/contracts';
+import type { TriggerSource } from '@landfall/contracts';
 
 /**
  * A Datadog webhook, a CloudWatch-alarm (SNS) payload, or a manual trigger,

@@ -1,7 +1,7 @@
 # Data Model — Feature 003: Dynamic Dashboard Engine
 
 Entities for the dynamic dashboard engine. All tenant-scoped entities are isolated via feature-001
-Postgres **RLS** (`situ_app` role). Dashboard state is **event-sourced** (constitution IV): the
+Postgres **RLS** (`landfall_app` role). Dashboard state is **event-sourced** (constitution IV): the
 timeline is the source of truth, the artifact is a projection. Field types are logical, not final
 Prisma/SQL.
 
@@ -103,7 +103,7 @@ The declared authority a module is signed for. The wall denies anything outside 
 
 **Reconciliation with feature 002 (D5)**: `scope` constrains which `(source, operation, resource)`
 plugin invocations the module may request — generalizing the reference's fixed CloudWatch catalog
-to Situ's raw-data plugins. Trusted tiers own the descriptor→invocation mapping.
+to Landfall's raw-data plugins. Trusted tiers own the descriptor→invocation mapping.
 
 ## ExecutionRequest → ExecutionResult
 
@@ -161,7 +161,7 @@ generate(intent: WidgetIntent, priorError?: StructuredError): Promise<GeneratedC
 
 ## DataProxy (port — → feature 002)
 
-The engine's only data capability. Thin port over `@situ/signals`:
+The engine's only data capability. Thin port over `@landfall/signals`:
 
 ```
 invoke(session, moduleScope, descriptor): Promise<RawResult>   // read-only; enforces tenant + scope; returns RAW
@@ -171,13 +171,13 @@ invoke(session, moduleScope, descriptor): Promise<RawResult>   // read-only; enf
 
 - **Incident**, **TimelineEvent**, realtime channel, **audit** entry, tenancy/session — feature 001.
 - **RawResult**, **PluginInvocation / OperationDescriptor**, the read-only **plugin registry +
-  credential proxy** — feature 002 (`@situ/signals`). The engine adds **no** new data sources.
+  credential proxy** — feature 002 (`@landfall/signals`). The engine adds **no** new data sources.
 
 ## Entity relationships (summary)
 
 ```
 Incident (001) ─1:1─ DashboardArtifact ─1:N─ DashboardVersion ──ref──> TimelineEvent (001)
                                        └─1:N─ Widget ──ref──> WidgetType (library)
-                                                    └─ moduleId ──> ModuleManifest (signed) ── scope ──> (source,operation,resource) over @situ/signals (002)
+                                                    └─ moduleId ──> ModuleManifest (signed) ── scope ──> (source,operation,resource) over @landfall/signals (002)
 Widget ──produces──> ExecutionResult  (via SelfDebugSession over the CodeGenerator port; run in sandbox-worker)
 ```

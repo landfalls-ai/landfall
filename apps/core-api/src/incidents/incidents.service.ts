@@ -10,15 +10,15 @@ import {
   withTenant,
   type DbClient,
   type TimelineEvent as TimelineRow,
-} from '@situ/persistence';
-import { OpenFgaService } from '@situ/auth';
-import { OutboxService, type DomainEvent } from '@situ/events';
+} from '@landfall/persistence';
+import { OpenFgaService } from '@landfall/auth';
+import { OutboxService, type DomainEvent } from '@landfall/events';
 import type {
   ActorType,
   AppendEvent,
   IncidentState as IncidentStateDto,
   TimelineEvent as TimelineEventDto,
-} from '@situ/contracts';
+} from '@landfall/contracts';
 import { randomUUID } from 'node:crypto';
 import { projectState, type ProjectableEvent } from './incident-events';
 import { RealtimePublisher } from '../realtime/realtime.publisher';

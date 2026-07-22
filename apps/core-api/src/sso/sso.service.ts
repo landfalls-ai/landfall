@@ -1,7 +1,7 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
-import { Prisma, PrismaService, withTenant } from '@situ/persistence';
-import { AuditService } from '@situ/observability';
-import type { SetSsoConfig, SsoConfigView } from '@situ/contracts';
+import { Prisma, PrismaService, withTenant } from '@landfall/persistence';
+import { AuditService } from '@landfall/observability';
+import type { SetSsoConfig, SsoConfigView } from '@landfall/contracts';
 import { KeycloakAdminService } from './keycloak-admin.service';
 
 /** Shape persisted in `Organization.ssoConfig` (includes the secret). */

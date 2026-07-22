@@ -2,9 +2,9 @@
 
 **Feature**: `001-base-infrastructure` · **Date**: 2026-07-21
 
-This document records the technology decisions for the foundation. It is also the **FR-043 evidence**: for every capability outside Situ's differentiated core, it names what was adopted, why, and the alternatives evaluated. CNCF projects are preferred for infra-shaped capabilities per `PRODUCT_PLAN.md` §14.4.
+This document records the technology decisions for the foundation. It is also the **FR-043 evidence**: for every capability outside Landfall's differentiated core, it names what was adopted, why, and the alternatives evaluated. CNCF projects are preferred for infra-shaped capabilities per `PRODUCT_PLAN.md` §14.4.
 
-Legend: **Core-build** = we build it (Situ's differentiator). **Adopt** = proven OSS/CNCF/third-party, integrated not rebuilt.
+Legend: **Core-build** = we build it (Landfall's differentiator). **Adopt** = proven OSS/CNCF/third-party, integrated not rebuilt.
 
 ---
 
@@ -16,8 +16,8 @@ Legend: **Core-build** = we build it (Situ's differentiator). **Adopt** = proven
 
 ## 2. Identity, SSO & magic link — *Adopt (Keycloak)*
 
-- **Decision**: **Keycloak 26+** as the identity platform — user store, passwordless **magic-link** email authentication (authenticator/authentication flow), and **enterprise OIDC brokering** (per-organization identity providers). Situ services act as OIDC **relying parties** to Keycloak via Passport + `openid-client`.
-- **Multi-tenancy model**: **single realm** with Keycloak **Organizations** (GA in Keycloak 26) representing customer orgs, enabling **per-organization IdP brokering** (each org federates its own Okta/Entra/etc.). This scales to many self-service tenants, unlike realm-per-tenant (heavy, poor for self-service). Situ keeps its own `Tenant`/`Organization` records as the authoritative tenancy boundary and links users by Keycloak subject (`sub`).
+- **Decision**: **Keycloak 26+** as the identity platform — user store, passwordless **magic-link** email authentication (authenticator/authentication flow), and **enterprise OIDC brokering** (per-organization identity providers). Landfall services act as OIDC **relying parties** to Keycloak via Passport + `openid-client`.
+- **Multi-tenancy model**: **single realm** with Keycloak **Organizations** (GA in Keycloak 26) representing customer orgs, enabling **per-organization IdP brokering** (each org federates its own Okta/Entra/etc.). This scales to many self-service tenants, unlike realm-per-tenant (heavy, poor for self-service). Landfall keeps its own `Tenant`/`Organization` records as the authoritative tenancy boundary and links users by Keycloak subject (`sub`).
 - **Rationale**: §14.4 names Keycloak/Ory for identity; identity is explicitly buy-not-build. Keycloak is CNCF (incubating), the most proven OSS IdP, supports magic-link and per-org SSO brokering natively in v26, and offloads all credential handling.
 - **Alternatives considered**: **Zitadel** (excellent native multi-org + passwordless; not CNCF; smaller ecosystem) — strong runner-up; **Ory** (Kratos+Hydra+Oathkeeper: very scalable/composable but more assembly, and org modeling is DIY); **Auth0/Okta** (SaaS, recurring cost, less control, still viable if self-hosting is undesirable); **build in-app** (rejected — federation + passwordless + session security is exactly what §14.4 says not to build).
 - **Open risk**: **SCIM inbound is not native to Keycloak** — see §4.
@@ -32,14 +32,14 @@ Legend: **Core-build** = we build it (Situ's differentiator). **Adopt** = proven
 
 ## 4. SCIM provisioning (inbound) — *Adopt-with-thin-adapter*
 
-- **Decision**: Expose **SCIM 2.0** `/Users` and `/Groups` endpoints so a customer IdP can provision into Situ. Prefer a **maintained Keycloak SCIM extension**; if it does not meet needs, implement a thin **SCIM adapter service/module** using an existing SCIM server library that writes through to Keycloak (users) and Situ (memberships/roles). Group→role mapping is configurable per org.
+- **Decision**: Expose **SCIM 2.0** `/Users` and `/Groups` endpoints so a customer IdP can provision into Landfall. Prefer a **maintained Keycloak SCIM extension**; if it does not meet needs, implement a thin **SCIM adapter service/module** using an existing SCIM server library that writes through to Keycloak (users) and Landfall (memberships/roles). Group→role mapping is configurable per org.
 - **Rationale**: SCIM is a standard, not a differentiator (FR-043 → adopt). Keycloak has no first-class inbound SCIM server, so a maintained extension or a thin library-backed adapter is the least-build option. Provisioning maps to the same `Membership`/`Role` model used by invites.
 - **Alternatives considered**: fully hand-rolled SCIM (rejected — protocol surface is large; use a library); a commercial SCIM gateway (overkill for now). **Flagged risk**: confirm the chosen extension/library's maintenance status during US6; keep the adapter thin so it can be swapped.
 
 ## 5. Billing & payments — *Adopt (Stripe)*
 
-- **Decision**: **Stripe** (Billing + Checkout + Customer Portal) for subscriptions, payment methods, invoicing, trials, and dunning. Situ stores **no raw card data** (SC-007); Stripe hosts payment collection. A Situ **`billing` service** holds Stripe customer/subscription references and reacts to Stripe **webhooks** to keep entitlements in sync.
-- **Plan/entitlement model (Situ-owned)**: a small **entitlements** library maps the active plan → **seat limit + feature flags** (Q4 clarification). The **free starter tier + time-limited trial** (Q3) is modeled as: org starts on `starter` (free, in Stripe as a $0 product) with a Stripe **trial** on a higher tier; on trial end (Stripe webhook) it **reverts to `starter`** unless a paid subscription exists (FR-019). Trial expiry and dunning timers are handled by **Stripe** (no custom durable-workflow engine needed yet — see §9).
+- **Decision**: **Stripe** (Billing + Checkout + Customer Portal) for subscriptions, payment methods, invoicing, trials, and dunning. Landfall stores **no raw card data** (SC-007); Stripe hosts payment collection. A Landfall **`billing` service** holds Stripe customer/subscription references and reacts to Stripe **webhooks** to keep entitlements in sync.
+- **Plan/entitlement model (Landfall-owned)**: a small **entitlements** library maps the active plan → **seat limit + feature flags** (Q4 clarification). The **free starter tier + time-limited trial** (Q3) is modeled as: org starts on `starter` (free, in Stripe as a $0 product) with a Stripe **trial** on a higher tier; on trial end (Stripe webhook) it **reverts to `starter`** unless a paid subscription exists (FR-019). Trial expiry and dunning timers are handled by **Stripe** (no custom durable-workflow engine needed yet — see §9).
 - **Rationale**: §14.4 permits a proven third-party provider for billing; Stripe is the standard, minimizes PCI scope, and natively supports trials/dunning/portal — avoiding a large build.
 - **Alternatives considered**: **Lago** (open-source billing, self-hosted; strong if avoiding Stripe lock-in, but adds ops + still needs a payment processor) — documented as the OSS fallback; **Kill Bill** (mature OSS but heavy); **build** (rejected — payments/PCI is explicitly not core).
 
@@ -83,7 +83,7 @@ Legend: **Core-build** = we build it (Situ's differentiator). **Adopt** = proven
 ## 12. Self-observability — *Adopt (OpenTelemetry + Prometheus/Grafana/Tempo)*
 
 - **Decision**: **OpenTelemetry** SDK in every NestJS service (traces + metrics), exported via the **OTel Collector** to **Prometheus** (metrics) + **Grafana** (dashboards) + **Tempo/Jaeger** (traces). Structured JSON logging with trace-correlation. Health via `@nestjs/terminus` (FR-038, FR-004).
-- **Rationale**: §14.4 (OpenTelemetry, Prometheus — all CNCF). This is Situ observing **its own** stack, distinct from customer telemetry future features ingest.
+- **Rationale**: §14.4 (OpenTelemetry, Prometheus — all CNCF). This is Landfall observing **its own** stack, distinct from customer telemetry future features ingest.
 - **Alternatives considered**: vendor APM (Datadog/New Relic) — recurring cost and against the "observe our own stack with OSS" intent; ad-hoc logging only (insufficient for FR-038).
 
 ## 13. Cache / ephemeral state — *Adopt (Redis / Valkey)*

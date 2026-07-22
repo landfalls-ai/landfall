@@ -291,7 +291,7 @@ ALTER TABLE "outbox_events" ADD CONSTRAINT "outbox_events_tenant_id_fkey" FOREIG
 -- Row-Level Security (RLS) — tenant isolation (T013 / T014, FR-021, FR-026, SC-005)
 -- ---------------------------------------------------------------------------
 -- Every tenant-scoped table is isolated on `tenant_id` against the per-request
--- GUC `app.tenant_id`, which @situ/persistence sets via `SET LOCAL app.tenant_id`
+-- GUC `app.tenant_id`, which @landfall/persistence sets via `SET LOCAL app.tenant_id`
 -- inside each transaction (see withTenant()). `current_setting(..., true)` is
 -- missing-safe: when the GUC is unset it returns NULL, so the predicate yields
 -- NULL (not TRUE) and NO rows are visible — i.e. default-deny.
@@ -382,10 +382,10 @@ CREATE POLICY "tenant_isolation" ON "audit_log_entries"
 --   2. A BEFORE UPDATE OR DELETE trigger that RAISEs, so even a privileged
 --      role (or a future GRANT mistake) cannot silently mutate history.
 -- The trigger is the authoritative guard; the REVOKEs are defense-in-depth and
--- assume an `situ_app` role exists (adjust to your provisioned role names).
+-- assume an `landfall_app` role exists (adjust to your provisioned role names).
 -- ===========================================================================
 
-CREATE OR REPLACE FUNCTION "situ_prevent_mutation"()
+CREATE OR REPLACE FUNCTION "landfall_prevent_mutation"()
   RETURNS trigger
   LANGUAGE plpgsql
 AS $$
@@ -397,19 +397,19 @@ $$;
 
 CREATE TRIGGER "timeline_events_append_only"
   BEFORE UPDATE OR DELETE ON "timeline_events"
-  FOR EACH ROW EXECUTE FUNCTION "situ_prevent_mutation"();
+  FOR EACH ROW EXECUTE FUNCTION "landfall_prevent_mutation"();
 
 CREATE TRIGGER "audit_log_entries_append_only"
   BEFORE UPDATE OR DELETE ON "audit_log_entries"
-  FOR EACH ROW EXECUTE FUNCTION "situ_prevent_mutation"();
+  FOR EACH ROW EXECUTE FUNCTION "landfall_prevent_mutation"();
 
 -- Defense-in-depth grant hardening. Wrapped in a DO block so the migration
--- still applies cleanly if the `situ_app` role has not been provisioned yet.
+-- still applies cleanly if the `landfall_app` role has not been provisioned yet.
 DO $$
 BEGIN
-  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'situ_app') THEN
-    REVOKE UPDATE, DELETE ON "timeline_events"   FROM "situ_app";
-    REVOKE UPDATE, DELETE ON "audit_log_entries" FROM "situ_app";
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'landfall_app') THEN
+    REVOKE UPDATE, DELETE ON "timeline_events"   FROM "landfall_app";
+    REVOKE UPDATE, DELETE ON "audit_log_entries" FROM "landfall_app";
   END IF;
 END;
 $$;

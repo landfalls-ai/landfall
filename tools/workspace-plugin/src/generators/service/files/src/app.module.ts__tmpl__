@@ -1,9 +1,9 @@
 // <%= name %> application root module.
 // Wires the shared foundations every service inherits (config + health/observability + auth).
 import { Module } from '@nestjs/common';
-import { AppConfigModule } from '@situ/config';
-import { AuthModule } from '@situ/auth';
-import { AuditModule, HealthModule } from '@situ/observability';
+import { AppConfigModule } from '@landfall/config';
+import { AuthModule } from '@landfall/auth';
+import { AuditModule, HealthModule } from '@landfall/observability';
 import { AppController } from './app.controller';
 
 @Module({

@@ -5,7 +5,7 @@ import {
   Logger,
   UnauthorizedException,
 } from '@nestjs/common';
-import { AppConfigService } from '@situ/config';
+import { AppConfigService } from '@landfall/config';
 import { createRemoteJWKSet, jwtVerify, type JWTPayload } from 'jose';
 import { TenantContext } from './tenant-context';
 import type { AuthenticatedRequest, AuthenticatedUser } from './types';
@@ -33,7 +33,7 @@ interface KeycloakResourceAccess {
  * Guard that authenticates the request by verifying its `Authorization: Bearer`
  * token against Keycloak's JWKS using **jose** (T017, FR-021).
  *
- * Situ acts as an OIDC relying party: tokens are Keycloak-issued JWTs verified
+ * Landfall acts as an OIDC relying party: tokens are Keycloak-issued JWTs verified
  * against `${keycloak.url}/realms/${realm}/protocol/openid-connect/certs`. On
  * success the guard populates `request.user` and the request-scoped
  * {@link TenantContext} (userId + roles). It is default-deny: any missing or

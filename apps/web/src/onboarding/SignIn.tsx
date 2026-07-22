@@ -43,7 +43,7 @@ export function SignIn(): React.ReactElement {
 
   return (
     <div className="card">
-      <h1>Sign in to Situ</h1>
+      <h1>Sign in to Landfall</h1>
       <p className="muted">Enter your email and we&apos;ll send you a magic link.</p>
       <form onSubmit={onSubmit}>
         <label htmlFor="email">Email</label>

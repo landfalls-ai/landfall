@@ -1,6 +1,6 @@
-// Situ load / scale harness (T090, SC-011/SC-014) — k6.
+// Landfall load / scale harness (T090, SC-011/SC-014) — k6.
 //
-// Exercises a representative Situ flow against a target deployment:
+// Exercises a representative Landfall flow against a target deployment:
 //   1. GET  /health/ready            — liveness/readiness of the replica set
 //   2. POST /onboarding/magic-link   — onboarding write path (magic-link request)
 //   3. GET  /o/{slug}/organization   — an authenticated tenant read
@@ -24,8 +24,8 @@ const ORG_SLUG = __ENV.ORG_SLUG || 'load-test-org';
 // inject a valid token here for the read leg. Leave empty to skip the read.
 const SESSION_TOKEN = __ENV.SESSION_TOKEN || '';
 
-const errorRate = new Rate('situ_errors');
-const readLatency = new Trend('situ_read_latency', true);
+const errorRate = new Rate('landfall_errors');
+const readLatency = new Trend('landfall_read_latency', true);
 
 export const options = {
   scenarios: {
@@ -45,8 +45,8 @@ export const options = {
   thresholds: {
     // SC-011/SC-014: p95 request latency budget and a low error ceiling.
     http_req_duration: ['p(95)<500'],
-    situ_read_latency: ['p(95)<500'],
-    situ_errors: ['rate<0.01'],
+    landfall_read_latency: ['p(95)<500'],
+    landfall_errors: ['rate<0.01'],
     checks: ['rate>0.99'],
   },
 };

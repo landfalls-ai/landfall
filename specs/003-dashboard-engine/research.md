@@ -77,7 +77,7 @@ could still request forbidden capabilities; rejected. Both gates required.
 §14 / feature-001), not in on-disk files. Use ed25519 (as the reference) or a Vault transit key;
 the pipeline signs via Vault, the worker/registry verify with the public key.
 
-**Rationale**: The reference explicitly flags "use a KMS/HSM" for production. Situ already runs
+**Rationale**: The reference explicitly flags "use a KMS/HSM" for production. Landfall already runs
 Vault; least-privilege key access + auditable signing operations satisfy Principle II. Buy-over-
 build: no custom key store.
 
@@ -87,21 +87,21 @@ for a tenant-facing security boundary; rejected for production.
 ## D5. The credential wall = feature-002 credential-proxied plugins (raw data)
 
 **Decision**: The sandbox's **only** data path is a host-mediated call routed through **feature
-002's read-only credential-proxied plugins** (`@situ/signals`). The host reads the module's scoped
+002's read-only credential-proxied plugins** (`@landfall/signals`). The host reads the module's scoped
 descriptor, and the proxy: (a) derives the **tenant from the verified session, never from
 code-supplied input**; (b) checks the requested `(source, operation, resource)` against the
 module's **signed manifest scope**; (c) invokes the read-only provider plugin and returns **raw**
 provider data (feature-002's raw-envelope model — no normalization). The host writes the raw
 payload into module memory; the module's `transform` shapes it to the widget data contract.
 
-**Rationale**: This is the reference's BFF credential wall, mapped onto Situ's existing proxy. It
+**Rationale**: This is the reference's BFF credential wall, mapped onto Landfall's existing proxy. It
 keeps generated code credential-free (FR-004/SC-003), enforces scope **server-side** (the reference's
 central lesson: isolation is enforced at the wall, not the client), and honors the RAW-data
 correction (feature 002): the module consumes raw provider payloads and is resilient to provider
 schema changes. Forged tenant/source/resource → default-deny (FR-005, SC-008).
 
 **Reconciliation with the reference's integer catalog**: the reference uses a fixed integer
-CloudWatch catalog. Situ generalizes this to a **scoped plugin-invocation descriptor**: the
+CloudWatch catalog. Landfall generalizes this to a **scoped plugin-invocation descriptor**: the
 manifest scope constrains which `(source, operation, resource)` tuples a module may request; the
 trusted tiers own the descriptor→invocation mapping (the reference's "trusted tiers own the
 vocabulary" pattern), the untrusted module only fills in scoped ids. Capability minimization is
@@ -166,7 +166,7 @@ until it's working."
 **Decision**: Persist the dashboard as an **event-sourced, per-incident, tenant-scoped versioned
 artifact** in Postgres (feature-001 event store + RLS). Every change (widget added, code revised,
 layout reshaped) appends a **dashboard-version event to the incident timeline** (feature-001,
-`@situ/cqrs`). A version stores the **signed module references + layout** (not frozen data); live
+`@landfall/cqrs`). A version stores the **signed module references + layout** (not frozen data); live
 data resolves at view time (D5). Each widget links to its signed module + the plugin calls that
 produced its data (**provenance**, no unsourced widgets).
 

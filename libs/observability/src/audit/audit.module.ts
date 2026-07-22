@@ -1,6 +1,6 @@
 import { Module } from '@nestjs/common';
 import { APP_INTERCEPTOR } from '@nestjs/core';
-import { PersistenceModule } from '@situ/persistence';
+import { PersistenceModule } from '@landfall/persistence';
 import { AuditInterceptor } from './audit.interceptor';
 import { AuditService } from './audit.service';
 

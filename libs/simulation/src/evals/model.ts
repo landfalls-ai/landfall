@@ -10,10 +10,10 @@
 // over the read-only signal layer. In the CI eval spec this is backed by the
 // product's `SignalsService.invoke(...)`, so a regression in trigger
 // normalization, an adapter, or the signal model surfaces as a failing
-// expectation. `@situ/simulation` deliberately does NOT depend on the app; the
+// expectation. `@landfall/simulation` deliberately does NOT depend on the app; the
 // spec adapts `SignalsService` to this interface.
 
-import type { RawResult } from '@situ/signals';
+import type { RawResult } from '@landfall/signals';
 import type { PhaseWindow, ScenarioPhaseName, TriggerFireResult } from '../model';
 import type { CloudFront5xxRefs } from '../scenarios';
 

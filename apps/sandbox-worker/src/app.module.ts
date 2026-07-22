@@ -2,8 +2,8 @@
 // Inherits the shared foundations (config + health/observability) and mounts the
 // sandbox execution module.
 import { Module } from '@nestjs/common';
-import { AppConfigModule } from '@situ/config';
-import { HealthModule } from '@situ/observability';
+import { AppConfigModule } from '@landfall/config';
+import { HealthModule } from '@landfall/observability';
 import { SandboxModule } from './sandbox/sandbox.module';
 
 @Module({

@@ -1,4 +1,4 @@
-# Situ OpenFGA authorization model.
+# Landfall OpenFGA authorization model.
 # Backs the fine-grained authorization implemented in tasks T022 / T049.
 # DSL reference: OpenFGA modeling language, schema version 1.1.
 

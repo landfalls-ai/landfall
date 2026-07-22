@@ -1,14 +1,14 @@
 {
-  "name": "@situ/sandbox-worker",
+  "name": "@landfall/sandbox-worker",
   "version": "0.1.0",
   "private": true,
   "dependencies": {
     "@nestjs/common": "^11.0.0",
     "@nestjs/core": "^11.0.0",
     "@nestjs/platform-express": "^11.0.0",
-    "@situ/config": "workspace:*",
-    "@situ/dashboard-engine": "workspace:*",
-    "@situ/observability": "workspace:*",
-    "@situ/signals": "workspace:*"
+    "@landfall/config": "workspace:*",
+    "@landfall/dashboard-engine": "workspace:*",
+    "@landfall/observability": "workspace:*",
+    "@landfall/signals": "workspace:*"
   }
 }

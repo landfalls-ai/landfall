@@ -9,8 +9,8 @@
 
 import request from 'supertest';
 import type { Server } from 'node:http';
-import { withTenant } from '@situ/persistence';
-import { verifyAuditChain } from '@situ/observability';
+import { withTenant } from '@landfall/persistence';
+import { verifyAuditChain } from '@landfall/observability';
 import { startStack, type IntegrationStack } from './bootstrap';
 import { onboardUser } from './flows';
 import { readTokenFromEmail } from './mailhog';

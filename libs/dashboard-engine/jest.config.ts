@@ -1,4 +1,4 @@
-// Jest config for @situ/dashboard-engine unit + adversarial specs.
+// Jest config for @landfall/dashboard-engine unit + adversarial specs.
 //
 // These specs drive REAL agent-authored WebAssembly through the REAL build
 // pipeline and runtime host (mirrors the reference engine's test/e2e.test.mjs):
@@ -17,8 +17,8 @@ const config: Config = {
     '^.+\\.ts$': ['ts-jest', { tsconfig: '<rootDir>/tsconfig.spec.json' }],
   },
   moduleNameMapper: {
-    '^@situ/config$': '<rootDir>/../../libs/config/src/index.ts',
-    '^@situ/signals$': '<rootDir>/../../libs/signals/src/index.ts',
+    '^@landfall/config$': '<rootDir>/../../libs/config/src/index.ts',
+    '^@landfall/signals$': '<rootDir>/../../libs/signals/src/index.ts',
   },
   // WASM compilation (wabt) + per-execution worker spawns dominate; keep headroom.
   testTimeout: 30_000,

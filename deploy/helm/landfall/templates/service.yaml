@@ -8,11 +8,11 @@ metadata:
   name: {{ $.Release.Name }}-{{ $name }}
   namespace: {{ $.Values.namespace }}
   labels:
-    {{- include "situ.labels" (dict "Chart" $.Chart "Release" $.Release "svc" $name) | nindent 4 }}
+    {{- include "landfall.labels" (dict "Chart" $.Chart "Release" $.Release "svc" $name) | nindent 4 }}
 spec:
   type: {{ $svc.service.type }}
   selector:
-    {{- include "situ.selectorLabels" (dict "Release" $.Release "svc" $name) | nindent 4 }}
+    {{- include "landfall.selectorLabels" (dict "Release" $.Release "svc" $name) | nindent 4 }}
   ports:
     - name: http
       port: {{ $svc.port }}

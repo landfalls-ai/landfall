@@ -1,4 +1,4 @@
-// sandbox.service.ts — wires @situ/dashboard-engine into a NestJS provider.
+// sandbox.service.ts — wires @landfall/dashboard-engine into a NestJS provider.
 //
 // Holds the signed module registry + the runtime PanelHost, with the credential
 // wall backed by feature-002's PluginRegistry (via SignalsDataProxy) and audit
@@ -6,7 +6,7 @@
 // `render` runs it in the sandbox under hard limits. The Diagnosis Agent (later)
 // and core-api's dashboards module (US5) drive these.
 import { Injectable, Logger } from '@nestjs/common';
-import { PluginRegistry } from '@situ/signals';
+import { PluginRegistry } from '@landfall/signals';
 import {
   buildModule,
   EphemeralKeyProvider,
@@ -31,7 +31,7 @@ import {
   type Scope,
   type SelfDebugSession,
   type WidgetIntent,
-} from '@situ/dashboard-engine';
+} from '@landfall/dashboard-engine';
 
 class LoggerAudit implements AuditSink {
   private readonly logger = new Logger('sandbox.audit');

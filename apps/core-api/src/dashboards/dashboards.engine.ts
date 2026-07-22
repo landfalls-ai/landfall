@@ -1,4 +1,4 @@
-// dashboards.engine.ts — wraps @situ/dashboard-engine for core-api (feature 003).
+// dashboards.engine.ts — wraps @landfall/dashboard-engine for core-api (feature 003).
 //
 // Builds + signs + publishes agent-generated widget modules and executes them
 // for live data, with the credential wall backed by feature-002's PluginRegistry
@@ -6,7 +6,7 @@
 // execution to the isolated sandbox-worker (microVM, T026) behind the same
 // IsolationRunner seam. Registry is in-memory (per process); production persists.
 import { Injectable } from '@nestjs/common';
-import { PluginRegistry } from '@situ/signals';
+import { PluginRegistry } from '@landfall/signals';
 import {
   buildModule,
   EphemeralKeyProvider,
@@ -24,7 +24,7 @@ import {
   type Provenance,
   type Scope,
   type WidgetType,
-} from '@situ/dashboard-engine';
+} from '@landfall/dashboard-engine';
 
 export interface BuiltWidget {
   ok: boolean;

@@ -22,7 +22,7 @@ interface RawResult<T = unknown> {
 }
 ```
 
-## Plugin interface (`@situ/signals`)
+## Plugin interface (`@landfall/signals`)
 
 ```ts
 interface SourcePlugin {
@@ -59,4 +59,4 @@ POST /o/{slug}/incidents/{id}/plugins/{source}/invoke   # body: { operation, par
 - Returns the `RawResult` envelope as-is. The incident's context (entity hints) is available to help the caller choose params, but the platform does not reshape the provider payload.
 
 ## Note on the simulator
-The `@situ/simulation` harness seeds the mock (LocalStack / mock Datadog); the plugins read it back **raw**. The read-only guarantee governs the plugins (product path); the simulator writing to the mock is dev/CI-only.
+The `@landfall/simulation` harness seeds the mock (LocalStack / mock Datadog); the plugins read it back **raw**. The read-only guarantee governs the plugins (product path); the simulator writing to the mock is dev/CI-only.

@@ -4,7 +4,7 @@ import {
   Injectable,
   Logger,
 } from '@nestjs/common';
-import { PrismaService } from '@situ/persistence';
+import { PrismaService } from '@landfall/persistence';
 import { createHash } from 'node:crypto';
 import { scimError } from './scim.types';
 

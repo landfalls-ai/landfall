@@ -1,4 +1,4 @@
-# Quickstart — Situ Base Platform
+# Quickstart — Landfall Base Platform
 
 **Feature**: `001-base-infrastructure` · **Audience**: platform engineers
 
@@ -71,7 +71,7 @@ Open the same incident in two browser tabs to see realtime propagation (US8).
 ## 4. Add a new service (validates FR-002 / SC-002, target < 30 min)
 
 ```bash
-pnpm nx g @situ/workspace-plugin:service my-service   # scaffolds a NestJS app under apps/my-service
+pnpm nx g @landfall/workspace-plugin:service my-service   # scaffolds a NestJS app under apps/my-service
 pnpm nx serve my-service
 ```
 

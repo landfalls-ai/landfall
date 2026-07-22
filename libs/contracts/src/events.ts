@@ -29,16 +29,16 @@ export const DomainEventSchema = z.object({
 export type DomainEvent = z.infer<typeof DomainEventSchema>;
 
 /** Subject prefix for all tenant-scoped domain events. */
-export const EVENT_SUBJECT_PREFIX = 'situ.events';
+export const EVENT_SUBJECT_PREFIX = 'landfall.events';
 /** Platform-wide audit stream subject. */
-export const AUDIT_SUBJECT = 'situ.audit';
+export const AUDIT_SUBJECT = 'landfall.audit';
 
 /**
  * Map a stream key + tenant to its NATS JetStream subject, per the subject
  * convention in events.md:
- *   situ.events.{tenantId}.incident.{incidentId}
- *   situ.events.{tenantId}.org
- *   situ.events.{tenantId}.billing
+ *   landfall.events.{tenantId}.incident.{incidentId}
+ *   landfall.events.{tenantId}.org
+ *   landfall.events.{tenantId}.billing
  *
  * Stream keys are either the scoped form "incident:{incidentId}" or a bare
  * channel name ("org", "billing", or "incident.{incidentId}").

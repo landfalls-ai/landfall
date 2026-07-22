@@ -13,7 +13,7 @@ import { getTracer } from './telemetry';
  * Serialises `traceparent` (+ `tracestate` and `baggage` when present) into the
  * supplied headers using the globally-registered W3C propagator. Callers making
  * an inter-service HTTP request should merge the result onto their request
- * headers so the downstream Situ service continues the SAME trace.
+ * headers so the downstream Landfall service continues the SAME trace.
  *
  * This is the explicit, belt-and-suspenders counterpart to the automatic HTTP
  * instrumentation — use it for clients the auto-instrumentation cannot see, or
@@ -45,7 +45,7 @@ export function extractTraceContext(
  *
  * Starts a CLIENT span, injects `traceparent`/`tracestate`/`baggage` into the
  * request headers (so the callee links into this trace), records HTTP status
- * and errors on the span, and always ends the span. This is the helper Situ
+ * and errors on the span, and always ends the span. This is the helper Landfall
  * services should use for outbound HTTP so context propagation is guaranteed
  * even where auto-instrumentation is unavailable.
  */

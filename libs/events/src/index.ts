@@ -1,4 +1,4 @@
-// @situ/events — internal event backbone: domain-event envelope, NATS JetStream
+// @landfall/events — internal event backbone: domain-event envelope, NATS JetStream
 // bus, transactional outbox, and CQRS wiring for projection handlers.
 // Implements Phase 2 Foundational task T019 (see specs/001-base-infrastructure).
 

@@ -1,9 +1,9 @@
-# Grafana datasource provisioning — Situ observability stack (US9 / T083).
+# Grafana datasource provisioning — Landfall observability stack (US9 / T083).
 apiVersion: 1
 
 datasources:
   - name: Prometheus
-    uid: situ-prometheus
+    uid: landfall-prometheus
     type: prometheus
     access: proxy
     url: http://prometheus:9090
@@ -12,7 +12,7 @@ datasources:
       httpMethod: POST
 
   - name: Tempo
-    uid: situ-tempo
+    uid: landfall-tempo
     type: tempo
     access: proxy
     url: http://tempo:3200
@@ -20,8 +20,8 @@ datasources:
       # Link Tempo traces to Prometheus metrics so a span can jump to its
       # request-rate/latency panels and back.
       tracesToMetrics:
-        datasourceUid: situ-prometheus
+        datasourceUid: landfall-prometheus
       serviceMap:
-        datasourceUid: situ-prometheus
+        datasourceUid: landfall-prometheus
       nodeGraph:
         enabled: true

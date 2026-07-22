@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import type { Prisma } from '@situ/persistence';
+import type { Prisma } from '@landfall/persistence';
 
 /**
  * The subset of an audit entry that is bound into its tamper-evidence hash.

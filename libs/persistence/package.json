@@ -1,5 +1,5 @@
 {
-  "name": "@situ/persistence",
+  "name": "@landfall/persistence",
   "version": "0.1.0",
   "private": true,
   "main": "src/index.ts",

@@ -1,9 +1,9 @@
 {{/*
-Common helpers for the Situ umbrella chart.
+Common helpers for the Landfall umbrella chart.
 */}}
 
 {{/* Chart name/version label value. */}}
-{{- define "situ.chart" -}}
+{{- define "landfall.chart" -}}
 {{- printf "%s-%s" .Chart.Name .Chart.Version | replace "+" "_" | trunc 63 | trimSuffix "-" -}}
 {{- end -}}
 
@@ -11,16 +11,16 @@ Common helpers for the Situ umbrella chart.
 Standard labels applied to every object. `svc` (the service name) is passed in
 by callers that render per-service objects.
 */}}
-{{- define "situ.labels" -}}
+{{- define "landfall.labels" -}}
 app.kubernetes.io/name: {{ .svc | default .Chart.Name }}
 app.kubernetes.io/instance: {{ .Release.Name }}
-app.kubernetes.io/part-of: situ
+app.kubernetes.io/part-of: landfall
 app.kubernetes.io/managed-by: {{ .Release.Service }}
-helm.sh/chart: {{ include "situ.chart" . }}
+helm.sh/chart: {{ include "landfall.chart" . }}
 {{- end -}}
 
 {{/* Selector labels (stable across upgrades — no version/chart labels). */}}
-{{- define "situ.selectorLabels" -}}
+{{- define "landfall.selectorLabels" -}}
 app.kubernetes.io/name: {{ .svc }}
 app.kubernetes.io/instance: {{ .Release.Name }}
 {{- end -}}

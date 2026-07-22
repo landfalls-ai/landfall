@@ -9,7 +9,7 @@ metadata:
   name: {{ .Release.Name }}-config
   namespace: {{ .Values.namespace }}
   labels:
-    {{- include "situ.labels" (dict "Chart" .Chart "Release" .Release "svc" "config") | nindent 4 }}
+    {{- include "landfall.labels" (dict "Chart" .Chart "Release" .Release "svc" "config") | nindent 4 }}
 data:
   {{- range $k, $v := .Values.config }}
   {{ $k }}: {{ $v | quote }}

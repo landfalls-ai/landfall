@@ -1,6 +1,6 @@
 import { DynamicModule, Global, Module } from '@nestjs/common';
-import { AppConfigModule } from '@situ/config';
-import { PersistenceModule } from '@situ/persistence';
+import { AppConfigModule } from '@landfall/config';
+import { PersistenceModule } from '@landfall/persistence';
 import { JwtAuthGuard } from './jwt-auth.guard';
 import { OpenFgaService } from './openfga.service';
 import { PoliciesGuard } from './policies.guard';

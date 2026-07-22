@@ -1,6 +1,6 @@
 import { Global, Module } from '@nestjs/common';
 import { CqrsModule } from '@nestjs/cqrs';
-import { PersistenceModule } from '@situ/persistence';
+import { PersistenceModule } from '@landfall/persistence';
 import { NatsEventBus } from './nats-event-bus';
 import { OutboxService } from './outbox.service';
 

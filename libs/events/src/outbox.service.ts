@@ -1,5 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { Prisma, PrismaService, type DbClient } from '@situ/persistence';
+import { Prisma, PrismaService, type DbClient } from '@landfall/persistence';
 import { subjectForEvent, type DomainEvent } from './domain-event';
 import { NatsEventBus } from './nats-event-bus';
 

@@ -1,4 +1,4 @@
-// @situ/testing — shared test fixtures and factories for the Situ platform.
+// @landfall/testing — shared test fixtures and factories for the Landfall platform.
 // Implemented in Foundational task T025 (see specs/001-base-infrastructure/tasks.md).
 //
 // - Ephemeral infrastructure via Testcontainers (Postgres / Redis / NATS).

@@ -40,7 +40,7 @@ are written first and MUST fail before their implementation.
 - [X] T008 Implement signing in `libs/dashboard-engine/src/signing/`: sha256 hashing + manifest sign/verify via a Vault-held ed25519 key with a local-file dev fallback (ports reference `keys.js`). Depends on T005.
 - [X] T009 Implement the signed module registry in `libs/dashboard-engine/src/registry/`: put/get artifact+manifest, refuse unsigned/tampered manifests (ports reference `registry.js`). Depends on T005, T008.
 - [X] T010 [P] Implement the deterministic **stub/fixture `CodeGenerator`** (produces known-good and known-bad modules for tests/evals) in `libs/dashboard-engine/src/ports/`. Depends on T007.
-- [X] T011 Wire the `DataProxy` port to `@situ/signals` (feature-002 read-only credential proxy); tenant + scope are enforced here, not in module code. Depends on T007.
+- [X] T011 Wire the `DataProxy` port to `@landfall/signals` (feature-002 read-only credential proxy); tenant + scope are enforced here, not in module code. Depends on T007.
 - [X] T012 Scaffold the `sandbox-worker` NestJS app (config, Terminus health, OTel tracing, `@nestjs/throttler`); inherit feature-001 foundations. Depends on T001.
 
 **Checkpoint**: engine primitives + isolated worker shell exist — user stories can begin.
@@ -165,8 +165,8 @@ replay v1's layout; each widget links to its code + plugin calls.
 
 ### Implementation for User Story 5
 
-- [X] T048 [US5] Prisma models + RLS migration for `DashboardArtifact` / `DashboardVersion` / `Widget` (tenant-scoped via `situ_app`) in `libs/persistence`. Depends on T005.
-- [X] T049 [US5] Event-sourced artifact via `@situ/cqrs` in `apps/core-api/src/dashboards/`: `dashboard.created`, `dashboard.version.created`, `widget.module.published`, `widget.execution.recorded` events + projection. Depends on T048.
+- [X] T048 [US5] Prisma models + RLS migration for `DashboardArtifact` / `DashboardVersion` / `Widget` (tenant-scoped via `landfall_app`) in `libs/persistence`. Depends on T005.
+- [X] T049 [US5] Event-sourced artifact via `@landfall/cqrs` in `apps/core-api/src/dashboards/`: `dashboard.created`, `dashboard.version.created`, `widget.module.published`, `widget.execution.recorded` events + projection. Depends on T048.
 - [X] T050 [US5] Dashboard REST endpoints (build/modify/get/list-versions/replay/widget-data) with authz guards, per `contracts/dashboard-api.yaml`, orchestrating the build-pipeline + self-debug loop + worker. Depends on T020, T030, T049.
 - [X] T051 [US5] Append dashboard-version + widget events to the incident timeline (feature-001) with provenance. Depends on T049.
 
@@ -176,7 +176,7 @@ replay v1's layout; each widget links to its code + plugin calls.
 
 ## Phase 8: Polish & Cross-Cutting Concerns
 
-- [X] T052 [P] CloudFront-5xx **dashboard eval** (SC-009): with the stub generator, build a dashboard end-to-end from feature-002 simulated data; assert widgets + provenance; a regression fails clearly. Uses `@situ/simulation`.
+- [X] T052 [P] CloudFront-5xx **dashboard eval** (SC-009): with the stub generator, build a dashboard end-to-end from feature-002 simulated data; assert widgets + provenance; a regression fails clearly. Uses `@landfall/simulation`.
 - [X] T053 [P] Contract sync: generated Swagger for the dashboard API; publish the widget data-contract, module ABI, and manifest schemas from `libs/contracts`.
 - [X] T054 [P] Observability: worker health/metrics/traces + execution metrics (durations, limit-kills, self-debug attempts, scope-denials).
 - [X] T055 Run `quickstart.md` validation end-to-end (all traceability rows green).

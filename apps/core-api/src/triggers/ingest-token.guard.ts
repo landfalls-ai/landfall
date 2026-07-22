@@ -5,8 +5,8 @@ import {
   Logger,
   UnauthorizedException,
 } from '@nestjs/common';
-import { PrismaService } from '@situ/persistence';
-import { AuditService } from '@situ/observability';
+import { PrismaService } from '@landfall/persistence';
+import { AuditService } from '@landfall/observability';
 import { createHash } from 'node:crypto';
 
 /** The tenant resolved from a presented ingest token, attached to the request. */

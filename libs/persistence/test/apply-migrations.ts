@@ -1,7 +1,7 @@
 // Applies the committed Prisma migration SQL files, in order, against a fresh
 // database using a superuser Prisma client. Unlike `prisma db push`, this runs
 // the RAW migration SQL — including the RLS policies, append-only triggers, and
-// the `situ_app` role/grants (0006) — which `db push` skips. Used by the
+// the `landfall_app` role/grants (0006) — which `db push` skips. Used by the
 // RLS-proof integration spec so the DB it tests mirrors production exactly.
 
 import { readdirSync, readFileSync } from 'node:fs';

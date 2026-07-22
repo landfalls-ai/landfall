@@ -26,7 +26,7 @@
 
   <!-- TOP BAR -->
   <header style="display:flex;align-items:center;gap:14px;padding:11px 20px;border-bottom:1px solid var(--hair);flex:none">
-    <div style="font-family:var(--font-display);font-weight:800;font-size:17px;letter-spacing:-0.01em">Situ<span style="color:var(--ac)">.</span></div>
+    <div style="font-family:var(--font-display);font-weight:800;font-size:17px;letter-spacing:-0.01em">Landfall<span style="color:var(--ac)">.</span></div>
     <div style="width:1px;height:20px;background:var(--hair)"></div>
     <a href="War Room.dc.html" style="display:inline-flex;align-items:center;gap:6px;color:var(--t2);font-size:13px;font-family:var(--font-display);font-weight:600" style-hover="color:var(--ac)"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"></path></svg>Back to War Room</a>
     <span style="margin-left:auto;font-size:12px;color:var(--t3)"><span style="color:var(--gn);font-weight:600">{{ connectedCount }} connected</span> · {{ totalCount }} available</span>
@@ -39,7 +39,7 @@
     <div style="flex:1 1 520px;min-width:0;overflow-y:auto;padding:22px 26px 32px">
       <div style="max-width:920px;margin:0 auto">
         <div style="font-family:var(--font-display);font-weight:700;font-size:26px;line-height:1.1;letter-spacing:-0.01em">Integrations</div>
-        <div style="color:var(--t2);font-size:14px;margin-top:6px;max-width:640px;text-wrap:pretty">Connect Situ to your observability, paging, change and comms tools. Situ's agents query these as tools — read connectors power investigation; write connectors are used only behind approval gates. Select one to see connection steps.</div>
+        <div style="color:var(--t2);font-size:14px;margin-top:6px;max-width:640px;text-wrap:pretty">Connect Landfall to your observability, paging, change and comms tools. Landfall's agents query these as tools — read connectors power investigation; write connectors are used only behind approval gates. Select one to see connection steps.</div>
 
         <sc-for list="{{ groups }}" as="g" hint-placeholder-count="4">
           <div style="margin-top:26px">
@@ -120,76 +120,76 @@ class Component extends DCLogic {
     this._catalog = [
       { title: 'Observability', items: [
         { key: 'datadog', name: 'Datadog', kind: 'Metrics · logs · traces', mono: 'DD', tileBg: 'rgba(99,44,166,0.9)', tileFg: '#fff', status: 'connected', access: 'Read',
-          blurb: 'Primary metric and log source. Situ ingests monitor alerts as triggers and queries dashboards, logs and traces during investigation.',
-          steps: ['In Datadog, open Organization Settings → API Keys and create a key scoped to Situ.', 'Create an Application Key under the same org; note both values.', 'In Situ, paste the API + App keys and select your Datadog site (e.g. datadoghq.eu).', 'Add a webhook in Datadog Monitors → Notifications pointing at the Situ trigger URL so alerts open a War Room automatically.'],
+          blurb: 'Primary metric and log source. Landfall ingests monitor alerts as triggers and queries dashboards, logs and traces during investigation.',
+          steps: ['In Datadog, open Organization Settings → API Keys and create a key scoped to Landfall.', 'Create an Application Key under the same org; note both values.', 'In Landfall, paste the API + App keys and select your Datadog site (e.g. datadoghq.eu).', 'Add a webhook in Datadog Monitors → Notifications pointing at the Landfall trigger URL so alerts open a War Room automatically.'],
           scopes: ['metrics_read', 'logs_read', 'monitors_read', 'events_read'],
           agentNote: 'The Diagnosis Agent uses Datadog to pull the 5xx series, correlate deploy markers, and tail error logs — the CloudFront scenario is powered by this connector.' },
         { key: 'cloudwatch', name: 'CloudWatch / AWS', kind: 'Metrics · alarms · Health', mono: 'AWS', tileBg: 'rgba(236,114,17,0.16)', tileFg: '#F0A050', status: 'connected', access: 'Read',
           blurb: 'AWS-native signals: CloudWatch metrics/alarms, ALB target health, CloudFront stats and AWS Health events.',
-          steps: ['Create an IAM role for Situ with a trust policy for the Situ AWS account.', 'Attach a read-only policy (CloudWatchReadOnlyAccess + elasticloadbalancing:Describe*).', 'Paste the role ARN and external ID into Situ and run Test connection.', 'Optionally forward CloudWatch Alarms via EventBridge → Situ trigger endpoint.'],
+          steps: ['Create an IAM role for Landfall with a trust policy for the Landfall AWS account.', 'Attach a read-only policy (CloudWatchReadOnlyAccess + elasticloadbalancing:Describe*).', 'Paste the role ARN and external ID into Landfall and run Test connection.', 'Optionally forward CloudWatch Alarms via EventBridge → Landfall trigger endpoint.'],
           scopes: ['cloudwatch:Get*', 'cloudwatch:List*', 'elasticloadbalancing:Describe*', 'health:Describe*'],
           agentNote: 'Used to confirm the ALB target group had 2/6 unhealthy hosts — the evidence behind the current hypothesis.' },
         { key: 'coralogix', name: 'Coralogix', kind: 'Logs · APM', mono: 'CX', tileBg: 'rgba(80,96,216,0.18)', tileFg: '#2D40CA', status: 'available', access: 'Read',
-          blurb: 'Log analytics and APM. A managed connector is available; normalizes into Situ\u2019s common signal model.',
-          steps: ['In Coralogix, generate a Logs Query key (Data Flow → API Keys).', 'Copy your team domain (e.g. coralogix.com / eu2.coralogix.com).', 'Paste the key and domain into Situ and select the applications to expose.', 'Run Test connection to validate access.'],
+          blurb: 'Log analytics and APM. A managed connector is available; normalizes into Landfall\u2019s common signal model.',
+          steps: ['In Coralogix, generate a Logs Query key (Data Flow → API Keys).', 'Copy your team domain (e.g. coralogix.com / eu2.coralogix.com).', 'Paste the key and domain into Landfall and select the applications to expose.', 'Run Test connection to validate access.'],
           scopes: ['logs:query', 'apm:read'],
           agentNote: 'When connected, the agent can grep Coralogix log streams alongside Datadog for cross-source error patterns.' },
         { key: 'grafana', name: 'Grafana / Prometheus', kind: 'Metrics · dashboards', mono: 'GF', tileBg: 'rgba(245,177,76,0.16)', tileFg: '#F5B14C', status: 'available', access: 'Read',
           blurb: 'Query Prometheus/Mimir via Grafana datasources and import panels the agent can reference.',
-          steps: ['In Grafana, create a Service Account with Viewer role and generate a token.', 'Copy your Grafana base URL.', 'Paste the URL + token into Situ and pick the datasources to expose.', 'Confirm Situ can reach Grafana (allowlist the Situ egress IPs if self-hosted).'],
+          steps: ['In Grafana, create a Service Account with Viewer role and generate a token.', 'Copy your Grafana base URL.', 'Paste the URL + token into Landfall and pick the datasources to expose.', 'Confirm Landfall can reach Grafana (allowlist the Landfall egress IPs if self-hosted).'],
           scopes: ['datasources:read', 'dashboards:read'],
           agentNote: 'Lets the agent materialize MetricChart widgets directly from your existing Prometheus queries.' } ] },
       { title: 'Alerting & paging', items: [
         { key: 'pagerduty', name: 'PagerDuty', kind: 'On-call · paging', mono: 'PD', tileBg: 'rgba(61,203,130,0.16)', tileFg: '#3DCB82', status: 'connected', access: 'Read + Write',
           blurb: 'Resolves who is on-call, auto-pages responders and posts the War Room join link. Write scope is used only to trigger pages.',
-          steps: ['In PagerDuty, install the Situ app from the marketplace (or create a REST API key).', 'Authorize the services whose on-call Situ may resolve.', 'Map PagerDuty services to Situ service ownership so roles auto-assign (IC / Comms / Ops).', 'Enable "Auto-page on War Room open" in Situ.'],
+          steps: ['In PagerDuty, install the Landfall app from the marketplace (or create a REST API key).', 'Authorize the services whose on-call Landfall may resolve.', 'Map PagerDuty services to Landfall service ownership so roles auto-assign (IC / Comms / Ops).', 'Enable "Auto-page on War Room open" in Landfall.'],
           scopes: ['oncalls.read', 'services.read', 'incidents.write'],
-          agentNote: 'Situ used this to page the on-call SRE and propose Maya as Incident Commander when the room opened.' },
+          agentNote: 'Landfall used this to page the on-call SRE and propose Maya as Incident Commander when the room opened.' },
         { key: 'opsgenie', name: 'Opsgenie', kind: 'On-call · paging', mono: 'OG', tileBg: 'rgba(80,96,216,0.18)', tileFg: '#2D40CA', status: 'available', access: 'Read + Write',
           blurb: 'Alternative paging provider. Same role-assignment and auto-page behavior as PagerDuty.',
-          steps: ['In Opsgenie, create an API integration and copy the API key.', 'Choose the EU or US endpoint to match your Opsgenie region.', 'Paste into Situ and map schedules to service ownership.', 'Enable auto-page on trigger.'],
+          steps: ['In Opsgenie, create an API integration and copy the API key.', 'Choose the EU or US endpoint to match your Opsgenie region.', 'Paste into Landfall and map schedules to service ownership.', 'Enable auto-page on trigger.'],
           scopes: ['read', 'create_and_update'],
           agentNote: 'Only one paging provider needs to be active; connect Opsgenie if you do not use PagerDuty.' },
         { key: 'sentry', name: 'Sentry', kind: 'Error tracking', mono: 'SN', tileBg: 'rgba(143,57,234,0.18)', tileFg: '#B98AEC', status: 'available', access: 'Read',
           blurb: 'Application error tracking. Sentry issues can trigger a War Room and appear as evidence in the timeline.',
-          steps: ['In Sentry, create an Internal Integration under Settings → Developer Settings.', 'Grant Issue & Event read permission and copy the token.', 'Paste the token into Situ and select projects to watch.', 'Add a Sentry Alert rule webhook to the Situ trigger URL.'],
+          steps: ['In Sentry, create an Internal Integration under Settings → Developer Settings.', 'Grant Issue & Event read permission and copy the token.', 'Paste the token into Landfall and select projects to watch.', 'Add a Sentry Alert rule webhook to the Landfall trigger URL.'],
           scopes: ['event:read', 'project:read'],
           agentNote: 'Gives the agent stack-trace context to correlate a spike with a specific release.' } ] },
       { title: 'Change sources', items: [
         { key: 'github', name: 'GitHub Actions', kind: 'Deploys · CI/CD', mono: 'GH', tileBg: 'rgba(255,255,255,0.1)', tileFg: '#EDEFF7', status: 'connected', access: 'Read',
           blurb: 'Deploy and workflow history for change correlation — the source of the "14:32 deploy #4127" marker.',
-          steps: ['Install the Situ GitHub App on the relevant org/repos.', 'Grant read access to Actions and Deployments.', 'Map repos to services so deploys attach to the right incidents.', 'Situ backfills the last 30 days of deploy history on connect.'],
+          steps: ['Install the Landfall GitHub App on the relevant org/repos.', 'Grant read access to Actions and Deployments.', 'Map repos to services so deploys attach to the right incidents.', 'Landfall backfills the last 30 days of deploy history on connect.'],
           scopes: ['actions:read', 'deployments:read', 'contents:read'],
           agentNote: 'This connector produced the deploy marker the agent correlated (r = 0.94) with the 5xx spike.' },
         { key: 'launchdarkly', name: 'LaunchDarkly', kind: 'Feature flags', mono: 'LD', tileBg: 'rgba(80,96,216,0.18)', tileFg: '#2D40CA', status: 'connected', access: 'Read',
           blurb: 'Feature-flag change history. Flag flips show up in the Recent Changes feed for correlation.',
-          steps: ['In LaunchDarkly, create a read-only access token (Account settings → Authorization).', 'Copy your project and environment keys.', 'Paste into Situ and select the environments to monitor.', 'Enable flag-change streaming for real-time correlation.'],
+          steps: ['In LaunchDarkly, create a read-only access token (Account settings → Authorization).', 'Copy your project and environment keys.', 'Paste into Landfall and select the environments to monitor.', 'Enable flag-change streaming for real-time correlation.'],
           scopes: ['reader'],
           agentNote: 'Surfaced the checkout-v2 25%\u219250% rollout so the room could rule it in or out.' },
         { key: 'terraform', name: 'Terraform Cloud', kind: 'Infra changes', mono: 'TF', tileBg: 'rgba(124,77,255,0.18)', tileFg: '#B98AEC', status: 'available', access: 'Read',
           blurb: 'Infrastructure change history (applies/plans) for correlating config drift with incidents.',
-          steps: ['In Terraform Cloud, create a Team API token with read access.', 'Copy the organization name.', 'Paste both into Situ and select workspaces.', 'Situ will attach applies to the change-correlation feed.'],
+          steps: ['In Terraform Cloud, create a Team API token with read access.', 'Copy the organization name.', 'Paste both into Landfall and select workspaces.', 'Landfall will attach applies to the change-correlation feed.'],
           scopes: ['runs:read', 'workspaces:read'],
           agentNote: 'Lets the agent rule in/out infra changes (TTL edits, security-group changes) as a cause.' } ] },
       { title: 'Comms & status', items: [
         { key: 'slack', name: 'Slack', kind: 'Chat mirror · approvals', mono: 'SL', tileBg: 'rgba(74,21,75,0.5)', tileFg: '#E6A9E8', status: 'connected', access: 'Read + Write',
           blurb: 'Mirrors the room to a channel thread; messages and approval actions flow both ways for responders who stay in Slack.',
-          steps: ['Click Add to Slack and authorize the Situ app for your workspace.', 'Choose a default incident channel (or let Situ create per-incident channels).', 'Enable two-way sync and inline approval buttons.', 'Invite the Situ bot to any private channels you want mirrored.'],
+          steps: ['Click Add to Slack and authorize the Landfall app for your workspace.', 'Choose a default incident channel (or let Landfall create per-incident channels).', 'Enable two-way sync and inline approval buttons.', 'Invite the Landfall bot to any private channels you want mirrored.'],
           scopes: ['channels:read', 'chat:write', 'commands', 'users:read'],
           agentNote: 'Approvals like the pending rollback can be actioned from Slack without leaving chat.' },
         { key: 'teams', name: 'Microsoft Teams', kind: 'Chat mirror', mono: 'MT', tileBg: 'rgba(80,96,216,0.18)', tileFg: '#2D40CA', status: 'available', access: 'Read + Write',
           blurb: 'Teams equivalent of the Slack mirror — channel threads, notifications and quick approvals.',
-          steps: ['Install the Situ app from the Teams admin center.', 'Consent to the requested Graph permissions as a tenant admin.', 'Pick a default team + channel for incident threads.', 'Enable two-way message sync.'],
+          steps: ['Install the Landfall app from the Teams admin center.', 'Consent to the requested Graph permissions as a tenant admin.', 'Pick a default team + channel for incident threads.', 'Enable two-way message sync.'],
           scopes: ['ChannelMessage.Send', 'Chat.ReadWrite', 'User.Read.All'],
           agentNote: 'Connect either Slack or Teams — both mirror the same incident state via the realtime bus.' },
         { key: 'statuspage', name: 'Statuspage', kind: 'Public status', mono: 'SP', tileBg: 'rgba(61,203,130,0.16)', tileFg: '#3DCB82', status: 'available', access: 'Write',
           blurb: 'The Comms Agent drafts status-page updates; a human approves before anything publishes.',
-          steps: ['In Statuspage, create an API key (Account → API info).', 'Copy your page ID.', 'Paste both into Situ and map affected components.', 'Keep "Require approval before publish" on (default).'],
+          steps: ['In Statuspage, create an API key (Account → API info).', 'Copy your page ID.', 'Paste both into Landfall and map affected components.', 'Keep "Require approval before publish" on (default).'],
           scopes: ['incident:write', 'component:write'],
           agentNote: 'Drafts never auto-publish — every status update passes an approval gate, same as remediations.' },
         { key: 'zoom', name: 'Zoom / Meet', kind: 'Video bridge', mono: 'ZM', tileBg: 'rgba(80,96,216,0.18)', tileFg: '#2D40CA', status: 'available', access: 'Read + Write',
           blurb: 'Bridge an external call into the room and transcribe it straight into the timeline.',
-          steps: ['Authorize Situ with your conferencing provider (Zoom or Google Meet).', 'Grant meeting-create and cloud-recording/transcript scopes.', 'Choose whether Situ auto-starts a bridge when a War Room opens.', 'Enable live transcription → timeline.'],
+          steps: ['Authorize Landfall with your conferencing provider (Zoom or Google Meet).', 'Grant meeting-create and cloud-recording/transcript scopes.', 'Choose whether Landfall auto-starts a bridge when a War Room opens.', 'Enable live transcription → timeline.'],
           scopes: ['meeting:write', 'recording:read', 'transcript:read'],
           agentNote: 'The Scribe Agent transcribes the bridged call into the trail so decisions are captured for the postmortem.' } ] }
     ];

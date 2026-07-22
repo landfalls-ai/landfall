@@ -1,5 +1,5 @@
 import { Module } from '@nestjs/common';
-import { AuditModule } from '@situ/observability';
+import { AuditModule } from '@landfall/observability';
 import { ScimController } from './scim.controller';
 import { ScimAdminController } from './scim-admin.controller';
 import { ScimService } from './scim.service';

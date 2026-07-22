@@ -2,7 +2,7 @@
 
 **Feature**: `001-base-infrastructure` · **Date**: 2026-07-21
 
-Derived from the spec's Key Entities and functional requirements. Storage is **PostgreSQL 16**, shared-DB/shared-schema, **tenant-isolated by Row-Level Security (RLS)** on a `tenant_id` column. Identity/credentials live in **Keycloak**; authorization relationships live in **OpenFGA**; payment records live in **Stripe** — Situ stores only references/projections of those. All timestamps are UTC.
+Derived from the spec's Key Entities and functional requirements. Storage is **PostgreSQL 16**, shared-DB/shared-schema, **tenant-isolated by Row-Level Security (RLS)** on a `tenant_id` column. Identity/credentials live in **Keycloak**; authorization relationships live in **OpenFGA**; payment records live in **Stripe** — Landfall stores only references/projections of those. All timestamps are UTC.
 
 ## Conventions
 
@@ -197,7 +197,7 @@ User ──< Membership >── Organization(=Tenant) ──1:1── Subscripti
 Organization ──< Incident ──< TimelineEvent (append-only, ordered)
 Organization ──< AuditLogEntry (append-only, hash-chained)
 Role: seeded per system/org; fine-grained perms → OpenFGA tuples (incident:*#relation@user:*)
-Credentials/SSO → Keycloak;  Payments → Stripe   (Situ stores refs/projections only)
+Credentials/SSO → Keycloak;  Payments → Stripe   (Landfall stores refs/projections only)
 ```
 
 ## Mapping to requirements (traceability)

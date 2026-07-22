@@ -4,7 +4,7 @@
 // regression suite (PRODUCT_PLAN §13, contracts/scenario.md). This spec boots
 // real LocalStack + the real core-api app, onboards a tenant, runs the scenario
 // end-to-end (baseline → fault → recovery, firing the REAL trigger gateway),
-// then runs the golden `EvalExpectation`s from `@situ/simulation` against the
+// then runs the golden `EvalExpectation`s from `@landfall/simulation` against the
 // created incident and the RAW signals read back through the product's
 // `SignalsService.invoke(...)`:
 //
@@ -28,7 +28,7 @@
 
 import request from 'supertest';
 import type { Server } from 'node:http';
-import type { TenantContext } from '@situ/signals';
+import type { TenantContext } from '@landfall/signals';
 import {
   ScenarioRunner,
   HttpTriggerGateway,
@@ -42,8 +42,8 @@ import {
   type EvalContext,
   type SignalsReader,
   type ScenarioRunResult,
-} from '@situ/simulation';
-import { startLocalStack, type StartedLocalStack } from '@situ/testing';
+} from '@landfall/simulation';
+import { startLocalStack, type StartedLocalStack } from '@landfall/testing';
 import { SignalsService } from '../../src/signals/signals.service';
 import { startStack, type IntegrationStack } from './bootstrap';
 import { onboardUser } from './flows';

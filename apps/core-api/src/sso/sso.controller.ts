@@ -1,10 +1,10 @@
 import { Body, Controller, Get, Param, Put, Req, UseGuards } from '@nestjs/common';
-import { PoliciesGuard, RequirePermission } from '@situ/auth';
+import { PoliciesGuard, RequirePermission } from '@landfall/auth';
 import {
   SetSsoConfigSchema,
   type SetSsoConfig,
   type SsoConfigView,
-} from '@situ/contracts';
+} from '@landfall/contracts';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import {
   SessionAuthGuard,

@@ -1,5 +1,5 @@
 import { Module } from '@nestjs/common';
-import { AuditModule } from '@situ/observability';
+import { AuditModule } from '@landfall/observability';
 import { SsoController } from './sso.controller';
 import { SsoService } from './sso.service';
 import { KeycloakAdminService } from './keycloak-admin.service';

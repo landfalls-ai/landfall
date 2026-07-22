@@ -4,8 +4,8 @@ import {
   type ChangeDetectedPayload,
   type SignalThresholdCrossedPayload,
   type TimelineEvent,
-} from '@situ/contracts';
-import type { EntityRef, RawResult } from '@situ/signals';
+} from '@landfall/contracts';
+import type { EntityRef, RawResult } from '@landfall/signals';
 import { SignalsService } from '../../signals/signals.service';
 import { IncidentsService } from '../incidents.service';
 import {

@@ -1,4 +1,4 @@
-# CI workflow for the Situ pnpm + Nx monorepo.
+# CI workflow for the Landfall pnpm + Nx monorepo.
 #
 # This workflow gates merges to main (FR-005 / SC-003): every pull request and
 # every push to main must pass lint, typecheck, test, and build.
@@ -40,7 +40,7 @@ jobs:
       - name: Generate Prisma client
         run: pnpm nx run persistence:db:generate
         env:
-          DATABASE_URL: postgresql://situ:situ@localhost:5432/situ
+          DATABASE_URL: postgresql://landfall:landfall@localhost:5432/landfall
 
       - name: Lint
         run: pnpm lint
@@ -79,7 +79,7 @@ jobs:
       - name: Generate Prisma client
         run: pnpm nx run persistence:db:generate
         env:
-          DATABASE_URL: postgresql://situ:situ@localhost:5432/situ
+          DATABASE_URL: postgresql://landfall:landfall@localhost:5432/landfall
 
       - name: Integration tests (Testcontainers)
         run: pnpm nx run-many -t test:integration

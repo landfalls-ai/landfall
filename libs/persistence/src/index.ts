@@ -1,4 +1,4 @@
-// @situ/persistence — Prisma-backed persistence layer for the Situ platform.
+// @landfall/persistence — Prisma-backed persistence layer for the Landfall platform.
 // Provides the Nest PrismaService, the global PersistenceModule, the RLS
 // tenant helper (withTenant), the default-role seeder, and re-exports the
 // generated Prisma client types/enums for convenience.

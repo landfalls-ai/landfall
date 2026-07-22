@@ -1,4 +1,4 @@
-// @situ/dashboard-engine — the dynamic dashboard engine (feature 003).
+// @landfall/dashboard-engine — the dynamic dashboard engine (feature 003).
 //
 // The differentiated core that safely runs agent-generated code to produce a
 // per-incident dynamic dashboard: a build-time boundary (compile agent WAT →

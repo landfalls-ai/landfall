@@ -1,6 +1,6 @@
 openapi: 3.1.0
 info:
-  title: Situ Dynamic Dashboard Engine API
+  title: Landfall Dynamic Dashboard Engine API
   version: 0.1.0
   description: >
     Per-incident dynamic dashboard: build/modify/get/replay. Served by core-api, tenant-scoped by
@@ -8,7 +8,7 @@ info:
     the sandbox-worker and reads data ONLY through feature-002's credential-proxied plugins. This
     surface is READ-ONLY with respect to external systems (no remediation; constitution V).
 servers:
-  - url: https://{tenantSlug}.situ.example/api
+  - url: https://{tenantSlug}.landfall.example/api
     variables: { tenantSlug: { default: acme } }
 security:
   - bearerAuth: []

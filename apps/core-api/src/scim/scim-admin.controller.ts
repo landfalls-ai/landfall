@@ -6,7 +6,7 @@ import {
   Req,
   UseGuards,
 } from '@nestjs/common';
-import { PoliciesGuard, RequirePermission } from '@situ/auth';
+import { PoliciesGuard, RequirePermission } from '@landfall/auth';
 import {
   SessionAuthGuard,
   type SessionRequest,

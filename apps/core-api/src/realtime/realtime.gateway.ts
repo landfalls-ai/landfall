@@ -5,11 +5,11 @@ import {
   SubscribeMessage,
   WebSocketGateway,
 } from '@nestjs/websockets';
-import { AppConfigService } from '@situ/config';
-import { PrismaService, withTenant } from '@situ/persistence';
+import { AppConfigService } from '@landfall/config';
+import { PrismaService, withTenant } from '@landfall/persistence';
 import { jwtVerify } from 'jose';
 import type { Namespace, Socket } from 'socket.io';
-import { SITU_SESSION_ISSUER } from '../onboarding/session-auth.guard';
+import { LANDFALL_SESSION_ISSUER } from '../onboarding/session-auth.guard';
 import { IncidentsService } from '../incidents/incidents.service';
 import { incidentRoom, RealtimePublisher } from './realtime.publisher';
 
@@ -33,7 +33,7 @@ interface ResyncPayload {
  * Realtime incident gateway (US8, T075/T077).
  *
  * Connection contract (contracts/realtime-ws.md): the client authenticates on
- * the handshake with the native Situ session JWT and the workspace slug. It then
+ * the handshake with the native Landfall session JWT and the workspace slug. It then
  * `incident.subscribe`s to join the tenant-scoped incident room and receive a
  * state snapshot; live `incident.event`s follow (fanned out cross-instance by
  * the Redis adapter). After a reconnect it `resync`s from its last seen seq to
@@ -251,13 +251,13 @@ export class RealtimeGateway implements OnGatewayInit, OnGatewayConnection {
     return org?.id;
   }
 
-  /** Verifies the native Situ session JWT (HS256, issuer situ-core). */
+  /** Verifies the native Landfall session JWT (HS256, issuer landfall-core). */
   private async verifySession(
     token: string,
   ): Promise<{ sub: string; email: string }> {
     const secret = new TextEncoder().encode(this.config.authSessionSecret);
     const { payload } = await jwtVerify(token, secret, {
-      issuer: SITU_SESSION_ISSUER,
+      issuer: LANDFALL_SESSION_ISSUER,
     });
     if (!payload.sub || typeof payload['email'] !== 'string') {
       throw new Error('session token is missing sub/email claims');

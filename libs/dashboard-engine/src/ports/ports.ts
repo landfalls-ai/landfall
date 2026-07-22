@@ -1,7 +1,7 @@
 // ports.ts — the injected boundaries the engine drives. (Feature 003, T007.)
 //
 // The engine is agent-agnostic and data-source-agnostic: it depends on these
-// ports, not on the Diagnosis Agent (later feature) or on @situ/signals directly.
+// ports, not on the Diagnosis Agent (later feature) or on @landfall/signals directly.
 // Tests inject a deterministic stub CodeGenerator + a fake DataProxy; production
 // injects the real agent + the SignalsDataProxy (which wraps feature-002's
 // read-only credential proxy).

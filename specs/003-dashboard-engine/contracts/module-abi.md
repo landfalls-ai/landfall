@@ -48,7 +48,7 @@ Mirrors the reference host's three phases; the network call lives entirely in th
 
 ## Scoped descriptor (generalizes the reference's integer descriptor)
 
-The reference wrote `[metric, stat, period, count, tenant]` as integers. Situ writes a
+The reference wrote `[metric, stat, period, count, tenant]` as integers. Landfall writes a
 plugin-invocation descriptor whose ids are resolved by the **trusted** catalog (not the module):
 
 ```

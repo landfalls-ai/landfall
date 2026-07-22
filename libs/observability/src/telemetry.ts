@@ -13,7 +13,7 @@ let shutdownHooksRegistered = false;
 /**
  * Default OTLP/HTTP collector endpoint (base URL). The trace signal is exported
  * to `${endpoint}/v1/traces`. Mirrors `OTEL_EXPORTER_OTLP_ENDPOINT` in
- * `.env.example` and the `@situ/config` schema.
+ * `.env.example` and the `@landfall/config` schema.
  */
 const DEFAULT_OTLP_ENDPOINT = 'http://localhost:4318';
 
@@ -34,7 +34,7 @@ function isDisabled(): boolean {
  *  - installs a W3C TraceContext + Baggage composite propagator as the GLOBAL
  *    propagator. This is what serialises `traceparent`/`tracestate`/`baggage`
  *    onto outbound HTTP headers and extracts them from inbound requests, so
- *    spans emitted by different Situ services stitch into ONE distributed trace.
+ *    spans emitted by different Landfall services stitch into ONE distributed trace.
  *
  * Resilient by design: a disabled flag (`OTEL_SDK_DISABLED=true`) skips startup
  * entirely, and any error while starting the SDK or reaching the exporter is
@@ -163,5 +163,5 @@ function registerShutdownHooks(): void {
  * {@link initTelemetry}; falls back to a default name and no-op spans.
  */
 export function getTracer(): Tracer {
-  return trace.getTracer(currentServiceName ?? 'situ-service');
+  return trace.getTracer(currentServiceName ?? 'landfall-service');
 }

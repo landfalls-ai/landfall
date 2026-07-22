@@ -1,5 +1,5 @@
 import { Controller, Get, Param, Query, Req, UseGuards } from '@nestjs/common';
-import type { AuditLogEntry } from '@situ/contracts';
+import type { AuditLogEntry } from '@landfall/contracts';
 import {
   SessionAuthGuard,
   type SessionRequest,

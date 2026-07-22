@@ -1,4 +1,4 @@
-// @situ/simulation — the LocalStack-backed scenario engine + telemetry simulator
+// @landfall/simulation — the LocalStack-backed scenario engine + telemetry simulator
 // and eval assertions (feature 002). Dev/CI-only; never shipped in a prod path.
 //
 // US3 (T027–T030): the telemetry simulator writes a scenario's metrics/logs into

@@ -1,4 +1,4 @@
-// @situ/persistence — Prisma schema for the Situ base platform.
+// @landfall/persistence — Prisma schema for the Landfall base platform.
 // Shared-DB / shared-schema, tenant-isolated by PostgreSQL Row-Level Security
 // on a `tenant_id` column. See specs/001-base-infrastructure/data-model.md.
 
@@ -294,7 +294,7 @@ model AuditLogEntry {
 }
 
 /// Transactional outbox: rows written in the same tx as domain state, then
-/// relayed to NATS by @situ/events. Tenant-scoped.
+/// relayed to NATS by @landfall/events. Tenant-scoped.
 model OutboxEvent {
   id          String    @id @default(uuid(7)) @db.Uuid
   tenantId    String    @map("tenant_id") @db.Uuid

@@ -1,8 +1,8 @@
-# Situ
+# Landfall
 
-**Situ** (situation room) — an agentic, conversation-first incident-response platform. This repo is the monorepo for the platform; see [`PRODUCT_PLAN.md`](./PRODUCT_PLAN.md) for the product vision and [`specs/001-base-infrastructure/`](./specs/001-base-infrastructure/) for the current spec, plan, and tasks.
+**Landfall** (situation room) — an agentic, conversation-first incident-response platform. This repo is the monorepo for the platform; see [`PRODUCT_PLAN.md`](./PRODUCT_PLAN.md) for the product vision and [`specs/001-base-infrastructure/`](./specs/001-base-infrastructure/) for the current spec, plan, and tasks.
 
-> Naming: the platform is **Situ**; a single per-incident workspace inside it is a **war room**.
+> Naming: the platform is **Landfall**; a single per-incident workspace inside it is a **war room**.
 
 ## What the base platform does
 
@@ -47,7 +47,7 @@ Local dependency endpoints: Keycloak `:8080`, OpenFGA `:8081`, MailHog UI `:8025
 New services inherit the shared foundations (typed config, health, structured logging + OpenTelemetry, auth + tenant context, audit) with no boilerplate copying:
 
 ```bash
-pnpm nx g @situ/workspace-plugin:service my-service
+pnpm nx g @landfall/workspace-plugin:service my-service
 pnpm nx serve my-service
 ```
 
@@ -82,8 +82,8 @@ specs/      Spec-Driven Development artifacts (spec, plan, research, data-model,
 
 ## Production notes
 
-- **Database role**: production sets `DATABASE_URL` to the least-privilege **`situ_app`** role (created in migration `0006`) — `NOSUPERUSER`/`NOBYPASSRLS`, so Postgres **row-level security is actually enforced** (local dev/tests use the superuser + `db push` for convenience). Apply **migrations** (not `db push`) in production; pre-tenant `/o/:slug` → tenant resolution uses the `situ_resolve_tenant_by_slug` SECURITY DEFINER function. See `libs/persistence/README.md`.
-- **Deploy**: containerized services on Kubernetes via the Helm chart in `deploy/helm/situ` (per-service Deployment/Service/HPA, `/health/live`+`/health/ready` probes, `replicas: 2`), delivered by Argo CD (`deploy/argocd/`), with secrets provisioned by the External Secrets Operator (`deploy/external-secrets/`). Load-test script in `deploy/load/`.
+- **Database role**: production sets `DATABASE_URL` to the least-privilege **`landfall_app`** role (created in migration `0006`) — `NOSUPERUSER`/`NOBYPASSRLS`, so Postgres **row-level security is actually enforced** (local dev/tests use the superuser + `db push` for convenience). Apply **migrations** (not `db push`) in production; pre-tenant `/o/:slug` → tenant resolution uses the `landfall_resolve_tenant_by_slug` SECURITY DEFINER function. See `libs/persistence/README.md`.
+- **Deploy**: containerized services on Kubernetes via the Helm chart in `deploy/helm/landfall` (per-service Deployment/Service/HPA, `/health/live`+`/health/ready` probes, `replicas: 2`), delivered by Argo CD (`deploy/argocd/`), with secrets provisioned by the External Secrets Operator (`deploy/external-secrets/`). Load-test script in `deploy/load/`.
 - **Externally-gated items** not exercised locally: finalizing Keycloak Organizations + the OpenFGA model against a live cluster, and a full enterprise SSO login (needs a real external IdP).
 
 ## Development process

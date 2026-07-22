@@ -4,11 +4,11 @@ import {
   Logger,
   NotFoundException,
 } from '@nestjs/common';
-import { AppConfigService } from '@situ/config';
-import { PrismaService, withTenant } from '@situ/persistence';
-import { AuditService } from '@situ/observability';
-import { resolveEntitlements, type Entitlements } from '@situ/entitlements';
-import type { Plan, Subscription } from '@situ/contracts';
+import { AppConfigService } from '@landfall/config';
+import { PrismaService, withTenant } from '@landfall/persistence';
+import { AuditService } from '@landfall/observability';
+import { resolveEntitlements, type Entitlements } from '@landfall/entitlements';
+import type { Plan, Subscription } from '@landfall/contracts';
 import type Stripe from 'stripe';
 import { StripeService } from './stripe.service';
 
@@ -161,7 +161,7 @@ export class BillingService {
 
   /**
    * Create a Stripe Billing Portal session URL (billing-admin/owner only). The
-   * portal is Stripe-hosted, so no card data touches Situ.
+   * portal is Stripe-hosted, so no card data touches Landfall.
    */
   async createPortalSession(
     callerUserId: string,

@@ -7,7 +7,7 @@
 // an optional real-trigger fire. All shapes are pure data so a run is a pure
 // function of (scenario, seed, clock).
 
-import type { EntityRef } from '@situ/signals';
+import type { EntityRef } from '@landfall/signals';
 
 /** The ordered phases every scenario progresses through (data-model.md). */
 export type ScenarioPhaseName = 'baseline' | 'fault' | 'recovery';

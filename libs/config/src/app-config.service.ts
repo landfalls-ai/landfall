@@ -3,7 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import type { AppConfig } from './config.schema';
 
 /**
- * Typed accessor over the validated Situ environment configuration.
+ * Typed accessor over the validated Landfall environment configuration.
  *
  * Wraps the underlying `@nestjs/config` {@link ConfigService}, whose store is
  * populated from the zod-validated `process.env` (see `AppConfigModule`).

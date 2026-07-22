@@ -5,7 +5,7 @@
 // data (no provider clients here); the watcher reads them through the read-only
 // `SignalsService` and records provenance back to the query each derived from.
 
-import type { EntityRef } from '@situ/signals';
+import type { EntityRef } from '@landfall/signals';
 
 /** A CloudWatch dimension pair as passed to `getMetricStatistics`. */
 export interface MetricDimension {
@@ -95,7 +95,7 @@ export function cloudfrontChangeSources(): MonitoredChangeSource[] {
   return [
     {
       changeType: 'deploy',
-      logGroupName: '/situ/deployments/web-edge',
+      logGroupName: '/landfall/deployments/web-edge',
       matches: ['deploy'],
     },
   ];

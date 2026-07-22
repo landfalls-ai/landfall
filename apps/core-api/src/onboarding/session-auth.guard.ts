@@ -5,15 +5,15 @@ import {
   Logger,
   UnauthorizedException,
 } from '@nestjs/common';
-import { AppConfigService } from '@situ/config';
+import { AppConfigService } from '@landfall/config';
 import { jwtVerify } from 'jose';
 
-/** Issuer claim stamped on (and required of) native Situ session tokens. */
-export const SITU_SESSION_ISSUER = 'situ-core';
+/** Issuer claim stamped on (and required of) native Landfall session tokens. */
+export const LANDFALL_SESSION_ISSUER = 'landfall-core';
 
-/** The caller resolved from a verified native Situ session JWT. */
+/** The caller resolved from a verified native Landfall session JWT. */
 export interface SessionUser {
-  /** Situ user id (JWT `sub`). */
+  /** Landfall user id (JWT `sub`). */
   sub: string;
   /** Verified email address (JWT `email`). */
   email: string;
@@ -27,12 +27,12 @@ export interface SessionRequest {
 }
 
 /**
- * Verifies the short-lived native **Situ session JWT** (HS256, signed with
+ * Verifies the short-lived native **Landfall session JWT** (HS256, signed with
  * `authSessionSecret`) issued by the magic-link flow, and attaches
  * `request.user = { sub, email }`.
  *
  * This is the native-session guard for the app-level onboarding path. It is
- * distinct from the Keycloak {@link @situ/auth#JwtAuthGuard} used for
+ * distinct from the Keycloak {@link @landfall/auth#JwtAuthGuard} used for
  * enterprise SSO. Default-deny: any missing/invalid/incomplete token yields
  * an {@link UnauthorizedException}.
  */
@@ -54,7 +54,7 @@ export class SessionAuthGuard implements CanActivate {
 
     try {
       const { payload } = await jwtVerify(token, secret, {
-        issuer: SITU_SESSION_ISSUER,
+        issuer: LANDFALL_SESSION_ISSUER,
       });
       if (!payload.sub || typeof payload['email'] !== 'string') {
         throw new Error('session token is missing sub/email claims');

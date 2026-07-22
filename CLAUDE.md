@@ -20,7 +20,7 @@ writes real code → compile→validate-imports→check-ABI→hash→sign→hash
 wall === feature-002 read-only credential-proxied **raw**-data plugins; modules produce **data
 only** (typed widget library renders host-side).
 
-**Status: IMPLEMENTED** (all 56 tasks). `@situ/dashboard-engine` (build pipeline + signing + signed
+**Status: IMPLEMENTED** (all 56 tasks). `@landfall/dashboard-engine` (build pipeline + signing + signed
 registry + runtime host + credential wall + worker-thread/isolation seam + self-debug loop + widget
 data contracts + refresh + event-sourced artifact), `apps/sandbox-worker` (NestJS host), core-api
 `dashboards` module (event-sourced on the incident timeline; REST + realtime + replay), and the
@@ -35,9 +35,9 @@ credential-proxied plugins + LocalStack sim), which 003 consumes.
 
 ## What this repo is
 
-**Situ** (short for "situation room") — an agentic, conversation-first incident-response platform (see `PRODUCT_PLAN.md` for the full vision). When something breaks, a chat/video **war room** spins up, an AI crew investigates *in the conversation*, and it progressively materializes a custom, prompt-reshapeable dashboard "canvas" from the metrics and logs it finds.
+**Landfall** (short for "situation room") — an agentic, conversation-first incident-response platform (see `PRODUCT_PLAN.md` for the full vision). When something breaks, a chat/video **war room** spins up, an AI crew investigates *in the conversation*, and it progressively materializes a custom, prompt-reshapeable dashboard "canvas" from the metrics and logs it finds.
 
-**Naming:** the project/platform is **Situ**; a single per-incident workspace inside it is a **war room**. (The repo directory is still `war-room`.)
+**Naming:** the project/platform is **Landfall**; a single per-incident workspace inside it is a **war room**. (The repo directory is still `war-room`.)
 
 **Status:** the base-platform feature (`001-base-infrastructure`, all 10 user stories) is **implemented** — a pnpm+Nx monorepo of NestJS services + a React SPA, with self-service onboarding, per-org tenancy, invitations, OIDC/SCIM, RBAC + OpenFGA authz, Stripe billing, the incident event backbone, multi-instance realtime, hash-chained audit, OpenTelemetry tracing, and DB-enforced (RLS) tenant isolation — all integration-tested in CI. See `README.md` for run/test commands and `specs/001-base-infrastructure/tasks.md` for task status. New work still follows the Spec-Driven Development (SDD) workflow below.
 
@@ -50,7 +50,7 @@ Read these before doing product/design work. They are the current "code":
 - **`PRODUCT_PLAN.md`** — the canonical product spec (problem, vision, agentic core, architecture §6, data model §7, roadmap §9, decisions §11, and the LocalStack simulation/eval harness §13). When a feature spec is written, it should trace back to this.
 - **`DESIGN_PROMPT.md`** — the prompt that generates the interactive HTML mockup; defines the intended UX (conversation is the hero, canvas is its output).
 - **`COMPETITIVE_LANDSCAPE.md`** — market/competitor reference.
-- **`Situ demo build and fixes/`** — self-contained HTML mockups (`War Room.dc.html`, etc.) of the vision. Reference/demo artifacts, not the app.
+- **`Landfall demo build and fixes/`** — self-contained HTML mockups (`War Room.dc.html`, etc.) of the vision. Reference/demo artifacts, not the app.
 
 ## The Spec-Driven Development workflow
 
@@ -90,7 +90,7 @@ These constrain every feature spec and implementation. A `/speckit` plan must co
 - **Monorepo + NestJS.** All backend services, frontend, CLI, shared contracts, and infra config live in **one monorepo**. Each deployable service is a **NestJS** (TypeScript) app; default to **NestJS monorepo mode** — services under `apps/`, shared code under `libs/`, shared `nest-cli.json` (`"monorepo": true`). Use Nest's own building blocks (Guards, Interceptors, Pipes, `@nestjs/config`, `@nestjs/cqrs`, `@nestjs/microservices`, `@nestjs/terminus`, `@nestjs/throttler`, `@nestjs/swagger`) rather than reinventing them.
 - **Built for scale from day one.** Stateless services, event-sourced state, async messaging over a bus (no synchronous fan-out), horizontal-scale-ready on Kubernetes, multi-tenant boundary designed in even while single-tenant. No single-node assumptions.
 - **Security is first-class.** RBAC + fine-grained permissions built in via NestJS **Guards** (`RolesGuard` for coarse roles + CASL `PoliciesGuard` for resource-scoped policies). **OIDC** auth (`@nestjs/passport` + OIDC strategy) and **SCIM 2.0** provisioning, both **configurable per tenant**. Audit-by-default via a global interceptor; approval gates, least-privilege proxied credentials, secrets in a vault. Not a later hardening pass.
-- **Buy/adopt over build; CNCF-first.** Build only Situ's core (the conversation-driven generative room, the agent crew, the portable dashboard contract). For everything infra-shaped — identity/authz, messaging, workflow, secrets, our own observability — adopt a proven **open-source, CNCF-preferred** component. Any plan proposing to build infra plumbing must first record what OSS was evaluated and why it was rejected. See §14.4 for the candidate map (Keycloak/Ory, NATS, Temporal, Kubernetes, OpenTelemetry, Vault, …).
+- **Buy/adopt over build; CNCF-first.** Build only Landfall's core (the conversation-driven generative room, the agent crew, the portable dashboard contract). For everything infra-shaped — identity/authz, messaging, workflow, secrets, our own observability — adopt a proven **open-source, CNCF-preferred** component. Any plan proposing to build infra plumbing must first record what OSS was evaluated and why it was rejected. See §14.4 for the candidate map (Keycloak/Ory, NATS, Temporal, Kubernetes, OpenTelemetry, Vault, …).
 
 ## Intended architecture (from PRODUCT_PLAN §6, for when implementation starts)
 
@@ -98,7 +98,7 @@ Honor these design commitments so the eventual product stays coherent:
 
 - **Event-sourced incident state** — the timeline *is* the source of truth; current state is a projection (enables replay/audit/postmortem-for-free). Fits `@nestjs/cqrs`.
 - **Generative UI over a portable spec** — agents and users emit a validated `widgets + layout + data descriptors` spec, never freeform HTML. Data is resolved on demand at render time through a guardrailed proxy, enforced per-viewer.
-- **Two-way MCP** — *inbound*: each observability/infra system (Datadog, CloudWatch/AWS, Coralogix, Grafana, Slack, PagerDuty, k8s, CI/CD) is a tool adapter with read/write tools separated for guardrails; *outbound*: a Situ MCP server + `warroom` CLI lets external coding agents join a live incident.
+- **Two-way MCP** — *inbound*: each observability/infra system (Datadog, CloudWatch/AWS, Coralogix, Grafana, Slack, PagerDuty, k8s, CI/CD) is a tool adapter with read/write tools separated for guardrails; *outbound*: a Landfall MCP server + `warroom` CLI lets external coding agents join a live incident.
 - **Approval gate always** — every state-changing action requires explicit human approval with a dry-run preview (Phase 0–2). Agents propose; they never write unattended.
 - **Realtime sync** — WebSocket/SSE bus pushes state + UI updates to all room members and agents; must support multi-node fan-out (e.g. Redis pub/sub adapter) from the start.
 - **Stack** (§6): NestJS/Node backend (Go only for a proven hot path); Postgres (event store) + Redis + pgvector; Claude via the Anthropic SDK (Opus for orchestration/diagnosis, Haiku for high-frequency tasks); React + typed widget renderer frontend using the `dataviz` design system.

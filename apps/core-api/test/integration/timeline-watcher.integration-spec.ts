@@ -3,7 +3,7 @@
 // Boots real LocalStack + a two-replica realtime stack (shared Postgres / NATS /
 // OpenFGA / MailHog / Redis), then:
 //   1. onboards an owner and issues a per-tenant ingest token;
-//   2. drives the canonical `cloudfront-5xx` scenario with the @situ/simulation
+//   2. drives the canonical `cloudfront-5xx` scenario with the @landfall/simulation
 //      runner — the fault phase pushes 5xx over threshold and fires the REAL
 //      trigger gateway (POST /triggers) so an incident is created;
 //   3. subscribes a socket.io client (on replica B) to the incident room;
@@ -20,7 +20,7 @@
 import request from 'supertest';
 import type { Server } from 'node:http';
 import { io, type Socket } from 'socket.io-client';
-import { TRIGGER_EVENT_TYPES } from '@situ/contracts';
+import { TRIGGER_EVENT_TYPES } from '@landfall/contracts';
 import {
   ScenarioRunner,
   HttpTriggerGateway,
@@ -29,8 +29,8 @@ import {
   cloudfront5xxScenario,
   cloudfront5xxRefs,
   type FetchLike,
-} from '@situ/simulation';
-import { startLocalStack, type StartedLocalStack } from '@situ/testing';
+} from '@landfall/simulation';
+import { startLocalStack, type StartedLocalStack } from '@landfall/testing';
 import { WatcherService } from '../../src/incidents/watcher/watcher.service';
 import { startRealtimeStack, type RealtimeStack } from './bootstrap';
 import { onboardUser } from './flows';

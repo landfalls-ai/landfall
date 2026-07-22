@@ -7,10 +7,10 @@
     "@nestjs/core": "^11.0.0",
     "@nestjs/platform-express": "^11.0.0",
     "@nestjs/terminus": "^11.0.0",
-    "@situ/auth": "workspace:*",
-    "@situ/config": "workspace:*",
-    "@situ/observability": "workspace:*",
-    "@situ/persistence": "workspace:*",
+    "@landfall/auth": "workspace:*",
+    "@landfall/config": "workspace:*",
+    "@landfall/observability": "workspace:*",
+    "@landfall/persistence": "workspace:*",
     "reflect-metadata": "^0.2.2",
     "rxjs": "^7.8.1"
   }

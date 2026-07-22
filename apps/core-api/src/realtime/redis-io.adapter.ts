@@ -1,7 +1,7 @@
 import { Logger, type INestApplicationContext } from '@nestjs/common';
 import { IoAdapter } from '@nestjs/platform-socket.io';
 import { createAdapter } from '@socket.io/redis-adapter';
-import { AppConfigService } from '@situ/config';
+import { AppConfigService } from '@landfall/config';
 import { Redis } from 'ioredis';
 import type { Server, ServerOptions } from 'socket.io';
 

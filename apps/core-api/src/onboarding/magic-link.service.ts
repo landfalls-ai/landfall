@@ -1,25 +1,25 @@
 import { GoneException, Injectable, Logger } from '@nestjs/common';
-import { AppConfigService } from '@situ/config';
-import { PrismaService } from '@situ/persistence';
-import type { Membership, User, VerifyResult } from '@situ/contracts';
+import { AppConfigService } from '@landfall/config';
+import { PrismaService } from '@landfall/persistence';
+import type { Membership, User, VerifyResult } from '@landfall/contracts';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { createTransport, type Transporter } from 'nodemailer';
 import { SignJWT } from 'jose';
-import { SITU_SESSION_ISSUER } from './session-auth.guard';
+import { LANDFALL_SESSION_ISSUER } from './session-auth.guard';
 
 /** Magic-link tokens are valid for 15 minutes and single-use (FR-011). */
 const TOKEN_TTL_MS = 15 * 60 * 1000;
 
-/** Native Situ session JWTs are short-lived. */
+/** Native Landfall session JWTs are short-lived. */
 const SESSION_TTL = '1h';
 
 /** From address for outbound magic-link mail. */
-const MAIL_FROM = 'Situ <no-reply@situ.app>';
+const MAIL_FROM = 'Landfall <no-reply@landfall.app>';
 
 /**
  * App-level passwordless onboarding auth (US2). Issues single-use magic links
  * over SMTP and, on verification, upserts the native user and mints a
- * short-lived Situ session JWT (HS256). Enterprise SSO stays on Keycloak and is
+ * short-lived Landfall session JWT (HS256). Enterprise SSO stays on Keycloak and is
  * unaffected by this flow.
  */
 @Injectable()
@@ -56,9 +56,9 @@ export class MagicLinkService {
       await this.transporter.sendMail({
         to: email,
         from: MAIL_FROM,
-        subject: 'Your Situ sign-in link',
-        text: `Sign in to Situ using this link (valid for 15 minutes):\n\n${link}\n\nIf you did not request this, you can ignore this email.`,
-        html: `<p>Sign in to Situ using this link (valid for 15 minutes):</p><p><a href="${link}">Sign in to Situ</a></p><p>If you did not request this, you can ignore this email.</p>`,
+        subject: 'Your Landfall sign-in link',
+        text: `Sign in to Landfall using this link (valid for 15 minutes):\n\n${link}\n\nIf you did not request this, you can ignore this email.`,
+        html: `<p>Sign in to Landfall using this link (valid for 15 minutes):</p><p><a href="${link}">Sign in to Landfall</a></p><p>If you did not request this, you can ignore this email.</p>`,
       });
     } catch (error) {
       // Swallow to preserve the non-enumerable 202 contract; operators see logs.
@@ -136,7 +136,7 @@ export class MagicLinkService {
     return new SignJWT({ email })
       .setProtectedHeader({ alg: 'HS256' })
       .setSubject(sub)
-      .setIssuer(SITU_SESSION_ISSUER)
+      .setIssuer(LANDFALL_SESSION_ISSUER)
       .setIssuedAt()
       .setExpirationTime(SESSION_TTL)
       .sign(secret);

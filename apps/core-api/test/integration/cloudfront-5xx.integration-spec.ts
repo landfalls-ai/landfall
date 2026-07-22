@@ -1,11 +1,11 @@
 // CloudFront 5xx simulation harness (feature 002, US3 — T025/T026) integration.
 //
 // Boots real LocalStack (via `startLocalStack()`) + the real core-api app, then
-// drives the canonical `cloudfront-5xx` scenario end-to-end with the @situ/
+// drives the canonical `cloudfront-5xx` scenario end-to-end with the @landfall/
 // simulation runner:
 //   T025 — baseline telemetry is normal; the fault phase fires the REAL trigger
 //     gateway (POST /triggers) → an incident is created (`incident.triggered`);
-//     reading the fault window back through the read-only @situ/signals
+//     reading the fault window back through the read-only @landfall/signals
 //     CloudWatch plugin reproduces §13 (5xx ≈6%, origin p99 ≈4× baseline,
 //     HealthyHostCount=2, eu-west-1 error lines, the 14:32 deploy line); recovery
 //     returns to baseline. No production AWS (SC-006/007).
@@ -19,7 +19,7 @@
 
 import request from 'supertest';
 import type { Server } from 'node:http';
-import { CloudWatchPlugin, type TenantContext } from '@situ/signals';
+import { CloudWatchPlugin, type TenantContext } from '@landfall/signals';
 import {
   ScenarioRunner,
   HttpTriggerGateway,
@@ -30,8 +30,8 @@ import {
   type FetchLike,
   type CloudFront5xxRefs,
   type PhaseWindow,
-} from '@situ/simulation';
-import { startLocalStack, type StartedLocalStack } from '@situ/testing';
+} from '@landfall/simulation';
+import { startLocalStack, type StartedLocalStack } from '@landfall/testing';
 import { startStack, type IntegrationStack } from './bootstrap';
 import { onboardUser } from './flows';
 

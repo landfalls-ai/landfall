@@ -7,8 +7,8 @@ import {
   Req,
   UseGuards,
 } from '@nestjs/common';
-import { PoliciesGuard, RequirePermission } from '@situ/auth';
-import type { ConnectedPlugin, RawResult } from '@situ/signals';
+import { PoliciesGuard, RequirePermission } from '@landfall/auth';
+import type { ConnectedPlugin, RawResult } from '@landfall/signals';
 import {
   SessionAuthGuard,
   type SessionRequest,

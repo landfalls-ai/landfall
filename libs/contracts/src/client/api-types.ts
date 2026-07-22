@@ -959,7 +959,7 @@ export interface components {
             scimEnabled?: boolean;
             /**
              * Format: uri
-             * @description e.g. https://situ.app/o/{slug}
+             * @description e.g. https://landfall.app/o/{slug}
              */
             workspaceUrl?: string;
         };

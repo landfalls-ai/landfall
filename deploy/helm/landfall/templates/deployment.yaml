@@ -14,16 +14,16 @@ metadata:
   name: {{ $.Release.Name }}-{{ $name }}
   namespace: {{ $.Values.namespace }}
   labels:
-    {{- include "situ.labels" (dict "Chart" $.Chart "Release" $.Release "svc" $name) | nindent 4 }}
+    {{- include "landfall.labels" (dict "Chart" $.Chart "Release" $.Release "svc" $name) | nindent 4 }}
 spec:
   replicas: {{ $svc.replicas }}
   selector:
     matchLabels:
-      {{- include "situ.selectorLabels" (dict "Release" $.Release "svc" $name) | nindent 6 }}
+      {{- include "landfall.selectorLabels" (dict "Release" $.Release "svc" $name) | nindent 6 }}
   template:
     metadata:
       labels:
-        {{- include "situ.selectorLabels" (dict "Release" $.Release "svc" $name) | nindent 8 }}
+        {{- include "landfall.selectorLabels" (dict "Release" $.Release "svc" $name) | nindent 8 }}
     spec:
       containers:
         - name: {{ $name }}

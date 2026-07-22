@@ -20,7 +20,7 @@ import {
 
 /**
  * Source credentials the proxy resolves from config (never exposed to callers).
- * Populated from `@situ/config` at composition time.
+ * Populated from `@landfall/config` at composition time.
  */
 export interface SignalsProxyConfig {
   aws: AwsPluginConfig;

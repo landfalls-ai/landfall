@@ -1,5 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
-import type { TimelineEvent } from '@situ/contracts';
+import type { TimelineEvent } from '@landfall/contracts';
 import type { Namespace, Server } from 'socket.io';
 
 /** The room key for an incident: `tenant:<tenantId>:incident:<incidentId>`. */

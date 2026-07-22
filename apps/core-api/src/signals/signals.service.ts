@@ -1,14 +1,14 @@
 import { Injectable, Logger, NotFoundException } from '@nestjs/common';
-import { AuditService } from '@situ/observability';
-import { PrismaService } from '@situ/persistence';
-import { TRIGGER_EVENT_TYPES } from '@situ/contracts';
+import { AuditService } from '@landfall/observability';
+import { PrismaService } from '@landfall/persistence';
+import { TRIGGER_EVENT_TYPES } from '@landfall/contracts';
 import {
   PluginRegistry,
   type ConnectedPlugin,
   type EntityRef,
   type RawResult,
   type TenantContext,
-} from '@situ/signals';
+} from '@landfall/signals';
 import { IncidentsService } from '../incidents/incidents.service';
 
 /** The resolved caller/entity context a plugin invocation for an incident runs under. */
@@ -18,7 +18,7 @@ export interface SignalContext {
 }
 
 /**
- * Tenant-scoped, audited façade over the `@situ/signals` credential-proxy /
+ * Tenant-scoped, audited façade over the `@landfall/signals` credential-proxy /
  * plugin registry (feature 002, US2 — RAW-data plugins). `invoke()` routes a
  * provider operation to the requested plugin and returns the RAW provider
  * response envelope (`RawResult`); `listPlugins()` enumerates connected plugins.

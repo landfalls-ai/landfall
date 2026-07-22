@@ -1,4 +1,4 @@
-// @situ/contracts — generated, typed API client (T092).
+// @landfall/contracts — generated, typed API client (T092).
 //
 // `api-types.ts` is generated from specs/001-base-infrastructure/contracts/
 // openapi.yaml by `openapi-typescript` (nx target `contracts:gen-client`).
@@ -123,7 +123,7 @@ export interface RequestParams {
 /**
  * A tiny, fully-typed client over the OpenAPI contract.
  *
- * @param baseUrl  API origin (e.g. `https://situ.app/api`).
+ * @param baseUrl  API origin (e.g. `https://landfall.app/api`).
  * @param getToken Optional bearer-token supplier; awaited per request and, when
  *                 it yields a value, sent as `Authorization: Bearer <token>`.
  */

@@ -1,5 +1,5 @@
 {
-  "name": "@situ/simulation",
+  "name": "@landfall/simulation",
   "version": "0.1.0",
   "private": true,
   "main": "src/index.ts",
@@ -7,8 +7,8 @@
   "dependencies": {
     "@aws-sdk/client-cloudwatch": "^3.700.0",
     "@aws-sdk/client-cloudwatch-logs": "^3.700.0",
-    "@situ/config": "workspace:*",
-    "@situ/signals": "workspace:*"
+    "@landfall/config": "workspace:*",
+    "@landfall/signals": "workspace:*"
   },
   "peerDependencies": {
     "reflect-metadata": "^0.2.2",

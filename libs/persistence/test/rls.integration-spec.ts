@@ -1,29 +1,29 @@
 // RLS-enforcement proof (US10 follow-up, SC-005).
 //
 // The RLS policies in migration 0001 only *deny* rows when the connecting role
-// is NOT a superuser and does NOT have BYPASSRLS. The default `situ` role is a
+// is NOT a superuser and does NOT have BYPASSRLS. The default `landfall` role is a
 // superuser, so it bypasses RLS — the policies are inert under it. Migration
-// 0006 provisions `situ_app` (NOSUPERUSER / NOBYPASSRLS) with least-privilege
+// 0006 provisions `landfall_app` (NOSUPERUSER / NOBYPASSRLS) with least-privilege
 // grants and a SECURITY DEFINER slug resolver. This spec PROVES enforcement by
-// connecting as `situ_app` against a database built from the RAW migration SQL
+// connecting as `landfall_app` against a database built from the RAW migration SQL
 // (0001..0006), not `prisma db push` (which skips RLS/role SQL entirely).
 //
 // Run with: `pnpm nx run persistence:test:integration`.
 
 import { PrismaClient } from '@prisma/client';
-import { startPostgres, type StartedPostgres } from '@situ/testing';
-import { withTenant } from '@situ/persistence';
+import { startPostgres, type StartedPostgres } from '@landfall/testing';
+import { withTenant } from '@landfall/persistence';
 import { applyAllMigrations } from './apply-migrations';
 
-/** Derive the `situ_app` connection URL from the superuser URL. */
+/** Derive the `landfall_app` connection URL from the superuser URL. */
 function appRoleUrl(superuserUrl: string): string {
   const u = new URL(superuserUrl);
-  u.username = 'situ_app';
-  u.password = 'situ_app';
+  u.username = 'landfall_app';
+  u.password = 'landfall_app';
   return u.toString();
 }
 
-describe('RLS enforcement under the least-privilege situ_app role (SC-005)', () => {
+describe('RLS enforcement under the least-privilege landfall_app role (SC-005)', () => {
   let pg: StartedPostgres;
   let superuser: PrismaClient;
   // The tenant-scoped client runs `withTenant` (SET LOCAL app.tenant_id) inside
@@ -54,7 +54,7 @@ describe('RLS enforcement under the least-privilege situ_app role (SC-005)', () 
     await superuser.$executeRawUnsafe('CREATE EXTENSION IF NOT EXISTS "citext";');
 
     // Apply ALL committed migrations, in order, as the superuser/owner — this
-    // creates the RLS policies, append-only triggers, and the situ_app role.
+    // creates the RLS policies, append-only triggers, and the landfall_app role.
     await applyAllMigrations(superuser);
 
     // Seed two independent orgs as the superuser (bypasses RLS).
@@ -98,11 +98,11 @@ describe('RLS enforcement under the least-privilege situ_app role (SC-005)', () 
     expect(rows.some((r) => r.id === orgBId)).toBe(false);
   });
 
-  it('resolves slug→tenant_id via the SECURITY DEFINER function as situ_app', async () => {
+  it('resolves slug→tenant_id via the SECURITY DEFINER function as landfall_app', async () => {
     // The app role cannot SELECT organizations by slug directly (RLS denies),
     // but the SECURITY DEFINER resolver runs as the owner and returns the id.
     const result = await appClientBare.$queryRaw<Array<{ id: string | null }>>`
-      SELECT situ_resolve_tenant_by_slug(${slugA}::citext) AS id
+      SELECT landfall_resolve_tenant_by_slug(${slugA}::citext) AS id
     `;
     expect(result[0]?.id).toBe(orgAId);
 
@@ -114,7 +114,7 @@ describe('RLS enforcement under the least-privilege situ_app role (SC-005)', () 
     expect(direct).toHaveLength(0);
   });
 
-  it('forbids UPDATE on the append-only timeline_events for situ_app', async () => {
+  it('forbids UPDATE on the append-only timeline_events for landfall_app', async () => {
     await expect(
       appClientBare.$executeRawUnsafe(
         `UPDATE timeline_events SET type = 'tampered'`,

@@ -1,4 +1,4 @@
-// @situ/contracts — shared zod schemas + inferred TypeScript types.
+// @landfall/contracts — shared zod schemas + inferred TypeScript types.
 // Single source of truth for REST DTOs (openapi.yaml) and internal domain
 // events (events.md). Framework-agnostic: pure zod/TS, no NestJS imports.
 

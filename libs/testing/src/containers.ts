@@ -1,4 +1,4 @@
-// @situ/testing — ephemeral infrastructure fixtures backed by Testcontainers.
+// @landfall/testing — ephemeral infrastructure fixtures backed by Testcontainers.
 //
 // These helpers spin up throwaway Postgres / Redis / NATS containers for
 // integration tests (see tasks T033 / T068 / etc.). They are not executed at
@@ -25,9 +25,9 @@ const OPENFGA_HTTP_PORT = 8080;
 const MAILHOG_SMTP_PORT = 1025;
 const MAILHOG_HTTP_PORT = 8025;
 
-const POSTGRES_USER = 'situ';
-const POSTGRES_PASSWORD = 'situ';
-const POSTGRES_DB = 'situ';
+const POSTGRES_USER = 'landfall';
+const POSTGRES_PASSWORD = 'landfall';
+const POSTGRES_DB = 'landfall';
 
 /** A running Postgres fixture with a ready-to-use connection string. */
 export interface StartedPostgres {
@@ -72,7 +72,7 @@ export interface StartedMailhog {
 
 /**
  * Start an ephemeral `pgvector/pgvector:pg16` Postgres container.
- * Credentials and database are all `situ`. Waits until Postgres logs that it
+ * Credentials and database are all `landfall`. Waits until Postgres logs that it
  * is ready to accept connections, then builds a `postgresql://` URL from the
  * dynamically mapped host port.
  */
@@ -153,7 +153,7 @@ export async function startNats(): Promise<StartedNats> {
  * Start an ephemeral `openfga/openfga:latest` server backed by the in-memory
  * datastore (`OPENFGA_DATASTORE_ENGINE=memory`, `run` subcommand). Waits until
  * the HTTP health endpoint reports serving, then builds the API base URL from
- * the dynamically mapped HTTP port. The Situ app creates its own store +
+ * the dynamically mapped HTTP port. The Landfall app creates its own store +
  * authorization model against this endpoint on boot.
  */
 export async function startOpenFga(): Promise<StartedOpenFga> {

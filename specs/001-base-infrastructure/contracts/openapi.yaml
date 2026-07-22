@@ -1,9 +1,9 @@
 openapi: 3.1.0
 info:
-  title: Situ Base Platform API
+  title: Landfall Base Platform API
   version: 0.1.0
   description: >
-    Foundational REST contract for Situ: onboarding, organizations/tenancy,
+    Foundational REST contract for Landfall: onboarding, organizations/tenancy,
     memberships & invitations, billing/subscriptions, the incident event
     backbone, and audit. Identity/SSO is delegated to Keycloak (this API is a
     relying party); inbound SCIM is specified in scim.md; realtime in
@@ -11,7 +11,7 @@ info:
     bearer token; the active organization is resolved from the path prefix
     `/o/{slug}` (path-based workspace URL) and enforced against the token.
 servers:
-  - url: https://situ.app/api
+  - url: https://landfall.app/api
     description: Single shared domain; tenant scoped via /o/{slug}
 security:
   - bearerAuth: []
@@ -273,7 +273,7 @@ components:
         ownerUserId: { type: string, format: uuid }
         ssoEnabled: { type: boolean }
         scimEnabled: { type: boolean }
-        workspaceUrl: { type: string, format: uri, description: 'e.g. https://situ.app/o/{slug}' }
+        workspaceUrl: { type: string, format: uri, description: 'e.g. https://landfall.app/o/{slug}' }
     User:
       type: object
       properties:

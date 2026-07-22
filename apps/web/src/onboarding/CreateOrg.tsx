@@ -82,7 +82,7 @@ export function CreateOrg({ onCreated }: CreateOrgProps = {}): React.ReactElemen
 
         <label htmlFor="org-slug">Workspace URL</label>
         <div className="slug-row">
-          <span className="slug-prefix">situ.app/</span>
+          <span className="slug-prefix">landfall.app/</span>
           <input
             id="org-slug"
             type="text"

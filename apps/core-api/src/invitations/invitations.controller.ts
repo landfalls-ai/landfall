@@ -16,7 +16,7 @@ import {
   type CreateInvitation,
   type Invitation,
   type VerifyResult,
-} from '@situ/contracts';
+} from '@landfall/contracts';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import {
   SessionAuthGuard,

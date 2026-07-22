@@ -7,7 +7,7 @@
 
 Build the engine that safely runs **agent-generated code** to produce a **per-incident, real-time
 dynamic dashboard**. The design is derived from a working reference engine the team built
-(`WorkSpacePrivate/dashboard-engine/realtime-engine`) and adapts it to Situ's stack.
+(`WorkSpacePrivate/dashboard-engine/realtime-engine`) and adapts it to Landfall's stack.
 
 The core shape is **two nested sandboxes plus a credential wall**:
 
@@ -49,20 +49,20 @@ real LLM in the loop.
 compiled to **WebAssembly** (source language TBD in research — AssemblyScript vs a constrained TS→WASM
 path vs hand/agent-authored WAT as in the reference).
 **Primary Dependencies**: NestJS 11 (`@nestjs/cqrs`, Guards, Interceptors, `@nestjs/terminus`,
-`@nestjs/throttler`, `@nestjs/swagger`); `@situ/signals` (feature-002 raw-data plugins) as the
-**only** data path; `@situ/events` + realtime gateway (feature-001) for push; `@situ/persistence`
+`@nestjs/throttler`, `@nestjs/swagger`); `@landfall/signals` (feature-002 raw-data plugins) as the
+**only** data path; `@landfall/events` + realtime gateway (feature-001) for push; `@landfall/persistence`
 (Prisma + Postgres event store, RLS) for the versioned artifact; Vault (via feature-001 config/
 secrets) for the signing key; a WASM runtime + a microVM/Kata isolation layer for the worker
 (selected in research); WebCrypto/`node:crypto` for sha256 + ed25519 manifest signing.
 **Storage**: Postgres — dashboard artifacts + versions + widget definitions as event-sourced
-records, tenant-isolated via RLS (feature-001 `situ_app` role); the signed **module registry**
+records, tenant-isolated via RLS (feature-001 `landfall_app` role); the signed **module registry**
 (artifacts + manifests) in object storage or a registry table (research decides); Redis/Valkey for
 the realtime fan-out + a widget-result cache; pgvector not required here.
 **Testing**: Jest unit tests; **Testcontainers** integration tests (LocalStack + Postgres +
 Redis + NATS, matching features 001/002); an **adversarial security suite** ported from the
 reference `test/e2e.test.mjs` (forged-tenant→deny, forbidden-import→build-reject, tampered-
 artifact→hash-mismatch, no-session→401, cross-tenant→deny, resource-exhaustion→killed); the
-CloudFront-5xx scenario as a **deterministic eval** (feature-002 `@situ/simulation`).
+CloudFront-5xx scenario as a **deterministic eval** (feature-002 `@landfall/simulation`).
 **Target Platform**: Linux server (Kubernetes); the sandbox worker is a horizontally-scalable
 NestJS microservice; the widget renderer is the React SPA (feature-001 `apps/web`).
 **Project Type**: Monorepo web platform — new NestJS service(s) under `apps/`, new shared libs
@@ -125,7 +125,7 @@ apps/
     └── src/dashboard/              # typed widget library (chart/table/logview/stat/timeline shells) + grid + realtime subscription + stale/error states
 
 libs/
-├── dashboard-engine/               # NEW @situ/dashboard-engine — the differentiated core, framework-agnostic
+├── dashboard-engine/               # NEW @landfall/dashboard-engine — the differentiated core, framework-agnostic
 │   └── src/
 │       ├── build-pipeline/         # compile→validate-imports(allowlist)→check-exports→hash→sign-manifest→publish   (ports reference build-pipeline.js)
 │       ├── registry/               # signed module store: put/get artifact+manifest; refuse unsigned/tampered      (ports reference registry.js)
@@ -134,7 +134,7 @@ libs/
 │       ├── abi/                    # the module export ABI + host-import allowlist (the data-only contract)
 │       ├── self-debug/             # bounded regenerate-on-error loop over the injected CodeGenerator port
 │       ├── contracts/              # typed widget data-contract schemas + validators (zod/JSON-Schema)
-│       └── ports/                  # CodeGenerator port (stubbed for tests) + DataProxy port (→ @situ/signals)
+│       └── ports/                  # CodeGenerator port (stubbed for tests) + DataProxy port (→ @landfall/signals)
 └── contracts/                      # EXTEND: shared TS types + OpenAPI + realtime event schemas for dashboards
 
 tests/  (colocated per Nx project + integration projects)

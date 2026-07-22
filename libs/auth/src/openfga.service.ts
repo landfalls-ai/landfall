@@ -3,7 +3,7 @@ import {
   Logger,
   OnModuleInit,
 } from '@nestjs/common';
-import { AppConfigService } from '@situ/config';
+import { AppConfigService } from '@landfall/config';
 import {
   OpenFgaClient,
   type TupleKey,
@@ -18,11 +18,11 @@ export interface RelationTuple {
   object: string;
 }
 
-/** The store name Situ reuses / creates in OpenFGA. */
-const STORE_NAME = 'situ';
+/** The store name Landfall reuses / creates in OpenFGA. */
+const STORE_NAME = 'landfall';
 
 /**
- * The Situ authorization model, mirroring
+ * The Landfall authorization model, mirroring
  * `deploy/docker/openfga/authorization-model.fga` (schema 1.1):
  *
  * ```
@@ -100,8 +100,8 @@ const AUTHORIZATION_MODEL: WriteAuthorizationModelRequest = {
  *
  * Wraps the `@openfga/sdk` {@link OpenFgaClient}, pointed at
  * {@link AppConfigService.openfgaApiUrl}. On module init it idempotently ensures
- * a store named `situ` exists (reusing an existing one, else creating it) and
- * writes the Situ authorization model, caching the resulting store id and
+ * a store named `landfall` exists (reusing an existing one, else creating it) and
+ * writes the Landfall authorization model, caching the resulting store id and
  * authorization model id on the client for all subsequent calls.
  *
  * All relationship checks are **default-deny**: any transport or API error
@@ -231,7 +231,7 @@ export class OpenFgaService implements OnModuleInit {
   }
 
   /**
-   * Finds the existing `situ` store or creates it, returning its id. The list
+   * Finds the existing `landfall` store or creates it, returning its id. The list
    * is scanned rather than assuming a single page is authoritative for the
    * name match; a fresh store is created only when none is found.
    */

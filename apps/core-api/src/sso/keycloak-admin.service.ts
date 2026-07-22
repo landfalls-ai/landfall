@@ -1,5 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { AppConfigService } from '@situ/config';
+import { AppConfigService } from '@landfall/config';
 
 /** The OIDC settings brokered into Keycloak for an organization. */
 export interface OrgOidcConfig {

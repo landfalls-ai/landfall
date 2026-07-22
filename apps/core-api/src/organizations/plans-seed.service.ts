@@ -1,5 +1,5 @@
 import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
-import { Prisma, PrismaService } from '@situ/persistence';
+import { Prisma, PrismaService } from '@landfall/persistence';
 
 /**
  * Idempotently seeds the minimal set of plans onboarding depends on so a new

@@ -35,7 +35,7 @@ curl "localhost:3001/o/<slug>/plugins" -H "authorization: Bearer <SESSION>"
 # fetch RAW provider data via a plugin (no normalization — the response's `raw` is the provider's native payload)
 curl -XPOST "localhost:3001/o/<slug>/incidents/<id>/plugins/cloudwatch/invoke" -H "authorization: Bearer <SESSION>" \
   -H 'content-type: application/json' \
-  -d '{"operation":"getMetricStatistics","params":{"namespace":"situ/cloudfront","metricName":"5xxErrorRate","dimensions":[{"Name":"DistributionId","Value":"E123ABC"}],"startTime":"...","endTime":"...","period":60,"statistics":["Average","Maximum"]}}'
+  -d '{"operation":"getMetricStatistics","params":{"namespace":"landfall/cloudfront","metricName":"5xxErrorRate","dimensions":[{"Name":"DistributionId","Value":"E123ABC"}],"startTime":"...","endTime":"...","period":60,"statistics":["Average","Maximum"]}}'
 curl -XPOST "localhost:3001/o/<slug>/incidents/<id>/plugins/cloudwatch/invoke" -H "authorization: Bearer <SESSION>" \
   -H 'content-type: application/json' -d '{"operation":"filterLogEvents","params":{"logGroupName":"...","startTime":...,"endTime":...}}'
 ```

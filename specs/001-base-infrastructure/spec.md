@@ -7,7 +7,7 @@
 
 ## Overview
 
-This feature establishes the **foundational platform** for **Situ** (the situation-room incident-response product) — the shared skeleton on which every future feature is built. It is deliberately *not* an incident-response feature itself: no agent crew, no generative canvas, no observability adapters. It delivers the cross-cutting foundations those features will depend on: a place for services to live and ship, **self-service customer onboarding, per-organization tenancy, and subscription billing**, enterprise-grade identity and access, the event-sourced incident/state backbone, realtime propagation, audit, and a baseline that scales horizontally from day one.
+This feature establishes the **foundational platform** for **Landfall** (the situation-room incident-response product) — the shared skeleton on which every future feature is built. It is deliberately *not* an incident-response feature itself: no agent crew, no generative canvas, no observability adapters. It delivers the cross-cutting foundations those features will depend on: a place for services to live and ship, **self-service customer onboarding, per-organization tenancy, and subscription billing**, enterprise-grade identity and access, the event-sourced incident/state backbone, realtime propagation, audit, and a baseline that scales horizontally from day one.
 
 A new customer must be able to onboard **out of the box**: sign up with a passwordless **magic link**, create their organization, receive their own dedicated, isolated tenant reachable at a unique workspace URL, start on a default plan, and invite teammates — with no manual or vendor-side setup. From there an organization can upgrade its subscription plan and optionally connect its enterprise identity provider (OIDC) and automated provisioning (SCIM).
 
@@ -17,7 +17,7 @@ Success for this feature means a future team can start a new feature (e.g. "Diag
 
 ### Session 2026-07-21
 
-- Q: How should each organization's unique workspace URL be addressed? → A: Path per org (single domain, org slug in the path, e.g. `situ.app/o/acme`).
+- Q: How should each organization's unique workspace URL be addressed? → A: Path per org (single domain, org slug in the path, e.g. `landfall.app/o/acme`).
 - Q: Can one person (same email) belong to more than one organization? → A: Yes — multiple orgs per person, each membership isolated, session scoped to one org at a time.
 - Q: What is the default plan a new organization lands on at onboarding? → A: A free-forever starter tier plus a time-limited trial of a higher tier; on trial expiry the org reverts to the free starter tier.
 - Q: What should subscription plans actually limit/enforce in this foundation? → A: Seats plus per-plan feature flags (feature gating), via a generic entitlement mechanism extensible to more quota dimensions later.
@@ -101,7 +101,7 @@ Once an organization has connected its identity provider, its users authenticate
 
 An organization starts, at onboarding, on a default plan (free or time-limited trial) that is immediately usable without payment details. An authorized billing administrator can view the current plan, compare tiers, upgrade or downgrade, and manage the payment method through a secure third-party payment provider. The organization's entitlements and limits reflect its active plan, and the platform responds gracefully to subscription changes and failed payments.
 
-**Why this priority**: Situ is a SaaS product that must monetize, and plan/entitlement wiring is cross-cutting — it gates seats and quotas across every future feature, so it is far cheaper to build into the tenant lifecycle now than to retrofit later. It depends on onboarding/tenancy (US2) and roles (US4), and it is independently testable and valuable.
+**Why this priority**: Landfall is a SaaS product that must monetize, and plan/entitlement wiring is cross-cutting — it gates seats and quotas across every future feature, so it is far cheaper to build into the tenant lifecycle now than to retrofit later. It depends on onboarding/tenancy (US2) and roles (US4), and it is independently testable and valuable.
 
 **Independent Test**: Create an organization and confirm it is on a default plan and immediately usable without payment details; as a billing admin, upgrade to a paid tier via the provider's flow and confirm entitlements/limits update; attempt an action beyond the plan's limits and confirm it is blocked with an upgrade path; simulate a failed payment and confirm the defined grace behavior; confirm the platform stores no raw payment-card data.
 
@@ -119,7 +119,7 @@ An organization starts, at onboarding, on a default plan (free or time-limited t
 
 ### User Story 6 - An administrator provisions and deprovisions users automatically (Priority: P2)
 
-A tenant administrator connects their identity provider's user-lifecycle automation so that when an employee is added, changed, or removed in the company directory, their access to Situ is created, updated, or revoked automatically — without manual account management inside Situ.
+A tenant administrator connects their identity provider's user-lifecycle automation so that when an employee is added, changed, or removed in the company directory, their access to Landfall is created, updated, or revoked automatically — without manual account management inside Landfall.
 
 **Why this priority**: Enterprise buyers require automated provisioning (joiners/movers/leavers) and it is a stated day-one requirement. It depends on the identity, org, and role foundations (US2, US4) but is a distinct, independently valuable capability that complements self-service invites (US3).
 
@@ -127,9 +127,9 @@ A tenant administrator connects their identity provider's user-lifecycle automat
 
 **Acceptance Scenarios**:
 
-1. **Given** a connected provisioning client, **When** a user is created in the directory, **Then** a corresponding Situ user exists in that organization's tenant with mapped roles/groups.
-2. **Given** an existing user, **When** their group membership changes in the directory, **Then** their effective permissions in Situ change accordingly.
-3. **Given** an existing user, **When** they are deprovisioned in the directory, **Then** their Situ access is revoked and they can no longer perform protected actions.
+1. **Given** a connected provisioning client, **When** a user is created in the directory, **Then** a corresponding Landfall user exists in that organization's tenant with mapped roles/groups.
+2. **Given** an existing user, **When** their group membership changes in the directory, **Then** their effective permissions in Landfall change accordingly.
+3. **Given** an existing user, **When** they are deprovisioned in the directory, **Then** their Landfall access is revoked and they can no longer perform protected actions.
 4. **Given** the provisioning capability, **When** an organization does not enable it, **Then** the platform still functions with self-service invited and manually managed users (the capability is configurable per tenant).
 
 ---
@@ -236,7 +236,7 @@ The platform runs as stateless, containerized services that can be scaled to mul
 - **FR-007**: The system MUST let a new user self-onboard out of the box — sign up and create an organization — with no manual, sales, or vendor-side setup step.
 - **FR-008**: The system MUST automatically provision a dedicated, isolated tenant when an organization is created, with no shared data between organizations, and place the new organization on a default plan (see FR-015).
 - **FR-009**: The system MUST make the creating user the organization's owner/first administrator, with the rights to manage members, roles, billing, and the organization's identity configuration.
-- **FR-010**: The system MUST assign each organization a unique, stable workspace slug and a dedicated **path-based** workspace URL on a single shared domain (e.g. `situ.app/o/<slug>`), and MUST route/scope requests arriving via that path to the correct tenant. Slugs MUST be unique and stably mapped to exactly one tenant.
+- **FR-010**: The system MUST assign each organization a unique, stable workspace slug and a dedicated **path-based** workspace URL on a single shared domain (e.g. `landfall.app/o/<slug>`), and MUST route/scope requests arriving via that path to the correct tenant. Slugs MUST be unique and stably mapped to exactly one tenant.
 - **FR-011**: The system MUST provide a passwordless **magic-link** email verification/sign-in as the native onboarding authentication path, working before any enterprise identity provider is configured. Magic links MUST be single-use, time-limited, and resistant to replay.
 - **FR-012**: The system MUST allow authorized organization roles to invite teammates by email with a chosen role; an invitee who accepts (verifying via magic link if they have no account) becomes an active member of that organization's tenant, and invitations MUST be revocable and expire.
 - **FR-013**: The system MUST place invited/accepted users only in the inviting organization's tenant, and MUST support a single person holding isolated memberships in multiple organizations with each session scoped to one organization at a time.
@@ -283,7 +283,7 @@ The platform runs as stateless, containerized services that can be scaled to mul
 - **FR-042**: The system MUST communicate between services asynchronously via a message bus for work that should buffer under load (e.g. bursts of events), rather than relying solely on synchronous fan-out.
 
 #### Engineering-approach constraints (from PRODUCT_PLAN §14)
-- **FR-043**: For any capability that is not part of Situ's differentiated core (onboarding/identity, provisioning, billing/payments, messaging, workflow orchestration, secret storage, self-observability, container orchestration), the delivered design MUST adopt a proven open-source or third-party component (CNCF-preferred where infra-shaped; a proven payment provider for billing) rather than a bespoke build, and MUST record which options were evaluated and why the chosen one was selected.
+- **FR-043**: For any capability that is not part of Landfall's differentiated core (onboarding/identity, provisioning, billing/payments, messaging, workflow orchestration, secret storage, self-observability, container orchestration), the delivered design MUST adopt a proven open-source or third-party component (CNCF-preferred where infra-shaped; a proven payment provider for billing) rather than a bespoke build, and MUST record which options were evaluated and why the chosen one was selected.
 
 ### Key Entities *(include if feature involves data)*
 
@@ -315,7 +315,7 @@ The platform runs as stateless, containerized services that can be scaled to mul
 - **SC-007**: A billing administrator can upgrade, downgrade, or change the payment method and see the organization's seat limit and feature flags reflect the new plan within 1 minute; actions exceeding plan entitlements (seat limit or a disabled feature) are blocked with a clear upgrade path; the platform stores no raw payment-card data (verified by tests).
 - **SC-008**: A user can complete enterprise SSO login and reach an authorized state in under 10 seconds under normal conditions.
 - **SC-009**: 100% of protected actions are authorization-checked, and 100% of security-relevant and state-changing actions (including onboarding, org creation, invitations, billing/subscription changes, and role/identity-config changes) produce an audit entry (verified by test coverage over the action surface).
-- **SC-010**: A user created, modified, or removed via automated provisioning is reflected in Situ access within 1 minute of the directory change.
+- **SC-010**: A user created, modified, or removed via automated provisioning is reflected in Landfall access within 1 minute of the directory change.
 - **SC-011**: For any incident, current state and the state as of any past point are both reconstructable from the event stream, with 100% agreement between projected state and the event history in tests.
 - **SC-012**: A state change is visible to a subscribed client — including one connected to a different server instance — within 2 seconds under normal conditions.
 - **SC-013**: The platform serves requests continuously while running at least 2 replicas per service and while any single replica is terminated, with zero loss of committed incident state (demonstrated by a resilience test).
@@ -328,7 +328,7 @@ The platform runs as stateless, containerized services that can be scaled to mul
 - **Onboarding authentication**: Native onboarding uses **passwordless magic-link** email verification/sign-in (optionally augmented by social sign-in later), so a new organization works before enterprise SSO is configured. Enterprise OIDC and SCIM are opt-in per organization, configured after onboarding.
 - **Billing is in scope**: Subscription plans are part of this foundation. A new organization starts on a **free-forever starter tier plus a time-limited trial of a higher tier**, usable without payment details; on trial expiry it reverts to the starter tier. Plan entitlements are a **seat limit plus per-plan feature flags** (a generic mechanism extensible to further quotas). Paid tiers and payment are handled via a proven third-party payment/billing provider (buy-over-build per FR-043). The concrete tier names, prices, seat counts, trial length, and which features each tier unlocks are defined at planning/product time; this feature builds the plan/entitlement/enforcement and payment-provider integration mechanism.
 - **Scope boundary**: "Base infrastructure" means the cross-cutting platform foundation, the customer-onboarding/tenant lifecycle, subscription billing, and the event-sourced incident/state backbone (the spine `PRODUCT_PLAN.md` designates as the source of truth). It explicitly **excludes** incident-response *features* — the agent crew (Diagnosis/Remediation/Comms/Scribe), the generative canvas/widget renderer, observability/infra adapters (Datadog, CloudWatch, etc.), the `warroom` CLI/MCP surfaces, comms integrations, and the simulation/eval harness scenarios. Those are built as later features on top of this foundation.
-- **Workspace URL form**: Each organization is addressed by a unique, stable slug on a **path-based** URL on a single shared domain (e.g. `situ.app/o/<slug>`); uniqueness and stable tenant mapping are required. (Subdomain-per-org is explicitly not used for this foundation.)
+- **Workspace URL form**: Each organization is addressed by a unique, stable slug on a **path-based** URL on a single shared domain (e.g. `landfall.app/o/<slug>`); uniqueness and stable tenant mapping are required. (Subdomain-per-org is explicitly not used for this foundation.)
 - **Multi-organization membership**: A single person may belong to multiple organizations; each membership is isolated and sessions are scoped to one organization at a time. Cross-organization identity linking beyond shared email is out of scope for this feature.
 - **Binding engineering decisions apply**: The platform is a monorepo of NestJS (TypeScript) services, built for scale from day one, security-first, and CNCF-first per `PRODUCT_PLAN.md` §14. Concrete technology selections (message bus, secret store, identity/onboarding component, payment provider, orchestration) are made in the plan, honoring the "adopt proven OSS/third-party over build" constraint (FR-043).
 - **Deployment target**: Containerized services orchestrated on Kubernetes are the intended production runtime; local development runs the same services via a documented, container-based workflow.

@@ -3,10 +3,10 @@
 import { Module } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
 import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
-import { AppConfigModule } from '@situ/config';
-import { AuthModule } from '@situ/auth';
-import { EventsModule } from '@situ/events';
-import { AuditModule, HealthModule } from '@situ/observability';
+import { AppConfigModule } from '@landfall/config';
+import { AuthModule } from '@landfall/auth';
+import { EventsModule } from '@landfall/events';
+import { AuditModule, HealthModule } from '@landfall/observability';
 import { AppController } from './app.controller';
 import { OnboardingModule } from './onboarding/onboarding.module';
 import { OrganizationsModule } from './organizations/organizations.module';
