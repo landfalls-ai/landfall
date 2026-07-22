@@ -5,12 +5,20 @@
 import { ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '@landfall/persistence';
 import { IncidentsService } from '../incidents/incidents.service';
+import { DashboardsEngine } from '../dashboards/dashboards.engine';
+import { mapWidgetRequest, type AgentWidgetSpec } from '../dashboards/widget-request';
 import { loadDiagnosisEngine } from './esm-loader';
+
+const AGENT_ACTOR = 'diagnosis-agent';
 
 @Injectable()
 export class DiagnosisService {
   private readonly logger = new Logger(DiagnosisService.name);
-  constructor(private readonly incidents: IncidentsService, private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly incidents: IncidentsService,
+    private readonly prisma: PrismaService,
+    private readonly engine: DashboardsEngine,
+  ) {}
 
   /** Start an agent run for an incident (fire-and-forget; events land on the timeline). */
   async startRun(slug: string, incidentId: string, _actor: string): Promise<{ status: string; incidentId: string }> {
@@ -25,6 +33,11 @@ export class DiagnosisService {
     const enqueue = (type: string, payload: Record<string, unknown>) => {
       queue = queue.then(() => this.append(slug, incidentId, type, payload).catch((e) => this.logger.warn(`append ${type}: ${(e as Error).message}`)));
     };
+    // enqueue an arbitrary ordered task (used by the widget port, which builds +
+    // executes the widget through the feature-003 engine before appending events)
+    const enqueueTask = (fn: () => Promise<void>) => {
+      queue = queue.then(() => fn().catch((e) => this.logger.warn(`widget task: ${(e as Error).message}`)));
+    };
 
     const ports = {
       data: { query: async (_c: unknown, i: { resource: string }) => (SCENARIO.data as Record<string, unknown>)[i.resource] ?? { error: 'no such resource' } },
@@ -33,8 +46,10 @@ export class DiagnosisService {
         if (e.kind === 'denied') enqueue('agent.query', { denied: true, resource: e.resource });
       },
       finding: (f: Record<string, unknown>) => enqueue('agent.finding', f),
-      widget: (w: { widgetId: string; type: string; title: string; request: { query: { resource: string } }; rationale: string }) =>
-        enqueue('agent.widget.requested', { widgetId: w.widgetId, widgetType: w.type, title: w.title, resource: w.request.query.resource, rationale: w.rationale }),
+      // feature 005: realize the widget through the engine (codegen → validate →
+      // sign → sandbox-execute against the credential-proxied data) and event-source
+      // the full lifecycle with real executed data — never a hand-authored series.
+      widget: (w: AgentWidgetSpec) => enqueueTask(() => this.buildAndRenderWidget(slug, incidentId, tenantId, ctx.scope, w)),
       hypothesis: (h: Record<string, unknown>) => enqueue('agent.hypothesis.raised', h),
       proposal: (p: Record<string, unknown>) => enqueue('agent.remediation.proposed', p),
     };
@@ -52,6 +67,61 @@ export class DiagnosisService {
     })();
 
     return { status: 'started', incidentId };
+  }
+
+  /**
+   * The feature-005 seam: turn one agent widget request into REAL executed data on
+   * the canvas. Maps the request to engine inputs (rejecting anything out of scope),
+   * builds + signs the widget module (template codegen through the feature-003
+   * pipeline, with self-debug), executes it once through the credential wall, and
+   * event-sources every lifecycle transition with actor + provenance. On failure it
+   * appends an honest `agent.widget.failed`/`no-data` — never a fabricated series.
+   */
+  private async buildAndRenderWidget(
+    slug: string,
+    incidentId: string,
+    tenantId: string,
+    runScope: { resources?: string[] } | undefined,
+    spec: AgentWidgetSpec,
+  ): Promise<void> {
+    const q = spec.request?.query ?? { source: '', operation: '', resource: '' };
+    await this.append(slug, incidentId, 'agent.widget.requested', {
+      widgetId: spec.widgetId, widgetType: spec.type, title: spec.title, resource: q.resource, rationale: spec.rationale ?? '',
+    });
+
+    const mapping = mapWidgetRequest(spec, tenantId, runScope);
+    if (!mapping.ok) {
+      await this.append(slug, incidentId, 'agent.widget.failed', { widgetId: spec.widgetId, stage: mapping.stage, error: mapping.error });
+      return;
+    }
+    await this.append(slug, incidentId, 'agent.widget.codegen', { widgetId: mapping.widgetId, transform: mapping.transform, type: mapping.type });
+
+    const built = await this.engine.buildAgentWidget(tenantId, { intent: mapping.intent, scope: mapping.scope, transform: mapping.transform });
+    if (!built.ok || !built.moduleId) {
+      await this.append(slug, incidentId, 'agent.widget.failed', { widgetId: mapping.widgetId, stage: 'build', error: built.error ?? 'build failed' });
+      return;
+    }
+    await this.append(slug, incidentId, 'agent.widget.validated', { widgetId: mapping.widgetId, moduleId: built.moduleId, sha256: built.hash });
+    await this.append(slug, incidentId, 'agent.widget.signed', { widgetId: mapping.widgetId, moduleId: built.moduleId, sha256: built.hash });
+
+    const provenance = { source: mapping.source, operation: mapping.operation, resource: mapping.resource, moduleId: built.moduleId, sha256: built.hash };
+    const rendered = await this.engine.renderWidgetWith(tenantId, AGENT_ACTOR, built.moduleId, mapping.type, mapping.descriptor);
+    if (rendered.error) {
+      // source unavailable / empty window → honest "no-data"; anything else → failed
+      if (rendered.error.kind === 'partial-data') {
+        await this.append(slug, incidentId, 'agent.widget.executed', {
+          widgetId: mapping.widgetId, moduleId: built.moduleId, type: mapping.type, status: 'no-data', data: null, provenance,
+        });
+      } else {
+        await this.append(slug, incidentId, 'agent.widget.failed', { widgetId: mapping.widgetId, stage: 'execute', error: rendered.error.message });
+        return;
+      }
+    } else {
+      await this.append(slug, incidentId, 'agent.widget.executed', {
+        widgetId: mapping.widgetId, moduleId: built.moduleId, type: mapping.type, status: 'rendered', data: rendered.data, provenance,
+      });
+    }
+    await this.append(slug, incidentId, 'agent.widget.rendered', { widgetId: mapping.widgetId, moduleId: built.moduleId, type: mapping.type });
   }
 
   private async append(slug: string, incidentId: string, type: string, payload: Record<string, unknown>): Promise<void> {

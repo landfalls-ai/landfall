@@ -7,39 +7,99 @@ import { API_BASE, getAccessToken } from '../api';
 
 interface Ev { seq?: number; type: string; actorType?: string; payload: Record<string, unknown> }
 
-const SERIES: Record<string, number[]> = {
-  'cloudfront/5xxErrorRate': [0.2, 0.2, 0.3, 6.04, 6.37, 6.26, 5.89, 0.24, 0.2],
-  'origin/p99': [40, 42, 38, 157, 167, 162, 153, 41, 40],
-};
-const LOGS = ['origin 502 Bad Gateway path=/api/checkout edge=eu-west-1', 'origin 502 Bad Gateway path=/api/checkout edge=eu-west-1'];
+// A widget projected from the agent.widget.* lifecycle events (feature 005). Its
+// data is the REAL executed output of the signed module (resolved through the
+// credential wall), carried on the timeline with provenance — never hand-authored.
+type WStatus = 'pending' | 'rendered' | 'no-data' | 'failed';
+interface ProjWidget {
+  widgetId: string;
+  type: string;
+  title: string;
+  resource?: string;
+  status: WStatus;
+  data?: Record<string, unknown> | null;
+  error?: string;
+  provenance?: Record<string, unknown>;
+}
+
+/** Fold the ordered agent.widget.* events into the current per-widget state. */
+function projectWidgets(events: Ev[]): ProjWidget[] {
+  const map = new Map<string, ProjWidget>();
+  for (const e of events) {
+    if (!e.type.startsWith('agent.widget.')) continue;
+    const p = e.payload as Record<string, unknown>;
+    const id = String(p.widgetId ?? '');
+    if (!id) continue;
+    const w: ProjWidget = map.get(id) ?? { widgetId: id, type: 'chart', title: id, status: 'pending' };
+    switch (e.type) {
+      case 'agent.widget.requested':
+        w.title = String(p.title ?? w.title); w.type = String(p.widgetType ?? w.type); w.resource = p.resource as string; break;
+      case 'agent.widget.codegen':
+        w.type = String(p.type ?? w.type); break;
+      case 'agent.widget.executed':
+        w.type = String(p.type ?? w.type);
+        w.provenance = p.provenance as Record<string, unknown>;
+        w.status = p.status === 'no-data' ? 'no-data' : 'rendered';
+        w.data = (p.data as Record<string, unknown> | null) ?? null; break;
+      case 'agent.widget.failed':
+        w.status = 'failed'; w.error = String(p.error ?? 'widget failed'); break;
+      default: break; // validated/signed/rendered/refreshed keep prior state
+    }
+    map.set(id, w);
+  }
+  return [...map.values()];
+}
+
+function chartValues(data: Record<string, unknown> | null | undefined): number[] {
+  const series = (data as { series?: Array<{ points?: Array<{ v?: unknown }> }> } | null | undefined)?.series;
+  const pts = series?.[0]?.points;
+  return Array.isArray(pts) ? pts.map((pt) => Number(pt.v)) : [];
+}
 
 function spark(vals: number[], color: string) {
+  if (vals.length < 2) return <div style={{ fontSize: 12, color: '#6A6D82' }}>{vals.length === 1 ? vals[0] : '—'}</div>;
   const w = 420, h = 92, pl = 6, pt = 12, iw = w - 12, ih = h - 18;
   const mn = Math.min(...vals), mx = Math.max(...vals), sp = (mx - mn) || 1;
   const X = (i: number) => pl + (i / (vals.length - 1)) * iw, Y = (v: number) => pt + ih - ((v - mn) / sp) * ih;
   const ln = vals.map((v, i) => `${i ? 'L' : 'M'}${X(i).toFixed(1)},${Y(v).toFixed(1)}`).join(' ');
   return (
     <svg viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="none" style={{ display: 'block', width: '100%' }}>
-      <rect x={X(3)} y={pt} width={X(6) - X(3)} height={ih} fill={color} opacity={0.08} />
       <path d={`${ln} L${X(vals.length - 1)},${pt + ih} L${X(0)},${pt + ih} Z`} fill={color} opacity={0.14} />
       <path d={ln} fill="none" stroke={color} strokeWidth={1.8} vectorEffect="non-scaling-stroke" />
     </svg>
   );
 }
 
-function Widget({ ev }: { ev: Ev }) {
-  const p = ev.payload as { widgetType: string; title: string; resource: string };
-  const cap = <div style={{ fontSize: 11, color: '#2D40CA', marginTop: 4 }}>✦ added · from: {p.resource}</div>;
-  const warn = p.widgetType === 'stat';
+function badge(w: ProjWidget) {
+  const map: Record<WStatus, { t: string; c: string; bg: string; bd: string }> = {
+    pending: { t: 'building…', c: '#6A6D82', bg: 'rgba(0,0,0,.04)', bd: 'rgba(0,0,0,.12)' },
+    rendered: { t: 'signed ✓ · live', c: '#2D40CA', bg: 'rgba(45,64,202,.07)', bd: 'rgba(45,64,202,.28)' },
+    'no-data': { t: 'no data', c: '#6A6D82', bg: 'rgba(0,0,0,.04)', bd: 'rgba(0,0,0,.12)' },
+    failed: { t: 'failed', c: '#DD0C00', bg: 'rgba(221,12,0,.07)', bd: 'rgba(221,12,0,.28)' },
+  };
+  const s = map[w.status];
+  return <span style={{ marginLeft: 'auto', fontFamily: 'ui-monospace,monospace', fontSize: 9.5, padding: '1px 7px', borderRadius: 999, background: s.bg, color: s.c, border: `1px solid ${s.bd}` }}>{s.t}</span>;
+}
+
+function Widget({ w }: { w: ProjWidget }) {
+  const isChart = w.type === 'chart';
+  const failed = w.status === 'failed';
+  const color = (w.resource ?? '').includes('5xx') ? '#DD0C00' : '#B45309';
+  const lines = ((w.data as { lines?: Array<{ message?: unknown }> } | null | undefined)?.lines ?? []).map((l) => String(l.message));
+  const statValue = (w.data as { value?: unknown } | null | undefined)?.value;
   return (
-    <div style={{ background: '#fff', border: `1px solid ${warn ? 'rgba(245,158,11,.35)' : 'rgba(0,0,0,.08)'}`, borderLeft: `2px solid ${warn ? '#B45309' : 'rgba(45,64,202,.28)'}`, borderRadius: 16, padding: '13px 15px', flex: p.widgetType === 'chart' ? '1 1 100%' : '1 1 240px' }}>
+    <div style={{ background: '#fff', border: `1px solid ${failed ? 'rgba(221,12,0,.35)' : 'rgba(0,0,0,.08)'}`, borderLeft: `2px solid ${failed ? '#DD0C00' : 'rgba(45,64,202,.28)'}`, borderRadius: 16, padding: '13px 15px', flex: isChart ? '1 1 100%' : '1 1 240px' }}>
       <div style={{ fontSize: 11, fontWeight: 700, letterSpacing: '.06em', textTransform: 'uppercase', color: '#6A6D82', display: 'flex' }}>
-        {p.title}<span style={{ marginLeft: 'auto', fontFamily: 'ui-monospace,monospace', fontSize: 9.5, padding: '1px 7px', borderRadius: 999, background: 'rgba(45,64,202,.07)', color: '#2D40CA', border: '1px solid rgba(45,64,202,.28)' }}>signed ✓</span>
+        {w.title}{badge(w)}
       </div>
-      {p.widgetType === 'chart' && <div style={{ marginTop: 8 }}>{spark(SERIES[p.resource] ?? [1, 2, 3], p.resource.includes('5xx') ? '#DD0C00' : '#B45309')}</div>}
-      {p.widgetType === 'stat' && <div style={{ marginTop: 8 }}><span style={{ fontSize: 30, fontWeight: 700, color: '#B45309' }}>2/6</span> <span style={{ fontSize: 13, color: '#505362' }}>targets unhealthy</span></div>}
-      {p.widgetType === 'logView' && <div style={{ marginTop: 8 }}>{LOGS.map((l, i) => <div key={i} style={{ fontFamily: 'ui-monospace,monospace', fontSize: 11, padding: '3px 0', color: '#505362' }}><span style={{ fontWeight: 700, fontSize: 9, padding: '1px 5px', borderRadius: 4, background: 'rgba(221,12,0,.08)', color: '#DD0C00', marginRight: 6 }}>502</span>{l}</div>)}</div>}
-      {cap}
+      {w.status === 'pending' && <div style={{ marginTop: 10, fontSize: 12, color: '#6A6D82' }}>Generating &amp; validating widget code…</div>}
+      {w.status === 'failed' && <div style={{ marginTop: 10, fontSize: 12, color: '#DD0C00' }}>⚠ {w.error}</div>}
+      {w.status === 'no-data' && <div style={{ marginTop: 10, fontSize: 12, color: '#6A6D82' }}>No data for the incident window.</div>}
+      {w.status === 'rendered' && isChart && <div style={{ marginTop: 8 }}>{spark(chartValues(w.data), color)}</div>}
+      {w.status === 'rendered' && w.type === 'stat' && <div style={{ marginTop: 8 }}><span style={{ fontSize: 30, fontWeight: 700, color }}>{typeof statValue === 'number' ? statValue.toLocaleString(undefined, { maximumFractionDigits: 2 }) : '—'}</span></div>}
+      {w.status === 'rendered' && (w.type === 'logView' || w.type === 'timeline') && <div style={{ marginTop: 8 }}>{lines.length ? lines.map((l, i) => <div key={i} style={{ fontFamily: 'ui-monospace,monospace', fontSize: 11, padding: '3px 0', color: '#505362' }}>{l}</div>) : <span style={{ fontSize: 12, color: '#6A6D82' }}>—</span>}</div>}
+      {w.status === 'rendered' && w.type === 'table' && <div style={{ marginTop: 8, fontSize: 12, color: '#505362' }}>{((w.data as { rows?: unknown[] } | null)?.rows ?? []).length} rows</div>}
+      {w.resource && <div style={{ fontSize: 11, color: '#2D40CA', marginTop: 6 }}>✦ executed · from: {w.resource}</div>}
     </div>
   );
 }
@@ -71,7 +131,8 @@ export function WarRoom({ slug, incident }: { slug: string; incident: string }):
   };
 
   const agentEvents = events.filter((e) => e.type.startsWith('agent.'));
-  const widgets = agentEvents.filter((e) => e.type === 'agent.widget.requested');
+  const chatEvents = agentEvents.filter((e) => !e.type.startsWith('agent.widget.'));
+  const widgets = projectWidgets(agentEvents);
   const concluded = agentEvents.some((e) => e.type === 'agent.run.concluded' || e.type === 'agent.run.gaveup');
 
   const av = <div style={{ flex: 'none', width: 26, height: 26, borderRadius: '50%', display: 'grid', placeItems: 'center', fontSize: 13, fontWeight: 700, background: 'rgba(45,64,202,.07)', border: '1px solid rgba(45,64,202,.28)', color: '#2D40CA' }}>✦</div>;
@@ -94,8 +155,8 @@ export function WarRoom({ slug, incident }: { slug: string; incident: string }):
         <section style={{ borderRight: '1px solid rgba(0,0,0,.08)', display: 'flex', flexDirection: 'column', minHeight: 0, background: '#fff' }}>
           <div style={{ padding: '11px 16px', borderBottom: '1px solid rgba(0,0,0,.06)', fontSize: 10, fontWeight: 700, letterSpacing: '.09em', color: '#6A6D82' }}>DIAGNOSIS CREW · INCIDENT CHANNEL</div>
           <div ref={streamRef} style={{ padding: '14px 16px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 13, flex: '1 1 auto' }}>
-            {agentEvents.length === 0 && <div style={{ color: '#6A6D82', fontSize: 13, textAlign: 'center', marginTop: 40 }}>Press <b>Start investigation</b> — the agent will investigate here.</div>}
-            {agentEvents.map((e, i) => {
+            {chatEvents.length === 0 && <div style={{ color: '#6A6D82', fontSize: 13, textAlign: 'center', marginTop: 40 }}>Press <b>Start investigation</b> — the agent will investigate here.</div>}
+            {chatEvents.map((e, i) => {
               const p = e.payload as Record<string, string | number | string[]>;
               if (e.type === 'agent.run.started') return <div key={i} style={{ textAlign: 'center', fontSize: 11, color: '#6A6D82' }}>Agent started · resolving {String(p.entity ?? 'entity')}…</div>;
               if (e.type === 'agent.query') return <div key={i} style={{ fontFamily: 'ui-monospace,monospace', fontSize: 11.5, color: p.denied ? '#DD0C00' : '#15803D', border: '1px solid rgba(0,0,0,.08)', borderRadius: 7, padding: '5px 9px', alignSelf: 'flex-start' }}>{p.denied ? `⛔ denied ${String(p.resource)}` : `✓ ${String(p.source)}/${String(p.operation)} · ${String(p.resource)}`}</div>;
@@ -112,7 +173,7 @@ export function WarRoom({ slug, incident }: { slug: string; incident: string }):
           <div style={{ padding: '12px 20px', borderBottom: '1px solid rgba(0,0,0,.06)', display: 'flex', background: '#fff', fontSize: 11, fontWeight: 700, letterSpacing: '.09em', color: '#6A6D82' }}>CANVAS<span style={{ marginLeft: 'auto', fontFamily: 'ui-monospace,monospace', color: '#6A6D82' }}>{widgets.length ? `${widgets.length} widgets · generated by the agent` : ''}</span></div>
           <div style={{ padding: 16, overflowY: 'auto', flex: '1 1 auto', display: 'flex', flexWrap: 'wrap', gap: 14, alignContent: 'flex-start' }}>
             {widgets.length === 0 && <div style={{ flex: 1, minHeight: 320, display: 'grid', placeItems: 'center', color: '#6A6D82', border: '1.5px dashed #D5D6DD', borderRadius: 16, textAlign: 'center' }}><div>Canvas is empty.<div style={{ fontSize: 12, marginTop: 3 }}>The agent builds this from what it finds.</div></div></div>}
-            {widgets.map((w, i) => <Widget key={i} ev={w} />)}
+            {widgets.map((w) => <Widget key={w.widgetId} w={w} />)}
           </div>
         </section>
       </main>

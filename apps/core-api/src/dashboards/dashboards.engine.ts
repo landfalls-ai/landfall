@@ -16,6 +16,7 @@ import {
   runSelfDebug,
   shapeWidgetData,
   SignalsDataProxy,
+  TemplateCodeGenerator,
   validateWidgetData,
   WIDGET_TYPES,
   type CodeGenerator,
@@ -23,8 +24,20 @@ import {
   type KeyProvider,
   type Provenance,
   type Scope,
+  type WidgetIntent,
+  type WidgetTransform,
   type WidgetType,
 } from '@landfall/dashboard-engine';
+
+/** The four descriptor slots the credential wall re-checks against the signed scope. */
+export interface DescriptorConfig {
+  sourceId: number;
+  operationId: number;
+  resourceId: number;
+  tenantId: number;
+}
+
+const DEFAULT_DESCRIPTOR: DescriptorConfig = { sourceId: 0, operationId: 0, resourceId: 0, tenantId: 0 };
 
 export interface BuiltWidget {
   ok: boolean;
@@ -90,14 +103,51 @@ export class DashboardsEngine {
     return { ok: true, moduleId: session.manifest.moduleId, hash: session.manifest.hash, type: wtype };
   }
 
-  /** Execute a published widget module for live data (view time), shape + validate it. */
-  async renderWidget(tenantId: string, actorId: string, moduleId: string, type: WidgetType): Promise<RenderedWidget> {
-    const host = new PanelHost({ registry: this.registry, proxy: this.proxy, audit: { record() {} }, tenants: [tenantId] });
-    const result = await host.render({
-      ctx: { tenantId, actorId },
-      moduleId,
-      config: { sourceId: 0, operationId: 0, resourceId: 0, tenantId: 0 },
+  /**
+   * Build + sign a widget module from a Diagnosis Agent request (feature 005),
+   * using the REAL deterministic template CodeGenerator (not the honest stub) and
+   * the narrowed, agent-derived scope. Self-debug retries build failures.
+   */
+  async buildAgentWidget(
+    tenantId: string,
+    params: { intent: WidgetIntent; scope: Scope; transform: WidgetTransform },
+  ): Promise<BuiltWidget> {
+    const wtype = asType(params.intent.type);
+    const generator: CodeGenerator = new TemplateCodeGenerator({ transform: params.transform });
+    const session = await runSelfDebug(params.intent, {
+      generator,
+      build: (code) => buildModule({ code, scope: params.scope }, this.keys, this.registry),
+      render: (moduleId) =>
+        Promise.resolve({ outcome: 'ok', data: { series: [] }, provenance: { moduleId, hash: '', pluginCalls: [] }, resourceUsage: { wallMs: 0 } }),
+      maxAttempts: 2,
+      totalBudgetMs: 10_000,
     });
+    if (session.finalOutcome !== 'produced' || !session.manifest) {
+      return { ok: false, type: wtype, error: session.lastError };
+    }
+    return { ok: true, moduleId: session.manifest.moduleId, hash: session.manifest.hash, type: wtype };
+  }
+
+  /** Execute a published widget module for live data (view time), shape + validate it. */
+  renderWidget(tenantId: string, actorId: string, moduleId: string, type: WidgetType): Promise<RenderedWidget> {
+    return this.renderWidgetWith(tenantId, actorId, moduleId, type, DEFAULT_DESCRIPTOR);
+  }
+
+  /**
+   * Execute a widget module with an explicit descriptor (feature 005): the
+   * catalog indices come from the trusted, server-side mapping of the agent's
+   * request — never from the client. The credential wall still re-checks every
+   * mapped id against the signed manifest scope and the verified session tenant.
+   */
+  async renderWidgetWith(
+    tenantId: string,
+    actorId: string,
+    moduleId: string,
+    type: WidgetType,
+    config: DescriptorConfig,
+  ): Promise<RenderedWidget> {
+    const host = new PanelHost({ registry: this.registry, proxy: this.proxy, audit: { record() {} }, tenants: [tenantId] });
+    const result = await host.render({ ctx: { tenantId, actorId }, moduleId, config });
     if (result.outcome !== 'ok' || !result.data) {
       return { error: result.error ?? { kind: 'unknown', message: 'no data' }, provenance: result.provenance };
     }

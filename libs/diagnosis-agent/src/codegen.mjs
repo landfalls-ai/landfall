@@ -1,7 +1,11 @@
 // Template codegen adapter (US2): turn the agent's STRUCTURED widget request into
 // a feature-003-shaped widget spec (the request a template compiles into the
 // engine's WASM module via the CodeGenerator port). The agent never writes WASM.
-const OP_FOR = { chart: 'getMetricStatistics', stat: 'getMetricStatistics', table: 'getMetricStatistics', logView: 'filterLogEvents', timeline: 'filterLogEvents' };
+// Operation names aligned to the feature-003 engine ABI catalog + the CloudWatch
+// plugin (feature 005): metric widgets use getMetricData, log/timeline widgets
+// use filterLogEvents. The core-api mapper (dashboards/widget-request.ts) is the
+// single source of truth that resolves these to catalog indices for the engine.
+const OP_FOR = { chart: 'getMetricData', stat: 'getMetricData', table: 'getMetricData', logView: 'filterLogEvents', timeline: 'filterLogEvents' };
 
 export function buildWidgetSpec(ctx, req) {
   const widgetId = 'w-' + req.resource.replace(/[^a-z0-9]+/gi, '-').toLowerCase();
