@@ -110,6 +110,9 @@ importers:
       '@situ/contracts':
         specifier: workspace:*
         version: link:../../libs/contracts
+      '@situ/entitlements':
+        specifier: workspace:*
+        version: link:../../libs/entitlements
       '@situ/events':
         specifier: workspace:*
         version: link:../../libs/events
@@ -140,6 +143,9 @@ importers:
       socket.io:
         specifier: ^4.8.0
         version: 4.8.3
+      stripe:
+        specifier: ^17.0.0
+        version: 17.7.0
     devDependencies:
       '@types/nodemailer':
         specifier: ^6.4.0
@@ -3964,6 +3970,10 @@ packages:
   strip-json-comments@3.1.1:
     resolution: {integrity: sha512-6fPc+R4ihwqP6N/aIv2f1gMH8lOVtWQHoqC4yK6oSDVVocumAsfCqjkXnqiYMhmMwS/mEHLp7Vehlt3ql6lEig==}
     engines: {node: '>=8'}
+
+  stripe@17.7.0:
+    resolution: {integrity: sha512-aT2BU9KkizY9SATf14WhhYVv2uOapBWX0OFWF4xvcj1mPaNotlSc2CsxpS4DS46ZueSppmCF5BX1sNYBtwBvfw==}
+    engines: {node: '>=12.*'}
 
   strtok3@10.3.5:
     resolution: {integrity: sha512-ki4hZQfh5rX0QDLLkOCj+h+CVNkqmp/CMf8v8kZpkNVK6jGQooMytqzLZYUVYIZcFZ6yDB70EfD8POcFXiF5oA==}
@@ -8423,6 +8433,11 @@ snapshots:
   strip-final-newline@2.0.0: {}
 
   strip-json-comments@3.1.1: {}
+
+  stripe@17.7.0:
+    dependencies:
+      '@types/node': 22.20.1
+      qs: 6.15.3
 
   strtok3@10.3.5:
     dependencies:

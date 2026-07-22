@@ -6,6 +6,7 @@ import { CreateOrg } from './onboarding/CreateOrg';
 import { AcceptInvite } from './invitations/AcceptInvite';
 import { Invitations } from './members/Invitations';
 import { SsoConfig } from './admin/SsoConfig';
+import { Billing } from './billing/Billing';
 import { LiveIncident } from './incidents/LiveIncident';
 import './styles.css';
 
@@ -76,6 +77,7 @@ export function App(): React.ReactElement {
             <Invitations slug={org.slug} />
             <LiveIncident slug={org.slug} />
             <SsoConfig slug={org.slug} />
+            <Billing slug={org.slug} />
           </>
         ) : (
           <CreateOrg

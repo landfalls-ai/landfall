@@ -302,6 +302,104 @@ export async function getIncidentState(
   return (await res.json()) as IncidentState;
 }
 
+// --- Billing (US5) -------------------------------------------------------
+
+export interface Plan {
+  key: string;
+  seatLimit: number;
+  featureFlags: string[];
+  isDefaultStarter: boolean;
+}
+
+export interface Entitlements {
+  seatLimit: number;
+  featureFlags: string[];
+}
+
+export interface Subscription {
+  planKey: string;
+  state: string;
+  entitlements: Entitlements;
+}
+
+export interface PortalSession {
+  url: string;
+}
+
+function billingForbiddenMessage(fallback: string): string {
+  return fallback && !fallback.startsWith('Request failed')
+    ? fallback
+    : 'You must be a billing admin to manage billing.';
+}
+
+export async function listPlans(slug: string): Promise<Plan[]> {
+  const res = await fetch(
+    `${API_BASE}/o/${encodeURIComponent(slug)}/billing/plans`,
+    { headers: authHeaders() },
+  );
+  if (!res.ok) {
+    if (res.status === 403) {
+      throw new Error(billingForbiddenMessage(await parseError(res)));
+    }
+    throw new Error(await parseError(res));
+  }
+  return (await res.json()) as Plan[];
+}
+
+export async function getSubscription(slug: string): Promise<Subscription> {
+  const res = await fetch(
+    `${API_BASE}/o/${encodeURIComponent(slug)}/billing/subscription`,
+    { headers: authHeaders() },
+  );
+  if (!res.ok) {
+    if (res.status === 403) {
+      throw new Error(billingForbiddenMessage(await parseError(res)));
+    }
+    throw new Error(await parseError(res));
+  }
+  return (await res.json()) as Subscription;
+}
+
+export async function changePlan(
+  slug: string,
+  planKey: string,
+): Promise<Subscription> {
+  const res = await fetch(
+    `${API_BASE}/o/${encodeURIComponent(slug)}/billing/subscription`,
+    {
+      method: 'POST',
+      headers: authHeaders(),
+      body: JSON.stringify({ planKey }),
+    },
+  );
+  if (!res.ok) {
+    if (res.status === 403) {
+      throw new Error(billingForbiddenMessage(await parseError(res)));
+    }
+    throw new Error(await parseError(res));
+  }
+  return (await res.json()) as Subscription;
+}
+
+export async function createPortalSession(
+  slug: string,
+): Promise<PortalSession> {
+  const res = await fetch(
+    `${API_BASE}/o/${encodeURIComponent(slug)}/billing/portal-session`,
+    {
+      method: 'POST',
+      headers: authHeaders(),
+    },
+  );
+  if (!res.ok) {
+    if (res.status === 403) {
+      throw new Error(billingForbiddenMessage(await parseError(res)));
+    }
+    throw new Error(await parseError(res));
+  }
+  return (await res.json()) as PortalSession;
+}
+
 export async function getSsoConfig(slug: string): Promise<SsoConfig> {
   const res = await fetch(`${API_BASE}/o/${encodeURIComponent(slug)}/sso`, {
     headers: authHeaders(),

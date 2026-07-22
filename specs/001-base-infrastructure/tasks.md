@@ -167,18 +167,18 @@
 
 ### Tests for User Story 5
 
-- [ ] T052 [P] [US5] Contract test for billing endpoints (plans, subscription, portal-session, webhook) in `apps/billing/test/billing.contract.spec.ts`
-- [ ] T053 [P] [US5] Integration test: upgrade/downgrade entitlement sync; seat + feature-flag enforcement; trial→starter revert; no card data stored in `apps/billing/test/billing.e2e-spec.ts` (SC-007)
+- [X] T052 [P] [US5] Contract test for billing endpoints (plans, subscription, portal-session, webhook) in `apps/billing/test/billing.contract.spec.ts`
+- [X] T053 [P] [US5] Integration test: upgrade/downgrade entitlement sync; seat + feature-flag enforcement; trial→starter revert; no card data stored in `apps/billing/test/billing.e2e-spec.ts` (SC-007)
 
 ### Implementation for User Story 5
 
-- [ ] T054 [US5] Create `Plan` + `Subscription` migrations and seed tiers (starter + paid) in `libs/persistence` (FR-015, FR-016)
-- [ ] T055 [US5] Implement entitlements lib (resolve plan → seat limit + feature flags; enforcement helpers) in `libs/entitlements/src` (FR-017)
-- [ ] T056 [US5] Implement Stripe integration: customer/subscription, Checkout, Customer Portal session in `apps/billing/src/stripe` (FR-018, no raw card data)
-- [ ] T057 [US5] Implement billing service endpoints (list plans, get subscription+entitlements, change plan [billing-admin only], portal session) in `apps/billing/src` (FR-016, FR-020)
-- [ ] T058 [US5] Implement signature-verified Stripe webhook → subscription lifecycle → entitlement sync (trialing, trial_expired→starter, past_due/dunning, canceled) with data retention in `apps/billing/src/webhook` (FR-019)
-- [ ] T059 [US5] Emit billing audit entries (plan change, payment-method change, subscription state change) via audit interceptor in `apps/billing/src` (FR-020, FR-030)
-- [ ] T060 [P] [US5] Build web billing UI (plan compare, upgrade/downgrade, portal link) in `apps/web/src/billing`
+- [X] T054 [US5] Create `Plan` + `Subscription` migrations and seed tiers (starter + paid) in `libs/persistence` (FR-015, FR-016)
+- [X] T055 [US5] Implement entitlements lib (resolve plan → seat limit + feature flags; enforcement helpers) in `libs/entitlements/src` (FR-017)
+- [X] T056 [US5] Implement Stripe integration: customer/subscription, Checkout, Customer Portal session in `apps/billing/src/stripe` (FR-018, no raw card data)
+- [X] T057 [US5] Implement billing service endpoints (list plans, get subscription+entitlements, change plan [billing-admin only], portal session) in `apps/billing/src` (FR-016, FR-020)
+- [X] T058 [US5] Implement signature-verified Stripe webhook → subscription lifecycle → entitlement sync (trialing, trial_expired→starter, past_due/dunning, canceled) with data retention in `apps/billing/src/webhook` (FR-019)
+- [X] T059 [US5] Emit billing audit entries (plan change, payment-method change, subscription state change) via audit interceptor in `apps/billing/src` (FR-020, FR-030)
+- [X] T060 [P] [US5] Build web billing UI (plan compare, upgrade/downgrade, portal link) in `apps/web/src/billing`
 
 **Checkpoint**: Monetization + entitlement enforcement work end-to-end.
 

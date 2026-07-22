@@ -27,6 +27,9 @@ import type { RedisIoAdapter } from '../../src/realtime/redis-io.adapter';
 /** Repo root — three levels up from apps/core-api/test/integration. */
 const REPO_ROOT = resolve(__dirname, '..', '..', '..', '..');
 
+/** Deterministic Stripe webhook secret used to sign test webhook events (US5). */
+export const STRIPE_TEST_WEBHOOK_SECRET = 'whsec_integration_test_secret';
+
 /** A fully booted integration stack: app + containers + a Prisma handle. */
 export interface IntegrationStack {
   app: INestApplication;
@@ -95,6 +98,11 @@ export async function startStack(): Promise<IntegrationStack> {
     // Keycloak brokering is best-effort; point it at a closed port so it fails
     // fast (connection refused) instead of blocking on a real host.
     process.env.KEYCLOAK_URL = 'http://127.0.0.1:1';
+    // Billing (US5): a deterministic webhook secret so specs can sign test
+    // events; Stripe network calls are best-effort and target a closed port so
+    // they fail fast (the local Subscription is the entitlement source of truth).
+    process.env.STRIPE_WEBHOOK_SECRET = STRIPE_TEST_WEBHOOK_SECRET;
+    process.env.STRIPE_API_BASE = 'http://127.0.0.1:1';
 
     await applySchema(pg);
 
@@ -109,7 +117,9 @@ export async function startStack(): Promise<IntegrationStack> {
       imports: [AppModule],
     }).compile();
 
-    const app = moduleRef.createNestApplication();
+    // `rawBody: true` mirrors main.ts so the Stripe webhook route (US5) can read
+    // the exact request bytes (`req.rawBody`) for signature verification.
+    const app = moduleRef.createNestApplication({ rawBody: true });
     await app.init();
 
     const prisma = app.get(PrismaService);

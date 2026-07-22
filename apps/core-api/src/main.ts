@@ -7,7 +7,13 @@ import { RedisIoAdapter } from './realtime/redis-io.adapter';
 
 async function bootstrap() {
   initTelemetry('core-api');
-  const app = await NestFactory.create(AppModule, { logger: createLogger('core-api') });
+  // `rawBody: true` preserves the exact request bytes on `req.rawBody` so the
+  // Stripe webhook route can verify signatures (US5) while other routes still
+  // get parsed JSON bodies as usual.
+  const app = await NestFactory.create(AppModule, {
+    logger: createLogger('core-api'),
+    rawBody: true,
+  });
 
   // Allow the SPA (served cross-origin in dev) to call the API.
   app.enableCors({ origin: true, credentials: true });

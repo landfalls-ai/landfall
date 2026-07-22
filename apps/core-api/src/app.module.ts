@@ -9,6 +9,7 @@ import { AppController } from './app.controller';
 import { OnboardingModule } from './onboarding/onboarding.module';
 import { OrganizationsModule } from './organizations/organizations.module';
 import { InvitationsModule } from './invitations/invitations.module';
+import { BillingModule } from './billing/billing.module';
 import { IncidentsModule } from './incidents/incidents.module';
 import { RealtimeModule } from './realtime/realtime.module';
 import { SsoModule } from './sso/sso.module';
@@ -26,6 +27,8 @@ import { SsoModule } from './sso/sso.module';
     OnboardingModule,
     // US3 teammate invitations (invite / list / revoke / accept).
     InvitationsModule,
+    // US5 billing & entitlements (plans, subscription, Stripe webhooks).
+    BillingModule,
     // US4 per-org enterprise OIDC SSO configuration (T048).
     SsoModule,
     // US7 incident event backbone (append-only timeline + projection).

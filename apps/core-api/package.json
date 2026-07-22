@@ -13,6 +13,7 @@
     "@situ/auth": "workspace:*",
     "@situ/config": "workspace:*",
     "@situ/contracts": "workspace:*",
+    "@situ/entitlements": "workspace:*",
     "@situ/events": "workspace:*",
     "@situ/observability": "workspace:*",
     "@situ/persistence": "workspace:*",
@@ -22,7 +23,8 @@
     "nodemailer": "^6.9.0",
     "reflect-metadata": "^0.2.2",
     "rxjs": "^7.8.1",
-    "socket.io": "^4.8.0"
+    "socket.io": "^4.8.0",
+    "stripe": "^17.0.0"
   },
   "devDependencies": {
     "@types/nodemailer": "^6.4.0",
