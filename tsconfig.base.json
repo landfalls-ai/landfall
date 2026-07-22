@@ -21,6 +21,7 @@
       "@landfall/config": ["libs/config/src/index.ts"],
       "@landfall/contracts": ["libs/contracts/src/index.ts"],
       "@landfall/dashboard-engine": ["libs/dashboard-engine/src/index.ts"],
+      "@landfall/edge-consolidation": ["libs/edge-consolidation/src/index.ts"],
       "@landfall/entitlements": ["libs/entitlements/src/index.ts"],
       "@landfall/events": ["libs/events/src/index.ts"],
       "@landfall/observability": ["libs/observability/src/index.ts"],

@@ -1,0 +1,52 @@
+// events.ts — builders that turn an edge action into a { type, payload } ready to
+// append to the incident timeline. The actor-model fields (humanActorId +
+// agentInstanceId) are stamped on every payload for attribution. Callers pass
+// humanActorId from the VERIFIED SESSION — never from client input (INV-1).
+
+import { EDGE_EVENT_TYPES, type ActorRef, type ContributionKind } from './types';
+
+export interface BuiltEdgeEvent {
+  type: string;
+  payload: Record<string, unknown>;
+}
+
+function base(actor: ActorRef, at: string): Record<string, unknown> {
+  return { humanActorId: actor.humanActorId, agentInstanceId: actor.agentInstanceId, edgeAgentLabel: actor.edgeAgentLabel, at };
+}
+
+export function joinedEvent(actor: ActorRef, at: string): BuiltEdgeEvent {
+  return { type: EDGE_EVENT_TYPES.joined, payload: base(actor, at) };
+}
+
+export function heartbeatEvent(actor: ActorRef, at: string, doing?: string): BuiltEdgeEvent {
+  return { type: EDGE_EVENT_TYPES.heartbeat, payload: { ...base(actor, at), doing: doing ?? '' } };
+}
+
+export function leftEvent(actor: ActorRef, at: string): BuiltEdgeEvent {
+  return { type: EDGE_EVENT_TYPES.left, payload: base(actor, at) };
+}
+
+/**
+ * Build a consolidated contribution. An `action` contribution is ALWAYS stored as
+ * a propose-only, approval-gated proposal — any `execute`/effect field in the raw
+ * body is dropped here so no execution can be smuggled through (INV-4, Constitution V).
+ */
+export function contributionEvent(
+  actor: ActorRef,
+  at: string,
+  kind: ContributionKind,
+  body: Record<string, unknown>,
+): BuiltEdgeEvent {
+  const payload = { ...base(actor, at) };
+  switch (kind) {
+    case 'finding':
+      return { type: EDGE_EVENT_TYPES.finding, payload: { ...payload, text: String(body.text ?? ''), resource: body.resource, provenance: body.provenance } };
+    case 'query':
+      return { type: EDGE_EVENT_TYPES.query, payload: { ...payload, source: body.source, operation: body.operation, resource: body.resource } };
+    case 'hypothesis':
+      return { type: EDGE_EVENT_TYPES.hypothesis, payload: { ...payload, statement: String(body.statement ?? ''), confidence: body.confidence } };
+    case 'action':
+      // propose-only: keep description + dry-run preview; DROP any execution field.
+      return { type: EDGE_EVENT_TYPES.actionProposed, payload: { ...payload, description: String(body.description ?? ''), dryRunPreview: String(body.dryRunPreview ?? ''), needsApproval: true } };
+  }
+}

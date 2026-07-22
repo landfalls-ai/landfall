@@ -32,6 +32,45 @@ Format per entry:
   inconsistently correlates the root-cause *change* (the deploy). Prod uses Claude/Bedrock. The eval's
   outcome assertions are the guard; the deterministic cassette-replay CI gate is still WIP.
 
+## 006 edge-agent-consolidation — 2026-07-23 (headline; US1+US2+US3)
+### Decisions
+- **Actor model = additive event payload fields** (`humanActorId` + `agentInstanceId` + `edgeAgentLabel`)
+  on edge.* events, appended via the existing `IncidentsService` — why: no migration, reuses RLS +
+  optimistic concurrency + realtime fan-out + audit (I/IV). humanActorId ALWAYS from the verified
+  session, never the body (INV-1, anti-spoofing). [rejected: new participants table (breaks
+  event-sourcing); new columns (migration + duplicate store).]
+- **Presence / activity-summary / member-trail = pure projections** in a new dependency-free lib
+  `libs/edge-consolidation` (jest-testable, no containers) — the merge-gate test. core-api `EdgeModule`
+  is a thin adapter that appends events + calls the projections. [rejected: Redis presence set (extra
+  infra + second source of truth); in-memory server roster (not multi-node safe).]
+- **Edge grant = incident-scoped session capability** (no new identity): `POST edge/join` issues a
+  server-generated `agentInstanceId` bound to (tenant, incident, humanActorId); contributions require a
+  matching prior join in THIS incident (enforces INV-2 unique/real instance + INV-3 incident scope).
+  [rejected: minting per-agent JWTs now — heavier; the stdio-MCP bridge can add a token later, §5.2.]
+- **Contract-first; `warroom` CLI / stdio-MCP transport deferred** — 006 ships the server `edge/*`
+  contract the bridge calls, so consolidation is testable end-to-end now without a CLI. [rejected:
+  building the CLI now — large, and the value is the consolidation semantics, not the transport.]
+- **Propose-only stays hard**: the `action` contribution builder DROPS any `execute`/`effect` field and
+  forces `needsApproval:true`; the web renders it as an approval-gated card. Execution is feature 007.
+### Pitfalls / risks
+- **Presence/summary recompute by reading the full timeline per request.** Impact: O(events) per
+  presence/summary poll; on a very long incident this grows. Mitigation/status: fine at current scale;
+  a projection cache / windowed read is the optimization when incidents get large (revisit with 008).
+- **Grant check reads the timeline for every contribution** (to verify the join). Impact: extra read
+  per post; same scaling note. Mitigation: acceptable now; could cache the roster per incident.
+- **No booted-Nest integration test yet** (same standing gap as 005): the gate is the projection unit
+  spec + typecheck. The HTTP wiring (guards, req.user.sub, append) is typecheck-verified, not run
+  against a live stack. Mitigation/status: HIGH-priority follow-up — one integration test covering
+  join→contribute→presence across two sessions; tracked.
+- **Agent-side consumption of the summary (T010) + docs (T014) deferred.** The room UI shows the roster
+  + "who's doing what"; wiring it into the central agent's own narration and the EDGE_AGENT_INTEGRATION
+  status note are small follow-ups. The `warroom` CLI/stdio-MCP transport remains the largest deferred
+  piece (contract is done).
+### Shipped
+- 006: this PR · verify green (typecheck 17 projects + edge-consolidation 8 tests). 006 marked COMPLETE
+  (US1 consolidation+attribution, US2 presence+summary, US3 sub-tab+propose-only proposal); advancing to
+  007 remediation-execution. Deferred: integration test, agent narration wiring, CLI transport.
+
 ## 005 live-canvas-data — 2026-07-23 (increment 2: US3 live per-viewer refresh + endpoint)
 ### Decisions
 - **Display moved off the timeline snapshot to a per-viewer live pull** (resolves the increment-1
