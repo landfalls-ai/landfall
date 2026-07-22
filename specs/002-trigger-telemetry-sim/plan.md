@@ -5,7 +5,7 @@
 
 ## Summary
 
-Build the Phase 0 substrate on top of the existing base platform (feature 001): a **trigger gateway** that turns a Datadog/CloudWatch-alarm payload (or a manual trigger) into a tenant-scoped incident seeded on the event-sourced timeline; a **read-only, credential-proxied data-access layer** (a normalized signal model with Datadog + CloudWatch/AWS adapters) that callers — and, later, feature 003's sandboxed dashboard code — query without ever holding source credentials; and a **LocalStack simulation harness** (scenario engine + telemetry simulator) that drives the canonical **CloudFront 5xx / origin-rollback** story through baseline → fault → recovery, doubling as a deterministic **eval suite**. Strictly **read-only** — no writes/remediation (constitution Principle V). New capability is added as NestJS modules in `core-api` plus two new libs (`@situ/signals`, `@situ/simulation`); AWS is emulated by **LocalStack** with the adapter reaching it via endpoint config only (no prod creds).
+Build the Phase 0 substrate on top of the existing base platform (feature 001): a **trigger gateway** that turns a Datadog/CloudWatch-alarm payload (or a manual trigger) into a tenant-scoped incident seeded on the event-sourced timeline; a **read-only, credential-proxied data-access layer** (per-source **plugins** returning **raw** provider data + a thin envelope; no normalization) that callers — and, later, feature 003's sandboxed dashboard code — query without ever holding source credentials; and a **LocalStack simulation harness** (scenario engine + telemetry simulator) that drives the canonical **CloudFront 5xx / origin-rollback** story through baseline → fault → recovery, doubling as a deterministic **eval suite**. Strictly **read-only** — no writes/remediation (constitution Principle V). New capability is added as NestJS modules in `core-api` plus two new libs (`@situ/signals`, `@situ/simulation`); AWS is emulated by **LocalStack** with the adapter reaching it via endpoint config only (no prod creds).
 
 ## Technical Context
 
@@ -25,7 +25,7 @@ Build the Phase 0 substrate on top of the existing base platform (feature 001): 
 
 | Principle | Status | How this plan complies |
 |---|---|---|
-| **I. Buy/adopt over build (CNCF-first)** | ✅ | Adopt **LocalStack** (AWS emulation), the **AWS SDK** + **Datadog API client** (source access), **Testcontainers** (integration/eval). We build only Situ's core: the normalized signal model, the credential-proxy, trigger normalization, and the scenario/eval engine. `research.md` records options. |
+| **I. Buy/adopt over build (CNCF-first)** | ✅ | Adopt **LocalStack** (AWS emulation), the **AWS SDK** + **Datadog API client** (source access), **Testcontainers** (integration/eval). We build only Situ's core: the raw-data plugins + registry, the credential-proxy, trigger normalization, and the scenario/eval engine. `research.md` records options. |
 | **II. Security & multi-tenant isolation first** | ✅ | Ingest tokens are per-tenant + hashed (reuse SCIM-token pattern); triggers scoped to tenant, cross-tenant rejected + audited; **credential-proxied** source access (FR-008) so no caller/sandbox holds prod creds; data access tenant-scoped + auditable. |
 | **III. Built for scale & statelessness** | ✅ | Trigger + query paths stateless; work off the existing event backbone + outbox; adapters are stateless clients; the sim harness is dev/CI-only. |
 | **IV. Event-sourced truth & auditability** | ✅ | Trigger + threshold/change events append to the incident's append-only timeline with actor + **provenance** (FR-020/021); source access is audited. |
@@ -67,9 +67,10 @@ apps/core-api/src/
 
 libs/
 ├── signals/             # @situ/signals — the read-only, credential-proxied data-access layer
-│   ├── model/           #   normalized signal model (metric series, log entry, change event, entity ref)
+│   ├── model/           #   RawResult envelope + EntityRef (NO cross-provider normalization)
 │   ├── proxy/           #   credential-proxy: resolves source creds from the secret store; callers pass queries only
-│   └── adapters/        #   datadog/ (read API → mock), cloudwatch/ (CloudWatch, Logs, ELBv2, ECS, CloudFront, CloudTrail → LocalStack)
+│   ├── registry/        #   plugin registry (enumerate connected plugins; route invoke)
+│   └── plugins/         #   datadog/ (read API → mock), cloudwatch/ (CloudWatch, Logs, ELBv2, ECS, CloudTrail → LocalStack) — return RAW
 └── simulation/          # @situ/simulation — scenario engine + telemetry simulator + eval assertions
     ├── scenarios/       #   cloudfront-5xx.ts (baseline→fault→recovery definition)
     ├── simulator/       #   drives LocalStack (PutMetricData, log events, ALB target health, CloudTrail deploy) on a timeline
@@ -81,7 +82,7 @@ deploy/docker/
 
 apps/core-api/test/integration/
 ├── trigger.integration-spec.ts    # trigger → incident + first event; ingest-token auth; cross-tenant reject
-├── signals.integration-spec.ts    # normalized read via both adapters (against LocalStack); read-only + credential-proxy
+├── signals.integration-spec.ts    # RAW read via both plugins (against LocalStack); read-only + credential-proxy
 └── cloudfront-5xx.eval-spec.ts     # run the scenario as an eval (baseline→fault→recovery assertions)
 ```
 
@@ -101,4 +102,4 @@ No constitution violations. One deliberate scoping note:
 
 ## Phase 2 note
 
-`/speckit-tasks` will slice by the spec's user-story priorities: US1 (trigger→room) → US2 (normalized read layer + adapters) → US3 (sim harness/scenario) → US4 (evals) → US5 (timeline enrichment/realtime). `@situ/signals` (US2) and the LocalStack simulator (US3) are the critical path; US1 can proceed in parallel against the existing incident backbone.
+`/speckit-tasks` will slice by the spec's user-story priorities: US1 (trigger→room) → US2 (raw-data plugins + registry) → US3 (sim harness/scenario) → US4 (evals) → US5 (timeline enrichment/realtime). `@situ/signals` (US2) and the LocalStack simulator (US3) are the critical path; US1 can proceed in parallel against the existing incident backbone.

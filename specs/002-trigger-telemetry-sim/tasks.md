@@ -57,21 +57,21 @@
 
 ---
 
-## Phase 4: User Story 2 — Normalized, read-only, credential-proxied telemetry (Priority: P1)
+## Phase 4: User Story 2 — Read-only, credential-proxied source plugins (RAW data) (Priority: P1)
 
-**Goal**: Query metrics/logs/changes for an entity through one interface, via Datadog + CloudWatch adapters, read-only, no caller-held creds.
+**Goal**: Fetch **raw** provider data (Datadog, CloudWatch) via read-only, credential-proxied **plugins** returning `{ source, operation, params, fetchedAt, raw }` — **no normalization**. A plugin registry enumerates connected plugins.
 
-**Independent Test**: Against LocalStack, issue normalized metric/log/change queries; confirm normalized results from both adapters; confirm no mutating op is reachable and no source creds are exposed to the caller.
+**Independent Test**: Against LocalStack, invoke a CloudWatch plugin op + a Datadog plugin op; confirm each returns the provider's **raw** response inside the envelope (un-normalized); confirm no mutating op is reachable, no source creds are exposed, and an unavailable source degrades gracefully (`partial`+`error`).
 
 ### Tests for US2
-- [ ] T019 [P] [US2] Integration test: normalized `getMetric`/`getLogs`/`getChanges` return results via CloudWatch (LocalStack) and Datadog (mock) adapters; graceful degradation on an unavailable source (SC-003, FR-010)
-- [ ] T020 [P] [US2] Read-only + credential-proxy test: assert the `@situ/signals` surface exposes no mutating operation and callers cannot obtain source credentials (SC-004/005, FR-007/008/022)
+- [X] T019 [P] [US2] Integration test: CloudWatch plugin (LocalStack) + Datadog plugin (mock) `invoke()` return the provider's **raw** payload in the envelope; graceful degradation (`partial`+`error`) on a dead source (SC-003, FR-005/010)
+- [X] T020 [P] [US2] Read-only + credential-proxy test: assert plugins expose no mutating operation and callers cannot obtain source credentials (SC-004/005, FR-007/008/022)
 
 ### Implementation for US2
-- [ ] T021 [P] [US2] CloudWatch/AWS adapter in `libs/signals/src/adapters/cloudwatch` — read: GetMetricData/Statistics, FilterLogEvents, DescribeTargetHealth (ELBv2), DescribeServices (ECS), CloudFront/CloudTrail reads → endpoint-configurable (LocalStack); read clients only (FR-006/007/009)
-- [ ] T022 [P] [US2] Datadog adapter in `libs/signals/src/adapters/datadog` — read: metrics query + logs search via the API client → configurable base URL (mock) (FR-006/007)
-- [ ] T023 [US2] `SignalsService` (getMetric/getLogs/getChanges) in `apps/core-api/src/signals` — wraps `@situ/signals` with `TenantContext` + audit; selects/merges adapters; partial/missing surfaced (FR-005/010/011)
-- [ ] T024 [US2] Read endpoints `GET /o/:slug/incidents/:id/signals/{metric,logs,changes}` (SessionAuthGuard + membership; entity from incident; GET-only) in `apps/core-api/src/signals`; wire `SignalsModule` into `AppModule`
+- [X] T021 [P] [US2] CloudWatch/AWS **plugin** in `libs/signals/src/plugins/cloudwatch` — read ops (GetMetricStatistics/Data, FilterLogEvents, DescribeTargetHealth, DescribeServices, CloudTrail LookupEvents) → return provider **raw** response in `RawResult`; endpoint-configurable (LocalStack); read clients only (FR-006/007/009)
+- [X] T022 [P] [US2] Datadog **plugin** in `libs/signals/src/plugins/datadog` — read ops (queryMetrics, listLogs) via the API client → **raw** response in `RawResult`; base URL → mock (FR-006/007)
+- [X] T023 [US2] Wire the **plugin registry + credential-proxy** (`libs/signals/src/{proxy,registry}`) — register plugins, hold creds internally, route `invoke()`, graceful degradation; `SignalsService` in `apps/core-api/src/signals` wraps it with `TenantContext` + audit (FR-005/008/010/011)
+- [X] T024 [US2] Read endpoints `GET /o/:slug/plugins` (list) + `POST /o/:slug/incidents/:id/plugins/:source/invoke` (body `{operation, params}` → `RawResult`) (SessionAuthGuard + membership) in `apps/core-api/src/signals`; wire `SignalsModule` into `AppModule`
 
 **Checkpoint**: telemetry is queryable through one read-only, proxied interface — the seam feature 003 will consume.
 

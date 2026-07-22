@@ -1,0 +1,97 @@
+// Plugin registry (feature 002, US2).
+//
+// A read-only router over the registered source plugins. `list()` enumerates the
+// connected plugins + their operations (so a caller / feature 003's agent can
+// pick relevant ones by context); `get()` resolves one plugin; `invoke()` routes
+// a read to a plugin and returns its `RawResult`.
+//
+// Graceful degradation (FR-010): `invoke()` NEVER throws for a source failure —
+// an unknown source, unknown operation, or a provider/transport error is caught
+// and returned as a `RawResult` with `partial: true` + `error`. It is never a
+// silent empty "healthy" result. This is what lets one dead source degrade while
+// the others still return.
+
+import { Injectable } from '@nestjs/common';
+import type {
+  OperationDescriptor,
+  RawResult,
+  TenantContext,
+} from '../model/raw';
+import type { SourcePlugin } from '../plugins/plugin';
+
+/** One entry in the registry listing: a connected plugin + its operations. */
+export interface ConnectedPlugin {
+  source: string;
+  operations: OperationDescriptor[];
+}
+
+/** Extract a human-readable message from an unknown thrown value. */
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+/**
+ * In-memory registry of {@link SourcePlugin}s keyed by source. Owns no
+ * credentials itself — the plugins (built by the credential-proxy) hold the
+ * clients internally. Read-only: there is no mutating method.
+ */
+@Injectable()
+export class PluginRegistry {
+  private readonly plugins = new Map<string, SourcePlugin>();
+
+  /** Register (or replace) the plugin serving a source. */
+  register(plugin: SourcePlugin): void {
+    this.plugins.set(plugin.source, plugin);
+  }
+
+  /** Enumerate the connected plugins and the operations each exposes. */
+  list(): ConnectedPlugin[] {
+    return [...this.plugins.values()].map((plugin) => ({
+      source: plugin.source,
+      operations: plugin.operations(),
+    }));
+  }
+
+  /** Resolve the plugin for a source, or `undefined` if none is connected. */
+  get(source: string): SourcePlugin | undefined {
+    return this.plugins.get(source);
+  }
+
+  /**
+   * Route a read to the named plugin and return its `RawResult`. Failures are
+   * caught into a `partial` envelope (graceful degradation) rather than thrown,
+   * so a single dead/unavailable source never fails a broader read.
+   */
+  async invoke(
+    source: string,
+    operation: string,
+    params: Record<string, unknown>,
+    ctx: TenantContext,
+  ): Promise<RawResult> {
+    const plugin = this.plugins.get(source);
+    if (!plugin) {
+      return {
+        source,
+        operation,
+        params,
+        fetchedAt: new Date().toISOString(),
+        raw: undefined,
+        partial: true,
+        error: `No plugin connected for source: ${source}`,
+      };
+    }
+    try {
+      return await plugin.invoke(operation, params, ctx);
+    } catch (error) {
+      return {
+        source,
+        operation,
+        params,
+        fetchedAt: new Date().toISOString(),
+        raw: undefined,
+        partial: true,
+        error: errorMessage(error),
+      };
+    }
+  }
+}

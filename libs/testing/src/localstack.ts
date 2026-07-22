@@ -11,6 +11,15 @@ import { LocalstackContainer, StartedLocalStackContainer } from '@testcontainers
 const LOCALSTACK_SERVICES =
   'cloudfront,cloudwatch,logs,elasticloadbalancingv2,ecs,waf,cloudtrail,s3';
 
+/**
+ * Pinned LocalStack **community** image. The rolling `latest`/`stable` tags now
+ * resolve to a licence-gated build (`LOCALSTACK_AUTH_TOKEN` required, otherwise
+ * the container exits at boot), and the CloudWatch metrics backend must speak
+ * the same wire protocol as the pinned AWS SDK v3 clients (`@aws-sdk/client-*`).
+ * `4.9` is the community tag verified to satisfy both — never bump it blindly.
+ */
+const LOCALSTACK_IMAGE = 'localstack/localstack:4.9';
+
 /** Dummy AWS credentials LocalStack accepts (never real). */
 const DUMMY_ACCESS_KEY_ID = 'test';
 const DUMMY_SECRET_ACCESS_KEY = 'test';
@@ -35,7 +44,7 @@ export interface StartedLocalStack {
  * the dummy `credentials`; nothing here touches real AWS.
  */
 export async function startLocalStack(): Promise<StartedLocalStack> {
-  const container = await new LocalstackContainer('localstack/localstack')
+  const container = await new LocalstackContainer(LOCALSTACK_IMAGE)
     .withEnvironment({ SERVICES: LOCALSTACK_SERVICES })
     .start();
 
