@@ -9,6 +9,9 @@ async function bootstrap() {
   initTelemetry('core-api');
   const app = await NestFactory.create(AppModule, { logger: createLogger('core-api') });
 
+  // Allow the SPA (served cross-origin in dev) to call the API.
+  app.enableCors({ origin: true, credentials: true });
+
   // Attach the Socket.IO Redis adapter so realtime room broadcasts fan out
   // across every replica (US8, FR-034). Must be wired before the app listens.
   const redisIoAdapter = new RedisIoAdapter(app);
