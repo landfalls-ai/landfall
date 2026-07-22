@@ -1,4 +1,5 @@
 import { Injectable, LoggerService, LogLevel, Scope } from '@nestjs/common';
+import { trace } from '@opentelemetry/api';
 
 /**
  * Shape of a single structured log line emitted by {@link StructuredLogger}.
@@ -65,6 +66,14 @@ export class StructuredLogger implements LoggerService {
       context,
       timestamp: new Date().toISOString(),
     };
+
+    // Correlate the log line with the active span so logs and traces can be
+    // joined in the backend. No-op when no span is active (e.g. tracing off).
+    const spanContext = trace.getActiveSpan()?.spanContext();
+    if (spanContext) {
+      record.traceId = spanContext.traceId;
+      record.spanId = spanContext.spanId;
+    }
 
     if (details.length > 0) {
       record.details = details.length === 1 ? details[0] : details;

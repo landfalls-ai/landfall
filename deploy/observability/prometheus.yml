@@ -1,0 +1,25 @@
+# Prometheus scrape config — Situ observability stack (US9 / T083).
+# Scrapes application metrics that the OpenTelemetry Collector republishes
+# on its Prometheus exporter endpoint (:8889), plus the collector's own health.
+
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+scrape_configs:
+  # Application/service metrics, republished by the OTel Collector.
+  - job_name: otel-collector
+    static_configs:
+      - targets: ['otel-collector:8889']
+        labels:
+          source: situ-services
+
+  # The collector's internal telemetry (pipeline throughput, drops).
+  - job_name: otel-collector-internal
+    static_configs:
+      - targets: ['otel-collector:8888']
+
+  # Prometheus scraping itself.
+  - job_name: prometheus
+    static_configs:
+      - targets: ['localhost:9090']

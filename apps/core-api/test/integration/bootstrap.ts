@@ -87,6 +87,10 @@ export async function startStack(): Promise<IntegrationStack> {
     // Point config at the containers BEFORE the Nest app (and its zod-validated
     // AppConfigModule) is constructed.
     process.env.NODE_ENV = 'test';
+    // Disable the OpenTelemetry SDK in integration tests: no exporter, no
+    // instrumentation overhead, and no spans emitted to a (non-existent)
+    // collector. Tracing must never break or slow the app when disabled.
+    process.env.OTEL_SDK_DISABLED = 'true';
     process.env.DATABASE_URL = pg.databaseUrl;
     process.env.NATS_URL = nats.natsUrl;
     process.env.OPENFGA_API_URL = fga.apiUrl;
@@ -218,6 +222,7 @@ export async function startRealtimeStack(): Promise<RealtimeStack> {
     ]);
 
     process.env.NODE_ENV = 'test';
+    process.env.OTEL_SDK_DISABLED = 'true';
     process.env.DATABASE_URL = pg.databaseUrl;
     process.env.NATS_URL = nats.natsUrl;
     process.env.OPENFGA_API_URL = fga.apiUrl;

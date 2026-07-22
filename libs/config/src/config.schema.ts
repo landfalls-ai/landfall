@@ -37,6 +37,10 @@ export const configSchema = z.object({
   SMTP_HOST: z.string().default('localhost'),
   SMTP_PORT: z.coerce.number().int().default(1025),
 
+  // OpenTelemetry — OTLP/HTTP collector base endpoint (traces → ${url}/v1/traces).
+  // Points at the OpenTelemetry Collector (see deploy/observability). US9/T083.
+  OTEL_EXPORTER_OTLP_ENDPOINT: z.string().default('http://localhost:4318'),
+
   // App
   PUBLIC_BASE_URL: z.string().default('http://localhost:3000'),
   WEB_BASE_URL: z.string().default('http://localhost:5173'),
