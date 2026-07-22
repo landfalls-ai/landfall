@@ -65,6 +65,11 @@ export class AppConfigService {
     };
   }
 
+  /** OTLP/HTTP collector base endpoint; traces are exported to `${url}/v1/traces`. */
+  get otelExporterOtlpEndpoint(): string {
+    return this.get('OTEL_EXPORTER_OTLP_ENDPOINT');
+  }
+
   get publicBaseUrl(): string {
     return this.get('PUBLIC_BASE_URL');
   }

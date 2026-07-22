@@ -93,7 +93,79 @@ services:
       - "12111:12111"
     restart: unless-stopped
 
+  # ---------------------------------------------------------------------------
+  # Observability stack (US9 / T083-T084). OPT-IN — these are heavy, so they sit
+  # behind the `observability` compose profile and are NOT started by the default
+  # `pnpm dev:up`. Bring them up with:
+  #   docker compose -f deploy/docker/docker-compose.yml --profile observability up -d
+  # Services export OTLP traces to the collector at http://localhost:4318
+  # (OTEL_EXPORTER_OTLP_ENDPOINT). Grafana UI: http://localhost:3300.
+  # ---------------------------------------------------------------------------
+
+  # OpenTelemetry Collector — OTLP receiver → Tempo (traces) + Prometheus (metrics).
+  otel-collector:
+    image: otel/opentelemetry-collector-contrib:0.115.1
+    profiles: ["observability"]
+    command: ["--config=/etc/otelcol-contrib/config.yaml"]
+    volumes:
+      - ../observability/otel-collector-config.yaml:/etc/otelcol-contrib/config.yaml:ro
+    ports:
+      - "4317:4317"   # OTLP gRPC
+      - "4318:4318"   # OTLP HTTP (matches OTEL_EXPORTER_OTLP_ENDPOINT)
+      - "8889:8889"   # Prometheus scrape endpoint (republished app/span metrics)
+    depends_on:
+      - tempo
+    restart: unless-stopped
+
+  # Tempo — distributed trace storage; queried by Grafana.
+  tempo:
+    image: grafana/tempo:2.6.1
+    profiles: ["observability"]
+    command: ["-config.file=/etc/tempo.yaml"]
+    volumes:
+      - ../observability/tempo.yaml:/etc/tempo.yaml:ro
+      - tempo-data:/var/tempo
+    ports:
+      - "3200:3200"   # Tempo HTTP query API
+    restart: unless-stopped
+
+  # Prometheus — scrapes the collector's Prometheus endpoint (RED metrics).
+  prometheus:
+    image: prom/prometheus:v3.0.1
+    profiles: ["observability"]
+    command:
+      - "--config.file=/etc/prometheus/prometheus.yml"
+    volumes:
+      - ../observability/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus-data:/prometheus
+    ports:
+      - "9090:9090"
+    restart: unless-stopped
+
+  # Grafana — dashboards (request rate/latency) + trace exploration (Tempo).
+  grafana:
+    image: grafana/grafana:11.4.0
+    profiles: ["observability"]
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: admin
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Admin
+    volumes:
+      - ../observability/grafana/provisioning/datasources:/etc/grafana/provisioning/datasources:ro
+      - ../observability/grafana/provisioning/dashboards:/etc/grafana/provisioning/dashboards:ro
+      - grafana-data:/var/lib/grafana
+    ports:
+      - "3300:3000"   # Grafana UI (host 3300 to avoid clashing with app ports)
+    depends_on:
+      - prometheus
+      - tempo
+    restart: unless-stopped
+
 volumes:
   postgres-data:
   valkey-data:
   nats-data:
+  tempo-data:
+  prometheus-data:
+  grafana-data:

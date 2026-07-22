@@ -1,0 +1,74 @@
+# OpenTelemetry Collector — Situ observability export pipeline (US9 / T083).
+#
+# Receives OTLP from every Situ service (traces today; metrics-ready), then
+# fans out: traces → Tempo (OTLP), metrics → Prometheus (scrape endpoint).
+# Grafana reads Tempo + Prometheus for dashboards and trace lookup.
+
+receivers:
+  # Accept OTLP over both gRPC (:4317) and HTTP (:4318). The Node SDK in
+  # libs/observability exports OTLP/HTTP to :4318 by default.
+  otlp:
+    protocols:
+      grpc:
+        endpoint: 0.0.0.0:4317
+      http:
+        endpoint: 0.0.0.0:4318
+
+processors:
+  # Batch before export to reduce egress overhead.
+  batch:
+    timeout: 5s
+    send_batch_size: 1024
+  # Guard the collector's own memory under load.
+  memory_limiter:
+    check_interval: 2s
+    limit_percentage: 80
+    spike_limit_percentage: 25
+
+connectors:
+  # Derive RED (Rate/Errors/Duration) metrics from incoming spans so the
+  # traces-only SDK still yields request-rate + latency panels in Grafana.
+  # Emits `traces_spanmetrics_calls_total` and
+  # `traces_spanmetrics_duration_milliseconds_*` keyed by service + route.
+  spanmetrics:
+    namespace: traces_spanmetrics
+    histogram:
+      explicit:
+        buckets: [5ms, 10ms, 25ms, 50ms, 100ms, 250ms, 500ms, 1s, 2s, 5s]
+    dimensions:
+      - name: http.request.method
+      - name: http.route
+      - name: http.response.status_code
+    metrics_flush_interval: 15s
+
+exporters:
+  # Traces → Tempo over OTLP/gRPC.
+  otlp/tempo:
+    endpoint: tempo:4317
+    tls:
+      insecure: true
+  # Metrics → Prometheus scrape endpoint exposed by the collector on :8889.
+  prometheus:
+    endpoint: 0.0.0.0:8889
+    send_timestamps: true
+    resource_to_telemetry_conversion:
+      enabled: true
+  # Local debug visibility.
+  debug:
+    verbosity: normal
+
+service:
+  pipelines:
+    traces:
+      receivers: [otlp]
+      processors: [memory_limiter, batch]
+      # Fan spans out to Tempo AND into the spanmetrics connector.
+      exporters: [otlp/tempo, spanmetrics, debug]
+    metrics:
+      # Metrics arrive both directly (OTLP) and from the spanmetrics connector.
+      receivers: [otlp, spanmetrics]
+      processors: [memory_limiter, batch]
+      exporters: [prometheus, debug]
+  telemetry:
+    logs:
+      level: info

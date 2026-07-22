@@ -15,8 +15,17 @@ export {
 } from './logging/structured-logger';
 export { LoggerModule, STRUCTURED_LOGGER } from './logging/logger.module';
 
-// Telemetry (minimal OpenTelemetry bootstrap; full pipeline in T083/US9)
-export { initTelemetry, getTracer } from './telemetry';
+// Telemetry — real OpenTelemetry SDK bootstrap + OTLP export pipeline (T083/US9)
+export { initTelemetry, shutdownTelemetry, getTracer } from './telemetry';
+
+// Distributed trace-context propagation (W3C traceparent) across services.
+export {
+  injectTraceContext,
+  extractTraceContext,
+  tracedFetch,
+  withSpan,
+} from './propagation';
+export { TraceContextMiddleware } from './trace-context.middleware';
 
 // Audit-by-default
 export {
@@ -28,3 +37,13 @@ export {
   AuditService,
   type AuditEntryInput,
 } from './audit/audit.service';
+// Tamper-evidence: hash-chain verifier + canonical hashing helpers (T081).
+export {
+  verifyAuditChain,
+  type AuditChainResult,
+} from './audit/audit.verify';
+export {
+  computeEntryHash,
+  canonicalJson,
+  type AuditHashFields,
+} from './audit/audit.hash';

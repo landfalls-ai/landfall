@@ -14,6 +14,7 @@ import { IncidentsModule } from './incidents/incidents.module';
 import { RealtimeModule } from './realtime/realtime.module';
 import { SsoModule } from './sso/sso.module';
 import { ScimModule } from './scim/scim.module';
+import { AuditModule as AuditQueryModule } from './audit/audit.module';
 
 @Module({
   imports: [
@@ -38,6 +39,8 @@ import { ScimModule } from './scim/scim.module';
     IncidentsModule,
     // US8 realtime propagation (Socket.IO gateway + Redis cross-instance fan-out).
     RealtimeModule,
+    // US9 tenant audit-log query (owner/admin-only GET /o/:slug/audit).
+    AuditQueryModule,
   ],
   controllers: [AppController],
 })

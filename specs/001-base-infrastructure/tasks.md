@@ -262,15 +262,15 @@
 
 ### Tests for User Story 9
 
-- [ ] T079 [P] [US9] Integration test: audit coverage of state-changing/security actions (incl. billing, invites, role changes) + tamper-evidence in `apps/core-api/test/audit.e2e-spec.ts` (SC-009, SC-015, FR-030)
-- [ ] T080 [P] [US9] Integration test: audit query by tenant/actor/time range; no cross-tenant results in `apps/core-api/test/audit-query.e2e-spec.ts` (FR-031)
+- [X] T079 [P] [US9] Integration test: audit coverage of state-changing/security actions (incl. billing, invites, role changes) + tamper-evidence in `apps/core-api/test/audit.e2e-spec.ts` (SC-009, SC-015, FR-030)
+- [X] T080 [P] [US9] Integration test: audit query by tenant/actor/time range; no cross-tenant results in `apps/core-api/test/audit-query.e2e-spec.ts` (FR-031)
 
 ### Implementation for User Story 9
 
-- [ ] T081 [US9] Add hash-chain tamper-evidence (`prev_hash`, `entry_hash`) to `AuditLogEntry` + verifier in `libs/observability/src/audit` (FR-031, SC-015)
-- [ ] T082 [US9] Implement audit query endpoint `GET /o/{slug}/audit` (authorized operators, filters) in `apps/core-api/src/audit` (FR-031)
-- [ ] T083 [US9] Finalize OpenTelemetry export pipeline (OTel Collector → Prometheus/Grafana/Tempo) config in `deploy/` + metrics/traces in all services (FR-038)
-- [ ] T084 [P] [US9] Add Grafana dashboards + Prometheus scrape config in `deploy/observability/`
+- [X] T081 [US9] Add hash-chain tamper-evidence (`prev_hash`, `entry_hash`) to `AuditLogEntry` + verifier in `libs/observability/src/audit` (FR-031, SC-015)
+- [X] T082 [US9] Implement audit query endpoint `GET /o/{slug}/audit` (authorized operators, filters) in `apps/core-api/src/audit` (FR-031)
+- [X] T083 [US9] Finalize OpenTelemetry export pipeline (OTel Collector → Prometheus/Grafana/Tempo) config in `deploy/` + metrics/traces in all services (FR-038)
+- [X] T084 [P] [US9] Add Grafana dashboards + Prometheus scrape config in `deploy/observability/`
 
 **Checkpoint**: Full auditability and self-observability in place.
 
