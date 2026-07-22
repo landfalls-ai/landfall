@@ -95,6 +95,9 @@ importers:
       '@landfall/contracts':
         specifier: workspace:*
         version: link:../../libs/contracts
+      '@landfall/diagnosis-agent':
+        specifier: workspace:*
+        version: link:../../libs/diagnosis-agent
       '@landfall/entitlements':
         specifier: workspace:*
         version: link:../../libs/entitlements
