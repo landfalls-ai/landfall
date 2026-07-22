@@ -13,43 +13,38 @@ Edit/reorder freely — the autopilot always reads the top uncompleted entry.
 - **003 dashboard-engine** — server-side WASM sandbox that safely runs agent-generated widget code
   (build/validate/sign/execute + self-debug + typed widget contracts).
 - **004 diagnosis-agent** — Strands agent (Claude/Qwen) investigates via 002, builds the dashboard,
-  hypothesis + approval-gated proposal; live on local Ollama; in the real app (core-api + web).
+  hypothesis + approval-gated proposal (this IS the 'suggest remediation' capability); live on local Ollama; in the real app (core-api + web).
 
-## Backlog (autopilot builds top-down)
-1. **005 remediation-agent** — Phase 2 guardrailed action: take an APPROVED proposal → dry-run →
-   execute via a write-capable, least-privilege, credential-proxied adapter → verify recovery. The
-   product's approval-gate-always stays absolute. (Seed: `specs/NEXT-SPEC.md`.)
-2. **006 diagnosis-canvas-wiring** — close the 004↔003 loop: the agent's `add_widget` drives the
-   feature-003 engine for real (compile→validate→sign→sandbox-execute→contract-check + self-debug),
-   and the web renders the *executed* widget data (not representative series). Data via 002 plugins.
-3. **007 scribe-agent** — maintains the trail and drafts the postmortem from the timeline at
-   resolution (read-only; §4.3, §9 Phase-1 "postmortem-for-free").
-4. **008 comms-agent** — drafts status-page + stakeholder updates, keeps severity/ETA current;
-   Slack/Teams mirror of the room (§4.3, §9 Phase-1/2).
-5. **009 orchestrator-crew** — the multi-agent Orchestrator routing between Diagnosis/Remediation/
-   Comms/Scribe with shared incident state + context packs (§4.3, §4.7).
-6. **010 platform-deployment-eks** — productionize the deployment to an **AWS EKS** cluster:
-   - **Docker images for ALL services** — multi-stage, non-root, minimal: `gateway`, `core-api`,
-     `billing`, `web`, and `sandbox-worker` (the last has no Dockerfile yet). Built, tested, and
-     **pushed by GitHub Actions CI/CD** to a registry (GHCR or ECR), tagged by git SHA.
-   - **First-party Helm chart for our services** — extend `deploy/helm/landfall` (per-service
-     Deployment/Service/HPA, `/health/live`+`/health/ready` probes, replicas≥2, config via
-     `@landfall/config`, secrets via **External Secrets Operator** → AWS Secrets Manager, a DB
-     migration/`prisma` job, the NATS/OpenFGA/Redis wiring). Packaged + published by CI.
-   - **Supporting OSS via Artifact Hub charts** — Keycloak, OpenFGA, NATS/JetStream, PostgreSQL,
-     Redis/Valkey, and the OTel/Prometheus/Grafana/Tempo stack are deployed using **community/
-     official Helm charts from Artifact Hub** (as chart dependencies/subcharts or separate Argo CD
-     apps), NOT hand-rolled — buy/adopt over build (Principle I, §14.4 CNCF map). Pin chart versions.
-   - **GitHub Actions CI/CD** — build+lint+test → build/push images → `helm lint`/package/publish →
-     Argo CD **app-of-apps** syncs to EKS (extends `deploy/argocd/`, `deploy/external-secrets/`).
-   Builds on the existing `deploy/` scaffolding. §6 stack · §14.4 CNCF · Principle III (K8s/scale).
-7. **011 byoa-cli-mcp** — multiple **edge agents** (one per team member), each getting incident
-   context via a local **Edge Bridge** (per-participant local MCP over stdio) connected to the same
-   central Landfall incident stream (the shared source of truth); the `warroom` CLI + read-only,
-   credential-proxied MCP tools; a single hosted/shared MCP endpoint is a deferred reduced-capability
-   mode. Full architecture already specified in **`EDGE_AGENT_INTEGRATION.md`** (repo root). §4.5–4.6.
-8. **012 multi-source-triggers** — Datadog/Coralogix/Grafana trigger sources + on-call paging + join
-   links + similar-incident retrieval (§9 Phase-1 breadth; §11 decision 2 plugin order).
+## Backlog (autopilot builds top-down) — refocused: the ACTIVE WAR ROOM
+Focus (per product owner): Landfall is **not** about a central agent that executes remediation. It is
+the **active war room** — it (a) surfaces **live incident data**, and (b) **consolidates the
+collaborative debugging** of the people working the incident, each using their **own favorite edge
+agent**. Remediation is **suggested only** (the Diagnosis Agent already proposes, approval-gated,
+004); any action is **initiated by a person from their own edge agent**, never by a central execution
+agent. (Dropped: a central Remediation-Agent execution feature and a central Orchestrator "crew" as
+primary focuses — the model is decentralized people + their agents.)
+
+1. **005 live-canvas-data** — the war room shows REAL LIVE DATA: wire the Diagnosis Agent's
+   `add_widget` → the feature-003 engine for real (compile→validate→sign→sandbox-execute→
+   contract-check + self-debug), and render the *executed* widget data with live refresh (002 plugins).
+   Closes the 004↔003 loop so the canvas is genuinely live, not representative.
+2. **006 edge-agent-consolidation** — THE headline. Multiple team members each join the incident with
+   their favorite local agent via the **Edge Bridge** (per-participant MCP → the same central incident
+   stream); each gets incident context and **consolidates** findings/evidence/hypotheses into one
+   shared war room + timeline, with presence + per-participant sub-investigations. A member MAY
+   initiate a *suggested* remediation from their own edge agent (propose-only, approval-gated) — no
+   central execution. Full architecture: **`EDGE_AGENT_INTEGRATION.md`** (root). §4.5–4.6.
+3. **007 scribe-consolidation** — maintains the consolidated trail and drafts a postmortem that
+   summarizes **each participant's** investigation (read-only; §4.3–4.4, §9 Phase-1).
+4. **008 comms-collaboration** — status-page + stakeholder update drafts; Slack/Teams mirror to keep
+   the room's humans in sync (§4.3, §9 Phase-1/2).
+5. **009 platform-deployment-eks** — productionize to **AWS EKS**: multi-stage Docker images for ALL
+   services (incl. sandbox-worker) built+pushed by **GitHub Actions**; a first-party Helm chart for
+   our services (extends `deploy/helm/landfall`); supporting OSS (Keycloak/OpenFGA/NATS/Postgres/
+   Redis/observability) via **Artifact Hub** community/official charts, not hand-rolled (Principle I);
+   Argo CD app-of-apps sync. Builds on existing `deploy/`. §6 · §14.4 · Principle III.
+6. **010 multi-source-triggers** — Datadog/Coralogix/Grafana trigger sources + on-call paging + join
+   links + similar-incident retrieval (§9 Phase-1 breadth).
 
 ## Guardrails baked into every feature (from the constitution)
 - Buy/adopt over build (Principle I) · security & tenant isolation first (II) · scale/stateless (III)
