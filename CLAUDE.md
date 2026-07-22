@@ -45,6 +45,7 @@ Read these before doing product/design work. They are the current "code":
 - **`PRODUCT_PLAN.md`** — the canonical product spec (problem, vision, agentic core, architecture §6, data model §7, roadmap §9, decisions §11, and the LocalStack simulation/eval harness §13). When a feature spec is written, it should trace back to this.
 - **`DESIGN_PROMPT.md`** — the prompt that generates the interactive HTML mockup; defines the intended UX (conversation is the hero, canvas is its output).
 - **`COMPETITIVE_LANDSCAPE.md`** — market/competitor reference.
+- **`EDGE_AGENT_INTEGRATION.md`** — architecture for edge agents: each war-room member runs a local MCP **Edge Bridge** giving their coding agent incident-scoped context (planned feature 010, PRODUCT_PLAN §4.5-4.6).
 - **`Landfall demo build and fixes/`** — self-contained HTML mockups (`War Room.dc.html`, etc.) of the vision. Reference/demo artifacts, not the app.
 
 ## The Spec-Driven Development workflow

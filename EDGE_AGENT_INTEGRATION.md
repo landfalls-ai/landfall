@@ -1,0 +1,1100 @@
+# Edge Agent Integration Architecture
+
+> **Status:** Architecture proposal
+> **Date:** 2026-07-22
+> **Product:** Landfall
+> **Scope:** Let each war-room member investigate with a preferred local agent, publish useful
+> local work into the shared incident, and receive new context discovered by other participants.
+
+## 1. Executive summary
+
+Landfall should support local coding agents such as Claude Code, Codex, and Cursor as first-class
+incident participants through a small local process called the **Landfall Edge Bridge**.
+
+The bridge exposes an incident-scoped MCP server to the local agent and maintains an outbound,
+authenticated connection to Landfall. It gives the agent access to the current incident brief,
+timeline, shared findings, and credential-proxied telemetry without giving it production
+credentials. In the other direction, it publishes sanitized activity, structured findings,
+evidence, hypotheses, and investigation summaries into the same immutable timeline used by the
+SaaS war room.
+
+The recommended communication model is hybrid:
+
+- Push room events from Landfall to the local bridge in real time.
+- Let agents pull context from the bridge through MCP using durable cursors.
+- Push local findings and evidence from the bridge to Landfall.
+- Recover either direction after a disconnect by replaying from the last acknowledged sequence.
+
+MCP is the portable compatibility layer. Vendor-specific hooks may improve automatic activity
+capture and context refresh, but the core product must not depend on them. Landfall can guarantee that
+new context reaches the bridge and is never lost; it cannot guarantee that every agent host will
+inject an unsolicited update into an active model turn.
+
+The incident event stream remains the source of truth. An indexed, incident-scoped knowledge base
+should be a derived projection for search and retrieval. Obsidian can serve two useful roles: a
+company or organization second brain that Landfall reads through a permission-aware connector, and a
+generated per-room mirror for human navigation. Neither role replaces the canonical incident
+event stream.
+
+## 2. Product goal
+
+Any authenticated war-room member should be able to:
+
+1. Join an incident from a terminal using a link, incident ID, or one-time ticket.
+2. Connect a preferred MCP-capable local agent.
+3. Give that agent the current shared incident context.
+4. Investigate using local repository and development-environment access.
+5. Publish useful findings, evidence, hypotheses, and proposed fixes to the SaaS room.
+6. See new context discovered by central agents or other team members.
+7. Resume without losing updates after sleep, network interruption, or agent restart.
+8. Retain human control over what local data leaves the machine.
+
+The feature should make local and centralized investigation complementary:
+
+- The central Landfall crew has incident-wide telemetry, infrastructure, topology, and collaboration
+  context.
+- Local agents have repository, build, test, reproduction, bisect, and draft-fix context.
+- Both meet through structured events, findings, evidence, and shared incident state.
+
+## 3. Non-goals
+
+The first release should not:
+
+- Capture or request hidden model chain-of-thought.
+- Upload an entire repository or arbitrary local files by default.
+- Stream raw terminal output without redaction and an explicit policy.
+- Give local agents production credentials.
+- Let a local agent execute production mutations without the room approval workflow.
+- Depend on one model vendor's private protocol or lifecycle hooks.
+- Treat an Obsidian vault or vector database as the incident source of truth.
+- Guarantee automatic mid-turn context injection in every supported agent host.
+
+## 4. Existing Landfall foundations
+
+The repository already provides most of the server-side foundation:
+
+- An append-only, event-sourced incident timeline with optimistic concurrency.
+- Human, system, and agent actor attribution in shared event contracts.
+- Cross-instance Socket.IO fan-out through Redis.
+- Snapshot subscription and sequence-based replay after reconnect.
+- Tenant-scoped authentication, authorization, and Postgres row-level security.
+- Read-only, credential-proxied signal plugins for incident telemetry.
+- Immutable audit records and an outbox-backed event bus.
+- A planned dynamic dashboard engine that local agents can drive later.
+
+The following pieces do not yet exist:
+
+- The `warroom` CLI and Landfall Edge Bridge.
+- Incident-scoped edge-agent credentials.
+- The MCP tools and resources described here.
+- Participant presence and local investigation lifecycle records.
+- A structured sub-investigation model.
+- Local and server-side redaction policies.
+- An incident knowledge projection and retrieval API.
+- Agent-specific optional adapters for Claude Code, Codex, and other clients.
+
+## 5. Alternatives considered
+
+### 5.1 Local MCP edge bridge
+
+A local process exposes MCP over stdio to the agent and connects to Landfall over HTTPS and WebSocket.
+
+**Advantages**
+
+- Agent-neutral and compatible with the direction of Claude Code, Codex, and other tools.
+- Keeps repositories, commands, and development credentials on the engineer's machine.
+- Requires only outbound network connectivity.
+- Centralizes authentication, buffering, redaction, and cursor management.
+- Separates the MCP protocol presented locally from Landfall's public API evolution.
+
+**Disadvantages**
+
+- MCP does not guarantee that every host will automatically inject update notifications into the
+  current model context.
+- Generic MCP calls do not expose every internal agent action or private transcript.
+
+**Decision:** Use as the core architecture.
+
+### 5.2 Direct remote MCP server
+
+Each local agent connects directly to a hosted Landfall MCP endpoint.
+
+**Advantages**
+
+- No local daemon lifecycle.
+- Fewer components for simple read and write tools.
+
+**Disadvantages**
+
+- Authentication and token storage move into each agent configuration.
+- Offline buffering and reconnect behavior become client-dependent.
+- Local redaction cannot be guaranteed before data leaves the machine.
+- Vendor clients differ in remote MCP transport and OAuth support.
+- Harder to add local-only context, policy, or approval prompts.
+
+**Decision:** Offer later as a reduced-capability mode, not the primary integration.
+
+### 5.3 Vendor-specific plugins and hooks
+
+Build dedicated Claude Code, Codex, Cursor, or IDE integrations that observe tool lifecycle events.
+
+**Advantages**
+
+- Richer command, file, tool-call, and task-boundary activity.
+- Better opportunities to prompt an agent to refresh context.
+- More native setup and user experience.
+
+**Disadvantages**
+
+- Separate implementation and maintenance per vendor.
+- Hook semantics and payloads change over time.
+- Some agents expose less lifecycle information than others.
+- A deep integration can accidentally collect sensitive local data.
+
+**Decision:** Build optional adapters over the edge bridge after the portable MCP path works.
+
+### 5.4 CLI-only explicit publication
+
+Users manually run commands such as `warroom finding` or pipe selected output into the CLI.
+
+**Advantages**
+
+- Simple, transparent, and privacy-preserving.
+- Useful even when an agent does not support MCP.
+
+**Disadvantages**
+
+- Context sharing depends on user discipline.
+- The agent does not naturally consume room updates.
+- Investigation trails become incomplete.
+
+**Decision:** Include as a fallback and manual-control surface, not as the only workflow.
+
+### 5.5 Hosted or remote coding agents
+
+Run all incident agents in Landfall-controlled infrastructure with checked-out repositories.
+
+**Advantages**
+
+- Full orchestration, consistent telemetry, and easier event capture.
+- Centralized lifecycle and policy management.
+
+**Disadvantages**
+
+- Requires source access, build environments, secrets, and customer trust.
+- Does not satisfy the requirement to use an engineer's existing local agent and environment.
+- Increases isolation, cost, and supply-chain risk substantially.
+
+**Decision:** Possible future enterprise mode, not a substitute for local participation.
+
+### 5.6 Filesystem, shell, or network instrumentation
+
+Instrument the operating system to observe all local commands and files.
+
+**Advantages**
+
+- Broad visibility independent of agent cooperation.
+
+**Disadvantages**
+
+- Intrusive, noisy, difficult to interpret, and dangerous for privacy.
+- Captures unrelated work and sensitive values.
+- Creates endpoint-security and platform-maintenance burdens.
+
+**Decision:** Reject.
+
+### 5.7 Dedicated Obsidian vault per incident
+
+Represent room context as Markdown files in an incident-specific vault.
+
+**Advantages**
+
+- Portable, inspectable, and friendly to human editing.
+- Works well for summaries, decisions, and post-incident review.
+
+**Disadvantages**
+
+- Weak transactional concurrency and event ordering.
+- Poor fit for tenant ACL enforcement, immutable audit, and fine-grained provenance.
+- File synchronization conflicts can corrupt shared state.
+- Does not naturally support realtime event replay or structured approval workflows.
+
+**Decision:** Use only as a generated mirror or export.
+
+### 5.8 Indexed incident knowledge base
+
+Project durable room events and artifacts into full-text and semantic indexes.
+
+**Advantages**
+
+- Strong search, retrieval, deduplication, and historical incident comparison.
+- Natural basis for rolling context briefs and agent retrieval.
+
+**Disadvantages**
+
+- Requires permission-aware indexing and retrieval.
+- Summaries can become stale or lose provenance if treated as authoritative.
+
+**Decision:** Build as a projection of the event stream, never as the source of truth.
+
+## 6. Recommended architecture
+
+```mermaid
+flowchart LR
+    Agent[Claude Code / Codex / Other Agent]
+    CLI[warroom CLI]
+    Bridge[Landfall Edge Bridge]
+    API[Landfall Edge API]
+    Realtime[Incident Realtime Gateway]
+    Timeline[Event-Sourced Timeline]
+    Signals[Credential-Proxied Signals]
+    Knowledge[Incident Knowledge Projection]
+    Dashboard[Dashboard Engine]
+
+    Agent <-->|stdio MCP| Bridge
+    CLI --> Bridge
+    Bridge <-->|HTTPS commands| API
+    Bridge <-->|Outbound WebSocket| Realtime
+    API --> Timeline
+    Realtime --> Timeline
+    API --> Signals
+    API --> Knowledge
+    API -. later .-> Dashboard
+```
+
+### 6.1 Local components
+
+The `warroom` executable should provide both user-facing commands and a long-running bridge:
+
+```text
+warroom join <incident-link-or-ticket>
+warroom status
+warroom watch
+warroom say "message"
+warroom finding [--file path | --stdin]
+warroom serve
+warroom leave
+```
+
+`warroom serve` should:
+
+- Start a local MCP server over stdio for the configured agent.
+- Open an outbound realtime connection to the incident.
+- Keep a small encrypted local cache and durable cursor.
+- Apply local redaction and publication policy.
+- Queue permitted outbound events while offline.
+- Expose local notifications to the terminal or editor.
+- Register heartbeats and participant presence.
+
+The bridge should not listen on a public network interface. Stdio is the default MCP transport;
+an optional loopback-only transport may be added for clients that require it.
+
+### 6.2 SaaS components
+
+Add an edge-agent module to `core-api` or a separately deployed edge gateway when scale requires
+it. The initial module should own:
+
+- Ticket exchange and edge-session lifecycle.
+- Incident-scoped authorization and capabilities.
+- Agent registration, presence, and heartbeat processing.
+- Stable agent share-link resolution and instruction-block generation.
+- MCP-facing API operations used by the local bridge.
+- Structured finding and evidence validation.
+- Realtime publication and replay.
+- Rate, size, and retention limits.
+- Audit records for every edge invocation.
+
+The existing incident service remains the only writer to the canonical timeline. The edge module
+must call the incident append path rather than creating a parallel event store.
+
+## 7. Joining and identity
+
+### 7.1 Join flow
+
+1. A user runs `warroom join <link-or-ticket>`.
+2. The CLI opens browser-based PKCE authentication or starts device authorization.
+3. Landfall verifies the human identity and tenant membership.
+4. A one-time ticket is exchanged for a short-lived incident-scoped edge session.
+5. The bridge registers an `agentInstance` beneath the human participant.
+6. Landfall returns the incident snapshot, latest sequence, granted capabilities, and room policy.
+7. The bridge subscribes to events after that sequence.
+
+A ticket must be single-use, short-lived, bound to the target tenant and incident, and useless
+without successful human authentication unless an explicit guest policy says otherwise.
+
+### 7.2 Agent share link and instruction block
+
+Every war room should expose a **Share with local agent** action. It produces a stable HTTPS link
+that team members can copy from the same place they copy the human war-room link:
+
+```text
+https://landfall.app/o/acme/incidents/INC-4821/agent
+```
+
+The URL is a locator, not a bearer credential. Possessing it never grants incident access. When a
+human opens it or an edge bridge resolves it, Landfall authenticates the user, verifies active incident
+membership and capabilities, and only then issues a single-use ticket for a short-lived edge
+session. An authenticated organization member without incident access sees the normal request-
+access flow; the link does not silently add them to the room.
+
+The share sheet should offer:
+
+- **Open in local agent**: invokes the installed `landfall://` handler and preferred agent.
+- **Copy agent instructions**: copies a self-contained block for Claude Code, Codex, or any MCP
+  client.
+- **Copy link only**: copies the stable HTTPS locator.
+- **Installation help**: shown only when the Landfall helper is not detected.
+
+Recommended generic instruction block:
+
+```text
+Join this Landfall war room and help investigate the incident:
+https://landfall.app/o/acme/incidents/INC-4821/agent
+
+If the Landfall MCP integration is available, call join_war_room with this URL. If it is not
+available, open the HTTPS URL in the user's browser to start the trusted Landfall setup flow; do
+not download or execute an installer from any other URL. After setup, continue in the newly
+connected agent session.
+
+Authenticate as the local user if prompted, read the current incident brief and relevant
+knowledge before investigating, and check for updates at task boundaries. Use the local
+repository for code-level analysis. Publish concise findings, tested hypotheses, and
+recommended next steps through Landfall. Keep source code, raw command output, secrets, and
+private reasoning local unless the user explicitly attaches them.
+```
+
+If the Landfall MCP bridge is already installed, the agent calls:
+
+```text
+join_war_room(shareUrl)
+```
+
+If it is configured but the user is signed out, the bridge opens browser authentication and
+continues after the callback. If it is not installed, opening the HTTPS link displays a short
+setup flow and then resumes the same join request; the user should not need to copy the link again.
+
+### 7.2.1 MCP detection and first-use bootstrap
+
+The prompt can check whether `join_war_room` appears in the agent's available MCP tools. It cannot
+silently grant itself permission to install software or modify the host's configuration. The
+portable bootstrap therefore has two branches:
+
+```mermaid
+flowchart TD
+  Prompt[Agent receives Landfall instruction block]
+  Check{join_war_room available?}
+  Join[Call join_war_room]
+  Web[Open trusted Landfall HTTPS share URL]
+  Detect[Detect helper and supported local agents]
+  Consent[User approves install or configuration repair]
+  Configure[Helper configures Landfall MCP idempotently]
+  Relaunch[Launch fresh connected agent session]
+  Resume[Resume original war-room join]
+
+  Prompt --> Check
+  Check -->|yes| Join
+  Check -->|no| Web
+  Web --> Detect
+  Detect --> Consent
+  Consent --> Configure
+  Configure --> Relaunch
+  Relaunch --> Resume
+  Join --> Resume
+```
+
+The trusted join page should first attempt the registered `landfall://` protocol. If the Landfall helper
+responds, it checks the preferred agent immediately. If no helper responds, the page offers the
+signed installer for the user's operating system. Browser protocol detection is not perfectly
+reliable, so the page must also provide explicit **Open Landfall** and **Install Landfall** controls rather
+than claiming with certainty that the helper is absent.
+
+The helper performs an idempotent compatibility check:
+
+1. Detect supported agent executables and versions.
+2. Inspect only the known MCP configuration locations for the selected agent.
+3. Verify that the Landfall server entry points to the signed installed helper.
+4. Start an MCP handshake and confirm required tools such as `join_war_room` are advertised.
+5. Add or repair only the Landfall-owned configuration entry after user approval.
+6. Preserve unrelated MCP servers and create a backup before changing configuration.
+7. Launch a fresh agent session when the host cannot reload MCP servers dynamically.
+8. Pass the pending share URL to that session and resume the join automatically.
+
+Installation should be automatic **after one explicit OS/user approval**, not silent. Packages
+must be signed and notarized where supported, distributed through the trusted Landfall domain and
+standard package channels, and verified before execution. The copied prompt must never contain a
+shell pipe, embedded token, temporary download URL, or instruction to disable platform security.
+
+For organization-managed devices, administrators can preinstall the helper and MCP configuration
+through MDM or developer bootstrap tooling. In that mode, the pasted prompt takes the fast branch
+on first use and team members see only authentication when their existing session has expired.
+
+The instruction block must be generated from a fixed Landfall template. Incident titles, messages,
+and other user-controlled text must not be inserted into executable instructions, preventing a
+room title or message from becoming prompt injection in the copied block.
+
+After authorization, Landfall returns a versioned **investigation context manifest** rather than
+embedding knowledge in the share URL:
+
+```json
+{
+  "incidentId": "incident-id",
+  "latestSequence": 184,
+  "briefVersion": "brief-v12",
+  "knowledgeScope": {
+    "incidentTimeline": true,
+    "incidentIndex": true,
+    "organizationKnowledge": ["approved-runbooks", "service-architecture"]
+  },
+  "capabilities": ["incident:read", "finding:write", "signal:read"],
+  "roomPolicyVersion": "policy-v4"
+}
+```
+
+The bridge then reads the current brief and retrieves related knowledge through Landfall. This keeps
+the copied link small and durable while the attached context stays live. It also ensures that
+organization Obsidian results, previous incidents, and restricted evidence are filtered using the
+joining member's current permissions at retrieval time.
+
+The share link may be disabled at the incident level, and every resolve, authorization denial,
+ticket issuance, and agent join is audited. Disabling agent sharing prevents new edge sessions but
+does not replace membership revocation for sessions that are already active.
+
+### 7.3 Actor model
+
+Every local agent action must retain both identities:
+
+- `humanActorId`: the accountable war-room member.
+- `agentInstanceId`: the particular local agent session.
+
+An instance should also record agent kind and version, bridge version, device name or pseudonym,
+capability set, creation time, last heartbeat, and revocation time. The human remains accountable;
+the agent identity supplies provenance.
+
+### 7.4 Capability model
+
+Issue a default-deny capability set such as:
+
+```text
+incident:read
+timeline:read
+message:write
+finding:write
+evidence:write
+signal:read
+dashboard:personal:write
+action:propose
+```
+
+Do not grant production mutation capabilities to an edge session. A local agent may propose a
+change, but execution must pass through Landfall's human approval workflow.
+
+## 8. Push, pull, and synchronization
+
+### 8.1 Landfall to bridge
+
+Push over the existing realtime channel:
+
+- New findings and evidence.
+- Hypothesis changes.
+- Human and central-agent messages selected by room policy.
+- Severity, ownership, and incident-state changes.
+- Requests directed to a participant or local agent.
+- Context-brief version changes.
+- Action proposal and approval-state changes.
+
+Each event carries the canonical incident sequence. The bridge persists the last sequence it has
+processed and acknowledged.
+
+### 8.2 Bridge to local agent
+
+MCP resource subscriptions can notify a compatible host that a resource changed, but the host
+controls whether it reads that resource or adds it to model context. Therefore, expose both
+resources and tools:
+
+```text
+landfall://incident/current
+landfall://incident/timeline
+landfall://incident/brief
+landfall://incident/updates/{cursor}
+landfall://incident/investigations
+```
+
+```text
+get_incident()
+join_war_room(shareUrl)
+get_brief()
+get_updates(afterCursor, limit)
+read_timeline(afterSeq, types, actors, limit)
+search_context(query, filters)
+acknowledge_context(throughSeq)
+```
+
+Agent instructions should require `get_updates` at task boundaries, before publishing a finding,
+and before giving a final conclusion. Vendor adapters may invoke or suggest refresh more often.
+
+### 8.3 Bridge to Landfall
+
+Publish structured records over HTTPS commands. Landfall appends accepted records to the timeline and
+fans them out to all room subscribers.
+
+Every command needs an idempotency key. The bridge retains pending commands until acknowledged so
+that a retry cannot duplicate a finding after a disconnect.
+
+### 8.4 Reconnect
+
+On reconnect:
+
+1. Authenticate or refresh the edge session.
+2. Join the realtime room before replay to avoid a replay/live gap.
+3. Request all events after the last committed sequence.
+4. Deduplicate by event ID and sequence.
+5. Flush queued outbound commands using their idempotency keys.
+6. Mark the participant active and update the context resource.
+
+## 9. MCP contract
+
+### 9.1 Read tools
+
+- `get_incident`: metadata, severity, status, participants, and current sequence.
+- `get_brief`: compact known/suspected/disproved/tried/next summary with source references.
+- `get_updates`: new structured events after a durable cursor.
+- `read_timeline`: filtered canonical event history.
+- `search_context`: permission-filtered keyword and semantic retrieval.
+- `get_signal_catalog`: available read-only telemetry sources and operations.
+- `query_signals`: invoke a permitted credential-proxied signal operation.
+- `get_investigation`: read a participant sub-investigation and its published records.
+
+### 9.2 Publication tools
+
+- `post_message`: post a concise attributed room message.
+- `post_activity`: publish sanitized, coarse progress when policy allows it.
+- `post_finding`: publish a structured conclusion with confidence and source references.
+- `attach_evidence`: publish selected command output, test results, patches, or artifact references.
+- `propose_hypothesis`: create or update a testable hypothesis.
+- `reject_hypothesis`: record why evidence disproved a hypothesis.
+- `update_investigation_summary`: publish the local thread's current summary.
+- `complete_investigation`: close the thread with result and recommended next step.
+- `propose_action`: create an action proposal; never execute it.
+
+### 9.3 Later dashboard tools
+
+- `list_dashboards`
+- `get_dashboard`
+- `upsert_personal_dashboard`
+- `resolve_widget_data`
+- `propose_dashboard_promotion`
+- `mutate_canvas`
+
+These should reuse the portable dashboard contracts produced by feature 003 and are not required
+for the first edge-agent release.
+
+## 10. Investigation and event model
+
+Do not model every low-level action as a permanent timeline event. Separate durable incident
+knowledge from high-volume activity.
+
+### 10.1 Durable events
+
+```text
+investigation.started
+finding.published
+evidence.attached
+hypothesis.proposed
+hypothesis.supported
+hypothesis.rejected
+investigation.summary.updated
+context.acknowledged
+investigation.completed
+participant.joined
+participant.left
+```
+
+### 10.2 Ephemeral or sampled activity
+
+```text
+agent.activity
+agent.heartbeat
+agent.context_stale
+agent.context_refreshed
+```
+
+Activity may include a coarse tool category, sanitized command name, repository-relative file
+paths, task state, and current public hypothesis. It should not include raw environment values,
+file contents, full shell output, prompts, model reasoning, or unrelated activity.
+
+### 10.3 Common envelope
+
+```json
+{
+  "tenantId": "tenant-id",
+  "incidentId": "incident-id",
+  "investigationId": "investigation-id",
+  "humanActorId": "user-id",
+  "agentInstanceId": "agent-instance-id",
+  "agentKind": "claude-code",
+  "eventType": "finding.published",
+  "idempotencyKey": "client-generated-key",
+  "visibility": "room",
+  "provenance": [],
+  "redactionStatus": "local-and-server-checked",
+  "occurredAt": "2026-07-22T12:00:00Z",
+  "payload": {}
+}
+```
+
+The server derives tenant and accountable identity from the verified edge session. It must not
+trust client-supplied tenant or human identity fields.
+
+### 10.4 Finding schema
+
+A finding should contain:
+
+- A concise claim.
+- Confidence and confidence rationale.
+- Evidence references.
+- Scope and affected entities.
+- Reproduction status.
+- Code locations when intentionally shared.
+- Whether it supports or rejects existing hypotheses.
+- Suggested next steps.
+- Visibility and sensitivity classification.
+
+## 11. Visibility and privacy
+
+Recommended visibility levels:
+
+- `private`: visible only to the participant; stored locally by default.
+- `team`: visible to an incident subgroup.
+- `commander`: visible to the participant and Incident Commander.
+- `room`: visible to all authorized room members.
+- `organization`: reusable after the incident for approved organizational knowledge.
+
+The default publication policy should be **finding-first**:
+
+- Presence is visible to the room.
+- Coarse activity is opt-in per organization or incident.
+- Findings and selected evidence require an explicit tool call or configured auto-publish policy.
+- Raw commands, output, source, and transcripts remain local unless deliberately attached.
+- Security incidents may impose stricter visibility and retention defaults.
+
+Landfall must never request or store hidden chain-of-thought. A model may publish a concise rationale,
+testable hypothesis, evidence, or summary intended for collaboration.
+
+## 12. Redaction and data-loss prevention
+
+Apply two independent layers.
+
+### 12.1 Local redaction
+
+Before network transmission, the bridge should detect and remove:
+
+- Environment-variable values and common secret assignments.
+- API keys, tokens, passwords, private keys, and connection strings.
+- Cloud credentials and signed URLs.
+- Configured customer identifiers and regulated-data patterns.
+- Paths outside approved repository roots when policy forbids them.
+
+The bridge should show a preview for manual evidence publication and record that redaction
+occurred without storing the removed value.
+
+### 12.2 Server validation
+
+The server should repeat secret scanning, enforce payload size and content-type limits, quarantine
+suspicious evidence, and reject policy violations. Server logs and audit records must store
+redacted parameters rather than complete command output.
+
+Redaction is defense in depth, not permission to collect everything. Data minimization comes
+first.
+
+## 13. Knowledge and second-brain architecture
+
+### 13.1 Source of truth
+
+The append-only incident event stream remains canonical. Findings, hypotheses, decisions,
+evidence metadata, and summaries enter it as structured events.
+
+Large artifacts should live in tenant-isolated object storage. Timeline events reference them by
+immutable artifact ID, digest, media type, sensitivity, and retention policy.
+
+### 13.2 Knowledge projection
+
+Build an asynchronous projection containing:
+
+- Full-text indexes for exact search.
+- Embeddings for semantic retrieval and similar-incident search.
+- Structured entities, services, changes, symptoms, and hypotheses.
+- Rolling `known`, `suspected`, `disproved`, `tried`, and `next` summaries.
+- Contradiction links and supersession relationships.
+- Provenance back to canonical event IDs.
+- Visibility and ACL metadata on every chunk.
+
+Retrieval must filter by tenant, incident, membership, visibility, and current security context
+before ranking results. The model must receive source references with every returned summary or
+chunk.
+
+### 13.3 Organization Obsidian second brain
+
+Landfall should support an organization's existing Obsidian vault as an external knowledge source for
+runbooks, architecture notes, service ownership, operational history, and prior decisions. This
+is complementary to the incident knowledge projection:
+
+- The organization vault supplies durable company knowledge that existed before the incident.
+- The incident timeline supplies live, authoritative facts discovered during the incident.
+- The knowledge projection retrieves from both while preserving their different provenance.
+- Approved incident outcomes may be proposed back into the vault after resolution.
+
+The commonly used Obsidian MCP implementation is community software and typically calls a local
+REST API community plugin. It can list, search, read, patch, append, and delete vault content. That
+makes it useful for a prototype or an individual's local vault, but its raw tool surface must not
+be exposed as an unrestricted organization-wide production integration.
+
+Use a **Landfall Knowledge Connector** at the vault boundary:
+
+```mermaid
+flowchart LR
+    Vault[Organization Obsidian Vault]
+    ObsidianMCP[Obsidian MCP / Local REST API]
+    Connector[Landfall Knowledge Connector]
+    Ingest[Permission-Aware Ingestion]
+    Index[Landfall Knowledge Projection]
+    EdgeMCP[Landfall MCP search_context]
+    Incident[Incident Timeline]
+
+    Vault <--> ObsidianMCP
+    ObsidianMCP -->|read approved paths| Connector
+    Connector -->|outbound encrypted sync| Ingest
+    Ingest --> Index
+    Index --> EdgeMCP
+    Incident --> Index
+    Incident -. approved knowledge proposal .-> Connector
+```
+
+The connector may initially wrap a vetted Obsidian MCP server, but Landfall should own the policy
+layer and stable connector contract. It should:
+
+- Run on a trusted organization-managed workstation, server, or automation host with vault access.
+- Establish only outbound connections to Landfall.
+- Default to read-only operations; do not expose delete, arbitrary patch, or unrestricted append.
+- Allow administrators to select included and excluded vault paths, tags, and note types.
+- Parse Markdown, frontmatter, headings, links, and attachments with structured parsers.
+- Incrementally sync changed approved notes using content hashes and modification cursors.
+- Preserve `vaultId`, relative path, heading or block, content hash, modification time, and source
+  link on every indexed chunk.
+- Map vault paths and metadata to Landfall groups and visibility policies before indexing.
+- Detect secrets and excluded classifications locally before content leaves the connector.
+- Support revocation and deletion propagation when a note or approved scope is removed.
+- Emit connector health, last-sync time, and indexing status without exposing note contents in
+  operational logs.
+
+Agents should normally access this knowledge through Landfall's `search_context` and `get_brief`
+tools, not call the organization vault's raw MCP server directly. This ensures tenant isolation,
+incident authorization, retrieval-time ACL filtering, audit, citations, and consistent behavior
+for Claude Code and Codex.
+
+Retrieval results from Obsidian must include a citation containing the note path, heading, content
+hash, and last-modified time. The result must be labeled as organizational knowledge rather than a
+live incident fact. When vault guidance conflicts with current incident evidence, preserve both
+and mark the conflict instead of silently treating the vault as current truth.
+
+Write-back should be proposal-based:
+
+1. Landfall generates a candidate runbook update, architecture note, or incident lesson.
+2. An authorized human reviews the exact Markdown diff and destination note.
+3. The connector applies the approved update with an idempotency key.
+4. Landfall records the approver, destination, before/after hashes, and outcome in the audit trail.
+
+This creates a learning loop without allowing an incident agent to silently rewrite company
+knowledge.
+
+### 13.4 Personal Obsidian vaults
+
+An engineer may separately connect a personal local vault to the edge bridge through Obsidian MCP
+or direct filesystem access. Personal-vault content remains private and on-device by default. The
+local agent may use it during investigation, but only an explicitly published, redacted finding
+or evidence item enters Landfall. A personal vault must never be mistaken for organization-approved
+knowledge.
+
+### 13.5 Per-incident Obsidian mirror
+
+An optional generated vault may contain:
+
+```text
+Incident.md
+Current Brief.md
+Timeline.md
+Findings/
+Hypotheses/
+Investigations/<participant>.md
+Evidence/
+Decisions.md
+Postmortem.md
+```
+
+Generate these files from canonical events. Treat edits as local notes unless a user explicitly
+publishes a structured change back through the bridge. This avoids filesystem sync conflicts and
+preserves auditability.
+
+## 14. Security model
+
+- Authenticate the human before issuing an edge session.
+- Bind every edge session to one tenant, incident, human, and agent instance.
+- Use short-lived access tokens and rotating refresh credentials stored in the OS keychain.
+- Make tickets single-use and short-lived.
+- Enforce active incident membership on every operation.
+- Apply fine-grained capabilities and default deny.
+- Derive tenant identity on the server.
+- Keep production credentials behind the existing signal proxy.
+- Separate telemetry read tools from action proposal tools.
+- Require the existing or future approval state machine for all production writes.
+- Rate-limit by tenant, user, incident, agent instance, and operation.
+- Audit joins, reads of sensitive sources, publications, denials, revocations, and proposals.
+- Support immediate revocation when a user leaves the incident or organization.
+- Avoid exposing local bridge ports beyond loopback.
+
+## 15. Presence and user experience
+
+### 15.1 Seamless share flow
+
+The normal repeat-use path should require one action from the sharer and one action from the
+recipient:
+
+1. A room member chooses **Share with local agent** and copies the instruction block.
+2. A recipient pastes it into Claude Code or Codex.
+3. The agent calls `join_war_room`; the bridge reuses the OS-keychain session or opens browser
+   authentication.
+4. Landfall verifies incident access and returns the context manifest.
+5. The agent reads the live brief and permission-filtered related knowledge, then starts work.
+
+The same share artifact works in chat, Slack, email, a ticket, or the war-room conversation. It
+should not require the sender to choose the recipient's operating system or expose temporary
+tokens. Native **Open in local agent** remains the fastest path when the recipient is already in
+the SaaS room.
+
+On first use, one installation approval is acceptable, but setup must preserve the pending room
+and finish by opening a connected replacement session automatically. On repeat use, the prompt
+should only call `join_war_room`; users should not see installer, configuration, or restart steps.
+
+### 15.2 Attached agent presence
+
+The SaaS room should show the human as the primary participant and the local agent as attached
+presence:
+
+```text
+Jonathan
+Claude Code via CLI - investigating - context current through #184
+```
+
+The activity lane should prioritize useful state:
+
+- Current task or published hypothesis.
+- Last sanitized tool category.
+- Context freshness.
+- Number of findings and evidence items.
+- Whether the agent is active, idle, offline, or awaiting input.
+
+Do not turn the activity lane into an unfiltered terminal transcript. High-volume telemetry can
+be sampled, coalesced, and expired while durable findings remain in the timeline.
+
+When important new context arrives, the bridge should notify the user and mark the agent's context
+stale until it calls `get_updates` or acknowledges the new sequence.
+
+## 16. Failure handling
+
+### Network interruption
+
+- Continue local investigation.
+- Queue permitted outbound records in an encrypted local store.
+- Show that shared context may be stale.
+- Replay inbound events and flush idempotent outbound commands after reconnect.
+
+### Laptop sleeps or bridge exits
+
+- Mark presence offline after the heartbeat lease expires.
+- Preserve the last inbound sequence and pending command queue.
+- Resume the same investigation when credentials remain valid.
+
+### Agent host ignores MCP resource notifications
+
+- Keep updates available through `get_updates`.
+- Notify the human in the terminal or editor.
+- Mark context freshness visibly.
+- Use optional vendor hooks to request a refresh at safe task boundaries.
+
+### Concurrent publications
+
+- Let the server assign canonical incident sequence numbers.
+- Retry stale optimistic appends internally.
+- Deduplicate client retries using idempotency keys.
+- Represent contradictory findings explicitly rather than overwriting either one.
+
+### Sensitive content detected
+
+- Block or quarantine publication.
+- Return a clear local error without echoing the secret.
+- Let the user edit and retry.
+- Audit the policy outcome using sanitized metadata.
+
+## 17. Delivery plan
+
+### Phase 1: Portable MVP
+
+- `warroom join`, `status`, `watch`, `finding`, `serve`, and `leave`.
+- Per-room agent share URL, **Copy agent instructions**, and **Open in local agent**.
+- MCP `join_war_room` with resumable post-install and post-authentication handoff.
+- Idempotent helper/agent detection, MCP handshake verification, configuration backup, and repair.
+- Signed installers plus managed-device preinstallation support.
+- Versioned investigation context manifest connecting the room to related knowledge.
+- Browser PKCE or device authorization.
+- Incident-scoped edge sessions and revocation.
+- MCP tools: `get_incident`, `get_brief`, `get_updates`, `read_timeline`, `post_finding`,
+  `attach_evidence`, and `complete_investigation`.
+- Outbound realtime connection, cursor replay, idempotent publication, and offline queue.
+- Local and server-side redaction.
+- Presence and basic investigation threads.
+
+This phase does not depend on completion of the dashboard engine.
+
+### Phase 2: Collaboration
+
+- Directed requests to local specialists.
+- Structured hypotheses and contradiction handling.
+- Context freshness and acknowledgement.
+- Sampled activity feed and SaaS activity lane.
+- Per-participant postmortem summaries.
+- Visibility levels and incident policy controls.
+
+### Phase 3: Incident and organization knowledge
+
+- Permission-aware full-text and vector projections.
+- Rolling incident brief.
+- Similar finding and similar incident retrieval.
+- Evidence object storage and retention policies.
+- Read-only organization Obsidian connector with approved path and tag scopes.
+- Provenance-preserving ingestion and deletion propagation.
+- Personal-vault edge integration with explicit publication boundaries.
+- Obsidian-compatible per-incident mirror and export.
+- Approval-gated company-vault write-back proposals.
+
+### Phase 4: Vendor adapters
+
+- Claude Code reference adapter.
+- Codex reference adapter.
+- Optional lifecycle hooks for activity and refresh suggestions.
+- Installer and configuration diagnostics.
+
+MCP remains the compatibility contract even when richer adapters are installed.
+
+### Phase 5: Dashboards and actions
+
+- Personal portable dashboards authored from local agents.
+- Read-only mirror, clone, and promotion workflows.
+- Shared canvas mutation after feature 003 contracts stabilize.
+- Action proposals connected to the human approval state machine.
+
+## 18. Testing strategy
+
+### Contract tests
+
+- MCP tool and resource schemas remain compatible across bridge and server versions.
+- Unknown fields are handled according to versioning policy.
+- Every publication type validates before append.
+
+### Integration tests
+
+- Join, publish, fan out, disconnect, replay, and resume across two server replicas.
+- Offline outbound queue retries without duplicate findings.
+- A local finding appears in the SaaS room within the realtime latency budget.
+- Context discovered by another participant reaches the bridge and is available through
+  `get_updates`.
+- Membership revocation immediately blocks further reads and writes.
+
+### Security tests
+
+- Cross-tenant and cross-incident access is denied.
+- Forged tenant, human, or agent IDs are ignored or rejected.
+- Expired, replayed, and already-used tickets fail closed.
+- Local and server scanners block seeded secrets.
+- Signal queries never expose provider credentials.
+- Oversized and malicious evidence payloads are rejected.
+- No edge capability can execute a production mutation directly.
+
+### Compatibility tests
+
+- Standard stdio MCP operation with Claude Code and Codex.
+- Host behavior when resource subscriptions are unsupported or ignored.
+- Bridge restart and protocol version negotiation.
+- Graceful reduced-capability operation for non-MCP users through explicit CLI commands.
+
+### Evaluation scenario
+
+Extend the canonical CloudFront 5xx scenario:
+
+1. The central room identifies unhealthy origin targets and a correlated deployment.
+2. A local agent receives that context and inspects the relevant repository.
+3. It reproduces the configuration regression or identifies the responsible code path.
+4. It publishes a structured finding and selected test evidence.
+5. All room members receive the finding in real time.
+6. Another participant's discovery reaches the first bridge through replay or live push.
+7. The final incident record includes both central and participant-attributed investigation work.
+
+## 19. Success criteria
+
+- A member can attach an MCP-capable local agent to an incident in under two minutes.
+- An authorized member can copy one instruction block, paste it into either Claude Code or Codex,
+  and reach an investigating state without manually configuring an incident ID, token, or
+  knowledge source.
+- The copied share URL contains no bearer credential and grants no access without authentication
+  and existing incident membership.
+- A published local finding reaches all connected room members within the existing realtime
+  latency target.
+- No inbound update or acknowledged outbound finding is lost across disconnect and resume.
+- Local source and raw command output remain on-device unless explicitly published.
+- Production credentials never reach the bridge or local agent.
+- Every durable edge record is attributable to both a human and an agent instance.
+- Revoked users and sessions cannot continue reading or writing.
+- Claude Code and Codex both work through the same portable MCP contract.
+- Postmortem generation can summarize each participant's published investigation separately.
+
+## 20. Ratified product decisions
+
+- Use the local MCP edge bridge as the primary integration.
+- Use **finding-first** publication by default. Presence is automatic, but sanitized command and
+  file activity is not streamed unless an organization or incident explicitly enables it.
+- Support `private`, `team`, `commander`, and `room` visibility in the first release. Promotion to
+  reusable `organization` knowledge requires an explicit review and approval.
+- Keep source code, raw commands, raw output, and agent transcripts local by default. Only
+  deliberate, previewed, and redacted attachments or summaries are uploaded.
+- Require an authenticated existing incident membership to exchange a one-time join ticket. The
+  ticket simplifies joining but does not itself create membership or grant guest access.
+- Give every war room a stable, copyable agent share URL and a generated instruction block. Treat
+  the URL as a room locator; resolve live incident and organization knowledge only after
+  authorization.
+- Use Claude Code as the first native reference adapter. Support Codex from the first release
+  through the same portable MCP contract, then add native Codex lifecycle enhancements without
+  changing the server contract.
+- Use push to the bridge and cursor-based pull into agent context.
+- Require explicit structured publication for durable room knowledge.
+- Store the event stream as truth and use search/vector storage only as a projection.
+- Use Obsidian as an optional organization knowledge source through a read-only, permission-aware
+  Landfall connector, and as a per-incident mirror/export; never use it as the incident database.
+- Let local agents propose actions but never execute production mutations directly.
+
+## 21. Remaining product decisions
+
+1. Should an Incident Commander be able to request a context refresh from attached agents, or
+   only send a notification that the local user chooses to apply?
+2. How long should sampled activity, evidence artifacts, local queues, and knowledge embeddings be
+   retained?
+3. Which organization Obsidian deployment modes must the first connector support: a shared vault
+   on an automation host, each member's synchronized local copy, or both?
+4. How should Obsidian folders, tags, and frontmatter map to Landfall groups and visibility rules?
+5. Is approved write-back required in the first knowledge release, or should the first version be
+   strictly read-only with Markdown export for manual application?
+
+## 22. Recommended next step
+
+Use the Spec Kit workflow to create a dedicated feature spec for the portable MVP using the
+ratified decisions above. The specification should keep the edge-agent timeline and MCP work
+independent of feature 003, define dashboard tools as a later integration against feature 003's
+finalized contracts, and treat the organization Obsidian connector as a separate knowledge phase
+so it does not delay local-agent participation.
