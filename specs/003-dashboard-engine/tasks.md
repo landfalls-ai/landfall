@@ -180,7 +180,7 @@ replay v1's layout; each widget links to its code + plugin calls.
 - [ ] T053 [P] Contract sync: generated Swagger for the dashboard API; publish the widget data-contract, module ABI, and manifest schemas from `libs/contracts`.
 - [ ] T054 [P] Observability: worker health/metrics/traces + execution metrics (durations, limit-kills, self-debug attempts, scope-denials).
 - [ ] T055 Run `quickstart.md` validation end-to-end (all traceability rows green).
-- [ ] T056 [P] Docs: `libs/dashboard-engine` README + `apps/sandbox-worker` README (security model, ABI, running the adversarial suite).
+- [X] T056 [P] Docs: `libs/dashboard-engine` README + `apps/sandbox-worker` README (security model, ABI, running the adversarial suite).
 
 ---
 
