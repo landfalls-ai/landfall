@@ -30,10 +30,14 @@ This seeds LocalStack (CloudWatch series, logs, ALB target health 2/6, a "14:32 
 # an incident was created from the trigger, seeded on its timeline
 curl localhost:3001/o/<slug>/incidents            # find the triggered incident
 
-# query telemetry through the normalized, read-only signal model
-curl "localhost:3001/o/<slug>/incidents/<id>/signals/metric?name=5xxErrorRate&from=...&to=..."
-curl "localhost:3001/o/<slug>/incidents/<id>/signals/logs?from=...&to=...&filter=5xx"
-curl "localhost:3001/o/<slug>/incidents/<id>/signals/changes?from=...&to=..."
+# list connected plugins + their read operations
+curl "localhost:3001/o/<slug>/plugins" -H "authorization: Bearer <SESSION>"
+# fetch RAW provider data via a plugin (no normalization — the response's `raw` is the provider's native payload)
+curl -XPOST "localhost:3001/o/<slug>/incidents/<id>/plugins/cloudwatch/invoke" -H "authorization: Bearer <SESSION>" \
+  -H 'content-type: application/json' \
+  -d '{"operation":"getMetricStatistics","params":{"namespace":"situ/cloudfront","metricName":"5xxErrorRate","dimensions":[{"Name":"DistributionId","Value":"E123ABC"}],"startTime":"...","endTime":"...","period":60,"statistics":["Average","Maximum"]}}'
+curl -XPOST "localhost:3001/o/<slug>/incidents/<id>/plugins/cloudwatch/invoke" -H "authorization: Bearer <SESSION>" \
+  -H 'content-type: application/json' -d '{"operation":"filterLogEvents","params":{"logGroupName":"...","startTime":...,"endTime":...}}'
 ```
 
 Expect (fault window): 5xx ≈ 6%, origin p99 ≈ 4× baseline, ALB target group 2/6 healthy, errors concentrated in eu-west-1, and a correlated "14:32 deploy" change.

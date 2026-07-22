@@ -36,5 +36,6 @@ import { SignalsService } from './signals.service';
       inject: [AppConfigService],
     },
   ],
+  exports: [SignalsService],
 })
 export class SignalsModule {}
