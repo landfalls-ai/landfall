@@ -136,12 +136,12 @@ widget updates < 2s without reload.
 
 ### Tests for User Story 4 ⚠️
 
-- [ ] T040 [P] [US4] Underlying data change → widget update reaches a subscribed viewer < 2s (SC-006).
-- [ ] T041 [P] [US4] Multiple viewers all receive the update; a refresh whose code now fails shows last-good data + error badge (widget not removed).
+- [X] T040 [P] [US4] Underlying data change → widget update reaches a subscribed viewer < 2s (SC-006).
+- [X] T041 [P] [US4] Multiple viewers all receive the update; a refresh whose code now fails shows last-good data + error badge (widget not removed).
 
 ### Implementation for User Story 4
 
-- [ ] T042 [US4] Refresh scheduler in `apps/sandbox-worker/src/refresh/`: poll cadence + push signal (feature-002 watcher event), re-run under the same limits. Depends on T022, T024.
+- [X] T042 [US4] Refresh scheduler in `apps/sandbox-worker/src/refresh/`: poll cadence + push signal (feature-002 watcher event), re-run under the same limits. Depends on T022, T024.
 - [ ] T043 [US4] Publish `widget.data.updated` / `widget.data.error` over the feature-001 realtime bus (Redis pub/sub, multi-node) per `contracts/realtime-events.md`. Depends on T042.
 - [ ] T044 [US4] Web renderer subscribes to `incident.{id}.dashboard`; applies live updates + stale/error state. Depends on T043, T039.
 
@@ -159,9 +159,9 @@ replay v1's layout; each widget links to its code + plugin calls.
 
 ### Tests for User Story 5 ⚠️
 
-- [ ] T045 [P] [US5] Build → save = v1; modify a widget → v2; both retrievable; each linked to a timeline event.
-- [ ] T046 [P] [US5] Replay an earlier version's layout + widget defs (live data resolves at view time); per-widget provenance present.
-- [ ] T047 [P] [US5] Concurrent edits to one dashboard produce consistent, ordered versions (no lost update).
+- [X] T045 [P] [US5] Build → save = v1; modify a widget → v2; both retrievable; each linked to a timeline event.
+- [X] T046 [P] [US5] Replay an earlier version's layout + widget defs (live data resolves at view time); per-widget provenance present.
+- [X] T047 [P] [US5] Concurrent edits to one dashboard produce consistent, ordered versions (no lost update).
 
 ### Implementation for User Story 5
 

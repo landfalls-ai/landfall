@@ -22,6 +22,8 @@ export * from './registry/registry';
 export * from './build-pipeline/build-pipeline';
 export * from './self-debug/self-debug';
 export * from './contracts/widget-contracts';
+export * from './refresh/refresh';
+export * from './artifact/artifact';
 export * from './build-pipeline/wasm-inspect';
 export * from './host/host';
 export * from './host/worker-runner';
