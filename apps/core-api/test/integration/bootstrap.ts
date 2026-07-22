@@ -14,12 +14,15 @@ import {
   startNats,
   startOpenFga,
   startPostgres,
+  startRedis,
   type StartedMailhog,
   type StartedNats,
   type StartedOpenFga,
   type StartedPostgres,
+  type StartedRedis,
 } from '@situ/testing';
 import { PrismaService } from '@situ/persistence';
+import type { RedisIoAdapter } from '../../src/realtime/redis-io.adapter';
 
 /** Repo root — three levels up from apps/core-api/test/integration. */
 const REPO_ROOT = resolve(__dirname, '..', '..', '..', '..');
@@ -126,6 +129,125 @@ export async function startStack(): Promise<IntegrationStack> {
     // Ensure any containers that did start are cleaned up on a partial failure.
     await Promise.allSettled(
       [pg, nats, fga, mail].map((c) => c?.stop() ?? Promise.resolve()),
+    );
+    throw error;
+  }
+}
+
+/** Two independent app replicas sharing one set of containers (US8). */
+export interface RealtimeStack {
+  /** First replica — used for HTTP writes (create org/incident, append). */
+  appA: INestApplication;
+  /** Second replica — the client connects its WebSocket here. */
+  appB: INestApplication;
+  /** Base HTTP/WS URL of `appB` (e.g. `http://127.0.0.1:PORT`). */
+  urlB: string;
+  prisma: PrismaService;
+  mailhogApiUrl: string;
+  stop(): Promise<void>;
+}
+
+/** A booted replica: the Nest app, its listening base URL, and the WS adapter. */
+interface BootedInstance {
+  app: INestApplication;
+  baseUrl: string;
+  adapter: RedisIoAdapter;
+}
+
+/**
+ * Boots one app replica: compiles a fresh DI container from the (already
+ * env-configured) AppModule, wires the Redis Socket.IO adapter, then listens on
+ * an ephemeral port so a real socket.io-client can connect over TCP.
+ */
+async function bootInstance(): Promise<BootedInstance> {
+  const { AppModule } =
+    require('../../src/app.module') as typeof import('../../src/app.module');
+  const { RedisIoAdapter } =
+    require('../../src/realtime/redis-io.adapter') as typeof import('../../src/realtime/redis-io.adapter');
+
+  const moduleRef = await Test.createTestingModule({
+    imports: [AppModule],
+  }).compile();
+
+  const app = moduleRef.createNestApplication();
+  const adapter = new RedisIoAdapter(app);
+  await adapter.connectToRedis();
+  app.useWebSocketAdapter(adapter);
+
+  await app.listen(0);
+
+  const address = app.getHttpServer().address();
+  const port =
+    typeof address === 'object' && address !== null ? address.port : 0;
+  return { app, baseUrl: `http://127.0.0.1:${port}`, adapter };
+}
+
+/**
+ * Start the multi-instance realtime stack (US8, T073/T074): one shared set of
+ * Postgres + NATS + OpenFGA + MailHog + **Redis** containers, and two
+ * independent Nest replicas (`appA`, `appB`) both using the Redis Socket.IO
+ * adapter. Because both replicas point at the same Redis, a room broadcast on
+ * one is delivered to subscribers on the other (cross-instance fan-out).
+ */
+export async function startRealtimeStack(): Promise<RealtimeStack> {
+  let pg: StartedPostgres | undefined;
+  let nats: StartedNats | undefined;
+  let fga: StartedOpenFga | undefined;
+  let mail: StartedMailhog | undefined;
+  let redis: StartedRedis | undefined;
+  const apps: INestApplication[] = [];
+  const adapters: RedisIoAdapter[] = [];
+
+  try {
+    [pg, nats, fga, mail, redis] = await Promise.all([
+      startPostgres(),
+      startNats(),
+      startOpenFga(),
+      startMailhog(),
+      startRedis(),
+    ]);
+
+    process.env.NODE_ENV = 'test';
+    process.env.DATABASE_URL = pg.databaseUrl;
+    process.env.NATS_URL = nats.natsUrl;
+    process.env.OPENFGA_API_URL = fga.apiUrl;
+    process.env.REDIS_URL = redis.redisUrl;
+    process.env.SMTP_HOST = mail.smtpHost;
+    process.env.SMTP_PORT = String(mail.smtpPort);
+    process.env.WEB_BASE_URL = 'http://localhost:5173';
+    process.env.PUBLIC_BASE_URL = 'http://localhost:3001';
+    process.env.AUTH_SESSION_SECRET = 'integration-test-session-secret';
+    process.env.KEYCLOAK_URL = 'http://127.0.0.1:1';
+
+    await applySchema(pg);
+
+    // Boot the two replicas sequentially (they share containers; the AppModule
+    // require is cached after the first).
+    const a = await bootInstance();
+    apps.push(a.app);
+    adapters.push(a.adapter);
+    const b = await bootInstance();
+    apps.push(b.app);
+    adapters.push(b.adapter);
+
+    const containers = [pg, nats, fga, mail, redis];
+    return {
+      appA: a.app,
+      appB: b.app,
+      urlB: b.baseUrl,
+      prisma: a.app.get(PrismaService),
+      mailhogApiUrl: mail.apiUrl,
+      stop: async () => {
+        await Promise.allSettled(apps.map((app) => app.close()));
+        await Promise.allSettled(adapters.map((ad) => ad.disconnectFromRedis()));
+        await Promise.allSettled(containers.map((c) => c.stop()));
+      },
+    };
+  } catch (error) {
+    await Promise.allSettled(apps.map((app) => app.close()));
+    await Promise.allSettled(adapters.map((ad) => ad.disconnectFromRedis()));
+    await Promise.allSettled(
+      [pg, nats, fga, mail, redis].map((c) => c?.stop() ?? Promise.resolve()),
     );
     throw error;
   }

@@ -240,15 +240,15 @@
 
 ### Tests for User Story 8
 
-- [ ] T073 [P] [US8] Integration test: multi-instance fan-out (client on instance A gets event from instance B) within <2s in `apps/core-api/test/realtime.e2e-spec.ts` (SC-012, FR-034)
-- [ ] T074 [P] [US8] Integration test: reconnect `resync` replays missed events by seq, no loss in `apps/core-api/test/realtime-resync.e2e-spec.ts` (FR-035)
+- [X] T073 [P] [US8] Integration test: multi-instance fan-out (client on instance A gets event from instance B) within <2s in `apps/core-api/test/realtime.e2e-spec.ts` (SC-012, FR-034)
+- [X] T074 [P] [US8] Integration test: reconnect `resync` replays missed events by seq, no loss in `apps/core-api/test/realtime-resync.e2e-spec.ts` (FR-035)
 
 ### Implementation for User Story 8
 
-- [ ] T075 [US8] Implement Socket.IO gateway (`/o/{slug}/realtime`) with auth + tenant/incident room scoping in `apps/core-api/src/realtime` (contracts/realtime-ws.md, FR-033)
-- [ ] T076 [US8] Add Redis adapter for cross-instance fan-out + subscribe NATS incident events → room emit in `apps/core-api/src/realtime` (FR-034)
-- [ ] T077 [US8] Implement `incident.snapshot`/`resync` (state snapshot + replay since seq) in `apps/core-api/src/realtime` (FR-035)
-- [ ] T078 [P] [US8] Wire web client realtime subscription + live incident view in `apps/web/src/incidents`
+- [X] T075 [US8] Implement Socket.IO gateway (`/o/{slug}/realtime`) with auth + tenant/incident room scoping in `apps/core-api/src/realtime` (contracts/realtime-ws.md, FR-033)
+- [X] T076 [US8] Add Redis adapter for cross-instance fan-out + subscribe NATS incident events → room emit in `apps/core-api/src/realtime` (FR-034)
+- [X] T077 [US8] Implement `incident.snapshot`/`resync` (state snapshot + replay since seq) in `apps/core-api/src/realtime` (FR-035)
+- [X] T078 [P] [US8] Wire web client realtime subscription + live incident view in `apps/web/src/incidents`
 
 **Checkpoint**: Shared live view works across scaled instances.
 

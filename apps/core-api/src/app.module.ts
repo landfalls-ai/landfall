@@ -10,6 +10,7 @@ import { OnboardingModule } from './onboarding/onboarding.module';
 import { OrganizationsModule } from './organizations/organizations.module';
 import { InvitationsModule } from './invitations/invitations.module';
 import { IncidentsModule } from './incidents/incidents.module';
+import { RealtimeModule } from './realtime/realtime.module';
 import { SsoModule } from './sso/sso.module';
 
 @Module({
@@ -29,6 +30,8 @@ import { SsoModule } from './sso/sso.module';
     SsoModule,
     // US7 incident event backbone (append-only timeline + projection).
     IncidentsModule,
+    // US8 realtime propagation (Socket.IO gateway + Redis cross-instance fan-out).
+    RealtimeModule,
   ],
   controllers: [AppController],
 })
