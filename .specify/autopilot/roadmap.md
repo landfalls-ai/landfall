@@ -35,7 +35,12 @@ its own — the model is decentralized people + their agents, with a shared gate
    stream); each gets incident context and **consolidates** findings/evidence/hypotheses/actions into
    one shared war room + timeline, with presence + per-participant sub-investigations and the actor
    model (humanActorId + agentInstanceId). Establishes `propose_action` so an edge agent can **initiate
-   a remediation from the member's own computer** (approval-gated). Full architecture:
+   a remediation from the member's own computer** (approval-gated). MUST also include: **(a)** the main
+   Diagnosis Agent is **aware of every edge agent + person currently in the session** — who is logged in,
+   which edge agent they're running, and what each is doing — and produces a **live per-member activity
+   summary** in the stream ("who is doing what, right now"); **(b)** each participant, on joining, gets a
+   **per-member sub-tab** in the room that shows what *they* have been doing with their own edge agent
+   (their sub-investigation trail), consolidated back onto the shared timeline. Full architecture:
    **`EDGE_AGENT_INTEGRATION.md`** (root). §4.5–4.6.
 3. **007 remediation-execution** — the shared, **approval-gated execution path** for remediation,
    usable from **BOTH** the central war room **and** a participant's edge agent: dry-run preview →

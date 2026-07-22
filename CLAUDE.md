@@ -3,29 +3,30 @@
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
 <!-- SPECKIT START -->
-Active feature: **004-diagnosis-agent** (the Diagnosis Agent — the conversation-first AI investigation
-that completes Phase 0). When a trigger opens an incident, a Claude agent built on the **Strands Agents
-SDK (AWS, TypeScript)** investigates via feature-002's read-only plugins, narrates in the conversation,
-builds the dedicated dashboard live via the feature-003 engine, ranks a root-cause hypothesis, and
-proposes (never executes) a remediation. Read its plan + artifacts:
-- Plan: `specs/004-diagnosis-agent/plan.md`
-- Research / decisions: `specs/004-diagnosis-agent/research.md`
-- Data model: `specs/004-diagnosis-agent/data-model.md`
-- Contracts: `specs/004-diagnosis-agent/contracts/` (agent tools, timeline events, eval)
-- Spec: `specs/004-diagnosis-agent/spec.md`
+Active feature: **005-live-canvas-data** (close the 004↔003 loop so the war-room canvas shows REAL,
+EXECUTED, live-refreshing data instead of hand-authored series). The Diagnosis Agent's `add_widget`
+request is realized through the feature-003 engine for real (template codegen → build/validate/sign →
+sandbox-execute against feature-002 credential-proxied plugins), the executed output renders on the
+canvas with pending/failed/no-data states (never fabricated), refreshes live (~15s), and every widget
+lifecycle step is event-sourced with actor + provenance. Read its plan + artifacts:
+- Plan: `specs/005-live-canvas-data/plan.md`
+- Research / decisions: `specs/005-live-canvas-data/research.md`
+- Data model: `specs/005-live-canvas-data/data-model.md`
+- Contracts: `specs/005-live-canvas-data/contracts/widget-lifecycle.md`
+- Spec: `specs/005-live-canvas-data/spec.md`
 
-Key decisions: **Strands Agents SDK (TypeScript)** for the agent loop/tools/model-provider (Claude via
-Bedrock; buy-over-build, Principle I); the agent's only powers are a **capability-scoped tool set**
-(tenant/scope injected by trusted callbacks, no write tool) = the **prompt-injection defense**; data
-via feature-002 read-only proxy; widgets via a structured-request → template-codegen adapter that
-implements feature-003's CodeGenerator port; findings/hypothesis/proposal **event-sourced on the
-timeline**; **propose-only** (approval-gated, no execution — constitution V); **cassette record/replay
-evals** over the CloudFront-5xx scenario (deterministic CI + gated live mode) feeding a per-agent trust
-score. Next: `/speckit-tasks` (done) → `/speckit-implement`.
+Key decisions: a deterministic **template WAT `CodeGenerator`** in `libs/dashboard-engine` (parameterized
+`honestModule`) replaces the hardcoded stub in `apps/core-api/src/dashboards/dashboards.engine.ts`;
+the agent→engine mapping is a plain-TS helper (`dashboards/widget-request.ts`) so the ESM Strands agent
+stays behind `esm-loader` and the seam is jest-testable; executed data reaches the web via the existing
+`GET .../widgets/:widgetId/data`; canvas state is a projection of `agent.widget.*` timeline events; live
+refresh is per-viewer pull (the credential wall re-runs each call). Autopilot roadmap: this is feature
+005 of the war-room backlog (`.specify/autopilot/roadmap.md`); next is 006 edge-agent-consolidation.
 
 Prior features (implemented, merged to `main`): **001-base-infrastructure**, **002-trigger-telemetry-sim**,
-and **003-dashboard-engine** (`@landfall/dashboard-engine` + `apps/sandbox-worker` + core-api `dashboards`;
-exposes the `CodeGenerator` port that 004 fulfills). The whole platform was rebranded Situ → **Landfall**.
+**003-dashboard-engine** (`@landfall/dashboard-engine` + `apps/sandbox-worker` + core-api `dashboards`),
+and **004-diagnosis-agent** (`libs/diagnosis-agent`, Strands SDK on Claude/Qwen, propose-only). The
+platform was rebranded Situ → **Landfall**.
 <!-- SPECKIT END -->
 
 ## What this repo is

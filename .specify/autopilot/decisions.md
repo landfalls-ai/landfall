@@ -32,6 +32,45 @@ Format per entry:
   inconsistently correlates the root-cause *change* (the deploy). Prod uses Claude/Bedrock. The eval's
   outcome assertions are the guard; the deterministic cassette-replay CI gate is still WIP.
 
+## 005 live-canvas-data — 2026-07-23 (MVP increment: US1 + US2 states)
+### Decisions
+- **Template WAT `CodeGenerator`** (`libs/dashboard-engine/src/codegen/template-generator.ts`) is the
+  real "code behind the widget" — a deterministic, parameterized generalization of the honest stub that
+  emits WAT for 4 transforms (passthrough/clamp-negative/last-value/rate) — why: the agent emits a
+  structured request, not WASM; a deterministic generator keeps the CloudFront-5xx eval a stable
+  regression and is jest-testable with NO Strands/LLM (Constitution VII). [rejected: LLM emits WAT
+  (non-deterministic, huge injection surface); JS widget (bypasses the WASM sandbox).]
+- **Single trusted mapper** (`dashboards/widget-request.ts`) resolves the agent request → catalog
+  indices + narrowed signed scope, server-side only; rejects out-of-scope/unknown ids before any build
+  — why: the descriptor must be trustworthy; the credential wall still re-checks it. Aligned the agent's
+  operation names to the engine ABI (`getMetricData`, not `getMetricStatistics`) in ONE place.
+- **Executed data is event-sourced on the timeline** for the MVP: `diagnosis.service` builds+executes
+  each agent widget once through the engine and appends `agent.widget.{requested,codegen,validated,
+  signed,executed,rendered,failed}` with actor `diagnosis-agent` + provenance; the web PROJECTS widget
+  state from those events and renders the REAL executed series — the hand-authored `SERIES`/`LOGS`
+  constants were DELETED. [rejected for MVP: the live `GET widgets/:id/data` per-viewer pull (D3) — kept
+  as the scale path for 006 where per-viewer fan-out matters.]
+- **Honest failure** (US2): build gave-up → `agent.widget.failed{stage,error}`; source unavailable/empty
+  → `no-data`; the web shows distinct pending/failed/no-data states and NEVER a placeholder series.
+- Non-breaking engine change: added `buildAgentWidget` + `renderWidgetWith(config)`; left the existing
+  `buildWidget`/`renderWidget` (honest-stub, dashboards POST path) intact so feature-003 callers/tests
+  are unchanged. DI: `DashboardsModule` now exports `DashboardsEngine`; `DiagnosisModule` imports it.
+### Pitfalls / risks
+- **Executed data on the timeline (MVP shortcut).** Putting the shaped series in `agent.widget.executed`
+  freezes a snapshot on the log and grows event size. Impact: not truly "resolve-on-demand per viewer"
+  (D3); a late-joiner sees the last snapshot, not a fresh render; multi-viewer per-scope enforcement is
+  not yet exercised on the display path. Mitigation/status: acceptable for single-agent MVP; **US3
+  (T016–T019) + the live endpoint move display to per-viewer pull** — REQUIRED before 006 (multi-viewer).
+- **Live data needs a data source.** Widget render resolves through `SignalsDataProxy`→`PluginRegistry`;
+  a plain `nx serve` with no telemetry configured returns `partial-data` → widgets show honest `no-data`.
+  Impact: the live app only shows real widget values under LocalStack (or a seeded fixture plugin).
+  Mitigation/status: the deterministic eval proves the executed path with real values; a dev fixture
+  plugin (feature-002 simulation) is the follow-up for a no-LocalStack live demo. Logged, not hidden.
+- **Deferred within 005**: T011 LocalStack integration assertion, T013 endpoint no-data field, T015
+  US2 unit test, T016–T019 live refresh, T021 widget-path injection regression, T022 eval-assert
+  moduleId/provenance, T023 docs. These are carried on the branch's tasks.md (unchecked) and are the
+  next 005 increment — the merge gate (typecheck + unit evals) is green for the US1+US2 MVP.
+
 ## Scope correction — 2026-07-23 (product owner)
 ### Decisions
 - Landfall is the **active war room**: (a) live incident data, (b) consolidation of collaborative

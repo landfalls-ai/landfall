@@ -25,6 +25,6 @@ import { DashboardsService } from './dashboards.service';
       inject: [AppConfigService],
     },
   ],
-  exports: [DashboardsService],
+  exports: [DashboardsService, DashboardsEngine],
 })
 export class DashboardsModule {}
