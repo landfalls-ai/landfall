@@ -1,0 +1,73 @@
+{{/*
+One Deployment per entry in .Values.services. Each merges serviceDefaults under
+its own overrides, exposes liveness `/health/live` + readiness `/health/ready`
+probes, sets resource requests/limits, and (for backend services) pulls env from
+the shared ConfigMap plus the ExternalSecret-provisioned Secret.
+*/}}
+{{- range $name, $cfg := .Values.services }}
+{{- $svc := merge (deepCopy $cfg) (deepCopy $.Values.serviceDefaults) -}}
+{{- $tag := dig "image" "tag" $.Values.image.tag $svc -}}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $.Release.Name }}-{{ $name }}
+  namespace: {{ $.Values.namespace }}
+  labels:
+    {{- include "situ.labels" (dict "Chart" $.Chart "Release" $.Release "svc" $name) | nindent 4 }}
+spec:
+  replicas: {{ $svc.replicas }}
+  selector:
+    matchLabels:
+      {{- include "situ.selectorLabels" (dict "Release" $.Release "svc" $name) | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "situ.selectorLabels" (dict "Release" $.Release "svc" $name) | nindent 8 }}
+    spec:
+      containers:
+        - name: {{ $name }}
+          image: "{{ $.Values.image.registry }}/{{ $name }}:{{ $tag }}"
+          imagePullPolicy: {{ $.Values.image.pullPolicy }}
+          ports:
+            - name: http
+              containerPort: {{ $svc.port }}
+          {{- if $svc.usesBackendEnv }}
+          envFrom:
+            - configMapRef:
+                name: {{ $.Release.Name }}-config
+          env:
+            - name: PORT
+              value: {{ $svc.port | quote }}
+            {{- range $k := list "DATABASE_URL" "KEYCLOAK_CLIENT_SECRET" "STRIPE_SECRET_KEY" "STRIPE_WEBHOOK_SECRET" "AUTH_SESSION_SECRET" }}
+            - name: {{ $k }}
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $.Values.secretName }}
+                  key: {{ $k }}
+            {{- end }}
+          {{- end }}
+          livenessProbe:
+            httpGet:
+              path: {{ $svc.probes.liveness.path }}
+              port: http
+            initialDelaySeconds: {{ $svc.probes.liveness.initialDelaySeconds }}
+            periodSeconds: {{ $svc.probes.liveness.periodSeconds }}
+            timeoutSeconds: {{ $svc.probes.liveness.timeoutSeconds }}
+            failureThreshold: {{ $svc.probes.liveness.failureThreshold }}
+          readinessProbe:
+            httpGet:
+              path: {{ $svc.probes.readiness.path }}
+              port: http
+            initialDelaySeconds: {{ $svc.probes.readiness.initialDelaySeconds }}
+            periodSeconds: {{ $svc.probes.readiness.periodSeconds }}
+            timeoutSeconds: {{ $svc.probes.readiness.timeoutSeconds }}
+            failureThreshold: {{ $svc.probes.readiness.failureThreshold }}
+          resources:
+            requests:
+              cpu: {{ $svc.resources.requests.cpu | quote }}
+              memory: {{ $svc.resources.requests.memory | quote }}
+            limits:
+              cpu: {{ $svc.resources.limits.cpu | quote }}
+              memory: {{ $svc.resources.limits.memory | quote }}
+{{ end }}

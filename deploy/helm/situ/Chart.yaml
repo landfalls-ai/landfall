@@ -1,0 +1,11 @@
+apiVersion: v2
+name: situ
+description: >-
+  Umbrella Helm chart for the Situ platform. Renders one Deployment + Service +
+  HPA per backend service (gateway, core-api, billing) plus the web SPA, all
+  sharing a single ConfigMap of non-secret env and referencing secrets that are
+  provisioned out-of-band by the External Secrets Operator (see deploy/external-secrets/).
+type: application
+# Chart version (bump on template changes) vs. the default app image tag.
+version: 0.1.0
+appVersion: "0.1.0"

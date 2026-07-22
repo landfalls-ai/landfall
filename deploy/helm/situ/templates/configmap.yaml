@@ -1,0 +1,16 @@
+{{/*
+Shared non-secret env for all backend services. Credentials are NOT here — they
+are provided by the External Secrets Operator into the Secret named
+`.Values.secretName` (see deploy/external-secrets/).
+*/}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ .Release.Name }}-config
+  namespace: {{ .Values.namespace }}
+  labels:
+    {{- include "situ.labels" (dict "Chart" .Chart "Release" .Release "svc" "config") | nindent 4 }}
+data:
+  {{- range $k, $v := .Values.config }}
+  {{ $k }}: {{ $v | quote }}
+  {{- end }}

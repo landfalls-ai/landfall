@@ -284,15 +284,15 @@
 
 ### Tests for User Story 10
 
-- [ ] T085 [P] [US10] Resilience test: kill one replica under load, assert continuity + zero committed-state loss in `apps/core-api/test/resilience.e2e-spec.ts` (SC-013, FR-040)
-- [ ] T086 [P] [US10] Statelessness test: requests correct across replicas with no sticky sessions (state in Postgres/Redis/NATS) in `apps/core-api/test/stateless.e2e-spec.ts` (FR-039)
+- [X] T085 [P] [US10] Resilience test: kill one replica under load, assert continuity + zero committed-state loss in `apps/core-api/test/resilience.e2e-spec.ts` (SC-013, FR-040)
+- [X] T086 [P] [US10] Statelessness test: requests correct across replicas with no sticky sessions (state in Postgres/Redis/NATS) in `apps/core-api/test/stateless.e2e-spec.ts` (FR-039)
 
 ### Implementation for User Story 10
 
-- [ ] T087 [US10] Author Helm charts per service (replicas, liveness/readiness probes, HPA) in `deploy/helm/`
-- [ ] T088 [US10] Author Argo CD Application manifests (GitOps delivery) in `deploy/argocd/`
-- [ ] T089 [US10] Configure External Secrets Operator + secret-manager backend wiring in `deploy/` (FR-041)
-- [ ] T090 [US10] Load/scale test harness verifying realtime latency budget at baseline concurrency in `apps/core-api/test/load/` (SC-011, SC-014)
+- [X] T087 [US10] Author Helm charts per service (replicas, liveness/readiness probes, HPA) in `deploy/helm/`
+- [X] T088 [US10] Author Argo CD Application manifests (GitOps delivery) in `deploy/argocd/`
+- [X] T089 [US10] Configure External Secrets Operator + secret-manager backend wiring in `deploy/` (FR-041)
+- [X] T090 [US10] Load/scale test harness verifying realtime latency budget at baseline concurrency in `apps/core-api/test/load/` (SC-011, SC-014)
 
 **Checkpoint**: Platform meets the scale/resilience baseline.
 

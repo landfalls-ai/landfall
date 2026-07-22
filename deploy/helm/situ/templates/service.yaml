@@ -1,0 +1,21 @@
+{{/* One Service per entry in .Values.services, fronting its Deployment's pods. */}}
+{{- range $name, $cfg := .Values.services }}
+{{- $svc := merge (deepCopy $cfg) (deepCopy $.Values.serviceDefaults) -}}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $.Release.Name }}-{{ $name }}
+  namespace: {{ $.Values.namespace }}
+  labels:
+    {{- include "situ.labels" (dict "Chart" $.Chart "Release" $.Release "svc" $name) | nindent 4 }}
+spec:
+  type: {{ $svc.service.type }}
+  selector:
+    {{- include "situ.selectorLabels" (dict "Release" $.Release "svc" $name) | nindent 4 }}
+  ports:
+    - name: http
+      port: {{ $svc.port }}
+      targetPort: http
+      protocol: TCP
+{{ end }}

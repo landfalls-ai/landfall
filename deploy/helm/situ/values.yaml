@@ -1,0 +1,107 @@
+# Default values for the Situ umbrella chart.
+#
+# Per-service settings live under `services.<name>` and are merged over
+# `serviceDefaults`. Override per environment with `-f values-prod.yaml` or
+# Argo CD `helm.valuesObject` (see deploy/argocd/).
+
+# Container image coordinates. Images are built by CI (see deploy/docker/) and
+# pushed as `${image.registry}/${service}:${image.tag}`.
+image:
+  registry: ghcr.io/situ
+  # Global tag; a service may override with `services.<name>.image.tag`.
+  tag: "0.1.0"
+  pullPolicy: IfNotPresent
+
+# Kubernetes namespace the release targets (also set on the Argo CD Application).
+namespace: situ
+
+# Non-secret environment shared by all backend services, rendered into one
+# ConfigMap. NEVER put credentials here — those come from the ExternalSecret
+# named by `secretName` below.
+config:
+  NODE_ENV: production
+  KEYCLOAK_URL: https://auth.situ.example.com
+  KEYCLOAK_REALM: situ
+  KEYCLOAK_CLIENT_ID: situ-core
+  OPENFGA_API_URL: http://openfga.situ.svc.cluster.local:8080
+  NATS_URL: nats://nats.situ.svc.cluster.local:4222
+  REDIS_URL: redis://valkey.situ.svc.cluster.local:6379
+  STRIPE_API_BASE: https://api.stripe.com
+  OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector.observability.svc.cluster.local:4318
+  PUBLIC_BASE_URL: https://api.situ.example.com
+  WEB_BASE_URL: https://app.situ.example.com
+
+# Name of the Kubernetes Secret that the External Secrets Operator materializes
+# (see deploy/external-secrets/external-secret.yaml). Backend Deployments pull
+# their credentials from it via `envFrom` + explicit secretKeyRefs.
+secretName: situ-app-secrets
+
+# Defaults applied to every service; overridden per-service below.
+serviceDefaults:
+  replicas: 2
+  probes:
+    liveness:
+      path: /health/live
+      initialDelaySeconds: 10
+      periodSeconds: 10
+      timeoutSeconds: 3
+      failureThreshold: 3
+    readiness:
+      path: /health/ready
+      initialDelaySeconds: 5
+      periodSeconds: 10
+      timeoutSeconds: 3
+      failureThreshold: 3
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      cpu: "1"
+      memory: 512Mi
+  hpa:
+    enabled: true
+    minReplicas: 2
+    maxReplicas: 10
+    targetCPUUtilizationPercentage: 70
+  service:
+    type: ClusterIP
+  # Whether this service consumes the shared app ConfigMap + Secret. Defaults to
+  # false and is opted-in per backend service — sprig `merge` treats a `false`
+  # override as empty and would otherwise let a `true` default win.
+  usesBackendEnv: false
+
+# Per-service overrides. Ports match deploy/docker/*.Dockerfile EXPOSE lines.
+# Backend services opt into the shared ConfigMap + Secret; the web SPA is a
+# static bundle and needs neither.
+services:
+  gateway:
+    port: 3000
+    usesBackendEnv: true
+  core-api:
+    port: 3001
+    usesBackendEnv: true
+  billing:
+    port: 3002
+    usesBackendEnv: true
+  web:
+    port: 80
+    replicas: 2
+    probes:
+      liveness:
+        path: /
+        initialDelaySeconds: 5
+        periodSeconds: 10
+        timeoutSeconds: 3
+        failureThreshold: 3
+      readiness:
+        path: /
+        initialDelaySeconds: 5
+        periodSeconds: 10
+        timeoutSeconds: 3
+        failureThreshold: 3
+    hpa:
+      enabled: true
+      minReplicas: 2
+      maxReplicas: 6
+      targetCPUUtilizationPercentage: 70

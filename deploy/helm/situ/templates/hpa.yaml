@@ -1,0 +1,32 @@
+{{/*
+One CPU-based HorizontalPodAutoscaler per service that enables it. Lets each
+service scale independently under load (SC-011/SC-014). The Deployment's static
+`replicas` is the floor; the HPA governs it between min/max once traffic arrives.
+*/}}
+{{- range $name, $cfg := .Values.services }}
+{{- $svc := merge (deepCopy $cfg) (deepCopy $.Values.serviceDefaults) -}}
+{{- if $svc.hpa.enabled }}
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: {{ $.Release.Name }}-{{ $name }}
+  namespace: {{ $.Values.namespace }}
+  labels:
+    {{- include "situ.labels" (dict "Chart" $.Chart "Release" $.Release "svc" $name) | nindent 4 }}
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: {{ $.Release.Name }}-{{ $name }}
+  minReplicas: {{ $svc.hpa.minReplicas }}
+  maxReplicas: {{ $svc.hpa.maxReplicas }}
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: {{ $svc.hpa.targetCPUUtilizationPercentage }}
+{{ end }}
+{{- end }}
