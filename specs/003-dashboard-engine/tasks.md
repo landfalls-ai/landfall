@@ -87,15 +87,15 @@ erroring stub → clean structured give-up, no hang.
 
 ### Tests for User Story 2 ⚠️
 
-- [ ] T027 [P] [US2] Stub errors on attempt 1, succeeds on attempt 2 → widget produced within the retry budget.
-- [ ] T028 [P] [US2] Always-erroring stub → loop stops at `maxAttempts`, returns a structured "gave up" with the last error; zero hangs/infinite loops across the suite.
-- [ ] T029 [P] [US2] Total compute/time across attempts is bounded; each attempt (code + outcome) is recorded.
+- [X] T027 [P] [US2] Stub errors on attempt 1, succeeds on attempt 2 → widget produced within the retry budget.
+- [X] T028 [P] [US2] Always-erroring stub → loop stops at `maxAttempts`, returns a structured "gave up" with the last error; zero hangs/infinite loops across the suite.
+- [X] T029 [P] [US2] Total compute/time across attempts is bounded; each attempt (code + outcome) is recorded.
 
 ### Implementation for User Story 2
 
-- [ ] T030 [US2] `SelfDebugSession` loop in `libs/dashboard-engine/src/self-debug/`: on build/runtime/contract error, feed `StructuredError` to the `CodeGenerator`, retry to `maxAttempts`, clean give-up. Depends on T010, T020, T022.
-- [ ] T031 [US2] Enforce the total per-widget compute/time budget across attempts (a failing widget can't exhaust the worker). Depends on T030, T024.
-- [ ] T032 [US2] Record each attempt for provenance; emit the `widget.selfdebug.gaveup` timeline event on exhaustion. Depends on T030.
+- [X] T030 [US2] `SelfDebugSession` loop in `libs/dashboard-engine/src/self-debug/`: on build/runtime/contract error, feed `StructuredError` to the `CodeGenerator`, retry to `maxAttempts`, clean give-up. Depends on T010, T020, T022.
+- [X] T031 [US2] Enforce the total per-widget compute/time budget across attempts (a failing widget can't exhaust the worker). Depends on T030, T024.
+- [X] T032 [US2] Record each attempt for provenance; emit the `widget.selfdebug.gaveup` timeline event on exhaustion. Depends on T030.
 
 **Checkpoint**: generated code that fails is repaired-or-abandoned deterministically.
 

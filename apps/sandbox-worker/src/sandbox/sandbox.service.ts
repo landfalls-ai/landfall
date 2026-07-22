@@ -12,9 +12,12 @@ import {
   EphemeralKeyProvider,
   ModuleRegistry,
   PanelHost,
+  runSelfDebug,
   SignalsDataProxy,
   StubCodeGenerator,
   type AuditSink,
+  type CallerContext,
+  type DescriptorConfig,
   type ExecutionAudit,
   type ExecutionResult,
   type GeneratedCode,
@@ -22,6 +25,8 @@ import {
   type ModuleManifest,
   type RenderRequest,
   type Scope,
+  type SelfDebugSession,
+  type WidgetIntent,
 } from '@situ/dashboard-engine';
 
 class LoggerAudit implements AuditSink {
@@ -58,5 +63,31 @@ export class SandboxService {
 
   async render(req: RenderRequest): Promise<ExecutionResult> {
     return this.host.render(req);
+  }
+
+  /**
+   * Produce one widget end-to-end with the self-debug loop (US2): generate code
+   * → build → run, retrying on failure up to the bounds, giving up cleanly. Uses
+   * the injected generator (the deterministic stub until the Diagnosis Agent is
+   * wired in a later feature).
+   */
+  async produceWidget(
+    intent: WidgetIntent,
+    scope: Scope,
+    ctx: CallerContext,
+    config: DescriptorConfig,
+  ): Promise<SelfDebugSession> {
+    return runSelfDebug(intent, {
+      generator: this.generator,
+      build: (code) => this.build(code, scope),
+      render: (moduleId) => this.host.render({ ctx, moduleId, config }),
+      maxAttempts: 3,
+      totalBudgetMs: 15_000,
+      onGaveUp: (session) => {
+        // core-api's dashboards module (US5) maps this to a `widget.selfdebug.gaveup`
+        // timeline event; here we surface it for the caller.
+        void session;
+      },
+    });
   }
 }

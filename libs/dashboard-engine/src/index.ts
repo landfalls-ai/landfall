@@ -20,6 +20,7 @@ export * from './manifest/manifest';
 export * from './signing/signing';
 export * from './registry/registry';
 export * from './build-pipeline/build-pipeline';
+export * from './self-debug/self-debug';
 export * from './build-pipeline/wasm-inspect';
 export * from './host/host';
 export * from './host/worker-runner';
