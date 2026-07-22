@@ -17,17 +17,17 @@
     "sourceMap": true,
     "baseUrl": ".",
     "paths": {
-      "@situ/auth": ["libs/auth/src/index.ts"],
-      "@situ/config": ["libs/config/src/index.ts"],
-      "@situ/contracts": ["libs/contracts/src/index.ts"],
-      "@situ/dashboard-engine": ["libs/dashboard-engine/src/index.ts"],
-      "@situ/entitlements": ["libs/entitlements/src/index.ts"],
-      "@situ/events": ["libs/events/src/index.ts"],
-      "@situ/observability": ["libs/observability/src/index.ts"],
-      "@situ/persistence": ["libs/persistence/src/index.ts"],
-      "@situ/signals": ["libs/signals/src/index.ts"],
-      "@situ/simulation": ["libs/simulation/src/index.ts"],
-      "@situ/testing": ["libs/testing/src/index.ts"]
+      "@landfall/auth": ["libs/auth/src/index.ts"],
+      "@landfall/config": ["libs/config/src/index.ts"],
+      "@landfall/contracts": ["libs/contracts/src/index.ts"],
+      "@landfall/dashboard-engine": ["libs/dashboard-engine/src/index.ts"],
+      "@landfall/entitlements": ["libs/entitlements/src/index.ts"],
+      "@landfall/events": ["libs/events/src/index.ts"],
+      "@landfall/observability": ["libs/observability/src/index.ts"],
+      "@landfall/persistence": ["libs/persistence/src/index.ts"],
+      "@landfall/signals": ["libs/signals/src/index.ts"],
+      "@landfall/simulation": ["libs/simulation/src/index.ts"],
+      "@landfall/testing": ["libs/testing/src/index.ts"]
     }
   },
   "exclude": ["node_modules", "dist"]

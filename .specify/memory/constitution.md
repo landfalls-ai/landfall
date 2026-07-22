@@ -31,9 +31,9 @@ Templates & docs reviewed for consistency:
 Deferred TODOs: none. RATIFICATION_DATE set to initial adoption date (project is new).
 -->
 
-# Situ Constitution
+# Landfall Constitution
 
-Situ (the situation-room incident-response platform) is built around a conversation-first,
+Landfall (the situation-room incident-response platform) is built around a conversation-first,
 agentic core. This constitution defines the non-negotiable principles that govern how the
 platform is designed, built, and operated. It supersedes ad-hoc practice and applies to every
 feature specification, plan, task, and implementation.
@@ -42,7 +42,7 @@ feature specification, plan, task, and implementation.
 
 ### I. Buy/Adopt Over Build — Core-Only Engineering
 
-Build **only** Situ's differentiated core: the conversation-driven generative incident room,
+Build **only** Landfall's differentiated core: the conversation-driven generative incident room,
 the agent crew, the portable dashboard contract, and the event-sourced incident backbone. For
 every other capability — identity, provisioning, billing/payments, messaging, workflow
 orchestration, secret storage, self-observability, container orchestration — the team MUST adopt
@@ -63,7 +63,7 @@ Tenants MUST be isolated with defense-in-depth such that no identity, token, or 
 one tenant can read or modify another tenant's data (target: zero cross-tenant leakage). Secrets
 MUST live in a dedicated secret store under least privilege — never in source or plaintext config.
 
-**Rationale**: Situ handles incidents (including security incidents) across many customer
+**Rationale**: Landfall handles incidents (including security incidents) across many customer
 organizations; a single isolation or authorization failure is catastrophic to trust.
 
 ### III. Built for Scale & Statelessness From Day One

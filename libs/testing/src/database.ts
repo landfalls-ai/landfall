@@ -1,6 +1,6 @@
-// @situ/testing — integration-test database helpers.
+// @landfall/testing — integration-test database helpers.
 
-import type { PrismaService } from '@situ/persistence';
+import type { PrismaService } from '@landfall/persistence';
 
 /**
  * App tables to truncate between integration tests, child-first so the single

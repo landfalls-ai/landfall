@@ -12,7 +12,7 @@ type SafeParseResult<T> =
   | { success: false; error: { issues: SchemaIssue[] } };
 
 /**
- * The minimal surface of a `@situ/contracts` zod schema this pipe needs.
+ * The minimal surface of a `@landfall/contracts` zod schema this pipe needs.
  * Typed structurally so core-api need not depend on `zod` directly.
  */
 export interface ParsableSchema<T> {
@@ -20,7 +20,7 @@ export interface ParsableSchema<T> {
 }
 
 /**
- * Validates and coerces a request payload against a `@situ/contracts` zod
+ * Validates and coerces a request payload against a `@landfall/contracts` zod
  * schema, throwing a 400 `BadRequestException` with a compact issue list on
  * failure. Instantiated per-parameter, e.g.
  * `@Body(new ZodValidationPipe(MagicLinkRequestSchema))`.

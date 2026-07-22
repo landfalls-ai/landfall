@@ -1,13 +1,13 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
-import { AppConfigService } from '@situ/config';
+import { AppConfigService } from '@landfall/config';
 import {
   DEFAULT_SYSTEM_ROLE_KEYS,
   PrismaService,
   withTenant,
   type DbClient,
-} from '@situ/persistence';
-import { OpenFgaService } from '@situ/auth';
-import { AuditService } from '@situ/observability';
+} from '@landfall/persistence';
+import { OpenFgaService } from '@landfall/auth';
+import { AuditService } from '@landfall/observability';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import type { ScimOrg } from './scim-token.guard';
 import {
@@ -47,7 +47,7 @@ interface MembershipRecord {
  * enable/disable admin operations (T066).
  *
  * This is a thin, hand-rolled adapter (research.md §4) that maps SCIM Users and
- * group-derived roles onto Situ's existing {@link withTenant} `User` /
+ * group-derived roles onto Landfall's existing {@link withTenant} `User` /
  * `Membership` / `Role` model — the same model invitations use — and mirrors the
  * resulting role into OpenFGA. All writes run under the tenant GUC so RLS keeps
  * them isolated, and every mutation is audited.
@@ -198,7 +198,7 @@ export class ScimService {
     return this.toScimUser(org, user.id, email, 'active', effectiveRoleKey);
   }
 
-  /** Reads a provisioned user by its SCIM id (the Situ user id). 404 if absent. */
+  /** Reads a provisioned user by its SCIM id (the Landfall user id). 404 if absent. */
   async getUser(org: ScimOrg, id: string): Promise<ScimUserResource> {
     const record = await this.loadMembership(org.id, id);
     if (!record) {
@@ -402,7 +402,7 @@ export class ScimService {
   /**
    * Registers/updates a group→role mapping for `org` and echoes the group back.
    * Minimal by design: the mapping is stored in-memory keyed by the group
-   * displayName, and a group named after a Situ role maps to that role.
+   * displayName, and a group named after a Landfall role maps to that role.
    * TODO(US6): persist group→role mappings and support membership sync.
    */
   upsertGroup(org: ScimOrg, payload: ScimGroupPayload): Record<string, unknown> {
@@ -477,7 +477,7 @@ export class ScimService {
   }
 
   /**
-   * Resolves the Situ `Role` for `roleKey` within the tenant, falling back to
+   * Resolves the Landfall `Role` for `roleKey` within the tenant, falling back to
    * the default role when the requested key is not seeded for this org.
    */
   private async resolveRole(
@@ -503,7 +503,7 @@ export class ScimService {
   }
 
   /**
-   * Derives the Situ role key from a SCIM user's group(s), honoring any per-org
+   * Derives the Landfall role key from a SCIM user's group(s), honoring any per-org
    * mapping, then a group named after a system role, else the default role.
    */
   private resolveRoleKey(

@@ -1,6 +1,6 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
-  "$id": "https://situ.dev/contracts/003/module-manifest.schema.json",
+  "$id": "https://landfall.dev/contracts/003/module-manifest.schema.json",
   "title": "ModuleManifest",
   "description": "Signed security contract binding a widget WASM artifact to its allowed scope. Produced by the build-time boundary; verified by the registry and the runtime worker. Generalized from the reference engine's manifest.",
   "type": "object",

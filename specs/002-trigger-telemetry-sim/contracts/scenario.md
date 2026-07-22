@@ -2,7 +2,7 @@
 
 **Requirement**: FR-012–FR-019. Deterministic, replayable scenarios drive LocalStack (+ the mock Datadog endpoint) through baseline → fault → recovery, and double as evals.
 
-## Scenario definition (`@situ/simulation`)
+## Scenario definition (`@landfall/simulation`)
 
 A scenario is a typed, versioned, code-defined object (not a DB row):
 

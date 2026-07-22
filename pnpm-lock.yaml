@@ -86,6 +86,30 @@ importers:
 
   apps/core-api:
     dependencies:
+      '@landfall/auth':
+        specifier: workspace:*
+        version: link:../../libs/auth
+      '@landfall/config':
+        specifier: workspace:*
+        version: link:../../libs/config
+      '@landfall/contracts':
+        specifier: workspace:*
+        version: link:../../libs/contracts
+      '@landfall/entitlements':
+        specifier: workspace:*
+        version: link:../../libs/entitlements
+      '@landfall/events':
+        specifier: workspace:*
+        version: link:../../libs/events
+      '@landfall/observability':
+        specifier: workspace:*
+        version: link:../../libs/observability
+      '@landfall/persistence':
+        specifier: workspace:*
+        version: link:../../libs/persistence
+      '@landfall/signals':
+        specifier: workspace:*
+        version: link:../../libs/signals
       '@nestjs/common':
         specifier: ^11.0.0
         version: 11.1.28(reflect-metadata@0.2.2)(rxjs@7.8.1)
@@ -110,30 +134,6 @@ importers:
       '@nestjs/websockets':
         specifier: ^11.0.0
         version: 11.1.28(@nestjs/common@11.1.28(reflect-metadata@0.2.2)(rxjs@7.8.1))(@nestjs/core@11.1.28)(@nestjs/platform-socket.io@11.1.28)(reflect-metadata@0.2.2)(rxjs@7.8.1)
-      '@situ/auth':
-        specifier: workspace:*
-        version: link:../../libs/auth
-      '@situ/config':
-        specifier: workspace:*
-        version: link:../../libs/config
-      '@situ/contracts':
-        specifier: workspace:*
-        version: link:../../libs/contracts
-      '@situ/entitlements':
-        specifier: workspace:*
-        version: link:../../libs/entitlements
-      '@situ/events':
-        specifier: workspace:*
-        version: link:../../libs/events
-      '@situ/observability':
-        specifier: workspace:*
-        version: link:../../libs/observability
-      '@situ/persistence':
-        specifier: workspace:*
-        version: link:../../libs/persistence
-      '@situ/signals':
-        specifier: workspace:*
-        version: link:../../libs/signals
       '@socket.io/redis-adapter':
         specifier: ^8.3.0
         version: 8.3.0(socket.io-adapter@2.5.8)
@@ -183,6 +183,18 @@ importers:
 
   apps/gateway:
     dependencies:
+      '@landfall/auth':
+        specifier: workspace:*
+        version: link:../../libs/auth
+      '@landfall/config':
+        specifier: workspace:*
+        version: link:../../libs/config
+      '@landfall/observability':
+        specifier: workspace:*
+        version: link:../../libs/observability
+      '@landfall/persistence':
+        specifier: workspace:*
+        version: link:../../libs/persistence
       '@nestjs/common':
         specifier: ^11.0.0
         version: 11.1.28(reflect-metadata@0.2.2)(rxjs@7.8.1)
@@ -195,18 +207,6 @@ importers:
       '@nestjs/throttler':
         specifier: ^6.2.0
         version: 6.5.0(@nestjs/common@11.1.28(reflect-metadata@0.2.2)(rxjs@7.8.1))(@nestjs/core@11.1.28)(reflect-metadata@0.2.2)
-      '@situ/auth':
-        specifier: workspace:*
-        version: link:../../libs/auth
-      '@situ/config':
-        specifier: workspace:*
-        version: link:../../libs/config
-      '@situ/observability':
-        specifier: workspace:*
-        version: link:../../libs/observability
-      '@situ/persistence':
-        specifier: workspace:*
-        version: link:../../libs/persistence
       helmet:
         specifier: ^8.0.0
         version: 8.3.0
@@ -219,6 +219,18 @@ importers:
 
   apps/sandbox-worker:
     dependencies:
+      '@landfall/config':
+        specifier: workspace:*
+        version: link:../../libs/config
+      '@landfall/dashboard-engine':
+        specifier: workspace:*
+        version: link:../../libs/dashboard-engine
+      '@landfall/observability':
+        specifier: workspace:*
+        version: link:../../libs/observability
+      '@landfall/signals':
+        specifier: workspace:*
+        version: link:../../libs/signals
       '@nestjs/common':
         specifier: ^11.0.0
         version: 11.1.28(reflect-metadata@0.2.2)(rxjs@7.8.1)
@@ -228,18 +240,6 @@ importers:
       '@nestjs/platform-express':
         specifier: ^11.0.0
         version: 11.1.28(@nestjs/common@11.1.28(reflect-metadata@0.2.2)(rxjs@7.8.1))(@nestjs/core@11.1.28)
-      '@situ/config':
-        specifier: workspace:*
-        version: link:../../libs/config
-      '@situ/dashboard-engine':
-        specifier: workspace:*
-        version: link:../../libs/dashboard-engine
-      '@situ/observability':
-        specifier: workspace:*
-        version: link:../../libs/observability
-      '@situ/signals':
-        specifier: workspace:*
-        version: link:../../libs/signals
 
   apps/web:
     dependencies:
@@ -271,6 +271,12 @@ importers:
 
   libs/auth:
     dependencies:
+      '@landfall/config':
+        specifier: workspace:*
+        version: link:../config
+      '@landfall/persistence':
+        specifier: workspace:*
+        version: link:../persistence
       '@nestjs/common':
         specifier: ^11.0.0
         version: 11.1.28(reflect-metadata@0.2.2)(rxjs@7.8.1)
@@ -280,12 +286,6 @@ importers:
       '@openfga/sdk':
         specifier: ^0.8.0
         version: 0.8.1
-      '@situ/config':
-        specifier: workspace:*
-        version: link:../config
-      '@situ/persistence':
-        specifier: workspace:*
-        version: link:../persistence
       jose:
         specifier: ^5.9.0
         version: 5.10.0
@@ -322,7 +322,7 @@ importers:
 
   libs/dashboard-engine:
     dependencies:
-      '@situ/signals':
+      '@landfall/signals':
         specifier: workspace:*
         version: link:../signals
     devDependencies:
@@ -334,6 +334,12 @@ importers:
 
   libs/events:
     dependencies:
+      '@landfall/config':
+        specifier: workspace:*
+        version: link:../config
+      '@landfall/persistence':
+        specifier: workspace:*
+        version: link:../persistence
       '@nestjs/common':
         specifier: ^11.0.0
         version: 11.1.28(reflect-metadata@0.2.2)(rxjs@7.8.1)
@@ -343,12 +349,6 @@ importers:
       '@nestjs/cqrs':
         specifier: ^11.0.0
         version: 11.0.3(@nestjs/common@11.1.28(reflect-metadata@0.2.2)(rxjs@7.8.1))(@nestjs/core@11.1.28)(reflect-metadata@0.2.2)(rxjs@7.8.1)
-      '@situ/config':
-        specifier: workspace:*
-        version: link:../config
-      '@situ/persistence':
-        specifier: workspace:*
-        version: link:../persistence
       nats:
         specifier: ^2.28.0
         version: 2.29.3
@@ -361,6 +361,9 @@ importers:
 
   libs/observability:
     dependencies:
+      '@landfall/persistence':
+        specifier: workspace:*
+        version: link:../persistence
       '@nestjs/common':
         specifier: ^11.0.0
         version: 11.1.28(reflect-metadata@0.2.2)(rxjs@7.8.1)
@@ -394,9 +397,6 @@ importers:
       '@opentelemetry/semantic-conventions':
         specifier: ^1.43.0
         version: 1.43.0
-      '@situ/persistence':
-        specifier: workspace:*
-        version: link:../persistence
       reflect-metadata:
         specifier: ^0.2.2
         version: 0.2.2
@@ -453,12 +453,12 @@ importers:
       '@datadog/datadog-api-client':
         specifier: ^1.28.0
         version: 1.60.0
+      '@landfall/config':
+        specifier: workspace:*
+        version: link:../config
       '@nestjs/common':
         specifier: ^11.0.0
         version: 11.1.28(reflect-metadata@0.2.2)(rxjs@7.8.1)
-      '@situ/config':
-        specifier: workspace:*
-        version: link:../config
       reflect-metadata:
         specifier: ^0.2.2
         version: 0.2.2
@@ -474,10 +474,10 @@ importers:
       '@aws-sdk/client-cloudwatch-logs':
         specifier: ^3.700.0
         version: 3.1092.0
-      '@situ/config':
+      '@landfall/config':
         specifier: workspace:*
         version: link:../config
-      '@situ/signals':
+      '@landfall/signals':
         specifier: workspace:*
         version: link:../signals
       reflect-metadata:
@@ -489,18 +489,18 @@ importers:
 
   libs/testing:
     dependencies:
+      '@landfall/config':
+        specifier: workspace:*
+        version: link:../config
+      '@landfall/persistence':
+        specifier: workspace:*
+        version: link:../persistence
       '@nestjs/common':
         specifier: ^11.0.0
         version: 11.1.28(reflect-metadata@0.2.2)(rxjs@7.8.1)
       '@nestjs/core':
         specifier: ^11.0.0
         version: 11.1.28(@nestjs/common@11.1.28(reflect-metadata@0.2.2)(rxjs@7.8.1))(@nestjs/platform-express@11.1.28)(@nestjs/websockets@11.1.28)(reflect-metadata@0.2.2)(rxjs@7.8.1)
-      '@situ/config':
-        specifier: workspace:*
-        version: link:../config
-      '@situ/persistence':
-        specifier: workspace:*
-        version: link:../persistence
       testcontainers:
         specifier: ^10.13.0
         version: 10.28.0

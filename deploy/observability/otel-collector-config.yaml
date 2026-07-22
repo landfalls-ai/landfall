@@ -1,6 +1,6 @@
-# OpenTelemetry Collector — Situ observability export pipeline (US9 / T083).
+# OpenTelemetry Collector — Landfall observability export pipeline (US9 / T083).
 #
-# Receives OTLP from every Situ service (traces today; metrics-ready), then
+# Receives OTLP from every Landfall service (traces today; metrics-ready), then
 # fans out: traces → Tempo (OTLP), metrics → Prometheus (scrape endpoint).
 # Grafana reads Tempo + Prometheus for dashboards and trace lookup.
 

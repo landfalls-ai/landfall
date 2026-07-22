@@ -1,6 +1,6 @@
 // host.ts — the RUNTIME sandbox host + the credential wall. (Feature 003,
 // T021/T022/T023/T024/T025.) Ports the reference engine's host.js + the BFF's
-// scope check, adapted to Situ (feature-002 proxy, server-side execution).
+// scope check, adapted to Landfall (feature-002 proxy, server-side execution).
 //
 // One render cycle:
 //   1. verify sha256(artifact) === signed manifest.hash  (refuse on mismatch)

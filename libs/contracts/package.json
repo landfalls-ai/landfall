@@ -1,5 +1,5 @@
 {
-  "name": "@situ/contracts",
+  "name": "@landfall/contracts",
   "version": "0.1.0",
   "private": true,
   "main": "src/index.ts",

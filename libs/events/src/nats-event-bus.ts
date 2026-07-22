@@ -4,7 +4,7 @@ import {
   OnModuleDestroy,
   OnModuleInit,
 } from '@nestjs/common';
-import { AppConfigService } from '@situ/config';
+import { AppConfigService } from '@landfall/config';
 import {
   connect,
   consumerOpts,
@@ -23,13 +23,13 @@ import { type DomainEvent } from './domain-event';
 export type EventHandler = (event: DomainEvent) => Promise<void> | void;
 
 /** Name of the JetStream stream that retains all internal domain events. */
-const STREAM_NAME = 'SITU_EVENTS';
+const STREAM_NAME = 'LANDFALL_EVENTS';
 
 /**
  * Subjects captured by {@link STREAM_NAME}: every tenant-scoped domain event
  * plus the platform-wide audit stream (see the events contract).
  */
-const STREAM_SUBJECTS = ['situ.events.>', 'situ.audit'];
+const STREAM_SUBJECTS = ['landfall.events.>', 'landfall.audit'];
 
 /**
  * NATS JetStream-backed internal event bus.

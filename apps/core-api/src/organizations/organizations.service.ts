@@ -5,17 +5,17 @@ import {
   InternalServerErrorException,
   NotFoundException,
 } from '@nestjs/common';
-import { AppConfigService } from '@situ/config';
+import { AppConfigService } from '@landfall/config';
 import {
   Prisma,
   PrismaService,
   seedDefaultRoles,
   withTenant,
-} from '@situ/persistence';
-import { OpenFgaService } from '@situ/auth';
-import { AuditService } from '@situ/observability';
-import { OutboxService, type DomainEvent } from '@situ/events';
-import type { CreateOrganization, Organization } from '@situ/contracts';
+} from '@landfall/persistence';
+import { OpenFgaService } from '@landfall/auth';
+import { AuditService } from '@landfall/observability';
+import { OutboxService, type DomainEvent } from '@landfall/events';
+import type { CreateOrganization, Organization } from '@landfall/contracts';
 import { randomUUID } from 'node:crypto';
 
 /** A trial lasts 14 days from creation. */

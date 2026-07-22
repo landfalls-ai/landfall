@@ -1,5 +1,5 @@
 import { Module } from '@nestjs/common';
-import { AuditModule } from '@situ/observability';
+import { AuditModule } from '@landfall/observability';
 import {
   BillingController,
   BillingWebhookController,

@@ -5,9 +5,9 @@
 
 ## Summary
 
-Stand up the foundational **Situ** platform: a single **pnpm + Nx monorepo** of **NestJS (TypeScript)** services plus a **React** frontend, delivering the cross-cutting foundations every future feature needs — self-service customer **onboarding** (passwordless magic link) with **per-organization tenancy** (path-based workspace URLs), enterprise **OIDC** SSO and **SCIM** provisioning, **RBAC + fine-grained** authorization, **subscription billing** (free starter tier + trial, seats + feature flags), the **event-sourced incident backbone**, **multi-node realtime**, an **immutable audit log**, self-**observability**, and a **horizontally scalable** container baseline.
+Stand up the foundational **Landfall** platform: a single **pnpm + Nx monorepo** of **NestJS (TypeScript)** services plus a **React** frontend, delivering the cross-cutting foundations every future feature needs — self-service customer **onboarding** (passwordless magic link) with **per-organization tenancy** (path-based workspace URLs), enterprise **OIDC** SSO and **SCIM** provisioning, **RBAC + fine-grained** authorization, **subscription billing** (free starter tier + trial, seats + feature flags), the **event-sourced incident backbone**, **multi-node realtime**, an **immutable audit log**, self-**observability**, and a **horizontally scalable** container baseline.
 
-The approach honors §14 of `PRODUCT_PLAN.md`: **build only Situ's core; adopt proven OSS/CNCF or a proven provider for everything else.** Concretely, identity/SSO/magic-link is delegated to **Keycloak** (with per-org SSO brokering), fine-grained authz to **OpenFGA**, billing/payments to **Stripe**, messaging to **NATS JetStream**, state to **PostgreSQL** (event store + read models, tenant-isolated via Row-Level Security) and **Redis/Valkey**, secrets to **External Secrets + a secret manager**, orchestration to **Kubernetes** (Helm + Argo CD), and self-observability to **OpenTelemetry + Prometheus/Grafana/Tempo**. What we *build* is the thin, well-tested Situ layer that composes these: tenant context, onboarding/org lifecycle, entitlement enforcement, the event store + projections, the realtime gateway, the audit interceptor, and the service scaffolding that lets future features inherit all of it.
+The approach honors §14 of `PRODUCT_PLAN.md`: **build only Landfall's core; adopt proven OSS/CNCF or a proven provider for everything else.** Concretely, identity/SSO/magic-link is delegated to **Keycloak** (with per-org SSO brokering), fine-grained authz to **OpenFGA**, billing/payments to **Stripe**, messaging to **NATS JetStream**, state to **PostgreSQL** (event store + read models, tenant-isolated via Row-Level Security) and **Redis/Valkey**, secrets to **External Secrets + a secret manager**, orchestration to **Kubernetes** (Helm + Argo CD), and self-observability to **OpenTelemetry + Prometheus/Grafana/Tempo**. What we *build* is the thin, well-tested Landfall layer that composes these: tenant context, onboarding/org lifecycle, entitlement enforcement, the event store + projections, the realtime gateway, the audit interceptor, and the service scaffolding that lets future features inherit all of it.
 
 ## Technical Context
 
@@ -83,7 +83,7 @@ libs/
 └── testing/          # Testcontainers fixtures, factories, auth test helpers
 
 tools/
-└── generators/       # Nx generator: `nx g @situ/service <name>` → new NestJS service wired with
+└── generators/       # Nx generator: `nx g @landfall/service <name>` → new NestJS service wired with
                       #   config/health/logging/auth/tenant-context/observability (implements FR-002)
 
 deploy/
@@ -108,7 +108,7 @@ No Constitution gate violations to justify. One deviation from a §14 *default* 
 
 ## Post-Design Constitution Re-Check
 
-After Phase 1 design (data-model, contracts): **PASS, no new violations.** Tenant isolation is enforced at the data layer (Postgres RLS + tenant GUC) and the edge (gateway tenant resolution), authorization is default-deny at every boundary (Guards + OpenFGA), the audit interceptor covers all state-changing/security-relevant actions including billing, and no capability outside Situ's core is being hand-built. The billing service holds no raw card data (Stripe-hosted). All adopted components have a recorded rationale in `research.md` (FR-043 satisfied).
+After Phase 1 design (data-model, contracts): **PASS, no new violations.** Tenant isolation is enforced at the data layer (Postgres RLS + tenant GUC) and the edge (gateway tenant resolution), authorization is default-deny at every boundary (Guards + OpenFGA), the audit interceptor covers all state-changing/security-relevant actions including billing, and no capability outside Landfall's core is being hand-built. The billing service holds no raw card data (Stripe-hosted). All adopted components have a recorded rationale in `research.md` (FR-043 satisfied).
 
 ## Phase 2 note
 

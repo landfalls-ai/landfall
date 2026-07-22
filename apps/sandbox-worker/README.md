@@ -1,6 +1,6 @@
 # sandbox-worker
 
-The isolated runtime sandbox service (feature 003). Hosts `@situ/dashboard-engine`
+The isolated runtime sandbox service (feature 003). Hosts `@landfall/dashboard-engine`
 and runs untrusted, agent-generated WebAssembly widget modules **server-side**,
 reading data only through feature-002's read-only credential proxy.
 
@@ -11,7 +11,7 @@ reading data only through feature-002's read-only credential proxy.
 - Runs them via the runtime host: hash-verify vs the signed manifest, execute in
   a worker thread under hard limits, enforce the credential wall (tenant from the
   verified session, scope from the signed manifest, default-deny), fetch RAW data
-  via `@situ/signals`, shape + validate against the widget data contract.
+  via `@landfall/signals`, shape + validate against the widget data contract.
 - `SandboxService.produceWidget` runs the full self-debug loop (US2) with
   render+validate (US3) for one widget intent.
 

@@ -1,5 +1,5 @@
 import { Controller, Get } from '@nestjs/common';
-import { AppConfigService } from '@situ/config';
+import { AppConfigService } from '@landfall/config';
 
 // Reference endpoint proving the foundations are wired (US1 / T029).
 @Controller()

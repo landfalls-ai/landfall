@@ -1,4 +1,4 @@
-# @situ/dashboard-engine
+# @landfall/dashboard-engine
 
 The dynamic dashboard engine (feature 003): safely runs **agent-generated code** to build a
 per-incident dashboard. Derived from the team's reference engine
@@ -18,7 +18,7 @@ WASM execution** (the security core); US2–US5 build on it.
 3. **Credential wall** (in `host/` + `proxy/`): tenant is derived from the **verified session, never
    module input**; the module's descriptor is mapped through a **trusted catalog** and checked
    against the **signed manifest scope** (default-deny); only then is RAW data fetched through
-   feature-002's read-only credential proxy (`@situ/signals`). The module never holds credentials
+   feature-002's read-only credential proxy (`@landfall/signals`). The module never holds credentials
    and has no network path — the host does the fetch between `build_query` and `transform`.
 
 Modules produce **data only** (numbers in linear memory); a typed widget library renders host-side.

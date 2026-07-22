@@ -9,13 +9,13 @@ import {
   Req,
   UseGuards,
 } from '@nestjs/common';
-import { PoliciesGuard, RequirePermission } from '@situ/auth';
+import { PoliciesGuard, RequirePermission } from '@landfall/auth';
 import {
   AppendEventSchema,
   type AppendEvent,
   type IncidentState,
   type TimelineEvent,
-} from '@situ/contracts';
+} from '@landfall/contracts';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import {
   SessionAuthGuard,

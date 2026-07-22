@@ -107,7 +107,7 @@ export class ScimController {
   serviceProviderConfig(): Record<string, unknown> {
     return {
       schemas: [SCIM_SERVICE_PROVIDER_CONFIG_SCHEMA],
-      documentationUri: 'https://situ.app/docs/scim',
+      documentationUri: 'https://landfall.app/docs/scim',
       patch: { supported: true },
       bulk: { supported: false, maxOperations: 0, maxPayloadSize: 0 },
       filter: { supported: true, maxResults: 200 },

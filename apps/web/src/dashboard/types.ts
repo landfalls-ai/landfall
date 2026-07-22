@@ -1,5 +1,5 @@
 // types.ts — the browser-side view of the widget data contracts (feature 003,
-// US3). Mirrors @situ/dashboard-engine's widget-contracts shapes WITHOUT importing
+// US3). Mirrors @landfall/dashboard-engine's widget-contracts shapes WITHOUT importing
 // the engine (which is Node-only: crypto/worker_threads). The engine validates
 // produced data against these shapes server-side before it is ever pushed here;
 // the renderer treats every string as text.

@@ -42,7 +42,7 @@ export function App(): React.ReactElement {
   if (isAcceptRoute()) {
     return (
       <main className="app">
-        <div className="brand">Situ</div>
+        <div className="brand">Landfall</div>
         <AcceptInvite />
       </main>
     );
@@ -95,7 +95,7 @@ export function App(): React.ReactElement {
 
   return (
     <main className="app">
-      <div className="brand">Situ</div>
+      <div className="brand">Landfall</div>
       {renderStep()}
     </main>
   );

@@ -8,9 +8,9 @@
 // the current dashboard + any past version is a projection (fold) of those events
 // — replayable. No separate mutable dashboard tables: the timeline is the store.
 import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
-import { PrismaService } from '@situ/persistence';
-import type { WidgetIntent } from '@situ/contracts';
-import type { WidgetType } from '@situ/dashboard-engine';
+import { PrismaService } from '@landfall/persistence';
+import type { WidgetIntent } from '@landfall/contracts';
+import type { WidgetType } from '@landfall/dashboard-engine';
 import { IncidentsService } from '../incidents/incidents.service';
 import { DashboardsEngine } from './dashboards.engine';
 

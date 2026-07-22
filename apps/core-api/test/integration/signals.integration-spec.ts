@@ -29,21 +29,21 @@ import {
   CreateLogStreamCommand,
   PutLogEventsCommand,
 } from '@aws-sdk/client-cloudwatch-logs';
-import { startLocalStack, type StartedLocalStack } from '@situ/testing';
+import { startLocalStack, type StartedLocalStack } from '@landfall/testing';
 import {
   CloudWatchPlugin,
   DatadogPlugin,
   createPluginRegistry,
   type AwsPluginConfig,
   type TenantContext,
-} from '@situ/signals';
+} from '@landfall/signals';
 import { startStack, type IntegrationStack } from './bootstrap';
 import { onboardUser } from './flows';
 
 const DISTRIBUTION_ID = 'E123ABC';
 const METRIC_NAME = '5xxErrorRate';
 const NAMESPACE = 'AWS/CloudFront';
-const LOG_GROUP = `/situ/cloudfront_distribution/${DISTRIBUTION_ID}`;
+const LOG_GROUP = `/landfall/cloudfront_distribution/${DISTRIBUTION_ID}`;
 
 const ctx: TenantContext = { tenantId: 'tenant-1', actorId: 'user-1' };
 

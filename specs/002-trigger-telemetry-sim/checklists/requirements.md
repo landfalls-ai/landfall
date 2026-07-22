@@ -40,6 +40,6 @@
 ## Clarification session — 2026-07-22 (re-validated, all items still pass)
 
 - **Canvas architecture = hybrid**: typed UI widget library for rendering + dynamic, agent-generated, sandboxed code behind each widget for data/logic. The sandbox + real-time codegen **dashboard engine is a dedicated later feature (003)**; this feature (002) is the substrate (trigger + read-only credential-proxied data access + sim harness) it consumes. `PRODUCT_PLAN.md` §4.2 updated to this hybrid.
-- **Dedup removed from scope**: Situ runs the war room + aids investigation, not alert management → removed the correlation/dedup FR, the alert-storm edge case, and the dedup success criterion; US1 scenarios renumbered.
+- **Dedup removed from scope**: Landfall runs the war room + aids investigation, not alert management → removed the correlation/dedup FR, the alert-storm edge case, and the dedup success criterion; US1 scenarios renumbered.
 - **Trigger auth**: per-tenant ingest token (automated) + user session (manual) — encoded in FR-004 and US1 scenario 4.
 - New FR-008 (credential-proxied data access, §4.5) + SC-005 (callers never hold source creds) added; data-access section reframed from "signal model" to "read-only, credential-proxied data access." FR/SC counts unchanged at 22/10 after the swap.

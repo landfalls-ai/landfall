@@ -13,8 +13,8 @@ import {
   ChangePlanSchema,
   type ChangePlan,
   type Plan,
-} from '@situ/contracts';
-import { PrismaService } from '@situ/persistence';
+} from '@landfall/contracts';
+import { PrismaService } from '@landfall/persistence';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import {
   SessionAuthGuard,

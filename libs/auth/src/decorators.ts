@@ -7,10 +7,10 @@ import { TenantContext } from './tenant-context';
 import type { AuthenticatedRequest, AuthenticatedUser } from './types';
 
 /** Metadata key under which {@link RequireRole} stores required roles. */
-export const ROLES_METADATA_KEY = 'situ:required-roles';
+export const ROLES_METADATA_KEY = 'landfall:required-roles';
 
 /** Metadata key under which {@link RequirePermission} stores its requirement. */
-export const PERMISSION_METADATA_KEY = 'situ:required-permission';
+export const PERMISSION_METADATA_KEY = 'landfall:required-permission';
 
 /** The kind of object a permission is checked against in OpenFGA. */
 export type PermissionObjectType = 'organization' | 'incident';

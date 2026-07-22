@@ -4,8 +4,8 @@
 // PluginRegistry built from config (credentials owned by the plugins, never the
 // engine). PersistenceModule/EventsModule/RealtimeModule/AuthModule are @Global.
 import { Module } from '@nestjs/common';
-import { AppConfigService } from '@situ/config';
-import { PluginRegistry, createPluginRegistry } from '@situ/signals';
+import { AppConfigService } from '@landfall/config';
+import { PluginRegistry, createPluginRegistry } from '@landfall/signals';
 import { IncidentsModule } from '../incidents/incidents.module';
 import { SessionAuthGuard } from '../onboarding/session-auth.guard';
 import { DashboardsController } from './dashboards.controller';

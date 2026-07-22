@@ -1,7 +1,7 @@
 import { Module } from '@nestjs/common';
-import { AppConfigService } from '@situ/config';
-import { AuditModule } from '@situ/observability';
-import { PluginRegistry, createPluginRegistry } from '@situ/signals';
+import { AppConfigService } from '@landfall/config';
+import { AuditModule } from '@landfall/observability';
+import { PluginRegistry, createPluginRegistry } from '@landfall/signals';
 import { IncidentsModule } from '../incidents/incidents.module';
 import { SessionAuthGuard } from '../onboarding/session-auth.guard';
 import { SignalsController } from './signals.controller';
@@ -10,7 +10,7 @@ import { SignalsService } from './signals.service';
 /**
  * Read-only telemetry module (feature 002, US2 — RAW-data plugins). Exposes the
  * plugin-listing + invoke endpoints and the injectable {@link SignalsService},
- * both backed by the `@situ/signals` credential-proxy / {@link PluginRegistry}.
+ * both backed by the `@landfall/signals` credential-proxy / {@link PluginRegistry}.
  *
  * The {@link PluginRegistry} is built once from config via a factory (the
  * credential-proxy): the plugins it connects OWN the AWS/Datadog clients (creds

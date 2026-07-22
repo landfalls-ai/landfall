@@ -1,12 +1,12 @@
 // signals-data-proxy.ts — the DataProxy backed by feature-002's read-only,
-// credential-proxied plugin registry (@situ/signals). (Feature 003, T011.)
+// credential-proxied plugin registry (@landfall/signals). (Feature 003, T011.)
 //
 // This is the only place the engine touches real telemetry. It holds NO
-// credentials itself — @situ/signals' credential proxy owns them. It returns the
+// credentials itself — @landfall/signals' credential proxy owns them. It returns the
 // provider's RAW payload (no normalization), which the sandboxed module's
 // transform shapes to the widget contract.
 
-import type { PluginRegistry } from '@situ/signals';
+import type { PluginRegistry } from '@landfall/signals';
 import type { CallerContext, DataProxy, Invocation, RawData } from '../ports/ports';
 
 export class SignalsDataProxy implements DataProxy {

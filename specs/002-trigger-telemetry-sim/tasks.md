@@ -7,17 +7,17 @@
 
 **Organization**: by user story (US1–US5 from spec.md, priority order). Builds on feature 001 (incidents, timeline, tenancy/auth, realtime, audit, integration-test harness). Read-only is a hard guardrail throughout.
 
-**Tech** (plan.md): NestJS 11 modules in `apps/core-api` + libs `@situ/signals` (read-only credential-proxied data layer) and `@situ/simulation` (scenario engine + LocalStack telemetry simulator, dev/CI-only). AWS via `@aws-sdk/client-*` v3 (read) → LocalStack; Datadog via `@datadog/datadog-api-client` → mock. Integration/evals via Testcontainers LocalStack module.
+**Tech** (plan.md): NestJS 11 modules in `apps/core-api` + libs `@landfall/signals` (read-only credential-proxied data layer) and `@landfall/simulation` (scenario engine + LocalStack telemetry simulator, dev/CI-only). AWS via `@aws-sdk/client-*` v3 (read) → LocalStack; Datadog via `@datadog/datadog-api-client` → mock. Integration/evals via Testcontainers LocalStack module.
 
 ---
 
 ## Phase 1: Setup
 
 - [X] T001 Add local infra to `deploy/docker/docker-compose.yml`: `localstack` (services: cloudfront,cloudwatch,logs,elbv2,ecs,waf,cloudtrail,s3; port 4566) and a `mock-datadog` HTTP endpoint (WireMock/Prism image + seed dir); add to the default `dev:up` set
-- [X] T002 [P] Scaffold lib `@situ/signals` (`libs/signals`: package.json/project.json/tsconfig, `src/index.ts`) with path alias `@situ/signals` in `tsconfig.base.json`
-- [X] T003 [P] Scaffold lib `@situ/simulation` (`libs/simulation`: package.json/project.json/tsconfig, `src/index.ts`) with path alias `@situ/simulation` in `tsconfig.base.json`
-- [X] T004 [P] Add dependencies: `@aws-sdk/client-cloudwatch`, `-cloudwatch-logs`, `-elastic-load-balancing-v2`, `-ecs`, `-cloudfront`, `-cloudtrail` and `@datadog/datadog-api-client` to `@situ/signals`; `@testcontainers/localstack` (dev) to `@situ/testing`; then `pnpm install`
-- [X] T005 [P] Add config keys to `@situ/config` schema + `.env.example`: `AWS_ENDPOINT_URL` (default `http://localhost:4566`), `AWS_REGION`, dummy AWS creds, `DATADOG_API_BASE` (mock URL), `DATADOG_API_KEY`/`APP_KEY` (dev placeholders)
+- [X] T002 [P] Scaffold lib `@landfall/signals` (`libs/signals`: package.json/project.json/tsconfig, `src/index.ts`) with path alias `@landfall/signals` in `tsconfig.base.json`
+- [X] T003 [P] Scaffold lib `@landfall/simulation` (`libs/simulation`: package.json/project.json/tsconfig, `src/index.ts`) with path alias `@landfall/simulation` in `tsconfig.base.json`
+- [X] T004 [P] Add dependencies: `@aws-sdk/client-cloudwatch`, `-cloudwatch-logs`, `-elastic-load-balancing-v2`, `-ecs`, `-cloudfront`, `-cloudtrail` and `@datadog/datadog-api-client` to `@landfall/signals`; `@testcontainers/localstack` (dev) to `@landfall/testing`; then `pnpm install`
+- [X] T005 [P] Add config keys to `@landfall/config` schema + `.env.example`: `AWS_ENDPOINT_URL` (default `http://localhost:4566`), `AWS_REGION`, dummy AWS creds, `DATADOG_API_BASE` (mock URL), `DATADOG_API_KEY`/`APP_KEY` (dev placeholders)
 
 ---
 
@@ -136,8 +136,8 @@
 ## Phase 8: Polish & Cross-Cutting
 
 - [X] T039 [P] Validate `quickstart.md` end-to-end (scenario run + queries + eval) and fix gaps
-- [X] T040 [P] Read-only assurance sweep: confirm no `Put/Update/Delete` reachable on the product adapter surface; confirm `@situ/simulation` is not imported by any production path
-- [X] T041 [P] Update `README.md` (trigger + telemetry + sim harness usage) and per-lib READMEs for `@situ/signals` / `@situ/simulation`
+- [X] T040 [P] Read-only assurance sweep: confirm no `Put/Update/Delete` reachable on the product adapter surface; confirm `@landfall/simulation` is not imported by any production path
+- [X] T041 [P] Update `README.md` (trigger + telemetry + sim harness usage) and per-lib READMEs for `@landfall/signals` / `@landfall/simulation`
 
 ---
 

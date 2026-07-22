@@ -3,8 +3,8 @@
 // mutation is audited automatically by the global AuditInterceptor. Read-only
 // with respect to external systems (constitution V).
 import { Body, Controller, Get, HttpCode, NotFoundException, Param, ParseIntPipe, Post, Req, UseGuards } from '@nestjs/common';
-import { PoliciesGuard, RequirePermission } from '@situ/auth';
-import { BuildDashboardSchema, type BuildDashboard } from '@situ/contracts';
+import { PoliciesGuard, RequirePermission } from '@landfall/auth';
+import { BuildDashboardSchema, type BuildDashboard } from '@landfall/contracts';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { SessionAuthGuard, type SessionRequest } from '../onboarding/session-auth.guard';
 import { DashboardsService } from './dashboards.service';

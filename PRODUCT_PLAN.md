@@ -1,4 +1,4 @@
-# Situ (Situation Room) — Product Plan
+# Landfall (Situation Room) — Product Plan
 
 > A dynamic, agentic incident-response workspace built around a **conversation**. When
 > something breaks — caught by NOC automation or triggered by a human — a chat/video war
@@ -8,8 +8,8 @@
 
 *Status: draft v0.1 · Owner: Jonathan · Last updated: 2026-07-21*
 
-> **Naming.** The project/platform is **Situ** (short for "situation room"). Within Situ, a
-> single per-incident workspace is a **war room**. "Situ" = the product; "a war room" = one
+> **Naming.** The project/platform is **Landfall** (short for "situation room"). Within Landfall, a
+> single per-incident workspace is a **war room**. "Landfall" = the product; "a war room" = one
 > incident instance inside it.
 
 ---
@@ -322,7 +322,7 @@ Beyond the core loop, features grouped by theme. (⭐ = strong differentiator, �
 - Frontend: React + a typed widget renderer; WebSocket client; the `dataviz` design system for charts.
 - Identity & access: **OIDC** login and **SCIM** provisioning (both configurable per tenant); RBAC + fine-grained permissions built in from day one (§14.3).
 - Infra: containerized, built **for scale from day one** (§14.2), per-tenant credential isolation, secrets in a vault.
-- **Buy/adopt over build**: lean on proven **open-source, CNCF-first** components for everything that isn't Situ's core (§14.4).
+- **Buy/adopt over build**: lean on proven **open-source, CNCF-first** components for everything that isn't Landfall's core (§14.4).
 
 ## 7. Data model (sketch)
 
@@ -370,7 +370,7 @@ Beyond the core loop, features grouped by theme. (⭐ = strong differentiator, �
 5. **Monorepo + NestJS.** All services live in one **monorepo**; each service is a **NestJS** (TypeScript) app, with shared contracts/utilities as monorepo libraries. Detail in §14.1.
 6. **Built for scale from day one.** Stateless services, event-sourced state, async messaging, horizontal-scale-ready — no single-node assumptions to unwind later. Detail in §14.2.
 7. **Security is first-class.** RBAC + fine-grained permissions, **OIDC** auth and **SCIM** provisioning (both configurable per tenant), audit-by-default. Not a later hardening pass. Detail in §14.3.
-8. **Buy/adopt over build; CNCF-first.** Anything that isn't Situ's core (identity, messaging, workflow, secrets, observability of *our own* stack) uses proven **open-source, CNCF-preferred** components rather than in-house builds. Detail in §14.4.
+8. **Buy/adopt over build; CNCF-first.** Anything that isn't Landfall's core (identity, messaging, workflow, secrets, observability of *our own* stack) uses proven **open-source, CNCF-preferred** components rather than in-house builds. Detail in §14.4.
 
 ## 12. Remaining open questions
 
@@ -431,7 +431,7 @@ These are the load-bearing engineering commitments. They constrain every feature
 
 ### 14.4 Buy/adopt over build — CNCF-first
 
-**Do not build what already exists.** Situ's core is the *conversation-driven generative incident room, the agent crew, and the portable dashboard contract* — build that. For everything else, **search for and adopt a proven open-source component, preferring CNCF projects** (graduated/incubating) for anything infra-shaped. Every plan that proposes building infra plumbing must first record what OSS was evaluated and why it was rejected.
+**Do not build what already exists.** Landfall's core is the *conversation-driven generative incident room, the agent crew, and the portable dashboard contract* — build that. For everything else, **search for and adopt a proven open-source component, preferring CNCF projects** (graduated/incubating) for anything infra-shaped. Every plan that proposes building infra plumbing must first record what OSS was evaluated and why it was rejected.
 
 Non-exhaustive candidate map (evaluate at plan time, don't treat as final):
 - **Identity/authz:** Keycloak or Ory (Hydra/Kratos/Keto) for OIDC/IdP + permissions; CNCF **SPIFFE/SPIRE** for workload identity. SCIM via an established library/service.

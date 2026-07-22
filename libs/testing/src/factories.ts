@@ -1,4 +1,4 @@
-// @situ/testing — `TestData` factory: pure builder functions that return plain
+// @landfall/testing — `TestData` factory: pure builder functions that return plain
 // objects for the core domain entities, with sensible defaults and per-call
 // overrides. Deterministic by design — ids come from a monotonic counter and
 // timestamps from a fixed base string, so snapshots and assertions are stable

@@ -7,10 +7,10 @@ Internal service-to-service communication for domain events uses **NATS JetStrea
 ## Subjects
 
 ```
-situ.events.{tenantId}.incident.{incidentId}     # per-incident domain events (timeline)
-situ.events.{tenantId}.org                        # org/membership/invitation lifecycle
-situ.events.{tenantId}.billing                    # subscription lifecycle (from Stripe webhooks)
-situ.audit                                         # audit entries (platform-wide stream)
+landfall.events.{tenantId}.incident.{incidentId}     # per-incident domain events (timeline)
+landfall.events.{tenantId}.org                        # org/membership/invitation lifecycle
+landfall.events.{tenantId}.billing                    # subscription lifecycle (from Stripe webhooks)
+landfall.audit                                         # audit entries (platform-wide stream)
 ```
 
 JetStream streams retain events durably; consumers include **projection builders** (update read models, FR-030), the **realtime gateway** (fan-out to WebSocket rooms), and the **audit** consumer.

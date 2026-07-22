@@ -1,6 +1,6 @@
-// @situ/auth — enterprise OIDC auth for the Situ platform.
+// @landfall/auth — enterprise OIDC auth for the Landfall platform.
 //
-// Situ is an OIDC relying party to Keycloak: incoming requests carry
+// Landfall is an OIDC relying party to Keycloak: incoming requests carry
 // Keycloak-issued JWTs, verified here against the realm JWKS. This library
 // provides the request-scoped tenant/caller context, the authN/authZ guards,
 // the route decorators, and the tenant-resolution middleware (T017, T018).

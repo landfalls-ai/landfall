@@ -1,4 +1,4 @@
-// @situ/observability — Phase 2 Foundational (T010, T011, audit scaffold of T020).
+// @landfall/observability — Phase 2 Foundational (T010, T011, audit scaffold of T020).
 
 // Health (liveness + readiness probes) — FR-004
 export { HealthModule } from './health/health.module';

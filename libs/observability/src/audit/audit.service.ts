@@ -5,7 +5,7 @@ import {
   Prisma,
   PrismaService,
   withTenant,
-} from '@situ/persistence';
+} from '@landfall/persistence';
 import { computeEntryHash } from './audit.hash';
 
 /**

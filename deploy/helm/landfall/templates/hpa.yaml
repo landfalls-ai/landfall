@@ -13,7 +13,7 @@ metadata:
   name: {{ $.Release.Name }}-{{ $name }}
   namespace: {{ $.Values.namespace }}
   labels:
-    {{- include "situ.labels" (dict "Chart" $.Chart "Release" $.Release "svc" $name) | nindent 4 }}
+    {{- include "landfall.labels" (dict "Chart" $.Chart "Release" $.Release "svc" $name) | nindent 4 }}
 spec:
   scaleTargetRef:
     apiVersion: apps/v1

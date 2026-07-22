@@ -10,7 +10,7 @@ import { readTokenFromEmail } from './mailhog';
 
 const SSO_CONFIG = {
   issuer: 'https://idp.example.com',
-  clientId: 'situ-client',
+  clientId: 'landfall-client',
   clientSecret: 'super-secret',
 };
 

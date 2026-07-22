@@ -18,7 +18,7 @@ export const OrganizationSchema = z.object({
   ownerUserId: z.string().uuid().optional(),
   ssoEnabled: z.boolean().optional(),
   scimEnabled: z.boolean().optional(),
-  /** e.g. https://situ.app/o/{slug} */
+  /** e.g. https://landfall.app/o/{slug} */
   workspaceUrl: z.string().url().optional(),
 });
 export type Organization = z.infer<typeof OrganizationSchema>;

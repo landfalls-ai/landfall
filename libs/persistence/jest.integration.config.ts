@@ -1,7 +1,7 @@
-// Jest configuration for the @situ/persistence RLS-proof integration test.
+// Jest configuration for the @landfall/persistence RLS-proof integration test.
 //
-// This spec starts an ephemeral Postgres container (via @situ/testing), applies
-// the RAW migration SQL (0001..0006 — including RLS policies and the situ_app
+// This spec starts an ephemeral Postgres container (via @landfall/testing), applies
+// the RAW migration SQL (0001..0006 — including RLS policies and the landfall_app
 // role), and proves tenant isolation is enforced when connecting as the
 // least-privilege role. It is slow and stateful, so it runs in-band with a long
 // timeout — separate from the placeholder unit `test` target.
@@ -17,11 +17,11 @@ const config: Config = {
   transform: {
     '^.+\\.ts$': ['ts-jest', { tsconfig: '<rootDir>/tsconfig.spec.json' }],
   },
-  // Resolve the `@situ/*` workspace aliases used by this spec to their
+  // Resolve the `@landfall/*` workspace aliases used by this spec to their
   // TypeScript sources so ts-jest compiles them inline.
   moduleNameMapper: {
-    '^@situ/persistence$': '<rootDir>/src/index.ts',
-    '^@situ/testing$': '<rootDir>/../testing/src/index.ts',
+    '^@landfall/persistence$': '<rootDir>/src/index.ts',
+    '^@landfall/testing$': '<rootDir>/../testing/src/index.ts',
   },
   // Container startup + migration apply dominate; keep the ceiling generous.
   testTimeout: 180_000,

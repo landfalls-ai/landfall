@@ -1,6 +1,6 @@
 // Read-only + credential-proxy guarantees (feature 002, US2 — RAW-data plugins).
 //
-// Asserts, by inspection of the `@situ/signals` public surface, that:
+// Asserts, by inspection of the `@landfall/signals` public surface, that:
 //   (SC-004, FR-007/FR-022) no mutating operation is reachable — no exported
 //   value / prototype member / advertised plugin operation carries a
 //   Put/Post/Write/Update/Delete/Create-style mutation verb; and
@@ -13,14 +13,14 @@
 // This spec needs no containers: it uses graceful degradation (dead endpoints)
 // so `invoke()` returns a `RawResult` without any network dependency.
 
-import * as signals from '@situ/signals';
+import * as signals from '@landfall/signals';
 import {
   CloudWatchPlugin,
   DatadogPlugin,
   PluginRegistry,
   createPluginRegistry,
   type TenantContext,
-} from '@situ/signals';
+} from '@landfall/signals';
 
 /** Verb fragments that would indicate a mutating (write) operation. */
 const MUTATION_VERB = /(put|post|write|update|delete|remove|create|mutat)/i;

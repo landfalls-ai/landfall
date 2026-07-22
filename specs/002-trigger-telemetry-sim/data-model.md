@@ -57,12 +57,12 @@ The provider's **raw native response** wrapped in a thin provenance envelope (se
 - `raw`: the provider's response **verbatim, un-normalized**
 - `partial?` + `error?`: set when the source failed/was unavailable (graceful degradation, FR-010)
 
-### Plugin / PluginRegistry (code, `@situ/signals`)
+### Plugin / PluginRegistry (code, `@landfall/signals`)
 - A read-only `SourcePlugin` per provider, exposing `operations()` descriptors + `invoke()`.
 - A `PluginRegistry` to `list()` connected plugins (agent picks relevant ones by context) and route `invoke()`.
 - The credential-proxy owns the provider clients (creds from the secret store); plugins never expose creds to callers (FR-008). **No** cross-provider `MetricSeries`/`LogEntry`/`ChangeEvent` normalization.
 
-### Scenario (code-defined, `@situ/simulation`)
+### Scenario (code-defined, `@landfall/simulation`)
 A named, versioned, deterministic definition — not a DB row.
 - `key`: `cloudfront-5xx`
 - `phases`: ordered `baseline → fault → recovery`, each declaring the metric series shapes, log seeds, ALB target-health, change events, and (for fault) the trigger to fire
@@ -76,7 +76,7 @@ Trigger (Datadog|CloudWatch|manual)
    └─(normalize + resolve)→ EntityRef, severity
         └─→ Incident (feature 001) ──< TimelineEvent (incident.triggered, severity.proposed,
                                                        signal.threshold_crossed, change.detected)
-Caller / (future) sandbox ──PluginInvocation──▶ @situ/signals credential-proxy ──▶ plugin (Datadog | CloudWatch/AWS→LocalStack)
+Caller / (future) sandbox ──PluginInvocation──▶ @landfall/signals credential-proxy ──▶ plugin (Datadog | CloudWatch/AWS→LocalStack)
                                               └──▶ RawResult { source, operation, params, fetchedAt, raw (verbatim) }
 Scenario (code) ──▶ simulator ──writes──▶ LocalStack (mock)  ⇢ read back via the adapters
 Organization.triggerIngestTokenHash authenticates automated triggers

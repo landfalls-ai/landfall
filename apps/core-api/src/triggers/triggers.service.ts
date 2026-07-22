@@ -1,13 +1,13 @@
 import { Injectable, Logger, NotFoundException } from '@nestjs/common';
-import { AppConfigService } from '@situ/config';
-import { PrismaService, withTenant } from '@situ/persistence';
-import { AuditService } from '@situ/observability';
+import { AppConfigService } from '@landfall/config';
+import { PrismaService, withTenant } from '@landfall/persistence';
+import { AuditService } from '@landfall/observability';
 import {
   TRIGGER_EVENT_TYPES,
   type IncidentTriggeredPayload,
   type SeverityProposedPayload,
   type TriggerResult,
-} from '@situ/contracts';
+} from '@landfall/contracts';
 import { createHash, randomBytes } from 'node:crypto';
 import { IncidentsService } from '../incidents/incidents.service';
 import { normalizeManual } from './normalize';

@@ -1,4 +1,4 @@
-# Default values for the Situ umbrella chart.
+# Default values for the Landfall umbrella chart.
 #
 # Per-service settings live under `services.<name>` and are merged over
 # `serviceDefaults`. Override per environment with `-f values-prod.yaml` or
@@ -7,34 +7,34 @@
 # Container image coordinates. Images are built by CI (see deploy/docker/) and
 # pushed as `${image.registry}/${service}:${image.tag}`.
 image:
-  registry: ghcr.io/situ
+  registry: ghcr.io/landfall
   # Global tag; a service may override with `services.<name>.image.tag`.
   tag: "0.1.0"
   pullPolicy: IfNotPresent
 
 # Kubernetes namespace the release targets (also set on the Argo CD Application).
-namespace: situ
+namespace: landfall
 
 # Non-secret environment shared by all backend services, rendered into one
 # ConfigMap. NEVER put credentials here — those come from the ExternalSecret
 # named by `secretName` below.
 config:
   NODE_ENV: production
-  KEYCLOAK_URL: https://auth.situ.example.com
-  KEYCLOAK_REALM: situ
-  KEYCLOAK_CLIENT_ID: situ-core
-  OPENFGA_API_URL: http://openfga.situ.svc.cluster.local:8080
-  NATS_URL: nats://nats.situ.svc.cluster.local:4222
-  REDIS_URL: redis://valkey.situ.svc.cluster.local:6379
+  KEYCLOAK_URL: https://auth.landfall.example.com
+  KEYCLOAK_REALM: landfall
+  KEYCLOAK_CLIENT_ID: landfall-core
+  OPENFGA_API_URL: http://openfga.landfall.svc.cluster.local:8080
+  NATS_URL: nats://nats.landfall.svc.cluster.local:4222
+  REDIS_URL: redis://valkey.landfall.svc.cluster.local:6379
   STRIPE_API_BASE: https://api.stripe.com
   OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector.observability.svc.cluster.local:4318
-  PUBLIC_BASE_URL: https://api.situ.example.com
-  WEB_BASE_URL: https://app.situ.example.com
+  PUBLIC_BASE_URL: https://api.landfall.example.com
+  WEB_BASE_URL: https://app.landfall.example.com
 
 # Name of the Kubernetes Secret that the External Secrets Operator materializes
 # (see deploy/external-secrets/external-secret.yaml). Backend Deployments pull
 # their credentials from it via `envFrom` + explicit secretKeyRefs.
-secretName: situ-app-secrets
+secretName: landfall-app-secrets
 
 # Defaults applied to every service; overridden per-service below.
 serviceDefaults:

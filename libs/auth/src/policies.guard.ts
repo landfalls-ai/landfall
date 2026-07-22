@@ -6,7 +6,7 @@ import {
   Logger,
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
-import { PrismaService } from '@situ/persistence';
+import { PrismaService } from '@landfall/persistence';
 import {
   PERMISSION_METADATA_KEY,
   type PermissionRequirement,

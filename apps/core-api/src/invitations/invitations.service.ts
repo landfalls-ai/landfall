@@ -7,12 +7,12 @@ import {
   Logger,
   NotFoundException,
 } from '@nestjs/common';
-import { AppConfigService } from '@situ/config';
-import { PrismaService, withTenant } from '@situ/persistence';
-import { OpenFgaService } from '@situ/auth';
-import { AuditService } from '@situ/observability';
-import { OutboxService, type DomainEvent } from '@situ/events';
-import { resolveEntitlements, seatLimitReached } from '@situ/entitlements';
+import { AppConfigService } from '@landfall/config';
+import { PrismaService, withTenant } from '@landfall/persistence';
+import { OpenFgaService } from '@landfall/auth';
+import { AuditService } from '@landfall/observability';
+import { OutboxService, type DomainEvent } from '@landfall/events';
+import { resolveEntitlements, seatLimitReached } from '@landfall/entitlements';
 import type {
   AcceptInvitation,
   CreateInvitation,
@@ -20,20 +20,20 @@ import type {
   Membership,
   User,
   VerifyResult,
-} from '@situ/contracts';
+} from '@landfall/contracts';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { createTransport, type Transporter } from 'nodemailer';
 import { SignJWT } from 'jose';
-import { SITU_SESSION_ISSUER } from '../onboarding/session-auth.guard';
+import { LANDFALL_SESSION_ISSUER } from '../onboarding/session-auth.guard';
 
 /** Invitations are valid for 7 days and single-use (FR-013). */
 const INVITE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 
-/** Native Situ session JWTs are short-lived (matches the onboarding flow). */
+/** Native Landfall session JWTs are short-lived (matches the onboarding flow). */
 const SESSION_TTL = '1h';
 
 /** From address for outbound invitation mail. */
-const MAIL_FROM = 'Situ <no-reply@situ.app>';
+const MAIL_FROM = 'Landfall <no-reply@landfall.app>';
 
 /** Role keys permitted to invite/revoke teammates. */
 const ADMIN_ROLE_KEYS = new Set(['owner', 'admin']);
@@ -50,7 +50,7 @@ type InvitationWithRole = {
 /**
  * Teammate invitations (US3). Owners/admins invite by email + role; the invitee
  * accepts via a single-use link that upserts their native user, joins them to
- * the inviting tenant, and mints a scoped Situ session JWT (same HS256 signing
+ * the inviting tenant, and mints a scoped Landfall session JWT (same HS256 signing
  * as the onboarding magic-link flow).
  *
  * Seat limits are enforced inline here (active members + pending invites vs the
@@ -92,7 +92,7 @@ export class InvitationsService {
       tenantId,
       async (tx) => {
         // Seat limit: active seats + outstanding pending invites (FR-017).
-        // The plan's entitlements (@situ/entitlements) are the authority on the
+        // The plan's entitlements (@landfall/entitlements) are the authority on the
         // seat cap; a null limit means unlimited.
         const subscription = await tx.subscription.findUnique({
           where: { tenantId },
@@ -414,9 +414,9 @@ export class InvitationsService {
       await this.transporter.sendMail({
         to: email,
         from: MAIL_FROM,
-        subject: 'You have been invited to Situ',
-        text: `You have been invited to join a team on Situ. Accept your invitation (valid for 7 days):\n\n${link}\n\nIf you were not expecting this, you can ignore this email.`,
-        html: `<p>You have been invited to join a team on Situ.</p><p><a href="${link}">Accept your invitation</a> (valid for 7 days).</p><p>If you were not expecting this, you can ignore this email.</p>`,
+        subject: 'You have been invited to Landfall',
+        text: `You have been invited to join a team on Landfall. Accept your invitation (valid for 7 days):\n\n${link}\n\nIf you were not expecting this, you can ignore this email.`,
+        html: `<p>You have been invited to join a team on Landfall.</p><p><a href="${link}">Accept your invitation</a> (valid for 7 days).</p><p>If you were not expecting this, you can ignore this email.</p>`,
       });
     } catch (error) {
       // Delivery failure is logged, not surfaced — the invitation still exists.
@@ -441,7 +441,7 @@ export class InvitationsService {
     return new SignJWT({ email, org })
       .setProtectedHeader({ alg: 'HS256' })
       .setSubject(sub)
-      .setIssuer(SITU_SESSION_ISSUER)
+      .setIssuer(LANDFALL_SESSION_ISSUER)
       .setIssuedAt()
       .setExpirationTime(SESSION_TTL)
       .sign(secret);

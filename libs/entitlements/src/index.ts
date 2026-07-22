@@ -1,4 +1,4 @@
-// @situ/entitlements — the platform's single source of truth for translating a
+// @landfall/entitlements — the platform's single source of truth for translating a
 // billing Plan row into the concrete capabilities a tenant is entitled to
 // (US5). Deliberately framework-agnostic: pure functions over plain inputs, no
 // NestJS / Prisma imports, so it can be reused by any service (or a test) that

@@ -13,7 +13,7 @@
 //   - the deploy (CloudTrail LookupEvents) is Pro-gated → represented as a deploy
 //     log line + a `DeploymentCount` metric annotation.
 
-import type { EntityRef } from '@situ/signals';
+import type { EntityRef } from '@landfall/signals';
 import type {
   LogLineSpec,
   MetricDimension,
@@ -52,7 +52,7 @@ export interface CloudFront5xxRefs {
 
 const CLOUDFRONT_NAMESPACE = 'AWS/CloudFront';
 const ALB_NAMESPACE = 'AWS/ApplicationELB';
-const DEPLOY_NAMESPACE = 'Situ/Deployments';
+const DEPLOY_NAMESPACE = 'Landfall/Deployments';
 
 /** Build the fixed telemetry handles for a distribution id (shared by sim + tests). */
 export function cloudfront5xxRefs(opts: CloudFront5xxOptions = {}): CloudFront5xxRefs {
@@ -78,9 +78,9 @@ export function cloudfront5xxRefs(opts: CloudFront5xxOptions = {}): CloudFront5x
     cacheHitMetric: 'CacheHitRate',
     originP99Metric: 'OriginLatencyP99',
     healthyHostMetric: 'HealthyHostCount',
-    cloudfrontLogGroup: `/situ/cloudfront/${distributionId}`,
-    wafLogGroup: `/situ/waf/${distributionId}`,
-    deployLogGroup: `/situ/deployments/web-edge`,
+    cloudfrontLogGroup: `/landfall/cloudfront/${distributionId}`,
+    wafLogGroup: `/landfall/waf/${distributionId}`,
+    deployLogGroup: `/landfall/deployments/web-edge`,
   };
 }
 

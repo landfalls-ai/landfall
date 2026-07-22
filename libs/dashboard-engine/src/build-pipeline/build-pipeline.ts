@@ -1,5 +1,5 @@
 // build-pipeline.ts — the BUILD-TIME sandbox boundary. (Feature 003, T020.)
-// Ports the reference engine's build-pipeline.js, generalized to Situ scope +
+// Ports the reference engine's build-pipeline.js, generalized to Landfall scope +
 // folding in WAT->wasm compilation (the agent authors source; we compile it).
 //
 // Steps:

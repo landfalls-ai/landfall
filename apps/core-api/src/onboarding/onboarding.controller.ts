@@ -15,7 +15,7 @@ import {
   type MagicLinkVerify,
   type Organization,
   type VerifyResult,
-} from '@situ/contracts';
+} from '@landfall/contracts';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { OrganizationsService } from '../organizations/organizations.service';
 import { MagicLinkService } from './magic-link.service';

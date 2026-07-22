@@ -1,5 +1,5 @@
 import { Module } from '@nestjs/common';
-import { AuditModule as ObservabilityAuditModule } from '@situ/observability';
+import { AuditModule as ObservabilityAuditModule } from '@landfall/observability';
 import { AuditController } from './audit.controller';
 import { AuditQueryService } from './audit-query.service';
 import { SessionAuthGuard } from '../onboarding/session-auth.guard';

@@ -1,5 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { AppConfigService } from '@situ/config';
+import { AppConfigService } from '@landfall/config';
 import Stripe from 'stripe';
 
 /** Minimal org shape needed to create/associate a Stripe customer. */
@@ -119,7 +119,7 @@ export class StripeService {
 
   /**
    * Create a Stripe Billing Portal session so the customer can manage payment
-   * methods on Stripe-hosted pages (no card data ever touches Situ). Best-effort
+   * methods on Stripe-hosted pages (no card data ever touches Landfall). Best-effort
    * — returns `undefined` if Stripe is unreachable.
    */
   async createPortalSession(

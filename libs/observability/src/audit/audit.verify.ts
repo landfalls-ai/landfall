@@ -1,4 +1,4 @@
-import { PrismaService, withTenant } from '@situ/persistence';
+import { PrismaService, withTenant } from '@landfall/persistence';
 import { computeEntryHash } from './audit.hash';
 
 /** Outcome of a chain walk: `ok:false` pinpoints the first bad entry. */

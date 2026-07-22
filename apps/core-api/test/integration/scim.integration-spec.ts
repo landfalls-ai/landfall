@@ -7,8 +7,8 @@
 
 import request from 'supertest';
 import type { Server } from 'node:http';
-import { OpenFgaService } from '@situ/auth';
-import { withTenant } from '@situ/persistence';
+import { OpenFgaService } from '@landfall/auth';
+import { withTenant } from '@landfall/persistence';
 import { startStack, type IntegrationStack } from './bootstrap';
 import { onboardUser } from './flows';
 

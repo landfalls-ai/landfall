@@ -1,4 +1,4 @@
-# Grafana Tempo — trace storage backend for the Situ observability stack (US9).
+# Grafana Tempo — trace storage backend for the Landfall observability stack (US9).
 # Local single-binary config with the OTLP receiver enabled and local disk
 # storage. Not for production.
 

@@ -7,8 +7,8 @@ import {
   CurrentUser,
   JwtAuthGuard,
   TenantContext,
-} from '@situ/auth';
-import type { AuthenticatedUser } from '@situ/auth';
+} from '@landfall/auth';
+import type { AuthenticatedUser } from '@landfall/auth';
 
 /** Shape returned by {@link WhoAmIController.whoami}. */
 interface WhoAmIResponse {

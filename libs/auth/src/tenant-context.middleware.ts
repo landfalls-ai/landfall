@@ -1,5 +1,5 @@
 import { Injectable, Logger, NestMiddleware } from '@nestjs/common';
-import { PrismaService } from '@situ/persistence';
+import { PrismaService } from '@landfall/persistence';
 import { TenantContext } from './tenant-context';
 import type { AuthenticatedRequest } from './types';
 

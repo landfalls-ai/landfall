@@ -1,4 +1,4 @@
-# @situ/signals
+# @landfall/signals
 
 Read-only, credential-proxied **source plugins** for fetching provider telemetry — **RAW, not normalized**.
 

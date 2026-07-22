@@ -1,5 +1,5 @@
 {
-  "name": "@situ/observability",
+  "name": "@landfall/observability",
   "version": "0.1.0",
   "private": true,
   "main": "src/index.ts",
@@ -15,7 +15,7 @@
     "@opentelemetry/sdk-node": "^0.221.0",
     "@opentelemetry/sdk-trace-base": "^2.10.0",
     "@opentelemetry/semantic-conventions": "^1.43.0",
-    "@situ/persistence": "workspace:*"
+    "@landfall/persistence": "workspace:*"
   },
   "peerDependencies": {
     "@nestjs/core": "^11.0.0",

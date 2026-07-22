@@ -11,7 +11,7 @@ import { type DomainEvent } from './domain-event';
  * `event.id` or `tenantId + streamKey + seq`).
  *
  * TODO: concrete projections live in feature code — e.g. the incident timeline
- * projection is implemented in T071 (`@situ/incidents`), not here.
+ * projection is implemented in T071 (`@landfall/incidents`), not here.
  */
 export abstract class ProjectionBase<TPayload = Record<string, unknown>>
   implements IEventHandler<DomainEvent<TPayload>>

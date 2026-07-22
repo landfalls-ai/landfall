@@ -10,9 +10,9 @@
 import { MiddlewareConsumer, Module, NestModule, RequestMethod } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
 import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
-import { AuthModule, TenantContextMiddleware } from '@situ/auth';
-import { AppConfigModule } from '@situ/config';
-import { AuditModule, HealthModule } from '@situ/observability';
+import { AuthModule, TenantContextMiddleware } from '@landfall/auth';
+import { AppConfigModule } from '@landfall/config';
+import { AuditModule, HealthModule } from '@landfall/observability';
 import { WhoAmIController } from './whoami.controller';
 
 @Module({

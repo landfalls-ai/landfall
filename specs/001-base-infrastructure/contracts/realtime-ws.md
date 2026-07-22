@@ -7,7 +7,7 @@ Bidirectional realtime over **WebSocket** (NestJS Socket.IO gateway). Multi-node
 ## Connection
 
 ```
-wss://situ.app/o/{slug}/realtime
+wss://landfall.app/o/{slug}/realtime
 ```
 
 - **Auth**: bearer token (Keycloak) sent on the connection handshake; the connection is scoped to the token's user and the `{slug}` tenant. Unauthorized or cross-tenant connections are refused.

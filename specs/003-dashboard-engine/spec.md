@@ -3,11 +3,11 @@
 **Feature Branch**: `003-dashboard-engine`
 **Created**: 2026-07-22
 **Status**: Draft
-**Input**: User description: "The dynamic dashboard engine — the deep infrastructure that powers Situ's generative canvas … a secure sandbox that executes agent-generated code … a self-debug loop … a HYBRID canvas contract (typed UI widget library + dynamic sandboxed code behind widgets) … real-time updates … the dashboard is a per-incident, versioned artifact … Security is first-class."
+**Input**: User description: "The dynamic dashboard engine — the deep infrastructure that powers Landfall's generative canvas … a secure sandbox that executes agent-generated code … a self-debug loop … a HYBRID canvas contract (typed UI widget library + dynamic sandboxed code behind widgets) … real-time updates … the dashboard is a per-incident, versioned artifact … Security is first-class."
 
 ## Overview
 
-This feature is the **engine** behind Situ's generative canvas (PRODUCT_PLAN §4.2, hybrid model): the deep infrastructure that **safely executes agent-generated code** to build a **per-incident dynamic dashboard** in real time. It builds on feature 001 (realtime, tenancy, timeline, audit) and feature 002 (read-only, credential-proxied **raw-data plugins**; trigger → war room).
+This feature is the **engine** behind Landfall's generative canvas (PRODUCT_PLAN §4.2, hybrid model): the deep infrastructure that **safely executes agent-generated code** to build a **per-incident dynamic dashboard** in real time. It builds on feature 001 (realtime, tenancy, timeline, audit) and feature 002 (read-only, credential-proxied **raw-data plugins**; trigger → war room).
 
 The engine does **not** decide *what* to investigate — that reasoning is the Diagnosis Agent (a later feature). This feature provides the machinery the agent drives:
 
@@ -25,7 +25,7 @@ The engine does **not** decide *what* to investigate — that reasoning is the D
 
 ### Session 2026-07-22
 
-Grounded in a working reference engine the team built (`WorkSpacePrivate/dashboard-engine/realtime-engine`) — agent-authored dashboard widgets as real **WebAssembly** with zero ambient authority, two nested sandboxes, and a credential wall. The reference resolves the spec's open sandbox-technology question and its adversarial-test shape; the following decisions adapt it to Situ's stack.
+Grounded in a working reference engine the team built (`WorkSpacePrivate/dashboard-engine/realtime-engine`) — agent-authored dashboard widgets as real **WebAssembly** with zero ambient authority, two nested sandboxes, and a credential wall. The reference resolves the spec's open sandbox-technology question and its adversarial-test shape; the following decisions adapt it to Landfall's stack.
 
 - Q: Which sandbox technology runs the untrusted agent-generated code? → A: **WebAssembly** — agent code is compiled to WASM and instantiated with zero ambient authority (its only import is a host log function; no network/filesystem/credential import exists).
 - Q: Where does the untrusted WASM execute? → A: **Server-side, in an isolated sandbox worker** (not per-viewer in the browser). The worker runs a widget's code once and pushes its produced data to all viewers via the feature-001 realtime bus. Because untrusted code runs inside our own infrastructure, the worker MUST use microVM/Kata-grade isolation.
@@ -107,7 +107,7 @@ Widgets refresh live as their underlying data changes — the engine re-runs eac
 
 The dashboard — its widgets, their generated code, and layout — is persisted as a **versioned artifact attached to the incident**. Every change (a widget added, code revised, layout reshaped) creates a new version linked into the incident timeline, so the dashboard is replayable and auditable ("what did the canvas look like at 14:41, and why").
 
-**Why this priority**: The trail/replay is core to Situ (§4.4). Versioning the canvas makes the generative dashboard auditable and reproducible, and ties it to the timeline. Depends on US3 and feature 001's timeline.
+**Why this priority**: The trail/replay is core to Landfall (§4.4). Versioning the canvas makes the generative dashboard auditable and reproducible, and ties it to the timeline. Depends on US3 and feature 001's timeline.
 
 **Independent Test**: Build a dashboard (version 1); modify a widget (version 2); confirm both versions are retrievable, each linked to a timeline entry, and the artifact records which code/plugins produced each widget. Confirm a viewer can scrub to an earlier version's layout.
 

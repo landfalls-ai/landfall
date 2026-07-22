@@ -36,16 +36,16 @@ export interface DomainEvent<TPayload = Record<string, unknown>> {
 /**
  * Root prefix for all internal event subjects.
  */
-const SUBJECT_ROOT = 'situ.events';
+const SUBJECT_ROOT = 'landfall.events';
 
 /**
  * Derives the NATS subject for an event from its envelope, per the events
  * contract:
  *
  * ```
- * situ.events.{tenantId}.incident.{incidentId}   # streamKey "incident:{id}"
- * situ.events.{tenantId}.org                      # streamKey "org"
- * situ.events.{tenantId}.billing                  # streamKey "billing"
+ * landfall.events.{tenantId}.incident.{incidentId}   # streamKey "incident:{id}"
+ * landfall.events.{tenantId}.org                      # streamKey "org"
+ * landfall.events.{tenantId}.billing                  # streamKey "billing"
  * ```
  *
  * A `streamKey` of the form `{kind}:{id}` maps to `...{kind}.{id}`; a bare

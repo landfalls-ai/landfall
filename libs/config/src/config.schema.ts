@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 /**
- * Zod schema for Situ environment configuration.
+ * Zod schema for Landfall environment configuration.
  *
  * Keys mirror `.env.example`. Every key carries a sensible default matching
  * `.env.example` so the app validates cleanly in local dev without a `.env`
@@ -11,7 +11,7 @@ export const configSchema = z.object({
   NODE_ENV: z.string().default('development'),
 
   // PostgreSQL (event store + read models + audit)
-  DATABASE_URL: z.string().default('postgresql://situ:situ@localhost:5432/situ'),
+  DATABASE_URL: z.string().default('postgresql://landfall:landfall@localhost:5432/landfall'),
 
   // Redis / Valkey (WS pub-sub fan-out, cache, rate limits)
   REDIS_URL: z.string().default('redis://localhost:6379'),
@@ -21,8 +21,8 @@ export const configSchema = z.object({
 
   // Keycloak (auth, magic link, enterprise OIDC brokering)
   KEYCLOAK_URL: z.string().default('http://localhost:8080'),
-  KEYCLOAK_REALM: z.string().default('situ'),
-  KEYCLOAK_CLIENT_ID: z.string().default('situ-core'),
+  KEYCLOAK_REALM: z.string().default('landfall'),
+  KEYCLOAK_CLIENT_ID: z.string().default('landfall-core'),
   KEYCLOAK_CLIENT_SECRET: z.string().default('dev-only-not-a-real-secret'),
 
   // OpenFGA (fine-grained authorization)
@@ -46,7 +46,7 @@ export const configSchema = z.object({
   WEB_BASE_URL: z.string().default('http://localhost:5173'),
 
   // Native onboarding session JWT (app-level magic-link path). Signs the
-  // short-lived Situ session token; distinct from Keycloak enterprise SSO.
+  // short-lived Landfall session token; distinct from Keycloak enterprise SSO.
   AUTH_SESSION_SECRET: z.string().default('dev-only-session-secret-change-me'),
 
   // AWS (read-only telemetry adapters, feature 002). Endpoint-configurable so

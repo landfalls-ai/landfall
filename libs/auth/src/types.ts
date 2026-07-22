@@ -1,5 +1,5 @@
 /**
- * Shared HTTP/auth typing for the `@situ/auth` library.
+ * Shared HTTP/auth typing for the `@landfall/auth` library.
  *
  * These minimal shapes avoid a hard dependency on `express` types while giving
  * the guards, middleware and param decorators a well-typed request object.

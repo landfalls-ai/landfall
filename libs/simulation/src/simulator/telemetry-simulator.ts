@@ -1,7 +1,7 @@
 // Telemetry simulator (feature 002, US3, T027).
 //
 // The dev/CI test double that WRITES the scenario's telemetry into LocalStack so
-// the read-only `@situ/signals` plugins return real-shaped data. It is NOT a
+// the read-only `@landfall/signals` plugins return real-shaped data. It is NOT a
 // product path: per contracts/scenario.md §"Real trigger path" the simulator
 // writes to the mock only and is exempt from the read-only guardrail that
 // governs the product adapters. Writing here never touches production AWS.

@@ -20,8 +20,8 @@ import {
   type StartedOpenFga,
   type StartedPostgres,
   type StartedRedis,
-} from '@situ/testing';
-import { PrismaService } from '@situ/persistence';
+} from '@landfall/testing';
+import { PrismaService } from '@landfall/persistence';
 import type { RedisIoAdapter } from '../../src/realtime/redis-io.adapter';
 
 /** Repo root — three levels up from apps/core-api/test/integration. */
@@ -48,9 +48,9 @@ async function applySchema(pg: StartedPostgres): Promise<void> {
   await pg.container.exec([
     'psql',
     '-U',
-    'situ',
+    'landfall',
     '-d',
-    'situ',
+    'landfall',
     '-c',
     'CREATE EXTENSION IF NOT EXISTS citext;',
   ]);

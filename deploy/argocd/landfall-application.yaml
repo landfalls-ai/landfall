@@ -1,7 +1,7 @@
-# Argo CD Application (T088) — GitOps delivery of the Situ umbrella Helm chart.
+# Argo CD Application (T088) — GitOps delivery of the Landfall umbrella Helm chart.
 #
 # Argo CD continuously reconciles the live cluster state against the chart at
-# `deploy/helm/situ` on the tracked Git revision. Apply this manifest once into
+# `deploy/helm/landfall` on the tracked Git revision. Apply this manifest once into
 # the `argocd` namespace (`kubectl apply -f`), or manage it via an app-of-apps
 # root. Thereafter every merge to the tracked branch auto-syncs.
 #
@@ -10,7 +10,7 @@
 apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
-  name: situ
+  name: landfall
   namespace: argocd
   # Keep the app around for cascade-delete protection; remove if you prefer
   # pruning the Application to also prune workloads.
@@ -19,11 +19,11 @@ metadata:
 spec:
   project: default
   source:
-    repoURL: https://github.com/situ/situ.git
+    repoURL: https://github.com/landfall/landfall.git
     targetRevision: main
-    path: deploy/helm/situ
+    path: deploy/helm/landfall
     helm:
-      releaseName: situ
+      releaseName: landfall
       # Per-environment overrides layered over values.yaml. Commit a
       # values-prod.yaml alongside the chart and reference it here, and/or set
       # discrete parameters inline as below.
@@ -33,10 +33,10 @@ spec:
         - name: image.tag
           value: "0.1.0"
         - name: namespace
-          value: situ
+          value: landfall
   destination:
     server: https://kubernetes.default.svc
-    namespace: situ
+    namespace: landfall
   syncPolicy:
     automated:
       prune: true

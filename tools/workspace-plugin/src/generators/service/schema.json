@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/schema",
-  "$id": "SituService",
-  "title": "Situ service generator",
-  "description": "Scaffold a new NestJS service pre-wired with the shared Situ foundations.",
+  "$id": "LandfallService",
+  "title": "Landfall service generator",
+  "description": "Scaffold a new NestJS service pre-wired with the shared Landfall foundations.",
   "type": "object",
   "properties": {
     "name": {

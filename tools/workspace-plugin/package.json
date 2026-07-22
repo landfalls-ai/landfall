@@ -1,5 +1,5 @@
 {
-  "name": "@situ/workspace-plugin",
+  "name": "@landfall/workspace-plugin",
   "version": "0.1.0",
   "private": true,
   "main": "./generators.json",

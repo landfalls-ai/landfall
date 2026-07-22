@@ -6,7 +6,7 @@
 // rejected with 422 (no partial incident is created, per trigger-api.yaml).
 
 import { UnprocessableEntityException } from '@nestjs/common';
-import type { ManualTrigger } from '@situ/contracts';
+import type { ManualTrigger } from '@landfall/contracts';
 import type { NormalizedTrigger } from './triggers.types';
 
 /** Reads a string field from an unknown record, or `undefined`. */
