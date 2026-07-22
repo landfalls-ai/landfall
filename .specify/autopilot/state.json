@@ -1,5 +1,5 @@
 {
-  "currentFeature": "005-remediation-agent",
+  "currentFeature": "005-live-canvas-data",
   "completed": [
     "001-base-infrastructure",
     "002-trigger-telemetry-sim",
@@ -8,7 +8,7 @@
   ],
   "mergeGate": "green-required",
   "pauseBetween": false,
-  "maxFeatures": 8,
-  "blockedOn": null,
+  "maxFeatures": 6,
+  "blockedOn": "Refocus pending confirmation: dropped central Remediation Agent; roadmap now war-room/live-data/edge-agent-consolidation. Awaiting owner OK on the new order before the loop implements 005.",
   "notes": "continuous green-gated autopilot; runs 005-011 then stops. Hard stops: red verify, failed Constitution Check, blocked decision, repeated failure. Stop anytime: CronDelete the job or set blockedOn."
 }
