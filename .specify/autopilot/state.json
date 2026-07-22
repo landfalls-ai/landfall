@@ -10,5 +10,6 @@
   "pauseBetween": false,
   "maxFeatures": 11,
   "blockedOn": null,
+  "progress": "005-live-canvas-data: MVP (US1 real executed data + US2 honest failed/no-data states) MERGED to main via PR #35, verify green. REMAINING within 005 before advancing to 006: US3 live per-viewer refresh + the GET widgets/:id/data display path (move executed data off the timeline snapshot to on-demand per-viewer pull), LocalStack integration assertion (T011), widget-path injection regression (T021), eval-assert moduleId/provenance (T022), docs (T023). 006 edge-agent-consolidation DEPENDS on the per-viewer live endpoint, so finish 005 first.",
   "notes": "continuous green-gated autopilot; builds 005-011 (7 backlog features) then stops at completed.length>=11. Focus: active war room = live data + consolidated collaborative debugging; remediation execution IS in scope but always human-initiated + approval-gated (Constitution V), triggerable from BOTH the war room AND a participant's edge agent; all actions consolidated + narrated in postmortem. Hard stops: red verify, failed Constitution Check, blocked decision, repeated failure. Stop anytime: CronDelete the job or set blockedOn."
 }
