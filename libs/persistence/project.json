@@ -35,6 +35,12 @@
       "options": {
         "command": "echo \"no tests yet\""
       }
+    },
+    "test:integration": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "pnpm exec jest --config libs/persistence/jest.integration.config.ts --runInBand"
+      }
     }
   }
 }

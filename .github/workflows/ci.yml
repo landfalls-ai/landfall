@@ -82,4 +82,4 @@ jobs:
           DATABASE_URL: postgresql://situ:situ@localhost:5432/situ
 
       - name: Integration tests (Testcontainers)
-        run: pnpm nx run core-api:test:integration
+        run: pnpm nx run-many -t test:integration
