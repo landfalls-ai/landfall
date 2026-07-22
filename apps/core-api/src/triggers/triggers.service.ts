@@ -1,0 +1,186 @@
+import { Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { AppConfigService } from '@situ/config';
+import { PrismaService, withTenant } from '@situ/persistence';
+import { AuditService } from '@situ/observability';
+import {
+  TRIGGER_EVENT_TYPES,
+  type IncidentTriggeredPayload,
+  type SeverityProposedPayload,
+  type TriggerResult,
+} from '@situ/contracts';
+import { createHash, randomBytes } from 'node:crypto';
+import { IncidentsService } from '../incidents/incidents.service';
+import { normalizeManual } from './normalize';
+import { resolveTrigger } from './resolve';
+import type { NormalizedTrigger } from './triggers.types';
+import type { TriggerOrg } from './ingest-token.guard';
+
+/** How the trigger was admitted — an ingest token or a user session. */
+export type IngestPath = 'token' | 'session';
+
+/**
+ * The trigger gateway (feature 002, US1).
+ *
+ * Turns a normalized trigger into a tenant-scoped incident seeded on the
+ * event-sourced timeline: it creates the incident via the existing
+ * {@link IncidentsService} backbone, then appends `incident.triggered` (the
+ * first timeline event, FR-002) and `severity.proposed` (FR-003) as
+ * system-actor events carrying provenance, records an audit entry, and returns
+ * the incident id + resolved entity + proposed severity + workspace URL.
+ * Creating the incident is the only side effect (read-only downstream).
+ */
+@Injectable()
+export class TriggersService {
+  private readonly logger = new Logger(TriggersService.name);
+
+  constructor(
+    private readonly incidents: IncidentsService,
+    private readonly prisma: PrismaService,
+    private readonly audit: AuditService,
+    private readonly config: AppConfigService,
+  ) {}
+
+  /**
+   * (Re)issue the per-tenant ingest token for the org identified by `slug`.
+   * Only the SHA-256 hash is persisted; the raw token is returned exactly once
+   * (mirrors the SCIM enable flow). Audited as `trigger.ingest_token.issued`.
+   */
+  async issueIngestToken(
+    actorUserId: string,
+    slug: string,
+  ): Promise<{ token: string }> {
+    const org = await this.resolveOrgBySlug(slug);
+    const rawToken = randomBytes(32).toString('hex');
+    const tokenHash = createHash('sha256').update(rawToken).digest('hex');
+
+    await withTenant(this.prisma, org.id, (tx) =>
+      tx.organization.update({
+        where: { id: org.id },
+        data: { triggerIngestTokenHash: tokenHash },
+      }),
+    );
+
+    await this.audit.record({
+      tenantId: org.id,
+      actorType: 'human',
+      actorId: actorUserId,
+      action: 'trigger.ingest_token.issued',
+      targetType: 'organization',
+      targetId: org.id,
+      outcome: 'allowed',
+    });
+
+    return { token: rawToken };
+  }
+
+  /** Ingest an automated (ingest-token) trigger and seed an incident. */
+  async ingestAutomated(
+    normalized: NormalizedTrigger,
+    org: TriggerOrg,
+  ): Promise<TriggerResult> {
+    return this.ingest(normalized, org, normalized.source, 'token');
+  }
+
+  /** Ingest a manual (session) trigger and seed an incident. */
+  async ingestManual(
+    body: Parameters<typeof normalizeManual>[0],
+    slug: string,
+    actorUserId: string,
+  ): Promise<TriggerResult> {
+    const org = await this.resolveOrgBySlug(slug);
+    const normalized = normalizeManual(body);
+    return this.ingest(normalized, org, actorUserId, 'session');
+  }
+
+  /**
+   * Core ingest path shared by the automated and manual entry points. Creates
+   * the incident, seeds the two trigger timeline events with provenance, audits,
+   * and builds the {@link TriggerResult}.
+   */
+  private async ingest(
+    normalized: NormalizedTrigger,
+    org: TriggerOrg,
+    actorId: string,
+    ingest: IngestPath,
+  ): Promise<TriggerResult> {
+    const { entity, proposedSeverity, severityBasis } =
+      resolveTrigger(normalized);
+
+    const incident = await this.incidents.create(org.slug, actorId);
+
+    // `incident.triggered` is the incident's first timeline event (seq 0).
+    const triggeredPayload: IncidentTriggeredPayload = {
+      source: normalized.source,
+      title: normalized.title,
+      entity: { kind: entity.kind, id: entity.id },
+      rawSummary: normalized.rawSummary,
+      ingest,
+    };
+    await this.incidents.appendSystemEvent(
+      org.slug,
+      incident.id,
+      {
+        type: TRIGGER_EVENT_TYPES.INCIDENT_TRIGGERED,
+        expectedSeq: 0,
+        payload: { ...triggeredPayload },
+      },
+      actorId,
+    );
+
+    // `severity.proposed` (seq 1) — basis carries the provenance of the proposal.
+    const severityPayload: SeverityProposedPayload = {
+      severity: proposedSeverity,
+      basis: severityBasis,
+    };
+    await this.incidents.appendSystemEvent(
+      org.slug,
+      incident.id,
+      {
+        type: TRIGGER_EVENT_TYPES.SEVERITY_PROPOSED,
+        expectedSeq: 1,
+        payload: { ...severityPayload },
+      },
+      actorId,
+    );
+
+    await this.audit.record({
+      tenantId: org.id,
+      actorType: 'system',
+      actorId,
+      action: 'trigger.ingested',
+      targetType: 'incident',
+      targetId: incident.id,
+      outcome: 'allowed',
+      metadata: {
+        source: normalized.source,
+        ingest,
+        entity: { kind: entity.kind, id: entity.id },
+        proposedSeverity,
+      },
+    });
+
+    this.logger.debug(
+      `Trigger (${normalized.source}) seeded incident ${incident.id} for tenant ${org.id}`,
+    );
+
+    return {
+      incidentId: incident.id,
+      tenantId: org.id,
+      entity: { kind: entity.kind, id: entity.id },
+      proposedSeverity,
+      workspaceUrl: `${this.config.webBaseUrl}/o/${org.slug}/incidents/${incident.id}`,
+    };
+  }
+
+  /** Resolves an org (id + slug) for a slug path param (404 if unknown). */
+  private async resolveOrgBySlug(slug: string): Promise<TriggerOrg> {
+    const org = await this.prisma.organization.findUnique({
+      where: { slug },
+      select: { id: true, slug: true },
+    });
+    if (!org) {
+      throw new NotFoundException(`Organization not found: ${slug}`);
+    }
+    return org;
+  }
+}

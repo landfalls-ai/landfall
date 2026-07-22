@@ -24,6 +24,8 @@
       "@situ/events": ["libs/events/src/index.ts"],
       "@situ/observability": ["libs/observability/src/index.ts"],
       "@situ/persistence": ["libs/persistence/src/index.ts"],
+      "@situ/signals": ["libs/signals/src/index.ts"],
+      "@situ/simulation": ["libs/simulation/src/index.ts"],
       "@situ/testing": ["libs/testing/src/index.ts"]
     }
   },

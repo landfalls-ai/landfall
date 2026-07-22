@@ -1,0 +1,25 @@
+import { Module } from '@nestjs/common';
+import { AuditModule } from '@situ/observability';
+import { IncidentsModule } from '../incidents/incidents.module';
+import { SessionAuthGuard } from '../onboarding/session-auth.guard';
+import { IngestTokenGuard } from './ingest-token.guard';
+import {
+  TriggerIngestController,
+  TriggersController,
+} from './triggers.controller';
+import { TriggersService } from './triggers.service';
+
+/**
+ * Trigger gateway module (feature 002, US1). Turns automated (ingest-token) and
+ * manual (session) triggers into tenant-scoped incidents seeded on the existing
+ * event backbone. Imports {@link IncidentsModule} for the incident create/append
+ * backbone and AuditModule for the audit writer; relies on the global
+ * PersistenceModule (Prisma), AppConfigModule and AuthModule
+ * (OpenFgaService/PoliciesGuard).
+ */
+@Module({
+  imports: [IncidentsModule, AuditModule],
+  controllers: [TriggerIngestController, TriggersController],
+  providers: [TriggersService, IngestTokenGuard, SessionAuthGuard],
+})
+export class TriggersModule {}

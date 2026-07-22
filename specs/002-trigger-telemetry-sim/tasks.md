@@ -13,11 +13,11 @@
 
 ## Phase 1: Setup
 
-- [ ] T001 Add local infra to `deploy/docker/docker-compose.yml`: `localstack` (services: cloudfront,cloudwatch,logs,elbv2,ecs,waf,cloudtrail,s3; port 4566) and a `mock-datadog` HTTP endpoint (WireMock/Prism image + seed dir); add to the default `dev:up` set
-- [ ] T002 [P] Scaffold lib `@situ/signals` (`libs/signals`: package.json/project.json/tsconfig, `src/index.ts`) with path alias `@situ/signals` in `tsconfig.base.json`
-- [ ] T003 [P] Scaffold lib `@situ/simulation` (`libs/simulation`: package.json/project.json/tsconfig, `src/index.ts`) with path alias `@situ/simulation` in `tsconfig.base.json`
-- [ ] T004 [P] Add dependencies: `@aws-sdk/client-cloudwatch`, `-cloudwatch-logs`, `-elastic-load-balancing-v2`, `-ecs`, `-cloudfront`, `-cloudtrail` and `@datadog/datadog-api-client` to `@situ/signals`; `@testcontainers/localstack` (dev) to `@situ/testing`; then `pnpm install`
-- [ ] T005 [P] Add config keys to `@situ/config` schema + `.env.example`: `AWS_ENDPOINT_URL` (default `http://localhost:4566`), `AWS_REGION`, dummy AWS creds, `DATADOG_API_BASE` (mock URL), `DATADOG_API_KEY`/`APP_KEY` (dev placeholders)
+- [X] T001 Add local infra to `deploy/docker/docker-compose.yml`: `localstack` (services: cloudfront,cloudwatch,logs,elbv2,ecs,waf,cloudtrail,s3; port 4566) and a `mock-datadog` HTTP endpoint (WireMock/Prism image + seed dir); add to the default `dev:up` set
+- [X] T002 [P] Scaffold lib `@situ/signals` (`libs/signals`: package.json/project.json/tsconfig, `src/index.ts`) with path alias `@situ/signals` in `tsconfig.base.json`
+- [X] T003 [P] Scaffold lib `@situ/simulation` (`libs/simulation`: package.json/project.json/tsconfig, `src/index.ts`) with path alias `@situ/simulation` in `tsconfig.base.json`
+- [X] T004 [P] Add dependencies: `@aws-sdk/client-cloudwatch`, `-cloudwatch-logs`, `-elastic-load-balancing-v2`, `-ecs`, `-cloudfront`, `-cloudtrail` and `@datadog/datadog-api-client` to `@situ/signals`; `@testcontainers/localstack` (dev) to `@situ/testing`; then `pnpm install`
+- [X] T005 [P] Add config keys to `@situ/config` schema + `.env.example`: `AWS_ENDPOINT_URL` (default `http://localhost:4566`), `AWS_REGION`, dummy AWS creds, `DATADOG_API_BASE` (mock URL), `DATADOG_API_KEY`/`APP_KEY` (dev placeholders)
 
 ---
 
@@ -25,12 +25,12 @@
 
 **⚠️ Must complete before user stories.**
 
-- [ ] T006 Migration `libs/persistence/prisma/migrations/0008_trigger_ingest_token/migration.sql`: add `trigger_ingest_token_hash TEXT` to `organizations`; add `triggerIngestTokenHash` to the Prisma schema; regenerate the client
-- [ ] T007 Implement the normalized **signal model** types in `libs/signals/src/model` (EntityRef, SignalQuery/Result, MetricSeries, LogEntry, ChangeEvent) per `contracts/signals-query.md` + data-model.md
-- [ ] T008 Implement the **credential-proxy** in `libs/signals/src/proxy` — resolves source creds from config/secret store, owns the source clients, exposes query-only methods; callers never receive creds (FR-008)
-- [ ] T009 Define the read-only **adapter interface** + registry in `libs/signals/src/adapters` (register by source; select/merge per query; partial/missing handling for graceful degradation, FR-010)
-- [ ] T010 [P] Add a **LocalStack Testcontainers fixture** `startLocalStack()` to `libs/testing/src` (returns endpoint + dummy creds + `stop()`); export it
-- [ ] T011 [P] Add event-type constants + payload types for the new timeline events (`incident.triggered`, `severity.proposed`, `signal.threshold_crossed`, `change.detected`) in `libs/contracts/src` per `contracts/timeline-events.md`
+- [X] T006 Migration `libs/persistence/prisma/migrations/0008_trigger_ingest_token/migration.sql`: add `trigger_ingest_token_hash TEXT` to `organizations`; add `triggerIngestTokenHash` to the Prisma schema; regenerate the client
+- [X] T007 Implement the normalized **signal model** types in `libs/signals/src/model` (EntityRef, SignalQuery/Result, MetricSeries, LogEntry, ChangeEvent) per `contracts/signals-query.md` + data-model.md
+- [X] T008 Implement the **credential-proxy** in `libs/signals/src/proxy` — resolves source creds from config/secret store, owns the source clients, exposes query-only methods; callers never receive creds (FR-008)
+- [X] T009 Define the read-only **adapter interface** + registry in `libs/signals/src/adapters` (register by source; select/merge per query; partial/missing handling for graceful degradation, FR-010)
+- [X] T010 [P] Add a **LocalStack Testcontainers fixture** `startLocalStack()` to `libs/testing/src` (returns endpoint + dummy creds + `stop()`); export it
+- [X] T011 [P] Add event-type constants + payload types for the new timeline events (`incident.triggered`, `severity.proposed`, `signal.threshold_crossed`, `change.detected`) in `libs/contracts/src` per `contracts/timeline-events.md`
 
 **Checkpoint**: signal model + proxy + adapter registry compile; LocalStack fixture available; base entities ready.
 
@@ -43,15 +43,15 @@
 **Independent Test**: POST an alarm payload (with an ingest token) and a manual trigger; confirm an incident is created in the right tenant with `incident.triggered` as its first timeline event, an entity, and a severity; a bad token / wrong tenant is rejected.
 
 ### Tests for US1
-- [ ] T012 [P] [US1] Contract test for `POST /triggers`, `POST /o/:slug/triggers`, `POST /o/:slug/triggers/ingest-token` in `apps/core-api/test/integration/trigger.integration-spec.ts` (per `contracts/trigger-api.yaml`)
-- [ ] T013 [P] [US1] Integration test: alarm payload → incident + `incident.triggered` first event + entity + severity; manual trigger same path; invalid ingest token/wrong tenant → rejected + audited (SC-001/002)
+- [X] T012 [P] [US1] Contract test for `POST /triggers`, `POST /o/:slug/triggers`, `POST /o/:slug/triggers/ingest-token` in `apps/core-api/test/integration/trigger.integration-spec.ts` (per `contracts/trigger-api.yaml`)
+- [X] T013 [P] [US1] Integration test: alarm payload → incident + `incident.triggered` first event + entity + severity; manual trigger same path; invalid ingest token/wrong tenant → rejected + audited (SC-001/002)
 
 ### Implementation for US1
-- [ ] T014 [US1] Per-tenant ingest token: issue/rotate endpoint (owner/admin) storing `triggerIngestTokenHash`, + `IngestTokenGuard` (hash match, tenant resolve) in `apps/core-api/src/triggers` (FR-004)
-- [ ] T015 [US1] Trigger payload normalization (Datadog webhook, CloudWatch/SNS alarm, manual → `NormalizedTrigger`) in `apps/core-api/src/triggers/normalize.ts`
-- [ ] T016 [US1] Entity + proposed-severity resolution (deterministic rules from payload; CloudFront distribution → origin ALB → service) in `apps/core-api/src/triggers/resolve.ts` (FR-003)
-- [ ] T017 [US1] `TriggersService.ingest()` — create tenant-scoped incident via the event backbone, append `incident.triggered` + `severity.proposed` (with provenance), audit; `TriggersController` (`/triggers` ingest-token, `/o/:slug/triggers` session) in `apps/core-api/src/triggers` (FR-001/002)
-- [ ] T018 [US1] Wire `TriggersModule` into `AppModule`
+- [X] T014 [US1] Per-tenant ingest token: issue/rotate endpoint (owner/admin) storing `triggerIngestTokenHash`, + `IngestTokenGuard` (hash match, tenant resolve) in `apps/core-api/src/triggers` (FR-004)
+- [X] T015 [US1] Trigger payload normalization (Datadog webhook, CloudWatch/SNS alarm, manual → `NormalizedTrigger`) in `apps/core-api/src/triggers/normalize.ts`
+- [X] T016 [US1] Entity + proposed-severity resolution (deterministic rules from payload; CloudFront distribution → origin ALB → service) in `apps/core-api/src/triggers/resolve.ts` (FR-003)
+- [X] T017 [US1] `TriggersService.ingest()` — create tenant-scoped incident via the event backbone, append `incident.triggered` + `severity.proposed` (with provenance), audit; `TriggersController` (`/triggers` ingest-token, `/o/:slug/triggers` session) in `apps/core-api/src/triggers` (FR-001/002)
+- [X] T018 [US1] Wire `TriggersModule` into `AppModule`
 
 **Checkpoint**: a trigger reliably assembles a war room (MVP).
 

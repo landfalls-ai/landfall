@@ -1,0 +1,101 @@
+import { z } from 'zod';
+
+// New TimelineEvent `type` values emitted by feature 002 onto feature 001's
+// existing append-only timeline (no schema change). See
+// specs/002-trigger-telemetry-sim/contracts/timeline-events.md. Every payload
+// carries provenance so no timeline entry is unsourced (constitution IV).
+
+/** The dotted timeline event types introduced by feature 002. */
+export const TRIGGER_EVENT_TYPES = {
+  /** First event on a triggered incident (FR-002). */
+  INCIDENT_TRIGGERED: 'incident.triggered',
+  /** Auto-proposed severity derived from the trigger (FR-003). */
+  SEVERITY_PROPOSED: 'severity.proposed',
+  /** A monitored signal crossed a threshold during a scenario (FR-020). */
+  SIGNAL_THRESHOLD_CROSSED: 'signal.threshold_crossed',
+  /** A correlated deploy/config/infra change surfaced for the entity (FR-020). */
+  CHANGE_DETECTED: 'change.detected',
+} as const;
+
+/** Union of the feature-002 timeline event type strings. */
+export type TriggerEventType =
+  (typeof TRIGGER_EVENT_TYPES)[keyof typeof TRIGGER_EVENT_TYPES];
+
+/** The trigger sources an incident can originate from. */
+export const TriggerSourceSchema = z.enum(['datadog', 'cloudwatch', 'manual']);
+export type TriggerSource = z.infer<typeof TriggerSourceSchema>;
+
+/** A resolved entity reference as embedded in a timeline payload. */
+export const EventEntityRefSchema = z.object({
+  kind: z.string(),
+  id: z.string(),
+});
+export type EventEntityRef = z.infer<typeof EventEntityRefSchema>;
+
+/** `incident.triggered` payload. */
+export const IncidentTriggeredPayloadSchema = z.object({
+  source: TriggerSourceSchema,
+  title: z.string(),
+  entity: EventEntityRefSchema,
+  rawSummary: z.string(),
+  /** Which credential path admitted the trigger. */
+  ingest: z.enum(['token', 'session']),
+});
+export type IncidentTriggeredPayload = z.infer<
+  typeof IncidentTriggeredPayloadSchema
+>;
+
+/** `severity.proposed` payload — `basis` is the provenance of the proposal. */
+export const SeverityProposedPayloadSchema = z.object({
+  severity: z.string(),
+  /** Which payload fields/thresholds drove the proposal (provenance). */
+  basis: z.string(),
+});
+export type SeverityProposedPayload = z.infer<
+  typeof SeverityProposedPayloadSchema
+>;
+
+/** `signal.threshold_crossed` payload. */
+export const SignalThresholdCrossedPayloadSchema = z.object({
+  metric: z.string(),
+  entity: EventEntityRefSchema,
+  value: z.number(),
+  threshold: z.number(),
+  direction: z.enum(['above', 'below']),
+  window: z.object({ from: z.string(), to: z.string() }),
+  provenance: z.object({
+    source: z.string(),
+    query: z.record(z.string(), z.unknown()),
+  }),
+});
+export type SignalThresholdCrossedPayload = z.infer<
+  typeof SignalThresholdCrossedPayloadSchema
+>;
+
+/** Manual trigger request body (`POST /o/:slug/triggers`), per trigger-api.yaml. */
+export const ManualTriggerSchema = z.object({
+  title: z.string().min(1),
+  /** A distribution id / ARN / service name hint for entity resolution. */
+  entityHint: z.string().optional(),
+  severity: z.enum(['sev1', 'sev2', 'sev3', 'sev4']).optional(),
+});
+export type ManualTrigger = z.infer<typeof ManualTriggerSchema>;
+
+/** Response of every trigger ingest path, per trigger-api.yaml `TriggerResult`. */
+export interface TriggerResult {
+  incidentId: string;
+  tenantId: string;
+  entity: EventEntityRef;
+  proposedSeverity: string;
+  workspaceUrl: string;
+}
+
+/** `change.detected` payload. */
+export const ChangeDetectedPayloadSchema = z.object({
+  changeType: z.enum(['deploy', 'config', 'infra']),
+  at: z.string(),
+  entity: EventEntityRefSchema,
+  summary: z.string(),
+  provenance: z.object({ source: z.string() }),
+});
+export type ChangeDetectedPayload = z.infer<typeof ChangeDetectedPayloadSchema>;

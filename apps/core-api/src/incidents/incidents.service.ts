@@ -14,6 +14,7 @@ import {
 import { OpenFgaService } from '@situ/auth';
 import { OutboxService, type DomainEvent } from '@situ/events';
 import type {
+  ActorType,
   AppendEvent,
   IncidentState as IncidentStateDto,
   TimelineEvent as TimelineEventDto,
@@ -96,6 +97,33 @@ export class IncidentsService {
     dto: AppendEvent,
     actor: string,
   ): Promise<TimelineEventDto> {
+    return this.appendInternal(slug, incidentId, dto, 'human', actor);
+  }
+
+  /**
+   * Appends a **system-actor** event to an incident's timeline (feature 002).
+   * Same append-only, optimistic-concurrency, refold + outbox + realtime path as
+   * {@link appendEvent}, but records `actorType=system` and `actorId=<source>`
+   * (e.g. `datadog`/`cloudwatch`/a user id) so machine-originated timeline
+   * entries (trigger, threshold, change) are attributed distinctly from humans.
+   */
+  async appendSystemEvent(
+    slug: string,
+    incidentId: string,
+    dto: AppendEvent,
+    actorId: string,
+  ): Promise<TimelineEventDto> {
+    return this.appendInternal(slug, incidentId, dto, 'system', actorId);
+  }
+
+  /** Shared append core for {@link appendEvent} / {@link appendSystemEvent}. */
+  private async appendInternal(
+    slug: string,
+    incidentId: string,
+    dto: AppendEvent,
+    actorType: ActorType,
+    actorId: string,
+  ): Promise<TimelineEventDto> {
     const tenantId = await this.resolveTenantId(slug);
 
     let appended: TimelineEventDto;
@@ -109,8 +137,8 @@ export class IncidentsService {
             incidentId,
             seq: BigInt(dto.expectedSeq),
             type: dto.type,
-            actorType: 'human',
-            actorId: actor,
+            actorType,
+            actorId,
             payload: dto.payload as Prisma.InputJsonValue,
           },
         });
@@ -125,8 +153,8 @@ export class IncidentsService {
           type: dto.type,
           streamKey: `incident:${incidentId}`,
           seq: dto.expectedSeq,
-          actorType: 'human',
-          actorId: actor,
+          actorType,
+          actorId,
           payload: { incidentId, ...dto.payload },
           occurredAt: created.occurredAt.toISOString(),
         };

@@ -93,6 +93,40 @@ services:
       - "12111:12111"
     restart: unless-stopped
 
+  # LocalStack — emulated AWS for the read-only telemetry adapters + simulation
+  # harness (feature 002; US2/US3). No US1 dependency, but part of the default
+  # dev set so the CloudFront 5xx scenario can run locally with NO real AWS creds.
+  localstack:
+    image: localstack/localstack:latest
+    environment:
+      SERVICES: cloudfront,cloudwatch,logs,elasticloadbalancingv2,ecs,waf,cloudtrail,s3
+      DEBUG: "0"
+      AWS_DEFAULT_REGION: us-east-1
+    ports:
+      - "4566:4566"   # LocalStack edge (matches AWS_ENDPOINT_URL)
+    volumes:
+      - localstack-data:/var/lib/localstack
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://localhost:4566/_localstack/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+    restart: unless-stopped
+
+  # mock-datadog — MockServer stub of the Datadog read API for the sim
+  # (feature 002; US2/US3). Seeded from ./mock-datadog. No US1 dependency.
+  mock-datadog:
+    image: mockserver/mockserver:latest
+    environment:
+      MOCKSERVER_INITIALIZATION_JSON_PATH: /config/initializerJson.json
+      MOCKSERVER_SERVER_PORT: "1080"
+    ports:
+      - "8083:1080"   # matches DATADOG_API_BASE
+    volumes:
+      - ./mock-datadog:/config:ro
+    restart: unless-stopped
+
   # ---------------------------------------------------------------------------
   # Observability stack (US9 / T083-T084). OPT-IN — these are heavy, so they sit
   # behind the `observability` compose profile and are NOT started by the default
@@ -166,6 +200,7 @@ volumes:
   postgres-data:
   valkey-data:
   nats-data:
+  localstack-data:
   tempo-data:
   prometheus-data:
   grafana-data:

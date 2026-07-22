@@ -85,4 +85,35 @@ export class AppConfigService {
   get authSessionSecret(): string {
     return this.get('AUTH_SESSION_SECRET');
   }
+
+  /**
+   * AWS access config for the read-only telemetry adapters (feature 002).
+   * `endpoint` targets LocalStack locally/CI (never production AWS); the
+   * credentials are LocalStack's dummy `test`/`test` in dev.
+   */
+  get aws(): {
+    endpoint: string;
+    region: string;
+    accessKeyId: string;
+    secretAccessKey: string;
+  } {
+    return {
+      endpoint: this.get('AWS_ENDPOINT_URL'),
+      region: this.get('AWS_REGION'),
+      accessKeyId: this.get('AWS_ACCESS_KEY_ID'),
+      secretAccessKey: this.get('AWS_SECRET_ACCESS_KEY'),
+    };
+  }
+
+  /**
+   * Datadog access config for the read-only telemetry adapter (feature 002).
+   * `apiBase` targets the mock Datadog HTTP endpoint for the sim.
+   */
+  get datadog(): { apiBase: string; apiKey: string; appKey: string } {
+    return {
+      apiBase: this.get('DATADOG_API_BASE'),
+      apiKey: this.get('DATADOG_API_KEY'),
+      appKey: this.get('DATADOG_APP_KEY'),
+    };
+  }
 }

@@ -1,0 +1,27 @@
+[
+  {
+    "httpRequest": {
+      "method": "GET",
+      "path": "/api/v1/validate"
+    },
+    "httpResponse": {
+      "statusCode": 200,
+      "headers": { "Content-Type": ["application/json"] },
+      "body": { "valid": true }
+    }
+  },
+  {
+    "httpRequest": {
+      "method": "GET",
+      "path": "/api/v1/query"
+    },
+    "httpResponse": {
+      "statusCode": 200,
+      "headers": { "Content-Type": ["application/json"] },
+      "body": {
+        "status": "ok",
+        "series": []
+      }
+    }
+  }
+]
