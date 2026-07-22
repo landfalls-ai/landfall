@@ -1,0 +1,92 @@
+# Data Model — Trigger Gateway + Telemetry & Simulation Harness
+
+**Feature**: `002-trigger-telemetry-sim` · **Date**: 2026-07-22
+
+Most of this feature's "data" is **transient/normalized shapes** (signal queries/results, normalized triggers) and **code-defined config** (scenarios), not new persisted tables. The only persisted additions are a per-tenant ingest token and optional eval-run records. Incidents, timeline events, and audit come from feature 001 and are reused.
+
+## Persisted (PostgreSQL)
+
+### Organization (feature 001) — extended
+Add one column for automated-trigger authentication:
+
+| Field | Type | Notes |
+|---|---|---|
+| `triggerIngestTokenHash` | text? | `@map("trigger_ingest_token_hash")` — SHA-256 of the per-tenant ingest token (like `scimTokenHash`). Null = automated triggers disabled. Migration `0008`. |
+
+### TimelineEvent (feature 001) — new event types
+No schema change; this feature emits new `type` values onto the existing append-only store (see `contracts/timeline-events.md`): `incident.triggered`, `severity.proposed`, `signal.threshold_crossed`, `change.detected`. Each carries `actorType=system`, `actorId` (the source/adapter), and a `payload` including **provenance** (which query/signal it derived from).
+
+### ScenarioRun / EvalResult *(optional, dev/CI convenience)*
+Persisting eval runs is optional; the eval suite can report via test output. If persisted (for a history view later), tenant-scoped:
+
+| Field | Type | Notes |
+|---|---|---|
+| `id` | uuid | |
+| `tenantId` | uuid | RLS |
+| `scenarioKey` | text | e.g. `cloudfront-5xx` |
+| `phase` | enum | `baseline` \| `fault` \| `recovery` |
+| `startedAt` / `finishedAt` | timestamptz | |
+| `outcome` | jsonb | eval assertions (expected vs observed), pass/fail |
+
+## Transient / normalized shapes (not persisted)
+
+### NormalizedTrigger
+Parsed from a Datadog webhook, a CloudWatch-alarm (SNS) payload, or a manual trigger, into one shape before creating the incident.
+- `source`: `datadog` \| `cloudwatch` \| `manual`
+- `tenantId`: resolved from the ingest token (automated) or session (manual)
+- `entityHints`: raw identifiers from the payload (distribution id, ARNs, monitor tags)
+- `severityHints`: thresholds/priority from the payload
+- `occurredAt`, `title`, `rawPayload`
+
+### EntityRef
+The resolved thing an incident is about; used to scope signal queries.
+- `kind`: e.g. `cloudfront_distribution` \| `alb_target_group` \| `service`
+- `id`: e.g. `E123`, an ARN, `web-edge`
+- `relations`: resolved chain (distribution → origin ALB → service), best-effort from the payload
+
+### SignalQuery
+A normalized read request (source-agnostic).
+- `kind`: `metric` \| `logs` \| `changes`
+- `entity`: EntityRef (or an id + kind)
+- `window`: `{ from, to }`
+- `params`: metric name / statistic / dimensions, or log filter/pattern, or change-type filter
+- `tenantId` (implicit from caller context)
+
+### SignalResult
+Normalized response with **provenance**.
+- `kind`: matches the query
+- `source`: `datadog` \| `cloudwatch` (which adapter served it)
+- `data`: a **MetricSeries** (points `{ t, value }`, unit, dimensions), or **LogEntry[]** (`{ t, message, fields }`), or **ChangeEvent[]**
+- `partial`: bool + `missing`: which sources/data were unavailable (graceful degradation, FR-010)
+
+### ChangeEvent
+A recent deploy/config/infra change correlated to an entity + time (e.g. the seeded "14:32 deploy").
+- `type`: `deploy` \| `config` \| `infra`
+- `at`, `entity`, `summary`, `source`
+
+### Scenario (code-defined, `@situ/simulation`)
+A named, versioned, deterministic definition — not a DB row.
+- `key`: `cloudfront-5xx`
+- `phases`: ordered `baseline → fault → recovery`, each declaring the metric series shapes, log seeds, ALB target-health, change events, and (for fault) the trigger to fire
+- `expectations`: the eval assertions (entity, root-cause signals present in the fault window, recovery to baseline)
+- Deterministic: timestamps/seeds injected, no wall-clock/random in logic (replayable — SC-008)
+
+## Entity relationships
+
+```text
+Trigger (Datadog|CloudWatch|manual)
+   └─(normalize + resolve)→ EntityRef, severity
+        └─→ Incident (feature 001) ──< TimelineEvent (incident.triggered, severity.proposed,
+                                                       signal.threshold_crossed, change.detected)
+Caller / (future) sandbox ──SignalQuery──▶ @situ/signals credential-proxy ──▶ adapter (Datadog | CloudWatch/AWS→LocalStack)
+                                              └──▶ SignalResult (MetricSeries | LogEntry[] | ChangeEvent[]) + provenance
+Scenario (code) ──▶ simulator ──writes──▶ LocalStack (mock)  ⇢ read back via the adapters
+Organization.triggerIngestTokenHash authenticates automated triggers
+```
+
+## Traceability
+- FR-001..004 → NormalizedTrigger, EntityRef, Organization.triggerIngestTokenHash, Incident/TimelineEvent.
+- FR-005..011 → SignalQuery/SignalResult, MetricSeries/LogEntry/ChangeEvent, the credential-proxy (no persisted creds).
+- FR-012..017 → Scenario + simulator (LocalStack), deterministic runner.
+- FR-018..019 → Scenario.expectations + ScenarioRun/EvalResult (or test output).
+- FR-020..021 → new TimelineEvent types with provenance + realtime (feature 001).

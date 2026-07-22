@@ -1,0 +1,111 @@
+openapi: 3.1.0
+info:
+  title: Situ Trigger Gateway API (feature 002)
+  version: 0.1.0
+  description: >
+    Turns an incident trigger into a tenant-scoped incident seeded on the
+    event-sourced timeline. Automated sources authenticate with a per-tenant
+    ingest token; manual triggers use the user session. Read-only downstream —
+    creating an incident is the only side effect. No alert dedup/correlation.
+
+paths:
+  /triggers:
+    post:
+      tags: [Triggers]
+      summary: Automated trigger ingest (per-tenant ingest token)
+      description: >
+        Accepts a Datadog-webhook-shaped or CloudWatch-alarm(SNS)-shaped payload.
+        The tenant is resolved from the ingest token; the payload is normalized,
+        the entity + proposed severity are derived, and an incident is created
+        with the trigger as its first timeline event.
+      security:
+        - ingestToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              oneOf:
+                - $ref: '#/components/schemas/DatadogWebhook'
+                - $ref: '#/components/schemas/CloudWatchAlarm'
+      responses:
+        "201":
+          description: Incident created
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TriggerResult' }
+        "401": { description: Missing/invalid ingest token }
+        "422": { description: Unparseable/unknown payload — no partial incident created }
+
+  /o/{slug}/triggers:
+    parameters:
+      - { name: slug, in: path, required: true, schema: { type: string } }
+    post:
+      tags: [Triggers]
+      summary: Manual trigger (authenticated user session)
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ManualTrigger' }
+      responses:
+        "201": { description: Incident created, content: { application/json: { schema: { $ref: '#/components/schemas/TriggerResult' } } } }
+        "403": { description: Not a member of this org }
+
+  # Per-tenant ingest token management (owner/admin)
+  /o/{slug}/triggers/ingest-token:
+    parameters:
+      - { name: slug, in: path, required: true, schema: { type: string } }
+    post:
+      tags: [Triggers]
+      summary: (Re)issue the per-tenant ingest token (owner/admin only)
+      security: [ { bearerAuth: [] } ]
+      responses:
+        "200":
+          description: Raw token returned once; only its hash is stored
+          content:
+            application/json:
+              schema: { type: object, properties: { token: { type: string } } }
+        "403": { description: Not an admin }
+
+components:
+  securitySchemes:
+    ingestToken: { type: http, scheme: bearer, description: Per-tenant ingest token (hashed at rest) }
+    bearerAuth: { type: http, scheme: bearer, bearerFormat: JWT }
+  schemas:
+    DatadogWebhook:
+      type: object
+      description: Subset of a Datadog webhook payload used for normalization.
+      properties:
+        alert_type: { type: string }
+        title: { type: string }
+        body: { type: string }
+        tags: { type: array, items: { type: string } }
+        priority: { type: string }
+        org: { type: object, additionalProperties: true }
+    CloudWatchAlarm:
+      type: object
+      description: Subset of a CloudWatch-alarm (SNS) payload used for normalization.
+      properties:
+        AlarmName: { type: string }
+        NewStateValue: { type: string }
+        NewStateReason: { type: string }
+        Trigger: { type: object, additionalProperties: true }
+        Region: { type: string }
+    ManualTrigger:
+      type: object
+      required: [title]
+      properties:
+        title: { type: string }
+        entityHint: { type: string, description: 'e.g. a distribution id / ARN / service name' }
+        severity: { type: string, enum: [sev1, sev2, sev3, sev4] }
+    TriggerResult:
+      type: object
+      properties:
+        incidentId: { type: string, format: uuid }
+        tenantId: { type: string, format: uuid }
+        entity: { type: object, properties: { kind: { type: string }, id: { type: string } } }
+        proposedSeverity: { type: string }
+        workspaceUrl: { type: string, format: uri }
