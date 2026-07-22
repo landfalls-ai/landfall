@@ -23,9 +23,9 @@ are written first and MUST fail before their implementation.
 
 ## Phase 1: Setup (Shared Infrastructure)
 
-- [ ] T001 Create Nx projects: `libs/dashboard-engine` and `apps/sandbox-worker`; add a `dashboards` module scaffold to `apps/core-api` and a `dashboard` feature folder to `apps/web` (project.json, tsconfig, index barrels).
-- [ ] T002 [P] Add workspace dependencies: the chosen WASM runtime + microVM/Kata isolation binding (research D2), `zod` for data contracts, and dev deps for WASM compilation (research D10); wire into pnpm/Nx.
-- [ ] T003 [P] Configure lint/format/test/build targets for the new projects (inherit workspace ESLint/Jest config).
+- [X] T001 Create Nx projects: `libs/dashboard-engine` and `apps/sandbox-worker`; add a `dashboards` module scaffold to `apps/core-api` and a `dashboard` feature folder to `apps/web` (project.json, tsconfig, index barrels).
+- [X] T002 [P] Add workspace dependencies: the chosen WASM runtime + microVM/Kata isolation binding (research D2), `zod` for data contracts, and dev deps for WASM compilation (research D10); wire into pnpm/Nx.
+- [X] T003 [P] Configure lint/format/test/build targets for the new projects (inherit workspace ESLint/Jest config).
 
 ---
 
@@ -33,15 +33,15 @@ are written first and MUST fail before their implementation.
 
 **⚠️ CRITICAL**: no user-story work begins until this phase is complete.
 
-- [ ] T004 [P] Define the module ABI + host-import allowlist constants (`env.host_log`, `env.host_fetch`; required exports `memory/build_query/data_ptr/transform`) in `libs/dashboard-engine/src/abi/` per `contracts/module-abi.md`.
-- [ ] T005 [P] Define `ModuleManifest` + `Scope` types and a JSON-Schema validator in `libs/dashboard-engine/src/manifest/` per `contracts/manifest.schema.json`.
-- [ ] T006 [P] Define `ExecutionRequest`/`ExecutionResult`/`Limits`/`StructuredError` (error kinds: build, import-denied, hash-mismatch, timeout, oom, output-too-large, runtime-throw, contract-invalid, scope-denied) in `libs/dashboard-engine/src/execution/`.
-- [ ] T007 [P] Define the `CodeGenerator` and `DataProxy` ports in `libs/dashboard-engine/src/ports/` (data-model.md).
-- [ ] T008 Implement signing in `libs/dashboard-engine/src/signing/`: sha256 hashing + manifest sign/verify via a Vault-held ed25519 key with a local-file dev fallback (ports reference `keys.js`). Depends on T005.
-- [ ] T009 Implement the signed module registry in `libs/dashboard-engine/src/registry/`: put/get artifact+manifest, refuse unsigned/tampered manifests (ports reference `registry.js`). Depends on T005, T008.
-- [ ] T010 [P] Implement the deterministic **stub/fixture `CodeGenerator`** (produces known-good and known-bad modules for tests/evals) in `libs/dashboard-engine/src/ports/`. Depends on T007.
-- [ ] T011 Wire the `DataProxy` port to `@situ/signals` (feature-002 read-only credential proxy); tenant + scope are enforced here, not in module code. Depends on T007.
-- [ ] T012 Scaffold the `sandbox-worker` NestJS app (config, Terminus health, OTel tracing, `@nestjs/throttler`); inherit feature-001 foundations. Depends on T001.
+- [X] T004 [P] Define the module ABI + host-import allowlist constants (`env.host_log`, `env.host_fetch`; required exports `memory/build_query/data_ptr/transform`) in `libs/dashboard-engine/src/abi/` per `contracts/module-abi.md`.
+- [X] T005 [P] Define `ModuleManifest` + `Scope` types and a JSON-Schema validator in `libs/dashboard-engine/src/manifest/` per `contracts/manifest.schema.json`.
+- [X] T006 [P] Define `ExecutionRequest`/`ExecutionResult`/`Limits`/`StructuredError` (error kinds: build, import-denied, hash-mismatch, timeout, oom, output-too-large, runtime-throw, contract-invalid, scope-denied) in `libs/dashboard-engine/src/execution/`.
+- [X] T007 [P] Define the `CodeGenerator` and `DataProxy` ports in `libs/dashboard-engine/src/ports/` (data-model.md).
+- [X] T008 Implement signing in `libs/dashboard-engine/src/signing/`: sha256 hashing + manifest sign/verify via a Vault-held ed25519 key with a local-file dev fallback (ports reference `keys.js`). Depends on T005.
+- [X] T009 Implement the signed module registry in `libs/dashboard-engine/src/registry/`: put/get artifact+manifest, refuse unsigned/tampered manifests (ports reference `registry.js`). Depends on T005, T008.
+- [X] T010 [P] Implement the deterministic **stub/fixture `CodeGenerator`** (produces known-good and known-bad modules for tests/evals) in `libs/dashboard-engine/src/ports/`. Depends on T007.
+- [X] T011 Wire the `DataProxy` port to `@situ/signals` (feature-002 read-only credential proxy); tenant + scope are enforced here, not in module code. Depends on T007.
+- [X] T012 Scaffold the `sandbox-worker` NestJS app (config, Terminus health, OTel tracing, `@nestjs/throttler`); inherit feature-001 foundations. Depends on T001.
 
 **Checkpoint**: engine primitives + isolated worker shell exist — user stories can begin.
 
@@ -56,22 +56,22 @@ feature-002 proxy, under hard limits — nothing escapes, reaches credentials, o
 
 ### Tests for User Story 1 ⚠️ (write first, must fail)
 
-- [ ] T013 [P] [US1] Adversarial: a module importing a forbidden host fn (sockets/fs/`fd_write`) is **rejected at build** (`BuildError`) — `apps/sandbox-worker` integration test + `libs/dashboard-engine` unit test.
-- [ ] T014 [P] [US1] Adversarial: a tampered artifact (flipped byte) fails hash verification — the worker refuses to instantiate (`hash-mismatch`).
-- [ ] T015 [P] [US1] Adversarial: a module forging another tenant or an out-of-scope source/resource is **scope-denied** at the wall (server-side).
-- [ ] T016 [P] [US1] Adversarial: no/invalid session → 401; an acme session using a globex-scoped module → denied (cross-tenant).
-- [ ] T017 [P] [US1] Limits: infinite loop → `timeout` kill; over-memory → `oom`; oversized output → `output-too-large`; host process stays healthy.
-- [ ] T018 [P] [US1] Capability: attempts at fs/network/env/credential access are denied; an honest module → 200 with contract-valid data through the proxy.
-- [ ] T019 [P] [US1] Every execution is tenant-scoped and audited (actor, incident, widget, code-hash, plugin-calls, outcome, resource usage); no cross-tenant data reachable.
+- [X] T013 [P] [US1] Adversarial: a module importing a forbidden host fn (sockets/fs/`fd_write`) is **rejected at build** (`BuildError`) — `apps/sandbox-worker` integration test + `libs/dashboard-engine` unit test.
+- [X] T014 [P] [US1] Adversarial: a tampered artifact (flipped byte) fails hash verification — the worker refuses to instantiate (`hash-mismatch`).
+- [X] T015 [P] [US1] Adversarial: a module forging another tenant or an out-of-scope source/resource is **scope-denied** at the wall (server-side).
+- [X] T016 [P] [US1] Adversarial: no/invalid session → 401; an acme session using a globex-scoped module → denied (cross-tenant).
+- [X] T017 [P] [US1] Limits: infinite loop → `timeout` kill; over-memory → `oom`; oversized output → `output-too-large`; host process stays healthy.
+- [X] T018 [P] [US1] Capability: attempts at fs/network/env/credential access are denied; an honest module → 200 with contract-valid data through the proxy.
+- [X] T019 [P] [US1] Every execution is tenant-scoped and audited (actor, incident, widget, code-hash, plugin-calls, outcome, resource usage); no cross-tenant data reachable.
 
 ### Implementation for User Story 1
 
-- [ ] T020 [US1] Build-pipeline in `libs/dashboard-engine/src/build-pipeline/`: compile → validate imports against the allowlist → check required export ABI → sha256 → sign manifest → publish to registry; emits structured `BuildError` (ports `build-pipeline.js`). Depends on T004, T005, T008, T009.
-- [ ] T021 [US1] Worker host in `apps/sandbox-worker/src/host/`: fetch signed wasm+manifest, verify `sha256(artifact)===manifest.hash`, instantiate with **only** `host_log` + `host_fetch` injected (zero ambient authority). Depends on T009, T012.
-- [ ] T022 [US1] Drive cycle in `apps/sandbox-worker/src/host/`: `build_query` → host reads the scoped descriptor → `DataProxy` fetch (raw) → write raw payload at `data_ptr()` → `transform`. Depends on T011, T021.
-- [ ] T023 [US1] Credential-wall scope check in the `DataProxy` path: tenant from the **verified session** (never descriptor), request checked against the **signed manifest scope**, default-deny (`scope-denied`). Depends on T011, T022.
-- [ ] T024 [US1] Resource-limit enforcement in `apps/sandbox-worker/src/limits/`: hard `cpuMs`/`wallMs`/`memoryBytes`/`maxOutputBytes` via the isolate + microVM/cgroup; kill + structured limit error. Depends on T021.
-- [ ] T025 [US1] Per-execution audit + provenance capture in `apps/sandbox-worker/src/execution/`: record `pluginCalls` + `resourceUsage`, emit via the feature-001 audit interceptor. Depends on T022.
+- [X] T020 [US1] Build-pipeline in `libs/dashboard-engine/src/build-pipeline/`: compile → validate imports against the allowlist → check required export ABI → sha256 → sign manifest → publish to registry; emits structured `BuildError` (ports `build-pipeline.js`). Depends on T004, T005, T008, T009.
+- [X] T021 [US1] Worker host in `apps/sandbox-worker/src/host/`: fetch signed wasm+manifest, verify `sha256(artifact)===manifest.hash`, instantiate with **only** `host_log` + `host_fetch` injected (zero ambient authority). Depends on T009, T012.
+- [X] T022 [US1] Drive cycle in `apps/sandbox-worker/src/host/`: `build_query` → host reads the scoped descriptor → `DataProxy` fetch (raw) → write raw payload at `data_ptr()` → `transform`. Depends on T011, T021.
+- [X] T023 [US1] Credential-wall scope check in the `DataProxy` path: tenant from the **verified session** (never descriptor), request checked against the **signed manifest scope**, default-deny (`scope-denied`). Depends on T011, T022.
+- [X] T024 [US1] Resource-limit enforcement in `apps/sandbox-worker/src/limits/`: hard `cpuMs`/`wallMs`/`memoryBytes`/`maxOutputBytes` via the isolate + microVM/cgroup; kill + structured limit error. Depends on T021.
+- [X] T025 [US1] Per-execution audit + provenance capture in `apps/sandbox-worker/src/execution/`: record `pluginCalls` + `resourceUsage`, emit via the feature-001 audit interceptor. Depends on T022.
 - [ ] T026 [US1] microVM/Kata isolation wrapper for the worker (research D2 choice), with an in-process dev fallback for unit tests. Depends on T012, T024.
 
 **Checkpoint**: MVP — untrusted agent code runs safely server-side; the adversarial suite is green.

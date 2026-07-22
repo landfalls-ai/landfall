@@ -62,6 +62,9 @@ importers:
       typescript:
         specifier: ^5.6.0
         version: 5.9.3
+      wabt:
+        specifier: ^1.0.39
+        version: 1.0.39
 
   apps/billing:
     dependencies:
@@ -214,6 +217,30 @@ importers:
         specifier: ^7.8.1
         version: 7.8.1
 
+  apps/sandbox-worker:
+    dependencies:
+      '@nestjs/common':
+        specifier: ^11.0.0
+        version: 11.1.28(reflect-metadata@0.2.2)(rxjs@7.8.1)
+      '@nestjs/core':
+        specifier: ^11.0.0
+        version: 11.1.28(@nestjs/common@11.1.28(reflect-metadata@0.2.2)(rxjs@7.8.1))(@nestjs/platform-express@11.1.28)(@nestjs/websockets@11.1.28)(reflect-metadata@0.2.2)(rxjs@7.8.1)
+      '@nestjs/platform-express':
+        specifier: ^11.0.0
+        version: 11.1.28(@nestjs/common@11.1.28(reflect-metadata@0.2.2)(rxjs@7.8.1))(@nestjs/core@11.1.28)
+      '@situ/config':
+        specifier: workspace:*
+        version: link:../../libs/config
+      '@situ/dashboard-engine':
+        specifier: workspace:*
+        version: link:../../libs/dashboard-engine
+      '@situ/observability':
+        specifier: workspace:*
+        version: link:../../libs/observability
+      '@situ/signals':
+        specifier: workspace:*
+        version: link:../../libs/signals
+
   apps/web:
     dependencies:
       react:
@@ -292,6 +319,16 @@ importers:
       zod:
         specifier: ^3.23.0
         version: 3.25.76
+
+  libs/dashboard-engine:
+    dependencies:
+      '@situ/signals':
+        specifier: workspace:*
+        version: link:../signals
+    devDependencies:
+      wabt:
+        specifier: ^1.0.39
+        version: 1.0.39
 
   libs/entitlements: {}
 
@@ -5379,6 +5416,10 @@ packages:
         optional: true
       terser:
         optional: true
+
+  wabt@1.0.39:
+    resolution: {integrity: sha512-ba+dRL/75VQQY7RkU/CgriGbkoWAfS8TDyUlJfJhJ8KhtXgMl5dhNvoPNUcQ9IWRhW8u41glMSuZeTvsYq2rRg==}
+    hasBin: true
 
   walker@1.0.8:
     resolution: {integrity: sha512-ts/8E8l5b7kY0vlWLewOkDXMmPdLcVV4GmOQLyxuSswIJsweeFZtAsMF7k1Nszz+TYBQrlYRmzOnr398y1JemQ==}
@@ -11235,6 +11276,8 @@ snapshots:
       '@types/node': 22.20.1
       fsevents: 2.3.3
       terser: 5.49.0
+
+  wabt@1.0.39: {}
 
   walker@1.0.8:
     dependencies:
