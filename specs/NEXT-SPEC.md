@@ -1,31 +1,29 @@
-# Next spec (seed for /speckit-specify) — 006 edge-agent-consolidation
+# Next spec (seed for /speckit-specify) — 007 remediation-execution
 
-**The headline feature.** Multiple team members each join the SAME incident with their own favorite
-local coding/investigation agent via the **Edge Bridge** (per-participant local MCP over stdio —
-`warroom serve` — bridging to the central Landfall incident stream; see `EDGE_AGENT_INTEGRATION.md`).
-Each participant + their edge agent gets incident-scoped context and **consolidates** their findings,
-evidence, hypotheses, and actions into ONE shared war room + timeline. Built on 005's per-viewer live
-canvas.
+**The shared, approval-gated remediation EXECUTION path** — the counterpart to 006's `propose_action`.
+Remediation is executable from **BOTH** the central war room **AND** a participant's own edge agent, but
+**always human-initiated + approval-gated** (Constitution V — attended, never autonomous). Both paths
+funnel through **one** gated executor so neither is a bypass.
 
-Must include (per product owner):
-- **Actor model**: every timeline entry carries both a `humanActorId` and (when applicable) an
-  `agentInstanceId`, so the room knows *who* + *which agent* produced each finding/query/action.
-- **Presence + per-member sub-investigations**: who is in the room right now, which edge agent each is
-  running, and each member's own sub-investigation trail consolidated back onto the shared timeline.
-- **Main-agent awareness + live "who's doing what" summary**: the central Diagnosis Agent is aware of
-  every edge agent + person currently in the session and produces a **live per-member activity summary**
-  in the stream (a rolling "who is doing what, right now").
-- **Per-member sub-tab**: each participant, on joining, gets a sub-tab in the room showing what *they*
-  have been doing with their own edge agent (their trail), distinct from the shared canvas.
-- **`propose_action`** capability so an edge agent can **initiate a remediation from the member's own
-  computer** — propose-only + approval-gated here (execution lands in 007). Read-only-by-default,
-  credential-proxied, findings-first (per `EDGE_AGENT_INTEGRATION.md` §5.1/§20).
+Must include:
+- **Propose → dry-run preview → explicit human approval → execute** via **credentialed WRITE adapters**
+  (feature-002 proxy, write tools SEGREGATED from read; the write capability is never under model
+  control). An `edge.action.proposed` (006) or a war-room-authored proposal becomes an
+  `remediation.approved` then `remediation.executed` / `remediation.failed` — each event-sourced with
+  actor (who approved, who executed) + provenance (IV).
+- **Dual initiation, one gate**: a war-room member and an edge agent both create proposals; the SAME
+  approval + execution path applies. The actor model (006: humanActorId + agentInstanceId) records who
+  proposed, who approved, and which path executed.
+- **Guardrails (hard, never weakened)**: an explicit human approval event MUST precede any write; the
+  executor defaults to dry-run; every write adapter is read/write-separated + credential-proxied +
+  tenant/incident-scoped; untrusted content cannot reach the write path; full audit + rollback-awareness.
+- **Consolidation + postmortem hooks**: executions land on the shared timeline and in the acting
+  member's sub-tab (006), ready for the 008 scribe to narrate.
 
-Guardrails (unchanged): read-only by default + credential proxy + WASM sandbox + approval gate + tenant
-isolation; the edge MCP tool set is capability-scoped (no write tool without an approval gate); all data
-untrusted. Constitution I/II/IV/V/VI/VII apply.
+EXCLUDES: scribe/postmortem (008), comms mirror (009), EKS deploy (010), triggers breadth (011).
 
-EXCLUDES: remediation EXECUTION (007), scribe/postmortem (008), comms mirror (009).
-
-Dependency satisfied: 005 delivered the per-viewer live `GET widgets/:id/data` endpoint, so multi-viewer
-display enforces scope per viewer. **Before/with 006, close the 005 integration-test gap (T011/T019).**
+Guardrail note for the autopilot: this is the **highest-blast-radius** feature. If any step would
+require weakening the approval gate, the credential proxy, tenant isolation, or the sandbox — STOP and
+set `state.blockedOn`. Real write adapters against real infra are an external-creds/irreversible-infra
+concern: implement against the LocalStack/simulation harness + a dry-run-only default; do NOT wire real
+production credentials autonomously.

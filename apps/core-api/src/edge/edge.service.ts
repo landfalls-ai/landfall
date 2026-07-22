@@ -1,0 +1,108 @@
+// edge.service.ts — server-side consolidation for edge agents (feature 006).
+//
+// Members join one incident with their own edge agent and consolidate onto the
+// SINGLE shared incident timeline via IncidentsService (event-sourced, RLS,
+// realtime fan-out reused). humanActorId ALWAYS comes from the verified session
+// (passed by the controller, never the body). Presence + the activity summary are
+// projected from the timeline by @landfall/edge-consolidation — no mutable store.
+import { BadRequestException, ConflictException, Injectable } from '@nestjs/common';
+import { randomUUID } from 'node:crypto';
+import {
+  contributionEvent,
+  heartbeatEvent,
+  joinedEvent,
+  leftEvent,
+  projectActivitySummary,
+  projectPresence,
+  type ActorRef,
+  type ContributionKind,
+  type EdgeTimelineEvent,
+} from '@landfall/edge-consolidation';
+import { IncidentsService } from '../incidents/incidents.service';
+
+const CONTRIBUTION_KINDS: ReadonlySet<string> = new Set(['finding', 'query', 'hypothesis', 'action']);
+
+@Injectable()
+export class EdgeService {
+  constructor(private readonly incidents: IncidentsService) {}
+
+  /** A member joins with their edge agent; the server ISSUES a unique instance id. */
+  async join(slug: string, incidentId: string, humanActorId: string, edgeAgentLabel?: string) {
+    const agentInstanceId = randomUUID();
+    const actor: ActorRef = { humanActorId, agentInstanceId, edgeAgentLabel };
+    const ev = joinedEvent(actor, new Date().toISOString());
+    await this.append(slug, incidentId, ev.type, ev.payload, humanActorId);
+    return { agentInstanceId, humanActorId, incidentId };
+  }
+
+  async heartbeat(slug: string, incidentId: string, humanActorId: string, agentInstanceId: string, doing?: string) {
+    const actor = await this.grant(slug, incidentId, humanActorId, agentInstanceId);
+    const ev = heartbeatEvent(actor, new Date().toISOString(), doing);
+    await this.append(slug, incidentId, ev.type, ev.payload, humanActorId);
+    return { ok: true };
+  }
+
+  async leave(slug: string, incidentId: string, humanActorId: string, agentInstanceId: string) {
+    const actor = await this.grant(slug, incidentId, humanActorId, agentInstanceId);
+    const ev = leftEvent(actor, new Date().toISOString());
+    await this.append(slug, incidentId, ev.type, ev.payload, humanActorId);
+    return { ok: true };
+  }
+
+  /** Consolidate a contribution. `action` is stored propose-only (no execution). */
+  async contribute(slug: string, incidentId: string, humanActorId: string, agentInstanceId: string, kind: string, body: Record<string, unknown>) {
+    if (!CONTRIBUTION_KINDS.has(kind)) throw new BadRequestException(`unknown contribution kind "${kind}"`);
+    const actor = await this.grant(slug, incidentId, humanActorId, agentInstanceId);
+    const ev = contributionEvent(actor, new Date().toISOString(), kind as ContributionKind, body);
+    await this.append(slug, incidentId, ev.type, ev.payload, humanActorId);
+    return { ok: true, type: ev.type };
+  }
+
+  async getPresence(slug: string, incidentId: string) {
+    const tl = await this.timeline(slug, incidentId);
+    return { participants: projectPresence(tl, Date.now()) };
+  }
+
+  async getSummary(slug: string, incidentId: string) {
+    const tl = await this.timeline(slug, incidentId);
+    return { items: projectActivitySummary(tl, Date.now()) };
+  }
+
+  // ---- internals ----
+
+  private async timeline(slug: string, incidentId: string): Promise<EdgeTimelineEvent[]> {
+    const tl = await this.incidents.getTimeline(slug, incidentId);
+    return tl.map((e) => ({ seq: e.seq, type: e.type ?? '', occurredAt: e.occurredAt ?? undefined, payload: (e.payload ?? {}) as Record<string, unknown> }));
+  }
+
+  /**
+   * Verify the (humanActorId, agentInstanceId) grant exists for THIS incident: a
+   * matching `edge.participant.joined` must be present. This enforces the grant is
+   * incident-scoped (INV-3) and the instance id is real for this member (INV-2);
+   * humanActorId itself is trusted from the session (INV-1).
+   */
+  private async grant(slug: string, incidentId: string, humanActorId: string, agentInstanceId: string): Promise<ActorRef> {
+    if (!agentInstanceId) throw new BadRequestException('agentInstanceId required');
+    const tl = await this.timeline(slug, incidentId);
+    const joined = tl.find(
+      (e) => e.type === 'edge.participant.joined' && e.payload.humanActorId === humanActorId && e.payload.agentInstanceId === agentInstanceId,
+    );
+    if (!joined) throw new BadRequestException('unknown or unauthorized agent instance for this incident');
+    return { humanActorId, agentInstanceId, edgeAgentLabel: joined.payload.edgeAgentLabel as string | undefined };
+  }
+
+  private async append(slug: string, incidentId: string, type: string, payload: Record<string, unknown>, actor: string): Promise<void> {
+    for (let attempt = 0; attempt < 6; attempt++) {
+      const tl = await this.incidents.getTimeline(slug, incidentId);
+      const expectedSeq = tl.length ? Math.max(...tl.map((e) => e.seq ?? 0)) + 1 : 0;
+      try {
+        await this.incidents.appendEvent(slug, incidentId, { type, expectedSeq, payload }, actor);
+        return;
+      } catch (e) {
+        if (e instanceof ConflictException) continue; // concurrent writer took that seq — re-read + retry
+        throw e;
+      }
+    }
+    throw new ConflictException('could not append edge event after retries');
+  }
+}

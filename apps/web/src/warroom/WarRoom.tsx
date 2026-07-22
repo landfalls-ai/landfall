@@ -108,13 +108,38 @@ function Widget({ w }: { w: ProjWidget }) {
 }
 
 interface LiveData { status: WStatus; data: Record<string, unknown> | null; error?: string }
+interface Presence { humanActorId: string; agentInstanceId: string; edgeAgentLabel?: string; status: 'present' | 'away' | 'left' }
+interface Activity { humanActorId: string; edgeAgentLabel?: string; doing: string }
 
 export function WarRoom({ slug, incident }: { slug: string; incident: string }): React.ReactElement {
   const [events, setEvents] = useState<Ev[]>([]);
   const [live, setLive] = useState<Record<string, LiveData>>({});
+  const [presence, setPresence] = useState<Presence[]>([]);
+  const [summary, setSummary] = useState<Activity[]>([]);
+  const [subTab, setSubTab] = useState<string>('all'); // 'all' or a humanActorId
   const [running, setRunning] = useState(false);
   const streamRef = useRef<HTMLDivElement>(null);
   const token = getAccessToken();
+
+  // feature 006 — poll presence + the "who's doing what" activity summary
+  useEffect(() => {
+    let stop = false;
+    const auth = { authorization: `Bearer ${token ?? ''}` };
+    const poll = async () => {
+      try {
+        const [pr, sr] = await Promise.all([
+          fetch(`${API_BASE}/o/${slug}/incidents/${incident}/edge/presence`, { headers: auth }),
+          fetch(`${API_BASE}/o/${slug}/incidents/${incident}/edge/summary`, { headers: auth }),
+        ]);
+        if (stop) return;
+        if (pr.ok) setPresence(((await pr.json()) as { participants?: Presence[] }).participants ?? []);
+        if (sr.ok) setSummary(((await sr.json()) as { items?: Activity[] }).items ?? []);
+      } catch { /* keep polling */ }
+    };
+    void poll();
+    const h = setInterval(poll, 5000);
+    return () => { stop = true; clearInterval(h); };
+  }, [slug, incident, token]);
 
   useEffect(() => {
     let stop = false;
@@ -137,7 +162,16 @@ export function WarRoom({ slug, incident }: { slug: string; incident: string }):
   };
 
   const agentEvents = events.filter((e) => e.type.startsWith('agent.'));
-  const chatEvents = agentEvents.filter((e) => !e.type.startsWith('agent.widget.'));
+  const EDGE_STREAM = ['edge.finding', 'edge.query', 'edge.hypothesis', 'edge.action.proposed'];
+  // shared stream = central agent chat + every member's edge contributions; the
+  // sub-tab narrows it to one member's own trail (US3), the shared view is the union.
+  const chatEvents = events.filter((e) => {
+    const isAgentChat = e.type.startsWith('agent.') && !e.type.startsWith('agent.widget.');
+    const isEdge = EDGE_STREAM.includes(e.type);
+    if (!isAgentChat && !isEdge) return false;
+    if (subTab !== 'all') return isEdge && String((e.payload as { humanActorId?: string }).humanActorId ?? '') === subTab;
+    return true;
+  });
   const projected = projectWidgets(agentEvents);
   const concluded = agentEvents.some((e) => e.type === 'agent.run.concluded' || e.type === 'agent.run.gaveup');
 
@@ -193,6 +227,29 @@ export function WarRoom({ slug, incident }: { slug: string; incident: string }):
       <main style={{ display: 'grid', gridTemplateColumns: 'minmax(360px,40%) 1fr', flex: '1 1 auto', minHeight: 0 }}>
         <section style={{ borderRight: '1px solid rgba(0,0,0,.08)', display: 'flex', flexDirection: 'column', minHeight: 0, background: '#fff' }}>
           <div style={{ padding: '11px 16px', borderBottom: '1px solid rgba(0,0,0,.06)', fontSize: 10, fontWeight: 700, letterSpacing: '.09em', color: '#6A6D82' }}>DIAGNOSIS CREW · INCIDENT CHANNEL</div>
+          {(presence.length > 0 || summary.length > 0) && (
+            <div style={{ padding: '8px 16px', borderBottom: '1px solid rgba(0,0,0,.06)', background: '#fff' }}>
+              <div style={{ fontSize: 10, fontWeight: 700, letterSpacing: '.09em', color: '#6A6D82', marginBottom: 6 }}>IN THE ROOM · {presence.filter((p) => p.status === 'present').length} active</div>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                {(() => {
+                  const chip = (id: string, label: React.ReactNode, active: boolean) => (
+                    <button key={id} onClick={() => setSubTab(id)} style={{ font: '600 11px sans-serif', display: 'flex', alignItems: 'center', gap: 5, padding: '3px 9px', borderRadius: 999, cursor: 'pointer', background: active ? '#2D40CA' : 'rgba(45,64,202,.06)', color: active ? '#fff' : '#2D40CA', border: `1px solid ${active ? '#2D40CA' : 'rgba(45,64,202,.28)'}` }}>{label}</button>
+                  );
+                  const dot = (s: string) => <span style={{ width: 6, height: 6, borderRadius: '50%', background: s === 'present' ? '#15803D' : s === 'away' ? '#B45309' : '#B0B3C0' }} />;
+                  return [
+                    chip('all', 'All', subTab === 'all'),
+                    ...presence.map((pr) => chip(pr.humanActorId, <>{dot(pr.status)}{pr.humanActorId}{pr.edgeAgentLabel ? ` · ${pr.edgeAgentLabel}` : ''}</>, subTab === pr.humanActorId)),
+                  ];
+                })()}
+              </div>
+              {summary.length > 0 && (
+                <div style={{ marginTop: 7, fontSize: 11, color: '#505362', lineHeight: 1.5 }}>
+                  <b style={{ color: '#6A6D82' }}>Who's doing what:</b> {summary.map((s) => `${s.humanActorId} ${s.doing}`).join(' · ')}
+                </div>
+              )}
+              {subTab !== 'all' && <div style={{ marginTop: 6, fontSize: 11, color: '#2D40CA' }}>Showing <b>{subTab}</b>'s sub-tab (their edge-agent trail). <button onClick={() => setSubTab('all')} style={{ font: '600 11px sans-serif', background: 'none', border: 'none', color: '#2D40CA', cursor: 'pointer', textDecoration: 'underline', padding: 0 }}>show all</button></div>}
+            </div>
+          )}
           <div ref={streamRef} style={{ padding: '14px 16px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 13, flex: '1 1 auto' }}>
             {chatEvents.length === 0 && <div style={{ color: '#6A6D82', fontSize: 13, textAlign: 'center', marginTop: 40 }}>Press <b>Start investigation</b> — the agent will investigate here.</div>}
             {chatEvents.map((e, i) => {
@@ -204,6 +261,20 @@ export function WarRoom({ slug, incident }: { slug: string; incident: string }):
               if (e.type === 'agent.remediation.proposed') return bubble(<><div style={{ fontSize: 11, fontWeight: 700, color: '#6A6D82', textTransform: 'uppercase' }}>Proposed remediation <span style={{ color: '#B45309' }}>· needs approval</span></div><div style={{ margin: '5px 0' }}>{String(p.description)}</div><div style={{ background: '#F9FAFA', border: '1px solid rgba(0,0,0,.08)', borderRadius: 9, padding: '8px 10px', fontFamily: 'ui-monospace,monospace', fontSize: 11, color: '#505362', marginBottom: 8 }}>$ dry-run · {String(p.dryRunPreview)}</div><div style={{ display: 'flex', gap: 8 }}><button style={{ font: '600 12px sans-serif', background: '#2D40CA', color: '#fff', border: 'none', borderRadius: 999, padding: '6px 14px' }}>Approve</button><button style={{ font: '600 12px sans-serif', background: 'transparent', color: '#505362', border: '1px solid #D5D6DD', borderRadius: 999, padding: '6px 14px' }}>Not yet</button></div><div style={{ fontSize: 11, color: '#6A6D82', marginTop: 7 }}>Approval required — the agent never executes unattended. ✦</div></>, i);
               if (e.type === 'agent.run.concluded') return <div key={i} style={{ textAlign: 'center', fontSize: 11, color: '#15803D' }}>✓ Investigation complete</div>;
               if (e.type === 'agent.run.gaveup') return <div key={i} style={{ textAlign: 'center', fontSize: 11, color: '#B45309' }}>Investigation ended: {String(p.error ?? '')}</div>;
+              // feature 006 — edge-agent contributions, attributed to the member + their agent
+              if (e.type.startsWith('edge.')) {
+                const who = `${String(p.humanActorId ?? 'member')}${p.edgeAgentLabel ? ` · ${String(p.edgeAgentLabel)}` : ''}`;
+                const tag = (label: string, body: React.ReactNode) => (
+                  <div key={i} style={{ display: 'flex', gap: 10 }}>
+                    <div style={{ flex: 'none', width: 26, height: 26, borderRadius: '50%', display: 'grid', placeItems: 'center', fontSize: 11, fontWeight: 700, background: 'rgba(21,128,61,.08)', border: '1px solid rgba(21,128,61,.28)', color: '#15803D' }}>◆</div>
+                    <div style={{ minWidth: 0, flex: 1 }}><div style={{ fontSize: 11, color: '#6A6D82', marginBottom: 4 }}><b style={{ color: '#15803D' }}>{who}</b> · {label}</div><div style={{ background: '#F9FAFA', border: '1px solid rgba(0,0,0,.08)', borderRadius: 12, padding: '9px 12px', fontSize: 13, lineHeight: 1.5 }}>{body}</div></div>
+                  </div>
+                );
+                if (e.type === 'edge.query') return tag('query', <span style={{ fontFamily: 'ui-monospace,monospace', fontSize: 12 }}>✓ {String(p.source)}/{String(p.operation)} · {String(p.resource)}</span>);
+                if (e.type === 'edge.finding') return tag('finding', <>{String(p.text)}</>);
+                if (e.type === 'edge.hypothesis') return tag('hypothesis', <>{String(p.statement)}</>);
+                if (e.type === 'edge.action.proposed') return tag('proposed remediation · needs approval', <><div style={{ marginBottom: 6 }}>{String(p.description)}</div><div style={{ display: 'flex', gap: 8 }}><button style={{ font: '600 12px sans-serif', background: '#2D40CA', color: '#fff', border: 'none', borderRadius: 999, padding: '5px 12px' }}>Approve</button><button style={{ font: '600 12px sans-serif', background: 'transparent', color: '#505362', border: '1px solid #D5D6DD', borderRadius: 999, padding: '5px 12px' }}>Not yet</button></div><div style={{ fontSize: 11, color: '#6A6D82', marginTop: 6 }}>Propose-only — execution needs approval (feature 007). ◆</div></>);
+              }
               return null;
             })}
           </div>

@@ -1,16 +1,17 @@
 {
-  "currentFeature": "006-edge-agent-consolidation",
+  "currentFeature": "007-remediation-execution",
   "completed": [
     "001-base-infrastructure",
     "002-trigger-telemetry-sim",
     "003-dashboard-engine",
     "004-diagnosis-agent",
-    "005-live-canvas-data"
+    "005-live-canvas-data",
+    "006-edge-agent-consolidation"
   ],
   "mergeGate": "green-required",
   "pauseBetween": false,
   "maxFeatures": 11,
   "blockedOn": null,
-  "progress": "005-live-canvas-data COMPLETE (US1 real executed data + US2 honest states + US3 per-viewer live endpoint/refresh + INV-2 scope regression), merged via PRs #35 and this increment; verify green. NOW on 006-edge-agent-consolidation (the headline). Deferred 005 coverage to close before/with 006: LocalStack integration assertions T011/T019, off-interval refresh + agent.widget.refreshed events T017/T018, US2 unit test T015.",
-  "notes": "continuous green-gated autopilot; builds 005-011 (7 backlog features) then stops at completed.length>=11. Focus: active war room = live data + consolidated collaborative debugging; remediation execution IS in scope but always human-initiated + approval-gated (Constitution V), triggerable from BOTH the war room AND a participant's edge agent; all actions consolidated + narrated in postmortem. Hard stops: red verify, failed Constitution Check, blocked decision, repeated failure. Stop anytime: CronDelete the job or set blockedOn."
+  "progress": "006-edge-agent-consolidation COMPLETE (US1 consolidation+attribution onto one timeline with humanActorId+agentInstanceId, US2 presence + 'who's doing what' summary, US3 per-member sub-tab + propose-only proposal). New libs/edge-consolidation (pure projections, 8 gate tests) + core-api EdgeModule (edge/* contract). Merged; verify green. NOW on 007-remediation-execution (dual-path, human-gated executor). Deferred (tracked): booted-Nest integration test for 005 AND 006, agent narration of the summary (T010), warroom CLI/stdio-MCP transport, 005 off-interval refresh events.",
+  "notes": "continuous green-gated autopilot; builds 005-011 (7 backlog features) then stops at completed.length>=11. Focus: active war room = live data + consolidated collaborative debugging; remediation execution IS in scope but always human-initiated + approval-gated (Constitution V), triggerable from BOTH the war room AND a participant's edge agent; all actions consolidated + narrated in postmortem. 007 is HIGHEST blast radius: STOP + set blockedOn rather than weaken the approval gate / credential proxy / tenant isolation / sandbox, or wire real prod write credentials. Hard stops: red verify, failed Constitution Check, blocked decision, repeated failure. Stop anytime: CronDelete the job or set blockedOn."
 }

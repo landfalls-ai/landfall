@@ -3,30 +3,33 @@
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
 <!-- SPECKIT START -->
-Active feature: **005-live-canvas-data** (close the 004↔003 loop so the war-room canvas shows REAL,
-EXECUTED, live-refreshing data instead of hand-authored series). The Diagnosis Agent's `add_widget`
-request is realized through the feature-003 engine for real (template codegen → build/validate/sign →
-sandbox-execute against feature-002 credential-proxied plugins), the executed output renders on the
-canvas with pending/failed/no-data states (never fabricated), refreshes live (~15s), and every widget
-lifecycle step is event-sourced with actor + provenance. Read its plan + artifacts:
-- Plan: `specs/005-live-canvas-data/plan.md`
-- Research / decisions: `specs/005-live-canvas-data/research.md`
-- Data model: `specs/005-live-canvas-data/data-model.md`
-- Contracts: `specs/005-live-canvas-data/contracts/widget-lifecycle.md`
-- Spec: `specs/005-live-canvas-data/spec.md`
+Active feature: **006-edge-agent-consolidation** (the headline). Multiple members each join one incident
+with their own edge agent via the **Edge Bridge** and consolidate findings/queries/hypotheses/proposed
+actions onto the **single shared event-sourced timeline**, each stamped with `humanActorId` +
+`agentInstanceId`. The room derives **presence** (who's here + which agent), a live **"who's doing what"
+activity summary**, and a **per-member sub-tab** (that member's own trail) — all projections over the
+timeline. Edge agents may **propose** remediation (approval-gated, propose-only; execution is 007).
+Read its plan + artifacts:
+- Plan: `specs/006-edge-agent-consolidation/plan.md`
+- Research / decisions: `specs/006-edge-agent-consolidation/research.md`
+- Data model: `specs/006-edge-agent-consolidation/data-model.md`
+- Contracts: `specs/006-edge-agent-consolidation/contracts/edge-consolidation.md`
+- Spec: `specs/006-edge-agent-consolidation/spec.md`
+- Architecture: `EDGE_AGENT_INTEGRATION.md` (root)
 
-Key decisions: a deterministic **template WAT `CodeGenerator`** in `libs/dashboard-engine` (parameterized
-`honestModule`) replaces the hardcoded stub in `apps/core-api/src/dashboards/dashboards.engine.ts`;
-the agent→engine mapping is a plain-TS helper (`dashboards/widget-request.ts`) so the ESM Strands agent
-stays behind `esm-loader` and the seam is jest-testable; executed data reaches the web via the existing
-`GET .../widgets/:widgetId/data`; canvas state is a projection of `agent.widget.*` timeline events; live
-refresh is per-viewer pull (the credential wall re-runs each call). Autopilot roadmap: this is feature
-005 of the war-room backlog (`.specify/autopilot/roadmap.md`); next is 006 edge-agent-consolidation.
+Key decisions: a pure-TS **`libs/edge-consolidation`** holds the actor-model types + jest-testable
+projections (presence / activity-summary / member-trail); a thin core-api **`EdgeModule`** exposes the
+server **`edge/*` contract** the Edge Bridge calls (join/heartbeat/leave/contributions + presence/summary
+reads), appending via the existing `IncidentsService` with actor-model payload fields (additive, no
+migration); humanActorId always comes from the verified session (no spoofing); the `warroom` CLI /
+stdio-MCP transport is a documented follow-up (contract-first). Autopilot roadmap:
+`.specify/autopilot/roadmap.md`; next is 007 remediation-execution.
 
 Prior features (implemented, merged to `main`): **001-base-infrastructure**, **002-trigger-telemetry-sim**,
-**003-dashboard-engine** (`@landfall/dashboard-engine` + `apps/sandbox-worker` + core-api `dashboards`),
-and **004-diagnosis-agent** (`libs/diagnosis-agent`, Strands SDK on Claude/Qwen, propose-only). The
-platform was rebranded Situ → **Landfall**.
+**003-dashboard-engine**, **004-diagnosis-agent** (`libs/diagnosis-agent`, Strands SDK on Claude/Qwen,
+propose-only), and **005-live-canvas-data** (agent widgets render real executed data via the 003 engine;
+per-viewer live `GET widgets/:id/data` + 15s refresh; `libs/dashboard-engine` `TemplateCodeGenerator` +
+core-api `dashboards/widget-request.ts`). The platform was rebranded Situ → **Landfall**.
 <!-- SPECKIT END -->
 
 ## What this repo is
