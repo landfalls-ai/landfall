@@ -142,8 +142,8 @@ widget updates < 2s without reload.
 ### Implementation for User Story 4
 
 - [X] T042 [US4] Refresh scheduler in `apps/sandbox-worker/src/refresh/`: poll cadence + push signal (feature-002 watcher event), re-run under the same limits. Depends on T022, T024.
-- [ ] T043 [US4] Publish `widget.data.updated` / `widget.data.error` over the feature-001 realtime bus (Redis pub/sub, multi-node) per `contracts/realtime-events.md`. Depends on T042.
-- [ ] T044 [US4] Web renderer subscribes to `incident.{id}.dashboard`; applies live updates + stale/error state. Depends on T043, T039.
+- [X] T043 [US4] Publish `widget.data.updated` / `widget.data.error` over the feature-001 realtime bus (Redis pub/sub, multi-node) per `contracts/realtime-events.md`. Depends on T042.
+- [X] T044 [US4] Web renderer subscribes to `incident.{id}.dashboard`; applies live updates + stale/error state. Depends on T043, T039.
 
 **Checkpoint**: the canvas is a live view for all room members.
 
@@ -165,10 +165,10 @@ replay v1's layout; each widget links to its code + plugin calls.
 
 ### Implementation for User Story 5
 
-- [ ] T048 [US5] Prisma models + RLS migration for `DashboardArtifact` / `DashboardVersion` / `Widget` (tenant-scoped via `situ_app`) in `libs/persistence`. Depends on T005.
-- [ ] T049 [US5] Event-sourced artifact via `@situ/cqrs` in `apps/core-api/src/dashboards/`: `dashboard.created`, `dashboard.version.created`, `widget.module.published`, `widget.execution.recorded` events + projection. Depends on T048.
-- [ ] T050 [US5] Dashboard REST endpoints (build/modify/get/list-versions/replay/widget-data) with authz guards, per `contracts/dashboard-api.yaml`, orchestrating the build-pipeline + self-debug loop + worker. Depends on T020, T030, T049.
-- [ ] T051 [US5] Append dashboard-version + widget events to the incident timeline (feature-001) with provenance. Depends on T049.
+- [X] T048 [US5] Prisma models + RLS migration for `DashboardArtifact` / `DashboardVersion` / `Widget` (tenant-scoped via `situ_app`) in `libs/persistence`. Depends on T005.
+- [X] T049 [US5] Event-sourced artifact via `@situ/cqrs` in `apps/core-api/src/dashboards/`: `dashboard.created`, `dashboard.version.created`, `widget.module.published`, `widget.execution.recorded` events + projection. Depends on T048.
+- [X] T050 [US5] Dashboard REST endpoints (build/modify/get/list-versions/replay/widget-data) with authz guards, per `contracts/dashboard-api.yaml`, orchestrating the build-pipeline + self-debug loop + worker. Depends on T020, T030, T049.
+- [X] T051 [US5] Append dashboard-version + widget events to the incident timeline (feature-001) with provenance. Depends on T049.
 
 **Checkpoint**: the dashboard is auditable, replayable, and tied to the timeline.
 
