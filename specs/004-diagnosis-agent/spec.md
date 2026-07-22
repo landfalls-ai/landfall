@@ -49,6 +49,37 @@ writes.
 (PRODUCT_PLAN §4.3); **bring-your-own-agent / the `warroom` CLI + MCP** (§4.5); and any new data
 sources beyond feature 002's plugins. This feature is the **single Diagnosis Agent**.
 
+## Clarifications
+
+### Session 2026-07-22 (resolved as informed decisions; detailed in the plan)
+
+- Q: How is a nondeterministic LLM agent tested deterministically in CI? → A: **Recorded-interaction
+  ("cassette") replay for CI + an opt-in live mode.** The eval asserts *outcomes* (entity, cause,
+  no-write, key facts). CI replays recorded model interactions over feature-002's deterministic
+  scenario so it is fast and stable; a gated live mode runs the real model to refresh cassettes and
+  compute the trust score. Regressions (wrong entity/cause/attempted write) fail with a clear reason.
+- Q: What can the agent actually do — how is prompt-injection contained? → A: **Capability-scoped
+  tool layer.** The agent's only powers are a fixed set of tools; tenant + plugin scope are injected
+  by the trusted layer (never chosen by the model), tool inputs are validated, untrusted tool output
+  is delimited as data, and **no external-write tool exists** for this agent. The model cannot act
+  outside its tools, so injected text in telemetry/logs cannot broaden scope or cause an action —
+  the same "wall enforced outside the untrusted component" principle as feature 003's credential wall.
+- Q: How does the agent (an LLM, weak at raw WASM) satisfy feature-003's code-generator port? → A:
+  The agent emits a **structured widget request** (widget type + a scoped plugin query descriptor +
+  a transform intent); a deterministic **template-based codegen adapter** turns that into the
+  engine's WASM module. The feature-003 self-debug loop feeds contract/validation errors back to the
+  agent to refine the *request* — so the agent never hand-writes WASM, and the engine stays unchanged
+  and agent-agnostic (fulfills feature-003 FR-019).
+- Q: Agent framework + model? → A: Build the agent on the **Strands Agents SDK (AWS, open-source)** —
+  its agent loop, tool interface, and model-provider abstraction — rather than hand-rolling the loop
+  on a raw model SDK (constitution Principle I: adopt proven OSS). The model is **Claude Opus-class**
+  (via Strands' Anthropic/Bedrock provider), single-model for the MVP under an explicit
+  token/time/query budget; Haiku-tiered sub-tasks deferred. (Refines PRODUCT_PLAN §6, which named the
+  Anthropic SDK — Strands sits above it as the agent framework; the model stays Claude.)
+- Q: Where do the agent's outputs live? → A: **Event-sourced on the incident timeline** (feature 001),
+  like feature-003's dashboards — findings, hypothesis, and the remediation proposal are timeline
+  events with the agent as actor + provenance; the trust score is a projection over eval results.
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - The agent investigates a triggered incident and reports findings in the conversation (Priority: P1)
@@ -325,8 +356,11 @@ attempted write); confirm the agent's trust score reflects the eval history.
 - **Single Diagnosis Agent** (confirmed scope): the Remediation Agent's execution (Phase 2), the
   Comms/Scribe agents, the multi-agent Orchestrator (§4.3), and BYOA/CLI/MCP (§4.5) are separate
   later features. This feature stops at *propose*.
-- **Model**: the agent is powered by Claude via the Anthropic SDK (Opus-class for diagnosis,
-  per PRODUCT_PLAN §6); exact model/tiering and cost/latency budgets are a **planning** decision.
+- **Agent framework & model**: the agent is built on the **Strands Agents SDK (AWS, open-source)** —
+  adopting its agent loop / tool interface / model-provider abstraction (constitution Principle I)
+  rather than hand-rolling on a raw model SDK. The model is **Claude Opus-class** via Strands'
+  provider (refines PRODUCT_PLAN §6). Exact model/tiering and cost/latency budgets are a **planning**
+  decision.
 - **Data**: only feature-002's connected plugins (CloudWatch/Datadog, raw data); no new sources. The
   agent adapts to the providers' raw shapes (per the raw-data decision).
 - **Dashboard**: built exclusively through feature-003's engine + typed widget library; the agent
