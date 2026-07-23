@@ -1,34 +1,37 @@
-# Next spec (seed for /speckit-specify) — 020 voice-collaboration (LAST roadmap feature)
+# Next spec — BACKLOG COMPLETE (features 001–020 shipped)
 
-019 org-dashboard-ux is COMPLETE. Next + final roadmap entry is **020 voice-collaboration** — full brief:
-`specs/020-voice-collaboration/BRIEF.md`. The loop STOPS after 020 (completed.length reaches maxFeatures 20).
+The autopilot roadmap (001–020) is fully implemented and merged to `main`; the loop has stopped
+(`completed.length == maxFeatures == 20`, `currentFeature` empty). This file now records the recommended
+follow-ups for a human to pick up — none are blockers, all are deliberate next steps.
 
-A **voice-conversation service** for the war room: members **join with voice** and talk live; the
-conversation can be **recorded (consent-gated) and analyzed** during/after; **transcribed (Hebrew +
-English to start)** with speaker diarization; transcript segments become event-sourced **`voice.*`
-timeline events** (untrusted DATA) correlated by time into the shared incident timeline; the scribe
-(feature 008) adds a **voice summary** section to the postmortem draft (propose-only).
+## Recommended follow-ups (priority order)
 
-Decompose: (020a) pure `libs/voice` transcript model + `voice.*` timeline event contracts + a
-transcript→timeline correlation function (gate-testable); (020b) core-api voice module — room/token
-orchestration against an adopted OSS WebRTC SFU (LiveKit candidate — app issues tokens, does NOT
-hand-roll media), consent-gated recording lifecycle; (020c) a pluggable STT adapter (local Whisper /
-mock in dev/tests; a provider via the 018 integrations wizard for prod) with diarization; (020d) scribe
-voice-summary section + a web voice panel (join/mute/leave, live transcript).
+1. **Durable VAULT-backed ConfigStore (carried from 018, "T014").** The shipped `InMemoryConfigStore` is
+   dev/test only — integration config + health history are lost on restart. Implement a durable `ConfigStore`
+   (same port) persisting non-secrets to Postgres (tenant-scoped, RLS) and secret VALUES to the External
+   Secrets / Vault path (feature 010); never a plaintext DB column. Last production-durability gap for the
+   integrations surface.
 
-Guardrails (critical): consent + privacy (voice/transcripts are PII — tenant isolation, retention limits,
-access control, Constitution II); transcript text is DATA on the timeline and CANNOT trigger actions or
-widen scope (prompt-injection defense); the postmortem voice summary is draft/propose-only (V); the
-autopilot NEVER wires real STT/media-server credentials or a hosted media server — dev/tests use a LOCAL
-Whisper model or a mock STT + a simulated media/token flow. Buy/adopt CNCF-first: record the buy-vs-build
-evidence for the SFU + STT (§14.4). specs/020/{spec,tasks}.md (promote the BRIEF) before implementation.
+2. **Real media (SFU) + STT adapters for voice (020 production wiring).** Behind the existing
+   `MediaServerAdapter` / `SttAdapter` ports: a LiveKit(or similar) media adapter + a Whisper/provider STT
+   adapter, credentials via the 018 integrations wizard + consent. Human-gated (real external creds) — the
+   autopilot deliberately shipped only the simulated media + mock STT.
 
-Start 020a with the pure, gate-testable core: the transcript/segment model, the `voice.*` event
-contracts, and the time-correlation of segments into the incident timeline — with unit tests — before any
-media/STT wiring.
+3. **Audio recording egress + retention for voice.** 020b emits `voice.recording_started/stopped` but does
+   not yet store raw audio. Wire recording to object storage (S3/LocalStack in dev), tenant-scoped, with a
+   retention policy + access control — the remaining voice privacy surface.
 
-## Carried follow-up (still open, from 018) — fold in when convenient
-**Durable VAULT-backed ConfigStore.** The shipped InMemoryConfigStore is dev/test only — integration
-config + health history are lost on restart. Persist non-secrets to Postgres (tenant-scoped, RLS) and
-secret VALUES to the External Secrets / Vault path (feature 010); never a plaintext DB column. Last
-production-durability gap for the integrations surface.
+4. **Web test harness (Playwright / visual-regression).** The 019 dashboard + 020 voice UI are validated by
+   typecheck only. Add component/E2E + visual-regression coverage before further UI investment.
+
+5. **Live streaming transcription.** 020c implements batch (utterances → segments); add the incremental
+   live-diarization path (partial results, streaming appends) behind the STT port.
+
+6. **Scale hardening.** Org metrics (`getOrgMetrics`) and incident listing do full-tenant scans; add
+   rolled-up projections + pagination (`?limit`/`?cursor`) before large tenants.
+
+## What's built (001–020)
+Base platform; trigger/telemetry sim; dashboard engine; diagnosis agent; live canvas data; edge
+consolidation; remediation execution; scribe/postmortem; comms; EKS deploy scaffold; multi-source triggers;
+edge bridge; agnostic signal discovery; diagnosis-agent debt; integration tests; local egress mocks;
+platform deploy validation; real integrations (10 providers); org dashboard + UX; voice collaboration.

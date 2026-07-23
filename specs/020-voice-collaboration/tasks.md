@@ -18,8 +18,8 @@
 - [x] T011 he/en language detection per segment (batch path); live-streaming path = follow-up [020c partial]
 
 ## 020d — postmortem voice summary + web panel
-- [ ] T012 scribe: fold buildVoiceSummary output into the postmortem draft (a voice summary section; propose-only)
-- [ ] T013 web voice panel: join/mute/leave + live transcript in the war room (presence ties to 006)
+- [x] T012 scribe: fold voice.segment events into a postmortem voice summary section (propose-only) [020d]
+- [x] T013 web VoicePanel: join (simulated) + consent-gated record + live transcript, mounted in the war room; postmortem modal renders voice summary [020d]
 
 ## Guardrails (enforced across 020)
 - Consent + privacy: recording opt-in + visible; voice/transcripts are PII — tenant isolation, retention, access control.

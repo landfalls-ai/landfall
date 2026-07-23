@@ -1189,3 +1189,37 @@ Format per entry:
     local-Whisper/provider adapter's job (not built; needs the model/creds, human-gated).
 - REMAINING on 020: 020d — scribe voice summary in the postmortem draft + a web voice panel (join/mute/leave +
   live transcript). That is the LAST increment; after it, promote/close 020 → completed=20 → LOOP STOPS.
+
+## 020d — scribe voice summary in postmortem + war-room voice panel — 2026-07-23 (closes 020 + backlog)
+- Scribe: buildPostmortem now folds voice.segment events into a deterministic voice summary section
+  (per-speaker utterances/talk-time, distinct languages first-seen, chronological "[mm:ss] speaker: text"
+  digest); present only when voice segments exist; draft/propose-only. 2 new gate tests (8 total). Web: a
+  VoicePanel (join simulated room, consent-gated record start/stop, live transcript summary) via a 🎙 Voice
+  button in the war room; the postmortem modal renders the voice summary. PR #85; gate GREEN.
+- Decisions/rejected alternatives:
+  - Scribe folds voice.segment ITSELF (self-contained, like it does for edge/remediation) rather than importing
+    @landfall/voice — keeps the pure projection lib dependency-free and avoids cross-lib jest wiring. The
+    aggregation mirrors buildVoiceSummary; both are deterministic so they agree. (Minor duplication accepted for
+    decoupling; if it ever drifts, a shared type is the fix.)
+  - The postmortem endpoint needed NO change — buildPostmortem reads the full timeline (getTimeline), which now
+    includes voice.segment events, so the voice section appears automatically wherever the draft is built.
+  - Voice text rendered verbatim in the UI (untrusted data displayed, never executed); recording is consent-gated
+    in the panel (checkbox → the 400/201 server gate).
+- 020 CLOSE-OUT: all user stories delivered — pure voice model + voice.* timeline (020a); rooms/tokens +
+  consent-gated recording + segment ingestion (020b); STT adapter (mock/he-en) wired to the timeline (020c);
+  scribe voice summary + web voice panel (020d). spec+tasks at as-built state. Added to state.completed →
+  completed.length = 20 = maxFeatures → THE AUTOPILOT LOOP STOPS (CronDelete).
+- PITFALLS/RISKS (020d + 020 overall):
+  - Web UI (VoicePanel + dashboard) has no automated tests (typecheck-only) — standing risk across 019/020;
+    a Playwright/visual-regression harness is the top recommended follow-up.
+  - Real media (SFU) + real STT are NOT wired — simulated media token + mock STT only. Production voice needs a
+    LiveKit(or similar) adapter + a Whisper/provider STT adapter behind the existing ports, with creds via the 018
+    wizard + consent — a human-gated deployment step (the autopilot must not wire those).
+  - AUDIO recording egress to object storage + retention/access-control is still event-level only (020b-follow-up):
+    voice.recording_started/stopped are emitted but raw audio is not yet stored/retained. Transcripts (PII) are
+    tenant-scoped on the timeline; raw-audio lifecycle is the remaining privacy surface to build.
+  - Live streaming transcription (incremental) is a follow-up; only batch utterance→segment is implemented.
+  - CARRIED FOLLOW-UP still open across the whole backlog: T014 durable VAULT-backed ConfigStore (integration
+    config/health lost on restart with the InMemory store).
+- BACKLOG COMPLETE: features 001–020 implemented + merged to main. Recommended follow-ups recorded in
+  specs/NEXT-SPEC.md (durable vault store; real media/STT adapters + audio retention; web test harness; live STT).
