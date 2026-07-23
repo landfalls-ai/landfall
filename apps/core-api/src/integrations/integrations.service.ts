@@ -8,6 +8,9 @@ import {
   IntegrationRegistry,
   MockIntegrationAdapter,
   PagerDutyIntegrationAdapter,
+  OpsgenieIntegrationAdapter,
+  TelegramIntegrationAdapter,
+  TeamsIntegrationAdapter,
   SlackIntegrationAdapter,
   type IntegrationConfigValues,
 } from '@landfall/integrations';
@@ -22,7 +25,10 @@ export class IntegrationsService {
   private readonly registry = new IntegrationRegistry()
     .register(new MockIntegrationAdapter())
     .register(new SlackIntegrationAdapter())
-    .register(new PagerDutyIntegrationAdapter());
+    .register(new PagerDutyIntegrationAdapter())
+    .register(new OpsgenieIntegrationAdapter())
+    .register(new TelegramIntegrationAdapter())
+    .register(new TeamsIntegrationAdapter());
 
   constructor(private readonly prisma: PrismaService) {}
 

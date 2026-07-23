@@ -26,3 +26,22 @@ verify() calls the REAL provider API — but ONLY with the USER's config supplie
 health-check). The autopilot never holds real tokens or calls these APIs; unit tests inject a fake fetch
 returning fixture responses. Next providers (Opsgenie, Teams, Telegram, Datadog, Coralogix, GCP, Azure)
 get the same note-then-implement treatment.
+
+## Opsgenie (paging) — 018d
+- **Auth**: API key (GenieKey), header `Authorization: GenieKey <apiKey>`. EU accounts use
+  `api.eu.opsgenie.com`.
+- **Verify**: `GET https://api.opsgenie.com/v2/account` → 200 with account data on a valid key.
+- Config: `apiKey` (secret), optional `region` (`us`|`eu`).
+
+## Microsoft Teams (chat) — 018d
+- **Auth/transport**: an **Incoming Webhook URL** (per channel; the URL itself is the credential). Full
+  Graph API needs OAuth (a later option).
+- **Verify**: `POST <webhookUrl>` with a minimal card `{ text: "Landfall connected ✓" }` → 200. NOTE:
+  this posts a VISIBLE test message to the channel (webhooks have no read/ping endpoint).
+- Config: `webhookUrl` (secret).
+
+## Telegram (chat) — 018d
+- **Auth**: bot token from BotFather.
+- **Verify**: `GET https://api.telegram.org/bot<token>/getMe` → `{ ok: true, result: { username } }`.
+  No side effect.
+- Config: `botToken` (secret), optional `chatId` (default target chat).

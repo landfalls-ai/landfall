@@ -9,3 +9,6 @@ export * from './registry';
 export * from './mock-adapter';
 export * from './slack-adapter';
 export * from './pagerduty-adapter';
+export * from './opsgenie-adapter';
+export * from './telegram-adapter';
+export * from './teams-adapter';
