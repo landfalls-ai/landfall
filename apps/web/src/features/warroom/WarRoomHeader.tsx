@@ -17,6 +17,7 @@ interface WarRoomHeaderProps {
   investigation: 'idle' | 'running' | 'concluded';
   onStart: () => void;
   onVoice: () => void;
+  onShareAgent: () => void;
 }
 
 export function WarRoomHeader({
@@ -27,6 +28,7 @@ export function WarRoomHeader({
   investigation,
   onStart,
   onVoice,
+  onShareAgent,
 }: WarRoomHeaderProps): React.ReactElement {
   const elapsed = useElapsed(openedAt);
   const title = meta.title ?? `Incident ${incident.slice(0, 8)}`;
@@ -60,6 +62,9 @@ export function WarRoomHeader({
         <LinkButton href={href.postmortem(slug, incident)}>Postmortem</LinkButton>
         <LinkButton href={href.comms(slug, incident)}>Comms</LinkButton>
         <LinkButton href={href.integrations(slug)}>Integrations</LinkButton>
+        <Button variant="outline" onClick={onShareAgent}>
+          ›_ Share with agent
+        </Button>
         <Button variant="outline" onClick={onVoice}>
           🎙 Voice
         </Button>

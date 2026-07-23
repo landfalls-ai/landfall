@@ -5,12 +5,14 @@ import { Module } from '@nestjs/common';
 import { IncidentsModule } from '../incidents/incidents.module';
 import { SessionAuthGuard } from '../onboarding/session-auth.guard';
 import { EdgeController } from './edge.controller';
+import { EdgeJoinController } from './edge-join.controller';
 import { EdgeService } from './edge.service';
+import { EdgeShareService } from './edge-share.service';
 
 @Module({
   imports: [IncidentsModule],
-  controllers: [EdgeController],
-  providers: [EdgeService, SessionAuthGuard],
-  exports: [EdgeService],
+  controllers: [EdgeController, EdgeJoinController],
+  providers: [EdgeService, EdgeShareService, SessionAuthGuard],
+  exports: [EdgeService, EdgeShareService],
 })
 export class EdgeModule {}

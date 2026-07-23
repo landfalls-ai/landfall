@@ -362,7 +362,11 @@ importers:
         specifier: ^4.1.12
         version: 4.4.3
 
-  libs/edge-bridge: {}
+  libs/edge-bridge:
+    dependencies:
+      socket.io-client:
+        specifier: ^4.7.5
+        version: 4.8.3
 
   libs/edge-consolidation: {}
 
