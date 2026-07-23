@@ -45,3 +45,20 @@ get the same note-then-implement treatment.
 - **Verify**: `GET https://api.telegram.org/bot<token>/getMe` → `{ ok: true, result: { username } }`.
   No side effect.
 - Config: `botToken` (secret), optional `chatId` (default target chat).
+
+## Datadog (telemetry) — 018e
+- **Auth**: API key (header `DD-API-KEY`) + optional App key (`DD-APPLICATION-KEY`, needed for reads).
+  **Site-specific host** (US1 `api.datadoghq.com`, EU `api.datadoghq.eu`, US3/US5/AP1, gov).
+- **Verify**: `GET https://<site-host>/api/v1/validate` with `DD-API-KEY` → 200 `{ valid: true }`. Cheap,
+  API-key-only (no app key required to validate).
+- Config: `apiKey` (secret, required), `appKey` (secret, optional — for metric/log reads), `site`
+  (select: datadoghq.com, datadoghq.eu, us3.datadoghq.com, us5.datadoghq.com, ap1.datadoghq.com, ddog-gov.com).
+
+## Coralogix / Google Cloud / Azure — DEFERRED (need dedicated research)
+- **Coralogix**: regional API domains (eu2/us1/…) + a Bearer API key; no single well-documented "ping" —
+  an auth probe against the DataPrime/query API is the likely verify. Needs a real research pass.
+- **Google Cloud (Monitoring/Logging)**: service-account JSON / OAuth2 — not a simple token; needs an
+  OAuth/token-exchange flow + Cloud Monitoring `projects.timeSeries` scope. Dedicated research + likely a
+  provider SDK.
+- **Azure Monitor**: service principal (client id/secret/tenant) → AAD token → Monitor API. OAuth flow;
+  dedicated research. These 3 are their own increments (research note first), not guessed here.

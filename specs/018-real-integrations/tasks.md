@@ -12,5 +12,6 @@
 ## 018c+ — provider adapters in waves (each with a per-provider API research note first)
 - [x] T009a Slack + PagerDuty adapters (real verify: auth.test / abilities; research-noted; unit-tested)
 - [x] T009b/T010 Opsgenie + Teams + Telegram adapters (research-noted, real verify, unit-tested)
-- [ ] T011 Datadog + Coralogix + Google Cloud + Azure telemetry/cloud adapters (each API-research-noted)
+- [x] T011a Datadog telemetry adapter (research-noted, verify /api/v1/validate, unit-tested)
+- [ ] T011b Coralogix + Google Cloud + Azure (DEFERRED — dedicated research; Coralogix regional API, GCP/Azure OAuth)
 - [ ] T012 config persistence (configure→save, secrets to vault) + web Integrations page & wizard

@@ -32,6 +32,27 @@ Format per entry:
   inconsistently correlates the root-cause *change* (the deploy). Prod uses Claude/Bedrock. The eval's
   outcome assertions are the guard; the deterministic cassette-replay CI gate is still WIP.
 
+## 018 real-integrations — increment 5 (018e): Datadog telemetry adapter — 2026-07-23
+### Decisions
+- **Datadog adapter** (telemetry): verify `GET https://api.<site>/api/v1/validate` with `DD-API-KEY` →
+  {valid:true}; site-select (US1/EU/US3/US5/AP1/gov); optional app key for reads. Research-noted first,
+  registered, unit-tested (connected/failed/missing via injected fetch). Chosen because the endpoint is a
+  clean, API-key-only validate and the project already integrates Datadog (feature 002).
+- **DEFERRED Coralogix + GCP + Azure with an honest note** rather than guessing: Coralogix has no single
+  documented cheap ping (regional query-API auth probe needed); GCP (service-account/OAuth + Cloud
+  Monitoring) and Azure (service-principal → AAD token → Monitor) require an OAuth flow — each is its own
+  research-first increment. [rejected: implementing verify() against an unverified endpoint — violates
+  the owner's research-before-code rule.]
+### Pitfalls / risks
+- **Datadog site defaults to datadoghq.com** — an EU/US3/… account with the wrong site select fails the
+  health check (honest failure, user picks the right site). Mitigation: the site field + help text.
+- GCP/Azure will need OAuth/token handling (likely a provider SDK) — larger than the header-token
+  adapters; flagged so the next increment scopes the research properly.
+- Config persistence (secrets→vault) + the web Integrations wizard still pending — 6 real providers exist
+  but aren't yet configurable via UI.
+### Shipped
+- 018e: unit gate GREEN (integrations 17 tests; 6 real providers + framework) + all suites. 018 stays
+  open (Coralogix/GCP/Azure research + adapters, persistence, web wizard). currentFeature stays 018.
 ## 018 real-integrations — increment 4 (018d): Opsgenie + Teams + Telegram — 2026-07-23
 ### Decisions
 - **Completed the paging + chat provider set** (Slack/PagerDuty from 018c + these): Opsgenie (verify
