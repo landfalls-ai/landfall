@@ -10,4 +10,5 @@
 - [x] T007 core-api IntegrationsModule: GET providers (safe descriptors) + POST health-check → connected/failed (booted integration GREEN). Config persistence via vault = next increment.
 - [ ] T008 web Integrations page + schema-driven wizard + status/approve-deny
 ## 018c+ — provider adapters in waves (each with a per-provider API research note first)
-- [ ] T009 PagerDuty + Opsgenie · T010 Slack + Teams + Telegram · T011 Datadog + Coralogix + GCP + Azure
+- [x] T009a Slack + PagerDuty adapters (real verify: auth.test / abilities; research-noted; unit-tested)
+- [ ] T009b Opsgenie · T010 Teams + Telegram · T011 Datadog + Coralogix + GCP + Azure (each API-research-noted)

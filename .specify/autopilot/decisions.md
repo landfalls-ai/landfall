@@ -32,6 +32,29 @@ Format per entry:
   inconsistently correlates the root-cause *change* (the deploy). Prod uses Claude/Bedrock. The eval's
   outcome assertions are the guard; the deterministic cassette-replay CI gate is still WIP.
 
+## 018 real-integrations — increment 3 (018c): first real provider adapters (Slack, PagerDuty) — 2026-07-23
+### Decisions
+- **API research BEFORE code** (owner requirement): documented Slack + PagerDuty real APIs in
+  specs/018-real-integrations/research.md — Slack auth = bot token (xoxb) → verify via
+  `POST slack.com/api/auth.test`; PagerDuty auth = REST token → verify via `GET api.pagerduty.com/abilities`
+  (v2 Accept header). Then implemented `SlackIntegrationAdapter` + `PagerDutyIntegrationAdapter` whose
+  verify() calls those REAL endpoints, registered in the core-api IntegrationsService.
+- **Injected fetch → unit-tested with fixtures** (connected on success, failed on bad token/non-2xx/
+  missing config). The adapters reach the real API ONLY with a user's wizard config at request time; the
+  autopilot holds no tokens and makes no real call. [rejected: mocking at the HTTP layer only — the
+  injected-fetch fixture proves the adapter's response mapping precisely.]
+### Pitfalls / risks
+- **API endpoints from established/stable docs, not a live fetch this iteration** — auth.test + /abilities
+  are long-stable, but the research note says "confirm against live docs before prod." Low risk (these
+  rarely change); a live-doc confirmation (context7/web) is a cheap follow-up.
+- **No end-to-end health check against the REAL provider in CI** (no real tokens) — validated via the
+  injected-fetch unit tests + the module integration test (mock). A human runs a real health check via
+  the wizard once configured (018b endpoint).
+- Config persistence (secrets→vault) + the web wizard + remaining providers (Opsgenie/Teams/Telegram/
+  Datadog/Coralogix/GCP/Azure) still pending.
+### Shipped
+- 018c: unit gate GREEN (integrations 11 tests: framework 6 + Slack/PagerDuty 5) + all suites. 018 stays
+  open (persistence + web wizard + more providers). currentFeature stays 018.
 ## 018 real-integrations — increment 2 (018b): core-api Integrations surface — 2026-07-23
 ### Decisions
 - **core-api IntegrationsModule**: `GET /o/:slug/integrations` (safe descriptors — capabilities + schema,
