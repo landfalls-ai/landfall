@@ -32,6 +32,26 @@ Format per entry:
   inconsistently correlates the root-cause *change* (the deploy). Prod uses Claude/Bedrock. The eval's
   outcome assertions are the guard; the deterministic cassette-replay CI gate is still WIP.
 
+## 018 real-integrations — increment 2 (018b): core-api Integrations surface — 2026-07-23
+### Decisions
+- **core-api IntegrationsModule**: `GET /o/:slug/integrations` (safe descriptors — capabilities + schema,
+  no secrets) + `POST /o/:slug/integrations/:id/health-check` (runs the adapter's verify() with
+  wizard-supplied config → connected/failed = approve/deny). Admin-gated (integrations are org settings).
+  Registers the MockIntegrationAdapter today; real adapters register in later waves. Booted integration
+  test GREEN (list has no secret material; health-check connected on valid, failed on missing required).
+- **Health-check takes config in the REQUEST body** (wizard flow: enter → health-check → approve → save),
+  so no persistence is needed for the approve/deny UX yet. [rejected: requiring stored config first —
+  the natural wizard flow validates BEFORE saving.]
+- Added `@landfall/integrations` to core-api deps (workspace link, offline install).
+### Pitfalls / risks
+- **No config PERSISTENCE yet**: configure→save (secrets to the External Secrets/vault path) is the next
+  increment; today only list + health-check-with-body work. Tracked (T007 note + T008 UI).
+- **Admin-gated, but no per-integration RBAC beyond org admin** — fine for now; finer authz later.
+- Real provider adapters still pending (018c waves; each needs an API research note); only the mock is
+  registered, so the endpoints are exercised but no real provider connects yet.
+### Shipped
+- 018b: unit gate GREEN + integrations booted integration (2/2) GREEN. 018 stays open (config
+  persistence + web Integrations page/wizard + provider adapters). currentFeature stays 018.
 ## 018 real-integrations — increment 1: the framework (018a) — 2026-07-23
 ### Decisions
 - **Pure `libs/integrations` framework**: one `IntegrationAdapter` port {id, name, capabilities,

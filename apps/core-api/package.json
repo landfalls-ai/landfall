@@ -30,7 +30,8 @@
     "stripe": "^17.0.0",
     "@landfall/diagnosis-agent": "workspace:*",
     "@aws-sdk/client-ecs": "^3.700.0",
-    "@aws-sdk/client-cloudfront": "^3.700.0"
+    "@aws-sdk/client-cloudfront": "^3.700.0",
+    "@landfall/integrations": "workspace:*"
   },
   "devDependencies": {
     "@aws-sdk/client-cloudwatch": "^3.700.0",
