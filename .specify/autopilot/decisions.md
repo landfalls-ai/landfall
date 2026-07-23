@@ -827,3 +827,27 @@ Format per entry:
   no secret value (and configure-missing-required → 400). PR #72 merged to main.
 - REMAINING on 018 (currentFeature stays 018): durable vault-backed ConfigStore;
   Coralogix/GCP/Azure adapters (OAuth research first). Then 019 org-dashboard-ux, 020 voice.
+
+## 018g — Coralogix integration adapter — 2026-07-23
+- API investigation first (owner directive): Coralogix Developer Portal docs — management
+  APIs authenticate `Authorization: Bearer <API_KEY>` against region host `https://api.<domain>`;
+  region domain = team login domain (eu1=coralogix.com, eu2, us1=coralogix.us, us2=cx498…,
+  ap2=coralogixsg.com, …). Chosen validation endpoint: read-only `GET /actions/actions/v2`
+  ("returns all actions for the team") — 2xx=valid, 401/403=rejected.
+- Rejected alternatives: (a) DataPrime query `POST /api/v1/dataprime/query` — needs a query
+  body + is heavier than a validity probe; (b) Send-Your-Data ingestion key check — that key
+  class can't call management endpoints, so it wouldn't validate the read path. list-actions
+  is the lightest authenticated GET that proves a management/API key works.
+- Matches the established adapter pattern (datadog-adapter): region as a select field, secret
+  apiKey, injected fetch so verify() hits the REAL API only with the user's runtime key; gate
+  test uses a fixture (no real call). Registered as the 8th provider.
+- Pitfalls/risks: (1) Coralogix has many regional domains and adds more over time — the select
+  list is a snapshot; an unknown region fails closed (verify rejects domains not in the list).
+  Mitigation: keep DOMAINS current; a future free-text "custom domain" field could be added but
+  would trade the fail-closed guard for flexibility. (2) `/actions/actions/v2` requires the key
+  to carry the actions read permission (RBAC); a valid-but-under-scoped key would read as failed
+  — acceptable (health check proves usable access, not mere key existence), but documented so it
+  isn't mistaken for a bad key. (3) No API call is made by the autopilot; real validation only
+  happens when a human enters a key in the wizard and clicks Test.
+- REMAINING on 018: GCP + Azure adapters (OAuth/service-account research first — higher-effort,
+  likely a design fork on credential model → may set blockedOn); durable VAULT-backed ConfigStore.
