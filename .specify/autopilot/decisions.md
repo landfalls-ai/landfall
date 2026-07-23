@@ -32,6 +32,24 @@ Format per entry:
   inconsistently correlates the root-cause *change* (the deploy). Prod uses Claude/Bedrock. The eval's
   outcome assertions are the guard; the deterministic cassette-replay CI gate is still WIP.
 
+## 018 real-integrations — increment 6 (018 UI): web Integrations page + wizard — 2026-07-23
+### Decisions
+- **Web Integrations page** (`apps/web/src/integrations/IntegrationsPage.tsx`, routed via
+  `?integrations=1&slug=`): lists providers from `GET /o/:slug/integrations`, renders a config wizard
+  from each provider's declared `configSchema` (text/secret→password/url/select), and a "Test connection"
+  button that POSTs the entered config to the health-check endpoint → shows connected ✓ / failed ✗ with
+  the detail. Schema-DRIVEN (the same UI renders any future provider automatically). [rejected: bespoke
+  per-provider forms — the schema-driven wizard scales to all adapters for free.]
+- Mirrors the WarRoom mount pattern (query-param route); typecheck-gated (web has no unit suite).
+### Pitfalls / risks
+- **No SAVE yet**: the wizard validates (health-check) but does not persist the config — configure→save
+  (secrets→vault) is the remaining increment; today it's test-before-save only.
+- **Secrets typed into the browser** go straight to the health-check endpoint over HTTPS (not stored);
+  when persistence lands they MUST go to the vault path, never the DB/ConfigMap.
+- The page is a standalone route now; it will be embedded as the Integrations TAB of the 019 org dashboard.
+### Shipped
+- 018 UI: web typecheck GREEN + full unit gate GREEN. 018 stays open (config persistence→vault;
+  Coralogix/GCP/Azure adapters). currentFeature stays 018.
 ## 018 real-integrations — increment 5 (018e): Datadog telemetry adapter — 2026-07-23
 ### Decisions
 - **Datadog adapter** (telemetry): verify `GET https://api.<site>/api/v1/validate` with `DD-API-KEY` →
