@@ -32,6 +32,27 @@ Format per entry:
   inconsistently correlates the root-cause *change* (the deploy). Prod uses Claude/Bedrock. The eval's
   outcome assertions are the guard; the deterministic cassette-replay CI gate is still WIP.
 
+## 015 integration-tests — increment 2: remediation gate on a booted stack — 2026-07-23
+### Decisions
+- **remediation.integration-spec.ts** boots the real stack and drives the approval-gated executor over
+  HTTP: propose → execute-without-approval REJECTED (`not-approved`) → human approve → execute (simulated)
+  → at-most-once (`already-executed`); a stale-version approval is 400; full proposed→approved→executed
+  timeline with the human approver recorded. **RAN GREEN (2/2).** Uses a non-AWS action type so the
+  SimulationWriteAdapter handles execute deterministically — the AwsRemediationAdapter's action→call
+  mapping is already unit-tested (planAwsAction) and live LocalStack ECS is Pro-gated/flaky. [rejected:
+  seeding LocalStack ECS in-test — flaky; the gate value here is the approval gate + executor + event
+  sourcing, fully exercised via the simulation path.]
+### Pitfalls / risks
+- **The real AWS write path (AwsRemediationAdapter → LocalStack ECS/CloudFront) is still not exercised in
+  an integration test** — only the gate + simulation execute are. Impact: a live-LocalStack write
+  regression wouldn't be caught by tests. Mitigation: unit-tested mapping + a manual `pnpm dev:up` run;
+  a seeded-LocalStack integration test is a follow-up (needs the compose seed or in-test resource
+  creation).
+- Integration tests still don't gate merges (unit+typecheck only) — the loop RUNS the targeted spec to
+  validate (done here, 2/2).
+### Shipped
+- 015 inc-2: unit gate GREEN + remediation integration verified GREEN on a booted stack. Remaining 015:
+  comms + scribe integration specs, auto-start-on-incident-opened (folded 014 T018). currentFeature stays 015.
 ## 015 integration-tests — increment 1: edge consolidation on a booted stack — 2026-07-23
 ### Decisions
 - **Advanced 014**: its gate-closable debt (contracts+gate, guards, zero-write, codegen, planner-wire) is
