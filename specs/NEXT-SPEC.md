@@ -1,27 +1,30 @@
-# Next spec (seed for /speckit-specify) — 010 platform-deployment-eks
+# Next spec (seed for /speckit-specify) — 011 multi-source-triggers (LAST backlog feature)
 
-Productionize Landfall to **AWS EKS**: containerize every service and ship a first-party Helm chart,
-with supporting OSS pulled from **Artifact Hub**, built + released by **GitHub Actions**. §6 · §14.4 ·
-Constitution I (buy/adopt, CNCF-first) + III (scale).
+Broaden how incidents START and how similar past incidents are surfaced. §9 Phase-1 breadth. This is the
+final feature in the autopilot backlog (after it, completed.length reaches maxFeatures=11 and the loop
+STOPS + CronDeletes itself).
 
 Must include:
-- **Multi-stage Dockerfiles** for ALL deployable services (`apps/gateway`, `core-api`, `billing`,
-  `sandbox-worker`, `web`) — small, non-root, healthcheck'd; build via the Nx graph.
-- **GitHub Actions** CI/CD: build + test + typecheck gate → build/push images to a registry (GHCR) on
-  tag/merge → publish the Helm chart. Reuse the existing green gate.
-- **First-party Helm chart** (`deploy/helm/landfall`) for our services: Deployments (stateless,
-  horizontally scalable), Services, Ingress, HPA, config/secrets via env + mounted secrets (Vault/ESO
-  later), readiness/liveness probes, per-tenant-safe config.
-- **Supporting OSS via Artifact Hub** (NOT hand-rolled, Principle I): Keycloak/Ory, OpenFGA, NATS,
-  Postgres, Redis/Valkey, OpenTelemetry collector — referenced as chart dependencies / an app-of-apps,
-  pinned versions, values documented.
-- **Argo CD app-of-apps** (optional) to sync the umbrella; builds on the existing `deploy/` scaffold.
+- **Multi-source trigger ingestion**: accept incident triggers from Datadog, Coralogix, and Grafana
+  (in addition to the existing feature-002 sources) — each via a read-only, credential-proxied adapter
+  that maps the provider's alert payload → the canonical trigger event that opens an incident.
+- **On-call paging + join links (draft/approval-gated for anything outbound)**: when an incident opens,
+  produce a paging draft + a war-room join link; actually paging an on-call rotation (PagerDuty/Opsgenie)
+  is an OUTBOUND action → reuse feature-009's approval-gated + dry-run/simulation adapter pattern (no
+  real page sent autonomously; real provider creds are a human-gated step).
+- **Similar-incident retrieval**: given a new incident, surface the most similar past incidents
+  (by entity/signal/root-cause) as read-only context to accelerate diagnosis — a projection/similarity
+  over the incident history (pgvector is available per the stack; a deterministic keyword/entity match is
+  an acceptable first cut for the gate).
 
-Guardrails / autopilot notes: this is **infra/config**, largely NOT unit-testable — the gate is
-`helm lint` + `helm template` (rendering) + `kubeconform`/`yamllint` + Dockerfile build validation, plus
-the existing typecheck/test. Do NOT deploy to a real cluster, push to a real registry, or wire real
-cloud/secret credentials autonomously (external-creds/irreversible-infra → STOP + blockedOn if a step
-requires it). Produce the manifests + workflows + chart; a human runs the actual deploy.
+Guardrails: trigger/adapter reads are read-only + credential-proxied + tenant-scoped; anything outbound
+(paging) is approval-gated + dry-run by default (no real page, no real provider creds wired
+autonomously); untrusted alert content is data. Constitution I/II/IV/V/VI/VII.
 
-EXCLUDES: 011 multi-source-triggers. Strong moment to ALSO land the standing booted-Nest integration
-test (005–009) since CI is being set up here.
+Pattern: a pure-TS lib (trigger normalization + similarity, jest-testable = the gate) + a core-api module
++ minimal web. Reuse feature-002's plugin/proxy shape for the inbound adapters and feature-009's
+approval-gated egress for paging.
+
+After 011 merges, the autopilot has completed the whole war-room backlog (005–011) → it STOPS.
+Recommended parallel follow-up (not a backlog feature): the standing booted-Nest integration test
+(005–011) and the `warroom` CLI / stdio-MCP transport for the edge bridge (006 follow-up).

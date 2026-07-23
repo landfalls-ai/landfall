@@ -1,0 +1,24 @@
+# App-of-apps (feature 010, Principle I): supporting OSS is adopted from Artifact
+# Hub community/official charts — NOT hand-rolled. This root Application syncs
+# every Application manifest under deploy/argocd/apps/, each pinned to a chart
+# version. A human points repoURL at their fork/clone and runs `argocd app sync`.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: landfall-app-of-apps
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/pickjonathan/war-room.git
+    targetRevision: main
+    path: deploy/argocd/apps
+    directory:
+      recurse: true
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: argocd
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true

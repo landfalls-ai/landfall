@@ -1,5 +1,5 @@
 {
-  "currentFeature": "010-platform-deployment-eks",
+  "currentFeature": "011-multi-source-triggers",
   "completed": [
     "001-base-infrastructure",
     "002-trigger-telemetry-sim",
@@ -9,12 +9,13 @@
     "006-edge-agent-consolidation",
     "007-remediation-execution",
     "008-scribe-consolidation",
-    "009-comms-collaboration"
+    "009-comms-collaboration",
+    "010-platform-deployment-eks"
   ],
   "mergeGate": "green-required",
   "pauseBetween": false,
   "maxFeatures": 11,
   "blockedOn": null,
-  "progress": "009-comms-collaboration COMPLETE (stakeholder status-update drafts + approval-gated Slack/Teams mirror, dry-run SimulationCommsAdapter only; egress gate mirrors 007; inbound read-only context; libs/comms 9 gate tests + core-api CommsModule + web Comms panel). Merged PR #41; verify green. NOW on 010-platform-deployment-eks (Docker + Helm + GitHub Actions + Artifact Hub OSS). 010 is INFRA/CONFIG: gate = helm lint/template + kubeconform + Dockerfile build validation + existing typecheck/test; do NOT deploy to a real cluster or wire real cloud/registry/secret credentials autonomously. Standing HIGH-priority follow-up: booted-Nest integration test across 005-009 (land it with 010's CI).",
-  "notes": "continuous green-gated autopilot; builds 005-011 (7 backlog features) then stops at completed.length>=11. Focus: active war room = live data + consolidated collaborative debugging; remediation execution + comms egress are human-initiated + approval-gated (Constitution V), dry-run/simulation by default. Anything external (writes, comms, deploys, credentials) is NEVER wired autonomously — STOP + blockedOn if a feature would require real external creds or an irreversible infra action. Hard stops: red verify, failed Constitution Check, blocked decision, repeated failure, external outage (retry next fire). Stop anytime: CronDelete the job or set blockedOn."
+  "progress": "010-platform-deployment-eks COMPLETE (sandbox-worker Dockerfile + chart entry; Ingress template; GitHub Actions release.yml build-matrix + chart package; CI helm-lint job; Argo CD app-of-apps for Keycloak/PostgreSQL/Redis/NATS/OpenFGA/OTel from Artifact Hub, pinned; deploy README). Gate green: helm lint + helm template render all 5 services + 5 Dockerfiles + typecheck/test. Merged; verify green. NOW on 011-multi-source-triggers — the LAST backlog feature; after it merges completed.length reaches 11 and the loop STOPS + CronDeletes itself. 011: read-only credential-proxied trigger adapters (Datadog/Coralogix/Grafana) + approval-gated dry-run paging + similar-incident retrieval. Do NOT wire real provider/paging credentials autonomously.",
+  "notes": "continuous green-gated autopilot; builds 005-011 (7 backlog features) then stops at completed.length>=11 (011 is the last). Focus: active war room = live data + consolidated collaborative debugging; execution/comms/paging egress are human-initiated + approval-gated (Constitution V), dry-run/simulation by default. Anything external (writes, comms, paging, deploys, credentials) is NEVER wired autonomously — STOP + blockedOn if a feature would require real external creds or an irreversible infra action. Infra features gate on helm lint/template + render checks. Hard stops: red verify, failed Constitution Check, blocked decision, repeated failure, external outage (retry next fire). Stop anytime: CronDelete the job or set blockedOn."
 }

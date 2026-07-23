@@ -1,0 +1,23 @@
+# nats — supporting OSS adopted from Artifact Hub (pinned). Principle I: adopt, don't build.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: landfall-nats
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: https://nats-io.github.io/k8s/helm/charts/
+    chart: nats
+    targetRevision: "1.2.11"
+    helm:
+      releaseName: nats
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: landfall
+  syncPolicy:
+    automated:
+      prune: false
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
