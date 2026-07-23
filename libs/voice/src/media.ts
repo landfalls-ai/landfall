@@ -1,0 +1,76 @@
+// media.ts — the media-server port + a SIMULATED adapter + the recording consent
+// guard (feature 020b). Landfall issues room tokens and orchestrates recording; it
+// does NOT hand-roll media. A real adapter (e.g. LiveKit) is a human-gated follow-up
+// that needs SFU credentials via the feature-018 wizard. The ONLY adapter wired in
+// dev/tests is the simulation one — it mints a clearly-fake, non-cryptographic token
+// and never touches a real SFU, so the autopilot wires no real media credentials.
+import type { VoiceProvenance } from './types';
+
+/** A room-join token handed to a client to connect to the media server. */
+export interface VoiceRoomToken {
+  room: string;
+  identity: string;
+  token: string;
+  /** SFU websocket URL the client connects to (a placeholder in simulation). */
+  url: string;
+  /** ISO expiry of the token. */
+  expiresAt: string;
+  /** True when produced by the simulation adapter (never a real SFU credential). */
+  simulated: boolean;
+}
+
+export interface IssueTokenOptions {
+  room: string;
+  identity: string;
+  /** Token lifetime in ms (default 1h). */
+  ttlMs?: number;
+  /** Injected clock for deterministic tests. */
+  nowMs?: number;
+}
+
+/** The media-server port. verify()-style: implementations orchestrate, never embed media. */
+export interface MediaServerAdapter {
+  readonly id: string;
+  readonly simulated: boolean;
+  issueToken(opts: IssueTokenOptions): VoiceRoomToken;
+}
+
+/**
+ * The ONLY adapter registered in dev/tests. Produces a deterministic, obviously-fake
+ * token (base64 of the claims) — NOT a real SFU credential. A production LiveKit/etc.
+ * adapter implementing this same port is a documented, human-gated follow-up.
+ */
+export class SimulatedMediaServerAdapter implements MediaServerAdapter {
+  readonly id = 'simulated';
+  readonly simulated = true;
+
+  issueToken(opts: IssueTokenOptions): VoiceRoomToken {
+    const now = opts.nowMs ?? Date.now();
+    const ttl = opts.ttlMs ?? 60 * 60 * 1000;
+    const expiresAt = new Date(now + ttl).toISOString();
+    const claims = { room: opts.room, identity: opts.identity, exp: Math.floor((now + ttl) / 1000), sim: true };
+    const token = `sim.${Buffer.from(JSON.stringify(claims)).toString('base64url')}`;
+    return { room: opts.room, identity: opts.identity, token, url: 'wss://simulated.local/rtc', expiresAt, simulated: true };
+  }
+}
+
+/** Result of the recording consent check. */
+export interface ConsentResult {
+  ok: boolean;
+  reason?: string;
+}
+
+/**
+ * Recording is consent-gated (constitution II). Starting a recording REQUIRES an
+ * explicit, affirmative consent flag from the caller; anything falsy is rejected.
+ * Pure — the core-api layer calls this before emitting voice.recording_started.
+ */
+export function checkRecordingConsent(consent: unknown): ConsentResult {
+  if (consent === true) return { ok: true };
+  return { ok: false, reason: 'recording requires explicit participant consent (consent=true)' };
+}
+
+/** Provenance for a simulated/live recording session (engine label is the adapter id). */
+export function recordingProvenance(adapter: MediaServerAdapter, mode: 'live' | 'batch', recordingKey?: string): VoiceProvenance {
+  return { engine: adapter.id, mode, ...(recordingKey ? { recordingKey } : {}) };
+}
