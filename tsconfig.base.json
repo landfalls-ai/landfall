@@ -31,6 +31,7 @@
       "@landfall/scribe": ["libs/scribe/src/index.ts"],
       "@landfall/signals": ["libs/signals/src/index.ts"],
       "@landfall/simulation": ["libs/simulation/src/index.ts"],
+      "@landfall/triggers": ["libs/triggers/src/index.ts"],
       "@landfall/testing": ["libs/testing/src/index.ts"]
     }
   },

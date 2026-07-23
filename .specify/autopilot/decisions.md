@@ -32,6 +32,40 @@ Format per entry:
   inconsistently correlates the root-cause *change* (the deploy). Prod uses Claude/Bedrock. The eval's
   outcome assertions are the guard; the deterministic cassette-replay CI gate is still WIP.
 
+## 011 multi-source-triggers — 2026-07-23 (LAST backlog feature; US1+US2+US3)
+### Decisions
+- **Extended the feature-002 trigger gateway, did not replace it**: added
+  `MultiSourceTriggersService` + two controllers (provider normalize; similar + page-draft) into the
+  existing `TriggersModule`. Why: feature-002 already owns ingest/manual/token; 011 adds provider
+  breadth + similarity + paging. [rejected: a second triggers module (route/DI collisions).]
+- **One canonical trigger via pure per-provider normalizers** (`@landfall/triggers`): Datadog/Coralogix/
+  Grafana → `{source,entity,severity,title,signal}`; unknown source rejected (no fabricated trigger).
+  Deterministic + jest-tested. [rejected: provider-specific incident flows.]
+- **Deterministic similarity first** (`findSimilarIncidents`): same-entity + same-signal + title keyword
+  overlap; empty when no history. pgvector semantic similarity is a documented later upgrade. [rejected:
+  embedding/LLM similarity in the gate — non-deterministic.]
+- **Paging reuses feature-009 egress**: the lib builds a page draft (entity + severity + join link);
+  sending is the approval-gated dry-run comms path — no real page, no PagerDuty/Opsgenie creds wired.
+  [rejected: a new paging gate/adapter — duplicates 009, risks a second bypass.]
+### Pitfalls / risks
+- **Similarity MVP ranks by TITLE overlap only** (Incident read-model has title/severity but not
+  entity/signal columns — those live in events). Impact: same-entity/same-signal bonuses don't fire from
+  the DB list, so ranking is coarse. Mitigation/status: enrich candidates' entity/signal from each
+  incident's `trigger.received`/agent events (or pgvector) — a clear follow-up; the lib already supports
+  entity/signal scoring.
+- **Provider payload mappers are best-effort field guesses** (real Datadog/Coralogix/Grafana schemas
+  vary by integration/version). Impact: some real payloads may map `entity`/`signal` to 'unknown'.
+  Mitigation: mappers read several likely fields with fallbacks; hardening against real fixtures is a
+  follow-up. Untrusted content stays data (no injection).
+- **Real provider/paging adapters are NOT wired** (guardrail): inbound provider auth + outbound paging
+  need human-configured credentials — never done autonomously.
+### Shipped
+- 011: verify GREEN (typecheck 21 projects + triggers 7 gate tests). 011 COMPLETE — the war-room backlog
+  (005–011) is DONE. completed.length reaches 11 = maxFeatures → the build loop STOPS + CronDeletes on
+  its next fire. Recommended follow-ups (not backlog): booted-Nest integration test (005–011); the
+  `warroom` CLI / stdio-MCP edge transport (006); real write/comms/paging adapters (creds-gated);
+  pgvector similarity + LLM narration polish.
+
 ## 010 platform-deployment-eks — 2026-07-23 (infra; US1+US2+US3)
 ### Decisions
 - **Completed the existing `deploy/` scaffold** rather than rebuilding: added the missing

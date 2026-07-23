@@ -1,0 +1,8 @@
+// @landfall/triggers — multi-source trigger normalization + similar-incident
+// retrieval + paging drafts (feature 011). Pure TS: every provider alert maps to
+// one canonical trigger, similarity is a deterministic ranking, and paging is a
+// draft sent only through feature-009's approval-gated dry-run egress.
+export * from './types';
+export * from './normalize';
+export * from './similarity';
+export * from './page';

@@ -1,30 +1,25 @@
-# Next spec (seed for /speckit-specify) — 011 multi-source-triggers (LAST backlog feature)
+# Next spec — BACKLOG COMPLETE (autopilot stops)
 
-Broaden how incidents START and how similar past incidents are surfaced. §9 Phase-1 breadth. This is the
-final feature in the autopilot backlog (after it, completed.length reaches maxFeatures=11 and the loop
-STOPS + CronDeletes itself).
+The war-room autopilot backlog (005–011) is **fully implemented and merged**:
 
-Must include:
-- **Multi-source trigger ingestion**: accept incident triggers from Datadog, Coralogix, and Grafana
-  (in addition to the existing feature-002 sources) — each via a read-only, credential-proxied adapter
-  that maps the provider's alert payload → the canonical trigger event that opens an incident.
-- **On-call paging + join links (draft/approval-gated for anything outbound)**: when an incident opens,
-  produce a paging draft + a war-room join link; actually paging an on-call rotation (PagerDuty/Opsgenie)
-  is an OUTBOUND action → reuse feature-009's approval-gated + dry-run/simulation adapter pattern (no
-  real page sent autonomously; real provider creds are a human-gated step).
-- **Similar-incident retrieval**: given a new incident, surface the most similar past incidents
-  (by entity/signal/root-cause) as read-only context to accelerate diagnosis — a projection/similarity
-  over the incident history (pgvector is available per the stack; a deterministic keyword/entity match is
-  an acceptable first cut for the gate).
+- 005 live-canvas-data · 006 edge-agent-consolidation · 007 remediation-execution ·
+  008 scribe-consolidation · 009 comms-collaboration · 010 platform-deployment-eks ·
+  011 multi-source-triggers.
 
-Guardrails: trigger/adapter reads are read-only + credential-proxied + tenant-scoped; anything outbound
-(paging) is approval-gated + dry-run by default (no real page, no real provider creds wired
-autonomously); untrusted alert content is data. Constitution I/II/IV/V/VI/VII.
+`state.json.completed.length` has reached `maxFeatures` (11), so on its next fire the build loop
+**STOPS and CronDeletes itself** (the daily 08:04 narration loop continues until you stop it).
 
-Pattern: a pure-TS lib (trigger normalization + similarity, jest-testable = the gate) + a core-api module
-+ minimal web. Reuse feature-002's plugin/proxy shape for the inbound adapters and feature-009's
-approval-gated egress for paging.
+There is **no next feature seed**. If you want the loop to continue, add the next feature to
+`.specify/autopilot/roadmap.md`, bump `state.json.maxFeatures`, set `state.currentFeature`, and
+re-arm the build-loop cron.
 
-After 011 merges, the autopilot has completed the whole war-room backlog (005–011) → it STOPS.
-Recommended parallel follow-up (not a backlog feature): the standing booted-Nest integration test
-(005–011) and the `warroom` CLI / stdio-MCP transport for the edge bridge (006 follow-up).
+## Recommended follow-ups (NOT backlog features — need a human decision)
+1. **Booted-Nest integration test (005–011)** — the standing gap: one Testcontainers test seeding a
+   timeline and asserting the consolidated behavior across widgets/edge/remediation/scribe/comms/triggers.
+2. **`warroom` CLI / stdio-MCP edge transport** (006 follow-up) — the local bridge binary that calls the
+   `edge/*` contract.
+3. **Real adapters, credential-gated** — write (007), comms (009), paging (011): implement behind the
+   existing ports with human-configured credentials + a real approval flow. NEVER wired autonomously.
+4. **pgvector semantic similarity** (011) + **LLM narration polish** (008/009) — quality upgrades over
+   the deterministic first cuts.
+5. **sandbox-worker microVM/Kata runtimeClass** (003 T026) — VM-grade isolation for server-side WASM.

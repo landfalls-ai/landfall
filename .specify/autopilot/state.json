@@ -1,5 +1,5 @@
 {
-  "currentFeature": "011-multi-source-triggers",
+  "currentFeature": "",
   "completed": [
     "001-base-infrastructure",
     "002-trigger-telemetry-sim",
@@ -10,12 +10,13 @@
     "007-remediation-execution",
     "008-scribe-consolidation",
     "009-comms-collaboration",
-    "010-platform-deployment-eks"
+    "010-platform-deployment-eks",
+    "011-multi-source-triggers"
   ],
   "mergeGate": "green-required",
   "pauseBetween": false,
   "maxFeatures": 11,
   "blockedOn": null,
-  "progress": "010-platform-deployment-eks COMPLETE (sandbox-worker Dockerfile + chart entry; Ingress template; GitHub Actions release.yml build-matrix + chart package; CI helm-lint job; Argo CD app-of-apps for Keycloak/PostgreSQL/Redis/NATS/OpenFGA/OTel from Artifact Hub, pinned; deploy README). Gate green: helm lint + helm template render all 5 services + 5 Dockerfiles + typecheck/test. Merged; verify green. NOW on 011-multi-source-triggers — the LAST backlog feature; after it merges completed.length reaches 11 and the loop STOPS + CronDeletes itself. 011: read-only credential-proxied trigger adapters (Datadog/Coralogix/Grafana) + approval-gated dry-run paging + similar-incident retrieval. Do NOT wire real provider/paging credentials autonomously.",
-  "notes": "continuous green-gated autopilot; builds 005-011 (7 backlog features) then stops at completed.length>=11 (011 is the last). Focus: active war room = live data + consolidated collaborative debugging; execution/comms/paging egress are human-initiated + approval-gated (Constitution V), dry-run/simulation by default. Anything external (writes, comms, paging, deploys, credentials) is NEVER wired autonomously — STOP + blockedOn if a feature would require real external creds or an irreversible infra action. Infra features gate on helm lint/template + render checks. Hard stops: red verify, failed Constitution Check, blocked decision, repeated failure, external outage (retry next fire). Stop anytime: CronDelete the job or set blockedOn."
+  "progress": "BACKLOG COMPLETE. All 7 autopilot features (005-011) implemented, verified green, and merged. completed.length (11) >= maxFeatures (11) AND currentFeature is empty → the build loop STOPS + CronDeletes itself on its next fire. The daily 08:04 narration loop keeps running until stopped. See specs/NEXT-SPEC.md for recommended (human-decision) follow-ups: booted-Nest integration test (005-011), warroom CLI/stdio-MCP transport, real credential-gated adapters, pgvector similarity, sandbox microVM isolation.",
+  "notes": "Autopilot finished the war-room backlog (005-011). To resume: add a feature to roadmap.md, bump maxFeatures, set currentFeature, re-arm the build-loop cron. Guardrails upheld throughout: active war room = live data + consolidated collaborative debugging; execution/comms/paging egress human-initiated + approval-gated (Constitution V), dry-run/simulation by default; no real external credentials ever wired autonomously; infra gated on helm lint/template. Hard stops honored. Stop the narration loop anytime via CronDelete."
 }
