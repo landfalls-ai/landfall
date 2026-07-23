@@ -1,0 +1,129 @@
+// comms.service.ts — stakeholder comms (feature 009). Drafts status updates from
+// incident state, and gates every outbound message (draft → HUMAN approval →
+// send-at-most-once) through a CommsAdapter — the only registered one is dry-run
+// simulation (no real external send). Inbound replies are read-only context.
+import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { randomUUID } from 'node:crypto';
+import { PrismaService } from '@landfall/persistence';
+import {
+  approvedEvent,
+  buildMilestoneMessage,
+  buildStatusUpdate,
+  canSend,
+  draftedEvent,
+  failedEvent,
+  inboundEvent,
+  reduceAll,
+  reduceMessage,
+  selectAdapter,
+  sentEvent,
+  SimulationCommsAdapter,
+  type CommsAdapter,
+  type CommsEvent,
+  type IncidentStateInput,
+} from '@landfall/comms';
+import { IncidentsService } from '../incidents/incidents.service';
+
+interface DraftBody { channel: string; body?: string; kind?: string; milestone?: string; detail?: string; nextUpdateMins?: number; impact?: string }
+
+@Injectable()
+export class CommsService {
+  // ONLY registered adapter: dry-run/simulation. Real Slack/Teams adapters plug
+  // into the same port behind human-configured credentials (a later step).
+  private readonly adapters: CommsAdapter[] = [new SimulationCommsAdapter()];
+
+  constructor(private readonly incidents: IncidentsService, private readonly prisma: PrismaService) {}
+
+  /** Projected stakeholder status-update draft (sends nothing). */
+  async statusUpdate(slug: string, incidentId: string, opts?: { impact?: string; nextUpdateMins?: number }) {
+    const state = await this.incidents.getState(slug, incidentId);
+    const inner = (state.state ?? {}) as { severity?: string | null; status?: string | null; entity?: string | null };
+    const input: IncidentStateInput = {
+      severity: inner.severity ?? undefined,
+      status: inner.status ?? undefined,
+      entity: inner.entity ?? undefined,
+      impact: opts?.impact,
+      nextUpdateMins: opts?.nextUpdateMins,
+    };
+    return buildStatusUpdate(input);
+  }
+
+  async draft(slug: string, incidentId: string, author: string, b: DraftBody) {
+    const body = b.body ?? (b.milestone ? buildMilestoneMessage(b.milestone, b.detail ?? '') : (await this.statusUpdate(slug, incidentId, { impact: b.impact, nextUpdateMins: b.nextUpdateMins })).text);
+    const messageId = `msg-${randomUUID()}`;
+    const ev = draftedEvent(messageId, b.channel, body, b.kind ?? (b.milestone ? 'milestone' : 'status-update'), new Date().toISOString());
+    await this.append(slug, incidentId, ev.type, ev.payload, author);
+    return { messageId, version: String(ev.payload.version), status: 'drafted' as const, body };
+  }
+
+  async approve(slug: string, incidentId: string, author: string, messageId: string, version: string) {
+    const m = reduceMessage(messageId, await this.events(slug, incidentId));
+    if (!m) throw new NotFoundException(`message ${messageId} not found`);
+    const ev = approvedEvent(messageId, version || m.version, author, new Date().toISOString());
+    await this.append(slug, incidentId, ev.type, ev.payload, author);
+    return { messageId, status: 'approved' as const };
+  }
+
+  /** Gated send: re-derive state, apply canSend, then invoke the (simulation) adapter. */
+  async send(slug: string, incidentId: string, sender: string, messageId: string) {
+    const m = reduceMessage(messageId, await this.events(slug, incidentId));
+    if (!m) throw new NotFoundException(`message ${messageId} not found`);
+    const adapter = selectAdapter(this.adapters, m.channel);
+    const decision = canSend(m, adapter !== undefined);
+    if (!decision.ok) return { messageId, status: 'rejected' as const, reason: decision.reason };
+    const tenantId = await this.resolveTenantId(slug);
+    const now = () => new Date().toISOString();
+    try {
+      const result = await adapter!.send({ channel: m.channel, body: m.body }, { tenantId, incidentId, sentBy: sender });
+      if (result.ok) {
+        const ev = sentEvent(messageId, m.version, m.channel, result, sender, now());
+        await this.append(slug, incidentId, ev.type, ev.payload, sender);
+        return { messageId, status: 'sent' as const, simulated: result.simulated, output: result.output };
+      }
+      const fe = failedEvent(messageId, m.version, result.error ?? 'adapter reported failure', sender, now());
+      await this.append(slug, incidentId, fe.type, fe.payload, sender);
+      return { messageId, status: 'failed' as const, reason: result.error };
+    } catch (e) {
+      const fe = failedEvent(messageId, m.version, (e as Error).message, sender, now());
+      await this.append(slug, incidentId, fe.type, fe.payload, sender);
+      return { messageId, status: 'failed' as const, reason: (e as Error).message };
+    }
+  }
+
+  /** Surface an external reply as READ-ONLY, attributed context (triggers nothing). */
+  async inbound(slug: string, incidentId: string, author: string, text: string, channel: string, actor: string) {
+    const ev = inboundEvent(author, text, channel, new Date().toISOString());
+    await this.append(slug, incidentId, ev.type, ev.payload, actor);
+    return { ok: true };
+  }
+
+  async list(slug: string, incidentId: string) {
+    return { items: reduceAll(await this.events(slug, incidentId)) };
+  }
+
+  private async events(slug: string, incidentId: string): Promise<CommsEvent[]> {
+    const tl = await this.incidents.getTimeline(slug, incidentId);
+    return tl.map((e) => ({ seq: e.seq, type: e.type ?? '', actorType: e.actorType as 'human' | 'system' | undefined, occurredAt: e.occurredAt ?? undefined, payload: (e.payload ?? {}) as Record<string, unknown> }));
+  }
+
+  private async resolveTenantId(slug: string): Promise<string> {
+    const org = await this.prisma.organization.findUnique({ where: { slug }, select: { id: true } });
+    if (!org) throw new NotFoundException(`Organization not found: ${slug}`);
+    return org.id;
+  }
+
+  private async append(slug: string, incidentId: string, type: string, payload: Record<string, unknown>, actor: string): Promise<void> {
+    for (let attempt = 0; attempt < 6; attempt++) {
+      const tl = await this.incidents.getTimeline(slug, incidentId);
+      const expectedSeq = tl.length ? Math.max(...tl.map((e) => e.seq ?? 0)) + 1 : 0;
+      try {
+        await this.incidents.appendEvent(slug, incidentId, { type, expectedSeq, payload }, actor);
+        return;
+      } catch (e) {
+        if (e instanceof ConflictException) continue;
+        throw e;
+      }
+    }
+    throw new ConflictException('could not append comms event after retries');
+  }
+}

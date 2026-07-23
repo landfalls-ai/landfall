@@ -32,6 +32,35 @@ Format per entry:
   inconsistently correlates the root-cause *change* (the deploy). Prod uses Claude/Bedrock. The eval's
   outcome assertions are the guard; the deterministic cassette-replay CI gate is still WIP.
 
+## 009 comms-collaboration — 2026-07-23 (US1+US2+US3)
+### Decisions
+- **Reuse feature-007's gate shape for egress**: an outbound message is draft → HUMAN approval
+  (version-bound) → send-at-most-once, via a `CommsAdapter` port. Why: "anything that leaves the system"
+  gets ONE proven, tested gate. [rejected: a bespoke comms gate divergent from 007.]
+- **Dry-run `SimulationCommsAdapter` is the ONLY registered adapter** — no real Slack/Teams send; real
+  adapters plug into the same port behind human-configured credentials (a later, creds-gated step). Why:
+  Constitution V + the autopilot guardrail (no autonomous external egress). [rejected: wiring a real
+  Slack webhook now — external-creds/irreversible.]
+- **Drafts are deterministic projections** (`buildStatusUpdate` from incident state; `buildMilestoneMessage`)
+  — structured, not LLM prose (polish pass is a later enhancement). [rejected: model prose in the gate.]
+- **Inbound is read-only context** (`comms.inbound`) — surfaced + attributed, triggers nothing. Why:
+  closes the loop without creating an action path from untrusted external input.
+- `libs/comms` (pure formatters + send-gate + simulation adapter, 9 gate tests) + core-api CommsModule
+  (`comms/*`) + a web Comms panel (Approve & send, simulated).
+### Pitfalls / risks
+- **Egress is the second real-world side-effect surface** (after 007's writes). Safe today because the
+  only adapter is simulation. Impact: when a real Slack/Teams adapter is added, an injection or bug that
+  reached the send path could post externally. Mitigation/status: the gate + human-only approval +
+  version binding + at-most-once are tested; real adapters MUST stay behind the port, credential-proxied,
+  approval-gated, default dry-run, enabled only with explicit human creds — NEVER by the autopilot.
+- **Structured, not prose** (same as 008): terse; an LLM polish pass is the follow-up.
+- **Standing integration-test gap now spans 005–009** — still the top follow-up (booted-Nest test).
+- **Transient GitHub outage during this iteration** (see Shipped): the code is committed + verify GREEN
+  locally; the merge is retried when the remote is reachable — NOT a code/design block.
+### Shipped
+- 009: verify GREEN locally (typecheck 20 projects + comms 9 gate tests). Merge status recorded in
+  state.progress (pending remote availability if GitHub was down at ship time).
+
 ## 008 scribe-consolidation — 2026-07-23 (US1+US2+US3)
 ### Decisions
 - **Postmortem draft = pure projection** (`libs/scribe buildPostmortem`) over the timeline: summary +
