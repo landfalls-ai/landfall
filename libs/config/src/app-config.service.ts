@@ -78,6 +78,11 @@ export class AppConfigService {
     return this.get('WEB_BASE_URL');
   }
 
+  /** Whether a newly triggered incident auto-starts the Diagnosis Agent (feature 014/015). */
+  get diagnosisAutostart(): boolean {
+    return this.get('DIAGNOSIS_AUTOSTART') === 'true';
+  }
+
   /**
    * Secret used to sign/verify the short-lived native onboarding session JWT
    * (app-level magic-link path). Distinct from Keycloak enterprise SSO.

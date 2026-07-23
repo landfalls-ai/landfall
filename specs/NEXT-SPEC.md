@@ -1,23 +1,18 @@
-# Next spec (seed for /speckit-specify) — 014 diagnosis-agent-debt
+# Next spec (seed for /speckit-specify) — 016 local-egress-mocks
 
-Finish feature 004's remaining tasks (the diagnosis agent shipped as a live demo without its full test
-suite + some wiring). Close them one increment at a time.
+Give the SIMULATED egress paths (comms 009, paging 011) a real local mock server so their
+approval-gated send runs end-to-end with demo creds — the non-AWS counterpart to what LocalStack did for
+AWS remediation. Mocks are TEST/DEV doubles only; real integrations are 018.
 
-Priority order:
-1. **Auto-start on incident-opened (T018)** — today the agent only runs on a manual "Start investigation"
-   click; subscribe the diagnosis run to the incident-opened/trigger event so it kicks off automatically
-   (still propose-only; scope from the connected plugins).
-2. **Agent contracts schemas in `@landfall/contracts` (T006/T036)** — Zod schemas for the agent tools,
-   the `agent.*` timeline events, and the widget request; validate at the boundary.
-3. **Remaining agent tests** — codegen-adapter (T019), hypothesis requires confidence+evidence (T023),
-   **zero external write** assertion across the suite (T026), injection eval variant + regression
-   (T030/T031). (Guards T010–T012 already done via node --test.)
-4. **Web** — trust-score badge + agent chat/hypothesis rendering (T028/T033).
-5. **Cassette recording (T034)** + **agent-run observability** (duration/tool-calls/tokens/injection-
-   denials/gave-ups) (T035).
+Must include:
+- Local mock servers for **Slack** + **Microsoft Teams** (incoming-webhook shaped) and **PagerDuty/
+  Opsgenie** (events API shaped), following the repo's `mock-datadog` / `stripe-mock` compose pattern
+  (add to `deploy/docker/docker-compose.yml`), each recording received messages for assertions.
+- A **CommsAdapter that posts to the local mock** (real HTTP to the mock endpoint) selectable via config
+  when a mock URL is set, ahead of the SimulationCommsAdapter — still approval-gated; demo creds only.
+- A booted-stack integration test: draft → approve → send → assert the mock RECEIVED the message.
+- Guardrails: still human-approval-gated; the mock URL is dev/test config; NEVER real Slack/Teams/
+  PagerDuty credentials (those are feature 018 with the wizard + health check).
 
-Also fold in the 013 follow-up: wire the raw-shape planner into `PanelHost.render` output so non-numeric
-raw (logs/events) renders as its proper widget on the live path.
-
-Guardrails unchanged: propose-only, capability-scoped tools, RAW (never normalize), sandbox intact.
-ESM agent lib → node --test where jest can't load it.
+Pattern: reuse feature-009's CommsAdapter port; add a MockHttpCommsAdapter + compose mock services +
+an integration test that asserts receipt. specs/016/{spec,tasks}.md first.

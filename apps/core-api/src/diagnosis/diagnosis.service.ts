@@ -22,41 +22,39 @@ export class DiagnosisService {
 
   /** Start an agent run for an incident (fire-and-forget; events land on the timeline). */
   async startRun(slug: string, incidentId: string, _actor: string): Promise<{ status: string; incidentId: string }> {
-    const tenantId = await this.resolveTenantId(slug);
-    const engine = await loadDiagnosisEngine();
-    const { buildModel, runInvestigation, SCENARIO } = engine;
-
-    const ctx = { tenantId, incidentId, entityHint: SCENARIO.ctx.entityHint, scope: SCENARIO.ctx.scope };
-
     // serialized, ordered timeline-append queue (tool callbacks enqueue; never block the model)
     let queue: Promise<void> = Promise.resolve();
     const enqueue = (type: string, payload: Record<string, unknown>) => {
       queue = queue.then(() => this.append(slug, incidentId, type, payload).catch((e) => this.logger.warn(`append ${type}: ${(e as Error).message}`)));
     };
-    // enqueue an arbitrary ordered task (used by the widget port, which builds +
-    // executes the widget through the feature-003 engine before appending events)
     const enqueueTask = (fn: () => Promise<void>) => {
       queue = queue.then(() => fn().catch((e) => this.logger.warn(`widget task: ${(e as Error).message}`)));
     };
 
-    const ports = {
-      data: { query: async (_c: unknown, i: { resource: string }) => (SCENARIO.data as Record<string, unknown>)[i.resource] ?? { error: 'no such resource' } },
-      narrate: (e: { kind: string; source?: string; operation?: string; resource?: string }) => {
-        if (e.kind === 'query') enqueue('agent.query', { source: e.source, operation: e.operation, resource: e.resource });
-        if (e.kind === 'denied') enqueue('agent.query', { denied: true, resource: e.resource });
-      },
-      finding: (f: Record<string, unknown>) => enqueue('agent.finding', f),
-      // feature 005: realize the widget through the engine (codegen → validate →
-      // sign → sandbox-execute against the credential-proxied data) and event-source
-      // the full lifecycle with real executed data — never a hand-authored series.
-      widget: (w: AgentWidgetSpec) => enqueueTask(() => this.buildAndRenderWidget(slug, incidentId, tenantId, ctx.scope, w)),
-      hypothesis: (h: Record<string, unknown>) => enqueue('agent.hypothesis.raised', h),
-      proposal: (p: Record<string, unknown>) => enqueue('agent.remediation.proposed', p),
-    };
+    // Emit `agent.run.started` BEFORE loading the (ESM) engine, so the run is
+    // observable on the timeline even if the engine/model can't load in this
+    // environment (it then falls through to `agent.run.gaveup`).
+    enqueue('agent.run.started', { model: 'qwen (ollama)' });
 
-    enqueue('agent.run.started', { entity: ctx.entityHint, model: 'qwen (ollama)' });
     void (async () => {
       try {
+        const tenantId = await this.resolveTenantId(slug);
+        const engine = await loadDiagnosisEngine();
+        const { buildModel, runInvestigation, SCENARIO } = engine;
+        const ctx = { tenantId, incidentId, entityHint: SCENARIO.ctx.entityHint, scope: SCENARIO.ctx.scope };
+        const ports = {
+          data: { query: async (_c: unknown, i: { resource: string }) => (SCENARIO.data as Record<string, unknown>)[i.resource] ?? { error: 'no such resource' } },
+          narrate: (e: { kind: string; source?: string; operation?: string; resource?: string }) => {
+            if (e.kind === 'query') enqueue('agent.query', { source: e.source, operation: e.operation, resource: e.resource });
+            if (e.kind === 'denied') enqueue('agent.query', { denied: true, resource: e.resource });
+          },
+          finding: (f: Record<string, unknown>) => enqueue('agent.finding', f),
+          // feature 005: realize the widget through the engine (codegen → validate →
+          // sign → sandbox-execute against the credential-proxied data), event-sourced.
+          widget: (w: AgentWidgetSpec) => enqueueTask(() => this.buildAndRenderWidget(slug, incidentId, tenantId, ctx.scope, w)),
+          hypothesis: (h: Record<string, unknown>) => enqueue('agent.hypothesis.raised', h),
+          proposal: (p: Record<string, unknown>) => enqueue('agent.remediation.proposed', p),
+        };
         await runInvestigation(ctx, ports, { model: buildModel() });
         enqueue('agent.run.concluded', { ok: true });
       } catch (e) {
