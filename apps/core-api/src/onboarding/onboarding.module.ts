@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { OrganizationsModule } from '../organizations/organizations.module';
+import { IncidentsModule } from '../incidents/incidents.module';
 import { MagicLinkService } from './magic-link.service';
 import { OnboardingController } from './onboarding.controller';
 import { SessionAuthGuard } from './session-auth.guard';
@@ -10,7 +11,7 @@ import { SessionAuthGuard } from './session-auth.guard';
  * PersistenceModule + AppConfigModule are global.
  */
 @Module({
-  imports: [OrganizationsModule],
+  imports: [OrganizationsModule, IncidentsModule],
   controllers: [OnboardingController],
   providers: [MagicLinkService, SessionAuthGuard],
 })
