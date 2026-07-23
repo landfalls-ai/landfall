@@ -32,6 +32,27 @@ Format per entry:
   inconsistently correlates the root-cause *change* (the deploy). Prod uses Claude/Bedrock. The eval's
   outcome assertions are the guard; the deterministic cassette-replay CI gate is still WIP.
 
+## 014 diagnosis-agent-debt — increment 3: zero-write + codegen tests — 2026-07-23
+### Decisions
+- **Closed T026 (zero-write) + T019 (codegen-adapter)** with node --test. Exported an authoritative
+  `TOOL_NAMES` inventory from tools.mjs and asserted the set is exactly the 7 READ/PROPOSE-only tools with
+  NO name implying a write/execute/deploy/rollback/scale/etc. — a structural proof of Constitution V at
+  the tool layer (agents propose, never execute). buildWidgetSpec asserted to produce a valid engine-
+  shaped request (operation aligned to the ABI: getMetricData for metrics, filterLogEvents for logs;
+  transform defaults to passthrough). [rejected: introspecting the Strands tool-object shape — brittle;
+  the exported inventory is the stable contract.]
+### Pitfalls / risks
+- **The inventory is asserted, not the live Strands registration** — if a future tool were added to
+  buildTools() but not TOOL_NAMES (or vice-versa), the two could drift. Mitigation: keep them in one
+  place; a follow-up could derive TOOL_NAMES from buildTools() output once the Strands tool object's
+  name field is confirmed stable.
+- **Auto-start on incident-opened (T018) still open** — it needs a booted-Nest event subscription
+  (hard to unit-test); deferred to the 015 integration-tests feature where a live stack exists. Also
+  remaining: injection eval variant (T030/T031), web trust-score+chat (T028/T033), cassette (T034),
+  observability (T035).
+### Shipped
+- 014 inc-3: verify GREEN (diagnosis-agent node --test 8, incl. zero-write + codegen; + all suites).
+  currentFeature stays 014.
 ## 014 diagnosis-agent-debt — increment 2: wire the raw-shape planner into render — 2026-07-23
 ### Decisions
 - **Wired the 013 raw-shape planner into `PanelHost.render`** (the tracked 013 follow-up): the host now
