@@ -3,7 +3,13 @@
 // agentInstanceId) are stamped on every payload for attribution. Callers pass
 // humanActorId from the VERIFIED SESSION — never from client input (INV-1).
 
-import { EDGE_EVENT_TYPES, type ActorRef, type ContributionKind } from './types';
+import {
+  EDGE_EVENT_TYPES,
+  EDGE_WIDGET_TYPES,
+  type ActorRef,
+  type ContributionKind,
+  type EdgeWidgetType,
+} from './types';
 
 export interface BuiltEdgeEvent {
   type: string;
@@ -48,5 +54,29 @@ export function contributionEvent(
     case 'action':
       // propose-only: keep description + dry-run preview; DROP any execution field.
       return { type: EDGE_EVENT_TYPES.actionProposed, payload: { ...payload, description: String(body.description ?? ''), dryRunPreview: String(body.dryRunPreview ?? ''), needsApproval: true } };
+    case 'widget':
+      // A sub-investigation dashboard widget (feature 022). DATA-ONLY and closed:
+      // an allowlisted widgetType, a display title, and a plain JSON `data` object
+      // rendered as escaped text client-side. Any code/descriptor/extra field in
+      // the raw body is dropped here — edge widgets can never execute anything.
+      return {
+        type: EDGE_EVENT_TYPES.widget,
+        payload: {
+          ...payload,
+          widgetType: sanitizeWidgetType(body.widgetType),
+          title: String(body.title ?? 'Untitled widget'),
+          data: isPlainObject(body.data) ? body.data : {},
+        },
+      };
   }
+}
+
+function sanitizeWidgetType(raw: unknown): EdgeWidgetType {
+  return (EDGE_WIDGET_TYPES as readonly string[]).includes(String(raw))
+    ? (String(raw) as EdgeWidgetType)
+    : 'stat';
+}
+
+function isPlainObject(v: unknown): v is Record<string, unknown> {
+  return typeof v === 'object' && v !== null && !Array.isArray(v);
 }

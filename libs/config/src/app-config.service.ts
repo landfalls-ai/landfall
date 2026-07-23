@@ -83,6 +83,11 @@ export class AppConfigService {
     return this.get('DIAGNOSIS_AUTOSTART') === 'true';
   }
 
+  /** Diagnosis agent data source (022): 'scenario' fixture or 'live' signals plugins. */
+  get diagnosisDataSource(): 'scenario' | 'live' {
+    return this.get('DIAGNOSIS_DATA_SOURCE');
+  }
+
   /** Local comms-egress webhook URL (feature 016). Empty = use the dry-run simulation adapter. */
   get commsWebhookUrl(): string {
     return this.get('COMMS_WEBHOOK_URL');

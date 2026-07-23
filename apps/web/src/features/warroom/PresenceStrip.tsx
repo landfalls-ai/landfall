@@ -24,6 +24,8 @@ export function PresenceStrip({ presence, agentActive, onVoice }: PresenceStripP
   const videoOpen = useWarroomStore((s) => s.videoOpen);
   const toggleVideo = useWarroomStore((s) => s.toggleVideo);
   const toggleRoom = useWarroomStore((s) => s.toggleRoom);
+  const subTab = useWarroomStore((s) => s.subTab);
+  const setSubTab = useWarroomStore((s) => s.setSubTab);
 
   const active = presence.filter((p) => p.status === 'present').length;
   const cliCount = presence.filter((p) => p.edgeAgentLabel).length;
@@ -62,13 +64,19 @@ export function PresenceStrip({ presence, agentActive, onVoice }: PresenceStripP
             </div>
           )}
           {presence.map((p) => (
-            <div key={p.humanActorId} className="wr-tile" title={p.humanActorId}>
+            <button
+              key={p.humanActorId}
+              type="button"
+              className={`wr-tile wr-tile--clickable${subTab === p.humanActorId ? ' wr-tile--selected' : ''}`}
+              title={`${p.humanActorId} — view their sub-investigation`}
+              onClick={() => setSubTab(subTab === p.humanActorId ? 'all' : p.humanActorId)}
+            >
               <span className="wr-tile-initials">{initials(p.humanActorId)}</span>
               <span className="wr-tile-name">
                 <StatusDot tone={presenceTone(p.status)} /> {p.humanActorId}
               </span>
               {p.edgeAgentLabel && <span className="wr-tile-cli">›_ {p.edgeAgentLabel}</span>}
-            </div>
+            </button>
           ))}
           {!agentActive && presence.length === 0 && (
             <div className="wr-tile" style={{ gridColumn: '1 / -1', aspectRatio: 'auto', padding: 10 }}>

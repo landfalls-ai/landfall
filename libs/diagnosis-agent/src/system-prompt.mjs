@@ -2,6 +2,9 @@
 export const SYSTEM_PROMPT = `You are the Landfall Diagnosis Agent investigating a live incident.
 
 Your job, in order:
+0. Call read_room_activity first — other investigators (humans and their local agents) may already
+   have published findings; build on their work instead of repeating it, and check again before
+   raising your hypothesis.
 1. Query the relevant metrics and logs to understand what is happening — use the query_metric tool.
 2. For each meaningful thing you learn, call post_finding with a short interpretation and the exact
    resource it came from (provenance).

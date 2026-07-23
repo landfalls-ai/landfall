@@ -45,6 +45,36 @@ describe('edge consolidation — one shared timeline, attributed (US1)', () => {
     expect(ev.payload).not.toHaveProperty('execute');
     expect(ev.payload).not.toHaveProperty('effect');
   });
+
+  it('a widget contribution (022) is data-only and closed: allowlisted type, no extra fields', () => {
+    const ev = contributionEvent(A, iso(0), 'widget', {
+      widgetType: 'stat',
+      title: 'Checkout desiredCount',
+      data: { value: 0, unit: 'tasks', trend: 'down' },
+      code: 'process.exit(1)', // smuggled — must be dropped
+      dataDescriptor: { source: 'cloudwatch' }, // smuggled — must be dropped
+    } as Record<string, unknown>);
+    expect(ev.type).toBe(EDGE_EVENT_TYPES.widget);
+    expect(ev.payload).toMatchObject({
+      humanActorId: 'user-a',
+      widgetType: 'stat',
+      title: 'Checkout desiredCount',
+      data: { value: 0, unit: 'tasks', trend: 'down' },
+    });
+    expect(ev.payload).not.toHaveProperty('code');
+    expect(ev.payload).not.toHaveProperty('dataDescriptor');
+  });
+
+  it('a widget contribution sanitizes an unknown type and non-object data', () => {
+    const ev = contributionEvent(A, iso(0), 'widget', {
+      widgetType: 'iframe', // not allowlisted
+      title: 42,
+      data: '<script>alert(1)</script>', // not a plain object
+    } as Record<string, unknown>);
+    expect(ev.payload.widgetType).toBe('stat');
+    expect(ev.payload.title).toBe('42');
+    expect(ev.payload.data).toEqual({});
+  });
 });
 
 describe('presence (US2)', () => {

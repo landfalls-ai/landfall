@@ -20,7 +20,7 @@ import {
 } from '@landfall/edge-consolidation';
 import { IncidentsService } from '../incidents/incidents.service';
 
-const CONTRIBUTION_KINDS: ReadonlySet<string> = new Set(['finding', 'query', 'hypothesis', 'action']);
+const CONTRIBUTION_KINDS: ReadonlySet<string> = new Set(['finding', 'query', 'hypothesis', 'action', 'widget']);
 
 @Injectable()
 export class EdgeService {

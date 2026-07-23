@@ -28,17 +28,45 @@ export function buildPostmortem(incidentId: string, events: ScribeEvent[]): Post
   const remediations = new Map<string, RemediationLedgerEntry>();
   const voiceSegments: Array<{ speaker: string; startMs: number; endMs: number; text: string; lang: string }> = [];
 
+  // The central diagnosis agent is a participant too (022): its findings and
+  // hypotheses get a section exactly like every edge participant's, so the
+  // postmortem's participant summary covers ALL investigators — human or agent.
+  const AGENT_KEY = 'diagnosis-agent::';
+  const agentSection = (): ParticipantSection => {
+    const cur = participants.get(AGENT_KEY) ?? {
+      humanActorId: 'diagnosis-agent',
+      edgeAgentLabel: 'Diagnosis Agent',
+      contributions: 0,
+      items: [],
+    };
+    participants.set(AGENT_KEY, cur);
+    return cur;
+  };
+
   for (const e of events) {
     const p = e.payload ?? {};
     const at = e.occurredAt;
     switch (e.type) {
-      case 'agent.finding':
+      case 'agent.finding': {
+        const sec = agentSection();
+        sec.contributions += 1;
+        sec.items.push(`finding: ${s(p.text)}`);
         timeline.push({ seq: e.seq, at, kind: 'finding', text: s(p.text), actor: 'diagnosis-agent' });
         break;
+      }
       case 'agent.hypothesis.raised': {
         const h: Hypothesis = { statement: s(p.statement), confidence: typeof p.confidence === 'number' ? p.confidence : undefined };
         hypotheses.push(h);
+        const sec = agentSection();
+        sec.contributions += 1;
+        sec.items.push(`hypothesis: ${h.statement}`);
         timeline.push({ seq: e.seq, at, kind: 'hypothesis', text: h.statement, actor: 'diagnosis-agent' });
+        break;
+      }
+      case 'agent.remediation.proposed': {
+        const sec = agentSection();
+        sec.contributions += 1;
+        sec.items.push(`proposed: ${s(p.description)}`);
         break;
       }
       case 'agent.widget.requested': {
@@ -64,6 +92,7 @@ export function buildPostmortem(incidentId: string, events: ScribeEvent[]): Post
       case 'edge.finding':
       case 'edge.query':
       case 'edge.hypothesis':
+      case 'edge.widget':
       case 'edge.action.proposed': {
         const human = s(p.humanActorId); if (!human) break;
         const key = `${human}::${s(p.agentInstanceId)}`;
@@ -72,6 +101,7 @@ export function buildPostmortem(incidentId: string, events: ScribeEvent[]): Post
         const label = e.type === 'edge.finding' ? `finding: ${s(p.text)}`
           : e.type === 'edge.query' ? `queried ${s(p.source)}/${s(p.operation)} ${s(p.resource)}`
           : e.type === 'edge.hypothesis' ? `hypothesis: ${s(p.statement)}`
+          : e.type === 'edge.widget' ? `widget: ${s(p.title)}`
           : `proposed: ${s(p.description)}`;
         sec.items.push(label);
         participants.set(key, sec);

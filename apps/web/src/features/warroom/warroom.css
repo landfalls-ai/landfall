@@ -516,6 +516,32 @@
   font-size: 11px;
   color: var(--t3);
 }
+/* sub-investigation view (022) */
+.wr-canvas-back {
+  margin-left: auto;
+  background: none;
+  border: 1px solid var(--hair);
+  border-radius: 999px;
+  padding: 3px 10px;
+  font-size: 11px;
+  color: var(--ac);
+  cursor: pointer;
+}
+.wr-canvas-back:hover {
+  border-color: var(--acbd);
+}
+.wr-tile--clickable {
+  cursor: pointer;
+  font: inherit;
+  text-align: center;
+}
+.wr-tile--clickable:hover {
+  border-color: var(--acbd);
+}
+.wr-tile--selected {
+  border-color: var(--ac2);
+  box-shadow: 0 0 0 1px var(--ac2) inset;
+}
 .wr-wall {
   flex: 1 1 auto;
   overflow-y: auto;
