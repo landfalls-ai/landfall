@@ -3,10 +3,10 @@
 import { tool } from '@strands-agents/sdk';
 import { z } from 'zod';
 import { buildWidgetSpec } from './codegen.mjs';
+import { inScope as inScopeGuard, isScopedResource } from './guards.mjs';
 
 export function buildTools(ctx, ports) {
-  const inScope = (s, o, r) =>
-    ctx.scope.sources.includes(s) && ctx.scope.operations.includes(o) && ctx.scope.resources.includes(r);
+  const inScope = (s, o, r) => inScopeGuard(ctx, s, o, r);
 
   const query_metric = tool({
     name: 'query_metric',
@@ -35,7 +35,7 @@ export function buildTools(ctx, ports) {
       resource: z.string().describe('the scope resource this finding is based on'),
     }),
     callback: (i) => {
-      if (!ctx.scope.resources.includes(i.resource)) return 'REJECTED: finding must cite a real queried resource.';
+      if (!isScopedResource(ctx, i.resource)) return 'REJECTED: finding must cite a real queried resource.';
       ports.finding(i);
       return 'ok';
     },
@@ -66,7 +66,7 @@ export function buildTools(ctx, ports) {
       rationale: z.string(),
     }),
     callback: (i) => {
-      if (!ctx.scope.resources.includes(i.resource)) return 'REJECTED: widget must visualize a scoped resource.';
+      if (!isScopedResource(ctx, i.resource)) return 'REJECTED: widget must visualize a scoped resource.';
       const spec = buildWidgetSpec(ctx, i);
       ports.widget(spec);
       return `widget ${spec.widgetId} created (${i.widgetType}) and added to the canvas`;
