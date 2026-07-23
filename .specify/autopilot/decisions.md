@@ -32,6 +32,28 @@ Format per entry:
   inconsistently correlates the root-cause *change* (the deploy). Prod uses Claude/Bedrock. The eval's
   outcome assertions are the guard; the deterministic cassette-replay CI gate is still WIP.
 
+## 015 integration-tests — increment 4: diagnosis auto-start on incident-open (COMPLETE) — 2026-07-23
+### Decisions
+- **Auto-start the propose-only Diagnosis Agent on incident-open** (folds 014 T018), config-gated by
+  `DIAGNOSIS_AUTOSTART` (default OFF → opt-in; existing tests/prod undisturbed). TriggersService, after
+  seeding the incident, fire-and-forgets `DiagnosisService.startRun` (never blocks/fails the trigger).
+  TriggersModule imports DiagnosisModule. [rejected: an event-bus subscriber — no @nestjs/event-emitter
+  in the stack; a direct gated call is simplest + lowest-risk.]
+- **Reordered `startRun` to emit `agent.run.started` BEFORE loading the ESM engine** so auto-start is
+  OBSERVABLE even where the engine/model can't load (it then falls through to `agent.run.gaveup`). This
+  made the auto-start integration test possible. [rejected: leaving started after the load — unobservable
+  when the load throws.]
+- Integration test RAN GREEN: DIAGNOSIS_AUTOSTART=true → trigger → `agent.run.started` on the timeline
+  (engine gives up in jest as expected). Env set before boot + deleted in afterAll (no leak).
+### Pitfalls / risks
+- **The full agent RUN can't execute in jest** (ESM Strands + no Ollama) — the integration test proves
+  the auto-start WIRING (started event), not a complete investigation. A complete run is validated by
+  the local `nx serve` + Ollama path / the cassette eval; not in CI. Documented.
+- **Auto-start fires a model run per incident when enabled** — cost/load in prod. Mitigation: it is
+  OFF by default (opt-in per deployment); propose-only, so no unattended action.
+### Shipped
+- 015 inc-4: unit gate GREEN + auto-start integration verified GREEN on a booted stack. **015 COMPLETE**
+  (edge, remediation, comms, scribe integration + auto-start). Advancing to 016 local-egress-mocks.
 ## 015 integration-tests — increment 3: comms + scribe on a booted stack — 2026-07-23
 ### Decisions
 - **comms.integration-spec.ts**: status-update draft → send-without-approval REJECTED (not-approved) →

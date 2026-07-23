@@ -62,6 +62,11 @@ export const configSchema = z.object({
   DATADOG_API_BASE: z.string().default('http://localhost:8083'),
   DATADOG_API_KEY: z.string().default('dev-only-datadog-api-key'),
   DATADOG_APP_KEY: z.string().default('dev-only-datadog-app-key'),
+
+  // Diagnosis agent auto-start (feature 014/015). When 'true', a newly triggered
+  // incident automatically starts the propose-only Diagnosis Agent run. Default
+  // off so it is an explicit opt-in (and integration tests are undisturbed).
+  DIAGNOSIS_AUTOSTART: z.string().default('false'),
 });
 
 /** Fully parsed + validated configuration shape. */

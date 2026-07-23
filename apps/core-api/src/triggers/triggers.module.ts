@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { AuditModule } from '@landfall/observability';
 import { IncidentsModule } from '../incidents/incidents.module';
+import { DiagnosisModule } from '../diagnosis/diagnosis.module';
 import { SessionAuthGuard } from '../onboarding/session-auth.guard';
 import { IngestTokenGuard } from './ingest-token.guard';
 import {
@@ -23,7 +24,7 @@ import {
  * (OpenFgaService/PoliciesGuard).
  */
 @Module({
-  imports: [IncidentsModule, AuditModule],
+  imports: [IncidentsModule, AuditModule, DiagnosisModule],
   controllers: [
     TriggerIngestController,
     TriggersController,

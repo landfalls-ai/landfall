@@ -10,6 +10,7 @@ import {
 } from '@landfall/contracts';
 import { createHash, randomBytes } from 'node:crypto';
 import { IncidentsService } from '../incidents/incidents.service';
+import { DiagnosisService } from '../diagnosis/diagnosis.service';
 import { normalizeManual } from './normalize';
 import { resolveTrigger } from './resolve';
 import type { NormalizedTrigger } from './triggers.types';
@@ -38,6 +39,7 @@ export class TriggersService {
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
     private readonly config: AppConfigService,
+    private readonly diagnosis: DiagnosisService,
   ) {}
 
   /**
@@ -162,6 +164,15 @@ export class TriggersService {
     this.logger.debug(
       `Trigger (${normalized.source}) seeded incident ${incident.id} for tenant ${org.id}`,
     );
+
+    // Feature 014/015: auto-start the propose-only Diagnosis Agent on incident-open,
+    // gated by DIAGNOSIS_AUTOSTART (default off). Fire-and-forget: the agent run
+    // streams onto the timeline and must never block or fail the trigger response.
+    if (this.config.diagnosisAutostart) {
+      void this.diagnosis
+        .startRun(org.slug, incident.id, actorId)
+        .catch((e) => this.logger.warn(`auto-start diagnosis failed: ${(e as Error).message}`));
+    }
 
     return {
       incidentId: incident.id,
