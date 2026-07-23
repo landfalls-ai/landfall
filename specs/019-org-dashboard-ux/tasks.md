@@ -18,8 +18,8 @@
 - [x] T011 seed demo incidents on org creation via @landfall/simulation buildDemoIncidents (config-gated SEED_DEMO_INCIDENTS); onboarding lands in the populated dashboard. Booted tests. [019c-2]
 
 ## 019d — Integrations tab + health freshness
-- [ ] T012 Integrations tab wiring (embed 018 surface) in the dashboard nav
-- [ ] T013 periodic per-integration health re-check + staleness surfacing (Azure/GCP creds expire — 018h/018i)
+- [x] T012 Integrations tab in the dashboard nav (summary of configured providers + Open Integrations link) [019d]
+- [x] T013 per-integration health freshness (record lastHealthStatus/At on check; never/fresh/stale) + dashboard staleness flag + Re-check [019d]
 
 ## Follow-up (carried from 018)
 - [ ] T014 durable VAULT-backed ConfigStore (non-secrets→Postgres RLS; secret VALUES→External Secrets/Vault; never a plaintext DB column)

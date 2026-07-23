@@ -1063,3 +1063,37 @@ Format per entry:
   - The flag is process-wide, not per-request — every org created while it's on gets demos. Intended for dev.
 - REMAINING on 019: 019d Integrations tab embed + per-integration health re-check/staleness; T014 durable vault
   ConfigStore (from 018). After 019d, promote/close 019.
+
+## 019d — Integrations tab health freshness + staleness — 2026-07-23 (closes 019)
+- Configured integrations now carry health history: healthCheck() records lastHealthStatus + lastHealthCheckAt
+  on the ConfigStore (new recordHealth port method; no-op for a pre-save "Test connection" on an unconfigured
+  provider). listProviders surfaces those + a computed healthFreshness (never/fresh/stale). New pure
+  @landfall/integrations healthFreshness helper (DEFAULT_STALE_AFTER_MS 24h; injectable now; 5 unit tests).
+  Dashboard Integrations tab lists configured providers with a health label + "⚠ stale" flag + Re-check link.
+  PR #81; gate GREEN + booted test GREEN (configured mock → connected+fresh; unconfigured → never).
+- Decisions/rejected alternatives:
+  - Freshness computed at READ time from lastHealthCheckAt (a pure function of now) over a stored/cron-updated
+    "stale" boolean — no background job needed; the threshold can change without a migration; deterministic + unit-
+    testable. A periodic re-check CRON is a later option, but surfacing staleness (so a human re-checks) satisfies
+    the brief without an autonomous credential call (guardrail: the autopilot never calls real provider APIs).
+  - recordHealth is a no-op unless the integration is configured — a pre-save "Test connection" (wizard) shouldn't
+    create phantom health history for an unsaved provider.
+  - 24h default staleness window — creds/keys typically live far longer, so 24h flags "nobody's verified this
+    lately" without crying wolf; overridable per call.
+- 019 CLOSE-OUT: all user stories met — org dashboard home (019a) + OS light/dark theme (019a) + MTTR/MTTA
+  metrics lib & endpoint (019b) + incidents explorer (019c-1) + seeded demo data & onboarding landing (019c-2)
+  + Integrations tab & health freshness (019d). spec+tasks at as-built state. Added to state.completed;
+  currentFeature -> 020-voice-collaboration.
+- PITFALLS/RISKS (019d + 019):
+  - Freshness is time-since-last-check, NOT a live credential probe — a secret could be revoked 1 min after a
+    green check and still read "fresh" for 24h. Correct semantics (it means "recently verified"), but the UI copy
+    says "re-check" not "healthy now". A real-time revocation signal would need provider webhooks (out of scope).
+  - No automatic re-check yet: staleness is surfaced, action is human. A scheduled re-check (Temporal/cron) that
+    re-runs verify() with STORED secrets is the natural follow-up — but it would make the platform call real
+    provider APIs on a timer, which needs explicit owner sign-off (autonomous-external-call boundary). Flagged,
+    NOT done autonomously.
+  - CARRIED FOLLOW-UP (still open, tracked in NEXT-SPEC): T014 durable VAULT-backed ConfigStore — the shipped
+    InMemoryConfigStore is dev/test only; integration config (incl. health history) is lost on restart. This is
+    the one remaining production-durability gap for the integrations surface.
+  - 019 web UI has no automated tests (typecheck-only) — standing risk since 019a; a Playwright/visual harness is
+    the recommended follow-up before further UI investment.
