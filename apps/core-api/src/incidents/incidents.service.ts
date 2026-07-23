@@ -20,6 +20,7 @@ import type {
   TimelineEvent as TimelineEventDto,
 } from '@landfall/contracts';
 import { randomUUID } from 'node:crypto';
+import { computeOrgMetrics, type IncidentTimeline, type OrgMetrics } from '@landfall/org-metrics';
 import { projectState, type ProjectableEvent } from './incident-events';
 import { RealtimePublisher } from '../realtime/realtime.publisher';
 
@@ -222,6 +223,39 @@ export class IncidentsService {
       throughSeq,
       state: { ...state },
     };
+  }
+
+  /**
+   * Org operational-metrics rollup (feature 019b): MTTR/MTTA + incident counts,
+   * a READ-ONLY fold over every incident's timeline for the tenant. No new store
+   * and no mutation — the event stream stays the source of truth (constitution IV).
+   * Events are passed to the pure calculator in per-incident seq order.
+   */
+  async getOrgMetrics(slug: string): Promise<OrgMetrics> {
+    const tenantId = await this.resolveTenantId(slug);
+    const { incidents, events } = await withTenant(this.prisma, tenantId, async (tx) => {
+      const incidents = await tx.incident.findMany({ select: { id: true } });
+      const events = await tx.timelineEvent.findMany({
+        select: { incidentId: true, type: true, payload: true, occurredAt: true },
+        orderBy: [{ incidentId: 'asc' }, { seq: 'asc' }],
+      });
+      return { incidents, events };
+    });
+
+    // Build a seq-ordered timeline per incident (include incidents with no events
+    // so totalIncidents reflects every incident, not only those with lifecycle events).
+    const byIncident = new Map<string, IncidentTimeline>();
+    for (const inc of incidents) byIncident.set(inc.id, { incidentId: inc.id, events: [] });
+    for (const ev of events) {
+      const t = byIncident.get(ev.incidentId) ?? { incidentId: ev.incidentId, events: [] };
+      t.events.push({
+        type: ev.type,
+        occurredAt: ev.occurredAt.toISOString(),
+        payload: (ev.payload as Record<string, unknown>) ?? {},
+      });
+      byIncident.set(ev.incidentId, t);
+    }
+    return computeOrgMetrics([...byIncident.values()]);
   }
 
   /** Loads timeline rows ordered by seq, optionally truncated at throughSeq. */
