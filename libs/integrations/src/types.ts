@@ -1,0 +1,56 @@
+// types.ts — the integration framework (feature 018a). One adapter port for every
+// third-party provider (paging/chat/telemetry/cloud): a capability set, a config
+// schema that DRIVES THE WIZARD, and a verify() health check the UI runs after
+// configuration. Real credentials are supplied by a USER at runtime and passed to
+// verify(); the framework itself holds none. This module is pure — no real API
+// calls; provider adapters implement `verify` against their real API in later waves.
+
+export type Capability = 'paging' | 'chat' | 'telemetry' | 'cloud';
+
+/** A single wizard field. `secret` values are stored via the vault path, never echoed. */
+export interface ConfigField {
+  key: string;
+  label: string;
+  type: 'text' | 'secret' | 'url' | 'select';
+  required?: boolean;
+  help?: string;
+  options?: string[]; // for type 'select'
+}
+
+export interface IntegrationConfigSchema {
+  fields: ConfigField[];
+}
+
+/** The result of a health check — what the UI shows as approve (connected) / deny (failed). */
+export interface HealthResult {
+  ok: boolean;
+  status: 'connected' | 'failed';
+  detail?: string;
+  checkedAt?: string;
+}
+
+/** Credentials/config the user entered in the wizard (opaque map; secrets included). */
+export type IntegrationConfigValues = Record<string, unknown>;
+
+export interface VerifyContext {
+  tenantId: string;
+  /** Injected fetch (real adapters call their API through it; tests inject a fake). */
+  fetchImpl?: typeof fetch;
+}
+
+/** The provider adapter port. `verify` calls the REAL provider API with the user's config. */
+export interface IntegrationAdapter {
+  readonly id: string;
+  readonly name: string;
+  readonly capabilities: readonly Capability[];
+  readonly configSchema: IntegrationConfigSchema;
+  verify(config: IntegrationConfigValues, ctx: VerifyContext): Promise<HealthResult>;
+}
+
+/** Safe, listable view of an adapter — schema + capabilities, NEVER any secret value. */
+export interface IntegrationDescriptor {
+  id: string;
+  name: string;
+  capabilities: readonly Capability[];
+  configSchema: IntegrationConfigSchema;
+}
