@@ -1097,3 +1097,34 @@ Format per entry:
     the one remaining production-durability gap for the integrations surface.
   - 019 web UI has no automated tests (typecheck-only) — standing risk since 019a; a Playwright/visual harness is
     the recommended follow-up before further UI investment.
+
+## 020a — voice transcript model + voice.* timeline core — 2026-07-23
+- Started 020-voice-collaboration (the LAST roadmap feature) at specify: promoted BRIEF → full spec+tasks
+  (020a pure core [this], 020b rooms/tokens/recording, 020c STT adapter, 020d postmortem summary + web panel;
+  T014 durable vault ConfigStore still carried). Landed the pure gate-testable core.
+- New pure @landfall/voice: VoiceSegment/VoiceTranscript model; VOICE_EVENT_TYPES (recording_started/stopped/
+  segment) + segmentPayload; transcriptToTimelineEvents (base ISO + segment startMs → wall-clock voice.segment
+  events, provenance embedded); buildVoiceSummary (deterministic per-speaker utterance/talkMs + distinct langs
+  first-seen + chronological "[mm:ss] speaker: text" digest). 4 unit tests; gate GREEN. PR #82.
+- Decisions/rejected alternatives:
+  - Model transcript as diarized segments with ms offsets + a single base timestamp, over per-segment absolute
+    timestamps — matches how STT engines emit (offsets from recording start) and makes timeline placement a pure
+    add; the base is the recording-start event on the incident timeline.
+  - Deterministic aggregation summary (counts/talk-time/digest) over an LLM summary — 020a must be pure + gate-
+    testable + reproducible; an LLM "key points" pass can be layered in 020d as a propose-only enrichment, but the
+    factual rollup stays deterministic. Text is copied VERBATIM (untrusted data; never rewritten/interpreted — V).
+  - voice.* events reuse the existing incident timeline (no new store) so the conversation is part of the one
+    event-sourced record alongside findings/queries/remediations (constitution IV).
+  - Cloned the org-metrics lib scaffold (jest/tsconfig) — consistent pure-lib pattern.
+- PITFALLS/RISKS:
+  - The heavy lifting (media SFU, recording egress, STT, live streaming) is all AHEAD (020b/020c) and involves
+    real external services. GUARDRAIL restated: the autopilot will use an OSS SFU with a SIMULATED token/media flow
+    + a MOCK/local-Whisper STT in dev/tests; it will NOT wire a hosted SFU or real STT creds (those go through the
+    018 wizard, human-entered). Real-provider work is a human-gated step — may set blockedOn if 020b/c can't be
+    done without real creds/infra.
+  - PII: transcripts are sensitive. The model carries no access control itself (pure data); tenant isolation +
+    retention + access control are enforced at the core-api/storage layer in 020b (flagged, not yet built).
+  - Diarization quality + Hebrew/English detection are STT-engine concerns (020c); the model treats speaker/lang
+    as opaque strings so it's engine-agnostic and not coupled to any provider's labels.
+- REMAINING on 020: 020b rooms/tokens/recording (+ buy-vs-build note), 020c STT adapter, 020d postmortem summary
+  + web panel. After 020, completed reaches 20 → the loop STOPS (CronDelete).
