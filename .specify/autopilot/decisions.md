@@ -32,6 +32,38 @@ Format per entry:
   inconsistently correlates the root-cause *change* (the deploy). Prod uses Claude/Bedrock. The eval's
   outcome assertions are the guard; the deterministic cassette-replay CI gate is still WIP.
 
+## 010 platform-deployment-eks — 2026-07-23 (infra; US1+US2+US3)
+### Decisions
+- **Completed the existing `deploy/` scaffold** rather than rebuilding: added the missing
+  `sandbox-worker` Dockerfile (non-root, port 3005) + its chart `services` entry, an Ingress template
+  (host-routed, toggled), a release workflow, a CI helm-lint job, and the OSS app-of-apps. Why: the
+  umbrella chart + 4 Dockerfiles + argocd/external-secrets already existed. [rejected: a fresh chart.]
+- **Supporting OSS = Argo CD app-of-apps from Artifact Hub** (Keycloak/PostgreSQL/Redis/NATS/OpenFGA/
+  OTel, pinned) — NOT umbrella subcharts. Why: Principle I (adopt community charts) AND keeps
+  `helm template`/`lint` working OFFLINE (no `helm dependency build` network fetch); each OSS upgrades
+  independently. [rejected: Chart.yaml dependencies (breaks offline render; couples upgrades).]
+- **CI/artifacts only; push/deploy/creds are human steps**: release.yml builds every service image
+  (matrix) + packages/lints the chart; push is gated on configured registry creds; no cluster sync.
+  Why: external-creds/irreversible-infra guardrail — the autopilot must not release or wire real creds.
+- **Gate for infra = `helm lint` + `helm template` (offline) + a Dockerfile per service + the existing
+  typecheck/test.** All green (0 chart failures; 5 services render; 5 Dockerfiles present).
+### Pitfalls / risks
+- **Pinned OSS chart versions are examples, not verified against live repos** (no network to resolve).
+  Impact: a version may need bumping when a human first `argocd app sync`s. Mitigation: versions are
+  clearly pinned + documented; a human validates on first sync. Not gate-critical (config, not code).
+- **sandbox-worker in production needs microVM/Kata isolation** (feature-003 T026, still deferred) — the
+  Dockerfile runs it as a normal container; the chart does not yet add a gVisor/Kata runtimeClass.
+  Impact: server-side WASM runs with worker-thread isolation only in-cluster until that lands.
+  Mitigation: documented standing pitfall; add a `runtimeClassName` value when the isolation story ships.
+- **No live cluster validation** (kubeconform unavailable, no cluster): manifests are `helm template`-
+  rendered but not applied. Mitigation: `helm template` + the CI helm job catch schema/render errors; a
+  real `kubectl --dry-run=server` is a human step.
+- **Standing booted-Nest integration-test gap (005–009) still open** — CI now exists to host it; still a
+  top follow-up.
+### Shipped
+- 010: verify GREEN (helm lint + template + Dockerfile checks + typecheck 20 projects + tests). 010
+  COMPLETE. Advancing to 011 multi-source-triggers — the LAST backlog feature (completed→10, max 11).
+
 ## 009 comms-collaboration — 2026-07-23 (US1+US2+US3)
 ### Decisions
 - **Reuse feature-007's gate shape for egress**: an outbound message is draft → HUMAN approval

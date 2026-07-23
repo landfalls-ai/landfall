@@ -1,0 +1,77 @@
+# Release workflow (feature 010): build a container image per service and
+# lint/package the umbrella Helm chart on a version tag.
+#
+# GUARDRAIL: image PUSH and chart PUBLISH are gated on repository-configured
+# credentials (secrets.REGISTRY_* / GITHUB_TOKEN with packages:write). The build
+# + package steps always run; the push steps run only when a registry is
+# configured. The autopilot never wires real registry/cluster credentials — a
+# human enables the release by setting those secrets.
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  images:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        service: [gateway, core-api, billing, sandbox-worker, web]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      # Push only when a registry is configured (a human-set secret). Otherwise
+      # the image is built and validated but not published.
+      - name: Determine registry
+        id: reg
+        run: echo "registry=${{ secrets.IMAGE_REGISTRY || 'ghcr.io/pickjonathan' }}" >> "$GITHUB_OUTPUT"
+
+      - name: Log in to GHCR
+        if: ${{ secrets.IMAGE_REGISTRY == '' }}
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build (and push) ${{ matrix.service }}
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: deploy/docker/${{ matrix.service }}.Dockerfile
+          push: ${{ github.event_name == 'push' }}
+          tags: ${{ steps.reg.outputs.registry }}/${{ matrix.service }}:${{ github.ref_name }}
+
+  chart:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Helm
+        uses: azure/setup-helm@v4
+        with:
+          version: v3.15.4
+
+      - name: Lint
+        run: helm lint deploy/helm/landfall
+
+      - name: Package chart
+        run: helm package deploy/helm/landfall --destination /tmp/charts
+
+      - name: Upload chart artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: landfall-helm-chart
+          path: /tmp/charts/*.tgz

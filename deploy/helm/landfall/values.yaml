@@ -84,6 +84,9 @@ services:
   billing:
     port: 3002
     usesBackendEnv: true
+  sandbox-worker:
+    port: 3005
+    usesBackendEnv: true
   web:
     port: 80
     replicas: 2
@@ -105,3 +108,23 @@ services:
       minReplicas: 2
       maxReplicas: 6
       targetCPUUtilizationPercentage: 70
+
+# Ingress (feature 010). Host-routed: the API host → gateway, the app host → web.
+# Toggled off by default so `helm template` is meaningful without a cluster
+# ingress controller; enable per environment (-f values-prod.yaml).
+ingress:
+  enabled: false
+  className: alb
+  annotations: {}
+    # alb.ingress.kubernetes.io/scheme: internet-facing
+    # alb.ingress.kubernetes.io/target-type: ip
+  hosts:
+    - host: api.landfall.example.com
+      service: gateway
+      port: 3000
+    - host: app.landfall.example.com
+      service: web
+      port: 80
+  tls: []
+    # - hosts: [api.landfall.example.com, app.landfall.example.com]
+    #   secretName: landfall-tls

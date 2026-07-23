@@ -1,0 +1,23 @@
+# keycloak — supporting OSS adopted from Artifact Hub (pinned). Principle I: adopt, don't build.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: landfall-keycloak
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: https://charts.bitnami.com/bitnami
+    chart: keycloak
+    targetRevision: "24.4.9"
+    helm:
+      releaseName: keycloak
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: landfall
+  syncPolicy:
+    automated:
+      prune: false
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true

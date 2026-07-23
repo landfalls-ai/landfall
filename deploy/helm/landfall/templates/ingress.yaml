@@ -1,0 +1,40 @@
+{{/*
+Host-routed Ingress (feature 010). One rule per .Values.ingress.hosts entry,
+each routing a host to a service:port rendered by this chart. Disabled by default
+(.Values.ingress.enabled=false) so the chart renders meaningfully without a
+cluster ingress controller; enable per environment.
+*/}}
+{{- if .Values.ingress.enabled }}
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ .Release.Name }}-ingress
+  namespace: {{ .Values.namespace }}
+  labels:
+    {{- include "landfall.labels" (dict "Chart" .Chart "Release" .Release "svc" "ingress") | nindent 4 }}
+  {{- with .Values.ingress.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  {{- if .Values.ingress.className }}
+  ingressClassName: {{ .Values.ingress.className }}
+  {{- end }}
+  {{- with .Values.ingress.tls }}
+  tls:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  rules:
+    {{- range .Values.ingress.hosts }}
+    - host: {{ .host | quote }}
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ $.Release.Name }}-{{ .service }}
+                port:
+                  number: {{ .port }}
+    {{- end }}
+{{- end }}
