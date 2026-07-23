@@ -11,4 +11,6 @@
 - [ ] T008 web Integrations page + schema-driven wizard + status/approve-deny
 ## 018c+ — provider adapters in waves (each with a per-provider API research note first)
 - [x] T009a Slack + PagerDuty adapters (real verify: auth.test / abilities; research-noted; unit-tested)
-- [ ] T009b Opsgenie · T010 Teams + Telegram · T011 Datadog + Coralogix + GCP + Azure (each API-research-noted)
+- [x] T009b/T010 Opsgenie + Teams + Telegram adapters (research-noted, real verify, unit-tested)
+- [ ] T011 Datadog + Coralogix + Google Cloud + Azure telemetry/cloud adapters (each API-research-noted)
+- [ ] T012 config persistence (configure→save, secrets to vault) + web Integrations page & wizard

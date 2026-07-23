@@ -32,6 +32,23 @@ Format per entry:
   inconsistently correlates the root-cause *change* (the deploy). Prod uses Claude/Bedrock. The eval's
   outcome assertions are the guard; the deterministic cassette-replay CI gate is still WIP.
 
+## 018 real-integrations — increment 4 (018d): Opsgenie + Teams + Telegram — 2026-07-23
+### Decisions
+- **Completed the paging + chat provider set** (Slack/PagerDuty from 018c + these): Opsgenie (verify
+  `GET /v2/account`, GenieKey; EU host option), Telegram (verify `getMe`, no side effect), Microsoft
+  Teams (Incoming Webhook — verify POSTs a minimal card, which is a VISIBLE test message since webhooks
+  have no ping). All research-noted first (research.md), registered in the core-api IntegrationsService,
+  and unit-tested with injected fetch (connected/failed/missing-config). [rejected: Teams via Graph/OAuth
+  now — heavier; the incoming webhook is the simple, common path.]
+### Pitfalls / risks
+- **Teams health check posts a visible test message** (webhooks have no read/ping) — documented in the
+  schema help + research note; acceptable + common, but noted so it's not a surprise.
+- Same as 018c: endpoints from stable docs (confirm before prod); no real-provider call in CI (fixtures +
+  a human via the wizard). Config persistence (secrets→vault) + web wizard + telemetry/cloud providers
+  (Datadog/Coralogix/GCP/Azure) still pending.
+### Shipped
+- 018d: unit gate GREEN (integrations 15 tests across 5 real providers + framework) + all suites. 018
+  stays open (persistence + web wizard + telemetry/cloud providers). currentFeature stays 018.
 ## 018 real-integrations — increment 3 (018c): first real provider adapters (Slack, PagerDuty) — 2026-07-23
 ### Decisions
 - **API research BEFORE code** (owner requirement): documented Slack + PagerDuty real APIs in
