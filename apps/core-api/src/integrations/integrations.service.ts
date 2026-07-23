@@ -14,6 +14,7 @@ import {
   TeamsIntegrationAdapter,
   DatadogIntegrationAdapter,
   CoralogixIntegrationAdapter,
+  AzureIntegrationAdapter,
   SlackIntegrationAdapter,
   partitionSecrets,
   validateConfig,
@@ -32,7 +33,8 @@ export class IntegrationsService {
     .register(new TelegramIntegrationAdapter())
     .register(new TeamsIntegrationAdapter())
     .register(new DatadogIntegrationAdapter())
-    .register(new CoralogixIntegrationAdapter());
+    .register(new CoralogixIntegrationAdapter())
+    .register(new AzureIntegrationAdapter());
 
   // Dev/test store. Prod: a durable, vault-backed ConfigStore (same port) — secrets
   // to the External Secrets/vault path, never a plaintext DB column.
