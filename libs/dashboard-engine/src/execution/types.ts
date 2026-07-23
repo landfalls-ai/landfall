@@ -64,7 +64,11 @@ export interface Provenance {
 
 export interface ExecutionResult {
   outcome: 'ok' | 'error';
-  data?: { series: number[] };
+  // `series` is the numeric WASM-transform output (metric shapes). Feature 013:
+  // `shape` is the detected raw shape and `shaped` is the raw-derived, per-type
+  // contract data for NON-numeric shapes (logs/events/lists) — so widgets render
+  // from the actual raw payload, not a forced numeric series.
+  data?: { series: number[]; shape?: string; shaped?: Record<string, unknown> };
   error?: StructuredError;
   provenance: Provenance;
   resourceUsage: { wallMs: number };

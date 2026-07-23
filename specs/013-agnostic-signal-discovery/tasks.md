@@ -4,4 +4,4 @@
 - [x] T003 Drop global catalog: credential wall resolves descriptor indices against manifest.scope — PR #52
 - [x] T004 widget-request mapper: arbitrary resource, all-zero descriptor into per-run scope — PR #52
 - [x] T005 Raw-shape widget planner (classifyRaw/suggestWidgetType/extractForWidget) + 7 tests — PR #52
-- [ ] T006 Wire the planner into PanelHost.render output for non-numeric raw (tracked in 014)
+- [x] T006 Wire the planner into PanelHost.render output for non-numeric raw (done in 014 inc-2, PR pending)

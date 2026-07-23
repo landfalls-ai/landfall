@@ -15,6 +15,8 @@
 //   6. audit the execution with full provenance
 
 import { DESCRIPTOR_SLOTS } from '../abi/abi';
+import { classifyRaw, planWidget } from '../widget-plan/widget-plan';
+import type { WidgetType } from '../contracts/widget-contracts';
 import type { ModuleRegistry } from '../registry/registry';
 import { sha256 } from '../signing/signing';
 import type { AuditSink, CallerContext, DataProxy, RawData } from '../ports/ports';
@@ -40,6 +42,9 @@ export interface RenderRequest {
   widgetId?: string;
   config: DescriptorConfig;
   limits?: Limits;
+  /** Feature 013: the widget type to shape the RAW payload for (raw-shape planner).
+   * When omitted, the planner suggests a type from the detected shape. */
+  widgetType?: WidgetType;
 }
 
 /** Extract a numeric array from a RAW provider payload (host owns raw->memory marshalling). */
@@ -191,6 +196,14 @@ export class PanelHost {
       pluginCalls: provenance.pluginCalls,
       resourceUsage: { wallMs },
     });
-    return { outcome: 'ok', data: { series: produced }, provenance, resourceUsage: { wallMs } };
+    // (7) feature 013 — shape the RAW payload agnostically. Metric shapes keep the
+    // transformed numeric `series`; NON-numeric shapes (logs/events/lists) get
+    // `shaped` from the actual raw via the planner (never forced into numbers).
+    const shape = classifyRaw(raw.raw);
+    let shaped: Record<string, unknown> | undefined;
+    if (shape !== 'metric-series' && shape !== 'scalar') {
+      shaped = planWidget(raw.raw, req.widgetType).data;
+    }
+    return { outcome: 'ok', data: { series: produced, shape, shaped }, provenance, resourceUsage: { wallMs } };
   }
 }
