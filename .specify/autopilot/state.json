@@ -16,8 +16,8 @@
   ],
   "mergeGate": "green-required",
   "pauseBetween": false,
-  "maxFeatures": 17,
+  "maxFeatures": 18,
   "blockedOn": null,
   "progress": "Backlog 005-011 done; edge bridge (012, headline live-narration) shipped; 007 hardened with a LocalStack write adapter; 004 security guards now gate-tested. RE-ARMED for the remaining owner-directed work: 013 agnostic-signal-discovery (the read-path correction — discovery ops + agent tools + dynamic widgets on RAW data, no fixed catalog; owner-supervised), 014 diagnosis-agent-debt, 015 integration-tests, 016 local-egress-mocks, 017 platform-deploy-validation (local cluster only). NOW on 013.",
-  "notes": "continuous green-gated autopilot; builds 013-017 then stops at completed.length>=17. Guardrails unchanged: read path is RAW + credential-proxied (NEVER normalize returned data — owner directive); egress (write/comms/paging) is human-approved + dry-run/simulation by default; NEVER wire real external creds or deploy to a real cluster autonomously — for 017 use ONLY a local context (rancher-desktop/docker-desktop), never the AWS EKS contexts. 013 is design-sensitive (owner-supervised). Hard stops: red verify, failed Constitution Check, blocked decision, repeated failure, external outage (retry). Stop anytime: CronDelete the job or set blockedOn."
+  "notes": "continuous green-gated autopilot; builds 013-018 then stops at completed.length>=18. Guardrails unchanged: read path is RAW + credential-proxied (NEVER normalize returned data — owner directive); egress (write/comms/paging) is human-approved + dry-run/simulation by default; NEVER wire real external creds or deploy to a real cluster autonomously — for 017 use ONLY a local context (rancher-desktop/docker-desktop), never the AWS EKS contexts. 013 is design-sensitive (owner-supervised). Hard stops: red verify, failed Constitution Check, blocked decision, repeated failure, external outage (retry). Stop anytime: CronDelete the job or set blockedOn."
 }
