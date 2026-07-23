@@ -19,8 +19,8 @@
   ],
   "mergeGate": "green-required",
   "pauseBetween": false,
-  "maxFeatures": 19,
+  "maxFeatures": 20,
   "blockedOn": null,
   "progress": "015 COMPLETE: booted-stack integration coverage for edge (006), remediation gate (007), comms egress (009), scribe postmortem (008), + diagnosis auto-start on incident-open (config-gated DIAGNOSIS_AUTOSTART) \u2014 all RAN GREEN on Testcontainers Postgres+NestJS; fixed the stale @situ import bug. NOW on 016 local-egress-mocks (local Slack/Teams/PagerDuty mock servers so 009/011 egress runs end-to-end with demo creds; needs specs/016/{spec,tasks}.md first per runbook).",
-  "notes": "continuous green-gated autopilot; builds 013-019 then stops at completed.length>=19. Guardrails unchanged: read path is RAW + credential-proxied (NEVER normalize returned data \u2014 owner directive); egress (write/comms/paging) is human-approved + dry-run/simulation by default; NEVER wire real external creds or deploy to a real cluster autonomously \u2014 for 017 use ONLY a local context (rancher-desktop/docker-desktop), never the AWS EKS contexts. 013 is design-sensitive (owner-supervised). Hard stops: red verify, failed Constitution Check, blocked decision, repeated failure, external outage (retry). Stop anytime: CronDelete the job or set blockedOn."
+  "notes": "continuous green-gated autopilot; builds 013-020 then stops at completed.length>=20. Guardrails unchanged: read path is RAW + credential-proxied (NEVER normalize returned data \u2014 owner directive); egress (write/comms/paging) is human-approved + dry-run/simulation by default; NEVER wire real external creds or deploy to a real cluster autonomously \u2014 for 017 use ONLY a local context (rancher-desktop/docker-desktop), never the AWS EKS contexts. 013 is design-sensitive (owner-supervised). Hard stops: red verify, failed Constitution Check, blocked decision, repeated failure, external outage (retry). Stop anytime: CronDelete the job or set blockedOn."
 }
