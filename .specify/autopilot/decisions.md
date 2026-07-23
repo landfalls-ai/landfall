@@ -918,3 +918,34 @@ Format per entry:
     into specs/NEXT-SPEC.md for 019.
   - Autopilot entered NO real credentials and made NO real external API call for any of the 10 providers;
     every verify() is exercised only via fixtures in the gate. Real calls happen only on a human Test.
+
+## 019b — org-metrics lib (pure MTTR/MTTA + incident aggregates) — 2026-07-23
+- Started 019-org-dashboard-ux at specify: promoted BRIEF → full spec+tasks (019a shell+theme,
+  019b metrics core [this], 019c explorer+seed+onboarding, 019d Integrations tab+health freshness;
+  T014 durable vault ConfigStore carried from 018). Then landed the first gate-testable increment.
+- New pure `@landfall/org-metrics` lib: `computeIncidentMetrics` folds one incident's ordered timeline
+  into openedAt/acknowledgedAt/resolvedAt + TTA/TTR ms; `computeOrgMetrics` rolls a set up into
+  MTTA/MTTR means + open/resolved counts + by-severity + by-status. 8 unit tests; gate GREEN. PR #76.
+- Decisions/rejected alternatives:
+  - Reused the existing event model (incident.opened / status.changed / severity.changed, DomainEvent
+    occurredAt) rather than inventing incident.acknowledged/resolved event types — the projection
+    (incident-events.ts) already drives status via status.changed, so metrics fold the SAME stream. No
+    schema change, no new write path (constitution IV: timeline is truth).
+  - TTA = opened→first status.changed OFF "open" that isn't itself resolved (genuine engagement);
+    TTR = opened→first resolved-like status. Rejected requiring a dedicated "acknowledged" status value
+    (vocabulary varies per org) — instead classify only "resolved-like" via an OVERRIDABLE set
+    (DEFAULT_RESOLVED_STATUSES) and pass every other status string through RAW (owner no-normalization
+    directive). by-severity/by-status count raw values verbatim.
+  - Means rounded to whole ms; negative/out-of-order durations drop to null (not negative); empty inputs
+    yield null means (no divide-by-zero) — dashboards render "—" rather than NaN.
+- PITFALLS/RISKS:
+  - "Acknowledge" is inferred (first non-open transition), not an explicit signal — if an org jumps
+    straight open→resolved, TTA is null (correct: nobody acked separately). If 019 later adds an explicit
+    ack action, feed its event type in and TTA sharpens. Documented in the calculator comments.
+  - The lib assumes events are pre-ordered ascending by seq (caller owns ordering); it does NOT re-sort
+    (it only has occurredAt, and seq is the true order). The 019b endpoint (T008) MUST pass events in
+    seq order — noted in tasks. Mis-ordering would mis-time TTA/TTR.
+  - Metrics are only as complete as the timeline: incidents opened before the event backbone existed, or
+    imported without lifecycle events, won't have TTR. Acceptable for the dashboard (it measures what the
+    platform observed); surfaced counts always reflect totalIncidents so gaps are visible.
+  - Still pending for 019b: the read-only projection endpoint (T008) + booted integration test (T009).
