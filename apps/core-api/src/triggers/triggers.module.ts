@@ -8,6 +8,11 @@ import {
   TriggersController,
 } from './triggers.controller';
 import { TriggersService } from './triggers.service';
+import { MultiSourceTriggersService } from './multi-source.service';
+import {
+  MultiSourceTriggerController,
+  SimilarIncidentsController,
+} from './multi-source.controller';
 
 /**
  * Trigger gateway module (feature 002, US1). Turns automated (ingest-token) and
@@ -19,7 +24,12 @@ import { TriggersService } from './triggers.service';
  */
 @Module({
   imports: [IncidentsModule, AuditModule],
-  controllers: [TriggerIngestController, TriggersController],
-  providers: [TriggersService, IngestTokenGuard, SessionAuthGuard],
+  controllers: [
+    TriggerIngestController,
+    TriggersController,
+    MultiSourceTriggerController,
+    SimilarIncidentsController,
+  ],
+  providers: [TriggersService, MultiSourceTriggersService, IngestTokenGuard, SessionAuthGuard],
 })
 export class TriggersModule {}
