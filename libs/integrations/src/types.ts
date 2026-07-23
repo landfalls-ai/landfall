@@ -36,6 +36,8 @@ export interface VerifyContext {
   tenantId: string;
   /** Injected fetch (real adapters call their API through it; tests inject a fake). */
   fetchImpl?: typeof fetch;
+  /** Injected clock (ms) for adapters that sign time-bound assertions; tests pass a fixed value. */
+  nowMs?: number;
 }
 
 /** The provider adapter port. `verify` calls the REAL provider API with the user's config. */
