@@ -11,6 +11,7 @@ import {
   OpsgenieIntegrationAdapter,
   TelegramIntegrationAdapter,
   TeamsIntegrationAdapter,
+  DatadogIntegrationAdapter,
   SlackIntegrationAdapter,
   type IntegrationConfigValues,
 } from '@landfall/integrations';
@@ -28,7 +29,8 @@ export class IntegrationsService {
     .register(new PagerDutyIntegrationAdapter())
     .register(new OpsgenieIntegrationAdapter())
     .register(new TelegramIntegrationAdapter())
-    .register(new TeamsIntegrationAdapter());
+    .register(new TeamsIntegrationAdapter())
+    .register(new DatadogIntegrationAdapter());
 
   constructor(private readonly prisma: PrismaService) {}
 
