@@ -23,16 +23,27 @@ import {
   type RemediationEvent,
   type WriteAdapter,
 } from '@landfall/remediation';
+import { AppConfigService } from '@landfall/config';
 import { IncidentsService } from '../incidents/incidents.service';
+import { AwsRemediationAdapter } from './aws-remediation-adapter';
 
 @Injectable()
 export class RemediationService {
-  // The ONLY registered adapter: dry-run/simulation. Real adapters (AWS/k8s/…)
-  // plug into the same port but require human-configured credentials (a later,
-  // creds-gated increment) — never wired autonomously.
-  private readonly adapters: WriteAdapter[] = [new SimulationWriteAdapter()];
+  // Registered write adapters, tried in order (first that `supports` the action
+  // wins). The AWS adapter executes real AWS SDK calls against the CONFIGURED
+  // endpoint — LocalStack in dev/CI (demo creds, no production effect); it reaches
+  // real AWS only if an operator points the endpoint at prod with real creds.
+  // The SimulationWriteAdapter is the always-available dry-run fallback for action
+  // types no real adapter supports. Both run ONLY after the human approval gate.
+  private readonly adapters: WriteAdapter[];
 
-  constructor(private readonly incidents: IncidentsService, private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly incidents: IncidentsService,
+    private readonly prisma: PrismaService,
+    private readonly config: AppConfigService,
+  ) {
+    this.adapters = [new AwsRemediationAdapter(this.config.aws), new SimulationWriteAdapter()];
+  }
 
   async propose(slug: string, incidentId: string, humanActorId: string, input: ProposalInput) {
     const remediationId = `rem-${randomUUID()}`;

@@ -102,10 +102,17 @@ services:
       SERVICES: cloudfront,cloudwatch,logs,elasticloadbalancingv2,ecs,waf,cloudtrail,s3
       DEBUG: "0"
       AWS_DEFAULT_REGION: us-east-1
+      # Demo credentials — LocalStack accepts any values; these are the dummy
+      # creds the app + `awslocal` use. NEVER real AWS credentials.
+      AWS_ACCESS_KEY_ID: test
+      AWS_SECRET_ACCESS_KEY: test
     ports:
       - "4566:4566"   # LocalStack edge (matches AWS_ENDPOINT_URL)
     volumes:
       - localstack-data:/var/lib/localstack
+      # Seed demo AWS resources (ECS cluster/service + CloudFront distribution)
+      # that feature-007 remediation acts on. Runs once LocalStack is ready.
+      - ./localstack/init:/etc/localstack/init/ready.d:ro
     healthcheck:
       test: ["CMD-SHELL", "curl -sf http://localhost:4566/_localstack/health || exit 1"]
       interval: 10s
