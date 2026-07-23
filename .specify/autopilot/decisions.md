@@ -851,3 +851,33 @@ Format per entry:
   happens when a human enters a key in the wizard and clicks Test.
 - REMAINING on 018: GCP + Azure adapters (OAuth/service-account research first — higher-effort,
   likely a design fork on credential model → may set blockedOn); durable VAULT-backed ConfigStore.
+
+## 018h — Azure (Entra ID) integration adapter — 2026-07-23
+- API investigation first (owner directive): Microsoft identity platform docs. App/
+  service-principal access = OAuth2 client-credentials (two-legged, app-only) flow —
+  `POST login.microsoftonline.com/<tenant>/oauth2/v2.0/token` (grant_type=client_credentials,
+  client_id, client_secret, scope=`https://management.azure.com/.default`), then the Bearer
+  token calls ARM. Chosen validation probe: read-only `GET management.azure.com/subscriptions?
+  api-version=2020-01-01` — 200=SP has ARM access, 401/403=no role assignment.
+- This is the first adapter with a MULTI-LEG verify() (token exchange → resource probe). The
+  existing `IntegrationAdapter` port already supports it: verify() may make N fetches via the
+  injected fetch; no port change needed. Gate test sequences fixtures for both legs.
+- Decisions/rejected alternatives:
+  - Credential model: client secret (app registration) over certificate/managed-identity. Secret
+    is the simplest admin-grantable credential a user can paste into the wizard; certificate auth
+    (private-key JWT assertion) is a stronger follow-up but needs key upload UX; managed identity
+    only works when Landfall itself runs in Azure (not our multi-tenant SaaS model). Documented.
+  - Probe target: ARM `subscriptions` over Microsoft Graph `/organization`. We want to prove the
+    *management* read path Landfall would actually use for cloud telemetry, not directory access.
+    Scope is ARM `.default`; a Graph-scoped adapter is a separate capability if ever needed.
+- Pitfalls/risks: (1) Two network legs = two failure surfaces; verify() distinguishes token-exchange
+  failure (bad creds/tenant) from probe-forbidden (valid token, missing RBAC role) so the operator
+  gets an actionable message. (2) Client secrets EXPIRE — a health check that passed can later fail;
+  019's dashboard should re-run health checks periodically and surface staleness (noted for 019).
+  (3) `.default` grants ALL admin-consented app permissions — least-privilege depends on the app
+  registration the customer creates; the wizard help text should link Microsoft's minimal-role guide
+  (docs follow-up). (4) Autopilot enters NO real creds and makes NO real call; real token exchange
+  only happens on a human Test in the wizard.
+- REMAINING on 018: GCP adapter (service-account JWT bearer flow — research first; similar multi-leg
+  shape) and a durable VAULT-backed ConfigStore. After GCP, 018 provider set is complete enough to
+  promote a full specs/018-real-integrations/{spec,tasks}.md and close the feature.
