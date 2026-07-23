@@ -1,0 +1,10 @@
+// @landfall/comms — stakeholder comms (feature 009). Draft status updates +
+// milestone messages, and gate every outbound message (draft → human approval →
+// send-at-most-once) through a CommsAdapter port whose only registered
+// implementation is dry-run/simulation. Pure TS: formatters + the send-gate are
+// exhaustively unit-testable; nothing leaves the system without a human approval.
+export * from './types';
+export * from './format';
+export * from './messages';
+export * from './adapter';
+export * from './simulation-adapter';

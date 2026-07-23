@@ -125,6 +125,8 @@ export function WarRoom({ slug, incident }: { slug: string; incident: string }):
   const [summary, setSummary] = useState<Activity[]>([]);
   const [subTab, setSubTab] = useState<string>('all'); // 'all' or a humanActorId
   const [post, setPost] = useState<Postmortem | null>(null); // feature 008 draft (null = panel closed)
+  const [comms, setComms] = useState<{ text: string; severity: string; status: string } | null>(null); // feature 009 draft
+  const [commsResult, setCommsResult] = useState<string>('');
   const [running, setRunning] = useState(false);
   const streamRef = useRef<HTMLDivElement>(null);
   const token = getAccessToken();
@@ -204,6 +206,28 @@ export function WarRoom({ slug, incident }: { slug: string; incident: string }):
       await fetch(`${API_BASE}/o/${slug}/incidents/${incident}/postmortem`, { method: 'POST', headers: { authorization: `Bearer ${token ?? ''}` } });
     } catch { /* ignore */ }
   };
+
+  // feature 009 — load the stakeholder status-update draft; draft→approve→send is
+  // approval-gated and simulated (nothing really leaves the system).
+  const loadComms = async () => {
+    setCommsResult('');
+    try {
+      const r = await fetch(`${API_BASE}/o/${slug}/incidents/${incident}/comms/status-update`, { headers: { authorization: `Bearer ${token ?? ''}` } });
+      if (r.ok) setComms((await r.json()) as { text: string; severity: string; status: string });
+    } catch { /* ignore */ }
+  };
+  const draftApproveSend = async () => {
+    const auth = { authorization: `Bearer ${token ?? ''}`, 'content-type': 'application/json' };
+    const base = `${API_BASE}/o/${slug}/incidents/${incident}/comms`;
+    try {
+      const dr = await fetch(`${base}/messages`, { method: 'POST', headers: auth, body: JSON.stringify({ channel: '#incidents' }) });
+      const d = (await dr.json()) as { messageId: string; version: string };
+      await fetch(`${base}/messages/${d.messageId}/approve`, { method: 'POST', headers: auth, body: JSON.stringify({ version: d.version }) });
+      const sr = await fetch(`${base}/messages/${d.messageId}/send`, { method: 'POST', headers: auth });
+      const s = (await sr.json()) as { status: string; simulated?: boolean; output?: string; reason?: string };
+      setCommsResult(s.status === 'sent' ? `✓ sent${s.simulated ? ' (simulated)' : ''}: ${s.output ?? ''}` : `${s.status}: ${s.reason ?? ''}`);
+    } catch { setCommsResult('send failed'); }
+  };
   const concluded = agentEvents.some((e) => e.type === 'agent.run.concluded' || e.type === 'agent.run.gaveup');
 
   // US3 — live per-viewer refresh: for every validated widget, re-resolve its data
@@ -252,6 +276,7 @@ export function WarRoom({ slug, incident }: { slug: string; incident: string }):
         <span style={{ background: 'rgba(245,158,11,.14)', color: '#B45309', border: '1px solid rgba(245,177,76,.3)', padding: '2px 8px', borderRadius: 6, fontWeight: 700, fontSize: 12 }}>SEV-2</span>
         <div style={{ fontWeight: 600, fontSize: 15 }}>CloudFront 5xx spike — <span style={{ fontFamily: 'ui-monospace,monospace', fontSize: 13, fontWeight: 400, color: '#505362' }}>web-edge / E123</span></div>
         <div style={{ marginLeft: 'auto', display: 'flex', gap: 8 }}>
+          <button onClick={() => void loadComms()} style={{ font: '600 13px sans-serif', color: '#2D40CA', background: 'transparent', border: '1px solid rgba(45,64,202,.4)', borderRadius: 999, padding: '7px 14px', cursor: 'pointer' }}>Comms</button>
           <button onClick={() => void loadPostmortem()} style={{ font: '600 13px sans-serif', color: '#2D40CA', background: 'transparent', border: '1px solid rgba(45,64,202,.4)', borderRadius: 999, padding: '7px 14px', cursor: 'pointer' }}>Postmortem</button>
           <button onClick={start} disabled={running} style={{ font: '600 13px sans-serif', color: '#fff', background: running ? '#8a93c9' : '#2D40CA', border: 'none', borderRadius: 999, padding: '7px 16px', cursor: running ? 'default' : 'pointer' }}>{running ? (concluded ? '✓ Investigation complete' : 'Agent investigating…') : '▶ Start investigation'}</button>
         </div>
@@ -344,6 +369,24 @@ export function WarRoom({ slug, incident }: { slug: string; incident: string }):
               <button onClick={() => setPost(null)} style={{ font: '600 13px sans-serif', color: '#505362', background: 'transparent', border: '1px solid #D5D6DD', borderRadius: 999, padding: '7px 16px', cursor: 'pointer' }}>Close</button>
             </div>
             <div style={{ fontSize: 11, color: '#6A6D82', marginTop: 8 }}>Read-only draft — export/publish is a later feature. ✎</div>
+          </div>
+        </div>
+      )}
+      {comms && (
+        <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,.28)', display: 'grid', placeItems: 'center', zIndex: 50 }} onClick={() => setComms(null)}>
+          <div onClick={(e) => e.stopPropagation()} style={{ width: 'min(620px,92vw)', background: '#fff', borderRadius: 16, padding: '20px 24px', boxShadow: '0 24px 64px rgba(0,0,0,.24)' }}>
+            <div style={{ display: 'flex', alignItems: 'center', marginBottom: 10 }}>
+              <div style={{ fontSize: 16, fontWeight: 800 }}>Stakeholder comms <span style={{ fontSize: 11, fontWeight: 600, color: '#6A6D82' }}>· draft · approval-gated</span></div>
+              <button onClick={() => setComms(null)} style={{ marginLeft: 'auto', font: '600 13px sans-serif', background: 'transparent', border: 'none', color: '#6A6D82', cursor: 'pointer' }}>✕</button>
+            </div>
+            <div style={{ fontSize: 11, fontWeight: 700, letterSpacing: '.08em', color: '#6A6D82' }}>STATUS UPDATE DRAFT</div>
+            <p style={{ fontSize: 13.5, lineHeight: 1.6, color: '#22232A', background: '#F9FAFA', border: '1px solid rgba(0,0,0,.08)', borderRadius: 10, padding: '10px 12px', margin: '8px 0' }}>{comms.text}</p>
+            <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+              <button onClick={() => void draftApproveSend()} style={{ font: '600 13px sans-serif', color: '#fff', background: '#2D40CA', border: 'none', borderRadius: 999, padding: '7px 16px', cursor: 'pointer' }}>Approve &amp; send (simulated)</button>
+              <button onClick={() => setComms(null)} style={{ font: '600 13px sans-serif', color: '#505362', background: 'transparent', border: '1px solid #D5D6DD', borderRadius: 999, padding: '7px 16px', cursor: 'pointer' }}>Close</button>
+              {commsResult && <span style={{ fontSize: 12, color: commsResult.startsWith('✓') ? '#15803D' : '#B45309' }}>{commsResult}</span>}
+            </div>
+            <div style={{ fontSize: 11, color: '#6A6D82', marginTop: 8 }}>Nothing leaves the system without approval; sending is simulated (no real Slack/Teams). ✉</div>
           </div>
         </div>
       )}
