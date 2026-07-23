@@ -9,9 +9,9 @@
 
 ## 020b — core-api voice module (rooms/tokens/recording)
 - [ ] T006 buy-vs-build note (research.md): OSS WebRTC SFU (LiveKit vs mediasoup/Janus) + STT (local Whisper vs providers) — Principle I evidence
-- [ ] T007 VoiceModule: per-incident room + token issuance against the SFU (app issues tokens, does NOT hand-roll media); SIMULATED token/media flow in dev (no real SFU creds)
-- [ ] T008 consent-gated recording lifecycle → emit voice.recording_started/stopped timeline events; recording to object storage (LocalStack S3 in dev), tenant-scoped + retention
-- [ ] T009 append voice.segment events (via transcriptToTimelineEvents) + booted integration test
+- [x] T007 VoiceModule: per-incident room + simulated token issuance (SimulatedMediaServerAdapter; no real SFU creds) [020b]
+- [x] T008 consent-gated recording lifecycle → voice.recording_started/stopped events (checkRecordingConsent requires consent===true). Object-storage recording + retention = 020b-follow-up [020b partial]
+- [x] T009 append voice.segment events (segment ingestion) + GET summary projection + booted integration test [020b]
 
 ## 020c — STT adapter (Hebrew + English)
 - [ ] T010 SttAdapter port {transcribe(audio|stream): VoiceTranscript} with diarization; MockSttAdapter (dev/tests) + a local-Whisper adapter; a provider option via the 018 wizard (creds user-entered)

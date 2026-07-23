@@ -1128,3 +1128,36 @@ Format per entry:
     as opaque strings so it's engine-agnostic and not coupled to any provider's labels.
 - REMAINING on 020: 020b rooms/tokens/recording (+ buy-vs-build note), 020c STT adapter, 020d postmortem summary
   + web panel. After 020, completed reaches 20 → the loop STOPS (CronDelete).
+
+## 020b — voice rooms/tokens + consent-gated recording + segment ingestion — 2026-07-23
+- libs/voice: MediaServerAdapter port + SimulatedMediaServerAdapter (deterministic 'sim.<base64 claims>'
+  token, no real SFU credential) + checkRecordingConsent (requires consent===true; truthy non-true rejected)
+  + recordingProvenance. 3 media unit tests. core-api VoiceModule (/o/:slug/incidents/:id/voice): POST token
+  (simulated), consent-gated recording/start (400 without consent) + recording/stop → voice.recording_started/
+  stopped, POST segments → voice.segment timeline events, GET summary → buildVoiceSummary. PR #83; gate GREEN
+  + booted test GREEN (token simulated; consent gate 400/201; segments→summary; 401).
+- Decisions/rejected alternatives:
+  - Media as an ADAPTER PORT with only the SIMULATED impl registered, over integrating LiveKit now — the
+    autopilot must not wire real SFU credentials (guardrail); a real LiveKit adapter implements the same port as
+    a human-gated follow-up (creds via the 018 wizard). Token is obviously-fake ('sim.' prefix) so it can never
+    be mistaken for a real credential.
+  - Consent gate is an explicit boolean === true (not truthy) — recording PII demands affirmative, unambiguous
+    consent; 'yes'/1 are rejected. Emitted as voice.recording_started with consent:true + startedBy for the audit.
+  - Segment timing (startMs/endMs) lives in the event PAYLOAD, not the row occurredAt — appendEvent sets
+    occurredAt server-side (ingest time); the transcript's spoken-time offsets are preserved as data so the
+    summary/digest reconstruct correctly. (transcriptToTimelineEvents' wall-clock mapping is available for a
+    future backfill that can set occurredAt, if the append contract gains an occurredAt override.)
+  - Reused IncidentsService append (seq-retry like edge/comms) — one audited event-sourced path; voice is part
+    of the single incident timeline (IV).
+- PITFALLS/RISKS:
+  - Recording is EVENT-LEVEL only in 020b: voice.recording_started/stopped are emitted, but the actual audio
+    egress to object storage (LocalStack S3) + retention/access-control is NOT yet wired (marked 020b-follow-up
+    in tasks T008). The consent gate + PII handling of TRANSCRIPTS is enforced; raw AUDIO storage is the open piece.
+  - No real media/STT: tokens are simulated and segments are client/STT-supplied. Live streaming diarization is
+    020c (STT adapter). The autopilot will keep STT mock/local — real provider creds via 018, human-gated.
+  - ingestSegments coerces field types defensively (String/Number) so malformed client input can't crash the
+    append; text is still stored verbatim (untrusted data, never interpreted).
+  - Segment append is O(segments) sequential appends (seq-retry) — fine for batch transcripts; a high-rate live
+    stream would want batching/a dedicated seq range. Flagged for 020c live path.
+- REMAINING on 020: 020c STT adapter (mock/local-Whisper; provider via 018) + live/batch; 020d scribe voice
+  summary in the postmortem + web voice panel. After 020, completed=20 → LOOP STOPS.
