@@ -1,10 +1,11 @@
-// integrations.service.ts — the Integrations surface (feature 018b). Holds the
-// provider registry and runs health checks with user-supplied config. Real
-// provider adapters register here in later waves; today the mock template is
-// registered. NEVER holds real credentials — config is supplied per request from
-// the wizard (persistence via the vault path is a later increment).
-import { Injectable } from '@nestjs/common';
+// integrations.service.ts — the Integrations surface (feature 018). Holds the
+// provider registry, persists per-tenant config via a ConfigStore (in-memory dev
+// store; a durable vault-backed store is the prod follow-up), and runs health
+// checks. SECRET VALUES are never returned in listings. Real provider adapters call
+// their real API in verify(), ONLY with the user's config — never autonomously.
+import { BadRequestException, Injectable } from '@nestjs/common';
 import {
+  InMemoryConfigStore,
   IntegrationRegistry,
   MockIntegrationAdapter,
   PagerDutyIntegrationAdapter,
@@ -13,16 +14,15 @@ import {
   TeamsIntegrationAdapter,
   DatadogIntegrationAdapter,
   SlackIntegrationAdapter,
+  partitionSecrets,
+  validateConfig,
+  type ConfigStore,
   type IntegrationConfigValues,
 } from '@landfall/integrations';
 import { PrismaService } from '@landfall/persistence';
 
 @Injectable()
 export class IntegrationsService {
-  // Registered providers. Real adapters call their real API in verify(), but ONLY
-  // with the user's wizard-supplied config at request time — never autonomously.
-  // More providers (Opsgenie/Teams/Telegram/Datadog/Coralogix/GCP/Azure) register
-  // here in later waves, each after an API research note.
   private readonly registry = new IntegrationRegistry()
     .register(new MockIntegrationAdapter())
     .register(new SlackIntegrationAdapter())
@@ -32,17 +32,46 @@ export class IntegrationsService {
     .register(new TeamsIntegrationAdapter())
     .register(new DatadogIntegrationAdapter());
 
+  // Dev/test store. Prod: a durable, vault-backed ConfigStore (same port) — secrets
+  // to the External Secrets/vault path, never a plaintext DB column.
+  private readonly store: ConfigStore = new InMemoryConfigStore();
+
   constructor(private readonly prisma: PrismaService) {}
 
-  /** Safe provider listing for the Integrations page (capabilities + schema, no secrets). */
-  listProviders(capability?: string) {
-    return { providers: this.registry.describe(capability as never) };
+  private async tenantId(slug: string): Promise<string> {
+    const org = await this.prisma.organization.findUnique({ where: { slug }, select: { id: true } });
+    return org?.id ?? slug;
+  }
+
+  /** Provider listing merged with per-tenant configured status (NO secret values). */
+  async listProviders(slug: string, capability?: string) {
+    const tenantId = await this.tenantId(slug);
+    const configured = new Map((await this.store.list(tenantId)).map((c) => [c.integrationId, c]));
+    const providers = this.registry.describe(capability as never).map((p) => ({
+      ...p,
+      configured: configured.get(p.id)?.configured ?? false,
+      secretKeys: configured.get(p.id)?.secretKeys ?? [],
+      nonSecrets: configured.get(p.id)?.nonSecrets ?? {},
+    }));
+    return { providers };
+  }
+
+  /** Persist a provider's config: validate → partition secrets → store (secrets never returned). */
+  async configure(slug: string, id: string, config: IntegrationConfigValues) {
+    const adapter = this.registry.get(id);
+    if (!adapter) throw new BadRequestException(`unknown integration "${id}"`);
+    const v = validateConfig(adapter.configSchema, config ?? {});
+    if (!v.ok) throw new BadRequestException(`missing required: ${v.missing.join(', ')}`);
+    const { secrets, nonSecrets } = partitionSecrets(adapter.configSchema, config ?? {});
+    const tenantId = await this.tenantId(slug);
+    await this.store.save(tenantId, {
+      integrationId: id, configured: true, nonSecrets, secretKeys: Object.keys(secrets), secrets, configuredAt: new Date().toISOString(),
+    });
+    return { integrationId: id, configured: true, secretKeys: Object.keys(secrets) };
   }
 
   /** Run a provider health check with wizard-supplied config → connected / failed (approve / deny). */
   async healthCheck(slug: string, id: string, config: IntegrationConfigValues) {
-    const org = await this.prisma.organization.findUnique({ where: { slug }, select: { id: true } });
-    const tenantId = org?.id ?? slug;
-    return this.registry.runHealthCheck(id, config ?? {}, { tenantId });
+    return this.registry.runHealthCheck(id, config ?? {}, { tenantId: await this.tenantId(slug) });
   }
 }

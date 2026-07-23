@@ -8,7 +8,7 @@ import { useEffect, useState } from 'react';
 import { API_BASE, getAccessToken } from '../api';
 
 interface ConfigField { key: string; label: string; type: 'text' | 'secret' | 'url' | 'select'; required?: boolean; help?: string; options?: string[] }
-interface Provider { id: string; name: string; capabilities: string[]; configSchema: { fields: ConfigField[] } }
+interface Provider { id: string; name: string; capabilities: string[]; configSchema: { fields: ConfigField[] }; configured?: boolean; secretKeys?: string[]; nonSecrets?: Record<string, string> }
 interface Health { ok: boolean; status: 'connected' | 'failed'; detail?: string }
 
 const CAP_LABEL: Record<string, string> = { paging: 'Paging', chat: 'Chat', telemetry: 'Telemetry', cloud: 'Cloud' };
@@ -17,16 +17,17 @@ export function IntegrationsPage({ slug }: { slug: string }): React.ReactElement
   const [providers, setProviders] = useState<Provider[]>([]);
   const [values, setValues] = useState<Record<string, Record<string, string>>>({});
   const [health, setHealth] = useState<Record<string, Health & { testing?: boolean }>>({});
+  const [saved, setSaved] = useState<Record<string, boolean>>({});
   const token = getAccessToken();
 
-  useEffect(() => {
-    void (async () => {
-      try {
-        const r = await fetch(`${API_BASE}/o/${slug}/integrations`, { headers: { authorization: `Bearer ${token ?? ''}` } });
-        if (r.ok) setProviders(((await r.json()) as { providers: Provider[] }).providers ?? []);
-      } catch { /* ignore */ }
-    })();
-  }, [slug, token]);
+  const load = async () => {
+    try {
+      const r = await fetch(`${API_BASE}/o/${slug}/integrations`, { headers: { authorization: `Bearer ${token ?? ''}` } });
+      if (r.ok) setProviders(((await r.json()) as { providers: Provider[] }).providers ?? []);
+    } catch { /* ignore */ }
+  };
+
+  useEffect(() => { void load(); }, [slug, token]);
 
   const setField = (id: string, key: string, v: string) => setValues((s) => ({ ...s, [id]: { ...(s[id] ?? {}), [key]: v } }));
 
@@ -41,6 +42,20 @@ export function IntegrationsPage({ slug }: { slug: string }): React.ReactElement
       setHealth((s) => ({ ...s, [p.id]: { ...h, testing: false } }));
     } catch (e) {
       setHealth((s) => ({ ...s, [p.id]: { ok: false, status: 'failed', detail: (e as Error).message, testing: false } }));
+    }
+  };
+
+  const save = async (p: Provider) => {
+    setSaved((s) => ({ ...s, [p.id]: false }));
+    try {
+      const r = await fetch(`${API_BASE}/o/${slug}/integrations/${p.id}/configure`, {
+        method: 'POST', headers: { authorization: `Bearer ${token ?? ''}`, 'content-type': 'application/json' },
+        body: JSON.stringify({ config: values[p.id] ?? {} }),
+      });
+      if (r.ok) { setSaved((s) => ({ ...s, [p.id]: true })); await load(); }
+      else { const e = (await r.json().catch(() => ({}))) as { message?: string }; setHealth((s) => ({ ...s, [p.id]: { ok: false, status: 'failed', detail: e.message ?? 'save failed' } })); }
+    } catch (e) {
+      setHealth((s) => ({ ...s, [p.id]: { ok: false, status: 'failed', detail: (e as Error).message } }));
     }
   };
 
@@ -67,7 +82,8 @@ export function IntegrationsPage({ slug }: { slug: string }): React.ReactElement
               <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                 <div style={{ fontWeight: 700, fontSize: 15 }}>{p.name}</div>
                 {p.capabilities.map((c) => <span key={c} style={{ fontSize: 10, fontWeight: 700, letterSpacing: '.06em', textTransform: 'uppercase', color: '#2D40CA', background: 'rgba(45,64,202,.07)', border: '1px solid rgba(45,64,202,.28)', borderRadius: 999, padding: '1px 8px' }}>{CAP_LABEL[c] ?? c}</span>)}
-                <div style={{ marginLeft: 'auto' }}>
+                <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 8 }}>
+                  {(p.configured || saved[p.id]) && <span style={{ fontSize: 11, fontWeight: 700, letterSpacing: '.05em', textTransform: 'uppercase', color: '#15803D', background: 'rgba(21,128,61,.09)', border: '1px solid rgba(21,128,61,.3)', borderRadius: 999, padding: '1px 8px' }}>Configured</span>}
                   {h && !h.testing && <span style={{ fontSize: 12, fontWeight: 700, color: h.status === 'connected' ? '#15803D' : '#DD0C00' }}>{h.status === 'connected' ? '✓ connected' : '✗ failed'}</span>}
                   {h?.testing && <span style={{ fontSize: 12, color: '#6A6D82' }}>testing…</span>}
                 </div>
@@ -82,9 +98,10 @@ export function IntegrationsPage({ slug }: { slug: string }): React.ReactElement
               </div>
               {h && !h.testing && h.detail && <div style={{ marginTop: 8, fontSize: 12, color: h.status === 'connected' ? '#15803D' : '#DD0C00' }}>{h.detail}</div>}
               <div style={{ display: 'flex', gap: 8, marginTop: 12 }}>
-                <button onClick={() => void test(p)} style={{ font: '600 13px sans-serif', color: '#fff', background: '#2D40CA', border: 'none', borderRadius: 999, padding: '7px 16px', cursor: 'pointer' }}>Test connection</button>
+                <button onClick={() => void test(p)} style={{ font: '600 13px sans-serif', color: '#2D40CA', background: 'transparent', border: '1px solid rgba(45,64,202,.4)', borderRadius: 999, padding: '7px 16px', cursor: 'pointer' }}>Test connection</button>
+                <button onClick={() => void save(p)} style={{ font: '600 13px sans-serif', color: '#fff', background: '#2D40CA', border: 'none', borderRadius: 999, padding: '7px 16px', cursor: 'pointer' }}>Save integration</button>
               </div>
-              <div style={{ fontSize: 11, color: '#6A6D82', marginTop: 8 }}>Credentials are validated live against the provider; approve on ✓. (Saving to the vault is a later step.)</div>
+              <div style={{ fontSize: 11, color: '#6A6D82', marginTop: 8 }}>Test validates live against the provider (approve on ✓); Save persists the config (secrets to the vault). Secret values are never displayed back.</div>
             </div>
           );
         })}
