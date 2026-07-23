@@ -32,6 +32,28 @@ Format per entry:
   inconsistently correlates the root-cause *change* (the deploy). Prod uses Claude/Bedrock. The eval's
   outcome assertions are the guard; the deterministic cassette-replay CI gate is still WIP.
 
+## 004 debt PR#1 — agent security guards, node-native tested — 2026-07-23 (user-directed)
+### Decisions
+- **Closed the security-critical 004 test gap (T010 scope · T011 provenance · T012 injection)** the
+  ESM-native way: extracted the pure capability-scope guards into `libs/diagnosis-agent/src/guards.mjs`
+  (no Strands/zod dep) and tested them under **`node --test`**, wired as the lib's `test` target so the
+  MERGE GATE now runs them. Why: the Strands agent lib is ESM and can't load in jest (standing pitfall);
+  node's test runner loads ESM natively, so the injection defense is finally CI-verified. [rejected:
+  forcing jest with --experimental-vm-modules (brittle); leaving the guards untested (they ARE the
+  prompt-injection defense).]
+- Refactored `tools.mjs` to consume the shared guards (behavior identical) so the tested code IS the
+  code the tools run — not a copy.
+### Pitfalls / risks
+- **node --test needs a file glob, not a bare dir** on this Node (22) — the target uses
+  `'libs/diagnosis-agent/test/**/*.test.mjs'`. If future tests live elsewhere, extend the glob.
+- **Remaining 004 debt (18 tasks)** — this PR closed only the guard trio. Still open: auto-start on
+  incident-opened (T018), `@landfall/contracts` agent schemas (T006/T036), codegen-adapter test (T019),
+  hypothesis/no-write tests (T023/T026), injection eval variant + regression (T030/T031), web chat/
+  trust-score rendering (T028/T033), cassette recording (T034), agent-run observability (T035),
+  quickstart e2e (T037). Being worked in priority order per the owner.
+### Shipped
+- 004 debt PR#1: verify GREEN (typecheck 22 projects + `node --test` 4 guard tests now in the gate).
+
 ## 007+ LocalStack remediation adapter — 2026-07-23 (user-directed; post-backlog)
 ### Decisions
 - **Made remediation execution REAL via LocalStack** (owner directive): a new `AwsRemediationAdapter`

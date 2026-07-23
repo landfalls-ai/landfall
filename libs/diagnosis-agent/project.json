@@ -5,6 +5,7 @@
   "projectType": "library",
   "targets": {
     "lint": { "executor": "nx:run-commands", "options": { "command": "echo \"lint diagnosis-agent (placeholder)\"" } },
+    "test": { "executor": "nx:run-commands", "options": { "command": "node --test 'libs/diagnosis-agent/test/**/*.test.mjs'" } },
     "live": { "executor": "nx:run-commands", "options": { "command": "node libs/diagnosis-agent/live-session.mjs" } },
     "smoke": { "executor": "nx:run-commands", "options": { "command": "node libs/diagnosis-agent/smoke.mjs" } },
     "eval": { "executor": "nx:run-commands", "options": { "command": "node libs/diagnosis-agent/eval.mjs live" } }
