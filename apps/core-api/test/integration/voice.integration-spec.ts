@@ -55,6 +55,22 @@ describe('war-room voice (feature 020b) integration', () => {
     expect(s.digest[0]).toBe('[0:00] alice: The 5xx started after the deploy.');
   }, 60_000);
 
+  it('transcribes utterances via the mock STT (he/en detection) → voice.segment events', async () => {
+    // fresh incident so the summary is isolated to this transcription
+    const inc2 = ((await request(server).post(`/o/${slug}/incidents`).set(auth()).expect(201)).body as { id: string }).id;
+    await request(server).post(`/o/${slug}/incidents/${inc2}/voice/transcribe`).set(auth()).send({
+      mode: 'batch',
+      utterances: [
+        { speaker: 'alice', text: 'The deploy caused the 5xx.', durationMs: 4000 },
+        { speaker: 'bob', text: 'רואה קפיצה בלייטנסי.', durationMs: 3000 },
+      ],
+    }).expect(201);
+    const res = await request(server).get(`/o/${slug}/incidents/${inc2}/voice/summary`).set(auth()).expect(200);
+    const s = res.body as { segmentCount: number; languages: string[] };
+    expect(s.segmentCount).toBe(2);
+    expect(s.languages).toEqual(expect.arrayContaining(['en', 'he'])); // detected per segment
+  }, 60_000);
+
   it('requires authentication (401 without a token)', async () => {
     await request(server).get(`/o/${slug}/incidents/${incidentId}/voice/summary`).expect(401);
   });
