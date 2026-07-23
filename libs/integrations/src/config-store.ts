@@ -14,6 +14,10 @@ export interface StoredIntegration {
   nonSecrets: IntegrationConfigValues;
   secretKeys: string[]; // which secret fields are set (names only, never values)
   configuredAt: string;
+  /** ISO time of the last health check run against this integration (019d). */
+  lastHealthCheckAt?: string;
+  /** Outcome of that last check — surfaced so a stale/failed integration is flagged. */
+  lastHealthStatus?: 'connected' | 'failed';
 }
 
 /** The full entry incl. secret values — used internally (e.g. to run a health check). */
@@ -26,6 +30,8 @@ export interface ConfigStore {
   get(tenantId: string, integrationId: string): Promise<StoredIntegrationWithSecrets | undefined>;
   /** Listing NEVER includes secret values. */
   list(tenantId: string): Promise<StoredIntegration[]>;
+  /** Record a health-check outcome + time on a configured integration (019d). No-op if not configured. */
+  recordHealth(tenantId: string, integrationId: string, status: 'connected' | 'failed', at: string): Promise<void>;
 }
 
 /** Strip secret values from a stored entry (defense-in-depth for anything returned). */
@@ -52,5 +58,12 @@ export class InMemoryConfigStore implements ConfigStore {
   // eslint-disable-next-line @typescript-eslint/require-await
   async list(tenantId: string): Promise<StoredIntegration[]> {
     return [...(this.byTenant.get(tenantId)?.values() ?? [])].map(redact);
+  }
+  // eslint-disable-next-line @typescript-eslint/require-await
+  async recordHealth(tenantId: string, integrationId: string, status: 'connected' | 'failed', at: string): Promise<void> {
+    const entry = this.byTenant.get(tenantId)?.get(integrationId);
+    if (!entry) return; // only configured integrations carry health history
+    entry.lastHealthCheckAt = at;
+    entry.lastHealthStatus = status;
   }
 }

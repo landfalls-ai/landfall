@@ -53,4 +53,16 @@ describe('integrations framework (feature 018) integration', () => {
     // configure with missing required is rejected
     await request(server).post(`/o/${slug}/integrations/mock/configure`).set(auth()).send({ config: {} }).expect(400);
   }, 60_000);
+
+  it('a health check on a configured integration records freshness in the listing (019d)', async () => {
+    // mock is configured by the previous test; run a passing health check.
+    await request(server).post(`/o/${slug}/integrations/mock/health-check`).set(auth()).send({ config: { apiKey: 'sk-123' } }).expect(200);
+    const res = await request(server).get(`/o/${slug}/integrations`).set(auth()).expect(200);
+    const mock = (res.body as { providers: Array<{ id: string; lastHealthStatus: string | null; healthFreshness: string }> }).providers.find((p) => p.id === 'mock');
+    expect(mock?.lastHealthStatus).toBe('connected');
+    expect(mock?.healthFreshness).toBe('fresh'); // just checked → within the window
+    // an UNconfigured provider was never checked → 'never'
+    const slack = (res.body as { providers: Array<{ id: string; healthFreshness: string }> }).providers.find((p) => p.id === 'slack');
+    expect(slack?.healthFreshness).toBe('never');
+  }, 60_000);
 });

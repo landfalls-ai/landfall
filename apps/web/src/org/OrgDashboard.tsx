@@ -17,6 +17,14 @@ interface OrgMetrics {
   byStatus: Record<string, number>;
 }
 
+interface ProviderStatus {
+  id: string;
+  name: string;
+  configured?: boolean;
+  lastHealthStatus?: 'connected' | 'failed' | null;
+  healthFreshness?: 'never' | 'fresh' | 'stale';
+}
+
 interface IncidentView {
   id: string;
   createdAt: string;
@@ -51,6 +59,7 @@ export function OrgDashboard({ slug }: { slug: string }): React.ReactElement {
   const [tab, setTab] = useState<Tab>('overview');
   const [metrics, setMetrics] = useState<OrgMetrics | null>(null);
   const [incidents, setIncidents] = useState<IncidentView[] | null>(null);
+  const [providers, setProviders] = useState<ProviderStatus[] | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [theme, setThemeState] = useState<'light' | 'dark'>(effectiveTheme());
@@ -89,6 +98,22 @@ export function OrgDashboard({ slug }: { slug: string }): React.ReactElement {
     })();
     return () => { live = false; };
   }, [tab, incidents, slug, token]);
+
+  // Load the integrations summary lazily when the Integrations tab opens.
+  useEffect(() => {
+    if (tab !== 'integrations' || providers !== null) return;
+    let live = true;
+    void (async () => {
+      try {
+        const r = await fetch(`${API_BASE}/o/${slug}/integrations`, { headers: { authorization: `Bearer ${token ?? ''}` } });
+        if (live && r.ok) setProviders(((await r.json()) as { providers: ProviderStatus[] }).providers ?? []);
+        else if (live) setProviders([]);
+      } catch {
+        if (live) setProviders([]);
+      }
+    })();
+    return () => { live = false; };
+  }, [tab, providers, slug, token]);
 
   const card = (label: string, value: string, tone?: 'good' | 'warn' | 'crit') => (
     <div style={{ background: 'var(--dash-surface)', border: '1px solid var(--dash-border)', borderRadius: 14, padding: '16px 18px', minWidth: 150, flex: '1 1 150px' }}>
@@ -159,10 +184,28 @@ export function OrgDashboard({ slug }: { slug: string }): React.ReactElement {
           </>
         )}
         {tab === 'integrations' && (
-          <div style={{ paddingTop: 8 }}>
-            <p style={{ color: 'var(--dash-muted)' }}>Configure and health-check your third-party integrations.</p>
-            <a href={`?integrations=1&slug=${encodeURIComponent(slug)}`} style={{ font: '600 13px sans-serif', color: '#fff', background: 'var(--dash-accent)', border: 'none', borderRadius: 999, padding: '8px 18px', textDecoration: 'none', display: 'inline-block' }}>Open Integrations</a>
-          </div>
+          <>
+            <h1 style={{ fontSize: 20, fontWeight: 800, margin: '0 0 6px' }}>Integrations</h1>
+            <p style={{ color: 'var(--dash-muted)', marginTop: 0 }}>Configure and health-check your third-party integrations. Credentials can expire — re-check stale ones.</p>
+            <a href={`?integrations=1&slug=${encodeURIComponent(slug)}`} style={{ font: '600 13px sans-serif', color: '#fff', background: 'var(--dash-accent)', border: 'none', borderRadius: 999, padding: '8px 18px', textDecoration: 'none', display: 'inline-block', marginBottom: 16 }}>Open Integrations</a>
+            {providers === null && <div style={{ color: 'var(--dash-muted)' }}>Loading…</div>}
+            {(() => {
+              const configured = (providers ?? []).filter((p) => p.configured);
+              if (providers !== null && configured.length === 0) return <div style={{ color: 'var(--dash-muted)' }}>No integrations configured yet.</div>;
+              return configured.map((p) => {
+                const tone = p.lastHealthStatus === 'connected' ? 'good' : p.lastHealthStatus === 'failed' ? 'crit' : 'muted';
+                const label = p.healthFreshness === 'never' ? 'never checked' : p.healthFreshness === 'stale' ? 'stale — re-check' : p.lastHealthStatus === 'connected' ? 'healthy' : 'failed';
+                return (
+                  <div key={p.id} style={{ display: 'flex', alignItems: 'center', gap: 12, background: 'var(--dash-surface)', border: '1px solid var(--dash-border)', borderRadius: 12, padding: '12px 16px', marginBottom: 8 }}>
+                    <span style={{ fontWeight: 700, flex: 1 }}>{p.name}</span>
+                    {p.healthFreshness === 'stale' && <span style={{ fontSize: 11, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '.05em', color: 'var(--dash-warn)' }}>⚠ stale</span>}
+                    <span style={{ fontSize: 12, fontWeight: 700, color: `var(--dash-${tone})` }}>{label}</span>
+                    <a href={`?integrations=1&slug=${encodeURIComponent(slug)}`} style={{ fontSize: 12, fontWeight: 600, color: 'var(--dash-accent)', textDecoration: 'none' }}>Re-check →</a>
+                  </div>
+                );
+              });
+            })()}
+          </>
         )}
         {tab === 'incidents' && (
           <>
