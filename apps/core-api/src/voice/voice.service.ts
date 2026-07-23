@@ -7,11 +7,14 @@ import { BadRequestException, ConflictException, Injectable } from '@nestjs/comm
 import {
   buildVoiceSummary,
   checkRecordingConsent,
+  MockSttAdapter,
   recordingProvenance,
   segmentPayload,
   SimulatedMediaServerAdapter,
   VOICE_EVENT_TYPES,
   type MediaServerAdapter,
+  type SttAdapter,
+  type SttUtterance,
   type VoiceSegment,
   type VoiceSummary,
 } from '@landfall/voice';
@@ -31,6 +34,10 @@ interface SegmentInput {
 export class VoiceService {
   // The ONLY media adapter wired: the simulation one (no real SFU credentials).
   private readonly media: MediaServerAdapter = new SimulatedMediaServerAdapter();
+  // The ONLY STT adapter wired: the deterministic mock (no real STT service/creds).
+  // A local-Whisper adapter or a provider (via the 018 wizard) implements the same
+  // port as a human-gated follow-up.
+  private readonly stt: SttAdapter = new MockSttAdapter();
 
   constructor(private readonly incidents: IncidentsService) {}
 
@@ -69,6 +76,20 @@ export class VoiceService {
       appended += 1;
     }
     return { appended };
+  }
+
+  /**
+   * Transcribe utterances via the STT adapter (mock in dev) → append the resulting
+   * diarized segments as voice.segment events. This is the STT→timeline path; a real
+   * adapter (local Whisper / a provider via 018) would replace the mock behind the port.
+   */
+  async transcribe(slug: string, incidentId: string, utterances: SttUtterance[], mode: 'live' | 'batch', actor: string) {
+    if (!Array.isArray(utterances) || utterances.length === 0) throw new BadRequestException('utterances required');
+    const transcript = this.stt.transcribe({ incidentId, mode, utterances });
+    for (const seg of transcript.segments) {
+      await this.append(slug, incidentId, VOICE_EVENT_TYPES.SEGMENT, segmentPayload(seg, transcript.provenance), actor);
+    }
+    return { engine: this.stt.id, appended: transcript.segments.length };
   }
 
   /** Read-only voice summary projected from this incident's voice.segment events. */

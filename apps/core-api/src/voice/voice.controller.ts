@@ -8,6 +8,7 @@ import { VoiceService } from './voice.service';
 
 interface RecordingBody { consent?: unknown }
 interface SegmentsBody { engine?: string; segments?: Array<{ speaker: string; startMs: number; endMs: number; text: string; lang: string; confidence?: number }> }
+interface TranscribeBody { mode?: 'live' | 'batch'; utterances?: Array<{ speaker: string; text: string; durationMs: number; lang?: string }> }
 
 @Controller('o/:slug/incidents/:incidentId/voice')
 @UseGuards(SessionAuthGuard, PoliciesGuard)
@@ -41,6 +42,13 @@ export class VoiceController {
   @HttpCode(201)
   segments(@Param('slug') slug: string, @Param('incidentId') incidentId: string, @Body() body: SegmentsBody, @Req() req: SessionRequest) {
     return this.voice.ingestSegments(slug, incidentId, body.segments ?? [], body.engine ?? '', req.user!.sub);
+  }
+
+  /** Transcribe utterances via the (mock) STT adapter → voice.segment timeline events. */
+  @Post('transcribe')
+  @HttpCode(201)
+  transcribe(@Param('slug') slug: string, @Param('incidentId') incidentId: string, @Body() body: TranscribeBody, @Req() req: SessionRequest) {
+    return this.voice.transcribe(slug, incidentId, body.utterances ?? [], body.mode ?? 'batch', req.user!.sub);
   }
 
   /** Read-only voice summary projected from the incident's voice.segment events. */
