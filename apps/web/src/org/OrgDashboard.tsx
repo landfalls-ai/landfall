@@ -1,0 +1,148 @@
+// OrgDashboard — the org one-stop-shop home (feature 019a). Lands the user on an
+// org overview (not a single incident) with operational metrics up top and tab nav.
+// Built to the in-project design palette (via --dash-* tokens) with OS-inherited
+// light/dark theming + a toggle. The Overview tab consumes the read-only
+// GET /o/:slug/metrics projection (feature 019b). Other tabs link to their surfaces.
+import { useEffect, useState } from 'react';
+import { API_BASE, getAccessToken } from '../api';
+import { effectiveTheme, toggleTheme } from '../theme/theme';
+
+interface OrgMetrics {
+  totalIncidents: number;
+  openIncidents: number;
+  resolvedIncidents: number;
+  mttaMs: number | null;
+  mttrMs: number | null;
+  bySeverity: Record<string, number>;
+  byStatus: Record<string, number>;
+}
+
+type Tab = 'overview' | 'incidents' | 'postmortems' | 'integrations' | 'settings';
+const TABS: Array<{ id: Tab; label: string }> = [
+  { id: 'overview', label: 'Overview' },
+  { id: 'incidents', label: 'Incidents & War Rooms' },
+  { id: 'postmortems', label: 'Postmortems' },
+  { id: 'integrations', label: 'Integrations' },
+  { id: 'settings', label: 'Settings' },
+];
+
+/** ms → compact human duration ("—" when null). */
+function fmtDuration(ms: number | null): string {
+  if (ms === null) return '—';
+  if (ms < 1000) return '<1s';
+  const s = Math.round(ms / 1000);
+  if (s < 60) return `${s}s`;
+  const m = Math.round(s / 60);
+  if (m < 60) return `${m}m`;
+  const h = Math.floor(m / 60);
+  const rem = m % 60;
+  return rem ? `${h}h ${rem}m` : `${h}h`;
+}
+
+export function OrgDashboard({ slug }: { slug: string }): React.ReactElement {
+  const [tab, setTab] = useState<Tab>('overview');
+  const [metrics, setMetrics] = useState<OrgMetrics | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [theme, setThemeState] = useState<'light' | 'dark'>(effectiveTheme());
+  const token = getAccessToken();
+
+  useEffect(() => {
+    let live = true;
+    void (async () => {
+      setLoading(true);
+      try {
+        const r = await fetch(`${API_BASE}/o/${slug}/metrics`, { headers: { authorization: `Bearer ${token ?? ''}` } });
+        if (!live) return;
+        if (r.ok) { setMetrics((await r.json()) as OrgMetrics); setError(null); }
+        else setError(`Failed to load metrics (HTTP ${r.status})`);
+      } catch (e) {
+        if (live) setError((e as Error).message);
+      } finally {
+        if (live) setLoading(false);
+      }
+    })();
+    return () => { live = false; };
+  }, [slug, token]);
+
+  const card = (label: string, value: string, tone?: 'good' | 'warn' | 'crit') => (
+    <div style={{ background: 'var(--dash-surface)', border: '1px solid var(--dash-border)', borderRadius: 14, padding: '16px 18px', minWidth: 150, flex: '1 1 150px' }}>
+      <div style={{ fontSize: 12, fontWeight: 600, letterSpacing: '.04em', textTransform: 'uppercase', color: 'var(--dash-muted)' }}>{label}</div>
+      <div style={{ fontSize: 30, fontWeight: 800, marginTop: 6, color: tone ? `var(--dash-${tone})` : 'var(--dash-text)', fontVariantNumeric: 'tabular-nums' }}>{value}</div>
+    </div>
+  );
+
+  return (
+    <div style={{ position: 'fixed', inset: 0, overflowY: 'auto', background: 'var(--dash-bg)', color: 'var(--dash-text)', fontFamily: '-apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif' }}>
+      <header style={{ display: 'flex', alignItems: 'center', gap: 14, padding: '12px 22px', borderBottom: '1px solid var(--dash-border)', background: 'var(--dash-surface)', position: 'sticky', top: 0, zIndex: 2 }}>
+        <div style={{ fontWeight: 800, fontSize: 18 }}>Landfall<span style={{ color: 'var(--dash-accent)' }}>.</span></div>
+        <div style={{ fontWeight: 600, color: 'var(--dash-muted)' }}>{slug}</div>
+        <button
+          onClick={() => setThemeState(toggleTheme())}
+          aria-label="Toggle light/dark theme"
+          style={{ marginLeft: 'auto', font: '600 13px sans-serif', color: 'var(--dash-text)', background: 'transparent', border: '1px solid var(--dash-border)', borderRadius: 999, padding: '6px 14px', cursor: 'pointer' }}
+        >
+          {theme === 'dark' ? '☀︎ Light' : '☾ Dark'}
+        </button>
+      </header>
+
+      <nav style={{ display: 'flex', gap: 4, padding: '0 22px', borderBottom: '1px solid var(--dash-border)', background: 'var(--dash-surface)', overflowX: 'auto' }}>
+        {TABS.map((t) => (
+          <button
+            key={t.id}
+            onClick={() => setTab(t.id)}
+            style={{ font: '600 13px sans-serif', color: tab === t.id ? 'var(--dash-accent)' : 'var(--dash-muted)', background: 'transparent', border: 'none', borderBottom: `2px solid ${tab === t.id ? 'var(--dash-accent)' : 'transparent'}`, padding: '12px 12px', cursor: 'pointer', whiteSpace: 'nowrap' }}
+          >
+            {t.label}
+          </button>
+        ))}
+      </nav>
+
+      <main style={{ maxWidth: 980, margin: '0 auto', padding: 22 }}>
+        {tab === 'overview' && (
+          <>
+            <h1 style={{ fontSize: 20, fontWeight: 800, margin: '0 0 14px' }}>Operational overview</h1>
+            {loading && <div style={{ color: 'var(--dash-muted)' }}>Loading metrics…</div>}
+            {error && <div style={{ color: 'var(--dash-crit)' }}>{error}</div>}
+            {metrics && (
+              <>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12 }}>
+                  {card('MTTR', fmtDuration(metrics.mttrMs))}
+                  {card('MTTA', fmtDuration(metrics.mttaMs))}
+                  {card('Open', String(metrics.openIncidents), metrics.openIncidents > 0 ? 'warn' : undefined)}
+                  {card('Resolved', String(metrics.resolvedIncidents), 'good')}
+                  {card('Total', String(metrics.totalIncidents))}
+                </div>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, marginTop: 16 }}>
+                  <div style={{ background: 'var(--dash-surface)', border: '1px solid var(--dash-border)', borderRadius: 14, padding: '14px 18px', flex: '1 1 280px' }}>
+                    <div style={{ fontSize: 12, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '.04em', color: 'var(--dash-muted)', marginBottom: 8 }}>By severity</div>
+                    {Object.keys(metrics.bySeverity).length === 0 ? <div style={{ color: 'var(--dash-muted)' }}>—</div> :
+                      Object.entries(metrics.bySeverity).map(([k, v]) => (
+                        <div key={k} style={{ display: 'flex', justifyContent: 'space-between', padding: '3px 0', fontSize: 14 }}><span>{k}</span><span style={{ fontVariantNumeric: 'tabular-nums', fontWeight: 700 }}>{v}</span></div>
+                      ))}
+                  </div>
+                  <div style={{ background: 'var(--dash-surface)', border: '1px solid var(--dash-border)', borderRadius: 14, padding: '14px 18px', flex: '1 1 280px' }}>
+                    <div style={{ fontSize: 12, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '.04em', color: 'var(--dash-muted)', marginBottom: 8 }}>By status</div>
+                    {Object.keys(metrics.byStatus).length === 0 ? <div style={{ color: 'var(--dash-muted)' }}>—</div> :
+                      Object.entries(metrics.byStatus).map(([k, v]) => (
+                        <div key={k} style={{ display: 'flex', justifyContent: 'space-between', padding: '3px 0', fontSize: 14 }}><span>{k}</span><span style={{ fontVariantNumeric: 'tabular-nums', fontWeight: 700 }}>{v}</span></div>
+                      ))}
+                  </div>
+                </div>
+              </>
+            )}
+          </>
+        )}
+        {tab === 'integrations' && (
+          <div style={{ paddingTop: 8 }}>
+            <p style={{ color: 'var(--dash-muted)' }}>Configure and health-check your third-party integrations.</p>
+            <a href={`?integrations=1&slug=${encodeURIComponent(slug)}`} style={{ font: '600 13px sans-serif', color: '#fff', background: 'var(--dash-accent)', border: 'none', borderRadius: 999, padding: '8px 18px', textDecoration: 'none', display: 'inline-block' }}>Open Integrations</a>
+          </div>
+        )}
+        {tab === 'incidents' && <p style={{ color: 'var(--dash-muted)' }}>Incidents &amp; war rooms explorer — coming in 019c.</p>}
+        {tab === 'postmortems' && <p style={{ color: 'var(--dash-muted)' }}>Postmortems — coming soon.</p>}
+        {tab === 'settings' && <p style={{ color: 'var(--dash-muted)' }}>Organization settings.</p>}
+      </main>
+    </div>
+  );
+}

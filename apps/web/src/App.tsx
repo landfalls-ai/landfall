@@ -10,6 +10,7 @@ import { Billing } from './billing/Billing';
 import { LiveIncident } from './incidents/LiveIncident';
 import { WarRoom } from './warroom/WarRoom';
 import { IntegrationsPage } from './integrations/IntegrationsPage';
+import { OrgDashboard } from './org/OrgDashboard';
 import './styles.css';
 
 type Step = 'signin' | 'verify' | 'create-org' | 'workspace';
@@ -47,11 +48,19 @@ function integrationsParams(): { slug: string } | null {
   return null;
 }
 
+function orgParams(): { slug: string } | null {
+  const p = new URLSearchParams(window.location.search);
+  if (p.get('org')) return { slug: p.get('slug') ?? '' };
+  return null;
+}
+
 export function App(): React.ReactElement {
   const wr = warroomParams();
   if (wr) return <WarRoom slug={wr.slug} incident={wr.incident} />;
   const integ = integrationsParams();
   if (integ) return <IntegrationsPage slug={integ.slug} />;
+  const orgDash = orgParams();
+  if (orgDash) return <OrgDashboard slug={orgDash.slug} />;
   const [step, setStep] = useState<Step>(initialStep);
   const [org, setOrg] = useState<Organization | null>(null);
 
@@ -87,8 +96,8 @@ export function App(): React.ReactElement {
             <div className="card">
               <h1>Welcome to {org.name}</h1>
               <p className="muted">Your workspace is ready.</p>
-              <a className="button" href={org.workspaceUrl}>
-                Open workspace
+              <a className="button" href={`?org=1&slug=${encodeURIComponent(org.slug)}`}>
+                Open org dashboard
               </a>
               <p className="muted small">{org.workspaceUrl}</p>
             </div>
