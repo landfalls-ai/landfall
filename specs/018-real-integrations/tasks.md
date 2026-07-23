@@ -7,7 +7,7 @@
 - [x] T005 mock-adapter.ts — MockIntegrationAdapter (test template, no real API) + barrel
 - [x] T006 test/integrations.spec.ts — registry/describe (no secrets), validation, health-check ok+fail
 ## 018b — Integrations page + wizard + health-check endpoints (next)
-- [ ] T007 core-api IntegrationsModule: GET providers, POST configure (secrets→vault), POST health-check → approve/deny
+- [x] T007 core-api IntegrationsModule: GET providers (safe descriptors) + POST health-check → connected/failed (booted integration GREEN). Config persistence via vault = next increment.
 - [ ] T008 web Integrations page + schema-driven wizard + status/approve-deny
 ## 018c+ — provider adapters in waves (each with a per-provider API research note first)
 - [ ] T009 PagerDuty + Opsgenie · T010 Slack + Teams + Telegram · T011 Datadog + Coralogix + GCP + Azure

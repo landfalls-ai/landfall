@@ -110,6 +110,9 @@ importers:
       '@landfall/events':
         specifier: workspace:*
         version: link:../../libs/events
+      '@landfall/integrations':
+        specifier: workspace:*
+        version: link:../../libs/integrations
       '@landfall/observability':
         specifier: workspace:*
         version: link:../../libs/observability
@@ -353,6 +356,8 @@ importers:
         specifier: ^4.1.12
         version: 4.4.3
 
+  libs/edge-bridge: {}
+
   libs/edge-consolidation: {}
 
   libs/entitlements: {}
@@ -383,6 +388,8 @@ importers:
       rxjs:
         specifier: ^7.8.1
         version: 7.8.1
+
+  libs/integrations: {}
 
   libs/observability:
     dependencies:

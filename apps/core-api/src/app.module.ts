@@ -20,6 +20,7 @@ import { DiagnosisModule } from './diagnosis/diagnosis.module';
 import { EdgeModule } from './edge/edge.module';
 import { RemediationModule } from './remediation/remediation.module';
 import { ScribeModule } from './scribe/scribe.module';
+import { IntegrationsModule } from './integrations/integrations.module';
 import { CommsModule } from './comms/comms.module';
 import { WatcherModule } from './incidents/watcher/watcher.module';
 import { RealtimeModule } from './realtime/realtime.module';
@@ -64,6 +65,7 @@ import { AuditModule as AuditQueryModule } from './audit/audit.module';
     RemediationModule,
     ScribeModule,
     CommsModule,
+    IntegrationsModule,
     // US8 realtime propagation (Socket.IO gateway + Redis cross-instance fan-out).
     RealtimeModule,
     // US9 tenant audit-log query (owner/admin-only GET /o/:slug/audit).
