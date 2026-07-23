@@ -32,6 +32,31 @@ Format per entry:
   inconsistently correlates the root-cause *change* (the deploy). Prod uses Claude/Bedrock. The eval's
   outcome assertions are the guard; the deterministic cassette-replay CI gate is still WIP.
 
+## 014 diagnosis-agent-debt — increment 1: agent contracts schemas — 2026-07-23
+### Decisions
+- **Added the agent contracts to `@landfall/contracts` (T006/T036)**: Zod schemas for every agent
+  tool input (query_metric, discover_metrics, discover_log_groups, post_finding, add_widget,
+  raise_hypothesis, propose_remediation), the widget request, and the `agent.*` timeline event payloads +
+  an `AGENT_EVENT_TYPES` enum. Modelled on the ACTUAL runtime tool shapes (tools.mjs), not the older
+  illustrative doc, so schema == runtime. [rejected: leaving the agent I/O unvalidated / duplicating
+  shapes ad hoc.]
+- **Gave `@landfall/contracts` a real jest test target** (was a placeholder echo) + tsconfig.spec, and a
+  7-case spec proving: provenance/confidence/evidence constraints, the type enum, discovery inputs
+  (source required, resource discovered), the tool-input lookup covers every tool, and that injection
+  TEXT validates as DATA (the schema checks shape, not intent — the capability guard denies scope). Bonus:
+  the gate now actually exercises contracts.
+### Pitfalls / risks
+- **Schemas are not yet ENFORCED at the tool boundary**: the ESM agent (tools.mjs) uses its own inline
+  zod4 schemas (Strands needs zod4; contracts is zod3). These new contracts are the shared source of
+  truth + are validated in the gate, but wiring them into the agent runtime crosses the zod3/zod4 line
+  (standing pitfall). Mitigation: keep the shapes identical (they are); enforcement at the core-api
+  boundary (diagnosis controller / event append) can use these zod3 schemas directly. Tracked.
+- **014 remains multi-increment**: still open — auto-start on incident-opened (T018), codegen-adapter +
+  hypothesis + zero-write tests (T019/T023/T026), injection eval variant (T030/T031), web trust-score/
+  chat (T028/T033), cassette (T034), observability (T035), and the 013 planner→render wire. currentFeature
+  stays 014.
+### Shipped
+- 014 inc-1: verify GREEN (typecheck + contracts jest 7 + all other suites). Foundational schemas landed.
 ## 013 agnostic-signal-discovery — increment 2: drop the fixed catalog + raw-shape planner — 2026-07-23 (owner-supervised)
 ### Decisions
 - **Dropped the global WASM resource catalog** (owner directive): the credential wall now resolves the

@@ -10,6 +10,7 @@ export * from './dto/billing';
 export * from './dto/incidents';
 export * from './dto/dashboards';
 export * from './dto/audit';
+export * from './dto/agent';
 export * from './events';
 export * from './trigger-events';
 
