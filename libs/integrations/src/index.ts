@@ -13,4 +13,5 @@ export * from './opsgenie-adapter';
 export * from './telegram-adapter';
 export * from './teams-adapter';
 export * from './datadog-adapter';
+export * from './coralogix-adapter';
 export * from './config-store';
