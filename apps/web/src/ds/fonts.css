@@ -1,0 +1,58 @@
+/* Ploni Esh (display) + Ploni ML (body) — copied from the Landfall design
+ * system. Only the weights the UI actually uses are shipped. */
+
+@font-face {
+  font-family: 'Ploni Esh';
+  font-weight: 400;
+  src: url('./assets/fonts/ploni-esh-regular.otf') format('opentype');
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Ploni Esh';
+  font-weight: 500;
+  src: url('./assets/fonts/ploni-esh-medium.otf') format('opentype');
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Ploni Esh';
+  font-weight: 600;
+  src: url('./assets/fonts/ploni-esh-demibold.otf') format('opentype');
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Ploni Esh';
+  font-weight: 700;
+  src: url('./assets/fonts/ploni-esh-bold.otf') format('opentype');
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Ploni Esh';
+  font-weight: 800;
+  src: url('./assets/fonts/ploni-esh-ultrabold.otf') format('opentype');
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Ploni ML';
+  font-weight: 400;
+  src: url('./assets/fonts/ploni-regular.otf') format('opentype');
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Ploni ML';
+  font-weight: 500;
+  src: url('./assets/fonts/ploni-medium.otf') format('opentype');
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Ploni ML';
+  font-weight: 600;
+  src: url('./assets/fonts/ploni-demibold.otf') format('opentype');
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Ploni ML';
+  font-weight: 700;
+  src: url('./assets/fonts/ploni-bold.otf') format('opentype');
+  font-display: swap;
+}

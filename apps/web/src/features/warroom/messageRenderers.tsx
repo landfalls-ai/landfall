@@ -1,0 +1,293 @@
+// Event-type → chat-message renderers. The stream is a pure projection over
+// the incident timeline; each event type gets its design idiom. Approval-gate
+// honesty: only `remediation.proposed` events carry a real remediationId +
+// version and get the executing Approve button; `agent.remediation.proposed`
+// bubbles are informational (propose-only).
+import React from 'react';
+import { AgentMark, Button } from '../../ds';
+import { fmtTime, initials } from '../../lib/format';
+import type { IncidentEvent } from '../../api';
+
+/** Wraps agent-authored content: ✦ avatar, meta line, well bubble. */
+export function AgentBubble({
+  time,
+  children,
+}: {
+  time?: string;
+  children: React.ReactNode;
+}): React.ReactElement {
+  return (
+    <div className="wr-msg">
+      <AgentMark avatar />
+      <div className="wr-msg-main">
+        <div className="wr-msg-meta">
+          <b>Diagnosis Agent</b>
+          {time ? ` · ${time}` : ''}
+        </div>
+        <div className="wr-bubble">{children}</div>
+      </div>
+    </div>
+  );
+}
+
+/** Edge-agent contribution, attributed to the member + their agent (◆). */
+function EdgeBubble({
+  who,
+  label,
+  time,
+  children,
+}: {
+  who: string;
+  label: string;
+  time?: string;
+  children: React.ReactNode;
+}): React.ReactElement {
+  return (
+    <div className="wr-msg wr-msg--edge">
+      <span className="wr-avatar-edge">◆</span>
+      <div className="wr-msg-main">
+        <div className="wr-msg-meta">
+          <b>{who}</b> · {label}
+          {time ? ` · ${time}` : ''}
+        </div>
+        <div className="wr-bubble">{children}</div>
+      </div>
+    </div>
+  );
+}
+
+/** A human chat message — right-aligned, accent-tinted. */
+function HumanBubble({
+  who,
+  time,
+  children,
+}: {
+  who: string;
+  time?: string;
+  children: React.ReactNode;
+}): React.ReactElement {
+  return (
+    <div className="wr-msg wr-msg--human">
+      <span className="wr-avatar-human">{initials(who)}</span>
+      <div className="wr-msg-main">
+        <div className="wr-msg-meta">
+          {who}
+          {time ? ` · ${time}` : ''}
+        </div>
+        <div className="wr-bubble wr-bubble--human">{children}</div>
+      </div>
+    </div>
+  );
+}
+
+function SystemLine({
+  tone,
+  children,
+}: {
+  tone?: 'success' | 'warning' | 'danger' | 'accent';
+  children: React.ReactNode;
+}): React.ReactElement {
+  return <div className={`wr-sysline${tone ? ` wr-sysline--${tone}` : ''}`}>{children}</div>;
+}
+
+interface RenderContext {
+  onApproveAndExecute: (remediationId: string, version: string) => void;
+  approvePendingId: string | null;
+  onFlashWidget: (widgetId: string) => void;
+}
+
+/** Renders one timeline event as a chat entry (null = not part of the stream). */
+export function renderMessage(
+  e: IncidentEvent,
+  key: number,
+  ctx: RenderContext,
+): React.ReactElement | null {
+  const p = e.payload as Record<string, string | number | boolean | string[]>;
+  const time = fmtTime(e.occurredAt);
+
+  switch (e.type) {
+    case 'chat.message': {
+      // Actor ids are opaque (often UUIDs) — show a compact handle.
+      const actor = String(e.actorId ?? 'you');
+      const who = /^[0-9a-f-]{20,}$/i.test(actor) ? `member ${actor.slice(0, 8)}` : actor;
+      return (
+        <HumanBubble key={key} who={who} time={time}>
+          {String(p.text ?? '')}
+        </HumanBubble>
+      );
+    }
+
+    case 'agent.run.started':
+      return (
+        <SystemLine key={key}>Agent started · resolving {String(p.entity ?? 'entity')}…</SystemLine>
+      );
+
+    case 'agent.query':
+      return (
+        <div key={key} className={`wr-queryline${p.denied ? ' wr-queryline--denied' : ''}`}>
+          {p.denied
+            ? `⛔ denied ${String(p.resource)}`
+            : `✓ ${String(p.source)}/${String(p.operation)} · ${String(p.resource)}`}
+        </div>
+      );
+
+    case 'agent.finding':
+      return (
+        <AgentBubble key={key} time={time}>
+          <b>✦ Finding</b> <span className="wr-mono">[{String(p.resource)}]</span> {String(p.text)}
+        </AgentBubble>
+      );
+
+    case 'agent.hypothesis.raised':
+      return (
+        <AgentBubble key={key} time={time}>
+          <b style={{ color: 'var(--ac)' }}>
+            Root-cause hypothesis ({Math.round(Number(p.confidence) * 100)}%):
+          </b>{' '}
+          {String(p.statement)}
+          <div style={{ marginTop: 6, fontSize: 12, color: 'var(--ac)' }}>
+            evidence: {((p.evidence as string[]) ?? []).join(', ')}
+          </div>
+        </AgentBubble>
+      );
+
+    case 'agent.widget.executed':
+      return (
+        <button
+          key={key}
+          type="button"
+          className="wr-widget-chip"
+          onClick={() => ctx.onFlashWidget(String(p.widgetId ?? ''))}
+          title="Show on the canvas"
+        >
+          ✦ Added {String(p.type ?? 'widget')} → {String(p.title ?? p.widgetId ?? '')}
+        </button>
+      );
+
+    case 'agent.remediation.proposed':
+      return (
+        <AgentBubble key={key} time={time}>
+          <div className="wr-proposal-label">
+            Proposed remediation <span className="needs">· needs approval</span>
+          </div>
+          <div style={{ margin: '5px 0' }}>{String(p.description)}</div>
+          <div className="wr-dryrun">$ dry-run · {String(p.dryRunPreview ?? '')}</div>
+          <div className="wr-approval-note">
+            Propose-only — promoted proposals appear below as approvable remediations. The agent
+            never executes unattended. ✦
+          </div>
+        </AgentBubble>
+      );
+
+    case 'agent.run.concluded':
+      return (
+        <SystemLine key={key} tone="success">
+          ✓ Investigation complete
+        </SystemLine>
+      );
+
+    case 'agent.run.gaveup':
+      return (
+        <SystemLine key={key} tone="warning">
+          Investigation ended: {String(p.error ?? '')}
+        </SystemLine>
+      );
+
+    case 'remediation.proposed': {
+      const rid = String(p.remediationId ?? '');
+      const ver = String(p.version ?? '');
+      const pending = ctx.approvePendingId === rid;
+      return (
+        <AgentBubble key={key} time={time}>
+          <div className="wr-proposal-label">
+            Remediation proposed <span className="needs">· needs human approval</span>
+          </div>
+          <div style={{ margin: '5px 0' }}>{String(p.description)}</div>
+          <div className="wr-dryrun">$ dry-run · {String(p.dryRunPreview ?? '')}</div>
+          <div style={{ display: 'flex', gap: 8 }}>
+            <Button
+              variant="primary"
+              small
+              disabled={pending}
+              onClick={() => ctx.onApproveAndExecute(rid, ver)}
+            >
+              {pending ? 'Running…' : 'Approve & run (dry-run)'}
+            </Button>
+            <Button variant="outline" small>
+              Not yet
+            </Button>
+          </div>
+          <div className="wr-approval-note">
+            Nothing runs until a human approves — execution is dry-run/simulated. ✦
+          </div>
+        </AgentBubble>
+      );
+    }
+
+    case 'remediation.approved':
+      return (
+        <SystemLine key={key} tone="accent">
+          ✓ Remediation approved by {String(p.approvedBy ?? 'a human')}
+        </SystemLine>
+      );
+
+    case 'remediation.executed':
+      return (
+        <SystemLine key={key} tone="success">
+          ✓ Remediation executed {p.simulated ? '(simulated)' : ''} — {String(p.output ?? '')}
+        </SystemLine>
+      );
+
+    case 'remediation.failed':
+      return (
+        <SystemLine key={key} tone="danger">
+          Remediation failed: {String(p.reason ?? '')}
+        </SystemLine>
+      );
+
+    default:
+      break;
+  }
+
+  // feature 006 — edge-agent contributions
+  if (e.type.startsWith('edge.')) {
+    const who = `${String(p.humanActorId ?? 'member')}${
+      p.edgeAgentLabel ? ` · ${String(p.edgeAgentLabel)}` : ''
+    }`;
+    if (e.type === 'edge.query') {
+      return (
+        <EdgeBubble key={key} who={who} label="query" time={time}>
+          <span className="wr-mono">
+            ✓ {String(p.source)}/{String(p.operation)} · {String(p.resource)}
+          </span>
+        </EdgeBubble>
+      );
+    }
+    if (e.type === 'edge.finding') {
+      return (
+        <EdgeBubble key={key} who={who} label="finding" time={time}>
+          {String(p.text)}
+        </EdgeBubble>
+      );
+    }
+    if (e.type === 'edge.hypothesis') {
+      return (
+        <EdgeBubble key={key} who={who} label="hypothesis" time={time}>
+          {String(p.statement)}
+        </EdgeBubble>
+      );
+    }
+    if (e.type === 'edge.action.proposed') {
+      return (
+        <EdgeBubble key={key} who={who} label="proposed remediation · needs approval" time={time}>
+          <div style={{ marginBottom: 6 }}>{String(p.description)}</div>
+          <div className="wr-approval-note">
+            Propose-only — promote to a remediation proposal to approve + execute. ◆
+          </div>
+        </EdgeBubble>
+      );
+    }
+  }
+
+  return null;
+}

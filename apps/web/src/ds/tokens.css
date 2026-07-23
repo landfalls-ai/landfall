@@ -1,0 +1,126 @@
+/*
+ * Landfall design tokens — the single source of truth for color, type, and
+ * shape across every surface. Values mirror the design mockups' runtime
+ * palette (War Room.dc.html applyTheme maps) exactly.
+ *
+ * Dark mode follows the same pattern theme.ts expects: OS preference by
+ * default, overridable via data-theme="light" | "dark" on <html>.
+ */
+
+:root {
+  /* Surfaces */
+  --bg: #f5f6fa; /* app background */
+  --sf: #ffffff; /* card / surface */
+  --sf2: #f9fafa; /* secondary surface */
+  --wl: #f9fafa; /* "well": inset fields, code blocks, inbound bubbles */
+
+  /* Lines */
+  --hair: rgba(0, 0, 0, 0.08); /* hairline border */
+  --bd: #d5d6dd; /* solid border (buttons/inputs) */
+
+  /* Text */
+  --t1: #22232a; /* primary */
+  --t2: #505362; /* secondary */
+  --t3: #6a6d82; /* tertiary / muted */
+
+  /* Accent (brand) */
+  --ac: #2d40ca; /* accent foreground */
+  --ac2: #2d40ca; /* accent fill (buttons) */
+  --ac2-hover: #6472e0;
+  --acdim: rgba(45, 64, 202, 0.07); /* accent tint bg */
+  --acbd: rgba(45, 64, 202, 0.28); /* accent border */
+
+  /* Semantic */
+  --rd: #dd0c00; /* danger */
+  --rddim: rgba(221, 12, 0, 0.08);
+  --rdbd: rgba(221, 12, 0, 0.28);
+  --am: #b45309; /* warning / amber */
+  --amdim: rgba(245, 158, 11, 0.14);
+  --ambd: rgba(245, 158, 11, 0.3);
+  --gn: #15803d; /* success / green */
+  --gndim: rgba(22, 163, 74, 0.1);
+  --gnbd: rgba(22, 163, 74, 0.32);
+  --vi: #8f39ea; /* violet accent */
+
+  /* Neutral chip/badge tint */
+  --nudim: rgba(140, 150, 190, 0.12);
+
+  /* Overlay scrim */
+  --overlay: rgba(20, 27, 52, 0.48);
+
+  /* Type */
+  --font-display: 'Ploni Esh', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --font-body: 'Ploni ML', 'Ploni Esh', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --mono: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, monospace;
+
+  /* Scrollbar */
+  --scrollbar-thumb: rgba(140, 150, 190, 0.22);
+
+  color-scheme: light;
+}
+
+/* Dark palette, applied twice so an explicit data-theme wins in both
+ * directions over the OS preference (same pattern the app already uses). */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) {
+    --bg: #0c111f;
+    --sf: #131a2c;
+    --sf2: #0f1526;
+    --wl: #0f1526;
+    --hair: rgba(255, 255, 255, 0.07);
+    --bd: rgba(255, 255, 255, 0.14);
+    --t1: #edeff7;
+    --t2: #a6acc4;
+    --t3: #767c96;
+    --ac: #8b97f5;
+    --ac2: #5060d8;
+    --ac2-hover: #6472e0;
+    --acdim: rgba(139, 151, 245, 0.12);
+    --acbd: rgba(139, 151, 245, 0.32);
+    --rd: #ff6157;
+    --rddim: rgba(255, 97, 87, 0.12);
+    --rdbd: rgba(255, 97, 87, 0.32);
+    --am: #f5b14c;
+    --amdim: rgba(245, 177, 76, 0.12);
+    --ambd: rgba(245, 177, 76, 0.32);
+    --gn: #3dcb82;
+    --gndim: rgba(61, 203, 130, 0.12);
+    --gnbd: rgba(61, 203, 130, 0.34);
+    --vi: #b98aec;
+    --nudim: rgba(140, 150, 190, 0.16);
+    --overlay: rgba(4, 7, 18, 0.6);
+    --scrollbar-thumb: rgba(140, 150, 190, 0.3);
+    color-scheme: dark;
+  }
+}
+
+:root[data-theme='dark'] {
+  --bg: #0c111f;
+  --sf: #131a2c;
+  --sf2: #0f1526;
+  --wl: #0f1526;
+  --hair: rgba(255, 255, 255, 0.07);
+  --bd: rgba(255, 255, 255, 0.14);
+  --t1: #edeff7;
+  --t2: #a6acc4;
+  --t3: #767c96;
+  --ac: #8b97f5;
+  --ac2: #5060d8;
+  --ac2-hover: #6472e0;
+  --acdim: rgba(139, 151, 245, 0.12);
+  --acbd: rgba(139, 151, 245, 0.32);
+  --rd: #ff6157;
+  --rddim: rgba(255, 97, 87, 0.12);
+  --rdbd: rgba(255, 97, 87, 0.32);
+  --am: #f5b14c;
+  --amdim: rgba(245, 177, 76, 0.12);
+  --ambd: rgba(245, 177, 76, 0.32);
+  --gn: #3dcb82;
+  --gndim: rgba(61, 203, 130, 0.12);
+  --gnbd: rgba(61, 203, 130, 0.34);
+  --vi: #b98aec;
+  --nudim: rgba(140, 150, 190, 0.16);
+  --overlay: rgba(4, 7, 18, 0.6);
+  --scrollbar-thumb: rgba(140, 150, 190, 0.3);
+  color-scheme: dark;
+}

@@ -1,0 +1,148 @@
+// Per-type widget bodies. Everything is rendered as escaped text — the data
+// contract is validated server-side and treated as untrusted display strings
+// here (no dangerouslySetInnerHTML anywhere).
+import React from 'react';
+import { Badge } from '../ds';
+import { Sparkline, type SparkSeries } from './Sparkline';
+import type { ChartData, LogViewData, StatData, TableData, TimelineData } from './types';
+
+/** Muted series palette for secondary chart lines. */
+const SECONDARY = 'var(--t3)';
+
+export function chartSeries(data: Record<string, unknown> | null, primaryColor: string): SparkSeries[] {
+  const series = (data as ChartData | null)?.series;
+  if (!Array.isArray(series)) return [];
+  return series.slice(0, 3).map((s, i) => ({
+    values: Array.isArray(s.points) ? s.points.map((pt) => Number(pt.v)) : [],
+    color: i === 0 ? primaryColor : SECONDARY,
+    dashed: i === 2,
+  }));
+}
+
+export function StatBody({
+  data,
+  color,
+}: {
+  data: Record<string, unknown> | null;
+  color: string;
+}): React.ReactElement {
+  const stat = data as StatData | null;
+  const value = typeof stat?.value === 'number' ? stat.value : null;
+  const decimals = stat?.decimals ?? 2;
+  const delta = typeof stat?.delta === 'number' ? stat.delta : null;
+  const trend = stat?.trend;
+  const deltaTone = trend === 'up' ? 'danger' : trend === 'down' ? 'warning' : 'neutral';
+  const arrow = trend === 'up' ? '↑' : trend === 'down' ? '↓' : '';
+  return (
+    <div className="wg-stat">
+      <span className="wg-stat-value" style={{ color }}>
+        {value !== null ? value.toLocaleString(undefined, { maximumFractionDigits: decimals }) : '—'}
+        {stat?.unit ? <span className="wg-stat-unit">{stat.unit}</span> : null}
+      </span>
+      {delta !== null && (
+        <Badge tone={deltaTone} small>
+          {arrow} {Math.abs(delta).toLocaleString(undefined, { maximumFractionDigits: 1 })}
+        </Badge>
+      )}
+    </div>
+  );
+}
+
+export function ChartBody({
+  data,
+  color,
+}: {
+  data: Record<string, unknown> | null;
+  color: string;
+}): React.ReactElement {
+  const series = chartSeries(data, color);
+  const labels = ((data as ChartData | null)?.series ?? []).slice(0, 3).map((s) => s.label);
+  return (
+    <div className="wg-chart">
+      {labels.length > 1 && (
+        <div className="wg-legend">
+          {labels.map((label, i) => (
+            <span key={i} className="wg-legend-item">
+              <span
+                className="wg-legend-swatch"
+                style={{ background: i === 0 ? color : SECONDARY }}
+              />
+              {label}
+            </span>
+          ))}
+        </div>
+      )}
+      <div className="wg-chart-plot">
+        <Sparkline series={series} />
+      </div>
+    </div>
+  );
+}
+
+export function TableBody({ data }: { data: Record<string, unknown> | null }): React.ReactElement {
+  const table = data as TableData | null;
+  const columns = Array.isArray(table?.columns) ? table.columns : [];
+  const rows = Array.isArray(table?.rows) ? table.rows.slice(0, 8) : [];
+  if (!columns.length || !rows.length) {
+    return <div className="wg-empty">{rows.length} rows</div>;
+  }
+  return (
+    <div className="wg-tablewrap">
+      <table className="wg-table">
+        <thead>
+          <tr>
+            {columns.map((c) => (
+              <th key={c.key}>{c.label}</th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((row, i) => (
+            <tr key={i}>
+              {columns.map((c) => (
+                <td key={c.key} className={c.type === 'number' ? 'wg-num' : undefined}>
+                  {String(row[c.key] ?? '')}
+                </td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {(table?.rows.length ?? 0) > rows.length && (
+        <div className="wg-truncated">+{(table?.rows.length ?? 0) - rows.length} more rows</div>
+      )}
+    </div>
+  );
+}
+
+export function LogViewBody({ data }: { data: Record<string, unknown> | null }): React.ReactElement {
+  const log = data as LogViewData | null;
+  const lines = Array.isArray(log?.lines) ? log.lines.slice(0, 12) : [];
+  if (!lines.length) return <div className="wg-empty">—</div>;
+  return (
+    <div className="wg-log">
+      {lines.map((l, i) => (
+        <div key={i} className="wg-log-line">
+          {String(l.message)}
+        </div>
+      ))}
+      {log?.truncated && <div className="wg-truncated">…truncated</div>}
+    </div>
+  );
+}
+
+export function TimelineBody({ data }: { data: Record<string, unknown> | null }): React.ReactElement {
+  const tl = data as TimelineData | null;
+  const events = Array.isArray(tl?.events) ? tl.events.slice(0, 10) : [];
+  if (!events.length) return <div className="wg-empty">—</div>;
+  return (
+    <div className="wg-timeline">
+      {events.map((e, i) => (
+        <div key={i} className="wg-timeline-row">
+          <span className="wg-timeline-time">{String(e.t).slice(11, 19) || String(e.t)}</span>
+          <span>{String(e.label)}</span>
+        </div>
+      ))}
+    </div>
+  );
+}

@@ -1,47 +1,11 @@
-// types.ts — the browser-side view of the widget data contracts (feature 003,
-// US3). Mirrors @landfall/dashboard-engine's widget-contracts shapes WITHOUT importing
-// the engine (which is Node-only: crypto/worker_threads). The engine validates
-// produced data against these shapes server-side before it is ever pushed here;
-// the renderer treats every string as text.
-
-export type WidgetType = 'stat' | 'chart' | 'table' | 'logView' | 'timeline';
-
-export interface StatData {
-  value: number;
-  unit?: string;
-  decimals?: number;
-  delta?: number;
-  trend?: 'up' | 'down' | 'flat';
-}
-export interface ChartData {
-  series: Array<{ label: string; unit?: string; decimals?: number; points: Array<{ t: string; v: number }> }>;
-}
-export interface TableData {
-  columns: Array<{ key: string; label: string; type: 'string' | 'number' | 'time' }>;
-  rows: Array<Record<string, string | number>>;
-}
-export interface LogViewData {
-  lines: Array<{ t?: string; level?: string; message: string; fields?: Record<string, unknown> }>;
-  truncated?: boolean;
-}
-export interface TimelineData {
-  events: Array<{ t: string; label: string; kind?: string; detail?: string }>;
-}
-
-export interface Provenance {
-  moduleId: string;
-  hash: string;
-  pluginCalls: Array<{ source: string; operation: string; fetchedAt: string; partial?: boolean }>;
-}
-
-/** A widget as rendered: its type, contract-validated data, provenance, and state. */
-export interface RenderableWidget {
-  id: string;
-  type: WidgetType;
-  title: string;
-  data: StatData | ChartData | TableData | LogViewData | TimelineData;
-  provenance: Provenance;
-  /** true when showing last-good data after a failed refresh (US4). */
-  stale?: boolean;
-  error?: string;
-}
+// Compat re-export — the widget data contracts now live in src/widgets/.
+export type {
+  ChartData,
+  LogViewData,
+  Provenance,
+  RenderableWidget,
+  StatData,
+  TableData,
+  TimelineData,
+  WidgetType,
+} from '../widgets/types';

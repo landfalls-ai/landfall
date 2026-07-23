@@ -1,32 +1,15 @@
+/* Onboarding-era surfaces (signin/verify/create-org/workspace/invite/billing/
+ * sso/live-incident). The legacy variable names are aliased onto the global
+ * design tokens (ds/tokens.css) so these screens follow the unified light/dark
+ * theme without markup changes. */
 :root {
-  color-scheme: dark;
-  --bg: #0b0d12;
-  --surface: #14171f;
-  --border: #262b36;
-  --text: #e6e8ec;
-  --muted: #8b94a3;
-  --accent: #5b8cff;
-  --accent-hover: #729bff;
-  --error: #ff6b6b;
-}
-
-* {
-  box-sizing: border-box;
-}
-
-html,
-body {
-  margin: 0;
-  padding: 0;
-  height: 100%;
-}
-
-body {
-  background: var(--bg);
-  color: var(--text);
-  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica,
-    Arial, sans-serif;
-  -webkit-font-smoothing: antialiased;
+  --surface: var(--sf);
+  --border: var(--hair);
+  --text: var(--t1);
+  --muted: var(--t3);
+  --accent: var(--ac2);
+  --accent-hover: var(--ac2-hover);
+  --error: var(--rd);
 }
 
 .app {
@@ -51,7 +34,7 @@ body {
   max-width: 400px;
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: 12px;
+  border-radius: 14px;
   padding: 2rem;
 }
 
@@ -88,7 +71,7 @@ label {
 input {
   width: 100%;
   padding: 0.7rem 0.8rem;
-  background: var(--bg);
+  background: var(--wl);
   border: 1px solid var(--border);
   border-radius: 8px;
   color: var(--text);
@@ -103,7 +86,7 @@ input:focus {
 .slug-row {
   display: flex;
   align-items: center;
-  background: var(--bg);
+  background: var(--wl);
   border: 1px solid var(--border);
   border-radius: 8px;
   overflow: hidden;
@@ -129,11 +112,12 @@ input:focus {
 button[type='submit'],
 .button {
   margin-top: 1.25rem;
-  padding: 0.75rem 1rem;
+  padding: 0.75rem 1.25rem;
   background: var(--accent);
   color: #fff;
   border: none;
-  border-radius: 8px;
+  border-radius: 999px;
+  font-family: var(--font-display);
   font-size: 1rem;
   font-weight: 600;
   cursor: pointer;
@@ -175,7 +159,7 @@ button[type='submit']:disabled {
 select {
   width: 100%;
   padding: 0.7rem 0.8rem;
-  background: var(--bg);
+  background: var(--wl);
   border: 1px solid var(--border);
   border-radius: 8px;
   color: var(--text);
@@ -215,7 +199,7 @@ select:focus {
   justify-content: space-between;
   gap: 0.75rem;
   padding: 0.6rem 0.75rem;
-  background: var(--bg);
+  background: var(--wl);
   border: 1px solid var(--border);
   border-radius: 8px;
 }
@@ -250,7 +234,7 @@ select:focus {
 }
 
 .status-accepted {
-  color: #5bd68c;
+  color: var(--gn);
 }
 
 .status-revoked,
@@ -264,7 +248,7 @@ select:focus {
 }
 
 .link.danger:hover:not(:disabled) {
-  color: #ff8f8f;
+  color: var(--rd);
 }
 
 .link:disabled {
@@ -273,7 +257,7 @@ select:focus {
 }
 
 .success {
-  color: #5bd68c;
+  color: var(--gn);
   font-size: 0.85rem;
   margin: 0.25rem 0 0;
 }
@@ -281,7 +265,7 @@ select:focus {
 .sso-status {
   margin: 0 0 1.25rem;
   padding: 0.9rem 1rem;
-  background: var(--bg);
+  background: var(--wl);
   border: 1px solid var(--border);
   border-radius: 8px;
 }
@@ -321,7 +305,7 @@ select:focus {
 .billing-current {
   margin: 0 0 1.25rem;
   padding: 0.9rem 1rem;
-  background: var(--bg);
+  background: var(--wl);
   border: 1px solid var(--border);
   border-radius: 8px;
 }
@@ -389,7 +373,7 @@ select:focus {
   justify-content: space-between;
   gap: 0.75rem;
   padding: 0.6rem 0.75rem;
-  background: var(--bg);
+  background: var(--wl);
   border: 1px solid var(--border);
   border-radius: 8px;
 }
@@ -467,8 +451,8 @@ select:focus {
 }
 
 .ws-connected {
-  color: #5bd68c;
-  border-color: #295a3c;
+  color: var(--gn);
+  border-color: var(--gnbd);
 }
 
 .ws-connecting {
@@ -478,7 +462,7 @@ select:focus {
 .ws-disconnected,
 .ws-error {
   color: var(--error);
-  border-color: #5a2929;
+  border-color: var(--rdbd);
 }
 
 .ws-idle {
@@ -506,7 +490,7 @@ select:focus {
   align-items: flex-start;
   gap: 0.6rem;
   padding: 0.6rem 0.75rem;
-  background: var(--bg);
+  background: var(--wl);
   border: 1px solid var(--border);
   border-radius: 8px;
 }
@@ -538,64 +522,3 @@ select:focus {
   word-break: break-all;
 }
 
-/* ── Org dashboard theme tokens (feature 019a) ────────────────────────────────
-   Namespaced --dash-* vars so the org dashboard can theme independently of the
-   onboarding shell. Light is the in-project design palette; dark is a considered
-   companion. Default follows the OS via prefers-color-scheme; an explicit user
-   choice stamps data-theme on <html> and overrides the media query in BOTH
-   directions. Components read --dash-* only. */
-:root {
-  --dash-bg: #F5F6FA;
-  --dash-surface: #FFFFFF;
-  --dash-border: rgba(0, 0, 0, 0.08);
-  --dash-hair: rgba(0, 0, 0, 0.06);
-  --dash-text: #22232A;
-  --dash-muted: #6A6D82;
-  --dash-accent: #2D40CA;
-  --dash-accent-dim: rgba(45, 64, 202, 0.07);
-  --dash-good: #15803D;
-  --dash-warn: #B45309;
-  --dash-crit: #DD0C00;
-}
-@media (prefers-color-scheme: dark) {
-  :root {
-    --dash-bg: #0F1117;
-    --dash-surface: #171A22;
-    --dash-border: rgba(255, 255, 255, 0.10);
-    --dash-hair: rgba(255, 255, 255, 0.06);
-    --dash-text: #E6E8EF;
-    --dash-muted: #9AA0B4;
-    --dash-accent: #6472E0;
-    --dash-accent-dim: rgba(100, 114, 224, 0.16);
-    --dash-good: #4ADE80;
-    --dash-warn: #FBBF24;
-    --dash-crit: #FF6B60;
-  }
-}
-/* Explicit user choice wins over the OS in both directions. */
-:root[data-theme='light'] {
-  --dash-bg: #F5F6FA;
-  --dash-surface: #FFFFFF;
-  --dash-border: rgba(0, 0, 0, 0.08);
-  --dash-hair: rgba(0, 0, 0, 0.06);
-  --dash-text: #22232A;
-  --dash-muted: #6A6D82;
-  --dash-accent: #2D40CA;
-  --dash-accent-dim: rgba(45, 64, 202, 0.07);
-  --dash-good: #15803D;
-  --dash-warn: #B45309;
-  --dash-crit: #DD0C00;
-}
-:root[data-theme='dark'] {
-  --dash-bg: #0F1117;
-  --dash-surface: #171A22;
-  --dash-border: rgba(255, 255, 255, 0.10);
-  --dash-hair: rgba(255, 255, 255, 0.06);
-  --dash-text: #E6E8EF;
-  --dash-muted: #9AA0B4;
-  --dash-accent: #6472E0;
-  --dash-accent-dim: rgba(100, 114, 224, 0.16);
-  --dash-good: #4ADE80;
-  --dash-warn: #FBBF24;
-  --dash-crit: #FF6B60;
-}

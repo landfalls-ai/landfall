@@ -1,0 +1,119 @@
+// The right canvas column: the agent-built widget wall plus the hypothesis
+// card and the live agent-activity lane, all folded from real timeline events.
+import React, { useEffect } from 'react';
+import { Card, Chip, SectionLabel } from '../../ds';
+import { WidgetCard, type WidgetVM } from '../../widgets';
+import type { IncidentEvent } from '../../api';
+import { fmtTime } from '../../lib/format';
+import { useWarroomStore } from './state/warroomStore';
+
+function HypothesisCard({ events }: { events: IncidentEvent[] }): React.ReactElement | null {
+  const latest = [...events].reverse().find((e) => e.type === 'agent.hypothesis.raised');
+  if (!latest) return null;
+  const p = latest.payload as { statement?: string; confidence?: number; evidence?: string[] };
+  const confidence = typeof p.confidence === 'number' ? Math.round(p.confidence * 100) : null;
+  return (
+    <Card rail="strong" style={{ flex: '1 1 300px' }}>
+      <SectionLabel>Root-cause hypothesis</SectionLabel>
+      <div className="wr-hypothesis-claim">{String(p.statement ?? '')}</div>
+      {confidence !== null && (
+        <>
+          <div className="wr-confidence">
+            Confidence <span className="wr-confidence-value">{confidence}%</span>
+          </div>
+          <div className="wr-confidence-track">
+            <div className="wr-confidence-fill" style={{ width: `${confidence}%` }} />
+          </div>
+        </>
+      )}
+      {Array.isArray(p.evidence) && p.evidence.length > 0 && (
+        <div className="wr-evidence">
+          {p.evidence.map((ev, i) => (
+            <Chip key={i}>{String(ev)}</Chip>
+          ))}
+        </div>
+      )}
+      <div className="wg-provenance" style={{ marginTop: 10 }}>
+        ✦ raised by the Diagnosis Agent{latest.occurredAt ? ` · ${fmtTime(latest.occurredAt)}` : ''}
+      </div>
+    </Card>
+  );
+}
+
+function AgentActivityCard({ events }: { events: IncidentEvent[] }): React.ReactElement | null {
+  const queries = events.filter((e) => e.type === 'agent.query').slice(-14);
+  if (!queries.length) return null;
+  return (
+    <Card rail="success" style={{ flex: '1.5 1 360px' }}>
+      <SectionLabel>
+        Agent activity · <span style={{ color: 'var(--gn)' }}>live</span>
+      </SectionLabel>
+      <div className="wr-lane">
+        {queries.map((e, i) => {
+          const p = e.payload as { denied?: boolean; source?: string; operation?: string; resource?: string };
+          return (
+            <div
+              key={e.seq ?? i}
+              className={`wr-lane-line ${p.denied ? 'wr-lane-line--denied' : 'wr-lane-line--ok'}`}
+            >
+              {p.denied
+                ? `⛔ denied ${String(p.resource ?? '')}`
+                : `✓ ${String(p.source ?? '')}/${String(p.operation ?? '')} · ${String(p.resource ?? '')}`}
+            </div>
+          );
+        })}
+      </div>
+    </Card>
+  );
+}
+
+interface CanvasPanelProps {
+  widgets: WidgetVM[];
+  events: IncidentEvent[];
+}
+
+export function CanvasPanel({ widgets, events }: CanvasPanelProps): React.ReactElement {
+  const flashWidgetId = useWarroomStore((s) => s.flashWidgetId);
+  const clearFlash = useWarroomStore((s) => s.clearFlash);
+
+  useEffect(() => {
+    if (!flashWidgetId) return;
+    document
+      .querySelector(`[data-widget-id="${CSS.escape(flashWidgetId)}"]`)
+      ?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    const h = setTimeout(clearFlash, 950);
+    return () => clearTimeout(h);
+  }, [flashWidgetId, clearFlash]);
+
+  const hasContent = widgets.length > 0;
+  return (
+    <main className="wr-canvas">
+      <div className="wr-canvas-head">
+        <SectionLabel>Canvas</SectionLabel>
+        <span className="wr-canvas-sub">
+          ✦ built by the agent from this conversation · reshape it by prompt
+        </span>
+        {hasContent && (
+          <span className="wr-canvas-count">
+            {widgets.length} widget{widgets.length === 1 ? '' : 's'}
+          </span>
+        )}
+      </div>
+      <div className="wr-wall">
+        {!hasContent && (
+          <div className="wr-wall-empty">
+            <div>
+              Canvas is empty.
+              <small>The agent builds this from what it finds.</small>
+            </div>
+          </div>
+        )}
+        {widgets.map((w) => (
+          <WidgetCard key={w.id} widget={w} flash={flashWidgetId === w.id} />
+        ))}
+        <HypothesisCard events={events} />
+        <AgentActivityCard events={events} />
+      </div>
+    </main>
+  );
+}
