@@ -23,3 +23,4 @@ export * from './simulator';
 export * from './runner';
 export * from './scenarios';
 export * from './evals';
+export * from './demo-incidents';

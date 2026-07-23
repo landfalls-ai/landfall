@@ -21,6 +21,7 @@ import type {
 } from '@landfall/contracts';
 import { randomUUID } from 'node:crypto';
 import { computeOrgMetrics, type IncidentTimeline, type OrgMetrics } from '@landfall/org-metrics';
+import { buildDemoIncidents } from '@landfall/simulation';
 import { projectState, type ProjectableEvent } from './incident-events';
 import { RealtimePublisher } from '../realtime/realtime.publisher';
 
@@ -223,6 +224,32 @@ export class IncidentsService {
       throughSeq,
       state: { ...state },
     };
+  }
+
+  /**
+   * Seeds a set of demo incidents for the tenant (feature 019c) so the org
+   * dashboard is explorable on day one. Writes through the normal create/append
+   * path (each event is a real, ordered, audited timeline append) — the demos are
+   * indistinguishable from real incidents to every read model. Best-effort per
+   * incident: a failure on one does not abort the rest. Returns the created ids.
+   */
+  async seedDemoIncidents(slug: string, actorUserId: string): Promise<string[]> {
+    const demos = buildDemoIncidents();
+    const created: string[] = [];
+    for (const demo of demos) {
+      try {
+        const incident = await this.create(slug, actorUserId);
+        let seq = 0;
+        for (const ev of demo.events) {
+          await this.appendEvent(slug, incident.id, { type: ev.type, expectedSeq: seq, payload: ev.payload }, actorUserId);
+          seq += 1;
+        }
+        created.push(incident.id);
+      } catch (err) {
+        this.logger.warn(`demo-seed: skipped an incident for ${slug}: ${(err as Error).message}`);
+      }
+    }
+    return created;
   }
 
   /**

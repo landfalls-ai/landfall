@@ -17,7 +17,9 @@ import {
   type VerifyResult,
 } from '@landfall/contracts';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
+import { AppConfigService } from '@landfall/config';
 import { OrganizationsService } from '../organizations/organizations.service';
+import { IncidentsService } from '../incidents/incidents.service';
 import { MagicLinkService } from './magic-link.service';
 import { SessionAuthGuard, type SessionRequest } from './session-auth.guard';
 
@@ -30,6 +32,8 @@ export class OnboardingController {
   constructor(
     private readonly magicLink: MagicLinkService,
     private readonly organizations: OrganizationsService,
+    private readonly incidents: IncidentsService,
+    private readonly config: AppConfigService,
   ) {}
 
   /** Request a single-use magic link. Always 202 (no account enumeration). */
@@ -61,6 +65,16 @@ export class OnboardingController {
   ): Promise<Organization> {
     // SessionAuthGuard guarantees req.user is populated.
     const userId = req.user!.sub;
-    return this.organizations.create(userId, body);
+    const org = await this.organizations.create(userId, body);
+    // Feature 019c: optionally seed demo incidents so the dashboard is explorable
+    // on day one. Best-effort — a seeding failure never fails org creation.
+    if (this.config.seedDemoIncidents) {
+      try {
+        await this.incidents.seedDemoIncidents(body.slug, userId);
+      } catch {
+        /* non-fatal: the org is created regardless */
+      }
+    }
+    return org;
   }
 }

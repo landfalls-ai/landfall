@@ -93,6 +93,11 @@ export class AppConfigService {
     return this.get('REMEDIATION_ALLOW_PROD') === 'true';
   }
 
+  /** Feature 019c: seed a newly created org with demo incidents (dashboard explorable on day one). */
+  get seedDemoIncidents(): boolean {
+    return this.get('SEED_DEMO_INCIDENTS') === 'true';
+  }
+
   /**
    * Secret used to sign/verify the short-lived native onboarding session JWT
    * (app-level magic-link path). Distinct from Keycloak enterprise SSO.
