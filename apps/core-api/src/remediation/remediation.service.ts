@@ -42,7 +42,10 @@ export class RemediationService {
     private readonly prisma: PrismaService,
     private readonly config: AppConfigService,
   ) {
-    this.adapters = [new AwsRemediationAdapter(this.config.aws), new SimulationWriteAdapter()];
+    this.adapters = [
+      new AwsRemediationAdapter({ ...this.config.aws, allowProd: this.config.remediationAllowProd }),
+      new SimulationWriteAdapter(),
+    ];
   }
 
   async propose(slug: string, incidentId: string, humanActorId: string, input: ProposalInput) {

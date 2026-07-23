@@ -7,6 +7,8 @@ import {
   canExecute,
   executedEvent,
   planAwsAction,
+  endpointGuard,
+  isLocalEndpoint,
   proposedEvent,
   reduceRemediation,
   selectAdapter,
@@ -110,5 +112,21 @@ describe('AWS/LocalStack action plan (feature 007 + LocalStack)', () => {
   it('unsupported action → null (falls back to the simulation adapter)', () => {
     expect(planAwsAction('delete-everything')).toBeNull();
     expect(supportsAwsAction('delete-everything')).toBe(false);
+  });
+});
+
+describe('production-endpoint safety guard (feature 017)', () => {
+  it('local endpoints are always allowed', () => {
+    expect(isLocalEndpoint('http://localhost:4566')).toBe(true);
+    expect(endpointGuard('http://localhost:4566', false).ok).toBe(true);
+    expect(endpointGuard('http://localstack:4566', false).ok).toBe(true);
+  });
+  it('a non-local (production) endpoint FAILS CLOSED unless REMEDIATION_ALLOW_PROD is set', () => {
+    const prod = 'https://ecs.eu-west-1.amazonaws.com';
+    expect(isLocalEndpoint(prod)).toBe(false);
+    const denied = endpointGuard(prod, false);
+    expect(denied.ok).toBe(false);
+    expect(denied.reason).toMatch(/REMEDIATION_ALLOW_PROD/);
+    expect(endpointGuard(prod, true).ok).toBe(true); // explicit opt-in
   });
 });

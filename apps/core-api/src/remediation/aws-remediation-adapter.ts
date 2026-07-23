@@ -11,6 +11,8 @@
 import { CloudFrontClient, CreateInvalidationCommand } from '@aws-sdk/client-cloudfront';
 import { ECSClient, UpdateServiceCommand } from '@aws-sdk/client-ecs';
 import {
+  endpointGuard,
+  isLocalEndpoint,
   planAwsAction,
   supportsAwsAction,
   type AdapterContext,
@@ -24,6 +26,8 @@ export interface AwsAdapterConfig {
   region: string;
   accessKeyId: string;
   secretAccessKey: string;
+  /** Feature 017: allow writes to a non-local (production) endpoint. Default false. */
+  allowProd?: boolean;
 }
 
 /** Minimal command-send shape so tests can inject fakes without the real SDK. */
@@ -31,17 +35,15 @@ export interface AwsSender {
   send(command: unknown): Promise<unknown>;
 }
 
-function isLocalEndpoint(endpoint: string): boolean {
-  return /localhost|127\.0\.0\.1|localstack|:4566/.test(endpoint ?? '');
-}
-
 export class AwsRemediationAdapter implements WriteAdapter {
   readonly id = 'aws';
   private readonly ecs: AwsSender;
   private readonly cloudfront: AwsSender;
+  private readonly endpoint: string;
+  private readonly allowProd: boolean;
   private readonly local: boolean;
 
-  constructor(cfg: AwsAdapterConfig, injected?: { ecs?: AwsSender; cloudfront?: AwsSender }) {
+  constructor(cfg: AwsAdapterConfig, injected?: { ecs?: AwsSender; cloudfront?: AwsSender; allowProd?: boolean }) {
     const clientConfig = {
       endpoint: cfg.endpoint,
       region: cfg.region || 'us-east-1',
@@ -49,6 +51,8 @@ export class AwsRemediationAdapter implements WriteAdapter {
     };
     this.ecs = injected?.ecs ?? (new ECSClient(clientConfig) as unknown as AwsSender);
     this.cloudfront = injected?.cloudfront ?? (new CloudFrontClient(clientConfig) as unknown as AwsSender);
+    this.endpoint = cfg.endpoint;
+    this.allowProd = cfg.allowProd ?? injected?.allowProd ?? false;
     this.local = isLocalEndpoint(cfg.endpoint);
   }
 
@@ -57,6 +61,10 @@ export class AwsRemediationAdapter implements WriteAdapter {
   }
 
   async execute(action: RemediationAction, ctx: AdapterContext): Promise<AdapterResult> {
+    // Feature 017: fail CLOSED against a non-local (production) endpoint unless
+    // REMEDIATION_ALLOW_PROD was explicitly set — BEFORE any SDK call.
+    const guard = endpointGuard(this.endpoint, this.allowProd);
+    if (!guard.ok) return { ok: false, simulated: false, error: guard.reason };
     const plan = planAwsAction(action.actionType, action.params ?? {});
     if (!plan) return { ok: false, simulated: false, error: `unsupported AWS action ${action.actionType}` };
     const where = this.local ? 'LocalStack (not production)' : 'AWS';

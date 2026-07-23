@@ -10,3 +10,4 @@ export * from './guard';
 export * from './adapter';
 export * from './simulation-adapter';
 export * from './aws-plan';
+export * from './endpoint-guard';
