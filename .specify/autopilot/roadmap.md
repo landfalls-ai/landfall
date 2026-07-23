@@ -116,3 +116,16 @@ event-sourced timeline), then an **Integrations tab** (feature 018) and other ta
 UI for best UX as the one-stop-shop war-room platform, and add **light + dark theme defaulting from the
 OS** (`prefers-color-scheme`) + a toggle. Frontend-heavy (`apps/web`) reading existing endpoints + pure
 MTTR/MTTA projection calculators (jest-gated); follow the in-project design, do not invent a new look.
+
+## 020 voice-collaboration (owner-added) — live voice in the war room + transcription → timeline → postmortem
+Full brief: `specs/020-voice-collaboration/BRIEF.md`. A voice-conversation service: members **join the war
+room with voice** and talk live; the conversation can be **recorded + analyzed during/after**;
+**transcribed (Hebrew + English to start)** with speaker diarization; transcript segments become
+event-sourced `voice.*` timeline events **matched into the investigation timeline**; and the scribe (008)
+adds a **voice summary to the postmortem** (draft/propose-only). Buy/adopt (Principle I): an OSS WebRTC
+SFU (LiveKit/mediasoup — not hand-rolled) for media/recording; a pluggable STT adapter (local Whisper /
+mock for dev+tests, a provider via the 018 wizard for prod). Guardrails: recording is CONSENT-gated +
+tenant-scoped + retention-bound (sensitive PII); transcript is untrusted DATA on the timeline (no action
+trigger); the summary is draft-only; real STT/media creds are user-configured, NEVER wired autonomously
+(dev/tests use a local model/mock). Decompose: rooms+join → recording+storage → transcription+diarization
+→ timeline matching → postmortem voice-summary.
