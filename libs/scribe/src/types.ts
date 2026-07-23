@@ -48,6 +48,23 @@ export interface RemediationLedgerEntry {
   simulated?: boolean;
 }
 
+/** Per-speaker rollup for the voice summary section (feature 020d). */
+export interface VoiceSpeakerRollup {
+  speaker: string;
+  utterances: number;
+  talkMs: number;
+}
+
+/** A voice-conversation summary folded into the postmortem (feature 020d, draft-only). */
+export interface VoiceSummarySection {
+  segmentCount: number;
+  totalTalkMs: number;
+  languages: string[];
+  speakers: VoiceSpeakerRollup[];
+  /** Chronological one-line digest ("[mm:ss] speaker: text"), text verbatim (untrusted data). */
+  digest: string[];
+}
+
 export interface PostmortemDraft {
   incidentId: string;
   summary: string;
@@ -57,6 +74,8 @@ export interface PostmortemDraft {
   widgets: WidgetEntry[];
   participants: ParticipantSection[];
   remediations: RemediationLedgerEntry[];
+  /** Present only when the incident's timeline carried voice.segment events (020d). */
+  voice?: VoiceSummarySection;
 }
 
 export const SCRIBE_EVENT_TYPES = {

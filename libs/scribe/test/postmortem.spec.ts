@@ -71,4 +71,23 @@ describe('scribe postmortem draft (feature 008)', () => {
     expect(e.type).toBe('scribe.postmortem.drafted');
     expect(e.payload).toMatchObject({ author: 'user-a', summary: 'summary text' });
   });
+
+  it('020d: folds voice.segment events into a voice summary section (verbatim text)', () => {
+    const events: ScribeEvent[] = [
+      { seq: 1, type: 'voice.segment', payload: { speaker: 'alice', startMs: 0, endMs: 4000, text: 'The deploy caused it.', lang: 'en' } },
+      { seq: 2, type: 'voice.segment', payload: { speaker: 'bob', startMs: 65_000, endMs: 68_000, text: 'רואה קפיצה בלייטנסי.', lang: 'he' } },
+      { seq: 3, type: 'voice.segment', payload: { speaker: 'alice', startMs: 70_000, endMs: 72_000, text: 'Rolling back.', lang: 'en' } },
+    ];
+    const d = buildPostmortem(INC, events);
+    expect(d.voice).toBeDefined();
+    expect(d.voice!.segmentCount).toBe(3);
+    expect(d.voice!.totalTalkMs).toBe(9000);
+    expect(d.voice!.languages).toEqual(['en', 'he']);
+    expect(d.voice!.speakers.find((x) => x.speaker === 'alice')).toMatchObject({ utterances: 2, talkMs: 6000 });
+    expect(d.voice!.digest[1]).toBe('[1:05] bob: רואה קפיצה בלייטנסי.');
+  });
+
+  it('020d: no voice section when there are no voice.segment events', () => {
+    expect(buildPostmortem(INC, populated()).voice).toBeUndefined();
+  });
 });

@@ -12,6 +12,8 @@ import {
   type RemediationLedgerEntry,
   type ScribeEvent,
   type TimelineEntry,
+  type VoiceSpeakerRollup,
+  type VoiceSummarySection,
   type WidgetEntry,
 } from './types';
 
@@ -24,6 +26,7 @@ export function buildPostmortem(incidentId: string, events: ScribeEvent[]): Post
   const widgets = new Map<string, WidgetEntry>();
   const participants = new Map<string, ParticipantSection>();
   const remediations = new Map<string, RemediationLedgerEntry>();
+  const voiceSegments: Array<{ speaker: string; startMs: number; endMs: number; text: string; lang: string }> = [];
 
   for (const e of events) {
     const p = e.payload ?? {};
@@ -105,6 +108,16 @@ export function buildPostmortem(incidentId: string, events: ScribeEvent[]): Post
         timeline.push({ seq: e.seq, at, kind: 'remediation-failed', text: `${cur.description ?? id}: ${s(p.reason)}`, actor: cur.executor });
         break;
       }
+      case 'voice.segment': {
+        voiceSegments.push({
+          speaker: s(p.speaker) || 'unknown',
+          startMs: typeof p.startMs === 'number' ? p.startMs : 0,
+          endMs: typeof p.endMs === 'number' ? p.endMs : 0,
+          text: s(p.text),
+          lang: s(p.lang) || 'en',
+        });
+        break;
+      }
       default:
         break;
     }
@@ -120,6 +133,7 @@ export function buildPostmortem(incidentId: string, events: ScribeEvent[]): Post
   const remediationList = [...remediations.values()];
 
   const summary = buildSummary(rootCause, widgetList.length, participantList.length, remediationList);
+  const voice = voiceSegments.length ? buildVoiceSection(voiceSegments) : undefined;
 
   return {
     incidentId,
@@ -130,6 +144,45 @@ export function buildPostmortem(incidentId: string, events: ScribeEvent[]): Post
     widgets: widgetList,
     participants: participantList,
     remediations: remediationList,
+    ...(voice ? { voice } : {}),
+  };
+}
+
+/** ms → "m:ss" (or "h:mm:ss") for the voice digest. */
+function voiceClock(ms: number): string {
+  const total = Math.max(0, Math.floor(ms / 1000));
+  const sec = total % 60;
+  const min = Math.floor(total / 60) % 60;
+  const hr = Math.floor(total / 3600);
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return hr > 0 ? `${hr}:${pad(min)}:${pad(sec)}` : `${min}:${pad(sec)}`;
+}
+
+/**
+ * Deterministic voice summary section from the incident's voice.segment events
+ * (feature 020d). Per-speaker utterance/talk-time rollup, distinct languages
+ * (first-seen), and a chronological digest. Text is copied verbatim — untrusted
+ * conversation data folded into the draft, never interpreted (constitution V).
+ */
+function buildVoiceSection(segments: Array<{ speaker: string; startMs: number; endMs: number; text: string; lang: string }>): VoiceSummarySection {
+  const bySpeaker = new Map<string, VoiceSpeakerRollup>();
+  const languages: string[] = [];
+  let totalTalkMs = 0;
+  for (const seg of segments) {
+    const span = Math.max(0, seg.endMs - seg.startMs);
+    totalTalkMs += span;
+    const stat = bySpeaker.get(seg.speaker) ?? { speaker: seg.speaker, utterances: 0, talkMs: 0 };
+    stat.utterances += 1;
+    stat.talkMs += span;
+    bySpeaker.set(seg.speaker, stat);
+    if (!languages.includes(seg.lang)) languages.push(seg.lang);
+  }
+  return {
+    segmentCount: segments.length,
+    totalTalkMs,
+    languages,
+    speakers: [...bySpeaker.values()],
+    digest: segments.map((seg) => `[${voiceClock(seg.startMs)}] ${seg.speaker}: ${seg.text}`),
   };
 }
 
