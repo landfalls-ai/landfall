@@ -32,6 +32,35 @@ Format per entry:
   inconsistently correlates the root-cause *change* (the deploy). Prod uses Claude/Bedrock. The eval's
   outcome assertions are the guard; the deterministic cassette-replay CI gate is still WIP.
 
+## 012 edge-bridge — warroom CLI + stdio MCP + live narration — 2026-07-23 (user-directed, headline)
+### Decisions
+- **Built the Edge Bridge as the local transport for the headline use case**: `libs/edge-bridge` (ESM)
+  + a `warroom` CLI. A teammate points their favorite MCP agent at `warroom serve`; the agent gets
+  incident-scoped tools and **every tool call narrates** — a presence heartbeat + (for durable
+  artifacts) a timeline contribution via the feature-006 `edge/*` contract. Seamless: one MCP-config
+  block, then their normal work shows up in the war room live. [rejected: waiting on a hosted remote-MCP
+  endpoint (§5.2) — the portable stdio bridge is the compatibility layer per the doc.]
+- **Minimal in-house stdio MCP** (newline JSON-RPC: initialize/tools/list/tools/call) instead of adding
+  `@modelcontextprotocol/sdk` — no network install, small stable surface, pure + node-testable.
+- **ESM lib tested with `node --test`** (like the 004 guards) — avoids the jest-ESM pitfall; wired to the
+  merge gate.
+- **Narration is best-effort + read/propose-only**: heartbeats/contributions never block the agent;
+  reads (get_brief/read_timeline) update presence only (no timeline spam); propose_action stays
+  propose-only; humanActorId comes from the session token, never the payload.
+### Pitfalls / risks
+- **No live end-to-end test in the gate** (T009): the client/narration/MCP are unit-tested with fakes,
+  but a real `warroom serve` → running core-api → war-room-render loop is a manual/dev step (needs
+  dev:up + a session token). Follow-up: an integration test that boots core-api and drives a bridge.
+- **Auth is a raw session token in env** (WARROOM_TOKEN): fine for local/dev; a real deployment should
+  mint a short-lived incident-scoped edge token (ties into the 006 grant model / a future edge-token
+  issuer). Documented.
+- **Activity auto-narration granularity**: only the bridge's own MCP tools narrate; a vendor agent doing
+  work WITHOUT calling these tools won't auto-narrate (the doc's §5.2 vendor hooks are the deeper
+  integration). record_activity is the explicit escape hatch.
+### Shipped
+- 012: verify GREEN (typecheck unaffected + `node --test` 5 edge-bridge tests in the gate). The headline
+  edge-agent live-narration path is now runnable end to end (server side from 006 + this local bridge).
+
 ## 004 debt PR#1 — agent security guards, node-native tested — 2026-07-23 (user-directed)
 ### Decisions
 - **Closed the security-critical 004 test gap (T010 scope · T011 provenance · T012 injection)** the
