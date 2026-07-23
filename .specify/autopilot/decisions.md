@@ -977,3 +977,38 @@ Format per entry:
     follow-up — the calculator already returns per-incident timestamps to support windowing.
 - REMAINING on 019: 019a dashboard shell + OS light/dark theme; 019c explorer + seeded data + onboarding;
   019d Integrations tab + health freshness; T014 durable vault ConfigStore (from 018).
+
+## 019a — org dashboard shell + OS-inherited light/dark theme — 2026-07-23
+- Landed the org one-stop-shop home: `OrgDashboard` (Overview / Incidents & War Rooms / Postmortems /
+  Integrations / Settings tabs) routed at `?org=1&slug=`; the onboarding workspace card now links here
+  ("Open org dashboard") instead of the raw workspace URL. Overview consumes GET /o/:slug/metrics (019b):
+  MTTR/MTTA + open/resolved/total cards + severity/status breakdowns; null means render as "—". PR #78,
+  gate GREEN.
+- Theme: `theme.ts` controller — default follows the OS (`prefers-color-scheme`), a persisted user choice
+  (localStorage) wins and stamps `data-theme` on <html>; a header toggle flips light/dark. CSS uses
+  namespaced `--dash-*` tokens (in-project design palette for light + a considered dark companion),
+  defined on :root + a `prefers-color-scheme: dark` block + `:root[data-theme=light|dark]` overrides so
+  an explicit choice beats the OS in BOTH directions. `initTheme()` runs before first paint in main.tsx.
+- Decisions/rejected alternatives:
+  - Namespaced `--dash-*` tokens over reusing the existing onboarding `--bg/--text` vars — the onboarding
+    shell is hard-committed to a dark palette (`color-scheme: dark`); a separate token namespace lets the
+    dashboard theme independently without touching that shell (avoids regressing onboarding visuals).
+  - Query-param routing (`?org=1&slug=`) to match the app's existing hand-rolled router (warroom/
+    integrations use the same pattern) rather than introducing react-router mid-project.
+  - Extracted the light palette from `Landfall demo build and fixes/` (#2D40CA accent, #F5F6FA bg, …) so
+    the dashboard matches the design; the mockups define NO dark mode, so the dark palette is an added,
+    considered companion (not invented brand colors — same accent family, darkened surfaces).
+  - Inline styles (consistent with IntegrationsPage) over a CSS-module refactor — keeps the increment
+    small; a shared component/token refactor is deferred.
+- PITFALLS/RISKS:
+  - No web unit/E2E tests exist for these pages; the gate validates via typecheck only. Visual correctness
+    (theme contrast, layout) is asserted against the design mockups by eye, not automated — a Playwright/
+    visual-regression harness is a worthwhile follow-up before heavy UI investment.
+  - Two token blocks (media-query + data-theme) duplicate the palette; they must be kept in sync. Mitigated
+    by keeping both in one styles.css section with a comment; a preprocessor/single-source-of-truth is a
+    later cleanup.
+  - fmtDuration is coarse (s/m/h) — fine for MTTR/MTTA at incident scale; sub-second precision intentionally
+    dropped ("<1s").
+  - The dashboard is read-only (no state-changing actions), so no approval-gate surface is touched.
+- REMAINING on 019: 019c explorer + seeded demo data + reorganized onboarding; 019d Integrations tab
+  embed + per-integration health re-check/staleness; T014 durable vault ConfigStore (from 018).

@@ -1,9 +1,9 @@
 # Tasks: Org Dashboard & UX (019)
 
 ## 019a — dashboard shell + routing + theme (next)
-- [ ] T001 web dashboard shell: org-home route (not straight to an incident) + tab nav (Overview / Incidents & War Rooms / Postmortems / Integrations / Settings), per the in-project design
-- [ ] T002 OS-inherited light/dark theme: CSS variables driven by `prefers-color-scheme` + a manual toggle (data-theme override), applied SPA-wide
-- [ ] T003 extract palette/typography/layout tokens from `Landfall demo build and fixes/` + `DESIGN_PROMPT.md`
+- [x] T001 web dashboard shell: org-home route (not straight to an incident) + tab nav (Overview / Incidents & War Rooms / Postmortems / Integrations / Settings), per the in-project design
+- [x] T002 OS-inherited light/dark theme: CSS variables driven by `prefers-color-scheme` + a manual toggle (data-theme override), applied SPA-wide
+- [x] T003 extract palette/typography/layout tokens from `Landfall demo build and fixes/` + `DESIGN_PROMPT.md`
 
 ## 019b — operational metrics core (THIS increment)
 - [x] T004 Scaffold libs/org-metrics (jest lib) + @landfall/org-metrics path
