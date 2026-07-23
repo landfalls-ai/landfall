@@ -1012,3 +1012,27 @@ Format per entry:
   - The dashboard is read-only (no state-changing actions), so no approval-gate surface is touched.
 - REMAINING on 019: 019c explorer + seeded demo data + reorganized onboarding; 019d Integrations tab
   embed + per-integration health re-check/staleness; T014 durable vault ConfigStore (from 018).
+
+## 019c-1 — incidents list endpoint + dashboard explorer tab — 2026-07-23
+- Added a read-only GET /o/:slug/incidents (member-gated, tenant-scoped): IncidentsService.listIncidents
+  returns projected views (id/createdAt/title/status/severity) newest-first. Wired the dashboard's
+  "Incidents & War Rooms" tab to lazily fetch + render a drill-in list (severity chip, status tone, date)
+  linking to each war room (?warroom=1&slug=&incident=). PR #79; gate GREEN + booted integration test GREEN.
+- Decisions/rejected alternatives:
+  - Read from the DENORMALIZED read-model columns (title/status/severity, kept in sync by the append fold)
+    rather than replaying each incident's timeline — a listing doesn't need per-incident replay; O(1) query.
+    The authoritative fold is still available via GET :id/state for a single incident (unchanged).
+  - Lazy-load the list only when the explorer tab opens (not on dashboard mount) — keeps the Overview fast;
+    re-fetch guarded so it loads once per view.
+  - Status tone in the UI uses a regex (resolv|closed|mitigat|recover) purely for COLOR — it does not
+    normalize or rewrite the raw status string (that passes through verbatim); consistent with the owner
+    no-normalization directive (display-only classification, same spirit as org-metrics' resolved-set).
+- PITFALLS/RISKS:
+  - No pagination yet: listIncidents returns ALL tenant incidents. Fine at demo/early scale; add cursor
+    pagination + a server-side limit before large orgs (flagged; the endpoint shape can add ?limit/?cursor
+    without breaking the client).
+  - The read-model columns are only as fresh as the last append's refreshReadModel; if a projection lagged
+    they could be stale, but appends refresh synchronously in the same tx, so the listing matches the fold.
+  - Still web-test-free (typecheck-only gate) — same standing risk as 019a.
+- REMAINING on 019: 019c-2 seeded demo incidents/war rooms on org creation (sim harness) + reorganized
+  onboarding; 019d Integrations tab embed + health re-check/staleness; T014 durable vault ConfigStore.

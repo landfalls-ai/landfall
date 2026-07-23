@@ -14,7 +14,7 @@
 - [x] T009 booted integration test: seed a couple of incidents → GET /o/:slug/metrics returns expected counts + non-null MTTR/MTTA
 
 ## 019c — explorer + seeded data + onboarding
-- [ ] T010 incidents/war-rooms explorer (web) over existing endpoints; drill into a war room + back
+- [x] T010 incidents/war-rooms explorer (web): GET /o/:slug/incidents list endpoint + dashboard explorer tab (drill-in to war room). Booted test. [019c-1]
 - [ ] T011 seed test incidents/war rooms via the sim/scenario harness on org creation; reorganize onboarding to land in the dashboard
 
 ## 019d — Integrations tab + health freshness
