@@ -17,6 +17,14 @@ interface OrgMetrics {
   byStatus: Record<string, number>;
 }
 
+interface IncidentView {
+  id: string;
+  createdAt: string;
+  title: string | null;
+  status: string | null;
+  severity: string | null;
+}
+
 type Tab = 'overview' | 'incidents' | 'postmortems' | 'integrations' | 'settings';
 const TABS: Array<{ id: Tab; label: string }> = [
   { id: 'overview', label: 'Overview' },
@@ -42,6 +50,7 @@ function fmtDuration(ms: number | null): string {
 export function OrgDashboard({ slug }: { slug: string }): React.ReactElement {
   const [tab, setTab] = useState<Tab>('overview');
   const [metrics, setMetrics] = useState<OrgMetrics | null>(null);
+  const [incidents, setIncidents] = useState<IncidentView[] | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [theme, setThemeState] = useState<'light' | 'dark'>(effectiveTheme());
@@ -64,6 +73,22 @@ export function OrgDashboard({ slug }: { slug: string }): React.ReactElement {
     })();
     return () => { live = false; };
   }, [slug, token]);
+
+  // Load the incident list lazily the first time the explorer tab is opened.
+  useEffect(() => {
+    if (tab !== 'incidents' || incidents !== null) return;
+    let live = true;
+    void (async () => {
+      try {
+        const r = await fetch(`${API_BASE}/o/${slug}/incidents`, { headers: { authorization: `Bearer ${token ?? ''}` } });
+        if (live && r.ok) setIncidents((await r.json()) as IncidentView[]);
+        else if (live) setIncidents([]);
+      } catch {
+        if (live) setIncidents([]);
+      }
+    })();
+    return () => { live = false; };
+  }, [tab, incidents, slug, token]);
 
   const card = (label: string, value: string, tone?: 'good' | 'warn' | 'crit') => (
     <div style={{ background: 'var(--dash-surface)', border: '1px solid var(--dash-border)', borderRadius: 14, padding: '16px 18px', minWidth: 150, flex: '1 1 150px' }}>
@@ -139,7 +164,29 @@ export function OrgDashboard({ slug }: { slug: string }): React.ReactElement {
             <a href={`?integrations=1&slug=${encodeURIComponent(slug)}`} style={{ font: '600 13px sans-serif', color: '#fff', background: 'var(--dash-accent)', border: 'none', borderRadius: 999, padding: '8px 18px', textDecoration: 'none', display: 'inline-block' }}>Open Integrations</a>
           </div>
         )}
-        {tab === 'incidents' && <p style={{ color: 'var(--dash-muted)' }}>Incidents &amp; war rooms explorer — coming in 019c.</p>}
+        {tab === 'incidents' && (
+          <>
+            <h1 style={{ fontSize: 20, fontWeight: 800, margin: '0 0 14px' }}>Incidents &amp; war rooms</h1>
+            {incidents === null && <div style={{ color: 'var(--dash-muted)' }}>Loading…</div>}
+            {incidents !== null && incidents.length === 0 && <div style={{ color: 'var(--dash-muted)' }}>No incidents yet.</div>}
+            {incidents !== null && incidents.length > 0 && (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                {incidents.map((inc) => (
+                  <a
+                    key={inc.id}
+                    href={`?warroom=1&slug=${encodeURIComponent(slug)}&incident=${encodeURIComponent(inc.id)}`}
+                    style={{ display: 'flex', alignItems: 'center', gap: 12, background: 'var(--dash-surface)', border: '1px solid var(--dash-border)', borderRadius: 12, padding: '12px 16px', textDecoration: 'none', color: 'var(--dash-text)' }}
+                  >
+                    <span style={{ fontWeight: 700, flex: 1 }}>{inc.title ?? 'Untitled incident'}</span>
+                    {inc.severity && <span style={{ fontSize: 11, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '.05em', color: 'var(--dash-accent)', background: 'var(--dash-accent-dim)', borderRadius: 999, padding: '2px 9px' }}>{inc.severity}</span>}
+                    <span style={{ fontSize: 12, fontWeight: 600, color: inc.status && /resolv|closed|mitigat|recover/i.test(inc.status) ? 'var(--dash-good)' : 'var(--dash-warn)' }}>{inc.status ?? 'open'}</span>
+                    <span style={{ fontSize: 12, color: 'var(--dash-muted)', fontVariantNumeric: 'tabular-nums' }}>{new Date(inc.createdAt).toLocaleDateString()}</span>
+                  </a>
+                ))}
+              </div>
+            )}
+          </>
+        )}
         {tab === 'postmortems' && <p style={{ color: 'var(--dash-muted)' }}>Postmortems — coming soon.</p>}
         {tab === 'settings' && <p style={{ color: 'var(--dash-muted)' }}>Organization settings.</p>}
       </main>

@@ -226,6 +226,28 @@ export class IncidentsService {
   }
 
   /**
+   * Lists the tenant's incidents (feature 019c) as projected views, newest first.
+   * Read-only over the denormalized read-model columns (kept in sync from the fold
+   * on every append); no timeline replay needed for a listing.
+   */
+  async listIncidents(slug: string): Promise<IncidentView[]> {
+    const tenantId = await this.resolveTenantId(slug);
+    const rows = await withTenant(this.prisma, tenantId, (tx) =>
+      tx.incident.findMany({
+        select: { id: true, createdAt: true, title: true, status: true, severity: true },
+        orderBy: { createdAt: 'desc' },
+      }),
+    );
+    return rows.map((r) => ({
+      id: r.id,
+      createdAt: r.createdAt.toISOString(),
+      title: r.title,
+      status: r.status,
+      severity: r.severity,
+    }));
+  }
+
+  /**
    * Org operational-metrics rollup (feature 019b): MTTR/MTTA + incident counts,
    * a READ-ONLY fold over every incident's timeline for the tenant. No new store
    * and no mutation — the event stream stays the source of truth (constitution IV).
