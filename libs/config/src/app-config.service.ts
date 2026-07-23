@@ -83,6 +83,11 @@ export class AppConfigService {
     return this.get('DIAGNOSIS_AUTOSTART') === 'true';
   }
 
+  /** Local comms-egress webhook URL (feature 016). Empty = use the dry-run simulation adapter. */
+  get commsWebhookUrl(): string {
+    return this.get('COMMS_WEBHOOK_URL');
+  }
+
   /**
    * Secret used to sign/verify the short-lived native onboarding session JWT
    * (app-level magic-link path). Distinct from Keycloak enterprise SSO.

@@ -67,6 +67,11 @@ export const configSchema = z.object({
   // incident automatically starts the propose-only Diagnosis Agent run. Default
   // off so it is an explicit opt-in (and integration tests are undisturbed).
   DIAGNOSIS_AUTOSTART: z.string().default('false'),
+
+  // Comms egress webhook (feature 016). When set (dev/CI), approved comms messages
+  // POST to this LOCAL mock endpoint (Slack/Teams/PagerDuty-shaped) instead of the
+  // dry-run simulation adapter. NEVER a real provider — real integrations are 018.
+  COMMS_WEBHOOK_URL: z.string().default(''),
 });
 
 /** Fully parsed + validated configuration shape. */

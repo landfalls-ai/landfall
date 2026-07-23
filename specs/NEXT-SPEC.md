@@ -1,18 +1,19 @@
-# Next spec (seed for /speckit-specify) — 016 local-egress-mocks
+# Next spec (seed for /speckit-specify) — 017 platform-deploy-validation
 
-Give the SIMULATED egress paths (comms 009, paging 011) a real local mock server so their
-approval-gated send runs end-to-end with demo creds — the non-AWS counterpart to what LocalStack did for
-AWS remediation. Mocks are TEST/DEV doubles only; real integrations are 018.
+Validate the feature-010 Helm chart on a LOCAL Kubernetes cluster and add a prod-safety guard for the
+remediation write adapter.
 
 Must include:
-- Local mock servers for **Slack** + **Microsoft Teams** (incoming-webhook shaped) and **PagerDuty/
-  Opsgenie** (events API shaped), following the repo's `mock-datadog` / `stripe-mock` compose pattern
-  (add to `deploy/docker/docker-compose.yml`), each recording received messages for assertions.
-- A **CommsAdapter that posts to the local mock** (real HTTP to the mock endpoint) selectable via config
-  when a mock URL is set, ahead of the SimulationCommsAdapter — still approval-gated; demo creds only.
-- A booted-stack integration test: draft → approve → send → assert the mock RECEIVED the message.
-- Guardrails: still human-approval-gated; the mock URL is dev/test config; NEVER real Slack/Teams/
-  PagerDuty credentials (those are feature 018 with the wizard + health check).
+- **Local-cluster validation ONLY**: use the rancher-desktop or docker-desktop kube context — NEVER the
+  real AWS EKS contexts (the machine's kubeconfig has real esh-* clusters; do not touch them). Detect the
+  context and refuse if it is not local.
+- `helm lint` + `helm template` (already gated) + a **`helm install --dry-run`** (server-side if a local
+  cluster is reachable, else client) as a smoke; optionally `kubectl apply --dry-run=server` a rendered
+  manifest to a local namespace. Document the steps in deploy/README.
+- **REMEDIATION_ALLOW_PROD safety guard**: the AwsRemediationAdapter (007) must REFUSE a non-LocalStack
+  (production-looking) endpoint unless `REMEDIATION_ALLOW_PROD=true` is explicitly set — so a
+  misconfigured prod endpoint fails closed. Unit-test the guard.
 
-Pattern: reuse feature-009's CommsAdapter port; add a MockHttpCommsAdapter + compose mock services +
-an integration test that asserts receipt. specs/016/{spec,tasks}.md first.
+Guardrails: no real deploy, no real registry push, no real cloud/secret creds; local context only. The
+autopilot must STOP + blockedOn rather than touch a real cluster. Gate: helm lint/template + the
+REMEDIATION_ALLOW_PROD guard unit test + typecheck. specs/017/{spec,tasks}.md first.
