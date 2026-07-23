@@ -53,6 +53,14 @@ describe('scribe postmortem draft (feature 008)', () => {
     expect(a?.contributions).toBe(1);
   });
 
+  it('022: the central diagnosis agent is a participant section like everyone else', () => {
+    const d = buildPostmortem(INC, populated());
+    const agent = d.participants.find((p) => p.humanActorId === 'diagnosis-agent');
+    expect(agent?.edgeAgentLabel).toBe('Diagnosis Agent');
+    expect(agent?.contributions).toBeGreaterThan(0);
+    expect(agent?.items.join(' ')).toContain('hypothesis: origin regression from the rollback');
+  });
+
   it('SC-004: empty timeline → valid draft, no fabrication', () => {
     const d = buildPostmortem(INC, []);
     expect(d.summary).toBe('No incident activity recorded yet.');

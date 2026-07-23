@@ -10,7 +10,7 @@ test('T026 zero-write: the tool set has NO write/execute tool (agents propose, n
   // exactly the known capability-scoped set
   assert.deepEqual([...TOOL_NAMES].sort(), [
     'add_widget', 'discover_log_groups', 'discover_metrics', 'post_finding',
-    'propose_remediation', 'query_metric', 'raise_hypothesis',
+    'propose_remediation', 'query_metric', 'raise_hypothesis', 'read_room_activity',
   ]);
   // no tool name implies a state-changing / external write
   const forbidden = /write|execute|exec|delete|remove|put|create|update|mutate|apply|deploy|rollback|scale|restart/i;

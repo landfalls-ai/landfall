@@ -35,6 +35,24 @@ export function StatusPage({
   const resolved = status.includes('resolv') || status.includes('closed');
   const sent = (messages ?? []).filter((m) => m.sent);
 
+  // Live investigation feed (022): findings + hypotheses from EVERY participant —
+  // the central diagnosis agent and each member's edge agent — newest first.
+  const FEED_TYPES = ['edge.finding', 'edge.hypothesis', 'agent.finding', 'agent.hypothesis.raised'];
+  const findings = (events ?? [])
+    .filter((e) => FEED_TYPES.includes(e.type))
+    .map((e) => {
+      const p = e.payload as Record<string, unknown>;
+      const isEdge = e.type.startsWith('edge.');
+      const who = isEdge
+        ? [p.humanActorId, p.edgeAgentLabel].filter(Boolean).join(' · ')
+        : 'Diagnosis Agent';
+      const kind = e.type.includes('hypothesis') ? 'hypothesis' : 'finding';
+      const text = String(p.text ?? p.statement ?? '');
+      return { seq: e.seq, at: e.occurredAt, who, kind, text };
+    })
+    .filter((f) => f.text)
+    .reverse();
+
   return (
     <DocShell
       slug={slug}
@@ -98,7 +116,36 @@ export function StatusPage({
           <div className="sp-tile-value">{sent.length}</div>
           <div className="sp-tile-sub">approved &amp; published</div>
         </div>
+        {findings.length > 0 && (
+          <div className="sp-tile">
+            <SectionLabel>Findings</SectionLabel>
+            <div className="sp-tile-value">{findings.length}</div>
+            <div className="sp-tile-sub">from all investigators</div>
+          </div>
+        )}
       </div>
+
+      {findings.length > 0 && (
+        <div>
+          <div className="doc-section-title">Live investigation</div>
+          <div className="doc-rows">
+            {findings.slice(0, 12).map((f, i) => (
+              <div key={f.seq ?? i} className="doc-row">
+                <span className="doc-row-time">{f.at ? fmtTime(f.at) : f.kind}</span>
+                <span style={{ flex: 1, minWidth: 220 }}>
+                  <span className="doc-prose">
+                    {f.kind === 'hypothesis' ? '? ' : '◆ '}
+                    {f.text}
+                  </span>
+                  <span className="sp-update-attr" style={{ display: 'block' }}>
+                    {f.who.includes('Agent') ? '✦' : '›_'} {f.who} · {f.kind}
+                  </span>
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       <div>
         <div className="doc-section-title">Updates</div>
@@ -127,7 +174,8 @@ export function StatusPage({
       </div>
 
       <div className="doc-footer-note">
-        This view renders only approved, published information from the incident timeline.
+        Published updates are human-approved; the live-investigation feed reflects findings as
+        every participant (human or agent) posts them to the incident timeline.
       </div>
     </DocShell>
   );

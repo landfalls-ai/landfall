@@ -277,6 +277,14 @@ export function renderMessage(
         </EdgeBubble>
       );
     }
+    if (e.type === 'edge.widget') {
+      return (
+        <EdgeBubble key={key} who={who} label="sub-investigation widget" time={time}>
+          <span className="wr-mono">▦ {String(p.title ?? 'widget')}</span> — added to their
+          sub-investigation dashboard (click their tile to view).
+        </EdgeBubble>
+      );
+    }
     if (e.type === 'edge.action.proposed') {
       return (
         <EdgeBubble key={key} who={who} label="proposed remediation · needs approval" time={time}>

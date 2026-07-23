@@ -4,10 +4,10 @@
 import React from 'react';
 import { useMutation } from '@tanstack/react-query';
 import { startDiagnosis } from '../api';
-import { projectWidgets } from '../widgets';
+import { projectEdgeWidgets, projectWidgets } from '../widgets';
 import { WarRoomHeader } from '../features/warroom/WarRoomHeader';
 import { RoomPanel } from '../features/warroom/RoomPanel';
-import { CanvasPanel } from '../features/warroom/CanvasPanel';
+import { CanvasPanel, type SubInvestigation } from '../features/warroom/CanvasPanel';
 import { VoicePanel } from '../features/warroom/VoicePanel';
 import { AgentShareDialog } from '../features/warroom/AgentShareDialog';
 import { useIncidentEvents } from '../features/warroom/hooks/useIncidentEvents';
@@ -35,11 +35,29 @@ export function WarRoomPage({
   const composer = useComposer(slug, incident);
   const voiceOpen = useWarroomStore((s) => s.voiceOpen);
   const setVoiceOpen = useWarroomStore((s) => s.setVoiceOpen);
+  const subTab = useWarroomStore((s) => s.subTab);
+  const setSubTab = useWarroomStore((s) => s.setSubTab);
   const [shareOpen, setShareOpen] = React.useState(false);
 
   const agentEvents = events.filter((e) => e.type.startsWith('agent.'));
   const projected = projectWidgets(agentEvents);
   const widgets = useLiveWidgets(slug, incident, projected);
+
+  // Sub-investigation (022): clicking a participant shows THEIR dashboard + trail.
+  const SUB_TRAIL = ['edge.finding', 'edge.hypothesis', 'edge.query', 'edge.action.proposed', 'edge.widget'];
+  const sub: SubInvestigation | null =
+    subTab !== 'all'
+      ? {
+          humanActorId: subTab,
+          edgeAgentLabel: presence.find((p) => p.humanActorId === subTab)?.edgeAgentLabel,
+          widgets: projectEdgeWidgets(events, subTab),
+          trail: events.filter(
+            (e) =>
+              SUB_TRAIL.includes(e.type) &&
+              String((e.payload as { humanActorId?: string }).humanActorId ?? '') === subTab,
+          ),
+        }
+      : null;
 
   const startMutation = useMutation({ mutationFn: () => startDiagnosis(slug, incident) });
   const started = startMutation.isPending || agentEvents.some((e) => e.type === 'agent.run.started');
@@ -74,7 +92,7 @@ export function WarRoomPage({
           sending={composer.sending}
           onVoice={() => setVoiceOpen(true)}
         />
-        <CanvasPanel widgets={widgets} events={events} />
+        <CanvasPanel widgets={widgets} events={events} sub={sub} onExitSub={() => setSubTab('all')} />
       </div>
       {voiceOpen && <VoicePanel slug={slug} incident={incident} onClose={() => setVoiceOpen(false)} />}
       {shareOpen && (

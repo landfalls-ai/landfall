@@ -68,6 +68,11 @@ export const configSchema = z.object({
   // off so it is an explicit opt-in (and integration tests are undisturbed).
   DIAGNOSIS_AUTOSTART: z.string().default('false'),
 
+  // Diagnosis agent data source (feature 022). 'scenario' = the recorded fixture
+  // (deterministic evals/CI); 'live' = the credential-proxied signals plugins
+  // (CloudWatch → LocalStack in dev/CTF). Read-only either way.
+  DIAGNOSIS_DATA_SOURCE: z.enum(['scenario', 'live']).default('scenario'),
+
   // Comms egress webhook (feature 016). When set (dev/CI), approved comms messages
   // POST to this LOCAL mock endpoint (Slack/Teams/PagerDuty-shaped) instead of the
   // dry-run simulation adapter. NEVER a real provider — real integrations are 018.

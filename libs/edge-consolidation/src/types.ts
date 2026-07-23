@@ -19,12 +19,23 @@ export const EDGE_EVENT_TYPES = {
   query: 'edge.query',
   hypothesis: 'edge.hypothesis',
   actionProposed: 'edge.action.proposed',
+  widget: 'edge.widget',
 } as const;
 
 export type EdgeEventType = (typeof EDGE_EVENT_TYPES)[keyof typeof EDGE_EVENT_TYPES];
 
 /** The contribution kinds an edge agent may post (maps to the event types above). */
-export type ContributionKind = 'finding' | 'query' | 'hypothesis' | 'action';
+export type ContributionKind = 'finding' | 'query' | 'hypothesis' | 'action' | 'widget';
+
+/**
+ * The widget types an edge agent may contribute to its sub-investigation
+ * dashboard (feature 022). DATA-ONLY display widgets: unlike the diagnosis
+ * agent's sandboxed widget pipeline, an edge widget carries a closed
+ * `{widgetType,title,data}` payload the web renders as escaped text — never
+ * code, never data descriptors, never resolved server-side.
+ */
+export const EDGE_WIDGET_TYPES = ['stat', 'chart', 'table', 'logView'] as const;
+export type EdgeWidgetType = (typeof EDGE_WIDGET_TYPES)[number];
 
 /** A minimal timeline event shape the projections read (subset of TimelineEventDto). */
 export interface EdgeTimelineEvent {

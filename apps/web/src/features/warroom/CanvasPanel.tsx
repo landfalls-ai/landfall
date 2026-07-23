@@ -67,12 +67,54 @@ function AgentActivityCard({ events }: { events: IncidentEvent[] }): React.React
   );
 }
 
+/** One member's sub-investigation (feature 022): their dashboard + trail. */
+export interface SubInvestigation {
+  humanActorId: string;
+  edgeAgentLabel?: string;
+  /** Widgets THIS member's edge agent contributed (their dashboard). */
+  widgets: WidgetVM[];
+  /** Their findings/hypotheses/queries, oldest first. */
+  trail: IncidentEvent[];
+}
+
+function trailLine(e: IncidentEvent): string {
+  const p = e.payload as Record<string, unknown>;
+  switch (e.type) {
+    case 'edge.finding': return `◆ finding — ${String(p.text ?? '')}`;
+    case 'edge.hypothesis': return `? hypothesis — ${String(p.statement ?? '')}`;
+    case 'edge.query': return `✓ queried ${String(p.source ?? '')}/${String(p.operation ?? '')} · ${String(p.resource ?? '')}`;
+    case 'edge.action.proposed': return `◇ proposed — ${String(p.description ?? '')} (needs approval)`;
+    case 'edge.widget': return `▦ widget — ${String(p.title ?? '')}`;
+    default: return e.type;
+  }
+}
+
+function SubInvestigationTrail({ sub }: { sub: SubInvestigation }): React.ReactElement {
+  return (
+    <Card rail="strong" style={{ flex: '1.5 1 360px' }}>
+      <SectionLabel>Investigation trail</SectionLabel>
+      {sub.trail.length === 0 && <div className="wg-empty">Nothing published yet.</div>}
+      <div className="wr-lane">
+        {sub.trail.map((e, i) => (
+          <div key={e.seq ?? i} className="wr-lane-line wr-lane-line--ok">
+            {trailLine(e)}
+            {e.occurredAt ? <span style={{ color: 'var(--t3)' }}> · {fmtTime(e.occurredAt)}</span> : null}
+          </div>
+        ))}
+      </div>
+    </Card>
+  );
+}
+
 interface CanvasPanelProps {
   widgets: WidgetVM[];
   events: IncidentEvent[];
+  /** When set, the canvas shows this member's sub-investigation instead. */
+  sub?: SubInvestigation | null;
+  onExitSub?: () => void;
 }
 
-export function CanvasPanel({ widgets, events }: CanvasPanelProps): React.ReactElement {
+export function CanvasPanel({ widgets, events, sub, onExitSub }: CanvasPanelProps): React.ReactElement {
   const flashWidgetId = useWarroomStore((s) => s.flashWidgetId);
   const clearFlash = useWarroomStore((s) => s.clearFlash);
 
@@ -84,6 +126,36 @@ export function CanvasPanel({ widgets, events }: CanvasPanelProps): React.ReactE
     const h = setTimeout(clearFlash, 950);
     return () => clearTimeout(h);
   }, [flashWidgetId, clearFlash]);
+
+  // Sub-investigation mode (022): one member's dashboard + trail.
+  if (sub) {
+    const who = `${sub.humanActorId}${sub.edgeAgentLabel ? ` · ${sub.edgeAgentLabel}` : ''}`;
+    return (
+      <main className="wr-canvas">
+        <div className="wr-canvas-head">
+          <SectionLabel>Sub-investigation · {who}</SectionLabel>
+          <span className="wr-canvas-sub">▦ dashboard + trail published by this investigator</span>
+          <button type="button" className="wr-canvas-back" onClick={onExitSub}>
+            ← back to the shared canvas
+          </button>
+        </div>
+        <div className="wr-wall">
+          {sub.widgets.length === 0 && (
+            <div className="wr-wall-empty">
+              <div>
+                No dashboard yet.
+                <small>Their agent adds widgets here with post_widget.</small>
+              </div>
+            </div>
+          )}
+          {sub.widgets.map((w) => (
+            <WidgetCard key={w.id} widget={w} />
+          ))}
+          <SubInvestigationTrail sub={sub} />
+        </div>
+      </main>
+    );
+  }
 
   const hasContent = widgets.length > 0;
   return (

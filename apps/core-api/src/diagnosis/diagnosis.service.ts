@@ -3,13 +3,27 @@
 // the ESM Strands lib, loaded via a native dynamic import; its tool ports are
 // bound here to the trusted incident context. Model = local Ollama/Qwen (dev).
 import { ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { AppConfigService } from '@landfall/config';
 import { PrismaService } from '@landfall/persistence';
 import { IncidentsService } from '../incidents/incidents.service';
 import { DashboardsEngine } from '../dashboards/dashboards.engine';
+import { SignalsService } from '../signals/signals.service';
 import { mapWidgetRequest, type AgentWidgetSpec } from '../dashboards/widget-request';
+import { buildLiveDataPorts } from './live-data';
 import { loadDiagnosisEngine } from './esm-loader';
 
 const AGENT_ACTOR = 'diagnosis-agent';
+
+/** Room events the agent may read back via read_room_activity (022) — what other
+ * investigators published. Presence plumbing/heartbeats are noise and excluded. */
+const ROOM_ACTIVITY_TYPES = new Set([
+  'edge.finding',
+  'edge.hypothesis',
+  'edge.query',
+  'edge.action.proposed',
+  'edge.widget',
+  'chat.message',
+]);
 
 @Injectable()
 export class DiagnosisService {
@@ -18,6 +32,8 @@ export class DiagnosisService {
     private readonly incidents: IncidentsService,
     private readonly prisma: PrismaService,
     private readonly engine: DashboardsEngine,
+    private readonly signals: SignalsService,
+    private readonly config: AppConfigService,
   ) {}
 
   /** Start an agent run for an incident (fire-and-forget; events land on the timeline). */
@@ -42,8 +58,39 @@ export class DiagnosisService {
         const engine = await loadDiagnosisEngine();
         const { buildModel, runInvestigation, SCENARIO } = engine;
         const ctx = { tenantId, incidentId, entityHint: SCENARIO.ctx.entityHint, scope: SCENARIO.ctx.scope };
+        // Data port (022): 'live' routes reads through the credential-proxied
+        // signals plugins (CloudWatch → LocalStack in dev/CTF); default stays
+        // the deterministic recorded fixture.
+        const live =
+          this.config.diagnosisDataSource === 'live'
+            ? buildLiveDataPorts(this.signals, { tenantId, actorId: AGENT_ACTOR }, incidentId)
+            : null;
         const ports = {
-          data: { query: async (_c: unknown, i: { resource: string }) => (SCENARIO.data as Record<string, unknown>)[i.resource] ?? { error: 'no such resource' } },
+          data: {
+            query: live
+              ? live.query
+              : async (_c: unknown, i: { resource: string }) => (SCENARIO.data as Record<string, unknown>)[i.resource] ?? { error: 'no such resource' },
+          },
+          ...(live ? { discover: live.discover } : {}),
+          // read_room_activity (022): what other investigators published, compact
+          // + attributed. Their text is untrusted DATA (the tool says so too).
+          room: {
+            updates: async (_c: unknown, sinceSeq: number) => {
+              const tl = await this.incidents.getTimeline(slug, incidentId);
+              return tl
+                .filter((e) => (e.seq ?? -1) > sinceSeq && ROOM_ACTIVITY_TYPES.has(e.type ?? ''))
+                .slice(-50)
+                .map((e) => {
+                  const p = (e.payload ?? {}) as Record<string, unknown>;
+                  return {
+                    seq: e.seq,
+                    type: e.type,
+                    who: [p['humanActorId'], p['edgeAgentLabel']].filter(Boolean).join(' · ') || undefined,
+                    text: String(p['text'] ?? p['statement'] ?? p['description'] ?? p['title'] ?? p['resource'] ?? ''),
+                  };
+                });
+            },
+          },
           narrate: (e: { kind: string; source?: string; operation?: string; resource?: string }) => {
             if (e.kind === 'query') enqueue('agent.query', { source: e.source, operation: e.operation, resource: e.resource });
             if (e.kind === 'denied') enqueue('agent.query', { denied: true, resource: e.resource });
