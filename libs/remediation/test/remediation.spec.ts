@@ -6,10 +6,12 @@ import {
   approvedEvent,
   canExecute,
   executedEvent,
+  planAwsAction,
   proposedEvent,
   reduceRemediation,
   selectAdapter,
   SimulationWriteAdapter,
+  supportsAwsAction,
   versionOf,
   type RemediationEvent,
 } from '../src';
@@ -90,5 +92,23 @@ describe('remediation gate (feature 007, Constitution V)', () => {
   it('version is stable + content-sensitive', () => {
     expect(versionOf(PROPOSAL)).toBe(versionOf({ ...PROPOSAL }));
     expect(versionOf(PROPOSAL)).not.toBe(versionOf({ ...PROPOSAL, actionType: 'delete-everything' }));
+  });
+});
+
+describe('AWS/LocalStack action plan (feature 007 + LocalStack)', () => {
+  it('rollback-origin / restart-service → ECS force-new-deployment', () => {
+    const plan = planAwsAction('rollback-origin', { cluster: 'c1', service: 'origin' });
+    expect(plan).toMatchObject({ service: 'ecs', op: 'update-service', cluster: 'c1', ecsService: 'origin', forceNewDeployment: true });
+    expect(supportsAwsAction('rollback-origin')).toBe(true);
+  });
+  it('scale-service → ECS desiredCount', () => {
+    expect(planAwsAction('scale-service', { desiredCount: 5 })).toMatchObject({ service: 'ecs', desiredCount: 5 });
+  });
+  it('invalidate-cache → CloudFront invalidation with paths', () => {
+    expect(planAwsAction('invalidate-cache', { distributionId: 'E9', paths: ['/a'] })).toMatchObject({ service: 'cloudfront', op: 'invalidate', distributionId: 'E9', paths: ['/a'] });
+  });
+  it('unsupported action → null (falls back to the simulation adapter)', () => {
+    expect(planAwsAction('delete-everything')).toBeNull();
+    expect(supportsAwsAction('delete-everything')).toBe(false);
   });
 });

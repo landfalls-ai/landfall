@@ -32,6 +32,43 @@ Format per entry:
   inconsistently correlates the root-cause *change* (the deploy). Prod uses Claude/Bedrock. The eval's
   outcome assertions are the guard; the deterministic cassette-replay CI gate is still WIP.
 
+## 007+ LocalStack remediation adapter — 2026-07-23 (user-directed; post-backlog)
+### Decisions
+- **Made remediation execution REAL via LocalStack** (owner directive): a new `AwsRemediationAdapter`
+  (core-api) performs actual AWS SDK v3 calls (ECS UpdateService, CloudFront CreateInvalidation) against
+  the CONFIGURED endpoint — LocalStack (http://localhost:4566) with demo creds (test/test) in dev/CI.
+  Registered ahead of `SimulationWriteAdapter` (which stays the fallback for unsupported actions). Why:
+  LocalStack is a local mock, so this exercises the real write path with NO production effect and NO real
+  credentials — fully within the guardrail. [rejected: leaving it simulation-only; wiring real AWS.]
+- **Decision logic stays pure + gate-tested**: `planAwsAction` (in `@landfall/remediation`, 4 new tests)
+  maps actionType→AWS call; the core-api adapter is a thin SDK dispatch (typecheck-covered). Why: keep
+  the testable choice in the pure lib (no LocalStack needed for the gate).
+- **LocalStack already in compose** (feature 002) — added demo creds env + a best-effort `awslocal` seed
+  script (ECS cluster/service `landfall-demo/origin` + a CloudFront distribution) so remediation has real
+  resources to act on. AWS SDK write clients (`@aws-sdk/client-ecs`, `-cloudfront`) added to core-api
+  (pnpm install resolved offline from the existing store).
+- **Still fully approval-gated**: the AWS adapter runs ONLY after `canExecute()` passes (human approval,
+  version-bound, at-most-once) — the LocalStack path did not weaken the gate.
+### Pitfalls / risks
+- **Same adapter reaches real AWS if the endpoint is repointed to prod with real creds.** Impact: a
+  misconfigured `AWS_ENDPOINT_URL`/creds in prod would make real changes. Mitigation: config defaults to
+  LocalStack; the adapter labels output "LocalStack (not production)" when the endpoint is local; prod
+  use is a deliberate human step behind the approval gate. Recommend a prod safety check (refuse unless an
+  explicit `REMEDIATION_ALLOW_PROD=true`) as a follow-up.
+- **Seed script is best-effort** (community LocalStack may not support every ECS/CloudFront op) — each
+  call is `|| true`; if a resource is absent, the adapter's call errors → recorded as a failed execution
+  (honest, no false success). Not gate-critical.
+- **Non-AWS creds-gated items remain simulation-only**: Slack/Teams (009) + PagerDuty/Opsgenie (011) are
+  NOT AWS, so LocalStack does not cover them — they'd need their own local mock (the repo's
+  mock-datadog/stripe-mock pattern). Called out; not done here.
+- **No booted-LocalStack integration test yet** for the write path — the gate is the pure planner + a
+  human running `pnpm dev:up` then a propose→approve→execute against LocalStack. Follow-up: an
+  integration test that seeds LocalStack and asserts the ECS call.
+### Shipped
+- verify GREEN (typecheck 21 projects + remediation 12 tests incl. 4 AWS-plan). Remediation now executes
+  against LocalStack (real SDK calls, demo creds) behind the approval gate. state unchanged (backlog
+  already complete; this is a user-directed hardening of 007).
+
 ## 011 multi-source-triggers — 2026-07-23 (LAST backlog feature; US1+US2+US3)
 ### Decisions
 - **Extended the feature-002 trigger gateway, did not replace it**: added

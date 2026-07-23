@@ -9,3 +9,4 @@ export * from './state-machine';
 export * from './guard';
 export * from './adapter';
 export * from './simulation-adapter';
+export * from './aws-plan';
