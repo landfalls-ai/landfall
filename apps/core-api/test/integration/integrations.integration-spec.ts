@@ -41,4 +41,16 @@ describe('integrations framework (feature 018) integration', () => {
     expect(fail).toMatchObject({ ok: false, status: 'failed' });
     expect(fail.detail).toContain('apiKey');
   }, 60_000);
+
+  it('configure persists status; the listing shows configured + secret keys but NO secret value', async () => {
+    await request(server).post(`/o/${slug}/integrations/mock/configure`).set(auth()).send({ config: { apiKey: 'sk-SECRET', baseUrl: 'https://x' } }).expect(201);
+    const res = await request(server).get(`/o/${slug}/integrations`).set(auth()).expect(200);
+    const mock = (res.body as { providers: Array<{ id: string; configured: boolean; secretKeys: string[]; nonSecrets: Record<string, unknown> }> }).providers.find((p) => p.id === 'mock');
+    expect(mock?.configured).toBe(true);
+    expect(mock?.secretKeys).toContain('apiKey');
+    expect(mock?.nonSecrets).toMatchObject({ baseUrl: 'https://x' });
+    expect(JSON.stringify(res.body)).not.toContain('sk-SECRET'); // secret VALUE never returned
+    // configure with missing required is rejected
+    await request(server).post(`/o/${slug}/integrations/mock/configure`).set(auth()).send({ config: {} }).expect(400);
+  }, 60_000);
 });
