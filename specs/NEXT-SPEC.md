@@ -1,25 +1,27 @@
-# Next spec (seed for /speckit-specify) — 009 comms-collaboration
+# Next spec (seed for /speckit-specify) — 010 platform-deployment-eks
 
-Keep the humans in sync: draft **status-page / stakeholder updates** and **mirror** key war-room activity
-to Slack/Teams — approval-gated, propose-only for anything that leaves the system (Constitution V).
-Builds on 008's postmortem draft + the consolidated timeline. §4.3, §9 Phase-1/2.
+Productionize Landfall to **AWS EKS**: containerize every service and ship a first-party Helm chart,
+with supporting OSS pulled from **Artifact Hub**, built + released by **GitHub Actions**. §6 · §14.4 ·
+Constitution I (buy/adopt, CNCF-first) + III (scale).
 
 Must include:
-- **Stakeholder update drafts**: generate a concise external-facing status update from the incident state
-  (severity, impact, current status, next update time) — a DRAFT a human approves before it is sent.
-- **Outbound mirror (approval-gated)**: post incident milestones (opened, root-cause hypothesis, remediation
-  executed, resolved) to a configured Slack/Teams channel — every outbound message requires explicit human
-  approval (reuse the 007 approval-gate pattern); nothing auto-publishes.
-- **Inbound context (optional)**: surface replies from the mirrored channel back onto the timeline as
-  read-only context (attributed), so the room sees stakeholder questions.
-- Pure-TS draft/formatter lib (jest-testable) + a core-api CommsModule (draft + approval-gated send) +
-  a web Comms panel. The actual Slack/Teams transport is behind an adapter port with a **dry-run/
-  simulation adapter** as the default — real channel credentials are a human-gated step (NEVER wired
-  autonomously, same guardrail as 007's write adapters).
+- **Multi-stage Dockerfiles** for ALL deployable services (`apps/gateway`, `core-api`, `billing`,
+  `sandbox-worker`, `web`) — small, non-root, healthcheck'd; build via the Nx graph.
+- **GitHub Actions** CI/CD: build + test + typecheck gate → build/push images to a registry (GHCR) on
+  tag/merge → publish the Helm chart. Reuse the existing green gate.
+- **First-party Helm chart** (`deploy/helm/landfall`) for our services: Deployments (stateless,
+  horizontally scalable), Services, Ingress, HPA, config/secrets via env + mounted secrets (Vault/ESO
+  later), readiness/liveness probes, per-tenant-safe config.
+- **Supporting OSS via Artifact Hub** (NOT hand-rolled, Principle I): Keycloak/Ory, OpenFGA, NATS,
+  Postgres, Redis/Valkey, OpenTelemetry collector — referenced as chart dependencies / an app-of-apps,
+  pinned versions, values documented.
+- **Argo CD app-of-apps** (optional) to sync the umbrella; builds on the existing `deploy/` scaffold.
 
-Guardrails: propose/draft-only until human approval; outbound is the ONLY place data leaves the system,
-so it is approval-gated + audited + tenant/incident-scoped; untrusted content is data. Constitution
-II/IV/V/VI/VII.
+Guardrails / autopilot notes: this is **infra/config**, largely NOT unit-testable — the gate is
+`helm lint` + `helm template` (rendering) + `kubeconform`/`yamllint` + Dockerfile build validation, plus
+the existing typecheck/test. Do NOT deploy to a real cluster, push to a real registry, or wire real
+cloud/secret credentials autonomously (external-creds/irreversible-infra → STOP + blockedOn if a step
+requires it). Produce the manifests + workflows + chart; a human runs the actual deploy.
 
-EXCLUDES: EKS deploy (010), triggers breadth (011). Note: strong moment to also add the standing
-booted-Nest integration test across 005–009.
+EXCLUDES: 011 multi-source-triggers. Strong moment to ALSO land the standing booted-Nest integration
+test (005–009) since CI is being set up here.

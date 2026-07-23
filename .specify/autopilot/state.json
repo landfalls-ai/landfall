@@ -1,5 +1,5 @@
 {
-  "currentFeature": "009-comms-collaboration",
+  "currentFeature": "010-platform-deployment-eks",
   "completed": [
     "001-base-infrastructure",
     "002-trigger-telemetry-sim",
@@ -8,12 +8,13 @@
     "005-live-canvas-data",
     "006-edge-agent-consolidation",
     "007-remediation-execution",
-    "008-scribe-consolidation"
+    "008-scribe-consolidation",
+    "009-comms-collaboration"
   ],
   "mergeGate": "green-required",
   "pauseBetween": false,
   "maxFeatures": 11,
   "blockedOn": null,
-  "progress": "008-scribe-consolidation COMPLETE (postmortem draft projection: root cause + key-event timeline + widgets + per-participant sections + remediation ledger; read-only, save-snapshot only; libs/scribe pure buildPostmortem with 6 gate tests + core-api ScribeModule + web Postmortem panel). Merged; verify green. NOW on 009-comms-collaboration (stakeholder update drafts + approval-gated Slack/Teams mirror). Standing HIGH-priority follow-up: one booted-Nest integration test across 005-009 (the scribe already reads across all of them).",
-  "notes": "continuous green-gated autopilot; builds 005-011 (7 backlog features) then stops at completed.length>=11. Focus: active war room = live data + consolidated collaborative debugging; remediation execution IS in scope but always human-initiated + approval-gated (Constitution V), from BOTH war room AND edge agent; all actions consolidated + narrated in postmortem. Anything that LEAVES the system (writes in 007, outbound comms in 009) is approval-gated + defaults to a dry-run/simulation adapter; real credentials are NEVER wired autonomously (STOP + blockedOn if a feature would require it). Hard stops: red verify, failed Constitution Check, blocked decision, repeated failure. Stop anytime: CronDelete the job or set blockedOn."
+  "progress": "009-comms-collaboration COMPLETE (stakeholder status-update drafts + approval-gated Slack/Teams mirror, dry-run SimulationCommsAdapter only; egress gate mirrors 007; inbound read-only context; libs/comms 9 gate tests + core-api CommsModule + web Comms panel). Merged PR #41; verify green. NOW on 010-platform-deployment-eks (Docker + Helm + GitHub Actions + Artifact Hub OSS). 010 is INFRA/CONFIG: gate = helm lint/template + kubeconform + Dockerfile build validation + existing typecheck/test; do NOT deploy to a real cluster or wire real cloud/registry/secret credentials autonomously. Standing HIGH-priority follow-up: booted-Nest integration test across 005-009 (land it with 010's CI).",
+  "notes": "continuous green-gated autopilot; builds 005-011 (7 backlog features) then stops at completed.length>=11. Focus: active war room = live data + consolidated collaborative debugging; remediation execution + comms egress are human-initiated + approval-gated (Constitution V), dry-run/simulation by default. Anything external (writes, comms, deploys, credentials) is NEVER wired autonomously — STOP + blockedOn if a feature would require real external creds or an irreversible infra action. Hard stops: red verify, failed Constitution Check, blocked decision, repeated failure, external outage (retry next fire). Stop anytime: CronDelete the job or set blockedOn."
 }
