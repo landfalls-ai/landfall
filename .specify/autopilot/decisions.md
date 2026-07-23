@@ -32,6 +32,30 @@ Format per entry:
   inconsistently correlates the root-cause *change* (the deploy). Prod uses Claude/Bedrock. The eval's
   outcome assertions are the guard; the deterministic cassette-replay CI gate is still WIP.
 
+## 018 real-integrations — increment 1: the framework (018a) — 2026-07-23
+### Decisions
+- **Pure `libs/integrations` framework**: one `IntegrationAdapter` port {id, name, capabilities,
+  configSchema, verify()} + a registry (register/get/describe/runHealthCheck) + config validation +
+  secret partitioning + a MockIntegrationAdapter template. Every provider becomes an adapter behind one
+  registry + UI. [rejected: per-provider bespoke modules — no shared wizard/health-check surface.]
+- **`describe()` lists SAFE descriptors** (capabilities + config SCHEMA only) — never a secret value —
+  so the Integrations page + wizard render from the schema without touching credentials. `partitionSecrets`
+  routes `secret` fields to the vault path.
+- **Health-check engine**: `runHealthCheck` validates required fields then calls the adapter's verify()
+  (the REAL API call lives in the adapter) with error handling → a typed HealthResult (connected/failed)
+  for the UI's approve/deny; never throws. `verify` takes an injected fetch so adapters are unit-testable.
+- **Guardrail encoded in the design**: the framework holds NO credentials and calls NO real API; real
+  creds are user-entered in the wizard at runtime and passed to verify(); the gate uses the mock adapter +
+  fixtures. The autopilot never enters real creds / performs OAuth / calls real providers.
+### Pitfalls / risks
+- **Provider adapters + the Integrations UI are NOT built yet** (018b/018c): this is the framework only —
+  no real provider connects until the adapters + the wizard/health-check endpoints + the page land.
+  Tracked in tasks T007–T011 (each provider needs an API research note first).
+- **Secret handling is a contract here, not enforced storage**: `partitionSecrets` says WHAT is secret;
+  018b must actually persist secrets via the External Secrets/vault path (not plain config/DB).
+### Shipped
+- 018a: unit gate GREEN (integrations 6 tests) + typecheck + all suites. 018 stays open (UI + provider
+  adapters). currentFeature stays 018.
 ## 017 platform-deploy-validation — COMPLETE — 2026-07-23
 ### Decisions
 - **`REMEDIATION_ALLOW_PROD` prod-safety guard**: pure `endpointGuard(endpoint, allowProd)` in
