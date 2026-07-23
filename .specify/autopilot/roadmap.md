@@ -92,3 +92,17 @@ use case (012) already shipped. These continue the debt + the read-path correcti
    docker-desktop context — NEVER the real AWS EKS contexts): `helm install` smoke + a
    `REMEDIATION_ALLOW_PROD` safety guard so the AWS remediation adapter refuses prod endpoints unless
    explicitly enabled.
+
+## 018 real-integrations (owner-added) — connect REAL third-party integrations
+Full brief: `specs/018-real-integrations/BRIEF.md`. Connect Landfall to REAL integrations (NOT mock data
+— mocks are test-only): **PagerDuty, Opsgenie** (paging); **Slack, Teams, Telegram** (chat); **Datadog,
+Coralogix, Google Cloud, Azure Monitor** (telemetry/cloud); extensible to Grafana/Prometheus/GitHub/Jira.
+Requirements: (1) a mandatory **per-provider API research note BEFORE implementing it** (auth model,
+endpoints, verify endpoint, rate limits — from current official docs, no guessing); (2) an **Integrations
+page** with a **configuration wizard per provider** (driven by the adapter's config schema; secrets via
+the vault path); (3) after configuring, a **health check against the REAL API** with an explicit UI
+**approve (connected ✓) / deny (failed, with reason)**. Unifies the existing read plugins (002) / comms
+(009) / paging (011) / AWS (007) behind one adapter registry + UI. **Guardrail:** real creds are entered
+by a USER in the wizard at runtime and the health check runs then — the autopilot NEVER enters real
+credentials, performs OAuth, or calls real external APIs itself; its gate uses provider contract tests +
+fixtures. Large → decompose (framework+UI+health-check, then provider adapters in waves).
