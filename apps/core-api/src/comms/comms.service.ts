@@ -18,21 +18,32 @@ import {
   selectAdapter,
   sentEvent,
   SimulationCommsAdapter,
+  MockHttpCommsAdapter,
   type CommsAdapter,
   type CommsEvent,
   type IncidentStateInput,
 } from '@landfall/comms';
+import { AppConfigService } from '@landfall/config';
 import { IncidentsService } from '../incidents/incidents.service';
 
 interface DraftBody { channel: string; body?: string; kind?: string; milestone?: string; detail?: string; nextUpdateMins?: number; impact?: string }
 
 @Injectable()
 export class CommsService {
-  // ONLY registered adapter: dry-run/simulation. Real Slack/Teams adapters plug
-  // into the same port behind human-configured credentials (a later step).
-  private readonly adapters: CommsAdapter[] = [new SimulationCommsAdapter()];
+  // Registered adapters, tried in order. Feature 016: when COMMS_WEBHOOK_URL is set
+  // (dev/CI), a real HTTP post goes to that LOCAL mock endpoint; otherwise the
+  // dry-run SimulationCommsAdapter is the only path. Real providers (Slack/Teams/
+  // PagerDuty) plug in behind the feature-018 credential wizard — never here.
+  private readonly adapters: CommsAdapter[];
 
-  constructor(private readonly incidents: IncidentsService, private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly incidents: IncidentsService,
+    private readonly prisma: PrismaService,
+    private readonly config: AppConfigService,
+  ) {
+    const url = this.config.commsWebhookUrl;
+    this.adapters = url ? [new MockHttpCommsAdapter(url), new SimulationCommsAdapter()] : [new SimulationCommsAdapter()];
+  }
 
   /** Projected stakeholder status-update draft (sends nothing). */
   async statusUpdate(slug: string, incidentId: string, opts?: { impact?: string; nextUpdateMins?: number }) {

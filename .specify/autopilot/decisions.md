@@ -32,6 +32,27 @@ Format per entry:
   inconsistently correlates the root-cause *change* (the deploy). Prod uses Claude/Bedrock. The eval's
   outcome assertions are the guard; the deterministic cassette-replay CI gate is still WIP.
 
+## 016 local-egress-mocks — COMPLETE — 2026-07-23
+### Decisions
+- **MockHttpCommsAdapter** (libs/comms): when `COMMS_WEBHOOK_URL` is set (dev/CI), approved comms
+  messages REALLY POST to that LOCAL mock endpoint (Slack/Teams/PagerDuty-shaped) — the non-AWS
+  counterpart to LocalStack — still behind the human approval gate. Registered ahead of the
+  SimulationCommsAdapter only when the URL is set (else simulation-only). Injectable fetch → unit-tested.
+- **Integration test uses an IN-PROCESS mock receiver** (node http on an ephemeral port), not a compose
+  container — simpler + reliable; RAN GREEN: approved send reaches the mock, unapproved does not,
+  simulated:false (real HTTP). [rejected: a compose mock container for the gate — heavier; left as an
+  optional dev convenience T005.]
+- **Paging (011) rides the same comms egress** (a page is an approval-gated comms message) → the mock
+  adapter covers it too; no separate paging transport.
+### Pitfalls / risks
+- **`simulated:false` for a mock post** could read as "real provider" — it is a REAL HTTP post to a LOCAL
+  mock; the output string names the mock URL. Real providers are feature 018 (wizard + health check);
+  the autopilot never sets COMMS_WEBHOOK_URL to a real endpoint or wires real creds.
+- Optional compose mock-webhook service (T005) not added — the in-process receiver covers the gate; a
+  standing dev-convenience follow-up.
+### Shipped
+- 016: unit gate GREEN (comms 11 tests) + egress-to-local-mock integration verified GREEN on a booted
+  stack. 016 COMPLETE. Advancing to 017 platform-deploy-validation (LOCAL cluster only).
 ## 015 integration-tests — increment 4: diagnosis auto-start on incident-open (COMPLETE) — 2026-07-23
 ### Decisions
 - **Auto-start the propose-only Diagnosis Agent on incident-open** (folds 014 T018), config-gated by
