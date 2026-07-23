@@ -8,7 +8,7 @@
 - [x] T006 test/integrations.spec.ts — registry/describe (no secrets), validation, health-check ok+fail
 ## 018b — Integrations page + wizard + health-check endpoints (next)
 - [x] T007 core-api IntegrationsModule: GET providers (safe descriptors) + POST health-check → connected/failed (booted integration GREEN). Config persistence via vault = next increment.
-- [ ] T008 web Integrations page + schema-driven wizard + status/approve-deny
+- [x] T008 web Integrations page + schema-driven wizard + Test-connection (health-check) → connected/failed. Persistence (save→vault) still pending.
 ## 018c+ — provider adapters in waves (each with a per-provider API research note first)
 - [x] T009a Slack + PagerDuty adapters (real verify: auth.test / abilities; research-noted; unit-tested)
 - [x] T009b/T010 Opsgenie + Teams + Telegram adapters (research-noted, real verify, unit-tested)
