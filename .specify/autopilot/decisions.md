@@ -810,3 +810,20 @@ Format per entry:
   in the live app the `add_widget`→feature-003-engine validation loop is **not yet wired** (006) — the
   web renders representative series, so "code-behind-the-widget-validated-then-rendered" is proven in
   003's tests, not in the running app.
+
+## 018f — Integration config persistence (ConfigStore, secrets partitioned) — 2026-07-23
+- Wired a `ConfigStore` port + `InMemoryConfigStore` (dev/test) into the Integrations
+  surface. On `configure`: validate against the adapter's configSchema → partition
+  secrets from non-secrets → store secret VALUES only in the store's secret slot
+  (never returned) → record which secret KEYS are set. The provider listing now merges
+  per-tenant `configured` + `secretKeys` + `nonSecrets`; secret values are never exposed.
+- API: `POST /o/:slug/integrations/:id/configure` (admin-gated). GET listing now
+  slug/tenant-aware. Web: "Save integration" action + a "Configured" badge.
+- Guardrail preserved: secret values NEVER returned in listings and NEVER persisted to a
+  DB column here; durable storage = the vault-backed ConfigStore (deliberate follow-up).
+  Autopilot enters no real creds and calls no real provider API.
+- Verified: 20 lib unit tests (incl. tenant isolation + redaction), gate GREEN, and a
+  booted integration test proving configure→list shows configured:true + secretKeys but
+  no secret value (and configure-missing-required → 400). PR #72 merged to main.
+- REMAINING on 018 (currentFeature stays 018): durable vault-backed ConfigStore;
+  Coralogix/GCP/Azure adapters (OAuth research first). Then 019 org-dashboard-ux, 020 voice.
