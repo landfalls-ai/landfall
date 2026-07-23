@@ -17,3 +17,4 @@ export * from './coralogix-adapter';
 export * from './azure-adapter';
 export * from './gcp-adapter';
 export * from './config-store';
+export * from './health-freshness';

@@ -6,6 +6,7 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
 import {
   InMemoryConfigStore,
+  healthFreshness,
   IntegrationRegistry,
   MockIntegrationAdapter,
   PagerDutyIntegrationAdapter,
@@ -49,16 +50,24 @@ export class IntegrationsService {
     return org?.id ?? slug;
   }
 
-  /** Provider listing merged with per-tenant configured status (NO secret values). */
+  /** Provider listing merged with per-tenant configured status + health freshness (NO secret values). */
   async listProviders(slug: string, capability?: string) {
     const tenantId = await this.tenantId(slug);
     const configured = new Map((await this.store.list(tenantId)).map((c) => [c.integrationId, c]));
-    const providers = this.registry.describe(capability as never).map((p) => ({
-      ...p,
-      configured: configured.get(p.id)?.configured ?? false,
-      secretKeys: configured.get(p.id)?.secretKeys ?? [],
-      nonSecrets: configured.get(p.id)?.nonSecrets ?? {},
-    }));
+    const now = Date.now();
+    const providers = this.registry.describe(capability as never).map((p) => {
+      const c = configured.get(p.id);
+      return {
+        ...p,
+        configured: c?.configured ?? false,
+        secretKeys: c?.secretKeys ?? [],
+        nonSecrets: c?.nonSecrets ?? {},
+        lastHealthCheckAt: c?.lastHealthCheckAt ?? null,
+        lastHealthStatus: c?.lastHealthStatus ?? null,
+        // 'never' until first checked; 'stale' once a passing check ages out (creds expire).
+        healthFreshness: healthFreshness(c?.lastHealthCheckAt ?? null, now).freshness,
+      };
+    });
     return { providers };
   }
 
@@ -78,6 +87,11 @@ export class IntegrationsService {
 
   /** Run a provider health check with wizard-supplied config → connected / failed (approve / deny). */
   async healthCheck(slug: string, id: string, config: IntegrationConfigValues) {
-    return this.registry.runHealthCheck(id, config ?? {}, { tenantId: await this.tenantId(slug) });
+    const tenantId = await this.tenantId(slug);
+    const result = await this.registry.runHealthCheck(id, config ?? {}, { tenantId });
+    // Record the outcome on a configured integration so the dashboard can flag staleness (019d).
+    // No-op for an unconfigured provider (a pre-save "Test connection").
+    await this.store.recordHealth(tenantId, id, result.status === 'connected' ? 'connected' : 'failed', new Date().toISOString());
+    return result;
   }
 }
