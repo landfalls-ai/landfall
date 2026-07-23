@@ -10,6 +10,15 @@ done by Claude.
   `maxFeatures`, `pauseBetween`. If `completed.length >= maxFeatures` or a stop flag is set → **STOP**
   (schedule no further wakeups).
 
+## SPEC ARTIFACTS ARE MANDATORY (do not skip to code)
+Every feature MUST have a real spec directory `specs/<id>/` containing at minimum **`spec.md` + `tasks.md`**
+(and `plan.md` for anything non-trivial) BEFORE its implementation is shipped. Create them in the
+Specify/Plan/Tasks steps below — either via `/speckit-specify → /speckit-plan → /speckit-tasks`, or by
+authoring the files directly from the roadmap seed/`BRIEF.md`. If a `BRIEF.md` seed exists (e.g.
+`specs/018-*/BRIEF.md`), promote it into a full `spec.md` as the first step. A feature is NOT complete —
+and MUST NOT be marked in `state.completed` — until its `specs/<id>/{spec,tasks}.md` exist on `main`.
+(Backfilled: 013, 014. Enforced going forward for 015–019.)
+
 ## The cycle
 1. **Understand** — read `roadmap.md` (the feature's goal + what it builds on + scope boundary),
    `PRODUCT_PLAN.md`, `constitution.md`, and the prior features' specs. Confirm the feature still
