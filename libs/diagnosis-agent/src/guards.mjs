@@ -18,3 +18,14 @@ export function inScope(ctx, source, operation, resource) {
 export function isScopedResource(ctx, resource) {
   return ctx.scope.resources.includes(resource);
 }
+
+/**
+ * Discovery (list metrics / describe log groups / cloudtrail) is allowed by
+ * (source, operation) ONLY — feature 013. Discovery ENUMERATES what exists, so it
+ * must NOT require a pre-listed resource (that would defeat agnosticism). It stays
+ * read-only and scoped to a connected source + an allowed discovery operation; the
+ * data returned is RAW and is never normalized (owner directive).
+ */
+export function canDiscover(ctx, source, operation) {
+  return ctx.scope.sources.includes(source) && ctx.scope.operations.includes(operation);
+}

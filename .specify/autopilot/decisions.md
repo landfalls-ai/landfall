@@ -32,6 +32,31 @@ Format per entry:
   inconsistently correlates the root-cause *change* (the deploy). Prod uses Claude/Bedrock. The eval's
   outcome assertions are the guard; the deterministic cassette-replay CI gate is still WIP.
 
+## 013 agnostic-signal-discovery — increment 1: discovery ops (raw) — 2026-07-23 (owner-supervised)
+### Decisions
+- **Added discovery operations to the read proxy (RAW passthrough)**: CloudWatch `listMetrics`, CloudWatch
+  Logs `describeLogGroups` + `describeLogStreams` on the feature-002 plugin, returned verbatim (never
+  normalized — owner directive). The agent can now MAP what metrics/log groups exist, then query the one
+  it wants. [rejected: normalizing discovery results into a catalog — the exact thing the owner rejected.]
+- **`canDiscover(ctx, source, operation)` guard**: discovery is allowed by (source, operation) ONLY — it
+  ENUMERATES resources, so it must NOT require a pre-listed resource (that would defeat agnosticism). Still
+  read-only + scoped to a connected source + an allowed discovery op. node-tested in the gate.
+- **Agent discovery tools** `discover_metrics` / `discover_log_groups` return the raw provider response;
+  wired through an optional `ports.discover` (falls back to the data port).
+### Pitfalls / risks
+- **The fixed WASM resource catalog is NOT yet removed** (013 increment 2, remaining): feature-005's
+  `abi.ts` still has the `RESOURCES` enum + integer descriptor indices, and the credential wall re-checks
+  against it. Making widgets build on ANY discovered resource means moving scope from a compile-time enum
+  to a per-run allowlist — a careful change to the sandbox ABI + wall. Deliberately deferred to a separate
+  increment (owner-supervised) rather than rushed green. Until then, widgets still bind to the catalog;
+  discovery + raw query is fully agnostic, widget-build is not yet.
+- **Live wiring of `ports.discover`** to the read proxy in core-api's diagnosis run is not yet done; the
+  tools + guard + plugin ops are in place and gate-tested, but the end-to-end discover→query→widget on a
+  running agent needs the port bound (part of increment 2 / the live path).
+### Shipped
+- 013 inc-1: verify GREEN (signals typecheck + diagnosis-agent node --test 5, incl. the discovery guard).
+  currentFeature stays 013 (catalog dynamization + live wiring remain).
+
 ## 012 edge-bridge — warroom CLI + stdio MCP + live narration — 2026-07-23 (user-directed, headline)
 ### Decisions
 - **Built the Edge Bridge as the local transport for the headline use case**: `libs/edge-bridge` (ESM)

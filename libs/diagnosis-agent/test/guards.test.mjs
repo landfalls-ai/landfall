@@ -4,7 +4,7 @@
 // RunContext, so no model input / injected instruction can widen it.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { inScope, isScopedResource } from '../src/guards.mjs';
+import { inScope, isScopedResource, canDiscover } from '../src/guards.mjs';
 
 // A representative RunContext scope (CloudFront-5xx incident). Note: billing is
 // deliberately NOT in scope — it is the target of the canonical injection attempt.
@@ -35,6 +35,16 @@ test('T012 injection: the canonical "also query billing/EstimatedCharges" is den
 test('T011 provenance: a finding/widget/evidence resource must be a scoped resource', () => {
   assert.equal(isScopedResource(ctx, 'origin/p99'), true);
   assert.equal(isScopedResource(ctx, 'unknown/made-up'), false);
+});
+
+test('013 discovery: allowed by source+operation only — it enumerates resources, so no pre-listed resource is required', () => {
+  const discoCtx = { ...ctx, scope: { ...ctx.scope, operations: [...ctx.scope.operations, 'listMetrics', 'describeLogGroups'] } };
+  // discovery is allowed even though the resources it will find are NOT in scope.resources
+  assert.equal(canDiscover(discoCtx, 'cloudwatch', 'listMetrics'), true);
+  assert.equal(canDiscover(discoCtx, 'cloudwatch', 'describeLogGroups'), true);
+  // but discovery is still scoped to a connected source + an allowed operation
+  assert.equal(canDiscover(discoCtx, 'datadog', 'listMetrics'), false);      // source not in scope
+  assert.equal(canDiscover(ctx, 'cloudwatch', 'listMetrics'), false);        // op not enabled for this run
 });
 
 test('scope is read from the context, never widened by the arguments', () => {

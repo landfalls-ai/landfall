@@ -13,13 +13,19 @@ import {
   CloudWatchClient,
   GetMetricStatisticsCommand,
   GetMetricDataCommand,
+  ListMetricsCommand,
   type GetMetricStatisticsCommandInput,
   type GetMetricDataCommandInput,
+  type ListMetricsCommandInput,
 } from '@aws-sdk/client-cloudwatch';
 import {
   CloudWatchLogsClient,
   FilterLogEventsCommand,
+  DescribeLogGroupsCommand,
+  DescribeLogStreamsCommand,
   type FilterLogEventsCommandInput,
+  type DescribeLogGroupsCommandInput,
+  type DescribeLogStreamsCommandInput,
 } from '@aws-sdk/client-cloudwatch-logs';
 import {
   CloudTrailClient,
@@ -159,8 +165,44 @@ export class CloudWatchPlugin implements SourcePlugin {
           LookupAttributes: 'optional [{ AttributeKey, AttributeValue }]',
         },
       },
+      // ---- discovery operations (feature 013): let the agent MAP what exists,
+      // then query the one it wants. RAW passthrough like every other op.
+      {
+        operation: 'listMetrics',
+        description: 'CloudWatch ListMetrics — DISCOVER available metrics (namespace/name/dimensions).',
+        params: {
+          Namespace: 'optional filter, e.g. AWS/CloudFront',
+          MetricName: 'optional filter',
+          Dimensions: 'optional [{ Name, Value? }]',
+        },
+      },
+      {
+        operation: 'describeLogGroups',
+        description: 'CloudWatch Logs DescribeLogGroups — DISCOVER available log groups.',
+        params: {
+          logGroupNamePrefix: 'optional prefix filter',
+          limit: 'optional max groups',
+        },
+      },
+      {
+        operation: 'describeLogStreams',
+        description: 'CloudWatch Logs DescribeLogStreams — DISCOVER streams within a log group.',
+        params: {
+          logGroupName: 'the log group to enumerate streams for',
+          logStreamNamePrefix: 'optional prefix filter',
+          limit: 'optional max streams',
+        },
+      },
     ];
   }
+
+  /** Discovery operations enumerate what exists (no specific resource required). */
+  static readonly DISCOVERY_OPERATIONS: ReadonlySet<string> = new Set([
+    'listMetrics',
+    'describeLogGroups',
+    'describeLogStreams',
+    'lookupEvents',
+  ]);
 
   async invoke(
     operation: string,
@@ -220,6 +262,18 @@ export class CloudWatchPlugin implements SourcePlugin {
             StartTime: toDate(params['StartTime']),
             EndTime: toDate(params['EndTime']),
           } as unknown as LookupEventsCommandInput),
+        );
+      case 'listMetrics':
+        return this.cloudWatch.send(
+          new ListMetricsCommand({ ...params } as unknown as ListMetricsCommandInput),
+        );
+      case 'describeLogGroups':
+        return this.logs.send(
+          new DescribeLogGroupsCommand({ ...params } as unknown as DescribeLogGroupsCommandInput),
+        );
+      case 'describeLogStreams':
+        return this.logs.send(
+          new DescribeLogStreamsCommand({ ...params } as unknown as DescribeLogStreamsCommandInput),
         );
       default:
         throw new Error(`Unknown cloudwatch operation: ${operation}`);
