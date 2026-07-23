@@ -16,6 +16,7 @@ export * from './abi/abi';
 export * from './ports/ports';
 export * from './ports/stub-generator';
 export * from './codegen/template-generator';
+export * from './widget-plan/widget-plan';
 export * from './execution/types';
 export * from './manifest/manifest';
 export * from './signing/signing';

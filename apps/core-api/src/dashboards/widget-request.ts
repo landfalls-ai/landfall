@@ -9,9 +9,6 @@
 // Keeping this server-side (never client-supplied) is what makes the descriptor
 // trustworthy; the wall still re-checks it against the signed manifest at render.
 import {
-  OPERATIONS,
-  RESOURCES,
-  SOURCES,
   WIDGET_TRANSFORMS,
   WIDGET_TYPES,
   type Scope,
@@ -59,10 +56,15 @@ function asTransform(t: string): WidgetTransform {
 }
 
 /**
- * Map an agent widget request to engine inputs. `runScope.resources` is the
- * agent's own scope (defense-in-depth): a resource outside it — or any id the
- * trusted catalog does not define — is REJECTED with stage 'scope' and no module
- * is built (FR-010).
+ * Map an agent widget request to engine inputs (feature 013 — dynamic, no fixed
+ * catalog). The signed `scope` is narrowed to exactly this widget's single
+ * (source, operation, resource) — which may be ANY discovered value, not a
+ * compile-time enum entry. The descriptor is therefore all-zero: index 0 into each
+ * single-element per-run scope array (the credential wall resolves indices against
+ * the signed scope). `runScope.resources`, when provided, is the agent's own
+ * allowlist (defense-in-depth): a resource outside it is REJECTED and no module is
+ * built (FR-010). No global SOURCES/OPERATIONS/RESOURCES lookup — agnostic to the
+ * resource identifier.
  */
 export function mapWidgetRequest(
   spec: AgentWidgetSpec,
@@ -72,15 +74,10 @@ export function mapWidgetRequest(
   const { source, operation, resource } = spec.request.query;
   const reject = (error: string): RejectedWidget => ({ ok: false, widgetId: spec.widgetId, stage: 'scope', error });
 
-  if (runScope?.resources && !runScope.resources.includes(resource)) {
+  if (!source || !operation || !resource) return reject('widget query must name a source, operation, and resource');
+  if (runScope?.resources && runScope.resources.length > 0 && !runScope.resources.includes(resource)) {
     return reject(`resource "${resource}" is outside the incident scope`);
   }
-  const sourceId = (SOURCES as readonly string[]).indexOf(source);
-  const operationId = (OPERATIONS as readonly string[]).indexOf(operation);
-  const resourceId = (RESOURCES as readonly string[]).indexOf(resource);
-  if (sourceId < 0) return reject(`unknown source "${source}"`);
-  if (operationId < 0) return reject(`unknown operation "${operation}"`);
-  if (resourceId < 0) return reject(`unknown resource "${resource}"`);
 
   const type = asType(spec.type);
   const transform = asTransform(spec.request.transform);
@@ -90,9 +87,10 @@ export function mapWidgetRequest(
     type,
     transform,
     intent: { type, title: spec.title, question: spec.rationale ?? '' },
-    // scope is narrowed to exactly this widget's single source/operation/resource
+    // per-run scope narrowed to this single (source, operation, resource) — any value.
     scope: { tenantId, sources: [source], operations: [operation], resources: [resource] },
-    descriptor: { sourceId, operationId, resourceId, tenantId: 0 },
+    // descriptor indexes into the single-element scope arrays above (all 0).
+    descriptor: { sourceId: 0, operationId: 0, resourceId: 0, tenantId: 0 },
     source,
     operation,
     resource,

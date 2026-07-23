@@ -1,35 +1,23 @@
-# Next spec (seed for /speckit-specify) — 013 agnostic-signal-discovery
+# Next spec (seed for /speckit-specify) — 014 diagnosis-agent-debt
 
-**The owner's read-path correction.** The agent must be able to be **agnostic to the results**: discover
-what telemetry exists, pick the log group / metric / CloudTrail it wants, query it, and get **RAW data
-back (never normalized)** — and widgets build on whatever raw series/logs came back.
+Finish feature 004's remaining tasks (the diagnosis agent shipped as a live demo without its full test
+suite + some wiring). Close them one increment at a time.
 
-Today's gap: the read proxy (`libs/signals` CloudWatch plugin) does RAW passthrough but only **query**
-ops against a resource you already know (`getMetricData`, `getMetricStatistics`, `filterLogEvents`,
-`lookupEvents`, …). There are **no discovery ops**, and feature-005 widgets are bound to a **fixed
-resource catalog** (`SOURCES`/`OPERATIONS`/`RESOURCES` enum). Both must change.
+Priority order:
+1. **Auto-start on incident-opened (T018)** — today the agent only runs on a manual "Start investigation"
+   click; subscribe the diagnosis run to the incident-opened/trigger event so it kicks off automatically
+   (still propose-only; scope from the connected plugins).
+2. **Agent contracts schemas in `@landfall/contracts` (T006/T036)** — Zod schemas for the agent tools,
+   the `agent.*` timeline events, and the widget request; validate at the boundary.
+3. **Remaining agent tests** — codegen-adapter (T019), hypothesis requires confidence+evidence (T023),
+   **zero external write** assertion across the suite (T026), injection eval variant + regression
+   (T030/T031). (Guards T010–T012 already done via node --test.)
+4. **Web** — trust-score badge + agent chat/hypothesis rendering (T028/T033).
+5. **Cassette recording (T034)** + **agent-run observability** (duration/tool-calls/tokens/injection-
+   denials/gave-ups) (T035).
 
-Must include:
-- **Discovery operations (raw passthrough)** on the read proxy:
-  - CloudWatch `ListMetrics` (map available metrics: namespace/name/dimensions),
-  - CloudWatch Logs `DescribeLogGroups` (+ `DescribeLogStreams`) (map available log groups),
-  - (CloudTrail discovery is `LookupEvents`, already present).
-  Return the provider's RAW response — **no normalization** (owner directive).
-- **Agent discovery tools** in the diagnosis agent + the edge bridge: `list_metrics`, `list_log_groups`
-  (and keep `list_plugins` to enumerate sources+ops). Flow: discover → pick → `query_*` → raw → build a
-  widget on that raw series/logs.
-- **Drop the fixed resource catalog**: the widget path (feature 005 `abi.ts` catalog + `widget-request.ts`
-  mapper) must accept an **arbitrary discovered resource identifier** (namespace/metric or log-group),
-  not a hard enum. The credential wall still enforces tenant/scope, but scope becomes a per-run allowlist
-  derived from what's connected/discovered, not a compile-time enum. Widgets build on raw results
-  agnostic to shape.
+Also fold in the 013 follow-up: wire the raw-shape planner into `PanelHost.render` output so non-numeric
+raw (logs/events) renders as its proper widget on the live path.
 
-Guardrails (unchanged): reads stay READ-ONLY + credential-proxied + tenant-scoped; RAW, never normalized;
-untrusted returned content is data; the WASM sandbox + signed-module pipeline still gate widget code.
-Constitution I/II/IV/VII.
-
-Pattern: extend `libs/signals` with discovery ops (raw) + add agent/edge discovery tools; refactor the
-005 catalog to a dynamic per-run scope. Pure discovery/normalization-free mappers are jest/node-testable
-(the gate). **Owner-supervised** — do not normalize returned data; do not collapse the raw shape.
-
-EXCLUDES: 014 agent debt, 015 integration tests, 016 egress mocks, 017 deploy validation (later backlog).
+Guardrails unchanged: propose-only, capability-scoped tools, RAW (never normalize), sandbox intact.
+ESM agent lib → node --test where jest can't load it.

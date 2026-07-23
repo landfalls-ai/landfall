@@ -14,12 +14,7 @@
 //   5. run transform in the sandbox (worker, timeout, output cap) → widget data
 //   6. audit the execution with full provenance
 
-import {
-  DESCRIPTOR_SLOTS,
-  resolveOperation,
-  resolveResource,
-  resolveSource,
-} from '../abi/abi';
+import { DESCRIPTOR_SLOTS } from '../abi/abi';
 import type { ModuleRegistry } from '../registry/registry';
 import { sha256 } from '../signing/signing';
 import type { AuditSink, CallerContext, DataProxy, RawData } from '../ports/ports';
@@ -137,17 +132,17 @@ export class PanelHost {
         provenance,
       );
     }
-    const source = resolveSource(descriptor[0]);
-    const operation = resolveOperation(descriptor[1]);
-    const resource = resolveResource(descriptor[2]);
-    if (
-      !source || !operation || !resource ||
-      !manifest.scope.sources.includes(source) ||
-      !manifest.scope.operations.includes(operation) ||
-      !manifest.scope.resources.includes(resource)
-    ) {
+    // Feature 013: resolve descriptor indices against THIS module's signed scope
+    // arrays (per-run, dynamic) — NOT a global catalog. A run may be scoped to any
+    // discovered resource; the module can only ever name an index within its own
+    // signed scope, so an out-of-range (forged) index fails closed. This drops the
+    // fixed RESOURCES enum while keeping the default-deny credential wall intact.
+    const source = manifest.scope.sources[descriptor[0]];
+    const operation = manifest.scope.operations[descriptor[1]];
+    const resource = manifest.scope.resources[descriptor[2]];
+    if (!source || !operation || !resource) {
       return fail(
-        { kind: 'scope-denied', message: 'request outside manifest scope', detail: `${source}/${operation}/${resource}` },
+        { kind: 'scope-denied', message: 'descriptor index outside signed scope', detail: `[${descriptor[0]},${descriptor[1]},${descriptor[2]}]` },
         provenance,
       );
     }

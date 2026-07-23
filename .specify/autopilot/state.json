@@ -1,5 +1,5 @@
 {
-  "currentFeature": "013-agnostic-signal-discovery",
+  "currentFeature": "014-diagnosis-agent-debt",
   "completed": [
     "001-base-infrastructure",
     "002-trigger-telemetry-sim",
@@ -12,12 +12,13 @@
     "009-comms-collaboration",
     "010-platform-deployment-eks",
     "011-multi-source-triggers",
-    "012-edge-bridge"
+    "012-edge-bridge",
+    "013-agnostic-signal-discovery"
   ],
   "mergeGate": "green-required",
   "pauseBetween": false,
   "maxFeatures": 19,
   "blockedOn": null,
-  "progress": "013 increment 1 SHIPPED: discovery ops (listMetrics/describeLogGroups/describeLogStreams, RAW) on the read proxy + canDiscover guard + agent discover_metrics/discover_log_groups tools; gate-green. REMAINING on 013 (owner-supervised): drop the fixed WASM resource catalog (005 abi.ts) so widgets build on ANY discovered resource (per-run scope, not a compile-time enum) + wire ports.discover live. Then 014 diagnosis-agent-debt, 015 integration-tests, 016 local-egress-mocks, 017 platform-deploy-validation (local cluster only), 018 real-integrations, 019 org-dashboard-ux (one-stop-shop dashboard + onboarding + light/dark, follow in-project design).",
+  "progress": "013 COMPLETE (dropped the fixed WASM resource catalog -> dynamic per-run scope; added the raw-shape widget planner: pool + classify/suggest/extract from the ACTUAL raw payload, no structure assumption, 7 tests). Remaining refinement: wire the planner into PanelHost.render output for non-numeric raw (tracked, fold into 015). NOW on 014 diagnosis-agent-debt (auto-start on incident-open, @landfall/contracts schemas, remaining agent tests, trust-score UI, cassette, observability).",
   "notes": "continuous green-gated autopilot; builds 013-019 then stops at completed.length>=19. Guardrails unchanged: read path is RAW + credential-proxied (NEVER normalize returned data \u2014 owner directive); egress (write/comms/paging) is human-approved + dry-run/simulation by default; NEVER wire real external creds or deploy to a real cluster autonomously \u2014 for 017 use ONLY a local context (rancher-desktop/docker-desktop), never the AWS EKS contexts. 013 is design-sensitive (owner-supervised). Hard stops: red verify, failed Constitution Check, blocked decision, repeated failure, external outage (retry). Stop anytime: CronDelete the job or set blockedOn."
 }
