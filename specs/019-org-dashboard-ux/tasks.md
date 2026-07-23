@@ -10,8 +10,8 @@
 - [x] T005 types.ts — MetricEvent, IncidentTimeline, IncidentMetrics, OrgMetrics, StatusClassification (+ DEFAULT_RESOLVED_STATUSES)
 - [x] T006 metrics.ts — pure computeIncidentMetrics (TTA/TTR) + computeOrgMetrics (MTTA/MTTR means, open/resolved counts, by-severity, by-status); status values NOT normalized; negative durations dropped; empty org → null means
 - [x] T007 test/metrics.spec.ts — 8 tests (TTA/TTR, open incident, immediate-resolve, no-normalization, custom classification, negative-duration, org rollup, empty org)
-- [ ] T008 core-api read-only projection endpoint: GET /o/:slug/metrics → OrgMetrics folded from the incident timelines (feeds each incident's events to computeOrgMetrics); admin/member-gated, tenant-scoped
-- [ ] T009 booted integration test: seed a couple of incidents → GET /o/:slug/metrics returns expected counts + non-null MTTR/MTTA
+- [x] T008 core-api read-only projection endpoint: GET /o/:slug/metrics → OrgMetrics folded from the incident timelines (feeds each incident's events to computeOrgMetrics); admin/member-gated, tenant-scoped
+- [x] T009 booted integration test: seed a couple of incidents → GET /o/:slug/metrics returns expected counts + non-null MTTR/MTTA
 
 ## 019c — explorer + seeded data + onboarding
 - [ ] T010 incidents/war-rooms explorer (web) over existing endpoints; drill into a war room + back

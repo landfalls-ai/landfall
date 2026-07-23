@@ -949,3 +949,31 @@ Format per entry:
     imported without lifecycle events, won't have TTR. Acceptable for the dashboard (it measures what the
     platform observed); surfaced counts always reflect totalIncidents so gaps are visible.
   - Still pending for 019b: the read-only projection endpoint (T008) + booted integration test (T009).
+
+## 019b (cont.) — read-only org metrics endpoint GET /o/:slug/metrics — 2026-07-23
+- Added MetricsModule + MetricsController exposing the org MTTR/MTTA + incident-aggregate rollup.
+  `IncidentsService.getOrgMetrics(slug)` loads every incident (ids) + all timeline_events for the
+  tenant (ordered incidentId, seq), groups events per incident IN SEQ ORDER, and feeds them to
+  @landfall/org-metrics computeOrgMetrics. Member-gated, tenant-scoped. PR #77. Gate GREEN + booted
+  integration test GREEN (2 incidents → correct counts + non-null MTTA/MTTR; 401 without a token).
+- Decisions/rejected alternatives:
+  - Reused IncidentsService (exported by IncidentsModule) rather than a new metrics service with its own
+    Prisma access — keeps all incident-timeline reads behind one owner + one tenant-resolution path.
+  - Load incident IDs separately and seed empty timelines so totalIncidents counts EVERY incident, not
+    only those with lifecycle events (an incident opened with no events still shows in the total).
+  - Ordered by (incidentId asc, seq asc) in one query + group in memory, over N per-incident queries —
+    one round-trip; the org-metrics lib requires per-incident seq order, which this guarantees.
+  - Added the @landfall/org-metrics alias to core-api's jest.integration moduleNameMapper (the new lib
+    had no node_modules symlink yet; typecheck/unit resolve via tsconfig paths, but the integration
+    config maps aliases explicitly). Root-caused from a "Cannot find module" on first run.
+- PITFALLS/RISKS:
+  - Full-tenant scan: getOrgMetrics reads ALL incidents + ALL their events per call. Fine at current
+    scale; at large event volumes this needs a materialized/rolled-up projection (a projection consumer
+    maintaining per-incident TTA/TTR, or a time-windowed query). Flagged for when incident counts grow —
+    the pure calculator stays the same; only the data-loading changes.
+  - occurredAt is server-set at append, so booted-test durations are ~0ms; precise TTA/TTR math is proven
+    by the 8 org-metrics unit tests, not the integration test (which proves wiring/counts/auth/scoping).
+  - No date filtering yet (all-time metrics). A dashboard time-range selector (last 7/30/90d) is a 019a/c
+    follow-up — the calculator already returns per-incident timestamps to support windowing.
+- REMAINING on 019: 019a dashboard shell + OS light/dark theme; 019c explorer + seeded data + onboarding;
+  019d Integrations tab + health freshness; T014 durable vault ConfigStore (from 018).
