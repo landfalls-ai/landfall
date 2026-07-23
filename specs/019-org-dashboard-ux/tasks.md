@@ -15,7 +15,7 @@
 
 ## 019c — explorer + seeded data + onboarding
 - [x] T010 incidents/war-rooms explorer (web): GET /o/:slug/incidents list endpoint + dashboard explorer tab (drill-in to war room). Booted test. [019c-1]
-- [ ] T011 seed test incidents/war rooms via the sim/scenario harness on org creation; reorganize onboarding to land in the dashboard
+- [x] T011 seed demo incidents on org creation via @landfall/simulation buildDemoIncidents (config-gated SEED_DEMO_INCIDENTS); onboarding lands in the populated dashboard. Booted tests. [019c-2]
 
 ## 019d — Integrations tab + health freshness
 - [ ] T012 Integrations tab wiring (embed 018 surface) in the dashboard nav

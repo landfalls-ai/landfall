@@ -1036,3 +1036,30 @@ Format per entry:
   - Still web-test-free (typecheck-only gate) — same standing risk as 019a.
 - REMAINING on 019: 019c-2 seeded demo incidents/war rooms on org creation (sim harness) + reorganized
   onboarding; 019d Integrations tab embed + health re-check/staleness; T014 durable vault ConfigStore.
+
+## 019c-2 — seed demo incidents on org creation (config-gated) — 2026-07-23
+- Added a deterministic demo dataset (@landfall/simulation buildDemoIncidents: the canonical CloudFront-5xx
+  resolved story + one active + one fresh incident, spanning the lifecycle) + IncidentsService.seedDemoIncidents,
+  which writes them through the NORMAL create/append path so the demos are real audited timeline events —
+  indistinguishable from real incidents to every read model (list, metrics, state). Wired into onboarding
+  org-creation behind a new SEED_DEMO_INCIDENTS config flag (default false). PR #80; gate GREEN + booted tests
+  GREEN (seeded org lists >=3 incidents with a lifecycle mix; metrics reflect them with non-null MTTR).
+- Decisions/rejected alternatives:
+  - Write via create()+appendEvent() (the real path) over bulk-inserting rows — keeps the outbox events, audit,
+    read-model refresh, and RLS all correct; demos exercise the same code real incidents do (no special-case reads).
+  - Config flag DEFAULT FALSE (prod orgs start empty) over always-seed — seeding every real org would pollute
+    production; the flag is on for dev/demo only. Best-effort try/catch so a seeding failure NEVER fails org creation.
+  - Static pure dataset over driving the full scenario simulator (metrics/logs engine) — the dashboard needs
+    explorable INCIDENTS (titles/status/severity/timeline), not simulated telemetry series; the heavier scenario
+    engine stays for the eval harness. Deterministic (no clock/RNG) so seeding is reproducible + unit-testable.
+  - Wired jest for libs/simulation (was a placeholder test target) with --passWithNoTests so the lib now has a
+    real unit gate (3 dataset tests).
+- PITFALLS/RISKS:
+  - Seeded incident timestamps are append-time (~now), so seeded MTTR/MTTA are ~0 — demo metrics show the SHAPE
+    (counts, resolved mix) but not realistic durations. Acceptable for exploration; a future seeder could backdate
+    occurredAt if realistic demo durations are wanted (would need an occurredAt override on the append path).
+  - Seeding runs synchronously in the org-creation request (3 incidents x a few appends). Fine now; if the demo
+    set grows large, move it to an async post-create job so onboarding latency stays flat. Flagged.
+  - The flag is process-wide, not per-request — every org created while it's on gets demos. Intended for dev.
+- REMAINING on 019: 019d Integrations tab embed + per-integration health re-check/staleness; T014 durable vault
+  ConfigStore (from 018). After 019d, promote/close 019.
