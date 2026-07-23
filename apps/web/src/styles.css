@@ -537,3 +537,65 @@ select:focus {
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   word-break: break-all;
 }
+
+/* ── Org dashboard theme tokens (feature 019a) ────────────────────────────────
+   Namespaced --dash-* vars so the org dashboard can theme independently of the
+   onboarding shell. Light is the in-project design palette; dark is a considered
+   companion. Default follows the OS via prefers-color-scheme; an explicit user
+   choice stamps data-theme on <html> and overrides the media query in BOTH
+   directions. Components read --dash-* only. */
+:root {
+  --dash-bg: #F5F6FA;
+  --dash-surface: #FFFFFF;
+  --dash-border: rgba(0, 0, 0, 0.08);
+  --dash-hair: rgba(0, 0, 0, 0.06);
+  --dash-text: #22232A;
+  --dash-muted: #6A6D82;
+  --dash-accent: #2D40CA;
+  --dash-accent-dim: rgba(45, 64, 202, 0.07);
+  --dash-good: #15803D;
+  --dash-warn: #B45309;
+  --dash-crit: #DD0C00;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --dash-bg: #0F1117;
+    --dash-surface: #171A22;
+    --dash-border: rgba(255, 255, 255, 0.10);
+    --dash-hair: rgba(255, 255, 255, 0.06);
+    --dash-text: #E6E8EF;
+    --dash-muted: #9AA0B4;
+    --dash-accent: #6472E0;
+    --dash-accent-dim: rgba(100, 114, 224, 0.16);
+    --dash-good: #4ADE80;
+    --dash-warn: #FBBF24;
+    --dash-crit: #FF6B60;
+  }
+}
+/* Explicit user choice wins over the OS in both directions. */
+:root[data-theme='light'] {
+  --dash-bg: #F5F6FA;
+  --dash-surface: #FFFFFF;
+  --dash-border: rgba(0, 0, 0, 0.08);
+  --dash-hair: rgba(0, 0, 0, 0.06);
+  --dash-text: #22232A;
+  --dash-muted: #6A6D82;
+  --dash-accent: #2D40CA;
+  --dash-accent-dim: rgba(45, 64, 202, 0.07);
+  --dash-good: #15803D;
+  --dash-warn: #B45309;
+  --dash-crit: #DD0C00;
+}
+:root[data-theme='dark'] {
+  --dash-bg: #0F1117;
+  --dash-surface: #171A22;
+  --dash-border: rgba(255, 255, 255, 0.10);
+  --dash-hair: rgba(255, 255, 255, 0.06);
+  --dash-text: #E6E8EF;
+  --dash-muted: #9AA0B4;
+  --dash-accent: #6472E0;
+  --dash-accent-dim: rgba(100, 114, 224, 0.16);
+  --dash-good: #4ADE80;
+  --dash-warn: #FBBF24;
+  --dash-crit: #FF6B60;
+}
