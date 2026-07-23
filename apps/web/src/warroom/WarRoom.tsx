@@ -110,6 +110,13 @@ function Widget({ w }: { w: ProjWidget }) {
 interface LiveData { status: WStatus; data: Record<string, unknown> | null; error?: string }
 interface Presence { humanActorId: string; agentInstanceId: string; edgeAgentLabel?: string; status: 'present' | 'away' | 'left' }
 interface Activity { humanActorId: string; edgeAgentLabel?: string; doing: string }
+interface Postmortem {
+  summary: string;
+  rootCause?: { statement: string; confidence?: number };
+  participants: Array<{ humanActorId: string; edgeAgentLabel?: string; contributions: number; items: string[] }>;
+  remediations: Array<{ remediationId: string; description?: string; status: string; approvedBy?: string; executor?: string; simulated?: boolean }>;
+  widgets: Array<{ widgetId: string; title: string; status: string }>;
+}
 
 export function WarRoom({ slug, incident }: { slug: string; incident: string }): React.ReactElement {
   const [events, setEvents] = useState<Ev[]>([]);
@@ -117,6 +124,7 @@ export function WarRoom({ slug, incident }: { slug: string; incident: string }):
   const [presence, setPresence] = useState<Presence[]>([]);
   const [summary, setSummary] = useState<Activity[]>([]);
   const [subTab, setSubTab] = useState<string>('all'); // 'all' or a humanActorId
+  const [post, setPost] = useState<Postmortem | null>(null); // feature 008 draft (null = panel closed)
   const [running, setRunning] = useState(false);
   const streamRef = useRef<HTMLDivElement>(null);
   const token = getAccessToken();
@@ -183,6 +191,19 @@ export function WarRoom({ slug, incident }: { slug: string; incident: string }):
     await fetch(`${base}/approve`, { method: 'POST', headers: auth, body: JSON.stringify({ version }) });
     await fetch(`${base}/execute`, { method: 'POST', headers: auth });
   };
+
+  // feature 008 — fetch / save the postmortem draft (read-only projection; save = snapshot event)
+  const loadPostmortem = async () => {
+    try {
+      const r = await fetch(`${API_BASE}/o/${slug}/incidents/${incident}/postmortem`, { headers: { authorization: `Bearer ${token ?? ''}` } });
+      if (r.ok) setPost((await r.json()) as Postmortem);
+    } catch { /* ignore */ }
+  };
+  const savePostmortem = async () => {
+    try {
+      await fetch(`${API_BASE}/o/${slug}/incidents/${incident}/postmortem`, { method: 'POST', headers: { authorization: `Bearer ${token ?? ''}` } });
+    } catch { /* ignore */ }
+  };
   const concluded = agentEvents.some((e) => e.type === 'agent.run.concluded' || e.type === 'agent.run.gaveup');
 
   // US3 — live per-viewer refresh: for every validated widget, re-resolve its data
@@ -230,7 +251,8 @@ export function WarRoom({ slug, incident }: { slug: string; incident: string }):
         <span style={{ display: 'flex', alignItems: 'center', gap: 5 }}><span style={{ width: 6, height: 6, borderRadius: '50%', background: '#DD0C00' }} /><span style={{ fontSize: 10, fontWeight: 700, letterSpacing: '.1em', color: '#6A6D82' }}>LIVE</span></span>
         <span style={{ background: 'rgba(245,158,11,.14)', color: '#B45309', border: '1px solid rgba(245,177,76,.3)', padding: '2px 8px', borderRadius: 6, fontWeight: 700, fontSize: 12 }}>SEV-2</span>
         <div style={{ fontWeight: 600, fontSize: 15 }}>CloudFront 5xx spike — <span style={{ fontFamily: 'ui-monospace,monospace', fontSize: 13, fontWeight: 400, color: '#505362' }}>web-edge / E123</span></div>
-        <div style={{ marginLeft: 'auto' }}>
+        <div style={{ marginLeft: 'auto', display: 'flex', gap: 8 }}>
+          <button onClick={() => void loadPostmortem()} style={{ font: '600 13px sans-serif', color: '#2D40CA', background: 'transparent', border: '1px solid rgba(45,64,202,.4)', borderRadius: 999, padding: '7px 14px', cursor: 'pointer' }}>Postmortem</button>
           <button onClick={start} disabled={running} style={{ font: '600 13px sans-serif', color: '#fff', background: running ? '#8a93c9' : '#2D40CA', border: 'none', borderRadius: 999, padding: '7px 16px', cursor: running ? 'default' : 'pointer' }}>{running ? (concluded ? '✓ Investigation complete' : 'Agent investigating…') : '▶ Start investigation'}</button>
         </div>
       </header>
@@ -305,6 +327,26 @@ export function WarRoom({ slug, incident }: { slug: string; incident: string }):
           </div>
         </section>
       </main>
+      {post && (
+        <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,.28)', display: 'grid', placeItems: 'center', zIndex: 50 }} onClick={() => setPost(null)}>
+          <div onClick={(e) => e.stopPropagation()} style={{ width: 'min(720px,92vw)', maxHeight: '86vh', overflowY: 'auto', background: '#fff', borderRadius: 16, padding: '20px 24px', boxShadow: '0 24px 64px rgba(0,0,0,.24)' }}>
+            <div style={{ display: 'flex', alignItems: 'center', marginBottom: 10 }}>
+              <div style={{ fontSize: 16, fontWeight: 800 }}>Postmortem <span style={{ fontSize: 11, fontWeight: 600, color: '#6A6D82' }}>· draft · human-finalized</span></div>
+              <button onClick={() => setPost(null)} style={{ marginLeft: 'auto', font: '600 13px sans-serif', background: 'transparent', border: 'none', color: '#6A6D82', cursor: 'pointer' }}>✕</button>
+            </div>
+            <p style={{ fontSize: 13, lineHeight: 1.6, color: '#22232A' }}>{post.summary}</p>
+            {post.rootCause && <div style={{ margin: '10px 0', fontSize: 13 }}><b style={{ color: '#2D40CA' }}>Root cause:</b> {post.rootCause.statement}{post.rootCause.confidence != null ? ` (${Math.round(post.rootCause.confidence * 100)}%)` : ''}</div>}
+            {post.participants.length > 0 && <><div style={{ fontSize: 11, fontWeight: 700, letterSpacing: '.08em', color: '#6A6D82', marginTop: 12 }}>PARTICIPANTS</div>{post.participants.map((pt) => <div key={pt.humanActorId} style={{ fontSize: 12.5, margin: '5px 0' }}><b>{pt.humanActorId}</b>{pt.edgeAgentLabel ? ` · ${pt.edgeAgentLabel}` : ''} — {pt.contributions} contribution(s): {pt.items.join('; ')}</div>)}</>}
+            {post.remediations.length > 0 && <><div style={{ fontSize: 11, fontWeight: 700, letterSpacing: '.08em', color: '#6A6D82', marginTop: 12 }}>REMEDIATIONS</div>{post.remediations.map((r) => <div key={r.remediationId} style={{ fontSize: 12.5, margin: '5px 0', color: r.status === 'failed' ? '#DD0C00' : r.status === 'executed' ? '#15803D' : '#505362' }}>• {r.description ?? r.remediationId} — <b>{r.status}</b>{r.simulated ? ' (simulated)' : ''}{r.approvedBy ? ` · approved by ${r.approvedBy}` : ''}{r.executor ? ` · by ${r.executor}` : ''}</div>)}</>}
+            {post.widgets.length > 0 && <div style={{ fontSize: 12, color: '#6A6D82', marginTop: 12 }}>{post.widgets.length} widget(s) built: {post.widgets.map((w) => w.title).join(', ')}</div>}
+            <div style={{ display: 'flex', gap: 8, marginTop: 16 }}>
+              <button onClick={() => void savePostmortem()} style={{ font: '600 13px sans-serif', color: '#fff', background: '#2D40CA', border: 'none', borderRadius: 999, padding: '7px 16px', cursor: 'pointer' }}>Save draft</button>
+              <button onClick={() => setPost(null)} style={{ font: '600 13px sans-serif', color: '#505362', background: 'transparent', border: '1px solid #D5D6DD', borderRadius: 999, padding: '7px 16px', cursor: 'pointer' }}>Close</button>
+            </div>
+            <div style={{ fontSize: 11, color: '#6A6D82', marginTop: 8 }}>Read-only draft — export/publish is a later feature. ✎</div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

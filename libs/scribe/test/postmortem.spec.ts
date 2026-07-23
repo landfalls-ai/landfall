@@ -1,0 +1,74 @@
+// postmortem.spec.ts — feature-008 gate. buildPostmortem projects a consolidated,
+// attributed, deterministic draft; no fabrication when empty; no cross-participant
+// leakage; failed remediations shown as failed.
+
+import { buildPostmortem, draftedEvent, type ScribeEvent } from '../src';
+
+const INC = 'inc-1';
+function ev(type: string, payload: Record<string, unknown>, seq: number): ScribeEvent {
+  return { seq, type, occurredAt: new Date(Date.parse('2026-07-23T10:00:00Z') + seq * 1000).toISOString(), payload };
+}
+
+function populated(): ScribeEvent[] {
+  return [
+    ev('agent.finding', { text: 'origin 502s spiking' }, 1),
+    ev('agent.hypothesis.raised', { statement: 'origin regression from the rollback', confidence: 0.8 }, 2),
+    ev('agent.hypothesis.raised', { statement: 'CDN misconfig', confidence: 0.3 }, 3),
+    ev('agent.widget.requested', { widgetId: 'w-5xx', title: '5xx rate', widgetType: 'chart' }, 4),
+    ev('agent.widget.executed', { widgetId: 'w-5xx', type: 'chart', status: 'rendered' }, 5),
+    ev('edge.finding', { humanActorId: 'user-a', agentInstanceId: 'a1', edgeAgentLabel: 'Claude Code', text: 'origin pool unhealthy' }, 6),
+    ev('edge.query', { humanActorId: 'user-b', agentInstanceId: 'b1', source: 'cloudwatch', operation: 'getMetricData', resource: 'origin/p99' }, 7),
+    ev('remediation.proposed', { remediationId: 'rem-1', description: 'roll back origin deploy' }, 8),
+    ev('remediation.approved', { remediationId: 'rem-1', approvedBy: 'user-a' }, 9),
+    ev('remediation.executed', { remediationId: 'rem-1', executor: 'user-a', simulated: true }, 10),
+    ev('remediation.proposed', { remediationId: 'rem-2', description: 'restart edge cache' }, 11),
+    ev('remediation.failed', { remediationId: 'rem-2', executor: 'user-b', reason: 'adapter timeout' }, 12),
+  ];
+}
+
+describe('scribe postmortem draft (feature 008)', () => {
+  it('US1: ranks root cause, lists widgets + remediation ledger', () => {
+    const d = buildPostmortem(INC, populated());
+    expect(d.rootCause?.statement).toBe('origin regression from the rollback');
+    expect(d.consideredHypotheses.map((h) => h.statement)).toContain('CDN misconfig');
+    expect(d.widgets.find((w) => w.widgetId === 'w-5xx')?.status).toBe('rendered');
+    const r1 = d.remediations.find((r) => r.remediationId === 'rem-1');
+    expect(r1).toMatchObject({ status: 'executed', approvedBy: 'user-a', executor: 'user-a', simulated: true });
+  });
+
+  it('SC-003: a failed remediation is shown as failed, never succeeded', () => {
+    const d = buildPostmortem(INC, populated());
+    const r2 = d.remediations.find((r) => r.remediationId === 'rem-2');
+    expect(r2?.status).toBe('failed');
+    expect(d.remediations.some((r) => r.remediationId === 'rem-2' && r.status === 'executed')).toBe(false);
+  });
+
+  it('US2 / SC-002: per-participant sections, no cross-leakage', () => {
+    const d = buildPostmortem(INC, populated());
+    const a = d.participants.find((p) => p.humanActorId === 'user-a');
+    const b = d.participants.find((p) => p.humanActorId === 'user-b');
+    expect(a?.items.join(' ')).toContain('origin pool unhealthy');
+    expect(a?.items.join(' ')).not.toContain('origin/p99'); // that was B's query
+    expect(b?.items.join(' ')).toContain('origin/p99');
+    expect(a?.contributions).toBe(1);
+  });
+
+  it('SC-004: empty timeline → valid draft, no fabrication', () => {
+    const d = buildPostmortem(INC, []);
+    expect(d.summary).toBe('No incident activity recorded yet.');
+    expect(d.rootCause).toBeUndefined();
+    expect(d.widgets).toHaveLength(0);
+    expect(d.participants).toHaveLength(0);
+    expect(d.remediations).toHaveLength(0);
+  });
+
+  it('INV-1: deterministic — same events produce the same draft', () => {
+    expect(buildPostmortem(INC, populated())).toEqual(buildPostmortem(INC, populated()));
+  });
+
+  it('saved-draft snapshot event carries author + summary', () => {
+    const e = draftedEvent('user-a', '2026-07-23T11:00:00Z', 'summary text');
+    expect(e.type).toBe('scribe.postmortem.drafted');
+    expect(e.payload).toMatchObject({ author: 'user-a', summary: 'summary text' });
+  });
+});
