@@ -1161,3 +1161,31 @@ Format per entry:
     stream would want batching/a dedicated seq range. Flagged for 020c live path.
 - REMAINING on 020: 020c STT adapter (mock/local-Whisper; provider via 018) + live/batch; 020d scribe voice
   summary in the postmortem + web voice panel. After 020, completed=20 → LOOP STOPS.
+
+## 020c — STT adapter port + mock + he/en detection — 2026-07-23
+- libs/voice: SttAdapter port + MockSttAdapter (ordered utterances → diarized transcript with sequential ms
+  offsets + optional gaps) + detectLang (Hebrew Unicode block U+0590–U+05FF → 'he', else 'en'). 8 new unit
+  tests (12 total in libs/voice). VoiceService.transcribe() runs the mock STT then appends the resulting
+  voice.segment events; POST /o/:slug/incidents/:id/voice/transcribe. PR #84; gate GREEN + booted test GREEN
+  (he+en utterances → per-segment language on the timeline).
+- Decisions/rejected alternatives:
+  - STT as an adapter PORT with only the MOCK wired — the autopilot must not call a real STT service or hold STT
+    credentials (guardrail). A local-Whisper adapter (dev) and a provider adapter (creds via the 018 wizard,
+    human-entered) implement the same port as follow-ups. The mock takes structured utterances (not audio) so it
+    is deterministic + gate-testable without a model.
+  - detectLang is a naive script-range check (Hebrew block → he) — deterministic, zero-dependency, and exactly the
+    "start with Hebrew + English" scope. A real engine supplies richer per-segment language ids; the port lets that
+    replace the mock without touching callers.
+  - transcribe() reuses the existing append path (voice.segment events) so STT output lands on the SAME incident
+    timeline as manually-ingested segments; the summary projection is identical regardless of source.
+- PITFALLS/RISKS:
+  - detectLang is deliberately simplistic: a Hebrew sentence containing a Latin word still reads 'he' (any Hebrew
+    char wins), and languages beyond he/en are not distinguished (all non-Hebrew → 'en'). Correct for the stated
+    scope; a real STT engine's language id supersedes it. Documented.
+  - LIVE streaming transcription is NOT implemented — only the batch (utterances → segments) path. Live diarized
+    streaming (partial results, incremental appends) is a follow-up; the port's shape (transcribe(req)) would gain
+    a streaming variant. Flagged in tasks T011.
+  - The mock consumes text utterances, not audio bytes — real audio decode/diarization is entirely the
+    local-Whisper/provider adapter's job (not built; needs the model/creds, human-gated).
+- REMAINING on 020: 020d — scribe voice summary in the postmortem draft + a web voice panel (join/mute/leave +
+  live transcript). That is the LAST increment; after it, promote/close 020 → completed=20 → LOOP STOPS.
