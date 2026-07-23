@@ -1,5 +1,5 @@
 {
-  "currentFeature": "008-scribe-consolidation",
+  "currentFeature": "009-comms-collaboration",
   "completed": [
     "001-base-infrastructure",
     "002-trigger-telemetry-sim",
@@ -7,12 +7,13 @@
     "004-diagnosis-agent",
     "005-live-canvas-data",
     "006-edge-agent-consolidation",
-    "007-remediation-execution"
+    "007-remediation-execution",
+    "008-scribe-consolidation"
   ],
   "mergeGate": "green-required",
   "pauseBetween": false,
   "maxFeatures": 11,
   "blockedOn": null,
-  "progress": "007-remediation-execution COMPLETE (approval-gated executor; propose→human-approve→execute at-most-once via WriteAdapter port; dry-run SimulationWriteAdapter is the ONLY adapter — no real prod writes; dual-path war-room + edge; libs/remediation pure gate + core-api RemediationModule; 8 gate tests). Merged; verify green. NOW on 008-scribe-consolidation (postmortem draft narrating each participant + all remediations). Deferred/standing: booted-Nest integration test across 005/006/007 (close with 008 since the scribe reads across all), real write adapters (creds-gated, never autonomous), warroom CLI/stdio-MCP transport.",
-  "notes": "continuous green-gated autopilot; builds 005-011 (7 backlog features) then stops at completed.length>=11. Focus: active war room = live data + consolidated collaborative debugging; remediation execution IS in scope but always human-initiated + approval-gated (Constitution V), from BOTH war room AND edge agent; all actions consolidated + narrated in postmortem. Real production write credentials are NEVER wired autonomously — dry-run/simulation is the default; adding a real adapter is a human-gated step (STOP + blockedOn if a feature would require it). Hard stops: red verify, failed Constitution Check, blocked decision, repeated failure. Stop anytime: CronDelete the job or set blockedOn."
+  "progress": "008-scribe-consolidation COMPLETE (postmortem draft projection: root cause + key-event timeline + widgets + per-participant sections + remediation ledger; read-only, save-snapshot only; libs/scribe pure buildPostmortem with 6 gate tests + core-api ScribeModule + web Postmortem panel). Merged; verify green. NOW on 009-comms-collaboration (stakeholder update drafts + approval-gated Slack/Teams mirror). Standing HIGH-priority follow-up: one booted-Nest integration test across 005-009 (the scribe already reads across all of them).",
+  "notes": "continuous green-gated autopilot; builds 005-011 (7 backlog features) then stops at completed.length>=11. Focus: active war room = live data + consolidated collaborative debugging; remediation execution IS in scope but always human-initiated + approval-gated (Constitution V), from BOTH war room AND edge agent; all actions consolidated + narrated in postmortem. Anything that LEAVES the system (writes in 007, outbound comms in 009) is approval-gated + defaults to a dry-run/simulation adapter; real credentials are NEVER wired autonomously (STOP + blockedOn if a feature would require it). Hard stops: red verify, failed Constitution Check, blocked decision, repeated failure. Stop anytime: CronDelete the job or set blockedOn."
 }

@@ -3,7 +3,7 @@
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
 <!-- SPECKIT START -->
-Active feature: **008-scribe-consolidation** (next up). Prior feature just completed:
+Active feature: **009-comms-collaboration** (next up). Just completed **008-scribe-consolidation** — a read-only **postmortem draft** projected from the timeline (root cause + key-event timeline + widgets + per-participant sections + remediation ledger); `libs/scribe` pure `buildPostmortem` (6 gate tests) + core-api `ScribeModule` (`postmortem` GET/save) + a web Postmortem panel. Save appends `scribe.postmortem.drafted`; no external publish (that is 009). Prior feature just completed:
 **007-remediation-execution** — a single **approval-gated executor** usable from BOTH the war room AND a
 participant's edge agent: **propose → dry-run → explicit HUMAN approval (bound to the proposal version)
 → execute at-most-once via a write-adapter port → record result**, event-sourced with proposer/approver/

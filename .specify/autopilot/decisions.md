@@ -32,6 +32,33 @@ Format per entry:
   inconsistently correlates the root-cause *change* (the deploy). Prod uses Claude/Bedrock. The eval's
   outcome assertions are the guard; the deterministic cassette-replay CI gate is still WIP.
 
+## 008 scribe-consolidation — 2026-07-23 (US1+US2+US3)
+### Decisions
+- **Postmortem draft = pure projection** (`libs/scribe buildPostmortem`) over the timeline: summary +
+  ranked root cause (004) + key-event timeline + widgets (005) + per-participant sections (006) +
+  remediation ledger (007). Why: reconstructable (IV), always current, jest-testable with no containers.
+  [rejected: a mutable stored document that drifts from the timeline.]
+- **Structured content, not LLM prose**: the scribe assembles deterministic sections; an LLM
+  polish pass is a later enhancement. Why: deterministic + testable gate, no model dependency.
+- **Read-only + saved snapshot only**: saving appends `scribe.postmortem.drafted` {author, at, summary};
+  no external publish (that is 009). Why: Constitution V + auditable.
+- **No fabrication**: an empty timeline yields a valid empty-ish draft ("No incident activity recorded
+  yet."), never invented content; failed remediations are shown as failed (SC-003). Per-participant
+  sections filter by humanActorId with no cross-leakage (SC-002).
+- Thin core-api `ScribeModule` (GET draft / POST save) + a web Postmortem panel (overlay with Save
+  draft). No new store.
+### Pitfalls / risks
+- **buildPostmortem reads the full timeline** each request — same O(events) scaling note as 006/007;
+  fine now, windowed/cached read later for very long incidents.
+- **Structured, not prose**: the draft is accurate but terse; stakeholders may expect narrative prose.
+  Mitigation: an optional LLM polish pass over the structured draft is a clean follow-up (out of scope).
+- **Standing integration-test gap now spans 005–008.** The scribe reads across all of them, so a single
+  booted-Nest test (seed a timeline → GET postmortem asserts the consolidated draft) would cover a lot;
+  still deferred (gate = unit + typecheck). HIGH-priority — recommended alongside 009.
+### Shipped
+- 008: this PR · verify green (typecheck + scribe 6 gate tests). 008 COMPLETE. Advancing to 009
+  comms-collaboration.
+
 ## 007 remediation-execution — 2026-07-23 (highest blast radius; US1+US2+US3)
 ### Decisions
 - **The gate is a pure state machine + `canExecute` guard** in `libs/remediation`: execution is allowed
