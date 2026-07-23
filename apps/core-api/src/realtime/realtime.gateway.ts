@@ -9,7 +9,11 @@ import { AppConfigService } from '@landfall/config';
 import { PrismaService, withTenant } from '@landfall/persistence';
 import { jwtVerify } from 'jose';
 import type { Namespace, Socket } from 'socket.io';
-import { LANDFALL_SESSION_ISSUER } from '../onboarding/session-auth.guard';
+import {
+  edgeScopeFromClaims,
+  LANDFALL_SESSION_ISSUER,
+  type EdgeScope,
+} from '../onboarding/session-auth.guard';
 import { IncidentsService } from '../incidents/incidents.service';
 import { incidentRoom, RealtimePublisher } from './realtime.publisher';
 
@@ -18,6 +22,8 @@ interface SocketState {
   sub: string;
   email: string;
   slug: string;
+  /** Present iff the socket authenticated with an incident-scoped edge token (021). */
+  edge?: EdgeScope;
 }
 
 interface SubscribePayload {
@@ -79,6 +85,9 @@ export class RealtimeGateway implements OnGatewayInit, OnGatewayConnection {
       }
 
       const identity = await this.verifySession(token);
+      if (identity.edge && identity.edge.slug !== slug) {
+        throw new Error('edge session not valid for this workspace');
+      }
       const state: SocketState = { ...identity, slug };
       client.data = state;
     } catch (error) {
@@ -189,6 +198,14 @@ export class RealtimeGateway implements OnGatewayInit, OnGatewayConnection {
     state: SocketState,
     incidentId: string,
   ): Promise<string | undefined> {
+    // An edge-scoped socket (021) may only ever touch its ONE bound incident.
+    if (state.edge && state.edge.incidentId !== incidentId) {
+      client.emit('error', {
+        code: 'forbidden',
+        message: 'Edge session not valid for this incident',
+      });
+      return undefined;
+    }
     const tenantId = await this.resolveTenantId(state.slug);
     if (!tenantId) {
       client.emit('error', { code: 'not_found', message: 'Unknown workspace' });
@@ -251,10 +268,14 @@ export class RealtimeGateway implements OnGatewayInit, OnGatewayConnection {
     return org?.id;
   }
 
-  /** Verifies the native Landfall session JWT (HS256, issuer landfall-core). */
+  /**
+   * Verifies the native Landfall session JWT (HS256, issuer landfall-core).
+   * Also accepts an incident-scoped edge session token (021) and returns its
+   * scope so subscribe/resync can enforce it; any other audience fails closed.
+   */
   private async verifySession(
     token: string,
-  ): Promise<{ sub: string; email: string }> {
+  ): Promise<{ sub: string; email: string; edge?: EdgeScope }> {
     const secret = new TextEncoder().encode(this.config.authSessionSecret);
     const { payload } = await jwtVerify(token, secret, {
       issuer: LANDFALL_SESSION_ISSUER,
@@ -262,7 +283,11 @@ export class RealtimeGateway implements OnGatewayInit, OnGatewayConnection {
     if (!payload.sub || typeof payload['email'] !== 'string') {
       throw new Error('session token is missing sub/email claims');
     }
-    return { sub: payload.sub, email: payload['email'] };
+    const scope = edgeScopeFromClaims(payload as Record<string, unknown>);
+    if (scope === 'invalid') {
+      throw new Error('token audience/scope is not a valid session');
+    }
+    return { sub: payload.sub, email: payload['email'], ...(scope ? { edge: scope } : {}) };
   }
 
   /** Reads a handshake value from `auth.<key>` then falls back to `?<key>=`. */

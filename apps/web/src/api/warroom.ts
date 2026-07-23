@@ -24,6 +24,24 @@ export interface Activity {
   doing: string;
 }
 
+/** The agent "magic link": a single-use join ticket + copyable instructions (021). */
+export interface AgentShareLink {
+  shareUrl: string;
+  instructions: string;
+  expiresAt: string;
+}
+
+/** Mint a fresh single-use agent share link for this incident. */
+export async function createAgentShareLink(
+  slug: string,
+  incident: string,
+): Promise<AgentShareLink> {
+  return fetchJson(`${incidentPath(slug, incident)}/edge/share-link`, {
+    method: 'POST',
+    body: {},
+  });
+}
+
 export async function getPresence(slug: string, incident: string): Promise<Presence[]> {
   const r = await fetchJson<{ participants?: Presence[] }>(
     `${incidentPath(slug, incident)}/edge/presence`,

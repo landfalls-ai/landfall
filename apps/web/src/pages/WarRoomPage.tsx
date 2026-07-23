@@ -9,7 +9,9 @@ import { WarRoomHeader } from '../features/warroom/WarRoomHeader';
 import { RoomPanel } from '../features/warroom/RoomPanel';
 import { CanvasPanel } from '../features/warroom/CanvasPanel';
 import { VoicePanel } from '../features/warroom/VoicePanel';
+import { AgentShareDialog } from '../features/warroom/AgentShareDialog';
 import { useIncidentEvents } from '../features/warroom/hooks/useIncidentEvents';
+import { useLiveRoom } from '../features/warroom/hooks/useLiveRoom';
 import { useIncidentMeta } from '../features/warroom/hooks/useIncidentMeta';
 import { usePresence } from '../features/warroom/hooks/usePresence';
 import { useLiveWidgets } from '../features/warroom/hooks/useLiveWidgets';
@@ -26,12 +28,14 @@ export function WarRoomPage({
   incident: string;
 }): React.ReactElement {
   const events = useIncidentEvents(slug, incident);
+  useLiveRoom(slug, incident); // realtime push into the query caches (021)
   const meta = useIncidentMeta(slug, incident);
   const { presence, summary } = usePresence(slug, incident);
   const { approveAndExecute, pendingId } = useRemediation(slug, incident);
   const composer = useComposer(slug, incident);
   const voiceOpen = useWarroomStore((s) => s.voiceOpen);
   const setVoiceOpen = useWarroomStore((s) => s.setVoiceOpen);
+  const [shareOpen, setShareOpen] = React.useState(false);
 
   const agentEvents = events.filter((e) => e.type.startsWith('agent.'));
   const projected = projectWidgets(agentEvents);
@@ -56,6 +60,7 @@ export function WarRoomPage({
         investigation={investigation}
         onStart={() => startMutation.mutate()}
         onVoice={() => setVoiceOpen(true)}
+        onShareAgent={() => setShareOpen(true)}
       />
       <div className="wr-body">
         <RoomPanel
@@ -72,6 +77,9 @@ export function WarRoomPage({
         <CanvasPanel widgets={widgets} events={events} />
       </div>
       {voiceOpen && <VoicePanel slug={slug} incident={incident} onClose={() => setVoiceOpen(false)} />}
+      {shareOpen && (
+        <AgentShareDialog slug={slug} incident={incident} onClose={() => setShareOpen(false)} />
+      )}
     </div>
   );
 }

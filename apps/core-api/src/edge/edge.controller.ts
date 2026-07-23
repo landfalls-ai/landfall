@@ -6,6 +6,7 @@ import { Body, Controller, Get, HttpCode, Param, Post, Req, UseGuards } from '@n
 import { PoliciesGuard, RequirePermission } from '@landfall/auth';
 import { SessionAuthGuard, type SessionRequest } from '../onboarding/session-auth.guard';
 import { EdgeService } from './edge.service';
+import { EdgeShareService } from './edge-share.service';
 
 interface JoinBody { edgeAgentLabel?: string }
 interface HeartbeatBody { agentInstanceId: string; doing?: string }
@@ -16,7 +17,17 @@ interface ContributeBody { agentInstanceId: string; kind: string; [k: string]: u
 @UseGuards(SessionAuthGuard, PoliciesGuard)
 @RequirePermission('member', { objectType: 'organization', param: 'slug' })
 export class EdgeController {
-  constructor(private readonly edge: EdgeService) {}
+  constructor(
+    private readonly edge: EdgeService,
+    private readonly share: EdgeShareService,
+  ) {}
+
+  /** Mint the agent "magic link" (single-use join ticket + instruction block) — 021. */
+  @Post('share-link')
+  @HttpCode(201)
+  shareLink(@Param('slug') slug: string, @Param('incidentId') incidentId: string, @Req() req: SessionRequest) {
+    return this.share.mint(slug, incidentId, req.user!);
+  }
 
   @Post('join')
   @HttpCode(201)

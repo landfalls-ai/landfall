@@ -65,14 +65,20 @@ export class IncidentsController {
     return this.incidents.appendEvent(slug, id, body, req.user!.sub);
   }
 
-  /** Read the ordered timeline (optionally up to `throughSeq`, for replay). */
+  /**
+   * Read the ordered timeline (optionally up to `throughSeq`, for replay, or
+   * strictly after `sinceSeq` — the edge bridge's durable-cursor delta reads, 021).
+   */
   @Get(':id/events')
   async getTimeline(
     @Param('slug') slug: string,
     @Param('id') id: string,
     @Query('throughSeq') throughSeq?: string,
+    @Query('sinceSeq') sinceSeq?: string,
   ): Promise<TimelineEvent[]> {
-    return this.incidents.getTimeline(slug, id, parseThroughSeq(throughSeq));
+    const events = await this.incidents.getTimeline(slug, id, parseThroughSeq(throughSeq));
+    const since = parseThroughSeq(sinceSeq);
+    return since === undefined ? events : events.filter((e) => (e.seq ?? -1) > since);
   }
 
   /** Get the projected state (current, or as-of `throughSeq` for replay). */
