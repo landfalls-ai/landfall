@@ -4,12 +4,25 @@
 // registered. NEVER holds real credentials — config is supplied per request from
 // the wizard (persistence via the vault path is a later increment).
 import { Injectable } from '@nestjs/common';
-import { IntegrationRegistry, MockIntegrationAdapter, type IntegrationConfigValues } from '@landfall/integrations';
+import {
+  IntegrationRegistry,
+  MockIntegrationAdapter,
+  PagerDutyIntegrationAdapter,
+  SlackIntegrationAdapter,
+  type IntegrationConfigValues,
+} from '@landfall/integrations';
 import { PrismaService } from '@landfall/persistence';
 
 @Injectable()
 export class IntegrationsService {
-  private readonly registry = new IntegrationRegistry().register(new MockIntegrationAdapter());
+  // Registered providers. Real adapters call their real API in verify(), but ONLY
+  // with the user's wizard-supplied config at request time — never autonomously.
+  // More providers (Opsgenie/Teams/Telegram/Datadog/Coralogix/GCP/Azure) register
+  // here in later waves, each after an API research note.
+  private readonly registry = new IntegrationRegistry()
+    .register(new MockIntegrationAdapter())
+    .register(new SlackIntegrationAdapter())
+    .register(new PagerDutyIntegrationAdapter());
 
   constructor(private readonly prisma: PrismaService) {}
 
