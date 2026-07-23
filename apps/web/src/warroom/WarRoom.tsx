@@ -4,6 +4,7 @@
 // calls POST /diagnose, which runs the agent (local Qwen) server-side.
 import { useEffect, useRef, useState } from 'react';
 import { API_BASE, getAccessToken } from '../api';
+import { VoicePanel } from './VoicePanel';
 
 interface Ev { seq?: number; type: string; actorType?: string; payload: Record<string, unknown> }
 
@@ -116,6 +117,7 @@ interface Postmortem {
   participants: Array<{ humanActorId: string; edgeAgentLabel?: string; contributions: number; items: string[] }>;
   remediations: Array<{ remediationId: string; description?: string; status: string; approvedBy?: string; executor?: string; simulated?: boolean }>;
   widgets: Array<{ widgetId: string; title: string; status: string }>;
+  voice?: { segmentCount: number; totalTalkMs: number; languages: string[]; speakers: Array<{ speaker: string; utterances: number; talkMs: number }>; digest: string[] };
 }
 
 export function WarRoom({ slug, incident }: { slug: string; incident: string }): React.ReactElement {
@@ -125,6 +127,7 @@ export function WarRoom({ slug, incident }: { slug: string; incident: string }):
   const [summary, setSummary] = useState<Activity[]>([]);
   const [subTab, setSubTab] = useState<string>('all'); // 'all' or a humanActorId
   const [post, setPost] = useState<Postmortem | null>(null); // feature 008 draft (null = panel closed)
+  const [voiceOpen, setVoiceOpen] = useState(false); // feature 020 voice panel
   const [comms, setComms] = useState<{ text: string; severity: string; status: string } | null>(null); // feature 009 draft
   const [commsResult, setCommsResult] = useState<string>('');
   const [running, setRunning] = useState(false);
@@ -276,6 +279,7 @@ export function WarRoom({ slug, incident }: { slug: string; incident: string }):
         <span style={{ background: 'rgba(245,158,11,.14)', color: '#B45309', border: '1px solid rgba(245,177,76,.3)', padding: '2px 8px', borderRadius: 6, fontWeight: 700, fontSize: 12 }}>SEV-2</span>
         <div style={{ fontWeight: 600, fontSize: 15 }}>CloudFront 5xx spike — <span style={{ fontFamily: 'ui-monospace,monospace', fontSize: 13, fontWeight: 400, color: '#505362' }}>web-edge / E123</span></div>
         <div style={{ marginLeft: 'auto', display: 'flex', gap: 8 }}>
+          <button onClick={() => setVoiceOpen(true)} style={{ font: '600 13px sans-serif', color: '#2D40CA', background: 'transparent', border: '1px solid rgba(45,64,202,.4)', borderRadius: 999, padding: '7px 14px', cursor: 'pointer' }}>🎙 Voice</button>
           <button onClick={() => void loadComms()} style={{ font: '600 13px sans-serif', color: '#2D40CA', background: 'transparent', border: '1px solid rgba(45,64,202,.4)', borderRadius: 999, padding: '7px 14px', cursor: 'pointer' }}>Comms</button>
           <button onClick={() => void loadPostmortem()} style={{ font: '600 13px sans-serif', color: '#2D40CA', background: 'transparent', border: '1px solid rgba(45,64,202,.4)', borderRadius: 999, padding: '7px 14px', cursor: 'pointer' }}>Postmortem</button>
           <button onClick={start} disabled={running} style={{ font: '600 13px sans-serif', color: '#fff', background: running ? '#8a93c9' : '#2D40CA', border: 'none', borderRadius: 999, padding: '7px 16px', cursor: running ? 'default' : 'pointer' }}>{running ? (concluded ? '✓ Investigation complete' : 'Agent investigating…') : '▶ Start investigation'}</button>
@@ -352,6 +356,7 @@ export function WarRoom({ slug, incident }: { slug: string; incident: string }):
           </div>
         </section>
       </main>
+      {voiceOpen && <VoicePanel slug={slug} incident={incident} onClose={() => setVoiceOpen(false)} />}
       {post && (
         <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,.28)', display: 'grid', placeItems: 'center', zIndex: 50 }} onClick={() => setPost(null)}>
           <div onClick={(e) => e.stopPropagation()} style={{ width: 'min(720px,92vw)', maxHeight: '86vh', overflowY: 'auto', background: '#fff', borderRadius: 16, padding: '20px 24px', boxShadow: '0 24px 64px rgba(0,0,0,.24)' }}>
@@ -364,6 +369,15 @@ export function WarRoom({ slug, incident }: { slug: string; incident: string }):
             {post.participants.length > 0 && <><div style={{ fontSize: 11, fontWeight: 700, letterSpacing: '.08em', color: '#6A6D82', marginTop: 12 }}>PARTICIPANTS</div>{post.participants.map((pt) => <div key={pt.humanActorId} style={{ fontSize: 12.5, margin: '5px 0' }}><b>{pt.humanActorId}</b>{pt.edgeAgentLabel ? ` · ${pt.edgeAgentLabel}` : ''} — {pt.contributions} contribution(s): {pt.items.join('; ')}</div>)}</>}
             {post.remediations.length > 0 && <><div style={{ fontSize: 11, fontWeight: 700, letterSpacing: '.08em', color: '#6A6D82', marginTop: 12 }}>REMEDIATIONS</div>{post.remediations.map((r) => <div key={r.remediationId} style={{ fontSize: 12.5, margin: '5px 0', color: r.status === 'failed' ? '#DD0C00' : r.status === 'executed' ? '#15803D' : '#505362' }}>• {r.description ?? r.remediationId} — <b>{r.status}</b>{r.simulated ? ' (simulated)' : ''}{r.approvedBy ? ` · approved by ${r.approvedBy}` : ''}{r.executor ? ` · by ${r.executor}` : ''}</div>)}</>}
             {post.widgets.length > 0 && <div style={{ fontSize: 12, color: '#6A6D82', marginTop: 12 }}>{post.widgets.length} widget(s) built: {post.widgets.map((w) => w.title).join(', ')}</div>}
+            {post.voice && post.voice.segmentCount > 0 && (
+              <>
+                <div style={{ fontSize: 11, fontWeight: 700, letterSpacing: '.08em', color: '#6A6D82', marginTop: 12 }}>VOICE SUMMARY <span style={{ fontWeight: 600 }}>· {post.voice.segmentCount} segments · {Math.round(post.voice.totalTalkMs / 1000)}s · {post.voice.languages.join('/')}</span></div>
+                {post.voice.speakers.map((sp) => <div key={sp.speaker} style={{ fontSize: 12.5, margin: '4px 0' }}><b>{sp.speaker}</b> — {sp.utterances} utterance(s), {Math.round(sp.talkMs / 1000)}s</div>)}
+                <div style={{ marginTop: 6, maxHeight: 160, overflowY: 'auto', background: '#F9FAFA', border: '1px solid rgba(0,0,0,.08)', borderRadius: 9, padding: '8px 10px' }}>
+                  {post.voice.digest.map((d, i) => <div key={i} style={{ fontFamily: 'ui-monospace,monospace', fontSize: 11, padding: '2px 0', color: '#505362' }}>{d}</div>)}
+                </div>
+              </>
+            )}
             <div style={{ display: 'flex', gap: 8, marginTop: 16 }}>
               <button onClick={() => void savePostmortem()} style={{ font: '600 13px sans-serif', color: '#fff', background: '#2D40CA', border: 'none', borderRadius: 999, padding: '7px 16px', cursor: 'pointer' }}>Save draft</button>
               <button onClick={() => setPost(null)} style={{ font: '600 13px sans-serif', color: '#505362', background: 'transparent', border: '1px solid #D5D6DD', borderRadius: 999, padding: '7px 16px', cursor: 'pointer' }}>Close</button>
