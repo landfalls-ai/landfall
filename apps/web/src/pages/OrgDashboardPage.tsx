@@ -1,0 +1,242 @@
+// OrgDashboardPage — the org one-stop-shop home (feature 019a): operational
+// metrics up top, tab nav to incidents/integrations. Data via TanStack Query
+// (lazy per tab), styling on the global design tokens.
+import React, { useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { getOrgMetrics, listIncidents, listProviders } from '../api';
+import { Badge, Brand, Button, LinkButton, severityTone } from '../ds';
+import { href } from '../app/routes';
+import { fmtDuration } from '../lib/format';
+import { effectiveTheme, toggleTheme } from '../theme/theme';
+import '../features/org/org.css';
+
+type Tab = 'overview' | 'incidents' | 'postmortems' | 'integrations' | 'settings';
+const TABS: Array<{ id: Tab; label: string }> = [
+  { id: 'overview', label: 'Overview' },
+  { id: 'incidents', label: 'Incidents & War Rooms' },
+  { id: 'postmortems', label: 'Postmortems' },
+  { id: 'integrations', label: 'Integrations' },
+  { id: 'settings', label: 'Settings' },
+];
+
+function Stat({
+  label,
+  value,
+  tone,
+}: {
+  label: string;
+  value: string;
+  tone?: 'good' | 'warn' | 'crit';
+}): React.ReactElement {
+  return (
+    <div className="od-stat">
+      <span className="ds-label">{label}</span>
+      <div className={`od-stat-value${tone ? ` od-stat-value--${tone}` : ''}`}>{value}</div>
+    </div>
+  );
+}
+
+function Breakdown({
+  title,
+  entries,
+}: {
+  title: string;
+  entries: Record<string, number>;
+}): React.ReactElement {
+  const keys = Object.keys(entries);
+  return (
+    <div className="od-breakdown">
+      <span className="ds-label" style={{ display: 'block', marginBottom: 8 }}>
+        {title}
+      </span>
+      {keys.length === 0 ? (
+        <div className="od-muted">—</div>
+      ) : (
+        Object.entries(entries).map(([k, v]) => (
+          <div key={k} className="od-breakdown-row">
+            <span>{k}</span>
+            <b>{v}</b>
+          </div>
+        ))
+      )}
+    </div>
+  );
+}
+
+export function OrgDashboardPage({ slug }: { slug: string }): React.ReactElement {
+  const [tab, setTab] = useState<Tab>('overview');
+  const [theme, setThemeState] = useState<'light' | 'dark'>(effectiveTheme());
+
+  const metricsQuery = useQuery({
+    queryKey: ['org-metrics', slug],
+    queryFn: () => getOrgMetrics(slug),
+  });
+  const incidentsQuery = useQuery({
+    queryKey: ['org-incidents', slug],
+    queryFn: () => listIncidents(slug),
+    enabled: tab === 'incidents',
+  });
+  const providersQuery = useQuery({
+    queryKey: ['integrations', slug],
+    queryFn: () => listProviders(slug),
+    enabled: tab === 'integrations',
+  });
+
+  const metrics = metricsQuery.data;
+
+  return (
+    <div className="od-root">
+      <header className="od-header">
+        <Brand size={18} />
+        <span className="od-slug">{slug}</span>
+        <Button
+          variant="outline"
+          style={{ marginLeft: 'auto' }}
+          aria-label="Toggle light/dark theme"
+          onClick={() => setThemeState(toggleTheme())}
+        >
+          {theme === 'dark' ? '☀︎ Light' : '☾ Dark'}
+        </Button>
+      </header>
+
+      <nav className="od-tabs">
+        {TABS.map((t) => (
+          <button
+            key={t.id}
+            type="button"
+            className={`od-tab${tab === t.id ? ' od-tab--active' : ''}`}
+            onClick={() => setTab(t.id)}
+          >
+            {t.label}
+          </button>
+        ))}
+      </nav>
+
+      <main className="od-main">
+        {tab === 'overview' && (
+          <>
+            <h1 className="od-h1">Operational overview</h1>
+            {metricsQuery.isLoading && <div className="od-muted">Loading metrics…</div>}
+            {metricsQuery.isError && (
+              <div className="ds-error">{(metricsQuery.error as Error).message}</div>
+            )}
+            {metrics && (
+              <>
+                <div className="od-cards">
+                  <Stat label="MTTR" value={fmtDuration(metrics.mttrMs)} />
+                  <Stat label="MTTA" value={fmtDuration(metrics.mttaMs)} />
+                  <Stat
+                    label="Open"
+                    value={String(metrics.openIncidents)}
+                    tone={metrics.openIncidents > 0 ? 'warn' : undefined}
+                  />
+                  <Stat label="Resolved" value={String(metrics.resolvedIncidents)} tone="good" />
+                  <Stat label="Total" value={String(metrics.totalIncidents)} />
+                </div>
+                <div className="od-cards" style={{ marginTop: 16 }}>
+                  <Breakdown title="By severity" entries={metrics.bySeverity} />
+                  <Breakdown title="By status" entries={metrics.byStatus} />
+                </div>
+              </>
+            )}
+          </>
+        )}
+
+        {tab === 'incidents' && (
+          <>
+            <h1 className="od-h1">Incidents &amp; war rooms</h1>
+            {incidentsQuery.isLoading && <div className="od-muted">Loading…</div>}
+            {incidentsQuery.data?.length === 0 && <div className="od-muted">No incidents yet.</div>}
+            {(incidentsQuery.data ?? []).map((inc) => (
+              <a key={inc.id} className="od-row" href={href.warroom(slug, inc.id)}>
+                <span className="od-row-title">{inc.title ?? 'Untitled incident'}</span>
+                {inc.severity && (
+                  <Badge small tone={severityTone(inc.severity)}>
+                    {inc.severity.toUpperCase()}
+                  </Badge>
+                )}
+                <span
+                  style={{
+                    fontSize: 12,
+                    fontWeight: 600,
+                    color:
+                      inc.status && /resolv|closed|mitigat|recover/i.test(inc.status)
+                        ? 'var(--gn)'
+                        : 'var(--am)',
+                  }}
+                >
+                  {inc.status ?? 'open'}
+                </span>
+                <span className="od-row-date">{new Date(inc.createdAt).toLocaleDateString()}</span>
+              </a>
+            ))}
+          </>
+        )}
+
+        {tab === 'integrations' && (
+          <>
+            <h1 className="od-h1">Integrations</h1>
+            <p className="od-lede">
+              Configure and health-check your third-party integrations. Credentials can expire —
+              re-check stale ones.
+            </p>
+            <LinkButton
+              variant="primary"
+              href={href.integrations(slug)}
+              style={{ marginBottom: 16 }}
+            >
+              Open Integrations
+            </LinkButton>
+            {providersQuery.isLoading && <div className="od-muted">Loading…</div>}
+            {(() => {
+              const configured = (providersQuery.data ?? []).filter((p) => p.configured);
+              if (providersQuery.data && configured.length === 0) {
+                return <div className="od-muted">No integrations configured yet.</div>;
+              }
+              return configured.map((p) => {
+                const toneCls =
+                  p.lastHealthStatus === 'connected'
+                    ? 'od-health--good'
+                    : p.lastHealthStatus === 'failed'
+                      ? 'od-health--crit'
+                      : 'od-health--muted';
+                const label =
+                  p.healthFreshness === 'never'
+                    ? 'never checked'
+                    : p.healthFreshness === 'stale'
+                      ? 'stale — re-check'
+                      : p.lastHealthStatus === 'connected'
+                        ? 'healthy'
+                        : 'failed';
+                return (
+                  <div key={p.id} className="od-row">
+                    <span className="od-row-title">{p.name}</span>
+                    {p.healthFreshness === 'stale' && (
+                      <Badge small tone="warning">
+                        ⚠ stale
+                      </Badge>
+                    )}
+                    <span className={toneCls}>{label}</span>
+                    <a
+                      href={href.integrations(slug)}
+                      style={{ fontSize: 12, fontWeight: 600 }}
+                    >
+                      Re-check →
+                    </a>
+                  </div>
+                );
+              });
+            })()}
+          </>
+        )}
+
+        {tab === 'postmortems' && (
+          <p className="od-muted">
+            Postmortems live inside each incident — open a war room and use its Postmortem page.
+          </p>
+        )}
+        {tab === 'settings' && <p className="od-muted">Organization settings.</p>}
+      </main>
+    </div>
+  );
+}

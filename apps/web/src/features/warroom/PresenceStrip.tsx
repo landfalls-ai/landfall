@@ -1,0 +1,82 @@
+// The design's presence strip: a tile grid driven by REAL edge presence data
+// (feature 006). Agent tile appears while a diagnosis run is active; member
+// tiles carry initials + presence dot + their edge-agent label when present.
+// No fake video — voice actions open the voice panel.
+import React from 'react';
+import { IconButton, SectionLabel, StatusDot, type Tone } from '../../ds';
+import { initials } from '../../lib/format';
+import type { Presence } from '../../api';
+import { useWarroomStore } from './state/warroomStore';
+
+function presenceTone(status: Presence['status']): Tone {
+  if (status === 'present') return 'success';
+  if (status === 'away') return 'warning';
+  return 'neutral';
+}
+
+interface PresenceStripProps {
+  presence: Presence[];
+  agentActive: boolean;
+  onVoice: () => void;
+}
+
+export function PresenceStrip({ presence, agentActive, onVoice }: PresenceStripProps): React.ReactElement | null {
+  const videoOpen = useWarroomStore((s) => s.videoOpen);
+  const toggleVideo = useWarroomStore((s) => s.toggleVideo);
+  const toggleRoom = useWarroomStore((s) => s.toggleRoom);
+
+  const active = presence.filter((p) => p.status === 'present').length;
+  const cliCount = presence.filter((p) => p.edgeAgentLabel).length;
+  const label = [
+    `WAR ROOM · ${active} ACTIVE`,
+    agentActive ? '1 AGENT' : null,
+    cliCount ? `${cliCount} CLI` : null,
+  ]
+    .filter(Boolean)
+    .join(' · ');
+
+  return (
+    <div className="wr-presence">
+      <div className="wr-presence-head">
+        <SectionLabel>{label}</SectionLabel>
+        <span style={{ marginLeft: 'auto', display: 'flex', gap: 6 }}>
+          <IconButton title={videoOpen ? 'Hide presence tiles' : 'Show presence tiles'} onClick={toggleVideo}>
+            {videoOpen ? '▾' : '▸'}
+          </IconButton>
+          <IconButton title="Voice room" onClick={onVoice}>
+            🎙
+          </IconButton>
+          <IconButton title="Collapse the war-room panel" onClick={toggleRoom}>
+            ‹
+          </IconButton>
+        </span>
+      </div>
+      {videoOpen && (
+        <div className="wr-tiles">
+          {agentActive && (
+            <div className="wr-tile wr-tile--agent" title="Diagnosis Agent">
+              <span className="wr-tile-glyph">✦</span>
+              <span className="wr-tile-name" style={{ color: 'rgba(255,255,255,0.85)' }}>
+                <StatusDot tone="success" /> Diagnosis Agent
+              </span>
+            </div>
+          )}
+          {presence.map((p) => (
+            <div key={p.humanActorId} className="wr-tile" title={p.humanActorId}>
+              <span className="wr-tile-initials">{initials(p.humanActorId)}</span>
+              <span className="wr-tile-name">
+                <StatusDot tone={presenceTone(p.status)} /> {p.humanActorId}
+              </span>
+              {p.edgeAgentLabel && <span className="wr-tile-cli">›_ {p.edgeAgentLabel}</span>}
+            </div>
+          ))}
+          {!agentActive && presence.length === 0 && (
+            <div className="wr-tile" style={{ gridColumn: '1 / -1', aspectRatio: 'auto', padding: 10 }}>
+              <span className="wr-tile-name">No one in the room yet</span>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}

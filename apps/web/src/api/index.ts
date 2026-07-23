@@ -1,0 +1,22 @@
+// Barrel for the typed API layer. `import { … } from '../api'` resolves here.
+export {
+  API_BASE,
+  getAccessToken,
+  setAccessToken,
+  clearAccessToken,
+  authHeaders,
+  fetchJson,
+  fetchVoid,
+  orgPath,
+  incidentPath,
+} from './client';
+export * from './onboarding';
+export * from './invitations';
+export * from './incidents';
+export * from './billing';
+export * from './sso';
+export * from './warroom';
+export * from './comms';
+export * from './voice';
+export * from './integrations';
+export * from './metrics';

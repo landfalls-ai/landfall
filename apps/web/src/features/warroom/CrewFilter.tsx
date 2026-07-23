@@ -1,0 +1,64 @@
+// Member sub-tab chips (feature 006 US3) + the "who's doing what" summary.
+import React from 'react';
+import { StatusDot, type Tone } from '../../ds';
+import type { Activity, Presence } from '../../api';
+import { useWarroomStore } from './state/warroomStore';
+
+function presenceTone(status: Presence['status']): Tone {
+  if (status === 'present') return 'success';
+  if (status === 'away') return 'warning';
+  return 'neutral';
+}
+
+interface CrewFilterProps {
+  presence: Presence[];
+  summary: Activity[];
+}
+
+export function CrewFilter({ presence, summary }: CrewFilterProps): React.ReactElement | null {
+  const subTab = useWarroomStore((s) => s.subTab);
+  const setSubTab = useWarroomStore((s) => s.setSubTab);
+  if (presence.length === 0 && summary.length === 0) return null;
+
+  const chip = (id: string, label: React.ReactNode): React.ReactElement => (
+    <button
+      key={id}
+      type="button"
+      className={`wr-crew-chip${subTab === id ? ' wr-crew-chip--active' : ''}`}
+      onClick={() => setSubTab(id)}
+    >
+      {label}
+    </button>
+  );
+
+  return (
+    <div className="wr-crew">
+      <div className="wr-crew-chips">
+        {chip('all', 'All')}
+        {presence.map((p) =>
+          chip(
+            p.humanActorId,
+            <>
+              <StatusDot tone={presenceTone(p.status)} />
+              {p.humanActorId}
+              {p.edgeAgentLabel ? ` · ${p.edgeAgentLabel}` : ''}
+            </>,
+          ),
+        )}
+      </div>
+      {summary.length > 0 && (
+        <div className="wr-activity">
+          <b>Who's doing what:</b> {summary.map((s) => `${s.humanActorId} ${s.doing}`).join(' · ')}
+        </div>
+      )}
+      {subTab !== 'all' && (
+        <div className="wr-subtab-note">
+          Showing <b>{subTab}</b>'s sub-tab (their edge-agent trail).{' '}
+          <button type="button" onClick={() => setSubTab('all')}>
+            show all
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
