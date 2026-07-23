@@ -32,6 +32,22 @@ Format per entry:
   inconsistently correlates the root-cause *change* (the deploy). Prod uses Claude/Bedrock. The eval's
   outcome assertions are the guard; the deterministic cassette-replay CI gate is still WIP.
 
+## 015 integration-tests — increment 3: comms + scribe on a booted stack — 2026-07-23
+### Decisions
+- **comms.integration-spec.ts**: status-update draft → send-without-approval REJECTED (not-approved) →
+  human approve → send (simulated:true, no real Slack/Teams) → inbound read-only context; asserts the
+  comms.message.drafted/approved/sent + comms.inbound trail. RAN GREEN.
+- **scribe.integration-spec.ts**: seeds an edge finding (a participant contribution), then GET postmortem
+  projects a draft that consolidates it (summary + a participant section with contributions≥1); POST save
+  appends a read-only scribe.postmortem.drafted snapshot. RAN GREEN. Ties scribe→006 consolidation.
+- Both boot the real Testcontainers stack; verified by running the targeted specs (2 suites, 2/2).
+### Pitfalls / risks
+- Same standing note: integration specs don't gate merges (unit+typecheck only) — the loop RUNS them.
+- Comms/scribe cover the SIMULATED egress + the projection; real Slack/Teams/PagerDuty egress is 016
+  (local mocks) / 018 (real integrations), not here.
+### Shipped
+- 015 inc-3: unit gate GREEN + comms & scribe integration verified GREEN on a booted stack. Remaining
+  015: auto-start the diagnosis run on incident-opened (folded 014 T018). currentFeature stays 015.
 ## 015 integration-tests — increment 2: remediation gate on a booted stack — 2026-07-23
 ### Decisions
 - **remediation.integration-spec.ts** boots the real stack and drives the approval-gated executor over
