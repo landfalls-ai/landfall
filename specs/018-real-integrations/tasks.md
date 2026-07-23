@@ -12,6 +12,12 @@
 ## 018c+ — provider adapters in waves (each with a per-provider API research note first)
 - [x] T009a Slack + PagerDuty adapters (real verify: auth.test / abilities; research-noted; unit-tested)
 - [x] T009b/T010 Opsgenie + Teams + Telegram adapters (research-noted, real verify, unit-tested)
-- [x] T011a Datadog telemetry adapter (research-noted, verify /api/v1/validate, unit-tested)
-- [ ] T011b Coralogix + Google Cloud + Azure (DEFERRED — dedicated research; Coralogix regional API, GCP/Azure OAuth)
-- [ ] T012 config persistence (configure→save, secrets to vault) + web Integrations page & wizard
+- [x] T011a Datadog telemetry adapter (research-noted, verify /api/v1/validate, unit-tested) — 018e
+- [x] T011b Coralogix adapter (research-noted, verify GET /actions/actions/v2 Bearer, region select, unit-tested) — 018g PR #73
+- [x] T011c Azure (Entra ID) adapter (research-noted, OAuth2 client-credentials token→ARM subscriptions probe, unit-tested) — 018h PR #74
+- [x] T011d Google Cloud adapter (research-noted, RFC 7523 SA JWT-bearer sign→token→CRM projects probe, unit-tested) — 018i PR #75 (pending merge on GitHub outage)
+- [x] T012 config persistence: ConfigStore port + InMemoryConfigStore, configure→validate→partition secrets→store (secret VALUES never returned), web Save + Configured badge, booted integration test (no secret leak) — 018f PR #72
+## 018 close-out
+- Provider set complete: mock + Slack + PagerDuty + Opsgenie + Teams + Telegram + Datadog + Coralogix + Azure + GCP (10).
+- [ ] T013 (FOLLOW-UP, not blocking 018) durable VAULT-backed ConfigStore — secrets to External Secrets/Vault (feature 010 path), never a plaintext DB column. InMemoryConfigStore is dev/test only; a restart loses config. Tracked in specs/NEXT-SPEC.md.
+- Integrations surface embeds as the Integrations tab of 019 org-dashboard-ux.

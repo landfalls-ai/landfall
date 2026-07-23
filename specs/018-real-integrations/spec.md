@@ -1,6 +1,6 @@
 # Feature Specification: Real Integrations
 
-**Branch**: `018-real-integrations` | **Created**: 2026-07-23 | **Status**: In progress (018a framework)
+**Branch**: `018-real-integrations` | **Created**: 2026-07-23 | **Status**: Complete (framework + 10 providers + config persistence; durable vault-backed store is a tracked follow-up). NOTE: closed in state.completed only AFTER 018i GCP PR #75 merges to main.
 **Input**: See BRIEF.md. Connect REAL third-party integrations (PagerDuty/Opsgenie/Slack/Teams/Telegram/
 Datadog/Coralogix/Google Cloud/Azure + extensible), each configured by a user via a wizard, with a
 post-configure health check + UI approve/deny. Real APIs; mocks are test-only.
