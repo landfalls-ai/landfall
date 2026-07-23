@@ -47,6 +47,12 @@ export class IncidentsController {
     return this.incidents.create(slug, req.user!.sub);
   }
 
+  /** List the tenant's incidents (projected views, newest first) — 019c explorer. */
+  @Get()
+  async list(@Param('slug') slug: string): Promise<IncidentView[]> {
+    return this.incidents.listIncidents(slug);
+  }
+
   /** Append an event to the incident's timeline (optimistic concurrency). */
   @Post(':id/events')
   @HttpCode(201)
