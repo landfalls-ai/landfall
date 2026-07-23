@@ -32,6 +32,27 @@ Format per entry:
   inconsistently correlates the root-cause *change* (the deploy). Prod uses Claude/Bedrock. The eval's
   outcome assertions are the guard; the deterministic cassette-replay CI gate is still WIP.
 
+## 015 integration-tests — increment 1: edge consolidation on a booted stack — 2026-07-23
+### Decisions
+- **Advanced 014**: its gate-closable debt (contracts+gate, guards, zero-write, codegen, planner-wire) is
+  done; its LIVE-stack items (auto-start T018, injection eval T030/31, cassette T034, observability T035)
+  are re-homed into 015, and web trust-score (T028/33) into 019. Honest re-home, not a silent drop.
+- **Started 015 with a real booted-Nest integration test** (Testcontainers): edge-consolidation — a
+  member joins with TWO edge agents, each contributes; asserts presence lists both, the "who's doing
+  what" summary reflects both, and both contributions land on the ONE shared timeline attributed with
+  humanActorId + agentInstanceId; an unknown instance is rejected (grant guard). **RAN GREEN on a booted
+  Postgres + NestJS stack (2/2).** This is the first real closure of the standing integration gap.
+- **Fixed a rename bug**: `dashboard-photo-data.integration-spec.ts` still imported the stale `@situ/*`
+  scope (would break integration CI) → `@landfall/*`. 0 stale refs remain.
+### Pitfalls / risks
+- **Integration tests do NOT gate merges** (the green gate is unit + typecheck; integration runs under
+  `core-api:test:integration` with Docker). So a broken integration spec won't fail `autopilot.sh
+  verify` — the loop must RUN the targeted integration spec (as done here) to actually validate, not just
+  write it. Documented; ci.yml has an integration job.
+- **Remaining 015 flows** (remediation/comms/scribe + auto-start) not yet covered — next increments.
+### Shipped
+- 015 inc-1: unit gate GREEN + the edge integration spec verified GREEN on a booted stack; @situ bug
+  fixed. currentFeature stays 015.
 ## 014 diagnosis-agent-debt — increment 3: zero-write + codegen tests — 2026-07-23
 ### Decisions
 - **Closed T026 (zero-write) + T019 (codegen-adapter)** with node --test. Exported an authoritative
