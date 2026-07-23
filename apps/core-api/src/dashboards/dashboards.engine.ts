@@ -147,11 +147,13 @@ export class DashboardsEngine {
     config: DescriptorConfig,
   ): Promise<RenderedWidget> {
     const host = new PanelHost({ registry: this.registry, proxy: this.proxy, audit: { record() {} }, tenants: [tenantId] });
-    const result = await host.render({ ctx: { tenantId, actorId }, moduleId, config });
+    const result = await host.render({ ctx: { tenantId, actorId }, moduleId, config, widgetType: type });
     if (result.outcome !== 'ok' || !result.data) {
       return { error: result.error ?? { kind: 'unknown', message: 'no data' }, provenance: result.provenance };
     }
-    const data = shapeWidgetData(type, result.data.series);
+    // Feature 013: NON-numeric raw shapes (logs/events/lists) render from the
+    // planner's raw-derived data; metric shapes use the transformed numeric series.
+    const data = result.data.shaped ?? shapeWidgetData(type, result.data.series);
     const check = validateWidgetData(type, data);
     if (!check.ok) {
       return { error: { kind: 'contract-invalid', message: check.errors[0] }, provenance: result.provenance };

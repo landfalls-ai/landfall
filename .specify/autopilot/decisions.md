@@ -32,6 +32,27 @@ Format per entry:
   inconsistently correlates the root-cause *change* (the deploy). Prod uses Claude/Bedrock. The eval's
   outcome assertions are the guard; the deterministic cassette-replay CI gate is still WIP.
 
+## 014 diagnosis-agent-debt — increment 2: wire the raw-shape planner into render — 2026-07-23
+### Decisions
+- **Wired the 013 raw-shape planner into `PanelHost.render`** (the tracked 013 follow-up): the host now
+  classifies the fetched RAW and, for NON-numeric shapes (log-events/trail-events/metric-list/unknown),
+  returns `data.shaped` = the planner's per-type contract data derived from the actual payload; metric
+  shapes keep the transformed numeric `series`. `renderWidgetWith` prefers `shaped` when present. Added
+  `widgetType?` to `RenderRequest` + `shape?/shaped?` to `ExecutionResult.data` (both additive). Why:
+  completes the owner's read-path correction end-to-end — a logView now renders real log messages on the
+  live path, not an empty/forced numeric series. [rejected: returning the raw to the engine (size/leak);
+  forcing everything through the numeric series (the anti-behavior).]
+### Pitfalls / risks
+- **Non-numeric shapes skip the WASM transform** (it is numeric-only): their shaping is host-side (the
+  planner), so any future UNTRUSTED non-numeric transform code would need its own sandbox. Today the
+  generator is the deterministic template (trusted), so this is safe; note it before an LLM generator
+  emits non-numeric transforms.
+- **`shaped` bounded by the planner's slices** (e.g. tables/logs capped at 200); very large log windows
+  are truncated for the widget (raw query results themselves are unaffected). Acceptable; documented.
+### Shipped
+- 014 inc-2: verify GREEN (dashboard-engine 38 tests incl. the new host-shape wire; typecheck + all
+  suites). Non-numeric raw now renders from its shape. 014 still open (auto-start, agent tests,
+  trust-score UI, cassette, observability). currentFeature stays 014.
 ## 014 diagnosis-agent-debt — increment 1: agent contracts schemas — 2026-07-23
 ### Decisions
 - **Added the agent contracts to `@landfall/contracts` (T006/T036)**: Zod schemas for every agent

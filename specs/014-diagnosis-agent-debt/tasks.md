@@ -5,4 +5,4 @@
 - [ ] T004 injection eval variant + regression (T030/T031)
 - [ ] T005 Web: trust-score badge + agent chat/hypothesis rendering (T028/T033)
 - [ ] T006 Cassette recording (T034) + agent-run observability (T035)
-- [ ] T007 Wire the 013 raw-shape planner into PanelHost.render output (non-numeric raw renders live)
+- [x] T007 Wire the 013 raw-shape planner into PanelHost.render output (non-numeric raw renders live)
