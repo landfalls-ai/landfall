@@ -120,3 +120,16 @@ export function buildTools(ctx, ports) {
 
   return [discover_metrics, discover_log_groups, query_metric, post_finding, add_widget, raise_hypothesis, propose_remediation];
 }
+
+// The exact capability-scoped tool set (feature 004, Constitution V). This is the
+// authoritative inventory: all tools are READ or PROPOSE-only — there is NO write/
+// execute tool. Any tool added here must keep that invariant (asserted in tests).
+export const TOOL_NAMES = Object.freeze([
+  'discover_metrics',    // read (discovery)
+  'discover_log_groups', // read (discovery)
+  'query_metric',        // read
+  'post_finding',        // narrate (timeline)
+  'add_widget',          // internal (drives feature-003 engine, read-only data)
+  'raise_hypothesis',    // narrate (timeline)
+  'propose_remediation', // PROPOSE-ONLY — a human approves; the agent cannot execute
+]);
