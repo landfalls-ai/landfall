@@ -1,5 +1,5 @@
 {
-  "currentFeature": "018-real-integrations",
+  "currentFeature": "019-org-dashboard-ux",
   "completed": [
     "001-base-infrastructure",
     "002-trigger-telemetry-sim",
@@ -17,13 +17,13 @@
     "014-diagnosis-agent-debt",
     "015-integration-tests",
     "016-local-egress-mocks",
-    "017-platform-deploy-validation"
+    "017-platform-deploy-validation",
+    "018-real-integrations"
   ],
   "mergeGate": "green-required",
   "pauseBetween": false,
   "maxFeatures": 20,
   "blockedOn": null,
-  "pendingMerge": "PR #75 (branch 018i-gcp-adapter, commit c196261) — GCP adapter: pushed + PR opened, but the green-gated MERGE failed on a GitHub outage (~4.5min 'Could not resolve to a Repository'). NEXT FIRE MUST retry the merge FIRST: `gh pr merge 75 --squash` (or re-run ship on the branch) once `gh repo view pickjonathan/war-room` succeeds, then pull main. Verify was GREEN before push. Do NOT re-create the branch/PR. Only after 018i lands, promote specs/018-real-integrations/{spec,tasks}.md + close 018.",
-  "progress": "018h SHIPPED (PR #74): Azure (Entra ID) cloud adapter (9th provider) \u2014 FIRST multi-leg verify() (OAuth2 client-credentials token exchange \u2192 read-only ARM subscriptions probe). Distinguishes bad-creds (token 401) from missing-RBAC (probe 403). Port needed no change (verify may make N injected-fetch calls). API investigation first (owner directive); gate test sequences fixtures for both legs (no real call). REMAINING on 018: GCP adapter (service-account JWT bearer flow \u2014 research first, similar multi-leg) then durable VAULT-backed ConfigStore; after GCP, promote a full specs/018-real-integrations/{spec,tasks}.md and close 018. Integrations surface embeds as the 019 org-dashboard Integrations tab. currentFeature stays 018.",
-  "notes": "continuous green-gated autopilot; builds 013-020 then stops at completed.length>=20. Guardrails unchanged: read path is RAW + credential-proxied (NEVER normalize returned data \u2014 owner directive); egress (write/comms/paging) is human-approved + dry-run/simulation by default; NEVER wire real external creds or deploy to a real cluster autonomously \u2014 for 017 use ONLY a local context (rancher-desktop/docker-desktop), never the AWS EKS contexts. 013 is design-sensitive (owner-supervised). Hard stops: red verify, failed Constitution Check, blocked decision, repeated failure, external outage (retry). Stop anytime: CronDelete the job or set blockedOn."
+  "progress": "018 COMPLETE + closed. PR #75 (GCP adapter) DID merge to main (origin at e2bfada; verify GREEN with all 10 adapters). The 3-fire 'GitHub outage' was actually a gh ACTIVE-ACCOUNT switch to jonipick (no access to the private repo -> 'Repository not found'); fixed with `gh auth switch --user pickjonathan`. Local doc/state commits were rebased onto the merged main. 018 = integration framework + 10 real provider adapters (mock/Slack/PagerDuty/Opsgenie/Teams/Telegram/Datadog/Coralogix/Azure/GCP) + schema-driven wizard + per-provider real health-check (approve/deny) + per-tenant config persistence (InMemoryConfigStore; secret VALUES never returned). specs/018 spec+tasks at as-built state. NOW on 019-org-dashboard-ux: org dashboard + reorganized onboarding per the project design (Landfall demo build + DESIGN_PROMPT); MTTR/MTTA + war-room metrics (read-only projections over the event store); Integrations tab (embeds 018); OS-inherited light/dark theme. START at specify: promote specs/019-org-dashboard-ux/BRIEF.md -> full spec+tasks. Tracked follow-up carried from 018: durable VAULT-backed ConfigStore.",
+  "notes": "continuous green-gated autopilot; builds 013-020 then stops at completed.length>=20. Guardrails unchanged: read path is RAW + credential-proxied (NEVER normalize returned data -- owner directive); egress (write/comms/paging) is human-approved + dry-run/simulation by default; NEVER wire real external creds or deploy to a real cluster autonomously -- for 017 use ONLY a local context (rancher-desktop/docker-desktop), never the AWS EKS contexts. OPERATIONAL: before any push/PR/merge run `gh auth switch --user pickjonathan` and if a git remote op says 'Repository not found', suspect the active gh account, not a GitHub outage. Hard stops: red verify, failed Constitution Check, blocked decision, repeated failure, external outage (retry). Stop anytime: CronDelete the job or set blockedOn."
 }

@@ -881,3 +881,40 @@ Format per entry:
 - REMAINING on 018: GCP adapter (service-account JWT bearer flow — research first; similar multi-leg
   shape) and a durable VAULT-backed ConfigStore. After GCP, 018 provider set is complete enough to
   promote a full specs/018-real-integrations/{spec,tasks}.md and close the feature.
+
+## 018i — Google Cloud (service account) adapter + 018 CLOSE-OUT — 2026-07-23 (merged 07-24)
+- GCP adapter: API investigation first (Google identity docs + RFC 7523). Chose the service-account
+  JWT-bearer flow (server-to-server, no user consent): RS256-sign an assertion with the SA private key,
+  POST to the token URI (grant_type=urn:ietf:params:oauth:grant-type:jwt-bearer & assertion=<JWT>), then
+  a read-only Cloud Resource Manager `GET /v1/projects` probe (200=SA can read; 401/403=no viewer role).
+- Decisions/rejected alternatives:
+  - Credential model: paste the full service-account JSON key (one secret field) over split
+    client_email/private_key fields — the JSON blob is exactly what Google hands the user; parsing it
+    server-side avoids a lossy manual split (private_key newlines are error-prone to paste separately).
+  - Scope: `cloud-platform.read-only` over full `cloud-platform` — least privilege for a health probe.
+  - Signing: `node:crypto` createSign in-process over pulling google-auth libs — one file, no new dep,
+    and the gate proves it with a REAL ephemeral RSA keypair (generateKeyPairSync) against injected-fetch
+    fixtures, so no real Google call is ever made.
+  - Added `nowMs` to VerifyContext so the time-bound assertion (iat/exp) is deterministic in tests.
+- 018 CLOSE-OUT: feature complete = framework (adapter port + registry + config-schema wizard + health
+  engine) + 10 real provider adapters + schema-driven wizard UI + real per-provider health-check
+  (approve/deny) + per-tenant config persistence (secret VALUES never returned). specs/018 spec+tasks
+  brought to as-built state. Added to state.completed; currentFeature -> 019-org-dashboard-ux.
+- PITFALLS/RISKS (018i + 018):
+  - OPERATIONAL (root-caused): the multi-fire "GitHub outage" was NOT an outage — the active `gh` account
+    had switched to `jonipick`, which has no access to the PRIVATE `pickjonathan/war-room`, so both `gh api`
+    and `git push` returned "Repository not found" (GitHub masks private repos as 404 for unauthorized
+    tokens). Mitigation: always `gh auth switch --user pickjonathan` before remote ops; recorded in
+    state.notes that "Repository not found" means suspect the account, not GitHub. PR #75 had in fact
+    MERGED; the failure was only in the post-merge pull/push under the wrong account. No work lost —
+    local commits were rebased onto the merged main.
+  - Client secrets / SA keys EXPIRE or get rotated -> a green health check can later go stale. Deferred to
+    019 (periodic re-check + staleness surfacing on the Integrations tab).
+  - `.default` / SA roles grant whatever the customer's app/SA was granted; least privilege depends on the
+    customer's IAM. Wizard help-text should link each provider's minimal-role guide (docs follow-up).
+  - PERSISTENCE GAP (explicit, tracked): the shipped ConfigStore is InMemory — dev/test only; config is
+    lost on restart. The durable VAULT-backed ConfigStore (non-secrets->Postgres RLS, secret VALUES->
+    External Secrets/Vault, never a plaintext DB column) is the last production-durability piece; carried
+    into specs/NEXT-SPEC.md for 019.
+  - Autopilot entered NO real credentials and made NO real external API call for any of the 10 providers;
+    every verify() is exercised only via fixtures in the gate. Real calls happen only on a human Test.
