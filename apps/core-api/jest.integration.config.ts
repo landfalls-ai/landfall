@@ -26,6 +26,7 @@ const config: Config = {
     '^@landfall/entitlements$': '<rootDir>/../../libs/entitlements/src/index.ts',
     '^@landfall/events$': '<rootDir>/../../libs/events/src/index.ts',
     '^@landfall/observability$': '<rootDir>/../../libs/observability/src/index.ts',
+    '^@landfall/org-metrics$': '<rootDir>/../../libs/org-metrics/src/index.ts',
     '^@landfall/persistence$': '<rootDir>/../../libs/persistence/src/index.ts',
     '^@landfall/signals$': '<rootDir>/../../libs/signals/src/index.ts',
     '^@landfall/simulation$': '<rootDir>/../../libs/simulation/src/index.ts',
