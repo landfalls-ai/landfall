@@ -1,5 +1,5 @@
 {
-  "currentFeature": "",
+  "currentFeature": "013-agnostic-signal-discovery",
   "completed": [
     "001-base-infrastructure",
     "002-trigger-telemetry-sim",
@@ -11,12 +11,13 @@
     "008-scribe-consolidation",
     "009-comms-collaboration",
     "010-platform-deployment-eks",
-    "011-multi-source-triggers"
+    "011-multi-source-triggers",
+    "012-edge-bridge"
   ],
   "mergeGate": "green-required",
   "pauseBetween": false,
-  "maxFeatures": 11,
+  "maxFeatures": 17,
   "blockedOn": null,
-  "progress": "BACKLOG COMPLETE. All 7 autopilot features (005-011) implemented, verified green, and merged. completed.length (11) >= maxFeatures (11) AND currentFeature is empty → the build loop STOPS + CronDeletes itself on its next fire. The daily 08:04 narration loop keeps running until stopped. See specs/NEXT-SPEC.md for recommended (human-decision) follow-ups: booted-Nest integration test (005-011), warroom CLI/stdio-MCP transport, real credential-gated adapters, pgvector similarity, sandbox microVM isolation.",
-  "notes": "Autopilot finished the war-room backlog (005-011). To resume: add a feature to roadmap.md, bump maxFeatures, set currentFeature, re-arm the build-loop cron. Guardrails upheld throughout: active war room = live data + consolidated collaborative debugging; execution/comms/paging egress human-initiated + approval-gated (Constitution V), dry-run/simulation by default; no real external credentials ever wired autonomously; infra gated on helm lint/template. Hard stops honored. Stop the narration loop anytime via CronDelete."
+  "progress": "Backlog 005-011 done; edge bridge (012, headline live-narration) shipped; 007 hardened with a LocalStack write adapter; 004 security guards now gate-tested. RE-ARMED for the remaining owner-directed work: 013 agnostic-signal-discovery (the read-path correction — discovery ops + agent tools + dynamic widgets on RAW data, no fixed catalog; owner-supervised), 014 diagnosis-agent-debt, 015 integration-tests, 016 local-egress-mocks, 017 platform-deploy-validation (local cluster only). NOW on 013.",
+  "notes": "continuous green-gated autopilot; builds 013-017 then stops at completed.length>=17. Guardrails unchanged: read path is RAW + credential-proxied (NEVER normalize returned data — owner directive); egress (write/comms/paging) is human-approved + dry-run/simulation by default; NEVER wire real external creds or deploy to a real cluster autonomously — for 017 use ONLY a local context (rancher-desktop/docker-desktop), never the AWS EKS contexts. 013 is design-sensitive (owner-supervised). Hard stops: red verify, failed Constitution Check, blocked decision, repeated failure, external outage (retry). Stop anytime: CronDelete the job or set blockedOn."
 }

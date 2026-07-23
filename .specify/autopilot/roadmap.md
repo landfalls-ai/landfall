@@ -66,3 +66,29 @@ its own — the model is decentralized people + their agents, with a shared gate
   · event-sourced + provenance (IV) · **human-in-the-loop: agents the product ships propose, never
   execute unattended (V)** · monorepo/NestJS (VI) · spec-driven + tests/evals as gates (VII).
 - Every plan MUST pass the Constitution Check; deviations justified in Complexity Tracking.
+
+## Re-armed backlog (013–017) — remaining work after the war-room backlog + edge bridge (012)
+Owner-directed: "implement all the features we did not implement," with the edge-agent live-narration
+use case (012) already shipped. These continue the debt + the read-path correction.
+
+1. **013 agnostic-signal-discovery** — THE owner correction to the read path. Add **discovery** ops to
+   the read proxy (raw passthrough): CloudWatch `ListMetrics`, CloudWatch Logs `DescribeLogGroups`
+   (+ `DescribeLogStreams`), so the agent can **map** what metrics/log groups/CloudTrail exist, then
+   query the one it wants — RAW, no normalization. Add agent discovery tools (`list_metrics`,
+   `list_log_groups`) + a `list_plugins`-style enumerate. **Drop the fixed resource catalog**: widgets
+   build on ANY discovered metric/log group (dynamic resource), agnostic to the result shape. (Owner will
+   supervise; do NOT normalize returned data.)
+2. **014 diagnosis-agent-debt** — finish feature 004's remaining tasks: auto-start the agent on
+   incident-opened (T018), agent tool/event/widget **Zod schemas in `@landfall/contracts`** (T006/T036),
+   codegen-adapter test (T019), hypothesis + **zero-write** tests (T023/T026), injection eval variant +
+   regression (T030/T031), web trust-score/chat rendering (T028/T033), cassette recording (T034),
+   agent-run observability (T035).
+3. **015 integration-tests** — the standing gap: booted-Nest + LocalStack integration tests across
+   005–011 (+ the 012 edge bridge → core-api → render loop, + the 007 LocalStack remediation write).
+4. **016 local-egress-mocks** — local mock servers (mock-datadog/stripe-mock pattern) for Slack/Teams
+   (009) + PagerDuty/Opsgenie (011) so their approval-gated egress runs end-to-end with demo creds,
+   like LocalStack did for AWS remediation.
+5. **017 platform-deploy-validation** — validate the 010 chart on a LOCAL cluster (Rancher Desktop /
+   docker-desktop context — NEVER the real AWS EKS contexts): `helm install` smoke + a
+   `REMEDIATION_ALLOW_PROD` safety guard so the AWS remediation adapter refuses prod endpoints unless
+   explicitly enabled.
