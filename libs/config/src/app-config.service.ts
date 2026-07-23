@@ -88,6 +88,11 @@ export class AppConfigService {
     return this.get('COMMS_WEBHOOK_URL');
   }
 
+  /** Feature 017: allow remediation writes to a non-local (production) endpoint. Default false. */
+  get remediationAllowProd(): boolean {
+    return this.get('REMEDIATION_ALLOW_PROD') === 'true';
+  }
+
   /**
    * Secret used to sign/verify the short-lived native onboarding session JWT
    * (app-level magic-link path). Distinct from Keycloak enterprise SSO.

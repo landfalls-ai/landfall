@@ -1,5 +1,5 @@
 {
-  "currentFeature": "017-platform-deploy-validation",
+  "currentFeature": "018-real-integrations",
   "completed": [
     "001-base-infrastructure",
     "002-trigger-telemetry-sim",
@@ -16,12 +16,13 @@
     "013-agnostic-signal-discovery",
     "014-diagnosis-agent-debt",
     "015-integration-tests",
-    "016-local-egress-mocks"
+    "016-local-egress-mocks",
+    "017-platform-deploy-validation"
   ],
   "mergeGate": "green-required",
   "pauseBetween": false,
   "maxFeatures": 20,
   "blockedOn": null,
-  "progress": "016 COMPLETE: MockHttpCommsAdapter posts approved comms/paging messages to a LOCAL mock (COMMS_WEBHOOK_URL), approval-gated; unit + booted-stack integration (in-process mock receiver) GREEN. NOW on 017 platform-deploy-validation: validate the 010 Helm chart on a LOCAL cluster (rancher-desktop/docker-desktop context ONLY \u2014 never the AWS EKS contexts) via helm install/template smoke + add a REMEDIATION_ALLOW_PROD safety guard. specs/017/{spec,tasks}.md first.",
+  "progress": "017 COMPLETE: REMEDIATION_ALLOW_PROD prod-safety guard (AWS write adapter fails closed off-local unless opted in; unit-tested) + helm lint/template clean + local-only validation docs (rancher/docker-desktop; never AWS EKS). NOW on 018 real-integrations (the big one): connect REAL providers (PagerDuty/Opsgenie/Slack/Teams/Telegram/Datadog/Coralogix/GCP/Azure) with per-provider API research, an Integrations page + config wizards, and a post-configure health check with UI approve/deny. Promote specs/018-real-integrations/BRIEF.md \u2192 full spec first; real creds are USER-entered in the wizard (never autonomous); gate uses provider contract tests + fixtures.",
   "notes": "continuous green-gated autopilot; builds 013-020 then stops at completed.length>=20. Guardrails unchanged: read path is RAW + credential-proxied (NEVER normalize returned data \u2014 owner directive); egress (write/comms/paging) is human-approved + dry-run/simulation by default; NEVER wire real external creds or deploy to a real cluster autonomously \u2014 for 017 use ONLY a local context (rancher-desktop/docker-desktop), never the AWS EKS contexts. 013 is design-sensitive (owner-supervised). Hard stops: red verify, failed Constitution Check, blocked decision, repeated failure, external outage (retry). Stop anytime: CronDelete the job or set blockedOn."
 }

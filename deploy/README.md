@@ -13,3 +13,20 @@
 
 **Guardrail**: CI/artifacts only. Pushing images, syncing to a real cluster, and wiring cloud/registry/
 secret credentials are human steps — the autopilot never performs them.
+
+## Local-cluster validation (feature 017)
+
+Validate the chart against a LOCAL cluster only — **never** the real AWS EKS contexts in your kubeconfig
+(`esh-*`). Use `rancher-desktop` or `docker-desktop`:
+
+```
+kubectl config get-contexts                 # confirm a LOCAL context exists
+kubectl config use-context rancher-desktop  # or docker-desktop — NEVER an esh-* / arn:aws:eks context
+helm lint deploy/helm/landfall
+helm template landfall deploy/helm/landfall | kubectl apply --dry-run=client -f -   # render + validate
+helm install landfall deploy/helm/landfall --dry-run --debug -n landfall            # server dry-run (local only)
+```
+
+**Remediation prod safety:** the AWS remediation adapter refuses a non-local `AWS_ENDPOINT_URL` unless
+`REMEDIATION_ALLOW_PROD=true`. Leave it unset in dev/local (LocalStack); set it only on a real, human-
+operated production deployment. The autopilot never sets it and never targets a real cluster.

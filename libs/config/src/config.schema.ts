@@ -72,6 +72,10 @@ export const configSchema = z.object({
   // POST to this LOCAL mock endpoint (Slack/Teams/PagerDuty-shaped) instead of the
   // dry-run simulation adapter. NEVER a real provider — real integrations are 018.
   COMMS_WEBHOOK_URL: z.string().default(''),
+
+  // Remediation prod safety (feature 017). The AWS write adapter FAILS CLOSED
+  // against a non-local (production) endpoint unless this is explicitly 'true'.
+  REMEDIATION_ALLOW_PROD: z.string().default('false'),
 });
 
 /** Fully parsed + validated configuration shape. */

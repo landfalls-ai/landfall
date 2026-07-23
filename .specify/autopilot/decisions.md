@@ -32,6 +32,29 @@ Format per entry:
   inconsistently correlates the root-cause *change* (the deploy). Prod uses Claude/Bedrock. The eval's
   outcome assertions are the guard; the deterministic cassette-replay CI gate is still WIP.
 
+## 017 platform-deploy-validation — COMPLETE — 2026-07-23
+### Decisions
+- **`REMEDIATION_ALLOW_PROD` prod-safety guard**: pure `endpointGuard(endpoint, allowProd)` in
+  libs/remediation — local endpoints always allowed; a non-local (production) endpoint FAILS CLOSED
+  unless explicitly opted in. Wired into AwsRemediationAdapter.execute BEFORE any SDK call; config flag
+  default false. So a misconfigured prod AWS_ENDPOINT_URL — or the autopilot — can never silently write
+  to production. Unit-tested (2 cases; 14 remediation tests total). [rejected: relying on the endpoint
+  defaulting to LocalStack — a guard that fails closed is defense-in-depth.]
+- **Local-only chart validation**: helm lint + helm template render clean (gated); documented
+  `helm install --dry-run` steps in deploy/README that use ONLY rancher-desktop/docker-desktop and
+  explicitly warn off the real esh-*/AWS-EKS contexts. The autopilot runs NO cluster commands. [rejected:
+  running helm install against any cluster from the loop — the machine's kubeconfig has real EKS
+  contexts; hard guardrail.]
+### Pitfalls / risks
+- **The actual local `helm install --dry-run` is not autopilot-run** (T004) — it's a documented human
+  step (guardrail: never touch a cluster). So chart↔cluster compatibility beyond `helm template` is
+  human-validated. Mitigation: helm lint/template + kubectl --dry-run=client in the docs.
+- **Prod guard depends on endpoint pattern-matching** (`isLocalEndpoint`) — an exotic local endpoint not
+  matching the regex would be treated as prod (fails closed = safe default); a prod endpoint disguised as
+  localhost is the user's own misconfig. Acceptable (errs safe).
+### Shipped
+- 017: unit gate GREEN (remediation 14 incl. guard) + helm lint/template clean. 017 COMPLETE. Advancing
+  to 018 real-integrations (promote specs/018 BRIEF → full spec first).
 ## 016 local-egress-mocks — COMPLETE — 2026-07-23
 ### Decisions
 - **MockHttpCommsAdapter** (libs/comms): when `COMMS_WEBHOOK_URL` is set (dev/CI), approved comms
