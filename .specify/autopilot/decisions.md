@@ -32,6 +32,37 @@ Format per entry:
   inconsistently correlates the root-cause *change* (the deploy). Prod uses Claude/Bedrock. The eval's
   outcome assertions are the guard; the deterministic cassette-replay CI gate is still WIP.
 
+## 013 agnostic-signal-discovery — increment 2: drop the fixed catalog + raw-shape planner — 2026-07-23 (owner-supervised)
+### Decisions
+- **Dropped the global WASM resource catalog** (owner directive): the credential wall now resolves the
+  module descriptor indices against THIS module's SIGNED `manifest.scope` arrays (per-run), not a global
+  `RESOURCES`/`SOURCES`/`OPERATIONS` enum. A run can be scoped to ANY discovered resource; a module can
+  only name an index within its own signed scope, so a forged/out-of-range index fails closed. The
+  widget-request mapper no longer does a catalog `indexOf` — scope carries the arbitrary (source,
+  operation, resource) strings and the descriptor is all-zero (index 0 into the single-element per-run
+  scope). Security is equal/better; all 37 dashboard-engine tests (eval + adversarial + INV-2) still pass.
+  [rejected: keeping the compile-time enum — it made the agent non-agnostic, the exact thing the owner
+  rejected.]
+- **Raw-shape widget planner** (`libs/dashboard-engine/src/widget-plan`): a fixed POOL of widget types
+  (chart/stat/table/logView/timeline) but the widget is chosen + shaped from the ACTUAL raw payload —
+  `classifyRaw` (metric-series | scalar | log-events | trail-events | metric-list | unknown) →
+  `suggestWidgetType` → `extractForWidget` — with NO assumption of a numeric-series structure (logs keep
+  their messages, trail keeps its events, lists become rows of whatever fields exist). Pure + jest-tested
+  (7 cases across CloudWatch/Logs/CloudTrail/ListMetrics shapes; a log payload never becomes fake numbers).
+  [rejected: the old `shapeWidgetData(type, number[])` as the only path — it forced every shape through a
+  numeric series.]
+### Pitfalls / risks
+- **Planner not yet wired into the sandbox RENDER output**: `PanelHost.render` still returns the numeric
+  series from the WASM transform; `renderWidgetWith` still shapes via `shapeWidgetData(series)`. The
+  planner is exported + tested but the end-to-end "non-numeric raw → planner-shaped widget on the canvas"
+  needs the host to surface the raw shape to the shaping step (an additive `ExecutionResult` field). That
+  wiring is the remaining refinement (fold into 015 integration or a small follow-up). Until then, log/
+  event widgets render empty on the live path even though the planner handles them.
+- **`abi.ts` SOURCES/OPERATIONS/RESOURCES still exported** (now unused by the wall/mapper) — kept for
+  backward-compat/other imports; harmless. Can be pruned later.
+### Shipped
+- 013 inc-2: verify GREEN (typecheck + dashboard-engine 37 tests incl. the new 7 planner tests). 013
+  COMPLETE (catalog dropped + raw-shape planner delivered). Advancing to 014 diagnosis-agent-debt.
 ## 013 agnostic-signal-discovery — increment 1: discovery ops (raw) — 2026-07-23 (owner-supervised)
 ### Decisions
 - **Added discovery operations to the read proxy (RAW passthrough)**: CloudWatch `listMetrics`, CloudWatch
