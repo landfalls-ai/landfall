@@ -6,3 +6,4 @@
 export * from './types';
 export * from './events';
 export * from './correlate';
+export * from './media';

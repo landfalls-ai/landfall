@@ -31,6 +31,7 @@ const config: Config = {
     '^@landfall/signals$': '<rootDir>/../../libs/signals/src/index.ts',
     '^@landfall/simulation$': '<rootDir>/../../libs/simulation/src/index.ts',
     '^@landfall/testing$': '<rootDir>/../../libs/testing/src/index.ts',
+    '^@landfall/voice$': '<rootDir>/../../libs/voice/src/index.ts',
   },
   // Container startup + schema push dominate; keep the ceiling generous.
   testTimeout: 180_000,

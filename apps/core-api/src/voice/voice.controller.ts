@@ -1,0 +1,51 @@
+// voice.controller.ts — war-room voice REST surface (feature 020b). Same /o/:slug
+// member-gated pattern as the incidents/edge/comms controllers; identity/actor is
+// ALWAYS the verified session subject, never the body. Recording is consent-gated.
+import { Body, Controller, Get, HttpCode, Param, Post, Req, UseGuards } from '@nestjs/common';
+import { PoliciesGuard, RequirePermission } from '@landfall/auth';
+import { SessionAuthGuard, type SessionRequest } from '../onboarding/session-auth.guard';
+import { VoiceService } from './voice.service';
+
+interface RecordingBody { consent?: unknown }
+interface SegmentsBody { engine?: string; segments?: Array<{ speaker: string; startMs: number; endMs: number; text: string; lang: string; confidence?: number }> }
+
+@Controller('o/:slug/incidents/:incidentId/voice')
+@UseGuards(SessionAuthGuard, PoliciesGuard)
+@RequirePermission('member', { objectType: 'organization', param: 'slug' })
+export class VoiceController {
+  constructor(private readonly voice: VoiceService) {}
+
+  /** Join the incident's voice room — returns a (simulated) media token. */
+  @Post('token')
+  @HttpCode(201)
+  token(@Param('slug') slug: string, @Param('incidentId') incidentId: string, @Req() req: SessionRequest) {
+    return this.voice.issueToken(slug, incidentId, req.user!.sub);
+  }
+
+  /** Start recording — 400 without explicit consent. */
+  @Post('recording/start')
+  @HttpCode(201)
+  startRecording(@Param('slug') slug: string, @Param('incidentId') incidentId: string, @Body() body: RecordingBody, @Req() req: SessionRequest) {
+    return this.voice.startRecording(slug, incidentId, body.consent, req.user!.sub);
+  }
+
+  /** Stop recording. */
+  @Post('recording/stop')
+  @HttpCode(201)
+  stopRecording(@Param('slug') slug: string, @Param('incidentId') incidentId: string, @Req() req: SessionRequest) {
+    return this.voice.stopRecording(slug, incidentId, req.user!.sub);
+  }
+
+  /** Ingest transcript segments as voice.segment timeline events. */
+  @Post('segments')
+  @HttpCode(201)
+  segments(@Param('slug') slug: string, @Param('incidentId') incidentId: string, @Body() body: SegmentsBody, @Req() req: SessionRequest) {
+    return this.voice.ingestSegments(slug, incidentId, body.segments ?? [], body.engine ?? '', req.user!.sub);
+  }
+
+  /** Read-only voice summary projected from the incident's voice.segment events. */
+  @Get('summary')
+  summary(@Param('slug') slug: string, @Param('incidentId') incidentId: string) {
+    return this.voice.summary(slug, incidentId);
+  }
+}
