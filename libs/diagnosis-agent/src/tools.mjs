@@ -3,10 +3,45 @@
 import { tool } from '@strands-agents/sdk';
 import { z } from 'zod';
 import { buildWidgetSpec } from './codegen.mjs';
-import { inScope as inScopeGuard, isScopedResource } from './guards.mjs';
+import { inScope as inScopeGuard, isScopedResource, canDiscover } from './guards.mjs';
 
 export function buildTools(ctx, ports) {
   const inScope = (s, o, r) => inScopeGuard(ctx, s, o, r);
+
+  // feature 013 — discovery: map what telemetry exists, then query the one you
+  // want. Returns the provider's RAW response (never normalized). Uses ports.discover
+  // if wired, else falls back to the data port with the discovery operation.
+  const discover = async (source, operation, params) => {
+    if (!canDiscover(ctx, source, operation)) {
+      ports.narrate?.({ kind: 'denied', source, operation, resource: '(discovery)' });
+      return `DENIED: discovery ${source}/${operation} is outside this incident's scope.`;
+    }
+    const raw = ports.discover
+      ? await ports.discover(ctx, { source, operation, params })
+      : await ports.data.query(ctx, { source, operation, resource: '*', params });
+    ports.narrate?.({ kind: 'query', source, operation, resource: '(discovery)' });
+    return JSON.stringify(raw);
+  };
+
+  const discover_metrics = tool({
+    name: 'discover_metrics',
+    description: 'DISCOVER available metrics (raw ListMetrics). Map what exists before querying — do not assume metric names.',
+    inputSchema: z.object({
+      source: z.string().describe('e.g. cloudwatch'),
+      namespace: z.string().optional().describe('optional filter, e.g. AWS/CloudFront'),
+    }),
+    callback: (i) => discover(i.source, 'listMetrics', { Namespace: i.namespace }),
+  });
+
+  const discover_log_groups = tool({
+    name: 'discover_log_groups',
+    description: 'DISCOVER available log groups (raw DescribeLogGroups). Find the right group before reading it.',
+    inputSchema: z.object({
+      source: z.string().describe('e.g. cloudwatch'),
+      prefix: z.string().optional().describe('optional log-group-name prefix filter'),
+    }),
+    callback: (i) => discover(i.source, 'describeLogGroups', { logGroupNamePrefix: i.prefix }),
+  });
 
   const query_metric = tool({
     name: 'query_metric',
@@ -83,5 +118,5 @@ export function buildTools(ctx, ports) {
     },
   });
 
-  return [query_metric, post_finding, add_widget, raise_hypothesis, propose_remediation];
+  return [discover_metrics, discover_log_groups, query_metric, post_finding, add_widget, raise_hypothesis, propose_remediation];
 }

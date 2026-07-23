@@ -106,3 +106,13 @@ the vault path); (3) after configuring, a **health check against the REAL API** 
 by a USER in the wizard at runtime and the health check runs then — the autopilot NEVER enters real
 credentials, performs OAuth, or calls real external APIs itself; its gate uses provider contract tests +
 fixtures. Large → decompose (framework+UI+health-check, then provider adapters in waves).
+
+## 019 org-dashboard-ux (owner-added, mid-turn) — the one-stop-shop org dashboard + onboarding
+Full brief: `specs/019-org-dashboard-ux/BRIEF.md`. A fully-functional **organization dashboard** +
+reorganized **onboarding**, built to the design ALREADY in the project (`DESIGN_PROMPT.md` +
+`Landfall demo build and fixes/` mockups). On login a user lands on an org dashboard that lets them
+**explore seeded test incidents + test war rooms**, shows **MTTR / MTTA + war-room metrics** (from the
+event-sourced timeline), then an **Integrations tab** (feature 018) and other tabs. Reorganize the whole
+UI for best UX as the one-stop-shop war-room platform, and add **light + dark theme defaulting from the
+OS** (`prefers-color-scheme`) + a toggle. Frontend-heavy (`apps/web`) reading existing endpoints + pure
+MTTR/MTTA projection calculators (jest-gated); follow the in-project design, do not invent a new look.
