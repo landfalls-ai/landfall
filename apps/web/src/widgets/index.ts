@@ -3,6 +3,7 @@ import './widgets.css';
 export * from './types';
 export { projectWidgets, fromProjected, type ProjWidget, type WidgetEvent } from './projectWidgets';
 export { projectEdgeWidgets } from './projectEdgeWidgets';
+export { projectArtifacts, humanArtifactSize, type ArtifactVM } from './projectArtifacts';
 export { WidgetCard } from './WidgetCard';
 export { Sparkline, type SparkSeries } from './Sparkline';
 export { StatBody, ChartBody, TableBody, LogViewBody, TimelineBody, chartSeries } from './bodies';

@@ -4,7 +4,7 @@
 import React from 'react';
 import { useMutation } from '@tanstack/react-query';
 import { startDiagnosis } from '../api';
-import { projectEdgeWidgets, projectWidgets } from '../widgets';
+import { projectArtifacts, projectEdgeWidgets, projectWidgets } from '../widgets';
 import { WarRoomHeader } from '../features/warroom/WarRoomHeader';
 import { RoomPanel } from '../features/warroom/RoomPanel';
 import { CanvasPanel, type SubInvestigation } from '../features/warroom/CanvasPanel';
@@ -50,6 +50,9 @@ export function WarRoomPage({
     (w) => w.status === 'rendered' || w.status === 'pending',
   );
 
+  // Shared artifacts (feature 025): folded live from `artifact.shared` events.
+  const artifacts = projectArtifacts(events, slug, incident);
+
   // Sub-investigation (022): clicking a participant shows THEIR dashboard + trail.
   const SUB_TRAIL = ['edge.finding', 'edge.hypothesis', 'edge.query', 'edge.action.proposed', 'edge.widget'];
   const subPresence = presence.find((p) => p.humanActorId === subTab);
@@ -66,6 +69,7 @@ export function WarRoomPage({
               SUB_TRAIL.includes(e.type) &&
               String((e.payload as { humanActorId?: string }).humanActorId ?? '') === subTab,
           ),
+          artifacts: projectArtifacts(events, slug, incident, subTab),
         }
       : null;
 
@@ -102,7 +106,7 @@ export function WarRoomPage({
           sending={composer.sending}
           onVoice={() => setVoiceOpen(true)}
         />
-        <CanvasPanel widgets={widgets} events={events} sub={sub} onExitSub={() => setSubTab('all')} />
+        <CanvasPanel widgets={widgets} events={events} artifacts={artifacts} sub={sub} onExitSub={() => setSubTab('all')} />
       </div>
       {voiceOpen && <VoicePanel slug={slug} incident={incident} onClose={() => setVoiceOpen(false)} />}
       {shareOpen && (
