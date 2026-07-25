@@ -47,10 +47,32 @@ export class DiagnosisService {
       queue = queue.then(() => fn().catch((e) => this.logger.warn(`widget task: ${(e as Error).message}`)));
     };
 
+    // feature 024 (req 3): a single always-latest "Investigation status" widget,
+    // re-emitted as the agent learns more so the canvas reflects the current state.
+    // widgetId is fixed ('w-status') so each executed event UPSERTS the same card;
+    // no moduleId ⇒ it's a static summary (not polled by the live-data hook).
+    const status = { phase: 'investigating', findings: 0, hypothesis: '', proposal: '' };
+    let statusRequested = false;
+    const emitStatus = () => {
+      if (!statusRequested) {
+        statusRequested = true;
+        enqueue('agent.widget.requested', { widgetId: 'w-status', widgetType: 'logView', title: 'Investigation status' });
+      }
+      const lines = [
+        { message: `Phase: ${status.phase}` },
+        { message: `Findings so far: ${status.findings}` },
+        ...(status.hypothesis ? [{ message: `Current hypothesis: ${status.hypothesis}` }] : []),
+        ...(status.proposal ? [{ message: `Proposed fix (needs approval): ${status.proposal}` }] : []),
+        { message: `Updated ${new Date().toISOString().slice(11, 19)}Z` },
+      ];
+      enqueue('agent.widget.executed', { widgetId: 'w-status', type: 'logView', status: 'rendered', data: { lines } });
+    };
+
     // Emit `agent.run.started` BEFORE loading the (ESM) engine, so the run is
     // observable on the timeline even if the engine/model can't load in this
     // environment (it then falls through to `agent.run.gaveup`).
     enqueue('agent.run.started', { model: 'qwen (ollama)' });
+    emitStatus();
 
     void (async () => {
       try {
@@ -95,18 +117,30 @@ export class DiagnosisService {
             if (e.kind === 'query') enqueue('agent.query', { source: e.source, operation: e.operation, resource: e.resource });
             if (e.kind === 'denied') enqueue('agent.query', { denied: true, resource: e.resource });
           },
-          finding: (f: Record<string, unknown>) => enqueue('agent.finding', f),
+          finding: (f: Record<string, unknown>) => { status.findings += 1; enqueue('agent.finding', f); emitStatus(); },
           // feature 005: realize the widget through the engine (codegen → validate →
           // sign → sandbox-execute against the credential-proxied data), event-sourced.
           widget: (w: AgentWidgetSpec) => enqueueTask(() => this.buildAndRenderWidget(slug, incidentId, tenantId, ctx.scope, w)),
-          hypothesis: (h: Record<string, unknown>) => enqueue('agent.hypothesis.raised', h),
-          proposal: (p: Record<string, unknown>) => enqueue('agent.remediation.proposed', p),
+          hypothesis: (h: Record<string, unknown>) => {
+            status.hypothesis = String(h.statement ?? h.text ?? '');
+            enqueue('agent.hypothesis.raised', h);
+            emitStatus();
+          },
+          proposal: (p: Record<string, unknown>) => {
+            status.proposal = String(p.description ?? '');
+            enqueue('agent.remediation.proposed', p);
+            emitStatus();
+          },
         };
         await runInvestigation(ctx, ports, { model: buildModel() });
+        status.phase = 'concluded';
         enqueue('agent.run.concluded', { ok: true });
+        emitStatus();
       } catch (e) {
         this.logger.error(`diagnosis run failed: ${(e as Error).message}`);
+        status.phase = 'gave up';
         enqueue('agent.run.gaveup', { error: (e as Error).message });
+        emitStatus();
       }
       await queue;
     })();
