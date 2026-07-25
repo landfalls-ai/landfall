@@ -51,7 +51,9 @@ fly deploy --config deploy/fly/core-api.toml \
 ```
 Repeat for `gateway` (3000), `billing` (3002), `sandbox-worker` (3005).
 
-Set secrets per app (NOT in the toml) — e.g. core-api:
+**Shortcut:** `bash deploy/fly-apps-create.sh` creates all four apps (idempotent) and imports secrets from `deploy/.env.deploy` (copy `deploy/env.deploy.example`, fill in real values — it's gitignored). Then just `fly deploy` each, or let GitHub Actions do it.
+
+Or do it by hand — set secrets per app (NOT in the toml), e.g. core-api:
 ```bash
 fly secrets set --app landfall-core-api \
   DATABASE_URL=... REDIS_URL=... NATS_URL=... AUTH_SESSION_SECRET=... \
