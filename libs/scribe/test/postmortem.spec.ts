@@ -53,6 +53,23 @@ describe('scribe postmortem draft (feature 008)', () => {
     expect(a?.contributions).toBe(1);
   });
 
+  it('022: an edge agent hypothesis can win the headline root cause over the central agent', () => {
+    const events: ScribeEvent[] = [
+      ev('agent.hypothesis.raised', { statement: 'transient origin issue', confidence: 0.85 }, 1),
+      ev('edge.hypothesis', { humanActorId: 'user-a', agentInstanceId: 'a1', edgeAgentLabel: 'Claude Code (Alice)', statement: 'DB_POOL_MAX=0 shipped in v2.3.1 exhausted the checkout pool', confidence: 0.9 }, 2),
+      ev('edge.hypothesis', { humanActorId: 'user-b', agentInstanceId: 'b1', edgeAgentLabel: 'Claude Code (Bob)', statement: 'the v2.3.1 deploy crash-looped checkout', confidence: 0.8 }, 3),
+    ];
+    const d = buildPostmortem(INC, events);
+    // highest confidence (0.9, an EDGE hypothesis) becomes the root cause headline
+    expect(d.rootCause?.statement).toBe('DB_POOL_MAX=0 shipped in v2.3.1 exhausted the checkout pool');
+    expect(d.rootCause?.confidence).toBe(0.9);
+    // the other two are considered, not dropped
+    expect(d.consideredHypotheses.map((h) => h.statement)).toEqual(
+      expect.arrayContaining(['transient origin issue', 'the v2.3.1 deploy crash-looped checkout']),
+    );
+    expect(d.summary).toContain('DB_POOL_MAX=0');
+  });
+
   it('022: the central diagnosis agent is a participant section like everyone else', () => {
     const d = buildPostmortem(INC, populated());
     const agent = d.participants.find((p) => p.humanActorId === 'diagnosis-agent');

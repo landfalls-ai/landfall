@@ -1,7 +1,7 @@
 // edge-live-investigation.integration-spec.ts — feature 021 GATE. The killer-
 // feature loop, end to end, with the REAL bridge binary:
 //
-//   Two `warroom serve` processes (the actual stdio MCP server Claude Code/Codex
+//   Two `landfall serve` processes (the actual stdio MCP server Claude Code/Codex
 //   would talk to) join ONE war room via two magic links — one process per app
 //   REPLICA (A and B, sharing Postgres + Redis). Each posts a finding through its
 //   MCP tools; each pulls the other's via get_updates (durable cursor); and a
@@ -22,9 +22,9 @@ import { startRealtimeStack, type RealtimeStack } from './bootstrap';
 import { onboardUser } from './flows';
 
 const REPO_ROOT = resolve(__dirname, '..', '..', '..', '..');
-const WARROOM_BIN = resolve(REPO_ROOT, 'libs', 'edge-bridge', 'bin', 'warroom.mjs');
+const LANDFALL_BIN = resolve(REPO_ROOT, 'libs', 'edge-bridge', 'bin', 'landfall.mjs');
 
-/** Drive a spawned `warroom serve` over newline-delimited JSON-RPC (stdio MCP). */
+/** Drive a spawned `landfall serve` over newline-delimited JSON-RPC (stdio MCP). */
 class McpProcess {
   private nextId = 1;
   private buffer = '';
@@ -57,7 +57,7 @@ class McpProcess {
   }
 
   static async start(env: Record<string, string>): Promise<McpProcess> {
-    const child = spawn(process.execPath, [WARROOM_BIN, 'serve'], {
+    const child = spawn(process.execPath, [LANDFALL_BIN, 'serve'], {
       cwd: REPO_ROOT,
       env: { ...process.env, ...env },
       stdio: ['pipe', 'pipe', 'pipe'],
@@ -66,7 +66,7 @@ class McpProcess {
     // `serve` redeems the magic link + joins BEFORE answering MCP requests, so a
     // successful initialize implies the bridge is a joined room participant.
     const init = await proc.request('initialize', {}, 60_000);
-    expect((init['result'] as { serverInfo?: { name?: string } }).serverInfo?.name).toBe('landfall-warroom');
+    expect((init['result'] as { serverInfo?: { name?: string } }).serverInfo?.name).toBe('landfall');
     return proc;
   }
 
@@ -200,14 +200,14 @@ describe('edge live investigation (feature 021) — two live warroom MCP instanc
 
     [bridgeA, bridgeB] = await Promise.all([
       McpProcess.start({
-        WARROOM_LINK: linkA.shareUrl,
-        WARROOM_BASE_URL: urlA,
-        WARROOM_AGENT_LABEL: 'Claude Code',
+        LANDFALL_LINK: linkA.shareUrl,
+        LANDFALL_BASE_URL: urlA,
+        LANDFALL_AGENT_LABEL: 'Claude Code',
       }),
       McpProcess.start({
-        WARROOM_LINK: linkB.shareUrl,
-        WARROOM_BASE_URL: urlB,
-        WARROOM_AGENT_LABEL: 'Codex',
+        LANDFALL_LINK: linkB.shareUrl,
+        LANDFALL_BASE_URL: urlB,
+        LANDFALL_AGENT_LABEL: 'Codex',
       }),
     ]);
 

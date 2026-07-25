@@ -32,6 +32,19 @@ test('T019 codegen-adapter: buildWidgetSpec produces a valid engine-shaped widge
   assert.equal(spec.request.query.operation, 'getMetricData');
 });
 
+test('022: a chart never uses last-value (which would collapse the trend to one point)', () => {
+  const ctx = { scope: { sources: ['cloudwatch'], operations: ['getMetricData'], resources: ['cloudfront/5xxErrorRate'] } };
+  // the model asking for last-value on a chart is coerced to passthrough (keep the series)
+  const chart = buildWidgetSpec(ctx, { widgetType: 'chart', title: '5xx', resource: 'cloudfront/5xxErrorRate', transform: 'last-value' });
+  assert.equal(chart.request.transform, 'passthrough');
+  // rate is a legitimate trend view — preserved
+  const rate = buildWidgetSpec(ctx, { widgetType: 'chart', title: '5xx', resource: 'cloudfront/5xxErrorRate', transform: 'rate' });
+  assert.equal(rate.request.transform, 'rate');
+  // last-value is still allowed for a single-number stat
+  const stat = buildWidgetSpec(ctx, { widgetType: 'stat', title: '5xx now', resource: 'cloudfront/5xxErrorRate', transform: 'last-value' });
+  assert.equal(stat.request.transform, 'last-value');
+});
+
 test('T019: log/timeline widgets map to filterLogEvents; transform defaults to passthrough', () => {
   const ctx = { scope: { sources: ['cloudwatch'], operations: ['filterLogEvents'], resources: ['eu-west-1/logs'] } };
   const spec = buildWidgetSpec(ctx, { widgetType: 'logView', title: 'logs', resource: 'eu-west-1/logs', rationale: 'errors' });

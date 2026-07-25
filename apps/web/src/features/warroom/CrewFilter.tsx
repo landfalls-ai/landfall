@@ -3,6 +3,7 @@ import React from 'react';
 import { StatusDot, type Tone } from '../../ds';
 import type { Activity, Presence } from '../../api';
 import { useWarroomStore } from './state/warroomStore';
+import { agentColor } from './agentColor';
 
 function presenceTone(status: Presence['status']): Tone {
   if (status === 'present') return 'success';
@@ -35,16 +36,23 @@ export function CrewFilter({ presence, summary }: CrewFilterProps): React.ReactE
     <div className="wr-crew">
       <div className="wr-crew-chips">
         {chip('all', 'All')}
-        {presence.map((p) =>
-          chip(
-            p.humanActorId,
-            <>
+        {presence.map((p) => {
+          const color = agentColor(p.humanActorId);
+          const active = subTab === p.humanActorId;
+          return (
+            <button
+              key={p.humanActorId}
+              type="button"
+              className={`wr-crew-chip${active ? ' wr-crew-chip--active' : ''}`}
+              style={{ borderColor: color, color: active ? '#fff' : color, background: active ? color : `${color}18` }}
+              onClick={() => setSubTab(p.humanActorId)}
+            >
               <StatusDot tone={presenceTone(p.status)} />
               {p.humanActorId}
               {p.edgeAgentLabel ? ` · ${p.edgeAgentLabel}` : ''}
-            </>,
-          ),
-        )}
+            </button>
+          );
+        })}
       </div>
       {summary.length > 0 && (
         <div className="wr-activity">

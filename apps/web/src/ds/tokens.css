@@ -1,52 +1,59 @@
 /*
  * Landfall design tokens — the single source of truth for color, type, and
  * shape across every surface. Values mirror the design mockups' runtime
- * palette (War Room.dc.html applyTheme maps) exactly.
+ * palette (Landfall-design-v2 — War Room.dc.html / Demo.dc.html root maps).
+ *
+ * v2 is a monochrome editorial system: near-black accent on pure white,
+ * a brick-red for danger, a forest-green for good, and a neutral gray in
+ * the "amber"/warning slot (the design uses gray, not amber, for caution).
  *
  * Dark mode follows the same pattern theme.ts expects: OS preference by
- * default, overridable via data-theme="light" | "dark" on <html>.
+ * default, overridable via data-theme="light" | "dark" on <html>. The dark
+ * palette inverts to a near-white accent on near-black — so text drawn on an
+ * accent fill must use --on-ac (NOT a hardcoded #fff, which vanishes in dark).
  */
 
 :root {
   /* Surfaces */
-  --bg: #f5f6fa; /* app background */
+  --bg: #ffffff; /* app background */
   --sf: #ffffff; /* card / surface */
-  --sf2: #f9fafa; /* secondary surface */
-  --wl: #f9fafa; /* "well": inset fields, code blocks, inbound bubbles */
+  --sf2: #fafafa; /* secondary surface */
+  --wl: #fafafa; /* "well": inset fields, code blocks, inbound bubbles */
 
   /* Lines */
   --hair: rgba(0, 0, 0, 0.08); /* hairline border */
-  --bd: #d5d6dd; /* solid border (buttons/inputs) */
+  --bd: #e4e4e4; /* solid border (buttons/inputs) */
 
   /* Text */
-  --t1: #22232a; /* primary */
-  --t2: #505362; /* secondary */
-  --t3: #6a6d82; /* tertiary / muted */
+  --t1: #141414; /* primary */
+  --t2: #5a5a5a; /* secondary */
+  --t3: #9a9a9a; /* tertiary / muted */
 
-  /* Accent (brand) */
-  --ac: #2d40ca; /* accent foreground */
-  --ac2: #2d40ca; /* accent fill (buttons) */
-  --ac2-hover: #6472e0;
-  --acdim: rgba(45, 64, 202, 0.07); /* accent tint bg */
-  --acbd: rgba(45, 64, 202, 0.28); /* accent border */
+  /* Accent (brand) — monochrome near-black */
+  --ac: #141414; /* accent foreground */
+  --ac2: #141414; /* accent fill (buttons) */
+  --ac2-hover: #333333;
+  --on-ac: #ffffff; /* text/icons drawn on an --ac2 fill */
+  --acdim: rgba(0, 0, 0, 0.05); /* accent tint bg */
+  --acbd: rgba(0, 0, 0, 0.16); /* accent border */
 
   /* Semantic */
-  --rd: #dd0c00; /* danger */
-  --rddim: rgba(221, 12, 0, 0.08);
-  --rdbd: rgba(221, 12, 0, 0.28);
-  --am: #b45309; /* warning / amber */
-  --amdim: rgba(245, 158, 11, 0.14);
-  --ambd: rgba(245, 158, 11, 0.3);
-  --gn: #15803d; /* success / green */
-  --gndim: rgba(22, 163, 74, 0.1);
-  --gnbd: rgba(22, 163, 74, 0.32);
-  --vi: #8f39ea; /* violet accent */
+  --rd: #c0271e; /* danger — brick red */
+  --rddim: rgba(192, 39, 30, 0.07);
+  --rdbd: rgba(192, 39, 30, 0.26);
+  --am: #6e6e6e; /* warning / caution — neutral gray in v2 */
+  --amdim: rgba(0, 0, 0, 0.05);
+  --ambd: rgba(0, 0, 0, 0.16);
+  --gn: #2e7d46; /* success — forest green */
+  --gndim: rgba(46, 125, 70, 0.09);
+  --gnbd: rgba(46, 125, 70, 0.28);
+  --vi: #141414; /* violet slot collapses to accent in the monochrome system */
 
   /* Neutral chip/badge tint */
-  --nudim: rgba(140, 150, 190, 0.12);
+  --nudim: rgba(0, 0, 0, 0.05);
 
   /* Overlay scrim */
-  --overlay: rgba(20, 27, 52, 0.48);
+  --overlay: rgba(20, 20, 20, 0.45);
 
   /* Type */
   --font-display: 'Ploni Esh', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
@@ -54,73 +61,77 @@
   --mono: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, monospace;
 
   /* Scrollbar */
-  --scrollbar-thumb: rgba(140, 150, 190, 0.22);
+  --scrollbar-thumb: rgba(0, 0, 0, 0.18);
 
   color-scheme: light;
 }
 
 /* Dark palette, applied twice so an explicit data-theme wins in both
- * directions over the OS preference (same pattern the app already uses). */
+ * directions over the OS preference (same pattern the app already uses).
+ * v2 dark: near-black surfaces, near-white accent, brighter red/green so
+ * the semantic hues stay legible on dark. */
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme='light']) {
-    --bg: #0c111f;
-    --sf: #131a2c;
-    --sf2: #0f1526;
-    --wl: #0f1526;
-    --hair: rgba(255, 255, 255, 0.07);
-    --bd: rgba(255, 255, 255, 0.14);
-    --t1: #edeff7;
-    --t2: #a6acc4;
-    --t3: #767c96;
-    --ac: #8b97f5;
-    --ac2: #5060d8;
-    --ac2-hover: #6472e0;
-    --acdim: rgba(139, 151, 245, 0.12);
-    --acbd: rgba(139, 151, 245, 0.32);
+    --bg: #0d0d0d;
+    --sf: #161616;
+    --sf2: #111111;
+    --wl: #111111;
+    --hair: rgba(255, 255, 255, 0.09);
+    --bd: rgba(255, 255, 255, 0.16);
+    --t1: #f2f2f2;
+    --t2: #a8a8a8;
+    --t3: #6e6e6e;
+    --ac: #fafafa;
+    --ac2: #fafafa;
+    --ac2-hover: #e0e0e0;
+    --on-ac: #0d0d0d;
+    --acdim: rgba(255, 255, 255, 0.08);
+    --acbd: rgba(255, 255, 255, 0.22);
     --rd: #ff6157;
     --rddim: rgba(255, 97, 87, 0.12);
-    --rdbd: rgba(255, 97, 87, 0.32);
-    --am: #f5b14c;
-    --amdim: rgba(245, 177, 76, 0.12);
-    --ambd: rgba(245, 177, 76, 0.32);
-    --gn: #3dcb82;
-    --gndim: rgba(61, 203, 130, 0.12);
-    --gnbd: rgba(61, 203, 130, 0.34);
-    --vi: #b98aec;
-    --nudim: rgba(140, 150, 190, 0.16);
-    --overlay: rgba(4, 7, 18, 0.6);
-    --scrollbar-thumb: rgba(140, 150, 190, 0.3);
+    --rdbd: rgba(255, 97, 87, 0.3);
+    --am: #a8a8a8;
+    --amdim: rgba(255, 255, 255, 0.07);
+    --ambd: rgba(255, 255, 255, 0.18);
+    --gn: #5bb97e;
+    --gndim: rgba(91, 185, 126, 0.12);
+    --gnbd: rgba(91, 185, 126, 0.3);
+    --vi: #fafafa;
+    --nudim: rgba(255, 255, 255, 0.08);
+    --overlay: rgba(0, 0, 0, 0.6);
+    --scrollbar-thumb: rgba(255, 255, 255, 0.2);
     color-scheme: dark;
   }
 }
 
 :root[data-theme='dark'] {
-  --bg: #0c111f;
-  --sf: #131a2c;
-  --sf2: #0f1526;
-  --wl: #0f1526;
-  --hair: rgba(255, 255, 255, 0.07);
-  --bd: rgba(255, 255, 255, 0.14);
-  --t1: #edeff7;
-  --t2: #a6acc4;
-  --t3: #767c96;
-  --ac: #8b97f5;
-  --ac2: #5060d8;
-  --ac2-hover: #6472e0;
-  --acdim: rgba(139, 151, 245, 0.12);
-  --acbd: rgba(139, 151, 245, 0.32);
+  --bg: #0d0d0d;
+  --sf: #161616;
+  --sf2: #111111;
+  --wl: #111111;
+  --hair: rgba(255, 255, 255, 0.09);
+  --bd: rgba(255, 255, 255, 0.16);
+  --t1: #f2f2f2;
+  --t2: #a8a8a8;
+  --t3: #6e6e6e;
+  --ac: #fafafa;
+  --ac2: #fafafa;
+  --ac2-hover: #e0e0e0;
+  --on-ac: #0d0d0d;
+  --acdim: rgba(255, 255, 255, 0.08);
+  --acbd: rgba(255, 255, 255, 0.22);
   --rd: #ff6157;
   --rddim: rgba(255, 97, 87, 0.12);
-  --rdbd: rgba(255, 97, 87, 0.32);
-  --am: #f5b14c;
-  --amdim: rgba(245, 177, 76, 0.12);
-  --ambd: rgba(245, 177, 76, 0.32);
-  --gn: #3dcb82;
-  --gndim: rgba(61, 203, 130, 0.12);
-  --gnbd: rgba(61, 203, 130, 0.34);
-  --vi: #b98aec;
-  --nudim: rgba(140, 150, 190, 0.16);
-  --overlay: rgba(4, 7, 18, 0.6);
-  --scrollbar-thumb: rgba(140, 150, 190, 0.3);
+  --rdbd: rgba(255, 97, 87, 0.3);
+  --am: #a8a8a8;
+  --amdim: rgba(255, 255, 255, 0.07);
+  --ambd: rgba(255, 255, 255, 0.18);
+  --gn: #5bb97e;
+  --gndim: rgba(91, 185, 126, 0.12);
+  --gnbd: rgba(91, 185, 126, 0.3);
+  --vi: #fafafa;
+  --nudim: rgba(255, 255, 255, 0.08);
+  --overlay: rgba(0, 0, 0, 0.6);
+  --scrollbar-thumb: rgba(255, 255, 255, 0.2);
   color-scheme: dark;
 }

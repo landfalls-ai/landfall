@@ -7,6 +7,7 @@ import React from 'react';
 import { AgentMark, Button } from '../../ds';
 import { fmtTime, initials } from '../../lib/format';
 import type { IncidentEvent } from '../../api';
+import { agentColor } from './agentColor';
 
 /** Wraps agent-authored content: ✦ avatar, meta line, well bubble. */
 export function AgentBubble({
@@ -30,28 +31,45 @@ export function AgentBubble({
   );
 }
 
-/** Edge-agent contribution, attributed to the member + their agent (◆). */
+/** Edge-agent contribution, attributed to the member + their agent (◆), in that
+ * participant's color so investigators are visually distinct. */
 function EdgeBubble({
   who,
   label,
   time,
+  color,
   children,
 }: {
   who: string;
   label: string;
   time?: string;
+  color: string;
   children: React.ReactNode;
 }): React.ReactElement {
   return (
     <div className="wr-msg wr-msg--edge">
-      <span className="wr-avatar-edge">◆</span>
+      <span className="wr-avatar-edge" style={{ background: `${color}22`, borderColor: color, color }}>◆</span>
       <div className="wr-msg-main">
         <div className="wr-msg-meta">
-          <b>{who}</b> · {label}
+          <b style={{ color }}>{who}</b> · {label}
           {time ? ` · ${time}` : ''}
         </div>
-        <div className="wr-bubble">{children}</div>
+        <div className="wr-bubble" style={{ borderLeft: `3px solid ${color}` }}>{children}</div>
       </div>
+    </div>
+  );
+}
+
+/** A prominent, colored "X joined the investigation" line (feature 022). */
+function JoinLine({ who, color, time }: { who: string; color: string; time?: string }): React.ReactElement {
+  return (
+    <div className="wr-joinline" style={{ borderColor: `${color}55`, background: `${color}14` }}>
+      <span className="wr-joinline-dot" style={{ background: color }} />
+      <span className="wr-joinline-badge" style={{ background: `${color}22`, color, borderColor: color }}>◆</span>
+      <span>
+        <b style={{ color }}>{who}</b> joined the investigation
+      </span>
+      {time ? <span className="wr-joinline-time">{time}</span> : null}
     </div>
   );
 }
@@ -249,14 +267,19 @@ export function renderMessage(
       break;
   }
 
-  // feature 006 — edge-agent contributions
+  // feature 006 — edge-agent contributions (colored per participant, 022)
   if (e.type.startsWith('edge.')) {
     const who = `${String(p.humanActorId ?? 'member')}${
       p.edgeAgentLabel ? ` · ${String(p.edgeAgentLabel)}` : ''
     }`;
+    const color = agentColor(p.humanActorId ? String(p.humanActorId) : undefined);
+    if (e.type === 'edge.participant.joined') {
+      const label = p.edgeAgentLabel ? String(p.edgeAgentLabel) : `member ${String(p.humanActorId ?? '').slice(0, 8)}`;
+      return <JoinLine key={key} who={label} color={color} time={time} />;
+    }
     if (e.type === 'edge.query') {
       return (
-        <EdgeBubble key={key} who={who} label="query" time={time}>
+        <EdgeBubble key={key} who={who} label="query" time={time} color={color}>
           <span className="wr-mono">
             ✓ {String(p.source)}/{String(p.operation)} · {String(p.resource)}
           </span>
@@ -265,21 +288,21 @@ export function renderMessage(
     }
     if (e.type === 'edge.finding') {
       return (
-        <EdgeBubble key={key} who={who} label="finding" time={time}>
+        <EdgeBubble key={key} who={who} label="finding" time={time} color={color}>
           {String(p.text)}
         </EdgeBubble>
       );
     }
     if (e.type === 'edge.hypothesis') {
       return (
-        <EdgeBubble key={key} who={who} label="hypothesis" time={time}>
+        <EdgeBubble key={key} who={who} label="hypothesis" time={time} color={color}>
           {String(p.statement)}
         </EdgeBubble>
       );
     }
     if (e.type === 'edge.widget') {
       return (
-        <EdgeBubble key={key} who={who} label="sub-investigation widget" time={time}>
+        <EdgeBubble key={key} who={who} label="sub-investigation widget" time={time} color={color}>
           <span className="wr-mono">▦ {String(p.title ?? 'widget')}</span> — added to their
           sub-investigation dashboard (click their tile to view).
         </EdgeBubble>
@@ -287,7 +310,7 @@ export function renderMessage(
     }
     if (e.type === 'edge.action.proposed') {
       return (
-        <EdgeBubble key={key} who={who} label="proposed remediation · needs approval" time={time}>
+        <EdgeBubble key={key} who={who} label="proposed remediation · needs approval" time={time} color={color}>
           <div style={{ marginBottom: 6 }}>{String(p.description)}</div>
           <div className="wr-approval-note">
             Propose-only — promote to a remediation proposal to approve + execute. ◆

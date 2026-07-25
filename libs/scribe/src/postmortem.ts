@@ -106,6 +106,12 @@ export function buildPostmortem(incidentId: string, events: ScribeEvent[]): Post
         sec.items.push(label);
         participants.set(key, sec);
         timeline.push({ seq: e.seq, at, kind: e.type.replace('edge.', 'edge-'), text: label, actor: human });
+        // An edge agent's hypothesis competes for the headline root cause too —
+        // not just the central Diagnosis Agent's — so the executive summary can
+        // promote the best-supported explanation regardless of who found it.
+        if (e.type === 'edge.hypothesis') {
+          hypotheses.push({ statement: s(p.statement), confidence: typeof p.confidence === 'number' ? p.confidence : undefined });
+        }
         break;
       }
       case 'remediation.proposed': {

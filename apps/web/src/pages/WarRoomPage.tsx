@@ -41,7 +41,14 @@ export function WarRoomPage({
 
   const agentEvents = events.filter((e) => e.type.startsWith('agent.'));
   const projected = projectWidgets(agentEvents);
-  const widgets = useLiveWidgets(slug, incident, projected);
+  // The canvas shows ONLY widgets the investigator agent builds on the fly
+  // (feature 005): empty at incident open, populated live as the agent
+  // understands the problem and calls add_widget. Feature-005 live re-resolve
+  // keeps each agent widget's data fresh per viewer. Stale `failed`/`no-data`
+  // widgets are hidden so the canvas stays clean — only building + rendered show.
+  const widgets = useLiveWidgets(slug, incident, projected).filter(
+    (w) => w.status === 'rendered' || w.status === 'pending',
+  );
 
   // Sub-investigation (022): clicking a participant shows THEIR dashboard + trail.
   const SUB_TRAIL = ['edge.finding', 'edge.hypothesis', 'edge.query', 'edge.action.proposed', 'edge.widget'];
@@ -50,7 +57,7 @@ export function WarRoomPage({
       ? {
           humanActorId: subTab,
           edgeAgentLabel: presence.find((p) => p.humanActorId === subTab)?.edgeAgentLabel,
-          widgets: projectEdgeWidgets(events, subTab),
+          widgets: projectEdgeWidgets(events, subTab).filter((w) => w.status === 'rendered'),
           trail: events.filter(
             (e) =>
               SUB_TRAIL.includes(e.type) &&

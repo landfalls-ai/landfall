@@ -84,7 +84,7 @@ The repository already provides most of the server-side foundation:
 
 The following pieces do not yet exist:
 
-- The `warroom` CLI and Landfall Edge Bridge.
+- The `landfall` CLI and Landfall Edge Bridge.
 - Incident-scoped edge-agent credentials.
 - The MCP tools and resources described here.
 - Participant presence and local investigation lifecycle records.
@@ -155,7 +155,7 @@ Build dedicated Claude Code, Codex, Cursor, or IDE integrations that observe too
 
 ### 5.4 CLI-only explicit publication
 
-Users manually run commands such as `warroom finding` or pipe selected output into the CLI.
+Users manually run commands such as `landfall finding` or pipe selected output into the CLI.
 
 **Advantages**
 
@@ -242,7 +242,7 @@ Project durable room events and artifacts into full-text and semantic indexes.
 ```mermaid
 flowchart LR
     Agent[Claude Code / Codex / Other Agent]
-    CLI[warroom CLI]
+    CLI[landfall CLI]
     Bridge[Landfall Edge Bridge]
     API[Landfall Edge API]
     Realtime[Incident Realtime Gateway]
@@ -264,19 +264,19 @@ flowchart LR
 
 ### 6.1 Local components
 
-The `warroom` executable should provide both user-facing commands and a long-running bridge:
+The `landfall` executable should provide both user-facing commands and a long-running bridge:
 
 ```text
-warroom join <incident-link-or-ticket>
-warroom status
-warroom watch
-warroom say "message"
-warroom finding [--file path | --stdin]
-warroom serve
-warroom leave
+landfall join <incident-link-or-ticket>
+landfall status
+landfall watch
+landfall say "message"
+landfall finding [--file path | --stdin]
+landfall serve
+landfall leave
 ```
 
-`warroom serve` should:
+`landfall serve` should:
 
 - Start a local MCP server over stdio for the configured agent.
 - Open an outbound realtime connection to the incident.
@@ -311,7 +311,7 @@ must call the incident append path rather than creating a parallel event store.
 
 ### 7.1 Join flow
 
-1. A user runs `warroom join <link-or-ticket>`.
+1. A user runs `landfall join <link-or-ticket>`.
 2. The CLI opens browser-based PKCE authentication or starts device authorization.
 3. Landfall verifies the human identity and tenant membership.
 4. A one-time ticket is exchanged for a short-lived incident-scoped edge session.
@@ -938,7 +938,7 @@ stale until it calls `get_updates` or acknowledges the new sequence.
 
 ### Phase 1: Portable MVP
 
-- `warroom join`, `status`, `watch`, `finding`, `serve`, and `leave`.
+- `landfall join`, `status`, `watch`, `finding`, `serve`, and `leave`.
 - Per-room agent share URL, **Copy agent instructions**, and **Open in local agent**.
 - MCP `join_war_room` with resumable post-install and post-authentication handoff.
 - Idempotent helper/agent detection, MCP handshake verification, configuration backup, and repair.

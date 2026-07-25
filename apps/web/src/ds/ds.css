@@ -46,7 +46,7 @@
 }
 .ds-btn--primary {
   background: var(--ac2);
-  color: #fff;
+  color: var(--on-ac);
 }
 .ds-btn--primary:not(:disabled):hover {
   background: var(--ac2-hover);
@@ -237,7 +237,7 @@ button.ds-chip:hover {
 .ds-card {
   background: var(--sf);
   border: 1px solid var(--hair);
-  border-radius: 14px;
+  border-radius: 16px;
   padding: 14px 16px;
 }
 .ds-card--rail-accent {

@@ -16,8 +16,17 @@
 
 import { TelemetrySimulator } from '../simulator';
 import { ScenarioRunner, HttpTriggerGateway } from '../runner';
-import { cloudfront5xxScenario } from '../scenarios';
-import { plantCtfFlags, type CtfFlag } from './flags';
+import { cloudfront5xxScenario, paymentsDegradedScenario } from '../scenarios';
+import { plantCtfFlags, type CtfAwsConfig, type CtfFlag } from './flags';
+import { plantPaymentsFlags } from './payments-flags';
+
+/** CTF_SCENARIO env → (scenario factory, flag planter). Default cloudfront-5xx. */
+function resolveScenario(key: string) {
+  if (key === 'payments-degraded') {
+    return { label: 'payments-degraded', scenario: paymentsDegradedScenario(), plant: plantPaymentsFlags };
+  }
+  return { label: 'cloudfront-5xx', scenario: cloudfront5xxScenario(), plant: (cfg: CtfAwsConfig, now: number) => plantCtfFlags(cfg, now) };
+}
 
 function out(line = ''): void {
   process.stdout.write(`${line}\n`);
@@ -39,18 +48,33 @@ async function main(): Promise<void> {
       ? new HttpTriggerGateway(triggerBaseUrl, ingestToken)
       : undefined;
 
+  const { label, scenario, plant } = resolveScenario(process.env.CTF_SCENARIO ?? 'cloudfront-5xx');
+  out(`[ctf] scenario: ${label}`);
   out('[ctf] planting flags into LocalStack…');
-  const flags: CtfFlag[] = await plantCtfFlags(aws, Date.now());
+  const flags: CtfFlag[] = await plant(aws, Date.now());
 
-  out('[ctf] writing scenario telemetry (baseline → FAULT, stays broken)…');
-  const scenario = cloudfront5xxScenario();
-  const runner = new ScenarioRunner({
-    simulator: new TelemetrySimulator(aws),
-    triggerGateway,
-  });
-  runner.begin(scenario);
-  await runner.advanceTo('fault'); // deliberately NO recovery — the game is on
-  const result = runner.result();
+  // CTF_SKIP_TELEMETRY=1 opens the incident WITHOUT pre-writing any metrics, so
+  // the war room starts with empty widgets and the live feeder fills them on
+  // camera. We still fire the trigger (from the fault phase payload) so a room
+  // opens, but skip the simulator's telemetry writes.
+  const skipTelemetry = process.env.CTF_SKIP_TELEMETRY === '1';
+  let result: { incident?: unknown; windows?: unknown };
+  if (skipTelemetry) {
+    out('[ctf] SKIP_TELEMETRY — opening the incident with EMPTY widgets (live feeder fills them)…');
+    const faultTrigger = scenario.phases.find((p) => p.name === 'fault')?.fireTrigger;
+    let incident: unknown;
+    if (faultTrigger && triggerGateway) incident = await triggerGateway.fire(faultTrigger.payload);
+    result = { incident };
+  } else {
+    out('[ctf] writing scenario telemetry (baseline → FAULT, stays broken)…');
+    const runner = new ScenarioRunner({
+      simulator: new TelemetrySimulator(aws),
+      triggerGateway,
+    });
+    runner.begin(scenario);
+    await runner.advanceTo('fault'); // deliberately NO recovery — the game is on
+    result = runner.result();
+  }
 
   out();
   out('══════════════ LANDFALL CTF — GAME ON ══════════════');

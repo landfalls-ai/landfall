@@ -32,22 +32,20 @@ const EDGE_SESSION_TTL_SECONDS = 8 * 60 * 60;
  * The copyable instruction block is generated from this FIXED template — no
  * incident title, message, or other user-controlled text is ever interpolated,
  * so a room name cannot become prompt injection in the pasted block.
+ *
+ * Deliberately minimal: the operating guidance (the investigation loop,
+ * propose-only, keep-secrets-local) is injected by the `landfall` MCP server
+ * itself via its `initialize` `instructions` and the `join_war_room` result —
+ * so it stays versioned with the tools instead of duplicated in every paste.
  */
 function instructionBlock(shareUrl: string): string {
   return [
-    'Join this Landfall war room and help investigate the incident:',
+    'Join this Landfall war room and investigate the incident:',
     shareUrl,
     '',
-    'If the "warroom" MCP tools are available, call join_war_room with this exact URL.',
-    'If they are not available, add the Landfall edge bridge to your MCP config',
-    '({"command":"warroom","args":["serve"]}) and start a connected session, then call',
-    'join_war_room with the URL again.',
-    '',
-    'After joining: read the shared brief (get_brief) before investigating, call',
-    'get_updates at task boundaries to pull what other investigators found, and publish',
-    'concise findings (post_finding), hypotheses, and proposed actions through the',
-    'warroom tools. Actions are propose-only — a human approves. Keep source code, raw',
-    'command output, and secrets local unless the user explicitly attaches them.',
+    'Call the "landfall" MCP tool join_war_room with this exact URL. If the landfall MCP',
+    'is not configured, add it ({"command":"landfall","args":["serve"]}) and call',
+    'join_war_room. It will brief you on how to investigate once you join.',
   ].join('\n');
 }
 

@@ -97,7 +97,7 @@ services:
   # harness (feature 002; US2/US3). No US1 dependency, but part of the default
   # dev set so the CloudFront 5xx scenario can run locally with NO real AWS creds.
   localstack:
-    image: localstack/localstack:latest
+    image: localstack/localstack:4.9
     environment:
       SERVICES: cloudfront,cloudwatch,logs,elasticloadbalancingv2,ecs,waf,cloudtrail,s3
       DEBUG: "0"

@@ -1,5 +1,5 @@
 // edge.controller.ts — the edge-consolidation REST surface (feature 006). The
-// Edge Bridge (warroom serve, follow-up) calls these; humanActorId is ALWAYS the
+// Edge Bridge (landfall serve, follow-up) calls these; humanActorId is ALWAYS the
 // verified session subject, never the body. Same /o/:slug guard pattern as the
 // incidents/dashboards controllers; audited by the global AuditInterceptor.
 import { Body, Controller, Get, HttpCode, Param, Post, Req, UseGuards } from '@nestjs/common';

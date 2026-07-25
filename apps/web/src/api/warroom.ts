@@ -24,6 +24,29 @@ export interface Activity {
   doing: string;
 }
 
+/** Live LocalStack-backed widgets the canvas polls (feature 022). */
+export interface LiveMetricsResponse {
+  widgets: Array<{
+    id: string;
+    type: 'chart' | 'stat';
+    title: string;
+    status: 'rendered' | 'no-data';
+    data: Record<string, unknown>;
+    resource: string;
+    unit?: string;
+  }>;
+  fetchedAt: string;
+}
+
+export async function getLiveMetrics(
+  slug: string,
+  incident: string,
+  profile?: string,
+): Promise<LiveMetricsResponse> {
+  const q = profile ? `?profile=${encodeURIComponent(profile)}` : '';
+  return fetchJson(`${incidentPath(slug, incident)}/live-metrics${q}`);
+}
+
 /** The agent "magic link": a single-use join ticket + copyable instructions (021). */
 export interface AgentShareLink {
   shareUrl: string;

@@ -1,6 +1,6 @@
 // AgentShareDialog — the "Share with agent" magic link (feature 021). Mints a
 // fresh single-use join ticket and shows the copyable instruction block: paste
-// it into Claude Code / Codex (with the `warroom` MCP server configured) and the
+// it into Claude Code / Codex (with the `landfall` MCP server configured) and the
 // agent calls join_war_room, becoming a live investigator in THIS room. The link
 // is a single-use credential — each open mints a new one; expired/used links
 // simply mint again.

@@ -7,6 +7,7 @@ import { IconButton, SectionLabel, StatusDot, type Tone } from '../../ds';
 import { initials } from '../../lib/format';
 import type { Presence } from '../../api';
 import { useWarroomStore } from './state/warroomStore';
+import { agentColor } from './agentColor';
 
 function presenceTone(status: Presence['status']): Tone {
   if (status === 'present') return 'success';
@@ -58,26 +59,36 @@ export function PresenceStrip({ presence, agentActive, onVoice }: PresenceStripP
           {agentActive && (
             <div className="wr-tile wr-tile--agent" title="Diagnosis Agent">
               <span className="wr-tile-glyph">✦</span>
-              <span className="wr-tile-name" style={{ color: 'rgba(255,255,255,0.85)' }}>
+              <span className="wr-tile-name" style={{ opacity: 0.85 }}>
                 <StatusDot tone="success" /> Diagnosis Agent
               </span>
             </div>
           )}
-          {presence.map((p) => (
-            <button
-              key={p.humanActorId}
-              type="button"
-              className={`wr-tile wr-tile--clickable${subTab === p.humanActorId ? ' wr-tile--selected' : ''}`}
-              title={`${p.humanActorId} — view their sub-investigation`}
-              onClick={() => setSubTab(subTab === p.humanActorId ? 'all' : p.humanActorId)}
-            >
-              <span className="wr-tile-initials">{initials(p.humanActorId)}</span>
-              <span className="wr-tile-name">
-                <StatusDot tone={presenceTone(p.status)} /> {p.humanActorId}
-              </span>
-              {p.edgeAgentLabel && <span className="wr-tile-cli">›_ {p.edgeAgentLabel}</span>}
-            </button>
-          ))}
+          {presence.map((p) => {
+            const color = agentColor(p.humanActorId);
+            return (
+              <button
+                key={p.humanActorId}
+                type="button"
+                className={`wr-tile wr-tile--clickable${subTab === p.humanActorId ? ' wr-tile--selected' : ''}`}
+                style={{ borderColor: color, boxShadow: subTab === p.humanActorId ? `0 0 0 1px ${color} inset` : undefined }}
+                title={`${p.humanActorId} — view their sub-investigation`}
+                onClick={() => setSubTab(subTab === p.humanActorId ? 'all' : p.humanActorId)}
+              >
+                <span className="wr-tile-initials" style={{ background: `${color}22`, borderColor: color, color }}>
+                  {initials(p.humanActorId)}
+                </span>
+                <span className="wr-tile-name">
+                  <StatusDot tone={presenceTone(p.status)} /> {p.humanActorId}
+                </span>
+                {p.edgeAgentLabel && (
+                  <span className="wr-tile-cli" style={{ background: `${color}22`, borderColor: color, color }}>
+                    ›_ {p.edgeAgentLabel}
+                  </span>
+                )}
+              </button>
+            );
+          })}
           {!agentActive && presence.length === 0 && (
             <div className="wr-tile" style={{ gridColumn: '1 / -1', aspectRatio: 'auto', padding: 10 }}>
               <span className="wr-tile-name">No one in the room yet</span>

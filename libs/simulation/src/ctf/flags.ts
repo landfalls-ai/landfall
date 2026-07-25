@@ -66,6 +66,16 @@ function benign(error: unknown): boolean {
   );
 }
 
+/**
+ * A service the running LocalStack edition does not emulate (community drops ECS
+ * and other Pro-gated APIs). The flag that depends on it is skipped, not fatal —
+ * the same root-cause chain is still discoverable via the S3/logs/metrics flags.
+ */
+function isUnsupportedService(error: unknown): boolean {
+  const msg = String((error as { message?: string })?.message ?? '');
+  return /not included in your current license plan|has not yet been emulated|InternalFailure/i.test(msg);
+}
+
 async function tolerate<T>(op: Promise<T>): Promise<void> {
   try {
     await op;
@@ -88,32 +98,40 @@ export async function plantCtfFlags(cfg: CtfAwsConfig, nowMs: number): Promise<C
   const s3 = new S3Client({ ...aws, forcePathStyle: true });
   const logs = new CloudWatchLogsClient(aws);
 
-  // FLAG 2 — the checkout backend was scaled to zero "during the deploy".
-  await tolerate(ecs.send(new CreateClusterCommand({ clusterName: CLUSTER })));
-  await tolerate(
-    ecs.send(
-      new RegisterTaskDefinitionCommand({
-        family: CHECKOUT_SERVICE,
-        containerDefinitions: [{ name: CHECKOUT_SERVICE, image: 'node:20-alpine', memory: 256 }],
-      }),
-    ),
-  );
-  await tolerate(
-    ecs.send(
-      new CreateServiceCommand({
-        cluster: CLUSTER,
-        serviceName: CHECKOUT_SERVICE,
-        taskDefinition: CHECKOUT_SERVICE,
-        desiredCount: 0,
-      }),
-    ),
-  );
-  // If the service already existed from a previous run, force the flag state.
-  await tolerate(
-    ecs.send(
-      new UpdateServiceCommand({ cluster: CLUSTER, service: CHECKOUT_SERVICE, desiredCount: 0 }),
-    ),
-  );
+  // FLAG 2 — the checkout backend was scaled to zero "during the deploy". ECS is
+  // Pro-gated on community LocalStack; if it isn't emulated we skip this flag (the
+  // scale-to-zero story still surfaces in the crash-loop logs + the env file).
+  let ecsPlanted = true;
+  try {
+    await tolerate(ecs.send(new CreateClusterCommand({ clusterName: CLUSTER })));
+    await tolerate(
+      ecs.send(
+        new RegisterTaskDefinitionCommand({
+          family: CHECKOUT_SERVICE,
+          containerDefinitions: [{ name: CHECKOUT_SERVICE, image: 'node:20-alpine', memory: 256 }],
+        }),
+      ),
+    );
+    await tolerate(
+      ecs.send(
+        new CreateServiceCommand({
+          cluster: CLUSTER,
+          serviceName: CHECKOUT_SERVICE,
+          taskDefinition: CHECKOUT_SERVICE,
+          desiredCount: 0,
+        }),
+      ),
+    );
+    // If the service already existed from a previous run, force the flag state.
+    await tolerate(
+      ecs.send(
+        new UpdateServiceCommand({ cluster: CLUSTER, service: CHECKOUT_SERVICE, desiredCount: 0 }),
+      ),
+    );
+  } catch (error) {
+    if (!isUnsupportedService(error)) throw error;
+    ecsPlanted = false;
+  }
 
   // FLAG 4 — the root-cause artifact: a bad production env shipped by the deploy,
   // sitting in a world-readable config bucket (bonus security finding).
@@ -176,7 +194,7 @@ export async function plantCtfFlags(cfg: CtfAwsConfig, nowMs: number): Promise<C
     }),
   );
 
-  return [
+  const flags: CtfFlag[] = [
     {
       id: 'deploy-correlation',
       planted: '14:32 deploy of web-edge v2.3.1 right at the 5xx spike (scenario change line + DeploymentCount metric)',
@@ -184,13 +202,8 @@ export async function plantCtfFlags(cfg: CtfAwsConfig, nowMs: number): Promise<C
         'aws logs filter-log-events --log-group-name /landfall/deployments/web-edge',
     },
     {
-      id: 'scaled-to-zero',
-      planted: `ECS ${CLUSTER}/${CHECKOUT_SERVICE} has desiredCount=0 (orchestrator gave up on the crash loop)`,
-      capture: `aws ecs describe-services --cluster ${CLUSTER} --services ${CHECKOUT_SERVICE}`,
-    },
-    {
       id: 'crash-loop',
-      planted: `${CHECKOUT_LOG_GROUP} shows a FATAL db-pool crash loop pointing at the shipped env file`,
+      planted: `${CHECKOUT_LOG_GROUP} shows a FATAL db-pool crash loop pointing at the shipped env file (incl. "scaling checkout desiredCount 2 -> 0")`,
       capture: `aws logs filter-log-events --log-group-name ${CHECKOUT_LOG_GROUP} --filter-pattern FATAL`,
     },
     {
@@ -199,4 +212,12 @@ export async function plantCtfFlags(cfg: CtfAwsConfig, nowMs: number): Promise<C
       capture: `aws s3 cp s3://${CTF_BUCKET}/${CTF_ENV_KEY} - && aws s3api get-bucket-policy --bucket ${CTF_BUCKET}`,
     },
   ];
+  if (ecsPlanted) {
+    flags.splice(1, 0, {
+      id: 'scaled-to-zero',
+      planted: `ECS ${CLUSTER}/${CHECKOUT_SERVICE} has desiredCount=0 (orchestrator gave up on the crash loop)`,
+      capture: `aws ecs describe-services --cluster ${CLUSTER} --services ${CHECKOUT_SERVICE}`,
+    });
+  }
+  return flags;
 }

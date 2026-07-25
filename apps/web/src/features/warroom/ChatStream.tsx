@@ -6,7 +6,7 @@ import type { IncidentEvent } from '../../api';
 import { renderMessage } from './messageRenderers';
 import { useWarroomStore } from './state/warroomStore';
 
-const EDGE_STREAM = ['edge.finding', 'edge.query', 'edge.hypothesis', 'edge.action.proposed', 'edge.widget'];
+const EDGE_STREAM = ['edge.participant.joined', 'edge.finding', 'edge.query', 'edge.hypothesis', 'edge.action.proposed', 'edge.widget'];
 
 export function filterChatEvents(events: IncidentEvent[], subTab: string): IncidentEvent[] {
   return events.filter((e) => {
