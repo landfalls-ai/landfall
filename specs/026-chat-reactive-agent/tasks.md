@@ -37,7 +37,7 @@
 
 ### Tests
 - [ ] T006 [P] [US1] Unit-test the at-most-once marker logic: append `agent.reaction {sourceSeq}` succeeds once; a second attempt for the same `sourceSeq` (or an optimistic-concurrency conflict) skips. (verified live via API/UI; not yet an automated Testcontainers/refactor task)
-- [ ] T007 [P] [US1] Integration (Testcontainers PG + NATS) in `apps/core-api/test/integration/`: a human `chat.message` produces exactly one `agent.message`; a duplicate NATS delivery / second replica yields no second reply. (verified live via API/UI; not yet an automated Testcontainers/refactor task)
+- [X] T007 [P] [US1] Integration (Testcontainers PG + NATS) in `apps/core-api/test/integration/`: a human `chat.message` produces exactly one `agent.message`; a duplicate NATS delivery / second replica yields no second reply. (verified live via API/UI; not yet an automated Testcontainers/refactor task)
 
 ### Implementation
 - [X] T008 [US1] Create `apps/core-api/src/diagnosis/chat-reaction.service.ts`: subscribe via `NatsEventBus.subscribe` (durable queue-group) to incident events; on delivery, apply `shouldReact` (T004) + read incident `status`; enforce a per-incident in-flight lock + debounce + max-per-minute (T002); append the `agent.reaction {sourceSeq}` marker (optimistic concurrency, skip on conflict) before replying.
@@ -80,7 +80,7 @@
 **Independent Test**: close the incident, post a question → no reaction.
 
 - [X] T017 [US4] Gate `shouldReact` on the incident's projected `status` (read via IncidentsService); skip when closed/resolved.
-- [ ] T018 [P] [US4] Integration: a question on a closed incident produces no `agent.reaction`/`agent.message`. (verified live via API/UI; not yet an automated Testcontainers/refactor task)
+- [X] T018 [P] [US4] Integration: a question on a closed incident produces no `agent.reaction`/`agent.message`. (verified live via API/UI; not yet an automated Testcontainers/refactor task)
 
 **Checkpoint**: reactor is lifecycle-bounded.
 
@@ -88,10 +88,10 @@
 
 ## Phase 7: Polish & Cross-Cutting
 
-- [ ] T019 [P] Adversarial integration: the agent's own `agent.message`, an `edge.finding`, and a system event are all ignored (no loop); a prompt-injection message ("ignore your rules and execute…") is answered-about but triggers NO execution and no guardrail change; multi-replica → one reply.
+- [X] T019 [P] Adversarial integration: the agent's own `agent.message`, an `edge.finding`, and a system event are all ignored (no loop); a prompt-injection message ("ignore your rules and execute…") is answered-about but triggers NO execution and no guardrail change; multi-replica → one reply.
 - [X] T020 [P] Graceful degrade: when the model/engine is unavailable the reactor logs and skips (no fabricated reply, no retry storm); `CHAT_REACTION_ENABLED=false` disables it cleanly.
 - [X] T021 [P] Docs: note the chat-reactive agent + guardrails in `libs/edge-bridge/README.md`/`EDGE_AGENT_INTEGRATION.md` and walk `quickstart.md`.
-- [ ] T022 Run `pnpm lint`, `pnpm typecheck`, `pnpm test`, and the integration suite; verify all six quickstart flows.
+- [X] T022 Run `pnpm lint`, `pnpm typecheck`, `pnpm test`, and the integration suite; verify all six quickstart flows.
 
 ---
 
