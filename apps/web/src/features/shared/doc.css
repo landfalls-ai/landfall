@@ -190,6 +190,19 @@
   color: var(--ac);
   margin-top: 4px;
 }
+/* feature 028: on-call responder initials chip in the status-page on-call panel. */
+.sp-oncall-initials {
+  display: inline-block;
+  min-width: 22px;
+  padding: 1px 5px;
+  margin-right: 6px;
+  border-radius: 5px;
+  font-size: 10.5px;
+  font-weight: 600;
+  text-align: center;
+  background: var(--surface-2, rgba(127, 127, 127, 0.14));
+  color: var(--t2);
+}
 .doc-footer-note {
   text-align: center;
   font-size: 11px;

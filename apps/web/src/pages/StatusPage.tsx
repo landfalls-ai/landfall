@@ -3,7 +3,7 @@
 // sent comms status updates. Tiles the data can't back are omitted.
 import React from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { getIncidentEvents, listCommsMessages } from '../api';
+import { getIncidentEvents, listCommsMessages, getOnCallJoinStates } from '../api';
 import { AgentMark, Badge, SectionLabel, StatusDot, severityTone, statusTone } from '../ds';
 import { DocShell } from '../features/shared/DocShell';
 import { useIncidentMeta } from '../features/warroom/hooks/useIncidentMeta';
@@ -26,6 +26,14 @@ export function StatusPage({
   const { data: messages } = useQuery({
     queryKey: ['comms-messages', slug, incident],
     queryFn: () => listCommsMessages(slug, incident),
+    refetchInterval: 5000,
+  });
+  // feature 028: the on-call roster with each responder's joined/not-joined state.
+  // Kept DISTINCT from general presence — a present non-on-call participant never
+  // appears here (the server pre-joins roster ⨝ presence). Flips within ~5s.
+  const { data: onCall } = useQuery({
+    queryKey: ['oncall-join-states', slug, incident],
+    queryFn: () => getOnCallJoinStates(slug, incident),
     refetchInterval: 5000,
   });
 
@@ -134,6 +142,36 @@ export function StatusPage({
           </div>
         )}
       </div>
+
+      {(onCall ?? []).length > 0 && (
+        <div>
+          <div className="doc-section-title">On-call responders</div>
+          <div className="doc-rows">
+            {(onCall ?? []).map((r) => {
+              const tone: 'success' | 'warning' | 'neutral' =
+                r.join === 'joined-present' ? 'success' : r.join === 'joined-left' ? 'warning' : 'neutral';
+              const label =
+                r.join === 'joined-present' ? 'joined' : r.join === 'joined-left' ? 'left' : 'not joined';
+              return (
+                <div key={r.responderId} className="doc-row">
+                  <span className="doc-row-time">
+                    <StatusDot tone={tone} pulse={r.join === 'joined-present'} /> {r.role}
+                  </span>
+                  <span style={{ flex: 1, minWidth: 220 }}>
+                    <span className="doc-prose">
+                      <span className="sp-oncall-initials">{r.initials}</span> {r.displayName}
+                    </span>
+                    <span className="sp-update-attr" style={{ display: 'block' }}>
+                      on-call · {label}
+                    </span>
+                  </span>
+                  <Badge tone={tone}>{label}</Badge>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
       {findings.length > 0 && (
         <div>

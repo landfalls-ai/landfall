@@ -11,12 +11,13 @@ import { CommsModule } from '../comms/comms.module';
 import { EdgeModule } from '../edge/edge.module';
 import { SessionAuthGuard } from '../onboarding/session-auth.guard';
 import { OnCallController } from './oncall.controller';
+import { OnCallEgressController } from './oncall-egress.controller';
 import { OnCallService } from './oncall.service';
 import { ChannelMirrorService } from './channel-mirror.service';
 
 @Module({
   imports: [IncidentsModule, IntegrationsModule, CommsModule, EdgeModule],
-  controllers: [OnCallController],
+  controllers: [OnCallController, OnCallEgressController],
   // ChannelMirrorService subscribes to incident events at init and refreshes the
   // dedicated channel's status on a material change (loop-safe, gated, freezes on
   // close). It is driven by incident STATE, never by agent chatter.

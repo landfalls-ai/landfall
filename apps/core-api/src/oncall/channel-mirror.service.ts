@@ -53,6 +53,7 @@ const MATERIAL_TYPES: ReadonlySet<string> = new Set([
   'incident.resolved',
   'incident.closed',
   'incident.status.changed',
+  'status.changed', // the incident lifecycle event used across the platform
 ]);
 
 @Injectable()
@@ -109,18 +110,27 @@ export class ChannelMirrorService implements OnModuleInit {
     const mirror = projectChannelMirror(tl, open);
     if (!mirror) return { refreshed: false }; // no dedicated channel bound yet
 
+    // Freeze-on-close (FR-010): once a FINAL mirror has been recorded for a closed
+    // incident, never refresh again — the channel retains the final status.
+    const alreadyFinal = tl.some((e) => e.type === 'oncall.channel.mirrored' && (e.payload as Record<string, unknown>).final === true);
+    if (!open && alreadyFinal) return { refreshed: false };
+
     const status = investigationStatusFromTimeline(tl, open);
     const joins = joinStates(projectRoster(tl).responders, presenceFromTimeline(tl));
     const text = buildChannelStatus(status, joins);
-    if (!shouldRefresh(mirror.lastStatusHash, text)) return { refreshed: false }; // de-dupe (FR-010)
+    // While OPEN, de-dupe unchanged content. When CLOSING, always post exactly one
+    // final refresh (guarded above so it happens at most once).
+    if (open && !shouldRefresh(mirror.lastStatusHash, text)) return { refreshed: false };
 
     const hash = statusHash(text);
+    const final = !open;
     const real = await this.integrations.isRealEgress(slug).catch(() => false);
 
     if (!real) {
       // Simulation: a dry-run preview, recorded event-sourced. Nothing egresses.
       this.markRefreshed(incidentId);
-      await this.appendOcc(slug, incidentId, channelMirroredEvent(mirror.channelRef, hash, '(simulated)', 'simulated', new Date().toISOString()));
+      const ev = channelMirroredEvent(mirror.channelRef, hash, '(simulated)', 'simulated', new Date().toISOString());
+      await this.appendOcc(slug, incidentId, { type: ev.type, payload: { ...ev.payload, final } });
       return { refreshed: true, egressMode: 'simulated' };
     }
 
@@ -128,7 +138,7 @@ export class ChannelMirrorService implements OnModuleInit {
     // never auto-post to a real workspace. Encode the pinned ts for chat.update.
     const channel = mirror.pinnedMessageRef ? encodeUpdateTarget(mirror.channelRef, mirror.pinnedMessageRef) : mirror.channelRef;
     this.markRefreshed(incidentId);
-    await this.comms.draft(slug, incidentId, MIRROR_ACTOR, { channel, body: text, kind: 'channel-mirror' }, { statusHash: hash, channelRef: mirror.channelRef });
+    await this.comms.draft(slug, incidentId, MIRROR_ACTOR, { channel, body: text, kind: 'channel-mirror' }, { statusHash: hash, channelRef: mirror.channelRef, final });
     return { refreshed: true, egressMode: 'real' };
   }
 
