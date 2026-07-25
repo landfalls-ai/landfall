@@ -11,17 +11,48 @@ export async function startDiagnosis(slug: string, incident: string): Promise<vo
 
 // --- edge presence + activity (feature 006) --------------------------------
 
+/** feature 024: a participant is shown by displayName + initials (never the raw
+ * humanActorId). `kind` distinguishes members / guests / agents for badging. */
+export type ParticipantKind = 'member' | 'guest' | 'agent';
+
 export interface Presence {
   humanActorId: string;
   agentInstanceId: string;
   edgeAgentLabel?: string;
+  displayName?: string;
+  kind?: ParticipantKind;
   status: 'present' | 'away' | 'left';
 }
 
 export interface Activity {
   humanActorId: string;
   edgeAgentLabel?: string;
+  displayName?: string;
+  kind?: ParticipantKind;
   doing: string;
+}
+
+/** Live LocalStack-backed widgets the canvas polls (feature 022). */
+export interface LiveMetricsResponse {
+  widgets: Array<{
+    id: string;
+    type: 'chart' | 'stat';
+    title: string;
+    status: 'rendered' | 'no-data';
+    data: Record<string, unknown>;
+    resource: string;
+    unit?: string;
+  }>;
+  fetchedAt: string;
+}
+
+export async function getLiveMetrics(
+  slug: string,
+  incident: string,
+  profile?: string,
+): Promise<LiveMetricsResponse> {
+  const q = profile ? `?profile=${encodeURIComponent(profile)}` : '';
+  return fetchJson(`${incidentPath(slug, incident)}/live-metrics${q}`);
 }
 
 /** The agent "magic link": a single-use join ticket + copyable instructions (021). */
@@ -93,6 +124,8 @@ export interface Postmortem {
   participants: Array<{
     humanActorId: string;
     edgeAgentLabel?: string;
+    displayName?: string;
+    kind?: ParticipantKind;
     contributions: number;
     items: string[];
   }>;

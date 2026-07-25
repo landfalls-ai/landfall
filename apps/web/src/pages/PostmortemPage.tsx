@@ -8,6 +8,7 @@ import { getPostmortem, savePostmortem } from '../api';
 import { AgentMark, Badge, Button, Card, SectionLabel, Well, severityTone } from '../ds';
 import { DocShell } from '../features/shared/DocShell';
 import { useIncidentMeta } from '../features/warroom/hooks/useIncidentMeta';
+import { participantName } from '../lib/format';
 
 export function PostmortemPage({
   slug,
@@ -109,7 +110,7 @@ export function PostmortemPage({
           <div className="doc-rows">
             {post.participants.map((pt) => (
               <div key={pt.humanActorId} className="doc-row">
-                <b>{pt.humanActorId}</b>
+                <b>{participantName(pt)}{pt.kind === 'guest' ? ' (guest)' : ''}</b>
                 {pt.edgeAgentLabel && <span className="ds-mono ds-muted">· {pt.edgeAgentLabel}</span>}
                 <span className="ds-muted">{pt.contributions} contribution(s)</span>
                 <span style={{ flexBasis: '100%', color: 'var(--t2)' }}>{pt.items.join('; ')}</span>

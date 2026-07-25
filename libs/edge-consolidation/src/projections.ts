@@ -44,19 +44,24 @@ export function projectPresence(events: EdgeTimelineEvent[], nowMs: number, stal
     const k = key(p);
     const at = ts(e);
     const cur = map.get(k);
+    // feature 024: name + kind travel on the payload; carry forward first-seen.
+    const dn = typeof p.displayName === 'string' && p.displayName ? (p.displayName as string) : undefined;
+    const kd = p.kind as PresenceEntry['kind'] | undefined;
     if (e.type === EDGE_EVENT_TYPES.joined) {
-      map.set(k, { humanActorId: human, agentInstanceId: agent, edgeAgentLabel: p.edgeAgentLabel as string | undefined, joinedAt: at, lastActiveAt: at, status: 'present' });
+      map.set(k, { humanActorId: human, agentInstanceId: agent, edgeAgentLabel: p.edgeAgentLabel as string | undefined, displayName: dn, kind: kd, joinedAt: at, lastActiveAt: at, status: 'present' });
     } else if (e.type === EDGE_EVENT_TYPES.left) {
       if (cur) { cur.lastActiveAt = Math.max(cur.lastActiveAt, at); cur.status = 'left'; }
-      else map.set(k, { humanActorId: human, agentInstanceId: agent, edgeAgentLabel: p.edgeAgentLabel as string | undefined, joinedAt: at, lastActiveAt: at, status: 'left' });
+      else map.set(k, { humanActorId: human, agentInstanceId: agent, edgeAgentLabel: p.edgeAgentLabel as string | undefined, displayName: dn, kind: kd, joinedAt: at, lastActiveAt: at, status: 'left' });
     } else {
       // any other edge.* event is activity
       if (cur) {
         if (cur.status !== 'left') cur.status = 'present';
         cur.lastActiveAt = Math.max(cur.lastActiveAt, at);
         if (!cur.edgeAgentLabel && p.edgeAgentLabel) cur.edgeAgentLabel = p.edgeAgentLabel as string;
+        if (!cur.displayName && dn) cur.displayName = dn;
+        if (!cur.kind && kd) cur.kind = kd;
       } else {
-        map.set(k, { humanActorId: human, agentInstanceId: agent, edgeAgentLabel: p.edgeAgentLabel as string | undefined, joinedAt: at, lastActiveAt: at, status: 'present' });
+        map.set(k, { humanActorId: human, agentInstanceId: agent, edgeAgentLabel: p.edgeAgentLabel as string | undefined, displayName: dn, kind: kd, joinedAt: at, lastActiveAt: at, status: 'present' });
       }
     }
   }
@@ -97,7 +102,15 @@ export function projectActivitySummary(events: EdgeTimelineEvent[], nowMs: numbe
     const at = ts(e);
     const prev = latest.get(k);
     if (!prev || at >= prev.at) {
-      latest.set(k, { humanActorId: human, agentInstanceId: agent, edgeAgentLabel: p.edgeAgentLabel as string | undefined, doing: describe(e.type, p), at });
+      latest.set(k, {
+        humanActorId: human,
+        agentInstanceId: agent,
+        edgeAgentLabel: p.edgeAgentLabel as string | undefined,
+        displayName: (typeof p.displayName === 'string' && p.displayName ? p.displayName : prev?.displayName) as string | undefined,
+        kind: (p.kind ?? prev?.kind) as ActivitySummaryItem['kind'] | undefined,
+        doing: describe(e.type, p),
+        at,
+      });
     }
   }
   return [...latest.entries()]

@@ -1,8 +1,10 @@
 // Member sub-tab chips (feature 006 US3) + the "who's doing what" summary.
 import React from 'react';
 import { StatusDot, type Tone } from '../../ds';
+import { participantName } from '../../lib/format';
 import type { Activity, Presence } from '../../api';
 import { useWarroomStore } from './state/warroomStore';
+import { agentColor } from './agentColor';
 
 function presenceTone(status: Presence['status']): Tone {
   if (status === 'present') return 'success';
@@ -35,25 +37,34 @@ export function CrewFilter({ presence, summary }: CrewFilterProps): React.ReactE
     <div className="wr-crew">
       <div className="wr-crew-chips">
         {chip('all', 'All')}
-        {presence.map((p) =>
-          chip(
-            p.humanActorId,
-            <>
+        {presence.map((p) => {
+          const color = agentColor(p.humanActorId);
+          const active = subTab === p.humanActorId;
+          return (
+            <button
+              key={p.humanActorId}
+              type="button"
+              className={`wr-crew-chip${active ? ' wr-crew-chip--active' : ''}`}
+              style={{ borderColor: color, color: active ? '#fff' : color, background: active ? color : `${color}18` }}
+              onClick={() => setSubTab(p.humanActorId)}
+            >
               <StatusDot tone={presenceTone(p.status)} />
-              {p.humanActorId}
+              {participantName(p)}
+              {p.kind === 'guest' ? ' (guest)' : ''}
               {p.edgeAgentLabel ? ` · ${p.edgeAgentLabel}` : ''}
-            </>,
-          ),
-        )}
+            </button>
+          );
+        })}
       </div>
       {summary.length > 0 && (
         <div className="wr-activity">
-          <b>Who's doing what:</b> {summary.map((s) => `${s.humanActorId} ${s.doing}`).join(' · ')}
+          <b>Who's doing what:</b> {summary.map((s) => `${participantName(s)} ${s.doing}`).join(' · ')}
         </div>
       )}
       {subTab !== 'all' && (
         <div className="wr-subtab-note">
-          Showing <b>{subTab}</b>'s sub-tab (their edge-agent trail).{' '}
+          Showing <b>{participantName(presence.find((p) => p.humanActorId === subTab) ?? { kind: 'member' })}</b>'s
+          sub-tab (their edge-agent trail).{' '}
           <button type="button" onClick={() => setSubTab('all')}>
             show all
           </button>

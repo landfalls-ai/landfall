@@ -35,6 +35,9 @@ export interface ParticipantSection {
   humanActorId: string;
   agentInstanceId?: string;
   edgeAgentLabel?: string;
+  /** feature 024: human name + kind so the postmortem never prints a raw id. */
+  displayName?: string;
+  kind?: 'member' | 'guest' | 'agent';
   contributions: number;
   items: string[];
 }

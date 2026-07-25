@@ -1,12 +1,19 @@
 // types.ts — the actor model + edge event vocabulary for consolidating multiple
 // members' edge agents onto one incident timeline (feature 006).
 
+/** Participant kind — drives how a name is sourced and shown (feature 024). */
+export type ParticipantKind = 'member' | 'guest' | 'agent';
+
 /** Who + which agent produced a contribution. humanActorId is ALWAYS the verified
- * session subject (never client-supplied); agentInstanceId is server-issued at join. */
+ * session subject (never client-supplied); agentInstanceId is server-issued at join.
+ * `displayName`/`kind` (feature 024) are resolved server-side at event-write time and
+ * stamped on the payload so every surface renders a human name — never the raw id. */
 export interface ActorRef {
   humanActorId: string;
   agentInstanceId: string;
   edgeAgentLabel?: string;
+  displayName?: string;
+  kind?: ParticipantKind;
 }
 
 /** The edge timeline event types (pass through the incident projection's
@@ -51,6 +58,8 @@ export interface PresenceEntry {
   humanActorId: string;
   agentInstanceId: string;
   edgeAgentLabel?: string;
+  displayName?: string;
+  kind?: ParticipantKind;
   joinedAt: number;
   lastActiveAt: number;
   status: PresenceStatus;
@@ -60,8 +69,29 @@ export interface ActivitySummaryItem {
   humanActorId: string;
   agentInstanceId: string;
   edgeAgentLabel?: string;
+  displayName?: string;
+  kind?: ParticipantKind;
   doing: string;
   at: number;
+}
+
+/** Derive an initials glyph from a human display name (never from a raw id). */
+export function initialsOf(displayName: string): string {
+  const parts = displayName.trim().split(/[\s._@-]+/).filter(Boolean);
+  if (parts.length >= 2) return (parts[0][0] + parts[1][0]).toUpperCase();
+  return displayName.trim().slice(0, 2).toUpperCase() || '??';
+}
+
+/** Sanitize a user/guest/agent-supplied name: trim, cap length, strip control chars.
+ * Returns '' when there is no usable name (caller must then reject/soft-fallback). */
+export function sanitizeDisplayName(raw: unknown, max = 60): string {
+  // strip ASCII control chars (incl. newlines) so a name cannot break layout or
+  // smuggle formatting; collapse whitespace; cap length. Rendering still escapes.
+  const s = String(raw ?? "")
+    .replace(/[\u0000-\u001F\u007F]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  return s.slice(0, max);
 }
 
 /** Default presence staleness window (ms): silent longer than this → `away`. */

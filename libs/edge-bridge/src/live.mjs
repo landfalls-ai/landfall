@@ -1,5 +1,5 @@
 // live.mjs — the bridge's outbound realtime connection (feature 021,
-// EDGE_AGENT_INTEGRATION §8.1). While `warroom serve` runs, it subscribes to the
+// EDGE_AGENT_INTEGRATION §8.1). While `landfall serve` runs, it subscribes to the
 // incident's Socket.IO room so the teammate is NUDGED (stderr) the moment other
 // investigators publish shared context; the agent then pulls it with
 // `get_updates` at its next task boundary (pull stays authoritative — an MCP
@@ -44,7 +44,8 @@ export function watchIncident({ baseUrl, slug, incidentId, token }, { onEvent, o
 /** One human-readable stderr line for a pushed shared event. */
 export function describeEvent(evt) {
   const p = (evt?.payload && typeof evt.payload === 'object' ? evt.payload : {});
-  const who = [p.humanActorId, p.edgeAgentLabel].filter(Boolean).join(' · ');
+  // feature 024: show the human name, never the raw humanActorId.
+  const who = [p.displayName || null, p.edgeAgentLabel].filter(Boolean).join(' · ');
   const what = p.text ?? p.description ?? p.doing ?? p.summary ?? '';
   const body = typeof what === 'string' && what ? `: "${truncate(what)}"` : '';
   return `⚡ ${evt?.type ?? 'event'}${who ? ` from ${who}` : ''}${body} — new shared context; call get_updates.`;

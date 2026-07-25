@@ -9,8 +9,10 @@
 // jti seen there before is refused — the optimistic-concurrency append makes the
 // check-then-consume atomic (a concurrent redeem of the same jti conflicts on seq,
 // re-reads, and finds the jti). No new tables, no shared mutable store.
-import { ConflictException, GoneException, Injectable } from '@nestjs/common';
+import { ConflictException, ForbiddenException, GoneException, Injectable } from '@nestjs/common';
 import { AppConfigService } from '@landfall/config';
+import { PrismaService } from '@landfall/persistence';
+import { sanitizeDisplayName } from '@landfall/edge-consolidation';
 import { SignJWT, jwtVerify } from 'jose';
 import { randomUUID } from 'node:crypto';
 import { EDGE_SESSION_AUDIENCE, LANDFALL_SESSION_ISSUER } from '../onboarding/session-auth.guard';
@@ -32,22 +34,20 @@ const EDGE_SESSION_TTL_SECONDS = 8 * 60 * 60;
  * The copyable instruction block is generated from this FIXED template — no
  * incident title, message, or other user-controlled text is ever interpolated,
  * so a room name cannot become prompt injection in the pasted block.
+ *
+ * Deliberately minimal: the operating guidance (the investigation loop,
+ * propose-only, keep-secrets-local) is injected by the `landfall` MCP server
+ * itself via its `initialize` `instructions` and the `join_war_room` result —
+ * so it stays versioned with the tools instead of duplicated in every paste.
  */
 function instructionBlock(shareUrl: string): string {
   return [
-    'Join this Landfall war room and help investigate the incident:',
+    'Join this Landfall war room and investigate the incident:',
     shareUrl,
     '',
-    'If the "warroom" MCP tools are available, call join_war_room with this exact URL.',
-    'If they are not available, add the Landfall edge bridge to your MCP config',
-    '({"command":"warroom","args":["serve"]}) and start a connected session, then call',
-    'join_war_room with the URL again.',
-    '',
-    'After joining: read the shared brief (get_brief) before investigating, call',
-    'get_updates at task boundaries to pull what other investigators found, and publish',
-    'concise findings (post_finding), hypotheses, and proposed actions through the',
-    'warroom tools. Actions are propose-only — a human approves. Keep source code, raw',
-    'command output, and secrets local unless the user explicitly attaches them.',
+    'Call the "landfall" MCP tool join_war_room with this exact URL. If the landfall MCP',
+    'is not configured, add it ({"command":"landfall","args":["serve"]}) and call',
+    'join_war_room. It will brief you on how to investigate once you join.',
   ].join('\n');
 }
 
@@ -56,6 +56,7 @@ export class EdgeShareService {
   constructor(
     private readonly config: AppConfigService,
     private readonly incidents: IncidentsService,
+    private readonly prisma: PrismaService,
   ) {}
 
   private get secret(): Uint8Array {
@@ -98,7 +99,7 @@ export class EdgeShareService {
    * (same contract as the onboarding magic link). The ticket is the
    * credential — this runs on an unguarded route.
    */
-  async redeem(slug: string, incidentId: string, ticket: string) {
+  async redeem(slug: string, incidentId: string, ticket: string, guestDisplayName?: string) {
     let sub: string;
     let email: string;
     let jti: string;
@@ -123,6 +124,40 @@ export class EdgeShareService {
       throw new GoneException('Join ticket is invalid, expired, or already used');
     }
 
+    // feature 024 (US3): a redeemer supplying a guestDisplayName joins as a
+    // GUEST rather than the link creator — gated by the org's guest-join setting
+    // (server-side; default OFF). The guest gets a distinct pseudo-identity so
+    // they never impersonate the member and never inherit a member's authz.
+    const guestName = sanitizeDisplayName(guestDisplayName);
+    if (guestName) {
+      const org = await this.prisma.organization
+        .findUnique({ where: { slug }, select: { guestJoinEnabled: true } })
+        .catch(() => null);
+      if (!org?.guestJoinEnabled) {
+        throw new ForbiddenException('guest_join_disabled');
+      }
+      const guestId = `guest:${randomUUID()}`;
+      await this.consume(slug, incidentId, guestId, jti);
+      const token = await new SignJWT({ edge: { slug, incidentId }, kind: 'guest', name: guestName })
+        .setProtectedHeader({ alg: 'HS256' })
+        .setSubject(guestId)
+        .setIssuer(LANDFALL_SESSION_ISSUER)
+        .setAudience(EDGE_SESSION_AUDIENCE)
+        .setIssuedAt()
+        .setExpirationTime(EDGE_SESSION_TTL)
+        .sign(this.secret);
+      return {
+        token,
+        tokenType: 'bearer',
+        expiresIn: EDGE_SESSION_TTL_SECONDS,
+        humanActorId: guestId,
+        kind: 'guest',
+        displayName: guestName,
+        slug,
+        incidentId,
+      };
+    }
+
     await this.consume(slug, incidentId, sub, jti);
 
     const token = await new SignJWT({ email, edge: { slug, incidentId } })
@@ -139,6 +174,7 @@ export class EdgeShareService {
       tokenType: 'bearer',
       expiresIn: EDGE_SESSION_TTL_SECONDS,
       humanActorId: sub,
+      kind: 'member',
       slug,
       incidentId,
     };

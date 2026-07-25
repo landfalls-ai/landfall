@@ -7,6 +7,7 @@
 // IsolationRunner seam. Registry is in-memory (per process); production persists.
 import { Injectable } from '@nestjs/common';
 import { PluginRegistry } from '@landfall/signals';
+import { buildLiveResourceResolver } from './live-resource-catalog';
 import {
   buildModule,
   EphemeralKeyProvider,
@@ -64,7 +65,9 @@ export class DashboardsEngine {
   private readonly proxy: SignalsDataProxy;
 
   constructor(pluginRegistry: PluginRegistry) {
-    this.proxy = new SignalsDataProxy(pluginRegistry);
+    // Feature 022: give the proxy the live resource catalog so an agent-built
+    // widget's abstract resource key resolves to real CloudWatch data (LocalStack).
+    this.proxy = new SignalsDataProxy(pluginRegistry, buildLiveResourceResolver());
   }
 
   /**

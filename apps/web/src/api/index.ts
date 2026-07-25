@@ -15,6 +15,7 @@ export * from './invitations';
 export * from './incidents';
 export * from './billing';
 export * from './sso';
+export * from './guestJoin';
 export * from './warroom';
 export * from './comms';
 export * from './voice';

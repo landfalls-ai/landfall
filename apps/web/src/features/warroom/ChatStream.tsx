@@ -6,13 +6,17 @@ import type { IncidentEvent } from '../../api';
 import { renderMessage } from './messageRenderers';
 import { useWarroomStore } from './state/warroomStore';
 
-const EDGE_STREAM = ['edge.finding', 'edge.query', 'edge.hypothesis', 'edge.action.proposed', 'edge.widget'];
+const EDGE_STREAM = ['edge.participant.joined', 'edge.finding', 'edge.query', 'edge.hypothesis', 'edge.action.proposed', 'edge.widget'];
 
 export function filterChatEvents(events: IncidentEvent[], subTab: string): IncidentEvent[] {
   return events.filter((e) => {
+    // feature 024 (US5): also surface the build-start (`agent.widget.requested`)
+    // so the room sees a widget "being built" narration, not only the finished one.
     const isAgentChat =
       e.type.startsWith('agent.') &&
-      (!e.type.startsWith('agent.widget.') || e.type === 'agent.widget.executed');
+      (!e.type.startsWith('agent.widget.') ||
+        e.type === 'agent.widget.executed' ||
+        e.type === 'agent.widget.requested');
     const isEdge = EDGE_STREAM.includes(e.type);
     const isRemediation = e.type.startsWith('remediation.');
     const isChat = e.type === 'chat.message';

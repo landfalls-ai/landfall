@@ -16,6 +16,7 @@ import { IncidentsModule } from './incidents/incidents.module';
 import { TriggersModule } from './triggers/triggers.module';
 import { SignalsModule } from './signals/signals.module';
 import { DashboardsModule } from './dashboards/dashboards.module';
+import { LiveMetricsModule } from './live-metrics/live-metrics.module';
 import { DiagnosisModule } from './diagnosis/diagnosis.module';
 import { EdgeModule } from './edge/edge.module';
 import { RemediationModule } from './remediation/remediation.module';
@@ -63,6 +64,7 @@ import { AuditModule as AuditQueryModule } from './audit/audit.module';
     // Feature 003 — dynamic dashboard engine (per-incident, event-sourced on the timeline).
     DashboardsModule,
     DiagnosisModule,
+    LiveMetricsModule,
     EdgeModule,
     RemediationModule,
     ScribeModule,

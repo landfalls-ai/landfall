@@ -18,10 +18,21 @@ export const OrganizationSchema = z.object({
   ownerUserId: z.string().uuid().optional(),
   ssoEnabled: z.boolean().optional(),
   scimEnabled: z.boolean().optional(),
+  guestJoinEnabled: z.boolean().optional(),
   /** e.g. https://landfall.app/o/{slug} */
   workspaceUrl: z.string().url().optional(),
 });
 export type Organization = z.infer<typeof OrganizationSchema>;
+
+/**
+ * Org-wide "guest join" setting (feature 024). When on, unauthenticated people
+ * may join a war room as named guests; when off, only authenticated members can.
+ * Admin-only to change; default off (secure-by-default).
+ */
+export const GuestJoinViewSchema = z.object({ guestJoinEnabled: z.boolean() });
+export type GuestJoinView = z.infer<typeof GuestJoinViewSchema>;
+export const SetGuestJoinSchema = z.object({ guestJoinEnabled: z.boolean() });
+export type SetGuestJoin = z.infer<typeof SetGuestJoinSchema>;
 
 /**
  * Per-org enterprise OIDC SSO configuration (US4/T048). The `clientSecret` is

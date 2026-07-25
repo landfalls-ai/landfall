@@ -32,6 +32,7 @@ type OrganizationRow = {
   ownerUserId: string | null;
   ssoEnabled: boolean;
   scimEnabled: boolean;
+  guestJoinEnabled: boolean;
 };
 
 /**
@@ -197,6 +198,26 @@ export class OrganizationsService {
     return this.toContract(org);
   }
 
+  /** Read the org-wide guest-join setting (feature 024). */
+  async getGuestJoin(slug: string): Promise<{ guestJoinEnabled: boolean }> {
+    const org = await this.prisma.organization.findUnique({
+      where: { slug },
+      select: { guestJoinEnabled: true },
+    });
+    if (!org) throw new NotFoundException(`Organization not found: ${slug}`);
+    return { guestJoinEnabled: org.guestJoinEnabled };
+  }
+
+  /** Set the org-wide guest-join setting (admin-gated at the controller). */
+  async setGuestJoin(slug: string, enabled: boolean): Promise<{ guestJoinEnabled: boolean }> {
+    const org = await this.prisma.organization.findUnique({ where: { slug }, select: { id: true } });
+    if (!org) throw new NotFoundException(`Organization not found: ${slug}`);
+    await withTenant(this.prisma, org.id, (tx) =>
+      tx.organization.update({ where: { id: org.id }, data: { guestJoinEnabled: enabled } }),
+    );
+    return { guestJoinEnabled: enabled };
+  }
+
   private toContract(org: OrganizationRow): Organization {
     return {
       id: org.id,
@@ -205,6 +226,7 @@ export class OrganizationsService {
       ownerUserId: org.ownerUserId ?? undefined,
       ssoEnabled: org.ssoEnabled,
       scimEnabled: org.scimEnabled,
+      guestJoinEnabled: org.guestJoinEnabled,
       workspaceUrl: `${this.config.publicBaseUrl}/o/${org.slug}`,
     };
   }

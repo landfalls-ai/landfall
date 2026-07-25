@@ -36,6 +36,8 @@ export function buildPostmortem(incidentId: string, events: ScribeEvent[]): Post
     const cur = participants.get(AGENT_KEY) ?? {
       humanActorId: 'diagnosis-agent',
       edgeAgentLabel: 'Diagnosis Agent',
+      displayName: 'Diagnosis Agent',
+      kind: 'agent' as const,
       contributions: 0,
       items: [],
     };
@@ -96,7 +98,9 @@ export function buildPostmortem(incidentId: string, events: ScribeEvent[]): Post
       case 'edge.action.proposed': {
         const human = s(p.humanActorId); if (!human) break;
         const key = `${human}::${s(p.agentInstanceId)}`;
-        const sec = participants.get(key) ?? { humanActorId: human, agentInstanceId: s(p.agentInstanceId) || undefined, edgeAgentLabel: (p.edgeAgentLabel as string) || undefined, contributions: 0, items: [] };
+        const sec = participants.get(key) ?? { humanActorId: human, agentInstanceId: s(p.agentInstanceId) || undefined, edgeAgentLabel: (p.edgeAgentLabel as string) || undefined, displayName: (p.displayName as string) || undefined, kind: (p.kind as ParticipantSection['kind']) || undefined, contributions: 0, items: [] };
+        if (!sec.displayName && p.displayName) sec.displayName = s(p.displayName);
+        if (!sec.kind && p.kind) sec.kind = p.kind as ParticipantSection['kind'];
         sec.contributions += 1;
         const label = e.type === 'edge.finding' ? `finding: ${s(p.text)}`
           : e.type === 'edge.query' ? `queried ${s(p.source)}/${s(p.operation)} ${s(p.resource)}`
@@ -106,6 +110,12 @@ export function buildPostmortem(incidentId: string, events: ScribeEvent[]): Post
         sec.items.push(label);
         participants.set(key, sec);
         timeline.push({ seq: e.seq, at, kind: e.type.replace('edge.', 'edge-'), text: label, actor: human });
+        // An edge agent's hypothesis competes for the headline root cause too —
+        // not just the central Diagnosis Agent's — so the executive summary can
+        // promote the best-supported explanation regardless of who found it.
+        if (e.type === 'edge.hypothesis') {
+          hypotheses.push({ statement: s(p.statement), confidence: typeof p.confidence === 'number' ? p.confidence : undefined });
+        }
         break;
       }
       case 'remediation.proposed': {

@@ -24,6 +24,8 @@ export const configSchema = z.object({
   KEYCLOAK_REALM: z.string().default('landfall'),
   KEYCLOAK_CLIENT_ID: z.string().default('landfall-core'),
   KEYCLOAK_CLIENT_SECRET: z.string().default('dev-only-not-a-real-secret'),
+  /** Public OAuth 2.1 + PKCE client the `landfall` CLI authenticates with (feature 024). */
+  KEYCLOAK_CLI_CLIENT_ID: z.string().default('landfall-cli'),
 
   // OpenFGA (fine-grained authorization)
   OPENFGA_API_URL: z.string().default('http://localhost:8081'),

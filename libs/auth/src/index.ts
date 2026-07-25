@@ -27,3 +27,11 @@ export type {
 } from './decorators';
 export { AuthModule } from './auth.module';
 export type { AuthenticatedUser, AuthenticatedRequest } from './types';
+export {
+  verifyLandfallToken,
+  keycloakVerifyInput,
+  edgeScopeFromClaims,
+  LANDFALL_SESSION_ISSUER,
+  EDGE_SESSION_AUDIENCE,
+} from './token-verifier';
+export type { Principal, PrincipalKind, EdgeScope, VerifyOptions, KeycloakKeyInput } from './token-verifier';
