@@ -99,6 +99,14 @@ export class AppConfigService {
     };
   }
 
+  /** Feature 029: context-vetting quarantine quorum (net threshold + distinct-voter minimum). */
+  get vetting(): { threshold: number; minVoters: number } {
+    return {
+      threshold: this.get('VETTING_QUARANTINE_THRESHOLD'),
+      minVoters: this.get('VETTING_MIN_VOTERS'),
+    };
+  }
+
   /** Local comms-egress webhook URL (feature 016). Empty = use the dry-run simulation adapter. */
   get commsWebhookUrl(): string {
     return this.get('COMMS_WEBHOOK_URL');

@@ -19,6 +19,7 @@ import { DashboardsModule } from './dashboards/dashboards.module';
 import { LiveMetricsModule } from './live-metrics/live-metrics.module';
 import { DiagnosisModule } from './diagnosis/diagnosis.module';
 import { EdgeModule } from './edge/edge.module';
+import { VettingModule } from './vetting/vetting.module';
 import { ArtifactsModule } from './artifacts/artifacts.module';
 import { RemediationModule } from './remediation/remediation.module';
 import { ScribeModule } from './scribe/scribe.module';
@@ -68,6 +69,10 @@ import { AuditModule as AuditQueryModule } from './audit/audit.module';
     DiagnosisModule,
     LiveMetricsModule,
     EdgeModule,
+    // Feature 029 — confidence & context vetting (flag/vote/quarantine wrong
+    // context + path confidence). Quarantine excludes items from the two agent-
+    // context boundaries + the room feed (hide-not-delete, reversible).
+    VettingModule,
     // Feature 025 — shared artifacts (MCP upload → sandboxed viewer).
     ArtifactsModule,
     RemediationModule,

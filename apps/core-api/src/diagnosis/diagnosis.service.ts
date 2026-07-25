@@ -13,6 +13,7 @@ import { buildLiveDataPorts } from './live-data';
 import { loadDiagnosisEngine } from './esm-loader';
 import { STATUS_WIDGET_ID, STATUS_WIDGET_TITLE, STATUS_WIDGET_TYPE, statusWidgetLines } from './status-widget';
 import { planRemediationRefresh } from './remediation-widget';
+import { quarantinedSeqSet } from '../vetting/context-filter';
 
 const AGENT_ACTOR = 'diagnosis-agent';
 
@@ -102,8 +103,16 @@ export class DiagnosisService {
           room: {
             updates: async (_c: unknown, sinceSeq: number) => {
               const tl = await this.incidents.getTimeline(slug, incidentId);
+              // feature 029 (SC-001, the core safety property): exclude every
+              // quarantined (voted-wrong) timeline event from the context window
+              // handed to the agent. Evaluated per turn → next-turn exclusion; a
+              // turn already in flight may have read it, every later turn cannot.
+              // HIDE-NOT-DELETE: we only drop rows here; the events are untouched.
+              // Items that DO pass remain untrusted data (a vote never elevates
+              // context to an instruction — FR-007/SC-004).
+              const quarantined = quarantinedSeqSet(tl);
               return tl
-                .filter((e) => (e.seq ?? -1) > sinceSeq && ROOM_ACTIVITY_TYPES.has(e.type ?? ''))
+                .filter((e) => (e.seq ?? -1) > sinceSeq && ROOM_ACTIVITY_TYPES.has(e.type ?? '') && !quarantined.has(e.seq ?? -1))
                 .slice(-50)
                 .map((e) => {
                   const p = (e.payload ?? {}) as Record<string, unknown>;

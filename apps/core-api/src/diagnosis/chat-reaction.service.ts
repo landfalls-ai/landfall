@@ -19,6 +19,7 @@ import {
 } from './reaction-events';
 import { STATUS_WIDGET_ID, STATUS_WIDGET_TITLE, STATUS_WIDGET_TYPE, statusWidgetLines } from './status-widget';
 import { planRemediationRefresh } from './remediation-widget';
+import { quarantinedSeqSet } from '../vetting/context-filter';
 
 const AGENT_ACTOR = 'diagnosis-agent';
 
@@ -130,9 +131,15 @@ export class ChatReactionService implements OnModuleInit {
   private async react(slug: string, incidentId: string, question: string, inReplyToSeq: number): Promise<void> {
     const tl = await this.incidents.getTimeline(slug, incidentId);
     const p = (e: { payload?: unknown }) => (e.payload ?? {}) as Record<string, unknown>;
-    const findings = tl.filter((e) => e.type === 'agent.finding' || e.type === 'edge.finding');
-    const hyp = [...tl].reverse().find((e) => e.type === 'agent.hypothesis.raised');
-    const prop = [...tl].reverse().find((e) => e.type === 'agent.remediation.proposed' || e.type === 'edge.action.proposed');
+    // feature 029 (SC-001): exclude quarantined (voted-wrong) context from the
+    // assembled context BEFORE gathering findings/hypothesis/proposal, so no agent
+    // turn beginning after quarantine can ingest or cite it. Hide-not-delete (the
+    // events are untouched); items that pass remain untrusted data (FR-007/SC-004).
+    const quarantined = quarantinedSeqSet(tl);
+    const visible = tl.filter((e) => !quarantined.has(e.seq ?? -1));
+    const findings = visible.filter((e) => e.type === 'agent.finding' || e.type === 'edge.finding');
+    const hyp = [...visible].reverse().find((e) => e.type === 'agent.hypothesis.raised');
+    const prop = [...visible].reverse().find((e) => e.type === 'agent.remediation.proposed' || e.type === 'edge.action.proposed');
 
     const hypothesis = hyp ? String(p(hyp).statement ?? '') : '';
     const confidence = hyp && typeof p(hyp).confidence === 'number' ? ` (${Math.round(Number(p(hyp).confidence) * 100)}%)` : '';
