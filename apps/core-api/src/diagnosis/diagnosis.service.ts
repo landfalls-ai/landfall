@@ -11,6 +11,7 @@ import { SignalsService } from '../signals/signals.service';
 import { mapWidgetRequest, type AgentWidgetSpec } from '../dashboards/widget-request';
 import { buildLiveDataPorts } from './live-data';
 import { loadDiagnosisEngine } from './esm-loader';
+import { STATUS_WIDGET_ID, STATUS_WIDGET_TITLE, STATUS_WIDGET_TYPE, statusWidgetLines } from './status-widget';
 
 const AGENT_ACTOR = 'diagnosis-agent';
 
@@ -56,16 +57,10 @@ export class DiagnosisService {
     const emitStatus = () => {
       if (!statusRequested) {
         statusRequested = true;
-        enqueue('agent.widget.requested', { widgetId: 'w-status', widgetType: 'logView', title: 'Investigation status' });
+        enqueue('agent.widget.requested', { widgetId: STATUS_WIDGET_ID, widgetType: STATUS_WIDGET_TYPE, title: STATUS_WIDGET_TITLE });
       }
-      const lines = [
-        { message: `Phase: ${status.phase}` },
-        { message: `Findings so far: ${status.findings}` },
-        ...(status.hypothesis ? [{ message: `Current hypothesis: ${status.hypothesis}` }] : []),
-        ...(status.proposal ? [{ message: `Proposed fix (needs approval): ${status.proposal}` }] : []),
-        { message: `Updated ${new Date().toISOString().slice(11, 19)}Z` },
-      ];
-      enqueue('agent.widget.executed', { widgetId: 'w-status', type: 'logView', status: 'rendered', data: { lines } });
+      // shared definition (feature 026 T003): same widget id/type/lines as the chat reactor.
+      enqueue('agent.widget.executed', { widgetId: STATUS_WIDGET_ID, type: STATUS_WIDGET_TYPE, status: 'rendered', data: { lines: statusWidgetLines(status) } });
     };
 
     // Emit `agent.run.started` BEFORE loading the (ESM) engine, so the run is

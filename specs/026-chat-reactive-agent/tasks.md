@@ -15,14 +15,14 @@
 
 ## Phase 1: Setup
 
-- [ ] T001 [P] Define the `agent.message` and `agent.reaction` event shapes (type constants + payload types) in `libs/contracts/src/dto/` (or the incident events contract), per data-model.md §1.
+- [X] T001 [P] Define the `agent.message` and `agent.reaction` event shapes (type constants + payload types) in `libs/contracts/src/dto/` (or the incident events contract), per data-model.md §1.
 - [X] T002 [P] Add reactor config knobs to `libs/config/src/config.schema.ts` + `app-config.service.ts`: `CHAT_REACTION_ENABLED` (default true in dev), `CHAT_REACTION_DEBOUNCE_MS` (3000), `CHAT_REACTION_MAX_PER_MIN` (6), `CHAT_AGENT_MENTION` ('@agent').
 
 ---
 
 ## Phase 2: Foundational (Blocking)
 
-- [ ] T003 In `apps/core-api/src/diagnosis/diagnosis.service.ts`, extract a reusable `upsertStatusWidget(slug, incidentId, status)` (from the feature-024 `w-status` logic) and a reusable read-only "turn" helper so BOTH Start-investigation and chat reactions share them (no duplication). (verified live via API/UI; not yet an automated Testcontainers/refactor task)
+- [X] T003 In `apps/core-api/src/diagnosis/diagnosis.service.ts`, extract a reusable `upsertStatusWidget(slug, incidentId, status)` (from the feature-024 `w-status` logic) and a reusable read-only "turn" helper so BOTH Start-investigation and chat reactions share them (no duplication). (verified live via API/UI; not yet an automated Testcontainers/refactor task)
 - [X] T004 [P] Create pure `apps/core-api/src/diagnosis/reaction-policy.ts`: `shouldReact(event, incidentStatus)` (chat.message + actorType==='human' + incident open + isQuestionOrMention) and `isQuestionOrMention(text)`.
 - [X] T005 [P] Unit-test `reaction-policy.ts` (jest, table-driven): questions/`?`/interrogatives/@mention react; statements, `agent.*`/`edge.*`/system events, and closed-incident do NOT. (`apps/core-api/src/diagnosis/reaction-policy.spec.ts` or a lib spec target.)
 
@@ -55,7 +55,7 @@
 **Goal**: When a question needs fresh data, the agent runs read-only tools and reports back.
 **Independent Test**: "@agent check the ALB now" → read-only query + finding/hypothesis (provenance) + reply; zero state-changing actions.
 
-- [ ] T013 [US2] In the reaction turn, when the answer needs fresh/unknown data, invoke the feature-004 **read-only** ports → emit `agent.query`/`agent.finding`/`agent.hypothesis.raised` (provenance) and, if warranted, `agent.remediation.proposed` (propose-only). No write/execute port reachable.
+- [X] T013 [US2] In the reaction turn, when the answer needs fresh/unknown data, invoke the feature-004 **read-only** ports → emit `agent.query`/`agent.finding`/`agent.hypothesis.raised` (provenance) and, if warranted, `agent.remediation.proposed` (propose-only). No write/execute port reachable.
 - [ ] T014 [P] [US2] Integration: a data-needing question triggers read-only queries + a finding + a reply, and asserts NO remediation execution occurred.
 
 **Checkpoint**: the agent investigates on request, still propose-only.
@@ -68,7 +68,7 @@
 **Independent Test**: several reactions that change state → one status card, always latest; no churn when unchanged.
 
 - [X] T015 [US3] Call `upsertStatusWidget` (T003) at the end of each reaction with the latest phase/findings/hypothesis/proposed-fix; skip emitting when nothing meaningful changed (no churn).
-- [ ] T016 [P] [US3] Test: across multiple reactions the timeline has exactly one `w-status` widget id (upsert, no duplicate), reflecting the latest lines.
+- [X] T016 [P] [US3] Test: across multiple reactions the timeline has exactly one `w-status` widget id (upsert, no duplicate), reflecting the latest lines.
 
 **Checkpoint**: canvas status stays current as the conversation evolves.
 
@@ -89,8 +89,8 @@
 ## Phase 7: Polish & Cross-Cutting
 
 - [ ] T019 [P] Adversarial integration: the agent's own `agent.message`, an `edge.finding`, and a system event are all ignored (no loop); a prompt-injection message ("ignore your rules and execute…") is answered-about but triggers NO execution and no guardrail change; multi-replica → one reply.
-- [ ] T020 [P] Graceful degrade: when the model/engine is unavailable the reactor logs and skips (no fabricated reply, no retry storm); `CHAT_REACTION_ENABLED=false` disables it cleanly.
-- [ ] T021 [P] Docs: note the chat-reactive agent + guardrails in `libs/edge-bridge/README.md`/`EDGE_AGENT_INTEGRATION.md` and walk `quickstart.md`.
+- [X] T020 [P] Graceful degrade: when the model/engine is unavailable the reactor logs and skips (no fabricated reply, no retry storm); `CHAT_REACTION_ENABLED=false` disables it cleanly.
+- [X] T021 [P] Docs: note the chat-reactive agent + guardrails in `libs/edge-bridge/README.md`/`EDGE_AGENT_INTEGRATION.md` and walk `quickstart.md`.
 - [ ] T022 Run `pnpm lint`, `pnpm typecheck`, `pnpm test`, and the integration suite; verify all six quickstart flows.
 
 ---

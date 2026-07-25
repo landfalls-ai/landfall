@@ -9,9 +9,32 @@ import { AppConfigService } from '@landfall/config';
 import { PrismaService } from '@landfall/persistence';
 import { NatsEventBus, type DomainEvent } from '@landfall/events';
 import { IncidentsService } from '../incidents/incidents.service';
+import { SignalsService } from '../signals/signals.service';
 import { shouldReact } from './reaction-policy';
+import { buildLiveDataPorts } from './live-data';
+import {
+  AGENT_MESSAGE_EVENT,
+  AGENT_REACTION_EVENT,
+  resourceForQuestion,
+} from './reaction-events';
+import { STATUS_WIDGET_ID, STATUS_WIDGET_TITLE, STATUS_WIDGET_TYPE, statusWidgetLines } from './status-widget';
 
 const AGENT_ACTOR = 'diagnosis-agent';
+
+/** Defensive summary of a raw read-only signals result (metric or logs). */
+function summarizeSignal(resource: string, raw: unknown): string {
+  const r = (raw && typeof raw === 'object' ? ((raw as Record<string, unknown>).raw ?? raw) : raw) as Record<string, unknown> | undefined;
+  const dps = (r?.['Datapoints'] ?? r?.['datapoints']) as Array<Record<string, unknown>> | undefined;
+  if (Array.isArray(dps) && dps.length) {
+    const last = dps[dps.length - 1];
+    const v = last?.['Average'] ?? last?.['Maximum'] ?? last?.['value'];
+    return `${resource} latest ≈ ${typeof v === 'number' ? Math.round(v * 100) / 100 : String(v)}`;
+  }
+  const events = (r?.['events'] ?? r?.['logEvents']) as unknown[] | undefined;
+  if (Array.isArray(events)) return `${resource}: ${events.length} recent log event(s)`;
+  if (r?.['error']) return `${resource}: ${String(r['error'])}`;
+  return `${resource}: data retrieved`;
+}
 /** Wildcard subject for every tenant's incident events (streamKey `incident:{id}`). */
 const INCIDENT_SUBJECT = 'landfall.events.*.incident.*';
 
@@ -28,6 +51,7 @@ export class ChatReactionService implements OnModuleInit {
     private readonly incidents: IncidentsService,
     private readonly prisma: PrismaService,
     private readonly config: AppConfigService,
+    private readonly signals: SignalsService,
   ) {}
 
   async onModuleInit(): Promise<void> {
@@ -76,7 +100,7 @@ export class ChatReactionService implements OnModuleInit {
     for (let attempt = 0; attempt < 6; attempt++) {
       const tl = await this.incidents.getTimeline(slug, incidentId);
       const already = tl.some(
-        (e) => e.type === 'agent.reaction' && (e.payload as Record<string, unknown> | null)?.['sourceSeq'] === sourceSeq,
+        (e) => e.type === AGENT_REACTION_EVENT && (e.payload as Record<string, unknown> | null)?.['sourceSeq'] === sourceSeq,
       );
       if (already) return false;
       const expectedSeq = tl.length ? Math.max(...tl.map((e) => e.seq ?? 0)) + 1 : 0;
@@ -84,7 +108,7 @@ export class ChatReactionService implements OnModuleInit {
         await this.incidents.appendSystemEvent(
           slug,
           incidentId,
-          { type: 'agent.reaction', expectedSeq, payload: { sourceSeq, humanActorId, at: new Date().toISOString() } },
+          { type: AGENT_REACTION_EVENT, expectedSeq, payload: { sourceSeq, humanActorId, at: new Date().toISOString() } },
           AGENT_ACTOR,
         );
         return true;
@@ -116,16 +140,39 @@ export class ChatReactionService implements OnModuleInit {
       ...new Set(findings.map((f) => String(p(f).resource ?? '')).filter(Boolean)),
     ];
 
+    // US2 (feature 026): when the question asks to CHECK current state, run the
+    // ONE read-only signals read the resource maps to (fixed by the map, not the
+    // model), report it as a finding + inline. Graceful degrade → answer from state.
+    let freshLine = '';
+    const resource = resourceForQuestion(question);
+    if (resource) {
+      try {
+        const tenant = await this.signals.resolveTenant(slug, AGENT_ACTOR);
+        const raw = await buildLiveDataPorts(this.signals, tenant, incidentId).query(null, { resource });
+        const summary = summarizeSignal(resource, raw);
+        freshLine = `Live check — ${summary}.`;
+        await this.appendOcc(slug, incidentId, 'agent.finding', {
+          text: `Live read of ${resource}: ${summary}`,
+          resource,
+          provenance: { source: 'cloudwatch', resource },
+        });
+        if (!provenance.includes(resource)) provenance.push(resource);
+      } catch (err) {
+        this.logger.warn(`live read of ${resource} failed (answering from state): ${(err as Error).message}`);
+      }
+    }
+
     const q = question.trim().replace(/\s+/g, ' ').slice(0, 120);
     const parts = [
       `Re: "${q}" —`,
+      freshLine,
       hypothesis ? `current hypothesis${confidence}: ${hypothesis}` : 'still gathering signal — no confirmed hypothesis yet',
       `${findings.length} finding(s) so far.`,
       proposal ? `Proposed fix (needs approval): ${proposal}` : '',
       'Ask me to dig into a specific signal, e.g. "@agent check the ALB now".',
     ].filter(Boolean);
 
-    await this.appendOcc(slug, incidentId, 'agent.message', {
+    await this.appendOcc(slug, incidentId, AGENT_MESSAGE_EVENT, {
       text: parts.join(' '),
       provenance: provenance.length ? provenance : ['incident timeline'],
       inReplyToSeq,
@@ -134,7 +181,7 @@ export class ChatReactionService implements OnModuleInit {
 
     await this.upsertStatus(slug, incidentId, {
       phase: prop ? 'awaiting approval' : hypothesis ? 'hypothesis formed' : 'investigating',
-      findings: findings.length,
+      findings: (await this.incidents.getTimeline(slug, incidentId)).filter((e) => e.type === 'agent.finding' || e.type === 'edge.finding').length,
       hypothesis,
       proposal,
     });
@@ -148,19 +195,12 @@ export class ChatReactionService implements OnModuleInit {
   ): Promise<void> {
     const tl = await this.incidents.getTimeline(slug, incidentId);
     const hasWidget = tl.some(
-      (e) => e.type === 'agent.widget.requested' && (e.payload as Record<string, unknown> | null)?.['widgetId'] === 'w-status',
+      (e) => e.type === 'agent.widget.requested' && (e.payload as Record<string, unknown> | null)?.['widgetId'] === STATUS_WIDGET_ID,
     );
     if (!hasWidget) {
-      await this.appendOcc(slug, incidentId, 'agent.widget.requested', { widgetId: 'w-status', widgetType: 'logView', title: 'Investigation status' });
+      await this.appendOcc(slug, incidentId, 'agent.widget.requested', { widgetId: STATUS_WIDGET_ID, widgetType: STATUS_WIDGET_TYPE, title: STATUS_WIDGET_TITLE });
     }
-    const lines = [
-      { message: `Phase: ${s.phase}` },
-      { message: `Findings so far: ${s.findings}` },
-      ...(s.hypothesis ? [{ message: `Current hypothesis: ${s.hypothesis}` }] : []),
-      ...(s.proposal ? [{ message: `Proposed fix (needs approval): ${s.proposal}` }] : []),
-      { message: `Updated ${new Date().toISOString().slice(11, 19)}Z` },
-    ];
-    await this.appendOcc(slug, incidentId, 'agent.widget.executed', { widgetId: 'w-status', type: 'logView', status: 'rendered', data: { lines } });
+    await this.appendOcc(slug, incidentId, 'agent.widget.executed', { widgetId: STATUS_WIDGET_ID, type: STATUS_WIDGET_TYPE, status: 'rendered', data: { lines: statusWidgetLines(s) } });
   }
 
   // ---- helpers ----
