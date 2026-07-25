@@ -4,11 +4,9 @@
 // quarantine state.
 
 import {
-  flaggedEvent,
   pathConfidenceEvent,
   projectPathConfidence,
   projectVetting,
-  votedEvent,
   type ActorRef,
   type BuiltEvent,
   type VettingEvent,

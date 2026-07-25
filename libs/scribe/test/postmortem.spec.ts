@@ -150,7 +150,6 @@ describe('scribe postmortem draft (feature 008)', () => {
   });
 
   it('029: folds a wrong-context section when the timeline carried vetting events', () => {
-    const dana = { humanActorId: 'u-dana', agentInstanceId: '', displayName: 'Dana Ops', kind: 'member' as const };
     const ravi = { humanActorId: 'u-ravi', agentInstanceId: '', displayName: 'Ravi IC', kind: 'member' as const };
     const guest = { humanActorId: 'guest:g1', agentInstanceId: '', displayName: 'Guest Sam', kind: 'guest' as const };
     const src: ScribeEvent = { seq: 1, type: 'chat.message', actorType: 'human', actorId: 'u-dana', occurredAt: '2026-07-26T10:00:00Z', payload: { text: 'stale log', humanActorId: 'u-dana', displayName: 'Dana Ops', kind: 'member' } };
