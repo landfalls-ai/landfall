@@ -72,7 +72,7 @@ Monorepo: backend `apps/core-api/src/`, shared `libs/`, frontend `apps/web/src/`
 
 ### Tests
 - [ ] T020 [P] [US1] Unit-test the unified verifier in `libs/auth/` (`node --test` or jest): accepts native HS256 (`iss=landfall-core`) and Keycloak RS256 (mocked JWKS); rejects alg-confusion (RS256 token vs HS256 secret and vice-versa); a token with no `edge` claim never matches edge scope.
-- [ ] T021 [P] [US1] Extend `apps/core-api/test/integration/edge-live-investigation.integration-spec.ts`: a Keycloak-issued token is accepted by REST and the realtime gateway and can `edge/join` without a ticket.
+- [ ] T021 [P] [US1] Extend `apps/core-api/test/integration/edge-live-investigation.integration-spec.ts`: a Keycloak-issued token is accepted by REST and the realtime gateway and can `edge/join` without a ticket; **and (C1 regression) assert the existing member share-link/ticket redeem path still joins unchanged after the unified-verifier refactor (T023)**.
 
 ### Implementation — server
 - [ ] T022 [US1] Create `libs/auth/src/token-verifier.ts`: dual-issuer verify (branch on `iss`; per-branch `algorithms` allow-list; JWKS via existing `createRemoteJWKSet`); return normalized `Principal {sub,email,displayName?,kind,edge?,roles?}`; preserve `edgeScopeFromClaims` default-deny. (contracts/auth-oauth.md)
@@ -114,6 +114,10 @@ Monorepo: backend `apps/core-api/src/`, shared `libs/`, frontend `apps/web/src/`
 **Goal**: Chat panel can collapse, move, and resize; layout persists per user.
 **Independent Test**: collapse/move/resize; reload restores; never lost off-screen.
 
+### Tests
+- [ ] T043 [P] [US4] (G1) Unit-test the pure chat-layout logic — persistence round-trip (serialize/parse) and the viewport **clamp** function — in `apps/web/src/features/warroom/state/` (DOM-free; covers SC-006).
+
+### Implementation
 - [ ] T033 [US4] Add `chatLayout {collapsed,width,x,y}` + setters to `apps/web/src/features/warroom/state/warroomStore.ts`, persisted to `localStorage` via the `apps/web/src/theme/theme.ts` idiom (key `landfall.warroom.chatLayout`); clamp into viewport on load + window resize. (contracts/identity-and-events.md)
 - [ ] T034 [US4] Drive `.wr-room` sizing from inline `style={{width}}` (replace flex-basis) and add a custom pointer-event drag/resize handle in `apps/web/src/features/warroom/RoomPanel.tsx` + `warroom.css`; keep the existing collapse rail.
 - [ ] T035 [P] [US4] Add an explicit collapse/expand affordance in `apps/web/src/features/warroom/Composer.tsx` (today the only toggle is buried in `PresenceStrip`).
@@ -127,6 +131,10 @@ Monorepo: backend `apps/core-api/src/`, shared `libs/`, frontend `apps/web/src/`
 **Goal**: An agent-built widget shows a skeleton + a narrated build line, then renders; failures clear the skeleton.
 **Independent Test**: trigger a widget build → skeleton + "building…" chat line → rendered with data; a failed build leaves no stuck card.
 
+### Tests
+- [ ] T044 [P] [US5] (G1) Unit-test the widget build lifecycle in `apps/web/src/widgets/`: `projectWidgets` yields the building state on `agent.widget.requested`/`codegen`, transitions to rendered on `executed`, and clears on `failed`/`no-data` (covers SC-007; pure projection, DOM-free).
+
+### Implementation
 - [ ] T036 [US5] Style `WidgetCard` `pending` as a skeleton/shimmer in `apps/web/src/widgets/` + CSS (the "building…" badge + "Generating…" body already exist for `pending`); ensure failed/no-data clear cleanly (WarRoomPage already filters to rendered/pending).
 - [ ] T037 [US5] Admit `agent.widget.requested`/`agent.widget.codegen` (and `edge.widget` build start) into `apps/web/src/features/warroom/ChatStream.tsx`'s filter and add a renderer case in `messageRenderers.tsx`: `✦ <agentName> is building "<title>" — running <tool/query>…` (text only from real event fields), transitioning to the existing executed line.
 - [ ] T038 [P] [US5] If a distinct `'building'` value is chosen, add it to `apps/web/src/widgets/types.ts` `WidgetStatus`, `projectWidgets.ts`, and the `useLiveWidgets.ts` merge; otherwise document that `pending`=building.
@@ -170,4 +178,4 @@ Monorepo: backend `apps/core-api/src/`, shared `libs/`, frontend `apps/web/src/`
 - **Increment 4 (parallelizable) = US4 + US5** (chat UX + widget build) — no auth dependency.
 - Ship each phase behind its own review; each is independently testable per its Independent Test.
 
-**Totals**: 42 tasks — Setup 2, Foundational 5, US2 12, US1 6, US3 7, US4 3, US5 3, Polish 4.
+**Totals**: 44 tasks — Setup 2, Foundational 5, US2 12, US1 6, US3 7, US4 4, US5 4, Polish 4. (T043/T044 added in analyze remediation for G1; T021 amended for C1.)
