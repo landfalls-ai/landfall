@@ -1,0 +1,169 @@
+// dual-track.integration-spec.ts — feature 027 GATE (Testcontainers: real Postgres
+// + NATS). Boots the full app (OutboxRelayWorker → NATS → ChatReactionService) and
+// drives the dual-track loop end to end, asserting the critical guardrails:
+//   • the diagnosis run emits BOTH tracks (fast-stabilization + production-mitigation)
+//     and upserts the single w-remediation widget (US1/US2/US3, FR-001/002/009)
+//   • a human finding + question refreshes the affected track: a superseding
+//     proposal is appended (history preserved) and the widget re-upserted (FR-010)
+//   • approving the fast fix does NOT approve the mitigation (independent, FR-007)
+//   • closing the incident freezes the tracks — no further proposals (FR-011)
+//   • every execution stays propose-only behind the reused 007 approval gate.
+import request from 'supertest';
+import { startStack, type IntegrationStack } from './bootstrap';
+import { onboardUser } from './flows';
+import type { TimelineEvent } from '@landfall/contracts';
+
+const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
+
+describe('dual-track remediation (feature 027)', () => {
+  let stack: IntegrationStack;
+  let server: ReturnType<IntegrationStack['app']['getHttpServer']>;
+  let token: string;
+  const slug = 'dual-track-org';
+
+  beforeAll(async () => {
+    process.env.CHAT_REACTION_ENABLED = 'true'; // must be set before the app boots
+    stack = await startStack();
+    server = stack.app.getHttpServer();
+    token = await onboardUser(stack.app, stack.mailhogApiUrl, 'dual-track-owner@example.com');
+    await request(server)
+      .post('/onboarding/organizations')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ name: 'Dual Track Org', slug })
+      .expect(201);
+  }, 180_000);
+
+  afterAll(async () => {
+    await stack?.app?.close();
+  });
+
+  const auth = (): { Authorization: string } => ({ Authorization: `Bearer ${token}` });
+  const base = (id: string): string => `/o/${slug}/incidents/${id}`;
+
+  async function openIncident(): Promise<string> {
+    const t = await request(server)
+      .post(`/o/${slug}/triggers`)
+      .set(auth())
+      .send({ title: 'CloudFront 5xx', entityHint: 'service:web-edge', severity: 'sev2' })
+      .expect(201);
+    return t.body.incidentId as string;
+  }
+  async function timeline(id: string): Promise<TimelineEvent[]> {
+    return (await request(server).get(`${base(id)}/events`).set(auth()).expect(200)).body as TimelineEvent[];
+  }
+  async function nextSeq(id: string): Promise<number> {
+    const tl = await timeline(id);
+    return tl.length ? Math.max(...tl.map((e) => e.seq ?? 0)) + 1 : 0;
+  }
+  async function post(id: string, type: string, payload: Record<string, unknown>): Promise<void> {
+    // retry on optimistic-concurrency conflict — the diagnosis run + chat reactor
+    // append to the same timeline concurrently (same OCC pattern as appendOcc).
+    for (let attempt = 0; attempt < 12; attempt++) {
+      const res = await request(server)
+        .post(`${base(id)}/events`)
+        .set(auth())
+        .send({ type, expectedSeq: await nextSeq(id), payload });
+      if (res.status === 201) return;
+      if (res.status !== 409) throw new Error(`POST ${type} → ${res.status}`);
+      await sleep(150);
+    }
+    throw new Error(`POST ${type} kept conflicting`);
+  }
+  async function waitFor(id: string, pred: (tl: TimelineEvent[]) => boolean, ms = 20_000): Promise<TimelineEvent[]> {
+    const t0 = Date.now();
+    let tl = await timeline(id);
+    while (Date.now() - t0 < ms && !pred(tl)) {
+      await sleep(300);
+      tl = await timeline(id);
+    }
+    return tl;
+  }
+  const remWidgetExecuted = (tl: TimelineEvent[]): TimelineEvent[] =>
+    tl.filter((e) => e.type === 'agent.widget.executed' && (e.payload as Record<string, unknown>)?.widgetId === 'w-remediation');
+  const trackProposals = (tl: TimelineEvent[], track?: string): TimelineEvent[] =>
+    tl.filter((e) => {
+      const p = (e.payload ?? {}) as Record<string, unknown>;
+      return e.type === 'remediation.proposed' && (p.track === 'fast-stabilization' || p.track === 'production-mitigation') && (!track || p.track === track);
+    });
+  async function tracks(id: string): Promise<Record<string, any>> {
+    return (await request(server).get(`${base(id)}/remediation/tracks`).set(auth()).expect(200)).body;
+  }
+
+  it('US1+US2+US3: the diagnosis run emits BOTH tracks and upserts w-remediation', async () => {
+    const id = await openIncident();
+    await request(server).post(`${base(id)}/diagnose`).set(auth()).expect(202);
+
+    const tl = await waitFor(id, (t) => remWidgetExecuted(t).length > 0 && trackProposals(t).length >= 2);
+    expect(remWidgetExecuted(tl).length).toBeGreaterThan(0);
+    expect(trackProposals(tl, 'fast-stabilization').length).toBeGreaterThanOrEqual(1);
+    expect(trackProposals(tl, 'production-mitigation').length).toBeGreaterThanOrEqual(1);
+
+    // widget shows both distinct sections + the temporary badge marker.
+    const lines = ((remWidgetExecuted(tl).at(-1)!.payload as any).data.lines as Array<{ message: string }>).map((l) => l.message).join('\n');
+    expect(lines).toContain('## FAST FIX');
+    expect(lines).toContain('[temporary]');
+    expect(lines).toContain('## ROOT-CAUSE MITIGATION');
+
+    const proj = await tracks(id);
+    expect(proj.fast.track).toBe('fast-stabilization');
+    expect(proj.mitigation.track).toBe('production-mitigation');
+    expect(proj.fast.remediationId).not.toBe(proj.mitigation.remediationId); // distinct ids (FR-007)
+  }, 90_000);
+
+  it('FR-010: a human finding + question supersedes the affected track and re-upserts the widget', async () => {
+    const id = await openIncident();
+    await request(server).post(`${base(id)}/diagnose`).set(auth()).expect(202);
+    await waitFor(id, (t) => trackProposals(t, 'fast-stabilization').length >= 1);
+    const fastBefore = (await tracks(id)).fast;
+
+    // a finding that changes the situation, then a question that pokes the reactor.
+    await post(id, 'agent.finding', { text: '5xx spiked after deploy d-991', resource: 'cloudfront/5xxErrorRate' });
+    await post(id, 'chat.message', { text: '@agent what is the fast fix now?' });
+
+    const tl = await waitFor(id, (t) => trackProposals(t, 'fast-stabilization').length >= 2);
+    expect(trackProposals(tl, 'fast-stabilization').length).toBeGreaterThanOrEqual(2); // superseded + new (history preserved)
+
+    const proj = await tracks(id);
+    expect(proj.fast.kind).toBe('action');
+    expect(proj.fast.actionType).toBe('rollback-origin');
+    expect(proj.fast.followUpMitigationId).toBe(proj.mitigation.remediationId); // required follow-up pointer (FR-004)
+    expect(proj.fast.version).not.toBe(fastBefore.version); // superseded by a new version
+    expect(proj.history.some((h: any) => h.track === 'fast-stabilization')).toBe(true);
+  }, 90_000);
+
+  it('FR-007: approving the fast fix does NOT approve the mitigation', async () => {
+    const id = await openIncident();
+    await request(server).post(`${base(id)}/diagnose`).set(auth()).expect(202);
+    await post(id, 'agent.finding', { text: '5xx spiked after deploy d-991', resource: 'cloudfront/5xxErrorRate' });
+    await post(id, 'chat.message', { text: '@agent fast fix?' });
+    await waitFor(id, (t) => trackProposals(t, 'fast-stabilization').some((e) => (e.payload as any).kind === 'action'));
+
+    const before = await tracks(id);
+    await request(server)
+      .post(`${base(id)}/remediation/proposals/${before.fast.remediationId}/approve`)
+      .set(auth())
+      .send({ version: before.fast.version })
+      .expect(202);
+
+    const after = await tracks(id);
+    expect(after.fast.status).toBe('approved');
+    expect(after.mitigation.status).not.toBe('approved'); // independent (FR-007)
+  }, 90_000);
+
+  it('FR-011: closing the incident freezes the tracks (no further proposals)', async () => {
+    const id = await openIncident();
+    await request(server).post(`${base(id)}/diagnose`).set(auth()).expect(202);
+    await waitFor(id, (t) => trackProposals(t).length >= 2);
+
+    await post(id, 'status.changed', { status: 'resolved' });
+    const frozenCount = trackProposals(await timeline(id)).length;
+
+    // a finding + question on a resolved incident must not refresh the tracks.
+    await post(id, 'agent.finding', { text: 'another 5xx after deploy d-992', resource: 'cloudfront/5xxErrorRate' });
+    await post(id, 'chat.message', { text: '@agent fast fix now?' });
+    await sleep(4_000);
+
+    expect(trackProposals(await timeline(id)).length).toBe(frozenCount);
+    expect((await tracks(id)).incidentOpen).toBe(false);
+  }, 90_000);
+});

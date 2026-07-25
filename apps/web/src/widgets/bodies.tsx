@@ -117,15 +117,33 @@ export function TableBody({ data }: { data: Record<string, unknown> | null }): R
 
 export function LogViewBody({ data }: { data: Record<string, unknown> | null }): React.ReactElement {
   const log = data as LogViewData | null;
-  const lines = Array.isArray(log?.lines) ? log.lines.slice(0, 12) : [];
+  const lines = Array.isArray(log?.lines) ? log.lines.slice(0, 20) : [];
   if (!lines.length) return <div className="wg-empty">—</div>;
   return (
     <div className="wg-log">
-      {lines.map((l, i) => (
-        <div key={i} className="wg-log-line">
-          {String(l.message)}
-        </div>
-      ))}
+      {lines.map((l, i) => {
+        const msg = String(l.message);
+        // feature 027: the dual-track remediation widget uses a `## ` prefix to mark
+        // a section header and a `[temporary]` tag for the fast-fix badge, so the two
+        // lanes render as visibly-distinct sections. Plain log lines are unaffected.
+        if (msg === '') return <div key={i} className="wg-log-gap" />;
+        if (msg.startsWith('## ')) {
+          const header = msg.slice(3);
+          const temporary = header.includes('[temporary]');
+          const label = header.replace('[temporary]', '').trim();
+          return (
+            <div key={i} className="wg-log-section">
+              <span className="wg-log-section-label">{label}</span>
+              {temporary && <span className="wg-log-badge">temporary</span>}
+            </div>
+          );
+        }
+        return (
+          <div key={i} className="wg-log-line">
+            {msg}
+          </div>
+        );
+      })}
       {log?.truncated && <div className="wg-truncated">…truncated</div>}
     </div>
   );

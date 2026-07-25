@@ -12,6 +12,7 @@ import { mapWidgetRequest, type AgentWidgetSpec } from '../dashboards/widget-req
 import { buildLiveDataPorts } from './live-data';
 import { loadDiagnosisEngine } from './esm-loader';
 import { STATUS_WIDGET_ID, STATUS_WIDGET_TITLE, STATUS_WIDGET_TYPE, statusWidgetLines } from './status-widget';
+import { planRemediationRefresh } from './remediation-widget';
 
 const AGENT_ACTOR = 'diagnosis-agent';
 
@@ -66,8 +67,15 @@ export class DiagnosisService {
     // Emit `agent.run.started` BEFORE loading the (ESM) engine, so the run is
     // observable on the timeline even if the engine/model can't load in this
     // environment (it then falls through to `agent.run.gaveup`).
+    // feature 027: maintain BOTH remediation tracks (fast-stabilization +
+    // production-mitigation) in a single always-live w-remediation widget. Emitted
+    // from the current timeline (findings/hypotheses); a track is only re-proposed
+    // when its content changed (idempotent supersession, preserves history).
+    const emitRemediation = () => enqueueTask(() => this.refreshRemediation(slug, incidentId));
+
     enqueue('agent.run.started', { model: 'qwen (ollama)' });
     emitStatus();
+    emitRemediation();
 
     void (async () => {
       try {
@@ -131,6 +139,7 @@ export class DiagnosisService {
         status.phase = 'concluded';
         enqueue('agent.run.concluded', { ok: true });
         emitStatus();
+        emitRemediation(); // re-derive both tracks from the findings/hypotheses just produced
       } catch (e) {
         this.logger.error(`diagnosis run failed: ${(e as Error).message}`);
         status.phase = 'gave up';
@@ -200,6 +209,21 @@ export class DiagnosisService {
       });
     }
     await this.append(slug, incidentId, 'agent.widget.rendered', { widgetId: mapping.widgetId, moduleId: built.moduleId, type: mapping.type });
+  }
+
+  /**
+   * feature 027: (re)emit both remediation tracks + refresh the w-remediation
+   * widget from the current timeline. Proposals are event-sourced `remediation.proposed`
+   * events carrying a `track` tag, so approval/execute are reused unchanged; only a
+   * changed track is re-proposed (idempotent supersession). Propose-only — nothing
+   * executes here.
+   */
+  private async refreshRemediation(slug: string, incidentId: string): Promise<void> {
+    const tl = await this.incidents.getTimeline(slug, incidentId);
+    const plan = planRemediationRefresh(tl, incidentId);
+    for (const ev of plan.proposals) await this.append(slug, incidentId, ev.type, ev.payload);
+    if (plan.widgetRequested) await this.append(slug, incidentId, plan.widgetRequested.type, plan.widgetRequested.payload);
+    await this.append(slug, incidentId, plan.widgetExecuted.type, plan.widgetExecuted.payload);
   }
 
   private async append(slug: string, incidentId: string, type: string, payload: Record<string, unknown>): Promise<void> {

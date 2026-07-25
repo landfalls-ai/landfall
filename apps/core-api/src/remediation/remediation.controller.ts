@@ -14,6 +14,18 @@ interface ProposeBody {
   dryRunPreview: string;
   origin?: 'war-room' | 'edge';
   agentInstanceId?: string;
+  // feature 027: optional dual-track tag + track metadata (carried verbatim onto
+  // the proposal event; approve/execute are unchanged).
+  track?: 'fast-stabilization' | 'production-mitigation';
+  kind?: 'action' | 'none';
+  temporary?: boolean;
+  blastRadius?: string;
+  undo?: string;
+  followUpMitigationId?: string;
+  rootCause?: string;
+  rootCauseConfidence?: number;
+  rootCauseUndetermined?: boolean;
+  stableFix?: string;
 }
 interface ApproveBody { version: string }
 
@@ -44,5 +56,12 @@ export class RemediationController {
   @Get('proposals')
   list(@Param('slug') slug: string, @Param('incidentId') incidentId: string) {
     return this.remediation.list(slug, incidentId);
+  }
+
+  /** feature 027: the two remediation tracks (fast fix + durable mitigation),
+   * read-only projection; incident-scoped + tenant-isolated via the same guards. */
+  @Get('tracks')
+  tracks(@Param('slug') slug: string, @Param('incidentId') incidentId: string) {
+    return this.remediation.tracks(slug, incidentId);
   }
 }
