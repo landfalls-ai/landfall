@@ -1,0 +1,26 @@
+# OpenFGA (fine-grained authz) as a private Fly app, Postgres-backed for durable
+# tuples. Reached by core-api over 6PN at http://landfall-openfga.internal:8080.
+# The Postgres URI comes from `fly postgres attach --variable-name OPENFGA_DATASTORE_URI`.
+# release_command runs the schema migration before each deploy.
+# Deploy: fly deploy -c deploy/fly/openfga.toml
+app = "landfall-openfga"
+primary_region = "iad"
+
+[build]
+  image = "openfga/openfga:latest"
+
+[deploy]
+  release_command = "migrate"
+
+[env]
+  OPENFGA_DATASTORE_ENGINE = "postgres"
+  OPENFGA_HTTP_ADDR = "0.0.0.0:8080"
+  OPENFGA_GRPC_ADDR = "0.0.0.0:8081"
+
+# entrypoint is `/openfga`; run the server.
+[processes]
+  app = "run"
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "256mb"

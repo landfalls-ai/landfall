@@ -18,6 +18,7 @@ coverage/
 .env
 .env.*
 !.env.example
+deploy/.secrets/
 *.key
 *.crt
 kubeconfig*

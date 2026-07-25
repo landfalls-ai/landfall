@@ -1,0 +1,35 @@
+# Keycloak (OIDC / magic-link / enterprise brokering) as a PUBLIC Fly app —
+# browsers + the landfall CLI's OAuth flow hit it directly. Postgres-backed
+# (production mode, not dev H2). The realm is baked into the image and imported
+# on first boot. Built from deploy/docker/keycloak.Dockerfile (context = repo root):
+#   fly deploy -c deploy/fly/keycloak.toml --dockerfile deploy/docker/keycloak.Dockerfile .
+app = "landfall-keycloak"
+primary_region = "iad"
+
+[build]
+  dockerfile = "deploy/docker/keycloak.Dockerfile"
+
+[env]
+  KC_DB = "postgres"
+  KC_HTTP_ENABLED = "true"      # Fly terminates TLS at the edge; KC speaks http internally
+  KC_PROXY_HEADERS = "xforwarded"
+  KC_HEALTH_ENABLED = "true"
+  # KC_HOSTNAME + KC_DB_URL_RAW + KC_BOOTSTRAP_ADMIN_* are set as secrets by the
+  # provisioning script (they carry URLs / credentials).
+
+[http_service]
+  internal_port = 8080
+  force_https = true
+  auto_stop_machines = false
+  min_machines_running = 1
+
+  [[http_service.checks]]
+    method = "get"
+    path = "/health/ready"
+    interval = "15s"
+    timeout = "5s"
+    grace_period = "60s"
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "512mb"

@@ -31,6 +31,14 @@ Provision these and collect connection strings/secrets:
 See `.env.example` for the full list. **Generate a strong `AUTH_SESSION_SECRET`** (`openssl rand -hex 32`).
 Set `PUBLIC_BASE_URL` = the public core-api URL and `WEB_BASE_URL` = the Vercel URL (used for magic-link + CORS/origins).
 
+#### All-on-Fly shortcut
+`bash deploy/fly-provision-data.sh` provisions **all five** on Fly and wires the connection secrets onto the service apps automatically (run it after `deploy/fly-apps-create.sh`):
+- **Postgres+pgvector** → `fly postgres create` (`landfall-db`), attached to core-api/gateway/billing (`DATABASE_URL`) and to `landfall-openfga`/`landfall-keycloak` under their own var names.
+- **Redis** → `fly redis create` (Upstash), URL set as `REDIS_URL` on the service apps.
+- **NATS / OpenFGA / Keycloak** → deployed as Fly apps (`deploy/fly/{nats,openfga,keycloak}.toml`; Keycloak from `deploy/docker/keycloak.Dockerfile`, realm baked in). Private apps reached over 6PN (`*.internal`); Keycloak is public at `landfall-keycloak.fly.dev`.
+
+It creates **billable** resources (prompts first), and writes generated passwords to gitignored `deploy/.secrets/`. Connection strings never touch the terminal or the repo. Two manual follow-ups it prints: enable `vector`/`citext` in Postgres, and run `prisma migrate deploy`. `KEYCLOAK_CLIENT_SECRET` must match the `landfall-core` client in the realm JSON.
+
 ### 1. Database schema
 Point `DATABASE_URL` at the managed Postgres (as the least-privilege `landfall_app` role in prod — see `libs/persistence/README.md`) and apply migrations:
 ```bash
