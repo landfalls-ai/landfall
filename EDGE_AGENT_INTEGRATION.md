@@ -1192,3 +1192,47 @@ participant can open it, attributed to the sharer **by name + initials** (featur
   untrusted-content role) so the iframe can never be granted same-origin against the
   app session. Retention/lifecycle is an object-store bucket policy (deploy-time);
   in-app editing, versioning, and AV scanning are out of scope for v1.
+
+## Feature 028 — on-call paging + Slack incident-channel mirror + on-call presence
+
+Completes the Slack + PagerDuty loop while keeping **every external call approval-
+gated + credential-gated + default-OFF**. New pure lib `libs/oncall` (roster /
+join-state / paging-notification / channel-mirror projections) + a NestJS
+`OnCallModule`; the two provider adapters in `libs/integrations` gain the operations
+they lacked (PagerDuty read-only `GET /oncalls`; Slack `chat.postMessage`/
+`chat.update`/`conversations.create`/`users.lookupByEmail`).
+
+- **Resolve on-call (US1)** — `POST /o/:slug/incidents/:id/oncall/resolve
+  {escalationPolicyIds?|serviceIds?}` reads current on-call from PagerDuty through
+  the gated integrations adapter and appends an event-sourced `oncall.resolved`
+  (latest-lookup-wins; honest `no-oncall`/`lookup-failed` — never a fabricated
+  responder). `GET …/oncall` returns the current roster projection.
+- **Page the right person (US1)** — `POST …/oncall/page {responderId?}` drafts a
+  **targeted, idempotent** Slack page per still-unpaged responder (`{incidentId}:
+  {responderId}:{resolutionSeq}`) carrying the incident notice + a **dashboard link**
+  + a paste-ready **edge-agent onboarding snippet** (reuses `EdgeShareService`, fixed
+  injection-safe template). Approval + send REUSE the feature-009 comms endpoints —
+  simulated by default, real only when egress is enabled.
+- **Dedicated channel mirror (US2)** — `POST …/oncall/channel/ensure` binds a
+  dedicated channel (`oncall.channel.bound`; a simulated ref unless real egress is
+  on). `ChannelMirrorService` reacts to **material status changes only** (fixed
+  allow-list → loop-safe), refreshes the channel status **in place** with de-dupe
+  (`shouldRefresh`), records a dry-run `oncall.channel.mirrored` in simulation (or
+  DRAFTS a gated update when real), and **freezes on close** (one final refresh).
+- **Joined vs not-joined (US3)** — `GET …/oncall/join-states` returns each on-call
+  responder's `not-joined | joined-present | joined-left` (roster ⨝
+  `projectPresence`, by resolved human identity; display name + initials, never a raw
+  id). Surfaced on the web **status page** on-call panel (5s live refresh), kept
+  distinct from general presence.
+- **Going real (US4, admin-only)** — real Slack/PagerDuty egress is **off by
+  default**. An org admin configures provider creds via the existing **018
+  Integrations wizard** (secrets → vault/config-store, never returned by any API),
+  then flips the audited per-tenant toggle: `PUT /o/:slug/oncall/egress {enabled}`
+  (admin-gated; recorded by the global AuditInterceptor). `CommsService` registers
+  the real `SlackCommsAdapter` ahead of the dry-run `SimulationCommsAdapter` ONLY
+  when a tenant has creds **and** enablement; otherwise the simulation adapter (the
+  always-registered default) serves — nothing pages a real human or posts to a real
+  channel unless a human has explicitly opted in and approved the send.
+- **Config**: `ONCALL_MIRROR_ENABLED` (default `true`; only records dry-run previews
+  unless real egress is separately enabled) + `ONCALL_MIRROR_MAX_PER_MIN`
+  (default 12). Everything event-sourced, incident-scoped, tenant-isolated, audited.

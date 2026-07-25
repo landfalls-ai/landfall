@@ -71,6 +71,27 @@ export interface VoiceSummarySection {
   digest: string[];
 }
 
+/** One on-call responder in the postmortem's on-call section (feature 028). */
+export interface OnCallResponderEntry {
+  responderId: string;
+  displayName: string;
+  role: string; // primary | secondary | other
+  /** Whether this responder engaged in the war room (appeared in presence). */
+  engaged: boolean;
+  /** Whether a paging notification was drafted for this responder. */
+  paged: boolean;
+}
+
+/** The on-call roster + paging/channel-mirror ledger folded into the postmortem
+ * (feature 028), so the draft records who was paged and who actually engaged. */
+export interface OnCallSection {
+  outcome: string; // resolved | no-oncall | lookup-failed
+  responders: OnCallResponderEntry[];
+  pagedCount: number;
+  channelMirrored: number;
+  channelRef?: string;
+}
+
 export interface PostmortemDraft {
   incidentId: string;
   summary: string;
@@ -82,6 +103,8 @@ export interface PostmortemDraft {
   remediations: RemediationLedgerEntry[];
   /** Present only when the incident's timeline carried voice.segment events (020d). */
   voice?: VoiceSummarySection;
+  /** Present only when on-call was resolved for the incident (feature 028). */
+  onCall?: OnCallSection;
 }
 
 export const SCRIBE_EVENT_TYPES = {

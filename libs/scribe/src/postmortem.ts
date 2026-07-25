@@ -7,6 +7,7 @@
 import {
   SCRIBE_EVENT_TYPES,
   type Hypothesis,
+  type OnCallSection,
   type ParticipantSection,
   type PostmortemDraft,
   type RemediationLedgerEntry,
@@ -27,6 +28,12 @@ export function buildPostmortem(incidentId: string, events: ScribeEvent[]): Post
   const participants = new Map<string, ParticipantSection>();
   const remediations = new Map<string, RemediationLedgerEntry>();
   const voiceSegments: Array<{ speaker: string; startMs: number; endMs: number; text: string; lang: string }> = [];
+  // feature 028: fold the on-call roster + paging/channel-mirror ledger so the
+  // postmortem records who was paged and who engaged. Latest resolution wins.
+  let onCallLatest: { outcome: string; responders: Array<{ responderId: string; displayName: string; role: string; email?: string; slackHandle?: string }> } | undefined;
+  const pagedResponderIds = new Set<string>();
+  let channelMirroredCount = 0;
+  let onCallChannelRef: string | undefined;
 
   // The central diagnosis agent is a participant too (022): its findings and
   // hypotheses get a section exactly like every edge participant's, so the
@@ -150,6 +157,33 @@ export function buildPostmortem(incidentId: string, events: ScribeEvent[]): Post
         timeline.push({ seq: e.seq, at, kind: 'remediation-failed', text: `${cur.description ?? id}: ${s(p.reason)}`, actor: cur.executor });
         break;
       }
+      case 'oncall.resolved': {
+        const responders = Array.isArray(p.responders)
+          ? (p.responders as Array<Record<string, unknown>>).map((r) => ({
+              responderId: s(r.responderId),
+              displayName: s(r.displayName) || s(r.responderId),
+              role: s(r.role) || 'other',
+              email: r.email ? s(r.email) : undefined,
+              slackHandle: r.slackHandle ? s(r.slackHandle) : undefined,
+            }))
+          : [];
+        onCallLatest = { outcome: s(p.outcome) || 'no-oncall', responders }; // latest wins
+        break;
+      }
+      case 'comms.message.drafted': {
+        // A paging notification carries a responderId (kind:'page', feature 028).
+        if (p.kind === 'page' && p.responderId) pagedResponderIds.add(s(p.responderId));
+        break;
+      }
+      case 'oncall.channel.bound': {
+        onCallChannelRef = s(p.channelRef) || onCallChannelRef;
+        break;
+      }
+      case 'oncall.channel.mirrored': {
+        channelMirroredCount += 1;
+        onCallChannelRef = s(p.channelRef) || onCallChannelRef;
+        break;
+      }
       case 'voice.segment': {
         voiceSegments.push({
           speaker: s(p.speaker) || 'unknown',
@@ -176,6 +210,7 @@ export function buildPostmortem(incidentId: string, events: ScribeEvent[]): Post
 
   const summary = buildSummary(rootCause, widgetList.length, participantList.length, remediationList);
   const voice = voiceSegments.length ? buildVoiceSection(voiceSegments) : undefined;
+  const onCall = onCallLatest ? buildOnCallSection(onCallLatest, participantList, pagedResponderIds, channelMirroredCount, onCallChannelRef) : undefined;
 
   return {
     incidentId,
@@ -187,6 +222,45 @@ export function buildPostmortem(incidentId: string, events: ScribeEvent[]): Post
     participants: participantList,
     remediations: remediationList,
     ...(voice ? { voice } : {}),
+    ...(onCall ? { onCall } : {}),
+  };
+}
+
+/**
+ * Build the on-call section (feature 028): the resolved roster, whether each
+ * responder was paged, and whether they engaged (their identity appears among the
+ * incident participants), plus the paging/channel-mirror ledger. Never fabricates —
+ * an empty/failed resolution yields an empty responder list.
+ */
+function buildOnCallSection(
+  resolution: { outcome: string; responders: Array<{ responderId: string; displayName: string; role: string; email?: string; slackHandle?: string }> },
+  participants: ParticipantSection[],
+  pagedResponderIds: Set<string>,
+  channelMirrored: number,
+  channelRef: string | undefined,
+): OnCallSection {
+  const participantKeys = new Set<string>();
+  for (const pt of participants) {
+    if (pt.humanActorId) participantKeys.add(pt.humanActorId.toLowerCase());
+    if (pt.displayName) participantKeys.add(pt.displayName.toLowerCase());
+  }
+  const engaged = (r: { responderId: string; displayName: string; email?: string; slackHandle?: string }): boolean =>
+    [r.responderId, r.displayName, r.email, r.slackHandle]
+      .filter(Boolean)
+      .some((k) => participantKeys.has(String(k).toLowerCase()));
+
+  return {
+    outcome: resolution.outcome,
+    responders: resolution.responders.map((r) => ({
+      responderId: r.responderId,
+      displayName: r.displayName,
+      role: r.role,
+      engaged: engaged(r),
+      paged: pagedResponderIds.has(r.responderId),
+    })),
+    pagedCount: pagedResponderIds.size,
+    channelMirrored,
+    ...(channelRef ? { channelRef } : {}),
   };
 }
 

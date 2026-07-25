@@ -115,4 +115,36 @@ describe('scribe postmortem draft (feature 008)', () => {
   it('020d: no voice section when there are no voice.segment events', () => {
     expect(buildPostmortem(INC, populated()).voice).toBeUndefined();
   });
+
+  it('028: folds the on-call roster + paging/channel ledger — who was paged and who engaged', () => {
+    const events: ScribeEvent[] = [
+      ev('oncall.resolved', {
+        outcome: 'resolved',
+        responders: [
+          { responderId: 'PUSER1', displayName: 'Dana Ops', email: 'dana@acme.example', role: 'primary' },
+          { responderId: 'PUSER2', displayName: 'Ravi On', email: 'ravi@acme.example', role: 'secondary' },
+        ],
+      }, 1),
+      ev('comms.message.drafted', { messageId: 'm1', kind: 'page', responderId: 'PUSER1' }, 2),
+      ev('comms.message.drafted', { messageId: 'm2', kind: 'page', responderId: 'PUSER2' }, 3),
+      ev('oncall.channel.bound', { channelRef: 'C0INC' }, 4),
+      ev('oncall.channel.mirrored', { channelRef: 'C0INC', statusHash: 'h1', egressMode: 'simulated' }, 5),
+      // Dana engages via her edge agent (matched by email == humanActorId).
+      ev('edge.finding', { humanActorId: 'dana@acme.example', agentInstanceId: 'a1', displayName: 'Dana Ops', text: 'origin 5xx' }, 6),
+    ];
+    const d = buildPostmortem(INC, events);
+    expect(d.onCall).toBeDefined();
+    expect(d.onCall!.outcome).toBe('resolved');
+    expect(d.onCall!.pagedCount).toBe(2);
+    expect(d.onCall!.channelMirrored).toBe(1);
+    expect(d.onCall!.channelRef).toBe('C0INC');
+    const dana = d.onCall!.responders.find((r) => r.responderId === 'PUSER1')!;
+    expect(dana).toMatchObject({ paged: true, engaged: true });
+    const ravi = d.onCall!.responders.find((r) => r.responderId === 'PUSER2')!;
+    expect(ravi).toMatchObject({ paged: true, engaged: false });
+  });
+
+  it('028: no on-call section when the timeline has no oncall.resolved', () => {
+    expect(buildPostmortem(INC, populated()).onCall).toBeUndefined();
+  });
 });
