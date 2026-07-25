@@ -718,3 +718,17 @@
     min-width: 300px;
   }
 }
+
+/* feature 024 — guest marker on presence tiles / crew chips */
+.wr-guest-badge {
+  margin-left: 6px;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  padding: 1px 5px;
+  border-radius: 999px;
+  border: 1px solid var(--hair);
+  color: var(--t3);
+  vertical-align: middle;
+}

@@ -11,16 +11,24 @@ export async function startDiagnosis(slug: string, incident: string): Promise<vo
 
 // --- edge presence + activity (feature 006) --------------------------------
 
+/** feature 024: a participant is shown by displayName + initials (never the raw
+ * humanActorId). `kind` distinguishes members / guests / agents for badging. */
+export type ParticipantKind = 'member' | 'guest' | 'agent';
+
 export interface Presence {
   humanActorId: string;
   agentInstanceId: string;
   edgeAgentLabel?: string;
+  displayName?: string;
+  kind?: ParticipantKind;
   status: 'present' | 'away' | 'left';
 }
 
 export interface Activity {
   humanActorId: string;
   edgeAgentLabel?: string;
+  displayName?: string;
+  kind?: ParticipantKind;
   doing: string;
 }
 

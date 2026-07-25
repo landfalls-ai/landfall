@@ -11,6 +11,8 @@ import {
   projectActivitySummary,
   projectPresence,
   EDGE_EVENT_TYPES,
+  initialsOf,
+  sanitizeDisplayName,
   type ActorRef,
   type EdgeTimelineEvent,
 } from '../src';
@@ -125,5 +127,49 @@ describe('activity summary (US2) + member sub-tab (US3)', () => {
     // agent-instance filter narrows further
     expect(filterTrail(all, 'user-a', 'agent-a1').length).toBe(3);
     expect(filterTrail(all, 'user-a', 'other').length).toBe(0);
+  });
+});
+
+// feature 024 — human identity: name + kind stamped on events, carried forward by
+// projections, and NEVER a raw humanActorId shown to a reader.
+describe('participant identity (feature 024)', () => {
+  const M: ActorRef = { humanActorId: 'user-m', agentInstanceId: 'inst-m', edgeAgentLabel: 'Claude Code', displayName: 'Maya K', kind: 'member' };
+  const G: ActorRef = { humanActorId: 'guest:abc', agentInstanceId: 'inst-g', displayName: 'Vendor Dana', kind: 'guest' };
+
+  it('joinedEvent stamps displayName + kind on the payload', () => {
+    const ev = joinedEvent(M, iso(0));
+    expect(ev.payload).toMatchObject({ humanActorId: 'user-m', displayName: 'Maya K', kind: 'member' });
+  });
+
+  it('projectPresence surfaces displayName + kind and carries them forward from the join event', () => {
+    // later activity events omit the name; the projection must carry it forward.
+    const tl: EdgeTimelineEvent[] = [
+      joinedEvent(M, iso(0)),
+      joinedEvent(G, iso(500)),
+      { type: EDGE_EVENT_TYPES.finding, payload: { humanActorId: 'user-m', agentInstanceId: 'inst-m', text: 'x', at: iso(1_000) } },
+    ];
+    const pres = projectPresence(tl, T0 + 1_200);
+    const m = pres.find((p) => p.humanActorId === 'user-m');
+    const g = pres.find((p) => p.humanActorId === 'guest:abc');
+    expect(m?.displayName).toBe('Maya K');
+    expect(m?.kind).toBe('member');
+    expect(g?.displayName).toBe('Vendor Dana');
+    expect(g?.kind).toBe('guest');
+  });
+
+  it('activity summary carries the display name', () => {
+    const tl: EdgeTimelineEvent[] = [
+      joinedEvent(M, iso(0)),
+      contributionEvent(M, iso(1_000), 'finding', { text: 'checkout scaled to zero' }),
+    ];
+    const items = projectActivitySummary(tl, T0 + 1_200);
+    expect(items[0]?.displayName).toBe('Maya K');
+  });
+
+  it('initialsOf derives from the name; sanitizeDisplayName strips control chars', () => {
+    expect(initialsOf('Maya K')).toBe('MK');
+    expect(initialsOf('ria')).toBe('RI');
+    expect(sanitizeDisplayName('  Dana\n\tSmith  ')).toBe('Dana Smith');
+    expect(sanitizeDisplayName('x'.repeat(100)).length).toBe(60);
   });
 });

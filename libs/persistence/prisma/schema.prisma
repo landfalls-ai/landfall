@@ -69,6 +69,7 @@ model Organization {
   ssoConfig     Json?     @map("sso_config")
   scimEnabled   Boolean   @default(false) @map("scim_enabled")
   scimTokenHash String?   @map("scim_token_hash")
+  guestJoinEnabled Boolean @default(false) @map("guest_join_enabled")
   triggerIngestTokenHash String? @map("trigger_ingest_token_hash")
   createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
   archivedAt    DateTime? @map("archived_at") @db.Timestamptz(6)
@@ -93,6 +94,7 @@ model User {
   id            String   @id @default(uuid(7)) @db.Uuid
   keycloakSub   String   @unique @map("keycloak_sub")
   email         String   @unique @db.Citext
+  displayName   String?  @map("display_name")
   emailVerified Boolean  @default(false) @map("email_verified")
   createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
 

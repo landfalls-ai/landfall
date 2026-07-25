@@ -4,7 +4,7 @@
 // No fake video — voice actions open the voice panel.
 import React from 'react';
 import { IconButton, SectionLabel, StatusDot, type Tone } from '../../ds';
-import { initials } from '../../lib/format';
+import { initials, participantName } from '../../lib/format';
 import type { Presence } from '../../api';
 import { useWarroomStore } from './state/warroomStore';
 import { agentColor } from './agentColor';
@@ -66,20 +66,22 @@ export function PresenceStrip({ presence, agentActive, onVoice }: PresenceStripP
           )}
           {presence.map((p) => {
             const color = agentColor(p.humanActorId);
+            const name = participantName(p);
             return (
               <button
                 key={p.humanActorId}
                 type="button"
                 className={`wr-tile wr-tile--clickable${subTab === p.humanActorId ? ' wr-tile--selected' : ''}`}
                 style={{ borderColor: color, boxShadow: subTab === p.humanActorId ? `0 0 0 1px ${color} inset` : undefined }}
-                title={`${p.humanActorId} — view their sub-investigation`}
+                title={`${name}${p.kind === 'guest' ? ' (guest)' : ''} — view their sub-investigation`}
                 onClick={() => setSubTab(subTab === p.humanActorId ? 'all' : p.humanActorId)}
               >
                 <span className="wr-tile-initials" style={{ background: `${color}22`, borderColor: color, color }}>
-                  {initials(p.humanActorId)}
+                  {initials(name)}
                 </span>
                 <span className="wr-tile-name">
-                  <StatusDot tone={presenceTone(p.status)} /> {p.humanActorId}
+                  <StatusDot tone={presenceTone(p.status)} /> {name}
+                  {p.kind === 'guest' && <span className="wr-guest-badge">guest</span>}
                 </span>
                 {p.edgeAgentLabel && (
                   <span className="wr-tile-cli" style={{ background: `${color}22`, borderColor: color, color }}>

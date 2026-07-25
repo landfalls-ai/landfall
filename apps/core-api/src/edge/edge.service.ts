@@ -14,25 +14,56 @@ import {
   leftEvent,
   projectActivitySummary,
   projectPresence,
+  sanitizeDisplayName,
   type ActorRef,
   type ContributionKind,
   type EdgeTimelineEvent,
+  type ParticipantKind,
 } from '@landfall/edge-consolidation';
+import { PrismaService } from '@landfall/persistence';
 import { IncidentsService } from '../incidents/incidents.service';
 
 const CONTRIBUTION_KINDS: ReadonlySet<string> = new Set(['finding', 'query', 'hypothesis', 'action', 'widget']);
 
 @Injectable()
 export class EdgeService {
-  constructor(private readonly incidents: IncidentsService) {}
+  constructor(
+    private readonly incidents: IncidentsService,
+    private readonly prisma: PrismaService,
+  ) {}
+
+  /**
+   * Resolve a human name + kind for a participant at event-write time (feature 024),
+   * so the payload — and therefore every downstream reader — carries a name, never
+   * a raw id. Members resolve from their profile (`User.displayName`, falling back to
+   * the email local-part). A `guest:` pseudo-id or an unknown id resolves to a
+   * guest/agent named by the sanitized label they supplied. Never returns the UUID.
+   */
+  private async resolveIdentity(
+    humanActorId: string,
+    labelRaw?: string,
+  ): Promise<{ displayName: string; kind: ParticipantKind }> {
+    const label = sanitizeDisplayName(labelRaw);
+    if (humanActorId.startsWith('guest:')) {
+      return { displayName: label || 'Guest', kind: 'guest' };
+    }
+    const user = await this.prisma.user.findUnique({ where: { id: humanActorId } }).catch(() => null);
+    if (user) {
+      const name = sanitizeDisplayName(user.displayName) || user.email.split('@')[0] || 'Member';
+      return { displayName: name, kind: 'member' };
+    }
+    // no matching member and not a guest → treat as a standalone agent identity
+    return { displayName: label || 'Agent', kind: 'agent' };
+  }
 
   /** A member joins with their edge agent; the server ISSUES a unique instance id. */
   async join(slug: string, incidentId: string, humanActorId: string, edgeAgentLabel?: string) {
     const agentInstanceId = randomUUID();
-    const actor: ActorRef = { humanActorId, agentInstanceId, edgeAgentLabel };
+    const { displayName, kind } = await this.resolveIdentity(humanActorId, edgeAgentLabel);
+    const actor: ActorRef = { humanActorId, agentInstanceId, edgeAgentLabel, displayName, kind };
     const ev = joinedEvent(actor, new Date().toISOString());
     await this.append(slug, incidentId, ev.type, ev.payload, humanActorId);
-    return { agentInstanceId, humanActorId, incidentId };
+    return { agentInstanceId, humanActorId, incidentId, displayName, kind };
   }
 
   async heartbeat(slug: string, incidentId: string, humanActorId: string, agentInstanceId: string, doing?: string) {
@@ -88,7 +119,14 @@ export class EdgeService {
       (e) => e.type === 'edge.participant.joined' && e.payload.humanActorId === humanActorId && e.payload.agentInstanceId === agentInstanceId,
     );
     if (!joined) throw new BadRequestException('unknown or unauthorized agent instance for this incident');
-    return { humanActorId, agentInstanceId, edgeAgentLabel: joined.payload.edgeAgentLabel as string | undefined };
+    return {
+      humanActorId,
+      agentInstanceId,
+      edgeAgentLabel: joined.payload.edgeAgentLabel as string | undefined,
+      // carry the name/kind resolved at join time onto every subsequent event (feature 024)
+      displayName: joined.payload.displayName as string | undefined,
+      kind: joined.payload.kind as ParticipantKind | undefined,
+    };
   }
 
   private async append(slug: string, incidentId: string, type: string, payload: Record<string, unknown>, actor: string): Promise<void> {

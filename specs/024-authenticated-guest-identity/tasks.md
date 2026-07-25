@@ -27,11 +27,11 @@ Monorepo: backend `apps/core-api/src/`, shared `libs/`, frontend `apps/web/src/`
 
 **⚠️ Must complete before user-story phases.**
 
-- [ ] T003 Add `User.displayName String?` and `Organization.guestJoinEnabled Boolean @default(false) @map("guest_join_enabled")` to `libs/persistence/prisma/schema.prisma`. (data-model.md §1)
-- [ ] T004 Generate the Prisma client and author the migration for T003 in `libs/persistence/prisma/` (`pnpm nx run persistence:db:generate`; migration file); keep dev `db push` working.
+- [X] T003 Add `User.displayName String?` and `Organization.guestJoinEnabled Boolean @default(false) @map("guest_join_enabled")` to `libs/persistence/prisma/schema.prisma`. (data-model.md §1)
+- [X] T004 Generate the Prisma client and author the migration for T003 in `libs/persistence/prisma/` (`pnpm nx run persistence:db:generate`; migration file); keep dev `db push` working.
 - [ ] T005 [P] Extend shared contracts in `libs/contracts/src/dto/organizations.ts`: add optional `guestJoinEnabled` to `OrganizationSchema`, add `GuestJoinView`/`SetGuestJoin`; add participant identity fields (`displayName`, `kind`, `initials?`) to the presence/summary DTOs. (contracts/org-guest-join-setting.md, identity-and-events.md)
-- [ ] T006 [P] Add `kind: 'member'|'guest'|'agent'` and `displayName` to `ActorRef`/`PresenceEntry`/`ActivitySummaryItem` in `libs/edge-consolidation/src/types.ts`; keep `humanActorId`/`agentInstanceId`/`edgeAgentLabel` as internal keys. (data-model.md §3)
-- [ ] T007 [P] Add a server-side `initials(displayName)` + name-sanitize helper (trim, ≥1 letter, cap 60, strip control/markup) in `libs/edge-consolidation/src/` (or a small shared util); mirror the existing web `apps/web/src/lib/format.ts:initials`.
+- [X] T006 [P] Add `kind: 'member'|'guest'|'agent'` and `displayName` to `ActorRef`/`PresenceEntry`/`ActivitySummaryItem` in `libs/edge-consolidation/src/types.ts`; keep `humanActorId`/`agentInstanceId`/`edgeAgentLabel` as internal keys. (data-model.md §3)
+- [X] T007 [P] Add a server-side `initials(displayName)` + name-sanitize helper (trim, ≥1 letter, cap 60, strip control/markup) in `libs/edge-consolidation/src/` (or a small shared util); mirror the existing web `apps/web/src/lib/format.ts:initials`.
 
 **Checkpoint**: schema + shared types + helpers ready.
 
@@ -43,22 +43,22 @@ Monorepo: backend `apps/core-api/src/`, shared `libs/`, frontend `apps/web/src/`
 **Independent Test**: Presence, chat, summary, sub-tabs, status page, postmortem, and the CLI all show name+initials; a blank-name agent/guest join is refused.
 
 ### Tests
-- [ ] T008 [P] [US2] Extend `libs/edge-consolidation/test/projections.spec.ts`: presence/summary carry `displayName`+`kind`; guest/agent name carried forward from the join event; member name resolved via the injected map.
+- [X] T008 [P] [US2] Extend `libs/edge-consolidation/test/projections.spec.ts`: presence/summary carry `displayName`+`kind`; guest/agent name carried forward from the join event; member name resolved via the injected map.
 - [ ] T009 [P] [US2] Add a case to `apps/core-api/test/integration/edge-live-investigation.integration-spec.ts` asserting presence/timeline expose `displayName` and NO raw actor UUID, and that a blank agent name is rejected (400).
 
 ### Implementation — backend / lib
-- [ ] T010 [US2] In `libs/edge-consolidation/src/events.ts`, stamp `edge.participant.joined` with `kind` + `displayName` (guest) / `agentDisplayName` (agent); add `kind` to `edge.ticket.redeemed`. (data-model.md §4)
-- [ ] T011 [US2] In `libs/edge-consolidation/src/projections.ts`, add an optional `resolve: Map<humanActorId,{displayName,kind}>` param to `projectPresence`/`projectActivitySummary`; fall back to event-carried `displayName`/`kind` for guest/agent (carry-forward like `edgeAgentLabel`).
-- [ ] T012 [US2] In `apps/core-api/src/edge/edge.service.ts`, build the `resolve` map from `User.displayName` for present members before calling the projections (lib stays DB-free); require+sanitize `agentDisplayName` at `join()` and reject empty/default.
+- [X] T010 [US2] In `libs/edge-consolidation/src/events.ts`, stamp `edge.participant.joined` with `kind` + `displayName` (guest) / `agentDisplayName` (agent); add `kind` to `edge.ticket.redeemed`. (data-model.md §4)
+- [X] T011 [US2] In `libs/edge-consolidation/src/projections.ts`, add an optional `resolve: Map<humanActorId,{displayName,kind}>` param to `projectPresence`/`projectActivitySummary`; fall back to event-carried `displayName`/`kind` for guest/agent (carry-forward like `edgeAgentLabel`).
+- [X] T012 [US2] In `apps/core-api/src/edge/edge.service.ts`, build the `resolve` map from `User.displayName` for present members before calling the projections (lib stays DB-free); require+sanitize `agentDisplayName` at `join()` and reject empty/default.
 - [ ] T013 [US2] In `apps/core-api/src/edge/edge.controller.ts`, make `JoinBody.agentDisplayName` required for agents; resolve member `displayName` from the verified session (never client-trusted). (contracts/edge-join-and-guest.md)
-- [ ] T014 [P] [US2] In `libs/scribe/src/types.ts` + `postmortem.ts`, add `displayName`/`kind` to `ParticipantSection` and populate via the same resolution; update `libs/scribe/test/postmortem.spec.ts`.
+- [X] T014 [P] [US2] In `libs/scribe/src/types.ts` + `postmortem.ts`, add `displayName`/`kind` to `ParticipantSection` and populate via the same resolution; update `libs/scribe/test/postmortem.spec.ts`.
 - [ ] T015 [US2] Add a member profile `displayName` set/edit path (onboarding + a small profile endpoint) in `apps/core-api/src/onboarding/`; backfill null names from the email local-part on read; populate from SCIM/Keycloak `displayName` when available.
 
 ### Implementation — web + CLI
-- [ ] T016 [P] [US2] Add `displayName`/`kind`/`initials?` to `Presence`/`Activity` in `apps/web/src/api/warroom.ts`.
+- [X] T016 [P] [US2] Add `displayName`/`kind`/`initials?` to `Presence`/`Activity` in `apps/web/src/api/warroom.ts`.
 - [ ] T017 [US2] Replace raw-`humanActorId` label rendering with `displayName` + initials avatar (reuse `initials()`/`agentColor()`) in `apps/web/src/features/warroom/PresenceStrip.tsx`, `CrewFilter.tsx`, `messageRenderers.tsx` (drop the `member ${id.slice(0,8)}` heuristic), and `CanvasPanel.tsx` (sub-investigation tiles); add a guest badge.
 - [ ] T018 [P] [US2] Same name+initials attribution in `apps/web/src/pages/StatusPage.tsx` (Live investigation/Findings) and `apps/web/src/pages/PostmortemPage.tsx` (participants).
-- [ ] T019 [P] [US2] In `libs/edge-bridge/src/live.mjs` (`describeEvent`) and `src/tools.mjs` (`formatEvent`), print `displayName` instead of the raw UUID; require a non-blank name in `join_war_room` before calling the server. (contracts/edge-join-and-guest.md)
+- [X] T019 [P] [US2] In `libs/edge-bridge/src/live.mjs` (`describeEvent`) and `src/tools.mjs` (`formatEvent`), print `displayName` instead of the raw UUID; require a non-blank name in `join_war_room` before calling the server. (contracts/edge-join-and-guest.md)
 
 **Checkpoint**: US2 fully functional & independently testable — no UUID rendered anywhere.
 
