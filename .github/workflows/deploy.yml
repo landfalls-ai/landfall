@@ -1,0 +1,79 @@
+# Deploy workflow — web → Vercel, services → Fly.io (see deploy/DEPLOY.md).
+#
+# Runs on push to main (after CI) or manually. Each job GRACEFULLY SKIPS when its
+# token secret is absent, so it never red-X's a push before you've configured
+# deployment. Required repo secrets:
+#   VERCEL_TOKEN, VERCEL_ORG_ID, VERCEL_PROJECT_ID   (web → Vercel)
+#   FLY_API_TOKEN                                     (services → Fly.io)
+name: deploy
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  web-vercel:
+    runs-on: ubuntu-latest
+    env:
+      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+      VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+      VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+    steps:
+      - name: Guard — need VERCEL_TOKEN
+        id: guard
+        run: |
+          if [ -z "$VERCEL_TOKEN" ]; then
+            echo "VERCEL_TOKEN not set — skipping web deploy."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.guard.outputs.skip != 'true'
+        uses: actions/checkout@v4
+      - if: steps.guard.outputs.skip != 'true'
+        run: corepack enable
+      - if: steps.guard.outputs.skip != 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - name: Deploy web (Vercel, prebuilt)
+        if: steps.guard.outputs.skip != 'true'
+        run: |
+          npm i -g vercel@latest
+          vercel pull --yes --environment=production --token="$VERCEL_TOKEN"
+          vercel build --prod --token="$VERCEL_TOKEN"
+          vercel deploy --prebuilt --prod --token="$VERCEL_TOKEN"
+
+  fly-services:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        service: [core-api, gateway, billing, sandbox-worker]
+    env:
+      FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+    steps:
+      - name: Guard — need FLY_API_TOKEN
+        id: guard
+        run: |
+          if [ -z "$FLY_API_TOKEN" ]; then
+            echo "FLY_API_TOKEN not set — skipping ${{ matrix.service }} deploy."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.guard.outputs.skip != 'true'
+        uses: actions/checkout@v4
+      - if: steps.guard.outputs.skip != 'true'
+        uses: superfly/flyctl-actions/setup-flyctl@master
+      - name: Deploy ${{ matrix.service }} (Fly.io, remote build)
+        if: steps.guard.outputs.skip != 'true'
+        # --remote-only builds on Fly's builders (no Docker needed in CI); the
+        # build context is the repo root so the Dockerfile's `COPY . .` works.
+        run: |
+          flyctl deploy \
+            --config deploy/fly/${{ matrix.service }}.toml \
+            --dockerfile deploy/docker/${{ matrix.service }}.Dockerfile \
+            --remote-only .
