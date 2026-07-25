@@ -1,10 +1,15 @@
-// pagerduty-adapter.ts — the PagerDuty integration (feature 018c + 028). Health
-// check calls the REAL PagerDuty REST API `GET /abilities`; feature 028 adds the
-// READ-ONLY `readOnCall` operation (`GET /oncalls`) under a new `oncall-read`
-// capability. Both use the user's REST API token supplied in the wizard at runtime
-// — never held by the framework/autopilot. `fetch` is injected so this is unit-
-// tested with a fixture (NO real API call in CI). This adapter NEVER writes to
+// pagerduty-adapter.ts — the PagerDuty integration (feature 018c + 028). The
+// feature-028 READ-ONLY `readOnCall` operation (`GET /oncalls`, new `oncall-read`
+// capability) now uses the OFFICIAL `@pagerduty/pdjs` client (research D3). Both it
+// and the health check use the user's REST API token supplied in the wizard at
+// runtime — never held by the framework/autopilot. This adapter NEVER writes to
 // PagerDuty.
+//
+// INJECTABLE SEAM: the pdjs client is created by a factory (constructor arg) so
+// every unit/contract/integration test injects a FAKE client — no real
+// pagerduty.com call is ever made in a test. `verify()` keeps its injected-`fetch`
+// path (feature 018) so its existing contract test is undisturbed.
+import { api } from '@pagerduty/pdjs';
 import type { HealthResult, IntegrationAdapter, IntegrationConfigValues, VerifyContext } from './types';
 
 /** One resolved on-call responder (read-only projection of GET /oncalls). */
@@ -26,6 +31,18 @@ export interface OnCallQuery {
   serviceIds?: string[];
 }
 
+/** The minimal slice of the pdjs client this adapter uses (read-only GET). The real
+ * `api({token})` client satisfies it structurally; tests inject a fake. */
+export interface PdClientLike {
+  get(resource: string, params?: { data?: Record<string, unknown> }): Promise<{ ok?: boolean; status?: number; data?: unknown }>;
+}
+
+/** Build a read-only pdjs client for a REST token. Injected in tests; the default
+ * constructs the official `@pagerduty/pdjs` client. */
+export type PdClientFactory = (token: string) => PdClientLike;
+
+const defaultPdClientFactory: PdClientFactory = (token) => api({ token, tokenType: 'token' }) as unknown as PdClientLike;
+
 /** Map a PagerDuty escalation_level (1 = primary, 2 = secondary, …) to our role. */
 function roleForLevel(level: unknown): 'primary' | 'secondary' | 'other' {
   const n = typeof level === 'number' ? level : Number(level);
@@ -44,6 +61,8 @@ export class PagerDutyIntegrationAdapter implements IntegrationAdapter {
       { key: 'apiToken', label: 'REST API token', type: 'secret' as const, required: true, help: 'PagerDuty REST API token (read access)' },
     ],
   };
+
+  constructor(private readonly clientFactory: PdClientFactory = defaultPdClientFactory) {}
 
   async verify(config: IntegrationConfigValues, ctx: VerifyContext): Promise<HealthResult> {
     const token = String(config.apiToken ?? '');
@@ -67,22 +86,18 @@ export class PagerDutyIntegrationAdapter implements IntegrationAdapter {
    * record an honest `lookup-failed` (it must NOT fabricate a responder).
    */
   async readOnCall(config: IntegrationConfigValues, q: OnCallQuery, ctx: VerifyContext): Promise<OnCallReadResult> {
+    void ctx; // tenant context part of the operation contract; the client carries the token
     const token = String(config.apiToken ?? '');
     if (!token) throw new Error('apiToken required');
-    const f = ctx.fetchImpl ?? globalThis.fetch;
 
-    const params = new URLSearchParams();
-    for (const id of q.escalationPolicyIds ?? []) params.append('escalation_policy_ids[]', id);
-    for (const id of q.serviceIds ?? []) params.append('service_ids[]', id);
-    // Only the current on-call assignments; include the user + escalation policy refs.
-    params.append('earliest', 'true');
-    const url = `https://api.pagerduty.com/oncalls?${params.toString()}`;
+    // pdjs GET: query params (incl. array `[]` filters) travel via `data`. Read-only.
+    const data: Record<string, unknown> = { earliest: true };
+    if (q.escalationPolicyIds?.length) data['escalation_policy_ids[]'] = q.escalationPolicyIds;
+    if (q.serviceIds?.length) data['service_ids[]'] = q.serviceIds;
 
-    const r = await f(url, {
-      headers: { authorization: `Token token=${token}`, accept: 'application/vnd.pagerduty+json;version=2' },
-    });
-    if (!r.ok) throw new Error(`PagerDuty GET /oncalls HTTP ${r.status}`);
-    const body = (await r.json()) as { oncalls?: Array<Record<string, unknown>> };
+    const res = await this.clientFactory(token).get('/oncalls', { data });
+    if (res?.ok === false) throw new Error(`PagerDuty GET /oncalls HTTP ${res.status ?? 'error'}`);
+    const body = (res?.data ?? {}) as { oncalls?: Array<Record<string, unknown>> };
     const oncalls = Array.isArray(body?.oncalls) ? body.oncalls : [];
 
     // De-dupe by user id, keeping the most senior (lowest escalation level → primary).
