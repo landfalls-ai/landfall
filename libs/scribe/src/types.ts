@@ -2,6 +2,12 @@
 // incident timeline and projects a structured, attributed draft; it never writes
 // to external systems and never fabricates content.
 
+import type { WrongContextSection } from '@landfall/vetting';
+
+// feature 029: re-export the wrong-context section shape so postmortem consumers
+// have one import. The section itself is projected by @landfall/vetting.
+export type { WrongContextSection, WrongContextSummaryEntry } from '@landfall/vetting';
+
 export interface ScribeEvent {
   seq?: number;
   type: string;
@@ -105,6 +111,10 @@ export interface PostmortemDraft {
   voice?: VoiceSummarySection;
   /** Present only when on-call was resolved for the incident (feature 028). */
   onCall?: OnCallSection;
+  /** Present only when the timeline carried vetting events — every flagged/
+   * down-voted context item with poster, outcome, and rejection reason
+   * (feature 029). Mirrors the optional `voice?` section. */
+  wrongContext?: WrongContextSection;
 }
 
 export const SCRIBE_EVENT_TYPES = {
