@@ -1,0 +1,44 @@
+// outbox-relay.worker.ts — drives the transactional outbox → NATS relay.
+//
+// `OutboxService.enqueue` writes events atomically with the domain write, but a
+// relay must actually publish the pending rows to NATS. This worker ticks that
+// relay on a short interval so committed incident events reach NATS consumers
+// (e.g. the feature-026 chat-reactive agent). Publish-then-mark = at-least-once;
+// consumers are idempotent. Dependency-free (setInterval, unref'd so it never
+// keeps the process alive on its own).
+import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
+import { OutboxService } from './outbox.service';
+
+const RELAY_INTERVAL_MS = 1000;
+
+@Injectable()
+export class OutboxRelayWorker implements OnModuleInit, OnModuleDestroy {
+  private readonly logger = new Logger(OutboxRelayWorker.name);
+  private timer?: ReturnType<typeof setInterval>;
+  private running = false;
+
+  constructor(private readonly outbox: OutboxService) {}
+
+  onModuleInit(): void {
+    this.timer = setInterval(() => void this.tick(), RELAY_INTERVAL_MS);
+    this.timer.unref?.();
+    this.logger.log(`outbox relay running every ${RELAY_INTERVAL_MS}ms`);
+  }
+
+  onModuleDestroy(): void {
+    if (this.timer) clearInterval(this.timer);
+  }
+
+  /** One relay pass; re-entrancy-guarded so slow passes don't overlap. */
+  private async tick(): Promise<void> {
+    if (this.running) return;
+    this.running = true;
+    try {
+      await this.outbox.relayPendingEvents();
+    } catch (err) {
+      this.logger.warn(`outbox relay pass failed: ${(err as Error).message}`);
+    } finally {
+      this.running = false;
+    }
+  }
+}

@@ -3,6 +3,7 @@ import { CqrsModule } from '@nestjs/cqrs';
 import { PersistenceModule } from '@landfall/persistence';
 import { NatsEventBus } from './nats-event-bus';
 import { OutboxService } from './outbox.service';
+import { OutboxRelayWorker } from './outbox-relay.worker';
 
 /**
  * Global events backbone module.
@@ -16,7 +17,7 @@ import { OutboxService } from './outbox.service';
 @Global()
 @Module({
   imports: [CqrsModule, PersistenceModule],
-  providers: [NatsEventBus, OutboxService],
+  providers: [NatsEventBus, OutboxService, OutboxRelayWorker],
   exports: [NatsEventBus, OutboxService, CqrsModule],
 })
 export class EventsModule {}

@@ -149,6 +149,21 @@ export function renderMessage(
         </div>
       );
 
+    case 'agent.message': {
+      // feature 026: the system agent's chat reply to a human question.
+      const prov = (p.provenance as string[] | undefined) ?? [];
+      return (
+        <AgentBubble key={key} time={time}>
+          {String(p.text)}
+          {prov.length > 0 && (
+            <div style={{ marginTop: 6, fontSize: 11, color: 'var(--t3)' }}>
+              based on: {prov.join(', ')}
+            </div>
+          )}
+        </AgentBubble>
+      );
+    }
+
     case 'agent.finding':
       return (
         <AgentBubble key={key} time={time}>
