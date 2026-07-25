@@ -2,6 +2,7 @@
 // Messages are appended to the incident timeline as chat.message events.
 import React, { useState } from 'react';
 import { Chip } from '../../ds';
+import { useWarroomStore } from './state/warroomStore';
 
 const HINTS = ['what changed in the last hour?', 'summarize the impact so far'];
 
@@ -12,6 +13,7 @@ interface ComposerProps {
 
 export function Composer({ onSend, sending }: ComposerProps): React.ReactElement {
   const [draft, setDraft] = useState('');
+  const toggleRoom = useWarroomStore((s) => s.toggleRoom);
 
   const submit = (): void => {
     const text = draft.trim();
@@ -40,6 +42,15 @@ export function Composer({ onSend, sending }: ComposerProps): React.ReactElement
           title="Send"
         >
           ↑
+        </button>
+        <button
+          type="button"
+          className="wr-collapse-btn"
+          onClick={toggleRoom}
+          title="Collapse the chat panel"
+          aria-label="Collapse the chat panel"
+        >
+          ›
         </button>
       </div>
       <div className="wr-hints">

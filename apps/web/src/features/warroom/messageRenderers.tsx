@@ -5,7 +5,7 @@
 // bubbles are informational (propose-only).
 import React from 'react';
 import { AgentMark, Button } from '../../ds';
-import { fmtTime, initials } from '../../lib/format';
+import { fmtTime, initials, participantName } from '../../lib/format';
 import type { IncidentEvent } from '../../api';
 import { agentColor } from './agentColor';
 
@@ -169,6 +169,18 @@ export function renderMessage(
         </AgentBubble>
       );
 
+    case 'agent.widget.requested':
+      // feature 024 (US5): narrate the build as it starts — a skeleton widget
+      // appears on the canvas in parallel. Text is drawn only from real event
+      // fields (title/resource), never fabricated code.
+      return (
+        <div key={key} className="wr-widget-building">
+          <span className="wr-building-spinner" aria-hidden="true">✦</span> building{' '}
+          <b>{String(p.title ?? p.widgetId ?? 'widget')}</b>
+          {p.resource ? <> — running <span className="wr-mono">{String(p.resource)}</span>…</> : '…'}
+        </div>
+      );
+
     case 'agent.widget.executed':
       return (
         <button
@@ -269,13 +281,19 @@ export function renderMessage(
 
   // feature 006 — edge-agent contributions (colored per participant, 022)
   if (e.type.startsWith('edge.')) {
-    const who = `${String(p.humanActorId ?? 'member')}${
+    // feature 024: attribute by the resolved display name — never the raw id.
+    const name = participantName({
+      displayName: p.displayName != null ? String(p.displayName) : undefined,
+      edgeAgentLabel: p.edgeAgentLabel != null ? String(p.edgeAgentLabel) : undefined,
+      kind: p.kind != null ? String(p.kind) : undefined,
+    });
+    const guestTag = p.kind === 'guest' ? ' (guest)' : '';
+    const who = `${name}${guestTag}${
       p.edgeAgentLabel ? ` · ${String(p.edgeAgentLabel)}` : ''
     }`;
     const color = agentColor(p.humanActorId ? String(p.humanActorId) : undefined);
     if (e.type === 'edge.participant.joined') {
-      const label = p.edgeAgentLabel ? String(p.edgeAgentLabel) : `member ${String(p.humanActorId ?? '').slice(0, 8)}`;
-      return <JoinLine key={key} who={label} color={color} time={time} />;
+      return <JoinLine key={key} who={`${name}${guestTag}`} color={color} time={time} />;
     }
     if (e.type === 'edge.query') {
       return (

@@ -17,7 +17,16 @@ export interface BuiltEdgeEvent {
 }
 
 function base(actor: ActorRef, at: string): Record<string, unknown> {
-  return { humanActorId: actor.humanActorId, agentInstanceId: actor.agentInstanceId, edgeAgentLabel: actor.edgeAgentLabel, at };
+  // feature 024: stamp the resolved human name + kind so every reader (presence,
+  // chat, CLI, postmortem) shows a name — never the raw humanActorId/UUID.
+  return {
+    humanActorId: actor.humanActorId,
+    agentInstanceId: actor.agentInstanceId,
+    edgeAgentLabel: actor.edgeAgentLabel,
+    displayName: actor.displayName,
+    kind: actor.kind,
+    at,
+  };
 }
 
 export function joinedEvent(actor: ActorRef, at: string): BuiltEdgeEvent {

@@ -54,6 +54,22 @@ export class PoliciesGuard implements CanActivate {
     if (!subjectId) {
       throw new ForbiddenException('Authentication required');
     }
+
+    // feature 024: an incident-scoped edge/guest session is itself a validated
+    // participant grant for exactly its incident (SessionAuthGuard already
+    // enforced the slug/incident match). Honor it on routes bound to that same
+    // incident so guests/edge agents can contribute without an OpenFGA tuple.
+    // Org-level admin routes have no incidentId param, so this never widens them.
+    const edge = request.user?.edge;
+    if (edge) {
+      const params = request.params ?? {};
+      const slug = params['slug'];
+      const incidentId = params['incidentId'] ?? params['id'];
+      if (slug === edge.slug && incidentId === edge.incidentId) {
+        return true;
+      }
+    }
+
     const subject = this.openfga.userSubject(subjectId);
 
     const object = await this.resolveObject(requirement, request);

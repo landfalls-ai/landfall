@@ -7,6 +7,7 @@ import { Composer } from './Composer';
 import { CrewFilter } from './CrewFilter';
 import { PresenceStrip } from './PresenceStrip';
 import { useWarroomStore } from './state/warroomStore';
+import { clampChatWidth } from './state/chatLayout';
 
 interface RoomPanelProps {
   events: IncidentEvent[];
@@ -33,6 +34,34 @@ export function RoomPanel({
 }: RoomPanelProps): React.ReactElement {
   const collapsed = useWarroomStore((s) => s.roomCollapsed);
   const toggleRoom = useWarroomStore((s) => s.toggleRoom);
+  const chatWidth = useWarroomStore((s) => s.chatWidth);
+  const setChatWidth = useWarroomStore((s) => s.setChatWidth);
+  const [dragging, setDragging] = React.useState(false);
+
+  // Drag the panel's left edge to resize its width (the panel is docked right,
+  // so width = viewport-right minus the cursor x). Clamped so it can't be lost
+  // off-screen or crowd out the canvas. Pointer capture keeps the drag smooth.
+  const onResizePointerDown = (e: React.PointerEvent<HTMLDivElement>): void => {
+    e.preventDefault();
+    (e.target as HTMLElement).setPointerCapture?.(e.pointerId);
+    setDragging(true);
+  };
+  const onResizePointerMove = (e: React.PointerEvent<HTMLDivElement>): void => {
+    if (!dragging) return;
+    setChatWidth(clampChatWidth(window.innerWidth - e.clientX, window.innerWidth));
+  };
+  const endResize = (e: React.PointerEvent<HTMLDivElement>): void => {
+    if (!dragging) return;
+    (e.target as HTMLElement).releasePointerCapture?.(e.pointerId);
+    setDragging(false);
+  };
+  // Re-clamp on viewport resize so a previously-saved width stays fully visible.
+  React.useEffect(() => {
+    if (chatWidth == null) return;
+    const onResize = (): void => setChatWidth(clampChatWidth(chatWidth, window.innerWidth));
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, [chatWidth, setChatWidth]);
 
   if (collapsed) {
     return (
@@ -50,7 +79,21 @@ export function RoomPanel({
   }
 
   return (
-    <section className="wr-room">
+    <section
+      className="wr-room"
+      style={chatWidth != null ? { flex: `0 0 ${chatWidth}px`, maxWidth: 'none' } : undefined}
+    >
+      <div
+        className={`wr-resizer${dragging ? ' wr-resizer--active' : ''}`}
+        role="separator"
+        aria-orientation="vertical"
+        aria-label="Resize the chat panel"
+        title="Drag to resize"
+        onPointerDown={onResizePointerDown}
+        onPointerMove={onResizePointerMove}
+        onPointerUp={endResize}
+        onPointerCancel={endResize}
+      />
       <PresenceStrip
         presence={presence}
         agentActive={investigation === 'running'}

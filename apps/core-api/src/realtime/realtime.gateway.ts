@@ -7,13 +7,8 @@ import {
 } from '@nestjs/websockets';
 import { AppConfigService } from '@landfall/config';
 import { PrismaService, withTenant } from '@landfall/persistence';
-import { jwtVerify } from 'jose';
+import { verifyLandfallToken, keycloakVerifyInput, type EdgeScope } from '@landfall/auth';
 import type { Namespace, Socket } from 'socket.io';
-import {
-  edgeScopeFromClaims,
-  LANDFALL_SESSION_ISSUER,
-  type EdgeScope,
-} from '../onboarding/session-auth.guard';
 import { IncidentsService } from '../incidents/incidents.service';
 import { incidentRoom, RealtimePublisher } from './realtime.publisher';
 
@@ -276,18 +271,14 @@ export class RealtimeGateway implements OnGatewayInit, OnGatewayConnection {
   private async verifySession(
     token: string,
   ): Promise<{ sub: string; email: string; edge?: EdgeScope }> {
-    const secret = new TextEncoder().encode(this.config.authSessionSecret);
-    const { payload } = await jwtVerify(token, secret, {
-      issuer: LANDFALL_SESSION_ISSUER,
+    // feature 024: accept BOTH a native HS256 session and a Keycloak RS256 token
+    // (unified verifier), so a member authenticated via OAuth can open the socket.
+    const kc = this.config.keycloak;
+    const principal = await verifyLandfallToken(token, {
+      sessionSecret: new TextEncoder().encode(this.config.authSessionSecret),
+      keycloak: keycloakVerifyInput(kc.url, kc.realm),
     });
-    if (!payload.sub || typeof payload['email'] !== 'string') {
-      throw new Error('session token is missing sub/email claims');
-    }
-    const scope = edgeScopeFromClaims(payload as Record<string, unknown>);
-    if (scope === 'invalid') {
-      throw new Error('token audience/scope is not a valid session');
-    }
-    return { sub: payload.sub, email: payload['email'], ...(scope ? { edge: scope } : {}) };
+    return { sub: principal.sub, email: principal.email ?? '', ...(principal.edge ? { edge: principal.edge } : {}) };
   }
 
   /** Reads a handshake value from `auth.<key>` then falls back to `?<key>=`. */

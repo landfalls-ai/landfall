@@ -9,6 +9,7 @@ import { Verify } from '../onboarding/Verify';
 import { CreateOrg } from '../onboarding/CreateOrg';
 import { Invitations } from '../members/Invitations';
 import { SsoConfig } from '../admin/SsoConfig';
+import { GuestJoinConfig } from '../admin/GuestJoinConfig';
 import { Billing } from '../billing/Billing';
 import { LiveIncident } from '../incidents/LiveIncident';
 
@@ -50,6 +51,7 @@ export function OnboardingFlow({ token }: { token: string | null }): React.React
             </div>
             <Invitations slug={org.slug} />
             <LiveIncident slug={org.slug} />
+            <GuestJoinConfig slug={org.slug} />
             <SsoConfig slug={org.slug} />
             <Billing slug={org.slug} />
           </>

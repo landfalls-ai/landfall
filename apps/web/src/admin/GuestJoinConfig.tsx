@@ -1,0 +1,75 @@
+// GuestJoinConfig — the org admin toggle for "guest join" (feature 024, US3).
+// When on, unauthenticated people can join a war room as named guests via a
+// share link; when off, only signed-in members can. Admin-gated server-side
+// (a non-admin gets a friendly message); the toggle itself is the gate.
+import React, { useCallback, useEffect, useState } from 'react';
+import { getGuestJoin, setGuestJoin } from '../api';
+import { Toggle } from '../ds';
+
+interface GuestJoinConfigProps {
+  slug: string;
+}
+
+export function GuestJoinConfig({ slug }: GuestJoinConfigProps): React.ReactElement {
+  const [enabled, setEnabled] = useState<boolean | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+
+  const load = useCallback(async (): Promise<void> => {
+    setLoading(true);
+    setError(null);
+    try {
+      const r = await getGuestJoin(slug);
+      setEnabled(r.guestJoinEnabled);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not load the guest-join setting');
+    } finally {
+      setLoading(false);
+    }
+  }, [slug]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  async function onToggle(next: boolean): Promise<void> {
+    setSaving(true);
+    setError(null);
+    const prev = enabled;
+    setEnabled(next); // optimistic
+    try {
+      const r = await setGuestJoin(slug, next);
+      setEnabled(r.guestJoinEnabled);
+    } catch (err) {
+      setEnabled(prev ?? false); // revert on failure
+      setError(err instanceof Error ? err.message : 'Could not change the guest-join setting');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <div className="card">
+      <h1>Guest join</h1>
+      <p className="muted">
+        When on, people without a Landfall account can join a war room as named guests via a
+        share link. When off, only signed-in members can join.
+      </p>
+      {loading ? (
+        <p className="muted small">Loading…</p>
+      ) : (
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+          <Toggle
+            checked={enabled === true}
+            onChange={(next) => void onToggle(next)}
+            disabled={saving}
+            label="Guest join"
+          />
+          <span className="muted small">{enabled ? 'Guests can join' : 'Members only'}</span>
+        </div>
+      )}
+      {error && <p className="error">{error}</p>}
+    </div>
+  );
+}

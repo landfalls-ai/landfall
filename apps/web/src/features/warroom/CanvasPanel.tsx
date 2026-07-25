@@ -4,7 +4,7 @@ import React, { useEffect } from 'react';
 import { Card, Chip, SectionLabel } from '../../ds';
 import { WidgetCard, type WidgetVM } from '../../widgets';
 import type { IncidentEvent } from '../../api';
-import { fmtTime } from '../../lib/format';
+import { fmtTime, participantName } from '../../lib/format';
 import { useWarroomStore } from './state/warroomStore';
 
 function HypothesisCard({ events }: { events: IncidentEvent[] }): React.ReactElement | null {
@@ -71,6 +71,8 @@ function AgentActivityCard({ events }: { events: IncidentEvent[] }): React.React
 export interface SubInvestigation {
   humanActorId: string;
   edgeAgentLabel?: string;
+  displayName?: string;
+  kind?: 'member' | 'guest' | 'agent';
   /** Widgets THIS member's edge agent contributed (their dashboard). */
   widgets: WidgetVM[];
   /** Their findings/hypotheses/queries, oldest first. */
@@ -129,7 +131,8 @@ export function CanvasPanel({ widgets, events, sub, onExitSub }: CanvasPanelProp
 
   // Sub-investigation mode (022): one member's dashboard + trail.
   if (sub) {
-    const who = `${sub.humanActorId}${sub.edgeAgentLabel ? ` · ${sub.edgeAgentLabel}` : ''}`;
+    // feature 024: name the investigator, never show the raw humanActorId.
+    const who = `${participantName(sub)}${sub.kind === 'guest' ? ' (guest)' : ''}${sub.edgeAgentLabel ? ` · ${sub.edgeAgentLabel}` : ''}`;
     return (
       <main className="wr-canvas">
         <div className="wr-canvas-head">

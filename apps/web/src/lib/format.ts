@@ -30,9 +30,24 @@ export function fmtTime(iso: string | undefined | null): string {
   return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 }
 
-/** Initials for an actor id ("maya.k" → "MK", "ria" → "RI"). */
-export function initials(actorId: string): string {
-  const parts = actorId.split(/[\s._@-]+/).filter(Boolean);
+/** Initials for a display name ("maya.k" → "MK", "ria" → "RI"). */
+export function initials(name: string): string {
+  const parts = (name ?? '').split(/[\s._@-]+/).filter(Boolean);
   if (parts.length >= 2) return (parts[0][0] + parts[1][0]).toUpperCase();
-  return actorId.slice(0, 2).toUpperCase();
+  return (name ?? '').slice(0, 2).toUpperCase() || '??';
+}
+
+/**
+ * feature 024: the human-readable name for a participant — NEVER the raw
+ * humanActorId/UUID. Prefers the resolved displayName, then the agent label,
+ * then a neutral role word. Used everywhere a participant is shown.
+ */
+export function participantName(p: {
+  displayName?: string | null;
+  edgeAgentLabel?: string | null;
+  kind?: string | null;
+}): string {
+  if (p.displayName && p.displayName.trim()) return p.displayName.trim();
+  if (p.edgeAgentLabel && p.edgeAgentLabel.trim()) return p.edgeAgentLabel.trim();
+  return p.kind === 'guest' ? 'Guest' : p.kind === 'agent' ? 'Agent' : 'Investigator';
 }

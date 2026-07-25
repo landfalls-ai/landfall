@@ -204,3 +204,25 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+/* feature 024 (US5) — "building" skeleton shown while a widget is pending */
+.wg-skeleton {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 6px 2px;
+}
+.wg-skel-bar {
+  height: 12px;
+  border-radius: 6px;
+  background: linear-gradient(90deg, var(--hair) 25%, var(--wl) 37%, var(--hair) 63%);
+  background-size: 400% 100%;
+  animation: wgShimmer 1.4s ease-in-out infinite;
+}
+.wg-skel-bar--lg { width: 82%; height: 26px; }
+.wg-skel-bar--md { width: 64%; }
+.wg-skel-bar--sm { width: 40%; }
+@keyframes wgShimmer {
+  0% { background-position: 100% 0; }
+  100% { background-position: 0 0; }
+}

@@ -9,8 +9,10 @@
 // jti seen there before is refused — the optimistic-concurrency append makes the
 // check-then-consume atomic (a concurrent redeem of the same jti conflicts on seq,
 // re-reads, and finds the jti). No new tables, no shared mutable store.
-import { ConflictException, GoneException, Injectable } from '@nestjs/common';
+import { ConflictException, ForbiddenException, GoneException, Injectable } from '@nestjs/common';
 import { AppConfigService } from '@landfall/config';
+import { PrismaService } from '@landfall/persistence';
+import { sanitizeDisplayName } from '@landfall/edge-consolidation';
 import { SignJWT, jwtVerify } from 'jose';
 import { randomUUID } from 'node:crypto';
 import { EDGE_SESSION_AUDIENCE, LANDFALL_SESSION_ISSUER } from '../onboarding/session-auth.guard';
@@ -54,6 +56,7 @@ export class EdgeShareService {
   constructor(
     private readonly config: AppConfigService,
     private readonly incidents: IncidentsService,
+    private readonly prisma: PrismaService,
   ) {}
 
   private get secret(): Uint8Array {
@@ -96,7 +99,7 @@ export class EdgeShareService {
    * (same contract as the onboarding magic link). The ticket is the
    * credential — this runs on an unguarded route.
    */
-  async redeem(slug: string, incidentId: string, ticket: string) {
+  async redeem(slug: string, incidentId: string, ticket: string, guestDisplayName?: string) {
     let sub: string;
     let email: string;
     let jti: string;
@@ -121,6 +124,40 @@ export class EdgeShareService {
       throw new GoneException('Join ticket is invalid, expired, or already used');
     }
 
+    // feature 024 (US3): a redeemer supplying a guestDisplayName joins as a
+    // GUEST rather than the link creator — gated by the org's guest-join setting
+    // (server-side; default OFF). The guest gets a distinct pseudo-identity so
+    // they never impersonate the member and never inherit a member's authz.
+    const guestName = sanitizeDisplayName(guestDisplayName);
+    if (guestName) {
+      const org = await this.prisma.organization
+        .findUnique({ where: { slug }, select: { guestJoinEnabled: true } })
+        .catch(() => null);
+      if (!org?.guestJoinEnabled) {
+        throw new ForbiddenException('guest_join_disabled');
+      }
+      const guestId = `guest:${randomUUID()}`;
+      await this.consume(slug, incidentId, guestId, jti);
+      const token = await new SignJWT({ edge: { slug, incidentId }, kind: 'guest', name: guestName })
+        .setProtectedHeader({ alg: 'HS256' })
+        .setSubject(guestId)
+        .setIssuer(LANDFALL_SESSION_ISSUER)
+        .setAudience(EDGE_SESSION_AUDIENCE)
+        .setIssuedAt()
+        .setExpirationTime(EDGE_SESSION_TTL)
+        .sign(this.secret);
+      return {
+        token,
+        tokenType: 'bearer',
+        expiresIn: EDGE_SESSION_TTL_SECONDS,
+        humanActorId: guestId,
+        kind: 'guest',
+        displayName: guestName,
+        slug,
+        incidentId,
+      };
+    }
+
     await this.consume(slug, incidentId, sub, jti);
 
     const token = await new SignJWT({ email, edge: { slug, incidentId } })
@@ -137,6 +174,7 @@ export class EdgeShareService {
       tokenType: 'bearer',
       expiresIn: EDGE_SESSION_TTL_SECONDS,
       humanActorId: sub,
+      kind: 'member',
       slug,
       incidentId,
     };
