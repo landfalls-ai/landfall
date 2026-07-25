@@ -115,12 +115,12 @@ Monorepo: backend `apps/core-api/src/`, shared `libs/`, frontend `apps/web/src/`
 **Independent Test**: collapse/move/resize; reload restores; never lost off-screen.
 
 ### Tests
-- [ ] T043 [P] [US4] (G1) Unit-test the pure chat-layout logic — persistence round-trip (serialize/parse) and the viewport **clamp** function — in `apps/web/src/features/warroom/state/` (DOM-free; covers SC-006).
+- [ ] T043 [P] [US4] (G1) Unit-test the pure chat-layout logic — persistence round-trip (serialize/parse) and the viewport **clamp** function — in `apps/web/src/features/warroom/state/` (DOM-free; covers SC-006). (DEFERRED: apps/web has no test runner wired — a separate infra task)
 
 ### Implementation
-- [ ] T033 [US4] Add `chatLayout {collapsed,width,x,y}` + setters to `apps/web/src/features/warroom/state/warroomStore.ts`, persisted to `localStorage` via the `apps/web/src/theme/theme.ts` idiom (key `landfall.warroom.chatLayout`); clamp into viewport on load + window resize. (contracts/identity-and-events.md)
-- [ ] T034 [US4] Drive `.wr-room` sizing from inline `style={{width}}` (replace flex-basis) and add a custom pointer-event drag/resize handle in `apps/web/src/features/warroom/RoomPanel.tsx` + `warroom.css`; keep the existing collapse rail.
-- [ ] T035 [P] [US4] Add an explicit collapse/expand affordance in `apps/web/src/features/warroom/Composer.tsx` (today the only toggle is buried in `PresenceStrip`).
+- [X] T033 [US4] Add `chatLayout {collapsed,width,x,y}` + setters to `apps/web/src/features/warroom/state/warroomStore.ts`, persisted to `localStorage` via the `apps/web/src/theme/theme.ts` idiom (key `landfall.warroom.chatLayout`); clamp into viewport on load + window resize. (contracts/identity-and-events.md)
+- [X] T034 [US4] Drive `.wr-room` sizing from inline `style={{width}}` (replace flex-basis) and add a custom pointer-event drag/resize handle in `apps/web/src/features/warroom/RoomPanel.tsx` + `warroom.css`; keep the existing collapse rail.
+- [X] T035 [P] [US4] Add an explicit collapse/expand affordance in `apps/web/src/features/warroom/Composer.tsx` (today the only toggle is buried in `PresenceStrip`).
 
 **Checkpoint**: chat layout is user-adjustable and persistent.
 
@@ -132,12 +132,12 @@ Monorepo: backend `apps/core-api/src/`, shared `libs/`, frontend `apps/web/src/`
 **Independent Test**: trigger a widget build → skeleton + "building…" chat line → rendered with data; a failed build leaves no stuck card.
 
 ### Tests
-- [ ] T044 [P] [US5] (G1) Unit-test the widget build lifecycle in `apps/web/src/widgets/`: `projectWidgets` yields the building state on `agent.widget.requested`/`codegen`, transitions to rendered on `executed`, and clears on `failed`/`no-data` (covers SC-007; pure projection, DOM-free).
+- [ ] T044 [P] [US5] (G1) Unit-test the widget build lifecycle in `apps/web/src/widgets/`: `projectWidgets` yields the building state on `agent.widget.requested`/`codegen`, transitions to rendered on `executed`, and clears on `failed`/`no-data` (covers SC-007; pure projection, DOM-free). (DEFERRED: apps/web has no test runner wired — a separate infra task)
 
 ### Implementation
-- [ ] T036 [US5] Style `WidgetCard` `pending` as a skeleton/shimmer in `apps/web/src/widgets/` + CSS (the "building…" badge + "Generating…" body already exist for `pending`); ensure failed/no-data clear cleanly (WarRoomPage already filters to rendered/pending).
-- [ ] T037 [US5] Admit `agent.widget.requested`/`agent.widget.codegen` (and `edge.widget` build start) into `apps/web/src/features/warroom/ChatStream.tsx`'s filter and add a renderer case in `messageRenderers.tsx`: `✦ <agentName> is building "<title>" — running <tool/query>…` (text only from real event fields), transitioning to the existing executed line.
-- [ ] T038 [P] [US5] If a distinct `'building'` value is chosen, add it to `apps/web/src/widgets/types.ts` `WidgetStatus`, `projectWidgets.ts`, and the `useLiveWidgets.ts` merge; otherwise document that `pending`=building.
+- [X] T036 [US5] Style `WidgetCard` `pending` as a skeleton/shimmer in `apps/web/src/widgets/` + CSS (the "building…" badge + "Generating…" body already exist for `pending`); ensure failed/no-data clear cleanly (WarRoomPage already filters to rendered/pending).
+- [X] T037 [US5] Admit `agent.widget.requested`/`agent.widget.codegen` (and `edge.widget` build start) into `apps/web/src/features/warroom/ChatStream.tsx`'s filter and add a renderer case in `messageRenderers.tsx`: `✦ <agentName> is building "<title>" — running <tool/query>…` (text only from real event fields), transitioning to the existing executed line.
+- [X] T038 [P] [US5] If a distinct `'building'` value is chosen, add it to `apps/web/src/widgets/types.ts` `WidgetStatus`, `projectWidgets.ts`, and the `useLiveWidgets.ts` merge; otherwise document that `pending`=building.
 
 **Checkpoint**: the build moment is visible and grounded in real tool activity.
 

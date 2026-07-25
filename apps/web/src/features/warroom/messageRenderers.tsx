@@ -169,6 +169,18 @@ export function renderMessage(
         </AgentBubble>
       );
 
+    case 'agent.widget.requested':
+      // feature 024 (US5): narrate the build as it starts — a skeleton widget
+      // appears on the canvas in parallel. Text is drawn only from real event
+      // fields (title/resource), never fabricated code.
+      return (
+        <div key={key} className="wr-widget-building">
+          <span className="wr-building-spinner" aria-hidden="true">✦</span> building{' '}
+          <b>{String(p.title ?? p.widgetId ?? 'widget')}</b>
+          {p.resource ? <> — running <span className="wr-mono">{String(p.resource)}</span>…</> : '…'}
+        </div>
+      );
+
     case 'agent.widget.executed':
       return (
         <button

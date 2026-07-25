@@ -25,7 +25,15 @@ function accentFor(w: WidgetVM): string {
 
 function body(w: WidgetVM): React.ReactElement | null {
   if (w.status === 'pending') {
-    return <div className="wg-empty">Generating &amp; validating widget code…</div>;
+    // feature 024 (US5): a live "building" skeleton while the agent drafts the
+    // widget and runs its query — replaces data once agent.widget.executed lands.
+    return (
+      <div className="wg-skeleton" aria-label="building widget">
+        <span className="wg-skel-bar wg-skel-bar--lg" />
+        <span className="wg-skel-bar wg-skel-bar--md" />
+        <span className="wg-skel-bar wg-skel-bar--sm" />
+      </div>
+    );
   }
   if (w.status === 'failed') {
     return <div className="wg-failed">⚠ {w.error}</div>;
