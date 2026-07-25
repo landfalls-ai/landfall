@@ -8,7 +8,7 @@ import { AgentMark, Badge, SectionLabel, StatusDot, severityTone, statusTone } f
 import { DocShell } from '../features/shared/DocShell';
 import { useIncidentMeta } from '../features/warroom/hooks/useIncidentMeta';
 import { useElapsed } from '../lib/useElapsed';
-import { fmtDuration, fmtTime } from '../lib/format';
+import { fmtDuration, fmtTime, participantName } from '../lib/format';
 
 export function StatusPage({
   slug,
@@ -43,8 +43,18 @@ export function StatusPage({
     .map((e) => {
       const p = e.payload as Record<string, unknown>;
       const isEdge = e.type.startsWith('edge.');
+      // feature 024: attribute by the resolved name, never the raw humanActorId.
       const who = isEdge
-        ? [p.humanActorId, p.edgeAgentLabel].filter(Boolean).join(' · ')
+        ? [
+            participantName({
+              displayName: p.displayName != null ? String(p.displayName) : undefined,
+              edgeAgentLabel: p.edgeAgentLabel != null ? String(p.edgeAgentLabel) : undefined,
+              kind: p.kind != null ? String(p.kind) : undefined,
+            }),
+            p.kind === 'guest' ? '(guest)' : null,
+          ]
+            .filter(Boolean)
+            .join(' ')
         : 'Diagnosis Agent';
       const kind = e.type.includes('hypothesis') ? 'hypothesis' : 'finding';
       const text = String(p.text ?? p.statement ?? '');

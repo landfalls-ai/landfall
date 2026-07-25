@@ -124,6 +124,8 @@ export interface Postmortem {
   participants: Array<{
     humanActorId: string;
     edgeAgentLabel?: string;
+    displayName?: string;
+    kind?: ParticipantKind;
     contributions: number;
     items: string[];
   }>;

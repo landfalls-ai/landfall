@@ -60,6 +60,11 @@ export class EdgeService {
   async join(slug: string, incidentId: string, humanActorId: string, edgeAgentLabel?: string) {
     const agentInstanceId = randomUUID();
     const { displayName, kind } = await this.resolveIdentity(humanActorId, edgeAgentLabel);
+    // feature 024 (FR-016/017): a participant is never admitted nameless. Members
+    // and guests always resolve a name; a standalone agent MUST supply a real label.
+    if (kind === 'agent' && !sanitizeDisplayName(edgeAgentLabel)) {
+      throw new BadRequestException('an agent must join with a name/label');
+    }
     const actor: ActorRef = { humanActorId, agentInstanceId, edgeAgentLabel, displayName, kind };
     const ev = joinedEvent(actor, new Date().toISOString());
     await this.append(slug, incidentId, ev.type, ev.payload, humanActorId);

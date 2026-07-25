@@ -52,11 +52,14 @@ export function WarRoomPage({
 
   // Sub-investigation (022): clicking a participant shows THEIR dashboard + trail.
   const SUB_TRAIL = ['edge.finding', 'edge.hypothesis', 'edge.query', 'edge.action.proposed', 'edge.widget'];
+  const subPresence = presence.find((p) => p.humanActorId === subTab);
   const sub: SubInvestigation | null =
     subTab !== 'all'
       ? {
           humanActorId: subTab,
-          edgeAgentLabel: presence.find((p) => p.humanActorId === subTab)?.edgeAgentLabel,
+          edgeAgentLabel: subPresence?.edgeAgentLabel,
+          displayName: subPresence?.displayName,
+          kind: subPresence?.kind,
           widgets: projectEdgeWidgets(events, subTab).filter((w) => w.status === 'rendered'),
           trail: events.filter(
             (e) =>
