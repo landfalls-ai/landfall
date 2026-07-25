@@ -7,7 +7,8 @@ const config: Config = {
   displayName: 'integrations',
   rootDir: __dirname,
   testEnvironment: 'node',
-  testMatch: ['<rootDir>/test/**/*.spec.ts'],
+  // matches both `*.spec.ts` and the feature-028 `*.contract-spec.ts` fixtures.
+  testMatch: ['<rootDir>/test/**/*.spec.ts', '<rootDir>/test/**/*-spec.ts'],
   transform: {
     '^.+\\.ts$': ['ts-jest', { tsconfig: '<rootDir>/tsconfig.spec.json' }],
   },

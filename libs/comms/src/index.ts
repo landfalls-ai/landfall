@@ -9,3 +9,4 @@ export * from './messages';
 export * from './adapter';
 export * from './simulation-adapter';
 export * from './mock-http-adapter';
+export * from './slack-comms-adapter';

@@ -26,6 +26,7 @@ import { IntegrationsModule } from './integrations/integrations.module';
 import { MetricsModule } from './metrics/metrics.module';
 import { VoiceModule } from './voice/voice.module';
 import { CommsModule } from './comms/comms.module';
+import { OnCallModule } from './oncall/oncall.module';
 import { WatcherModule } from './incidents/watcher/watcher.module';
 import { RealtimeModule } from './realtime/realtime.module';
 import { SsoModule } from './sso/sso.module';
@@ -72,6 +73,8 @@ import { AuditModule as AuditQueryModule } from './audit/audit.module';
     RemediationModule,
     ScribeModule,
     CommsModule,
+    // Feature 028 — on-call paging + Slack incident-channel mirror + on-call presence.
+    OnCallModule,
     IntegrationsModule,
     MetricsModule,
     VoiceModule,

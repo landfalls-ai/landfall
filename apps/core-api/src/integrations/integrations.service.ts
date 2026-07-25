@@ -25,12 +25,31 @@ import {
 } from '@landfall/integrations';
 import { PrismaService } from '@landfall/persistence';
 
+/** Per-tenant egress posture derived from the config store (feature 028). Real
+ * egress is DEFAULT-OFF: it is only `true` when a tenant admin has configured the
+ * provider creds AND explicitly enabled real egress. */
+export interface EgressStatus {
+  slackConfigured: boolean;
+  pagerDutyConfigured: boolean;
+  realEgressEnabled: boolean;
+}
+
+/** Internal marker entry id that records the per-tenant real-egress enablement.
+ * Not a registered provider, so it never appears in any listing/read API. */
+const EGRESS_FLAG_ID = 'oncall-egress';
+
 @Injectable()
 export class IntegrationsService {
+  // Concrete adapter instances kept so feature-028 can call the real operations
+  // (readOnCall / sendMessage / ensureIncidentChannel) — the same instances are
+  // registered below.
+  private readonly slackAdapter = new SlackIntegrationAdapter();
+  private readonly pagerDutyAdapter = new PagerDutyIntegrationAdapter();
+
   private readonly registry = new IntegrationRegistry()
     .register(new MockIntegrationAdapter())
-    .register(new SlackIntegrationAdapter())
-    .register(new PagerDutyIntegrationAdapter())
+    .register(this.slackAdapter)
+    .register(this.pagerDutyAdapter)
     .register(new OpsgenieIntegrationAdapter())
     .register(new TelegramIntegrationAdapter())
     .register(new TeamsIntegrationAdapter())
@@ -93,5 +112,94 @@ export class IntegrationsService {
     // No-op for an unconfigured provider (a pre-save "Test connection").
     await this.store.recordHealth(tenantId, id, result.status === 'connected' ? 'connected' : 'failed', new Date().toISOString());
     return result;
+  }
+
+  // ---- feature 028: egress posture + real provider operations (all server-side;
+  // secrets never returned by any read API; real egress is default-OFF) ----
+
+  /** Merge a stored integration's non-secret + secret config into the flat map the
+   * adapter operations expect. Returns undefined when the provider isn't configured.
+   * SERVER-SIDE ONLY — never returned by a controller. */
+  private async configWithSecrets(tenantId: string, id: string): Promise<IntegrationConfigValues | undefined> {
+    const entry = await this.store.get(tenantId, id);
+    if (!entry?.configured) return undefined;
+    return { ...entry.nonSecrets, ...entry.secrets };
+  }
+
+  /** The tenant's egress posture. `realEgressEnabled` is true only when the admin
+   * enabled it AND Slack creds exist — default-OFF otherwise (FR-005/SC-004/SC-008). */
+  async getEgressStatus(slug: string): Promise<EgressStatus> {
+    const tenantId = await this.tenantId(slug);
+    const list = await this.store.list(tenantId);
+    const byId = new Map(list.map((c) => [c.integrationId, c]));
+    const slackConfigured = Boolean(byId.get('slack')?.configured);
+    const pagerDutyConfigured = Boolean(byId.get('pagerduty')?.configured);
+    const flag = Boolean(byId.get(EGRESS_FLAG_ID)?.nonSecrets?.['realEgressEnabled']);
+    return { slackConfigured, pagerDutyConfigured, realEgressEnabled: slackConfigured && flag };
+  }
+
+  /** Whether real egress should be used for this tenant (creds + explicit enable). */
+  async isRealEgress(slug: string): Promise<boolean> {
+    return (await this.getEgressStatus(slug)).realEgressEnabled;
+  }
+
+  /** Admin-only, audited enable/disable of real egress for a tenant (FR-016). The
+   * caller (controller) enforces the admin policy + records the audit event. */
+  async setRealEgress(slug: string, enabled: boolean): Promise<EgressStatus> {
+    const tenantId = await this.tenantId(slug);
+    await this.store.save(tenantId, {
+      integrationId: EGRESS_FLAG_ID,
+      configured: true,
+      nonSecrets: { realEgressEnabled: enabled },
+      secretKeys: [],
+      secrets: {},
+      configuredAt: new Date().toISOString(),
+    });
+    return this.getEgressStatus(slug);
+  }
+
+  /** Resolver used by the comms SlackCommsAdapter: the tenant's Slack config, or
+   * undefined when Slack isn't configured (→ the adapter records a failure, never
+   * uses another tenant's creds). SERVER-SIDE ONLY. */
+  slackConfigResolver(): (tenantId: string) => Promise<IntegrationConfigValues | undefined> {
+    return (tenantId: string) => this.configWithSecrets(tenantId, 'slack');
+  }
+
+  /** The Slack send port for the comms bridge (the concrete integrations adapter). */
+  get slackSendPort() {
+    return this.slackAdapter;
+  }
+
+  /**
+   * READ-ONLY PagerDuty on-call resolution for a tenant. Returns undefined when
+   * PagerDuty isn't configured (caller records an honest lookup-failed rather than
+   * calling a real API without creds). Throws on a provider/transport error.
+   */
+  async readOnCall(
+    slug: string,
+    q: { escalationPolicyIds?: string[]; serviceIds?: string[] },
+  ): Promise<{ responders: Array<{ id: string; name: string; email?: string; role: 'primary' | 'secondary' | 'other'; escalationPolicyRef: string }>; outcome: 'resolved' | 'no-oncall' } | undefined> {
+    const tenantId = await this.tenantId(slug);
+    const config = await this.configWithSecrets(tenantId, 'pagerduty');
+    if (!config) return undefined;
+    return this.pagerDutyAdapter.readOnCall(config, q, { tenantId });
+  }
+
+  /** Match a responder email to a Slack user id (real egress only). undefined when
+   * Slack isn't configured; `{unmatched:true}` when no Slack account matches. */
+  async lookupSlackUser(slug: string, email: string): Promise<{ userRef?: string; unmatched?: true } | undefined> {
+    const tenantId = await this.tenantId(slug);
+    const config = await this.configWithSecrets(tenantId, 'slack');
+    if (!config) return undefined;
+    return this.slackAdapter.lookupUserByEmail(config, email, { tenantId });
+  }
+
+  /** Ensure/bind the dedicated Slack incident channel (real egress only). undefined
+   * when Slack isn't configured (caller uses a simulated channel ref). */
+  async ensureSlackChannel(slug: string, args: { incidentId: string; name?: string }): Promise<{ channelRef: string; created: boolean } | undefined> {
+    const tenantId = await this.tenantId(slug);
+    const config = await this.configWithSecrets(tenantId, 'slack');
+    if (!config) return undefined;
+    return this.slackAdapter.ensureIncidentChannel(config, args, { tenantId });
   }
 }
