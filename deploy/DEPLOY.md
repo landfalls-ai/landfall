@@ -93,7 +93,14 @@ Argo adopts Keycloak/PostgreSQL/Redis/NATS/OpenFGA/OTel from Artifact Hub (pinne
 
 ---
 
+## CI auto-deploy (GitHub Actions)
+`.github/workflows/deploy.yml` deploys on push to `main` (or manual `workflow_dispatch`): the web app → Vercel and the four services → Fly.io (matrix, remote build). Add these **repo secrets** first (Settings → Secrets and variables → Actions):
+- `VERCEL_TOKEN`, `VERCEL_ORG_ID`, `VERCEL_PROJECT_ID` — web → Vercel
+- `FLY_API_TOKEN` — services → Fly.io (`fly tokens create org …`)
+
+Each job **skips gracefully** when its secret is absent, so merging this workflow before you've configured deployment won't red-X your pushes. The first real deploy still needs the one-time setup above (managed data services, `prisma migrate deploy`, Keycloak realm, `fly apps create`, the Vercel project).
+
 ## Notes
-- **Actual deploy commands (`fly deploy`, `vercel`) require your accounts + are interactive** — run them yourself (e.g. `! fly deploy …` in this session). This repo only contains the config.
+- **Actual deploy commands (`fly deploy`, `vercel`) require your accounts + are interactive** — run them yourself (e.g. `! fly deploy …` in this session) or let the GitHub Actions workflow above run them once secrets are set. This repo only contains the config.
 - The `landfall` MCP/CLI (`libs/edge-bridge`) is a client tool users install locally (`claude mcp add landfall …`); it is not a deployed service.
 - LocalStack / mock-datadog / MailHog / stripe-mock in `docker-compose.yml` are **dev-only** — replace with real providers (or managed equivalents) in production.
