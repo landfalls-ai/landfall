@@ -18,6 +18,7 @@ import {
   selectAdapter,
   sentEvent,
   SimulationCommsAdapter,
+  SlackCommsAdapter,
   MockHttpCommsAdapter,
   type CommsAdapter,
   type CommsEvent,
@@ -25,6 +26,7 @@ import {
 } from '@landfall/comms';
 import { AppConfigService } from '@landfall/config';
 import { IncidentsService } from '../incidents/incidents.service';
+import { IntegrationsService } from '../integrations/integrations.service';
 
 interface DraftBody { channel: string; body?: string; kind?: string; milestone?: string; detail?: string; nextUpdateMins?: number; impact?: string }
 
@@ -34,15 +36,36 @@ export class CommsService {
   // (dev/CI), a real HTTP post goes to that LOCAL mock endpoint; otherwise the
   // dry-run SimulationCommsAdapter is the only path. Real providers (Slack/Teams/
   // PagerDuty) plug in behind the feature-018 credential wizard — never here.
-  private readonly adapters: CommsAdapter[];
+  private readonly baseAdapters: CommsAdapter[];
 
   constructor(
     private readonly incidents: IncidentsService,
     private readonly prisma: PrismaService,
     private readonly config: AppConfigService,
+    private readonly integrations: IntegrationsService,
   ) {
     const url = this.config.commsWebhookUrl;
-    this.adapters = url ? [new MockHttpCommsAdapter(url), new SimulationCommsAdapter()] : [new SimulationCommsAdapter()];
+    this.baseAdapters = url ? [new MockHttpCommsAdapter(url), new SimulationCommsAdapter()] : [new SimulationCommsAdapter()];
+  }
+
+  /**
+   * The adapters to try, in order, for a given tenant (feature 028). The dry-run
+   * SimulationCommsAdapter is ALWAYS present and last. The real SlackCommsAdapter is
+   * prepended ONLY when the tenant has Slack creds configured AND has explicitly
+   * enabled real egress (default-OFF, FR-005/SC-004/SC-008); otherwise every send
+   * is simulated. A Slack-shaped channel is then served by Slack; everything else
+   * (and the unmatched sentinel) still falls through to simulation.
+   */
+  private async adaptersFor(slug: string): Promise<CommsAdapter[]> {
+    try {
+      if (await this.integrations.isRealEgress(slug)) {
+        const slack = new SlackCommsAdapter(this.integrations.slackSendPort, this.integrations.slackConfigResolver());
+        return [slack, ...this.baseAdapters];
+      }
+    } catch {
+      // config lookup failed → stay on the safe default (simulation only).
+    }
+    return this.baseAdapters;
   }
 
   /** Projected stakeholder status-update draft (sends nothing). */
@@ -59,11 +82,15 @@ export class CommsService {
     return buildStatusUpdate(input);
   }
 
-  async draft(slug: string, incidentId: string, author: string, b: DraftBody) {
+  async draft(slug: string, incidentId: string, author: string, b: DraftBody, extra?: Record<string, unknown>) {
     const body = b.body ?? (b.milestone ? buildMilestoneMessage(b.milestone, b.detail ?? '') : (await this.statusUpdate(slug, incidentId, { impact: b.impact, nextUpdateMins: b.nextUpdateMins })).text);
     const messageId = `msg-${randomUUID()}`;
     const ev = draftedEvent(messageId, b.channel, body, b.kind ?? (b.milestone ? 'milestone' : 'status-update'), new Date().toISOString());
-    await this.append(slug, incidentId, ev.type, ev.payload, author);
+    // feature 028: paging/mirror drafts carry extra payload fields (idempotencyKey,
+    // responderId, dashboardUrl, onboardingSnippet, statusHash) so they stay inside
+    // the SAME comms.message.* family + approval gate rather than a parallel path.
+    const payload = extra ? { ...ev.payload, ...extra } : ev.payload;
+    await this.append(slug, incidentId, ev.type, payload, author);
     return { messageId, version: String(ev.payload.version), status: 'drafted' as const, body };
   }
 
@@ -79,7 +106,8 @@ export class CommsService {
   async send(slug: string, incidentId: string, sender: string, messageId: string) {
     const m = reduceMessage(messageId, await this.events(slug, incidentId));
     if (!m) throw new NotFoundException(`message ${messageId} not found`);
-    const adapter = selectAdapter(this.adapters, m.channel);
+    const adapters = await this.adaptersFor(slug);
+    const adapter = selectAdapter(adapters, m.channel);
     const decision = canSend(m, adapter !== undefined);
     if (!decision.ok) return { messageId, status: 'rejected' as const, reason: decision.reason };
     const tenantId = await this.resolveTenantId(slug);
@@ -89,7 +117,7 @@ export class CommsService {
       if (result.ok) {
         const ev = sentEvent(messageId, m.version, m.channel, result, sender, now());
         await this.append(slug, incidentId, ev.type, ev.payload, sender);
-        return { messageId, status: 'sent' as const, simulated: result.simulated, output: result.output };
+        return { messageId, status: 'sent' as const, simulated: result.simulated, output: result.output, egressMode: result.simulated ? ('simulated' as const) : ('real' as const) };
       }
       const fe = failedEvent(messageId, m.version, result.error ?? 'adapter reported failure', sender, now());
       await this.append(slug, incidentId, fe.type, fe.payload, sender);

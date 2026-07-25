@@ -1,0 +1,260 @@
+// oncall.service.ts — on-call resolution + paging + dedicated-channel binding
+// (feature 028). Reads the current on-call responder(s) from PagerDuty through the
+// gated feature-018 integrations adapter (simulation/honest-fail by default), and
+// drafts a targeted, idempotent Slack page per responder through the feature-009
+// approval-gated egress — a dashboard link + a paste-ready edge-agent onboarding
+// snippet from EdgeShareService. Everything is event-sourced on the incident
+// timeline, incident-scoped + tenant-isolated.
+//
+// SAFETY: this service NEVER sends unattended. Paging produces DRAFTS; the actual
+// send goes through the reused 009 approve→send endpoints, whose only always-
+// registered adapter is the dry-run SimulationCommsAdapter. A real Slack/PagerDuty
+// call happens ONLY when a tenant admin has configured creds AND enabled real
+// egress; the PagerDuty read is read-only and skipped (honest lookup-failed) when
+// no creds are configured.
+import { ConflictException, Injectable } from '@nestjs/common';
+import {
+  buildPagingNotification,
+  channelBoundEvent,
+  joinStates,
+  pagingIdempotencyKey,
+  projectChannelMirror,
+  projectRoster,
+  resolvedEvent,
+  type OnCallResolution,
+  type OnCallResponder,
+} from '@landfall/oncall';
+import { COMMS_EVENT_TYPES } from '@landfall/comms';
+import { IncidentsService } from '../incidents/incidents.service';
+import { IntegrationsService } from '../integrations/integrations.service';
+import { CommsService } from '../comms/comms.service';
+import { EdgeShareService } from '../edge/edge-share.service';
+import { presenceFromTimeline } from './oncall-presence';
+
+const ONCALL_ACTOR = 'oncall-service';
+
+export interface ResolveArgs {
+  escalationPolicyIds?: string[];
+  serviceIds?: string[];
+  serviceRef?: string;
+}
+
+@Injectable()
+export class OnCallService {
+  constructor(
+    private readonly incidents: IncidentsService,
+    private readonly integrations: IntegrationsService,
+    private readonly comms: CommsService,
+    private readonly edgeShare: EdgeShareService,
+  ) {}
+
+  /** Timeline as the projection input shape used by the libs/oncall folds. */
+  private async timeline(slug: string, incidentId: string) {
+    const tl = await this.incidents.getTimeline(slug, incidentId);
+    return tl.map((e) => ({ seq: e.seq, type: e.type ?? '', occurredAt: e.occurredAt ?? undefined, payload: (e.payload ?? {}) as Record<string, unknown> }));
+  }
+
+  private async isOpen(slug: string, incidentId: string): Promise<boolean> {
+    try {
+      const res = (await this.incidents.getState(slug, incidentId)) as { state?: { status?: string | null } };
+      const status = (res?.state?.status ?? 'open').toLowerCase();
+      return status !== 'resolved' && status !== 'closed';
+    } catch {
+      return false;
+    }
+  }
+
+  /**
+   * Resolve the current on-call responders from PagerDuty and append an honest
+   * `oncall.resolved` event (Principle IV / FR-002). Records `lookup-failed` (with a
+   * clear detail) when PagerDuty isn't configured or no service→escalation mapping
+   * is provided — NEVER a fabricated responder.
+   */
+  async resolveOnCall(slug: string, incidentId: string, args: ResolveArgs): Promise<OnCallResolution> {
+    const at = new Date().toISOString();
+    const serviceRef = args.serviceRef ?? args.serviceIds?.[0] ?? args.escalationPolicyIds?.[0] ?? '';
+    const hasQuery = Boolean(args.escalationPolicyIds?.length || args.serviceIds?.length);
+
+    let resolution: Omit<OnCallResolution, 'lookupSeq'>;
+    if (!hasQuery) {
+      resolution = { outcome: 'lookup-failed', responders: [], serviceRef, query: '', at, detail: 'no service→escalation-policy mapping for the affected service' };
+    } else {
+      const query = `GET /oncalls?${(args.escalationPolicyIds ?? []).map((id) => `escalation_policy_ids[]=${id}`).join('&') || (args.serviceIds ?? []).map((id) => `service_ids[]=${id}`).join('&')}`;
+      try {
+        const read = await this.integrations.readOnCall(slug, { escalationPolicyIds: args.escalationPolicyIds, serviceIds: args.serviceIds });
+        if (!read) {
+          resolution = { outcome: 'lookup-failed', responders: [], serviceRef, query, at, detail: 'pagerduty not configured for tenant (simulation)' };
+        } else {
+          const responders = await this.mapResponders(slug, read.responders, query);
+          resolution = { outcome: read.outcome, responders, serviceRef, query, at };
+        }
+      } catch (e) {
+        resolution = { outcome: 'lookup-failed', responders: [], serviceRef, query, at, detail: (e as Error).message };
+      }
+    }
+
+    // Append `oncall.resolved`, stamping lookupSeq = the seq it lands at (so the
+    // roster projection + paging idempotency key are stable and auditable).
+    const lookupSeq = await this.appendResolvedEvent(slug, incidentId, resolution);
+    return { ...resolution, lookupSeq };
+  }
+
+  /** OCC append of `oncall.resolved`; lookupSeq is set to the landing seq. */
+  private async appendResolvedEvent(slug: string, incidentId: string, resolution: Omit<OnCallResolution, 'lookupSeq'>): Promise<number> {
+    for (let attempt = 0; attempt < 6; attempt++) {
+      const tl = await this.incidents.getTimeline(slug, incidentId);
+      const expectedSeq = tl.length ? Math.max(...tl.map((e) => e.seq ?? 0)) + 1 : 0;
+      const full: OnCallResolution = {
+        ...resolution,
+        lookupSeq: expectedSeq,
+        responders: resolution.responders.map((r) => ({ ...r, provenance: { ...r.provenance, lookupSeq: expectedSeq } })),
+      };
+      const ev = resolvedEvent(full);
+      try {
+        await this.incidents.appendSystemEvent(slug, incidentId, { type: ev.type, expectedSeq, payload: ev.payload }, ONCALL_ACTOR);
+        return expectedSeq;
+      } catch (e) {
+        if (e instanceof ConflictException) continue;
+        throw e;
+      }
+    }
+    throw new ConflictException('could not append oncall.resolved after retries');
+  }
+
+  /** Map PagerDuty responders to our roster shape + resolve Slack reachability. In
+   * simulation (no real Slack) the responder's email is used as a clearly-simulated
+   * target; with real egress the Slack user id is looked up (unmatched surfaced). */
+  private async mapResponders(
+    slug: string,
+    pd: Array<{ id: string; name: string; email?: string; role: 'primary' | 'secondary' | 'other'; escalationPolicyRef: string }>,
+    query: string,
+  ): Promise<OnCallResponder[]> {
+    const realEgress = await this.integrations.isRealEgress(slug).catch(() => false);
+    const out: OnCallResponder[] = [];
+    for (const r of pd) {
+      let slackHandle: string | undefined;
+      let slackReachable: OnCallResponder['slackReachable'] = 'unmatched';
+      if (realEgress && r.email) {
+        const match = await this.integrations.lookupSlackUser(slug, r.email).catch(() => undefined);
+        if (match?.userRef) { slackHandle = match.userRef; slackReachable = 'reachable'; }
+      } else if (r.email) {
+        // simulation: target the (real) email as a clearly-simulated DM handle.
+        slackHandle = r.email;
+        slackReachable = 'reachable';
+      }
+      out.push({
+        responderId: r.id,
+        displayName: r.name,
+        email: r.email,
+        slackHandle,
+        slackReachable,
+        role: r.role,
+        escalationPolicyRef: r.escalationPolicyRef,
+        provenance: { lookupSeq: -1, query },
+      });
+    }
+    return out;
+  }
+
+  /** The current roster projection (read-only). */
+  async getRoster(slug: string, incidentId: string): Promise<OnCallResolution> {
+    return projectRoster(await this.timeline(slug, incidentId));
+  }
+
+  /** Per-responder joined / joined-left / not-joined for the live status page. */
+  async getJoinStates(slug: string, incidentId: string) {
+    const tl = await this.timeline(slug, incidentId);
+    const roster = projectRoster(tl).responders;
+    const presence = presenceFromTimeline(tl);
+    return { items: joinStates(roster, presence) };
+  }
+
+  /**
+   * Draft a targeted, idempotent paging notification per still-unpaged responder
+   * (FR-013/SC-007). Each draft carries the incident notice + a dashboard link + the
+   * fixed edge-agent onboarding snippet (SC-003) and goes through the 009 gate
+   * (simulation by default). Returns the drafts created this round.
+   */
+  async pageResponders(
+    slug: string,
+    incidentId: string,
+    caller: { sub: string; email: string },
+    responderId?: string,
+  ): Promise<{ drafted: Array<{ messageId: string; responderId: string; idempotencyKey: string }> }> {
+    const tl = await this.timeline(slug, incidentId);
+    const resolution = projectRoster(tl);
+    const targets = responderId ? resolution.responders.filter((r) => r.responderId === responderId) : resolution.responders;
+
+    // Existing paging idempotency keys already on the timeline (multi-instance safe).
+    const existingKeys = new Set(
+      tl.filter((e) => e.type === COMMS_EVENT_TYPES.drafted).map((e) => String((e.payload as Record<string, unknown>).idempotencyKey ?? '')).filter(Boolean),
+    );
+
+    // Incident notice from current state (severity/entity), best-effort.
+    const state = (await this.incidents.getState(slug, incidentId).catch(() => ({}))) as { state?: { severity?: string | null; entity?: string | null; impact?: string | null } };
+    const notice = { severity: state?.state?.severity ?? undefined, entity: state?.state?.entity ?? undefined, impact: state?.state?.impact ?? undefined };
+
+    // One incident-scoped share (dashboard link + onboarding snippet), injection-safe.
+    const share = await this.edgeShare.mint(slug, incidentId, caller);
+    const dashboardUrl = share.shareUrl;
+    const onboardingSnippet = share.instructions;
+
+    const drafted: Array<{ messageId: string; responderId: string; idempotencyKey: string }> = [];
+    for (const responder of targets) {
+      const key = pagingIdempotencyKey(incidentId, responder.responderId, resolution.lookupSeq);
+      if (existingKeys.has(key)) continue; // at-most-once per responder per round
+      const page = buildPagingNotification({ incidentId, responder, resolutionSeq: resolution.lookupSeq, notice, dashboardUrl, onboardingSnippet });
+      const res = await this.comms.draft(slug, incidentId, caller.sub, { channel: page.channel, body: page.body, kind: 'page' }, {
+        idempotencyKey: page.idempotencyKey,
+        responderId: page.responderId,
+        dashboardUrl: page.dashboardUrl,
+        onboardingSnippet: page.onboardingSnippet,
+        slackReachable: responder.slackReachable,
+      });
+      existingKeys.add(key);
+      drafted.push({ messageId: res.messageId, responderId: responder.responderId, idempotencyKey: key });
+    }
+    return { drafted };
+  }
+
+  /**
+   * Ensure the dedicated Slack channel is bound to the incident. Uses the real
+   * Slack adapter only when real egress is enabled; otherwise binds a clearly-
+   * simulated channel ref. Idempotent — returns the existing binding if present.
+   */
+  async ensureChannel(slug: string, incidentId: string): Promise<{ channelRef: string; created: boolean }> {
+    const existing = projectChannelMirror(await this.timeline(slug, incidentId), await this.isOpen(slug, incidentId));
+    if (existing) return { channelRef: existing.channelRef, created: existing.created };
+
+    let channelRef: string;
+    let created: boolean;
+    const real = await this.integrations.isRealEgress(slug).catch(() => false);
+    if (real) {
+      const ensured = await this.integrations.ensureSlackChannel(slug, { incidentId });
+      if (ensured) ({ channelRef, created } = ensured);
+      else { channelRef = `sim-inc-${incidentId}`; created = true; }
+    } else {
+      channelRef = `sim-inc-${incidentId}`;
+      created = true;
+    }
+    await this.appendOcc(slug, incidentId, channelBoundEvent(channelRef, created, new Date().toISOString()).type, { channelRef, created, at: new Date().toISOString() });
+    return { channelRef, created };
+  }
+
+  // ---- appends (optimistic-concurrency, system actor) ----
+
+  private async appendOcc(slug: string, incidentId: string, type: string, payload: Record<string, unknown>): Promise<number> {
+    for (let attempt = 0; attempt < 6; attempt++) {
+      const tl = await this.incidents.getTimeline(slug, incidentId);
+      const expectedSeq = tl.length ? Math.max(...tl.map((e) => e.seq ?? 0)) + 1 : 0;
+      try {
+        await this.incidents.appendSystemEvent(slug, incidentId, { type, expectedSeq, payload }, ONCALL_ACTOR);
+        return expectedSeq;
+      } catch (e) {
+        if (e instanceof ConflictException) continue;
+        throw e;
+      }
+    }
+    throw new ConflictException('could not append oncall event after retries');
+  }
+}

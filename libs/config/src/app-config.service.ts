@@ -104,6 +104,16 @@ export class AppConfigService {
     return this.get('COMMS_WEBHOOK_URL');
   }
 
+  /** Feature 028: whether the on-call Slack-channel mirror reacts to status changes. */
+  get oncallMirrorEnabled(): boolean {
+    return this.get('ONCALL_MIRROR_ENABLED') === 'true';
+  }
+
+  /** Feature 028: max channel-mirror refreshes per incident per minute. */
+  get oncallMirrorMaxPerMin(): number {
+    return this.get('ONCALL_MIRROR_MAX_PER_MIN');
+  }
+
   /** Feature 017: allow remediation writes to a non-local (production) endpoint. Default false. */
   get remediationAllowProd(): boolean {
     return this.get('REMEDIATION_ALLOW_PROD') === 'true';

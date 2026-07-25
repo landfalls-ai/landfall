@@ -88,6 +88,15 @@ export const configSchema = z.object({
   /** The @-mention token that addresses the system agent in chat. */
   CHAT_AGENT_MENTION: z.string().default('@agent'),
 
+  // Feature 028: the on-call Slack-channel mirror reacts to material status changes
+  // and refreshes the dedicated channel's status. Default ON, but note this only
+  // records DRY-RUN previews unless a tenant admin has enabled REAL egress (which is
+  // itself default-OFF + human-approval-gated) — so nothing posts to a real Slack
+  // workspace by default.
+  ONCALL_MIRROR_ENABLED: z.string().default('true'),
+  /** Max channel-mirror refreshes per incident per minute (flood bound). */
+  ONCALL_MIRROR_MAX_PER_MIN: z.coerce.number().default(12),
+
   // Comms egress webhook (feature 016). When set (dev/CI), approved comms messages
   // POST to this LOCAL mock endpoint (Slack/Teams/PagerDuty-shaped) instead of the
   // dry-run simulation adapter. NEVER a real provider — real integrations are 018.
