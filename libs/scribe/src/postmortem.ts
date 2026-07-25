@@ -122,6 +122,8 @@ export function buildPostmortem(incidentId: string, events: ScribeEvent[]): Post
         const id = s(p.remediationId); if (!id) break;
         const cur = remediations.get(id) ?? { remediationId: id, status: 'proposed' };
         cur.description = s(p.description) || cur.description; cur.status = 'proposed';
+        // feature 027: tag the ledger entry with its track (fast fix vs durable fix).
+        if (p.track === 'fast-stabilization' || p.track === 'production-mitigation') cur.track = p.track;
         remediations.set(id, cur);
         break;
       }

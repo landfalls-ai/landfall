@@ -49,6 +49,9 @@ export interface RemediationLedgerEntry {
   approvedBy?: string;
   executor?: string;
   simulated?: boolean;
+  /** feature 027: which remediation lane this entry belongs to, so the draft
+   * distinguishes a temporary fast fix from the durable mitigation. */
+  track?: 'fast-stabilization' | 'production-mitigation';
 }
 
 /** Per-speaker rollup for the voice summary section (feature 020d). */

@@ -178,6 +178,40 @@
   white-space: pre-wrap;
   word-break: break-word;
 }
+/* feature 027 — dual-track remediation: distinct section headers + a temporary badge */
+.wg-log-gap {
+  height: 8px;
+}
+.wg-log-section {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 6px 0 3px;
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 10px;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: var(--t3);
+  border-top: 1px solid var(--hair);
+  padding-top: 7px;
+}
+.wg-log-section:first-child {
+  border-top: none;
+  padding-top: 0;
+  margin-top: 0;
+}
+.wg-log-badge {
+  font-family: var(--mono);
+  font-size: 9px;
+  letter-spacing: 0;
+  text-transform: uppercase;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--amdim);
+  border: 1px solid var(--ambd);
+  color: var(--am);
+}
 
 /* timeline */
 .wg-timeline-row {

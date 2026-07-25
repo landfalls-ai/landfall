@@ -17,15 +17,33 @@ import {
   proposedEvent,
   reduceAll,
   reduceRemediation,
+  REMEDIATION_EVENT_TYPES,
   selectAdapter,
   SimulationWriteAdapter,
   type ProposalInput,
   type RemediationEvent,
   type WriteAdapter,
 } from '@landfall/remediation';
+import { projectTracks, type ProvenanceRef, type RemediationTrackKind } from '@landfall/dual-track';
 import { AppConfigService } from '@landfall/config';
 import { IncidentsService } from '../incidents/incidents.service';
 import { AwsRemediationAdapter } from './aws-remediation-adapter';
+
+/** feature 027: optional dual-track metadata carried on a `remediation.proposed` event. */
+export interface TrackMeta {
+  track?: RemediationTrackKind;
+  kind?: 'action' | 'none';
+  provenance?: ProvenanceRef[];
+  insufficientEvidence?: boolean;
+  temporary?: boolean;
+  blastRadius?: string;
+  undo?: string;
+  followUpMitigationId?: string;
+  rootCause?: string;
+  rootCauseConfidence?: number;
+  rootCauseUndetermined?: boolean;
+  stableFix?: string;
+}
 
 @Injectable()
 export class RemediationService {
@@ -48,11 +66,35 @@ export class RemediationService {
     ];
   }
 
-  async propose(slug: string, incidentId: string, humanActorId: string, input: ProposalInput) {
+  async propose(slug: string, incidentId: string, humanActorId: string, input: ProposalInput & TrackMeta) {
     const remediationId = `rem-${randomUUID()}`;
     const ev = proposedEvent(remediationId, { ...input, humanActorId }, new Date().toISOString());
+    // feature 027: carry the optional `track` tag + track metadata through the SAME
+    // `remediation.proposed` event. The 007 reducer/guard ignore the extra fields,
+    // so approve/execute stay unchanged; the dual-track projection reads the tag.
+    if (input.track) {
+      ev.payload.track = input.track;
+      ev.payload.kind = input.kind ?? 'action';
+      if (input.provenance) ev.payload.provenance = input.provenance;
+      if (input.insufficientEvidence !== undefined) ev.payload.insufficientEvidence = input.insufficientEvidence;
+      if (input.temporary !== undefined) ev.payload.temporary = input.temporary;
+      if (input.blastRadius !== undefined) ev.payload.blastRadius = input.blastRadius;
+      if (input.undo !== undefined) ev.payload.undo = input.undo;
+      if (input.followUpMitigationId !== undefined) ev.payload.followUpMitigationId = input.followUpMitigationId;
+      if (input.rootCause !== undefined) ev.payload.rootCause = input.rootCause;
+      if (input.rootCauseConfidence !== undefined) ev.payload.rootCauseConfidence = input.rootCauseConfidence;
+      if (input.rootCauseUndetermined !== undefined) ev.payload.rootCauseUndetermined = input.rootCauseUndetermined;
+      if (input.stableFix !== undefined) ev.payload.stableFix = input.stableFix;
+    }
     await this.append(slug, incidentId, ev.type, ev.payload, humanActorId);
-    return { remediationId, version: String(ev.payload.version), status: 'proposed' as const };
+    return { remediationId, version: String(ev.payload.version), status: 'proposed' as const, track: input.track };
+  }
+
+  /** feature 027: the two-track projection (fast-stabilization + production-mitigation),
+   * read-only; frozen once the incident is closed (FR-011). */
+  async tracks(slug: string, incidentId: string) {
+    const events = await this.events(slug, incidentId);
+    return projectTracks(events, await this.isIncidentOpen(slug, incidentId));
   }
 
   /** HUMAN approval, bound to a specific version (the controller only admits human sessions). */
@@ -102,10 +144,31 @@ export class RemediationService {
   }
 
   async list(slug: string, incidentId: string) {
-    return { items: reduceAll(await this.events(slug, incidentId)) };
+    const events = await this.events(slug, incidentId);
+    // feature 027: attach each proposal's `track` tag (from its proposed event) to
+    // the reduced state so the list groups by track without changing the reducer.
+    const trackById = new Map<string, RemediationTrackKind>();
+    for (const e of events) {
+      if (e.type !== REMEDIATION_EVENT_TYPES.proposed) continue;
+      const rid = String((e.payload ?? {}).remediationId ?? '');
+      const tr = (e.payload ?? {}).track;
+      if (rid && (tr === 'fast-stabilization' || tr === 'production-mitigation')) trackById.set(rid, tr);
+    }
+    const items = reduceAll(events).map((s) => ({ ...s, track: trackById.get(s.remediationId) }));
+    return { items };
   }
 
   // ---- internals ----
+
+  private async isIncidentOpen(slug: string, incidentId: string): Promise<boolean> {
+    try {
+      const res = (await this.incidents.getState(slug, incidentId)) as { state?: { status?: string | null } };
+      const s = String(res?.state?.status ?? 'open').toLowerCase();
+      return s !== 'closed' && s !== 'resolved';
+    } catch {
+      return false; // unknown incident → treat as frozen (no refresh)
+    }
+  }
 
   private async events(slug: string, incidentId: string): Promise<RemediationEvent[]> {
     const tl = await this.incidents.getTimeline(slug, incidentId);

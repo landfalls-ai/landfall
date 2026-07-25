@@ -37,8 +37,8 @@
 ### Implementation for User Story 1
 - [X] T008 [US1] Implement `libs/dual-track/src/proposal-builder.ts` `buildFastStabilization()` → a `TrackProposalInput` (track=`fast-stabilization`) that maps 1:1 onto feature-007 `ProposalInput`.
 - [X] T009 [US1] Implement the fast-lane fold in `libs/dual-track/src/tracks.ts` `projectTracks()` (latest-supersedes, `none` sentinel, history) — pure & total.
-- [ ] T010 [US1] Extend `apps/core-api/src/remediation/remediation.service.ts` `propose()` to carry/persist `track` (+ track metadata) through `agent.remediation.proposed`; `list()` includes `track`. No change to approve/execute/guard.
-- [ ] T011 [US1] In `apps/core-api/src/diagnosis/diagnosis.service.ts`, on the initial run emit a fast-stabilization proposal via the builder (with provenance from findings) when a qualifying finding exists.
+- [X] T010 [US1] Extend `apps/core-api/src/remediation/remediation.service.ts` `propose()` to carry/persist `track` (+ track metadata) through `agent.remediation.proposed`; `list()` includes `track`. No change to approve/execute/guard.
+- [X] T011 [US1] In `apps/core-api/src/diagnosis/diagnosis.service.ts`, on the initial run emit a fast-stabilization proposal via the builder (with provenance from findings) when a qualifying finding exists.
 
 **Checkpoint**: A fast-stabilization proposal appears for an incident, labeled temporary, propose-only, with blast-radius/undo/follow-up.
 
@@ -53,7 +53,7 @@
 ### Implementation for User Story 2
 - [X] T014 [US2] Implement `buildProductionMitigation()` in `proposal-builder.ts` (track=`production-mitigation`, root cause + confidence from the leading hypothesis, honest `none` when undetermined).
 - [X] T015 [US2] Extend `projectTracks()` for the mitigation lane (distinct id, independent supersession) in `tracks.ts`.
-- [ ] T016 [US2] In `diagnosis.service.ts`, emit the mitigation proposal alongside the fast fix; set the fast fix's `followUpMitigationId` to the mitigation's id.
+- [X] T016 [US2] In `diagnosis.service.ts`, emit the mitigation proposal alongside the fast fix; set the fast fix's `followUpMitigationId` to the mitigation's id.
 
 **Checkpoint**: Both tracks present with distinct ids; each independently approvable via the reused 007 endpoints; mitigation honest when root cause unknown.
 
@@ -63,20 +63,20 @@
 
 ### Tests for User Story 3 ⚠️
 - [X] T017 [P] [US3] `libs/dual-track/test/widget.spec.ts`: `buildRemediationWidget(tracks)` renders both lanes distinctly, shows the temporary badge + follow-up pointer, and an author/provenance hint per line.
-- [ ] T018 [US3] `apps/core-api/test/integration/dual-track.integration-spec.ts` (Testcontainers): agent emits both tracks → `w-remediation` upserted; a human finding refreshes the affected track (supersede + re-upsert); approving the fast fix doesn't approve the mitigation; incident close freezes updates.
+- [X] T018 [US3] `apps/core-api/test/integration/dual-track.integration-spec.ts` (Testcontainers): agent emits both tracks → `w-remediation` upserted; a human finding refreshes the affected track (supersede + re-upsert); approving the fast fix doesn't approve the mitigation; incident close freezes updates.
 
 ### Implementation for User Story 3
 - [X] T019 [US3] Implement `libs/dual-track/src/widget.ts` `W_REMEDIATION_ID` + `buildRemediationWidget()`.
-- [ ] T020 [US3] Add `apps/core-api/src/diagnosis/remediation-widget.ts` (shared definition, mirrors `status-widget.ts`) and upsert `w-remediation` from the initial run in `diagnosis.service.ts`.
-- [ ] T021 [US3] Extend `apps/core-api/src/diagnosis/chat-reaction.service.ts`: on a qualifying human message/finding, recompute the affected track via `projectTracks`, append the superseding proposal + optional `agent.remediation.superseded` marker, and re-upsert `w-remediation` (freeze when incident not open).
-- [ ] T022 [US3] Add `GET …/remediation/tracks` in `apps/core-api/src/remediation/remediation.controller.ts` returning `projectTracks(...)` (incident-scoped, tenant-isolated).
-- [ ] T023 [P] [US3] Web: render the `w-remediation` widget in `apps/web/src/` — two visibly-distinct sections (Fast fix [temporary badge] vs Root-cause mitigation), follow-up pointer, provenance hint; reuse the live-canvas widget plumbing.
+- [X] T020 [US3] Add `apps/core-api/src/diagnosis/remediation-widget.ts` (shared definition, mirrors `status-widget.ts`) and upsert `w-remediation` from the initial run in `diagnosis.service.ts`.
+- [X] T021 [US3] Extend `apps/core-api/src/diagnosis/chat-reaction.service.ts`: on a qualifying human message/finding, recompute the affected track via `projectTracks`, append the superseding proposal + optional `agent.remediation.superseded` marker, and re-upsert `w-remediation` (freeze when incident not open).
+- [X] T022 [US3] Add `GET …/remediation/tracks` in `apps/core-api/src/remediation/remediation.controller.ts` returning `projectTracks(...)` (incident-scoped, tenant-isolated).
+- [X] T023 [P] [US3] Web: render the `w-remediation` widget in `apps/web/src/` — two visibly-distinct sections (Fast fix [temporary badge] vs Root-cause mitigation), follow-up pointer, provenance hint; reuse the live-canvas widget plumbing.
 
 ## Phase 6: Polish & Cross-Cutting
 
-- [ ] T024 [P] Update the postmortem/remediation ledger (feature 008) to group entries by `track` so the draft distinguishes temporary vs durable fixes.
-- [ ] T025 [P] Docs: note the two tracks + `w-remediation` + `GET /remediation/tracks` in `EDGE_AGENT_INTEGRATION.md`/README as appropriate; add a config flag if generation needs one (default ON with diagnosis).
-- [ ] T026 Run `pnpm nx test dual-track` + the integration spec + `pnpm lint`/`typecheck`; mark tasks complete.
+- [X] T024 [P] Update the postmortem/remediation ledger (feature 008) to group entries by `track` so the draft distinguishes temporary vs durable fixes.
+- [X] T025 [P] Docs: note the two tracks + `w-remediation` + `GET /remediation/tracks` in `EDGE_AGENT_INTEGRATION.md`/README as appropriate; add a config flag if generation needs one (default ON with diagnosis).
+- [X] T026 Run `pnpm nx test dual-track` + the integration spec + `pnpm lint`/`typecheck`; mark tasks complete.
 
 ---
 

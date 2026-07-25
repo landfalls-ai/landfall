@@ -1116,3 +1116,30 @@ via an event-sourced `agent.reaction {sourceSeq}` marker (safe across replicas);
 per-incident in-flight lock + max-per-minute; chat text is untrusted data (never
 instructions); remediations stay propose-only; incident/tenant scoped. Toggle
 with `CHAT_REACTION_ENABLED`.
+
+## Dual-track remediation (feature 027)
+
+While an incident is OPEN the investigator maintains **two tagged, propose-only
+remediation tracks** in a single always-live `w-remediation` widget:
+
+- **fast-stabilization** — the quickest action to regain stability, explicitly
+  allowed to be a temporary/"dirty" workaround (rollback, scale-up, flag-off,
+  restart …). Always flagged `temporary`, carries a blast radius + an undo, and a
+  **required follow-up pointer** to the durable mitigation (FR-003/FR-004).
+- **production-mitigation** — the durable, root-cause fix. Names the root cause
+  (+confidence) it addresses, or honestly reports "root cause not yet determined"
+  instead of fabricating one (FR-005/FR-014).
+
+Each track proposal is an **ordinary feature-007 `remediation.proposed` event**
+carrying a `track` tag + track metadata, so approval/dry-run/execute, the guard,
+and the only-registered dry-run `SimulationWriteAdapter` are **reused unchanged** —
+the two lanes are approved/executed **independently** (distinct `remediationId`s,
+FR-007). The pure lib `@landfall/dual-track` projects the current proposal per lane
+(latest-supersedes, event-sourced history) and renders the widget. The 004 initial
+run and the 026 chat-reactive loop emit/refresh both tracks (only a *changed* track
+is re-proposed — idempotent supersession); generation is ON with the diagnosis run
+(no separate flag). Tracks **freeze** once the incident is closed (FR-011).
+
+Read-only projection: `GET /o/:slug/incidents/:incidentId/remediation/tracks` →
+`{ fast, mitigation, history, incidentOpen }`. Approve/execute reuse the existing
+feature-007 endpoints per `remediationId`.

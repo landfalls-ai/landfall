@@ -18,6 +18,7 @@ import {
   resourceForQuestion,
 } from './reaction-events';
 import { STATUS_WIDGET_ID, STATUS_WIDGET_TITLE, STATUS_WIDGET_TYPE, statusWidgetLines } from './status-widget';
+import { planRemediationRefresh } from './remediation-widget';
 
 const AGENT_ACTOR = 'diagnosis-agent';
 
@@ -185,6 +186,26 @@ export class ChatReactionService implements OnModuleInit {
       hypothesis,
       proposal,
     });
+
+    // feature 027: the investigation advanced (this human turn may have added a
+    // finding/hypothesis), so recompute both remediation tracks and re-upsert the
+    // w-remediation widget. A track is superseded only when its content changed
+    // (event-sourced, preserves history). This path runs ONLY for a human question
+    // in an OPEN incident (shouldReact gate), so tracks freeze once it's closed.
+    await this.refreshRemediation(slug, incidentId);
+  }
+
+  /**
+   * feature 027: (re)emit both remediation tracks + refresh the w-remediation
+   * widget from the current timeline. Propose-only; the reused feature-007 path
+   * gates any execution behind explicit human approval.
+   */
+  private async refreshRemediation(slug: string, incidentId: string): Promise<void> {
+    const tl = await this.incidents.getTimeline(slug, incidentId);
+    const plan = planRemediationRefresh(tl, incidentId);
+    for (const ev of plan.proposals) await this.appendOcc(slug, incidentId, ev.type, ev.payload);
+    if (plan.widgetRequested) await this.appendOcc(slug, incidentId, plan.widgetRequested.type, plan.widgetRequested.payload);
+    await this.appendOcc(slug, incidentId, plan.widgetExecuted.type, plan.widgetExecuted.payload);
   }
 
   /** Upsert the single w-status widget to the latest state (feature 024/026). */
