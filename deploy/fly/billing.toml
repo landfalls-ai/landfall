@@ -1,0 +1,34 @@
+# Fly.io config for the Landfall `billing` service (feature: deploy prep).
+# Reuses deploy/docker/billing.Dockerfile. Deploy from the REPO ROOT:
+#   fly deploy --config deploy/fly/billing.toml --dockerfile deploy/docker/billing.Dockerfile .
+# (build context = repo root so the Dockerfile's `COPY . .` sees the whole workspace)
+
+app = "landfall-billing"
+primary_region = "iad"
+
+[build]
+  dockerfile = "deploy/docker/billing.Dockerfile"
+
+[env]
+  NODE_ENV = "production"
+  PORT = "3002"
+
+[http_service]
+  internal_port = 3002
+  force_https = true
+  # Always-on: these services hold a Socket.IO server and/or a live NATS
+  # JetStream consumer + the outbox relay, so they must NOT scale to zero.
+  auto_stop_machines = false
+  auto_start_machines = true
+  min_machines_running = 1
+
+  [[http_service.checks]]
+    method = "GET"
+    path = "/health/ready"
+    interval = "15s"
+    timeout = "5s"
+    grace_period = "20s"
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "512mb"

@@ -1,0 +1,99 @@
+# Deploying Landfall
+
+Landfall is a pnpm+Nx monorepo: a **React/Vite SPA** (`apps/web`) plus four
+long-running **NestJS services** (`core-api`, `gateway`, `billing`,
+`sandbox-worker`) that hold Socket.IO connections and a live NATS JetStream
+consumer + outbox relay. So it is **not** a single serverless deploy — the SPA
+goes on a static/edge host and the services run as always-on containers.
+
+Two supported paths:
+
+- **A — Vercel (web) + Fly.io (services) + managed data** — cheapest/fastest to stand up. This doc.
+- **B — Kubernetes** — reuse `deploy/helm/landfall` + `deploy/argocd/` (feature 010). See "Kubernetes" at the end.
+
+---
+
+## Path A — Vercel + Fly.io
+
+### 0. Prerequisites (managed backing services)
+Provision these and collect connection strings/secrets:
+
+| Dependency | Managed option | Env var(s) |
+|---|---|---|
+| PostgreSQL 16 + **pgvector** | Neon / Supabase / RDS | `DATABASE_URL` |
+| Redis / Valkey | Upstash / ElastiCache | `REDIS_URL` |
+| NATS JetStream | Synadia Cloud / self-host | `NATS_URL` |
+| Keycloak (OIDC) | self-host container / managed | `KEYCLOAK_URL` `KEYCLOAK_REALM` `KEYCLOAK_CLIENT_ID` `KEYCLOAK_CLIENT_SECRET` |
+| OpenFGA (authz) | self-host container / Okta FGA | `OPENFGA_API_URL` |
+| SMTP (magic-link email) | any SMTP / SES | `SMTP_HOST` `SMTP_PORT` |
+| Stripe (billing) | Stripe | `STRIPE_SECRET_KEY` `STRIPE_WEBHOOK_SECRET` |
+
+See `.env.example` for the full list. **Generate a strong `AUTH_SESSION_SECRET`** (`openssl rand -hex 32`).
+Set `PUBLIC_BASE_URL` = the public core-api URL and `WEB_BASE_URL` = the Vercel URL (used for magic-link + CORS/origins).
+
+### 1. Database schema
+Point `DATABASE_URL` at the managed Postgres (as the least-privilege `landfall_app` role in prod — see `libs/persistence/README.md`) and apply migrations:
+```bash
+cd libs/persistence
+pnpm exec prisma migrate deploy      # applies migrations/ incl. 0009 (display_name, guest_join_enabled)
+```
+Enable pgvector once: `CREATE EXTENSION IF NOT EXISTS vector;` (and `citext`).
+
+### 2. Keycloak realm
+Import `deploy/docker/keycloak/landfall-realm.json` into your Keycloak (Admin → Realm → Import), or recreate the `landfall` realm with the `landfall-core` (confidential) and `landfall-cli` (public, PKCE S256, loopback redirect) clients. Set the redirect/web origins to your Vercel + core-api URLs.
+
+### 3. Services → Fly.io
+Configs are in `deploy/fly/*.toml` (one per service, reusing `deploy/docker/*.Dockerfile`). For each service, **from the repo root**:
+```bash
+fly apps create landfall-core-api                       # once
+fly deploy --config deploy/fly/core-api.toml \
+           --dockerfile deploy/docker/core-api.Dockerfile .   # build context = repo root
+```
+Repeat for `gateway` (3000), `billing` (3002), `sandbox-worker` (3005).
+
+Set secrets per app (NOT in the toml) — e.g. core-api:
+```bash
+fly secrets set --app landfall-core-api \
+  DATABASE_URL=... REDIS_URL=... NATS_URL=... AUTH_SESSION_SECRET=... \
+  KEYCLOAK_URL=... KEYCLOAK_REALM=landfall KEYCLOAK_CLIENT_ID=landfall-core KEYCLOAK_CLIENT_SECRET=... \
+  OPENFGA_API_URL=... SMTP_HOST=... SMTP_PORT=587 \
+  PUBLIC_BASE_URL=https://landfall-core-api.fly.dev WEB_BASE_URL=https://<your-vercel-domain> \
+  CHAT_REACTION_ENABLED=true DIAGNOSIS_DATA_SOURCE=live
+```
+`billing` also needs the Stripe secrets. `min_machines_running = 1` + `auto_stop_machines = false` keep the Socket.IO server and the NATS consumer/outbox-relay always-on. `sandbox-worker` has no public surface — you can make it a Fly **private** service (drop `[http_service]`, run as a machine) if you don't want it internet-exposed.
+
+### 4. Web → Vercel
+Import the repo in Vercel with **root = repo root** (Nx needs the whole workspace). `vercel.json` already sets the build command (`pnpm nx build web`), output (`apps/web/dist`), and the SPA rewrite. Add **Environment Variables** (Production):
+```
+VITE_API_BASE = https://landfall-core-api.fly.dev     # or the gateway URL
+VITE_WS_BASE  = https://landfall-core-api.fly.dev     # Socket.IO base (realtime)
+```
+Deploy. The SPA is static + CDN; all API/WS calls go to Fly.
+
+### 5. Post-deploy checks
+```bash
+curl https://landfall-core-api.fly.dev/health/ready       # {"status":"ok"...}
+```
+- Sign in on the Vercel URL (magic-link email arrives via your SMTP), create an org, open an incident.
+- Confirm realtime (a second tab sees updates), and `@agent …` in chat gets a reply (feature 026).
+- `landfall login` (edge CLI) → OAuth against Keycloak; join a room with no share link.
+
+### CORS / origins
+core-api/gateway restrict origins to `WEB_BASE_URL`; make sure it matches the exact Vercel domain (incl. any custom domain), or realtime/API calls from the browser will be blocked.
+
+---
+
+## Path B — Kubernetes (as designed, feature 010)
+The repo ships a Helm chart and Argo CD app-of-apps:
+```bash
+helm template landfall deploy/helm/landfall            # render/validate offline
+# then: push images (GitHub Actions release.yml), point Argo CD at deploy/argocd/app-of-apps.yaml
+```
+Argo adopts Keycloak/PostgreSQL/Redis/NATS/OpenFGA/OTel from Artifact Hub (pinned). Secrets via the External Secrets Operator (`deploy/external-secrets/`). Use any managed k8s; **DigitalOcean/Linode/Civo** have no control-plane fee (cheaper than EKS) and run the same manifests. See `deploy/README.md`.
+
+---
+
+## Notes
+- **Actual deploy commands (`fly deploy`, `vercel`) require your accounts + are interactive** — run them yourself (e.g. `! fly deploy …` in this session). This repo only contains the config.
+- The `landfall` MCP/CLI (`libs/edge-bridge`) is a client tool users install locally (`claude mcp add landfall …`); it is not a deployed service.
+- LocalStack / mock-datadog / MailHog / stripe-mock in `docker-compose.yml` are **dev-only** — replace with real providers (or managed equivalents) in production.
