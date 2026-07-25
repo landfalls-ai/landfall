@@ -19,6 +19,7 @@ coverage/
 .env.*
 !.env.example
 deploy/.secrets/
+.vercel
 *.key
 *.crt
 kubeconfig*

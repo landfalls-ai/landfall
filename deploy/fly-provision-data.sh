@@ -53,12 +53,17 @@ fi
 # Attach to every app that needs a database. Attach is a no-op-ish if the secret
 # already exists (it errors; we swallow that). core-api/gateway/billing get
 # DATABASE_URL; openfga/keycloak get purpose-named vars their images expect.
-attach() {  # $1=app  $2=optional var name
+attach() {  # $1=app  $2=optional var name  $3=optional file to save the postgres:// URI
   echo "  attaching $DB -> $1 ${2:+(as $2)}"
-  "$FLY" postgres attach "$DB" --app "$1" ${2:+--variable-name "$2"} --yes >/dev/null 2>&1 \
-    || echo "    (already attached or attach skipped)"
+  local out; out="$("$FLY" postgres attach "$DB" --app "$1" ${2:+--variable-name "$2"} --yes 2>&1 || true)"
+  if [ -n "${3:-}" ]; then
+    local url; url="$(printf '%s\n' "$out" | grep -oE 'postgres://[^ ]+' | head -1)"
+    if [ -n "$url" ]; then printf '%s' "$url" > "$3"; chmod 600 "$3"; echo "    saved connection string -> $3 (for deploy/db-migrate.sh)"; fi
+  fi
+  printf '%s\n' "$out" | grep -qiE 'attached|added' || echo "    (already attached or attach skipped)"
 }
-attach landfall-core-api
+# core-api's URL is saved so db-migrate.sh can run migrations through a tunnel.
+attach landfall-core-api "" "$SECRETS_DIR/database-url"
 attach landfall-gateway
 attach landfall-billing
 attach landfall-openfga  OPENFGA_DATASTORE_URI
