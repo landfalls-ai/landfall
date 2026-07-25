@@ -587,6 +587,8 @@ importers:
 
   libs/triggers: {}
 
+  libs/vetting: {}
+
   libs/voice: {}
 
   tools/workspace-plugin:
