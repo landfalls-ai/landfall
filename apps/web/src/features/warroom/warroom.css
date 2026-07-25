@@ -284,6 +284,21 @@
   border-color: var(--ac2);
   color: var(--on-ac);
 }
+/* small per-member avatar inside a crew chip (feature 024 — the compact
+   live-active icon that replaced the large presence tiles) */
+.wr-crew-avatar {
+  display: inline-grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 999px;
+  border: 1px solid currentColor;
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 8px;
+  line-height: 1;
+  flex: none;
+}
 .wr-activity {
   margin-top: 7px;
   font-size: 11px;

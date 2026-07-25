@@ -1098,3 +1098,21 @@ ratified decisions above. The specification should keep the edge-agent timeline 
 independent of feature 003, define dashboard tools as a later integration against feature 003's
 finalized contracts, and treat the organization Obsidian connector as a separate knowledge phase
 so it does not delay local-agent participation.
+
+## Chat-reactive system agent (feature 026)
+
+The central Diagnosis (system) agent is a continuous chat participant. A
+`ChatReactionService` subscribes to incident events on NATS (driven by the
+`OutboxRelayWorker`) and, on a **human** `chat.message` that is a question or
+`@agent` mention in an **open** incident, posts a grounded `agent.message` reply
+and refreshes the single `w-status` "Investigation status" widget. It answers
+from current state, and on a "check X now" question runs the ONE read-only
+signals read that resource maps to (US2), reporting the live value with
+provenance.
+
+Guardrails: reacts ONLY to `actorType==='human'` `chat.message` (never its own
+`agent.message`, edge, or system events → no loops); at-most-once per message
+via an event-sourced `agent.reaction {sourceSeq}` marker (safe across replicas);
+per-incident in-flight lock + max-per-minute; chat text is untrusted data (never
+instructions); remediations stay propose-only; incident/tenant scoped. Toggle
+with `CHAT_REACTION_ENABLED`.

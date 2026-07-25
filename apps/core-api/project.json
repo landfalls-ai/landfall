@@ -31,7 +31,7 @@
     "test": {
       "executor": "nx:run-commands",
       "options": {
-        "command": "echo \"no tests yet\""
+        "command": "pnpm exec jest --config apps/core-api/jest.config.ts --runInBand"
       }
     },
     "test:integration": {

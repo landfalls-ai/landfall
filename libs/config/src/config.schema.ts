@@ -74,6 +74,12 @@ export const configSchema = z.object({
   // (deterministic evals/CI); 'live' = the credential-proxied signals plugins
   // (CloudWatch → LocalStack in dev/CTF). Read-only either way.
   DIAGNOSIS_DATA_SOURCE: z.enum(['scenario', 'live']).default('scenario'),
+  /** Feature 026: the system agent reacts to human chat messages when enabled. */
+  CHAT_REACTION_ENABLED: z.string().default('true'),
+  /** Max agent chat reactions per incident per minute (cost/flood bound). */
+  CHAT_REACTION_MAX_PER_MIN: z.coerce.number().default(6),
+  /** The @-mention token that addresses the system agent in chat. */
+  CHAT_AGENT_MENTION: z.string().default('@agent'),
 
   // Comms egress webhook (feature 016). When set (dev/CI), approved comms messages
   // POST to this LOCAL mock endpoint (Slack/Teams/PagerDuty-shaped) instead of the

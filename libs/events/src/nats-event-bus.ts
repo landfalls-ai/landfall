@@ -8,6 +8,7 @@ import { AppConfigService } from '@landfall/config';
 import {
   connect,
   consumerOpts,
+  createInbox,
   JSONCodec,
   RetentionPolicy,
   StorageType,
@@ -80,8 +81,12 @@ export class NatsEventBus implements OnModuleInit, OnModuleDestroy {
   async subscribe(subject: string, handler: EventHandler): Promise<void> {
     const js = this.requireJetStream();
     const opts = consumerOpts();
-    opts.durable(this.durableName(subject));
-    opts.deliverAll();
+    // Ephemeral push consumer bound to a fresh per-process inbox, delivering only
+    // messages that arrive AFTER subscribe (deliverNew). This suits a live reactor
+    // (react to new events, not replay history) and avoids a durable push consumer
+    // getting pinned to a stale inbox across restarts.
+    opts.deliverTo(createInbox());
+    opts.deliverNew();
     opts.ackExplicit();
     opts.manualAck();
     opts.callback((err, msg) => {
@@ -137,11 +142,6 @@ export class NatsEventBus implements OnModuleInit, OnModuleDestroy {
         handlerError as Error,
       );
     }
-  }
-
-  /** Durable names may not contain `.`, `*` or `>`; sanitize the subject. */
-  private durableName(subject: string): string {
-    return subject.replace(/[^a-zA-Z0-9_-]/g, '_');
   }
 
   private requireJetStream(): JetStreamClient {

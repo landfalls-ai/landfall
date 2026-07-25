@@ -11,6 +11,7 @@ import { SignalsService } from '../signals/signals.service';
 import { mapWidgetRequest, type AgentWidgetSpec } from '../dashboards/widget-request';
 import { buildLiveDataPorts } from './live-data';
 import { loadDiagnosisEngine } from './esm-loader';
+import { STATUS_WIDGET_ID, STATUS_WIDGET_TITLE, STATUS_WIDGET_TYPE, statusWidgetLines } from './status-widget';
 
 const AGENT_ACTOR = 'diagnosis-agent';
 
@@ -47,10 +48,26 @@ export class DiagnosisService {
       queue = queue.then(() => fn().catch((e) => this.logger.warn(`widget task: ${(e as Error).message}`)));
     };
 
+    // feature 024 (req 3): a single always-latest "Investigation status" widget,
+    // re-emitted as the agent learns more so the canvas reflects the current state.
+    // widgetId is fixed ('w-status') so each executed event UPSERTS the same card;
+    // no moduleId ⇒ it's a static summary (not polled by the live-data hook).
+    const status = { phase: 'investigating', findings: 0, hypothesis: '', proposal: '' };
+    let statusRequested = false;
+    const emitStatus = () => {
+      if (!statusRequested) {
+        statusRequested = true;
+        enqueue('agent.widget.requested', { widgetId: STATUS_WIDGET_ID, widgetType: STATUS_WIDGET_TYPE, title: STATUS_WIDGET_TITLE });
+      }
+      // shared definition (feature 026 T003): same widget id/type/lines as the chat reactor.
+      enqueue('agent.widget.executed', { widgetId: STATUS_WIDGET_ID, type: STATUS_WIDGET_TYPE, status: 'rendered', data: { lines: statusWidgetLines(status) } });
+    };
+
     // Emit `agent.run.started` BEFORE loading the (ESM) engine, so the run is
     // observable on the timeline even if the engine/model can't load in this
     // environment (it then falls through to `agent.run.gaveup`).
     enqueue('agent.run.started', { model: 'qwen (ollama)' });
+    emitStatus();
 
     void (async () => {
       try {
@@ -95,18 +112,30 @@ export class DiagnosisService {
             if (e.kind === 'query') enqueue('agent.query', { source: e.source, operation: e.operation, resource: e.resource });
             if (e.kind === 'denied') enqueue('agent.query', { denied: true, resource: e.resource });
           },
-          finding: (f: Record<string, unknown>) => enqueue('agent.finding', f),
+          finding: (f: Record<string, unknown>) => { status.findings += 1; enqueue('agent.finding', f); emitStatus(); },
           // feature 005: realize the widget through the engine (codegen → validate →
           // sign → sandbox-execute against the credential-proxied data), event-sourced.
           widget: (w: AgentWidgetSpec) => enqueueTask(() => this.buildAndRenderWidget(slug, incidentId, tenantId, ctx.scope, w)),
-          hypothesis: (h: Record<string, unknown>) => enqueue('agent.hypothesis.raised', h),
-          proposal: (p: Record<string, unknown>) => enqueue('agent.remediation.proposed', p),
+          hypothesis: (h: Record<string, unknown>) => {
+            status.hypothesis = String(h.statement ?? h.text ?? '');
+            enqueue('agent.hypothesis.raised', h);
+            emitStatus();
+          },
+          proposal: (p: Record<string, unknown>) => {
+            status.proposal = String(p.description ?? '');
+            enqueue('agent.remediation.proposed', p);
+            emitStatus();
+          },
         };
         await runInvestigation(ctx, ports, { model: buildModel() });
+        status.phase = 'concluded';
         enqueue('agent.run.concluded', { ok: true });
+        emitStatus();
       } catch (e) {
         this.logger.error(`diagnosis run failed: ${(e as Error).message}`);
+        status.phase = 'gave up';
         enqueue('agent.run.gaveup', { error: (e as Error).message });
+        emitStatus();
       }
       await queue;
     })();

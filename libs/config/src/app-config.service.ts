@@ -90,6 +90,15 @@ export class AppConfigService {
     return this.get('DIAGNOSIS_DATA_SOURCE');
   }
 
+  /** Feature 026: chat-reactive agent settings. */
+  get chatReaction(): { enabled: boolean; maxPerMin: number; mention: string } {
+    return {
+      enabled: this.get('CHAT_REACTION_ENABLED') === 'true',
+      maxPerMin: this.get('CHAT_REACTION_MAX_PER_MIN'),
+      mention: this.get('CHAT_AGENT_MENTION'),
+    };
+  }
+
   /** Local comms-egress webhook URL (feature 016). Empty = use the dry-run simulation adapter. */
   get commsWebhookUrl(): string {
     return this.get('COMMS_WEBHOOK_URL');

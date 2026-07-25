@@ -1,16 +1,11 @@
 // Member sub-tab chips (feature 006 US3) + the "who's doing what" summary.
+// The chips ARE the compact live-active roster (the big presence tiles were
+// removed as redundant, feature 024): each carries a small initials avatar.
 import React from 'react';
-import { StatusDot, type Tone } from '../../ds';
-import { participantName } from '../../lib/format';
+import { initials, participantName } from '../../lib/format';
 import type { Activity, Presence } from '../../api';
 import { useWarroomStore } from './state/warroomStore';
 import { agentColor } from './agentColor';
-
-function presenceTone(status: Presence['status']): Tone {
-  if (status === 'present') return 'success';
-  if (status === 'away') return 'warning';
-  return 'neutral';
-}
 
 interface CrewFilterProps {
   presence: Presence[];
@@ -48,7 +43,12 @@ export function CrewFilter({ presence, summary }: CrewFilterProps): React.ReactE
               style={{ borderColor: color, color: active ? '#fff' : color, background: active ? color : `${color}18` }}
               onClick={() => setSubTab(p.humanActorId)}
             >
-              <StatusDot tone={presenceTone(p.status)} />
+              <span
+                className="wr-crew-avatar"
+                style={{ background: `${color}22`, borderColor: color, color, opacity: p.status === 'present' ? 1 : 0.5 }}
+              >
+                {initials(participantName(p))}
+              </span>
               {participantName(p)}
               {p.kind === 'guest' ? ' (guest)' : ''}
               {p.edgeAgentLabel ? ` · ${p.edgeAgentLabel}` : ''}
