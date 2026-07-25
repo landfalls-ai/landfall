@@ -1143,3 +1143,52 @@ is re-proposed — idempotent supersession); generation is ON with the diagnosis
 Read-only projection: `GET /o/:slug/incidents/:incidentId/remediation/tracks` →
 `{ fast, mitigation, history, incidentOpen }`. Approve/execute reuse the existing
 feature-007 endpoints per `remediationId`.
+
+## Shared artifacts (feature 025)
+
+A participant (or their edge agent) can share a **locally-created file** — an HTML
+report, a chart image, a PDF, a CSV/text write-up — into the war room so every
+participant can open it, attributed to the sharer **by name + initials** (feature
+024), never a raw id.
+
+- **MCP tool `upload_artifact`** (`libs/edge-bridge`): provide a local `path` OR
+  inline `content` (+ optional `filename`/`contentType`). The tool reads the bytes,
+  infers the type, runs a **client-side pre-check** (size cap + allowlist) for a
+  fast local error, then base64-posts to core-api. Like every bridge tool it
+  narrates presence ("sharing an artifact: …"); the upload endpoint itself appends
+  the durable `artifact.shared` event, so it does **not** double-post a generic
+  contribution. Collaboration content only — an artifact is **never an execution
+  channel** (FR-007).
+- **HTTP API** (`ArtifactsModule`, guarded like `EdgeController`):
+  - `POST /o/:slug/incidents/:incidentId/artifacts` — policy-gate → store bytes →
+    append `artifact.shared` (`201`; `413`/`415`/`400` with a clear `reason` on
+    rejection, sharing nothing — SC-003).
+  - `GET  …/artifacts` — the incident-scoped list (projection; `?humanActorId=`
+    narrows to one participant's window).
+  - `GET  …/artifacts/:artifactId/open` — safe-fetch of the bytes with the deny-all
+    hardening headers (`Content-Security-Policy: default-src 'none'; … sandbox`,
+    `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`,
+    `Content-Disposition`). `404` (no leak) for an unknown / cross-incident /
+    cross-tenant id (SC-004).
+- **Safe viewer** (`apps/web` `ArtifactViewer`): active content (HTML/SVG) renders in
+  a **locked-down sandboxed iframe** (`sandbox=""` — no `allow-scripts`, no
+  `allow-same-origin`), so uploaded HTML renders **inertly** — no script runs with
+  the session, no exfiltration, no container escape (SC-002). Images/PDF render
+  inline; text/csv/markdown/json render as **escaped text**; anything else is offered
+  for download. Artifact bytes AND filenames are treated as untrusted data, never as
+  instructions.
+- **Storage & policy**: bytes live in an **S3-compatible object store** (LocalStack
+  `s3` in dev/CI via the existing `AWS_*` config; S3/MinIO in prod) under a
+  content-addressed, tenant+incident-prefixed key
+  (`tenants/{tenantId}/incidents/{incidentId}/artifacts/{sha256}{ext}` — the client
+  filename never contributes to the key). Config: `ARTIFACTS_BUCKET`
+  (default `landfall-artifacts`) + `MAX_ARTIFACT_BYTES` (default 5 MiB). Metadata is
+  the event-sourced `artifact.shared` timeline event, so an artifact stays viewable
+  after the sharer disconnects (FR-009). Allowlist (deny-by-default): `text/html`,
+  `image/png|jpeg|gif|webp`, `application/pdf`, `text/plain|csv|markdown`,
+  `application/json` (SVG excluded in v1).
+- **Deploy notes**: in production the `open` endpoint is served from an **isolated
+  content origin** (a distinct host/subdomain, or `apps/sandbox-worker` extending its
+  untrusted-content role) so the iframe can never be granted same-origin against the
+  app session. Retention/lifecycle is an object-store bucket policy (deploy-time);
+  in-app editing, versioning, and AV scanning are out of scope for v1.
