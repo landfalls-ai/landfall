@@ -189,6 +189,20 @@ export interface Postmortem {
     speakers: Array<{ speaker: string; utterances: number; talkMs: number }>;
     digest: string[];
   };
+  /** Feature 029: every flagged/down-voted context item — what it was, who posted
+   * it, the vote outcome, its final state, and the rejection reason. */
+  wrongContext?: {
+    entries: Array<{
+      targetSeq: number;
+      what: string;
+      postedBy: string;
+      outcome: 'quarantined' | 'restored' | 'contested';
+      voteOutcome: string;
+      rejectionReason: string;
+      contested: boolean;
+    }>;
+    note?: string;
+  };
 }
 
 export async function getPostmortem(slug: string, incident: string): Promise<Postmortem> {

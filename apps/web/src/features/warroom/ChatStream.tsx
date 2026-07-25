@@ -31,11 +31,22 @@ export function filterChatEvents(events: IncidentEvent[], subTab: string): Incid
   });
 }
 
+/** Feature 029: which feed events a participant can flag as wrong context
+ * (chat messages + findings only — telemetry query results are re-derivable). */
+const FLAGGABLE = new Set(['chat.message', 'agent.message', 'agent.finding', 'edge.finding']);
+function flagKindOf(type: string): 'chat.message' | 'finding' {
+  return type === 'chat.message' || type === 'agent.message' ? 'chat.message' : 'finding';
+}
+
 interface ChatStreamProps {
   events: IncidentEvent[];
   investigation: 'idle' | 'running' | 'concluded';
   onApproveAndExecute: (remediationId: string, version: string) => void;
   approvePendingId: string | null;
+  /** Feature 029: seqs quarantined (voted-wrong) — hidden from the main feed. */
+  quarantinedSeqs?: Set<number>;
+  /** Feature 029: flag a specific feed event as wrong/misleading context. */
+  onFlag?: (targetSeq: number, kind: 'chat.message' | 'finding') => void;
 }
 
 export function ChatStream({
@@ -43,11 +54,18 @@ export function ChatStream({
   investigation,
   onApproveAndExecute,
   approvePendingId,
+  quarantinedSeqs,
+  onFlag,
 }: ChatStreamProps): React.ReactElement {
   const subTab = useWarroomStore((s) => s.subTab);
   const flashWidget = useWarroomStore((s) => s.flashWidget);
   const streamRef = useRef<HTMLDivElement>(null);
-  const chatEvents = filterChatEvents(events, subTab);
+  // feature 029: quarantined items leave the MAIN feed (hide-not-delete; they
+  // live in the "under review" area of the VettingPanel) so wrong context can no
+  // longer mislead the room.
+  const chatEvents = filterChatEvents(events, subTab).filter(
+    (e) => !(quarantinedSeqs?.has(e.seq ?? -1) ?? false),
+  );
 
   useEffect(() => {
     if (streamRef.current) streamRef.current.scrollTop = streamRef.current.scrollHeight;
@@ -60,13 +78,28 @@ export function ChatStream({
           Press <b>Start investigation</b> — the agent will investigate here.
         </div>
       )}
-      {chatEvents.map((e, i) =>
-        renderMessage(e, e.seq ?? i, {
+      {chatEvents.map((e, i) => {
+        const seq = e.seq ?? i;
+        const message = renderMessage(e, seq, {
           onApproveAndExecute,
           approvePendingId,
           onFlashWidget: flashWidget,
-        }),
-      )}
+        });
+        if (!onFlag || !FLAGGABLE.has(e.type) || e.seq == null) return message;
+        return (
+          <div key={`fw-${seq}`} className="wr-flaggable">
+            {message}
+            <button
+              type="button"
+              className="wr-flag-btn"
+              title="Flag as wrong / misleading context"
+              onClick={() => onFlag(e.seq as number, flagKindOf(e.type))}
+            >
+              ⚑ flag
+            </button>
+          </div>
+        );
+      })}
       {investigation === 'running' && (
         <div className="wr-typing">✦ Diagnosis Agent is investigating…</div>
       )}
