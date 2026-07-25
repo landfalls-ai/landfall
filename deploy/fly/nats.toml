@@ -1,0 +1,20 @@
+# NATS + JetStream as a private Fly app. Reached by the services over 6PN at
+# nats://landfall-nats.internal:4222 (no public exposure). JetStream state lives
+# on the mounted volume. Deploy: fly deploy -c deploy/fly/nats.toml
+app = "landfall-nats"
+primary_region = "iad"
+
+[build]
+  image = "nats:2.10-alpine"
+
+# entrypoint is `nats-server`; these are its args. -sd points JetStream at the volume.
+[processes]
+  app = "-js -sd /data -m 8222"
+
+[mounts]
+  source = "nats_data"
+  destination = "/data"
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "256mb"
