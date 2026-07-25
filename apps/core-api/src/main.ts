@@ -1,6 +1,7 @@
 // core-api service entrypoint.
 import 'reflect-metadata';
 import { NestFactory } from '@nestjs/core';
+import type { NestExpressApplication } from '@nestjs/platform-express';
 import helmet from 'helmet';
 import { createLogger, initTelemetry } from '@landfall/observability';
 import { AppModule } from './app.module';
@@ -11,10 +12,16 @@ async function bootstrap() {
   // `rawBody: true` preserves the exact request bytes on `req.rawBody` so the
   // Stripe webhook route can verify signatures (US5) while other routes still
   // get parsed JSON bodies as usual.
-  const app = await NestFactory.create(AppModule, {
+  const app = await NestFactory.create<NestExpressApplication>(AppModule, {
     logger: createLogger('core-api'),
     rawBody: true,
   });
+
+  // Raise the JSON body limit so a shared artifact near the 5 MiB cap (feature
+  // 025) fits as a base64 body (~1.37× overhead). The ArtifactsService still
+  // enforces the real 5 MiB cap on the DECODED bytes, so this only lets a valid
+  // near-cap upload reach the policy; it never weakens the size guarantee.
+  app.useBodyParser('json', { limit: '12mb' });
 
   // Security headers (T094). core-api serves a cross-origin SPA and a
   // Socket.IO gateway, so relax the two policies that would otherwise break

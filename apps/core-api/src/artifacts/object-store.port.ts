@@ -1,0 +1,23 @@
+// object-store.port.ts — the byte-storage seam (feature 025, Constitution I:
+// buy/adopt over build). Artifact BYTES live in an adopted S3-compatible object
+// store, reached only through this port. The abstract class doubles as the
+// Nest DI token, so the S3 adapter (or an in-memory fake in tests) is injected
+// without the service knowing which. Keys are always the content-addressed,
+// tenant+incident-prefixed keys from `@landfall/artifacts` — never client input.
+
+/** A fetched object: its raw bytes + the content type it was stored with. */
+export interface StoredObject {
+  bytes: Buffer;
+  contentType: string;
+}
+
+/**
+ * Minimal object-store contract: put bytes at a key, get them back, check
+ * existence. Deliberately tiny — no listing, no delete (retention/lifecycle is
+ * a deploy-time concern per the spec's scope boundary).
+ */
+export abstract class ObjectStore {
+  abstract put(key: string, bytes: Buffer, contentType: string): Promise<void>;
+  abstract get(key: string): Promise<StoredObject | null>;
+  abstract exists(key: string): Promise<boolean>;
+}
