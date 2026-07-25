@@ -1,0 +1,150 @@
+// token-verifier.ts — the ONE token verifier shared by REST (SessionAuthGuard),
+// the realtime WebSocket gateway, and the edge-join path (feature 024, US1).
+//
+// It accepts EITHER of Landfall's two token families and normalizes them to a
+// single principal, so an identity accepted on one surface is accepted on all:
+//   • native session JWT   — iss `landfall-core`, HS256, signed with the shared
+//     AUTH_SESSION_SECRET (magic-link + edge sessions).
+//   • Keycloak access token — iss `${KEYCLOAK_URL}/realms/<realm>`, RS256,
+//     verified against the realm JWKS (the CLI's OAuth 2.1 + PKCE flow).
+//
+// SECURITY: the algorithm allow-list is pinned PER ISSUER (HS256-only vs
+// RS256-only) so an RS256-claimed token can never be verified with the HS
+// secret, nor vice-versa (classic alg-confusion). Unknown issuer → reject.
+import { createRemoteJWKSet, decodeJwt, jwtVerify, type JWTPayload, type JWTVerifyGetKey, type KeyLike } from 'jose';
+
+/** Issuer stamped on native Landfall session tokens (magic-link + edge). */
+export const LANDFALL_SESSION_ISSUER = 'landfall-core';
+
+/** Audience marking an incident-scoped EDGE session token (021/024). */
+export const EDGE_SESSION_AUDIENCE = 'landfall-edge';
+
+/** The one-incident scope carried by an edge/guest session token. */
+export interface EdgeScope {
+  slug: string;
+  incidentId: string;
+}
+
+/** Participant kind derivable from the token alone. */
+export type PrincipalKind = 'member' | 'guest';
+
+/** The caller resolved from any accepted token. */
+export interface Principal {
+  sub: string;
+  email?: string;
+  displayName?: string;
+  kind: PrincipalKind;
+  /** Present iff the token is incident-scoped (edge/guest session). */
+  edge?: EdgeScope;
+  /** Keycloak realm/resource roles, when present. */
+  roles?: string[];
+  /** Which token family verified this principal. */
+  issuer: 'native' | 'keycloak';
+}
+
+/**
+ * Reads the edge scope out of verified claims, or `undefined` for a plain
+ * session, or `'invalid'` for a token whose audience/scope must NOT be widened
+ * to a full session (e.g. an unredeemed join ticket). Fail-closed by default.
+ */
+export function edgeScopeFromClaims(payload: Record<string, unknown>): EdgeScope | undefined | 'invalid' {
+  const aud = payload['aud'];
+  const isEdgeAud = aud === EDGE_SESSION_AUDIENCE || (Array.isArray(aud) && aud.includes(EDGE_SESSION_AUDIENCE));
+  const edge = payload['edge'] as { slug?: unknown; incidentId?: unknown } | undefined;
+  if (aud === undefined && edge === undefined) return undefined; // plain session
+  if (isEdgeAud && typeof edge?.slug === 'string' && typeof edge?.incidentId === 'string') {
+    return { slug: edge.slug, incidentId: edge.incidentId };
+  }
+  return 'invalid';
+}
+
+/** RS256 verification input for the Keycloak issuer (a JWKS resolver or a key). */
+export type KeycloakKeyInput = JWTVerifyGetKey | KeyLike | Uint8Array;
+
+export interface VerifyOptions {
+  /** HS256 secret for native tokens (AUTH_SESSION_SECRET as bytes). */
+  sessionSecret: Uint8Array;
+  /** Keycloak issuer + key source; omit to disable the Keycloak branch. */
+  keycloak?: { issuer: string; keys: KeycloakKeyInput };
+}
+
+function rolesFrom(payload: JWTPayload, clientId?: string): string[] | undefined {
+  const realm = (payload['realm_access'] as { roles?: string[] } | undefined)?.roles ?? [];
+  const res = clientId
+    ? ((payload['resource_access'] as Record<string, { roles?: string[] }> | undefined)?.[clientId]?.roles ?? [])
+    : [];
+  const all = [...realm, ...res];
+  return all.length ? [...new Set(all)] : undefined;
+}
+
+/**
+ * Verify a bearer token against whichever issuer it claims, normalize to a
+ * {@link Principal}. Throws on any invalid/unknown/expired token (default-deny).
+ */
+export async function verifyLandfallToken(token: string, opts: VerifyOptions): Promise<Principal> {
+  let unverifiedIss: string | undefined;
+  try {
+    unverifiedIss = decodeJwt(token).iss;
+  } catch {
+    throw new Error('malformed token');
+  }
+
+  // --- native session (HS256) ---
+  if (unverifiedIss === LANDFALL_SESSION_ISSUER) {
+    const { payload } = await jwtVerify(token, opts.sessionSecret, {
+      issuer: LANDFALL_SESSION_ISSUER,
+      algorithms: ['HS256'],
+    });
+    if (!payload.sub) throw new Error('token has no subject');
+    const scope = edgeScopeFromClaims(payload as Record<string, unknown>);
+    if (scope === 'invalid') throw new Error('token audience/scope is not a valid session');
+    const sub = payload.sub;
+    const kind: PrincipalKind = sub.startsWith('guest:') ? 'guest' : 'member';
+    return {
+      sub,
+      email: typeof payload['email'] === 'string' ? (payload['email'] as string) : undefined,
+      kind,
+      ...(scope ? { edge: scope } : {}),
+      issuer: 'native',
+    };
+  }
+
+  // --- Keycloak access token (RS256/JWKS) ---
+  if (opts.keycloak && unverifiedIss === opts.keycloak.issuer) {
+    const { payload } = await jwtVerify(token, opts.keycloak.keys as JWTVerifyGetKey, {
+      issuer: opts.keycloak.issuer,
+      algorithms: ['RS256'],
+    });
+    if (!payload.sub) throw new Error('token has no subject');
+    // A Keycloak token never carries our edge audience → always a plain member session.
+    return {
+      sub: payload.sub,
+      email: typeof payload['email'] === 'string' ? (payload['email'] as string) : undefined,
+      displayName: typeof payload['name'] === 'string' ? (payload['name'] as string) : undefined,
+      kind: 'member',
+      roles: rolesFrom(payload),
+      issuer: 'keycloak',
+    };
+  }
+
+  throw new Error(`unrecognized token issuer: ${unverifiedIss ?? '(none)'}`);
+}
+
+/** Module cache of remote JWK sets keyed by JWKS URL (jose caches keys within). */
+const jwksCache = new Map<string, JWTVerifyGetKey>();
+
+/**
+ * Build the {@link VerifyOptions.keycloak} input from Keycloak URL + realm,
+ * reusing a cached remote JWK set. Used by the REST guard and WS gateway so
+ * both accept Keycloak-issued tokens identically.
+ */
+export function keycloakVerifyInput(url: string, realm: string): { issuer: string; keys: KeycloakKeyInput } {
+  const issuer = `${url.replace(/\/$/, '')}/realms/${realm}`;
+  const jwksUri = `${issuer}/protocol/openid-connect/certs`;
+  let keys = jwksCache.get(jwksUri);
+  if (!keys) {
+    keys = createRemoteJWKSet(new URL(jwksUri));
+    jwksCache.set(jwksUri, keys);
+  }
+  return { issuer, keys };
+}

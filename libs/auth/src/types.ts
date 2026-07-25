@@ -14,6 +14,10 @@ export interface AuthenticatedUser {
   email?: string;
   /** Flattened realm + client roles granted to the caller. */
   roles: string[];
+  /** Incident scope, iff this is an edge/guest session token (feature 021/024). */
+  edge?: { slug: string; incidentId: string };
+  /** member | guest, when resolved from the token (feature 024). */
+  kind?: 'member' | 'guest';
 }
 
 /**

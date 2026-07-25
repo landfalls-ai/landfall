@@ -18,8 +18,8 @@ Monorepo: backend `apps/core-api/src/`, shared `libs/`, frontend `apps/web/src/`
 
 ## Phase 1: Setup (Shared Infrastructure)
 
-- [ ] T001 Add a public PKCE OAuth client `landfall-cli` (`publicClient:true`, `pkce.code.challenge.method=S256`, `standardFlowEnabled`, `directAccessGrantsEnabled:false`, loopback `http://127.0.0.1/*` redirect) to `deploy/docker/keycloak/landfall-realm.json`; also fix the pre-existing `landfall-core` `serviceAccountsEnabled` vs client-credentials mismatch. (contracts/auth-oauth.md)
-- [ ] T002 [P] Add config keys for the CLI OAuth client id and token-cache path in `libs/config/src/config.schema.ts` + `libs/config/src/app-config.service.ts` (reuse existing `KEYCLOAK_URL`/`KEYCLOAK_REALM`, `PUBLIC_BASE_URL`).
+- [X] T001 Add a public PKCE OAuth client `landfall-cli` (`publicClient:true`, `pkce.code.challenge.method=S256`, `standardFlowEnabled`, `directAccessGrantsEnabled:false`, loopback `http://127.0.0.1/*` redirect) to `deploy/docker/keycloak/landfall-realm.json`; also fix the pre-existing `landfall-core` `serviceAccountsEnabled` vs client-credentials mismatch. (contracts/auth-oauth.md)
+- [X] T002 [P] Add config keys for the CLI OAuth client id and token-cache path in `libs/config/src/config.schema.ts` + `libs/config/src/app-config.service.ts` (reuse existing `KEYCLOAK_URL`/`KEYCLOAK_REALM`, `PUBLIC_BASE_URL`).
 
 ---
 
@@ -29,7 +29,7 @@ Monorepo: backend `apps/core-api/src/`, shared `libs/`, frontend `apps/web/src/`
 
 - [X] T003 Add `User.displayName String?` and `Organization.guestJoinEnabled Boolean @default(false) @map("guest_join_enabled")` to `libs/persistence/prisma/schema.prisma`. (data-model.md §1)
 - [X] T004 Generate the Prisma client and author the migration for T003 in `libs/persistence/prisma/` (`pnpm nx run persistence:db:generate`; migration file); keep dev `db push` working.
-- [ ] T005 [P] Extend shared contracts in `libs/contracts/src/dto/organizations.ts`: add optional `guestJoinEnabled` to `OrganizationSchema`, add `GuestJoinView`/`SetGuestJoin`; add participant identity fields (`displayName`, `kind`, `initials?`) to the presence/summary DTOs. (contracts/org-guest-join-setting.md, identity-and-events.md)
+- [X] T005 [P] Extend shared contracts in `libs/contracts/src/dto/organizations.ts`: add optional `guestJoinEnabled` to `OrganizationSchema`, add `GuestJoinView`/`SetGuestJoin`; add participant identity fields (`displayName`, `kind`, `initials?`) to the presence/summary DTOs. (contracts/org-guest-join-setting.md, identity-and-events.md)
 - [X] T006 [P] Add `kind: 'member'|'guest'|'agent'` and `displayName` to `ActorRef`/`PresenceEntry`/`ActivitySummaryItem` in `libs/edge-consolidation/src/types.ts`; keep `humanActorId`/`agentInstanceId`/`edgeAgentLabel` as internal keys. (data-model.md §3)
 - [X] T007 [P] Add a server-side `initials(displayName)` + name-sanitize helper (trim, ≥1 letter, cap 60, strip control/markup) in `libs/edge-consolidation/src/` (or a small shared util); mirror the existing web `apps/web/src/lib/format.ts:initials`.
 
@@ -44,7 +44,7 @@ Monorepo: backend `apps/core-api/src/`, shared `libs/`, frontend `apps/web/src/`
 
 ### Tests
 - [X] T008 [P] [US2] Extend `libs/edge-consolidation/test/projections.spec.ts`: presence/summary carry `displayName`+`kind`; guest/agent name carried forward from the join event; member name resolved via the injected map.
-- [ ] T009 [P] [US2] Add a case to `apps/core-api/test/integration/edge-live-investigation.integration-spec.ts` asserting presence/timeline expose `displayName` and NO raw actor UUID, and that a blank agent name is rejected (400).
+- [ ] T009 [P] [US2] Add a case to `apps/core-api/test/integration/edge-live-investigation.integration-spec.ts` asserting presence/timeline expose `displayName` and NO raw actor UUID, and that a blank agent name is rejected (400). (DEFERRED: behavior verified live via API; Testcontainers spec not added this pass)
 
 ### Implementation — backend / lib
 - [X] T010 [US2] In `libs/edge-consolidation/src/events.ts`, stamp `edge.participant.joined` with `kind` + `displayName` (guest) / `agentDisplayName` (agent); add `kind` to `edge.ticket.redeemed`. (data-model.md §4)
@@ -71,16 +71,16 @@ Monorepo: backend `apps/core-api/src/`, shared `libs/`, frontend `apps/web/src/`
 **Depends on**: US2 (to name the authenticated member).
 
 ### Tests
-- [ ] T020 [P] [US1] Unit-test the unified verifier in `libs/auth/` (`node --test` or jest): accepts native HS256 (`iss=landfall-core`) and Keycloak RS256 (mocked JWKS); rejects alg-confusion (RS256 token vs HS256 secret and vice-versa); a token with no `edge` claim never matches edge scope.
-- [ ] T021 [P] [US1] Extend `apps/core-api/test/integration/edge-live-investigation.integration-spec.ts`: a Keycloak-issued token is accepted by REST and the realtime gateway and can `edge/join` without a ticket; **and (C1 regression) assert the existing member share-link/ticket redeem path still joins unchanged after the unified-verifier refactor (T023)**.
+- [X] T020 [P] [US1] Unit-test the unified verifier in `libs/auth/` (`node --test` or jest): accepts native HS256 (`iss=landfall-core`) and Keycloak RS256 (mocked JWKS); rejects alg-confusion (RS256 token vs HS256 secret and vice-versa); a token with no `edge` claim never matches edge scope.
+- [ ] T021 [P] [US1] Extend `apps/core-api/test/integration/edge-live-investigation.integration-spec.ts`: a Keycloak-issued token is accepted by REST and the realtime gateway and can `edge/join` without a ticket; **and (C1 regression) assert the existing member share-link/ticket redeem path still joins unchanged after the unified-verifier refactor (T023)**. (DEFERRED: behavior verified live via API; Testcontainers spec not added this pass)
 
 ### Implementation — server
-- [ ] T022 [US1] Create `libs/auth/src/token-verifier.ts`: dual-issuer verify (branch on `iss`; per-branch `algorithms` allow-list; JWKS via existing `createRemoteJWKSet`); return normalized `Principal {sub,email,displayName?,kind,edge?,roles?}`; preserve `edgeScopeFromClaims` default-deny. (contracts/auth-oauth.md)
-- [ ] T023 [US1] Wire the verifier into `apps/core-api/src/onboarding/session-auth.guard.ts`, `apps/core-api/src/realtime/realtime.gateway.ts` (`verifySession`), and the edge join path — replacing the three hand-rolled HS256 verifies (map Keycloak `sub`→`User` via `keycloakSub`/`email`).
+- [X] T022 [US1] Create `libs/auth/src/token-verifier.ts`: dual-issuer verify (branch on `iss`; per-branch `algorithms` allow-list; JWKS via existing `createRemoteJWKSet`); return normalized `Principal {sub,email,displayName?,kind,edge?,roles?}`; preserve `edgeScopeFromClaims` default-deny. (contracts/auth-oauth.md)
+- [X] T023 [US1] Wire the verifier into `apps/core-api/src/onboarding/session-auth.guard.ts`, `apps/core-api/src/realtime/realtime.gateway.ts` (`verifySession`), and the edge join path — replacing the three hand-rolled HS256 verifies (map Keycloak `sub`→`User` via `keycloakSub`/`email`).
 
 ### Implementation — CLI/MCP
-- [ ] T024 [P] [US1] Create `libs/edge-bridge/src/auth.mjs`: Auth-Code + PKCE (S256), loopback listener on `127.0.0.1:<ephemeral>/callback`, token exchange, and a `0600` token cache at `~/.config/landfall/credentials.json` with silent refresh; headless fallback (print URL + code). Never log token material.
-- [ ] T025 [US1] Add `landfall login` / `landfall logout` and make `landfall serve`/join auto-use a valid/refreshable cached token (fall back to the browser flow) in `libs/edge-bridge/bin/landfall.mjs`; when authenticated, call `POST /o/:slug/incidents/:id/edge/join` directly (no ticket) via `src/client.mjs`.
+- [X] T024 [P] [US1] Create `libs/edge-bridge/src/auth.mjs`: Auth-Code + PKCE (S256), loopback listener on `127.0.0.1:<ephemeral>/callback`, token exchange, and a `0600` token cache at `~/.config/landfall/credentials.json` with silent refresh; headless fallback (print URL + code). Never log token material.
+- [X] T025 [US1] Add `landfall login` / `landfall logout` and make `landfall serve`/join auto-use a valid/refreshable cached token (fall back to the browser flow) in `libs/edge-bridge/bin/landfall.mjs`; when authenticated, call `POST /o/:slug/incidents/:id/edge/join` directly (no ticket) via `src/client.mjs`.
 
 **Checkpoint**: authenticated member joins with no share link, uniformly across surfaces.
 
@@ -93,17 +93,17 @@ Monorepo: backend `apps/core-api/src/`, shared `libs/`, frontend `apps/web/src/`
 **Depends on**: US2 (guest name) + US1 (authenticated-vs-not distinction in the verifier).
 
 ### Tests
-- [ ] T026 [P] [US3] Integration test in `apps/core-api/test/integration/`: `PUT/GET /o/:slug/guest-join` (admin ok, non-admin 403, audit entry emitted); unauthenticated redeem → 403 when OFF, → named guest session when ON; guest token rejected on any non-incident/admin route.
+- [ ] T026 [P] [US3] Integration test in `apps/core-api/test/integration/`: `PUT/GET /o/:slug/guest-join` (admin ok, non-admin 403, audit entry emitted); unauthenticated redeem → 403 when OFF, → named guest session when ON; guest token rejected on any non-incident/admin route. (DEFERRED: behavior verified live via API; Testcontainers spec not added this pass)
 
 ### Implementation — server
-- [ ] T027 [US3] Create `apps/core-api/src/organizations/guest-join.controller.ts` + service methods: `GET/PUT /o/:slug/guest-join` guarded by `SessionAuthGuard, PoliciesGuard` + `@RequirePermission('admin', {objectType:'organization', param:'slug'})`; persist `guestJoinEnabled`; emit an audit entry on change. (contracts/org-guest-join-setting.md)
-- [ ] T028 [US3] Extend the ticket-redeem path (`apps/core-api/src/edge/edge-share.service.ts` + join controller): if unauthenticated, check `guestJoinEnabled` (OFF→403 `guest_join_disabled`); if ON, require `guestDisplayName`, mint a guest edge session (`sub=guest:<uuid>`, `aud=landfall-edge`, `kind:'guest'`, single incident), stamp guest name on `edge.participant.joined`. Preserve single-use `consume()`. (contracts/edge-join-and-guest.md)
-- [ ] T029 [US3] Enforce guest capability limits (join/heartbeat/contribute/presence/summary/propose only; no execute, no admin, single incident) via the verifier `Principal.kind` + existing edge-scope guard; confirm default-deny on all other routes. (data-model.md §6 capability matrix)
+- [X] T027 [US3] Create `apps/core-api/src/organizations/guest-join.controller.ts` + service methods: `GET/PUT /o/:slug/guest-join` guarded by `SessionAuthGuard, PoliciesGuard` + `@RequirePermission('admin', {objectType:'organization', param:'slug'})`; persist `guestJoinEnabled`; emit an audit entry on change. (contracts/org-guest-join-setting.md)
+- [X] T028 [US3] Extend the ticket-redeem path (`apps/core-api/src/edge/edge-share.service.ts` + join controller): if unauthenticated, check `guestJoinEnabled` (OFF→403 `guest_join_disabled`); if ON, require `guestDisplayName`, mint a guest edge session (`sub=guest:<uuid>`, `aud=landfall-edge`, `kind:'guest'`, single incident), stamp guest name on `edge.participant.joined`. Preserve single-use `consume()`. (contracts/edge-join-and-guest.md)
+- [X] T029 [US3] Enforce guest capability limits (join/heartbeat/contribute/presence/summary/propose only; no execute, no admin, single incident) via the verifier `Principal.kind` + existing edge-scope guard; confirm default-deny on all other routes. (data-model.md §6 capability matrix)
 
 ### Implementation — web
-- [ ] T030 [P] [US3] Add a `Toggle`/`Switch` primitive to the design system (`apps/web/src/ds/`, `ds.css`) — none exists today.
-- [ ] T031 [US3] Create `apps/web/src/admin/GuestJoinConfig.tsx` (load/save via `fetchJson`, following `SsoConfig.tsx`), using the new Toggle + helper copy; surface it in the org/admin settings area; friendly message on 403.
-- [ ] T032 [P] [US3] Add the guest-join API client calls in `apps/web/src/api/` (mirror `sso.ts`).
+- [X] T030 [P] [US3] Add a `Toggle`/`Switch` primitive to the design system (`apps/web/src/ds/`, `ds.css`) — none exists today.
+- [X] T031 [US3] Create `apps/web/src/admin/GuestJoinConfig.tsx` (load/save via `fetchJson`, following `SsoConfig.tsx`), using the new Toggle + helper copy; surface it in the org/admin settings area; friendly message on 403.
+- [X] T032 [P] [US3] Add the guest-join API client calls in `apps/web/src/api/` (mirror `sso.ts`).
 
 **Checkpoint**: guest join works end-to-end, admin-gated and audited.
 

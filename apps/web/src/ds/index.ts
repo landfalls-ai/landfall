@@ -7,3 +7,4 @@ export { SectionLabel } from './SectionLabel';
 export { Card, Well, type CardRail } from './Card';
 export { Modal } from './Modal';
 export { AgentMark } from './AgentMark';
+export { Toggle } from './Toggle';

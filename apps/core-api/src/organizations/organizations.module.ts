@@ -1,8 +1,10 @@
 import { Module } from '@nestjs/common';
 import { AuditModule } from '@landfall/observability';
 import { OrganizationsController } from './organizations.controller';
+import { GuestJoinController } from './guest-join.controller';
 import { OrganizationsService } from './organizations.service';
 import { PlansSeedService } from './plans-seed.service';
+import { SessionAuthGuard } from '../onboarding/session-auth.guard';
 
 /**
  * Organizations/tenancy module (US2). Provides org provisioning + reads and
@@ -11,8 +13,8 @@ import { PlansSeedService } from './plans-seed.service';
  */
 @Module({
   imports: [AuditModule],
-  controllers: [OrganizationsController],
-  providers: [OrganizationsService, PlansSeedService],
+  controllers: [OrganizationsController, GuestJoinController],
+  providers: [OrganizationsService, PlansSeedService, SessionAuthGuard],
   exports: [OrganizationsService],
 })
 export class OrganizationsModule {}

@@ -7,7 +7,7 @@
 import { BadRequestException, Body, Controller, HttpCode, Param, Post } from '@nestjs/common';
 import { EdgeShareService } from './edge-share.service';
 
-interface RedeemBody { ticket?: string }
+interface RedeemBody { ticket?: string; guestDisplayName?: string }
 
 @Controller('o/:slug/incidents/:incidentId/edge')
 export class EdgeJoinController {
@@ -19,6 +19,8 @@ export class EdgeJoinController {
     if (!body?.ticket || typeof body.ticket !== 'string') {
       throw new BadRequestException('ticket required');
     }
-    return this.share.redeem(slug, incidentId, body.ticket);
+    // feature 024: an optional guestDisplayName redeems as a named GUEST
+    // (gated server-side by the org's guest-join setting).
+    return this.share.redeem(slug, incidentId, body.ticket, body.guestDisplayName);
   }
 }
