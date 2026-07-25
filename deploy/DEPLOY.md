@@ -72,8 +72,13 @@ fly secrets set --app landfall-core-api \
 ```
 `billing` also needs the Stripe secrets. `min_machines_running = 1` + `auto_stop_machines = false` keep the Socket.IO server and the NATS consumer/outbox-relay always-on. `sandbox-worker` has no public surface — you can make it a Fly **private** service (drop `[http_service]`, run as a machine) if you don't want it internet-exposed.
 
+#### Migrate shortcut
+`bash deploy/db-migrate.sh` enables `vector`/`citext` (superuser, via `fly postgres connect`) and runs `prisma migrate deploy` against the Fly Postgres through a `fly proxy` tunnel — using the core-api DB URL saved by the provisioner in `deploy/.secrets/database-url`. No credential is printed.
+
 ### 4. Web → Vercel
-Import the repo in Vercel with **root = repo root** (Nx needs the whole workspace). `vercel.json` already sets the build command (`pnpm nx build web`), output (`apps/web/dist`), and the SPA rewrite. Add **Environment Variables** (Production):
+**Shortcut:** `bash deploy/vercel-setup.sh` does `vercel login` + `vercel link` (root = repo root), pushes `VERCEL_ORG_ID`/`VERCEL_PROJECT_ID` into GitHub secrets, and sets `VITE_API_BASE`/`VITE_WS_BASE` (production). Then add `VERCEL_TOKEN` via `deploy/setup-github-secrets.sh`.
+
+Or by hand: import the repo in Vercel with **root = repo root** (Nx needs the whole workspace). `vercel.json` already sets the build command (`pnpm nx build web`), output (`apps/web/dist`), and the SPA rewrite. Add **Environment Variables** (Production):
 ```
 VITE_API_BASE = https://landfall-core-api.fly.dev     # or the gateway URL
 VITE_WS_BASE  = https://landfall-core-api.fly.dev     # Socket.IO base (realtime)
