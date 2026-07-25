@@ -59,6 +59,13 @@ export const configSchema = z.object({
   AWS_ACCESS_KEY_ID: z.string().default('test'),
   AWS_SECRET_ACCESS_KEY: z.string().default('test'),
 
+  // Shared artifacts (feature 025). Bytes live in an S3-compatible object store
+  // (LocalStack `s3` in dev/CI via the AWS_* config above; S3/MinIO in prod).
+  // `ARTIFACTS_BUCKET` is the single bucket (tenancy/incident scoping is by key
+  // prefix); `MAX_ARTIFACT_BYTES` caps a single upload (default 5 MiB).
+  ARTIFACTS_BUCKET: z.string().default('landfall-artifacts'),
+  MAX_ARTIFACT_BYTES: z.coerce.number().int().default(5 * 1024 * 1024),
+
   // Datadog (read-only telemetry adapter, feature 002). Base-URL-configurable so
   // it targets the mock Datadog HTTP endpoint for the sim. Dev placeholders.
   DATADOG_API_BASE: z.string().default('http://localhost:8083'),

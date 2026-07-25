@@ -19,6 +19,7 @@ import { DashboardsModule } from './dashboards/dashboards.module';
 import { LiveMetricsModule } from './live-metrics/live-metrics.module';
 import { DiagnosisModule } from './diagnosis/diagnosis.module';
 import { EdgeModule } from './edge/edge.module';
+import { ArtifactsModule } from './artifacts/artifacts.module';
 import { RemediationModule } from './remediation/remediation.module';
 import { ScribeModule } from './scribe/scribe.module';
 import { IntegrationsModule } from './integrations/integrations.module';
@@ -66,6 +67,8 @@ import { AuditModule as AuditQueryModule } from './audit/audit.module';
     DiagnosisModule,
     LiveMetricsModule,
     EdgeModule,
+    // Feature 025 — shared artifacts (MCP upload → sandboxed viewer).
+    ArtifactsModule,
     RemediationModule,
     ScribeModule,
     CommsModule,

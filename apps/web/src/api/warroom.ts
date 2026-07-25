@@ -1,6 +1,6 @@
 // War-room data plane: diagnosis runs, edge presence/activity, live widget
 // data, the approval-gated remediation executor, and the postmortem draft.
-import { fetchJson, fetchVoid, incidentPath } from './client';
+import { API_BASE, authHeaders, fetchJson, fetchVoid, incidentPath, parseError } from './client';
 
 // --- diagnosis ------------------------------------------------------------
 
@@ -83,6 +83,50 @@ export async function getPresence(slug: string, incident: string): Promise<Prese
 export async function getActivitySummary(slug: string, incident: string): Promise<Activity[]> {
   const r = await fetchJson<{ items?: Activity[] }>(`${incidentPath(slug, incident)}/edge/summary`);
   return r.items ?? [];
+}
+
+// --- shared artifacts (feature 025) ----------------------------------------
+
+export type SafeRenderMode = 'sandboxed-iframe' | 'inline' | 'text' | 'download';
+
+/** A shared artifact as returned by the list endpoint (attributed by name). */
+export interface SharedArtifact {
+  artifactId: string;
+  filename: string;
+  contentType: string;
+  size: number;
+  safeRenderMode: SafeRenderMode;
+  sharer: { displayName: string; initials: string; kind: ParticipantKind };
+  sharedAt: string;
+  /** Server-derived open path (relative to /o/:slug/...). */
+  openUrl: string;
+}
+
+/** List shared artifacts; `humanActorId` narrows to one participant's window. */
+export async function listArtifacts(
+  slug: string,
+  incident: string,
+  humanActorId?: string,
+): Promise<SharedArtifact[]> {
+  const q = humanActorId ? `?humanActorId=${encodeURIComponent(humanActorId)}` : '';
+  const r = await fetchJson<{ artifacts?: SharedArtifact[] }>(
+    `${incidentPath(slug, incident)}/artifacts${q}`,
+  );
+  return r.artifacts ?? [];
+}
+
+/**
+ * Fetch an artifact's bytes for the sandboxed viewer. The open endpoint is
+ * behind the native session (bearer) guard, so we fetch WITH the auth header and
+ * hand the viewer a Blob — which it renders behind a locked-down sandbox. The
+ * server still serves the deny-all CSP + nosniff headers (the defense the
+ * integration test asserts); the Blob path is how the bearer-authenticated web
+ * embeds it without a cookie. `openUrl` is a server-derived path.
+ */
+export async function fetchArtifactBlob(openUrl: string): Promise<Blob> {
+  const res = await fetch(`${API_BASE}${openUrl}`, { headers: authHeaders() });
+  if (!res.ok) throw new Error(await parseError(res));
+  return res.blob();
 }
 
 // --- live widget data (feature 005) ----------------------------------------

@@ -2,9 +2,10 @@
 // card and the live agent-activity lane, all folded from real timeline events.
 import React, { useEffect } from 'react';
 import { Card, Chip, SectionLabel } from '../../ds';
-import { WidgetCard, type WidgetVM } from '../../widgets';
+import { WidgetCard, type WidgetVM, type ArtifactVM } from '../../widgets';
 import type { IncidentEvent } from '../../api';
 import { fmtTime, participantName } from '../../lib/format';
+import { ArtifactList } from './ArtifactList';
 import { useWarroomStore } from './state/warroomStore';
 
 function HypothesisCard({ events }: { events: IncidentEvent[] }): React.ReactElement | null {
@@ -77,6 +78,8 @@ export interface SubInvestigation {
   widgets: WidgetVM[];
   /** Their findings/hypotheses/queries, oldest first. */
   trail: IncidentEvent[];
+  /** Artifacts THIS member/agent shared into the room (feature 025). */
+  artifacts: ArtifactVM[];
 }
 
 function trailLine(e: IncidentEvent): string {
@@ -111,12 +114,14 @@ function SubInvestigationTrail({ sub }: { sub: SubInvestigation }): React.ReactE
 interface CanvasPanelProps {
   widgets: WidgetVM[];
   events: IncidentEvent[];
+  /** Artifacts shared into the room (feature 025), shown on the shared canvas. */
+  artifacts?: ArtifactVM[];
   /** When set, the canvas shows this member's sub-investigation instead. */
   sub?: SubInvestigation | null;
   onExitSub?: () => void;
 }
 
-export function CanvasPanel({ widgets, events, sub, onExitSub }: CanvasPanelProps): React.ReactElement {
+export function CanvasPanel({ widgets, events, artifacts = [], sub, onExitSub }: CanvasPanelProps): React.ReactElement {
   const flashWidgetId = useWarroomStore((s) => s.flashWidgetId);
   const clearFlash = useWarroomStore((s) => s.clearFlash);
 
@@ -154,13 +159,14 @@ export function CanvasPanel({ widgets, events, sub, onExitSub }: CanvasPanelProp
           {sub.widgets.map((w) => (
             <WidgetCard key={w.id} widget={w} />
           ))}
+          <ArtifactList artifacts={sub.artifacts} title="Artifacts shared by this investigator" />
           <SubInvestigationTrail sub={sub} />
         </div>
       </main>
     );
   }
 
-  const hasContent = widgets.length > 0;
+  const hasContent = widgets.length > 0 || artifacts.length > 0;
   return (
     <main className="wr-canvas">
       <div className="wr-canvas-head">
@@ -186,6 +192,7 @@ export function CanvasPanel({ widgets, events, sub, onExitSub }: CanvasPanelProp
         {widgets.map((w) => (
           <WidgetCard key={w.id} widget={w} flash={flashWidgetId === w.id} />
         ))}
+        <ArtifactList artifacts={artifacts} />
         <HypothesisCard events={events} />
         <AgentActivityCard events={events} />
       </div>

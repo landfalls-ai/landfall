@@ -92,6 +92,9 @@ importers:
       '@aws-sdk/client-ecs':
         specifier: ^3.700.0
         version: 3.1092.0
+      '@aws-sdk/client-s3':
+        specifier: ^3.700.0
+        version: 3.1093.0
       '@landfall/auth':
         specifier: workspace:*
         version: link:../../libs/auth
@@ -286,6 +289,8 @@ importers:
       vite:
         specifier: ^5.0.0
         version: 5.4.21(@types/node@22.20.1)(terser@5.49.0)
+
+  libs/artifacts: {}
 
   libs/auth:
     dependencies:

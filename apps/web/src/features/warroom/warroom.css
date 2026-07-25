@@ -807,3 +807,123 @@
   color: var(--ac);
   animation: wrPulse 1.2s ease-in-out infinite;
 }
+
+/* feature 025 — shared artifacts: list rows + the sandboxed viewer */
+.wr-artifact-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.wr-artifact-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  text-align: left;
+  padding: 8px 10px;
+  border: 1px solid var(--hair);
+  border-radius: 10px;
+  background: var(--surface, transparent);
+  cursor: pointer;
+  color: inherit;
+}
+.wr-artifact-row:hover {
+  border-color: var(--ac);
+}
+.wr-artifact-avatar {
+  flex: 0 0 auto;
+  width: 26px;
+  height: 26px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 10px;
+  font-weight: 700;
+  background: var(--hair);
+  color: var(--t2);
+}
+.wr-artifact-main {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+.wr-artifact-name {
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.wr-artifact-sub {
+  font-size: 11px;
+  color: var(--t3);
+}
+.wr-artifact-tags {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+  flex: 0 0 auto;
+}
+.wr-artifact-size {
+  font-size: 11px;
+  color: var(--t3);
+}
+.wr-artifact-mode {
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--t3);
+}
+.wr-artifact-viewer {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: min(76vw, 820px);
+}
+.wr-artifact-viewer-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--t2);
+  flex-wrap: wrap;
+}
+.wr-artifact-type {
+  color: var(--t3);
+}
+.wr-artifact-frame {
+  width: 100%;
+  height: min(64vh, 560px);
+  border: 1px solid var(--hair);
+  border-radius: 10px;
+  background: #fff;
+}
+.wr-artifact-image {
+  max-width: 100%;
+  max-height: min(64vh, 560px);
+  align-self: center;
+  border-radius: 10px;
+}
+.wr-artifact-text {
+  max-height: min(64vh, 560px);
+  overflow: auto;
+  padding: 12px;
+  border: 1px solid var(--hair);
+  border-radius: 10px;
+  font-size: 12px;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.wr-artifact-download {
+  align-self: flex-start;
+  padding: 8px 14px;
+  border-radius: 10px;
+  border: 1px solid var(--ac);
+  color: var(--ac);
+  text-decoration: none;
+  font-weight: 600;
+}

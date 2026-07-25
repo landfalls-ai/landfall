@@ -142,6 +142,19 @@ export class AppConfigService {
   }
 
   /**
+   * Shared-artifacts object store (feature 025). `bucket` is the single S3
+   * bucket for artifact bytes (tenancy/incident scoping is by key prefix);
+   * `maxBytes` caps a single upload (server-enforced, deny-by-default policy).
+   * The S3 endpoint/region/creds come from {@link aws} (LocalStack in dev/CI).
+   */
+  get artifacts(): { bucket: string; maxBytes: number } {
+    return {
+      bucket: this.get('ARTIFACTS_BUCKET'),
+      maxBytes: this.get('MAX_ARTIFACT_BYTES'),
+    };
+  }
+
+  /**
    * Datadog access config for the read-only telemetry adapter (feature 002).
    * `apiBase` targets the mock Datadog HTTP endpoint for the sim.
    */

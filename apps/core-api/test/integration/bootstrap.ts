@@ -8,6 +8,7 @@
 import { execSync } from 'node:child_process';
 import { join, resolve } from 'node:path';
 import type { INestApplication } from '@nestjs/common';
+import type { NestExpressApplication } from '@nestjs/platform-express';
 import { Test } from '@nestjs/testing';
 import {
   startMailhog,
@@ -123,7 +124,10 @@ export async function startStack(): Promise<IntegrationStack> {
 
     // `rawBody: true` mirrors main.ts so the Stripe webhook route (US5) can read
     // the exact request bytes (`req.rawBody`) for signature verification.
-    const app = moduleRef.createNestApplication({ rawBody: true });
+    const app = moduleRef.createNestApplication<NestExpressApplication>({ rawBody: true });
+    // Mirror main.ts: raise the JSON body limit so a near-5-MiB artifact
+    // (feature 025) fits as a base64 body and reaches the server-side policy.
+    app.useBodyParser('json', { limit: '12mb' });
     await app.init();
 
     const prisma = app.get(PrismaService);
