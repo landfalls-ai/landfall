@@ -1,14 +1,14 @@
-// Feature 031 US2: the right-edge collapsible side menu. It hosts everything
+// Feature 031 US2: the left-edge collapsible side menu. It hosts everything
 // that used to crowd the top bar — incident meta (severity / status / elapsed),
 // the nav links (Status page / Postmortem / Comms / Integrations), and the
 // Share-with-agent / Voice / Start-investigation actions.
 //
 // It is CLOSED by default (FR-010) and reuses the chat's collapse/persist/resize
 // mechanics (useWarroomStore + menuLayout localStorage + a pointer-capture
-// resizer + a thin collapsed rail). It sits at the EXTREME right edge, OUTBOARD
-// of the right-docked chat, so the two never occlude each other (FR-011): the
-// menu panel + chat panel + canvas all reflow in-flow on wide viewports, and on
-// narrow viewports the menu overlays as a drawer (see warroom.css).
+// resizer + a thin collapsed rail). It sits at the EXTREME left edge, so it and
+// the right-docked chat never occlude each other (FR-011): the menu panel +
+// canvas + chat panel all reflow in-flow on wide viewports, and on narrow
+// viewports the menu overlays as a left-edge drawer (see warroom.css).
 import React from 'react';
 import {
   AgentMark,
@@ -55,9 +55,8 @@ export function SideMenu({
   const [dragging, setDragging] = React.useState(false);
   const elapsed = useElapsed(openedAt);
 
-  // Drag the menu's left edge to resize (it is docked at the extreme right, so
-  // width = viewport-right minus the cursor x). Clamped + pointer-capture,
-  // mirroring the chat's resizer.
+  // Drag the menu's right edge to resize (it is docked at the extreme LEFT, so
+  // width = the cursor x). Clamped + pointer-capture, mirroring the chat's resizer.
   const onResizePointerDown = (e: React.PointerEvent<HTMLDivElement>): void => {
     e.preventDefault();
     (e.target as HTMLElement).setPointerCapture?.(e.pointerId);
@@ -65,7 +64,7 @@ export function SideMenu({
   };
   const onResizePointerMove = (e: React.PointerEvent<HTMLDivElement>): void => {
     if (!dragging) return;
-    setMenuWidth(clampMenuWidth(window.innerWidth - e.clientX, window.innerWidth));
+    setMenuWidth(clampMenuWidth(e.clientX, window.innerWidth));
   };
   const endResize = (e: React.PointerEvent<HTMLDivElement>): void => {
     if (!dragging) return;
@@ -89,7 +88,7 @@ export function SideMenu({
         aria-label="Open the menu"
         title="Open the menu"
       >
-        <span aria-hidden="true">‹</span>
+        <span aria-hidden="true">›</span>
         <span className="wr-rail-text">Menu</span>
       </button>
     );
@@ -122,7 +121,7 @@ export function SideMenu({
           aria-label="Close the menu"
           title="Close the menu"
         >
-          ›
+          ‹
         </button>
       </div>
 

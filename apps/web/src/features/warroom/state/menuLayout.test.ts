@@ -1,4 +1,4 @@
-// Feature 031 US2 (web) — the right-edge side menu is CLOSED by default on a
+// Feature 031 US2 (web) — the left-edge side menu is CLOSED by default on a
 // first visit (no saved preference), and clamps its width like the chat
 // (SC-004, FR-009/FR-010).
 import {

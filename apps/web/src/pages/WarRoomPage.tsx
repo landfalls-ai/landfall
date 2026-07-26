@@ -102,9 +102,10 @@ export function WarRoomPage({
     <div className="wr-root">
       <WarRoomHeader displayId={displayId} userSlot={<UserMenu />} />
       <div className="wr-body">
-        {/* Feature 031: right-edge side menu. `.wr-body` is row-reverse, so the
-            FIRST child paints rightmost — the menu sits outboard of the chat and
-            never occludes it (FR-011). Closed by default. */}
+        {/* Feature 031: LEFT-edge side menu. `.wr-body` is row-reverse; the menu
+            carries `order:1` (see warroom.css) so it paints leftmost — outboard
+            of the canvas + the right-docked chat, never occluding it (FR-011).
+            Closed by default. */}
         <SideMenu
           slug={slug}
           incident={incident}

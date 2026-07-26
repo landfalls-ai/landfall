@@ -969,6 +969,9 @@
    (FR-011). Mirrors the chat's collapse/resize model. */
 .wr-sidemenu {
   position: relative;
+  /* `.wr-body` is row-reverse; order:1 places the menu at the main-end = the
+     LEFT edge (outboard of the canvas + the right-docked chat). */
+  order: 1;
   flex: 0 0 320px;
   min-width: 260px;
   max-width: 460px;
@@ -978,8 +981,18 @@
   min-height: 0;
   padding: 14px 14px 18px;
   overflow-y: auto;
-  border-left: 1px solid var(--hair);
+  border-right: 1px solid var(--hair);
   background: var(--sf);
+}
+/* The menu is docked at the LEFT edge, so its resize handle sits on its RIGHT
+   edge (the chat's shared .wr-resizer stays on the left). */
+.wr-sidemenu .wr-resizer {
+  left: auto;
+  right: -3px;
+}
+.wr-sidemenu .wr-resizer::after {
+  left: auto;
+  right: 2px;
 }
 .wr-sidemenu--collapsed {
   flex: 0 0 44px;
@@ -991,7 +1004,7 @@
   padding: 12px 0;
   cursor: pointer;
   border: none;
-  border-left: 1px solid var(--hair);
+  border-right: 1px solid var(--hair);
   background: var(--sf);
   color: var(--t3);
 }
@@ -1029,7 +1042,7 @@
   justify-content: flex-start;
 }
 
-/* On narrow viewports the open menu overlays as a right-edge drawer (with a
+/* On narrow viewports the open menu overlays as a left-edge drawer (with a
    soft shadow) instead of pushing the layout, so it never crowds the chat off
    the screen. Closed, it stays a thin in-flow rail. */
 @media (max-width: 860px) {
@@ -1039,10 +1052,10 @@
   .wr-sidemenu:not(.wr-sidemenu--collapsed) {
     position: absolute;
     top: 0;
-    right: 0;
+    left: 0;
     bottom: 0;
     z-index: 20;
-    box-shadow: -8px 0 24px rgba(0, 0, 0, 0.18);
+    box-shadow: 8px 0 24px rgba(0, 0, 0, 0.18);
   }
 }
 
