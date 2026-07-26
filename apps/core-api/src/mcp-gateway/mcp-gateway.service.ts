@@ -32,7 +32,7 @@ import {
 } from '@landfall/mcp-gateway';
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
-import { ListToolsRequestSchema, CallToolRequestSchema } from '@modelcontextprotocol/sdk/types.js';
+import { ListToolsRequestSchema, CallToolRequestSchema, type CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { McpIncidentReader } from './incident-reader';
 
 /** A minimal fetch signature so tests can inject a mock (no real network). */
@@ -203,7 +203,10 @@ export class McpGatewayService {
         outcome: result.isError ? 'denied' : 'allowed',
         metadata: { tool: name, slug },
       });
-      return result;
+      // dispatchTool returns MCP-shaped content; the gateway's ToolResult and the
+      // SDK's open-index CallToolResult don't structurally align under ts-node's
+      // path resolution, so bridge the two library result types here.
+      return result as unknown as CallToolResult;
     });
 
     const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
