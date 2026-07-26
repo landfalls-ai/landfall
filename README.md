@@ -14,6 +14,18 @@ The foundation (feature `001-base-infrastructure`) is complete and integration-t
 - **Incident event backbone** — append-only, optimistic-concurrency event store with projections and replay; **multi-instance realtime** over WebSocket.
 - **Security & ops** — tenant isolation enforced at the DB via Postgres RLS (non-superuser role); immutable, hash-chained **audit log**; **OpenTelemetry** tracing with cross-service context propagation; helmet + rate limiting.
 
+## Incident-response capabilities
+
+On top of the base platform, the war room ships the agentic incident flow (each feature has a full `specs/NNN-*/` artifact set + shipped code):
+
+- **Investigate & visualize** — a Diagnosis agent (Strands on Claude/Qwen, propose-only) investigates via read-only credential-proxied signals and builds a live dashboard canvas from executed widget code (002/003/004/005/013), with agnostic metric/log-group discovery.
+- **Collaborate at the edge** — the `landfall` CLI + stdio-MCP **Edge Bridge** lets each member's local coding agent join the same incident timeline (006/012/021); members can **share artifacts** (`upload_artifact` → sandboxed-iframe viewer, 025), and a **chat-reactive agent** answers questions/@-mentions in-room (026).
+- **Remediate under approval** — a single approval-gated executor (propose → dry-run → explicit human approval → execute at-most-once; dry-run `SimulationWriteAdapter` only) usable from the room or an edge agent (007), surfaced as **two propose-only tracks** — fast-stabilization + root-cause mitigation — in one live widget (027).
+- **Coordinate humans** — stakeholder/status-update drafts + approval-gated Slack/Teams mirror (009); **on-call paging** reads PagerDuty and pages via Slack through the approval gate, mirrors a Slack channel, and shows on-call presence (028); real egress is credential- + admin-gated and default-OFF.
+- **Trust the record** — a **context-vetting** layer quarantines corroborated wrong context out of both the agent context window and the room feed, hide-not-delete (029); the **scribe** projects a postmortem draft (root cause + timeline + per-participant + remediation + wrong-context summary) (008); **voice** collaboration transcribes into the timeline + postmortem (020).
+- **Triage & operate** — multi-source triggers normalize Datadog/Coralogix/Grafana alerts + similar-incident retrieval (011); an **org dashboard** shows MTTR/MTTA + an incidents explorer + an integrations wizard for 10 real providers with live health checks (018/019); a minimal war-room chrome shows a human-readable incident id (`{org} {number}`, never a raw UUID) + a right-edge side menu + profile settings (031).
+- **Mobile access (read-only)** — a hosted remote MCP gateway (see below) lets Claude iOS / ChatGPT iOS ask about live incidents (030).
+
 ## Stack
 
 pnpm + Nx monorepo · NestJS 11 (TypeScript, Node 22) · React + Vite · PostgreSQL 16 (RLS, pgvector) · Redis/Valkey · NATS JetStream · Keycloak · OpenFGA · Stripe · OpenTelemetry. See [`specs/001-base-infrastructure/research.md`](./specs/001-base-infrastructure/research.md) for the technology decisions.
@@ -32,6 +44,8 @@ pnpm dev:up                    # start local deps (postgres, valkey, nats, keycl
 pnpm nx run persistence:db:generate   # generate the Prisma client
 pnpm nx serve core-api         # run a service (or: pnpm serve for all)
 ```
+
+> After pulling recent work, re-run `pnpm install` — features 025/028/030 add `@aws-sdk/client-s3`, `@slack/web-api`, `@pagerduty/pdjs`, and `@modelcontextprotocol/sdk`. Local dev/tests use `db push` (which picks up the schema through migration `0010_incident_number`, the per-org incident number); apply **migrations** in production.
 
 Verify a service is healthy:
 
@@ -73,17 +87,21 @@ docker compose -f deploy/docker/docker-compose.yml --profile observability up -d
 ## Layout
 
 ```
-apps/       gateway (edge/BFF + tenant routing), core-api, billing, web (React)
-libs/       config, observability, persistence, auth, events, entitlements, contracts, testing
+apps/       gateway (edge/BFF + tenant routing), core-api, billing, sandbox-worker, web (React)
+libs/       platform: config, observability, persistence, auth, events, entitlements, contracts, testing
+            incident: diagnosis-agent, dashboard-engine, signals, simulation, triggers, remediation,
+                      dual-track, scribe, comms, oncall, vetting, voice, edge-consolidation, edge-bridge,
+                      artifacts, mcp-gateway, integrations, org-metrics
 tools/      workspace-plugin (Nx service generator)
-deploy/     docker (compose + Dockerfiles + Keycloak/OpenFGA bootstrap)
+deploy/     docker (compose + Dockerfiles + Keycloak/OpenFGA bootstrap), helm + argocd (K8s),
+            fly (Fly.io app configs) + DEPLOY.md (Vercel web + Fly services)
 specs/      Spec-Driven Development artifacts (spec, plan, research, data-model, contracts, tasks)
 ```
 
 ## Production notes
 
 - **Database role**: production sets `DATABASE_URL` to the least-privilege **`landfall_app`** role (created in migration `0006`) — `NOSUPERUSER`/`NOBYPASSRLS`, so Postgres **row-level security is actually enforced** (local dev/tests use the superuser + `db push` for convenience). Apply **migrations** (not `db push`) in production; pre-tenant `/o/:slug` → tenant resolution uses the `landfall_resolve_tenant_by_slug` SECURITY DEFINER function. See `libs/persistence/README.md`.
-- **Deploy**: containerized services on Kubernetes via the Helm chart in `deploy/helm/landfall` (per-service Deployment/Service/HPA, `/health/live`+`/health/ready` probes, `replicas: 2`), delivered by Argo CD (`deploy/argocd/`), with secrets provisioned by the External Secrets Operator (`deploy/external-secrets/`). Load-test script in `deploy/load/`.
+- **Deploy**: two supported paths. (1) **Vercel + Fly.io** — the web SPA on Vercel and each NestJS service + managed data (Postgres/Redis/NATS/OpenFGA/Keycloak) on Fly.io, driven by `.github/workflows/deploy.yml`, the `deploy/fly/*.toml` app configs, and the `deploy/*.sh` operator scripts; step-by-step in **`deploy/DEPLOY.md`**. (2) **Kubernetes** — containerized services via the Helm chart in `deploy/helm/landfall` (per-service Deployment/Service/HPA, `/health/live`+`/health/ready` probes, `replicas: 2`), delivered by Argo CD (`deploy/argocd/`), with secrets provisioned by the External Secrets Operator (`deploy/external-secrets/`). Load-test script in `deploy/load/`.
 - **Externally-gated items** not exercised locally: finalizing Keycloak Organizations + the OpenFGA model against a live cluster, and a full enterprise SSO login (needs a real external IdP).
 
 ## Mobile MCP access (read-only, feature 030)
