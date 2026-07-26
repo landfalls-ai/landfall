@@ -119,9 +119,11 @@ interface CanvasPanelProps {
   /** When set, the canvas shows this member's sub-investigation instead. */
   sub?: SubInvestigation | null;
   onExitSub?: () => void;
+  /** Feature 029: an extra panel (context vetting) shown atop the shared canvas. */
+  extra?: React.ReactNode;
 }
 
-export function CanvasPanel({ widgets, events, artifacts = [], sub, onExitSub }: CanvasPanelProps): React.ReactElement {
+export function CanvasPanel({ widgets, events, artifacts = [], sub, onExitSub, extra }: CanvasPanelProps): React.ReactElement {
   const flashWidgetId = useWarroomStore((s) => s.flashWidgetId);
   const clearFlash = useWarroomStore((s) => s.clearFlash);
 
@@ -181,6 +183,7 @@ export function CanvasPanel({ widgets, events, artifacts = [], sub, onExitSub }:
         )}
       </div>
       <div className="wr-wall">
+        {extra}
         {!hasContent && (
           <div className="wr-wall-empty">
             <div>

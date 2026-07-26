@@ -1,0 +1,252 @@
+// vetting.ts — the confidence & context-vetting PROJECTION (feature 029). Pure +
+// total: a fold of the incident timeline into `{ items, quarantinedSeqs,
+// incidentOpen }`. Deterministic (same events → same result) and it NEVER throws
+// on unknown/legacy events. It NEVER mutates or deletes the referenced timeline
+// event — quarantine only adds a targetSeq to `quarantinedSeqs` (hide-not-delete,
+// FR-018). It NEVER changes trust-as-content — an item that is or isn't
+// quarantined is still untrusted data; this projection only decides membership.
+//
+// Confirmed quorum (via policy.decideQuarantine): quarantine on
+//   net-concur ≥ threshold AND ≥ minVoters distinct concurring voters (≥1 human),
+//   OR a self-retraction, OR a human override. A human override/restore beats the
+// tally, and latest-decision-wins per item (a restored item can be re-contested).
+
+import { DEFAULT_POLICY, decideQuarantine, type QuarantinePolicy } from './policy';
+import {
+  isAgentActor,
+  voterKey,
+  type ActorRef,
+  type ConfidenceTally,
+  type ContextItemKind,
+  type ContextItemVetting,
+  type Flag,
+  type QuarantineDecision,
+  type VettingEvent,
+  type VettingProjection,
+  type VettingState,
+  type Vote,
+  type VoteStance,
+} from './types';
+import { VETTING_EVENT_TYPES } from './events';
+
+const UNKNOWN_ACTOR: ActorRef = { humanActorId: '', agentInstanceId: '', displayName: 'unknown' };
+
+/** Resolve an ActorRef from any timeline event's payload/actor fields. Never
+ * surfaces a raw id — falls back to a role label when no displayName is present. */
+function resolveActor(e: VettingEvent | undefined): ActorRef {
+  if (!e) return { ...UNKNOWN_ACTOR };
+  const p = e.payload ?? {};
+  const humanActorId = String((p['humanActorId'] as string) ?? (e.actorType === 'human' ? e.actorId ?? '' : '') ?? '');
+  const agentInstanceId = String((p['agentInstanceId'] as string) ?? (e.actorType === 'system' ? e.actorId ?? '' : '') ?? '');
+  const rawKind = p['kind'] as ActorRef['kind'] | undefined;
+  const kind: ActorRef['kind'] = rawKind ?? (e.actorType === 'system' ? 'agent' : undefined);
+  const edgeAgentLabel = p['edgeAgentLabel'] ? String(p['edgeAgentLabel']) : undefined;
+  const explicitName = p['displayName'] ? String(p['displayName']) : '';
+  const fallbackName =
+    explicitName ||
+    edgeAgentLabel ||
+    (e.actorId === 'diagnosis-agent' ? 'Diagnosis Agent' : '') ||
+    (kind === 'agent' ? 'Agent' : 'Participant');
+  return { humanActorId, agentInstanceId, edgeAgentLabel, displayName: fallbackName, kind };
+}
+
+/** Derive the tally from the current one-active-vote-per-voter map. */
+function computeTally(targetSeq: number, votes: Map<string, Vote>): ConfidenceTally {
+  const concur = new Set<string>();
+  const dissent = new Set<string>();
+  let human = 0;
+  let agent = 0;
+  for (const [key, v] of votes) {
+    if (v.stance === 'concur') {
+      concur.add(key);
+      if (isAgentActor(v.actor)) agent += 1;
+      else human += 1;
+    } else {
+      dissent.add(key);
+    }
+  }
+  const all = new Set<string>([...concur, ...dissent]);
+  return {
+    targetSeq,
+    concur: concur.size,
+    dissent: dissent.size,
+    net: concur.size - dissent.size,
+    distinctVoters: all.size,
+    concurByKind: { human, agent },
+  };
+}
+
+interface Acc {
+  targetSeq: number;
+  targetKind: ContextItemKind;
+  poster: ActorRef;
+  state: VettingState;
+  flags: Flag[];
+  votes: Map<string, Vote>;
+  history: QuarantineDecision[];
+  rejectionReason?: string;
+}
+
+/** The reason that should be recorded as carrying a quarantine (latest non-empty flag). */
+function latestReason(flags: Flag[]): string {
+  for (let i = flags.length - 1; i >= 0; i--) if (flags[i].reason) return flags[i].reason;
+  return flags.length ? flags[flags.length - 1].reason : '';
+}
+
+/**
+ * Project the incident timeline into the vetting state. `events` may be the full
+ * timeline (real usage — needed to resolve each item's poster) or just the vetting
+ * events (unit tests). Unknown/legacy events are ignored.
+ */
+export function projectVetting(
+  events: VettingEvent[],
+  opts?: { incidentOpen?: boolean; policy?: QuarantinePolicy },
+): VettingProjection {
+  const policy = opts?.policy ?? DEFAULT_POLICY;
+  const list = [...(events ?? [])].sort((a, b) => (a.seq ?? 0) - (b.seq ?? 0));
+  const bySeq = new Map<number, VettingEvent>();
+  for (const e of list) if (typeof e.seq === 'number') bySeq.set(e.seq, e);
+
+  const items = new Map<number, Acc>();
+  const ensure = (targetSeq: number, targetKind: ContextItemKind): Acc => {
+    let acc = items.get(targetSeq);
+    if (!acc) {
+      acc = {
+        targetSeq,
+        targetKind,
+        poster: resolveActor(bySeq.get(targetSeq)),
+        state: 'clean',
+        flags: [],
+        votes: new Map(),
+        history: [],
+      };
+      items.set(targetSeq, acc);
+    }
+    if (targetKind) acc.targetKind = targetKind;
+    return acc;
+  };
+
+  // Re-evaluate the tally-derived state after a flag/vote. Only promotes toward
+  // quarantine (never auto-restores); a human restore/override is handled by its
+  // own event. Contestable-again: a NEW concurring vote after a restore re-crosses.
+  const evaluate = (acc: Acc, at: string): void => {
+    const tally = computeTally(acc.targetSeq, acc.votes);
+    if (acc.state === 'quarantined') return;
+    const outcome = decideQuarantine(tally, acc.flags, policy);
+    if (outcome.quarantine) {
+      acc.state = 'quarantined';
+      acc.rejectionReason = latestReason(acc.flags);
+      acc.history.push({
+        targetSeq: acc.targetSeq,
+        state: 'quarantined',
+        trigger: outcome.trigger ?? 'tally',
+        tallySnapshot: tally,
+        at,
+      });
+    } else if (acc.state === 'clean' && acc.flags.length) {
+      acc.state = 'flagged';
+    }
+  };
+
+  for (const e of list) {
+    const p = e.payload ?? {};
+    const at = String((p['at'] as string) ?? e.occurredAt ?? '');
+    switch (e.type) {
+      case VETTING_EVENT_TYPES.flagged: {
+        const targetSeq = Number(p['targetSeq']);
+        if (!Number.isFinite(targetSeq)) break;
+        const targetKind = (String(p['targetKind'] ?? 'chat.message') as ContextItemKind);
+        const acc = ensure(targetSeq, targetKind);
+        acc.flags.push({
+          targetSeq,
+          targetKind,
+          reason: String(p['reason'] ?? ''),
+          actor: resolveActor(e),
+          selfRetraction: Boolean(p['selfRetraction']),
+          at,
+        });
+        if (acc.state === 'clean') acc.state = 'flagged';
+        evaluate(acc, at);
+        break;
+      }
+      case VETTING_EVENT_TYPES.voted: {
+        const targetSeq = Number(p['targetSeq']);
+        if (!Number.isFinite(targetSeq)) break;
+        const acc = ensure(targetSeq, (String(p['targetKind'] ?? '') as ContextItemKind) || 'chat.message');
+        const actor = resolveActor(e);
+        const stance = (p['stance'] === 'dissent' ? 'dissent' : 'concur') as VoteStance;
+        // one active vote per voter — the latest replaces the prior stance.
+        acc.votes.set(voterKey(actor), { targetSeq, stance, actor, at });
+        evaluate(acc, at);
+        break;
+      }
+      case VETTING_EVENT_TYPES.quarantined: {
+        const targetSeq = Number(p['targetSeq']);
+        if (!Number.isFinite(targetSeq)) break;
+        const acc = ensure(targetSeq, (String(p['targetKind'] ?? '') as ContextItemKind) || 'chat.message');
+        if (acc.state !== 'quarantined') {
+          acc.state = 'quarantined';
+          const trigger = p['trigger'] === 'self-retraction' ? 'self-retraction' : p['trigger'] === 'human-override' ? 'human-override' : 'tally';
+          acc.rejectionReason = String(p['rejectionReason'] ?? '') || latestReason(acc.flags);
+          acc.history.push({ targetSeq, state: 'quarantined', trigger, at, seq: e.seq });
+        }
+        break;
+      }
+      case VETTING_EVENT_TYPES.restored: {
+        const targetSeq = Number(p['targetSeq']);
+        if (!Number.isFinite(targetSeq)) break;
+        const acc = ensure(targetSeq, (String(p['targetKind'] ?? '') as ContextItemKind) || 'chat.message');
+        acc.state = 'restored';
+        acc.history.push({ targetSeq, state: 'restored', trigger: 'restore', decidedBy: resolveActor(e), at, seq: e.seq });
+        break;
+      }
+      case VETTING_EVENT_TYPES.override: {
+        const targetSeq = Number(p['targetSeq']);
+        if (!Number.isFinite(targetSeq)) break;
+        const acc = ensure(targetSeq, (String(p['targetKind'] ?? '') as ContextItemKind) || 'chat.message');
+        const decision = p['decision'] === 'restore' ? 'restore' : 'quarantine';
+        acc.state = decision === 'restore' ? 'restored' : 'quarantined';
+        if (decision === 'quarantine') acc.rejectionReason = String(p['reason'] ?? '') || latestReason(acc.flags);
+        acc.history.push({ targetSeq, state: acc.state, trigger: 'human-override', decidedBy: resolveActor(e), at, seq: e.seq });
+        break;
+      }
+      default:
+        break; // unknown/legacy events (incl. path.confidence.voted) never touch quarantine
+    }
+  }
+
+  const itemList: ContextItemVetting[] = [...items.values()].map((acc) => ({
+    targetSeq: acc.targetSeq,
+    targetKind: acc.targetKind,
+    poster: acc.poster,
+    state: acc.state,
+    tally: computeTally(acc.targetSeq, acc.votes),
+    flags: acc.flags,
+    history: acc.history,
+    ...(acc.rejectionReason ? { rejectionReason: acc.rejectionReason } : {}),
+  }));
+
+  const quarantinedSeqs = itemList.filter((i) => i.state === 'quarantined').map((i) => i.targetSeq);
+
+  const incidentOpen = opts?.incidentOpen ?? deriveIncidentOpen(list);
+
+  return { items: itemList, quarantinedSeqs, incidentOpen };
+}
+
+/** Fast membership check for the agent-context filter + feed filter. */
+export function isQuarantined(projection: VettingProjection, seq: number): boolean {
+  return projection.quarantinedSeqs.includes(seq);
+}
+
+/** Derive open/closed from the timeline (a resolved/closed status freezes vetting). */
+function deriveIncidentOpen(events: VettingEvent[]): boolean {
+  for (let i = events.length - 1; i >= 0; i--) {
+    const e = events[i];
+    if (e.type === 'status.changed') {
+      const status = String((e.payload ?? {})['status'] ?? '').toLowerCase();
+      if (status === 'resolved' || status === 'closed') return false;
+      if (status === 'open' || status === 'investigating' || status === 'mitigating') return true;
+    }
+  }
+  return true;
+}

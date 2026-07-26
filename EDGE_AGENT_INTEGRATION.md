@@ -1236,3 +1236,53 @@ they lacked (PagerDuty read-only `GET /oncalls`; Slack `chat.postMessage`/
 - **Config**: `ONCALL_MIRROR_ENABLED` (default `true`; only records dry-run previews
   unless real egress is separately enabled) + `ONCALL_MIRROR_MAX_PER_MIN`
   (default 12). Everything event-sourced, incident-scoped, tenant-isolated, audited.
+
+## Confidence & context vetting (feature 029)
+
+A lightweight **vetting layer** the whole room shares. Any participant (human,
+guest, or agent) can **flag** a specific context item — a **chat message or a
+finding** (telemetry/metric query results are re-derivable data and are **not**
+flaggable) — as wrong/misleading; humans and agents then **vote** concur (it is
+wrong) / dissent (it is valid). Once a flag crosses the corroborated quorum the
+item is **quarantined**.
+
+- **Quorum (confirmed, tunable)**: quarantine when **net-concur ≥ threshold**
+  (default 2) **AND ≥ minVoters distinct concurring voters** (default 2) with **at
+  least one human** — so an agent (or agents) voting **alone can never** meet the
+  distinct-voter minimum to silence a human (SC-005) — OR a **self-retraction** by
+  the poster, OR an explicit **human override**. A human override/restore always
+  beats the tally; latest-decision-wins, and a restored item can be re-contested.
+- **The core safety property (SC-001)**: a quarantined item is **excluded from the
+  agent context window** at BOTH assembly boundaries — `diagnosis.service.ts`
+  `ports.room.updates` and `chat-reaction.service.ts` `react()` (shared
+  `apps/core-api/src/vetting/context-filter.ts`) — and from the **room feed**
+  (`GET …/vetting/feed`, and the web hides quarantined seqs from the main stream
+  into an "under review" area). Evaluated per turn → **next-turn exclusion**.
+- **HIDE-NOT-DELETE (FR-018)**: quarantine only adds the `targetSeq` to
+  `quarantinedSeqs`; the underlying timeline event is **never mutated or deleted**
+  (full replay/audit intact). Items that pass the filter remain **untrusted data** —
+  a vote **never** turns context into an instruction an agent must obey (FR-007).
+- **Path/hypothesis confidence (US3)** is a separate **steering signal**: the room
+  votes confidence `[0,1]` on candidate paths and sees the favored direction. A
+  low-confidence or down-voted PATH is **never** auto-quarantined (FR-012).
+- **Pure lib `@landfall/vetting`**: `projectVetting(events)` →
+  `{ items, quarantinedSeqs, incidentOpen }`, `decideQuarantine`,
+  `projectPathConfidence`, `buildWrongContextSummary`, plus the event
+  builders/guards for `context.flagged` / `context.voted` / `context.quarantined`
+  (derived, service-appended) / `context.restored` / `context.override` /
+  `path.confidence.voted`. No new tables — only new event types.
+- **HTTP (`VettingModule`, guarded like `EdgeController`, rate-limited)**:
+  - `POST …/vetting/flag { targetSeq, targetKind, reason }`
+  - `POST …/vetting/vote { targetSeq, stance }` (one active vote per voter)
+  - `POST …/vetting/restore { targetSeq, reason? }` — human appeal (re-admits)
+  - `POST …/vetting/override { targetSeq, decision, reason? }` — human, beats tally
+  - `POST …/vetting/path { pathId, label, confidence }` — US3 steering vote
+  - `GET  …/vetting` → `{ items, quarantinedSeqs, incidentOpen }`
+  - `GET  …/vetting/paths` → attributed per-path confidence
+  - `GET  …/vetting/feed` → `{ feed, underReview, quarantinedSeqs }` (hide-not-delete)
+- **End-of-incident summary**: folded into the postmortem as an optional
+  `wrongContext?` section (extends `@landfall/scribe` `PostmortemDraft`, mirroring
+  `voice?`) — every flagged/down-voted item with poster, outcome, final state, and
+  rejection reason; explicit "No context was flagged." when empty (FR-016).
+- **Config**: `VETTING_QUARANTINE_THRESHOLD` / `VETTING_MIN_VOTERS` (default 2/2).
+  Everything event-sourced, incident-scoped, tenant-isolated, audited.

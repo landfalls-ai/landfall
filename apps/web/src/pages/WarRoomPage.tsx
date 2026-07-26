@@ -8,6 +8,7 @@ import { projectArtifacts, projectEdgeWidgets, projectWidgets } from '../widgets
 import { WarRoomHeader } from '../features/warroom/WarRoomHeader';
 import { RoomPanel } from '../features/warroom/RoomPanel';
 import { CanvasPanel, type SubInvestigation } from '../features/warroom/CanvasPanel';
+import { VettingPanel } from '../features/warroom/VettingPanel';
 import { VoicePanel } from '../features/warroom/VoicePanel';
 import { AgentShareDialog } from '../features/warroom/AgentShareDialog';
 import { useIncidentEvents } from '../features/warroom/hooks/useIncidentEvents';
@@ -16,6 +17,7 @@ import { useIncidentMeta } from '../features/warroom/hooks/useIncidentMeta';
 import { usePresence } from '../features/warroom/hooks/usePresence';
 import { useLiveWidgets } from '../features/warroom/hooks/useLiveWidgets';
 import { useRemediation } from '../features/warroom/hooks/useRemediation';
+import { useVetting } from '../features/warroom/hooks/useVetting';
 import { useComposer } from '../features/warroom/hooks/useComposer';
 import { useWarroomStore } from '../features/warroom/state/warroomStore';
 import '../features/warroom/warroom.css';
@@ -32,7 +34,14 @@ export function WarRoomPage({
   const meta = useIncidentMeta(slug, incident);
   const { presence, summary } = usePresence(slug, incident);
   const { approveAndExecute, pendingId } = useRemediation(slug, incident);
+  const vetting = useVetting(slug, incident);
   const composer = useComposer(slug, incident);
+  // feature 029: flag a specific feed event as wrong/misleading context. A short
+  // reason is prompted (untrusted display-only data — the server sanitizes it).
+  const onFlag = (targetSeq: number, kind: 'chat.message' | 'finding'): void => {
+    const reason = window.prompt('Why is this context wrong or misleading?') ?? '';
+    if (reason.trim()) vetting.flag(targetSeq, kind, reason.trim());
+  };
   const voiceOpen = useWarroomStore((s) => s.voiceOpen);
   const setVoiceOpen = useWarroomStore((s) => s.setVoiceOpen);
   const subTab = useWarroomStore((s) => s.subTab);
@@ -105,8 +114,17 @@ export function WarRoomPage({
           onSend={composer.send}
           sending={composer.sending}
           onVoice={() => setVoiceOpen(true)}
+          quarantinedSeqs={vetting.quarantinedSeqs}
+          onFlag={onFlag}
         />
-        <CanvasPanel widgets={widgets} events={events} artifacts={artifacts} sub={sub} onExitSub={() => setSubTab('all')} />
+        <CanvasPanel
+          widgets={widgets}
+          events={events}
+          artifacts={artifacts}
+          sub={sub}
+          onExitSub={() => setSubTab('all')}
+          extra={<VettingPanel slug={slug} incident={incident} />}
+        />
       </div>
       {voiceOpen && <VoicePanel slug={slug} incident={incident} onClose={() => setVoiceOpen(false)} />}
       {shareOpen && (

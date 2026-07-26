@@ -927,3 +927,33 @@
   text-decoration: none;
   font-weight: 600;
 }
+
+/* Feature 029: per-message flag affordance + vetting panel */
+.wr-flaggable {
+  position: relative;
+}
+.wr-flaggable > .wr-flag-btn {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  opacity: 0;
+  transition: opacity 0.12s ease;
+  font-size: 11px;
+  padding: 1px 6px;
+  border-radius: 6px;
+  border: 1px solid var(--bd, #3a3a3a);
+  background: var(--s2, #1c1c1c);
+  color: var(--t2, #aaa);
+  cursor: pointer;
+}
+.wr-flaggable:hover > .wr-flag-btn,
+.wr-flaggable > .wr-flag-btn:focus-visible {
+  opacity: 1;
+}
+.wr-flag-btn:hover {
+  color: var(--rd, #e5484d);
+  border-color: var(--rd, #e5484d);
+}
+.wr-vetting {
+  margin-bottom: 10px;
+}

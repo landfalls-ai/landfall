@@ -19,6 +19,9 @@ interface RoomPanelProps {
   onSend: (text: string) => void;
   sending: boolean;
   onVoice: () => void;
+  /** Feature 029: quarantined seqs hidden from the feed + a flag handler. */
+  quarantinedSeqs?: Set<number>;
+  onFlag?: (targetSeq: number, kind: 'chat.message' | 'finding') => void;
 }
 
 export function RoomPanel({
@@ -31,6 +34,8 @@ export function RoomPanel({
   onSend,
   sending,
   onVoice,
+  quarantinedSeqs,
+  onFlag,
 }: RoomPanelProps): React.ReactElement {
   const collapsed = useWarroomStore((s) => s.roomCollapsed);
   const toggleRoom = useWarroomStore((s) => s.toggleRoom);
@@ -105,6 +110,8 @@ export function RoomPanel({
         investigation={investigation}
         onApproveAndExecute={onApproveAndExecute}
         approvePendingId={approvePendingId}
+        quarantinedSeqs={quarantinedSeqs}
+        onFlag={onFlag}
       />
       <Composer onSend={onSend} sending={sending} />
     </section>

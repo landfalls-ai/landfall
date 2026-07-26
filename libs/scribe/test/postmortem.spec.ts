@@ -3,6 +3,7 @@
 // leakage; failed remediations shown as failed.
 
 import { buildPostmortem, draftedEvent, type ScribeEvent } from '../src';
+import { flaggedEvent, restoredEvent, votedEvent } from '@landfall/vetting';
 
 const INC = 'inc-1';
 function ev(type: string, payload: Record<string, unknown>, seq: number): ScribeEvent {
@@ -146,5 +147,43 @@ describe('scribe postmortem draft (feature 008)', () => {
 
   it('028: no on-call section when the timeline has no oncall.resolved', () => {
     expect(buildPostmortem(INC, populated()).onCall).toBeUndefined();
+  });
+
+  it('029: folds a wrong-context section when the timeline carried vetting events', () => {
+    const ravi = { humanActorId: 'u-ravi', agentInstanceId: '', displayName: 'Ravi IC', kind: 'member' as const };
+    const guest = { humanActorId: 'guest:g1', agentInstanceId: '', displayName: 'Guest Sam', kind: 'guest' as const };
+    const src: ScribeEvent = { seq: 1, type: 'chat.message', actorType: 'human', actorId: 'u-dana', occurredAt: '2026-07-26T10:00:00Z', payload: { text: 'stale log', humanActorId: 'u-dana', displayName: 'Dana Ops', kind: 'member' } };
+    const wrap = (b: { type: string; payload: Record<string, unknown> }, seq: number): ScribeEvent => ({ seq, type: b.type, payload: b.payload });
+    const events: ScribeEvent[] = [
+      src,
+      wrap(flaggedEvent({ targetSeq: 1, targetKind: 'chat.message', reason: 'log from a different incident', actor: ravi }, 't1'), 2),
+      wrap(votedEvent({ targetSeq: 1, stance: 'concur', actor: ravi }, 't2'), 3),
+      wrap(votedEvent({ targetSeq: 1, stance: 'concur', actor: guest }, 't3'), 4),
+    ];
+    const d = buildPostmortem(INC, events);
+    expect(d.wrongContext).toBeDefined();
+    expect(d.wrongContext!.entries).toHaveLength(1);
+    expect(d.wrongContext!.entries[0]).toMatchObject({ postedBy: 'Dana Ops', outcome: 'quarantined', rejectionReason: 'log from a different incident' });
+  });
+
+  it('029: a restored item is reflected as restored + contested in the section', () => {
+    const dana = { humanActorId: 'u-dana', agentInstanceId: '', displayName: 'Dana Ops', kind: 'member' as const };
+    const ravi = { humanActorId: 'u-ravi', agentInstanceId: '', displayName: 'Ravi IC', kind: 'member' as const };
+    const guest = { humanActorId: 'guest:g1', agentInstanceId: '', displayName: 'Guest Sam', kind: 'guest' as const };
+    const src: ScribeEvent = { seq: 1, type: 'chat.message', actorType: 'human', actorId: 'u-dana', payload: { text: 'ctx', humanActorId: 'u-dana', displayName: 'Dana Ops', kind: 'member' } };
+    const wrap = (b: { type: string; payload: Record<string, unknown> }, seq: number): ScribeEvent => ({ seq, type: b.type, payload: b.payload });
+    const events: ScribeEvent[] = [
+      src,
+      wrap(flaggedEvent({ targetSeq: 1, targetKind: 'chat.message', reason: 'wrong', actor: ravi }, 't1'), 2),
+      wrap(votedEvent({ targetSeq: 1, stance: 'concur', actor: ravi }, 't2'), 3),
+      wrap(votedEvent({ targetSeq: 1, stance: 'concur', actor: guest }, 't3'), 4),
+      wrap(restoredEvent({ targetSeq: 1, actor: dana }, 't4'), 5),
+    ];
+    const d = buildPostmortem(INC, events);
+    expect(d.wrongContext!.entries[0]).toMatchObject({ outcome: 'restored', contested: true });
+  });
+
+  it('029: no wrong-context section when there were no vetting events', () => {
+    expect(buildPostmortem(INC, populated()).wrongContext).toBeUndefined();
   });
 });

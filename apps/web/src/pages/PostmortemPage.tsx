@@ -172,6 +172,41 @@ export function PostmortemPage({
         </div>
       )}
 
+      {post?.wrongContext && (
+        <div>
+          <div className="doc-section-title">
+            Wrong-context review{' '}
+            <span className="ds-muted" style={{ fontSize: 12, fontWeight: 400 }}>
+              · flagged / down-voted context and how the room ruled
+            </span>
+          </div>
+          {post.wrongContext.entries.length === 0 ? (
+            <p className="doc-prose">{post.wrongContext.note ?? 'No context was flagged.'}</p>
+          ) : (
+            <div className="doc-rows">
+              {post.wrongContext.entries.map((e) => (
+                <div key={e.targetSeq} className="doc-row" style={{ flexWrap: 'wrap', gap: 6 }}>
+                  <span style={{ flex: 1, minWidth: 200 }}>
+                    <b>#{e.targetSeq}</b> “{e.what}”
+                    <span style={{ flexBasis: '100%', color: 'var(--t2)' }}>
+                      posted by {e.postedBy} · {e.rejectionReason}
+                    </span>
+                  </span>
+                  <Badge
+                    small
+                    tone={e.outcome === 'quarantined' ? 'danger' : e.outcome === 'restored' ? 'success' : 'neutral'}
+                  >
+                    {e.outcome}
+                    {e.contested ? ' · contested' : ''}
+                  </Badge>
+                  <span className="ds-mono ds-muted">{e.voteOutcome}</span>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
       {!post && <div className="doc-prose">Loading the postmortem draft…</div>}
 
       <div className="doc-footer-note">

@@ -22,3 +22,4 @@ export * from './voice';
 export * from './integrations';
 export * from './metrics';
 export * from './oncall';
+export * from './vetting';

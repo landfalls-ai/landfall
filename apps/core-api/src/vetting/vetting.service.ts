@@ -1,0 +1,319 @@
+// vetting.service.ts — the flag/vote/appeal/override write surface + read
+// projections for confidence & context vetting (feature 029). All decision logic
+// lives in the pure @landfall/vetting lib; this service only (a) resolves the
+// actor's name/kind SERVER-SIDE (never trusting the client) so every event is
+// attributed, (b) appends the immutable vetting events to the incident timeline
+// (event-sourced, tenant-isolated via IncidentsService/RLS), and (c) when a
+// flag/vote makes the corroborated policy cross, appends the derived
+// `context.quarantined` event so quarantine is itself an auditable event.
+//
+// Safety: quarantine is HIDE-NOT-DELETE (we never mutate/delete the referenced
+// timeline event — the enforcement filter simply excludes quarantinedSeqs). A
+// vote only changes visibility/ingestion; it never turns context into an agent
+// instruction. Humans can always restore/override (human-gated at the controller).
+import { BadRequestException, ConflictException, Injectable, Logger } from '@nestjs/common';
+import {
+  DEFAULT_POLICY,
+  buildWrongContextSummary,
+  flaggedEvent,
+  overrideEvent,
+  pathConfidenceEvent,
+  projectPathConfidence,
+  projectVetting,
+  quarantinedEvent,
+  restoredEvent,
+  votedEvent,
+  type ActorRef,
+  type ContextItemKind,
+  type OverrideDecision,
+  type ParticipantKind,
+  type QuarantinePolicy,
+  type VettingEvent,
+  type VoteStance,
+} from '@landfall/vetting';
+import { sanitizeDisplayName } from '@landfall/edge-consolidation';
+import { AppConfigService } from '@landfall/config';
+import { PrismaService } from '@landfall/persistence';
+import { IncidentsService } from '../incidents/incidents.service';
+
+/** Timeline event types that may be flagged (chat messages + findings only —
+ * telemetry/metric query RESULTS are re-derivable data and are NOT flaggable). */
+const FLAGGABLE_TYPES: ReadonlySet<string> = new Set([
+  'chat.message',
+  'agent.message',
+  'agent.finding',
+  'edge.finding',
+]);
+
+const VETTING_ACTOR = 'vetting-service';
+
+@Injectable()
+export class VettingService {
+  private readonly logger = new Logger(VettingService.name);
+
+  constructor(
+    private readonly incidents: IncidentsService,
+    private readonly prisma: PrismaService,
+    private readonly config: AppConfigService,
+  ) {}
+
+  private policy(): QuarantinePolicy {
+    return {
+      threshold: this.config.vetting.threshold ?? DEFAULT_POLICY.threshold,
+      minVoters: this.config.vetting.minVoters ?? DEFAULT_POLICY.minVoters,
+    };
+  }
+
+  /**
+   * Resolve a human name + kind for the acting participant at write time
+   * (feature 024) so the payload — and every downstream reader — carries a name,
+   * never a raw id. Mirrors EdgeService.resolveIdentity.
+   */
+  private async resolveIdentity(humanActorId: string): Promise<{ displayName: string; kind: ParticipantKind }> {
+    if (humanActorId.startsWith('guest:')) {
+      return { displayName: 'Guest', kind: 'guest' };
+    }
+    const user = await this.prisma.user.findUnique({ where: { id: humanActorId } }).catch(() => null);
+    if (user) {
+      const name = sanitizeDisplayName(user.displayName) || user.email.split('@')[0] || 'Member';
+      return { displayName: name, kind: 'member' };
+    }
+    return { displayName: 'Member', kind: 'member' };
+  }
+
+  private async actorFor(humanActorId: string): Promise<ActorRef> {
+    const { displayName, kind } = await this.resolveIdentity(humanActorId);
+    return { humanActorId, agentInstanceId: '', displayName, kind };
+  }
+
+  private async timeline(slug: string, incidentId: string): Promise<VettingEvent[]> {
+    const tl = await this.incidents.getTimeline(slug, incidentId);
+    return tl.map((e) => ({
+      seq: e.seq,
+      type: e.type ?? '',
+      actorType: (e.actorType as 'human' | 'system' | undefined) ?? undefined,
+      actorId: e.actorId ?? undefined,
+      occurredAt: e.occurredAt ?? undefined,
+      payload: (e.payload ?? {}) as Record<string, unknown>,
+    }));
+  }
+
+  /** FLAG a context item as wrong/misleading (FR-001). Any participant. */
+  async flag(
+    slug: string,
+    incidentId: string,
+    humanActorId: string,
+    body: { targetSeq: number; targetKind?: string; reason?: string },
+  ): Promise<{ ok: true; state: string }> {
+    this.assertOpen(await this.timeline(slug, incidentId));
+    const targetSeq = Number(body.targetSeq);
+    if (!Number.isFinite(targetSeq)) throw new BadRequestException('targetSeq required');
+    const tl = await this.timeline(slug, incidentId);
+    const target = tl.find((e) => e.seq === targetSeq);
+    if (!target) throw new BadRequestException('unknown targetSeq');
+    if (!FLAGGABLE_TYPES.has(target.type)) {
+      throw new BadRequestException(`only chat messages and findings can be flagged (not "${target.type}")`);
+    }
+    const targetKind: ContextItemKind = target.type === 'chat.message' || target.type === 'agent.message' ? 'chat.message' : 'finding';
+    const actor = await this.actorFor(humanActorId);
+    // self-retraction (FR-014): the flagger IS the original poster of the target.
+    const posterId = String((target.payload['humanActorId'] as string) ?? (target.actorType === 'human' ? target.actorId ?? '' : '') ?? '');
+    const selfRetraction = !!posterId && posterId === humanActorId;
+
+    const ev = flaggedEvent({ targetSeq, targetKind, reason: sanitizeReason(body.reason), selfRetraction, actor }, new Date().toISOString());
+    await this.append(slug, incidentId, ev.type, ev.payload, humanActorId);
+    const state = await this.reconcileQuarantine(slug, incidentId);
+    return { ok: true, state: state.get(targetSeq) ?? 'flagged' };
+  }
+
+  /** VOTE concur/dissent on a flagged item (FR-002). One active vote per voter. */
+  async vote(
+    slug: string,
+    incidentId: string,
+    humanActorId: string,
+    body: { targetSeq: number; stance?: string },
+  ): Promise<{ ok: true; state: string }> {
+    this.assertOpen(await this.timeline(slug, incidentId));
+    const targetSeq = Number(body.targetSeq);
+    if (!Number.isFinite(targetSeq)) throw new BadRequestException('targetSeq required');
+    const stance: VoteStance = body.stance === 'dissent' ? 'dissent' : 'concur';
+    const actor = await this.actorFor(humanActorId);
+    const ev = votedEvent({ targetSeq, stance, actor }, new Date().toISOString());
+    await this.append(slug, incidentId, ev.type, ev.payload, humanActorId);
+    const state = await this.reconcileQuarantine(slug, incidentId);
+    return { ok: true, state: state.get(targetSeq) ?? 'flagged' };
+  }
+
+  /** RESTORE a quarantined item (human appeal, FR-008). Re-admits it. */
+  async restore(
+    slug: string,
+    incidentId: string,
+    humanActorId: string,
+    body: { targetSeq: number; reason?: string },
+  ): Promise<{ ok: true; state: string }> {
+    const targetSeq = Number(body.targetSeq);
+    if (!Number.isFinite(targetSeq)) throw new BadRequestException('targetSeq required');
+    const actor = await this.actorFor(humanActorId);
+    const ev = restoredEvent({ targetSeq, reason: sanitizeReason(body.reason), actor }, new Date().toISOString());
+    await this.append(slug, incidentId, ev.type, ev.payload, humanActorId);
+    return { ok: true, state: 'restored' };
+  }
+
+  /** OVERRIDE the tally in either direction (human, beats tally, FR-009). */
+  async override(
+    slug: string,
+    incidentId: string,
+    humanActorId: string,
+    body: { targetSeq: number; decision?: string; reason?: string },
+  ): Promise<{ ok: true; state: string }> {
+    const targetSeq = Number(body.targetSeq);
+    if (!Number.isFinite(targetSeq)) throw new BadRequestException('targetSeq required');
+    const decision: OverrideDecision = body.decision === 'restore' ? 'restore' : body.decision === 'quarantine' ? 'quarantine' : (() => {
+      throw new BadRequestException('decision must be "quarantine" or "restore"');
+    })();
+    const actor = await this.actorFor(humanActorId);
+    const ev = overrideEvent({ targetSeq, decision, reason: sanitizeReason(body.reason), actor }, new Date().toISOString());
+    await this.append(slug, incidentId, ev.type, ev.payload, humanActorId);
+    return { ok: true, state: decision === 'restore' ? 'restored' : 'quarantined' };
+  }
+
+  /** Cast a confidence vote on a candidate path/hypothesis (US3, FR-011). Steering
+   * signal only — this NEVER affects any item's quarantine state (FR-012). */
+  async pathVote(
+    slug: string,
+    incidentId: string,
+    humanActorId: string,
+    body: { pathId?: string; label?: string; confidence?: number },
+  ): Promise<{ ok: true }> {
+    this.assertOpen(await this.timeline(slug, incidentId));
+    const pathId = sanitizeDisplayName(body.pathId, 120);
+    if (!pathId) throw new BadRequestException('pathId required');
+    const confidence = typeof body.confidence === 'number' ? body.confidence : 0;
+    const actor = await this.actorFor(humanActorId);
+    const ev = pathConfidenceEvent({ pathId, label: sanitizeDisplayName(body.label, 200) || pathId, confidence, actor }, new Date().toISOString());
+    await this.append(slug, incidentId, ev.type, ev.payload, humanActorId);
+    return { ok: true };
+  }
+
+  /** READ the current vetting state (items + quarantinedSeqs + open flag). */
+  async getVetting(slug: string, incidentId: string) {
+    const tl = await this.timeline(slug, incidentId);
+    const projection = projectVetting(tl, { policy: this.policy() });
+    return { items: projection.items, quarantinedSeqs: projection.quarantinedSeqs, incidentOpen: projection.incidentOpen };
+  }
+
+  /** READ the per-path confidence tallies (US3). */
+  async getPaths(slug: string, incidentId: string) {
+    const tl = await this.timeline(slug, incidentId);
+    return projectPathConfidence(tl);
+  }
+
+  /**
+   * READ the main room feed with quarantined items HIDDEN (moved to a labeled
+   * "under review" area, NOT deleted — FR-005/FR-018). This is the server-side
+   * feed projection the web renders; the raw timeline endpoint still returns every
+   * event, so audit/replay stay intact (hide-not-delete). Quarantine reaches the
+   * feed within the realtime window (SC-002); a restore re-admits it (SC-007).
+   */
+  async getFeed(slug: string, incidentId: string) {
+    const tl = await this.timeline(slug, incidentId);
+    const projection = projectVetting(tl, { policy: this.policy() });
+    const quarantined = new Set(projection.quarantinedSeqs);
+    const feed = tl.filter((e) => !quarantined.has(e.seq ?? -1));
+    const underReview = tl.filter((e) => quarantined.has(e.seq ?? -1));
+    return { feed, underReview, quarantinedSeqs: projection.quarantinedSeqs };
+  }
+
+  /** READ the end-of-incident wrong-context summary (also folded into the postmortem). */
+  async getSummary(slug: string, incidentId: string) {
+    const tl = await this.timeline(slug, incidentId);
+    return buildWrongContextSummary(projectVetting(tl, { policy: this.policy(), incidentOpen: false }));
+  }
+
+  // ---- internals ----
+
+  /**
+   * After a flag/vote, recompute the projection and, for any item the corroborated
+   * policy now quarantines by TALLY/self-retraction (not human override — which is
+   * already its own event), append the derived `context.quarantined` event unless
+   * one already covers the current transition. Returns targetSeq → current state.
+   */
+  private async reconcileQuarantine(slug: string, incidentId: string): Promise<Map<number, string>> {
+    const tl = await this.timeline(slug, incidentId);
+    const projection = projectVetting(tl, { policy: this.policy() });
+    const states = new Map<number, string>();
+    for (const item of projection.items) {
+      states.set(item.targetSeq, item.state);
+      if (item.state !== 'quarantined') continue;
+      const lastQ = [...item.history].reverse().find((h) => h.state === 'quarantined');
+      if (!lastQ || lastQ.trigger === 'human-override') continue; // override already emits its own event
+      // Is there already a context.quarantined AFTER the latest restore/override for this item?
+      const latestDecisionSeq = this.latestDecisionSeq(tl, item.targetSeq, ['context.restored', 'context.override']);
+      const already = tl.some(
+        (e) => e.type === 'context.quarantined' && Number((e.payload ?? {})['targetSeq']) === item.targetSeq && (e.seq ?? -1) > latestDecisionSeq,
+      );
+      if (already) continue;
+      const ev = quarantinedEvent(
+        { targetSeq: item.targetSeq, trigger: lastQ.trigger === 'self-retraction' ? 'self-retraction' : 'tally', rejectionReason: item.rejectionReason ?? '', tallySnapshot: item.tally },
+        new Date().toISOString(),
+      );
+      await this.appendSystem(slug, incidentId, ev.type, ev.payload);
+    }
+    return states;
+  }
+
+  private latestDecisionSeq(tl: VettingEvent[], targetSeq: number, types: string[]): number {
+    let max = -1;
+    for (const e of tl) {
+      if (types.includes(e.type) && Number((e.payload ?? {})['targetSeq']) === targetSeq) max = Math.max(max, e.seq ?? -1);
+    }
+    return max;
+  }
+
+  private assertOpen(tl: VettingEvent[]): void {
+    const open = projectVetting(tl, { policy: this.policy() }).incidentOpen;
+    if (!open) throw new ConflictException('incident is closed; vetting is frozen');
+  }
+
+  /** Append a HUMAN vetting event with optimistic-concurrency retry. */
+  private async append(slug: string, incidentId: string, type: string, payload: Record<string, unknown>, actor: string): Promise<void> {
+    for (let attempt = 0; attempt < 6; attempt++) {
+      const tl = await this.incidents.getTimeline(slug, incidentId);
+      const expectedSeq = tl.length ? Math.max(...tl.map((e) => e.seq ?? 0)) + 1 : 0;
+      try {
+        await this.incidents.appendEvent(slug, incidentId, { type, expectedSeq, payload }, actor);
+        return;
+      } catch (e) {
+        if (e instanceof ConflictException) continue;
+        throw e;
+      }
+    }
+    throw new ConflictException('could not append vetting event after retries');
+  }
+
+  /** Append a derived SYSTEM vetting event (the quarantine decision). */
+  private async appendSystem(slug: string, incidentId: string, type: string, payload: Record<string, unknown>): Promise<void> {
+    for (let attempt = 0; attempt < 6; attempt++) {
+      const tl = await this.incidents.getTimeline(slug, incidentId);
+      const expectedSeq = tl.length ? Math.max(...tl.map((e) => e.seq ?? 0)) + 1 : 0;
+      try {
+        await this.incidents.appendSystemEvent(slug, incidentId, { type, expectedSeq, payload }, VETTING_ACTOR);
+        return;
+      } catch (e) {
+        if (e instanceof ConflictException) continue;
+        throw e;
+      }
+    }
+    this.logger.warn(`could not append derived ${type} after retries`);
+  }
+}
+
+/** Sanitize a free-text reason: strip control chars, collapse whitespace, cap
+ * length. Untrusted data — rendering still escapes; this only bounds it. */
+function sanitizeReason(raw: unknown, max = 500): string {
+  return String(raw ?? '')
+    .replace(/[\x00-\x1F\x7F]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, max);
+}

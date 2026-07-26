@@ -4,6 +4,7 @@
 // when data is absent. Reads the vocabularies of 004 (findings/hypotheses), 005
 // (agent.widget.*), 006 (edge.*), and 007 (remediation.*).
 
+import { buildWrongContextSummary, isVettingEvent, projectVetting } from '@landfall/vetting';
 import {
   SCRIBE_EVENT_TYPES,
   type Hypothesis,
@@ -16,6 +17,7 @@ import {
   type VoiceSpeakerRollup,
   type VoiceSummarySection,
   type WidgetEntry,
+  type WrongContextSection,
 } from './types';
 
 function s(v: unknown): string { return v == null ? '' : String(v); }
@@ -28,6 +30,11 @@ export function buildPostmortem(incidentId: string, events: ScribeEvent[]): Post
   const participants = new Map<string, ParticipantSection>();
   const remediations = new Map<string, RemediationLedgerEntry>();
   const voiceSegments: Array<{ speaker: string; startMs: number; endMs: number; text: string; lang: string }> = [];
+  // feature 029: detect whether any wrong-context vetting events exist so the
+  // wrong-context section is folded in ONLY when there was vetting activity
+  // (mirrors the optional `voice?` section). The section itself is projected by
+  // @landfall/vetting from the full timeline (needed to resolve each poster).
+  let hasVetting = false;
   // feature 028: fold the on-call roster + paging/channel-mirror ledger so the
   // postmortem records who was paged and who engaged. Latest resolution wins.
   let onCallLatest: { outcome: string; responders: Array<{ responderId: string; displayName: string; role: string; email?: string; slackHandle?: string }> } | undefined;
@@ -195,6 +202,10 @@ export function buildPostmortem(incidentId: string, events: ScribeEvent[]): Post
         break;
       }
       default:
+        // feature 029: fold the vetting event family. The quorum/summary logic
+        // lives in @landfall/vetting (single source of truth); here we only note
+        // that vetting activity occurred so the section is produced below.
+        if (isVettingEvent(e)) hasVetting = true;
         break;
     }
   }
@@ -211,6 +222,13 @@ export function buildPostmortem(incidentId: string, events: ScribeEvent[]): Post
   const summary = buildSummary(rootCause, widgetList.length, participantList.length, remediationList);
   const voice = voiceSegments.length ? buildVoiceSection(voiceSegments) : undefined;
   const onCall = onCallLatest ? buildOnCallSection(onCallLatest, participantList, pagedResponderIds, channelMirroredCount, onCallChannelRef) : undefined;
+  // feature 029: at close (or any draft) the wrong-context section lists every
+  // flagged/down-voted item with poster, outcome, and rejection reason. Present
+  // only when the timeline carried vetting events. Vetting is frozen for the
+  // draft (incidentOpen:false) — the summary is an end-of-incident projection.
+  const wrongContext: WrongContextSection | undefined = hasVetting
+    ? buildWrongContextSummary(projectVetting(events, { incidentOpen: false }))
+    : undefined;
 
   return {
     incidentId,
@@ -223,6 +241,7 @@ export function buildPostmortem(incidentId: string, events: ScribeEvent[]): Post
     remediations: remediationList,
     ...(voice ? { voice } : {}),
     ...(onCall ? { onCall } : {}),
+    ...(wrongContext ? { wrongContext } : {}),
   };
 }
 
