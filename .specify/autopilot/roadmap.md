@@ -136,7 +136,8 @@ features were then built by hand through the same SDD workflow and are all shipp
 (each has a full `specs/NNN-*/` artifact set + code; there is no `023`). Newest-first:
 
 - **031 minimal-ui-reorg** — minimal war-room chrome: human-readable incident id (`{org} {per-org number}`,
-  never a raw UUID), right-edge collapsible side menu, connected-user profile via self-scoped
+  never a raw UUID), left-edge collapsible side menu (closed by default, coexists with the
+  right-docked chat) + cleaner canvas (no redundant title, clear empty state), connected-user profile via self-scoped
   `GET/PATCH /me`, shared `BackButton`; migration `0010` adds `Organization.incidentCounter` +
   `Incident.number @@unique([tenantId,number])`.
 - **030 mobile-mcp-access** — hosted READ-ONLY remote MCP over Streamable HTTP for mobile clients
