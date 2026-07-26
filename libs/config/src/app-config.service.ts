@@ -133,6 +133,21 @@ export class AppConfigService {
   }
 
   /**
+   * Feature 030: the hosted, remote read-only MCP gateway for mobile clients.
+   * `enabled` gates whether the internet-facing endpoint + OAuth discovery are
+   * mounted at all (default OFF, safe default). `mobileClientId` is the public
+   * OAuth client id used/registered for mobile; `rateLimit` is the per-identity
+   * request cap per minute (tighter than the global throttle).
+   */
+  get mcpGateway(): { enabled: boolean; mobileClientId: string; rateLimit: number } {
+    return {
+      enabled: this.get('MCP_GATEWAY_ENABLED') === 'true',
+      mobileClientId: this.get('MCP_MOBILE_CLIENT_ID'),
+      rateLimit: this.get('MCP_GATEWAY_RATE_LIMIT'),
+    };
+  }
+
+  /**
    * Secret used to sign/verify the short-lived native onboarding session JWT
    * (app-level magic-link path). Distinct from Keycloak enterprise SSO.
    */

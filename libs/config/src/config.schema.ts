@@ -117,6 +117,16 @@ export const configSchema = z.object({
   // seeded with a few demo incidents so the dashboard is explorable on day one.
   // Default false — production orgs start empty.
   SEED_DEMO_INCIDENTS: z.string().default('false'),
+
+  // Feature 030: the hosted, remote READ-ONLY MCP gateway for mobile clients
+  // (Claude iOS / ChatGPT). A NEW internet-facing surface, so it is default-OFF:
+  // the endpoint + OAuth metadata are only mounted when explicitly enabled.
+  MCP_GATEWAY_ENABLED: z.string().default('false'),
+  /** The public OAuth client id used/registered for mobile (DCR default name). */
+  MCP_MOBILE_CLIENT_ID: z.string().default('landfall-mobile'),
+  /** Max remote MCP requests per authenticated identity per minute (tighter than
+   *  the global 300/60s; a public read surface must not be abusable — SC-007). */
+  MCP_GATEWAY_RATE_LIMIT: z.coerce.number().int().default(60),
 });
 
 /** Fully parsed + validated configuration shape. */
