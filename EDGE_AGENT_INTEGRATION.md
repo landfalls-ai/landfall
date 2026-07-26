@@ -134,6 +134,15 @@ Each local agent connects directly to a hosted Landfall MCP endpoint.
 
 **Decision:** Offer later as a reduced-capability mode, not the primary integration.
 
+#### 5.2.1 Implemented — read-only remote gateway for mobile (feature 030)
+
+The reduced-capability remote mode above is now implemented for **mobile AI clients that cannot run a local process** (Claude iOS, ChatGPT iOS). It is a **hosted, read-only lens** — deliberately NOT a control surface:
+
+- **Endpoint (per tenant):** `https://<host>/o/<slug>/mcp` — the MCP **Streamable HTTP** transport (adopted from `@modelcontextprotocol/sdk`; Principle I). No local daemon.
+- **Auth (OAuth, no local process):** the endpoint advertises MCP authorization discovery — RFC 9728 protected-resource metadata at `/.well-known/oauth-protected-resource/o/<slug>/mcp` and RFC 8414 authorization-server metadata at `/.well-known/oauth-authorization-server` — both referencing the existing Keycloak realm (feature 024). A missing/invalid token gets `401` + `WWW-Authenticate` (default-deny). Clients that support **Dynamic Client Registration (RFC 7591)** auto-register through the gateway's safe DCR proxy (`POST /mcp/register` → pins public + PKCE-S256 + authorization-code-only + restricted redirect schemes, then forwards to Keycloak); a pre-registered `landfall-mobile` public PKCE client is the fallback.
+- **Exactly four READ-ONLY tools** — no write/presence tool is advertised or reachable: `list_incidents` (ongoing, tenant-scoped), `get_incident_status`, `get_investigation_summary`, `read_shared_context`. The local bridge's write/presence tools (`post_finding`, `note`, `post_widget`, `upload_artifact`, `propose_action`, `record_activity`, `join_war_room`) are excluded and unreachable.
+- **Enforcement (single in-process point, core-api `McpGatewayModule`):** every request verifies the token (`verifyLandfallToken`), resolves the tenant from the slug (never a token claim) + active membership, scopes reads to the caller's authorized incidents under `withTenant` RLS, rate-limits per identity, audits session + each tool call, and returns all incident content as untrusted data. Config-gated + default-OFF (`MCP_GATEWAY_ENABLED`).
+
 ### 5.3 Vendor-specific plugins and hooks
 
 Build dedicated Claude Code, Codex, Cursor, or IDE integrations that observe tool lifecycle events.

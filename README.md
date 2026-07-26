@@ -86,6 +86,17 @@ specs/      Spec-Driven Development artifacts (spec, plan, research, data-model,
 - **Deploy**: containerized services on Kubernetes via the Helm chart in `deploy/helm/landfall` (per-service Deployment/Service/HPA, `/health/live`+`/health/ready` probes, `replicas: 2`), delivered by Argo CD (`deploy/argocd/`), with secrets provisioned by the External Secrets Operator (`deploy/external-secrets/`). Load-test script in `deploy/load/`.
 - **Externally-gated items** not exercised locally: finalizing Keycloak Organizations + the OpenFGA model against a live cluster, and a full enterprise SSO login (needs a real external IdP).
 
+## Mobile MCP access (read-only, feature 030)
+
+On-call from your phone? Point a **mobile MCP client** (Claude iOS / ChatGPT iOS) at Landfall to **ask about live incidents** — no laptop, no local process. It is a **read-only lens**: you can list ongoing incidents and read status/summary/shared-context, but you cannot post, propose, approve, or execute anything.
+
+1. Enable the gateway on the server: set `MCP_GATEWAY_ENABLED=true` (default off — it is a new internet-facing surface).
+2. In your mobile MCP client, add a connector/server pointing at your org's endpoint: `https://<host>/o/<your-slug>/mcp`.
+3. Authenticate: the client discovers OAuth automatically (MCP authorization discovery → your existing Keycloak identity). Clients that support **Dynamic Client Registration** auto-register; otherwise the pre-registered `landfall-mobile` public PKCE client is used. Sign in with your organization identity.
+4. Ask: e.g. *"What incidents are ongoing?"*, *"What's the status of the checkout outage?"*, *"What has the investigation found so far?"*.
+
+Each session is scoped to **your tenant and only the incidents you're authorized to see** — two different orgs each reach only their own scope, never each other's. The four available tools are `list_incidents`, `get_incident_status`, `get_investigation_summary`, and `read_shared_context`. See `EDGE_AGENT_INTEGRATION.md` §5.2.1 and `specs/030-mobile-mcp-access/`.
+
 ## Development process
 
 This project uses Spec-Driven Development (Spec Kit) — features flow through spec → clarify → plan → tasks → implement. See [`CLAUDE.md`](./CLAUDE.md) and the project constitution at [`.specify/memory/constitution.md`](./.specify/memory/constitution.md).

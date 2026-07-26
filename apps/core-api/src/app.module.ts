@@ -33,6 +33,7 @@ import { RealtimeModule } from './realtime/realtime.module';
 import { SsoModule } from './sso/sso.module';
 import { ScimModule } from './scim/scim.module';
 import { AuditModule as AuditQueryModule } from './audit/audit.module';
+import { McpGatewayModule } from './mcp-gateway/mcp-gateway.module';
 
 @Module({
   imports: [
@@ -87,6 +88,10 @@ import { AuditModule as AuditQueryModule } from './audit/audit.module';
     RealtimeModule,
     // US9 tenant audit-log query (owner/admin-only GET /o/:slug/audit).
     AuditQueryModule,
+    // Feature 030 — hosted, remote READ-ONLY MCP gateway for mobile clients
+    // (Claude iOS / ChatGPT) over OAuth. Config-gated + default-OFF: mounted
+    // only when MCP_GATEWAY_ENABLED='true' (a new internet-facing surface).
+    McpGatewayModule.register(),
   ],
   controllers: [AppController],
   providers: [{ provide: APP_GUARD, useClass: ThrottlerGuard }],
