@@ -71,6 +71,10 @@ model Organization {
   scimTokenHash String?   @map("scim_token_hash")
   guestJoinEnabled Boolean @default(false) @map("guest_join_enabled")
   triggerIngestTokenHash String? @map("trigger_ingest_token_hash")
+  // feature 031: per-org monotonic allocator for the human-readable incident
+  // number. Atomically incremented (row-locked) inside the create transaction;
+  // the last-issued value. Tenant-isolated by RLS (the org row IS the tenant).
+  incidentCounter Int      @default(0) @map("incident_counter")
   createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
   archivedAt    DateTime? @map("archived_at") @db.Timestamptz(6)
 
@@ -237,6 +241,13 @@ model Incident {
   tenantId  String   @map("tenant_id") @db.Uuid
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
 
+  // feature 031: stable, per-organization human-readable number. Assigned at
+  // creation from Organization.incidentCounter; immutable; unique within the org.
+  // Rendered as "{org name} {number}" (e.g. "Acme 42") — the raw uuid is never
+  // shown to a user. Also stamped into the `incident.opened` event payload so it
+  // is event-sourced/replayable (Principle IV).
+  number   Int
+
   // read-model columns (projected from events, not authoritative)
   status   String?
   severity String?
@@ -245,6 +256,7 @@ model Incident {
   organization   Organization    @relation(fields: [tenantId], references: [id])
   timelineEvents TimelineEvent[]
 
+  @@unique([tenantId, number])
   @@index([tenantId])
   @@map("incidents")
 }
