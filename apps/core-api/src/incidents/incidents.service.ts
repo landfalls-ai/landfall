@@ -23,12 +23,17 @@ import { randomUUID } from 'node:crypto';
 import { computeOrgMetrics, type IncidentTimeline, type OrgMetrics } from '@landfall/org-metrics';
 import { buildDemoIncidents } from '@landfall/simulation';
 import { projectState, type ProjectableEvent } from './incident-events';
+import { formatIncidentDisplayId } from './incident-display-id';
 import { RealtimePublisher } from '../realtime/realtime.publisher';
 
 /** The projected incident record returned by create / reads. */
 export interface IncidentView {
   id: string;
   createdAt: string;
+  /** Feature 031: stable, per-org human-readable number (never a raw uuid). */
+  number: number;
+  /** Feature 031: "{org name} {number}" — the id shown to users. */
+  displayId: string;
   title: string | null;
   status: string | null;
   severity: string | null;
@@ -63,11 +68,23 @@ export class IncidentsService {
    * parent organization so incident-scoped policy checks can inherit org roles.
    */
   async create(slug: string, actor: string): Promise<IncidentView> {
-    const tenantId = await this.resolveTenantId(slug);
+    const org = await this.resolveOrg(slug);
+    const tenantId = org.id;
 
-    const incident = await withTenant(this.prisma, tenantId, (tx) =>
-      tx.incident.create({ data: { tenantId } }),
-    );
+    const incident = await withTenant(this.prisma, tenantId, async (tx) => {
+      // Feature 031: allocate the next per-org number atomically. The row-locked
+      // increment on the org row serializes concurrent creations within the org
+      // (distinct numbers, no read-then-write race — FR-002/FR-006); orgs are
+      // independent, so numbering is tenant-isolated (FR-004).
+      const bumped = await tx.organization.update({
+        where: { id: tenantId },
+        data: { incidentCounter: { increment: 1 } },
+        select: { incidentCounter: true },
+      });
+      return tx.incident.create({
+        data: { tenantId, number: bumped.incidentCounter },
+      });
+    });
 
     // Best-effort: a down FGA never breaks incident creation (mirrors org
     // creation). `incident:<id> parent organization:<tenantId>`.
@@ -80,7 +97,7 @@ export class IncidentsService {
     ]);
 
     this.logger.debug(`Incident ${incident.id} created (actor=${actor})`);
-    return this.toIncidentView(incident);
+    return this.toIncidentView(incident, org.name);
   }
 
   /**
@@ -131,7 +148,21 @@ export class IncidentsService {
     let appended: TimelineEventDto;
     try {
       appended = await withTenant(this.prisma, tenantId, async (tx) => {
-        await this.assertIncidentExists(tx, incidentId);
+        const existing = await tx.incident.findUnique({
+          where: { id: incidentId },
+          select: { id: true, number: true },
+        });
+        if (!existing) {
+          throw new NotFoundException(`Incident not found: ${incidentId}`);
+        }
+
+        // Feature 031: stamp the stable per-org number into the `incident.opened`
+        // payload so the id is event-sourced/replayable (Principle IV). Callers
+        // need not know the number — it is authoritative on the incident row.
+        const payload: Record<string, unknown> =
+          dto.type === 'incident.opened'
+            ? { ...dto.payload, number: existing.number }
+            : dto.payload;
 
         const created = await tx.timelineEvent.create({
           data: {
@@ -141,7 +172,7 @@ export class IncidentsService {
             type: dto.type,
             actorType,
             actorId,
-            payload: dto.payload as Prisma.InputJsonValue,
+            payload: payload as Prisma.InputJsonValue,
           },
         });
 
@@ -157,7 +188,7 @@ export class IncidentsService {
           seq: dto.expectedSeq,
           actorType,
           actorId,
-          payload: { incidentId, ...dto.payload },
+          payload: { incidentId, ...payload },
           occurredAt: created.occurredAt.toISOString(),
         };
         await this.outbox.enqueue(tx, event);
@@ -211,18 +242,34 @@ export class IncidentsService {
     incidentId: string,
     throughSeq?: number,
   ): Promise<IncidentStateDto> {
-    const tenantId = await this.resolveTenantId(slug);
-
-    const rows = await withTenant(this.prisma, tenantId, async (tx) => {
-      await this.assertIncidentExists(tx, incidentId);
-      return this.loadTimeline(tx, incidentId, throughSeq);
+    const org = await this.resolveOrg(slug);
+    const { rows, number } = await withTenant(this.prisma, org.id, async (tx) => {
+      const incident = await tx.incident.findUnique({
+        where: { id: incidentId },
+        select: { id: true, number: true },
+      });
+      if (!incident) {
+        throw new NotFoundException(`Incident not found: ${incidentId}`);
+      }
+      return {
+        rows: await this.loadTimeline(tx, incidentId, throughSeq),
+        number: incident.number,
+      };
     });
 
     const state = projectState(rows.map(toProjectable));
+    // Feature 031: surface the stable number + human-readable id so the web
+    // header shows "{org name} {number}" and never a raw uuid (FR-001/FR-021).
+    // Prefer the event-sourced number; fall back to the authoritative column.
+    const resolvedNumber = state.number ?? number;
     return {
       incidentId,
       throughSeq,
-      state: { ...state },
+      state: {
+        ...state,
+        number: resolvedNumber,
+        displayId: formatIncidentDisplayId(org.name, resolvedNumber),
+      },
     };
   }
 
@@ -258,20 +305,21 @@ export class IncidentsService {
    * on every append); no timeline replay needed for a listing.
    */
   async listIncidents(slug: string): Promise<IncidentView[]> {
-    const tenantId = await this.resolveTenantId(slug);
-    const rows = await withTenant(this.prisma, tenantId, (tx) =>
+    const org = await this.resolveOrg(slug);
+    const rows = await withTenant(this.prisma, org.id, (tx) =>
       tx.incident.findMany({
-        select: { id: true, createdAt: true, title: true, status: true, severity: true },
+        select: {
+          id: true,
+          createdAt: true,
+          number: true,
+          title: true,
+          status: true,
+          severity: true,
+        },
         orderBy: { createdAt: 'desc' },
       }),
     );
-    return rows.map((r) => ({
-      id: r.id,
-      createdAt: r.createdAt.toISOString(),
-      title: r.title,
-      status: r.status,
-      severity: r.severity,
-    }));
+    return rows.map((r) => this.toIncidentView(r, org.name));
   }
 
   /**
@@ -357,26 +405,37 @@ export class IncidentsService {
 
   /** Resolves the tenant id for a workspace slug (404 if unknown). */
   private async resolveTenantId(slug: string): Promise<string> {
+    return (await this.resolveOrg(slug)).id;
+  }
+
+  /** Resolves the org id (= tenant id) and current name for a slug (404 if unknown). */
+  private async resolveOrg(slug: string): Promise<{ id: string; name: string }> {
     const org = await this.prisma.organization.findUnique({
       where: { slug },
-      select: { id: true },
+      select: { id: true, name: true },
     });
     if (!org) {
       throw new NotFoundException(`Organization not found: ${slug}`);
     }
-    return org.id;
+    return org;
   }
 
-  private toIncidentView(incident: {
-    id: string;
-    createdAt: Date;
-    title: string | null;
-    status: string | null;
-    severity: string | null;
-  }): IncidentView {
+  private toIncidentView(
+    incident: {
+      id: string;
+      createdAt: Date;
+      number: number;
+      title: string | null;
+      status: string | null;
+      severity: string | null;
+    },
+    orgName: string,
+  ): IncidentView {
     return {
       id: incident.id,
       createdAt: incident.createdAt.toISOString(),
+      number: incident.number,
+      displayId: formatIncidentDisplayId(orgName, incident.number),
       title: incident.title,
       status: incident.status,
       severity: incident.severity,

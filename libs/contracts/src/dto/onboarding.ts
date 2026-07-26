@@ -21,3 +21,26 @@ export const VerifyResultSchema = z.object({
   memberships: z.array(MembershipSchema).optional(),
 });
 export type VerifyResult = z.infer<typeof VerifyResultSchema>;
+
+/**
+ * Feature 031: the connected user's own profile (GET /me). Carries the human
+ * display name + email so the chrome can render a user icon (initials derived
+ * client-side) and a settings surface — never a raw id/subject (FR-013/FR-021).
+ */
+export const MeProfileSchema = z.object({
+  displayName: z.string().nullable(),
+  email: z.string(),
+  kind: z.enum(['member', 'guest']).optional(),
+});
+export type MeProfile = z.infer<typeof MeProfileSchema>;
+
+/**
+ * Feature 031: self-service profile update (PATCH /me). Only the display name is
+ * editable; the target is always the authenticated caller. The value is
+ * sanitized + validated server-side (non-empty, ≥1 letter, capped) before
+ * persist (FR-016) — the schema just bounds the raw input.
+ */
+export const UpdateProfileSchema = z.object({
+  displayName: z.string().min(1).max(200),
+});
+export type UpdateProfile = z.infer<typeof UpdateProfileSchema>;

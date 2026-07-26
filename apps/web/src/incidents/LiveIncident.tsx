@@ -120,7 +120,8 @@ export function LiveIncident({ slug }: LiveIncidentProps): React.ReactElement {
       ) : (
         <>
           <div className="incident-head">
-            <span className="incident-id">{incident.id}</span>
+            {/* Feature 031: show the human-readable id, never the raw uuid. */}
+            <span className="incident-id">{incident.displayId ?? incident.title ?? `Incident ${incident.number ?? ''}`.trim()}</span>
             <span className={`ws-status ws-${status}`}>{status}</span>
           </div>
 

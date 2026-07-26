@@ -1,83 +1,40 @@
-// Thin war-room header: brand · LIVE · severity · title · status pill, then
-// ELAPSED, nav links, voice, and the Start-investigation action. Everything is
-// data-driven — missing fields are omitted, never invented.
+// Feature 031: the CLEAN, minimal war-room top bar. Its only informational
+// content is the human-readable incident id ("{org name} {number}", e.g.
+// "Acme 42") — the raw incident UUID is NEVER shown (identity guardrail,
+// feature 024). Everything that used to crowd this bar (nav links, Share/Voice/
+// Start actions, elapsed, severity/status) has moved into the right-edge
+// SideMenu. The bar keeps only chrome affordances: brand, a LIVE marker, and the
+// connected-user icon (passed in as `userSlot`).
 import React from 'react';
-import { AgentMark, Badge, Brand, Button, LinkButton, StatusDot, severityTone, statusTone } from '../../ds';
-import { href } from '../../app/routes';
-import { fmtClock } from '../../lib/format';
-import { useElapsed } from '../../lib/useElapsed';
-import type { IncidentMeta } from './hooks/useIncidentMeta';
+import { Brand } from '../../ds';
 
 interface WarRoomHeaderProps {
-  slug: string;
-  incident: string;
-  meta: IncidentMeta;
-  /** occurredAt of the first timeline event (detection time). */
-  openedAt: string | null;
-  investigation: 'idle' | 'running' | 'concluded';
-  onStart: () => void;
-  onVoice: () => void;
-  onShareAgent: () => void;
+  /** Human-readable incident id — the ONLY informational text on the bar. */
+  displayId: string;
+  /** Show the LIVE marker (an incident is being worked). */
+  live?: boolean;
+  /** The connected-user icon (wired at the page level). */
+  userSlot?: React.ReactNode;
 }
 
 export function WarRoomHeader({
-  slug,
-  incident,
-  meta,
-  openedAt,
-  investigation,
-  onStart,
-  onVoice,
-  onShareAgent,
+  displayId,
+  live = true,
+  userSlot,
 }: WarRoomHeaderProps): React.ReactElement {
-  const elapsed = useElapsed(openedAt);
-  const title = meta.title ?? `Incident ${incident.slice(0, 8)}`;
   return (
     <header className="wr-header">
       <Brand />
-      <span className="wr-live">
-        <span className="wr-live-dot" /> LIVE
-      </span>
-      <span className="ds-divider-v" />
-      {meta.severity && (
-        <Badge tone={severityTone(meta.severity)}>{meta.severity.toUpperCase()}</Badge>
-      )}
-      <div className="wr-title" title={title}>
-        {title} <span className="wr-entity">/ {incident.slice(0, 8)}</span>
-      </div>
-      {meta.status && (
-        <span className="wr-status-pill">
-          <StatusDot tone={statusTone(meta.status)} /> {meta.status}
+      {live && (
+        <span className="wr-live">
+          <span className="wr-live-dot" /> LIVE
         </span>
       )}
-      <div className="wr-header-right">
-        {elapsed !== null && (
-          <div className="wr-stat">
-            <div className="wr-stat-label">Elapsed</div>
-            <div className="wr-stat-value">{fmtClock(elapsed)}</div>
-          </div>
-        )}
-        <span className="ds-divider-v" />
-        <LinkButton href={href.status(slug, incident)}>Status page</LinkButton>
-        <LinkButton href={href.postmortem(slug, incident)}>Postmortem</LinkButton>
-        <LinkButton href={href.comms(slug, incident)}>Comms</LinkButton>
-        <LinkButton href={href.integrations(slug)}>Integrations</LinkButton>
-        <Button variant="outline" onClick={onShareAgent}>
-          ›_ Share with agent
-        </Button>
-        <Button variant="outline" onClick={onVoice}>
-          🎙 Voice
-        </Button>
-        <Button variant="primary" onClick={onStart} disabled={investigation !== 'idle'}>
-          {investigation === 'idle' && '▶ Start investigation'}
-          {investigation === 'running' && (
-            <>
-              <AgentMark /> Agent investigating…
-            </>
-          )}
-          {investigation === 'concluded' && '✓ Investigation complete'}
-        </Button>
+      <span className="ds-divider-v" />
+      <div className="wr-title" title={displayId}>
+        {displayId}
       </div>
+      <div className="wr-header-right">{userSlot}</div>
     </header>
   );
 }

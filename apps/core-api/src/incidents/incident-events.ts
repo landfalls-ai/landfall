@@ -25,6 +25,13 @@ export interface IncidentState {
   status: string | null;
   /** Severity, set on open and mutated by `severity.changed`. */
   severity: string | null;
+  /**
+   * Feature 031: the stable per-org incident number, stamped into the
+   * `incident.opened` payload at append time so it is event-sourced/replayable.
+   * `null` until an `incident.opened` event carrying it has been applied (the
+   * read endpoint also falls back to the persisted column).
+   */
+  number: number | null;
 }
 
 /** Minimal shape the fold needs from a timeline event (order by `seq`). */
@@ -35,7 +42,16 @@ export interface ProjectableEvent {
 
 /** The empty/initial state before any event has been applied. */
 export function emptyState(): IncidentState {
-  return { title: null, status: null, severity: null };
+  return { title: null, status: null, severity: null, number: null };
+}
+
+/** Reads an integer field from an event payload, or `null` when absent/invalid. */
+function readInt(
+  payload: Record<string, unknown>,
+  key: string,
+): number | null {
+  const value = payload[key];
+  return typeof value === 'number' && Number.isInteger(value) ? value : null;
 }
 
 /** Reads a string field from an event payload, or `null` when absent. */
@@ -62,6 +78,7 @@ export function applyEvent(
         title: readString(event.payload, 'title') ?? state.title,
         status: readString(event.payload, 'status') ?? 'open',
         severity: readString(event.payload, 'severity') ?? state.severity,
+        number: readInt(event.payload, 'number') ?? state.number,
       };
     case 'status.changed':
       return {

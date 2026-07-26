@@ -90,7 +90,9 @@ describe('incidents (US7) integration', () => {
       .get(`/o/${slug}/incidents/${incidentId}/state`)
       .set('Authorization', `Bearer ${ownerToken}`)
       .expect(200);
-    expect(state.body.state).toEqual({
+    // toMatchObject (not toEqual): the projection also carries the feature-031
+    // per-org `number` + `displayId`, which are asserted in incident-number.spec.
+    expect(state.body.state).toMatchObject({
       title: 'Checkout is down',
       status: 'mitigated',
       severity: 'sev1',
@@ -120,7 +122,7 @@ describe('incidents (US7) integration', () => {
       .get(`/o/${slug}/incidents/${incidentId}/state?throughSeq=0`)
       .set('Authorization', `Bearer ${ownerToken}`)
       .expect(200);
-    expect(asOfOpen.body.state).toEqual({
+    expect(asOfOpen.body.state).toMatchObject({
       title: 'Checkout is down',
       status: 'open',
       severity: 'sev2',
@@ -131,7 +133,7 @@ describe('incidents (US7) integration', () => {
       .get(`/o/${slug}/incidents/${incidentId}/state?throughSeq=1`)
       .set('Authorization', `Bearer ${ownerToken}`)
       .expect(200);
-    expect(asOfSev.body.state).toEqual({
+    expect(asOfSev.body.state).toMatchObject({
       title: 'Checkout is down',
       status: 'open',
       severity: 'sev1',

@@ -2,7 +2,7 @@
 // thin header with brand + back-to-war-room + a right-side note, and a
 // centered scrolling body.
 import React from 'react';
-import { Brand } from '../../ds';
+import { Brand, BackButton } from '../../ds';
 import { href } from '../../app/routes';
 import './doc.css';
 
@@ -29,12 +29,11 @@ export function DocShell({
     <div className="doc-root">
       <header className="doc-header">
         <Brand />
-        <a className="doc-back" href={href.warroom(slug, incident)}>
-          ← Back to War Room
-        </a>
         <div className="doc-header-right">
           {note && <span className="doc-note">{note}</span>}
           {actions}
+          {/* Feature 031 US4: the ONE shared back control, always top-right. */}
+          <BackButton href={href.warroom(slug, incident)} label="Back to War Room" />
         </div>
       </header>
       <div className="doc-body">

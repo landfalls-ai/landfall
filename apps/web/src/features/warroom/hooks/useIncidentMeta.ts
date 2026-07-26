@@ -5,9 +5,13 @@ export interface IncidentMeta {
   title: string | null;
   status: string | null;
   severity: string | null;
+  /** Feature 031: stable per-org incident number (never a raw uuid). */
+  number: number | null;
+  /** Feature 031: "{org name} {number}" — the id shown in the top bar. */
+  displayId: string | null;
 }
 
-/** Projected incident state (title/status/severity) for the header, 5s poll. */
+/** Projected incident state (title/status/severity + human id) for the header, 5s poll. */
 export function useIncidentMeta(slug: string, incident: string): IncidentMeta {
   const { data } = useQuery({
     queryKey: ['incident-state', slug, incident],
@@ -19,5 +23,7 @@ export function useIncidentMeta(slug: string, incident: string): IncidentMeta {
     title: (inner.title as string | null | undefined) ?? null,
     status: (inner.status as string | null | undefined) ?? null,
     severity: (inner.severity as string | null | undefined) ?? null,
+    number: (inner.number as number | null | undefined) ?? null,
+    displayId: (inner.displayId as string | null | undefined) ?? null,
   };
 }
