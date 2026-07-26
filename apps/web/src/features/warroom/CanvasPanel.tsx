@@ -167,11 +167,14 @@ export function CanvasPanel({ widgets, events, artifacts = [], sub, onExitSub, e
     );
   }
 
-  const hasContent = widgets.length > 0 || artifacts.length > 0;
+  // A widget being BUILT (agent.widget.requested — fired before it becomes a
+  // projected widget) already counts as content, so the "Canvas is empty"
+  // placeholder clears the moment the first widget starts (031 follow-up).
+  const building = events.some((e) => e.type === 'agent.widget.requested' || e.type === 'agent.widget.executed');
+  const hasContent = widgets.length > 0 || artifacts.length > 0 || building;
   return (
     <main className="wr-canvas">
       <div className="wr-canvas-head">
-        <SectionLabel>Canvas</SectionLabel>
         <span className="wr-canvas-sub">
           ✦ built by the agent from this conversation · reshape it by prompt
         </span>

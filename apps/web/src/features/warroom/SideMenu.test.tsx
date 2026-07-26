@@ -14,7 +14,7 @@ const meta: IncidentMeta = {
   displayId: null,
 };
 
-describe('SideMenu (right-edge, closed by default)', () => {
+describe('SideMenu (left-edge, closed by default)', () => {
   it('renders the collapsed rail by default and hides the former top-bar actions', () => {
     const html = renderToStaticMarkup(
       <SideMenu
