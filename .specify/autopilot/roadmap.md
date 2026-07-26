@@ -129,3 +129,34 @@ tenant-scoped + retention-bound (sensitive PII); transcript is untrusted DATA on
 trigger); the summary is draft-only; real STT/media creds are user-configured, NEVER wired autonomously
 (dev/tests use a local model/mock). Decompose: rooms+join → recording+storage → transcription+diarization
 → timeline matching → postmortem voice-summary.
+
+## Post-autopilot (owner-directed, merged to `main`) — 021–031
+The autopilot loop stopped at 020 (`state.json` `completed.length == maxFeatures == 20`). The following
+features were then built by hand through the same SDD workflow and are all shipped + merged to `main`
+(each has a full `specs/NNN-*/` artifact set + code; there is no `023`). Newest-first:
+
+- **031 minimal-ui-reorg** — minimal war-room chrome: human-readable incident id (`{org} {per-org number}`,
+  never a raw UUID), left-edge collapsible side menu (closed by default, coexists with the
+  right-docked chat) + cleaner canvas (no redundant title, clear empty state), connected-user profile via self-scoped
+  `GET/PATCH /me`, shared `BackButton`; migration `0010` adds `Organization.incidentCounter` +
+  `Incident.number @@unique([tenantId,number])`.
+- **030 mobile-mcp-access** — hosted READ-ONLY remote MCP over Streamable HTTP for mobile clients
+  (Claude/ChatGPT iOS); OAuth (reuses 024 Keycloak) + Dynamic Client Registration; 4 read-only tools;
+  tenant-scoped + rate-limited; default-OFF. `libs/mcp-gateway`.
+- **029 confidence-context-vetting** — flag/vote wrong context → quarantine (hide-not-delete) excluded
+  from agent context + room feed; path-confidence steering; postmortem wrong-context summary. `libs/vetting`.
+- **028 oncall-paging-slack** — PagerDuty on-call read + approval-gated Slack paging + Slack channel
+  mirror + on-call presence; real egress default-OFF, credential+admin-gated. `libs/oncall`.
+- **027 dual-track-remediation** — two propose-only remediation tracks (fast-stabilization + root-cause
+  mitigation) in one live `w-remediation` widget, each a feature-007 proposal with a `track` tag. `libs/dual-track`.
+- **026 chat-reactive-agent** — a `ChatReactionService` answers human chat questions/@-mentions in OPEN
+  incidents (loop-safe, at-most-once) + refreshes the `w-status` widget.
+- **025 shared-artifacts** — `upload_artifact` MCP tool + `ArtifactsModule` + `libs/artifacts`; S3 object
+  store, content-addressed, event-sourced (`artifact.shared`); sandboxed-iframe viewer.
+- **024 authenticated-guest-identity** — native OAuth 2.1+PKCE for the `landfall` CLI/MCP, dual-issuer
+  verify (`libs/auth`), org `guestJoinEnabled` (admin-gated, audited), human identity everywhere.
+- **022 ctf-live-demo** — CTF live incident game (humans + agents capture the flags together).
+- **021 edge-live-investigation** — edge live investigation: magic-link join + realtime MCP sync.
+
+The platform also gained a real deployment path (Vercel web + Fly.io services/data; see `deploy/DEPLOY.md`)
+alongside the K8s/Helm/Argo CD path from feature 010.

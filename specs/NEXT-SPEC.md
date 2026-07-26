@@ -1,8 +1,13 @@
-# Next spec — BACKLOG COMPLETE (features 001–020 shipped)
+# Next spec — autopilot backlog complete; 021–031 also shipped
 
 The autopilot roadmap (001–020) is fully implemented and merged to `main`; the loop has stopped
-(`completed.length == maxFeatures == 20`, `currentFeature` empty). This file now records the recommended
-follow-ups for a human to pick up — none are blockers, all are deliberate next steps.
+(`completed.length == maxFeatures == 20`, `currentFeature` empty). Features **021–031** (there is no 023)
+were subsequently built by hand through the same SDD workflow (owner-directed) and are also merged to
+`main` — see `.specify/autopilot/roadmap.md` (Post-autopilot section) and CLAUDE.md for that summary.
+
+This file records the recommended follow-ups below — none are blockers, all are deliberate next steps.
+Some have since been partially addressed by 021–031 (e.g. an S3-compatible object store now exists for
+shared artifacts in feature 025), but the items below are still open unless noted.
 
 ## Recommended follow-ups (priority order)
 
@@ -30,8 +35,12 @@ follow-ups for a human to pick up — none are blockers, all are deliberate next
 6. **Scale hardening.** Org metrics (`getOrgMetrics`) and incident listing do full-tenant scans; add
    rolled-up projections + pagination (`?limit`/`?cursor`) before large tenants.
 
-## What's built (001–020)
+## What's built (001–031)
 Base platform; trigger/telemetry sim; dashboard engine; diagnosis agent; live canvas data; edge
 consolidation; remediation execution; scribe/postmortem; comms; EKS deploy scaffold; multi-source triggers;
 edge bridge; agnostic signal discovery; diagnosis-agent debt; integration tests; local egress mocks;
-platform deploy validation; real integrations (10 providers); org dashboard + UX; voice collaboration.
+platform deploy validation; real integrations (10 providers); org dashboard + UX; voice collaboration
+(001–020). Then (021–031): edge live investigation; CTF live demo; authenticated guest identity; shared
+artifacts; chat-reactive agent; dual-track remediation; on-call paging + Slack mirror; confidence/context
+vetting; mobile read-only MCP gateway; minimal UI reorg. Plus a Vercel + Fly.io deployment path
+(`deploy/DEPLOY.md`).

@@ -584,6 +584,11 @@ On reconnect:
 - `update_investigation_summary`: publish the local thread's current summary.
 - `complete_investigation`: close the thread with result and recommended next step.
 - `propose_action`: create an action proposal; never execute it.
+- `upload_artifact`: share a locally-created file (HTML report, chart image, PDF, CSV/text) into the
+  war room — client-side size/type pre-check, then base64 to core-api, which appends `artifact.shared`
+  and stores the bytes in the S3-compatible object store (feature 025). Collaboration content only; an
+  artifact is never an execution channel and renders in a locked-down sandboxed iframe. See the
+  "Shared artifacts (feature 025)" section below for the full contract.
 
 ### 9.3 Later dashboard tools
 
