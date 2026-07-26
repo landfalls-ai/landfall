@@ -9,6 +9,7 @@ import { AgentMark, Badge, Button, Card, SectionLabel, Well, severityTone } from
 import { DocShell } from '../features/shared/DocShell';
 import { useIncidentMeta } from '../features/warroom/hooks/useIncidentMeta';
 import { participantName } from '../lib/format';
+import { formatIncidentDisplayId } from '../lib/incidentDisplayId';
 
 export function PostmortemPage({
   slug,
@@ -28,7 +29,9 @@ export function PostmortemPage({
     onSettled: () => queryClient.invalidateQueries({ queryKey: ['postmortem', slug, incident] }),
   });
 
-  const title = meta.title ?? `Incident ${incident.slice(0, 8)}`;
+  // Feature 031: human-readable id, never the raw uuid.
+  const displayId = meta.displayId ?? formatIncidentDisplayId(null, meta.number);
+  const title = meta.title ?? displayId;
 
   return (
     <DocShell
@@ -49,7 +52,7 @@ export function PostmortemPage({
         <Badge tone="accent">Draft · review before publishing</Badge>
         {meta.severity && <Badge tone={severityTone(meta.severity)}>{meta.severity.toUpperCase()}</Badge>}
         {meta.status && <Badge>{meta.status}</Badge>}
-        <span className="doc-id">{incident}</span>
+        <span className="doc-id">{displayId}</span>
       </div>
       <h1 className="doc-title">{title}</h1>
 

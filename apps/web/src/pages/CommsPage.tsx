@@ -13,6 +13,7 @@ import {
 import { AgentMark, Badge, Button, Card, SectionLabel, Well, severityTone } from '../ds';
 import { DocShell } from '../features/shared/DocShell';
 import { useIncidentMeta } from '../features/warroom/hooks/useIncidentMeta';
+import { formatIncidentDisplayId } from '../lib/incidentDisplayId';
 
 export function CommsPage({
   slug,
@@ -22,6 +23,8 @@ export function CommsPage({
   incident: string;
 }): React.ReactElement {
   const meta = useIncidentMeta(slug, incident);
+  // Feature 031: human-readable id, never the raw uuid.
+  const displayId = meta.displayId ?? formatIncidentDisplayId(null, meta.number);
   const queryClient = useQueryClient();
   const [result, setResult] = useState<string>('');
 
@@ -68,10 +71,10 @@ export function CommsPage({
       <div className="doc-badges">
         <Badge tone="accent">Stakeholder comms</Badge>
         {meta.severity && <Badge tone={severityTone(meta.severity)}>{meta.severity.toUpperCase()}</Badge>}
-        <span className="doc-id">{incident}</span>
+        <span className="doc-id">{displayId}</span>
       </div>
       <h1 className="doc-title" style={{ fontSize: 24 }}>
-        {meta.title ?? `Incident ${incident.slice(0, 8)}`}
+        {meta.title ?? displayId}
       </h1>
 
       <Card className="doc-exec">

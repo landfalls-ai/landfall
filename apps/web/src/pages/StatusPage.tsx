@@ -9,6 +9,7 @@ import { DocShell } from '../features/shared/DocShell';
 import { useIncidentMeta } from '../features/warroom/hooks/useIncidentMeta';
 import { useElapsed } from '../lib/useElapsed';
 import { fmtDuration, fmtTime, participantName } from '../lib/format';
+import { formatIncidentDisplayId } from '../lib/incidentDisplayId';
 
 export function StatusPage({
   slug,
@@ -86,7 +87,7 @@ export function StatusPage({
         <div className="sp-banner-head">
           <StatusDot tone={resolved ? 'success' : 'warning'} pulse={!resolved} />
           <span className="sp-banner-title">
-            {meta.title ?? `Incident ${incident.slice(0, 8)}`}
+            {meta.title ?? meta.displayId ?? formatIncidentDisplayId(null, meta.number)}
           </span>
           {meta.severity && (
             <Badge tone={severityTone(meta.severity)}>{meta.severity.toUpperCase()}</Badge>

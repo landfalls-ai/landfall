@@ -1,7 +1,7 @@
 // The right canvas column: the agent-built widget wall plus the hypothesis
 // card and the live agent-activity lane, all folded from real timeline events.
 import React, { useEffect } from 'react';
-import { Card, Chip, SectionLabel } from '../../ds';
+import { Card, Chip, SectionLabel, BackButton } from '../../ds';
 import { WidgetCard, type WidgetVM, type ArtifactVM } from '../../widgets';
 import type { IncidentEvent } from '../../api';
 import { fmtTime, participantName } from '../../lib/format';
@@ -145,9 +145,8 @@ export function CanvasPanel({ widgets, events, artifacts = [], sub, onExitSub, e
         <div className="wr-canvas-head">
           <SectionLabel>Sub-investigation · {who}</SectionLabel>
           <span className="wr-canvas-sub">▦ dashboard + trail published by this investigator</span>
-          <button type="button" className="wr-canvas-back" onClick={onExitSub}>
-            ← back to the shared canvas
-          </button>
+          {/* Feature 031 US4: the shared back control, always top-right. */}
+          <BackButton onBack={onExitSub} label="Back to the shared canvas" />
         </div>
         <div className="wr-wall">
           {sub.widgets.length === 0 && (

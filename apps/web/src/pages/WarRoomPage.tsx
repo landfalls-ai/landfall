@@ -6,6 +6,9 @@ import { useMutation } from '@tanstack/react-query';
 import { startDiagnosis } from '../api';
 import { projectArtifacts, projectEdgeWidgets, projectWidgets } from '../widgets';
 import { WarRoomHeader } from '../features/warroom/WarRoomHeader';
+import { SideMenu } from '../features/warroom/SideMenu';
+import { UserMenu } from '../features/settings/UserMenu';
+import { formatIncidentDisplayId } from '../lib/incidentDisplayId';
 import { RoomPanel } from '../features/warroom/RoomPanel';
 import { CanvasPanel, type SubInvestigation } from '../features/warroom/CanvasPanel';
 import { VettingPanel } from '../features/warroom/VettingPanel';
@@ -91,19 +94,27 @@ export function WarRoomPage({
 
   const openedAt = events[0]?.occurredAt ?? null;
 
+  // Feature 031: the top bar shows ONLY the human-readable incident id (never a
+  // raw uuid). Prefer the server-computed displayId; fall back to the number.
+  const displayId = meta.displayId ?? formatIncidentDisplayId(null, meta.number);
+
   return (
     <div className="wr-root">
-      <WarRoomHeader
-        slug={slug}
-        incident={incident}
-        meta={meta}
-        openedAt={openedAt}
-        investigation={investigation}
-        onStart={() => startMutation.mutate()}
-        onVoice={() => setVoiceOpen(true)}
-        onShareAgent={() => setShareOpen(true)}
-      />
+      <WarRoomHeader displayId={displayId} userSlot={<UserMenu />} />
       <div className="wr-body">
+        {/* Feature 031: right-edge side menu. `.wr-body` is row-reverse, so the
+            FIRST child paints rightmost — the menu sits outboard of the chat and
+            never occludes it (FR-011). Closed by default. */}
+        <SideMenu
+          slug={slug}
+          incident={incident}
+          meta={meta}
+          openedAt={openedAt}
+          investigation={investigation}
+          onStart={() => startMutation.mutate()}
+          onVoice={() => setVoiceOpen(true)}
+          onShareAgent={() => setShareOpen(true)}
+        />
         <RoomPanel
           events={events}
           presence={presence}

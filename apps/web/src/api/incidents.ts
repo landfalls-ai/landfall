@@ -5,6 +5,9 @@ import { fetchJson, incidentPath, orgPath } from './client';
 export interface Incident {
   id: string;
   createdAt: string;
+  /** Feature 031: stable per-org number; `displayId` = "{org name} {number}". */
+  number?: number;
+  displayId?: string;
   title: string | null;
   status: string | null;
   severity: string | null;
@@ -40,6 +43,9 @@ export interface IncidentState {
     title?: string | null;
     status?: string | null;
     severity?: string | null;
+    /** Feature 031: per-org number + "{org name} {number}" human-readable id. */
+    number?: number | null;
+    displayId?: string | null;
     [key: string]: unknown;
   };
 }

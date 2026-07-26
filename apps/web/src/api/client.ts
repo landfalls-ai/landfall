@@ -65,7 +65,7 @@ export function incidentPath(slug: string, incident: string): string {
 }
 
 interface FetchOptions {
-  method?: 'GET' | 'POST' | 'PUT' | 'DELETE';
+  method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
   body?: unknown;
   /** Optional error-message mapper (e.g. friendlier 402/403 messages). */
   mapError?: (status: number, message: string) => string;
