@@ -12,7 +12,7 @@
 // dashboard driven by live telemetry. Prints the rendered dashboard.
 import request from 'supertest';
 import type { Server } from 'node:http';
-import { CloudWatchPlugin, type TenantContext } from '@situ/signals';
+import { CloudWatchPlugin, type TenantContext } from '@landfall/signals';
 import {
   ScenarioRunner,
   HttpTriggerGateway,
@@ -23,7 +23,7 @@ import {
   type FetchLike,
   type CloudFront5xxRefs,
   type PhaseWindow,
-} from '@situ/simulation';
+} from '@landfall/simulation';
 import {
   buildModule,
   EphemeralKeyProvider,
@@ -37,8 +37,8 @@ import {
   type Invocation,
   type RawData,
   type Scope,
-} from '@situ/dashboard-engine';
-import { startLocalStack, type StartedLocalStack } from '@situ/testing';
+} from '@landfall/dashboard-engine';
+import { startLocalStack, type StartedLocalStack } from '@landfall/testing';
 import { startStack, type IntegrationStack } from './bootstrap';
 import { onboardUser } from './flows';
 
