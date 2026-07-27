@@ -53,11 +53,29 @@ export function extractValues(raw: unknown): number[] {
   if (raw && typeof raw === 'object') {
     const r = raw as Record<string, unknown>;
     if (Array.isArray(r.series) && r.series.every((v) => typeof v === 'number')) return r.series as number[];
+    // CloudWatch GetMetricStatistics/GetMetricData datapoints — read the first
+    // present statistic (Average/Sum/Maximum/Minimum) or a plain Value, sorted by
+    // timestamp when present so the series is chronological.
     if (Array.isArray(r.Datapoints)) {
-      return (r.Datapoints as Array<{ Value?: number }>).map((d) => Number(d.Value ?? 0));
+      const pts = r.Datapoints as Array<Record<string, unknown>>;
+      const sorted = [...pts].sort((a, b) => tsMs(a.Timestamp) - tsMs(b.Timestamp));
+      return sorted.map((d) => firstStat(d));
     }
   }
   return [];
+}
+
+function tsMs(t: unknown): number {
+  if (t instanceof Date) return t.getTime();
+  if (typeof t === 'string' || typeof t === 'number') return new Date(t).getTime();
+  return 0;
+}
+
+function firstStat(d: Record<string, unknown>): number {
+  for (const k of ['Average', 'Sum', 'Maximum', 'Minimum', 'Value']) {
+    if (typeof d[k] === 'number') return d[k] as number;
+  }
+  return 0;
 }
 
 export class PanelHost {
