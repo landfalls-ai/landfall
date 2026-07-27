@@ -33,12 +33,26 @@ jobs:
 
       # Push only when a registry is configured (a human-set secret). Otherwise
       # the image is built and validated but not published.
+      #
+      # The `secrets` context is NOT available in a step-level `if:` (only
+      # github/needs/strategy/matrix/job/runner/env/vars/steps/inputs are), so the
+      # secret is read here into an output and the login step branches on that.
+      # Referencing `secrets` directly in `if:` is an invalid expression and fails
+      # the whole workflow at startup — zero jobs, no logs.
       - name: Determine registry
         id: reg
-        run: echo "registry=${{ secrets.IMAGE_REGISTRY || 'ghcr.io/pickjonathan' }}" >> "$GITHUB_OUTPUT"
+        env:
+          IMAGE_REGISTRY: ${{ secrets.IMAGE_REGISTRY }}
+        run: |
+          echo "registry=${IMAGE_REGISTRY:-ghcr.io/pickjonathan}" >> "$GITHUB_OUTPUT"
+          if [ -z "$IMAGE_REGISTRY" ]; then
+            echo "use_ghcr=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "use_ghcr=false" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Log in to GHCR
-        if: ${{ secrets.IMAGE_REGISTRY == '' }}
+        if: steps.reg.outputs.use_ghcr == 'true'
         uses: docker/login-action@v3
         with:
           registry: ghcr.io
