@@ -32,6 +32,80 @@ Format per entry:
   inconsistently correlates the root-cause *change* (the deploy). Prod uses Claude/Bedrock. The eval's
   outcome assertions are the guard; the deterministic cassette-replay CI gate is still WIP.
 
+## 032-slo-error-budget — Slice A+B of issue #107 — 2026-07-27
+### Decisions
+- **Scope cut to Slice A+B only** (SLO data model + pure burn-rate calculators + a live evaluator +
+  widget), explicitly deferring Slice C (auto-triage: burn rate opens/severity-classifies an
+  incident) and Slice D (SLO management UI) to a separate future iteration — why: Slice C is the one
+  part of issue #107 that would touch incident-open/severity/paging surfaces (Principle V territory),
+  and folding it into the same PR as the foundational math would force a much heavier constitution
+  review in one pass. Splitting it out lets this slice be provably read-only/informational by
+  construction (FR-009) and lets Slice C get its own focused human review later. [rejected: building
+  all four slices in one iteration — too large a diff for one autopilot pass, higher regression risk]
+- **Further cut within this iteration: shipped US1+US2+US2b (P1, backend) but deferred US3 (P2, the
+  `w-error-budget` widget)** — why: the runbook's MVP-first guidance is "Setup + Foundational + P1
+  story"; the backend surface is independently valuable and testable via `curl` (quickstart.md)
+  without the widget, and I could not browser-verify a web change in this run. Recorded honestly in
+  tasks.md rather than silently marking it done. [rejected: rushing a widget with no verification]
+- **Burn-Rate Result is ephemeral (latest-only), not event-sourced** — a scheduled evaluator ticking
+  every SLO every 5 minutes would otherwise generate unbounded event volume with no current read
+  value (nothing downstream consumes evaluation *history* in this slice). The SLO *Definition* itself
+  remains fully event-sourced/audited via the existing global `AuditInterceptor` (same mechanism as
+  `Organization.guestJoinEnabled`, feature 024) — only the frequently-recomputed derived number is
+  excluded from the immutable log. Self-answered as a spec.md Clarification (unattended run, no
+  human available; not a genuine design-level fork with no reasonable default). [rejected: persisting
+  every tick as a new event — unbounded growth for zero current benefit]
+- **Good/bad event mapping lives on the SLO Definition (caller-supplied field paths into the signal's
+  RAW response), not a new normalization layer** — preserves feature 002/013's deliberate
+  no-cross-provider-normalization principle; the burn-rate calculator only ever sees `{good, total}`
+  per window, so it stays provider-agnostic. [rejected: a generic expression/query mini-language
+  against the raw payload — new attack surface, unwarranted by any current signal shape]
+- **`@nestjs/schedule` adopted for the evaluator tick** (new dependency, `apps/core-api/package.json`)
+  — first-party Nest building block per Principle VI, no new infra (queue/broker). The evaluator is
+  stateless and idempotent, so running it on every instance without coordination is correct, not just
+  tolerable (SC-004). [rejected: a dedicated worker/queue (BullMQ/Temporal) — no other part of the
+  platform runs background jobs that way yet, and this read-compute-cache is cheap/idempotent enough
+  not to need one]
+- **`SloEvaluatorService.evaluateAll()`/cross-tenant `SloDefinitionsService.listAll()` read without a
+  `withTenant` GUC**, mirroring the exact existing precedent in `libs/events/src/outbox.service.ts`'s
+  `relayPendingEvents()` (also a direct cross-tenant `findMany` for a background job). Confirmed via
+  `libs/config/src/config.schema.ts`'s default `DATABASE_URL` that the app's default DB role is the
+  bootstrap superuser (`landfall`, bypasses RLS per migration `0006_app_role`'s own comment), not the
+  restricted `landfall_app` role — so this is consistent with how the one other cross-tenant
+  background reader in the codebase already behaves, not a new pattern.
+### Pitfalls / risks
+- **The evaluator uses one signal read for both the fast and slow burn windows** (the SLO Definition
+  has one fixed `params`, not per-window params) — the pure calculator genuinely supports distinct
+  per-window samples (proven by its unit tests), but the live wiring doesn't yet fetch a
+  short-lookback and long-lookback sample separately. Impact: in production the fast/slow window
+  distinction is weaker than the math suggests until a follow-up parametrizes the read per window.
+  Mitigation/status: documented here and in `slo-evaluator.service.ts`'s comments; not a correctness
+  bug (both windows still get a real, if identical, sample) — a scoping gap.
+- **T029 (stale/partial-read integration coverage) not shipped** — the integration suite exercises
+  the evaluator→HTTP wiring but doesn't inject a controlled `partial: true` fixture to assert
+  `stale: true` end-to-end (the unit-level staleness passthrough IS covered structurally in
+  `slo-evaluator.service.ts`, just not asserted via a dedicated integration fixture). Flagged as
+  incomplete in `tasks.md` rather than marked done.
+- **Local `verify` never ran the new Testcontainers integration spec** (`test:integration` is
+  CI-only by this repo's own established convention — see `autopilot.sh`'s comment) — the SLO
+  isolation/evaluator-wiring test has NOT yet been observed green against a real Postgres; it
+  typechecks cleanly and mirrors an existing passing test's structure closely, but real-DB
+  confirmation is pending the PR's CI run.
+- **`w-error-budget` widget (US3, P2) not shipped** — the backend is usable but there is no UI yet;
+  tracked explicitly in `tasks.md` Phase 6, not silently dropped.
+- **Slice C (auto-triage) and Slice D (UI) remain fully unbuilt** on issue #107 — this PR does not
+  close the full issue's ambition, only the two P1 slices; `Closes #107` in the PR body is arguably
+  premature for the *whole* issue's scope, but matches this iteration's explicit instruction to close
+  #107 with this PR. Recorded here so a reviewer can decide whether to reopen a follow-up issue for
+  Slice C/D rather than assume they were silently abandoned.
+### Shipped
+- PR #114 (open, not yet merged — mergeGate=green-required, human/CI-gated per the delivery
+  pipeline) · verify: green (`nx run-many -t typecheck` 30 projects, `-t test` 32 projects incl. 14
+  new `libs/slo` tests) · SLO Definition CRUD + tenant-isolated + audited, pure burn-rate calculator
+  (fast/slow/no-burn/indeterminate/determinism/boundary all unit-tested), stateless 5-minute
+  evaluator over the existing signal read proxy, `GET .../burn-rate` live read endpoint. Board item
+  for issue #107 moved Ready → In progress → In review.
+
 ## 018 real-integrations — increment 6 (018 UI): web Integrations page + wizard — 2026-07-23
 ### Decisions
 - **Web Integrations page** (`apps/web/src/integrations/IntegrationsPage.tsx`, routed via
