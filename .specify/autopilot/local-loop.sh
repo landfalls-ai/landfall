@@ -79,6 +79,22 @@ fi
 
 git -c credential.helper='!gh auth git-credential' pull --ff-only origin main >>"$LOG" 2>&1
 
+# --- Reconcile labels onto the board ----------------------------------------
+# The remote stage-1/stage-2 agents cannot write Projects v2 fields (their sandbox
+# token has repo scope only), so they express decisions as labels. This is where
+# those labels become board state. Runs before work selection so an item validated
+# since the last iteration is eligible immediately.
+log "board-sync: reconciling labels -> board"
+node "$ROOT/.specify/autopilot/board-sync.mjs" >>"$LOG" 2>&1 \
+  || log "WARN: board-sync failed (continuing; it is idempotent and retries next run)"
+
+# --- Stage 5: merge anything CI-green AND review-approved --------------------
+# Runs before work selection: clearing finished PRs first keeps the queue moving
+# even on iterations where there is nothing new to build.
+log "merge-ready: checking for merge-eligible PRs"
+bash "$ROOT/.specify/autopilot/autopilot.sh" merge-ready >>"$LOG" 2>&1 \
+  || log "WARN: merge-ready failed (continuing)"
+
 # --- Pick work: top 'Ready' board item, highest priority ---------------------
 ITEM="$(gh project item-list "$PROJECT" --owner "$OWNER" --format json 2>/dev/null | node -e '
 let raw=""; process.stdin.on("data",d=>raw+=d).on("end",()=>{

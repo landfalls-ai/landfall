@@ -11,7 +11,21 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 STATE="$ROOT/.specify/autopilot/state.json"
 cd "$ROOT"
 
-jq_get() { node -e "const s=require('$STATE');console.log(s['$1']??'')"; }
+# gh lives in homebrew; node lives under nvm. Neither is on PATH under launchd's
+# minimal environment, so resolve both explicitly.
+case ":$PATH:" in *":/opt/homebrew/bin:"*) ;; *) export PATH="/opt/homebrew/bin:$PATH" ;; esac
+if ! command -v node >/dev/null 2>&1; then
+  for c in "$HOME/.nvm/versions/node"/v*/bin; do
+    [ -x "$c/node" ] && { export PATH="$c:$PATH"; break; }
+  done
+fi
+
+# Reads a key from state.json. Exits NON-ZERO if it cannot read state, so callers
+# can fail closed — a gate that silently reads "" would wave everything through.
+jq_get() {
+  command -v node >/dev/null 2>&1 || return 1
+  node -e "const s=require('$STATE');console.log(s['$1']??'')" 2>/dev/null
+}
 
 verify() {
   echo "[autopilot] verify: typecheck"
@@ -48,9 +62,72 @@ ship() {
 
 status() { echo "[autopilot] state:"; cat "$STATE"; }
 
+# merge_ready — STAGE 5 of the delivery pipeline.
+#
+# Deliberately separate from `ship`: the agent that writes the code opens the PR
+# and stops. Merging is decided here, against evidence the author cannot forge —
+# CI's own verdict plus an independent reviewer's label.
+#
+# Three conditions, all required:
+#   1. every CI check has concluded and passed  (authoritative; local verify is
+#      only a pre-flight and does not run the Testcontainers integration suite)
+#   2. the PR carries `review:passed`           (from the cold stage-4 reviewer)
+#   3. it does NOT carry `review:changes-requested`
+#
+# Merges with --admin because this repo has no branch protection (private repo on
+# the free plan returns 403 for the protection API). That means NOTHING on the
+# GitHub side enforces these gates — the checks below are the only thing standing
+# between a red PR and main. Do not weaken them.
+merge_ready() {
+  local gate reviewreq
+  # Fail CLOSED: if state.json is unreadable we cannot know the merge policy, so
+  # we must not merge. Silently defaulting would turn a broken toolchain into an
+  # unguarded merge.
+  gate="$(jq_get mergeGate)" || { echo "[autopilot] cannot read state.json → refusing to merge"; return 1; }
+  reviewreq="$(jq_get reviewRequired)" || { echo "[autopilot] cannot read state.json → refusing to merge"; return 1; }
+
+  if [ "$gate" = "manual" ]; then
+    echo "[autopilot] mergeGate=manual → not merging anything"; return 0
+  fi
+  # Anything other than an explicit "false" means review is required.
+  [ "$reviewreq" = "false" ] || reviewreq="true"
+
+  local prs; prs="$(gh pr list --state open --json number,labels,isDraft \
+    --jq '.[] | select(.isDraft == false)
+             | select([.labels[].name] | index("review:passed"))
+             | select([.labels[].name] | index("review:changes-requested") | not)
+             | .number')"
+
+  if [ -z "$prs" ]; then echo "[autopilot] no PR is review-approved and merge-eligible"; return 0; fi
+
+  local n
+  for n in $prs; do
+    if [ "$reviewreq" = "true" ]; then
+      # Re-read labels at merge time rather than trusting the list above: the
+      # reviewer may have flipped its verdict between listing and merging.
+      local labels; labels="$(gh pr view "$n" --json labels --jq '[.labels[].name] | join(",")')"
+      case ",$labels," in
+        *",review:passed,"*) ;;
+        *) echo "[autopilot] PR #$n lost review:passed → skipping"; continue ;;
+      esac
+    fi
+
+    # `gh pr checks` exits non-zero if any check failed OR is still pending, so a
+    # PR whose CI has not finished is simply skipped and retried next iteration.
+    if ! gh pr checks "$n" >/dev/null 2>&1; then
+      echo "[autopilot] PR #$n: CI not green (failed or still running) → skipping"
+      continue
+    fi
+
+    echo "[autopilot] PR #$n: CI green + review:passed → merging"
+    gh pr merge "$n" --squash --admin --delete-branch 2>&1 | tail -1
+  done
+}
+
 case "${1:-status}" in
   verify) verify ;;
   ship) shift; ship "$@" ;;
+  merge-ready) merge_ready ;;
   status) status ;;
-  *) echo "usage: autopilot.sh {verify|ship <title>|status}"; exit 2 ;;
+  *) echo "usage: autopilot.sh {verify|ship <title>|merge-ready|status}"; exit 2 ;;
 esac
