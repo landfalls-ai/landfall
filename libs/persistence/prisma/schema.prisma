@@ -88,6 +88,7 @@ model Organization {
   timelineEvents  TimelineEvent[]
   auditLogEntries AuditLogEntry[]
   outboxEvents    OutboxEvent[]
+  sloDefinitions  SloDefinition[]
 
   @@map("organizations")
 }
@@ -279,6 +280,38 @@ model TimelineEvent {
   @@unique([incidentId, seq])
   @@index([tenantId])
   @@map("timeline_events")
+}
+
+/// A per-org, per-service Service Level Objective (feature 032, Slice A). Tenant-
+/// scoped, RLS-protected; mutations are audited via the existing global
+/// AuditInterceptor (same mechanism as other admin-managed org settings, e.g.
+/// Organization.guestJoinEnabled — see spec.md Clarifications for why this is
+/// NOT a bespoke incident-timeline event). `source`/`operation`/`params` are
+/// passed straight through to the existing `libs/signals` PluginRegistry read
+/// proxy — no new signal abstraction. `totalCountPath`/`badCountPath` are a
+/// caller-supplied good/bad field mapping into that operation's RAW response
+/// shape (the platform does not normalize provider payloads — feature 002 US2).
+model SloDefinition {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  tenantId  String   @map("tenant_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  name      String
+  source    String
+  operation String
+  params    Json
+
+  totalCountPath String @map("total_count_path")
+  badCountPath   String @map("bad_count_path")
+
+  objectiveBps Int @map("objective_bps")
+  windowDays   Int @map("window_days")
+
+  organization Organization @relation(fields: [tenantId], references: [id])
+
+  @@index([tenantId])
+  @@map("slo_definitions")
 }
 
 // ---------------------------------------------------------------------------

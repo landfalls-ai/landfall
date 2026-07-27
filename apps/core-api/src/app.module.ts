@@ -34,6 +34,7 @@ import { SsoModule } from './sso/sso.module';
 import { ScimModule } from './scim/scim.module';
 import { AuditModule as AuditQueryModule } from './audit/audit.module';
 import { McpGatewayModule } from './mcp-gateway/mcp-gateway.module';
+import { SloModule } from './slo/slo.module';
 
 @Module({
   imports: [
@@ -92,6 +93,10 @@ import { McpGatewayModule } from './mcp-gateway/mcp-gateway.module';
     // (Claude iOS / ChatGPT) over OAuth. Config-gated + default-OFF: mounted
     // only when MCP_GATEWAY_ENABLED='true' (a new internet-facing surface).
     McpGatewayModule.register(),
+    // Feature 032, Slice A+B (issue #107) — SLO / error-budget engine: SLO
+    // definitions + a stateless scheduled burn-rate evaluator over the
+    // existing signal read proxy. Read-only/informational — no auto-triage.
+    SloModule,
   ],
   controllers: [AppController],
   providers: [{ provide: APP_GUARD, useClass: ThrottlerGuard }],

@@ -1,0 +1,116 @@
+// slo-definitions.service.ts — CRUD over SLO Definitions (feature 032, Slice A
+// of GitHub issue #107). Tenant-scoped via `withTenant` (RLS), mirroring
+// OrganizationsService's slug-resolve-then-tenant-scoped-write pattern. Every
+// mutating call here goes through a guarded, PoliciesGuard-protected controller
+// endpoint, so it is automatically recorded by the global AuditInterceptor —
+// no bespoke audit/event code is needed (see spec.md Clarifications).
+import { Injectable, NotFoundException } from '@nestjs/common';
+import { Prisma, PrismaService, withTenant } from '@landfall/persistence';
+import { PluginRegistry } from '@landfall/signals';
+import type { CreateSloDefinition, SloDefinitionView } from '@landfall/contracts';
+
+@Injectable()
+export class SloDefinitionsService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly registry: PluginRegistry,
+  ) {}
+
+  async create(slug: string, input: CreateSloDefinition): Promise<SloDefinitionView> {
+    const tenantId = await this.resolveTenantId(slug);
+
+    // Fail fast: the SLO can never evaluate against a source that isn't connected.
+    const connected = this.registry.list().some((p) => p.source === input.source);
+    if (!connected) {
+      throw new NotFoundException(`Unknown signal source: ${input.source}`);
+    }
+
+    const row = await withTenant(this.prisma, tenantId, (tx) =>
+      tx.sloDefinition.create({
+        data: {
+          tenantId,
+          name: input.name,
+          source: input.source,
+          operation: input.operation,
+          params: input.params as Prisma.InputJsonValue,
+          totalCountPath: input.totalCountPath,
+          badCountPath: input.badCountPath,
+          objectiveBps: input.objectiveBps,
+          windowDays: input.windowDays,
+        },
+      }),
+    );
+    return this.toView(row);
+  }
+
+  async list(slug: string): Promise<SloDefinitionView[]> {
+    const tenantId = await this.resolveTenantId(slug);
+    const rows = await withTenant(this.prisma, tenantId, (tx) =>
+      tx.sloDefinition.findMany({ where: { tenantId }, orderBy: { createdAt: 'asc' } }),
+    );
+    return rows.map((row) => this.toView(row));
+  }
+
+  async get(slug: string, id: string): Promise<SloDefinitionView> {
+    const tenantId = await this.resolveTenantId(slug);
+    const row = await withTenant(this.prisma, tenantId, (tx) =>
+      tx.sloDefinition.findUnique({ where: { id } }),
+    );
+    if (!row || row.tenantId !== tenantId) {
+      throw new NotFoundException(`SLO not found: ${id}`);
+    }
+    return this.toView(row);
+  }
+
+  async delete(slug: string, id: string): Promise<void> {
+    const tenantId = await this.resolveTenantId(slug);
+    await withTenant(this.prisma, tenantId, async (tx) => {
+      const existing = await tx.sloDefinition.findUnique({ where: { id } });
+      if (!existing || existing.tenantId !== tenantId) {
+        throw new NotFoundException(`SLO not found: ${id}`);
+      }
+      await tx.sloDefinition.delete({ where: { id } });
+    });
+  }
+
+  /** All SLO Definitions across every tenant — used only by the evaluator's
+   * scheduled tick (never exposed on a controller route). */
+  async listAll(): Promise<Array<SloDefinitionView & { tenantId: string }>> {
+    const rows = await this.prisma.sloDefinition.findMany();
+    return rows.map((row) => ({ ...this.toView(row), tenantId: row.tenantId }));
+  }
+
+  private async resolveTenantId(slug: string): Promise<string> {
+    const org = await this.prisma.organization.findUnique({ where: { slug }, select: { id: true } });
+    if (!org) throw new NotFoundException(`Organization not found: ${slug}`);
+    return org.id;
+  }
+
+  private toView(row: {
+    id: string;
+    name: string;
+    source: string;
+    operation: string;
+    params: unknown;
+    totalCountPath: string;
+    badCountPath: string;
+    objectiveBps: number;
+    windowDays: number;
+    createdAt: Date;
+    updatedAt: Date;
+  }): SloDefinitionView {
+    return {
+      id: row.id,
+      name: row.name,
+      source: row.source,
+      operation: row.operation,
+      params: row.params as Record<string, unknown>,
+      totalCountPath: row.totalCountPath,
+      badCountPath: row.badCountPath,
+      objectiveBps: row.objectiveBps,
+      windowDays: row.windowDays,
+      createdAt: row.createdAt.toISOString(),
+      updatedAt: row.updatedAt.toISOString(),
+    };
+  }
+}
