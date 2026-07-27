@@ -48,4 +48,16 @@ declare module '@modelcontextprotocol/sdk/server/streamableHttp.js' {
 declare module '@modelcontextprotocol/sdk/types.js' {
   export const ListToolsRequestSchema: unknown;
   export const CallToolRequestSchema: unknown;
+  /**
+   * The tools/call return shape. The SDK exports this as
+   * `Infer<typeof CallToolResultSchema>`, but an ambient `declare module` shadows
+   * the package's real typings entirely, so anything imported from this subpath
+   * must be declared here too. Open-indexed to mirror the SDK's own passthrough
+   * shape — callers reach it via `as unknown as CallToolResult`.
+   */
+  export interface CallToolResult {
+    content: Array<{ [key: string]: unknown }>;
+    isError?: boolean;
+    [key: string]: unknown;
+  }
 }
