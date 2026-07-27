@@ -20,7 +20,7 @@ import { startLocalStack, type StartedLocalStack } from '@landfall/testing';
 import { startStack, type IntegrationStack } from './bootstrap';
 import { onboardUser } from './flows';
 
-const OUT = process.env.PHOTO_OUT ?? '/tmp/situ-dashboard-data.json';
+const OUT = process.env.PHOTO_OUT ?? '/tmp/landfall-dashboard-data.json';
 const ctx: TenantContext = { tenantId: 'sim', actorId: 'sim' };
 
 describe('capture live dashboard data', () => {

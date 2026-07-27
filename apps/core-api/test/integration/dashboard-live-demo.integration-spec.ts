@@ -1,4 +1,4 @@
-// dashboard-live-demo.integration-spec.ts — the full Situ vision, end to end
+// dashboard-live-demo.integration-spec.ts — the full Landfall vision, end to end
 // (features 002 + 003). Boots real LocalStack + core-api, drives the canonical
 // CloudFront-5xx scenario so the REAL trigger gateway opens an incident (war
 // room), then:
@@ -78,7 +78,7 @@ class LiveCloudWatchProxy implements DataProxy {
   }
 }
 
-describe('Situ end-to-end: trigger → war room → dedicated live dashboard', () => {
+describe('Landfall end-to-end: trigger → war room → dedicated live dashboard', () => {
   let localstack: StartedLocalStack;
   let stack: IntegrationStack;
   let server: Server;
