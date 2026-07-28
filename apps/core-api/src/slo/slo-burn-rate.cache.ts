@@ -28,11 +28,25 @@ const key = (tenantId: string, sloId: string) => `slo:burn-rate:${tenantId}:${sl
  * an arbitrarily old number as if it were current. */
 export const BURN_RATE_TTL_SECONDS = 15 * 60;
 
-/** Only one instance should do the external reads per tick. Slightly longer than
- * a tick so a slow evaluation cannot let a second instance start a duplicate
- * pass, and short enough that a crashed holder does not stall evaluation for long. */
-export const TICK_LOCK_TTL_MS = 6 * 60 * 1000;
+/** Only one instance should do the external reads per tick. The holder releases
+ * the lock explicitly as soon as its tick finishes (see `releaseTick`), so this
+ * TTL only matters as a crash fallback — kept SHORTER than the cron interval
+ * (5 min) so a holder that dies without releasing can never block a whole extra
+ * tick, which would otherwise silently stretch the real evaluation cadence past
+ * what `BURN_RATE_TTL_SECONDS` was sized around. */
+export const TICK_LOCK_TTL_MS = 4 * 60 * 1000;
 const TICK_LOCK_KEY = 'slo:evaluator:tick-lock';
+
+/** Compare-and-delete: only removes the lock if it still holds the token we set,
+ * so a holder can never release a lock it no longer owns (e.g. after its own TTL
+ * already expired and another instance acquired it). */
+const RELEASE_IF_OWNER_SCRIPT = `
+if redis.call("get", KEYS[1]) == ARGV[1] then
+  return redis.call("del", KEYS[1])
+else
+  return 0
+end
+`;
 
 @Injectable()
 export class SloBurnRateCache implements OnModuleDestroy {
@@ -75,19 +89,37 @@ export class SloBurnRateCache implements OnModuleDestroy {
    * provider APIs by the replica count (and by the tenant/SLO count) for results
    * that are identical by construction.
    *
-   * Returns true if this instance acquired the tick. Best-effort by design: if
-   * Redis is unreachable we return true and evaluate anyway, because degrading to
-   * duplicated reads is strictly better than silently never evaluating.
+   * Returns a unique token if this instance acquired the tick (pass it to
+   * `releaseTick` when the tick finishes), or `null` if another instance holds
+   * it. Best-effort by design: if Redis is unreachable we return a token and
+   * evaluate anyway, because degrading to duplicated reads is strictly better
+   * than silently never evaluating.
    */
-  async acquireTick(): Promise<boolean> {
+  async acquireTick(): Promise<string | null> {
+    const token = `${process.pid}:${Date.now()}:${Math.random().toString(36).slice(2)}`;
     try {
-      const res = await this.redis.set(TICK_LOCK_KEY, process.pid.toString(), 'PX', TICK_LOCK_TTL_MS, 'NX');
-      return res === 'OK';
+      const res = await this.redis.set(TICK_LOCK_KEY, token, 'PX', TICK_LOCK_TTL_MS, 'NX');
+      return res === 'OK' ? token : null;
     } catch (e) {
       this.logger.warn(
         `tick lock unavailable, evaluating anyway: ${e instanceof Error ? e.message : String(e)}`,
       );
-      return true;
+      return token;
+    }
+  }
+
+  /**
+   * Releases a tick lock held by this instance as soon as its tick finishes, so
+   * the next tick (5 min later) is never blocked waiting out the TTL. Owner-
+   * checked so an instance can never release a lock it no longer holds.
+   */
+  async releaseTick(token: string): Promise<void> {
+    try {
+      await this.redis.eval(RELEASE_IF_OWNER_SCRIPT, 1, TICK_LOCK_KEY, token);
+    } catch (e) {
+      this.logger.warn(
+        `failed to release tick lock (will expire via TTL): ${e instanceof Error ? e.message : String(e)}`,
+      );
     }
   }
 }

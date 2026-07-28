@@ -42,19 +42,26 @@ export class SloEvaluatorService {
   async evaluateAll(): Promise<void> {
     // Cluster-wide single-flight: without this, every replica performs the same
     // external reads on the same schedule for identical results.
-    if (!(await this.cache.acquireTick())) {
+    const token = await this.cache.acquireTick();
+    if (!token) {
       this.logger.debug('another instance holds the evaluator tick — skipping');
       return;
     }
-    const defs = await this.definitions.listAll();
-    for (const def of defs) {
-      try {
-        await this.evaluateOne(def);
-      } catch (error) {
-        this.logger.warn(
-          `SLO evaluation failed for ${def.id}: ${error instanceof Error ? error.message : String(error)}`,
-        );
+    try {
+      const defs = await this.definitions.listAll();
+      for (const def of defs) {
+        try {
+          await this.evaluateOne(def);
+        } catch (error) {
+          this.logger.warn(
+            `SLO evaluation failed for ${def.id}: ${error instanceof Error ? error.message : String(error)}`,
+          );
+        }
       }
+    } finally {
+      // Release as soon as this tick finishes rather than waiting out the TTL,
+      // so the next tick 5 minutes from now is never blocked by this one.
+      await this.cache.releaseTick(token);
     }
   }
 
