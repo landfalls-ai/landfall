@@ -42,7 +42,7 @@
   "localLoopEnabled": true,
   "queueSource": "board:pickjonathan/2",
   "reviewRequired": true,
-  "parallelWorkers": 3,
+  "parallelWorkers": 1,
   "models": {
     "plan": "claude-opus-5",
     "implement": "claude-sonnet-5",
