@@ -35,3 +35,8 @@ Thumbs.db
 .idea/
 .vscode/
 *.swp
+
+# Playwright (feature: web e2e harness)
+test-results/
+playwright-report/
+blob-report/

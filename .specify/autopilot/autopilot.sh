@@ -32,7 +32,31 @@ verify() {
   pnpm nx run-many -t typecheck >/tmp/ap-typecheck.log 2>&1 || { echo "[autopilot] TYPECHECK RED"; tail -20 /tmp/ap-typecheck.log; return 1; }
   echo "[autopilot] verify: unit tests"
   pnpm nx run-many -t test >/tmp/ap-test.log 2>&1 || { echo "[autopilot] TESTS RED"; tail -20 /tmp/ap-test.log; return 1; }
+
+  # Headless browser smoke. Before this existed the web app was validated by
+  # typecheck alone, so the loop could not tell a rendering app from a blank
+  # page — every UI change it produced was unverifiable and landed on a human.
+  # Fast (~seconds after the build) and needs no backend.
+  echo "[autopilot] verify: web e2e (headless chromium)"
+  pnpm nx run web:test:e2e >/tmp/ap-e2e.log 2>&1 || { echo "[autopilot] WEB E2E RED"; tail -30 /tmp/ap-e2e.log; return 1; }
+
   echo "[autopilot] verify: GREEN"
+  return 0
+}
+
+# verify_full — everything `verify` runs PLUS the Testcontainers integration
+# suite. Kept separate because it needs Docker and takes ~7 minutes, which is too
+# slow for the per-iteration gate; CI runs it on every PR regardless. Use this
+# locally before pushing something that touches a request path.
+verify_full() {
+  verify || return 1
+  echo "[autopilot] verify: integration (Testcontainers — needs Docker)"
+  if ! docker info >/dev/null 2>&1; then
+    echo "[autopilot] Docker is not reachable — start Docker Desktop and retry"; return 1
+  fi
+  pnpm nx run core-api:test:integration >/tmp/ap-integration.log 2>&1 \
+    || { echo "[autopilot] INTEGRATION RED"; tail -40 /tmp/ap-integration.log; return 1; }
+  echo "[autopilot] verify-full: GREEN"
   return 0
 }
 
@@ -126,8 +150,9 @@ merge_ready() {
 
 case "${1:-status}" in
   verify) verify ;;
+  verify-full) verify_full ;;
   ship) shift; ship "$@" ;;
   merge-ready) merge_ready ;;
   status) status ;;
-  *) echo "usage: autopilot.sh {verify|ship <title>|merge-ready|status}"; exit 2 ;;
+  *) echo "usage: autopilot.sh {verify|verify-full|ship <title>|merge-ready|status}"; exit 2 ;;
 esac
