@@ -51,16 +51,32 @@ end
 @Injectable()
 export class SloBurnRateCache implements OnModuleDestroy {
   private readonly logger = new Logger(SloBurnRateCache.name);
-  private readonly redis: Redis;
+  private client?: Redis;
 
-  constructor(config: AppConfigService) {
-    this.redis = new Redis(config.redisUrl, { lazyConnect: true, maxRetriesPerRequest: 2 });
-    this.redis.on('error', (e) => this.logger.warn(`SLO cache redis error: ${e.message}`));
+  constructor(private readonly config: AppConfigService) {}
+
+  /**
+   * The connection is created on FIRST USE, not in the constructor.
+   *
+   * SloModule is part of AppModule, so every integration spec that boots the app
+   * would otherwise instantiate a Redis client — including the many specs that
+   * never touch an SLO. That leaves a handle open in each of them, and Jest exits
+   * non-zero when handles outlive the test run even though every suite passed.
+   * Lazily creating it means only code paths that actually read or write a
+   * burn-rate ever open a socket.
+   */
+  private get redis(): Redis {
+    if (!this.client) {
+      this.client = new Redis(this.config.redisUrl, { lazyConnect: true, maxRetriesPerRequest: 2 });
+      this.client.on('error', (e) => this.logger.warn(`SLO cache redis error: ${e.message}`));
+    }
+    return this.client;
   }
 
   async onModuleDestroy(): Promise<void> {
+    if (!this.client) return; // never used — nothing to close
     try {
-      await this.redis.quit();
+      await this.client.quit();
     } catch {
       /* shutting down anyway */
     }
