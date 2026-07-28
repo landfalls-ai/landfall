@@ -74,10 +74,29 @@ export class SloDefinitionsService {
   }
 
   /** All SLO Definitions across every tenant — used only by the evaluator's
-   * scheduled tick (never exposed on a controller route). */
+   * scheduled tick (never exposed on a controller route).
+   *
+   * `slo_definitions` is FORCE ROW LEVEL SECURITY like every other tenant
+   * table, so a bare cross-tenant `findMany()` under the least-privilege
+   * `landfall_app` role (production's DB role) returns zero rows, not all
+   * rows. Discover the tenant ids via the narrowly-scoped SECURITY DEFINER
+   * function from migration 0012 (id-only, no row data exposed), then
+   * re-enter RLS per tenant via `withTenant` for the actual read — mirrors
+   * `resolveTenantId`'s slug-resolver pattern one level up.
+   */
   async listAll(): Promise<Array<SloDefinitionView & { tenantId: string }>> {
-    const rows = await this.prisma.sloDefinition.findMany();
-    return rows.map((row) => ({ ...this.toView(row), tenantId: row.tenantId }));
+    const tenantIds = await this.prisma.$queryRaw<Array<{ tenant_id: string }>>`
+      SELECT * FROM landfall_list_slo_tenant_ids()
+    `;
+
+    const all: Array<SloDefinitionView & { tenantId: string }> = [];
+    for (const { tenant_id: tenantId } of tenantIds) {
+      const rows = await withTenant(this.prisma, tenantId, (tx) =>
+        tx.sloDefinition.findMany({ where: { tenantId } }),
+      );
+      all.push(...rows.map((row) => ({ ...this.toView(row), tenantId: row.tenantId })));
+    }
+    return all;
   }
 
   private async resolveTenantId(slug: string): Promise<string> {
