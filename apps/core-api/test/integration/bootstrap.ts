@@ -76,13 +76,18 @@ export async function startStack(): Promise<IntegrationStack> {
   let nats: StartedNats | undefined;
   let fga: StartedOpenFga | undefined;
   let mail: StartedMailhog | undefined;
+  // Redis is a hard dependency of the app, not an optional extra: the SLO
+  // burn-rate cache (feature 032) reads and writes it on the request path.
+  // Without it, that endpoint 500s instead of serving.
+  let redis: StartedRedis | undefined;
 
   try {
-    [pg, nats, fga, mail] = await Promise.all([
+    [pg, nats, fga, mail, redis] = await Promise.all([
       startPostgres(),
       startNats(),
       startOpenFga(),
       startMailhog(),
+      startRedis(),
     ]);
 
     // Point config at the containers BEFORE the Nest app (and its zod-validated
@@ -95,6 +100,7 @@ export async function startStack(): Promise<IntegrationStack> {
     process.env.DATABASE_URL = pg.databaseUrl;
     process.env.NATS_URL = nats.natsUrl;
     process.env.OPENFGA_API_URL = fga.apiUrl;
+    process.env.REDIS_URL = redis.redisUrl;
     process.env.SMTP_HOST = mail.smtpHost;
     process.env.SMTP_PORT = String(mail.smtpPort);
     process.env.WEB_BASE_URL = 'http://localhost:5173';
@@ -133,7 +139,7 @@ export async function startStack(): Promise<IntegrationStack> {
     const prisma = app.get(PrismaService);
     const mailhogApiUrl = mail.apiUrl;
 
-    const containers = [pg, nats, fga, mail];
+    const containers = [pg, nats, fga, mail, redis];
     return {
       app,
       prisma,
@@ -146,7 +152,7 @@ export async function startStack(): Promise<IntegrationStack> {
   } catch (error) {
     // Ensure any containers that did start are cleaned up on a partial failure.
     await Promise.allSettled(
-      [pg, nats, fga, mail].map((c) => c?.stop() ?? Promise.resolve()),
+      [pg, nats, fga, mail, redis].map((c) => c?.stop() ?? Promise.resolve()),
     );
     throw error;
   }

@@ -83,11 +83,37 @@ export class SloBurnRateCache implements OnModuleDestroy {
   }
 
   async set(tenantId: string, sloId: string, result: BurnRateResult): Promise<void> {
-    await this.redis.set(key(tenantId, sloId), JSON.stringify(result), 'EX', BURN_RATE_TTL_SECONDS);
+    try {
+      await this.redis.set(key(tenantId, sloId), JSON.stringify(result), 'EX', BURN_RATE_TTL_SECONDS);
+    } catch (e) {
+      // A failed cache write must not abort the evaluation tick — the next tick
+      // recomputes the same answer anyway.
+      this.logger.warn(
+        `burn-rate cache write failed for ${sloId}: ${e instanceof Error ? e.message : String(e)}`,
+      );
+    }
   }
 
+  /**
+   * Best-effort read. Any failure — Redis unreachable, or a corrupt entry — is
+   * reported as a MISS rather than propagating.
+   *
+   * This is deliberate: the endpoint's contract is "the latest result, or 404 if
+   * it has not been evaluated recently". A cache that cannot be reached means
+   * exactly that, and 404 is the honest answer. Letting the error propagate turned
+   * an infrastructure blip into a 500 on a read-only endpoint — which is what
+   * broke the integration suite when the test stack had no Redis at all.
+   */
   async get(tenantId: string, sloId: string): Promise<BurnRateResult | undefined> {
-    const raw = await this.redis.get(key(tenantId, sloId));
+    let raw: string | null;
+    try {
+      raw = await this.redis.get(key(tenantId, sloId));
+    } catch (e) {
+      this.logger.warn(
+        `burn-rate cache read failed for ${sloId}, treating as miss: ${e instanceof Error ? e.message : String(e)}`,
+      );
+      return undefined;
+    }
     if (!raw) return undefined;
     try {
       return JSON.parse(raw) as BurnRateResult;
