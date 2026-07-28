@@ -41,5 +41,11 @@
   "notes": "continuous green-gated autopilot; builds 013-020 then stops at completed.length>=20. Guardrails unchanged: read path is RAW + credential-proxied (NEVER normalize returned data -- owner directive); egress (write/comms/paging) is human-approved + dry-run/simulation by default; NEVER wire real external creds or deploy to a real cluster autonomously -- for 017 use ONLY a local context (rancher-desktop/docker-desktop), never the AWS EKS contexts. OPERATIONAL: before any push/PR/merge run `gh auth switch --user pickjonathan` and if a git remote op says 'Repository not found', suspect the active gh account, not a GitHub outage. Hard stops: red verify, failed Constitution Check, blocked decision, repeated failure, external outage (retry). Stop anytime: CronDelete the job or set blockedOn.",
   "localLoopEnabled": true,
   "queueSource": "board:pickjonathan/2",
-  "reviewRequired": true
+  "reviewRequired": true,
+  "parallelWorkers": 3,
+  "models": {
+    "plan": "claude-opus-5",
+    "implement": "claude-sonnet-5",
+    "revise": "claude-sonnet-5"
+  }
 }
