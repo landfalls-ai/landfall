@@ -61,11 +61,13 @@ export class SloController {
   @Get(':id/burn-rate')
   @RequirePermission('member', { objectType: 'organization', param: 'slug' })
   async burnRate(@Param('slug') slug: string, @Param('id') id: string) {
-    // Confirms the SLO exists (and is this tenant's) before reading the cache.
+    // Confirms the SLO exists (and is this tenant's) before reading the cache,
+    // and yields the tenantId the shared cache is keyed by.
     await this.definitions.get(slug, id);
-    const result = this.evaluator.getLatest(id);
+    const tenantId = await this.definitions.resolveTenantId(slug);
+    const result = await this.evaluator.getLatest(tenantId, id);
     if (!result) {
-      throw new NotFoundException('SLO has not been evaluated yet');
+      throw new NotFoundException('SLO has not been evaluated recently');
     }
     return result;
   }
