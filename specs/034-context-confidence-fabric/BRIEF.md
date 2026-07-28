@@ -140,3 +140,132 @@ US4 is the riskiest and should be last.
   as lag.
 - **Agent-context cost.** Per-persona lenses multiply distinct context assemblies. Needs a
   caching story before US3 ships.
+
+---
+
+# The admission decision (the core primitive)
+
+Everything above is scaffolding for one function: **given a new claim, decide whether it is good
+enough to enter the shared context that every other human and agent will be steered by.**
+
+This is the product. Chat, canvas, timeline and remediation are surfaces around it.
+
+## Naming hazard: do not call the container an "Event"
+
+The natural word for "the thing people gather around" is *event*, but this codebase is
+event-sourced: `TimelineEvent` is the append-only backbone and "event" already means "an
+immutable fact in the log". Naming the aggregate `Event` would make `event.events` a real
+expression and every conversation ambiguous.
+
+Recommend **`Engagement`** for the container, with `kind ∈ {incident, feature, security,
+network-op, change}`. Keep "event" reserved for timeline facts.
+
+## The decision function
+
+    decideAdmission(candidate, evidence, policy) -> AdmissionOutcome
+
+Pure, total, no I/O — a fold over the timeline, exactly like `decideQuarantine` in
+`libs/vetting/src/policy.ts`. Both must live in one module and share one vocabulary, or they
+will drift into contradicting each other.
+
+    AdmissionOutcome = {
+      admit: boolean
+      confidence: number        // 0..1, explainable — never an opaque score
+      contributions: Array<{ signal: string; weight: number; why: string }>
+      shortfall?: string        // what it would take to get in
+    }
+
+`contributions` is not decoration. A claim that enters shared context and steers six people and
+four agents must be able to answer "why is this here?" — the repo already requires provenance on
+every claim, and an unexplainable confidence number would violate that in spirit.
+
+`shortfall` is what makes the gate usable rather than infuriating: *"needs one corroboration
+from someone outside your persona"* is actionable; a silent rejection is not.
+
+## Signals — grounded in what this codebase can already observe
+
+Not invented. Each is derivable from existing state:
+
+| Signal | Source | Notes |
+|---|---|---|
+| **Corroboration** | 029 votes | distinct actors; weight by actor kind. Agents alone must never suffice. |
+| **Provenance class** | 029 `ProvenanceRef.sourceType` | `telemetry` (machine-verifiable) ≫ `finding` ≫ `hypothesis`. Already modelled — use it. |
+| **Reproducibility** | 003/005 data descriptors | a claim backed by a descriptor that *re-resolves through the guardrailed proxy* is self-verifying. This is Landfall's unique signal and should dominate. |
+| **Contradiction** | admitted context | conflicts with existing admitted context must raise the bar, not merely inform. |
+| **Calibration** | 029 quarantine history | has this actor's previously-admitted context survived? Derived from the log, per-engagement. |
+| **Decay** | timestamps | confidence in a claim about a live system decays; admitted ≠ admitted forever. |
+
+**On calibration — the one to be careful with.** A persistent per-person score is a reputation
+system, and reputation systems in incident tooling punish the person who investigates the scary
+hypotheses. Scope it per engagement, make it a small tie-breaker, never a gate on its own, and
+never surface it as a leaderboard.
+
+## Required confidence scales with blast radius
+
+The insight that makes this tractable: **not all claims cost the same to be wrong about.**
+
+| Class | Example | Effect if wrong | Bar |
+|---|---|---|---|
+| **Observation** | "CDN 5xx is 12% in eu-west-1" | cheap; verifiable | low — auto-admit on machine provenance |
+| **Correlation** | "the spike starts at the 14:02 deploy" | mild steering | medium |
+| **Causal claim** | "the origin rollback caused it" | steers everyone's search | high |
+| **Directive** | "roll back release 4.2" | changes the world | highest — and still goes through the 007/009 approval gate |
+
+A flat threshold either drowns the room in ceremony over trivia, or lets a causal claim in on one
+nod. Tiering fixes both. Note the bottom row: admission is **not** a substitute for the approval
+gate. A directive can be admitted as *worth considering* and still require human approval to
+execute. Two different gates; do not merge them.
+
+## Policy is pluggable per engagement kind
+
+Same machinery, different constants — this is where "as abstract as possible" pays off:
+
+- **Incident** — speed matters (MTTR). Low bar for observations, auto-admit verifiable telemetry,
+  short decay. Being slightly wrong fast beats being right after the outage ends.
+- **Feature** — deliberation matters. Higher corroboration, cross-persona requirement (a design
+  claim wants agreement from product *and* implementation), no decay.
+- **Security** — asymmetric. Admitting a false finding is cheap; *missing* a true one is not. Bias
+  toward admission with a prominent unverified marker.
+
+One `AdmissionPolicy` interface, one decision function, per-kind constants. A new engagement kind
+is a config entry, not a code change.
+
+## Invariants that must hold
+
+1. **Agents alone can never admit.** Mirrors 029's rule that agents alone cannot quarantine. Both
+   directions must resist an agent quorum outvoting the humans in the room.
+2. **A human override always wins**, in and out. Already true in 029.
+3. **Admission changes visibility only — never instruction.** Admitted context stays *untrusted
+   data* to an agent. This is 029's existing rule and the whole prompt-injection boundary.
+4. **Staged is never silently lost.** Rejection is not deletion; it stays visible to its author
+   with its `shortfall`.
+5. **The decision is a projection**, replayable from the timeline. No hidden mutable score.
+6. **Admission ≠ approval.** Entering shared context never authorizes an action.
+
+## Worked example
+
+> An agent posts: *"origin rollback at 14:02 caused the 5xx spike."*
+>
+> Class: **causal** → high bar. Provenance: `hypothesis` (weak). Corroboration: one agent
+> (insufficient — invariant 1). Reproducibility: none attached.
+> → **not admitted.** `shortfall`: *"attach the deploy-timeline descriptor, or get one human
+> corroboration."*
+>
+> The agent attaches a data descriptor that re-resolves the deploy timeline against the source.
+> Reproducibility now dominates; a human on-call concurs.
+> → **admitted, confidence 0.82**, contributions listed. It now enters every lens that selects
+> it, and every agent's context.
+>
+> Meanwhile the *unpromoted* version never reached anyone else's context window — which is the
+> entire point, and what a quarantine-after-the-fact model cannot deliver.
+
+## Open questions (in addition to the five above)
+
+6. **Is confidence a number or a lattice?** A single 0..1 invites false precision and
+   averaging away a contradiction. An ordered set (`unverified < corroborated < reproduced`) may
+   be more honest and easier to explain. Leaning lattice; needs a decision.
+7. **Who sets per-kind policy?** Product default, per-tenant admin override, or per-engagement?
+   Tenant-level is the likely answer, but it is an admin surface with real blast radius.
+8. **What happens to staged context when the engagement closes?** It never earned admission —
+   does it enter the postmortem? Argument for: near-misses are exactly what postmortems should
+   capture. Argument against: it is unvetted by construction.
