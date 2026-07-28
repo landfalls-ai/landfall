@@ -49,7 +49,13 @@ export default defineConfig({
   // dev-server-only behaviour (HMR shims, unminified paths) would make the check
   // less faithful than it looks.
   webServer: {
-    command: `pnpm exec vite preview --port ${PORT} --strictPort`,
+    // `--host 127.0.0.1` is load-bearing, not cosmetic. Without it vite binds to
+    // "localhost", which on the Linux CI runner resolves to ::1 (IPv6) only,
+    // while Playwright polls the IPv4 `url` below — so the server came up fine
+    // and the harness waited the full 120s for an address nothing was listening
+    // on. macOS resolves both, which is exactly why this passed locally and
+    // failed in CI.
+    command: `pnpm exec vite preview --port ${PORT} --strictPort --host 127.0.0.1`,
     cwd: __dirname,
     url: BASE_URL,
     timeout: 120_000,
