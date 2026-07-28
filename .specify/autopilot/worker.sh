@@ -50,6 +50,19 @@ if [ ! -e "$WORKTREE/.git" ]; then
     || { log "FATAL: worktree create failed"; exit 1; }
 fi
 cd "$WORKTREE" || { log "FATAL: worktree missing"; exit 1; }
+
+# --- Don't reclaim a branch whose PR is still open --------------------------
+# local-loop.sh only skips relaunching a slot while its *process* is alive; it
+# has no idea whether that slot's PR has merged. Without this check, resetting
+# WORKBRANCH to fresh origin/main and pushing unrelated new work would either
+# fail as a non-fast-forward push, or — if force-pushed — silently overwrite a
+# still-open, possibly already-reviewed PR's diff with unrelated content.
+OPEN_PR="$(gh pr list --state open --head "$WORKBRANCH" --json number --jq '.[0].number // empty' 2>/dev/null)"
+if [ -n "$OPEN_PR" ]; then
+  log "SKIP: $WORKBRANCH still has open PR #$OPEN_PR — not reclaiming until it merges/closes"
+  exit 0
+fi
+
 git fetch origin main --quiet 2>>"$LOG"
 git reset --hard --quiet 2>>"$LOG"; git clean -fdq 2>>"$LOG"
 git checkout -B "$WORKBRANCH" origin/main --quiet 2>>"$LOG" \

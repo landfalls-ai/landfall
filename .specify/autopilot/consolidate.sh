@@ -21,6 +21,13 @@ set -uo pipefail
 ROOT="${1:?usage: consolidate.sh <worktree>}"
 cd "$ROOT" || { echo "[consolidate] worktree not found: $ROOT"; exit 1; }
 
+# This worktree is shared with local-loop.sh, which infers "did the revise stage
+# do anything this iteration" from whether HEAD moved off its own branch. The
+# rebase loop below has to detach HEAD to probe rebases safely (see below), so
+# capture the caller's branch now and restore it before returning, rather than
+# leaving HEAD detached for the caller to misread as revise activity.
+ORIG_BRANCH="$(git rev-parse --abbrev-ref HEAD 2>/dev/null)"
+
 NODE_BIN="$HOME/.nvm/versions/node/v22.23.1/bin"
 export PATH="$NODE_BIN:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 STATE="$ROOT/.specify/autopilot/state.json"
@@ -117,5 +124,13 @@ for PR in $(gh pr list --state open --json number,isDraft,labels --jq \
   git checkout -q --detach 2>/dev/null
   git branch -D "_consolidate_probe" >/dev/null 2>&1
 done
+
+# Restore the branch this worktree was on when we started — see ORIG_BRANCH note
+# above. Without this, HEAD is left detached and local-loop.sh's "did revise.sh
+# do work" check (which greps for HEAD off-branch) fires on every iteration that
+# happens to hit the rebase loop, silently skipping the worker fan-out.
+if [ -n "${ORIG_BRANCH:-}" ] && [ "$ORIG_BRANCH" != "HEAD" ]; then
+  git checkout -q "$ORIG_BRANCH" 2>/dev/null
+fi
 
 exit 0
