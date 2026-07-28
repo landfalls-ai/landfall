@@ -58,10 +58,41 @@ describe('confidence & context vetting (feature 029)', () => {
     const tl = await timeline(id);
     return tl.length ? Math.max(...tl.map((e) => e.seq ?? 0)) + 1 : 0;
   }
+  /**
+   * KNOWN FLAKE — fixed here, do not revert to the single-shot form.
+   *
+   * The append endpoint enforces optimistic concurrency: a stale `expectedSeq`
+   * is rejected with 409. Reading `nextSeq` and then posting is therefore a
+   * read-then-write race — anything that appends to this incident in between
+   * (background projections, an agent reacting to the room) invalidates the seq
+   * we just read.
+   *
+   * That produced an intermittent `expected 201 "Created", got 409 "Conflict"`
+   * at this line, which blocked the autonomous merge gate: `merge-ready` reads
+   * `gh pr checks`, so a random red integration run stalls an otherwise
+   * mergeable PR. It also cuts the other way — a flaky suite that happens to go
+   * green can wave through a genuinely broken change.
+   *
+   * Retrying with a FRESHLY read seq is the standard remedy and makes the helper
+   * deterministic. Deliberately not `jest.retryTimes`, which would re-run the
+   * whole test and mask real failures alongside this one.
+   */
   async function postEvent(id: string, type: string, payload: Record<string, unknown>): Promise<number> {
-    const seq = await nextSeq(id);
-    await request(server).post(`/o/${slug}/incidents/${id}/events`).set(auth()).send({ type, expectedSeq: seq, payload }).expect(201);
-    return seq;
+    const MAX_ATTEMPTS = 8;
+    for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
+      const seq = await nextSeq(id);
+      const res = await request(server)
+        .post(`/o/${slug}/incidents/${id}/events`)
+        .set(auth())
+        .send({ type, expectedSeq: seq, payload });
+      if (res.status === 201) return seq;
+      // Only a concurrency conflict is retryable; anything else is a real failure
+      // and must surface immediately rather than being retried into a timeout.
+      if (res.status !== 409) {
+        throw new Error(`postEvent(${type}): expected 201, got ${res.status} — ${JSON.stringify(res.body)}`);
+      }
+    }
+    throw new Error(`postEvent(${type}): still conflicting after ${MAX_ATTEMPTS} attempts`);
   }
   async function getVetting(id: string): Promise<{ items: Array<{ targetSeq: number; state: string }>; quarantinedSeqs: number[]; incidentOpen: boolean }> {
     return (await request(server).get(`/o/${slug}/incidents/${id}/vetting`).set(auth()).expect(200)).body;
