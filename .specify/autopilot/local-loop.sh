@@ -62,6 +62,24 @@ if ! ping -c1 -t3 api.github.com >/dev/null 2>&1; then
   log "SKIP: no network"; exit 0
 fi
 
+# --- Guard 3.5: durable stop signal (MUST precede the worktree reset) --------
+# `blockedOn` is written into the worktree's state.json by the agent when it hits
+# a hard stop, and committed to a local feature branch that is never pushed. The
+# reset below (`reset --hard` + `checkout -B ... origin/main`) would therefore
+# DISCARD that stop signal, and guard 5 would then read an empty `blockedOn` from
+# a pristine state.json and cheerfully start new work — silently resuming
+# unattended automation past a checkpoint the runbook says must halt for a human.
+#
+# So the stop signal is also mirrored to a sentinel OUTSIDE the worktree, checked
+# here before anything is reset. Fails CLOSED: while this file exists the loop
+# does nothing. A human clears it by deleting it.
+BLOCKED_SENTINEL="$HOME/.landfall-autopilot/blocked"
+if [ -f "$BLOCKED_SENTINEL" ]; then
+  log "SKIP: blocked — needs a human. $(head -c 400 "$BLOCKED_SENTINEL" 2>/dev/null)"
+  log "      clear with: rm $BLOCKED_SENTINEL"
+  exit 0
+fi
+
 # --- Guard 4: the loop's own worktree, reset to origin/main -----------------
 # Created on first run. Because this checkout belongs solely to the loop, there is
 # no "is it on main / is it dirty" question to fail on — we simply force it back
@@ -195,6 +213,17 @@ claude -p "$PROMPT" \
   --dangerously-skip-permissions \
   >>"$LOG" 2>&1
 RC=$?
+
+# Mirror any hard stop OUT of the worktree before the next iteration resets it.
+# The agent writes blockedOn into the worktree's state.json and commits it to a
+# local branch that is never pushed, so the reset at the top of the next run would
+# erase it and the loop would silently resume. Detecting it here (rather than
+# trusting the agent to write two places) makes the stop signal durable.
+BLOCKED_NOW="$(node -e "try{const s=require('$STATE');process.stdout.write(String(s.blockedOn??''))}catch{}" 2>/dev/null)"
+if [ -n "$BLOCKED_NOW" ]; then
+  printf '%s\nissue #%s, %s\n' "$BLOCKED_NOW" "$ISSUE" "$(date '+%Y-%m-%d %H:%M:%S')" >"$BLOCKED_SENTINEL"
+  log "BLOCKED: hard stop recorded — loop halted until a human clears $BLOCKED_SENTINEL"
+fi
 
 log "END: issue #$ISSUE exited rc=$RC"
 exit 0
