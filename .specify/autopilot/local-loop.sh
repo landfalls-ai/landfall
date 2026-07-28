@@ -140,12 +140,13 @@ log "board-sync: reconciling labels -> board"
 node "$ROOT/.specify/autopilot/board-sync.mjs" >>"$LOG" 2>&1 \
   || log "WARN: board-sync failed (continuing; it is idempotent and retries next run)"
 
-# --- Stage 5: merge anything CI-green AND review-approved --------------------
-# Runs before work selection: clearing finished PRs first keeps the queue moving
-# even on iterations where there is nothing new to build.
-log "merge-ready: checking for merge-eligible PRs"
-bash "$ROOT/.specify/autopilot/autopilot.sh" merge-ready >>"$LOG" 2>&1 \
-  || log "WARN: merge-ready failed (continuing)"
+# --- Stage 5: consolidate — merge approved work, keep the rest mergeable -----
+# Replaces the flat `merge-ready` sweep. With N workers building concurrently,
+# merging one PR can invalidate the others: their CI went green against an older
+# main. consolidate.sh merges one at a time and rebases the rest.
+log "consolidate: merging approved work + rebasing the remainder"
+bash "$ROOT/.specify/autopilot/consolidate.sh" "$ROOT" >>"$LOG" 2>&1 \
+  || log "WARN: consolidate failed (continuing)"
 
 # --- Stage 4.5: act on review findings before starting anything new ----------
 # Runs BEFORE new work is selected, deliberately: a rejected PR is closer to done
@@ -161,69 +162,52 @@ if git rev-parse --abbrev-ref HEAD 2>/dev/null | grep -qv "^${WORKBRANCH}$"; the
   exit 0
 fi
 
-# --- Pick work: top 'Ready' board item, highest priority ---------------------
-ITEM="$(gh project item-list "$PROJECT" --owner "$OWNER" --format json 2>/dev/null | node -e '
-let raw=""; process.stdin.on("data",d=>raw+=d).on("end",()=>{
-  let items=[];
-  try { items=(JSON.parse(raw).items)||[]; } catch { return; }
-  const rank={P0:0,P1:1,P2:2};
-  const ready=items.filter(i=>i.status==="Ready"&&i.content&&i.content.number);
-  ready.sort((a,b)=>(rank[a.priority]??9)-(rank[b.priority]??9)
-    ||(a.content.number-b.content.number));
-  if(ready[0]) console.log(ready[0].content.number+"|"+(ready[0].priority||"-")+"|"+ready[0].content.title);
-});')"
+# --- Fan out N parallel workers ---------------------------------------------
+# The orchestrator no longer builds anything itself. Each worker owns its own
+# worktree and atomically claims one board item (mkdir is atomic; board Status is
+# NOT the claim, because the read->write gap over the network is exactly where a
+# double-claim happens). Workers run in the background so one slow SDD cycle does
+# not stall the others; the orchestrator returns immediately and the next fire
+# finds them either finished or still holding their claim.
+WORKERS="$(node -e "try{const s=require('$STATE');process.stdout.write(String(s.parallelWorkers??1))}catch{process.stdout.write('1')}" 2>/dev/null)"
+case "$WORKERS" in ''|*[!0-9]*) WORKERS=1 ;; esac
+[ "$WORKERS" -lt 1 ] && WORKERS=1
+[ "$WORKERS" -gt 6 ] && WORKERS=6   # each worker holds a full node_modules + test run
 
-if [ -z "$ITEM" ]; then
-  log "IDLE: no board item in 'Ready' — nothing to build"; exit 0
+READY_COUNT="$(gh project item-list "$PROJECT" --owner "$OWNER" --format json 2>/dev/null \
+  | node -e 'let r="";process.stdin.on("data",d=>r+=d).on("end",()=>{try{const i=JSON.parse(r).items||[];console.log(i.filter(x=>x.status==="Ready"&&x.content&&x.content.number).length)}catch{console.log(0)}})')"
+[ -z "$READY_COUNT" ] && READY_COUNT=0
+
+if [ "$READY_COUNT" -eq 0 ]; then
+  log "IDLE: no board item in 'Ready' — no workers launched"
+  exit 0
 fi
 
-ISSUE="${ITEM%%|*}"
-log "START: issue #$ISSUE ($ITEM)"
+# Never launch more workers than there is work, or than are already running.
+RUNNING="$(pgrep -fc "autopilot/worker.sh" 2>/dev/null || echo 0)"
+SPAWN="$WORKERS"
+[ "$READY_COUNT" -lt "$SPAWN" ] && SPAWN="$READY_COUNT"
+SPAWN=$((SPAWN - RUNNING))
 
-# --- Run the SDD cycle headlessly -------------------------------------------
-# --dangerously-skip-permissions is required for unattended operation: there is no
-# TTY to approve tool calls. The blast radius is bounded by the guards above, by the
-# runbook's hard stops, and by mergeGate in state.json.
-PROMPT="You are the Landfall local autopilot, running unattended. Execute exactly ONE iteration.
-
-Follow .specify/autopilot/runbook.md exactly, including every hard stop.
-
-The feature to build this iteration is GitHub issue #$ISSUE in pickjonathan/landfall.
-Read it with: gh issue view $ISSUE --json title,body,labels
-
-Procedure:
-1. Set the board item for issue #$ISSUE to Status='In progress' (project $PROJECT, owner $OWNER).
-2. Run the full SDD cycle for it: /speckit-specify, /speckit-clarify, /speckit-plan,
-   /speckit-tasks, then /speckit-implement. Spec artifacts are MANDATORY - specs/<id>/spec.md
-   and tasks.md must exist before any implementation ships.
-3. Run '.specify/autopilot/autopilot.sh verify'. If RED: write the failure to
-   state.json.blockedOn, commit that, and STOP. Do not open a PR.
-4. If GREEN: commit, push, and open a PR with 'gh pr create'. Link it to issue #$ISSUE
-   with 'Closes #$ISSUE' in the body.
-5. Set the board item to Status='In review'.
-6. Append this iteration's decisions and risks to .specify/autopilot/decisions.md.
-7. STOP. Do NOT merge - the merge stage is a separate, independently-gated step that
-   runs only after the remote reviewer has approved.
-
-Hard rules: never weaken the product's guardrails (approval gate, credential proxy,
-tenant isolation, sandbox) to make anything pass. If a decision genuinely needs a human,
-write it to state.json.blockedOn and STOP."
-
-claude -p "$PROMPT" \
-  --dangerously-skip-permissions \
-  >>"$LOG" 2>&1
-RC=$?
-
-# Mirror any hard stop OUT of the worktree before the next iteration resets it.
-# The agent writes blockedOn into the worktree's state.json and commits it to a
-# local branch that is never pushed, so the reset at the top of the next run would
-# erase it and the loop would silently resume. Detecting it here (rather than
-# trusting the agent to write two places) makes the stop signal durable.
-BLOCKED_NOW="$(node -e "try{const s=require('$STATE');process.stdout.write(String(s.blockedOn??''))}catch{}" 2>/dev/null)"
-if [ -n "$BLOCKED_NOW" ]; then
-  printf '%s\nissue #%s, %s\n' "$BLOCKED_NOW" "$ISSUE" "$(date '+%Y-%m-%d %H:%M:%S')" >"$BLOCKED_SENTINEL"
-  log "BLOCKED: hard stop recorded — loop halted until a human clears $BLOCKED_SENTINEL"
+if [ "$SPAWN" -le 0 ]; then
+  log "workers: $RUNNING already running, $READY_COUNT ready — not launching more"
+  exit 0
 fi
 
-log "END: issue #$ISSUE exited rc=$RC"
+log "workers: launching $SPAWN (ready=$READY_COUNT, running=$RUNNING, max=$WORKERS)"
+for slot in $(seq 1 "$WORKERS"); do
+  [ "$SPAWN" -le 0 ] && break
+  # Skip a slot whose worker is still alive.
+  if pgrep -f "worker.sh $slot\$" >/dev/null 2>&1; then continue; fi
+  nohup bash "$ROOT/.specify/autopilot/worker.sh" "$slot" >/dev/null 2>&1 &
+  log "  -> slot $slot launched (pid $!)"
+  SPAWN=$((SPAWN - 1))
+done
+
+# Mirror any hard stop a worker recorded out of its worktree, so the next fire
+# halts. Workers write $BASE/blocked directly for exactly this reason.
+if [ -f "$BLOCKED_SENTINEL" ]; then
+  log "BLOCKED: a worker recorded a hard stop — next fire will halt"
+fi
+
 exit 0
