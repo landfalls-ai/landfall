@@ -36,6 +36,9 @@ import { SignalsService } from './signals.service';
       inject: [AppConfigService],
     },
   ],
-  exports: [SignalsService],
+  // PluginRegistry is exported too (feature 032) so other tenant-scoped
+  // readers (e.g. SloModule's evaluator) can reuse the same credentialed
+  // registry instead of constructing a second one from config.
+  exports: [SignalsService, PluginRegistry],
 })
 export class SignalsModule {}

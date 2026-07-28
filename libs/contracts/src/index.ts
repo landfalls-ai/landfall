@@ -11,6 +11,7 @@ export * from './dto/incidents';
 export * from './dto/dashboards';
 export * from './dto/audit';
 export * from './dto/agent';
+export * from './dto/slo';
 export * from './events';
 export * from './trigger-events';
 
