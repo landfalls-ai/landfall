@@ -99,7 +99,10 @@ export class SloDefinitionsService {
     return all;
   }
 
-  private async resolveTenantId(slug: string): Promise<string> {
+  /** Server-side only: maps an org slug to its tenant id. Public so the burn-rate
+   * read path can key the shared cache by tenant. Never returned to a caller —
+   * `SloDefinitionView` deliberately omits tenantId. */
+  async resolveTenantId(slug: string): Promise<string> {
     const org = await this.prisma.organization.findUnique({ where: { slug }, select: { id: true } });
     if (!org) throw new NotFoundException(`Organization not found: ${slug}`);
     return org.id;

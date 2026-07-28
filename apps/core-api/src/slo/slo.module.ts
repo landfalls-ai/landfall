@@ -11,11 +11,12 @@ import { SessionAuthGuard } from '../onboarding/session-auth.guard';
 import { SloController } from './slo.controller';
 import { SloDefinitionsService } from './slo-definitions.service';
 import { SloEvaluatorService } from './slo-evaluator.service';
+import { SloBurnRateCache } from './slo-burn-rate.cache';
 
 @Module({
   imports: [ScheduleModule.forRoot(), SignalsModule],
   controllers: [SloController],
-  providers: [SloDefinitionsService, SloEvaluatorService, SessionAuthGuard],
-  exports: [SloDefinitionsService, SloEvaluatorService],
+  providers: [SloDefinitionsService, SloEvaluatorService, SloBurnRateCache, SessionAuthGuard],
+  exports: [SloDefinitionsService, SloEvaluatorService, SloBurnRateCache],
 })
 export class SloModule {}

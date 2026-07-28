@@ -17,27 +17,35 @@ import {
   type SamplesByWindow,
 } from '@landfall/slo';
 import { SloDefinitionsService } from './slo-definitions.service';
+import { SloBurnRateCache } from './slo-burn-rate.cache';
 
 @Injectable()
 export class SloEvaluatorService {
   private readonly logger = new Logger(SloEvaluatorService.name);
-  private readonly latest = new Map<string, BurnRateResult>();
 
   constructor(
     private readonly definitions: SloDefinitionsService,
     private readonly registry: PluginRegistry,
+    private readonly cache: SloBurnRateCache,
   ) {}
 
-  /** The most recently computed result for one SLO, or `undefined` if it has
-   * not been evaluated yet (e.g. just created, before the first tick). */
-  getLatest(sloId: string): BurnRateResult | undefined {
-    return this.latest.get(sloId);
+  /** The most recently computed result for one SLO, or `undefined` if it has not
+   * been evaluated recently. Reads the SHARED store, so any instance answers
+   * identically regardless of which one ran the tick (FR-006 / SC-004). */
+  getLatest(tenantId: string, sloId: string): Promise<BurnRateResult | undefined> {
+    return this.cache.get(tenantId, sloId);
   }
 
   /** Runs every 5 minutes — cheap, idempotent, and short enough to feel "live"
    * on the widget without over-polling the read proxy (spec.md Assumptions). */
   @Cron(CronExpression.EVERY_5_MINUTES)
   async evaluateAll(): Promise<void> {
+    // Cluster-wide single-flight: without this, every replica performs the same
+    // external reads on the same schedule for identical results.
+    if (!(await this.cache.acquireTick())) {
+      this.logger.debug('another instance holds the evaluator tick — skipping');
+      return;
+    }
     const defs = await this.definitions.listAll();
     for (const def of defs) {
       try {
@@ -85,7 +93,7 @@ export class SloEvaluatorService {
       provenance: [{ source: read.source, operation: read.operation, fetchedAt: read.fetchedAt }],
     });
 
-    this.latest.set(def.id, result);
+    await this.cache.set(def.tenantId, def.id, result);
     return result;
   }
 }

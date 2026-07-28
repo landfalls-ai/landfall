@@ -1,0 +1,93 @@
+// slo-burn-rate.cache.ts — the shared, cross-instance store for the LATEST
+// burn-rate result per SLO (feature 032 follow-up).
+//
+// WHY THIS EXISTS. The evaluator originally cached results in a per-process
+// `Map`, and `GET /o/:slug/slo/:id/burn-rate` served only from that map. Under
+// the platform's real topology (`deploy/helm/landfall/values.yaml` runs core-api
+// with `hpa.minReplicas: 2`) pod A's cron tick populated only A's memory, so a
+// request routed to pod B 404'd even though a fresh result existed — and repeated
+// requests visibly flapped between 404 and a live value, and between two
+// different `evaluatedAt`/`burnMultiple` readings, purely by load-balancer
+// routing. The computation was stateless as claimed; SERVING it was not, which
+// contradicted FR-006/SC-004 and Constitution Principle III (stateless services;
+// durable/shared state lives in external stores).
+//
+// Redis is already a hard dependency of this app (`RedisIoAdapter` in main.ts
+// uses the same `AppConfigService.redisUrl`), so this adds no new infrastructure.
+import { Injectable, Logger, OnModuleDestroy } from '@nestjs/common';
+import { Redis } from 'ioredis';
+import { AppConfigService } from '@landfall/config';
+import type { BurnRateResult } from '@landfall/slo';
+
+/** Keys are tenant-scoped so one tenant can never read another's result even if
+ * an SLO id were guessed — the same isolation the DB layer enforces via RLS. */
+const key = (tenantId: string, sloId: string) => `slo:burn-rate:${tenantId}:${sloId}`;
+
+/** Three missed ticks (evaluator runs every 5 min). After that the entry expires
+ * and the endpoint honestly reports "not evaluated recently" instead of serving
+ * an arbitrarily old number as if it were current. */
+export const BURN_RATE_TTL_SECONDS = 15 * 60;
+
+/** Only one instance should do the external reads per tick. Slightly longer than
+ * a tick so a slow evaluation cannot let a second instance start a duplicate
+ * pass, and short enough that a crashed holder does not stall evaluation for long. */
+export const TICK_LOCK_TTL_MS = 6 * 60 * 1000;
+const TICK_LOCK_KEY = 'slo:evaluator:tick-lock';
+
+@Injectable()
+export class SloBurnRateCache implements OnModuleDestroy {
+  private readonly logger = new Logger(SloBurnRateCache.name);
+  private readonly redis: Redis;
+
+  constructor(config: AppConfigService) {
+    this.redis = new Redis(config.redisUrl, { lazyConnect: true, maxRetriesPerRequest: 2 });
+    this.redis.on('error', (e) => this.logger.warn(`SLO cache redis error: ${e.message}`));
+  }
+
+  async onModuleDestroy(): Promise<void> {
+    try {
+      await this.redis.quit();
+    } catch {
+      /* shutting down anyway */
+    }
+  }
+
+  async set(tenantId: string, sloId: string, result: BurnRateResult): Promise<void> {
+    await this.redis.set(key(tenantId, sloId), JSON.stringify(result), 'EX', BURN_RATE_TTL_SECONDS);
+  }
+
+  async get(tenantId: string, sloId: string): Promise<BurnRateResult | undefined> {
+    const raw = await this.redis.get(key(tenantId, sloId));
+    if (!raw) return undefined;
+    try {
+      return JSON.parse(raw) as BurnRateResult;
+    } catch {
+      // A corrupt entry must not 500 the endpoint; treat it as a miss and let the
+      // next tick overwrite it.
+      this.logger.warn(`discarding unparseable cached burn-rate for ${sloId}`);
+      return undefined;
+    }
+  }
+
+  /**
+   * Cluster-wide single-flight for the evaluator tick. Without it every replica
+   * runs `evaluateAll()` every 5 minutes, multiplying reads against real external
+   * provider APIs by the replica count (and by the tenant/SLO count) for results
+   * that are identical by construction.
+   *
+   * Returns true if this instance acquired the tick. Best-effort by design: if
+   * Redis is unreachable we return true and evaluate anyway, because degrading to
+   * duplicated reads is strictly better than silently never evaluating.
+   */
+  async acquireTick(): Promise<boolean> {
+    try {
+      const res = await this.redis.set(TICK_LOCK_KEY, process.pid.toString(), 'PX', TICK_LOCK_TTL_MS, 'NX');
+      return res === 'OK';
+    } catch (e) {
+      this.logger.warn(
+        `tick lock unavailable, evaluating anyway: ${e instanceof Error ? e.message : String(e)}`,
+      );
+      return true;
+    }
+  }
+}
