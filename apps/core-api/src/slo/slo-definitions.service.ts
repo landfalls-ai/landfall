@@ -37,6 +37,9 @@ export class SloDefinitionsService {
           badCountPath: input.badCountPath,
           objectiveBps: input.objectiveBps,
           windowDays: input.windowDays,
+          startParamKey: input.startParamKey,
+          endParamKey: input.endParamKey,
+          timeParamEncoding: input.timeParamEncoding,
         },
       }),
     );
@@ -115,6 +118,9 @@ export class SloDefinitionsService {
     badCountPath: string;
     objectiveBps: number;
     windowDays: number;
+    startParamKey: string | null;
+    endParamKey: string | null;
+    timeParamEncoding: string;
     createdAt: Date;
     updatedAt: Date;
   }): SloDefinitionView {
@@ -128,6 +134,9 @@ export class SloDefinitionsService {
       badCountPath: row.badCountPath,
       objectiveBps: row.objectiveBps,
       windowDays: row.windowDays,
+      startParamKey: row.startParamKey,
+      endParamKey: row.endParamKey,
+      timeParamEncoding: row.timeParamEncoding as SloDefinitionView['timeParamEncoding'],
       createdAt: row.createdAt.toISOString(),
       updatedAt: row.updatedAt.toISOString(),
     };

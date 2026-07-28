@@ -24,7 +24,14 @@ the evaluator produces a `BurnRateResult` retrievable via `GET /o/:slug/slo/:id/
 2. Create an org + a discovered signal (or use the LocalStack simulation harness's CloudFront 5xx
    scenario per PRODUCT_PLAN §13, which already produces a signal with a usable error/total shape).
 3. `POST /o/:slug/slo` with a definition pointing at that signal + a `totalCountPath`/`badCountPath`
-   into its raw response shape.
+   into its raw response shape. To get a genuinely *live*, multi-window evaluation (rather than one
+   static read reused for fast/slow/full-window), also declare `startParamKey`/`endParamKey` (+
+   `timeParamEncoding`, default `iso`) naming the two `params` keys that carry the read's time bounds
+   — e.g. `{ "startParamKey": "StartTime", "endParamKey": "EndTime" }` for a CloudWatch
+   `getMetricStatistics` definition, or `{ "startParamKey": "from", "endParamKey": "to",
+   "timeParamEncoding": "epoch_s" }` for a Datadog metrics query. Omitting these keeps the pre-fix
+   static-read behavior (fine for a point-in-time operation like `describeTargetHealth`, not fine for
+   a genuinely time-series one).
 4. Wait one evaluator tick (or trigger it manually in a dev-only hook if provided).
 5. `GET /o/:slug/slo/:id/burn-rate` — confirm remaining budget / burn multiple / projected breach are
    populated and change as the simulated signal's error rate is varied across fast-burn / slow-burn /

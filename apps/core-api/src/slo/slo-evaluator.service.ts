@@ -12,9 +12,14 @@ import { PluginRegistry } from '@landfall/signals';
 import {
   computeBurnRate,
   extractWindowSample,
+  scopedParams,
+  DAY_MS,
   DEFAULT_WINDOWS,
+  type BurnRateProvenance,
   type BurnRateResult,
   type SamplesByWindow,
+  type TimeParamEncoding,
+  type WindowSample,
 } from '@landfall/slo';
 import { SloDefinitionsService } from './slo-definitions.service';
 
@@ -62,27 +67,65 @@ export class SloEvaluatorService {
     badCountPath: string;
     objectiveBps: number;
     windowDays: number;
+    startParamKey?: string | null;
+    endParamKey?: string | null;
+    timeParamEncoding?: TimeParamEncoding | null;
   }): Promise<BurnRateResult> {
     const evaluatedAt = new Date().toISOString();
+    const nowMs = Date.parse(evaluatedAt);
     const ctx = { tenantId: def.tenantId, actorId: 'slo-evaluator' };
 
-    const read = await this.registry.invoke(def.source, def.operation, def.params, ctx);
-    const stale = read.partial === true;
+    const keys =
+      def.startParamKey && def.endParamKey
+        ? {
+            startParamKey: def.startParamKey,
+            endParamKey: def.endParamKey,
+            encoding: def.timeParamEncoding ?? ('iso' as const),
+          }
+        : undefined;
 
-    const sample = extractWindowSample(read, def.totalCountPath, def.badCountPath);
+    let stale = false;
+    const provenance: BurnRateProvenance[] = [];
+
+    // PR #114 review finding #2: the fast/slow/full-window budget numbers each
+    // need their OWN time-scoped read (a static single read reused everywhere
+    // silently reports a whole rolling-windowDays budget as exhausted by one
+    // brief blip). Without a declared key pair there is no safe way to slide
+    // the query, so that case falls back to one read reused everywhere,
+    // matching this method's exact pre-fix behavior (not a regression).
+    const readSample = async (lookbackMs: number): Promise<WindowSample | null> => {
+      const params = scopedParams(def.params, keys, nowMs, lookbackMs);
+      const read = await this.registry.invoke(def.source, def.operation, params, ctx);
+      if (read.partial) stale = true;
+      provenance.push({ source: read.source, operation: read.operation, fetchedAt: read.fetchedAt });
+      return extractWindowSample(read, def.totalCountPath, def.badCountPath);
+    };
+
     const samplesByWindow: SamplesByWindow = {};
-    if (sample) {
-      for (const window of DEFAULT_WINDOWS) samplesByWindow[window.label] = sample;
+    let sloWindowSample: WindowSample | null;
+
+    if (keys) {
+      for (const window of DEFAULT_WINDOWS) {
+        const sample = await readSample(window.longMs);
+        if (sample) samplesByWindow[window.label] = sample;
+      }
+      sloWindowSample = await readSample(def.windowDays * DAY_MS);
+    } else {
+      const sample = await readSample(0);
+      if (sample) {
+        for (const window of DEFAULT_WINDOWS) samplesByWindow[window.label] = sample;
+      }
+      sloWindowSample = sample;
     }
 
     const result = computeBurnRate({
       definition: { id: def.id, objectiveBps: def.objectiveBps, windowDays: def.windowDays },
       windows: DEFAULT_WINDOWS,
       samplesByWindow,
-      sloWindowSample: sample,
+      sloWindowSample,
       evaluatedAt,
       stale,
-      provenance: [{ source: read.source, operation: read.operation, fetchedAt: read.fetchedAt }],
+      provenance,
     });
 
     this.latest.set(def.id, result);

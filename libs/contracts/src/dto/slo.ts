@@ -19,6 +19,23 @@ export const CreateSloDefinitionSchema = z.object({
   objectiveBps: z.number().int().min(1).max(10_000),
   /** Rolling SLO window, in days. */
   windowDays: z.number().int().min(1),
+  /**
+   * Optional caller-declared time-range param keys (feature 032 follow-up
+   * fix, PR #114 review): when both are set, the evaluator overrides these
+   * two keys in a copy of `params` with a fresh [now-lookback, now] range for
+   * each fast/slow/full-window read it issues per tick, instead of replaying
+   * one static read for all three. Mirrors totalCountPath/badCountPath's
+   * caller-supplied, no-normalization design — the platform never guesses a
+   * provider's param naming. Omit for a non-windowed operation (e.g.
+   * describeTargetHealth) or to keep the single-static-read behavior.
+   */
+  startParamKey: z.string().min(1).optional(),
+  endParamKey: z.string().min(1).optional(),
+  /** How to encode the computed bounds into startParamKey/endParamKey.
+   * Defaults to ISO 8601 (CloudWatch StartTime/EndTime, Datadog logs
+   * from/to); operations using epoch units (Datadog metrics from/to,
+   * CloudWatch Logs startTime/endTime) must say so explicitly. */
+  timeParamEncoding: z.enum(['iso', 'epoch_ms', 'epoch_s']).default('iso'),
 });
 export type CreateSloDefinition = z.infer<typeof CreateSloDefinitionSchema>;
 
@@ -32,6 +49,9 @@ export const SloDefinitionViewSchema = z.object({
   badCountPath: z.string(),
   objectiveBps: z.number(),
   windowDays: z.number(),
+  startParamKey: z.string().nullable(),
+  endParamKey: z.string().nullable(),
+  timeParamEncoding: z.enum(['iso', 'epoch_ms', 'epoch_s']),
   createdAt: z.string(),
   updatedAt: z.string(),
 });

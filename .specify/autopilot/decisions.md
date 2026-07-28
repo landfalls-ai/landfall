@@ -106,6 +106,47 @@ Format per entry:
   evaluator over the existing signal read proxy, `GET .../burn-rate` live read endpoint. Board item
   for issue #107 moved Ready → In progress → In review.
 
+## 032-slo-error-budget — PR #114 review follow-up fix — 2026-07-28
+### Decisions
+- **Fixed the RLS-bypass blocker in `SloDefinitionsService.listAll()`** (11 automated review cycles,
+  ~12h): the evaluator's only tenant-discovery query had no `withTenant` wrapper, so under production's
+  restricted `landfall_app` role it silently returned `[]` forever (FORCE RLS default-deny) — the
+  evaluator never ran for any tenant. Fix mirrors the existing `landfall_resolve_tenant_by_slug`
+  SECURITY DEFINER pattern from `0006_app_role` exactly: migration `0012_slo_tenant_discovery` adds
+  `landfall_list_slo_tenant_ids()`, exposing only tenant ids that have SLO Definitions (never row
+  data), so `listAll()` can enumerate tenants and re-enter RLS per-tenant via `withTenant` for the
+  actual read. [rejected: reusing the un-scoped `outbox.service.ts#relayPendingEvents` precedent the
+  original PR cited — confirmed that precedent has the exact same latent bug under the restricted
+  role, not a valid pattern to mirror]
+- **Fixed the single-sample-reused-across-windows correctness bug** by adding optional
+  `startParamKey`/`endParamKey`/`timeParamEncoding` to `SloDefinition` (migration
+  `0013_slo_time_window_params`) so the evaluator can issue three independently time-scoped reads per
+  tick (fast/slow/full-`windowDays`) instead of replaying one static read for all three. Design
+  choice driven directly by user steer: mirror `totalCountPath`/`badCountPath`'s existing
+  caller-supplied, no-cross-provider-normalization pattern rather than (a) hardcoding a per-provider
+  key map in `libs/slo`, since CloudWatch/Datadog disagree on both key names and units. Omitting the
+  keys keeps the pre-fix static-read behavior exactly (non-breaking for existing SLOs / point-in-time
+  operations like `describeTargetHealth`). New pure helper `libs/slo/src/time-window.ts` (`scopedParams`).
+- Added a regression test (`libs/persistence/test/rls.integration-spec.ts`) that reproduces the
+  original bug (bare cross-tenant `sloDefinition.findMany()` returns 0 rows under `landfall_app`) and
+  proves the fix end-to-end via `landfall_list_slo_tenant_ids()` + `withTenant` — the exact gap the
+  review said let this ship untested (existing tests only called `evaluateOne()` directly).
+### Pitfalls / risks
+- **Raw signal reads / `BurnRateResult`s remain ephemeral, not persisted for replay** — explicitly
+  raised by the user (an incident should be replayable from raw stored data, not re-queried) and
+  scoped OUT of this fix on purpose: `TimelineEvent` is hard-scoped to an `incidentId`, and SLO
+  evaluation isn't tied to any incident in this slice (that linkage is Slice C, still unbuilt). Persisting
+  raw evaluator reads would need a new non-incident-scoped store — tracked as an explicit follow-up
+  question, not silently dropped.
+- Not re-verified locally against a live Postgres — this sandbox has no Docker daemon
+  (`docker run hello-world` fails: no `docker.sock`), consistent with this repo's own established
+  `test:integration` = CI-only convention. Verified via `nx run-many -t typecheck` (30 projects) and
+  `-t test` (32 projects, unit-only) instead; the new/changed integration specs will get their first
+  real-DB run in CI.
+### Shipped
+- Two commits pushed directly to PR #114's branch (`032-slo-error-budget`) in response to the
+  11-cycle-stuck automated review + explicit user request to fix rather than keep re-flagging.
+
 ## 018 real-integrations — increment 6 (018 UI): web Integrations page + wizard — 2026-07-23
 ### Decisions
 - **Web Integrations page** (`apps/web/src/integrations/IntegrationsPage.tsx`, routed via
