@@ -16,7 +16,14 @@ set -uo pipefail
 NODE_BIN="$HOME/.nvm/versions/node/v22.23.1/bin"
 export PATH="$NODE_BIN:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 
-ROOT="/Users/pickjonathan/WorkSpace/landfall"
+# REPO is the human's clone — used only as the git object source. The loop never
+# works in it, because doing so made the loop's ability to run depend on whichever
+# branch a human happened to leave checked out (it sat idle for 12h logging
+# "SKIP: on branch '034-…', expected main"). WORKTREE is the loop's own checkout.
+REPO="/Users/pickjonathan/WorkSpace/landfall"
+WORKTREE="$HOME/.landfall-autopilot/wt"
+WORKBRANCH="autopilot/base"
+ROOT="$WORKTREE"
 STATE="$ROOT/.specify/autopilot/state.json"
 LOCK="/tmp/landfall-autopilot.lock"
 LOGDIR="$HOME/Library/Logs/landfall-autopilot"
@@ -55,16 +62,61 @@ if ! ping -c1 -t3 api.github.com >/dev/null 2>&1; then
   log "SKIP: no network"; exit 0
 fi
 
-cd "$ROOT" || { log "FATAL: repo not found at $ROOT"; exit 1; }
-
-# --- Guard 4: clean tree on main --------------------------------------------
-# Refuse to run over uncommitted human work-in-progress.
-if [ -n "$(git status --porcelain)" ]; then
-  log "SKIP: working tree dirty — human work in progress"; exit 0
+# --- Guard 3.5: durable stop signal (MUST precede the worktree reset) --------
+# `blockedOn` is written into the worktree's state.json by the agent when it hits
+# a hard stop, and committed to a local feature branch that is never pushed. The
+# reset below (`reset --hard` + `checkout -B ... origin/main`) would therefore
+# DISCARD that stop signal, and guard 5 would then read an empty `blockedOn` from
+# a pristine state.json and cheerfully start new work — silently resuming
+# unattended automation past a checkpoint the runbook says must halt for a human.
+#
+# So the stop signal is also mirrored to a sentinel OUTSIDE the worktree, checked
+# here before anything is reset. Fails CLOSED: while this file exists the loop
+# does nothing. A human clears it by deleting it.
+BLOCKED_SENTINEL="$HOME/.landfall-autopilot/blocked"
+if [ -f "$BLOCKED_SENTINEL" ]; then
+  log "SKIP: blocked — needs a human. $(head -c 400 "$BLOCKED_SENTINEL" 2>/dev/null)"
+  log "      clear with: rm $BLOCKED_SENTINEL"
+  exit 0
 fi
-BRANCH="$(git rev-parse --abbrev-ref HEAD)"
-if [ "$BRANCH" != "main" ]; then
-  log "SKIP: on branch '$BRANCH', expected main"; exit 0
+
+# --- Guard 4: the loop's own worktree, reset to origin/main -----------------
+# Created on first run. Because this checkout belongs solely to the loop, there is
+# no "is it on main / is it dirty" question to fail on — we simply force it back
+# to origin/main every iteration. A human can be mid-rebase on any branch in REPO
+# and the loop is unaffected, and vice versa.
+[ -d "$REPO/.git" ] || { log "FATAL: repo not found at $REPO"; exit 1; }
+git -C "$REPO" fetch origin main --quiet 2>>"$LOG"
+
+if [ ! -d "$WORKTREE/.git" ] && [ ! -f "$WORKTREE/.git" ]; then
+  log "creating loop worktree at $WORKTREE"
+  mkdir -p "$(dirname "$WORKTREE")"
+  git -C "$REPO" worktree add -f "$WORKTREE" -B "$WORKBRANCH" origin/main >>"$LOG" 2>&1 \
+    || { log "FATAL: could not create worktree"; exit 1; }
+fi
+
+cd "$ROOT" || { log "FATAL: worktree missing at $ROOT"; exit 1; }
+git fetch origin main --quiet 2>>"$LOG"
+# Discard whatever the previous iteration left behind, then re-point at main.
+git reset --hard --quiet 2>>"$LOG"
+git clean -fdq 2>>"$LOG"
+git checkout -B "$WORKBRANCH" origin/main --quiet 2>>"$LOG" \
+  || { log "FATAL: could not reset worktree to origin/main"; exit 1; }
+
+# A fresh worktree has no node_modules, and `autopilot.sh verify` needs them.
+# Reinstall only when the lockfile changes — otherwise this would add minutes to
+# every iteration. The Prisma client is generated code that typecheck depends on.
+LOCKHASH="$(shasum -a 256 pnpm-lock.yaml 2>/dev/null | cut -d' ' -f1)"
+# Kept OUTSIDE the worktree: `git clean -fd` above would delete an untracked,
+# unignored file inside it, forcing a full reinstall on every single iteration.
+STAMP="$HOME/.landfall-autopilot/deps-stamp"
+if [ ! -d node_modules ] || [ "$LOCKHASH" != "$(cat "$STAMP" 2>/dev/null)" ]; then
+  log "installing dependencies (lockfile changed or first run) — this iteration will be slow"
+  pnpm install --frozen-lockfile >>"$LOG" 2>&1 \
+    || { log "FATAL: pnpm install failed"; exit 1; }
+  DATABASE_URL="postgresql://placeholder" pnpm nx run persistence:db:generate >>"$LOG" 2>&1 \
+    || { log "FATAL: prisma generate failed"; exit 1; }
+  echo "$LOCKHASH" >"$STAMP"
 fi
 
 # --- Guard 5: explicit kill switch + blockedOn ------------------------------
@@ -94,6 +146,20 @@ node "$ROOT/.specify/autopilot/board-sync.mjs" >>"$LOG" 2>&1 \
 log "merge-ready: checking for merge-eligible PRs"
 bash "$ROOT/.specify/autopilot/autopilot.sh" merge-ready >>"$LOG" 2>&1 \
   || log "WARN: merge-ready failed (continuing)"
+
+# --- Stage 4.5: act on review findings before starting anything new ----------
+# Runs BEFORE new work is selected, deliberately: a rejected PR is closer to done
+# than an unstarted feature, and leaving it rejected is what stalled PR #114.
+log "revise: checking for PRs with review:changes-requested"
+bash "$ROOT/.specify/autopilot/revise.sh" "$ROOT" >>"$LOG" 2>&1 \
+  || log "WARN: revise stage failed (continuing)"
+
+# If revise did work this iteration, stop here. One agent-driven task per fire
+# keeps runs bounded and the log readable.
+if git rev-parse --abbrev-ref HEAD 2>/dev/null | grep -qv "^${WORKBRANCH}$"; then
+  log "revise: handled a PR this iteration — deferring new work to the next fire"
+  exit 0
+fi
 
 # --- Pick work: top 'Ready' board item, highest priority ---------------------
 ITEM="$(gh project item-list "$PROJECT" --owner "$OWNER" --format json 2>/dev/null | node -e '
@@ -147,6 +213,17 @@ claude -p "$PROMPT" \
   --dangerously-skip-permissions \
   >>"$LOG" 2>&1
 RC=$?
+
+# Mirror any hard stop OUT of the worktree before the next iteration resets it.
+# The agent writes blockedOn into the worktree's state.json and commits it to a
+# local branch that is never pushed, so the reset at the top of the next run would
+# erase it and the loop would silently resume. Detecting it here (rather than
+# trusting the agent to write two places) makes the stop signal durable.
+BLOCKED_NOW="$(node -e "try{const s=require('$STATE');process.stdout.write(String(s.blockedOn??''))}catch{}" 2>/dev/null)"
+if [ -n "$BLOCKED_NOW" ]; then
+  printf '%s\nissue #%s, %s\n' "$BLOCKED_NOW" "$ISSUE" "$(date '+%Y-%m-%d %H:%M:%S')" >"$BLOCKED_SENTINEL"
+  log "BLOCKED: hard stop recorded — loop halted until a human clears $BLOCKED_SENTINEL"
+fi
 
 log "END: issue #$ISSUE exited rc=$RC"
 exit 0
