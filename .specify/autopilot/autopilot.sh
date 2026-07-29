@@ -2,7 +2,9 @@
 # Autopilot mechanical helper — the DETERMINISTIC steps of the SDD loop (the
 # creative phases specify/plan/implement are done by Claude per iteration; see
 # runbook.md). Subcommands:
-#   verify            → typecheck + unit tests across the workspace (the merge GATE)
+#   verify            → typecheck + unit tests + headless web e2e (the merge GATE)
+#   verify-full       → everything in `verify` PLUS the Testcontainers integration
+#                       suite (needs Docker; ~7 min, too slow for the per-iteration gate)
 #   ship <title>      → commit-check + push + open PR + merge per state.mergeGate
 #   status            → print current autopilot state
 # Safe by default: `ship` only merges when `verify` is green and mergeGate allows it.

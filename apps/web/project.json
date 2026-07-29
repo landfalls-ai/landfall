@@ -39,7 +39,7 @@
     "test:e2e": {
       "executor": "nx:run-commands",
       "options": {
-        "command": "pnpm exec playwright test --config apps/web/playwright.config.ts"
+        "command": "pnpm exec playwright install chromium && pnpm exec playwright test --config apps/web/playwright.config.ts"
       },
       "dependsOn": [
         "build"
