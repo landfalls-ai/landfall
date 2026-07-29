@@ -1,11 +1,11 @@
 // integrations.service.ts — the Integrations surface (feature 018). Holds the
-// provider registry, persists per-tenant config via a ConfigStore (in-memory dev
-// store; a durable vault-backed store is the prod follow-up), and runs health
-// checks. SECRET VALUES are never returned in listings. Real provider adapters call
-// their real API in verify(), ONLY with the user's config — never autonomously.
-import { BadRequestException, Injectable } from '@nestjs/common';
+// provider registry, persists per-tenant config via a durable, RLS-protected
+// ConfigStore (feature 035 — PrismaConfigStore, injected via CONFIG_STORE), and
+// runs health checks. SECRET VALUES are never returned in listings. Real provider
+// adapters call their real API in verify(), ONLY with the user's config — never
+// autonomously.
+import { BadRequestException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import {
-  InMemoryConfigStore,
   healthFreshness,
   IntegrationRegistry,
   MockIntegrationAdapter,
@@ -24,6 +24,7 @@ import {
   type IntegrationConfigValues,
 } from '@landfall/integrations';
 import { PrismaService } from '@landfall/persistence';
+import { CONFIG_STORE } from './config-store.token';
 
 /** Per-tenant egress posture derived from the config store (feature 028). Real
  * egress is DEFAULT-OFF: it is only `true` when a tenant admin has configured the
@@ -58,15 +59,18 @@ export class IntegrationsService {
     .register(new AzureIntegrationAdapter())
     .register(new GcpIntegrationAdapter());
 
-  // Dev/test store. Prod: a durable, vault-backed ConfigStore (same port) — secrets
-  // to the External Secrets/vault path, never a plaintext DB column.
-  private readonly store: ConfigStore = new InMemoryConfigStore();
+  constructor(
+    private readonly prisma: PrismaService,
+    @Inject(CONFIG_STORE) private readonly store: ConfigStore,
+  ) {}
 
-  constructor(private readonly prisma: PrismaService) {}
-
+  /** Resolve strictly: an unknown slug is a 404, never a fabricated pseudo-tenant
+   * id (FR-014). The prior `org?.id ?? slug` fallback could not survive contact
+   * with a tenant-isolated table (`withTenant` rejects non-UUID tenant ids). */
   private async tenantId(slug: string): Promise<string> {
     const org = await this.prisma.organization.findUnique({ where: { slug }, select: { id: true } });
-    return org?.id ?? slug;
+    if (!org) throw new NotFoundException(`Organization not found: ${slug}`);
+    return org.id;
   }
 
   /** Provider listing merged with per-tenant configured status + health freshness (NO secret values). */

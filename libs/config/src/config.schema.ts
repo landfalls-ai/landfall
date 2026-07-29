@@ -127,6 +127,15 @@ export const configSchema = z.object({
   /** Max remote MCP requests per authenticated identity per minute (tighter than
    *  the global 300/60s; a public read surface must not be abusable — SC-007). */
   MCP_GATEWAY_RATE_LIMIT: z.coerce.number().int().default(60),
+
+  // Feature 035: where per-tenant integration secret VALUES are stored. `aws` =
+  // the secret manager the External Secrets ClusterSecretStore already targets
+  // (LocalStack `secretsmanager` in dev/CI via AWS_ENDPOINT_URL, real AWS
+  // Secrets Manager in prod). `memory` is TEST-ONLY and is rejected when
+  // NODE_ENV=production. `vault` is accepted but not implemented in this release.
+  INTEGRATION_SECRETS_BACKEND: z.enum(['aws', 'memory', 'vault']).default('aws'),
+  /** Name prefix for tenant integration secrets; keeps them separable in IAM policy. */
+  INTEGRATION_SECRETS_PREFIX: z.string().default('landfall/tenants'),
 });
 
 /** Fully parsed + validated configuration shape. */

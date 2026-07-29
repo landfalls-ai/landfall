@@ -7,9 +7,10 @@
 
 import { LocalstackContainer, StartedLocalStackContainer } from '@testcontainers/localstack';
 
-/** AWS services the CloudFront 5xx scenario exercises against LocalStack. */
+/** AWS services the CloudFront 5xx scenario exercises against LocalStack, plus
+ * `secretsmanager` for the durable per-tenant integration secrets store (035). */
 const LOCALSTACK_SERVICES =
-  'cloudfront,cloudwatch,logs,elasticloadbalancingv2,ecs,waf,cloudtrail,s3';
+  'cloudfront,cloudwatch,logs,elasticloadbalancingv2,ecs,waf,cloudtrail,s3,secretsmanager';
 
 /**
  * Pinned LocalStack **community** image. The rolling `latest`/`stable` tags now

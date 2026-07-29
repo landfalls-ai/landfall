@@ -198,4 +198,18 @@ export class AppConfigService {
       appKey: this.get('DATADOG_APP_KEY'),
     };
   }
+
+  /**
+   * Feature 035: where per-tenant integration secret VALUES are stored.
+   * `backend` selects the SecretsBackend adapter (`aws` targets the secret
+   * manager reached via {@link aws} — LocalStack in dev/CI; `memory` is
+   * test-only; `vault` is not implemented in this release). `namePrefix`
+   * scopes the secret-manager entry names for least-privilege IAM policy.
+   */
+  get integrationSecrets(): { backend: 'aws' | 'memory' | 'vault'; namePrefix: string } {
+    return {
+      backend: this.get('INTEGRATION_SECRETS_BACKEND'),
+      namePrefix: this.get('INTEGRATION_SECRETS_PREFIX'),
+    };
+  }
 }
