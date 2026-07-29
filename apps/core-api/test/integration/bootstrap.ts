@@ -120,6 +120,13 @@ export async function startStack(
     process.env.WEB_BASE_URL = 'http://localhost:5173';
     process.env.PUBLIC_BASE_URL = 'http://localhost:3001';
     process.env.AUTH_SESSION_SECRET = 'integration-test-session-secret';
+    // Feature 035: default the durable ConfigStore's secrets backend to the
+    // test-only in-memory adapter, so specs that don't care about secret
+    // durability (most of them) don't need a LocalStack `secretsmanager`
+    // container. A spec exercising the real AWS-Secrets-Manager path sets this
+    // to 'aws' BEFORE calling startStack() (mirrors the artifacts spec's
+    // AWS_ENDPOINT_URL override), which takes precedence here.
+    process.env.INTEGRATION_SECRETS_BACKEND ??= 'memory';
     // Keycloak brokering is best-effort; point it at a closed port so it fails
     // fast (connection refused) instead of blocking on a real host.
     process.env.KEYCLOAK_URL = 'http://127.0.0.1:1';
@@ -156,15 +163,22 @@ export async function startStack(
     const mailhogApiUrl = mail.apiUrl;
 
     const containers = [pg, nats, fga, mail, redis];
-    return {
+    // `stop` reads `result.app` (not the closed-over `app` const) so a spec
+    // that rebuilds the Nest context mid-test (feature 035's "restart the
+    // platform" pattern — reassigns `stack.app` to a fresh app on the SAME
+    // database) still closes the CURRENT app on teardown, not a stale one.
+    // Closing is best-effort: an app closed early by the spec itself must
+    // never block the container teardown that follows.
+    const result: IntegrationStack = {
       app,
       prisma,
       mailhogApiUrl,
       stop: async () => {
-        await app.close();
+        await result.app.close().catch(() => undefined);
         await Promise.allSettled(containers.map((c) => c.stop()));
       },
     };
+    return result;
   } catch (error) {
     // Ensure any containers that did start are cleaned up on a partial failure.
     await Promise.allSettled(
@@ -258,6 +272,7 @@ export async function startRealtimeStack(): Promise<RealtimeStack> {
     process.env.WEB_BASE_URL = 'http://localhost:5173';
     process.env.PUBLIC_BASE_URL = 'http://localhost:3001';
     process.env.AUTH_SESSION_SECRET = 'integration-test-session-secret';
+    process.env.INTEGRATION_SECRETS_BACKEND ??= 'memory';
     process.env.KEYCLOAK_URL = 'http://127.0.0.1:1';
 
     await applySchema(pg);

@@ -99,7 +99,7 @@ services:
   localstack:
     image: localstack/localstack:4.9
     environment:
-      SERVICES: cloudfront,cloudwatch,logs,elasticloadbalancingv2,ecs,waf,cloudtrail,s3
+      SERVICES: cloudfront,cloudwatch,logs,elasticloadbalancingv2,ecs,waf,cloudtrail,s3,secretsmanager
       DEBUG: "0"
       AWS_DEFAULT_REGION: us-east-1
       # Demo credentials — LocalStack accepts any values; these are the dummy

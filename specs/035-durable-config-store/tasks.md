@@ -20,13 +20,13 @@ named task below.
 
 ## Phase 1: Setup (Shared)
 
-- [ ] **T001** Add `@aws-sdk/client-secrets-manager` to `apps/core-api/package.json` (dependencies are
+- [x] **T001** Add `@aws-sdk/client-secrets-manager` to `apps/core-api/package.json` (dependencies are
       declared per project in this workspace, not at the root — `@aws-sdk/client-s3` sits there already
       from feature 025; match its `^3.700.0` major) and run `pnpm install`.
-- [ ] **T002** [P] Add `secretsmanager` to `LOCALSTACK_SERVICES` in `libs/testing/src/localstack.ts` and to
+- [x] **T002** [P] Add `secretsmanager` to `LOCALSTACK_SERVICES` in `libs/testing/src/localstack.ts` and to
       the `SERVICES` env of the `localstack` service in `deploy/docker/docker-compose.yml`. Do **not**
       bump the pinned `localstack/localstack:4.9` community image (see the warning comment in that file).
-- [ ] **T003** [P] Add `INTEGRATION_SECRETS_BACKEND` (`z.enum(['aws','memory','vault']).default('aws')`)
+- [x] **T003** [P] Add `INTEGRATION_SECRETS_BACKEND` (`z.enum(['aws','memory','vault']).default('aws')`)
       and `INTEGRATION_SECRETS_PREFIX` (default `landfall/tenants`) to `libs/config/src/config.schema.ts`
       with the explanatory comment from contracts §3; expose typed accessors on
       `libs/config/src/app-config.service.ts`; document both in `.env.example`.
@@ -35,17 +35,17 @@ named task below.
 
 ## Phase 2: Foundational (Blocking — no user story can start before this)
 
-- [ ] **T004** Add the `IntegrationConfig` model to `libs/persistence/prisma/schema.prisma` exactly as
+- [x] **T004** Add the `IntegrationConfig` model to `libs/persistence/prisma/schema.prisma` exactly as
       specified in data-model.md §1 (including the doc comment explaining that secret VALUES never live
       here), plus the `integrationConfigs IntegrationConfig[]` back-relation on `Organization`.
-- [ ] **T005** Create migration `libs/persistence/prisma/migrations/0013_integration_configs/migration.sql`
+- [x] **T005** Create migration `libs/persistence/prisma/migrations/0013_integration_configs/migration.sql`
       per data-model.md §1: table, `@@unique(tenant_id, integration_id)`, tenant index, FK to
       `organizations`, the `last_health_status` CHECK, and the `tenant_isolation` RLS policy
       (`ENABLE` + `FORCE` + `USING`/`WITH CHECK`) copied from `0011_slo_definitions`. Renumber if `0012`
       is no longer the head. Verify with `pnpm nx run persistence:db:generate` and
       `(cd libs/persistence && pnpm exec prisma migrate deploy)` against the dev database
       (`deploy/db-migrate.sh` is the deploy-time equivalent).
-- [ ] **T006** [P] Create `apps/core-api/src/integrations/config-store.token.ts` — the `CONFIG_STORE` DI
+- [x] **T006** [P] Create `apps/core-api/src/integrations/config-store.token.ts` — the `CONFIG_STORE` DI
       token for the `ConfigStore` port (the port itself stays in `libs/integrations`, unchanged).
 
 **Checkpoint**: schema + config + DI token in place; US1 and US2 can proceed.
@@ -62,34 +62,34 @@ same database, read the listing back — everything is still there; a second org
 
 ### Implementation
 
-- [ ] **T007** [US1] Create `apps/core-api/src/integrations/prisma-config-store.ts` implementing the
+- [x] **T007** [US1] Create `apps/core-api/src/integrations/prisma-config-store.ts` implementing the
       **unchanged** `ConfigStore` port over `PrismaService`. This task covers the **non-secret** half:
       `save()` upserts on `(tenantId, integrationId)`; `list()` maps rows → `StoredIntegration[]`
       (never touching secrets); `recordHealth()` is an `updateMany` that affects 0 rows for an
       unconfigured provider; `get()` returns the row (secret merge lands in T014). Every operation runs
       inside `withTenant(prisma, tenantId, tx => …)`. Map ISO strings ↔ `timestamptz` per data-model §2.
-- [ ] **T008** [US1] In `apps/core-api/src/integrations/integrations.service.ts`, replace the
+- [x] **T008** [US1] In `apps/core-api/src/integrations/integrations.service.ts`, replace the
       `private readonly store: ConfigStore = new InMemoryConfigStore()` field with
       `@Inject(CONFIG_STORE) private readonly store: ConfigStore`. Leave every `this.store.*` call site
       untouched — including feature 028's `oncall-egress` marker path (SC-005).
-- [ ] **T009** [US1] Make tenant resolution strict in the same file: `tenantId(slug)` must throw
+- [x] **T009** [US1] Make tenant resolution strict in the same file: `tenantId(slug)` must throw
       `NotFoundException` when no organization matches, instead of returning the slug (FR-014,
       research.md §3). Grep every call site first and confirm none depends on the fallback.
-- [ ] **T010** [US1] Wire `{ provide: CONFIG_STORE, useClass: PrismaConfigStore }` in
+- [x] **T010** [US1] Wire `{ provide: CONFIG_STORE, useClass: PrismaConfigStore }` in
       `apps/core-api/src/integrations/integrations.module.ts`. **No** production fallback to
       `InMemoryConfigStore` (FR-018).
 
 ### Tests for User Story 1
 
-- [ ] **T011** [P] [US1] Unit spec for the row ↔ port mapping (`StoredIntegration` fields, ISO/timestamp
+- [x] **T011** [P] [US1] Unit spec for the row ↔ port mapping (`StoredIntegration` fields, ISO/timestamp
       conversion, `undefined` health when never checked) in `apps/core-api/src/integrations/`'s test file.
-- [ ] **T012** [US1] Integration spec `apps/core-api/test/integration/integration-config-durability.integration-spec.ts`
+- [x] **T012** [US1] Integration spec `apps/core-api/test/integration/integration-config-durability.integration-spec.ts`
       (new, Postgres via the existing `startStack()`): configure a provider → **rebuild the Nest
       application context against the same database** → the listing still reports `configured`, the same
       `nonSecrets`, the same `secretKeys`, `configuredAt`, and the recorded `lastHealthStatus` /
       freshness (**SC-001**; spec US1 scenarios 1–2). Also assert: re-configuring produces exactly one
       row (scenario 4) and `recordHealth` on an unconfigured provider creates none (scenario 5).
-- [ ] **T013** [US1] In the same spec, two orgs: org A configures a provider, org B lists → sees nothing;
+- [x] **T013** [US1] In the same spec, two orgs: org A configures a provider, org B lists → sees nothing;
       additionally assert a direct query under org B's tenant GUC returns 0 of org A's rows, proving the
       isolation is RLS-enforced and not just application filtering (**SC-004**, scenario 3).
 
@@ -108,23 +108,23 @@ and no audit record.
 
 ### Implementation
 
-- [ ] **T014** [P] [US2] Create `apps/core-api/src/integrations/secrets-backend.port.ts`: the abstract
+- [x] **T014** [P] [US2] Create `apps/core-api/src/integrations/secrets-backend.port.ts`: the abstract
       `SecretsBackend` class (`put` / `get` / `delete`) with the doc comments from contracts §2, plus the
       pure `secretRef(tenantId, integrationId)` helper that embeds the tenant UUID in the name and
       rejects a non-UUID tenant id (reuse `assertTenantId` from `libs/persistence`).
-- [ ] **T015** [P] [US2] Create `apps/core-api/src/integrations/in-memory-secrets-backend.ts` — test-only,
+- [x] **T015** [P] [US2] Create `apps/core-api/src/integrations/in-memory-secrets-backend.ts` — test-only,
       throws at construction when `NODE_ENV === 'production'` (FR-012).
-- [ ] **T016** [US2] Create `apps/core-api/src/integrations/aws-secrets-manager-backend.ts`:
+- [x] **T016** [US2] Create `apps/core-api/src/integrations/aws-secrets-manager-backend.ts`:
       `SecretsManagerClient` configured from `AWS_ENDPOINT_URL` / `AWS_REGION` / the existing dummy
       credential keys (mirroring `apps/core-api/src/artifacts/s3-object-store.ts`). `put` =
       `CreateSecret`, falling back to `PutSecretValue` on `ResourceExistsException`; `get` =
       `GetSecretValue` returning `{}` for `ResourceNotFoundException` but **throwing** on any transport
       or other error (FR-015); `delete` = `DeleteSecret`, idempotent on not-found, with
       `ForceDeleteWithoutRecovery` only when `NODE_ENV !== 'production'`.
-- [ ] **T017** [US2] Add the `SecretsBackend` DI provider (`useFactory` over `AppConfigService`) in
+- [x] **T017** [US2] Add the `SecretsBackend` DI provider (`useFactory` over `AppConfigService`) in
       `integrations.module.ts`: `aws` → `AwsSecretsManagerBackend`, `memory` → `InMemorySecretsBackend`
       (rejected when `NODE_ENV === 'production'`), `vault` → throw "not implemented in this release".
-- [ ] **T018** [US2] Complete `PrismaConfigStore` for secrets (contracts §1, data-model §4): `save()`
+- [x] **T018** [US2] Complete `PrismaConfigStore` for secrets (contracts §1, data-model §4): `save()`
       writes the secret set **first** via `SecretsBackend.put(secretRef(...))` and only then upserts the
       row with `secretRef` (so a secrets failure leaves nothing claiming `configured` — FR-016); `save()`
       writes **no** secret entry and stores `secretRef = NULL` when the provider has no secret fields or
@@ -133,22 +133,22 @@ and no audit record.
 
 ### Tests for User Story 2
 
-- [ ] **T019** [P] [US2] Unit spec for `secretRef` — tenant-scoped naming, a non-UUID tenant id is
+- [x] **T019** [P] [US2] Unit spec for `secretRef` — tenant-scoped naming, a non-UUID tenant id is
       rejected, two tenants never produce the same name (tenant-boundary property behind SC-004).
-- [ ] **T020** [P] [US2] Unit spec for `InMemorySecretsBackend` (`put` replaces wholesale, `get` returns
+- [x] **T020** [P] [US2] Unit spec for `InMemorySecretsBackend` (`put` replaces wholesale, `get` returns
       `{}` when absent, `delete` is idempotent) and for the production guard in T015.
-- [ ] **T021** [US2] Extend the durability integration spec (LocalStack alongside the stack, per
+- [x] **T021** [US2] Extend the durability integration spec (LocalStack alongside the stack, per
       `artifacts.integration-spec.ts`): configure a provider carrying `apiKey: 'sk-SENTINEL-035'` →
       rebuild the app context → a server-side credential-consuming path receives the original value
       (**SC-002**, spec US2 scenario 2).
-- [ ] **T022** [US2] The **no-leak** assertion, in the same spec (**SC-003**, US2 scenarios 3–5): after
+- [x] **T022** [US2] The **no-leak** assertion, in the same spec (**SC-003**, US2 scenarios 3–5): after
       configuring the sentinel, assert it appears in (a) no column of `integration_configs` — dump every
       row as text and search; (b) no HTTP response from `GET /o/:slug/integrations`, the health-check
       response, or the egress-status response; (c) no audit-log record for the configure request.
-- [ ] **T023** [US2] Cross-tenant secret isolation, same spec (**SC-004**): two orgs configure the same
+- [x] **T023** [US2] Cross-tenant secret isolation, same spec (**SC-004**): two orgs configure the same
       provider with different secret values; each org's server-side resolution returns only its own, and
       the two secret-manager names differ by tenant UUID.
-- [ ] **T024** [US2] Confirm the existing `integrations.integration-spec.ts` and
+- [x] **T024** [US2] Confirm the existing `integrations.integration-spec.ts` and
       `oncall-egress-mode.integration-spec.ts` pass **unmodified** against the durable store — the
       "same port, no caller changes" gate (**SC-005**). If either needs a change beyond test-harness env
       wiring, stop and reconsider the design rather than editing the assertions.

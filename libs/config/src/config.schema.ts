@@ -194,6 +194,15 @@ export const configSchema = z.object({
   /** US3's 15-minute reconciliation sweep. Deliberately SEPARATE from
    *  SELFMON_ENABLED so the safety net keeps running even when ingest is off. */
   SELFMON_RECONCILE_ENABLED: z.string().default('true'),
+
+  // Feature 041: where per-tenant integration secret VALUES are stored. `aws` =
+  // the secret manager the External Secrets ClusterSecretStore already targets
+  // (LocalStack `secretsmanager` in dev/CI via AWS_ENDPOINT_URL, real AWS
+  // Secrets Manager in prod). `memory` is TEST-ONLY and is rejected when
+  // NODE_ENV=production. `vault` is accepted but not implemented in this release.
+  INTEGRATION_SECRETS_BACKEND: z.enum(['aws', 'memory', 'vault']).default('aws'),
+  /** Name prefix for tenant integration secrets; keeps them separable in IAM policy. */
+  INTEGRATION_SECRETS_PREFIX: z.string().default('landfall/tenants'),
 });
 
 /** Fully parsed + validated configuration shape. */
