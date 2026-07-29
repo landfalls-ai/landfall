@@ -14,7 +14,11 @@ set -uo pipefail
 # homebrew, and no node, because node lives under nvm. Everything below runs with
 # explicit paths rather than assuming an interactive shell's environment.
 NODE_BIN="$HOME/.nvm/versions/node/v22.23.1/bin"
-export PATH="$NODE_BIN:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+# /usr/local/bin carries Docker Desktop's CLI, which Testcontainers needs.
+# Without it a worker reports "no Docker in this environment" and skips the
+# integration suite entirely — observed on PR #128, where the worker honestly
+# flagged that it could not run its own new integration spec.
+export PATH="$NODE_BIN:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 
 # REPO is the human's clone — used only as the git object source. The loop never
 # works in it, because doing so made the loop's ability to run depend on whichever
