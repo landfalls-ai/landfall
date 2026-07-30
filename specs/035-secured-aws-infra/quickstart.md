@@ -44,37 +44,12 @@ research.md Decision 14 has the full story behind each one):
    the same app before with different env vars in this checkout — Nx doesn't know the env var
    changed and will happily serve you the stale cached output otherwise.
 
-2. **Enable the `vector` and `citext` Postgres extensions, then run `prisma migrate deploy`**
-   against the environment's `DATABASE_URL`. The database is intentionally not publicly
-   reachable (FR-008), so reach it through an SSM port-forward tunnel rather than exposing it:
-   ```bash
-   # one-time: brew install --cask session-manager-plugin (needs sudo — run the
-   # installer.pkg it downloads yourself if brew's own sudo step can't prompt you)
-
-   # dev: DB is a container on the app instance itself — find its docker-network IP first
-   aws ssm send-command --instance-ids <instance-id> --document-name AWS-RunShellScript \
-     --parameters 'commands=["docker inspect landfall-postgres-1 --format \"{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}\""]'
-   # (read the output via `aws ssm get-command-invocation`)
-
-   aws ssm start-session --target <instance-id> \
-     --document-name AWS-StartPortForwardingSessionToRemoteHost \
-     --parameters '{"host":["<postgres-container-ip>"],"portNumber":["5432"],"localPortNumber":["15432"]}'
-
-   # in another shell, against the tunnel:
-   cd libs/persistence
-   DATABASE_URL="postgresql://landfall:<password>@127.0.0.1:15432/landfall" \
-     pnpm exec prisma migrate deploy --schema prisma/schema.prisma
-   printf 'CREATE EXTENSION IF NOT EXISTS vector;\nCREATE EXTENSION IF NOT EXISTS citext;\n' | \
-     DATABASE_URL="postgresql://landfall:<password>@127.0.0.1:15432/landfall" \
-     pnpm exec prisma db execute --stdin --schema prisma/schema.prisma
-   ```
-   **Prod** doesn't need this dance — RDS sits in a private subnet but isn't inside a Docker
-   network, so `--document-name AWS-StartPortForwardingSession` (forwarding to the *instance's
-   own* port) plus RDS's real endpoint/port works directly; the same tunnel pattern otherwise.
-
-3. **Restart the app containers so they actually pick up the migrated schema (and any
-   SSM parameter set after the instance's first boot).** `user_data` fetches secrets into `.env`
-   exactly once, at first boot — later parameter changes need a manual refresh:
+2. **Start (or restart) the app containers.** `core-api`'s entrypoint
+   (`deploy/docker/core-api-entrypoint.sh`) now runs `prisma migrate deploy` against
+   `DATABASE_URL` — including enabling the `vector`/`citext` extensions, both created by their
+   own migration files (`0001_init`, `0007_pgvector`) — every time the container boots, before
+   the app starts (038). A fresh deploy's first boot migrates the database itself; no separate
+   manual migration step is needed.
    ```bash
    aws ssm send-command --instance-ids <instance-id> --document-name AWS-RunShellScript --parameters 'commands=[
      "cd /opt/landfall",
@@ -83,11 +58,21 @@ research.md Decision 14 has the full story behind each one):
    ]'
    ```
    **Use `docker compose up -d --force-recreate`, not `docker compose restart`** — `restart` keeps
-   the existing container's already-loaded environment and will *not* pick up either the newly
-   migrated schema's tables or any `.env` change; `up -d` recreates the container from the current
-   compose file + `env_file`.
+   the existing container's already-loaded environment and won't pick up an `.env` change (and
+   never re-runs the entrypoint at all); `up -d --force-recreate` recreates the container from the
+   current compose file + `env_file`, running the entrypoint (and therefore the migration check)
+   fresh.
 
-4. **Prod only**: import `deploy/docker/keycloak/landfall-realm.json` into the newly-running
+   > **Note**: to run or inspect a migration *without* restarting the container (rare — the
+   > entrypoint already covers routine deploys), tunnel to the database via SSM port-forwarding
+   > (`AWS-StartPortForwardingSessionToRemoteHost`, targeting the `postgres` container's
+   > docker-network IP for dev, or RDS's endpoint directly for prod — it isn't inside a Docker
+   > network there) and run `prisma migrate deploy` / `prisma migrate status` against the tunnel
+   > from `libs/persistence`, same as the entrypoint does. One-time local prerequisite:
+   > `brew install --cask session-manager-plugin` (needs sudo — run the installer.pkg it downloads
+   > yourself if brew's own sudo step can't prompt you).
+
+3. **Prod only**: import `deploy/docker/keycloak/landfall-realm.json` into the newly-running
    Keycloak (Admin → Realm → Import), or recreate the `landfall` realm with the `landfall-core`
    (confidential) and `landfall-cli` (public, PKCE S256) clients — same step `deploy/DEPLOY.md`
    documents for Path A. Set the redirect/web origins to `https://app.landfalls.ai`. Dev skips this

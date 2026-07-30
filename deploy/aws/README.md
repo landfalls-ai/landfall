@@ -140,26 +140,25 @@ terraform apply
 ```
 
 `terraform apply` alone is **not** enough for a working environment — it provisions
-infrastructure, but three things still need doing by hand afterward.
-`quickstart.md` has the full commands; summary:
+infrastructure, but one thing still needs doing by hand afterward. `quickstart.md` has the
+full commands; summary:
 
 1. **Build + upload the static site**: `terraform apply` creates the S3 bucket/CloudFront/DNS but
    never builds or uploads `apps/web`. Build it with `VITE_API_BASE=https://api-dev.landfalls.ai`
    set (it's a Vite build-time env var — baked into the bundle, not read at runtime; omitting it
    silently ships a build that calls `localhost:3001`), then `aws s3 sync` it to
    `landfall-dev-web` and invalidate the CloudFront distribution.
-2. **Migrate the database**: the database isn't publicly reachable (by design), so tunnel to it
-   via SSM port forwarding (`aws ssm start-session --document-name
-   AWS-StartPortForwardingSessionToRemoteHost`, targeting the `postgres` container's docker-network
-   IP), then run `prisma migrate deploy` and enable the `vector`/`citext` extensions against the
-   tunnel.
-3. **Refresh the app containers**: `user_data` fetches secrets into `.env` once, at first boot —
-   after migrating, force the containers to pick up the (now-valid) schema with
-   `docker compose up -d --force-recreate <service...>` via SSM RunCommand. **Not**
-   `docker compose restart`, which keeps the stale environment/doesn't re-read `.env` at all.
 
-See "Operational runbook" below for the exact commands, and quickstart.md for the fully worked
-version with placeholders filled in.
+Migrating the database and enabling the `vector`/`citext` extensions is **no longer a manual
+step** (038): `core-api`'s container entrypoint (`deploy/docker/core-api-entrypoint.sh`) runs
+`prisma migrate deploy` against `DATABASE_URL` before the app starts, every time the container
+boots. It's a safe no-op when the schema is already current, so a plain
+`docker compose up -d --force-recreate core-api` (after a new image push, or after `user_data`'s
+first-boot `.env` fetch) both refreshes the running code **and** applies any migrations that
+shipped with it — no SSM tunnel required for routine deploys. The old manual tunnel + `prisma
+migrate deploy` procedure (still documented in the Operational runbook below) remains available
+as a fallback if you need to run a migration without restarting the container, or need to
+inspect the database directly.
 
 ### 4. Prod
 
@@ -237,7 +236,15 @@ source changes, not just Dockerfile changes) and pushes a new `:latest` tag to E
 running instance won't pull it automatically — follow with the same
 `docker compose up -d --force-recreate <service>` (via SSM) to actually roll it out, which also
 re-pulls the image since compose sees the service's config didn't change but you can force a pull
-first with `docker compose pull <service>`.
+first with `docker compose pull <service>`. For `core-api` specifically, this single command is
+now the *entire* redeploy — its entrypoint applies any pending migration before the app starts
+(038), so there's no separate migration step to remember.
+
+**Manually apply/inspect migrations** (rarely needed — `core-api`'s entrypoint already does this
+on every boot): tunnel to the database as in "Tunnel to the database" above, then from
+`libs/persistence`, `DATABASE_URL=postgresql://...@127.0.0.1:15432/landfall pnpm exec prisma
+migrate deploy --schema prisma/schema.prisma` (or `prisma migrate status` to see what's pending
+without applying anything).
 
 ---
 
