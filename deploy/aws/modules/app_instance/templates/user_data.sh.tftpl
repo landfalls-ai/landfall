@@ -63,13 +63,29 @@ aws ssm get-parameter --name "/landfall-compose/${environment}/caddyfile" \
 aws ecr get-login-password --region "${aws_region}" \
   | docker login --username AWS --password-stdin "${ecr_registry}"
 
+# ---- Bring the stack up ----
+# core-api's own entrypoint runs `prisma migrate deploy` as part of its normal startup — that
+# MUST happen before OpenFGA's migration touches the same shared Postgres database, or Prisma
+# sees a non-empty schema with no _prisma_migrations tracking table yet and refuses to proceed
+# (P3005 "schema is not empty" — it can't tell OpenFGA's tables from an unrelated production DB).
+docker compose pull
+docker compose up -d
+
 # ---- Migrate OpenFGA's Postgres schema ----
 # Idempotent (OpenFGA's own migrate command no-ops on an up-to-date schema) — safe to run every
 # boot. Not previously automated; a fresh Postgres (e.g. dev's containerized DB after an instance
 # replacement) otherwise starts serving with no "store" table at all, and every authorization
-# check default-denies. Start the DB dependency first if this environment has one containerized
-# (`|| true` — no-op on environments where postgres isn't a compose service, e.g. RDS-backed).
-docker compose up -d postgres 2>/dev/null || true
+# check default-denies. Waits for core-api's own entrypoint to log that ITS migration finished
+# (deploy/docker/core-api-entrypoint.sh's "Starting core-api..." line) before touching the shared
+# schema — `docker compose up -d` returns once containers are STARTED, not once core-api's
+# internal `prisma migrate deploy` has actually run, so this is a real ordering dependency, not
+# just a nicety.
+for i in $(seq 1 60); do
+  if docker compose logs core-api 2>&1 | grep -q "Starting core-api"; then
+    break
+  fi
+  sleep 5
+done
 for i in $(seq 1 30); do
   if docker compose run --rm openfga migrate; then
     break
@@ -77,7 +93,3 @@ for i in $(seq 1 30); do
   echo "openfga migrate attempt $i failed, retrying..."
   sleep 5
 done
-
-# ---- Bring the stack up ----
-docker compose pull
-docker compose up -d

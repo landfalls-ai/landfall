@@ -196,9 +196,9 @@ resource "null_resource" "redeploy_compose" {
 "aws ssm get-parameter --name /landfall-compose/$ENVIRONMENT/docker-compose-yml --with-decryption --query Parameter.Value --output text --region $REGION > docker-compose.yml",
 "aws ssm get-parameter --name /landfall-compose/$ENVIRONMENT/caddyfile --with-decryption --query Parameter.Value --output text --region $REGION > Caddyfile",
 "aws ecr get-login-password --region $REGION | docker login --username AWS --password-stdin $ECR_REGISTRY",
-"docker compose run --rm openfga migrate || true",
 "docker compose pull",
-"docker compose up -d --remove-orphans"
+"docker compose up -d --remove-orphans",
+"docker compose run --rm openfga migrate || true"
 ]
 }
 }
