@@ -1,6 +1,6 @@
 # Feature 036 — First-run guided demo (solve a real incident before inviting anyone)
 
-**Status:** Spec only — deliberately no `plan.md` / `tasks.md` yet. See "How to take this forward".
+**Status:** Clarified, spec-complete — no `plan.md` / `tasks.md` yet. See "How to take this forward".
 **Branch:** `036-first-run-guided-demo`
 **Traces to:** PRODUCT_PLAN §3 (core user journey), §13 (simulation/eval harness), §10 (success metrics).
 **Builds on:** 022 (CTF live demo — the incident + flag chain, and the LocalStack + `aws` CLI hunt
@@ -149,7 +149,8 @@ product — everything else in this feature is setup for it.
 The investigator narrows to the root cause through the ordinary read path against the seeded
 LocalStack scenario, with provenance on each claim; the canvas shows the evidence; a remediation
 is **proposed** through the 007 gate and dry-run only. When the user approves (or dismisses) it,
-the postmortem drafts itself — and *then* the product surfaces "invite your team".
+the postmortem drafts itself, the demo incident is auto-archived (FR-012) — and *then* the product
+surfaces "invite your team".
 
 US1+US2+US3 together deliver the full first-run story; US3's dual-connection gate is what makes it
 real rather than scripted.
@@ -185,6 +186,14 @@ real rather than scripted.
   matching the existing Caddy per-IP pattern already applied to the magic-link/auth endpoints) —
   it is a real, unauthenticated, internet-reachable service and must not become an open cost/abuse
   vector.
+- **FR-012** *(new — resolves open question 3)* The demo incident is auto-archived once US4
+  completes, or immediately if the wizard is skipped at any point (FR-005) — never left active
+  indefinitely, and never requiring a manual user action to clean up. Archived means removed from
+  the active incident list but retained (postmortem, audit trail, timeline) exactly like any other
+  archived incident — no special deletion path.
+- **FR-013** *(new — resolves open question 4)* The demo incident is excluded from all org-level
+  metrics (019b MTTR/MTTA and any other aggregate) by its synthetic event tag (FR-002) — with no
+  "unless explicitly included" exception; org metrics are real-data-only, full stop.
 
 ## Success criteria
 
@@ -207,7 +216,8 @@ real rather than scripted.
 
 - **Synthetic context must never be mistakable for real.** This is the same hazard 034 is about
   from the other direction: unearned context that reads as trustworthy. Tag it in the event stream,
-  and keep it out of any org-level metric (019b MTTR/MTTA) unless explicitly included.
+  and keep it out of every org-level metric (019b MTTR/MTTA and any other aggregate) — no exception
+  (FR-013).
 - **The approval gate is not relaxed for the demo.** A demo that "just fixes it" teaches precisely
   the wrong mental model of a product whose central promise is that agents propose and humans
   decide (Principle V).
@@ -231,36 +241,40 @@ real rather than scripted.
 - Not multiplayer. Inviting teammates is deliberately *after* this feature.
 - No new agent capability, no new remediation adapter, no new canvas widget type.
 
-## Open questions (for `/speckit.clarify`)
+## Clarifications
 
-Two of the original five are resolved by the decision above; three remain open.
+### Session 2026-07-30
+
+All five original open questions are now resolved — `/speckit.plan` can proceed without a further
+`/speckit.clarify` pass.
 
 1. ~~Scripted or genuinely agentic?~~ **Resolved: genuinely agentic.** The investigation runs
    against a real, LocalStack-emulated AWS API — there is no in-process simulation left to script
    against.
 2. ~~Is connecting an agent (US3) required to finish, or optional?~~ **Resolved: required**, and
    so is the CLI/LocalStack connection — both gate investigation start (FR-009).
-3. **What happens to the demo incident afterwards** — archived, deletable, or does it sit in the
-   real incident list permanently? *(still open)*
-4. **Does it count in org metrics?** Excluding it is more honest; including it makes the dashboard
-   non-empty on day one, which has its own value. *(still open)*
-5. **One canonical scenario, or a choice?** A security-flavoured variant (022 already plants a
-   world-readable bucket) would land very differently for a security-led buyer. *(still open — and
-   now also a capacity question, since the shared LocalStack instance holds one seeded scenario at
-   a time per Decision consequence 3)*
+3. **What happens to the demo incident afterwards?** → **Resolved: auto-archived** once US4
+   completes, or immediately on skip (FR-012) — never a manual cleanup step, never left active
+   indefinitely.
+4. **Does it count in org metrics?** → **Resolved: excluded**, unconditionally (FR-013) — more
+   honest than a populated-looking dashboard built on synthetic data.
+5. **One canonical scenario, or a choice?** → **Resolved: one canonical scenario.** Matches the
+   shared-LocalStack capacity constraint (Decision consequence 3) — a per-scenario choice would
+   require solving concurrent-instance capacity first, which is explicitly deferred. Revisit if/when
+   that capacity work happens.
 
 ## How to take this forward
 
-This is intentionally **spec-only**: no `plan.md`, no `tasks.md`. Note that the autopilot's
-spec-scan claims a spec only when it has unchecked tasks or is BRIEF-only, so this directory will
-**not** be picked up by a worker as-is — which is the intent while the three questions above are
-open.
+This is intentionally **spec-only**: no `plan.md`, no `tasks.md` yet. All five original open
+questions are resolved (see Clarifications above) — the next step is `/speckit.plan` directly, no
+further `/speckit.clarify` pass needed. Note that the autopilot's spec-scan claims a spec only
+when it has unchecked tasks or is BRIEF-only, so this directory will **not** be picked up by a
+worker as-is until `tasks.md` exists.
 
-Suggested order: `/speckit.clarify` on questions 3–5 first (they still shape scope, though less
-architecturally than the two now-resolved ones did), then `/speckit.plan` — which must also design
-the rate-limiting guardrail (FR-011) and record the concurrent-demo-usage tradeoff (Decision
-consequence 3) even if it defers solving the latter. Ship US1+US2+US3 as the first slice; US4 can
-follow once the connection gate itself is proven out.
+`/speckit.plan` must design the rate-limiting guardrail (FR-011) and record the concurrent-demo-
+usage tradeoff (Decision consequence 3) even though the latter is explicitly deferred, not solved.
+Ship US1+US2+US3 as the first slice; US4 (including the FR-012 auto-archive) can follow once the
+connection gate itself is proven out.
 
 ## Numbering note
 
