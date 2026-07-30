@@ -26,3 +26,11 @@ module "budget" {
 module "audit" {
   source = "../../modules/audit"
 }
+
+# Feature 039: twice-daily (07:00 / 19:00 Asia/Jerusalem) AWS cost report email.
+module "cost_report" {
+  source      = "../../modules/cost_report"
+  domain_name = var.domain_name
+  zone_id     = module.dns.zone_id
+  to_email    = var.alert_email
+}
