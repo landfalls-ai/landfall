@@ -1,6 +1,7 @@
 // Barrel for the typed API layer. `import { … } from '../api'` resolves here.
 export {
   API_BASE,
+  SANDBOX_BASE,
   getAccessToken,
   setAccessToken,
   clearAccessToken,
@@ -28,3 +29,4 @@ export * from './metrics';
 export * from './oncall';
 export * from './vetting';
 export * from './me';
+export * from './demo';

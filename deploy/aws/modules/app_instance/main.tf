@@ -23,6 +23,8 @@ data "aws_ami" "amazon_linux" {
 }
 
 locals {
+  deploy_sandbox = var.sandbox_domain != ""
+
   docker_compose_rendered = templatefile("${path.module}/templates/docker-compose.yml.tftpl", {
     deploy_keycloak      = var.deploy_keycloak
     containerized_db     = var.containerized_db
@@ -32,22 +34,25 @@ locals {
     sandbox_worker_image = "${aws_ecr_repository.app["sandbox-worker"].repository_url}:latest"
     keycloak_image       = var.deploy_keycloak ? "${aws_ecr_repository.keycloak[0].repository_url}:latest" : ""
     caddy_image          = "${aws_ecr_repository.caddy.repository_url}:latest"
+    deploy_sandbox       = local.deploy_sandbox
   })
 
   caddyfile_rendered = templatefile("${path.module}/templates/Caddyfile.tftpl", {
     api_domain      = var.api_domain
     deploy_keycloak = var.deploy_keycloak
     keycloak_domain = var.keycloak_hostname
+    deploy_sandbox  = local.deploy_sandbox
+    sandbox_domain  = var.sandbox_domain
   })
 
   user_data_rendered = templatefile("${path.module}/templates/user_data.sh.tftpl", {
-    environment             = var.environment
-    aws_region              = var.aws_region
-    deploy_keycloak         = var.deploy_keycloak
-    keycloak_hostname       = var.keycloak_hostname
-    ecr_registry            = split("/", aws_ecr_repository.caddy.repository_url)[0]
-    docker_compose_content  = local.docker_compose_rendered
-    caddyfile_content       = local.caddyfile_rendered
+    environment            = var.environment
+    aws_region             = var.aws_region
+    deploy_keycloak        = var.deploy_keycloak
+    keycloak_hostname      = var.keycloak_hostname
+    ecr_registry           = split("/", aws_ecr_repository.caddy.repository_url)[0]
+    docker_compose_content = local.docker_compose_rendered
+    caddyfile_content      = local.caddyfile_rendered
   })
 }
 

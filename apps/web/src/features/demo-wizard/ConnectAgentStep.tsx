@@ -1,0 +1,66 @@
+// ConnectAgentStep — US3 step 2: the same 021 magic-link/MCP instructions the
+// war room's "Share with agent" action already produces, reused unmodified.
+// "Connected" is driven by the parent wizard's poll of GET /o/:slug/demo
+// (connection.agentConnected — the server-side presence roster), not tracked
+// locally, so this component stays purely presentational.
+import React from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { createAgentShareLink } from '../../api';
+
+export function ConnectAgentStep({
+  slug,
+  incidentId,
+  connected,
+}: {
+  slug: string;
+  incidentId: string;
+  connected: boolean;
+}): React.ReactElement {
+  const linkQuery = useQuery({
+    queryKey: ['demo-agent-share-link', slug, incidentId],
+    queryFn: () => createAgentShareLink(slug, incidentId),
+    enabled: !connected,
+    staleTime: Infinity,
+    refetchOnWindowFocus: false,
+  });
+  const [copied, setCopied] = React.useState(false);
+
+  const copy = async (): Promise<void> => {
+    if (!linkQuery.data) return;
+    try {
+      await navigator.clipboard.writeText(linkQuery.data.instructions);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 2000);
+    } catch {
+      /* clipboard unavailable — the block stays selectable */
+    }
+  };
+
+  return (
+    <div className="demo-step">
+      <h3 className="demo-step-title">2. Connect your coding agent</h3>
+      <p className="demo-step-copy">
+        Paste this into any MCP-capable coding agent (Claude Code, Codex, …). It joins this room
+        and starts investigating the same incident your CLI can now see.
+      </p>
+      {linkQuery.data && (
+        <textarea
+          className="demo-commands"
+          readOnly
+          rows={6}
+          value={linkQuery.data.instructions}
+          onFocus={(e) => e.currentTarget.select()}
+        />
+      )}
+      {linkQuery.isError && (
+        <div className="demo-status">Could not mint a link: {(linkQuery.error as Error).message}</div>
+      )}
+      <button type="button" className="demo-copy-btn" onClick={() => void copy()} disabled={!linkQuery.data}>
+        {copied ? '✓ Copied' : 'Copy instructions'}
+      </button>
+      <div className={`demo-status${connected ? ' demo-status--ok' : ''}`}>
+        {connected ? '✓ Agent joined' : 'Waiting for your agent to join…'}
+      </div>
+    </div>
+  );
+}

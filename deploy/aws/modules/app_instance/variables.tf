@@ -53,6 +53,16 @@ variable "api_domain" {
   type        = string
 }
 
+variable "sandbox_domain" {
+  description = <<-EOT
+    Public hostname for the hosted, first-run-guided-demo LocalStack instance
+    (feature 036), e.g. "sandbox-dev.landfalls.ai". Empty string disables the
+    localstack container + Caddy route entirely (no sandbox in this environment).
+  EOT
+  type        = string
+  default     = ""
+}
+
 variable "keycloak_hostname" {
   description = "Only used when deploy_keycloak = true — the hostname Keycloak issues tokens under."
   type        = string

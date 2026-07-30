@@ -145,9 +145,24 @@ full commands; summary:
 
 1. **Build + upload the static site**: `terraform apply` creates the S3 bucket/CloudFront/DNS but
    never builds or uploads `apps/web`. Build it with `VITE_API_BASE=https://api-dev.landfalls.ai`
-   set (it's a Vite build-time env var — baked into the bundle, not read at runtime; omitting it
-   silently ships a build that calls `localhost:3001`), then `aws s3 sync` it to
-   `landfall-dev-web` and invalidate the CloudFront distribution.
+   and `VITE_SANDBOX_BASE=https://sandbox-dev.landfalls.ai` set (both are Vite build-time env
+   vars — baked into the bundle, not read at runtime; omitting either silently ships a build that
+   calls `localhost:3001`/`localhost:4566`), then `aws s3 sync` it to `landfall-dev-web` and
+   invalidate the CloudFront distribution.
+
+### The hosted sandbox (feature 036 — first-run guided demo)
+
+`dev` (and any environment with `var.sandbox_domain` set) runs one more container on the same app
+instance: an official `localstack/localstack` image, reverse-proxied by Caddy at
+`https://sandbox-dev.landfalls.ai` with a stricter per-IP rate limit (20 req/10s) than the
+authenticated API gets — it's deliberately public and unauthenticated (LocalStack Community has no
+per-user auth model), so that's the only guardrail. It has no data of its own worth backing up:
+`DemoSeedService` plants the 022 cloudfront-5xx CTF flags into it (idempotently) the first time an
+org is created, and everything it holds is reproducible by re-running that seed. If the container
+is ever recycled (deploy, instance restart), the NEXT new org creation reseeds it automatically —
+existing orgs' demo incidents are unaffected (the incident/timeline data lives in Postgres, not
+LocalStack). To reseed by hand: `pnpm nx run simulation:ctf` against
+`AWS_ENDPOINT_URL=https://sandbox-dev.landfalls.ai`.
 
 Migrating the database and enabling the `vector`/`citext` extensions is **no longer a manual
 step** (038): `core-api`'s container entrypoint (`deploy/docker/core-api-entrypoint.sh`) runs

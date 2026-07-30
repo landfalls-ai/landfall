@@ -3,11 +3,13 @@
 // (lazy per tab), styling on the global design tokens.
 import React, { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { getOrgMetrics, listIncidents, listProviders, clearCachedOrgSlug } from '../api';
+import { getOrgMetrics, listIncidents, listProviders, getDemoStatus, clearCachedOrgSlug } from '../api';
 import { Badge, Brand, Button, LinkButton, severityTone } from '../ds';
 import { href } from '../app/routes';
 import { fmtDuration } from '../lib/format';
 import { effectiveTheme, toggleTheme } from '../theme/theme';
+import { DemoWizard } from '../features/demo-wizard/DemoWizard';
+import { Invitations } from '../members/Invitations';
 import '../features/org/org.css';
 
 type Tab = 'overview' | 'incidents' | 'postmortems' | 'integrations' | 'settings';
@@ -81,11 +83,21 @@ export function OrgDashboardPage({ slug }: { slug: string }): React.ReactElement
     queryFn: () => listProviders(slug),
     enabled: tab === 'integrations',
   });
+  // Feature 036 FR-006: "invite your team" stays hidden until the first-run
+  // guided demo completes (or is skipped) — orgs with no demo at all (disabled,
+  // or already long finished) are unaffected, since `demo` is simply null/archived.
+  const demoQuery = useQuery({
+    queryKey: ['demo-status', slug],
+    queryFn: () => getDemoStatus(slug),
+    enabled: tab === 'settings',
+  });
+  const inviteGated = demoQuery.data ? demoQuery.data.status !== 'archived' : false;
 
   const metrics = metricsQuery.data;
 
   return (
     <div className="od-root">
+      <DemoWizard slug={slug} />
       <header className="od-header">
         <Brand size={18} />
         <span className="od-slug">{slug}</span>
@@ -246,7 +258,18 @@ export function OrgDashboardPage({ slug }: { slug: string }): React.ReactElement
             Postmortems live inside each incident — open a war room and use its Postmortem page.
           </p>
         )}
-        {tab === 'settings' && <p className="od-muted">Organization settings.</p>}
+        {tab === 'settings' && (
+          <>
+            <h1 className="od-h1">Settings</h1>
+            {inviteGated ? (
+              <p className="od-muted">
+                Finish (or skip) the guided demo to invite your team.
+              </p>
+            ) : (
+              <Invitations slug={slug} />
+            )}
+          </>
+        )}
       </main>
     </div>
   );

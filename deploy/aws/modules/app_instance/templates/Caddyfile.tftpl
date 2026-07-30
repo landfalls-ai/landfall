@@ -5,6 +5,8 @@
 #   api_domain       - e.g. "api.landfalls.ai" or "api-dev.landfalls.ai"
 #   deploy_keycloak  - bool; when true, also proxies Keycloak on its own path
 #   keycloak_domain  - only used when deploy_keycloak = true
+#   deploy_sandbox   - bool (feature 036); when true, also proxies the hosted LocalStack
+#   sandbox_domain   - only used when deploy_sandbox = true
 
 {
 	# Caddy's own admin/metrics stay off the public interface.
@@ -64,3 +66,30 @@ ${api_domain} {
 
 	encode gzip
 }
+
+%{ if deploy_sandbox ~}
+# Feature 036 — the hosted, first-run-guided-demo LocalStack instance. Deliberately
+# public and unauthenticated (LocalStack Community has no per-user auth model to
+# proxy against — research.md Decision 2/3 of specs/036-first-run-guided-demo). The
+# ONLY guardrail is a stricter per-IP rate limit than the authenticated API gets,
+# since every request here is by construction unauthenticated.
+${sandbox_domain} {
+	rate_limit {
+		zone sandbox {
+			key {remote_host}
+			events 20
+			window 10s
+		}
+	}
+
+	reverse_proxy localstack:4566
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+	}
+
+	encode gzip
+}
+%{ endif ~}

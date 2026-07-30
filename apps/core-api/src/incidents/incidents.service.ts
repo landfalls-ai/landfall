@@ -352,7 +352,14 @@ export class IncidentsService {
       });
       byIncident.set(ev.incidentId, t);
     }
-    return computeOrgMetrics([...byIncident.values()]);
+    // Feature 036 FR-013: the ONE first-run guided demo incident is excluded from
+    // every org-level metric, unconditionally — no "unless explicitly included"
+    // exception. Detected the same way any other reader distinguishes it: a
+    // `demo.marked` event with `synthetic: true` on its timeline.
+    const real = [...byIncident.values()].filter(
+      (t) => !t.events.some((e) => e.type === 'demo.marked' && (e.payload as Record<string, unknown>)?.['synthetic'] === true),
+    );
+    return computeOrgMetrics(real);
   }
 
   /** Loads timeline rows ordered by seq, optionally truncated at throughSeq. */
@@ -404,7 +411,7 @@ export class IncidentsService {
   }
 
   /** Resolves the tenant id for a workspace slug (404 if unknown). */
-  private async resolveTenantId(slug: string): Promise<string> {
+  async resolveTenantId(slug: string): Promise<string> {
     return (await this.resolveOrg(slug)).id;
   }
 

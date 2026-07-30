@@ -1,0 +1,110 @@
+/* DemoWizard — feature 036 first-run guided demo, on global tokens. */
+
+.demo-wizard-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: color-mix(in srgb, var(--bg) 70%, transparent);
+  backdrop-filter: blur(2px);
+}
+.demo-wizard-panel {
+  width: 100%;
+  max-width: 640px;
+  max-height: calc(100vh - 48px);
+  overflow-y: auto;
+  background: var(--sf);
+  border: 1px solid var(--hair);
+  border-radius: 10px;
+  padding: 28px;
+}
+.demo-eyebrow {
+  font-family: var(--font-display);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--am);
+  margin: 0 0 6px;
+}
+.demo-h2 {
+  font-family: var(--font-display);
+  font-size: 22px;
+  margin: 0 0 12px;
+  color: var(--t1);
+}
+.demo-step {
+  margin: 20px 0;
+  padding-top: 16px;
+  border-top: 1px solid var(--hair);
+}
+.demo-step-title {
+  font-family: var(--font-display);
+  font-size: 14px;
+  margin: 0 0 6px;
+  color: var(--t1);
+}
+.demo-step-copy {
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--t2);
+  margin: 0 0 10px;
+}
+.demo-commands {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  font-family: var(--font-mono, monospace);
+  font-size: 12px;
+  line-height: 1.6;
+  background: var(--bg);
+  border: 1px solid var(--hair);
+  border-radius: 6px;
+  padding: 12px;
+  white-space: pre-wrap;
+  overflow-x: auto;
+  cursor: text;
+}
+.demo-status {
+  margin-top: 10px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--t3);
+}
+.demo-status--ok {
+  color: var(--gn);
+}
+.demo-copy-btn,
+.demo-enter-btn,
+.demo-skip-btn {
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-size: 13px;
+  border-radius: 6px;
+  padding: 8px 14px;
+  cursor: pointer;
+  margin-top: 10px;
+  display: inline-block;
+  text-decoration: none;
+}
+.demo-copy-btn {
+  background: var(--bg);
+  border: 1px solid var(--hair);
+  color: var(--t1);
+}
+.demo-enter-btn {
+  background: var(--gn);
+  border: 1px solid var(--gn);
+  color: var(--bg);
+}
+.demo-skip-btn {
+  display: block;
+  margin-top: 24px;
+  background: transparent;
+  border: none;
+  color: var(--t3);
+  text-decoration: underline;
+}
