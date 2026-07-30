@@ -122,6 +122,18 @@ resource "aws_cloudfront_distribution" "site" {
     response_page_path = "/index.html"
   }
 
+  # A private S3 bucket without s3:ListBucket returns 403 (not 404) for a path that
+  # doesn't exist as a real object — it can't distinguish "missing" from "exists but
+  # you can't see it" without list access, so it defaults to 403 for security. Every
+  # client-side SPA route (e.g. /onboarding/verify?token=...) hits exactly this case,
+  # so the 404-only fallback above silently misses it, surfacing S3's raw "Access
+  # Denied" XML to real users instead of the app.
+  custom_error_response {
+    error_code         = 403
+    response_code      = 200
+    response_page_path = "/index.html"
+  }
+
   restrictions {
     geo_restriction {
       restriction_type = "none"
