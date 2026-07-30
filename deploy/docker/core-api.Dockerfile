@@ -60,6 +60,19 @@ RUN pnpm install --prod --no-frozen-lockfile
 COPY --from=builder /app/libs/persistence/prisma ./prisma
 RUN pnpm exec prisma generate --schema prisma/schema.prisma
 
+# @landfall/diagnosis-agent is the ONE @landfall/* package that ISN'T bundled into
+# main.js by webpack — esm-loader.ts deliberately loads it via a native runtime
+# `import()` (not a static import) specifically so webpack/ts-node never rewrites it,
+# since it's ESM-only. That means it must exist as a real, physical package under
+# node_modules in this runtime image — the blanket @landfall/* strip above (correct
+# for every OTHER workspace lib) would otherwise leave this one unresolvable at
+# runtime ("Cannot find package '@landfall/diagnosis-agent'"). Its own third-party
+# deps (@strands-agents/sdk, openai, zod) are already correctly captured in the
+# generated package.json above and installed by `pnpm install --prod` — only the
+# package's own plain-ESM source (no build step: package.json points straight at
+# src/index.mjs) needs to be physically present.
+COPY --from=builder /app/libs/diagnosis-agent ./node_modules/@landfall/diagnosis-agent
+
 # 038: apply pending migrations before the app starts — see entrypoint script for why
 # this is safe to run unconditionally on every boot. `prisma` is a real (non-dev)
 # dependency of @landfall/persistence, so it's already present in this image's
