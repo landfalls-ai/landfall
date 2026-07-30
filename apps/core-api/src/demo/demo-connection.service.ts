@@ -33,12 +33,6 @@ export class DemoConnectionService {
     private readonly diagnosis: DiagnosisService,
   ) {}
 
-  /** Current state of both gates (FR-009), read fresh from the timeline every call. */
-  async status(slug: string, incidentId: string): Promise<DemoConnectionStatus> {
-    const timeline = await this.incidents.getTimeline(slug, incidentId);
-    return this.statusFromTimeline(timeline);
-  }
-
   private statusFromTimeline(
     timeline: Array<{ type?: string | null; occurredAt?: string | null; payload?: unknown; seq?: number }>,
   ): DemoConnectionStatus {
