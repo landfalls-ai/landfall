@@ -63,6 +63,16 @@ export const configSchema = z.object({
   AWS_ACCESS_KEY_ID: z.string().default('test'),
   AWS_SECRET_ACCESS_KEY: z.string().default('test'),
 
+  // Feature 036 — the first-run guided demo's hosted LocalStack. Deliberately a
+  // SEPARATE credential set from AWS_* above: those may carry real, scoped
+  // production AWS credentials (see envs/dev's sandbox_worker_aws_* secrets),
+  // while this is always the shared, unauthenticated-by-construction demo
+  // sandbox — never real AWS.
+  DEMO_AWS_ENDPOINT_URL: z.string().default('http://localhost:4566'),
+  DEMO_AWS_REGION: z.string().default('us-east-1'),
+  DEMO_AWS_ACCESS_KEY_ID: z.string().default('test'),
+  DEMO_AWS_SECRET_ACCESS_KEY: z.string().default('test'),
+
   // Shared artifacts (feature 025). Bytes live in an S3-compatible object store
   // (LocalStack `s3` in dev/CI via the AWS_* config above; S3/MinIO in prod).
   // `ARTIFACTS_BUCKET` is the single bucket (tenancy/incident scoping is by key
@@ -121,6 +131,13 @@ export const configSchema = z.object({
   // seeded with a few demo incidents so the dashboard is explorable on day one.
   // Default false — production orgs start empty.
   SEED_DEMO_INCIDENTS: z.string().default('false'),
+
+  // First-run guided demo (feature 036). When 'true', a newly created org is
+  // seeded with ONE synthetic demo incident + the hosted LocalStack's CTF flags,
+  // gated behind a dual-connection wizard. Separate flag from SEED_DEMO_INCIDENTS
+  // (019c's ambient demos are a different, incompatible mechanism — see 036's
+  // research.md Decision 5). Default false — matches today's demo-seeding posture.
+  FIRST_RUN_DEMO_ENABLED: z.string().default('false'),
 
   // Feature 030: the hosted, remote READ-ONLY MCP gateway for mobile clients
   // (Claude iOS / ChatGPT). A NEW internet-facing surface, so it is default-OFF:

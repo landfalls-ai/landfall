@@ -3,6 +3,7 @@ import {
   ForbiddenException,
   Injectable,
   InternalServerErrorException,
+  Logger,
   NotFoundException,
 } from '@nestjs/common';
 import { AppConfigService } from '@landfall/config';
@@ -17,6 +18,7 @@ import { AuditService } from '@landfall/observability';
 import { OutboxService, type DomainEvent } from '@landfall/events';
 import type { CreateOrganization, MyOrganization, Organization } from '@landfall/contracts';
 import { randomUUID } from 'node:crypto';
+import { DemoSeedService } from '../demo/demo-seed.service';
 
 /** A trial lasts 14 days from creation. */
 const TRIAL_PERIOD_MS = 14 * 24 * 60 * 60 * 1000;
@@ -43,12 +45,15 @@ type OrganizationRow = {
  */
 @Injectable()
 export class OrganizationsService {
+  private readonly logger = new Logger(OrganizationsService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
     private readonly outbox: OutboxService,
     private readonly config: AppConfigService,
     private readonly openfga: OpenFgaService,
+    private readonly demoSeed: DemoSeedService,
   ) {}
 
   /**
@@ -169,6 +174,13 @@ export class OrganizationsService {
         object: this.openfga.orgObject(newOrgId),
       },
     ]);
+
+    // Feature 036 US1: seed the first-run guided demo. Fire-and-forget — best
+    // effort, non-blocking, and internally idempotent (DemoSeedService never
+    // throws past this call and skips entirely when FIRST_RUN_DEMO_ENABLED=false).
+    void this.demoSeed
+      .seedFirstRunDemo(dto.slug, newOrgId, ownerUserId)
+      .catch((e) => this.logger.warn(`first-run demo seed failed for ${dto.slug}: ${(e as Error).message}`));
 
     return this.toContract(organization);
   }

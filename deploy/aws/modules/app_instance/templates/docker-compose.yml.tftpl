@@ -7,6 +7,9 @@
 #   containerized_db   - bool — true when this environment has no RDS (dev), false when it does
 #                         (prod) — research.md Decision 5
 #   caddy_image        - the custom image built by app_instance/caddy/Dockerfile (T011)
+#   deploy_sandbox     - bool (feature 036 research.md Decision 1) — true when var.sandbox_domain
+#                         is set; adds the hosted, publicly-reachable LocalStack container this
+#                         environment's first-run guided demo seeds and points its AWS clients at.
 #
 # Simplification, noted deliberately: core-api, OpenFGA, and (prod) Keycloak all share ONE
 # Postgres database rather than separate per-service database names — each tool's own migrations
@@ -96,6 +99,20 @@ services:
       - valkey-data:/data
     restart: unless-stopped
 
+%{ if deploy_sandbox ~}
+  # Feature 036 — the shared, publicly-reachable LocalStack instance the first-run
+  # guided demo seeds (plantCtfFlags()) and points core-api's AWS_ENDPOINT_URL at.
+  # Official image, no custom build — unlike core-api/gateway/caddy above.
+  localstack:
+    image: localstack/localstack:3
+    environment:
+      SERVICES: "s3,ecs,logs,sts"
+      DEFAULT_REGION: us-east-1
+    volumes:
+      - localstack-data:/var/lib/localstack
+    restart: unless-stopped
+%{ endif ~}
+
 %{ if deploy_keycloak ~}
   keycloak:
     image: ${keycloak_image}
@@ -126,6 +143,9 @@ services:
       - gateway
       - billing
       - sandbox-worker
+%{ if deploy_sandbox ~}
+      - localstack
+%{ endif ~}
 
 volumes:
   nats-data:
@@ -134,4 +154,7 @@ volumes:
   caddy-config:
 %{ if containerized_db ~}
   postgres-data:
+%{ endif ~}
+%{ if deploy_sandbox ~}
+  localstack-data:
 %{ endif ~}

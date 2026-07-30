@@ -12,6 +12,7 @@ export const INCIDENT_EVENT_TYPES = [
   'incident.opened',
   'status.changed',
   'severity.changed',
+  'demo.marked',
 ] as const;
 
 /** Union of the recognized incident timeline event types. */
@@ -32,6 +33,13 @@ export interface IncidentState {
    * read endpoint also falls back to the persisted column).
    */
   number: number | null;
+  /**
+   * Feature 036: true once a `demo.marked` event has been folded — the ONE
+   * first-run guided demo incident, and every other incident this projection
+   * has ever seen is real. Never set any other way; org-level metrics/counts
+   * filter on this unconditionally (FR-013).
+   */
+  synthetic: boolean;
 }
 
 /** Minimal shape the fold needs from a timeline event (order by `seq`). */
@@ -42,7 +50,7 @@ export interface ProjectableEvent {
 
 /** The empty/initial state before any event has been applied. */
 export function emptyState(): IncidentState {
-  return { title: null, status: null, severity: null, number: null };
+  return { title: null, status: null, severity: null, number: null, synthetic: false };
 }
 
 /** Reads an integer field from an event payload, or `null` when absent/invalid. */
@@ -63,6 +71,15 @@ function readString(
   return typeof value === 'string' ? value : null;
 }
 
+/** Reads a boolean field from an event payload, or `null` when absent/invalid. */
+function readBoolean(
+  payload: Record<string, unknown>,
+  key: string,
+): boolean | null {
+  const value = payload[key];
+  return typeof value === 'boolean' ? value : null;
+}
+
 /**
  * Applies a single event to `state`, returning the next state. Unknown event
  * types are ignored (forward-compatible: the stream may carry types this
@@ -75,6 +92,7 @@ export function applyEvent(
   switch (event.type) {
     case 'incident.opened':
       return {
+        ...state,
         title: readString(event.payload, 'title') ?? state.title,
         status: readString(event.payload, 'status') ?? 'open',
         severity: readString(event.payload, 'severity') ?? state.severity,
@@ -89,6 +107,11 @@ export function applyEvent(
       return {
         ...state,
         severity: readString(event.payload, 'severity') ?? state.severity,
+      };
+    case 'demo.marked':
+      return {
+        ...state,
+        synthetic: readBoolean(event.payload, 'synthetic') ?? state.synthetic,
       };
     default:
       return state;

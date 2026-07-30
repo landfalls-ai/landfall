@@ -41,11 +41,11 @@ resource "random_password" "postgres" {
 }
 
 module "database" {
-  source                      = "../../modules/database"
-  environment                 = "dev"
-  use_managed_db              = false
-  private_subnet_ids          = module.network.private_subnet_ids
-  database_security_group_id  = module.network.database_security_group_id
+  source                     = "../../modules/database"
+  environment                = "dev"
+  use_managed_db             = false
+  private_subnet_ids         = module.network.private_subnet_ids
+  database_security_group_id = module.network.database_security_group_id
 }
 
 locals {
@@ -59,21 +59,33 @@ module "secrets" {
   environment = "dev"
 
   secrets = {
-    AUTH_SESSION_SECRET    = var.auth_session_secret
-    SMTP_HOST              = var.smtp_host
-    SMTP_PORT              = var.smtp_port
-    SMTP_USER              = var.smtp_user
-    SMTP_PASSWORD          = var.smtp_password
-    STRIPE_SECRET_KEY      = var.stripe_secret_key
-    STRIPE_WEBHOOK_SECRET  = var.stripe_webhook_secret
-    AWS_ACCESS_KEY_ID      = var.sandbox_worker_aws_access_key_id
-    AWS_SECRET_ACCESS_KEY  = var.sandbox_worker_aws_secret_access_key
-    PUBLIC_BASE_URL        = "https://api-dev.landfalls.ai"
-    WEB_BASE_URL           = "https://dev.landfalls.ai"
+    AUTH_SESSION_SECRET   = var.auth_session_secret
+    SMTP_HOST             = var.smtp_host
+    SMTP_PORT             = var.smtp_port
+    SMTP_USER             = var.smtp_user
+    SMTP_PASSWORD         = var.smtp_password
+    STRIPE_SECRET_KEY     = var.stripe_secret_key
+    STRIPE_WEBHOOK_SECRET = var.stripe_webhook_secret
+    AWS_ACCESS_KEY_ID     = var.sandbox_worker_aws_access_key_id
+    AWS_SECRET_ACCESS_KEY = var.sandbox_worker_aws_secret_access_key
+    PUBLIC_BASE_URL       = "https://api-dev.landfalls.ai"
+    WEB_BASE_URL          = "https://dev.landfalls.ai"
     # Dev is externally reachable (US1) but not yet open to reviewers generally —
     # gate magic-link sign-in to the operator's own address for now. Prod
     # deliberately has no equivalent (its whole purpose is real user signup).
     MAGIC_LINK_ALLOWED_EMAILS = "jhonny@landfalls.ai"
+
+    # Feature 036 — points DemoSeedService's plantCtfFlags() call at the real
+    # hosted LocalStack container. Deliberately DISTINCT env vars from
+    # AWS_ENDPOINT_URL/AWS_ACCESS_KEY_ID/AWS_SECRET_ACCESS_KEY above, which are
+    # sandbox-worker's own real, least-privilege AWS credentials (feature 002's
+    # read-only telemetry adapters) — reusing those for a public, unauthenticated
+    # LocalStack demo would both collide and silently repurpose real credentials.
+    # Dummy LocalStack creds only, never real AWS creds.
+    DEMO_AWS_ENDPOINT_URL      = "https://sandbox-dev.landfalls.ai"
+    DEMO_AWS_ACCESS_KEY_ID     = "test"
+    DEMO_AWS_SECRET_ACCESS_KEY = "test"
+    FIRST_RUN_DEMO_ENABLED     = "true"
   }
 
   generated_values = {
@@ -90,16 +102,17 @@ module "secrets" {
 module "app_instance" {
   source = "../../modules/app_instance"
 
-  environment        = "dev"
-  repo_root          = local.repo_root
-  instance_type      = "t4g.small"
-  deploy_keycloak    = false
-  containerized_db   = true
-  subnet_id          = module.network.public_subnet_id
-  security_group_id  = module.network.app_instance_security_group_id
+  environment              = "dev"
+  repo_root                = local.repo_root
+  instance_type            = "t4g.small"
+  deploy_keycloak          = false
+  containerized_db         = true
+  subnet_id                = module.network.public_subnet_id
+  security_group_id        = module.network.app_instance_security_group_id
   secrets_read_policy_json = module.secrets.read_only_policy_json
-  api_domain         = "api-dev.landfalls.ai"
-  aws_region         = var.aws_region
+  api_domain               = "api-dev.landfalls.ai"
+  sandbox_domain           = "sandbox-dev.landfalls.ai" # feature 036 — first-run guided demo's hosted LocalStack
+  aws_region               = var.aws_region
 }
 
 # ---- Static site: web only (dev has no landing page — FR-003) ----
@@ -118,6 +131,15 @@ module "dns_record_api" {
   source       = "../../modules/dns/record"
   zone_id      = data.terraform_remote_state.shared.outputs.zone_id
   name         = "api-dev.landfalls.ai"
+  ipv4_address = module.app_instance.public_ip
+}
+
+# ---- DNS record for the hosted sandbox LocalStack (feature 036) ----
+
+module "dns_record_sandbox" {
+  source       = "../../modules/dns/record"
+  zone_id      = data.terraform_remote_state.shared.outputs.zone_id
+  name         = "sandbox-dev.landfalls.ai"
   ipv4_address = module.app_instance.public_ip
 }
 

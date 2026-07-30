@@ -134,6 +134,31 @@ export class AppConfigService {
     return this.get('SEED_DEMO_INCIDENTS') === 'true';
   }
 
+  /** Feature 036: seed a newly created org with the ONE first-run guided demo (dual-connection wizard). */
+  get firstRunDemoEnabled(): boolean {
+    return this.get('FIRST_RUN_DEMO_ENABLED') === 'true';
+  }
+
+  /**
+   * Feature 036's hosted, publicly-reachable LocalStack demo sandbox. Deliberately
+   * distinct from {@link aws} — that getter may be configured with real, scoped
+   * production AWS credentials (sandbox-worker's own telemetry adapters); this one
+   * is always the shared, unauthenticated-by-construction demo endpoint.
+   */
+  get demoAws(): {
+    endpoint: string;
+    region: string;
+    accessKeyId: string;
+    secretAccessKey: string;
+  } {
+    return {
+      endpoint: this.get('DEMO_AWS_ENDPOINT_URL'),
+      region: this.get('DEMO_AWS_REGION'),
+      accessKeyId: this.get('DEMO_AWS_ACCESS_KEY_ID'),
+      secretAccessKey: this.get('DEMO_AWS_SECRET_ACCESS_KEY'),
+    };
+  }
+
   /**
    * Feature 030: the hosted, remote read-only MCP gateway for mobile clients.
    * `enabled` gates whether the internet-facing endpoint + OAuth discovery are

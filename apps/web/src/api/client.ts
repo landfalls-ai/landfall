@@ -4,6 +4,10 @@
 export const API_BASE: string =
   (import.meta.env.VITE_API_BASE as string | undefined) ?? 'http://localhost:3001';
 
+/** Feature 036 — the first-run guided demo's hosted, public LocalStack sandbox. */
+export const SANDBOX_BASE: string =
+  (import.meta.env.VITE_SANDBOX_BASE as string | undefined) ?? 'http://localhost:4566';
+
 const TOKEN_KEY = 'landfall.accessToken';
 const LAST_ORG_KEY = 'landfall.lastOrgSlug';
 

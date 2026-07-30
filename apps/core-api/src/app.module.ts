@@ -37,6 +37,7 @@ import { ScimModule } from './scim/scim.module';
 import { AuditModule as AuditQueryModule } from './audit/audit.module';
 import { McpGatewayModule } from './mcp-gateway/mcp-gateway.module';
 import { SloModule } from './slo/slo.module';
+import { DemoModule } from './demo/demo.module';
 
 @Module({
   imports: [
@@ -103,6 +104,11 @@ import { SloModule } from './slo/slo.module';
     // definitions + a stateless scheduled burn-rate evaluator over the
     // existing signal read proxy. Read-only/informational — no auto-triage.
     SloModule,
+    // Feature 036 — first-run guided demo: seeds ONE synthetic incident + hosted
+    // LocalStack flags on org creation, gated behind the dual-connection wizard.
+    // Also imported by OrganizationsModule (the actual seed trigger point);
+    // listed here too for discoverability alongside every other feature module.
+    DemoModule,
   ],
   controllers: [AppController],
   providers: [{ provide: APP_GUARD, useClass: ThrottlerGuard }],

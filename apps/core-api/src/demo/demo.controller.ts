@@ -1,0 +1,68 @@
+// demo.controller.ts — feature 036: the wizard's REST surface. Same /o/:slug
+// guard pattern as every other tenant-scoped controller (contracts/demo-api.md).
+import { Body, Controller, Get, HttpCode, NotFoundException, Param, Post, Req, UseGuards } from '@nestjs/common';
+import { PoliciesGuard, RequirePermission } from '@landfall/auth';
+import { SessionAuthGuard, type SessionRequest } from '../onboarding/session-auth.guard';
+import { IncidentsService } from '../incidents/incidents.service';
+import { DemoSeedService } from './demo-seed.service';
+import { DemoConnectionService } from './demo-connection.service';
+
+@Controller('o/:slug/demo')
+@UseGuards(SessionAuthGuard, PoliciesGuard)
+@RequirePermission('member', { objectType: 'organization', param: 'slug' })
+export class DemoController {
+  constructor(
+    private readonly incidents: IncidentsService,
+    private readonly demoSeed: DemoSeedService,
+    private readonly connection: DemoConnectionService,
+  ) {}
+
+  /** GET /o/:slug/demo — the tenant's demo incident + its dual-connection status, if any (contracts/demo-api.md). */
+  @Get()
+  async get(@Param('slug') slug: string) {
+    const tenantId = await this.incidents.resolveTenantId(slug);
+    const incidentId = await this.demoSeed.findDemoIncidentId(tenantId);
+    if (!incidentId) {
+      throw new NotFoundException('No first-run guided demo for this organization');
+    }
+    const [{ state }, connection] = await Promise.all([
+      this.incidents.getState(slug, incidentId),
+      this.connection.status(slug, incidentId),
+    ]);
+    return {
+      incidentId,
+      status: state?.status === 'archived' ? 'archived' : 'active',
+      connection,
+    };
+  }
+
+  /**
+   * POST /o/:slug/demo/:incidentId/localstack-confirmed — the wizard reports its
+   * own client-side `/_localstack/health` success (FR-010/research.md Decision 3).
+   * Starts the investigator once this AND the agent-join gate are both true (FR-009).
+   */
+  @Post(':incidentId/localstack-confirmed')
+  @HttpCode(200)
+  confirmLocalstack(@Param('slug') slug: string, @Param('incidentId') incidentId: string, @Req() req: SessionRequest) {
+    return this.connection.confirmLocalstack(slug, incidentId, req.user!.sub);
+  }
+
+  /** POST /o/:slug/demo/:incidentId/finish — archive on wizard completion or skip (FR-012). */
+  @Post(':incidentId/finish')
+  @HttpCode(204)
+  async finish(
+    @Param('slug') slug: string,
+    @Param('incidentId') incidentId: string,
+    @Body() body: { reason?: 'completed' | 'skipped' },
+    @Req() req: SessionRequest,
+  ) {
+    const timeline = await this.incidents.getTimeline(slug, incidentId);
+    const expectedSeq = timeline.length ? Math.max(...timeline.map((e) => e.seq ?? 0)) + 1 : 0;
+    await this.incidents.appendEvent(
+      slug,
+      incidentId,
+      { type: 'status.changed', expectedSeq, payload: { status: 'archived', reason: body?.reason ?? 'skipped' } },
+      req.user!.sub,
+    );
+  }
+}
