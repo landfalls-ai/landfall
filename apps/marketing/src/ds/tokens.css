@@ -1,0 +1,50 @@
+/*
+ * Landfall marketing tokens — "Storm to Shore" pixel/nautical brand system.
+ * Sourced verbatim from the Landfall Design Language v2.0 doc (palette is
+ * IBM Carbon; do not freehand new hex values — extend from Carbon's scale
+ * if a new tint is ever needed).
+ *
+ * This is a DIFFERENT system from apps/web/src/ds (the war-room product UI,
+ * a monochrome editorial look). The two are intentionally distinct: the
+ * product UI stays quiet and functional for live incident work; this system
+ * is the public brand voice — playful world, calm copy.
+ */
+
+:root {
+  /* ---- Sea: ground & interaction ---- */
+  --deep-sea: #001141;
+  --open-water: #001d6c;
+  --current: #0043ce;
+  --signal: #0f62fe;
+
+  /* ---- Sky: surfaces & light ---- */
+  --haze: #a6c8ff;
+  --sky: #d0e2ff;
+  --horizon: #edf5ff;
+  --dawn: #ffd9be;
+
+  /* ---- Shore: the calm & the signals ---- */
+  --shore: #007d79;
+  --shallows: #08bdba;
+  --foam: #3ddbd9;
+  --storm: #da1e28; /* error */
+  --watch: #f1c21b; /* warning */
+  --all-clear: #24a148; /* success */
+
+  /* ---- Ink ---- */
+  --ink: #04122e; /* near-black navy, sprite outlines + dark text on light */
+  --paper: #eef4ff; /* off-white, sprite highlight + light text on dark */
+
+  /* ---- Type ---- */
+  --font-pixel: 'Press Start 2P', monospace; /* wordmark + short badge labels only */
+  --font-display: 'Silkscreen', monospace; /* headings, HUD labels */
+  --font-body: 'IBM Plex Sans', system-ui, -apple-system, sans-serif;
+  --font-mono: 'IBM Plex Mono', ui-monospace, monospace; /* data: metrics, ids, timestamps */
+
+  /* ---- Motion (verbatim from the design doc) ---- */
+  --ease-sprite: steps(3); /* 80-160ms, pixel cadence */
+  --ease-ui: cubic-bezier(0.2, 0, 0.38, 0.9); /* 70-240ms, productive UI */
+  --ease-camera: cubic-bezier(0.4, 0.14, 0.3, 1); /* 400-700ms, camera/brand */
+
+  color-scheme: dark light;
+}

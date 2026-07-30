@@ -1,0 +1,347 @@
+/* Landing-page layout — Landfall "storm to shore" brand system.
+ * The page itself makes the voyage: hero opens in deep, choppy sea-dark and
+ * each section eases toward calm shore-teal by the final CTA, mirroring the
+ * design doc's own principle for the four incident stages. */
+
+.lf-container {
+  max-width: 1120px;
+  margin: 0 auto;
+  padding: 0 24px;
+}
+
+/* ---- Nav ---- */
+.lf-nav {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  background: var(--horizon);
+  border-bottom: 2px solid var(--ink);
+}
+.lf-nav-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 68px;
+}
+.lf-nav-links {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+}
+.lf-nav-links a:not(.lf-btn) {
+  font-family: var(--font-display);
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+  color: var(--ink);
+}
+.lf-nav-links a:not(.lf-btn):hover {
+  color: var(--signal);
+}
+
+/* ---- Hero ---- */
+.lf-hero {
+  position: relative;
+  overflow: hidden;
+  background: linear-gradient(180deg, var(--deep-sea) 0%, var(--open-water) 60%, var(--current) 100%);
+  color: var(--paper);
+  padding: 76px 0 64px;
+}
+.lf-hero-grid {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  grid-template-columns: 1.1fr 0.9fr;
+  gap: 48px;
+  align-items: center;
+}
+.lf-badge-row {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 24px;
+}
+.lf-h1 {
+  font-size: clamp(30px, 4.6vw, 52px);
+  line-height: 1.12;
+  margin: 0 0 20px;
+}
+.lf-lead {
+  font-family: var(--font-body);
+  text-transform: none;
+  font-size: 17px;
+  line-height: 1.6;
+  color: rgba(4, 18, 46, 0.78);
+  max-width: 50ch;
+  margin: 0 0 28px;
+}
+.lf-lead--onDark {
+  color: rgba(238, 244, 255, 0.85);
+}
+.lf-hero-cta {
+  display: flex;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+.lf-hero-note {
+  margin-top: 16px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: rgba(238, 244, 255, 0.65);
+}
+.lf-hero-mascot {
+  display: flex;
+  justify-content: center;
+}
+.lf-hero-mascot img {
+  width: 200px;
+  height: auto;
+}
+.lf-bob {
+  animation: lf-bob 3.2s var(--ease-camera) infinite;
+}
+
+/* ---- Sections ---- */
+.lf-section {
+  padding: 84px 0;
+  position: relative;
+}
+.lf-section--sea {
+  background: linear-gradient(180deg, var(--open-water), var(--current));
+  color: var(--paper);
+}
+.lf-section--voyage {
+  background: linear-gradient(180deg, var(--current), var(--shore));
+  color: var(--paper);
+}
+.lf-section--sky {
+  background: var(--sky);
+}
+.lf-h2 {
+  font-size: clamp(24px, 2.8vw, 36px);
+  margin: 0 0 18px;
+  max-width: 20ch;
+}
+.lf-h2--onDark {
+  color: var(--paper);
+}
+.lf-intro {
+  font-family: var(--font-body);
+  text-transform: none;
+  font-size: 16px;
+  line-height: 1.65;
+  color: rgba(4, 18, 46, 0.78);
+  max-width: 62ch;
+  margin: 0 0 40px;
+}
+.lf-intro--onDark {
+  color: rgba(238, 244, 255, 0.85);
+}
+
+/* ---- Grids ---- */
+.lf-grid {
+  display: grid;
+  gap: 20px;
+}
+.lf-grid-2 {
+  grid-template-columns: repeat(2, 1fr);
+}
+.lf-grid-3 {
+  grid-template-columns: repeat(3, 1fr);
+}
+.lf-grid-4 {
+  grid-template-columns: repeat(4, 1fr);
+}
+
+/* ---- Cards ---- */
+.lf-card-icon {
+  width: 44px;
+  height: 44px;
+  margin-bottom: 16px;
+}
+.lf-eyebrow--onDark {
+  color: var(--foam);
+}
+.lf-step-n {
+  display: block;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--signal);
+  margin-bottom: 10px;
+}
+.lf-vet-note {
+  margin: 32px 0 0;
+  padding-top: 24px;
+  border-top: 2px solid var(--ink);
+  max-width: 62ch;
+}
+.lf-card-title {
+  font-family: var(--font-display);
+  font-size: 16px;
+  margin: 0 0 10px;
+  text-transform: uppercase;
+}
+.lf-card-title--onDark {
+  color: var(--paper);
+}
+.lf-card-body {
+  font-family: var(--font-body);
+  text-transform: none;
+  font-size: 14px;
+  line-height: 1.6;
+  color: rgba(4, 18, 46, 0.75);
+  margin: 0;
+}
+.lf-card-body--onDark {
+  color: rgba(238, 244, 255, 0.82);
+}
+.lf-card--storm {
+  background: var(--deep-sea);
+  border-color: var(--ink);
+}
+.lf-card--storm .lf-card-body {
+  color: rgba(238, 244, 255, 0.82);
+}
+.lf-card--shore {
+  background: var(--shore);
+  border-color: var(--ink);
+}
+.lf-card--shore .lf-card-body {
+  color: rgba(238, 244, 255, 0.9);
+}
+
+/* ---- Meet Beacon ---- */
+.lf-beacon-grid {
+  display: grid;
+  grid-template-columns: 1.15fr 0.85fr;
+  gap: 48px;
+  align-items: center;
+}
+.lf-beacon-portrait {
+  display: flex;
+  justify-content: center;
+}
+.lf-beacon-portrait img {
+  width: 220px;
+  height: auto;
+}
+.lf-transcript {
+  margin-top: 28px;
+  border: 2px solid rgba(238, 244, 255, 0.35);
+  background: rgba(4, 18, 46, 0.28);
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.lf-transcript p {
+  margin: 0;
+}
+
+/* ---- Four stages ---- */
+.lf-stage-grid {
+  margin-top: 8px;
+}
+.lf-stage {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 22px;
+  border: 2px solid rgba(238, 244, 255, 0.35);
+  background: rgba(4, 18, 46, 0.18);
+}
+.lf-stage-icon img {
+  width: 40px;
+  height: 40px;
+}
+.lf-stage-n {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--foam);
+}
+
+/* ---- Split (built for / why now) ---- */
+.lf-split {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 48px;
+}
+.lf-split-body {
+  font-family: var(--font-body);
+  text-transform: none;
+  font-size: 15px;
+  line-height: 1.65;
+  color: rgba(4, 18, 46, 0.78);
+  max-width: 46ch;
+  margin: 0;
+}
+
+/* ---- Final CTA ---- */
+.lf-cta {
+  background: linear-gradient(180deg, var(--shore), var(--shallows));
+  color: var(--paper);
+  padding: 90px 0;
+  text-align: center;
+}
+.lf-cta-inner {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 18px;
+}
+.lf-cta .lf-lead {
+  max-width: 48ch;
+}
+.lf-cta .lf-h2 {
+  max-width: 24ch;
+}
+
+/* ---- Footer ---- */
+.lf-footer {
+  background: var(--deep-sea);
+  color: var(--paper);
+  padding: 32px 0;
+}
+.lf-footer-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: rgba(238, 244, 255, 0.7);
+}
+
+/* ---- Responsive ---- */
+@media (max-width: 900px) {
+  .lf-hero-grid,
+  .lf-beacon-grid {
+    grid-template-columns: 1fr;
+  }
+  .lf-hero-mascot,
+  .lf-beacon-portrait {
+    order: -1;
+  }
+  .lf-grid-4 {
+    grid-template-columns: repeat(2, 1fr);
+  }
+  .lf-grid-3 {
+    grid-template-columns: repeat(2, 1fr);
+  }
+  .lf-split {
+    grid-template-columns: 1fr;
+  }
+}
+@media (max-width: 620px) {
+  .lf-grid-2,
+  .lf-grid-3,
+  .lf-grid-4 {
+    grid-template-columns: 1fr;
+  }
+  .lf-nav-links a:not(.lf-btn) {
+    display: none;
+  }
+}
