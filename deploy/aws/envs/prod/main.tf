@@ -1,0 +1,152 @@
+# Prod root — reached via the public landing page (which also links to the app's own directly-
+# reachable URL), Keycloak included, t4g.medium, RDS Postgres (research.md Decisions 0/1/5;
+# spec.md User Story 2).
+
+provider "aws" {
+  region = var.aws_region
+
+  default_tags {
+    tags = {
+      project     = "landfall"
+      managedBy   = "terraform"
+      environment = "prod"
+    }
+  }
+}
+
+data "terraform_remote_state" "shared" {
+  backend = "s3"
+  config = {
+    bucket = var.state_bucket_name
+    key    = "shared/terraform.tfstate"
+    region = var.aws_region
+  }
+}
+
+locals {
+  repo_root = abspath("${path.module}/../../../..")
+}
+
+# ---- Network ----
+
+module "network" {
+  source      = "../../modules/network"
+  environment = "prod"
+}
+
+# ---- Database: RDS (encrypted, automated backups — research.md Decisions 5/10) ----
+
+resource "random_password" "rds_master" {
+  length  = 32
+  special = false
+}
+
+module "database" {
+  source                      = "../../modules/database"
+  environment                 = "prod"
+  use_managed_db              = true
+  private_subnet_ids          = module.network.private_subnet_ids
+  database_security_group_id  = module.network.database_security_group_id
+  master_password              = random_password.rds_master.result
+}
+
+resource "random_password" "keycloak_admin" {
+  length  = 24
+  special = false
+}
+
+locals {
+  keycloak_db_jdbc_url = "jdbc:postgresql://${module.database.endpoint}/landfall"
+}
+
+# ---- Secrets ----
+
+module "secrets" {
+  source      = "../../modules/secrets"
+  environment = "prod"
+
+  secrets = {
+    AUTH_SESSION_SECRET    = var.auth_session_secret
+    SMTP_HOST              = var.smtp_host
+    SMTP_PORT              = var.smtp_port
+    SMTP_USER              = var.smtp_user
+    SMTP_PASSWORD          = var.smtp_password
+    STRIPE_SECRET_KEY      = var.stripe_secret_key
+    STRIPE_WEBHOOK_SECRET  = var.stripe_webhook_secret
+    AWS_ACCESS_KEY_ID      = var.sandbox_worker_aws_access_key_id
+    AWS_SECRET_ACCESS_KEY  = var.sandbox_worker_aws_secret_access_key
+    PUBLIC_BASE_URL        = "https://api.landfalls.ai"
+    WEB_BASE_URL           = "https://app.landfalls.ai"
+    KEYCLOAK_CLIENT_SECRET = var.keycloak_client_secret
+    KEYCLOAK_REALM         = var.keycloak_realm
+    KEYCLOAK_CLIENT_ID     = var.keycloak_client_id
+  }
+
+  generated_values = {
+    DATABASE_URL          = module.database.database_url
+    REDIS_URL              = "redis://redis:6379"
+    NATS_URL                = "nats://nats:4222"
+    KEYCLOAK_DB_JDBC_URL     = local.keycloak_db_jdbc_url
+    KEYCLOAK_URL             = "http://keycloak:8080"
+    KEYCLOAK_ADMIN_USER      = "admin"
+    KEYCLOAK_ADMIN_PASSWORD  = random_password.keycloak_admin.result
+  }
+}
+
+# ---- App instance (Keycloak included, t4g.medium — research.md Decisions 0/1) ----
+
+module "app_instance" {
+  source = "../../modules/app_instance"
+
+  environment               = "prod"
+  repo_root                 = local.repo_root
+  instance_type              = "t4g.medium"
+  deploy_keycloak            = true
+  containerized_db           = false
+  subnet_id                  = module.network.public_subnet_id
+  security_group_id          = module.network.app_instance_security_group_id
+  secrets_read_policy_json   = module.secrets.read_only_policy_json
+  api_domain                 = "api.landfalls.ai"
+  keycloak_hostname          = "api.landfalls.ai" # served at api.landfalls.ai/auth/* — Caddyfile.tftpl
+  aws_region                  = var.aws_region
+}
+
+# ---- Static sites: web AND marketing (prod has the landing page — FR-004) ----
+
+module "static_site_web" {
+  source          = "../../modules/static_site"
+  environment     = "prod"
+  site_name       = "web"
+  domain_name     = "app.landfalls.ai"
+  route53_zone_id = data.terraform_remote_state.shared.outputs.zone_id
+}
+
+module "static_site_marketing" {
+  source              = "../../modules/static_site"
+  environment         = "prod"
+  site_name           = "marketing"
+  domain_name         = "landfalls.ai"
+  additional_aliases  = ["www.landfalls.ai"]
+  route53_zone_id     = data.terraform_remote_state.shared.outputs.zone_id
+}
+
+# ---- DNS record for the API ----
+
+module "dns_record_api" {
+  source       = "../../modules/dns/record"
+  zone_id      = data.terraform_remote_state.shared.outputs.zone_id
+  name         = "api.landfalls.ai"
+  ipv4_address = module.app_instance.public_ip
+}
+
+# ---- Budget Action: stop prod's instance AND database at 100% of the shared $200 budget ----
+
+module "budget_action" {
+  source          = "../../modules/budget/action"
+  environment     = "prod"
+  budget_name     = data.terraform_remote_state.shared.outputs.budget_name
+  sns_topic_arn   = data.terraform_remote_state.shared.outputs.sns_topic_arn
+  ec2_instance_id = module.app_instance.instance_id
+  rds_instance_id = module.database.instance_id
+  manage_rds      = true
+}

@@ -1,0 +1,137 @@
+# Rendered by Terraform's templatefile() from app_instance/main.tf's user_data.
+# Matches deploy/docker/docker-compose.yml's topology minus the dev-only mocks (MailHog,
+# stripe-mock, LocalStack, mock-datadog) — this environment uses real SMTP/Stripe/AWS.
+#
+# Variables:
+#   deploy_keycloak    - bool (research.md Decision 0) — dev: false, prod: true
+#   containerized_db   - bool — true when this environment has no RDS (dev), false when it does
+#                         (prod) — research.md Decision 5
+#   caddy_image        - the custom image built by app_instance/caddy/Dockerfile (T011)
+#
+# Simplification, noted deliberately: core-api, OpenFGA, and (prod) Keycloak all share ONE
+# Postgres database rather than separate per-service database names — each tool's own migrations
+# use distinctly-named tables, so there's no real collision risk at this scale, and it avoids
+# provisioning/managing multiple database names for a budget-capped evaluation environment.
+#
+# All containers share the same .env (written by user_data.sh.tftpl from SSM at boot) — simplest
+# correct option for a single-instance, single-tenant-of-itself box; not meant to be a template
+# for a future multi-tenant-per-container split.
+
+services:
+%{ if containerized_db ~}
+  postgres:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_USER: landfall
+      POSTGRES_PASSWORD: $${POSTGRES_PASSWORD}
+      POSTGRES_DB: landfall
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U landfall"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+%{ endif ~}
+
+  core-api:
+    image: ${core_api_image}
+    env_file: [.env]
+    environment:
+      PORT: "3001"
+    restart: unless-stopped
+    depends_on:
+      - nats
+      - openfga
+      - redis
+
+  gateway:
+    image: ${gateway_image}
+    env_file: [.env]
+    environment:
+      PORT: "3000"
+    restart: unless-stopped
+    depends_on:
+      - nats
+      - redis
+
+  billing:
+    image: ${billing_image}
+    env_file: [.env]
+    environment:
+      PORT: "3002"
+    restart: unless-stopped
+    depends_on:
+      - nats
+
+  sandbox-worker:
+    image: ${sandbox_worker_image}
+    env_file: [.env]
+    environment:
+      PORT: "3005"
+    restart: unless-stopped
+    depends_on:
+      - nats
+
+  nats:
+    image: nats:2.10-alpine
+    command: ["-js"]
+    volumes:
+      - nats-data:/data
+    restart: unless-stopped
+
+  openfga:
+    image: openfga/openfga:latest
+    command: ["run"]
+    environment:
+      OPENFGA_DATASTORE_ENGINE: postgres
+      OPENFGA_DATASTORE_URI: $${DATABASE_URL}
+    env_file: [.env]
+    restart: unless-stopped
+
+  redis:
+    image: valkey/valkey:8-alpine
+    volumes:
+      - valkey-data:/data
+    restart: unless-stopped
+
+%{ if deploy_keycloak ~}
+  keycloak:
+    image: ${keycloak_image}
+    command: ["start", "--optimized"]
+    environment:
+      KC_DB: postgres
+      KC_DB_URL: $${KEYCLOAK_DB_JDBC_URL}
+      KC_HOSTNAME: $${KEYCLOAK_HOSTNAME}
+      KC_PROXY: edge
+      KEYCLOAK_ADMIN: $${KEYCLOAK_ADMIN_USER}
+      KEYCLOAK_ADMIN_PASSWORD: $${KEYCLOAK_ADMIN_PASSWORD}
+    env_file: [.env]
+    restart: unless-stopped
+%{ endif ~}
+
+  caddy:
+    image: ${caddy_image}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    restart: unless-stopped
+    depends_on:
+      - core-api
+      - gateway
+      - billing
+      - sandbox-worker
+
+volumes:
+  nats-data:
+  valkey-data:
+  caddy-data:
+  caddy-config:
+%{ if containerized_db ~}
+  postgres-data:
+%{ endif ~}

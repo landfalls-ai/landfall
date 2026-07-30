@@ -1,0 +1,12 @@
+# Terraform local working files — never committed.
+**/.terraform/
+**/.terraform.lock.hcl
+*.tfstate
+*.tfstate.*
+*.tfplan
+crash.log
+crash.*.log
+
+# Real secret values — only the .example files are committed (tasks.md T044).
+**/terraform.tfvars
+**/*.auto.tfvars
