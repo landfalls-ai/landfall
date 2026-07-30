@@ -108,6 +108,14 @@ services:
     environment:
       SERVICES: "s3,ecs,logs,sts"
       DEFAULT_REGION: us-east-1
+      # The wizard's own browser-side reachability check (ConnectLocalStackStep.tsx) is a
+      # cross-origin fetch from the web app's own domain — LocalStack's default CORS
+      # enforcement 403s any request carrying an Origin header for a domain it doesn't know
+      # about. This endpoint is ALREADY deliberately public + unauthenticated by design
+      # (dummy test/test creds, rate-limited at the Caddy layer, research.md Decision 2/3) —
+      # CORS was never protecting anything sensitive here (a plain curl bypasses it entirely),
+      # so disabling it outright is simpler than plumbing a "known web origins" list through.
+      DISABLE_CORS_CHECKS: "1"
     volumes:
       - localstack-data:/var/lib/localstack
     restart: unless-stopped
