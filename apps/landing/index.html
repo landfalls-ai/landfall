@@ -1,0 +1,257 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+
+    <title>Landfall — AI-Native Incident Response &amp; War Rooms</title>
+    <meta
+      name="description"
+      content="Landfall is real-time incident response as a shared conversation. AI agents and humans investigate together, from the first alert to the all-clear."
+    />
+    <meta name="theme-color" content="#001141" />
+    <meta name="color-scheme" content="dark light" />
+    <meta name="robots" content="index, follow" />
+    <link rel="canonical" href="https://landfalls.ai/" />
+
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
+
+    <!-- Open Graph -->
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Landfall" />
+    <meta property="og:url" content="https://landfalls.ai/" />
+    <meta property="og:title" content="Landfall — AI-Native Incident Response &amp; War Rooms" />
+    <meta
+      property="og:description"
+      content="Real-time incident response as a shared conversation. AI agents and humans investigate together, from the first alert to the all-clear."
+    />
+    <meta property="og:image" content="https://landfalls.ai/og-image.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="Landfall — every incident is a voyage." />
+    <meta property="og:locale" content="en_US" />
+
+    <!-- Twitter -->
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Landfall — AI-Native Incident Response &amp; War Rooms" />
+    <meta
+      name="twitter:description"
+      content="Real-time incident response as a shared conversation. AI agents and humans investigate together, from the first alert to the all-clear."
+    />
+    <meta name="twitter:image" content="https://landfalls.ai/og-image.png" />
+
+    <!-- Structured data -->
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "Organization",
+        "name": "Landfall",
+        "url": "https://landfalls.ai/",
+        "logo": "https://landfalls.ai/favicon-32.png",
+        "sameAs": []
+      }
+    </script>
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "WebSite",
+        "name": "Landfall",
+        "url": "https://landfalls.ai/"
+      }
+    </script>
+
+    <style>
+      /* Storm to Shore — same brand tokens as apps/marketing, minimal subset.
+         System font stack only: no external font request, no render-blocking,
+         no CLS from web-font swap. */
+      :root {
+        --deep-sea: #001141;
+        --ink: #04122e;
+        --paper: #eef4ff;
+        --haze: #a6c8ff;
+        --horizon: #edf5ff;
+        --signal: #0f62fe;
+        --bg: var(--deep-sea);
+        --fg: var(--paper);
+        --fg-dim: var(--haze);
+        --mark-fill: var(--paper);
+        --mark-accent: #4589ff;
+        color-scheme: dark light;
+      }
+      @media (prefers-color-scheme: light) {
+        :root {
+          --bg: var(--horizon);
+          --fg: var(--ink);
+          --fg-dim: #4d5358;
+          --mark-fill: var(--ink);
+          --mark-accent: var(--signal);
+        }
+      }
+      :root[data-theme='dark'] {
+        --bg: var(--deep-sea);
+        --fg: var(--paper);
+        --fg-dim: var(--haze);
+        --mark-fill: var(--paper);
+        --mark-accent: #4589ff;
+      }
+      :root[data-theme='light'] {
+        --bg: var(--horizon);
+        --fg: var(--ink);
+        --fg-dim: #4d5358;
+        --mark-fill: var(--ink);
+        --mark-accent: var(--signal);
+      }
+      * {
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        height: 100%;
+      }
+      body {
+        margin: 0;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        min-height: 100svh;
+        background: var(--bg);
+        color: var(--fg);
+        font-family:
+          system-ui,
+          -apple-system,
+          'Segoe UI',
+          Roboto,
+          Helvetica,
+          Arial,
+          sans-serif;
+        text-align: center;
+        padding: 8vh 1.5rem;
+        transition:
+          background-color 0.2s ease,
+          color 0.2s ease;
+      }
+      @media (prefers-reduced-motion: reduce) {
+        body {
+          transition: none;
+        }
+      }
+      main {
+        max-width: 40rem;
+      }
+      .mark {
+        display: block;
+        margin: 0 auto 1.75rem;
+        width: 72px;
+        height: 60px;
+      }
+      .wordmark {
+        display: block;
+        font-size: 1.05rem;
+        font-weight: 700;
+        letter-spacing: 0.14em;
+        text-transform: uppercase;
+        color: var(--fg-dim);
+        margin-bottom: 2rem;
+      }
+      h1 {
+        margin: 0;
+        font-weight: 600;
+        line-height: 1.25;
+        text-wrap: balance;
+        font-size: clamp(1.5rem, 4.5vw, 2.5rem);
+      }
+      h1 .lead {
+        display: block;
+        font-weight: 400;
+        color: var(--fg-dim);
+        font-size: 0.62em;
+        margin-bottom: 0.5em;
+      }
+      h1 .payoff {
+        color: var(--fg);
+      }
+      noscript {
+        display: block;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <svg
+        class="mark"
+        viewBox="0 0 12 10"
+        role="img"
+        aria-label="Landfall"
+        shape-rendering="crispEdges"
+      >
+        <g fill="var(--mark-fill)">
+          <rect x="5" y="1" width="1.03" height="1.03" />
+          <rect x="6" y="1" width="1.03" height="1.03" />
+          <rect x="4" y="2" width="1.03" height="1.03" />
+          <rect x="5" y="2" width="1.03" height="1.03" />
+          <rect x="6" y="2" width="1.03" height="1.03" />
+          <rect x="7" y="2" width="1.03" height="1.03" />
+          <rect x="3" y="3" width="1.03" height="1.03" />
+          <rect x="4" y="3" width="1.03" height="1.03" />
+          <rect x="5" y="3" width="1.03" height="1.03" />
+          <rect x="6" y="3" width="1.03" height="1.03" />
+          <rect x="7" y="3" width="1.03" height="1.03" />
+          <rect x="8" y="3" width="1.03" height="1.03" />
+          <rect x="2" y="4" width="1.03" height="1.03" />
+          <rect x="3" y="4" width="1.03" height="1.03" />
+          <rect x="4" y="4" width="1.03" height="1.03" />
+          <rect x="5" y="4" width="1.03" height="1.03" />
+          <rect x="6" y="4" width="1.03" height="1.03" />
+          <rect x="7" y="4" width="1.03" height="1.03" />
+          <rect x="8" y="4" width="1.03" height="1.03" />
+          <rect x="9" y="4" width="1.03" height="1.03" />
+          <rect x="1" y="5" width="1.03" height="1.03" />
+          <rect x="2" y="5" width="1.03" height="1.03" />
+          <rect x="3" y="5" width="1.03" height="1.03" />
+          <rect x="4" y="5" width="1.03" height="1.03" />
+          <rect x="5" y="5" width="1.03" height="1.03" />
+          <rect x="6" y="5" width="1.03" height="1.03" />
+          <rect x="7" y="5" width="1.03" height="1.03" />
+          <rect x="8" y="5" width="1.03" height="1.03" />
+          <rect x="9" y="5" width="1.03" height="1.03" />
+          <rect x="10" y="5" width="1.03" height="1.03" />
+        </g>
+        <g fill="var(--mark-accent)" opacity="0.75">
+          <rect x="0" y="6" width="1.03" height="1.03" />
+          <rect x="1" y="6" width="1.03" height="1.03" />
+          <rect x="2" y="6" width="1.03" height="1.03" />
+          <rect x="3" y="6" width="1.03" height="1.03" />
+          <rect x="4" y="6" width="1.03" height="1.03" />
+          <rect x="5" y="6" width="1.03" height="1.03" />
+          <rect x="6" y="6" width="1.03" height="1.03" />
+          <rect x="7" y="6" width="1.03" height="1.03" />
+          <rect x="8" y="6" width="1.03" height="1.03" />
+          <rect x="9" y="6" width="1.03" height="1.03" />
+          <rect x="10" y="6" width="1.03" height="1.03" />
+          <rect x="11" y="6" width="1.03" height="1.03" />
+        </g>
+        <g fill="var(--mark-accent)">
+          <rect x="3" y="7" width="1.03" height="1.03" />
+          <rect x="4" y="7" width="1.03" height="1.03" />
+          <rect x="5" y="7" width="1.03" height="1.03" />
+          <rect x="6" y="7" width="1.03" height="1.03" />
+          <rect x="7" y="7" width="1.03" height="1.03" />
+          <rect x="8" y="7" width="1.03" height="1.03" />
+          <rect x="4" y="8" width="1.03" height="1.03" />
+          <rect x="5" y="8" width="1.03" height="1.03" />
+          <rect x="6" y="8" width="1.03" height="1.03" />
+          <rect x="7" y="8" width="1.03" height="1.03" />
+          <rect x="5" y="9" width="1.03" height="1.03" />
+          <rect x="6" y="9" width="1.03" height="1.03" />
+        </g>
+      </svg>
+      <span class="wordmark">Landfall</span>
+      <h1>
+        <span class="lead">Every incident is a voyage.</span>
+        <span class="payoff">This is Landfall.</span>
+      </h1>
+    </main>
+  </body>
+</html>
