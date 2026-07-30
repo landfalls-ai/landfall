@@ -20,11 +20,7 @@ describe('incidents (US7) integration', () => {
     stack = await startStack();
     server = stack.app.getHttpServer();
 
-    ownerToken = await onboardUser(
-      stack.app,
-      stack.mailhogApiUrl,
-      'incident-owner@example.com',
-    );
+    ownerToken = await onboardUser(stack.app, 'incident-owner@example.com');
     await request(server)
       .post('/onboarding/organizations')
       .set('Authorization', `Bearer ${ownerToken}`)

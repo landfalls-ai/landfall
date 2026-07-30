@@ -49,7 +49,7 @@ describe('remote MCP gateway (feature 030) integration', () => {
     reader = stack.app.get(McpIncidentReader);
 
     // --- tenant A ---
-    tokenA = await onboardUser(stack.app, stack.mailhogApiUrl, 'a-owner@example.com');
+    tokenA = await onboardUser(stack.app, 'a-owner@example.com');
     authA.Authorization = `Bearer ${tokenA}`;
     await request(server).post('/onboarding/organizations').set(authA).send({ name: 'Tenant A', slug: slugA }).expect(201);
     const a1 = (await request(server).post(`/o/${slugA}/incidents`).set(authA).expect(201)).body as { id: string };
@@ -71,7 +71,7 @@ describe('remote MCP gateway (feature 030) integration', () => {
       .send({ type: 'status.changed', expectedSeq: 1, payload: { status: 'resolved' } }).expect(201);
 
     // --- tenant B (a different owner, a secret incident A must never see) ---
-    tokenB = await onboardUser(stack.app, stack.mailhogApiUrl, 'b-owner@example.com');
+    tokenB = await onboardUser(stack.app, 'b-owner@example.com');
     const authB = { Authorization: `Bearer ${tokenB}` };
     await request(server).post('/onboarding/organizations').set(authB).send({ name: 'Tenant B', slug: slugB }).expect(201);
     const b1 = (await request(server).post(`/o/${slugB}/incidents`).set(authB).expect(201)).body as { id: string };

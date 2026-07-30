@@ -136,7 +136,7 @@ describe('edge live investigation (feature 021) — two live warroom MCP instanc
     urlA = baseUrlOf(stack.appA);
     urlB = stack.urlB;
 
-    token = await onboardUser(stack.appA, stack.mailhogApiUrl, 'edge-live-owner@example.com');
+    token = await onboardUser(stack.appA, 'edge-live-owner@example.com');
     await request(serverA())
       .post('/onboarding/organizations')
       .set('Authorization', `Bearer ${token}`)

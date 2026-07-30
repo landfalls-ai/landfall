@@ -21,7 +21,7 @@ describe('dashboards (feature 003)', () => {
   beforeAll(async () => {
     stack = await startStack();
     server = stack.app.getHttpServer();
-    token = await onboardUser(stack.app, stack.mailhogApiUrl, 'dash-owner@example.com');
+    token = await onboardUser(stack.app, 'dash-owner@example.com');
     await request(server)
       .post('/onboarding/organizations')
       .set('Authorization', `Bearer ${token}`)

@@ -27,7 +27,7 @@ describe('org metrics (feature 019b) integration', () => {
   beforeAll(async () => {
     stack = await startStack();
     server = stack.app.getHttpServer();
-    token = await onboardUser(stack.app, stack.mailhogApiUrl, 'metrics-owner@example.com');
+    token = await onboardUser(stack.app, 'metrics-owner@example.com');
     await request(server).post('/onboarding/organizations').set('Authorization', `Bearer ${token}`).send({ name: 'Metrics Org', slug }).expect(201);
 
     // Incident A: opened → investigating → resolved (counts as resolved, sev1)

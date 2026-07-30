@@ -5,6 +5,7 @@ export const API_BASE: string =
   (import.meta.env.VITE_API_BASE as string | undefined) ?? 'http://localhost:3001';
 
 const TOKEN_KEY = 'landfall.accessToken';
+const LAST_ORG_KEY = 'landfall.lastOrgSlug';
 
 export function getAccessToken(): string | null {
   try {
@@ -25,6 +26,38 @@ export function setAccessToken(token: string): void {
 export function clearAccessToken(): void {
   try {
     window.localStorage.removeItem(TOKEN_KEY);
+  } catch {
+    /* ignore */
+  }
+}
+
+/**
+ * The org the caller last entered (feature 037) — set whenever they select
+ * or create one, read on the next visit so a returning, already-signed-in
+ * user lands straight back in their workspace instead of re-picking every
+ * time. Purely a UX shortcut: the org dashboard itself still authorizes
+ * every read, so a stale/revoked cached slug just 403s there, same as
+ * following a stale bookmark would.
+ */
+export function getCachedOrgSlug(): string | null {
+  try {
+    return window.localStorage.getItem(LAST_ORG_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function setCachedOrgSlug(slug: string): void {
+  try {
+    window.localStorage.setItem(LAST_ORG_KEY, slug);
+  } catch {
+    /* ignore storage failures (e.g. private mode) */
+  }
+}
+
+export function clearCachedOrgSlug(): void {
+  try {
+    window.localStorage.removeItem(LAST_ORG_KEY);
   } catch {
     /* ignore */
   }

@@ -75,7 +75,7 @@ describe('cloudfront-5xx scenario-as-eval (feature 002 US4)', () => {
     server = stack.app.getHttpServer();
     signalsService = stack.app.get(SignalsService);
 
-    ownerToken = await onboardUser(stack.app, stack.mailhogApiUrl, 'eval-owner@example.com');
+    ownerToken = await onboardUser(stack.app, 'eval-owner@example.com');
     const org = await request(server)
       .post('/onboarding/organizations')
       .set('Authorization', `Bearer ${ownerToken}`)

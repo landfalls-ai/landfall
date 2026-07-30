@@ -26,6 +26,7 @@ describe('SideMenu (left-edge, closed by default)', () => {
         onStart={() => undefined}
         onVoice={() => undefined}
         onShareAgent={() => undefined}
+        onShareIncident={() => undefined}
       />,
     );
     // collapsed rail

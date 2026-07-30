@@ -75,3 +75,48 @@ export async function readTokenFromEmail(
 
   throw new Error(`Timed out reading token for ${email}: ${lastError}`);
 }
+
+/**
+ * Poll MailHog until an email addressed to `email` whose subject contains
+ * `subjectContains` yields a `${paramName}=` value, returning the newest
+ * match. Unlike {@link readTokenFromEmail} (tuned for magic-link's plain hex
+ * `token=`), this decodes quoted-printable first and stops at whitespace/
+ * quote/angle-bracket — safe for a JWT value, whose base64url segments are
+ * dot-separated and long enough that MailHog inserts `=\r\n` soft breaks.
+ */
+export async function readUrlParamFromEmail(
+  apiUrl: string,
+  email: string,
+  subjectContains: string,
+  paramName: string,
+  timeoutMs = 15_000,
+): Promise<string> {
+  const deadline = Date.now() + timeoutMs;
+  const paramRe = new RegExp(`${paramName}=([^\\s"<&]+)`);
+
+  let lastError = 'no messages captured';
+  while (Date.now() < deadline) {
+    const res = await fetch(`${apiUrl}/api/v2/messages`);
+    if (res.ok) {
+      const data = (await res.json()) as MailhogMessages;
+      const matches = data.items
+        .filter((m) => isForRecipient(m, email))
+        .filter((m) => m.Content.Headers.Subject?.[0]?.includes(subjectContains))
+        .sort((a, b) => Date.parse(b.Created) - Date.parse(a.Created));
+
+      for (const message of matches) {
+        const body = decodeQuotedPrintable(message.Content.Body);
+        const found = paramRe.exec(body);
+        if (found) {
+          return decodeURIComponent(found[1]);
+        }
+      }
+      lastError = `no ${paramName} in ${matches.length} message(s) for ${email}`;
+    } else {
+      lastError = `MailHog API returned ${res.status}`;
+    }
+    await new Promise((r) => setTimeout(r, 250));
+  }
+
+  throw new Error(`Timed out reading ${paramName} for ${email}: ${lastError}`);
+}

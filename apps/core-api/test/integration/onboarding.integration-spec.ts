@@ -1,12 +1,14 @@
-// T033 — onboarding integration: magic-link → verify → create org, plus
-// tenant isolation across two independently-owned organizations.
+// T033 — onboarding integration: register (native, US1) → create org, plus
+// tenant isolation across two independently-owned organizations. Feature
+// 037 replaced magic-link with native register/login as the default
+// onboarding path; onboardUser() (flows.ts) now drives register/login.
 
 import request from 'supertest';
 import type { Server } from 'node:http';
 import { startStack, type IntegrationStack } from './bootstrap';
 import { onboardUser } from './flows';
 
-describe('onboarding (US2) integration', () => {
+describe('onboarding (US1/US2) integration', () => {
   let stack: IntegrationStack;
   let server: Server;
 
@@ -19,12 +21,8 @@ describe('onboarding (US2) integration', () => {
     await stack?.stop();
   }, 60_000);
 
-  it('onboards via magic link and creates a first organization', async () => {
-    const token = await onboardUser(
-      stack.app,
-      stack.mailhogApiUrl,
-      'founder-a@example.com',
-    );
+  it('onboards via native registration and creates a first organization', async () => {
+    const token = await onboardUser(stack.app, 'founder-a@example.com');
 
     const res = await request(server)
       .post('/onboarding/organizations')
@@ -39,22 +37,14 @@ describe('onboarding (US2) integration', () => {
 
   it('enforces tenant isolation between two organizations', async () => {
     // Owner A already created acme-a above; confirm they can read it.
-    const tokenA = await onboardUser(
-      stack.app,
-      stack.mailhogApiUrl,
-      'founder-a@example.com',
-    );
+    const tokenA = await onboardUser(stack.app, 'founder-a@example.com');
     await request(server)
       .get('/o/acme-a/organization')
       .set('Authorization', `Bearer ${tokenA}`)
       .expect(200);
 
     // A second, unrelated owner creates their own org.
-    const tokenB = await onboardUser(
-      stack.app,
-      stack.mailhogApiUrl,
-      'founder-b@example.com',
-    );
+    const tokenB = await onboardUser(stack.app, 'founder-b@example.com');
     await request(server)
       .post('/onboarding/organizations')
       .set('Authorization', `Bearer ${tokenB}`)

@@ -17,7 +17,7 @@ describe('war-room voice (feature 020b) integration', () => {
   beforeAll(async () => {
     stack = await startStack();
     server = stack.app.getHttpServer();
-    token = await onboardUser(stack.app, stack.mailhogApiUrl, 'voice-owner@example.com');
+    token = await onboardUser(stack.app, 'voice-owner@example.com');
     await request(server).post('/onboarding/organizations').set('Authorization', `Bearer ${token}`).send({ name: 'Voice Org', slug }).expect(201);
     incidentId = ((await request(server).post(`/o/${slug}/incidents`).set(auth()).expect(201)).body as { id: string }).id;
   }, 180_000);

@@ -21,7 +21,7 @@ describe('CTF sub-investigation widgets (feature 022) integration', () => {
   beforeAll(async () => {
     stack = await startStack();
     server = stack.app.getHttpServer();
-    token = await onboardUser(stack.app, stack.mailhogApiUrl, 'ctf-owner@example.com');
+    token = await onboardUser(stack.app, 'ctf-owner@example.com');
     await request(server).post('/onboarding/organizations').set('Authorization', `Bearer ${token}`).send({ name: 'CTF Org', slug }).expect(201);
     const trig = await request(server)
       .post(`/o/${slug}/triggers`).set('Authorization', `Bearer ${token}`)

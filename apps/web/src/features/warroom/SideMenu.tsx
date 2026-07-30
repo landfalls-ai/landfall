@@ -36,6 +36,7 @@ interface SideMenuProps {
   onStart: () => void;
   onVoice: () => void;
   onShareAgent: () => void;
+  onShareIncident: () => void;
 }
 
 export function SideMenu({
@@ -47,6 +48,7 @@ export function SideMenu({
   onStart,
   onVoice,
   onShareAgent,
+  onShareIncident,
 }: SideMenuProps): React.ReactElement {
   const collapsed = useWarroomStore((s) => s.menuCollapsed);
   const toggleMenu = useWarroomStore((s) => s.toggleMenu);
@@ -148,6 +150,9 @@ export function SideMenu({
       </div>
 
       <div className="wr-sidemenu-actions">
+        <Button variant="outline" onClick={onShareIncident}>
+          ↗ Share
+        </Button>
         <Button variant="outline" onClick={onShareAgent}>
           ›_ Share with agent
         </Button>

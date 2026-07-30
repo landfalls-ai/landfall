@@ -64,11 +64,7 @@ describe('trigger gateway (feature 002 US1) integration', () => {
     server = stack.app.getHttpServer();
 
     // Org A (owner → admin), plus an issued ingest token.
-    ownerAToken = await onboardUser(
-      stack.app,
-      stack.mailhogApiUrl,
-      'trigger-owner-a@example.com',
-    );
+    ownerAToken = await onboardUser(stack.app, 'trigger-owner-a@example.com');
     const orgA = await request(server)
       .post('/onboarding/organizations')
       .set('Authorization', `Bearer ${ownerAToken}`)
@@ -84,11 +80,7 @@ describe('trigger gateway (feature 002 US1) integration', () => {
     expect(ingestTokenA).toBeDefined();
 
     // Org B — an independent tenant with its own ingest token.
-    const ownerBToken = await onboardUser(
-      stack.app,
-      stack.mailhogApiUrl,
-      'trigger-owner-b@example.com',
-    );
+    const ownerBToken = await onboardUser(stack.app, 'trigger-owner-b@example.com');
     const orgB = await request(server)
       .post('/onboarding/organizations')
       .set('Authorization', `Bearer ${ownerBToken}`)
@@ -182,11 +174,7 @@ describe('trigger gateway (feature 002 US1) integration', () => {
   });
 
   it('rejects a manual trigger from a non-member (403)', async () => {
-    const outsider = await onboardUser(
-      stack.app,
-      stack.mailhogApiUrl,
-      'trigger-outsider@example.com',
-    );
+    const outsider = await onboardUser(stack.app, 'trigger-outsider@example.com');
     await request(server)
       .post(`/o/${slugA}/triggers`)
       .set('Authorization', `Bearer ${outsider}`)

@@ -20,3 +20,16 @@ export async function getMe(): Promise<MeProfile> {
 export async function updateProfile(input: UpdateProfileInput): Promise<MeProfile> {
   return fetchJson(`${API_BASE}/me`, { method: 'PATCH', body: input });
 }
+
+/** One organization the caller already belongs to (feature 037). */
+export interface MyOrganization {
+  slug: string;
+  name: string;
+  role: string | null;
+}
+
+/** The organizations the caller already belongs to — lets onboarding offer
+ * "join an existing organization" alongside "create a new one". */
+export async function getMyOrganizations(): Promise<MyOrganization[]> {
+  return fetchJson(`${API_BASE}/me/organizations`);
+}

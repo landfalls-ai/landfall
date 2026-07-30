@@ -38,6 +38,17 @@ export class MeService {
   }
 
   /**
+   * Resolve a session `sub` claim to the caller's internal `User.id` — the id
+   * every other tenant-scoped table (e.g. `memberships`) actually stores. A
+   * native session `sub` already IS the Landfall user id; a Keycloak `sub` is
+   * the `keycloakSub` and must be resolved. Returns null if no such user.
+   */
+  async resolveUserId(sub: string): Promise<string | null> {
+    const user = await this.findUser(sub);
+    return user?.id ?? null;
+  }
+
+  /**
    * Resolve the caller's User row. A native session `sub` is the Landfall user
    * id (uuid); a Keycloak `sub` is the `keycloakSub`. Try id first (guarding the
    * non-uuid case), then keycloakSub — mirrors edge.service's lookup.

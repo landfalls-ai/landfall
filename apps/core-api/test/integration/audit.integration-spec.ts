@@ -41,11 +41,7 @@ describe('audit (US9) tamper-evidence + query integration', () => {
     server = stack.app.getHttpServer();
 
     // Owner onboards and creates the org under test.
-    ownerToken = await onboardUser(
-      stack.app,
-      stack.mailhogApiUrl,
-      'audit-owner@example.com',
-    );
+    ownerToken = await onboardUser(stack.app, 'audit-owner@example.com');
 
     const org = await request(server)
       .post('/onboarding/organizations')
@@ -73,11 +69,7 @@ describe('audit (US9) tamper-evidence + query integration', () => {
     memberToken = accept.body.accessToken as string;
 
     // Second tenant, entirely separate owner.
-    otherToken = await onboardUser(
-      stack.app,
-      stack.mailhogApiUrl,
-      'audit-owner2@example.com',
-    );
+    otherToken = await onboardUser(stack.app, 'audit-owner2@example.com');
     await request(server)
       .post('/onboarding/organizations')
       .set('Authorization', `Bearer ${otherToken}`)

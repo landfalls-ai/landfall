@@ -191,11 +191,7 @@ describe('signals: read-only credential-proxied RAW plugins (feature 002 US2)', 
     stack = await startStack();
     server = stack.app.getHttpServer();
 
-    ownerToken = await onboardUser(
-      stack.app,
-      stack.mailhogApiUrl,
-      'signals-owner@example.com',
-    );
+    ownerToken = await onboardUser(stack.app, 'signals-owner@example.com');
     await request(server)
       .post('/onboarding/organizations')
       .set('Authorization', `Bearer ${ownerToken}`)

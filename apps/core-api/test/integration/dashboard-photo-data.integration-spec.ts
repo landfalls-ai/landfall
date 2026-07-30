@@ -41,7 +41,7 @@ describe('capture live dashboard data', () => {
     stack = await startStack();
     server = stack.app.getHttpServer();
     plugin = new CloudWatchPlugin({ endpoint: localstack.endpoint, region: localstack.region, accessKeyId: localstack.credentials.accessKeyId, secretAccessKey: localstack.credentials.secretAccessKey });
-    ownerToken = await onboardUser(stack.app, stack.mailhogApiUrl, 'photo-owner@example.com');
+    ownerToken = await onboardUser(stack.app, 'photo-owner@example.com');
     await request(server).post('/onboarding/organizations').set('Authorization', `Bearer ${ownerToken}`).send({ name: 'Photo Org', slug }).expect(201);
     ingestToken = (await request(server).post(`/o/${slug}/triggers/ingest-token`).set('Authorization', `Bearer ${ownerToken}`).expect(200)).body.token as string;
   }, 300_000);

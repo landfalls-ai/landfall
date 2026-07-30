@@ -1,5 +1,6 @@
-// Onboarding: magic-link auth + organization creation.
-import { API_BASE, fetchJson, fetchVoid } from './client';
+// Onboarding: organization creation. Sign-in itself is native register/login
+// (see api/auth.ts) — the default path since feature 037.
+import { API_BASE, fetchJson } from './client';
 
 export interface User {
   id: string;
@@ -25,14 +26,6 @@ export interface Organization {
   name: string;
   workspaceUrl: string;
   [key: string]: unknown;
-}
-
-export async function requestMagicLink(email: string): Promise<void> {
-  await fetchVoid(`${API_BASE}/onboarding/magic-link`, { method: 'POST', body: { email } });
-}
-
-export async function verifyToken(token: string): Promise<VerifyResponse> {
-  return fetchJson(`${API_BASE}/onboarding/verify`, { method: 'POST', body: { token } });
 }
 
 export async function createOrganization(name: string, slug: string): Promise<Organization> {

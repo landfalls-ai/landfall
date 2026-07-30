@@ -25,6 +25,19 @@ export const OrganizationSchema = z.object({
 export type Organization = z.infer<typeof OrganizationSchema>;
 
 /**
+ * One organization the caller belongs to (GET /me/organizations, feature
+ * 037). A deliberately small projection — just enough to list/select from,
+ * never the full Organization shape (e.g. no ssoEnabled/scimEnabled).
+ */
+export const MyOrganizationSchema = z.object({
+  slug: z.string(),
+  name: z.string(),
+  role: z.string().nullable(),
+});
+export type MyOrganization = z.infer<typeof MyOrganizationSchema>;
+export const MyOrganizationsSchema = z.array(MyOrganizationSchema);
+
+/**
  * Org-wide "guest join" setting (feature 024). When on, unauthenticated people
  * may join a war room as named guests; when off, only authenticated members can.
  * Admin-only to change; default off (secure-by-default).

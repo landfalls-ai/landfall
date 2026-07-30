@@ -21,7 +21,7 @@ describe('diagnosis auto-start on incident-open (feature 014/015) integration', 
     process.env.DIAGNOSIS_AUTOSTART = 'true'; // must be set BEFORE the app boots
     stack = await startStack();
     server = stack.app.getHttpServer();
-    token = await onboardUser(stack.app, stack.mailhogApiUrl, 'autostart-owner@example.com');
+    token = await onboardUser(stack.app, 'autostart-owner@example.com');
     await request(server).post('/onboarding/organizations').set('Authorization', `Bearer ${token}`).send({ name: 'Autostart Org', slug }).expect(201);
   }, 180_000);
 

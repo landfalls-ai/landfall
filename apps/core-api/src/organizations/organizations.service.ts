@@ -15,7 +15,7 @@ import {
 import { OpenFgaService } from '@landfall/auth';
 import { AuditService } from '@landfall/observability';
 import { OutboxService, type DomainEvent } from '@landfall/events';
-import type { CreateOrganization, Organization } from '@landfall/contracts';
+import type { CreateOrganization, MyOrganization, Organization } from '@landfall/contracts';
 import { randomUUID } from 'node:crypto';
 
 /** A trial lasts 14 days from creation. */
@@ -196,6 +196,36 @@ export class OrganizationsService {
     }
 
     return this.toContract(org);
+  }
+
+  /**
+   * Lists the active organizations `userId` belongs to (feature 037): the
+   * "join an existing organization" surface — a returning or newly-registered
+   * user picks from orgs they already have a membership in, instead of only
+   * ever being offered "create a new organization" (a real gap: someone who
+   * registers with the same email an admin already invited, or a returning
+   * user with 1+ orgs, previously had no way to land anywhere but Create).
+   *
+   * Cross-tenant by nature (one user, many tenants) — this direct query
+   * bypasses per-tenant RLS the same way `getBySlug`'s initial org lookup and
+   * `TenantContextMiddleware`'s pre-tenant slug read already do today (see
+   * libs/persistence/README.md): the app currently runs as the bootstrap
+   * superuser, where RLS is bypassed. A single SQL statement can't set the
+   * per-transaction tenant GUC for many tenants at once, so when the app
+   * switches to the least-privilege `landfall_app` role this must move to a
+   * SECURITY DEFINER function (mirroring `landfall_resolve_tenant_by_slug`,
+   * migration 0006) rather than a plain Prisma query.
+   */
+  async listForUser(userId: string): Promise<MyOrganization[]> {
+    const memberships = await this.prisma.membership.findMany({
+      where: { userId, status: 'active' },
+      include: { organization: true, role: true },
+    });
+    return memberships.map((m) => ({
+      slug: m.organization.slug,
+      name: m.organization.name,
+      role: m.role?.key ?? null,
+    }));
   }
 
   /** Read the org-wide guest-join setting (feature 024). */

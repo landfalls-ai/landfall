@@ -3,7 +3,7 @@
 // (lazy per tab), styling on the global design tokens.
 import React, { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { getOrgMetrics, listIncidents, listProviders } from '../api';
+import { getOrgMetrics, listIncidents, listProviders, clearCachedOrgSlug } from '../api';
 import { Badge, Brand, Button, LinkButton, severityTone } from '../ds';
 import { href } from '../app/routes';
 import { fmtDuration } from '../lib/format';
@@ -92,6 +92,17 @@ export function OrgDashboardPage({ slug }: { slug: string }): React.ReactElement
         <Button
           variant="outline"
           style={{ marginLeft: 'auto' }}
+          onClick={() => {
+            // 037: return to the org picker for another workspace — clearing
+            // the cache means the next visit won't just bounce back here.
+            clearCachedOrgSlug();
+            window.location.href = '/';
+          }}
+        >
+          Switch organization
+        </Button>
+        <Button
+          variant="outline"
           aria-label="Toggle light/dark theme"
           onClick={() => setThemeState(toggleTheme())}
         >

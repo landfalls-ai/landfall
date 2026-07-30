@@ -16,7 +16,7 @@ describe('integrations framework (feature 018) integration', () => {
   beforeAll(async () => {
     stack = await startStack();
     server = stack.app.getHttpServer();
-    token = await onboardUser(stack.app, stack.mailhogApiUrl, 'integ-owner@example.com');
+    token = await onboardUser(stack.app, 'integ-owner@example.com');
     await request(server).post('/onboarding/organizations').set('Authorization', `Bearer ${token}`).send({ name: 'Integ Org', slug }).expect(201);
   }, 180_000);
 

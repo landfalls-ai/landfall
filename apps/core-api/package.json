@@ -12,6 +12,7 @@
     "@nestjs/terminus": "^11.0.0",
     "@nestjs/throttler": "^6.2.0",
     "@nestjs/websockets": "^11.0.0",
+    "argon2": "^0.41.0",
     "@landfall/auth": "workspace:*",
     "@landfall/config": "workspace:*",
     "@landfall/contracts": "workspace:*",

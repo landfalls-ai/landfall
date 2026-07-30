@@ -19,7 +19,7 @@ describe('comms collaboration (feature 009) integration', () => {
   beforeAll(async () => {
     stack = await startStack();
     server = stack.app.getHttpServer();
-    token = await onboardUser(stack.app, stack.mailhogApiUrl, 'comms-owner@example.com');
+    token = await onboardUser(stack.app, 'comms-owner@example.com');
     await request(server).post('/onboarding/organizations').set('Authorization', `Bearer ${token}`).send({ name: 'Comms Org', slug }).expect(201);
     const trig = await request(server).post(`/o/${slug}/triggers`).set('Authorization', `Bearer ${token}`).send({ title: 'CloudFront 5xx', entityHint: 'service:web-edge', severity: 'sev2' }).expect(201);
     incidentId = trig.body.incidentId as string;

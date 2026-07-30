@@ -25,7 +25,7 @@ describe('dual-track remediation (feature 027)', () => {
     process.env.CHAT_REACTION_ENABLED = 'true'; // must be set before the app boots
     stack = await startStack();
     server = stack.app.getHttpServer();
-    token = await onboardUser(stack.app, stack.mailhogApiUrl, 'dual-track-owner@example.com');
+    token = await onboardUser(stack.app, 'dual-track-owner@example.com');
     await request(server)
       .post('/onboarding/organizations')
       .set('Authorization', `Bearer ${token}`)

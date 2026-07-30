@@ -17,7 +17,7 @@ describe('demo incident seeding (feature 019c) integration', () => {
   beforeAll(async () => {
     stack = await startStack();
     server = stack.app.getHttpServer();
-    token = await onboardUser(stack.app, stack.mailhogApiUrl, 'seeded-owner@example.com');
+    token = await onboardUser(stack.app, 'seeded-owner@example.com');
     await request(server).post('/onboarding/organizations').set('Authorization', `Bearer ${token}`).send({ name: 'Seeded Org', slug }).expect(201);
   }, 180_000);
 

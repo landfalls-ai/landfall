@@ -77,11 +77,7 @@ describe('realtime (US8) cross-instance integration', () => {
     stack = await startRealtimeStack();
     serverA = stack.appA.getHttpServer();
 
-    ownerToken = await onboardUser(
-      stack.appA,
-      stack.mailhogApiUrl,
-      'realtime-owner@example.com',
-    );
+    ownerToken = await onboardUser(stack.appA, 'realtime-owner@example.com');
 
     await request(serverA)
       .post('/onboarding/organizations')

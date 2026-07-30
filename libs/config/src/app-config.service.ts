@@ -69,16 +69,6 @@ export class AppConfigService {
     };
   }
 
-  /** Empty = no restriction (real prod behavior). Non-empty = only these addresses
-   *  (case-insensitive) may request/receive a magic link. */
-  get magicLinkAllowedEmails(): string[] {
-    const raw = this.get('MAGIC_LINK_ALLOWED_EMAILS');
-    return raw
-      .split(',')
-      .map((e) => e.trim().toLowerCase())
-      .filter((e) => e.length > 0);
-  }
-
   /** OTLP/HTTP collector base endpoint; traces are exported to `${url}/v1/traces`. */
   get otelExporterOtlpEndpoint(): string {
     return this.get('OTEL_EXPORTER_OTLP_ENDPOINT');

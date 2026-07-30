@@ -125,7 +125,7 @@ describe('cloudfront-5xx simulation harness (feature 002 US3)', () => {
       secretAccessKey: localstack.credentials.secretAccessKey,
     });
 
-    ownerToken = await onboardUser(stack.app, stack.mailhogApiUrl, 'sim-owner@example.com');
+    ownerToken = await onboardUser(stack.app, 'sim-owner@example.com');
     const org = await request(server)
       .post('/onboarding/organizations')
       .set('Authorization', `Bearer ${ownerToken}`)
