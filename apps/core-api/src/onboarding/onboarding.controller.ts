@@ -6,6 +6,7 @@ import {
   Req,
   UseGuards,
 } from '@nestjs/common';
+import { Throttle } from '@nestjs/throttler';
 import {
   CreateOrganizationSchema,
   MagicLinkRequestSchema,
@@ -36,9 +37,16 @@ export class OnboardingController {
     private readonly config: AppConfigService,
   ) {}
 
-  /** Request a single-use magic link. Always 202 (no account enumeration). */
+  /**
+   * Request a single-use magic link. Always 202 (no account enumeration).
+   * Tightly throttled per-IP (well below the app-wide default): this endpoint
+   * triggers a real outbound email send + DB write per call, so it's a direct
+   * cost/abuse target, not just a normal read. Layered with an allowlist +
+   * per-email cooldown in MagicLinkService itself.
+   */
   @Post('magic-link')
   @HttpCode(202)
+  @Throttle({ default: { limit: 5, ttl: 900_000 } })
   async requestMagicLink(
     @Body(new ZodValidationPipe(MagicLinkRequestSchema)) body: MagicLinkRequest,
   ): Promise<void> {
@@ -48,6 +56,7 @@ export class OnboardingController {
   /** Verify a magic link; returns a session token, the user and memberships. */
   @Post('verify')
   @HttpCode(200)
+  @Throttle({ default: { limit: 20, ttl: 60_000 } })
   async verify(
     @Body(new ZodValidationPipe(MagicLinkVerifySchema)) body: MagicLinkVerify,
   ): Promise<VerifyResult> {

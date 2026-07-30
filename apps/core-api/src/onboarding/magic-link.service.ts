@@ -43,10 +43,22 @@ export class MagicLinkService {
 
   /**
    * Requests a magic link for `email`. Always resolves without revealing
-   * whether the address is known (no account enumeration): the caller receives
-   * a 202 regardless. A mail-delivery failure is logged, not surfaced.
+   * whether the address is known or is allowlisted (no account enumeration):
+   * the caller receives a 202 regardless in every case. A mail-delivery
+   * failure is logged, not surfaced. Request volume is bounded by the
+   * per-IP throttle on the controller endpoint, not here — an earlier
+   * per-email cooldown was tried and reverted: it silently broke the
+   * ordinary "request another link shortly after" pattern (e.g. a second
+   * sign-in a minute later), with no way to signal the drop back to a real
+   * caller without also signalling it to an enumerating attacker.
    */
   async request(email: string): Promise<void> {
+    const allowlist = this.config.magicLinkAllowedEmails;
+    if (allowlist.length > 0 && !allowlist.includes(email.toLowerCase())) {
+      this.logger.warn(`Magic-link request for non-allowlisted email (silently dropped)`);
+      return;
+    }
+
     const rawToken = randomBytes(32).toString('hex');
     const tokenHash = this.hashToken(rawToken);
     const expiresAt = new Date(Date.now() + TOKEN_TTL_MS);

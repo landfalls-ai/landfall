@@ -70,6 +70,10 @@ module "secrets" {
     AWS_SECRET_ACCESS_KEY  = var.sandbox_worker_aws_secret_access_key
     PUBLIC_BASE_URL        = "https://api-dev.landfalls.ai"
     WEB_BASE_URL           = "https://dev.landfalls.ai"
+    # Dev is externally reachable (US1) but not yet open to reviewers generally —
+    # gate magic-link sign-in to the operator's own address for now. Prod
+    # deliberately has no equivalent (its whole purpose is real user signup).
+    MAGIC_LINK_ALLOWED_EMAILS = "jhonny@landfalls.ai"
   }
 
   generated_values = {
