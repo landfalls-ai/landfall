@@ -55,10 +55,19 @@ RUN pnpm install --prod --no-frozen-lockfile
 # pnpm blocks @prisma/client's own postinstall by default (see the Prisma generate note
 # above) — this fresh install is a stock, ungenerated client. Regenerate it directly
 # against this image's own node_modules using the freshly-installed `prisma` CLI.
-COPY --from=builder /app/libs/persistence/prisma/schema.prisma ./schema.prisma
-RUN pnpm exec prisma generate --schema schema.prisma && rm schema.prisma
+# Unlike before (038), the schema + migrations directory are KEPT (not deleted after
+# generate) — the entrypoint below needs them to run `prisma migrate deploy` at boot.
+COPY --from=builder /app/libs/persistence/prisma ./prisma
+RUN pnpm exec prisma generate --schema prisma/schema.prisma
+
+# 038: apply pending migrations before the app starts — see entrypoint script for why
+# this is safe to run unconditionally on every boot. `prisma` is a real (non-dev)
+# dependency of @landfall/persistence, so it's already present in this image's
+# node_modules via the `pnpm install --prod` above.
+COPY deploy/docker/core-api-entrypoint.sh ./entrypoint.sh
+RUN chmod +x ./entrypoint.sh
 
 # core-api listens on port 3001
 EXPOSE 3001
 
-CMD ["node", "main.js"]
+ENTRYPOINT ["./entrypoint.sh"]
