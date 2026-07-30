@@ -34,3 +34,26 @@ module "cost_report" {
   zone_id     = module.dns.zone_id
   to_email    = var.alert_email
 }
+
+# Feature 040: route landfalls.ai's mail to Google Workspace (the domain had zero
+# MX records — jhonny@landfalls.ai wasn't actually receivable anywhere — so the
+# 039 cost-report email had nowhere to land). Single simplified MX record per
+# Google's current setup guidance (replaces the older 5-record ASPMX.L.GOOGLE.COM
+# set). SPF authorizes both Google Workspace's own outbound mail AND the SES
+# identity 039 sends the cost report from, so mail from either doesn't get
+# spam-flagged for lacking SPF alignment.
+resource "aws_route53_record" "google_workspace_mx" {
+  zone_id = module.dns.zone_id
+  name    = var.domain_name
+  type    = "MX"
+  ttl     = 3600
+  records = ["1 SMTP.GOOGLE.COM."]
+}
+
+resource "aws_route53_record" "spf" {
+  zone_id = module.dns.zone_id
+  name    = var.domain_name
+  type    = "TXT"
+  ttl     = 3600
+  records = ["v=spf1 include:_spf.google.com include:amazonses.com ~all"]
+}
