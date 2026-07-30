@@ -13,12 +13,14 @@
 // organization" is now an option alongside joining one you already belong
 // to, not the only path.
 import React, { useEffect, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import {
   getAccessToken,
   clearAccessToken,
   getCachedOrgSlug,
   setCachedOrgSlug,
   getMyOrganizations,
+  getDemoStatus,
   type MyOrganization,
   type Organization,
 } from '../api';
@@ -42,6 +44,19 @@ export function OnboardingFlow(): React.ReactElement {
   const [organizations, setOrganizations] = useState<MyOrganization[]>([]);
   const [org, setOrg] = useState<Organization | null>(null);
   const [authMode, setAuthMode] = useState<'login' | 'register' | 'reset'>('login');
+
+  // Feature 036 FR-006: "invite your team" stays hidden until the first-run
+  // guided demo completes (or is skipped) — this workspace screen is reached
+  // right after org creation, the same moment the demo wizard first appears
+  // on the dashboard, so it needs the same gate. Orgs with no demo at all
+  // (disabled, or already long finished) are unaffected — `demo` is simply
+  // null/archived.
+  const demoQuery = useQuery({
+    queryKey: ['demo-status', org?.slug],
+    queryFn: () => getDemoStatus(org!.slug),
+    enabled: step === 'workspace' && !!org,
+  });
+  const inviteGated = demoQuery.data ? demoQuery.data.status !== 'archived' : false;
 
   /** Cache the choice and enter that org's dashboard directly — used both
    * for "the cache already told us where to go" and "the user just picked
@@ -129,7 +144,13 @@ export function OnboardingFlow(): React.ReactElement {
               </a>
               <p className="muted small">{org.workspaceUrl}</p>
             </div>
-            <Invitations slug={org.slug} />
+            {inviteGated ? (
+              <div className="card">
+                <p className="muted">Finish (or skip) the guided demo to invite your team.</p>
+              </div>
+            ) : (
+              <Invitations slug={org.slug} />
+            )}
             <LiveIncident slug={org.slug} />
             <GuestJoinConfig slug={org.slug} />
             <SsoConfig slug={org.slug} />
