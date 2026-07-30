@@ -23,8 +23,8 @@ describe('on-call real-egress posture (feature 028 US4)', () => {
   beforeAll(async () => {
     stack = await startStack();
     server = stack.app.getHttpServer();
-    tokenA = await onboardUser(stack.app, stack.mailhogApiUrl, 'egress-a-owner@example.com');
-    tokenB = await onboardUser(stack.app, stack.mailhogApiUrl, 'egress-b-owner@example.com');
+    tokenA = await onboardUser(stack.app, 'egress-a-owner@example.com');
+    tokenB = await onboardUser(stack.app, 'egress-b-owner@example.com');
     await request(server).post('/onboarding/organizations').set('Authorization', `Bearer ${tokenA}`).send({ name: 'Egress Org A', slug: slugA }).expect(201);
     await request(server).post('/onboarding/organizations').set('Authorization', `Bearer ${tokenB}`).send({ name: 'Egress Org B', slug: slugB }).expect(201);
   }, 180_000);

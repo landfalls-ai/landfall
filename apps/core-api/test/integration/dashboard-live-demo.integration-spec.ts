@@ -104,7 +104,7 @@ describe('Landfall end-to-end: trigger → war room → dedicated live dashboard
       secretAccessKey: localstack.credentials.secretAccessKey,
     });
 
-    ownerToken = await onboardUser(stack.app, stack.mailhogApiUrl, 'live-demo-owner@example.com');
+    ownerToken = await onboardUser(stack.app, 'live-demo-owner@example.com');
     const org = await request(server).post('/onboarding/organizations').set('Authorization', `Bearer ${ownerToken}`).send({ name: 'Live Demo Org', slug }).expect(201);
     orgId = org.body.id as string;
     const issue = await request(server).post(`/o/${slug}/triggers/ingest-token`).set('Authorization', `Bearer ${ownerToken}`).expect(200);

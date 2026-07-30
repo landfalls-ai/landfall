@@ -17,7 +17,7 @@ describe('incident number (feature 031 US1) integration', () => {
     stack = await startStack();
     server = stack.app.getHttpServer();
 
-    token = await onboardUser(stack.app, stack.mailhogApiUrl, 'numbered-owner@example.com');
+    token = await onboardUser(stack.app, 'numbered-owner@example.com');
     await request(server)
       .post('/onboarding/organizations')
       .set('Authorization', `Bearer ${token}`)

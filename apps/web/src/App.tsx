@@ -41,6 +41,6 @@ export function App(): React.ReactElement {
       return <ResetPasswordPage token={route.token} />;
     case 'onboarding':
     default:
-      return <OnboardingFlow token={route.token} />;
+      return <OnboardingFlow />;
   }
 }

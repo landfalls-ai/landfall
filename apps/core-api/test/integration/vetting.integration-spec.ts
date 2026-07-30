@@ -29,7 +29,7 @@ describe('confidence & context vetting (feature 029)', () => {
     process.env.CHAT_REACTION_ENABLED = 'true'; // must be set before the app boots
     stack = await startStack();
     server = stack.app.getHttpServer();
-    token = await onboardUser(stack.app, stack.mailhogApiUrl, 'vetting-owner@example.com');
+    token = await onboardUser(stack.app, 'vetting-owner@example.com');
     await request(server)
       .post('/onboarding/organizations')
       .set('Authorization', `Bearer ${token}`)

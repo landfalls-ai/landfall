@@ -18,11 +18,7 @@ describe('invitations (US3) integration', () => {
     stack = await startStack();
     server = stack.app.getHttpServer();
 
-    ownerToken = await onboardUser(
-      stack.app,
-      stack.mailhogApiUrl,
-      'owner@example.com',
-    );
+    ownerToken = await onboardUser(stack.app, 'owner@example.com');
     await request(server)
       .post('/onboarding/organizations')
       .set('Authorization', `Bearer ${ownerToken}`)

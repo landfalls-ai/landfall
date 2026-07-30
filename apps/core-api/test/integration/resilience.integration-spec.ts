@@ -40,11 +40,7 @@ describe('resilience + statelessness (US10) cross-instance integration', () => {
     serverB = stack.appB.getHttpServer();
 
     // --- All writes go through replica A only ---------------------------------
-    ownerToken = await onboardUser(
-      stack.appA,
-      stack.mailhogApiUrl,
-      'resilience-owner@example.com',
-    );
+    ownerToken = await onboardUser(stack.appA, 'resilience-owner@example.com');
 
     await request(serverA)
       .post('/onboarding/organizations')

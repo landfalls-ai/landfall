@@ -140,11 +140,7 @@ describe('timeline watcher enrichment + realtime (feature 002 US5)', () => {
     stack = await startRealtimeStack();
     serverA = stack.appA.getHttpServer();
 
-    ownerToken = await onboardUser(
-      stack.appA,
-      stack.mailhogApiUrl,
-      'watcher-owner@example.com',
-    );
+    ownerToken = await onboardUser(stack.appA, 'watcher-owner@example.com');
     const org = await request(serverA)
       .post('/onboarding/organizations')
       .set('Authorization', `Bearer ${ownerToken}`)

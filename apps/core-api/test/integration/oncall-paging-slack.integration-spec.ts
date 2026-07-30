@@ -26,7 +26,7 @@ describe('on-call paging + Slack mirror + presence (feature 028)', () => {
     process.env.ONCALL_MIRROR_ENABLED = 'true'; // must be set before the app boots
     stack = await startStack();
     server = stack.app.getHttpServer();
-    token = await onboardUser(stack.app, stack.mailhogApiUrl, 'oncall-owner@example.com');
+    token = await onboardUser(stack.app, 'oncall-owner@example.com');
     await request(server)
       .post('/onboarding/organizations')
       .set('Authorization', `Bearer ${token}`)

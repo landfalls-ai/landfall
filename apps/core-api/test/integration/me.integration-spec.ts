@@ -15,8 +15,8 @@ describe('me / profile (feature 031 US3) integration', () => {
   beforeAll(async () => {
     stack = await startStack();
     server = stack.app.getHttpServer();
-    token = await onboardUser(stack.app, stack.mailhogApiUrl, 'me-user@example.com');
-    otherToken = await onboardUser(stack.app, stack.mailhogApiUrl, 'other-user@example.com');
+    token = await onboardUser(stack.app, 'me-user@example.com');
+    otherToken = await onboardUser(stack.app, 'other-user@example.com');
   }, 180_000);
 
   afterAll(async () => {

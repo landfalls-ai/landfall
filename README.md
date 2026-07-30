@@ -8,7 +8,7 @@
 
 The foundation (feature `001-base-infrastructure`) is complete and integration-tested end-to-end:
 
-- **Self-service onboarding** — passwordless magic-link sign-in → create an organization → dedicated, isolated tenant at `/o/<slug>`.
+- **Self-service onboarding** — native email+password register/login → create an organization → dedicated, isolated tenant at `/o/<slug>`.
 - **Team & access** — invitations with seat limits; **RBAC + fine-grained authorization** (OpenFGA); enterprise **OIDC SSO** config and **SCIM 2.0** provisioning (with prompt deprovision).
 - **Subscription billing** — Stripe-backed plans/entitlements (seats + feature flags), webhook lifecycle, no card data stored.
 - **Incident event backbone** — append-only, optimistic-concurrency event store with projections and replay; **multi-instance realtime** over WebSocket.

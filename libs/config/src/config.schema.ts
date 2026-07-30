@@ -43,12 +43,6 @@ export const configSchema = z.object({
   SMTP_USER: z.string().default(''),
   SMTP_PASSWORD: z.string().default(''),
 
-  // Magic-link email allowlist — comma-separated addresses. Empty (default) means no
-  // restriction, real prod behavior. A gated environment (e.g. a dev deployment not
-  // yet open to reviewers) can lock sign-in down to specific addresses without a code
-  // change.
-  MAGIC_LINK_ALLOWED_EMAILS: z.string().default(''),
-
   // OpenTelemetry — OTLP/HTTP collector base endpoint (traces → ${url}/v1/traces).
   // Points at the OpenTelemetry Collector (see deploy/observability). US9/T083.
   OTEL_EXPORTER_OTLP_ENDPOINT: z.string().default('http://localhost:4318'),

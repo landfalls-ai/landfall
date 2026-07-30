@@ -75,7 +75,7 @@ describe('shared artifacts (feature 025) integration', () => {
     stack = await startStack();
     server = stack.app.getHttpServer();
 
-    ownerToken = await onboardUser(stack.app, stack.mailhogApiUrl, 'artifacts-owner@example.com');
+    ownerToken = await onboardUser(stack.app, 'artifacts-owner@example.com');
     await request(server)
       .post('/onboarding/organizations')
       .set('Authorization', `Bearer ${ownerToken}`)
@@ -103,7 +103,7 @@ describe('shared artifacts (feature 025) integration', () => {
     incidentId2 = t2.body.incidentId as string;
 
     // A second tenant + incident (cross-tenant isolation).
-    otherToken = await onboardUser(stack.app, stack.mailhogApiUrl, 'other-owner@example.com');
+    otherToken = await onboardUser(stack.app, 'other-owner@example.com');
     await request(server)
       .post('/onboarding/organizations')
       .set('Authorization', `Bearer ${otherToken}`)

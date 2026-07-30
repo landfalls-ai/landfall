@@ -3,25 +3,12 @@ import { UserSchema } from './organizations';
 import { MembershipSchema } from './members';
 
 /**
- * Request a single-use, time-limited magic link (FR-011). As of feature 037
- * this endpoint is narrowed: it no longer signs a user into their account
- * generally — see `auth.ts`'s RegisterSchema/LoginSchema for that, now the
- * default sign-in method. Magic-link's job going forward is minting the
- * incident-scoped invite (see `IncidentShareService`'s
- * `landfall-incident-invite-ticket`).
+ * Result of a successful sign-in: tokens + the user's memberships. Shared by
+ * every credential path that ends in "sign this caller into their account" —
+ * native register/login (`auth.ts`), password-reset confirm, and (until
+ * feature 037 narrowed it to incident-scoped invites only) the old
+ * general-purpose magic-link verify.
  */
-export const MagicLinkRequestSchema = z.object({
-  email: z.string().email(),
-});
-export type MagicLinkRequest = z.infer<typeof MagicLinkRequestSchema>;
-
-/** Verify a magic link and establish a verified session. */
-export const MagicLinkVerifySchema = z.object({
-  token: z.string(),
-});
-export type MagicLinkVerify = z.infer<typeof MagicLinkVerifySchema>;
-
-/** Result of a successful verification: tokens + the user's memberships. */
 export const VerifyResultSchema = z.object({
   accessToken: z.string().optional(),
   user: UserSchema.optional(),

@@ -26,11 +26,7 @@ describe('authorization (US4) integration', () => {
     server = stack.app.getHttpServer();
 
     // Owner onboards and creates the org (gets the OpenFGA `admin` tuple).
-    ownerToken = await onboardUser(
-      stack.app,
-      stack.mailhogApiUrl,
-      'admin-owner@example.com',
-    );
+    ownerToken = await onboardUser(stack.app, 'admin-owner@example.com');
     await request(server)
       .post('/onboarding/organizations')
       .set('Authorization', `Bearer ${ownerToken}`)

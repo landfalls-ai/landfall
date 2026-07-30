@@ -19,7 +19,7 @@ describe('SLO / error-budget engine (feature 032) integration', () => {
     stack = await startStack();
     server = stack.app.getHttpServer();
 
-    token = await onboardUser(stack.app, stack.mailhogApiUrl, 'slo-owner@example.com');
+    token = await onboardUser(stack.app, 'slo-owner@example.com');
     await request(server)
       .post('/onboarding/organizations')
       .set('Authorization', `Bearer ${token}`)

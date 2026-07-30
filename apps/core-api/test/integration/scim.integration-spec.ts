@@ -32,11 +32,7 @@ describe('SCIM provisioning (US6) integration', () => {
     openfga = stack.app.get(OpenFgaService);
 
     // Org A: owner onboards + creates the org (owner gets the FGA admin tuple).
-    const ownerA = await onboardUser(
-      stack.app,
-      stack.mailhogApiUrl,
-      'owner-a@example.com',
-    );
+    const ownerA = await onboardUser(stack.app, 'owner-a@example.com');
     await request(server)
       .post('/onboarding/organizations')
       .set('Authorization', `Bearer ${ownerA}`)
@@ -59,11 +55,7 @@ describe('SCIM provisioning (US6) integration', () => {
 
     // Org B: a second, independent tenant with its own SCIM token (for the
     // cross-tenant isolation assertion).
-    const ownerB = await onboardUser(
-      stack.app,
-      stack.mailhogApiUrl,
-      'owner-b@example.com',
-    );
+    const ownerB = await onboardUser(stack.app, 'owner-b@example.com');
     await request(server)
       .post('/onboarding/organizations')
       .set('Authorization', `Bearer ${ownerB}`)
@@ -162,11 +154,7 @@ describe('SCIM provisioning (US6) integration', () => {
   });
 
   it('lets the provisioned user sign in and read a member-gated endpoint (200)', async () => {
-    const memberToken = await onboardUser(
-      stack.app,
-      stack.mailhogApiUrl,
-      memberEmail,
-    );
+    const memberToken = await onboardUser(stack.app, memberEmail);
 
     await request(server)
       .get(`/o/${slugA}/organization`)
@@ -177,11 +165,7 @@ describe('SCIM provisioning (US6) integration', () => {
   it('deprovisions promptly: same endpoint 403 + FGA tuple removed', async () => {
     // Mint a still-valid session BEFORE deprovision to prove prompt revocation
     // is enforced on live state, not on token expiry.
-    const memberToken = await onboardUser(
-      stack.app,
-      stack.mailhogApiUrl,
-      memberEmail,
-    );
+    const memberToken = await onboardUser(stack.app, memberEmail);
 
     await request(server)
       .patch(`/scim/v2/${slugA}/Users/${provisionedUserId}`)

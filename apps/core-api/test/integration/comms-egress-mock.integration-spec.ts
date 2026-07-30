@@ -31,7 +31,7 @@ describe('comms egress to a local mock (feature 016) integration', () => {
 
     stack = await startStack();
     server = stack.app.getHttpServer();
-    token = await onboardUser(stack.app, stack.mailhogApiUrl, 'egress-owner@example.com');
+    token = await onboardUser(stack.app, 'egress-owner@example.com');
     await request(server).post('/onboarding/organizations').set('Authorization', `Bearer ${token}`).send({ name: 'Egress Org', slug }).expect(201);
     const trig = await request(server).post(`/o/${slug}/triggers`).set('Authorization', `Bearer ${token}`).send({ title: 'CloudFront 5xx', entityHint: 'service:web-edge', severity: 'sev2' }).expect(201);
     incidentId = trig.body.incidentId as string;

@@ -23,7 +23,7 @@ export interface ParsableSchema<T> {
  * Validates and coerces a request payload against a `@landfall/contracts` zod
  * schema, throwing a 400 `BadRequestException` with a compact issue list on
  * failure. Instantiated per-parameter, e.g.
- * `@Body(new ZodValidationPipe(MagicLinkRequestSchema))`.
+ * `@Body(new ZodValidationPipe(RegisterSchema))`.
  */
 @Injectable()
 export class ZodValidationPipe<T> implements PipeTransform {

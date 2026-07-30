@@ -1,5 +1,7 @@
-// The onboarding state machine: signin → verify → create-org → workspace.
-// Extracted from App.tsx so the route switch stays hookless.
+// The onboarding state machine: signin → create-org → workspace. Extracted
+// from App.tsx so the route switch stays hookless. The former 'verify' step
+// (magic-link) was retired with feature 037 — native register/login is now
+// the only sign-in path handled here.
 import React, { useState } from 'react';
 import { getAccessToken, type Organization } from '../api';
 import { href } from '../app/routes';
@@ -7,7 +9,6 @@ import { Brand } from '../ds';
 import { LoginForm } from '../features/auth/LoginForm';
 import { RegisterForm } from '../features/auth/RegisterForm';
 import { ResetPasswordForm } from '../features/auth/ResetPasswordForm';
-import { Verify } from '../onboarding/Verify';
 import { CreateOrg } from '../onboarding/CreateOrg';
 import { Invitations } from '../members/Invitations';
 import { SsoConfig } from '../admin/SsoConfig';
@@ -15,25 +16,20 @@ import { GuestJoinConfig } from '../admin/GuestJoinConfig';
 import { Billing } from '../billing/Billing';
 import { LiveIncident } from '../incidents/LiveIncident';
 
-type Step = 'signin' | 'verify' | 'create-org' | 'workspace';
+type Step = 'signin' | 'create-org' | 'workspace';
 
-function initialStep(token: string | null): Step {
-  if (token) return 'verify';
+function initialStep(): Step {
   if (getAccessToken()) return 'create-org';
   return 'signin';
 }
 
-export function OnboardingFlow({ token }: { token: string | null }): React.ReactElement {
-  const [step, setStep] = useState<Step>(() => initialStep(token));
+export function OnboardingFlow(): React.ReactElement {
+  const [step, setStep] = useState<Step>(initialStep);
   const [org, setOrg] = useState<Organization | null>(null);
-  // Default sign-in method is now username/password (feature 037); the
-  // magic-link 'verify' step above still handles a token arriving in the URL.
   const [authMode, setAuthMode] = useState<'login' | 'register' | 'reset'>('login');
 
   function renderStep(): React.ReactElement {
     switch (step) {
-      case 'verify':
-        return <Verify token={token ?? ''} onVerified={() => setStep('create-org')} />;
       case 'create-org':
         return (
           <CreateOrg

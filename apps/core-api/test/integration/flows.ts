@@ -2,35 +2,40 @@
 
 import type { INestApplication } from '@nestjs/common';
 import request from 'supertest';
-import { readTokenFromEmail } from './mailhog';
+
+/** The fixed password every onboardUser()-created test account shares. */
+const ONBOARD_PASSWORD = 'onboarded-test-account-password';
 
 /**
- * Drive the full magic-link onboarding for `email` and return the resulting
- * native session token: request link (202) → read token from MailHog → verify
- * (200) → `accessToken`.
+ * Bootstrap a signed-in native account for `email` and return the resulting
+ * session token. Uses native register (feature 037) — the general-purpose
+ * magic-link sign-in this helper used before 037 no longer exists (magic
+ * link is now incident-invite-only; see incident-share.integration-spec.ts).
+ * Idempotent like the old magic-link upsert: register, and on a 409
+ * (already registered by an earlier call in the same suite) fall back to
+ * login — several specs call this twice for the same email expecting the
+ * same account back.
  */
-export async function onboardUser(
-  app: INestApplication,
-  mailhogApiUrl: string,
-  email: string,
-): Promise<string> {
+export async function onboardUser(app: INestApplication, email: string): Promise<string> {
   const server = app.getHttpServer();
 
-  await request(server)
-    .post('/onboarding/magic-link')
-    .send({ email })
-    .expect(202);
+  const register = await request(server)
+    .post('/auth/register')
+    .send({ email, password: ONBOARD_PASSWORD });
 
-  const token = await readTokenFromEmail(mailhogApiUrl, email);
+  const body =
+    register.status === 409
+      ? (
+          await request(server)
+            .post('/auth/login')
+            .send({ email, password: ONBOARD_PASSWORD })
+            .expect(200)
+        ).body
+      : register.body;
 
-  const verify = await request(server)
-    .post('/onboarding/verify')
-    .send({ token })
-    .expect(200);
-
-  const accessToken = verify.body.accessToken as string;
+  const accessToken = body.accessToken as string;
   if (!accessToken) {
-    throw new Error(`verify did not return an accessToken for ${email}`);
+    throw new Error(`onboardUser did not return an accessToken for ${email}`);
   }
   return accessToken;
 }

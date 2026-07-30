@@ -42,11 +42,7 @@ describe('billing (US5) integration', () => {
     stack = await startStack();
     server = stack.app.getHttpServer();
 
-    ownerToken = await onboardUser(
-      stack.app,
-      stack.mailhogApiUrl,
-      'owner@billing.example.com',
-    );
+    ownerToken = await onboardUser(stack.app, 'owner@billing.example.com');
     await request(server)
       .post('/onboarding/organizations')
       .set('Authorization', `Bearer ${ownerToken}`)
