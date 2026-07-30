@@ -35,9 +35,13 @@ export const configSchema = z.object({
   STRIPE_SECRET_KEY: z.string().default('sk_test_dev'),
   STRIPE_WEBHOOK_SECRET: z.string().default('whsec_dev'),
 
-  // Mail (magic-link delivery) — MailHog locally
+  // Mail (magic-link delivery) — MailHog locally (unauthenticated). Real providers
+  // (Gmail, SES, etc.) require SMTP_USER/SMTP_PASSWORD; empty defaults preserve the
+  // unauthenticated-relay behavior MailHog and other local dev SMTP catchers expect.
   SMTP_HOST: z.string().default('localhost'),
   SMTP_PORT: z.coerce.number().int().default(1025),
+  SMTP_USER: z.string().default(''),
+  SMTP_PASSWORD: z.string().default(''),
 
   // OpenTelemetry — OTLP/HTTP collector base endpoint (traces → ${url}/v1/traces).
   // Points at the OpenTelemetry Collector (see deploy/observability). US9/T083.

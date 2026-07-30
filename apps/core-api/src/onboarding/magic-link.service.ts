@@ -31,9 +31,14 @@ export class MagicLinkService {
     private readonly config: AppConfigService,
     private readonly prisma: PrismaService,
   ) {
-    const { host, port } = this.config.smtp;
-    // MailHog locally; unauthenticated plain SMTP is expected in dev.
-    this.transporter = createTransport({ host, port, secure: false });
+    const { host, port, user, password } = this.config.smtp;
+    // MailHog locally (unauthenticated); real providers (Gmail, SES, etc.) need auth.
+    this.transporter = createTransport({
+      host,
+      port,
+      secure: false,
+      ...(user && password ? { auth: { user, pass: password } } : {}),
+    });
   }
 
   /**

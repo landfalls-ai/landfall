@@ -2,10 +2,10 @@
 # bootstrap time, update `bucket` (and the -locks table name) here to match.
 terraform {
   backend "s3" {
-    bucket         = "landfall-terraform-state"
+    bucket         = "landfall-terraform-state-692539599137"
     key            = "shared/terraform.tfstate"
     region         = "us-east-1"
-    dynamodb_table = "landfall-terraform-state-locks"
+    dynamodb_table = "landfall-terraform-state-692539599137-locks"
     encrypt        = true
   }
 }

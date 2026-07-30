@@ -5,9 +5,15 @@
   "projectType": "application",
   "targets": {
     "build": {
-      "executor": "nx:run-commands",
+      "executor": "@nx/webpack:webpack",
+      "outputs": ["{options.outputPath}"],
       "options": {
-        "command": "echo \"build core-api\""
+        "outputPath": "dist/apps/core-api",
+        "target": "node",
+        "compiler": "tsc",
+        "main": "apps/core-api/src/main.ts",
+        "tsConfig": "apps/core-api/tsconfig.app.json",
+        "webpackConfig": "apps/core-api/webpack.config.js"
       }
     },
     "serve": {

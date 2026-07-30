@@ -63,7 +63,10 @@ resource "aws_instance" "app" {
 
   root_block_device {
     volume_type = "gp3"
-    volume_size = 20
+    # The al2023 arm64 AMI's root snapshot requires >= 30GB (AWS raised this at some
+    # point after this was originally sized at 20GB) — a smaller volume than the
+    # snapshot it's restored from is rejected outright at launch.
+    volume_size = 30
     encrypted   = true # research.md Decision 10 — default AWS-managed KMS key, no extra cost
   }
 

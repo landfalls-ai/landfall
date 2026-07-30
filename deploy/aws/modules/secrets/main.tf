@@ -48,7 +48,13 @@ data "aws_iam_policy_document" "read_only" {
       "ssm:GetParameters",
       "ssm:GetParametersByPath",
     ]
+    # GetParametersByPath checks IAM authorization against the resource ARN built from
+    # its own --path argument verbatim (no wildcard) — a policy granting only the
+    # ".../path/*" form doesn't match that literal "...path" ARN and the call is denied.
+    # Grant both: the path itself (for GetParametersByPath) and everything under it (for
+    # per-parameter GetParameter/GetParameters calls).
     resources = [
+      "arn:aws:ssm:*:*:parameter${local.path_prefix}",
       "arn:aws:ssm:*:*:parameter${local.path_prefix}/*",
     ]
   }

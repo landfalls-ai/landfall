@@ -10,11 +10,14 @@ production deployment inside a bounded ~$200 AWS credit, on infrastructure the t
 will likely outgrow. See "Interim architecture" below for exactly what that trade-off
 is and what changes once this goes to real production.
 
-**Status of this directory: code only.** Every module and root config here has been
-written and validated (`terraform validate`, plus a full `terraform apply` cycle
-against a local LocalStack instance — see "How this was tested" below), but **nothing
-has been applied against real AWS**. Applying it is a deliberate, separate step the
-operator takes after reviewing this README.
+**Status: `dev` is live.** `envs/dev` has been fully applied against real AWS
+(`us-east-1`) — the app containers are running, the database is migrated, and
+`https://dev.landfalls.ai` / `https://api-dev.landfalls.ai` serve real traffic
+end-to-end (verified 2026-07-30; see "How this was tested" and research.md Decision 14
+for exactly what that took, including nine real bugs found and fixed along the way).
+`envs/prod` has not been applied yet. Every module and root config also
+`terraform validate`s cleanly and was separately exercised against a local LocalStack
+instance before the real deploy.
 
 ---
 
@@ -38,6 +41,33 @@ duplicated per environment. Full rationale for every decision below is in
 ways a small AWS deployment silently burns its budget, and none of them are needed
 here (research.md Decisions 1–2). TLS terminates via Caddy (free Let's Encrypt) on the
 EC2 instance for the API, and via CloudFront+ACM for the two static SPAs.
+
+### The container build pipeline
+
+Each backend service's Dockerfile (`deploy/docker/{core-api,gateway,billing,sandbox-worker}.Dockerfile`)
+does, per image:
+
+1. `pnpm nx build <app>` — a real Nx target (`@nx/webpack:webpack` + `NxAppWebpackPlugin`,
+   configured per-app in `apps/<app>/webpack.config.js`) bundles the app's own source **and**
+   every `@landfall/*` workspace lib it depends on into one file, while leaving real third-party
+   npm packages (`@nestjs/*`, `reflect-metadata`, `@prisma/client`, …) external — a custom webpack
+   plugin in each config handles this split, since `@nx/webpack`'s own auto-detection only scans
+   the workspace-root `node_modules` and misses project-level dependencies in this pnpm layout.
+   `generatePackageJson: true` additionally emits a real, standalone `package.json` next to the
+   bundle, listing exactly those external packages at their real resolved versions.
+2. The runtime stage does a plain, fresh `pnpm install --prod` against that generated
+   `package.json` — a completely ordinary, non-monorepo Node install, sidestepping every pnpm
+   workspace/virtual-store complication entirely (see research.md Decision 14, Finding 6, for why
+   three other approaches were tried and rejected first).
+3. `@landfall/persistence` (used directly or transitively by most services) needs
+   `pnpm nx run persistence:db:generate` run explicitly before the build — pnpm blocks
+   dependencies' own postinstall scripts by default, so Prisma's generated client never appears
+   without it — and again after the fresh runtime install, since that install resolves a fresh,
+   ungenerated `@prisma/client` into its own separate location.
+
+This is genuinely load-bearing: none of the four services could produce a working container image
+before this was fixed (research.md Decision 14, Findings 2–6) — the Nx `build` target for all four
+was previously a placeholder that did nothing.
 
 ```
 deploy/aws/
@@ -109,8 +139,27 @@ cp terraform.tfvars.example terraform.tfvars   # fill in real secret values
 terraform apply
 ```
 
-Then, per `quickstart.md`: enable the `vector`/`citext` Postgres extensions and run
-`prisma migrate deploy` against dev's `DATABASE_URL`.
+`terraform apply` alone is **not** enough for a working environment — it provisions
+infrastructure, but three things still need doing by hand afterward.
+`quickstart.md` has the full commands; summary:
+
+1. **Build + upload the static site**: `terraform apply` creates the S3 bucket/CloudFront/DNS but
+   never builds or uploads `apps/web`. Build it with `VITE_API_BASE=https://api-dev.landfalls.ai`
+   set (it's a Vite build-time env var — baked into the bundle, not read at runtime; omitting it
+   silently ships a build that calls `localhost:3001`), then `aws s3 sync` it to
+   `landfall-dev-web` and invalidate the CloudFront distribution.
+2. **Migrate the database**: the database isn't publicly reachable (by design), so tunnel to it
+   via SSM port forwarding (`aws ssm start-session --document-name
+   AWS-StartPortForwardingSessionToRemoteHost`, targeting the `postgres` container's docker-network
+   IP), then run `prisma migrate deploy` and enable the `vector`/`citext` extensions against the
+   tunnel.
+3. **Refresh the app containers**: `user_data` fetches secrets into `.env` once, at first boot —
+   after migrating, force the containers to pick up the (now-valid) schema with
+   `docker compose up -d --force-recreate <service...>` via SSM RunCommand. **Not**
+   `docker compose restart`, which keeps the stale environment/doesn't re-read `.env` at all.
+
+See "Operational runbook" below for the exact commands, and quickstart.md for the fully worked
+version with placeholders filled in.
 
 ### 4. Prod
 
@@ -126,6 +175,69 @@ import `deploy/docker/keycloak/landfall-realm.json` into prod's Keycloak (Admin 
 Realm → Import) and point its redirect/web origins at `https://app.landfalls.ai`. The
 `KEYCLOAK_CLIENT_SECRET` you put in `terraform.tfvars` must match the `landfall-core`
 client's secret in that realm JSON.
+
+---
+
+## Operational runbook
+
+Common day-to-day operations against a live environment. All of these go through **AWS Systems
+Manager Session Manager** — there is no SSH access to either instance at all (research.md
+Decision 9). One-time local prerequisite: `brew install --cask session-manager-plugin` (the pkg
+installer it downloads needs `sudo`; if Homebrew's own install step can't prompt you for a
+password in your terminal, run `sudo installer -pkg <path-brew-printed> -target /` yourself — find
+the cached path with `brew --cache --cask session-manager-plugin` if brew already purged it after
+a failed attempt).
+
+**Run a command on an instance** (no shell session needed):
+```bash
+aws ssm send-command --instance-ids <instance-id> --document-name AWS-RunShellScript \
+  --parameters 'commands=["<command>"]'
+# poll for the result:
+aws ssm get-command-invocation --command-id <command-id> --instance-id <instance-id> \
+  --query '{Status:Status,Output:StandardOutputContent}'
+```
+
+**Check container status / logs**:
+```bash
+# via send-command, e.g.:
+'commands=["cd /opt/landfall && docker compose ps"]'
+'commands=["docker logs landfall-core-api-1 --tail 50"]'
+```
+
+**Tunnel to the database** (dev: containerized Postgres, not on the host's network directly;
+prod: RDS, in a private subnet):
+```bash
+# dev — find the postgres container's docker-network IP first (send-command):
+'commands=["docker inspect landfall-postgres-1 --format \"{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}\""]'
+
+aws ssm start-session --target <instance-id> \
+  --document-name AWS-StartPortForwardingSessionToRemoteHost \
+  --parameters '{"host":["<postgres-container-ip-or-rds-endpoint>"],"portNumber":["5432"],"localPortNumber":["15432"]}'
+# then, in another terminal, point any Postgres client at postgresql://...@127.0.0.1:15432/...
+```
+
+**Refresh secrets/env vars after changing an SSM parameter** (e.g. after `terraform apply` adds
+or changes a value in `generated_values`/`secrets` — `user_data` only fetches these once, at first
+boot):
+```bash
+'commands=[
+  "cd /opt/landfall",
+  "aws ssm get-parameters-by-path --path /landfall/{env} --with-decryption --recursive --query \"Parameters[*].{Name:Name,Value:Value}\" --output text | awk -F\"\\t\" -v prefix=\"/landfall/{env}/\" \"{name=\\$1; sub(prefix,\\\"\\\",name); print name\\\"=\\\"\\$2}\" > .env",
+  "docker compose up -d --force-recreate <service...>"
+]'
+```
+Use `--force-recreate` (or plain `up -d`, which recreates whatever changed) — `docker compose
+restart` restarts the existing container process in place without re-reading `env_file`, so it
+silently keeps stale values.
+
+**Redeploy a new image build** (code change to `core-api`/`gateway`/`billing`/`sandbox-worker`):
+`terraform apply` re-runs the affected `null_resource.build_push_app` (triggered by a
+`filesha256()` hash of the app's Dockerfile — extend this trigger if you need it to also watch
+source changes, not just Dockerfile changes) and pushes a new `:latest` tag to ECR, but the
+running instance won't pull it automatically — follow with the same
+`docker compose up -d --force-recreate <service>` (via SSM) to actually roll it out, which also
+re-pulls the image since compose sees the service's config didn't change but you can force a pull
+first with `docker compose pull <service>`.
 
 ---
 
@@ -220,5 +332,36 @@ in your current license plan" for each) — those paths were validated structura
 (`terraform validate`, provider schema checks) but not exercised end-to-end locally.
 Everything else — VPC/subnets/security groups, IAM roles/policies/instance profiles,
 S3 buckets+policies, SSM parameters, Route 53 zone/records, SNS — was created
-successfully against LocalStack. No resource was ever created against real AWS during
-this work.
+successfully against LocalStack.
+
+**`envs/dev` was then fully applied against real AWS** (`us-east-1`, 2026-07-30) — the
+one deploy target LocalStack Community structurally couldn't validate (ECR image
+builds/pushes, a real EC2 boot, CloudFront+ACM, and the application actually running
+against a real database). This is what LocalStack testing exists to *not* be a
+substitute for, and it found nine more real, previously-undetectable bugs beyond the
+two above — full detail in research.md **Decision 14**, summarized:
+
+1. Security-group *resource*-level `description` fields (not just the rule-level ones
+   already fixed) had the same non-ASCII em-dash problem.
+2. All four backend apps' Nx `build` target was a no-op placeholder — no service could
+   ever have produced a real container image.
+3. `@nx/webpack`'s auto-externals detection misses project-level pnpm dependencies —
+   broke on `@nestjs/terminus` specifically.
+4. Prisma's client needs an explicit `generate` step (pnpm blocks the postinstall that
+   would normally do it) — needed in the Docker build, not just CI.
+5. Nx's daemon doesn't work reliably in an ephemeral container — `NX_DAEMON=false`.
+6. Neither reusing the monorepo's `node_modules` nor `pnpm deploy` reliably produces a
+   correct standalone runtime dependency set in this pnpm workspace — landed on
+   `generatePackageJson: true` + a fresh `pnpm install --prod` instead.
+7. The AMI's root EBS volume must be ≥ its snapshot's size (20GB → 30GB).
+8. `ssm:GetParametersByPath`'s IAM check needs the exact path granted, not just the
+   wildcard-suffixed form.
+9. `OPENFGA_API_URL` was never actually set in the Terraform secrets maps (and, once
+   added, was pointed at OpenFGA's gRPC port instead of its HTTP one) — plus a separate,
+   non-Terraform gap: `apps/web`'s `VITE_API_BASE` must be set at *build* time or the
+   deployed SPA silently calls `localhost:3001`.
+
+`envs/prod` has not been applied yet. All nine findings above are already fixed in the
+committed code, so `prod`'s deploy should not need to rediscover them — but it does add
+two paths dev's test never exercised (RDS, Keycloak), so treat it as still needing its
+own real verification pass, not just a copy-paste of dev's result.

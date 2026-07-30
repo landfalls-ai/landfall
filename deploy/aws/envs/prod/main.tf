@@ -86,6 +86,7 @@ module "secrets" {
     DATABASE_URL          = module.database.database_url
     REDIS_URL              = "redis://redis:6379"
     NATS_URL                = "nats://nats:4222"
+    OPENFGA_API_URL          = "http://openfga:8080"
     KEYCLOAK_DB_JDBC_URL     = local.keycloak_db_jdbc_url
     KEYCLOAK_URL             = "http://keycloak:8080"
     KEYCLOAK_ADMIN_USER      = "admin"
