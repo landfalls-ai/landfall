@@ -59,10 +59,17 @@ export class DemoSeedService {
     return (await this.findDemoIncidentId(tenantId)) !== null;
   }
 
-  /** The tenant's demo incident id, if it has been seeded; `null` otherwise. */
+  /**
+   * The tenant's demo incident id, if it has been seeded; `null` otherwise.
+   * Explicitly filters on `tenantId` rather than relying on RLS alone — RLS is
+   * only enforced when the app connects as the non-superuser `landfall_app`
+   * role (migration 0006); until every environment's DATABASE_URL is switched
+   * over, a superuser connection bypasses it entirely and an unfiltered query
+   * here would leak another tenant's demo incident id.
+   */
   async findDemoIncidentId(tenantId: string): Promise<string | null> {
     const event = await withTenant(this.prisma, tenantId, (tx) =>
-      tx.timelineEvent.findFirst({ where: { type: 'demo.marked' }, select: { incidentId: true } }),
+      tx.timelineEvent.findFirst({ where: { type: 'demo.marked', tenantId }, select: { incidentId: true } }),
     );
     return event?.incidentId ?? null;
   }

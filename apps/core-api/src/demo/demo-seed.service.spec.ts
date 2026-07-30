@@ -9,16 +9,21 @@ jest.mock('@landfall/simulation', () => ({
   plantCtfFlags: jest.fn().mockResolvedValue([]),
 }));
 
-function makePrisma(existingIncidentId: string | null) {
-  const tx = {
+function makeTx(existingIncidentId: string | null) {
+  return {
     $executeRaw: jest.fn().mockResolvedValue(undefined),
     timelineEvent: {
       findFirst: jest.fn().mockResolvedValue(existingIncidentId ? { incidentId: existingIncidentId } : null),
     },
   };
-  return {
+}
+
+function makePrisma(existingIncidentId: string | null) {
+  const tx = makeTx(existingIncidentId);
+  const prisma = {
     $transaction: jest.fn((fn: (tx: unknown) => unknown) => fn(tx)),
   } as unknown as ConstructorParameters<typeof DemoSeedService>[1];
+  return { prisma, tx };
 }
 
 function makeConfig(enabled: boolean) {
@@ -33,7 +38,8 @@ describe('DemoSeedService — FR-001 idempotency + FR-008 default-off', () => {
     const create = jest.fn().mockResolvedValue({ id: 'incident-1' });
     const appendEvent = jest.fn().mockResolvedValue({});
     const incidents = { create, appendEvent } as unknown as IncidentsService;
-    const svc = new DemoSeedService(makeConfig(true), makePrisma(null), incidents);
+    const { prisma } = makePrisma(null);
+    const svc = new DemoSeedService(makeConfig(true), prisma, incidents);
 
     await svc.seedFirstRunDemo('acme', '11111111-1111-4111-8111-111111111111', 'user-1');
 
@@ -54,7 +60,8 @@ describe('DemoSeedService — FR-001 idempotency + FR-008 default-off', () => {
   it('skips seeding when a synthetic incident already exists for the tenant', async () => {
     const create = jest.fn();
     const incidents = { create, appendEvent: jest.fn() } as unknown as IncidentsService;
-    const svc = new DemoSeedService(makeConfig(true), makePrisma('existing-incident'), incidents);
+    const { prisma } = makePrisma('existing-incident');
+    const svc = new DemoSeedService(makeConfig(true), prisma, incidents);
 
     await svc.seedFirstRunDemo('acme', '11111111-1111-4111-8111-111111111111', 'user-1');
 
@@ -64,7 +71,8 @@ describe('DemoSeedService — FR-001 idempotency + FR-008 default-off', () => {
   it('does nothing when FIRST_RUN_DEMO_ENABLED is off (FR-008)', async () => {
     const create = jest.fn();
     const incidents = { create, appendEvent: jest.fn() } as unknown as IncidentsService;
-    const svc = new DemoSeedService(makeConfig(false), makePrisma(null), incidents);
+    const { prisma } = makePrisma(null);
+    const svc = new DemoSeedService(makeConfig(false), prisma, incidents);
 
     await svc.seedFirstRunDemo('acme', '11111111-1111-4111-8111-111111111111', 'user-1');
 
@@ -76,8 +84,22 @@ describe('DemoSeedService — FR-001 idempotency + FR-008 default-off', () => {
       create: jest.fn().mockRejectedValue(new Error('db down')),
       appendEvent: jest.fn(),
     } as unknown as IncidentsService;
-    const svc = new DemoSeedService(makeConfig(true), makePrisma(null), incidents);
+    const { prisma } = makePrisma(null);
+    const svc = new DemoSeedService(makeConfig(true), prisma, incidents);
 
     await expect(svc.seedFirstRunDemo('acme', '11111111-1111-4111-8111-111111111111', 'user-1')).resolves.toBeUndefined();
+  });
+
+  it('explicitly filters the demo.marked lookup by tenantId, not RLS alone (regression: caught a real cross-tenant leak on real AWS dev, where DATABASE_URL connects as a superuser that bypasses RLS entirely)', async () => {
+    const tenantId = '11111111-1111-4111-8111-111111111111';
+    const { prisma, tx } = makePrisma(null);
+    const incidents = { create: jest.fn(), appendEvent: jest.fn() } as unknown as IncidentsService;
+    const svc = new DemoSeedService(makeConfig(true), prisma, incidents);
+
+    await svc.findDemoIncidentId(tenantId);
+
+    expect(tx.timelineEvent.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({ where: expect.objectContaining({ tenantId }) }),
+    );
   });
 });
