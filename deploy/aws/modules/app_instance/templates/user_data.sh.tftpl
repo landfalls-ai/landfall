@@ -63,6 +63,21 @@ aws ssm get-parameter --name "/landfall-compose/${environment}/caddyfile" \
 aws ecr get-login-password --region "${aws_region}" \
   | docker login --username AWS --password-stdin "${ecr_registry}"
 
+# ---- Migrate OpenFGA's Postgres schema ----
+# Idempotent (OpenFGA's own migrate command no-ops on an up-to-date schema) — safe to run every
+# boot. Not previously automated; a fresh Postgres (e.g. dev's containerized DB after an instance
+# replacement) otherwise starts serving with no "store" table at all, and every authorization
+# check default-denies. Start the DB dependency first if this environment has one containerized
+# (`|| true` — no-op on environments where postgres isn't a compose service, e.g. RDS-backed).
+docker compose up -d postgres 2>/dev/null || true
+for i in $(seq 1 30); do
+  if docker compose run --rm openfga migrate; then
+    break
+  fi
+  echo "openfga migrate attempt $i failed, retrying..."
+  sleep 5
+done
+
 # ---- Bring the stack up ----
 docker compose pull
 docker compose up -d

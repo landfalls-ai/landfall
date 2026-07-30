@@ -73,7 +73,12 @@ function benign(error: unknown): boolean {
  */
 function isUnsupportedService(error: unknown): boolean {
   const msg = String((error as { message?: string })?.message ?? '');
-  return /not included in your current license plan|has not yet been emulated|InternalFailure/i.test(msg);
+  // Wording has drifted across LocalStack versions (e.g. 3.8.1's "API for service 'ecs' not
+  // yet implemented or pro feature" vs. older releases) — match on the stable substrings rather
+  // than the exact sentence.
+  return /not included in your current license plan|has not yet been emulated|not yet implemented|pro feature|InternalFailure/i.test(
+    msg,
+  );
 }
 
 async function tolerate<T>(op: Promise<T>): Promise<void> {
