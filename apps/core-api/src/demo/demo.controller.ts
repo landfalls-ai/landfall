@@ -17,9 +17,16 @@ export class DemoController {
     private readonly connection: DemoConnectionService,
   ) {}
 
-  /** GET /o/:slug/demo — the tenant's demo incident + its dual-connection status, if any (contracts/demo-api.md). */
+  /**
+   * GET /o/:slug/demo — the tenant's demo incident + its dual-connection status,
+   * if any (contracts/demo-api.md). The wizard polls this on an interval, and
+   * `confirmLocalstack` isn't the only thing that can complete the pair — the
+   * agent can join AFTER LocalStack was already confirmed reachable — so this
+   * re-runs the same check-and-maybe-start on every poll (idempotent; a no-op
+   * once already started) rather than a passive status read.
+   */
   @Get()
-  async get(@Param('slug') slug: string) {
+  async get(@Param('slug') slug: string, @Req() req: SessionRequest) {
     const tenantId = await this.incidents.resolveTenantId(slug);
     const incidentId = await this.demoSeed.findDemoIncidentId(tenantId);
     if (!incidentId) {
@@ -27,7 +34,7 @@ export class DemoController {
     }
     const [{ state }, connection] = await Promise.all([
       this.incidents.getState(slug, incidentId),
-      this.connection.status(slug, incidentId),
+      this.connection.checkAndMaybeStart(slug, incidentId, req.user!.sub),
     ]);
     return {
       incidentId,
