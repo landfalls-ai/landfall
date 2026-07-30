@@ -44,6 +44,10 @@ aws ssm get-parameters-by-path \
   echo "AWS_REGION=${aws_region}"
   echo "DIAGNOSIS_DATA_SOURCE=live"
   echo "LANDFALL_AGENT_PROVIDER=bedrock"
+  # Must match the model/inference-profile the instance's IAM role is actually scoped to
+  # (app_instance/variables.tf's bedrock_model_arns) — kept explicit here rather than
+  # relying solely on model.mjs's own default, so the two can't silently drift apart.
+  echo "BEDROCK_MODEL_ID=us.anthropic.claude-sonnet-4-5-20250929-v1:0"
 %{ if deploy_keycloak ~}
   echo "KEYCLOAK_HOSTNAME=${keycloak_hostname}"
 %{ endif ~}

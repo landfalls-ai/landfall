@@ -1,6 +1,14 @@
-// Pluggable model provider (Strands). Local Ollama+Qwen by default (dev/live);
-// Bedrock/Claude in production; selected by env.
+// Pluggable model provider (Strands). Local Ollama+Qwen for local dev/testing;
+// real AWS Bedrock/Claude for deployed environments (dev, prod); selected by env.
 import { OpenAIModel } from '@strands-agents/sdk/models/openai';
+import { BedrockModel } from '@strands-agents/sdk/models/bedrock';
+
+// The model id/inference-profile the app instance's IAM policy scopes
+// bedrock:InvokeModel* to (deploy/aws/modules/app_instance/variables.tf's
+// bedrock_model_arns, research.md Decision 13 — never a wildcard). Newer Claude
+// models on Bedrock require invoking via an inference profile ARN/id rather
+// than a bare on-demand model id ("on-demand throughput isn't supported").
+const DEFAULT_BEDROCK_MODEL_ID = 'us.anthropic.claude-sonnet-4-5-20250929-v1:0';
 
 export function buildModel() {
   const provider = process.env.LANDFALL_AGENT_PROVIDER ?? 'ollama';
@@ -12,5 +20,11 @@ export function buildModel() {
       clientConfig: { baseURL: process.env.OLLAMA_BASE_URL ?? 'http://localhost:11434/v1' },
     });
   }
-  throw new Error(`model provider "${provider}" not wired for local live sessions (use ollama)`);
+  if (provider === 'bedrock') {
+    return new BedrockModel({
+      region: process.env.AWS_REGION ?? 'us-east-1',
+      modelId: process.env.BEDROCK_MODEL_ID ?? DEFAULT_BEDROCK_MODEL_ID,
+    });
+  }
+  throw new Error(`model provider "${provider}" not wired for local live sessions (use ollama or bedrock)`);
 }

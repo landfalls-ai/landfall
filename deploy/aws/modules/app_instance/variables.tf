@@ -36,10 +36,36 @@ variable "secrets_read_policy_json" {
 }
 
 variable "bedrock_model_arns" {
-  description = "Specific Claude model ARN(s) the diagnosis agent may invoke — research.md Decision 13. Never a wildcard."
+  description = <<-EOT
+    Specific Claude model/inference-profile ARN(s) the diagnosis agent may invoke —
+    research.md Decision 13. Never a wildcard resource.
+
+    anthropic.claude-3-5-sonnet-20241022-v2:0 (the original default) has since been
+    retired by AWS. Its replacement, us.anthropic.claude-sonnet-4-5-20250929-v1:0, is
+    invoked via a cross-region INFERENCE PROFILE, not a plain on-demand model id
+    ("Invocation of model ID ... with on-demand throughput isn't supported" —
+    newer Claude models on Bedrock require this). Per AWS's own guidance for
+    cross-region inference profiles, the caller needs bedrock:InvokeModel* on BOTH
+    the inference profile ARN itself AND the underlying foundation-model ARN in each
+    region the profile fans out to (confirmed via `aws bedrock get-inference-profile`
+    for this exact profile: us-east-1, us-east-2, us-west-2) — omitting the
+    foundation-model ARNs denies the call even with the profile ARN granted.
+
+    The inference-profile ARN below is account-scoped (inference profiles are a
+    per-account resource, unlike the AWS-owned foundation-model ARNs) — this
+    default assumes the single-AWS-account topology this project actually uses
+    for both dev and prod (confirmed via `aws sts get-caller-identity`). A
+    variable default can't reference `data.aws_caller_identity` (defaults must
+    be static), so if this project ever moves to a genuinely separate AWS
+    account per environment, that environment's `main.tf` must override this
+    variable with its own account's inference-profile ARN.
+  EOT
   type        = list(string)
   default = [
-    "arn:aws:bedrock:us-east-1::foundation-model/anthropic.claude-3-5-sonnet-20241022-v2:0",
+    "arn:aws:bedrock:us-east-1:692539599137:inference-profile/us.anthropic.claude-sonnet-4-5-20250929-v1:0",
+    "arn:aws:bedrock:us-east-1::foundation-model/anthropic.claude-sonnet-4-5-20250929-v1:0",
+    "arn:aws:bedrock:us-east-2::foundation-model/anthropic.claude-sonnet-4-5-20250929-v1:0",
+    "arn:aws:bedrock:us-west-2::foundation-model/anthropic.claude-sonnet-4-5-20250929-v1:0",
   ]
 }
 
