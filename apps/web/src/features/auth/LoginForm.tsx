@@ -6,9 +6,14 @@ import { login, setAccessToken, type VerifyResponse } from '../../api';
 interface LoginFormProps {
   onSignedIn: (result: VerifyResponse) => void;
   onSwitchToRegister: () => void;
+  onForgotPassword: () => void;
 }
 
-export function LoginForm({ onSignedIn, onSwitchToRegister }: LoginFormProps): React.ReactElement {
+export function LoginForm({
+  onSignedIn,
+  onSwitchToRegister,
+  onForgotPassword,
+}: LoginFormProps): React.ReactElement {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [status, setStatus] = useState<'idle' | 'loading'>('idle');
@@ -56,6 +61,9 @@ export function LoginForm({ onSignedIn, onSwitchToRegister }: LoginFormProps): R
           {status === 'loading' ? 'Signing in…' : 'Sign in'}
         </button>
       </form>
+      <button type="button" className="link" onClick={onForgotPassword}>
+        Forgot your password?
+      </button>
       <button type="button" className="link" onClick={onSwitchToRegister}>
         Don&apos;t have an account? Create one
       </button>

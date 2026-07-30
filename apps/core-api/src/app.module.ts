@@ -14,6 +14,7 @@ import { OrganizationsModule } from './organizations/organizations.module';
 import { InvitationsModule } from './invitations/invitations.module';
 import { BillingModule } from './billing/billing.module';
 import { IncidentsModule } from './incidents/incidents.module';
+import { IncidentShareModule } from './incidents/incident-share.module';
 import { TriggersModule } from './triggers/triggers.module';
 import { SignalsModule } from './signals/signals.module';
 import { DashboardsModule } from './dashboards/dashboards.module';
@@ -63,6 +64,8 @@ import { SloModule } from './slo/slo.module';
     ScimModule,
     // US7 incident event backbone (append-only timeline + projection).
     IncidentsModule,
+    // Feature 037 (US3/US4): incident-scoped invite + human share links.
+    IncidentShareModule,
     // Feature 002 US1 — trigger gateway (automated + manual → incident).
     TriggersModule,
     // Feature 002 US2 — read-only, credential-proxied telemetry (signals).

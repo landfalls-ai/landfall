@@ -14,6 +14,7 @@ import { CanvasPanel, type SubInvestigation } from '../features/warroom/CanvasPa
 import { VettingPanel } from '../features/warroom/VettingPanel';
 import { VoicePanel } from '../features/warroom/VoicePanel';
 import { AgentShareDialog } from '../features/warroom/AgentShareDialog';
+import { ShareIncidentDialog } from '../features/warroom/ShareIncidentDialog';
 import { useIncidentEvents } from '../features/warroom/hooks/useIncidentEvents';
 import { useLiveRoom } from '../features/warroom/hooks/useLiveRoom';
 import { useIncidentMeta } from '../features/warroom/hooks/useIncidentMeta';
@@ -50,6 +51,7 @@ export function WarRoomPage({
   const subTab = useWarroomStore((s) => s.subTab);
   const setSubTab = useWarroomStore((s) => s.setSubTab);
   const [shareOpen, setShareOpen] = React.useState(false);
+  const [shareIncidentOpen, setShareIncidentOpen] = React.useState(false);
 
   const agentEvents = events.filter((e) => e.type.startsWith('agent.'));
   const projected = projectWidgets(agentEvents);
@@ -115,6 +117,7 @@ export function WarRoomPage({
           onStart={() => startMutation.mutate()}
           onVoice={() => setVoiceOpen(true)}
           onShareAgent={() => setShareOpen(true)}
+          onShareIncident={() => setShareIncidentOpen(true)}
         />
         <RoomPanel
           events={events}
@@ -141,6 +144,13 @@ export function WarRoomPage({
       {voiceOpen && <VoicePanel slug={slug} incident={incident} onClose={() => setVoiceOpen(false)} />}
       {shareOpen && (
         <AgentShareDialog slug={slug} incident={incident} onClose={() => setShareOpen(false)} />
+      )}
+      {shareIncidentOpen && (
+        <ShareIncidentDialog
+          slug={slug}
+          incident={incident}
+          onClose={() => setShareIncidentOpen(false)}
+        />
       )}
     </div>
   );

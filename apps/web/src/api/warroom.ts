@@ -73,6 +73,21 @@ export async function createAgentShareLink(
   });
 }
 
+/** A human-facing incident share link (feature 037, US4): mint on demand,
+ * hand the URL to a teammate or outside responder. */
+export interface IncidentShareLink {
+  shareUrl: string;
+  expiresAt: string;
+}
+
+/** Mint a fresh single-use human share link for this incident. */
+export async function createIncidentShareLink(
+  slug: string,
+  incident: string,
+): Promise<IncidentShareLink> {
+  return fetchJson(`${incidentPath(slug, incident)}/share`, { method: 'POST', body: {} });
+}
+
 export async function getPresence(slug: string, incident: string): Promise<Presence[]> {
   const r = await fetchJson<{ participants?: Presence[] }>(
     `${incidentPath(slug, incident)}/edge/presence`,

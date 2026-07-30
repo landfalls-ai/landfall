@@ -1,6 +1,7 @@
 // Query-param routing, centralized. The app deliberately uses query params
 // (not paths) so deep links from emails keep working byte-for-byte:
 //   ?token=…                     magic-link verify (onboarding)
+//   ?resetPassword=1&token=…     password reset confirm (037, US5)
 //   ?invite=… | /invitations/accept?token=…   invitation accept
 //   ?org=1&slug=…                org dashboard
 //   ?warroom=1&slug=…&incident=…  the incident war room
@@ -15,6 +16,7 @@ export type Route =
   | { kind: 'warroom' | 'postmortem' | 'comms' | 'status'; slug: string; incident: string }
   | { kind: 'integrations' | 'org'; slug: string }
   | { kind: 'accept-invite' }
+  | { kind: 'reset-password'; token: string | null }
   | { kind: 'onboarding'; token: string | null };
 
 export function parseRoute(): Route {
@@ -27,6 +29,7 @@ export function parseRoute(): Route {
   if (p.get('postmortem')) return { kind: 'postmortem', slug, incident };
   if (p.get('comms')) return { kind: 'comms', slug, incident };
   if (p.get('status')) return { kind: 'status', slug, incident };
+  if (p.get('resetPassword')) return { kind: 'reset-password', token: p.get('token') };
   const path = window.location.pathname.replace(/\/+$/, '');
   if (path === '/invitations/accept' || p.has('invite')) return { kind: 'accept-invite' };
   return { kind: 'onboarding', token: p.get('token') };

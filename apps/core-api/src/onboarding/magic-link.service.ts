@@ -3,14 +3,11 @@ import { AppConfigService } from '@landfall/config';
 import { PrismaService } from '@landfall/persistence';
 import type { Membership, User, VerifyResult } from '@landfall/contracts';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
-import { createTransport, type Transporter } from 'nodemailer';
 import { SessionIssuer } from './session-issuer.service';
+import { MailerService } from './mailer.service';
 
 /** Magic-link tokens are valid for 15 minutes and single-use (FR-011). */
 const TOKEN_TTL_MS = 15 * 60 * 1000;
-
-/** From address for outbound magic-link mail. */
-const MAIL_FROM = 'Landfall <no-reply@landfall.app>';
 
 /**
  * App-level passwordless onboarding auth (US2). Issues single-use magic links
@@ -21,22 +18,13 @@ const MAIL_FROM = 'Landfall <no-reply@landfall.app>';
 @Injectable()
 export class MagicLinkService {
   private readonly logger = new Logger(MagicLinkService.name);
-  private readonly transporter: Transporter;
 
   constructor(
     private readonly config: AppConfigService,
     private readonly prisma: PrismaService,
     private readonly sessionIssuer: SessionIssuer,
-  ) {
-    const { host, port, user, password } = this.config.smtp;
-    // MailHog locally (unauthenticated); real providers (Gmail, SES, etc.) need auth.
-    this.transporter = createTransport({
-      host,
-      port,
-      secure: false,
-      ...(user && password ? { auth: { user, pass: password } } : {}),
-    });
-  }
+    private readonly mailer: MailerService,
+  ) {}
 
   /**
    * Requests a magic link for `email`. Always resolves without revealing
@@ -66,22 +54,12 @@ export class MagicLinkService {
 
     const link = `${this.config.webBaseUrl}/onboarding/verify?token=${rawToken}`;
 
-    try {
-      await this.transporter.sendMail({
-        to: email,
-        from: MAIL_FROM,
-        subject: 'Your Landfall sign-in link',
-        text: `Sign in to Landfall using this link (valid for 15 minutes):\n\n${link}\n\nIf you did not request this, you can ignore this email.`,
-        html: `<p>Sign in to Landfall using this link (valid for 15 minutes):</p><p><a href="${link}">Sign in to Landfall</a></p><p>If you did not request this, you can ignore this email.</p>`,
-      });
-    } catch (error) {
-      // Swallow to preserve the non-enumerable 202 contract; operators see logs.
-      this.logger.error(
-        `Failed to send magic-link email: ${
-          error instanceof Error ? error.message : String(error)
-        }`,
-      );
-    }
+    await this.mailer.send(
+      email,
+      'Your Landfall sign-in link',
+      `Sign in to Landfall using this link (valid for 15 minutes):\n\n${link}\n\nIf you did not request this, you can ignore this email.`,
+      `<p>Sign in to Landfall using this link (valid for 15 minutes):</p><p><a href="${link}">Sign in to Landfall</a></p><p>If you did not request this, you can ignore this email.</p>`,
+    );
   }
 
   /**

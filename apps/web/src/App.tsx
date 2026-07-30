@@ -9,6 +9,7 @@ import { CommsPage } from './pages/CommsPage';
 import { StatusPage } from './pages/StatusPage';
 import { IntegrationsPage } from './pages/IntegrationsPage';
 import { OrgDashboardPage } from './pages/OrgDashboardPage';
+import { ResetPasswordPage } from './pages/ResetPasswordPage';
 import { Brand } from './ds';
 import './styles.css';
 
@@ -36,6 +37,8 @@ export function App(): React.ReactElement {
           <AcceptInvite />
         </main>
       );
+    case 'reset-password':
+      return <ResetPasswordPage token={route.token} />;
     case 'onboarding':
     default:
       return <OnboardingFlow token={route.token} />;

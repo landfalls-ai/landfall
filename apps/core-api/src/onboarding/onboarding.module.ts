@@ -7,6 +7,7 @@ import { MeController } from './me.controller';
 import { MeService } from './me.service';
 import { SessionAuthGuard } from './session-auth.guard';
 import { SessionIssuer } from './session-issuer.service';
+import { MailerService } from './mailer.service';
 
 /**
  * Native (app-level) onboarding module (US2): magic-link request/verify and
@@ -17,7 +18,7 @@ import { SessionIssuer } from './session-issuer.service';
 @Module({
   imports: [OrganizationsModule, IncidentsModule],
   controllers: [OnboardingController, MeController],
-  providers: [MagicLinkService, MeService, SessionAuthGuard, SessionIssuer],
-  exports: [SessionIssuer],
+  providers: [MagicLinkService, MeService, SessionAuthGuard, SessionIssuer, MailerService],
+  exports: [SessionIssuer, MailerService],
 })
 export class OnboardingModule {}
