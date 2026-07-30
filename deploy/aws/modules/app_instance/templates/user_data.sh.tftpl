@@ -1,7 +1,9 @@
 #!/bin/bash
-# Rendered by Terraform's templatefile() — installs Docker, pulls this environment's secrets from
-# SSM (research.md Decision 6), writes the already-rendered docker-compose.yml/Caddyfile, and
-# starts the stack. Runs once at boot (EC2 user_data / cloud-init).
+# Rendered by Terraform's templatefile() — installs Docker, pulls this environment's secrets AND
+# its docker-compose.yml/Caddyfile from SSM (research.md Decision 6; feature 036 moved the
+# compose/Caddyfile bodies out of user_data itself, into SSM, so a container-set change updates
+# those parameters + rolls out via SSM Run Command — null_resource.redeploy_compose — instead of
+# forcing a full instance replacement). Runs once at boot (EC2 user_data / cloud-init).
 set -euxo pipefail
 
 # ---- Docker ----
@@ -47,14 +49,15 @@ aws ssm get-parameters-by-path \
 %{ endif ~}
 } >> .env
 
-# ---- Write the already-rendered docker-compose.yml and Caddyfile ----
-cat > docker-compose.yml <<'COMPOSE_EOF'
-${docker_compose_content}
-COMPOSE_EOF
+# ---- Fetch the rendered docker-compose.yml and Caddyfile from SSM ----
+# Deliberately a SEPARATE /landfall-compose/${environment}/* namespace, not under
+# /landfall/${environment}/* — that path is recursively fetched above into KEY=VALUE .env lines,
+# and these two values are neither KEY=VALUE-shaped nor small enough to belong there.
+aws ssm get-parameter --name "/landfall-compose/${environment}/docker-compose-yml" \
+  --with-decryption --query Parameter.Value --output text --region "${aws_region}" > docker-compose.yml
 
-cat > Caddyfile <<'CADDYFILE_EOF'
-${caddyfile_content}
-CADDYFILE_EOF
+aws ssm get-parameter --name "/landfall-compose/${environment}/caddyfile" \
+  --with-decryption --query Parameter.Value --output text --region "${aws_region}" > Caddyfile
 
 # ---- ECR login for the custom Caddy image (T011) ----
 aws ecr get-login-password --region "${aws_region}" \

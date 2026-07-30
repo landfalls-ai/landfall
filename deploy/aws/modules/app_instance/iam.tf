@@ -87,6 +87,29 @@ resource "aws_iam_role_policy_attachment" "ecr_read" {
   policy_arn = "arn:aws:iam::aws:policy/AmazonEC2ContainerRegistryReadOnly"
 }
 
+# ---- 5. Read the rendered docker-compose.yml/Caddyfile (feature 036) ----
+# A separate namespace/statement from grant 1 above (secrets_read_policy_json only covers
+# /landfall/${environment}/*) — see main.tf's aws_ssm_parameter.docker_compose/caddyfile comment
+# for why these live outside that path.
+data "aws_iam_policy_document" "compose_read" {
+  statement {
+    sid    = "ReadRenderedComposeFiles"
+    effect = "Allow"
+    actions = [
+      "ssm:GetParameter",
+    ]
+    resources = [
+      "arn:aws:ssm:*:*:parameter/landfall-compose/${var.environment}/*",
+    ]
+  }
+}
+
+resource "aws_iam_role_policy" "compose_read" {
+  name   = "ssm-compose-read"
+  role   = aws_iam_role.instance.id
+  policy = data.aws_iam_policy_document.compose_read.json
+}
+
 resource "aws_iam_instance_profile" "instance" {
   name = "landfall-${var.environment}-app-instance"
   role = aws_iam_role.instance.name
