@@ -1,0 +1,20 @@
+# Copy to terraform.tfvars (gitignored) and fill in real values.
+
+auth_session_secret = "REPLACE_openssl_rand_hex_32"
+
+smtp_host     = "smtp.example.com"
+smtp_port     = "587"
+smtp_user     = ""
+smtp_password = ""
+
+stripe_secret_key     = "sk_live_REPLACE"
+stripe_webhook_secret = "whsec_REPLACE"
+
+sandbox_worker_aws_access_key_id     = "REPLACE"
+sandbox_worker_aws_secret_access_key = "REPLACE"
+
+# Must match the landfall-core client secret baked into
+# deploy/docker/keycloak/landfall-realm.json (imported manually — quickstart.md step 3).
+keycloak_client_secret = "REPLACE"
+keycloak_realm          = "landfall"
+keycloak_client_id      = "landfall-core"

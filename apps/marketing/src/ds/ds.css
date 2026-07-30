@@ -1,0 +1,152 @@
+/* Design-system primitives — Landfall marketing brand system ("storm to
+ * shore" pixel/nautical). Sharp corners, 2px hard borders, hard offset
+ * shadows (no blur) — classic 8-bit UI, not soft SaaS chrome. Every class
+ * is prefixed lf- and consumes only tokens.css variables. */
+
+/* ---- Brand lockup ---- */
+.lf-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4em;
+  line-height: 1;
+}
+.lf-brand img {
+  flex: none;
+}
+.lf-wordmark {
+  font-family: var(--font-display);
+  font-size: 0.85em;
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+}
+
+/* ---- Buttons (pixel, hard shadow) ---- */
+.lf-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border-radius: 0;
+  border: 2px solid var(--ink);
+  padding: 13px 22px;
+  font-family: var(--font-display);
+  font-weight: 400;
+  font-size: 14px;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  line-height: 1;
+  cursor: pointer;
+  background: var(--paper);
+  color: var(--ink);
+  box-shadow: 4px 4px 0 var(--ink);
+  transition:
+    transform 120ms var(--ease-ui),
+    box-shadow 120ms var(--ease-ui);
+  text-decoration: none;
+  white-space: nowrap;
+}
+.lf-btn:hover {
+  transform: translate(-1px, -1px);
+  box-shadow: 5px 5px 0 var(--ink);
+  text-decoration: none;
+}
+.lf-btn:active {
+  transform: translate(2px, 2px);
+  box-shadow: 2px 2px 0 var(--ink);
+}
+.lf-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+  transform: none;
+}
+.lf-btn--primary {
+  background: var(--signal);
+  color: var(--paper);
+  border-color: var(--ink);
+}
+.lf-btn--outline {
+  background: transparent;
+  color: var(--ink);
+  border-color: var(--ink);
+}
+.lf-btn--sm {
+  padding: 9px 15px;
+  font-size: 11px;
+  box-shadow: 3px 3px 0 var(--ink);
+}
+.lf-btn--sm:hover {
+  box-shadow: 4px 4px 0 var(--ink);
+}
+.lf-btn--sm:active {
+  box-shadow: 1px 1px 0 var(--ink);
+}
+/* On a dark ("sea") surface: swap ink/paper so the border+shadow stay legible. */
+.lf-btn--on-dark {
+  border-color: var(--paper);
+  color: var(--paper);
+  box-shadow: 4px 4px 0 var(--paper);
+}
+.lf-btn--on-dark.lf-btn--primary {
+  background: var(--signal);
+  color: var(--paper);
+  border-color: var(--paper);
+}
+.lf-btn--on-dark:hover {
+  box-shadow: 5px 5px 0 var(--paper);
+}
+.lf-btn--on-dark:active {
+  box-shadow: 2px 2px 0 var(--paper);
+}
+
+/* ---- Badges / HUD pills (pixel font, short strings only) ---- */
+.lf-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 2px solid currentColor;
+  padding: 9px 12px;
+  font-family: var(--font-pixel);
+  font-size: 9px;
+  line-height: 1;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+/* ---- Eyebrow (section label, "▸ THE NAME" style) ---- */
+.lf-eyebrow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--font-display);
+  font-size: 13px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--signal);
+  margin-bottom: 10px;
+}
+.lf-eyebrow::before {
+  content: '\25b8';
+}
+
+/* ---- Card ---- */
+.lf-card {
+  background: var(--paper);
+  border: 2px solid var(--ink);
+  border-radius: 0;
+  padding: 22px;
+}
+.lf-card--raised {
+  box-shadow: 4px 4px 0 var(--ink);
+}
+
+/* ---- Data chip (Plex Mono, for metrics / incident-id style strings) ---- */
+.lf-data {
+  font-family: var(--font-mono);
+  font-size: 13px;
+  letter-spacing: 0.01em;
+}
+
+.lf-muted {
+  opacity: 0.72;
+}

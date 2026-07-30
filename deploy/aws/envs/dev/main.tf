@@ -1,0 +1,128 @@
+# Dev root — externally reachable, no landing page, no Keycloak, t4g.small, containerized
+# Postgres (research.md Decisions 0/1/5; spec.md User Story 1).
+
+provider "aws" {
+  region = var.aws_region
+
+  default_tags {
+    tags = {
+      project     = "landfall"
+      managedBy   = "terraform"
+      environment = "dev"
+    }
+  }
+}
+
+data "terraform_remote_state" "shared" {
+  backend = "s3"
+  config = {
+    bucket = var.state_bucket_name
+    key    = "shared/terraform.tfstate"
+    region = var.aws_region
+  }
+}
+
+locals {
+  repo_root = abspath("${path.module}/../../../..")
+}
+
+# ---- Network ----
+
+module "network" {
+  source      = "../../modules/network"
+  environment = "dev"
+}
+
+# ---- Database: containerized (use_managed_db = false emits zero RDS resources) ----
+
+resource "random_password" "postgres" {
+  length  = 32
+  special = false # simpler to embed in a connection-string URL without extra escaping
+}
+
+module "database" {
+  source                      = "../../modules/database"
+  environment                 = "dev"
+  use_managed_db              = false
+  private_subnet_ids          = module.network.private_subnet_ids
+  database_security_group_id  = module.network.database_security_group_id
+}
+
+locals {
+  database_url = "postgresql://landfall:${random_password.postgres.result}@postgres:5432/landfall"
+}
+
+# ---- Secrets ----
+
+module "secrets" {
+  source      = "../../modules/secrets"
+  environment = "dev"
+
+  secrets = {
+    AUTH_SESSION_SECRET    = var.auth_session_secret
+    SMTP_HOST              = var.smtp_host
+    SMTP_PORT              = var.smtp_port
+    SMTP_USER              = var.smtp_user
+    SMTP_PASSWORD          = var.smtp_password
+    STRIPE_SECRET_KEY      = var.stripe_secret_key
+    STRIPE_WEBHOOK_SECRET  = var.stripe_webhook_secret
+    AWS_ACCESS_KEY_ID      = var.sandbox_worker_aws_access_key_id
+    AWS_SECRET_ACCESS_KEY  = var.sandbox_worker_aws_secret_access_key
+    PUBLIC_BASE_URL        = "https://api-dev.landfalls.ai"
+    WEB_BASE_URL           = "https://dev.landfalls.ai"
+  }
+
+  generated_values = {
+    DATABASE_URL      = local.database_url
+    POSTGRES_PASSWORD = random_password.postgres.result
+    REDIS_URL         = "redis://redis:6379"
+    NATS_URL          = "nats://nats:4222"
+  }
+}
+
+# ---- App instance (no Keycloak, t4g.small — research.md Decisions 0/1) ----
+
+module "app_instance" {
+  source = "../../modules/app_instance"
+
+  environment        = "dev"
+  repo_root          = local.repo_root
+  instance_type      = "t4g.small"
+  deploy_keycloak    = false
+  containerized_db   = true
+  subnet_id          = module.network.public_subnet_id
+  security_group_id  = module.network.app_instance_security_group_id
+  secrets_read_policy_json = module.secrets.read_only_policy_json
+  api_domain         = "api-dev.landfalls.ai"
+  aws_region         = var.aws_region
+}
+
+# ---- Static site: web only (dev has no landing page — FR-003) ----
+
+module "static_site_web" {
+  source          = "../../modules/static_site"
+  environment     = "dev"
+  site_name       = "web"
+  domain_name     = "dev.landfalls.ai"
+  route53_zone_id = data.terraform_remote_state.shared.outputs.zone_id
+}
+
+# ---- DNS record for the API (points at the app instance's stable Elastic IP) ----
+
+module "dns_record_api" {
+  source       = "../../modules/dns/record"
+  zone_id      = data.terraform_remote_state.shared.outputs.zone_id
+  name         = "api-dev.landfalls.ai"
+  ipv4_address = module.app_instance.public_ip
+}
+
+# ---- Budget Action: stop dev's instance at 100% of the shared $200 budget ----
+
+module "budget_action" {
+  source          = "../../modules/budget/action"
+  environment     = "dev"
+  budget_name     = data.terraform_remote_state.shared.outputs.budget_name
+  sns_topic_arn   = data.terraform_remote_state.shared.outputs.sns_topic_arn
+  ec2_instance_id = module.app_instance.instance_id
+  rds_instance_id = null # dev has no RDS
+}

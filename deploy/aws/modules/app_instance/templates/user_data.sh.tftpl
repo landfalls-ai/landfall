@@ -1,0 +1,65 @@
+#!/bin/bash
+# Rendered by Terraform's templatefile() — installs Docker, pulls this environment's secrets from
+# SSM (research.md Decision 6), writes the already-rendered docker-compose.yml/Caddyfile, and
+# starts the stack. Runs once at boot (EC2 user_data / cloud-init).
+set -euxo pipefail
+
+# ---- Docker ----
+dnf install -y docker
+systemctl enable --now docker
+usermod -aG docker ec2-user || true
+
+mkdir -p /usr/local/lib/docker/cli-plugins
+curl -sSL "https://github.com/docker/compose/releases/latest/download/docker-compose-linux-$(uname -m)" \
+  -o /usr/local/lib/docker/cli-plugins/docker-compose
+chmod +x /usr/local/lib/docker/cli-plugins/docker-compose
+
+# ---- App directory ----
+mkdir -p /opt/landfall
+cd /opt/landfall
+
+# ---- Pull this environment's secrets from SSM (research.md Decision 6) into .env ----
+# Least-privilege: the instance role can only read /landfall/${environment}/* (secrets module's
+# read_only_policy_json), nothing else.
+aws ssm get-parameters-by-path \
+  --path "/landfall/${environment}" \
+  --with-decryption \
+  --recursive \
+  --region "${aws_region}" \
+  --query "Parameters[*].{Name:Name,Value:Value}" \
+  --output text \
+| awk -F'\t' -v prefix="/landfall/${environment}/" '{
+    name = $1; sub(prefix, "", name); print name "=" $2
+  }' > .env
+
+# Environment-identifying values that don't need to be secret, appended directly (not fetched
+# from SSM — no reason to pay/manage-secret for values that aren't sensitive). DATABASE_URL,
+# and (prod only) KEYCLOAK_DB_JDBC_URL / KEYCLOAK_CLIENT_SECRET / KEYCLOAK_REALM /
+# KEYCLOAK_CLIENT_ID, already arrived above via the SSM fetch — nothing service-specific to
+# derive here.
+{
+  echo "NODE_ENV=production"
+  echo "AWS_REGION=${aws_region}"
+  echo "DIAGNOSIS_DATA_SOURCE=live"
+  echo "LANDFALL_AGENT_PROVIDER=bedrock"
+%{ if deploy_keycloak ~}
+  echo "KEYCLOAK_HOSTNAME=${keycloak_hostname}"
+%{ endif ~}
+} >> .env
+
+# ---- Write the already-rendered docker-compose.yml and Caddyfile ----
+cat > docker-compose.yml <<'COMPOSE_EOF'
+${docker_compose_content}
+COMPOSE_EOF
+
+cat > Caddyfile <<'CADDYFILE_EOF'
+${caddyfile_content}
+CADDYFILE_EOF
+
+# ---- ECR login for the custom Caddy image (T011) ----
+aws ecr get-login-password --region "${aws_region}" \
+  | docker login --username AWS --password-stdin "${ecr_registry}"
+
+# ---- Bring the stack up ----
+docker compose pull
+docker compose up -d
