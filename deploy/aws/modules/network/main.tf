@@ -103,7 +103,7 @@ resource "aws_route_table_association" "private" {
 # Manager instead of SSH). All outbound allowed (Bedrock, SSM, package updates, Let's Encrypt).
 resource "aws_security_group" "app_instance" {
   name        = "landfall-${var.environment}-app-instance"
-  description = "Landfall app instance — public HTTP/HTTPS only, no SSH"
+  description = "Landfall app instance - public HTTP/HTTPS only, no SSH"
   vpc_id      = aws_vpc.main.id
 
   ingress {
@@ -142,7 +142,7 @@ resource "aws_security_group" "app_instance" {
 # security groups are stateful so return traffic on established connections is allowed regardless.
 resource "aws_security_group" "database" {
   name        = "landfall-${var.environment}-database"
-  description = "Landfall RDS — reachable only from the app instance"
+  description = "Landfall RDS - reachable only from the app instance"
   vpc_id      = aws_vpc.main.id
 
   ingress {

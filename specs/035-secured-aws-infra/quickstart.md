@@ -26,15 +26,76 @@ On first apply to `prod`, delegate `landfalls.ai` to the nameservers Terraform's
 outputs (one-time registrar-side step — Terraform cannot do this for you, it doesn't own the
 domain registration itself).
 
-After apply, follow the same manual follow-ups the existing Fly.io path already documents in
-`deploy/DEPLOY.md` (they're a property of the application, not this infra path):
-1. Enable the `vector` and `citext` Postgres extensions once.
-2. Run `prisma migrate deploy` against the environment's `DATABASE_URL` (Terraform output).
-3. **Prod only**: import `deploy/docker/keycloak/landfall-realm.json` into the newly-running
+After apply, follow these manual follow-ups (validated end-to-end against a real `dev` deploy —
+research.md Decision 14 has the full story behind each one):
+
+1. **Build and upload the static sites.** Terraform provisions the S3 bucket + CloudFront +
+   ACM cert + DNS record, but does **not** build or upload the SPA itself:
+   ```bash
+   VITE_API_BASE="https://api-dev.landfalls.ai" pnpm nx build web --skip-nx-cache
+   aws s3 sync apps/web/dist/ s3://landfall-{env}-web/ --delete
+   aws cloudfront create-invalidation --distribution-id <dist-id> --paths "/*"
+   ```
+   **`VITE_API_BASE` (and `VITE_WS_BASE`, if it should differ) must be set at build time** — it's
+   inlined into the JS bundle, not read at runtime. Omitting it silently ships a build that calls
+   `http://localhost:3001` from every visitor's browser. Prod additionally needs
+   `apps/marketing` built and synced to `landfall-prod-marketing` the same way (no `VITE_API_BASE`
+   needed there — it just links to `app.landfalls.ai`). `--skip-nx-cache` matters if you've built
+   the same app before with different env vars in this checkout — Nx doesn't know the env var
+   changed and will happily serve you the stale cached output otherwise.
+
+2. **Enable the `vector` and `citext` Postgres extensions, then run `prisma migrate deploy`**
+   against the environment's `DATABASE_URL`. The database is intentionally not publicly
+   reachable (FR-008), so reach it through an SSM port-forward tunnel rather than exposing it:
+   ```bash
+   # one-time: brew install --cask session-manager-plugin (needs sudo — run the
+   # installer.pkg it downloads yourself if brew's own sudo step can't prompt you)
+
+   # dev: DB is a container on the app instance itself — find its docker-network IP first
+   aws ssm send-command --instance-ids <instance-id> --document-name AWS-RunShellScript \
+     --parameters 'commands=["docker inspect landfall-postgres-1 --format \"{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}\""]'
+   # (read the output via `aws ssm get-command-invocation`)
+
+   aws ssm start-session --target <instance-id> \
+     --document-name AWS-StartPortForwardingSessionToRemoteHost \
+     --parameters '{"host":["<postgres-container-ip>"],"portNumber":["5432"],"localPortNumber":["15432"]}'
+
+   # in another shell, against the tunnel:
+   cd libs/persistence
+   DATABASE_URL="postgresql://landfall:<password>@127.0.0.1:15432/landfall" \
+     pnpm exec prisma migrate deploy --schema prisma/schema.prisma
+   printf 'CREATE EXTENSION IF NOT EXISTS vector;\nCREATE EXTENSION IF NOT EXISTS citext;\n' | \
+     DATABASE_URL="postgresql://landfall:<password>@127.0.0.1:15432/landfall" \
+     pnpm exec prisma db execute --stdin --schema prisma/schema.prisma
+   ```
+   **Prod** doesn't need this dance — RDS sits in a private subnet but isn't inside a Docker
+   network, so `--document-name AWS-StartPortForwardingSession` (forwarding to the *instance's
+   own* port) plus RDS's real endpoint/port works directly; the same tunnel pattern otherwise.
+
+3. **Restart the app containers so they actually pick up the migrated schema (and any
+   SSM parameter set after the instance's first boot).** `user_data` fetches secrets into `.env`
+   exactly once, at first boot — later parameter changes need a manual refresh:
+   ```bash
+   aws ssm send-command --instance-ids <instance-id> --document-name AWS-RunShellScript --parameters 'commands=[
+     "cd /opt/landfall",
+     "aws ssm get-parameters-by-path --path /landfall/{env} --with-decryption --recursive --query \"Parameters[*].{Name:Name,Value:Value}\" --output text | awk -F\"\\t\" -v prefix=\"/landfall/{env}/\" \"{name=\\$1; sub(prefix,\\\"\\\",name); print name\\\"=\\\"\\$2}\" > .env",
+     "docker compose up -d --force-recreate core-api gateway billing sandbox-worker"
+   ]'
+   ```
+   **Use `docker compose up -d --force-recreate`, not `docker compose restart`** — `restart` keeps
+   the existing container's already-loaded environment and will *not* pick up either the newly
+   migrated schema's tables or any `.env` change; `up -d` recreates the container from the current
+   compose file + `env_file`.
+
+4. **Prod only**: import `deploy/docker/keycloak/landfall-realm.json` into the newly-running
    Keycloak (Admin → Realm → Import), or recreate the `landfall` realm with the `landfall-core`
    (confidential) and `landfall-cli` (public, PKCE S256) clients — same step `deploy/DEPLOY.md`
    documents for Path A. Set the redirect/web origins to `https://app.landfalls.ai`. Dev skips this
    entirely — it has no Keycloak (research.md Decision 0).
+
+5. **Verify.** `curl https://api-{env}.landfalls.ai/health/live` should return
+   `{"status":"ok",...}`; `docker compose logs core-api` (via SSM RunCommand, as above) should show
+   `"Nest application successfully started"` with no repeating crash loop.
 
 ## Verifying it worked (maps to spec.md Success Criteria)
 

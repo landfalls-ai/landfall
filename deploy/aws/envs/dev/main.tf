@@ -77,6 +77,7 @@ module "secrets" {
     POSTGRES_PASSWORD = random_password.postgres.result
     REDIS_URL         = "redis://redis:6379"
     NATS_URL          = "nats://nats:4222"
+    OPENFGA_API_URL   = "http://openfga:8080"
   }
 }
 

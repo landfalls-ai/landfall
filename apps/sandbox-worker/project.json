@@ -5,8 +5,16 @@
   "projectType": "application",
   "targets": {
     "build": {
-      "executor": "nx:run-commands",
-      "options": { "command": "echo \"build sandbox-worker\"" }
+      "executor": "@nx/webpack:webpack",
+      "outputs": ["{options.outputPath}"],
+      "options": {
+        "outputPath": "dist/apps/sandbox-worker",
+        "target": "node",
+        "compiler": "tsc",
+        "main": "apps/sandbox-worker/src/main.ts",
+        "tsConfig": "apps/sandbox-worker/tsconfig.app.json",
+        "webpackConfig": "apps/sandbox-worker/webpack.config.js"
+      }
     },
     "serve": {
       "executor": "nx:run-commands",

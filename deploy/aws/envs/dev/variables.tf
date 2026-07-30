@@ -6,7 +6,7 @@ variable "aws_region" {
 variable "state_bucket_name" {
   description = "Must match deploy/aws/bootstrap's state_bucket_name — used to read envs/shared's outputs."
   type        = string
-  default     = "landfall-terraform-state"
+  default     = "landfall-terraform-state-692539599137"
 }
 
 # ---- Operator-supplied secrets (deploy/env.deploy.example lists the same values for Path A) ----

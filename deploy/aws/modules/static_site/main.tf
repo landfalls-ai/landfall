@@ -166,11 +166,18 @@ resource "aws_s3_bucket_policy" "site" {
   policy = data.aws_iam_policy_document.site_bucket_policy.json
 }
 
-# ---- Route 53 alias record -> this CloudFront distribution ----
-
+# ---- Route 53 alias records -> this CloudFront distribution ----
+#
+# One record per alias the cert/distribution actually serves (var.domain_name PLUS every
+# additional_aliases entry, e.g. "www"), not just the primary domain_name — the CloudFront
+# distribution and ACM cert both already cover every alias in local.all_aliases, so a site with
+# additional_aliases would otherwise validate/serve correctly but silently fail to resolve on
+# its secondary names (nothing pointed them at CloudFront).
 resource "aws_route53_record" "site" {
+  for_each = toset(local.all_aliases)
+
   zone_id = var.route53_zone_id
-  name    = var.domain_name
+  name    = each.value
   type    = "A"
 
   alias {

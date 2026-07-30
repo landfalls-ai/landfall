@@ -60,10 +60,12 @@ export class AppConfigService {
     };
   }
 
-  get smtp(): { host: string; port: number } {
+  get smtp(): { host: string; port: number; user: string; password: string } {
     return {
       host: this.get('SMTP_HOST'),
       port: this.get('SMTP_PORT'),
+      user: this.get('SMTP_USER'),
+      password: this.get('SMTP_PASSWORD'),
     };
   }
 

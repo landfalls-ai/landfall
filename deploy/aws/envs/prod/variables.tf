@@ -5,7 +5,7 @@ variable "aws_region" {
 
 variable "state_bucket_name" {
   type    = string
-  default = "landfall-terraform-state"
+  default = "landfall-terraform-state-692539599137"
 }
 
 # ---- Operator-supplied secrets ----
