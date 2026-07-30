@@ -101,6 +101,10 @@ model User {
   email         String   @unique @db.Citext
   displayName   String?  @map("display_name")
   emailVerified Boolean  @default(false) @map("email_verified")
+  /// Argon2id hash of the native password, when the account has one set (037).
+  /// Null for Keycloak-SSO-only and magic-link-only accounts — a null value
+  /// MUST always reject password-login attempts, never be treated as a wildcard.
+  passwordHash  String?  @map("password_hash")
   createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
 
   memberships         Membership[]
@@ -195,6 +199,22 @@ model MagicLinkToken {
 
   @@index([email])
   @@map("magic_link_tokens")
+}
+
+/// Single-use, time-limited password-reset token (037, US5). Structurally
+/// identical to MagicLinkToken (email/tokenHash/expiresAt/consumedAt) but a
+/// separate model: reset is a two-step request→confirm flow, distinct from
+/// magic-link's one-step "this token IS your login" consumption.
+model PasswordResetToken {
+  id         String    @id @default(uuid(7)) @db.Uuid
+  email      String    @db.Citext
+  tokenHash  String    @unique @map("token_hash")
+  expiresAt  DateTime  @map("expires_at") @db.Timestamptz(6)
+  consumedAt DateTime? @map("consumed_at") @db.Timestamptz(6)
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@index([email])
+  @@map("password_reset_tokens")
 }
 
 // ---------------------------------------------------------------------------

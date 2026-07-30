@@ -4,7 +4,8 @@ import React, { useState } from 'react';
 import { getAccessToken, type Organization } from '../api';
 import { href } from '../app/routes';
 import { Brand } from '../ds';
-import { SignIn } from '../onboarding/SignIn';
+import { LoginForm } from '../features/auth/LoginForm';
+import { RegisterForm } from '../features/auth/RegisterForm';
 import { Verify } from '../onboarding/Verify';
 import { CreateOrg } from '../onboarding/CreateOrg';
 import { Invitations } from '../members/Invitations';
@@ -24,6 +25,9 @@ function initialStep(token: string | null): Step {
 export function OnboardingFlow({ token }: { token: string | null }): React.ReactElement {
   const [step, setStep] = useState<Step>(() => initialStep(token));
   const [org, setOrg] = useState<Organization | null>(null);
+  // Default sign-in method is now username/password (feature 037); the
+  // magic-link 'verify' step above still handles a token arriving in the URL.
+  const [authMode, setAuthMode] = useState<'login' | 'register'>('login');
 
   function renderStep(): React.ReactElement {
     switch (step) {
@@ -65,7 +69,17 @@ export function OnboardingFlow({ token }: { token: string | null }): React.React
         );
       case 'signin':
       default:
-        return <SignIn />;
+        return authMode === 'login' ? (
+          <LoginForm
+            onSignedIn={() => setStep('create-org')}
+            onSwitchToRegister={() => setAuthMode('register')}
+          />
+        ) : (
+          <RegisterForm
+            onRegistered={() => setStep('create-org')}
+            onSwitchToLogin={() => setAuthMode('login')}
+          />
+        );
     }
   }
 

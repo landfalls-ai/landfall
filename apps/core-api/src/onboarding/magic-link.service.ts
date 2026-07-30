@@ -4,14 +4,10 @@ import { PrismaService } from '@landfall/persistence';
 import type { Membership, User, VerifyResult } from '@landfall/contracts';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { createTransport, type Transporter } from 'nodemailer';
-import { SignJWT } from 'jose';
-import { LANDFALL_SESSION_ISSUER } from './session-auth.guard';
+import { SessionIssuer } from './session-issuer.service';
 
 /** Magic-link tokens are valid for 15 minutes and single-use (FR-011). */
 const TOKEN_TTL_MS = 15 * 60 * 1000;
-
-/** Native Landfall session JWTs are short-lived. */
-const SESSION_TTL = '1h';
 
 /** From address for outbound magic-link mail. */
 const MAIL_FROM = 'Landfall <no-reply@landfall.app>';
@@ -30,6 +26,7 @@ export class MagicLinkService {
   constructor(
     private readonly config: AppConfigService,
     private readonly prisma: PrismaService,
+    private readonly sessionIssuer: SessionIssuer,
   ) {
     const { host, port, user, password } = this.config.smtp;
     // MailHog locally (unauthenticated); real providers (Gmail, SES, etc.) need auth.
@@ -126,7 +123,7 @@ export class MagicLinkService {
       where: { userId: user.id },
     });
 
-    const accessToken = await this.signSession(user.id, user.email);
+    const accessToken = await this.sessionIssuer.signSession(user.id, user.email);
 
     const userDto: User = {
       id: user.id,
@@ -146,16 +143,5 @@ export class MagicLinkService {
 
   private hashToken(raw: string): string {
     return createHash('sha256').update(raw).digest('hex');
-  }
-
-  private async signSession(sub: string, email: string): Promise<string> {
-    const secret = new TextEncoder().encode(this.config.authSessionSecret);
-    return new SignJWT({ email })
-      .setProtectedHeader({ alg: 'HS256' })
-      .setSubject(sub)
-      .setIssuer(LANDFALL_SESSION_ISSUER)
-      .setIssuedAt()
-      .setExpirationTime(SESSION_TTL)
-      .sign(secret);
   }
 }

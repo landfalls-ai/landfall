@@ -3,6 +3,7 @@
 // events (events.md). Framework-agnostic: pure zod/TS, no NestJS imports.
 
 export * from './dto/onboarding';
+export * from './dto/auth';
 export * from './dto/organizations';
 export * from './dto/members';
 export * from './dto/invitations';

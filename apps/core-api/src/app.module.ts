@@ -9,6 +9,7 @@ import { EventsModule } from '@landfall/events';
 import { AuditModule, HealthModule } from '@landfall/observability';
 import { AppController } from './app.controller';
 import { OnboardingModule } from './onboarding/onboarding.module';
+import { PasswordAuthModule } from './auth/auth.module';
 import { OrganizationsModule } from './organizations/organizations.module';
 import { InvitationsModule } from './invitations/invitations.module';
 import { BillingModule } from './billing/billing.module';
@@ -50,6 +51,8 @@ import { SloModule } from './slo/slo.module';
     // US2 customer onboarding (native app-level magic-link auth + tenancy).
     OrganizationsModule,
     OnboardingModule,
+    // Feature 037: native email+password registration/login (default sign-in).
+    PasswordAuthModule,
     // US3 teammate invitations (invite / list / revoke / accept).
     InvitationsModule,
     // US5 billing & entitlements (plans, subscription, Stripe webhooks).

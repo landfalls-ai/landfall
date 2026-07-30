@@ -11,6 +11,7 @@ export {
   incidentPath,
 } from './client';
 export * from './onboarding';
+export * from './auth';
 export * from './invitations';
 export * from './incidents';
 export * from './billing';
