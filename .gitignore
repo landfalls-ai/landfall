@@ -40,3 +40,12 @@ Thumbs.db
 test-results/
 playwright-report/
 blob-report/
+
+# Terraform
+.terraform/
+.terraform.lock.hcl
+*.tfplan
+*.tfstate
+*.tfstate.*
+# Lambda deployment packages built by null_resource/archive_file at apply time
+deploy/aws/modules/*/lambda.zip
