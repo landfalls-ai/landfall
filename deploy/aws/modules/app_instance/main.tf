@@ -45,15 +45,52 @@ locals {
     sandbox_domain  = var.sandbox_domain
   })
 
+  # user_data no longer embeds the compose/Caddyfile bodies (it fetches them from SSM at boot,
+  # below) — so changing a container's config no longer changes user_data's hash and no longer
+  # forces user_data_replace_on_change to replace the whole instance. Only a change that
+  # genuinely needs a fresh instance (AMI, instance_type, ...) still does.
   user_data_rendered = templatefile("${path.module}/templates/user_data.sh.tftpl", {
-    environment            = var.environment
-    aws_region             = var.aws_region
-    deploy_keycloak        = var.deploy_keycloak
-    keycloak_hostname      = var.keycloak_hostname
-    ecr_registry           = split("/", aws_ecr_repository.caddy.repository_url)[0]
-    docker_compose_content = local.docker_compose_rendered
-    caddyfile_content      = local.caddyfile_rendered
+    environment       = var.environment
+    aws_region        = var.aws_region
+    deploy_keycloak   = var.deploy_keycloak
+    keycloak_hostname = var.keycloak_hostname
+    ecr_registry      = split("/", aws_ecr_repository.caddy.repository_url)[0]
   })
+}
+
+# The rendered docker-compose.yml/Caddyfile live in SSM Parameter Store (not baked into
+# user_data) so a container-set change updates these in place and is rolled out to the ALREADY-
+# RUNNING instance via null_resource.redeploy_compose below, instead of forcing a full EC2
+# replacement every time. "Advanced" tier because the rendered docker-compose.yml can exceed the
+# 4KB Standard-tier limit as more services are added.
+#
+# Deliberately NOT under /landfall/${environment}/* — user_data's own bootstrap does a RECURSIVE
+# `get-parameters-by-path --path /landfall/${environment}` to build .env from every value there;
+# putting these large, non-KEY=VALUE-shaped blobs in that same namespace corrupted .env parsing
+# (`docker compose` choked on a bogus "_compose/caddyfile=<whole file>..." line). A sibling
+# `/landfall-compose/${environment}/*` namespace keeps the two concerns apart.
+resource "aws_ssm_parameter" "docker_compose" {
+  name  = "/landfall-compose/${var.environment}/docker-compose-yml"
+  type  = "String"
+  tier  = "Advanced"
+  value = local.docker_compose_rendered
+
+  tags = {
+    environment = var.environment
+    project     = "landfall"
+  }
+}
+
+resource "aws_ssm_parameter" "caddyfile" {
+  name  = "/landfall-compose/${var.environment}/caddyfile"
+  type  = "String"
+  tier  = "Advanced"
+  value = local.caddyfile_rendered
+
+  tags = {
+    environment = var.environment
+    project     = "landfall"
+  }
 }
 
 resource "aws_instance" "app" {
@@ -105,5 +142,91 @@ resource "aws_eip" "app" {
   tags = {
     environment = var.environment
     project     = "landfall"
+  }
+}
+
+# Rolls a container-set change out to the ALREADY-RUNNING instance via SSM Run Command — no
+# instance replacement. Triggered only when the rendered compose/Caddyfile content actually
+# changes. On first apply this races harmlessly with user_data's own first-boot `docker compose
+# up -d` (both are idempotent). Waits for the instance to be SSM-registered before sending the
+# command (a freshly-created instance's SSM agent takes a little time to check in).
+resource "null_resource" "redeploy_compose" {
+  triggers = {
+    docker_compose_hash = sha256(local.docker_compose_rendered)
+    caddyfile_hash      = sha256(local.caddyfile_rendered)
+  }
+
+  depends_on = [
+    aws_ssm_parameter.docker_compose,
+    aws_ssm_parameter.caddyfile,
+    aws_instance.app,
+  ]
+
+  provisioner "local-exec" {
+    command = <<-EOT
+      set -euo pipefail
+      INSTANCE_ID="${aws_instance.app.id}"
+      REGION="${var.aws_region}"
+      ENVIRONMENT="${var.environment}"
+      ECR_REGISTRY="${split("/", aws_ecr_repository.caddy.repository_url)[0]}"
+
+      echo "Waiting for $INSTANCE_ID to register with SSM..."
+      for i in $(seq 1 30); do
+        STATE=$(aws ssm describe-instance-information \
+          --filters "Key=InstanceIds,Values=$INSTANCE_ID" \
+          --query "InstanceInformationList[0].PingStatus" --output text \
+          --region "$REGION" 2>/dev/null || echo "None")
+        if [ "$STATE" = "Online" ]; then break; fi
+        sleep 10
+      done
+      if [ "$STATE" != "Online" ]; then
+        echo "Instance never came Online in SSM — skipping redeploy (it will still boot correctly via user_data)."
+        exit 0
+      fi
+
+      PARAMS_FILE=$(mktemp)
+      trap 'rm -f "$PARAMS_FILE"' EXIT
+      cat > "$PARAMS_FILE" <<JSON
+{
+"Parameters": {
+"commands": [
+"set -e",
+"cloud-init status --wait >/dev/null 2>&1 || true",
+"mkdir -p /opt/landfall && cd /opt/landfall",
+"aws ssm get-parameter --name /landfall-compose/$ENVIRONMENT/docker-compose-yml --with-decryption --query Parameter.Value --output text --region $REGION > docker-compose.yml",
+"aws ssm get-parameter --name /landfall-compose/$ENVIRONMENT/caddyfile --with-decryption --query Parameter.Value --output text --region $REGION > Caddyfile",
+"aws ecr get-login-password --region $REGION | docker login --username AWS --password-stdin $ECR_REGISTRY",
+"docker compose pull",
+"docker compose up -d --remove-orphans"
+]
+}
+}
+JSON
+
+      CMD_ID=$(aws ssm send-command \
+        --instance-ids "$INSTANCE_ID" \
+        --document-name "AWS-RunShellScript" \
+        --region "$REGION" \
+        --cli-input-json "file://$PARAMS_FILE" \
+        --query "Command.CommandId" --output text)
+      echo "Sent SSM command $CMD_ID, waiting for completion..."
+      # A plain `aws ssm wait command-executed` gives up too early on a first boot (the command
+      # blocks on `cloud-init status --wait` for however long dnf/docker/image-pull takes, which
+      # can run well past the waiter's fixed default attempt budget) — poll manually instead, with
+      # a generous ceiling (~15 min).
+      STATUS="InProgress"
+      for i in $(seq 1 90); do
+        STATUS=$(aws ssm get-command-invocation --command-id "$CMD_ID" --instance-id "$INSTANCE_ID" --region "$REGION" --query Status --output text 2>/dev/null || echo "InProgress")
+        case "$STATUS" in
+          Pending|InProgress|Delayed) sleep 10 ;;
+          *) break ;;
+        esac
+      done
+      echo "SSM command status: $STATUS"
+      if [ "$STATUS" != "Success" ]; then
+        aws ssm get-command-invocation --command-id "$CMD_ID" --instance-id "$INSTANCE_ID" --region "$REGION" --query StandardErrorContent --output text
+        exit 1
+      fi
+    EOT
   }
 }
