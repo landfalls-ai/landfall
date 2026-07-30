@@ -2,7 +2,14 @@ import { z } from 'zod';
 import { UserSchema } from './organizations';
 import { MembershipSchema } from './members';
 
-/** Request a single-use, time-limited magic link (FR-011). */
+/**
+ * Request a single-use, time-limited magic link (FR-011). As of feature 037
+ * this endpoint is narrowed: it no longer signs a user into their account
+ * generally — see `auth.ts`'s RegisterSchema/LoginSchema for that, now the
+ * default sign-in method. Magic-link's job going forward is minting the
+ * incident-scoped invite (see `IncidentShareService`'s
+ * `landfall-incident-invite-ticket`).
+ */
 export const MagicLinkRequestSchema = z.object({
   email: z.string().email(),
 });
