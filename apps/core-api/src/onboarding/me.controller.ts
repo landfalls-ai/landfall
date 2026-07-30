@@ -5,21 +5,45 @@
 // supplies a user id, so there is no way to read or mutate another user's
 // profile (Principle II, default-deny + self-scoped). Edge/guest sessions are
 // rejected by the guard here (they are only valid on their incident's routes).
-import { Body, Controller, Get, Patch, Req, UseGuards } from '@nestjs/common';
-import { UpdateProfileSchema, type MeProfile, type UpdateProfile } from '@landfall/contracts';
+import { Body, Controller, Get, NotFoundException, Patch, Req, UseGuards } from '@nestjs/common';
+import {
+  UpdateProfileSchema,
+  type MeProfile,
+  type MyOrganization,
+  type UpdateProfile,
+} from '@landfall/contracts';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { SessionAuthGuard, type SessionRequest } from './session-auth.guard';
 import { MeService } from './me.service';
+import { OrganizationsService } from '../organizations/organizations.service';
 
 @Controller('me')
 @UseGuards(SessionAuthGuard)
 export class MeController {
-  constructor(private readonly me: MeService) {}
+  constructor(
+    private readonly me: MeService,
+    private readonly organizations: OrganizationsService,
+  ) {}
 
   /** Read the caller's own profile. */
   @Get()
   get(@Req() req: SessionRequest): Promise<MeProfile> {
     return this.me.getProfile(req.user!.sub);
+  }
+
+  /**
+   * The organizations the caller already belongs to (feature 037) — lets the
+   * web onboarding flow offer "join an existing organization" (pick one you're
+   * already a member of) alongside "create a new one".
+   */
+  @Get('organizations')
+  async listOrganizations(@Req() req: SessionRequest): Promise<MyOrganization[]> {
+    // req.user.sub is the Keycloak subject for SSO sessions, not the internal
+    // User.id memberships.userId actually stores — resolve it first (the same
+    // resolution getProfile/updateProfile already do via MeService).
+    const userId = await this.me.resolveUserId(req.user!.sub);
+    if (!userId) throw new NotFoundException('User not found');
+    return this.organizations.listForUser(userId);
   }
 
   /** Update the caller's own display name (sanitized + validated). */
