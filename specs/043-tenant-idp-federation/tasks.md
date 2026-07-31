@@ -28,22 +28,22 @@ battery (Phase 5) and the SSRF battery (Phase 4) are deliverables, not polish.
 
 ## Phase 1: Setup
 
-- [ ] **T001** Create `libs/tenant-idp` as a pure Nx library (no Nest, no Prisma, no network) with
+- [x] **T001** Create `libs/tenant-idp` as a pure Nx library (no Nest, no Prisma, no network) with
   `project.json`, `tsconfig`, `jest.config`, and the `@landfall/tenant-idp` path mapping in
   `tsconfig.base.json`. Per plan §Structure: everything security-critical and I/O-free lives here so the
   adversarial tests run offline in milliseconds.
-- [ ] **T002** [P] Add `TENANT_IDP_ENABLED` (default `false`) and `TENANT_IDP_ALLOW_INSECURE` (default
+- [x] **T002** [P] Add `TENANT_IDP_ENABLED` (default `false`) and `TENANT_IDP_ALLOW_INSECURE` (default
   `false`) to `libs/config/src/app-config.service.ts` and `.env.example`. **`TENANT_IDP_ALLOW_INSECURE`
   must be forced to `false` whenever `NODE_ENV === 'production'`, in the config service itself** — not at
   the call site (FR-031).
-- [ ] **T003** **SPIKE (blocking, research Decision 5)** — add `openid-client` v6 to
+- [x] **T003** **SPIKE (blocking, research Decision 5)** — add `openid-client` v6 to
   `apps/core-api/package.json`, import it from a trivial provider, and verify it loads **from the built
   webpack bundle** (`pnpm nx build core-api && node dist/apps/core-api/main.js`), not only under ts-node.
   The bundle is where ESM-only + `commonjs` externals would fail. Record the outcome in research.md
   Decision 5. If it fails, implement fallback A (dynamic `await import()` confined to
   `oidc-client.factory.ts`); if that fails, fallback B (`openid-client` v5 + a fetch wrapper).
   **Blocks all of Phase 4.**
-- [ ] **T004** [P] Make `KEYCLOAK_*` configuration genuinely optional in `AppConfigService` — absent
+- [x] **T004** [P] Make `KEYCLOAK_*` configuration genuinely optional in `AppConfigService` — absent
   config must yield "no personnel branch", never a boot failure. `dev` has no Keycloak and must run this
   entire feature (FR-050, plan §Constraints).
 - [ ] **T005** [P] Add a `LANDFALL_TEST_DISABLE_RLS` switch to the Testcontainers integration harness in

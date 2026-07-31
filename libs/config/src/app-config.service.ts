@@ -288,4 +288,42 @@ export class AppConfigService {
       namePrefix: this.get('INTEGRATION_SECRETS_PREFIX'),
     };
   }
+
+  /**
+   * Feature 043 — per-tenant OIDC federation (FR-054, FR-031).
+   *
+   * `allowInsecureHttp` is **clamped to `false` in production, here**, not at
+   * the call site. There is exactly one place this can be got wrong, and this
+   * is it: a plain-text discovery/JWKS fetch in a deployed environment would
+   * make every provider validation trivially interceptable. `TENANT_IDP_ALLOW_INSECURE`
+   * is never set in any deployed environment (see `deploy/aws/README.md`), and
+   * this clamp means that even if it were, it would have no effect.
+   */
+  get tenantIdp(): { enabled: boolean; allowInsecureHttp: boolean } {
+    const requested = this.get('TENANT_IDP_ALLOW_INSECURE') === 'true';
+    return {
+      enabled: this.get('TENANT_IDP_ENABLED') === 'true',
+      allowInsecureHttp: this.nodeEnv === 'production' ? false : requested,
+    };
+  }
+
+  /**
+   * Feature 043 (FR-050, T004) — Keycloak is OPTIONAL. `dev` is deployed with
+   * no Keycloak at all (feature 035, `deploy_keycloak = false`), and after this
+   * feature Keycloak is only ever reachable by `isInternal` organizations. An
+   * absent configuration must therefore yield "there is no personnel branch",
+   * never a boot failure and never a silent fallback to another branch.
+   *
+   * Returns `undefined` when `KEYCLOAK_URL` is empty or explicitly disabled.
+   * Callers MUST treat `undefined` as "the keycloak branch does not exist here".
+   */
+  get keycloakOptional():
+    | { url: string; realm: string; clientId: string; clientSecret: string; cliClientId: string }
+    | undefined {
+    const url = this.get('KEYCLOAK_URL').trim();
+    if (!url || url.toLowerCase() === 'disabled' || url.toLowerCase() === 'none') {
+      return undefined;
+    }
+    return this.keycloak;
+  }
 }

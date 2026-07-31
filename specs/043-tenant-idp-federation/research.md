@@ -193,6 +193,50 @@ inside one Nest async factory provider (`TenantOidcClientFactory`), which keeps 
 single file. If *that* fails, the documented second fallback is `openid-client` v5 plus a hardened fetch
 wrapper around its HTTP layer. No other design decision depends on which of the three lands.
 
+### T003 spike — OUTCOME (executed 2026-08-01, `impl/043-tenant-idp-federation`)
+
+**Result: resolved. `openid-client` v6.8.4 is usable from the built CommonJS bundle, and both the primary
+and the fallback path are verified *in that bundle*, not under ts-jest.**
+
+*Confirmations of the premise.* `openid-client@6.8.4` declares `"type": "module"` and an `exports` map
+offering only `types` and `default` — **no `require` condition**. `apps/core-api/webpack.config.js`'s
+`ExternalizeThirdPartyDeps` emits `commonjs openid-client`, so the bundled call site is a literal
+`require("openid-client")`. Both halves of the risk are real as written.
+
+*Method.* `apps/core-api/project.json`'s build `main` was temporarily pointed at a probe module (the
+executor option overrides the plugin's `main` in `webpack.config.js` — worth knowing, it silently
+defeated the first attempt), `pnpm nx build core-api --skip-nx-cache` was run, and the resulting
+`dist/apps/core-api/main.js` was executed with `node_modules` adjacent, i.e. the deployment's own
+resolution shape. The generated `package.json` correctly carries `"openid-client": "^6.8.4"`.
+
+*Measured.*
+
+| Path | Command | Result |
+|---|---|---|
+| Primary (`require(esm)`) | `node dist/.../main.js` on Node 22.23.1 | `SPIKE OK exports=51 discovery=function Configuration=function`, exit 0 |
+| Fallback (dynamic `import()`) | `node --no-experimental-require-module dist/.../main.js` | identical output, exit 0 |
+
+The `--no-experimental-require-module` run is the important one: it turns Node 22.23 into a faithful
+stand-in for Node 22.0–22.11, where `require(esm)` is flagged off. `require()` throws `ERR_REQUIRE_ESM`,
+the loader catches it, and the dynamic import succeeds.
+
+*What shipped.* `apps/core-api/src/tenant-idp/openid-client.loader.ts` — the single module permitted to
+load `openid-client`. It tries `require()` first and falls back to a genuine dynamic `import()`. **The
+fallback import is constructed with `new Function('specifier', 'return import(specifier);')`
+deliberately**: TypeScript's CommonJS emit downlevels a literal `import()` into `require()`, and webpack
+rewrites any `import()` it can statically see — neither can see through the `Function` constructor. The
+built bundle was inspected to confirm it contains *both* `require("openid-client")` and a surviving
+`import(specifier)`. The bare specifier is resolved to an absolute `file://` URL via `require.resolve`
+before the dynamic import, because an `import()` in a `Function` body has no well-defined referrer and
+Node would otherwise resolve it against `process.cwd()`.
+
+*Why the fallback was kept even though the primary works.* `package.json` declares
+`engines.node: ">=22"`, which admits 22.0–22.11. The deployed image is `node:22-alpine`, a floating tag.
+Relying on a floating base-image tag for a hard correctness property is the kind of assumption that fails
+silently and at the worst time. The fallback costs one file and no runtime overhead on the happy path.
+
+**Neither documented fallback (v5, or a wrapper) was needed.** Phase 4 is unblocked.
+
 ---
 
 ## Decision 6 — Where the client secret lives
