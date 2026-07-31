@@ -91,3 +91,25 @@ variable "acme_email" {
   type        = string
   default     = "jhonny@landfalls.ai"
 }
+
+# ---- Feature 039: centralized log collection (contracts/module-interface.md) ----
+
+variable "log_group_prefix" {
+  description = <<-EOT
+    From module.logging.log_group_prefix (e.g. "/landfall/dev"). Passed into the
+    docker-compose.yml.tftpl templatefile() call so each service renders its own
+    awslogs-group as this prefix plus "/<service>".
+  EOT
+  type        = string
+}
+
+variable "logs_write_policy_json" {
+  description = <<-EOT
+    From module.logging.write_policy_json — IAM policy document (JSON) scoped to this
+    environment's own /landfall/{environment}/* log groups. Attached in iam.tf in place of the
+    previous inline cloudwatch-write policy document's log-write statements. Does NOT include
+    cloudwatch:PutMetricData; that grant stays on app_instance's own pre-existing 035 statement
+    (research.md Decision 5, human decision 2026-07-31 — do not fold that grant into this one).
+  EOT
+  type        = string
+}

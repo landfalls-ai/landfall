@@ -27,12 +27,21 @@ module "audit" {
   source = "../../modules/audit"
 }
 
-# Feature 039: twice-daily (07:00 / 19:00 Asia/Jerusalem) AWS cost report email.
+# Cost report (PR #138): twice-daily (07:00 / 19:00 Asia/Jerusalem) AWS cost report email. Also
+# carries feature 039's "Log volume (month-to-date)" section — see log_group_prefixes below.
 module "cost_report" {
-  source      = "../../modules/cost_report"
-  domain_name = var.domain_name
-  zone_id     = module.dns.zone_id
-  to_email    = var.alert_email
+  source             = "../../modules/cost_report"
+  domain_name        = var.domain_name
+  zone_id            = module.dns.zone_id
+  to_email           = var.alert_email
+  log_group_prefixes = ["/landfall/dev", "/landfall/prod"]
+}
+
+# Feature 039 — read-only, account-global CloudWatch Logs access (FR-003, SC-006). Created but
+# attached to nothing; there is no human IAM principal in this account's Terraform state. See
+# specs/039-budget-observability-logs/quickstart.md for the one-line operator attach step.
+module "iam_logs_reader" {
+  source = "../../modules/iam_logs_reader"
 }
 
 # Feature 040: route landfalls.ai's mail to Google Workspace (the domain had zero

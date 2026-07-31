@@ -2,9 +2,10 @@
   "name": "landfall-cost-report",
   "version": "1.0.0",
   "private": true,
-  "description": "Feature 039 — twice-daily AWS cost report Lambda (Cost Explorer -> SES).",
+  "description": "PR #138 — twice-daily AWS cost report Lambda (Cost Explorer -> SES); feature 039 added the CloudWatch Logs volume section (Cost Explorer -> CloudWatch -> SES).",
   "dependencies": {
     "@aws-sdk/client-cost-explorer": "^3.700.0",
+    "@aws-sdk/client-cloudwatch": "^3.700.0",
     "@aws-sdk/client-sesv2": "^3.700.0"
   }
 }

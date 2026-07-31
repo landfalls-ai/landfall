@@ -88,7 +88,8 @@ resource "aws_iam_role_policy_attachment" "lambda_basic_execution" {
   policy_arn = "arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole"
 }
 
-# Least-privilege: read-only Cost Explorer + send-only SES, nothing else.
+# Least-privilege: read-only Cost Explorer + read-only CloudWatch metrics + send-only SES,
+# nothing else.
 resource "aws_iam_role_policy" "lambda_cost_and_email" {
   name = "cost-explorer-and-ses"
   role = aws_iam_role.lambda.id
@@ -100,6 +101,20 @@ resource "aws_iam_role_policy" "lambda_cost_and_email" {
         Effect   = "Allow"
         Action   = ["ce:GetCostAndUsage"]
         Resource = "*" # Cost Explorer's API does not support resource-level scoping
+      },
+      {
+        # Feature 039's "Log volume" section. GetMetricData is the action
+        # contracts/module-interface.md names explicitly. ListMetrics is ALSO required and is a
+        # deviation from that contract's stated single-action list, discovered while implementing:
+        # AWS/Logs' IncomingBytes metric has no server-side "log group name starts with" filter,
+        # so the only way to sum a whole environment's ingest from a PREFIX (rather than an
+        # explicit list of group names) is to enumerate every reporting log group via
+        # ListMetrics and filter client-side. Both actions are read-only and, like
+        # ce:GetCostAndUsage above, neither CloudWatch API supports resource-level scoping for
+        # these action shapes.
+        Effect   = "Allow"
+        Action   = ["cloudwatch:GetMetricData", "cloudwatch:ListMetrics"]
+        Resource = "*"
       },
       {
         Effect   = "Allow"
@@ -128,9 +143,10 @@ resource "aws_lambda_function" "cost_report" {
 
   environment {
     variables = {
-      FROM_EMAIL       = var.from_email
-      TO_EMAIL         = var.to_email
-      BUDGET_LIMIT_USD = tostring(var.budget_limit_usd)
+      FROM_EMAIL         = var.from_email
+      TO_EMAIL           = var.to_email
+      BUDGET_LIMIT_USD   = tostring(var.budget_limit_usd)
+      LOG_GROUP_PREFIXES = join(",", var.log_group_prefixes) # feature 039
     }
   }
 

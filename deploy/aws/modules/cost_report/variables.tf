@@ -24,3 +24,14 @@ variable "budget_limit_usd" {
   type        = number
   default     = 200
 }
+
+variable "log_group_prefixes" {
+  description = <<-EOT
+    Feature 039 — environment log-group prefixes to sum AWS/Logs IncomingBytes across for the
+    "Log volume (month-to-date)" report section, e.g. ["/landfall/dev", "/landfall/prod"].
+    Surfaced to the Lambda as the comma-joined LOG_GROUP_PREFIXES env var. Empty list disables
+    the section (renders "no LOG_GROUP_PREFIXES configured") rather than erroring.
+  EOT
+  type        = list(string)
+  default     = []
+}

@@ -39,6 +39,8 @@ locals {
     keycloak_image       = var.deploy_keycloak ? "${aws_ecr_repository.keycloak[0].repository_url}:latest" : ""
     caddy_image          = "${aws_ecr_repository.caddy.repository_url}:latest"
     deploy_sandbox       = local.deploy_sandbox
+    log_group_prefix     = var.log_group_prefix # feature 039
+    aws_region           = var.aws_region       # feature 039
   })
 
   caddyfile_rendered = templatefile("${path.module}/templates/Caddyfile.tftpl", {

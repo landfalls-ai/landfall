@@ -10,7 +10,27 @@
 #   deploy_sandbox     - bool (feature 036 research.md Decision 1) — true when var.sandbox_domain
 #                         is set; adds the hosted, publicly-reachable LocalStack container this
 #                         environment's first-run guided demo seeds and points its AWS clients at.
+#   log_group_prefix   - string, e.g. "/landfall/dev" (feature 039) — module.logging's output
+#   aws_region         - string, e.g. "us-east-1" (feature 039)
 #
+# Feature 039 — every service below gets a `logging:` block using Docker's built-in `awslogs`
+# driver, EXCEPT `localstack` (deliberately excluded — FR-001, research.md Decision 7: it is a
+# public, unauthenticated, attacker-reachable endpoint, so wiring its volume to a metered service
+# would be a real, uncapped cost risk). Two things are non-negotiable about every block below:
+#
+#   (a) `mode: non-blocking` — a CloudWatch outage, throttle, or network blip must NEVER block a
+#       container's stdout/stderr write and stall the application itself (contracts/log-groups.md
+#       D1; this is a hard requirement, not a tuning knob). Buffered records are dropped rather
+#       than blocking, under sustained backpressure — an accepted, documented tradeoff.
+#   (b) `awslogs-create-group: "false"` — Terraform (modules/logging) owns every group with an
+#       EXPLICIT retention_in_days. A driver-auto-created group defaults to retention = Never
+#       Expire, which is this feature's single largest silent-cost risk. A missing/misnamed group
+#       fails LOUDLY (visible in `docker inspect`) instead of silently creating one that never
+#       expires (contracts/log-groups.md G2).
+#
+# Written out per service rather than via a YAML anchor, deliberately: this rendered file is what
+# an operator reads directly over SSM mid-incident, and an explicit `logging:` block is greppable
+# where a YAML merge key is not.
 # Simplification, noted deliberately: core-api, OpenFGA, and (prod) Keycloak all share ONE
 # Postgres database rather than separate per-service database names — each tool's own migrations
 # use distinctly-named tables, so there's no real collision risk at this scale, and it avoids
@@ -36,6 +56,15 @@ services:
       timeout: 5s
       retries: 5
     restart: unless-stopped
+    logging:
+      driver: awslogs
+      options:
+        awslogs-region: ${aws_region}
+        awslogs-group: ${log_group_prefix}/postgres
+        awslogs-create-group: "false"
+        tag: "{{.Name}}/{{.ID}}"
+        mode: non-blocking
+        max-buffer-size: 4m
 %{ endif ~}
 
   core-api:
@@ -59,6 +88,15 @@ services:
       - nats
       - openfga
       - redis
+    logging:
+      driver: awslogs
+      options:
+        awslogs-region: ${aws_region}
+        awslogs-group: ${log_group_prefix}/core-api
+        awslogs-create-group: "false"
+        tag: "{{.Name}}/{{.ID}}"
+        mode: non-blocking
+        max-buffer-size: 4m
 
   gateway:
     image: ${gateway_image}
@@ -69,6 +107,15 @@ services:
     depends_on:
       - nats
       - redis
+    logging:
+      driver: awslogs
+      options:
+        awslogs-region: ${aws_region}
+        awslogs-group: ${log_group_prefix}/gateway
+        awslogs-create-group: "false"
+        tag: "{{.Name}}/{{.ID}}"
+        mode: non-blocking
+        max-buffer-size: 4m
 
   billing:
     image: ${billing_image}
@@ -78,6 +125,15 @@ services:
     restart: unless-stopped
     depends_on:
       - nats
+    logging:
+      driver: awslogs
+      options:
+        awslogs-region: ${aws_region}
+        awslogs-group: ${log_group_prefix}/billing
+        awslogs-create-group: "false"
+        tag: "{{.Name}}/{{.ID}}"
+        mode: non-blocking
+        max-buffer-size: 4m
 
   sandbox-worker:
     image: ${sandbox_worker_image}
@@ -87,6 +143,15 @@ services:
     restart: unless-stopped
     depends_on:
       - nats
+    logging:
+      driver: awslogs
+      options:
+        awslogs-region: ${aws_region}
+        awslogs-group: ${log_group_prefix}/sandbox-worker
+        awslogs-create-group: "false"
+        tag: "{{.Name}}/{{.ID}}"
+        mode: non-blocking
+        max-buffer-size: 4m
 
   nats:
     image: nats:2.10-alpine
@@ -94,6 +159,15 @@ services:
     volumes:
       - nats-data:/data
     restart: unless-stopped
+    logging:
+      driver: awslogs
+      options:
+        awslogs-region: ${aws_region}
+        awslogs-group: ${log_group_prefix}/nats
+        awslogs-create-group: "false"
+        tag: "{{.Name}}/{{.ID}}"
+        mode: non-blocking
+        max-buffer-size: 4m
 
   openfga:
     image: openfga/openfga:latest
@@ -103,12 +177,30 @@ services:
       OPENFGA_DATASTORE_URI: $${DATABASE_URL}
     env_file: [.env]
     restart: unless-stopped
+    logging:
+      driver: awslogs
+      options:
+        awslogs-region: ${aws_region}
+        awslogs-group: ${log_group_prefix}/openfga
+        awslogs-create-group: "false"
+        tag: "{{.Name}}/{{.ID}}"
+        mode: non-blocking
+        max-buffer-size: 4m
 
   redis:
     image: valkey/valkey:8-alpine
     volumes:
       - valkey-data:/data
     restart: unless-stopped
+    logging:
+      driver: awslogs
+      options:
+        awslogs-region: ${aws_region}
+        awslogs-group: ${log_group_prefix}/redis
+        awslogs-create-group: "false"
+        tag: "{{.Name}}/{{.ID}}"
+        mode: non-blocking
+        max-buffer-size: 4m
 
 %{ if deploy_sandbox ~}
   # Feature 036 — the shared, publicly-reachable LocalStack instance the first-run
@@ -130,6 +222,11 @@ services:
     volumes:
       - localstack-data:/var/lib/localstack
     restart: unless-stopped
+    # Deliberately NO `logging:` block — keeps Docker's default `json-file` driver. This
+    # container is excluded from CloudWatch collection on purpose (FR-001, research.md
+    # Decision 7): it is public, unauthenticated, and its volume is attacker-controlled, so
+    # wiring it to a metered service would be a real, uncapped cost risk. Caddy's own access
+    # log still records every request TO this container, so abuse remains visible.
 %{ endif ~}
 
 %{ if deploy_keycloak ~}
@@ -145,6 +242,15 @@ services:
       KEYCLOAK_ADMIN_PASSWORD: $${KEYCLOAK_ADMIN_PASSWORD}
     env_file: [.env]
     restart: unless-stopped
+    logging:
+      driver: awslogs
+      options:
+        awslogs-region: ${aws_region}
+        awslogs-group: ${log_group_prefix}/keycloak
+        awslogs-create-group: "false"
+        tag: "{{.Name}}/{{.ID}}"
+        mode: non-blocking
+        max-buffer-size: 4m
 %{ endif ~}
 
   caddy:
@@ -162,6 +268,15 @@ services:
       - /mnt/caddy-data/data:/data
       - /mnt/caddy-data/config:/config
     restart: unless-stopped
+    logging:
+      driver: awslogs
+      options:
+        awslogs-region: ${aws_region}
+        awslogs-group: ${log_group_prefix}/caddy
+        awslogs-create-group: "false"
+        tag: "{{.Name}}/{{.ID}}"
+        mode: non-blocking
+        max-buffer-size: 4m
     depends_on:
       - core-api
       - gateway

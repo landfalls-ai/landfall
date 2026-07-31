@@ -7,7 +7,7 @@ variable "use_managed_db" {
     true creates an RDS instance (prod); false emits no RDS resource at all, leaving Postgres to
     run as a container on the app instance instead (dev) — research.md Decision 5.
   EOT
-  type = bool
+  type        = bool
 }
 
 variable "private_subnet_ids" {

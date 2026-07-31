@@ -42,12 +42,12 @@ resource "random_password" "rds_master" {
 }
 
 module "database" {
-  source                      = "../../modules/database"
-  environment                 = "prod"
-  use_managed_db              = true
-  private_subnet_ids          = module.network.private_subnet_ids
-  database_security_group_id  = module.network.database_security_group_id
-  master_password              = random_password.rds_master.result
+  source                     = "../../modules/database"
+  environment                = "prod"
+  use_managed_db             = true
+  private_subnet_ids         = module.network.private_subnet_ids
+  database_security_group_id = module.network.database_security_group_id
+  master_password            = random_password.rds_master.result
 }
 
 resource "random_password" "keycloak_admin" {
@@ -83,15 +83,40 @@ module "secrets" {
   }
 
   generated_values = {
-    DATABASE_URL          = module.database.database_url
-    REDIS_URL              = "redis://redis:6379"
+    DATABASE_URL            = module.database.database_url
+    REDIS_URL               = "redis://redis:6379"
     NATS_URL                = "nats://nats:4222"
-    OPENFGA_API_URL          = "http://openfga:8080"
-    KEYCLOAK_DB_JDBC_URL     = local.keycloak_db_jdbc_url
-    KEYCLOAK_URL             = "http://keycloak:8080"
-    KEYCLOAK_ADMIN_USER      = "admin"
-    KEYCLOAK_ADMIN_PASSWORD  = random_password.keycloak_admin.result
+    OPENFGA_API_URL         = "http://openfga:8080"
+    KEYCLOAK_DB_JDBC_URL    = local.keycloak_db_jdbc_url
+    KEYCLOAK_URL            = "http://keycloak:8080"
+    KEYCLOAK_ADMIN_USER     = "admin"
+    KEYCLOAK_ADMIN_PASSWORD = random_password.keycloak_admin.result
   }
+}
+
+# ---- Centralized log collection (feature 039 — research.md Decisions 2, 3/4, 6) ----
+# postgres NO (RDS, not containerized — 035 Decision 5), keycloak YES (035 Decision 0). No
+# localstack sandbox exists in prod at all (feature 036 dev-only).
+# NOTE: prod has never been applied (see README's "Status") — this module ships written but
+# unverified, exactly like the rest of envs/prod (task T038).
+
+module "logging" {
+  source = "../../modules/logging"
+
+  environment = "prod"
+  services = [
+    "core-api", "gateway", "billing", "sandbox-worker", "openfga",
+    "keycloak", "caddy", "nats", "redis",
+  ]
+  retention_days = {
+    default = 14 # application tier — a full detect -> investigate -> postmortem cycle
+    caddy   = 7  # edge/infra tier
+    nats    = 7
+    redis   = 7
+  }
+  daily_ingest_alarm_bytes = 104857600 # 100 MB/day — 3 GB/month allocation (research.md Decision 6)
+  sns_topic_arn            = data.terraform_remote_state.shared.outputs.sns_topic_arn
+  aws_region               = var.aws_region
 }
 
 # ---- App instance (Keycloak included, t4g.medium — research.md Decisions 0/1) ----
@@ -99,17 +124,19 @@ module "secrets" {
 module "app_instance" {
   source = "../../modules/app_instance"
 
-  environment               = "prod"
-  repo_root                 = local.repo_root
-  instance_type              = "t4g.medium"
-  deploy_keycloak            = true
-  containerized_db           = false
-  subnet_id                  = module.network.public_subnet_id
-  security_group_id          = module.network.app_instance_security_group_id
-  secrets_read_policy_json   = module.secrets.read_only_policy_json
-  api_domain                 = "api.landfalls.ai"
-  keycloak_hostname          = "api.landfalls.ai" # served at api.landfalls.ai/auth/* — Caddyfile.tftpl
-  aws_region                  = var.aws_region
+  environment              = "prod"
+  repo_root                = local.repo_root
+  instance_type            = "t4g.medium"
+  deploy_keycloak          = true
+  containerized_db         = false
+  subnet_id                = module.network.public_subnet_id
+  security_group_id        = module.network.app_instance_security_group_id
+  secrets_read_policy_json = module.secrets.read_only_policy_json
+  api_domain               = "api.landfalls.ai"
+  keycloak_hostname        = "api.landfalls.ai" # served at api.landfalls.ai/auth/* — Caddyfile.tftpl
+  aws_region               = var.aws_region
+  log_group_prefix         = module.logging.log_group_prefix  # feature 039
+  logs_write_policy_json   = module.logging.write_policy_json # feature 039
 }
 
 # ---- Static sites: web AND marketing (prod has the landing page — FR-004) ----
@@ -123,12 +150,12 @@ module "static_site_web" {
 }
 
 module "static_site_marketing" {
-  source              = "../../modules/static_site"
-  environment         = "prod"
-  site_name           = "marketing"
-  domain_name         = "landfalls.ai"
-  additional_aliases  = ["www.landfalls.ai"]
-  route53_zone_id     = data.terraform_remote_state.shared.outputs.zone_id
+  source             = "../../modules/static_site"
+  environment        = "prod"
+  site_name          = "marketing"
+  domain_name        = "landfalls.ai"
+  additional_aliases = ["www.landfalls.ai"]
+  route53_zone_id    = data.terraform_remote_state.shared.outputs.zone_id
 }
 
 # ---- DNS record for the API ----

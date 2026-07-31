@@ -3,7 +3,14 @@
 #   1. Read this environment's SSM parameter namespace (secrets module's policy).
 #   2. AWS-managed SSM Session Manager core policy — the only administrative access path,
 #      no SSH key pair exists for this instance (research.md Decision 9).
-#   3. CloudWatch Logs/metrics write, for the instance's own operational visibility.
+#   3. CloudWatch — now TWO separate statements (feature 039 split what used to be one):
+#        3a. Logs write, SCOPED to this environment's own /landfall/{environment}/* groups
+#            (var.logs_write_policy_json, from modules/logging — research.md Decision 5). No
+#            more logs:CreateLogGroup (Terraform owns every group) and no more Resource: "*".
+#        3b. cloudwatch:PutMetricData on Resource: "*" — UNCHANGED from 035's original grant.
+#            The agent implementing 039 proposed removing this (nothing calls it today); the
+#            operator overruled that 2026-07-31 and kept it exactly as-is. See iam.tf below and
+#            research.md Decision 5 for the full rationale and the accepted residual risk.
 #   4. bedrock:InvokeModel*, scoped to the specific Claude model ARN(s) — research.md Decision 13.
 
 data "aws_iam_policy_document" "assume_role" {
@@ -40,26 +47,44 @@ resource "aws_iam_role_policy_attachment" "ssm_session_manager" {
   policy_arn = "arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore"
 }
 
-# ---- 3. CloudWatch Logs/metrics write ----
-data "aws_iam_policy_document" "cloudwatch" {
+# ---- 3a. CloudWatch Logs write — SCOPED to this environment's own log groups (feature 039) ----
+# Sourced from modules/logging's write_policy_json output (contracts/module-interface.md M1/M2):
+# only logs:CreateLogStream/PutLogEvents/DescribeLogStreams on this environment's own
+# /landfall/{environment}/* groups. No logs:CreateLogGroup — Terraform (modules/logging) owns
+# every group with explicit retention; a missing group is now a loud driver-side failure rather
+# than something the instance can silently paper over by creating a never-expiring one.
+resource "aws_iam_role_policy" "logs_write" {
+  name   = "logs-write-scoped"
+  role   = aws_iam_role.instance.id
+  policy = var.logs_write_policy_json
+}
+
+# ---- 3b. CloudWatch custom-metrics write — UNCHANGED 035 grant, deliberately left in place ----
+# This used to be bundled into the same statement as the logs actions above. The agent
+# implementing feature 039 proposed removing it entirely (nothing on the instance calls it: no
+# CloudWatch agent is installed, no application code publishes metrics), which would have
+# structurally enforced FR-010 ("no metrics collection"). The operator OVERRULED that 2026-07-31
+# and chose not to edit working 035 infrastructure for a hypothetical — so this grant is
+# byte-for-byte the same permission (Allow, Resource: "*") it always was, just split into its own
+# statement so it can be preserved unedited while the logs statement above is narrowed
+# independently. FR-010 is therefore enforced by intention/review, not by IAM (research.md
+# Decision 5) — the twice-daily cost-report email and 035's Budget Action are the compensating
+# controls if that ever changes silently.
+data "aws_iam_policy_document" "cloudwatch_metrics" {
   statement {
-    sid    = "WriteOwnLogsAndMetrics"
+    sid    = "WriteOwnMetrics"
     effect = "Allow"
     actions = [
-      "logs:CreateLogGroup",
-      "logs:CreateLogStream",
-      "logs:PutLogEvents",
-      "logs:DescribeLogStreams",
       "cloudwatch:PutMetricData",
     ]
-    resources = ["*"] # CloudWatch Logs/metrics actions don't support fine-grained resource ARNs for this shape
+    resources = ["*"] # CloudWatch metrics actions don't support fine-grained resource ARNs for this shape
   }
 }
 
-resource "aws_iam_role_policy" "cloudwatch" {
-  name   = "cloudwatch-write"
+resource "aws_iam_role_policy" "cloudwatch_metrics" {
+  name   = "cloudwatch-metrics-write"
   role   = aws_iam_role.instance.id
-  policy = data.aws_iam_policy_document.cloudwatch.json
+  policy = data.aws_iam_policy_document.cloudwatch_metrics.json
 }
 
 # ---- 4. Bedrock — scoped to specific model ARNs only, never bedrock:* / Resource "*" ----
