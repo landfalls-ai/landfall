@@ -9,6 +9,12 @@ export interface IncidentMeta {
   number: number | null;
   /** Feature 031: "{org name} {number}" — the id shown in the top bar. */
   displayId: string | null;
+  /**
+   * Feature 040 (FR-015): true when this incident is about Landfall's own
+   * infrastructure (a `selfmon.marked` fold), not the customer's — so the war
+   * room can badge it visibly distinct from a real customer incident.
+   */
+  selfMonitoring: boolean;
 }
 
 /** Projected incident state (title/status/severity + human id) for the header, 5s poll. */
@@ -25,5 +31,6 @@ export function useIncidentMeta(slug: string, incident: string): IncidentMeta {
     severity: (inner.severity as string | null | undefined) ?? null,
     number: (inner.number as number | null | undefined) ?? null,
     displayId: (inner.displayId as string | null | undefined) ?? null,
+    selfMonitoring: inner.selfMonitoring === true,
   };
 }

@@ -6,13 +6,20 @@
 // SideMenu. The bar keeps only chrome affordances: brand, a LIVE marker, and the
 // connected-user icon (passed in as `userSlot`).
 import React from 'react';
-import { Brand } from '../../ds';
+import { Badge, Brand } from '../../ds';
 
 interface WarRoomHeaderProps {
   /** Human-readable incident id — the ONLY informational text on the bar. */
   displayId: string;
   /** Show the LIVE marker (an incident is being worked). */
   live?: boolean;
+  /**
+   * Feature 040 (FR-015): this incident is about Landfall's own infrastructure,
+   * not a customer's — badged right next to the id so it's distinguishable at
+   * a glance, without reintroducing the operational detail (severity/status)
+   * that 031 deliberately moved into the side menu.
+   */
+  selfMonitoring?: boolean;
   /** The connected-user icon (wired at the page level). */
   userSlot?: React.ReactNode;
 }
@@ -20,6 +27,7 @@ interface WarRoomHeaderProps {
 export function WarRoomHeader({
   displayId,
   live = true,
+  selfMonitoring = false,
   userSlot,
 }: WarRoomHeaderProps): React.ReactElement {
   return (
@@ -34,6 +42,15 @@ export function WarRoomHeader({
       <div className="wr-title" title={displayId}>
         {displayId}
       </div>
+      {selfMonitoring && (
+        <Badge
+          small
+          tone="neutral"
+          title="This incident is about Landfall's own infrastructure, not a customer incident"
+        >
+          Self-monitoring
+        </Badge>
+      )}
       <div className="wr-header-right">{userSlot}</div>
     </header>
   );

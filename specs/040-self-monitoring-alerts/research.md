@@ -597,6 +597,19 @@ consumed by one broken exporter**, before the application does anything.
 clean hours; (c) `daily_ingest_alarm_bytes` is re-tuned against the clean baseline. Three
 sequenced tasks in Phase 2, blocking the Phase 6 enablement task. `prod` inherits the same gate.
 
+**(a) resolved — commit `e8a8843`.** Chose "explicitly disable", not "point at a working
+collector": `OTEL_TRACES_EXPORTER=none` / `OTEL_METRICS_EXPORTER=none`, set in dev's compose
+parameter. Deliberately not `OTEL_SDK_DISABLED=true` — that would skip SDK startup entirely, and
+`StructuredLogger` reads `traceId`/`spanId` off the active span, so it would have silently
+stripped trace ids from every log line (the exact correlation feature 039 just shipped). With no
+exporter the provider still records spans and propagates W3C context, so ids keep landing in logs
+with nothing shipped anywhere. A collector was rejected: OTel metrics export to CloudWatch bills
+per custom metric (~$0.30/metric/month across 50-200 auto-instrumentation streams, i.e.
+$15-60/month recurring) against the $200 one-time budget. **Verified live on dev**: OTel exporter
+errors went from ~20/5min to 0; the app continues logging normally with trace/span ids intact.
+(b) and (c) remain open — see T009/T010, gated on a 24-hour clean measurement window that has not
+yet run.
+
 ---
 
 ## Decision 14 — Default-OFF, config-gated, following 028's shape

@@ -218,18 +218,27 @@ aws ssm get-command-invocation --command-id <command-id> --instance-id <instance
 ```bash
 # via send-command, e.g.:
 'commands=["cd /opt/landfall && docker compose ps"]'
+```
+
+**Read logs from CloudWatch, not `docker logs`.** Every container (except the feature-036
+`localstack` sandbox) ships its stdout/stderr to CloudWatch Logs via Docker's built-in `awslogs`
+driver (feature 039 — applied and verified end-to-end on live `dev`); see "Logs" below for the
+no-SSM-needed query path, which is the **intended day-to-day workflow** for anything beyond a
+one-off spot check.
+
+```bash
+# ok for a quick spot check during a live SSM session — see the caveat below:
 'commands=["docker logs landfall-core-api-1 --tail 50"]'
 ```
 
-Every container (except the feature-036 `localstack` sandbox) now also ships its stdout/stderr to
-CloudWatch Logs — see "Logs" below for the no-SSM-needed path, which is the intended day-to-day
-workflow for anything beyond a quick tail. The `docker logs` command above is **expected** to keep
-working alongside the `awslogs` driver, because Docker's dual-logging cache retains a local buffer
-regardless of which log driver is configured — but this specific claim has **not yet been verified
-against the live instance** (task T034 requires an SSM session against a running environment,
-which is outside what this feature's implementation pass could do; see quickstart.md's own
-caution). Treat it as *expected*, not *confirmed*, until someone checks it — if it turns out not to
-hold, this is the step to replace with the CloudWatch path below.
+Treat `docker logs` as a convenience, not a source of truth, for two reasons: (1) it only shows
+the container's *current* local buffer — a restarted or replaced container (instance refresh,
+`docker compose up -d`, an OOM kill) shows nothing, with no way to recover what scrolled off; (2)
+whether Docker's dual-logging cache reliably keeps a local buffer alongside the `awslogs` driver
+over time has not been independently re-confirmed against the live instance since 039 shipped —
+CloudWatch is where the `awslogs` driver's delivery is guaranteed, so it is the only path that is
+both durable and confirmed. Use CloudWatch for anything that matters: an incident, a support
+question, or any query spanning more than "is it up right now".
 
 ### Logs (feature 039)
 

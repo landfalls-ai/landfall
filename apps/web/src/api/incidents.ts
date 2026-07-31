@@ -46,6 +46,12 @@ export interface IncidentState {
     /** Feature 031: per-org number + "{org name} {number}" human-readable id. */
     number?: number | null;
     displayId?: string | null;
+    /**
+     * Feature 040 (FR-015): true once a `selfmon.marked` event has folded —
+     * this incident is about Landfall's own infrastructure, not the customer's.
+     * Orthogonal to `synthetic` (the demo incident): never both true.
+     */
+    selfMonitoring?: boolean;
     [key: string]: unknown;
   };
 }

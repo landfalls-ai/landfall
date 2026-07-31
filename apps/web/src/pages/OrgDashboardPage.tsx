@@ -3,7 +3,16 @@
 // (lazy per tab), styling on the global design tokens.
 import React, { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { getOrgMetrics, listIncidents, listProviders, getDemoStatus, clearCachedOrgSlug } from '../api';
+import {
+  getOrgMetrics,
+  getIncidentState,
+  getSelfMonitoringCoverage,
+  listIncidents,
+  listProviders,
+  getDemoStatus,
+  clearCachedOrgSlug,
+  type Incident,
+} from '../api';
 import { Badge, Brand, Button, LinkButton, severityTone } from '../ds';
 import { href } from '../app/routes';
 import { fmtDuration } from '../lib/format';
@@ -62,6 +71,102 @@ function Breakdown({
           </div>
         ))
       )}
+    </div>
+  );
+}
+
+/**
+ * Feature 040 (FR-015): a single incident-list row. The list endpoint stays a
+ * cheap denormalized read (`title`/`status`/`severity` only — see
+ * `IncidentsService.listIncidents`'s doc comment), so `selfMonitoring` isn't on
+ * it; this reuses the same per-incident projected-state read the war-room
+ * header uses (`GET .../incidents/:id/state`) to badge it. Self-monitoring
+ * incidents are rare, so one small extra request per visible row is a
+ * reasonable trade for not adding a timeline replay to every list load.
+ */
+function IncidentRow({ slug, incident }: { slug: string; incident: Incident }): React.ReactElement {
+  const stateQuery = useQuery({
+    queryKey: ['incident-state', slug, incident.id],
+    queryFn: () => getIncidentState(slug, incident.id),
+  });
+  const selfMonitoring = stateQuery.data?.state?.selfMonitoring === true;
+  return (
+    <a className="od-row" href={href.warroom(slug, incident.id)}>
+      <span className="od-row-title">{incident.title ?? 'Untitled incident'}</span>
+      {selfMonitoring && (
+        <Badge
+          small
+          tone="neutral"
+          title="This incident is about Landfall's own infrastructure, not a customer incident"
+        >
+          Self-monitoring
+        </Badge>
+      )}
+      {incident.severity && (
+        <Badge small tone={severityTone(incident.severity)}>
+          {incident.severity.toUpperCase()}
+        </Badge>
+      )}
+      <span
+        style={{
+          fontSize: 12,
+          fontWeight: 600,
+          color:
+            incident.status && /resolv|closed|mitigat|recover/i.test(incident.status)
+              ? 'var(--gn)'
+              : 'var(--am)',
+        }}
+      >
+        {incident.status ?? 'open'}
+      </span>
+      <span className="od-row-date">{new Date(incident.createdAt).toLocaleDateString()}</span>
+    </a>
+  );
+}
+
+/** `lastSweepAt`/`lastGapDetectedAt` as a short local clock time, or a fallback. */
+function fmtSweepTime(iso: string | null): string {
+  if (!iso) return 'since this replica started';
+  return `since ${new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
+}
+
+/**
+ * Feature 040 US3 (FR-011), contracts/coverage-api.md §5: "coverage unknown"
+ * banner on the org incident list — deliberately NOT a green tick. It renders
+ * only when `sweepStale || gapsLast24h > 0`, and says only what the endpoint
+ * can actually vouch for: it never claims the email fallback works (§6 —
+ * `independentChannel.assumedActive` is a hardcoded `true` Landfall cannot
+ * verify, and is never surfaced here as confirmation of anything).
+ */
+function CoverageBanner({ slug }: { slug: string }): React.ReactElement | null {
+  const coverageQuery = useQuery({
+    queryKey: ['selfmon-coverage', slug],
+    queryFn: () => getSelfMonitoringCoverage(slug),
+    // Best-effort: 404s when self-monitoring isn't enabled for this deployment
+    // at all, and the absence of a signal is not itself something to alarm on.
+    retry: false,
+  });
+  const coverage = coverageQuery.data;
+  if (!coverage || !(coverage.sweepStale || coverage.gapsLast24h > 0)) {
+    return null;
+  }
+  return (
+    <div className="od-coverage-banner" role="status">
+      <span aria-hidden="true">⚠</span>{' '}
+      {coverage.sweepStale ? (
+        <>
+          Self-monitoring coverage unverified {fmtSweepTime(coverage.lastSweepAt)} — alerts may
+          have fired without being recorded.
+        </>
+      ) : (
+        <>
+          Self-monitoring detected {coverage.gapsLast24h} coverage gap
+          {coverage.gapsLast24h === 1 ? '' : 's'} in the last 24h — some alerts may have fired
+          without being recorded.
+        </>
+      )}{' '}
+      This is not a health check — Landfall cannot confirm the separate email fallback is
+      working.
     </div>
   );
 }
@@ -171,30 +276,11 @@ export function OrgDashboardPage({ slug }: { slug: string }): React.ReactElement
         {tab === 'incidents' && (
           <>
             <h1 className="od-h1">Incidents &amp; war rooms</h1>
+            <CoverageBanner slug={slug} />
             {incidentsQuery.isLoading && <div className="od-muted">Loading…</div>}
             {incidentsQuery.data?.length === 0 && <div className="od-muted">No incidents yet.</div>}
             {(incidentsQuery.data ?? []).map((inc) => (
-              <a key={inc.id} className="od-row" href={href.warroom(slug, inc.id)}>
-                <span className="od-row-title">{inc.title ?? 'Untitled incident'}</span>
-                {inc.severity && (
-                  <Badge small tone={severityTone(inc.severity)}>
-                    {inc.severity.toUpperCase()}
-                  </Badge>
-                )}
-                <span
-                  style={{
-                    fontSize: 12,
-                    fontWeight: 600,
-                    color:
-                      inc.status && /resolv|closed|mitigat|recover/i.test(inc.status)
-                        ? 'var(--gn)'
-                        : 'var(--am)',
-                  }}
-                >
-                  {inc.status ?? 'open'}
-                </span>
-                <span className="od-row-date">{new Date(inc.createdAt).toLocaleDateString()}</span>
-              </a>
+              <IncidentRow key={inc.id} slug={slug} incident={inc} />
             ))}
           </>
         )}

@@ -12,6 +12,7 @@ const meta: IncidentMeta = {
   severity: null,
   number: null,
   displayId: null,
+  selfMonitoring: false,
 };
 
 describe('SideMenu (left-edge, closed by default)', () => {

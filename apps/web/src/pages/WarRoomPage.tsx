@@ -108,7 +108,11 @@ export function WarRoomPage({
 
   return (
     <div className="wr-root">
-      <WarRoomHeader displayId={displayId} userSlot={<UserMenu />} />
+      <WarRoomHeader
+        displayId={displayId}
+        selfMonitoring={meta.selfMonitoring}
+        userSlot={<UserMenu />}
+      />
       <div className="wr-body">
         {/* Feature 031: LEFT-edge side menu. `.wr-body` is row-reverse; the menu
             carries `order:1` (see warroom.css) so it paints leftmost — outboard
