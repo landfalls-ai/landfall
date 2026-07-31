@@ -103,19 +103,38 @@ Found during implementation; each is real and none has an owner.
    **zero** data until prod exists because `apps/marketing` deploys in prod only. This debt compounds:
    the longer it runs, the larger and riskier the first prod apply becomes.
 
-2. **Docker Desktop's credential helper deadlocks on concurrent logins.** The image build/push
+2. **An SNS email subscription can sit `PendingConfirmation` forever, silently.** ✅ *Resolved
+   2026-07-31, but the failure mode is permanent and worth a check in any runbook that creates one.*
+   The `landfall-combined-alerts` subscription had been unconfirmed since 2026-07-30 — the AWS
+   confirmation email had been **deleted to Trash** without being clicked. Nothing anywhere surfaces
+   this: Terraform reports the subscription resource as created, the topic exists, alarms publish to
+   it happily, and delivery just goes nowhere. For that whole period the $200 budget alerts and
+   039's `landfall-dev-log-ingest-daily` alarm were firing into a topic with **zero confirmed
+   subscribers**, and 040's entire answer to the self-monitoring paradox — which FR-010 calls
+   non-negotiable — rested on a channel that had never worked.
+
+   Both subscriptions (`landfall-combined-alerts`, `landfall-selfmon-gap-alerts`) are now confirmed.
+   **After any apply that creates an SNS subscription, verify it rather than assuming:**
+   ```
+   aws sns get-topic-attributes --topic-arn <arn> \
+     --query 'Attributes.[SubscriptionsConfirmed,SubscriptionsPending]' --output text
+   ```
+   `SubscriptionsPending` must be `0`. Note SNS confirmation tokens expire after ~3 days; past that
+   the subscription must be recreated to get a fresh email.
+
+3. **Docker Desktop's credential helper deadlocks on concurrent logins.** The image build/push
    provisioners log in per-image, so any `terraform apply` rebuilding more than one image can hang
    indefinitely at 0% CPU with no error. Worked around with `-parallelism=1` and an isolated
    `DOCKER_CONFIG`; the durable fix is a single login before the per-image builds.
 
-3. **`pnpm install` / `db:generate` after every merge.** Three times in one day a merge left `main`
+4. **`pnpm install` / `db:generate` after every merge.** Three times in one day a merge left `main`
    red for a reason that was not merge breakage: an uninstalled new dependency (`argon2`, then
    `posthog-js`) and a stale Prisma client after migration `0016`. A post-merge hook or a CI check
    would stop this reading as breakage each time.
 
-4. **`apps/billing` does not use the shared structured logger.** Its lines stay full-text searchable
+5. **`apps/billing` does not use the shared structured logger.** Its lines stay full-text searchable
    in CloudWatch but have no queryable fields. Recorded as a follow-up in 039, not scheduled.
 
-5. **033 is blocked upstream, not by us.** ACP is stdio/subprocess with no network transport, so a
+6. **033 is blocked upstream, not by us.** ACP is stdio/subprocess with no network transport, so a
    hosted, horizontally-scaled Landfall cannot be invoked through it. Worth re-checking periodically;
    nothing to build until that changes.
