@@ -49,6 +49,11 @@ As a product owner, I want an agent to continuously watch the funnel data from U
 
 **Why this priority**: Depends on Stories 1 and 2 existing first (there's nothing to watch otherwise); it's the "close the loop" capability that turns raw analytics into action, which is the second half of the original ask.
 
+> **Terminology**: "the watcher agent" throughout this spec means an automated, recurring check that
+> acts without being asked — **not** a language-model agent. Per the Clarifications and FR-014, no
+> model call sits in the detection or filing path; it is a deterministic rule evaluation. The
+> feature's branch name (`038-usage-analytics-agent`) predates that decision.
+
 **Independent Test**: Seed funnel data with a clear, sustained conversion drop at one step (e.g. via a synthetic/backfilled data run), let the watcher agent's check run, and confirm exactly one GitHub issue is opened describing which step regressed, by how much, and a suggested fix — with no code or configuration changed as a side effect.
 
 **Acceptance Scenarios**:
@@ -96,7 +101,7 @@ As a product owner, I want an agent to continuously watch the funnel data from U
 - **FR-004**: System MUST NOT include cross-tenant-identifying or raw internal identifiers (e.g. raw UUIDs, email addresses, organization names, tenant ids) in any analytics event, consistent with the platform's existing identity guardrail. Where a per-person identifier is needed to stitch a funnel, it MUST be a pseudonymous, non-reversible value that the analytics processor cannot map back to a Landfall account.
 - **FR-005**: System MUST make funnel/drop-off data reviewable by a product owner in the analytics provider's own hosted UI (saved funnel views on a shared dashboard), without requiring direct database or log access, and without building a bespoke in-app analytics screen.
 - **FR-006**: System MUST run a recurring, automated check of funnel/conversion data for meaningful, sustained drop-offs or regressions.
-- **FR-007**: When a meaningful, sustained regression is detected, the system MUST open a GitHub issue in this repository describing the affected step, the evidence for the regression, and a suggested fix.
+- **FR-007**: When a meaningful, sustained regression is detected, the system MUST open a GitHub issue in this repository describing the affected step, the evidence for the regression, and a suggested next step for a human to investigate.
 - **FR-008**: The system MUST NOT modify application code, configuration, or behavior as part of detection or issue-filing — it is propose-only; a human reviews and acts on the issue.
 - **FR-009**: System MUST avoid filing a duplicate issue for a regression that already has an open, unresolved automated issue.
 - **FR-010**: System MUST distinguish "insufficient data to evaluate" from "confirmed regression" and MUST NOT file an issue in the former case.
@@ -111,7 +116,7 @@ As a product owner, I want an agent to continuously watch the funnel data from U
 - **Funnel Definition**: A named, ordered sequence of steps (e.g. landing-page visit → signup → first org created → first incident → first agent action approved) used to compute per-step conversion.
 - **Usage/Engagement Event**: A single anonymized, timestamped record that a user or visitor reached a specific tracked step, with no cross-tenant or raw-identifier data attached.
 - **Drop-off Detection**: A computed comparison of a funnel step's current conversion rate against its own rolling baseline, used to decide whether a regression is meaningful and sustained enough to act on.
-- **Automated Issue Record**: A reference linking a detected regression to the GitHub issue filed for it, used to prevent duplicate filing and to recognize when a regression has already been reported.
+- **Automated Issue Record**: The filed GitHub issue itself, carrying a machine-readable marker that identifies which regression it was filed for. It is not a separate stored record — the issue tracker is the only place this state lives, and it is what the system reads to recognize that a regression has already been reported and to avoid filing a duplicate.
 - **Pseudonymous Actor Reference**: The non-reversible, salted-hash stand-in for a signed-in person used to stitch their steps into one funnel; and, on the public site, the ephemeral anonymous visitor reference that exists only for the duration of a visit and is handed to the app on CTA click so the pre-signup and post-signup halves of the golden path join up.
 
 ## Success Criteria *(mandatory)*

@@ -203,6 +203,8 @@ apps/web/src/                             # EXTEND — call sites only (one trac
 └── app/useCurrentUser.ts                 #   reads the new analyticsId field (no behaviour change)
 
 apps/marketing/src/App.tsx                # EXTEND — landing.viewed / section_viewed / cta_clicked + CTA decoration
+apps/marketing/playwright.config.ts       # NEW — mirrors apps/web's; marketing has no e2e setup today
+apps/marketing/test/e2e/analytics-cookieless.spec.ts   # NEW — SC-006: zero cookies, zero storage after a visit
 
 apps/core-api/src/onboarding/             # EXTEND — the ONLY backend change in this feature
 ├── me.service.ts                         #   derive analyticsId = lf_<HMAC(salt,'user:'+userId)[0..16]>

@@ -110,7 +110,7 @@ storage entries after the visit.
 ### Tests for User Story 2
 
 - [ ] T031 [P] [US2] Write `apps/marketing/src/analytics/client.test.ts` — the ephemeral id matches `/^lfv_[0-9a-f]{32}$/`, is regenerated per `init()`, and `track()` no-ops when `VITE_POSTHOG_KEY` is unset
-- [ ] T032 [P] [US2] Add a Playwright assertion under `apps/web/`'s existing Playwright setup (or a new `apps/marketing` spec) that, after loading the marketing site and clicking a CTA, `document.cookie === ''`, `localStorage.length === 0`, and `sessionStorage.length === 0` (**SC-006 / FR-013**)
+- [ ] T032 [P] [US2] Write the cookieless end-to-end assertion in `apps/marketing/test/e2e/analytics-cookieless.spec.ts` — after loading the marketing site and clicking a CTA, assert `document.cookie === ''`, `localStorage.length === 0`, and `sessionStorage.length === 0` (**SC-006 / FR-013**). Requires creating `apps/marketing/playwright.config.ts` (mirror `apps/web/playwright.config.ts`: `testDir: './test/e2e'`, its own Vite `webServer`) and adding a `test:e2e` target to `apps/marketing/project.json`, copied from `apps/web/project.json` — `apps/marketing` has no Playwright setup today
 - [ ] T033 [P] [US2] Write a test for the `lf_v` handoff in `apps/web/src/analytics/` — a well-formed `?lf_v=` is adopted as the distinct id and then stripped from the URL via `history.replaceState`; a malformed value is ignored entirely and never echoed
 
 ### Implementation for User Story 2
@@ -171,6 +171,8 @@ with the correct evidence; re-run with that issue open → zero issues; low-volu
 - [ ] T060 [P] Record the saved PostHog funnel/dashboard URL and any operator deviations in `specs/038-usage-analytics-agent/quickstart.md`
 - [ ] T061 Walk quickstart.md §3 end-to-end (all four slice verifications) and fix whatever it surfaces
 - [ ] T062 [OPS] Close out the launch blockers in quickstart.md §0 — human confirmation of the privacy posture, the PostHog DPA, and the `landfalls.ai` privacy-notice update. **This feature must not go live with real traffic until these are done.**
+- [ ] T063 Add a global-aggregation assertion to `libs/product-analytics/test/watch.spec.ts` and `libs/product-analytics/test/detect.spec.ts` — no query, transition, verdict, or issue body may carry an organization or tenant dimension, and the funnel definition exposes no per-tenant grouping (**FR-012**, the one requirement otherwise verified only by inspection)
+- [ ] T064 [OPS] Record the free-tier cost verification in `specs/038-usage-analytics-agent/quickstart.md` — confirm the PostHog project is on the free plan **with no payment method on file** (so exhausting the quota stops ingestion rather than billing) and note the measured monthly GitHub Actions minutes consumed by `analytics-watch` against the 2,000-minute allowance (**FR-011 / SC-005**)
 
 ---
 
@@ -181,7 +183,7 @@ with the correct evidence; re-run with that issue open → zero issues; low-volu
 - **Phase 1 (Setup)** — no dependencies; T003–T005 are operator actions that can proceed in parallel with T001–T002
 - **Phase 2 (Foundational)** — needs T001; **blocks all user stories**
 - **Phase 3 (US1)**, **Phase 4 (US2)**, **Phase 5 (US3)** — all depend only on Phase 2
-- **Phase 6 (Polish)** — T058 needs T006/T020/T034; the rest need their stories complete
+- **Phase 6 (Polish)** — T058 needs T006/T020/T034; T063 needs T046/T049; the rest need their stories complete
 
 ### User Story Dependencies
 
@@ -247,9 +249,10 @@ fixtures, which is exactly what T043–T046 are for.
 
 ## Notes
 
-- **62 tasks**: 5 setup · 12 foundational · 13 US1 · 12 US2 · 15 US3 · 5 polish
-- 5 tasks are `[OPS]` operator actions (PostHog account, domains allowlist, GitHub secrets/labels,
-  the saved funnel, the launch blockers) and cannot be completed by an implementing agent
+- **64 tasks**: 5 setup · 12 foundational · 13 US1 · 12 US2 · 15 US3 · 7 polish
+- 6 tasks are `[OPS]` operator actions (PostHog account, domains allowlist, GitHub secrets/labels,
+  the saved funnel, the launch blockers, the free-tier cost verification) and cannot be completed by
+  an implementing agent
 - **No database migration, no new event type, no new deployable service** — if any task seems to
   need one, stop: something has drifted from the plan
 - The watcher must never gain an issue update/comment/close path (FR-008); T048 makes that
