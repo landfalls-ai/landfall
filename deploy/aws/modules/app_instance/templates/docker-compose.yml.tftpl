@@ -69,6 +69,18 @@ services:
       # NOT in user_data, which is part of the instance replace hash — see main.tf.
       # Must stay in lockstep with `bedrock_model_arns` or Bedrock fails with AccessDenied.
       BEDROCK_MODEL_ID: "amazon.nova-lite-v1:0"
+      # No OTLP collector runs in this environment, so the SDK was retrying a dead
+      # localhost:4318 every ~30s and writing a full stack trace each time — ~5 MB/day,
+      # roughly 15% of the 34 MB/day log-ingest alarm budget, spent on an error nobody
+      # reads. `none` stops the export while leaving the SDK running, so spans still
+      # record and `traceId`/`spanId` still land on every log line (feature 039 relies
+      # on that correlation). Do NOT "fix" this with OTEL_SDK_DISABLED — that skips SDK
+      # startup entirely and silently strips trace ids from the logs.
+      # Point these at a real collector if one is ever deployed here; note that
+      # exporting OTel metrics to CloudWatch bills per custom metric (~$0.30/metric/mo,
+      # 50-200 streams), which is the one path that would actually threaten the budget.
+      OTEL_TRACES_EXPORTER: "none"
+      OTEL_METRICS_EXPORTER: "none"
     restart: unless-stopped
     depends_on:
       - nats

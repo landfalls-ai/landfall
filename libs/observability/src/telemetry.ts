@@ -88,9 +88,27 @@ export function initTelemetry(serviceName: string): void {
       resource: resourceFromAttributes({
         [ATTR_SERVICE_NAME]: serviceName,
       }),
-      traceExporter: new OTLPTraceExporter({
-        url: `${endpoint}/v1/traces`,
-      }),
+      // `OTEL_TRACES_EXPORTER=none` keeps the SDK RUNNING but stops it shipping
+      // spans anywhere. That distinction matters: `OTEL_SDK_DISABLED=true` would
+      // also stop the export, but it skips SDK startup entirely, so no span is
+      // ever active — and `StructuredLogger` reads `traceId`/`spanId` off the
+      // ACTIVE SPAN. Disabling the SDK therefore silently strips trace ids from
+      // every log line, which is exactly the correlation feature 039 relies on
+      // (contracts/log-groups.md's guaranteed-queryable field set).
+      //
+      // With no exporter the tracer provider still records spans and still
+      // propagates W3C context, so ids keep landing in the logs while nothing is
+      // sent over the wire. This is the intended posture for an environment with
+      // no collector: dev has none, and its core-api was retrying OTLP against a
+      // dead localhost:4318 every ~30s, writing a full stack trace each time
+      // (~5 MB/day, ~15% of the 34 MB/day log-ingest alarm budget).
+      ...(String(process.env.OTEL_TRACES_EXPORTER ?? '').toLowerCase() === 'none'
+        ? {}
+        : {
+            traceExporter: new OTLPTraceExporter({
+              url: `${endpoint}/v1/traces`,
+            }),
+          }),
       // W3C TraceContext carries `traceparent`/`tracestate`; Baggage carries
       // `baggage`. Registered as the global composite propagator so BOTH the
       // auto HTTP instrumentation and our explicit helpers inject/extract them.
@@ -105,7 +123,13 @@ export function initTelemetry(serviceName: string): void {
 
     sdk.start();
     sdkRef = sdk;
-    diag.debug(`[telemetry] OpenTelemetry SDK started for ${serviceName} → ${endpoint}/v1/traces`);
+    const tracesOff = String(process.env.OTEL_TRACES_EXPORTER ?? '').toLowerCase() === 'none';
+    const metricsOff = String(process.env.OTEL_METRICS_EXPORTER ?? '').toLowerCase() === 'none';
+    diag.debug(
+      `[telemetry] OpenTelemetry SDK started for ${serviceName} → ` +
+        `traces=${tracesOff ? 'none (recording, not exported)' : `${endpoint}/v1/traces`}, ` +
+        `metrics=${metricsOff ? 'none' : 'otlp'}`,
+    );
 
     registerShutdownHooks();
   } catch (error) {
