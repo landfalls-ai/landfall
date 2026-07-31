@@ -137,7 +137,7 @@ Note what is absent everywhere: no id, no name, no title, no free text.
 
 ## 6. Threshold configuration
 
-Compile-time defaults in `thresholds.ts`, overridable by workflow env (research.md Decision 3).
+Compile-time defaults in `thresholds.ts`, overridable by environment variables in the operator's local loop environment (research.md Decision 3).
 
 | Key | Default | Env override |
 |---|---|---|
@@ -233,6 +233,6 @@ Not a row in any database — it *is* the GitHub issue.
 | `ANALYTICS_ID_SALT` | 32-byte random | SSM SecureString `/landfall/{env}/ANALYTICS_ID_SALT` → `core-api` | **Yes** |
 | `VITE_POSTHOG_KEY` | `phc_…` project key | Build-time env for both SPAs; non-sensitive Terraform var/output | **No — public by design** |
 | `VITE_POSTHOG_HOST` | `https://eu.i.posthog.com` | Same | No |
-| `POSTHOG_READ_API_KEY` | personal key, `query:read` scope | GitHub Actions repository secret | **Yes** |
-| `POSTHOG_PROJECT_ID` | numeric | GitHub Actions env/variable | No |
-| `GITHUB_TOKEN` | auto-minted, job-scoped | The workflow, `permissions: { issues: write, contents: read }` | Managed by GitHub |
+| `POSTHOG_READ_API_KEY` | personal key, `query:read` scope | The operator's local environment | **Yes** |
+| `POSTHOG_PROJECT_ID` | numeric | The operator's local environment | No |
+| *(GitHub auth)* | none provisioned | The operator's already-authenticated `gh` CLI | Managed by `gh` on the operator's machine |

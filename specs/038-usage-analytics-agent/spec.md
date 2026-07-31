@@ -80,10 +80,22 @@ As a product owner, I want an agent to continuously watch the funnel data from U
 
 ### Session 2026-07-31
 
-> **All five answers below were decided by the implementing agent, not by a human.** They are
-> recorded here so they are explicit and reviewable; each is flagged **[AGENT-DECIDED — pending
-> human review]**. Anything a human disagrees with should be corrected here first, then
-> propagated to `plan.md`/`tasks.md`.
+> **All five answers below were originally decided by the implementing agent.** They have since
+> been **reviewed by the operator on 2026-07-31**. Outcome:
+>
+> - **All five below: CONFIRMED as written**, including the consent posture — with one condition
+>   attached. **Counsel sign-off, a PostHog DPA, and a privacy-notice update are HARD LAUNCH
+>   BLOCKERS.** The feature may be built in full, but must not process real traffic until a human
+>   qualified to make the legal call has confirmed the posture. See the Privacy & Consent Posture
+>   assumption and FR-016.
+> - **Also confirmed**: the regression thresholds ship strict as designed (accepting that most
+>   steps will honestly report `insufficient-data` for a long time at current traffic), and filed
+>   issues continue to **withhold** the autonomous build pipeline's entry label.
+> - **One planning decision was CHANGED**: the recurring check runs as an **operator-run local
+>   Claude Code loop**, not the GitHub Actions workflow the agent designed. Nothing is deployed or
+>   scheduled inside the product. The detector itself stays deterministic — the loop invokes a
+>   CLI over the tested lib and never computes or narrates the statistics. Accepted cost: the
+>   check runs only while the operator runs the loop. See research.md Decision 2.
 
 - Q: Where does a product owner actually *look* at the funnels (FR-005) — PostHog's own hosted UI, or a Landfall-built in-app analytics screen? → A: **PostHog's own hosted UI** (saved Funnel insights on a shared dashboard). No bespoke analytics UI is built in `apps/web`. *Rationale: Constitution Principle I (buy/adopt over build) — funnel visualization is exactly the commodity capability the collector already provides; building a second one would be pure duplicated effort and a second surface to secure.* **[AGENT-DECIDED — pending human review]**
 - Q: Is the watcher (US3) an LLM agent that reasons about the data, or a deterministic detector that emits a templated issue? → A: **Deterministic detector + templated issue body.** No model call sits in the detection or filing path; the "suggested fix" is a rule-derived, evidence-linked next step. Deeper reasoning is deliberately delegated downstream to the repo's existing issue-triage pipeline, which already applies an LLM to newly filed issues. *Rationale: keeps the check free (no inference spend, honoring FR-011), deterministic, unit-testable as a regression eval (Principle VII), and non-hallucinating about numbers a human will act on.* **[AGENT-DECIDED — pending human review]**
@@ -110,6 +122,7 @@ As a product owner, I want an agent to continuously watch the funnel data from U
 - **FR-013**: The public marketing site MUST NOT write any analytics identifier to the visitor's device, MUST NOT capture interactions indiscriminately (no blanket autocapture), and MUST NOT record sessions, replays, or heatmaps. Only the explicitly enumerated events in the funnel definition may be sent.
 - **FR-014**: Regression detection and issue filing MUST be deterministic and reproducible — the same input data MUST always produce the same detection verdict and the same issue content, with no language-model call in the detection or filing path.
 - **FR-015**: Every automatically filed issue MUST be attributed to automation and carry the evidence used (metric, comparison window, magnitude, sample sizes) so a human can verify the claim without re-deriving it.
+- **FR-016**: Analytics collection MUST NOT process real end-user traffic until three operator obligations are discharged: (a) counsel has confirmed the consent/data-minimization posture, (b) a data processing agreement with the analytics provider is in place, and (c) the public privacy notice has been updated to reflect the processing. These are **hard launch blockers**, not documentation tasks — the feature may be built and locally verified before they are met, but not switched on for real visitors.
 
 ### Key Entities
 
@@ -130,14 +143,15 @@ As a product owner, I want an agent to continuously watch the funnel data from U
 - **SC-005**: Analytics collection introduces no new recurring cost beyond the existing free-tier allowance.
 - **SC-006**: A visit to the public marketing site writes zero analytics identifiers to the visitor's device (verifiable by inspecting cookies and local/session storage after a visit), and sends only events named in the funnel definition.
 - **SC-007**: Re-running the drop-off check over an unchanged data window produces an identical verdict and identical issue content every time (deterministic detection).
+- **SC-008**: No real end-user traffic is processed before counsel sign-off, the provider DPA, and the privacy-notice update are all complete (FR-016).
 
 ## Assumptions
 
 - "Landing page" refers to `apps/marketing`, the only public marketing/landing surface actually deployed today (per 035's Terraform); `apps/landing` is a dormant, undeployed app and is out of scope.
 - A single, platform-wide analytics collector configuration is sufficient (this is Landfall-the-operator's own product telemetry, not a per-tenant customer integration like the existing Slack/PagerDuty egress features) — it does not need per-tenant credential gating the way customer-facing integrations do.
 - The free tier of the chosen SaaS analytics collector (~1M events/month) is assumed sufficient for current traffic volume; revisiting this assumption is out of scope for this spec.
-- The exact scheduling mechanism for the recurring watcher check (e.g. a periodic job vs. an existing agent-automation pattern already in the repo) is a planning-level decision, not specified here.
+- **The recurring watcher check runs as an operator-run local Claude Code loop** (operator decision, 2026-07-31 — research.md Decision 2). The repo contributes a tested library plus a CLI; **no workflow, scheduled job, or deployable is added anywhere**. Accepted consequence: the check runs only while the operator runs the loop — there is no guaranteed cadence, no run history, and no alert if the loop stops, which partially weakens SC-002. This is mitigated by the detector being stateless (it recomputes "sustained" from history on every run, so skipped days cost nothing) and is reversible: moving to a hosted schedule later changes the invocation, not the lib.
 - GitHub issue filing uses this repository's existing GitHub remote and available automation credentials; no new external ticketing system is introduced. Filed issues are expected to flow into the repo's existing issue-triage/delivery pipeline like any human-filed issue.
 - "Meaningful, sustained" regression thresholds (magnitude, duration/number of consecutive checks) are a planning-level decision to be defined with concrete numbers during `/speckit.plan`, not fixed in this spec.
-- **Privacy & consent posture (needs human confirmation)**: this feature sends end-user behavioral data to an external processor. The posture adopted (see Clarifications) is *data minimization instead of consent collection* — nothing is stored on a visitor's device, no blanket autocapture, no session replay, no IP retention, EU data region — on the basis that this avoids the consent trigger for the public site and keeps the processed data pseudonymous. **This is a legal/compliance judgement made by an agent, not by counsel.** It MUST be confirmed by a human before launch, and re-examined by counsel before any change toward persistent identifiers, autocapture, session replay, or a non-EU data region. A processor agreement (DPA) with the analytics provider and a privacy-notice update are assumed to be operator responsibilities outside this repo's code changes.
+- **Privacy & consent posture (needs human confirmation)**: this feature sends end-user behavioral data to an external processor. The posture adopted (see Clarifications) is *data minimization instead of consent collection* — nothing is stored on a visitor's device, no blanket autocapture, no session replay, no IP retention, EU data region — on the basis that this avoids the consent trigger for the public site and keeps the processed data pseudonymous. **This is a legal/compliance judgement made by an agent, not by counsel.** The operator reviewed and accepted the technical posture on 2026-07-31 **but made counsel sign-off a hard launch blocker** (FR-016). It MUST be confirmed by a human qualified to make the legal call before any real traffic is processed, and re-examined by counsel before any change toward persistent identifiers, autocapture, session replay, or a non-EU data region. A processor agreement (DPA) with the analytics provider and a privacy-notice update are assumed to be operator responsibilities outside this repo's code changes.
 - The marketing site is currently deployed only in the `prod` AWS environment (`envs/dev` deliberately has no landing page), and `envs/prod` has not been applied yet. Landing-page instrumentation is therefore buildable and locally verifiable now, but only observable in production once `prod` is applied.

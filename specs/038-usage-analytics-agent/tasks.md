@@ -23,7 +23,7 @@ and correspond to slices B/C/D in plan.md's phasing table.
 
 ## Path Conventions
 
-Monorepo: `libs/<name>/src`, `apps/<name>/src`, `deploy/aws/…`, `.github/workflows/…`.
+Monorepo: `libs/<name>/src`, `apps/<name>/src`, `deploy/aws/…`. **No `.github/workflows` change** — the watcher is an operator-run local Claude Code loop (research.md Decision 2).
 All paths below are repo-relative and exact.
 
 ---
@@ -157,7 +157,7 @@ with the correct evidence; re-run with that issue open → zero issues; low-volu
 - [ ] T053 [US3] Implement the `gh`-CLI `IssueTracker` in `libs/product-analytics/src/gh-issue-tracker.ts` — `listAutomated(state)` via `gh issue list --label analytics-regression --json number,body,closedAt`, `create()` via `gh issue create` with the `analytics-regression` and `automated` labels **only** (research.md Decision 9)
 - [ ] T054 [US3] Implement `runWatch(deps)` in `libs/product-analytics/src/watch.ts` — compute windows, fetch counts, detect, apply open-issue and cooldown suppression, file, and log every verdict including `insufficient-data` and `volume-anomaly`; fully injectable (`now`, ports, thresholds, logger)
 - [ ] T055 [US3] Create the CLI entrypoint `libs/product-analytics/scripts/watch.ts` — wires the real ports from env, supports `--dry-run` (print verdicts and the rendered body, file nothing), and exits non-zero on a data-source failure
-- [ ] T056 [US3] Create `.github/workflows/analytics-watch.yml` — `schedule: '0 6 * * *'` plus `workflow_dispatch`, `permissions: { issues: write, contents: read }`, `concurrency: { group: analytics-watch, cancel-in-progress: false }`, and a `deploy.yml`-style guard that **logs and exits 0** when `POSTHOG_READ_API_KEY` is absent
+- [ ] T056 [US3] Make the detector CLI loop-friendly and document the operator loop. The CLI must: read `POSTHOG_READ_API_KEY`/`POSTHOG_PROJECT_ID` from the environment and **log and exit 0** (never non-zero) when either is absent, so a loop iteration degrades quietly; support `--dry-run` (evaluate + print, file nothing); and print a machine-readable verdict line the loop can act on. Then document the operator loop invocation in `quickstart.md` — the `/loop` prompt that runs the CLI and, on a `regression` verdict, files the issue via the operator's authenticated `gh`. **No workflow file is created** (research.md Decision 2)
 - [ ] T057 [P] [US3] Export the public surface from `libs/product-analytics/src/index.ts`
 
 **Checkpoint**: All three stories independently functional.
@@ -172,7 +172,7 @@ with the correct evidence; re-run with that issue open → zero issues; low-volu
 - [ ] T061 Walk quickstart.md §3 end-to-end (all four slice verifications) and fix whatever it surfaces
 - [ ] T062 [OPS] Close out the launch blockers in quickstart.md §0 — human confirmation of the privacy posture, the PostHog DPA, and the `landfalls.ai` privacy-notice update. **This feature must not go live with real traffic until these are done.**
 - [ ] T063 Add a global-aggregation assertion to `libs/product-analytics/test/watch.spec.ts` and `libs/product-analytics/test/detect.spec.ts` — no query, transition, verdict, or issue body may carry an organization or tenant dimension, and the funnel definition exposes no per-tenant grouping (**FR-012**, the one requirement otherwise verified only by inspection)
-- [ ] T064 [OPS] Record the free-tier cost verification in `specs/038-usage-analytics-agent/quickstart.md` — confirm the PostHog project is on the free plan **with no payment method on file** (so exhausting the quota stops ingestion rather than billing) and note the measured monthly GitHub Actions minutes consumed by `analytics-watch` against the 2,000-minute allowance (**FR-011 / SC-005**)
+- [ ] T064 [OPS] Record the free-tier cost verification in `specs/038-usage-analytics-agent/quickstart.md` — confirm the PostHog project is on the free plan **with no payment method on file** (so exhausting the quota stops ingestion rather than billing) and confirm the watcher consumes **no CI minutes at all**, since it runs on the operator's own machine (**FR-011 / SC-005**)
 
 ---
 

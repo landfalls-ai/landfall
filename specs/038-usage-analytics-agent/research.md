@@ -50,45 +50,64 @@ treat as "insufficient data", never as a false drop-off). **Zero new recurring s
 
 ---
 
-## Decision 2 — Scheduling mechanism for the recurring check: a scheduled GitHub Actions workflow
+## Decision 2 — Scheduling mechanism for the recurring check: an operator-run local Claude Code loop
 
-**Decision**: The watcher runs as a **scheduled GitHub Actions workflow**
-(`.github/workflows/analytics-watch.yml`, `cron: '0 6 * * *'` — daily 06:00 UTC), executing a
-thin Node entrypoint over the pure detection lib. It is **not** a `@Cron` job inside `core-api`.
+> **⚠️ OPERATOR DECISION (2026-07-31) — this reverses the agent's original choice.** The agent
+> selected a scheduled GitHub Actions workflow and explicitly *rejected* a local loop on the
+> grounds that it "depends on one laptop being awake… fine for an interactive build loop, not for
+> a monitoring check". The operator overruled that and chose the local loop. The rejected
+> reasoning is preserved verbatim in the alternatives table below, because the availability
+> tradeoff it identifies is **real and now applies**.
+
+**Decision**: The watcher runs as an **operator-run local Claude Code loop** on the operator's own
+machine. Each cycle the loop invokes a **deterministic CLI** over the pure detection lib
+(`libs/product-analytics`); if the verdict is `regression`, the loop files the templated issue
+using the operator's **already-authenticated `gh` CLI**. It is **not** a GitHub Actions workflow,
+and **not** a `@Cron` inside `core-api`.
+
+**What this means concretely — the feature deploys nothing.** There is no workflow file, no
+scheduled job, no new deployable, and no new runtime surface anywhere in the product. The repo
+gains a normal Jest-tested library plus a CLI entrypoint; the scheduling lives entirely outside
+the repo, in how the operator chooses to run it.
 
 **Rationale**:
 
-- **The credential argument is decisive.** The output of this job is *a GitHub issue in this
-  repository*. Running inside GitHub Actions gives the job an automatically-minted, short-lived,
-  job-scoped `GITHUB_TOKEN` with `permissions: { issues: write, contents: read }` — no PAT, no
-  repo secret, nothing stored in SSM, nothing to rotate. The alternative (a) would require putting
-  a **long-lived GitHub write credential inside `core-api`**, a multi-tenant, internet-facing
-  service that holds customer incident data. Granting that service the ability to write to
-  Landfall's own source repository is a real privilege escalation for no benefit (Principle II,
-  least privilege).
-- **Availability argument.** 035 installs an AWS Budgets **Budget Action that stops the EC2
-  instance** at 100% of the $200 budget. A `@Cron` inside `core-api` stops running exactly when
-  the environment is in trouble. The Actions runner is unaffected.
+- **The credential argument still holds, and gets stronger.** The output of this job is *a GitHub
+  issue in this repository*. The local loop uses the operator's existing `gh` authentication —
+  so there is **no PAT to mint, no repo secret to store, no SSM entry, and nothing to rotate**.
+  It never puts a long-lived GitHub write credential inside `core-api` (a multi-tenant,
+  internet-facing service holding customer incident data), which was the decisive objection to
+  the in-service option and remains so.
 - **No new egress from the product.** `core-api` gains no outbound dependency on `github.com` or
-  `posthog.com`. The only server-side change to `core-api` in this whole feature is one derived,
-  read-only field on an existing endpoint (Decision 5).
-- **Cost.** The repo is private on the GitHub free plan (2,000 Actions minutes/month). A daily job
-  that installs deps and issues a handful of HTTP calls costs roughly **1–2 minutes/run → ~30–60
-  min/month**, comfortably inside the allowance and alongside the existing CI usage. Still $0.
+  `posthog.com`. The only server-side change in this whole feature is one derived, read-only field
+  on an existing endpoint (Decision 5).
+- **Principle VI is no longer implicated at all.** The original Actions design was a documented
+  deviation (a scheduled job outside the NestJS monorepo apps). With the local loop, *nothing is
+  deployed and nothing is scheduled inside the product*, so there is no deviation to justify —
+  the repo's contribution is an ordinary library and CLI, exactly like every other lib.
+- **Cost: $0**, and it no longer consumes the shared GitHub Actions minute allowance.
+- **Determinism is preserved** (FR-014 / SC-007). Claude supplies the cadence and the judgement
+  about *when to bother the operator*; it does **not** compute or narrate the statistics. Every
+  number in a filed issue comes from the deterministic detector, so re-running on unchanged data
+  yields a byte-identical verdict. See Decision 11.
+
+**Accepted tradeoff — stated plainly**: the check runs **only when the operator is running the
+loop**. There is no guaranteed cadence, no run history, and no alert if the loop itself stops. A
+regression that appears while the loop is not running is simply detected later. This materially
+weakens SC-002's "without any human having to notice it first" — the operator must still notice
+that *the watcher* is running, even if not that the *regression* happened. **This is accepted.**
+Given the detector's ~15-day window and the reality that most steps will report
+`insufficient-data` at current traffic (Decision 3), a missed day costs essentially nothing; the
+design can be moved to a hosted schedule later with no change to the lib, because all the logic
+already lives there.
 
 **Alternatives considered**:
 
 | Option | Why rejected |
 |---|---|
-| `@nestjs/schedule` `@Cron` in `core-api` (the in-repo precedent: `SloEvaluatorService`, feature 032, with a Redis single-flight lock) | Genuinely the established pattern, and it was the default assumption going in. Rejected on the credential and availability arguments above. Note the precedent is not abandoned — `SloEvaluatorService` remains the right shape for anything that must run *inside* the product for *tenants*. This job runs *outside* the product for *the operator*. |
-| The local autopilot launchd loop (`.specify/autopilot/`) | Depends on one laptop being awake. The pipeline memo already documents `sudo pmset -c disablesleep 1` as a prerequisite — that is fine for an interactive build loop, not for a monitoring check. |
+| **Scheduled GitHub Actions workflow** (`cron: '0 6 * * *'`) — *the agent's original choice* | Rejected by the operator in favour of the local loop. Its genuine advantages, for the record: a guaranteed daily cadence independent of any laptop, an auto-minted job-scoped `GITHUB_TOKEN`, and visible run history. Remains the obvious migration target if the local loop proves unreliable — the detector CLI is the same either way, so switching is a workflow file and nothing else. |
+| `@nestjs/schedule` `@Cron` in `core-api` (the in-repo precedent: `SloEvaluatorService`, feature 032, with a Redis single-flight lock) | Genuinely the established pattern, and the default assumption going in. Rejected on the credential argument: it would require a long-lived GitHub write credential inside a multi-tenant internet-facing service. Also stops running exactly when 035's Budget Action stops the EC2 instance. The precedent is not abandoned — `SloEvaluatorService` remains right for anything that runs *inside* the product for *tenants*; this runs *outside* the product for *the operator*. |
 | A separate deployed NestJS worker service | A whole new deployable for one daily HTTP call. Violates the spirit of Principle I and adds cost inside a $200 budget. |
-
-**Principle VI note**: this puts a scheduled job outside the NestJS monorepo apps for the first
-time. It is mitigated, not waived — *all* the logic (thresholds, detection, fingerprinting, issue
-rendering) lives in a normal monorepo library, `libs/product-analytics`, unit-tested by Jest like
-every other lib. The workflow contributes only a cron trigger and 30 lines of glue. See plan.md
-Complexity Tracking.
 
 ---
 
@@ -138,7 +157,7 @@ That is the deliberate price of "sustained, not a blip" (US3 AS1).
 
 ### Configurability and the traffic reality
 
-Every number above is a default in `DEFAULT_THRESHOLDS` and overridable via workflow env
+Every number above is a default in `DEFAULT_THRESHOLDS` and overridable via environment variables in the operator's local loop environment
 (`LF_ANALYTICS_MIN_WINDOW_ENTRIES`, `…_MIN_BASELINE_ENTRIES`, `…_RELATIVE_DROP`,
 `…_ABSOLUTE_DROP`, `…_Z`, `…_SUSTAINED_WINDOWS`).
 
@@ -161,11 +180,14 @@ body, violates FR-014/SC-007 and the "human can verify without re-deriving" requ
 windows within a single run**, not by persisting a consecutive-failure counter between runs.
 
 **Rationale**: A counter needs durable state. Every place to put it is bad: a DB table means the
-Actions job needs AWS/DB credentials; the Actions cache is evictable (a silent reset would delay
-detection with no signal); committing a state file to `main` daily is commit noise on the branch
+job needs AWS/DB credentials; a file on the operator's machine is lost on any machine change and
+invisible to anyone else; committing a state file to `main` daily is commit noise on the branch
 the merge pipeline watches. The stateless formulation is strictly better — it is *correct on the
-first run*, immune to missed runs (a job that fails for three days still detects correctly on the
-fourth), immune to backfills, and trivially reproducible (SC-007). The only durable state this
+first run*, immune to missed runs, immune to backfills, and trivially reproducible (SC-007).
+**This property is what makes the operator-run local loop viable at all** (Decision 2): because
+"sustained" is recomputed from history inside every single run, a loop that skips days — or is
+off for a week — still produces exactly the right verdict the next time it runs. Nothing
+accumulates, so nothing is lost. The only durable state this
 feature has is **GitHub's own issue list**, which is exactly the state FR-009 needs anyway
 (Decision 8).
 
@@ -263,8 +285,8 @@ the largest funnel stage, defeating US2).
 | **PostHog project API key** (`phc_…`) | `VITE_POSTHOG_KEY` build-time env for both SPAs; declared as a **non-sensitive** Terraform variable + output in `envs/dev` and `envs/prod`; documented in the `deploy/aws/README.md` static-site build step next to the existing `VITE_API_BASE`. **Explicitly NOT in SSM.** | **No — inherently public.** |
 | **PostHog host** (`https://eu.i.posthog.com`) | `VITE_POSTHOG_HOST`, same path | No |
 | **`ANALYTICS_ID_SALT`** | SSM Parameter Store SecureString `/landfall/{env}/ANALYTICS_ID_SALT`, read only by `core-api` via the existing instance role | **Yes** |
-| **PostHog personal API key** (read scope, for the watcher's Query API) | **GitHub Actions repository secret** `POSTHOG_READ_API_KEY`. Not in SSM, not in any bundle, not in `core-api`. | **Yes** |
-| **GitHub write access** | The workflow's built-in `GITHUB_TOKEN`, `permissions: { issues: write, contents: read }` | Auto-minted, job-scoped, no PAT |
+| **PostHog personal API key** (read scope, for the watcher's Query API) | The operator's **local environment** (e.g. a shell export or local `.env` the loop reads) as `POSTHOG_READ_API_KEY`. Not in SSM, not in any bundle, not in `core-api`, not a repo secret. | **Yes** |
+| **GitHub write access** | The operator's **already-authenticated `gh` CLI** on their own machine | No PAT to mint, nothing stored in the repo, nothing to rotate |
 
 **On the client-side key being public — stated explicitly, as required**: the PostHog project API
 key **ships inside the JavaScript bundle of both SPAs and is readable by anyone who views source.
@@ -280,9 +302,12 @@ PostHog's per-project **authorized-domains / CORS allowlist**, restricting inges
 non-secrets into the secret store erodes the meaning of everything else in there. 035's SSM
 namespace holds things that must never be read by a browser; this value is read by every browser.
 
-**Why the personal API key is a GitHub secret rather than SSM**: the only consumer is the Actions
-job. Reading it from SSM would require giving the workflow AWS credentials — strictly more
-privilege, for no gain (Principle II).
+**Why the personal API key lives in the operator's local environment rather than SSM or a repo
+secret**: its only consumer is the operator's own local loop. Reading it from SSM would require
+handing that loop AWS credentials, and storing it as a repo secret would provision a credential
+for a workflow that no longer exists — both are strictly more privilege for no gain
+(Principle II). If the watcher is ever migrated to a hosted schedule (Decision 2's documented
+migration path), this is the one line that changes.
 
 ---
 

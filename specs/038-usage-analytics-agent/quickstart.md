@@ -30,9 +30,9 @@ How to stand this up, verify each slice locally, and what must be true before it
    design (write-only ingestion; it cannot read, query, or administer). Do not treat it as a secret
    and do not put it in SSM.
 4. Project settings → **Authorized domains**: add the three hosts above (blocker 5).
-5. Create a **personal API key** scoped to `query:read` on this project only → GitHub Actions
+5. Create a **personal API key** scoped to `query:read` on this project only → export as
    repository secret `POSTHOG_READ_API_KEY`. **This one is secret.**
-6. Note the numeric project id → Actions variable `POSTHOG_PROJECT_ID`.
+6. Note the numeric project id → export as `POSTHOG_PROJECT_ID` in the same local environment.
 
 ### GitHub
 
@@ -45,7 +45,7 @@ gh label create automated --repo pickjonathan/landfall \
   --description "Opened by automation, not a human" --color BFD4F2
 ```
 
-No PAT is needed. The workflow files issues with its own auto-minted, job-scoped `GITHUB_TOKEN`.
+No PAT is needed. The loop files issues using your own already-authenticated `gh` CLI — verify with `gh auth status`.
 
 ### The salt
 
@@ -131,7 +131,7 @@ POSTHOG_READ_API_KEY=… POSTHOG_PROJECT_ID=… \
   pnpm nx run product-analytics:watch -- --dry-run
 
 # Real run, on demand
-gh workflow run analytics-watch --repo pickjonathan/landfall
+pnpm nx run product-analytics:watch -- --dry-run   # evaluate now, print verdict, file nothing
 ```
 
 Verify with the fixtures:
@@ -180,7 +180,7 @@ verifiable now, but produces no production data until `prod` is applied.
 - **Expect `insufficient-data` for a long time.** At current traffic, most or every transition will
   legitimately fall below the 200-entries-per-window floor. That is correct behaviour, not a bug: a
   detector that fires on 12 sessions is worse than none. If you want earlier signal during
-  evaluation, set `LF_ANALYTICS_MIN_WINDOW_ENTRIES: '50'` in the workflow env and accept a
+  evaluation, set `LF_ANALYTICS_MIN_WINDOW_ENTRIES=50` in your local loop environment and accept a
   materially higher false-positive rate. Reversible.
 - **Triage every issue by hand.** They deliberately do **not** carry the entry label that this
   repo's autonomous build pipeline consumes (research.md Decision 9) — an automated detector must

@@ -1,6 +1,6 @@
 # Contract: Watcher — Funnel Read, Detection, and Automated Issue
 
-**Feature**: `038-usage-analytics-agent` | **Runs as**: `.github/workflows/analytics-watch.yml`
+**Feature**: `038-usage-analytics-agent` | **Runs as**: an operator-run local Claude Code loop invoking the `product-analytics` detector CLI (research.md Decision 2)
 
 Covers the three interfaces the watcher touches: how it reads funnel counts, the ports it is built
 on (so the whole thing is testable without network), and the exact shape of the issue it files.
@@ -104,7 +104,7 @@ deepens is still the same regression.
 
 Concurrency: two simultaneous runs could both pass the check and file twice. Accepted — the cron
 fires once daily, and `concurrency: { group: analytics-watch, cancel-in-progress: false }` on the
-workflow makes overlap effectively impossible.
+single-operator local loop makes overlap effectively impossible (one machine, one loop, one iteration at a time).
 
 ---
 
@@ -173,7 +173,7 @@ of the 6 transitions has a fixed, human-written hint in `issue.ts`. No model cal
 name: analytics-watch
 on:
   schedule: [{ cron: '0 6 * * *' }]     # daily 06:00 UTC
-  workflow_dispatch:                     # manual run, supports --dry-run
+  # invoked directly by the operator's loop; --dry-run supported for a manual check
 concurrency: { group: analytics-watch, cancel-in-progress: false }
 permissions:
   issues: write                          # the ONLY write permission
