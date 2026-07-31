@@ -1,6 +1,6 @@
 # 033 — Buzz integration (BRIEF, pre-spec seed)
 
-Status: **research complete, spec not yet written.** Parked deliberately — see "Blocking unknown".
+Status: **BLOCKED — spec not yet written.** See "Blocking unknown".
 
 Goal: Landfall agents post into [Buzz](https://buzz.xyz), Buzz dispatches into Landfall over
 **ACP**, and incident dashboards surface on the Buzz canvas.
@@ -84,9 +84,20 @@ them. Options, best-first:
 
 ## Blocking unknown (why this is parked)
 
-The canvas **content schema** is not published. `ARCHITECTURE.md` names the kind but gives no
-JSON schema or tag structure, and GitHub code search requires auth. Before US3 is specified we
-must read the Rust source or probe a running instance. Do not guess a payload format.
+1. **ACP is local-only, not HTTP-invokable.** ACP (Agent Client Protocol) is stdio/subprocess by
+   design — `buzz-acp` spawns the agent binary as a child process and speaks JSON-RPC over its
+   stdin/stdout. There is no network transport a hosted, multi-tenant Landfall service can call
+   into; `buzz-acp` must run colocated with (or spawn) the agent, not the other way around. That
+   breaks the assumption in "Why this is cheap" above (`landfall-acp runs where buzz-acp runs`) for
+   Landfall's actual deployment shape — a stateless, horizontally-scaled service, not a
+   long-lived local process per Buzz channel. Until Buzz (or ACP itself) exposes a remote/HTTP
+   invocation path, US2 (inbound) cannot be built without standing up out-of-band host
+   infrastructure per tenant, which is out of scope. **This blocks the whole integration**, not
+   just US3.
+
+2. **The canvas content schema is not published.** `ARCHITECTURE.md` names the kind but gives no
+   JSON schema or tag structure, and GitHub code search requires auth. Before US3 is specified we
+   must read the Rust source or probe a running instance. Do not guess a payload format.
 
 ## Hard dependency
 
