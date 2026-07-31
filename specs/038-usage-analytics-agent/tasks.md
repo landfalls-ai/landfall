@@ -36,7 +36,7 @@ All paths below are repo-relative and exact.
 - [X] T002 [P] Add `posthog-js` to the `dependencies` of `apps/web/package.json` and `apps/marketing/package.json`, then run `pnpm install` and commit the lockfile change
 - [ ] T003 [P] [OPS] Create the PostHog Cloud **EU** account and one project; record the project API key (`phc_…`), the numeric project id, and a `query:read`-scoped personal API key — per quickstart.md §1
 - [ ] T004 [P] [OPS] Enable PostHog's **authorized-domains allowlist** for `landfalls.ai`, `app.landfalls.ai`, `dev.landfalls.ai` — the only mitigation for the inherently-public client key (research.md Decision 7)
-- [ ] T005 [P] [OPS] Create the `analytics-regression` and `automated` GitHub labels, set the `POSTHOG_READ_API_KEY` repository secret and the `POSTHOG_PROJECT_ID` repository variable — commands in quickstart.md §1
+- [ ] T005 [P] [OPS] Create the `analytics-regression` and `automated` GitHub labels, set the `POSTHOG_READ_API_KEY` repository secret and the `POSTHOG_PROJECT_ID` repository variable — commands in quickstart.md §1. **STALE per research.md Decision 2/7 (fixed in quickstart.md §"GitHub" during the 2026-07-31 implementation pass): `POSTHOG_READ_API_KEY`/`POSTHOG_PROJECT_ID` are NOT a repo secret/variable — export them in your own local shell/`.env` instead. Only the two `gh label create` commands are a real repo action.**
 
 ---
 
@@ -167,9 +167,9 @@ with the correct evidence; re-run with that issue open → zero issues; low-volu
 ## Phase 6: Polish & Cross-Cutting Concerns
 
 - [X] T058 Write the event-name drift guard `libs/product-analytics/test/event-names.spec.ts` — reads `libs/product-analytics/src/events.ts`, `apps/web/src/analytics/events.ts`, and `apps/marketing/src/analytics/events.ts` from disk and asserts the three name sets are identical (plan.md Complexity Tracking row 2). **Depends on T006, T020, T034.**
-- [ ] T059 [P] Verify `pnpm test`, `pnpm typecheck`, and `pnpm build` pass — `product-analytics` is picked up automatically by `nx run-many`, so no `ci.yml` change should be needed; if one is, make it here
-- [ ] T060 [P] Record the saved PostHog funnel/dashboard URL and any operator deviations in `specs/038-usage-analytics-agent/quickstart.md`
-- [ ] T061 Walk quickstart.md §3 end-to-end (all four slice verifications) and fix whatever it surfaces
+- [X] T059 [P] Verify `pnpm test`, `pnpm typecheck`, and `pnpm build` pass — `product-analytics` is picked up automatically by `nx run-many`, so no `ci.yml` change should be needed; if one is, make it here
+- [X] T060 [P] Record the saved PostHog funnel/dashboard URL and any operator deviations in `specs/038-usage-analytics-agent/quickstart.md`
+- [X] T061 Walk quickstart.md §3 end-to-end (all four slice verifications) and fix whatever it surfaces
 - [ ] T062 [OPS] Close out the launch blockers in quickstart.md §0 — human confirmation of the privacy posture, the PostHog DPA, and the `landfalls.ai` privacy-notice update. **This feature must not go live with real traffic until these are done.**
 - [X] T063 Add a global-aggregation assertion to `libs/product-analytics/test/watch.spec.ts` and `libs/product-analytics/test/detect.spec.ts` — no query, transition, verdict, or issue body may carry an organization or tenant dimension, and the funnel definition exposes no per-tenant grouping (**FR-012**, the one requirement otherwise verified only by inspection)
 - [ ] T064 [OPS] Record the free-tier cost verification in `specs/038-usage-analytics-agent/quickstart.md` — confirm the PostHog project is on the free plan **with no payment method on file** (so exhausting the quota stops ingestion rather than billing) and confirm the watcher consumes **no CI minutes at all**, since it runs on the operator's own machine (**FR-011 / SC-005**)

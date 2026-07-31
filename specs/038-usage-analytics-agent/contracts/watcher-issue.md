@@ -167,12 +167,26 @@ of the 6 transitions has a fixed, human-written hint in `issue.ts`. No model cal
 
 ---
 
-## 6. Workflow contract
+## 6. Workflow contract — SUPERSEDED, kept as a point-in-time design record
+
+> **⚠️ STALE.** The YAML below was this contract's ORIGINAL design (a scheduled
+> GitHub Actions workflow) before the operator's Decision 2 (research.md)
+> reversed it in favor of an operator-run LOCAL Claude Code loop. **No
+> `.github/workflows/*` file exists in this feature and none should be
+> created.** The guard behavior described below (missing
+> `POSTHOG_READ_API_KEY` → log + exit 0; `--dry-run` support) is exactly what
+> was implemented — just invoked by the operator's own loop instead of a
+> `schedule:` trigger. See `quickstart.md` §5 for the actual invocation and
+> the CLI at `libs/product-analytics/scripts/watch.ts` (wired as the
+> `product-analytics:watch` Nx target) for the real entrypoint. Left in place
+> rather than deleted, since it's still useful as documentation of what a
+> future hosted-schedule migration would look like (the CLI itself doesn't
+> change — only how it's invoked).
 
 ```yaml
 name: analytics-watch
 on:
-  schedule: [{ cron: '0 6 * * *' }]     # daily 06:00 UTC
+  schedule: [{ cron: '0 6 * * *' }]     # daily 06:00 UTC — NOT how this actually runs; see note above
   # invoked directly by the operator's loop; --dry-run supported for a manual check
 concurrency: { group: analytics-watch, cancel-in-progress: false }
 permissions:
@@ -183,7 +197,8 @@ permissions:
 - Guarded like `deploy.yml`: if `POSTHOG_READ_API_KEY` is absent the job **logs and exits 0**, so an
   unconfigured repo is never red.
 - `--dry-run` prints the verdicts and the rendered issue body and files nothing.
-- Runtime ≈ 1–2 minutes/run (~30–60 min/month of the free 2,000).
+- Runtime ≈ 1–2 minutes/run (~30–60 min/month of the free 2,000). Moot in the local-loop
+  form actually shipped — it consumes no CI minutes at all (FR-011/SC-005).
 
 ## 7. Verification checklist
 

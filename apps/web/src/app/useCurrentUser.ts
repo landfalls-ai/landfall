@@ -2,8 +2,17 @@
 // current-user hook before this (the app only stored a bearer token); this fills
 // that gap by fetching GET /me and deriving the display name + initials for the
 // user icon. Never exposes a raw id/subject (identity guardrail, feature 024).
+//
+// Feature 038: also gates the query on a token actually being present
+// (`enabled: !!getAccessToken()`). Before this, the query fired unconditionally
+// on mount; that was harmless while every call site (UserMenu, ProfileSettings)
+// only ever rendered inside the authenticated shell, but feature 038's
+// useAnalytics() hook calls this from the app ROOT — before sign-in — where an
+// unconditional fetch would 401/ECONNREFUSED against a backend that was never
+// going to authorize it (apps/web/test/e2e/smoke.e2e.ts's "no fetch on mount
+// without a backend" assumption caught this).
 import { useQuery } from '@tanstack/react-query';
-import { getMe } from '../api';
+import { getMe, getAccessToken } from '../api';
 import { initials as toInitials } from '../lib/format';
 
 export interface CurrentUser {
@@ -27,6 +36,7 @@ export function useCurrentUser(): CurrentUser {
     queryFn: getMe,
     retry: false,
     staleTime: 60_000,
+    enabled: Boolean(getAccessToken()),
   });
   const displayName = data?.displayName ?? null;
   const email = data?.email ?? null;
