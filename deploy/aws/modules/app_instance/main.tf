@@ -207,6 +207,12 @@ resource "null_resource" "redeploy_compose" {
   triggers = {
     docker_compose_hash = sha256(local.docker_compose_rendered)
     caddyfile_hash      = sha256(local.caddyfile_rendered)
+    # Second half of the deploy gap fixed in images.tf. Rebuilding an image is not deploying it:
+    # the services pin `:latest`, and nothing on the box re-pulls until this provisioner re-runs
+    # (it does `docker compose pull` + `up -d`). Without this trigger a new image would be pushed
+    # to ECR and then simply sit there, with Terraform reporting success — the containers would
+    # keep serving the old code until something unrelated happened to change the compose body.
+    app_source_revision = local.app_source_revision
   }
 
   depends_on = [
