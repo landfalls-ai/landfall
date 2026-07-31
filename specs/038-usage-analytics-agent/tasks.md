@@ -109,21 +109,21 @@ storage entries after the visit.
 
 ### Tests for User Story 2
 
-- [ ] T031 [P] [US2] Write `apps/marketing/src/analytics/client.test.ts` — the ephemeral id matches `/^lfv_[0-9a-f]{32}$/`, is regenerated per `init()`, and `track()` no-ops when `VITE_POSTHOG_KEY` is unset
-- [ ] T032 [P] [US2] Write the cookieless end-to-end assertion in `apps/marketing/test/e2e/analytics-cookieless.spec.ts` — after loading the marketing site and clicking a CTA, assert `document.cookie === ''`, `localStorage.length === 0`, and `sessionStorage.length === 0` (**SC-006 / FR-013**). Requires creating `apps/marketing/playwright.config.ts` (mirror `apps/web/playwright.config.ts`: `testDir: './test/e2e'`, its own Vite `webServer`) and adding a `test:e2e` target to `apps/marketing/project.json`, copied from `apps/web/project.json` — `apps/marketing` has no Playwright setup today
-- [ ] T033 [P] [US2] Write a test for the `lf_v` handoff in `apps/web/src/analytics/` — a well-formed `?lf_v=` is adopted as the distinct id and then stripped from the URL via `history.replaceState`; a malformed value is ignored entirely and never echoed
+- [X] T031 [P] [US2] Write `apps/marketing/src/analytics/client.test.ts` — the ephemeral id matches `/^lfv_[0-9a-f]{32}$/`, is regenerated per `init()`, and `track()` no-ops when `VITE_POSTHOG_KEY` is unset
+- [X] T032 [P] [US2] Write the cookieless end-to-end assertion in `apps/marketing/test/e2e/analytics-cookieless.spec.ts` — after loading the marketing site and clicking a CTA, assert `document.cookie === ''`, `localStorage.length === 0`, and `sessionStorage.length === 0` (**SC-006 / FR-013**). Requires creating `apps/marketing/playwright.config.ts` (mirror `apps/web/playwright.config.ts`: `testDir: './test/e2e'`, its own Vite `webServer`) and adding a `test:e2e` target to `apps/marketing/project.json`, copied from `apps/web/project.json` — `apps/marketing` has no Playwright setup today
+- [X] T033 [P] [US2] Write a test for the `lf_v` handoff in `apps/web/src/analytics/` — a well-formed `?lf_v=` is adopted as the distinct id and then stripped from the URL via `history.replaceState`; a malformed value is ignored entirely and never echoed
 
 ### Implementation for User Story 2
 
-- [ ] T034 [P] [US2] Create `apps/marketing/src/analytics/events.ts` — the marketing-side event-name constants (drift-guarded by T058)
-- [ ] T035 [US2] Create `apps/marketing/src/analytics/client.ts` — the same cookieless `init()` config as T021, plus `crypto.getRandomValues`-based ephemeral `lfv_…` id generation held **in memory only**, `identify(ephemeralId)`, the `track()` chokepoint, and `decorateCtaHref(href)` appending `?lf_v=<id>`
-- [ ] T036 [US2] Call `initAnalytics()` at startup in `apps/marketing/src/main.tsx`
-- [ ] T037 [US2] Emit `landing.viewed` (with `route`, host-only `referrer_host`, `device`, and the three allowlisted UTM keys) on load in `apps/marketing/src/App.tsx`
-- [ ] T038 [US2] Emit `landing.section_viewed` once per section per visit via an `IntersectionObserver` over the `hero`/`voyage`/`features`/`cta` sections in `apps/marketing/src/App.tsx`
-- [ ] T039 [US2] Emit `landing.cta_clicked` and route every `APP_URL` link through `decorateCtaHref()` in `apps/marketing/src/App.tsx` — all five CTAs (`nav_signin`, `nav_signup`, `hero_primary`, `hero_secondary`, `footer_cta`)
-- [ ] T040 [US2] Adopt and strip `lf_v` on first load in `apps/web/src/analytics/client.ts`, and call `identify(analyticsId)` on `signup.completed` so the anonymous person merges into the pseudonymous one (contracts/analytics-events.md §4)
-- [ ] T041 [P] [US2] Add non-sensitive `posthog_project_key` and `posthog_host` Terraform variables and outputs to `deploy/aws/envs/dev/` and `deploy/aws/envs/prod/` — deliberately **not** in the SSM secrets map (research.md Decision 7)
-- [ ] T042 [P] [US2] Update the static-site build step in `deploy/aws/README.md` to list `VITE_POSTHOG_KEY` and `VITE_POSTHOG_HOST` alongside the existing `VITE_API_BASE`/`VITE_SANDBOX_BASE`, with the explicit warning that omitting them silently ships a build with analytics disabled
+- [X] T034 [P] [US2] Create `apps/marketing/src/analytics/events.ts` — the marketing-side event-name constants (drift-guarded by T058)
+- [X] T035 [US2] Create `apps/marketing/src/analytics/client.ts` — the same cookieless `init()` config as T021, plus `crypto.getRandomValues`-based ephemeral `lfv_…` id generation held **in memory only**, `identify(ephemeralId)`, the `track()` chokepoint, and `decorateCtaHref(href)` appending `?lf_v=<id>`
+- [X] T036 [US2] Call `initAnalytics()` at startup in `apps/marketing/src/main.tsx`
+- [X] T037 [US2] Emit `landing.viewed` (with `route`, host-only `referrer_host`, `device`, and the three allowlisted UTM keys) on load in `apps/marketing/src/App.tsx`
+- [X] T038 [US2] Emit `landing.section_viewed` once per section per visit via an `IntersectionObserver` over the `hero`/`voyage`/`features`/`cta` sections in `apps/marketing/src/App.tsx`
+- [X] T039 [US2] Emit `landing.cta_clicked` and route every `APP_URL` link through `decorateCtaHref()` in `apps/marketing/src/App.tsx` — all five CTAs (`nav_signin`, `nav_signup`, `hero_primary`, `hero_secondary`, `footer_cta`)
+- [X] T040 [US2] Adopt and strip `lf_v` on first load in `apps/web/src/analytics/client.ts`, and call `identify(analyticsId)` on `signup.completed` so the anonymous person merges into the pseudonymous one (contracts/analytics-events.md §4)
+- [X] T041 [P] [US2] Add non-sensitive `posthog_project_key` and `posthog_host` Terraform variables and outputs to `deploy/aws/envs/dev/` and `deploy/aws/envs/prod/` — deliberately **not** in the SSM secrets map (research.md Decision 7)
+- [X] T042 [P] [US2] Update the static-site build step in `deploy/aws/README.md` to list `VITE_POSTHOG_KEY` and `VITE_POSTHOG_HOST` alongside the existing `VITE_API_BASE`/`VITE_SANDBOX_BASE`, with the explicit warning that omitting them silently ships a build with analytics disabled
 
 **Checkpoint**: US1 and US2 both work; the golden path resolves end-to-end across both surfaces and
 nothing is stored on any visitor's device.
@@ -166,7 +166,7 @@ with the correct evidence; re-run with that issue open → zero issues; low-volu
 
 ## Phase 6: Polish & Cross-Cutting Concerns
 
-- [ ] T058 Write the event-name drift guard `libs/product-analytics/test/event-names.spec.ts` — reads `libs/product-analytics/src/events.ts`, `apps/web/src/analytics/events.ts`, and `apps/marketing/src/analytics/events.ts` from disk and asserts the three name sets are identical (plan.md Complexity Tracking row 2). **Depends on T006, T020, T034.**
+- [X] T058 Write the event-name drift guard `libs/product-analytics/test/event-names.spec.ts` — reads `libs/product-analytics/src/events.ts`, `apps/web/src/analytics/events.ts`, and `apps/marketing/src/analytics/events.ts` from disk and asserts the three name sets are identical (plan.md Complexity Tracking row 2). **Depends on T006, T020, T034.**
 - [ ] T059 [P] Verify `pnpm test`, `pnpm typecheck`, and `pnpm build` pass — `product-analytics` is picked up automatically by `nx run-many`, so no `ci.yml` change should be needed; if one is, make it here
 - [ ] T060 [P] Record the saved PostHog funnel/dashboard URL and any operator deviations in `specs/038-usage-analytics-agent/quickstart.md`
 - [ ] T061 Walk quickstart.md §3 end-to-end (all four slice verifications) and fix whatever it surfaces
