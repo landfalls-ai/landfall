@@ -7,10 +7,21 @@
 #   keycloak_domain  - only used when deploy_keycloak = true
 #   deploy_sandbox   - bool (feature 036); when true, also proxies the hosted LocalStack
 #   sandbox_domain   - only used when deploy_sandbox = true
+#   acme_email       - contact email for the ACME account (also used to auto-fetch ZeroSSL EAB)
 
 {
 	# Caddy's own admin/metrics stay off the public interface.
 	admin off
+
+	# ZeroSSL instead of Caddy's Let's-Encrypt-first default: repeated instance replacements
+	# before the persistent cert-cache EBS volume existed (main.tf's aws_ebs_volume.caddy_data)
+	# tripped LE's production "5 certs per exact identifier set per 168h" rate limit, which left
+	# Caddy stuck auto-falling-back to an untrusted LE *staging* cert for these domains until the
+	# LE cooldown expires. ZeroSSL is a separate CA with its own rate-limit bucket, so it issues
+	# real, trusted certs immediately regardless of that LE cooldown. Caddy auto-fetches ZeroSSL's
+	# EAB credentials from just the email below — no manual API key needed.
+	email ${acme_email}
+	acme_ca https://acme.zerossl.com/v2/DV90
 }
 
 ${api_domain} {

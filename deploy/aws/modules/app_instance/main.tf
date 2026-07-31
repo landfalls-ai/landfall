@@ -47,6 +47,7 @@ locals {
     keycloak_domain = var.keycloak_hostname
     deploy_sandbox  = local.deploy_sandbox
     sandbox_domain  = var.sandbox_domain
+    acme_email      = var.acme_email
   })
 
   # user_data no longer embeds the compose/Caddyfile bodies (it fetches them from SSM at boot,

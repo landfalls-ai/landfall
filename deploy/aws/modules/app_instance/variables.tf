@@ -37,38 +37,22 @@ variable "secrets_read_policy_json" {
 
 variable "bedrock_model_arns" {
   description = <<-EOT
-    Specific Claude model/inference-profile ARN(s) the diagnosis agent may invoke —
+    Specific Bedrock model/inference-profile ARN(s) the diagnosis agent may invoke —
     research.md Decision 13. Never a wildcard resource.
 
-    anthropic.claude-3-5-sonnet-20241022-v2:0 (the original default) has since been
-    retired by AWS. Its replacement is us.anthropic.claude-haiku-4-5-20251001-v1:0 —
-    Haiku, deliberately: this runs on every demo-org creation and every manual
-    re-diagnose in a budget-capped evaluation environment (035's $200 cap), so cheap
-    and fast is the right default, not Sonnet/Opus. It's invoked via a cross-region
-    INFERENCE PROFILE, not a plain on-demand model id ("Invocation of model ID ...
-    with on-demand throughput isn't supported" — newer Claude models on Bedrock
-    require this). Per AWS's own guidance for cross-region inference profiles, the
-    caller needs bedrock:InvokeModel* on BOTH the inference profile ARN itself AND
-    the underlying foundation-model ARN in each region the profile fans out to
-    (confirmed via `aws bedrock get-inference-profile` for this exact profile:
-    us-east-1, us-east-2, us-west-2) — omitting the foundation-model ARNs denies the
-    call even with the profile ARN granted.
-
-    The inference-profile ARN below is account-scoped (inference profiles are a
-    per-account resource, unlike the AWS-owned foundation-model ARNs) — this
-    default assumes the single-AWS-account topology this project actually uses
-    for both dev and prod (confirmed via `aws sts get-caller-identity`). A
-    variable default can't reference `data.aws_caller_identity` (defaults must
-    be static), so if this project ever moves to a genuinely separate AWS
-    account per environment, that environment's `main.tf` must override this
-    variable with its own account's inference-profile ARN.
+    Switched from us.anthropic.claude-haiku-4-5-20251001-v1:0 to Nova Lite
+    (amazon.nova-lite-v1:0) — same "cheap and fast is the right default" reasoning
+    (this runs on every demo-org creation and every manual re-diagnose in a
+    budget-capped evaluation environment, 035's $200 cap), but ~17-30x cheaper than
+    Haiku with its own separate Bedrock quota bucket, since extended thinking isn't
+    a requirement for this workload. Confirmed via `aws bedrock list-foundation-models`
+    that Nova Lite supports ON_DEMAND directly (unlike the newer Claude models this
+    project used before, it needs no cross-region inference profile) — a single
+    foundation-model ARN in this account's region is sufficient.
   EOT
   type        = list(string)
   default = [
-    "arn:aws:bedrock:us-east-1:692539599137:inference-profile/us.anthropic.claude-haiku-4-5-20251001-v1:0",
-    "arn:aws:bedrock:us-east-1::foundation-model/anthropic.claude-haiku-4-5-20251001-v1:0",
-    "arn:aws:bedrock:us-east-2::foundation-model/anthropic.claude-haiku-4-5-20251001-v1:0",
-    "arn:aws:bedrock:us-west-2::foundation-model/anthropic.claude-haiku-4-5-20251001-v1:0",
+    "arn:aws:bedrock:us-east-1::foundation-model/amazon.nova-lite-v1:0",
   ]
 }
 
@@ -96,4 +80,14 @@ variable "keycloak_hostname" {
   description = "Only used when deploy_keycloak = true — the hostname Keycloak issues tokens under."
   type        = string
   default     = ""
+}
+
+variable "acme_email" {
+  description = <<-EOT
+    Contact email for the TLS certificate issuer's ACME account. Also used by Caddy to
+    auto-fetch ZeroSSL EAB credentials (no manual API key needed) — see Caddyfile.tftpl's
+    global options block for why ZeroSSL is the issuer instead of Let's Encrypt's default.
+  EOT
+  type        = string
+  default     = "jhonny@landfalls.ai"
 }
