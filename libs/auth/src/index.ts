@@ -34,4 +34,19 @@ export {
   LANDFALL_SESSION_ISSUER,
   EDGE_SESSION_AUDIENCE,
 } from './token-verifier';
-export type { Principal, PrincipalKind, EdgeScope, VerifyOptions, KeycloakKeyInput } from './token-verifier';
+export type { Principal, PrincipalKind, EdgeScope, VerifyOptions, KeycloakKeyInput, AuthMethod } from './token-verifier';
+
+// Feature 043 — the ONE place the three authentication branches are chosen
+// (FR-056, SC-010). Consumed by core-api (web), libs/edge-bridge (CLI) and
+// feature 042 (the hosted connector). A second implementation must not exist.
+export { resolveAuthBranch, allowsPassword, tenantOidcBranch } from './branch-resolver';
+export type {
+  AuthBranch,
+  BranchContext,
+  BranchOrganization,
+  BranchResolution,
+} from './branch-resolver';
+
+// Feature 043 — the organization pin, asserted in the APPLICATION layer.
+export { assertOrgPin, OrgPinViolation } from './org-pin';
+export type { OrgPinInput } from './org-pin';

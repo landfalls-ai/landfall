@@ -40,5 +40,16 @@ export {
 
 export { resetDatabase } from './database';
 
+// Feature 043 (T005): run a suite with row-level security OFF, so an isolation
+// guarantee is proven in the application layer rather than by the database —
+// which is inert on `dev`, where this feature actually runs.
+export {
+  DISABLE_RLS_ENV,
+  rlsDisabledByEnv,
+  disableRls,
+  enableRls,
+  applyRlsMode,
+} from './rls';
+
 // LocalStack fixture for the feature-002 telemetry/simulation suites (T010).
 export { startLocalStack, type StartedLocalStack } from './localstack';

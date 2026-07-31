@@ -83,6 +83,27 @@ model Organization {
   // A stored value can never weaken the gate: clampToFloor runs again inside
   // decideAdmission (FR-029, defense in depth).
   admissionPolicy Json?    @map("admission_policy")
+  // ── feature 043: per-tenant OIDC federation ────────────────────────────────
+  /// Slice 5. When true, members of this org MUST authenticate through its own
+  /// provider; password sign-in is refused for them. Settable ONLY when the
+  /// provider is `active` AND the admin setting it has themselves completed a
+  /// test sign-in (FR-042). The OWNER always retains a password path (FR-043),
+  /// which is why this can never produce an unrecoverable organization.
+  ssoRequired            Boolean @default(false) @map("sso_required")
+  /// Default OFF (FR-022, Principle II default-deny). When true, a successful
+  /// tenant-OIDC sign-in by a non-member whose VERIFIED email is in one of this
+  /// org's VERIFIED domains creates a membership with `defaultRoleId`.
+  jitProvisioningEnabled Boolean @default(false) @map("jit_provisioning_enabled")
+  /// The role granted by JIT provisioning. NULL ⇒ JIT is inert regardless of the flag.
+  defaultRoleId          String? @map("default_role_id") @db.Uuid
+  /// TRUE only for Landfall's OWN personnel organization(s). Keycloak credentials
+  /// are accepted ONLY for these (FR-050). Operator-set via SQL/Terraform; it is
+  /// deliberately absent from every admin API — setting it wrongly would hand a
+  /// customer the personnel branch.
+  isInternal             Boolean @default(false) @map("is_internal")
+  /// Bumped by the org-wide "revoke all sessions" action (FR-044). A session whose
+  /// `sgen` claim is below this is refused on its next request. Stateless revocation.
+  sessionGeneration      Int     @default(0) @map("session_generation")
   createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
   archivedAt    DateTime? @map("archived_at") @db.Timestamptz(6)
 
@@ -98,6 +119,9 @@ model Organization {
   outboxEvents    OutboxEvent[]
   sloDefinitions  SloDefinition[]
   integrationConfigs IntegrationConfig[]
+  identityProvider TenantIdentityProvider?
+  domainClaims     TenantDomainClaim[]
+  userIdentities   UserIdentity[]
 
   @@map("organizations")
 }
@@ -120,8 +144,166 @@ model User {
   sessions            Session[]
   ownedOrganizations  Organization[]
   invitationsSent     Invitation[]
+  /// feature 043. `keycloakSub` above is DEPRECATED by these rows: still
+  /// written in slices 1-2, reads stop in slice 3, dropped in migration 0021
+  /// in a LATER RELEASE — so a rollback of the read flip has somewhere to land.
+  identities          UserIdentity[]
 
   @@map("users")
+}
+
+/// One way a person proves who they are. A person may hold several: a native
+/// password, their employer's OIDC provider, a SCIM connector, and — for
+/// Landfall's own personnel — Keycloak. Replaces `User.keycloakSub`, which was
+/// a single GLOBALLY-unique namespace holding four different kinds of subject.
+///
+/// ISOLATION (INV-1): a subject is only meaningful WITHIN the issuer that
+/// minted it, so uniqueness is on the TRIPLE, never on `subject` alone. There
+/// is no unique index on `subject`, and there is no lookup by `subject` alone
+/// anywhere in the codebase — `identity-resolution.spec.ts` asserts the second.
+/// Every lookup supplies the tenant resolved from SERVER-SIDE sign-in state,
+/// never from a token claim. That is what makes two organizations whose
+/// providers emit the same `sub` — or share an issuer URL, as every Google
+/// Workspace customer does — mutually unreachable.
+model UserIdentity {
+  id         String       @id @default(uuid(7)) @db.Uuid
+  userId     String       @map("user_id") @db.Uuid
+  provider   IdentityProviderKind
+  /// The issuing authority. `landfall-core` for native, the Keycloak realm URL
+  /// for staff, the org's OIDC issuer for tenant-oidc, `scim:<tenantId>` for SCIM.
+  issuer     String
+  /// The subject EXACTLY as the issuer stated it. Never parsed, never treated
+  /// as any Landfall identifier, never displayed to a human (024/031 guardrail).
+  subject    String
+  /// Set iff the identity is organization-scoped (tenant_oidc, scim). NULL for
+  /// native and keycloak identities, which are not tenant-bound.
+  tenantId   String?      @map("tenant_id") @db.Uuid
+  /// The email this identity asserted at link time, and whether the issuer
+  /// marked it verified. Drives the linking policy; NOT an identifier.
+  email          String?  @db.Citext
+  emailVerified  Boolean  @default(false) @map("email_verified")
+  linkedAt   DateTime     @default(now()) @map("linked_at") @db.Timestamptz(6)
+  lastUsedAt DateTime?    @map("last_used_at") @db.Timestamptz(6)
+
+  user         User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  organization Organization? @relation(fields: [tenantId], references: [id])
+
+  /// Global uniqueness of the TRIPLE. Two different providers may safely emit
+  /// the same subject; one provider may not emit it for two people.
+  @@unique([provider, issuer, subject])
+  /// A tenant-scoped provider may not bind one subject to two people.
+  @@unique([tenantId, provider, subject])
+  @@index([userId])
+  @@index([tenantId])
+  @@map("user_identities")
+}
+
+enum IdentityProviderKind {
+  /// email + password (037), or a magic-link-era account
+  native
+  /// the organization's OWN provider — this feature
+  tenant_oidc
+  /// Landfall personnel ONLY, after slice 6
+  keycloak
+  /// provisioned; carries the IdP's `externalId` when supplied
+  scim
+
+  @@map("identity_provider_kind")
+}
+
+/// An organization's OWN OIDC identity provider. Landfall is the relying party;
+/// this is the provider it relies on. Keycloak is NOT involved.
+model TenantIdentityProvider {
+  id             String   @id @default(uuid(7)) @db.Uuid
+  tenantId       String   @map("tenant_id") @db.Uuid
+  displayName    String   @map("display_name")
+  /// The issuer, exactly as the provider's discovery document states it. The
+  /// document is fetched from `<issuer>/.well-known/openid-configuration`
+  /// unless `discoveryUrl` overrides it, and its `issuer` MUST equal this value
+  /// exactly — no trailing-slash tolerance. A mismatch is a real
+  /// misconfiguration or an attack, and neither should be papered over.
+  issuer         String
+  discoveryUrl   String?  @map("discovery_url")
+  clientId       String   @map("client_id")
+  /// A REFERENCE into the SecretsBackend (feature 041). The secret VALUE is
+  /// never in this table, in any column, in any form (FR-003).
+  /// Shape: `landfall/tenants/<tenantId>/idp/<providerId>`.
+  clientSecretRef String  @map("client_secret_ref")
+  scopes         String[] @default(["openid", "email", "profile"])
+  /// Endpoints + supported algorithms resolved from discovery at validation
+  /// time, cached so sign-in START makes NO network call (FR-023). Refreshed
+  /// only by an explicit re-validation, never on a request path.
+  discoveredMetadata Json @map("discovered_metadata")
+  status         TenantIdpStatus @default(draft)
+  lastVerifiedAt DateTime? @map("last_verified_at") @db.Timestamptz(6)
+  /// The admin who completed the successful test sign-in that permits
+  /// activation. Required by FR-005/FR-042 — activation is gated on this being
+  /// set AND equal to the caller.
+  testedByUserId String?   @map("tested_by_user_id") @db.Uuid
+  testedAt       DateTime? @map("tested_at") @db.Timestamptz(6)
+  createdByUserId String   @map("created_by_user_id") @db.Uuid
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  organization Organization @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  /// FR-008: at most ONE provider per organization in this feature.
+  @@unique([tenantId])
+  @@map("tenant_identity_providers")
+}
+
+/// draft    — saved, discovery not yet validated. Unusable.
+/// verified — discovery + JWKS validated. Usable ONLY for the admin test sign-in.
+/// active   — an admin completed a test sign-in. Usable by everyone (FR-005).
+/// disabled — retained but refused. Members fall back to whatever else remains.
+enum TenantIdpStatus {
+  draft
+  verified
+  active
+  disabled
+
+  @@map("tenant_idp_status")
+}
+
+/// An organization's PROVEN claim to an email domain. Globally unique: one
+/// domain belongs to at most one organization, first-verified-wins.
+///
+/// Global uniqueness is a SECURITY CONTROL, not a convenience. Without it an
+/// attacker registers a free organization, claims `victim.com`, and harvests
+/// every sign-in redirect and every auto-link for that domain.
+model TenantDomainClaim {
+  id           String   @id @default(uuid(7)) @db.Uuid
+  tenantId     String   @map("tenant_id") @db.Uuid
+  /// Normalized: lowercase, IDNA/punycode-encoded, no trailing dot.
+  domain       String   @db.Citext
+  /// The 256-bit value the org must publish at `_landfall-verification.<domain>`.
+  /// Regenerated on every re-claim so a stale record cannot be reused.
+  verificationToken String @map("verification_token")
+  status       DomainClaimStatus @default(pending)
+  verifiedAt   DateTime? @map("verified_at") @db.Timestamptz(6)
+  /// Last time the scheduled job confirmed the TXT record still exists.
+  lastCheckedAt DateTime? @map("last_checked_at") @db.Timestamptz(6)
+  createdByUserId String @map("created_by_user_id") @db.Uuid
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  organization Organization @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@unique([domain])
+  @@index([tenantId])
+  @@map("tenant_domain_claims")
+}
+
+/// pending  — token issued, TXT record not yet seen. No routing, no linking.
+/// verified — TXT record confirmed. Routing + auto-linking permitted.
+/// lapsed   — was verified, TXT record has since disappeared. Routing STOPS and
+///            auto-linking stops; organization-explicit sign-in is UNAFFECTED
+///            (FR-014 — a DNS mistake must never be an outage).
+enum DomainClaimStatus {
+  pending
+  verified
+  lapsed
+
+  @@map("domain_claim_status")
 }
 
 /// Association of a User to an Organization. Tenant-scoped.
