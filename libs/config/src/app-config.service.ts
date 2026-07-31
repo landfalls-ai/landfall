@@ -225,4 +225,14 @@ export class AppConfigService {
       appKey: this.get('DATADOG_APP_KEY'),
     };
   }
+
+  /**
+   * Feature 038 — the salt used to derive `GET /me`'s pseudonymous
+   * `analyticsId` (`'lf_' + HMAC-SHA256(salt, 'user:'+userId).slice(0,16)`).
+   * `undefined` when unset — callers must omit `analyticsId` entirely in that
+   * case, never fall back to a default salt (contracts/analytics-events.md §4).
+   */
+  get analyticsIdSalt(): string | undefined {
+    return this.get('ANALYTICS_ID_SALT');
+  }
 }

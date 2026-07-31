@@ -1,0 +1,13 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "module": "commonjs",
+    "isolatedModules": true,
+    "outDir": "../../dist/out-tsc",
+    "types": ["node", "jest"],
+    "esModuleInterop": true,
+    "noUnusedLocals": false,
+    "noUnusedParameters": false
+  },
+  "include": ["test/**/*.ts", "src/**/*.ts", "scripts/**/*.ts"]
+}

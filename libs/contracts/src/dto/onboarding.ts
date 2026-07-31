@@ -20,11 +20,17 @@ export type VerifyResult = z.infer<typeof VerifyResultSchema>;
  * Feature 031: the connected user's own profile (GET /me). Carries the human
  * display name + email so the chrome can render a user icon (initials derived
  * client-side) and a settings surface — never a raw id/subject (FR-013/FR-021).
+ *
+ * Feature 038: also carries `analyticsId`, a read-only, derived, non-reversible
+ * usage-analytics pseudonym (`lf_<16 hex>`) — omitted entirely when
+ * `ANALYTICS_ID_SALT` is unset. Never settable via PATCH (contracts/
+ * analytics-events.md §4).
  */
 export const MeProfileSchema = z.object({
   displayName: z.string().nullable(),
   email: z.string(),
   kind: z.enum(['member', 'guest']).optional(),
+  analyticsId: z.string().optional(),
 });
 export type MeProfile = z.infer<typeof MeProfileSchema>;
 

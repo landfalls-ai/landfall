@@ -80,6 +80,11 @@ module "secrets" {
     KEYCLOAK_CLIENT_SECRET = var.keycloak_client_secret
     KEYCLOAK_REALM         = var.keycloak_realm
     KEYCLOAK_CLIENT_ID     = var.keycloak_client_id
+
+    # Feature 038 — usage-analytics pseudonym salt. Optional (the secrets module
+    # drops empty-string values); once set, treat as PERMANENT — rotating it
+    # re-pseudonymizes every user and severs funnel continuity.
+    ANALYTICS_ID_SALT = var.analytics_id_salt
   }
 
   generated_values = {

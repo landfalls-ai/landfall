@@ -4,20 +4,50 @@
 // passes `req.user.sub`, never a client-supplied id). Reads/updates the single
 // `User` row; the display name is sanitized + validated before persist (FR-016).
 // Users are NOT tenant-scoped (a person spans orgs), so no `withTenant` here.
+//
+// Feature 038 — also derives `analyticsId`, a read-only, non-reversible usage-
+// analytics pseudonym, computed fresh on every call (never stored) and
+// omitted entirely when `ANALYTICS_ID_SALT` is unset (contracts/
+// analytics-events.md §4). `updateProfile` never accepts it: `UpdateProfile`
+// (from `UpdateProfileSchema`) has no `analyticsId` field, so zod's default
+// strip behavior silently drops it if a client sends one — nothing to reject.
+import { createHmac } from 'node:crypto';
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '@landfall/persistence';
 import { sanitizeDisplayName } from '@landfall/edge-consolidation';
+import { AppConfigService } from '@landfall/config';
 import type { MeProfile, UpdateProfile } from '@landfall/contracts';
 
 @Injectable()
 export class MeService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly config: AppConfigService,
+  ) {}
 
   /** The caller's own profile (display name + email); never a raw id/subject. */
   async getProfile(sub: string): Promise<MeProfile> {
     const user = await this.findUser(sub);
     if (!user) throw new NotFoundException('User not found');
-    return { displayName: user.displayName ?? null, email: user.email, kind: 'member' };
+    return {
+      displayName: user.displayName ?? null,
+      email: user.email,
+      kind: 'member',
+      analyticsId: this.deriveAnalyticsId(user.id),
+    };
+  }
+
+  /**
+   * `lf_<first 16 hex chars of HMAC-SHA256(salt, 'user:'+userId)>` — stable
+   * for the life of the account (and of the salt), irreversible without the
+   * salt (which never leaves the server). Returns `undefined` when no salt is
+   * configured (data-model.md §4, §11).
+   */
+  private deriveAnalyticsId(userId: string): string | undefined {
+    const salt = this.config.analyticsIdSalt;
+    if (!salt) return undefined;
+    const digest = createHmac('sha256', salt).update(`user:${userId}`).digest('hex');
+    return `lf_${digest.slice(0, 16)}`;
   }
 
   /** Update the caller's own display name (sanitized + validated). */

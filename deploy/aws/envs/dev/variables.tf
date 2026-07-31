@@ -58,3 +58,24 @@ variable "sandbox_worker_aws_secret_access_key" {
   type      = string
   sensitive = true
 }
+
+# ---- Feature 038: usage analytics ----
+
+variable "analytics_id_salt" {
+  description = "openssl rand -hex 32 — feature 038's analytics pseudonym salt. Optional (empty string = ANALYTICS_ID_SALT stays unset and GET /me omits analyticsId); once set, treat as PERMANENT (038 research.md Decision 5/quickstart.md)."
+  type        = string
+  sensitive   = true
+  default     = ""
+}
+
+variable "posthog_project_key" {
+  description = "PostHog Cloud EU project API key (phc_...) — inherently public (write-only ingestion key; cannot read/query/administer), deliberately NOT in the secrets map (038 research.md Decision 7). Baked into the SPA bundles at BUILD time as VITE_POSTHOG_KEY, not read here at runtime."
+  type        = string
+  default     = ""
+}
+
+variable "posthog_host" {
+  description = "PostHog Cloud EU API host — non-sensitive."
+  type        = string
+  default     = "https://eu.i.posthog.com"
+}

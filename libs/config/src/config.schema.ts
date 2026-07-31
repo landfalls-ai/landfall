@@ -148,6 +148,14 @@ export const configSchema = z.object({
   /** Max remote MCP requests per authenticated identity per minute (tighter than
    *  the global 300/60s; a public read surface must not be abusable — SC-007). */
   MCP_GATEWAY_RATE_LIMIT: z.coerce.number().int().default(60),
+
+  // Feature 038 — usage analytics pseudonym salt. Optional so core-api boots
+  // normally without it (local dev, CI): when unset, GET /me simply omits
+  // `analyticsId` and the client stays anonymous. When set, it MUST be a
+  // permanent per-environment value — rotating it re-pseudonymizes every user
+  // and severs funnel continuity (data-model.md §4). Never logged, never
+  // returned in any response.
+  ANALYTICS_ID_SALT: z.string().optional(),
 });
 
 /** Fully parsed + validated configuration shape. */

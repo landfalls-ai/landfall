@@ -86,6 +86,12 @@ module "secrets" {
     DEMO_AWS_ACCESS_KEY_ID     = "test"
     DEMO_AWS_SECRET_ACCESS_KEY = "test"
     FIRST_RUN_DEMO_ENABLED     = "true"
+
+    # Feature 038 — usage-analytics pseudonym salt. Optional at the module level
+    # (the secrets module drops empty-string values entirely, so core-api boots
+    # fine without it — data-model.md §11); once set, treat it as PERMANENT —
+    # rotating it re-pseudonymizes every user and severs funnel continuity.
+    ANALYTICS_ID_SALT = var.analytics_id_salt
   }
 
   generated_values = {

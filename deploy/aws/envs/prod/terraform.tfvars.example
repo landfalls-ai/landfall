@@ -18,3 +18,12 @@ sandbox_worker_aws_secret_access_key = "REPLACE"
 keycloak_client_secret = "REPLACE"
 keycloak_realm          = "landfall"
 keycloak_client_id      = "landfall-core"
+
+# Feature 038 — usage analytics. Generate with: openssl rand -hex 32
+# Leave empty to launch with analytics off (GET /me omits analyticsId).
+analytics_id_salt = ""
+
+# PostHog Cloud EU project key — inherently public, not a secret (quickstart.md §1).
+# Leave empty to ship a build with analytics disabled.
+posthog_project_key = ""
+posthog_host         = "https://eu.i.posthog.com"
