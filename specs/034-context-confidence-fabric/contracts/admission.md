@@ -219,7 +219,7 @@ PATCH /orgs/:slug/admission-policy    { enabled?, kinds? }
   -> 200 on success
   -> 422 when the submitted policy would cross PRODUCT_FLOOR; the rejection is audited (FR-029/SC-011)
 ```
-Persisted on the additive nullable `Organization.admissionPolicy Json?` column. `clampToFloor` is applied **again inside `decideAdmission`**, so persistence of an out-of-floor value (by any path) still cannot weaken the gate.
+Persisted on the single additive nullable `Organization.admissionPolicy Json?` column as `{ enabled, kinds }` — the per-tenant enablement flag lives inside that JSON, and the **effective** gate is that flag AND the product-level `ADMISSION_GATE_ENABLED`. `clampToFloor` is applied **again inside `decideAdmission`**, so persistence of an out-of-floor value (by any path) still cannot weaken the gate.
 
 **Close-out (feature 008 extension):** `buildPostmortem(incidentId, events)` keeps its signature and folds the new claim event types, returning an optional `consideredNotAdmitted?: ConsideredNotAdmittedSection` — mirroring the shipped `wrongContext?`. No new endpoint; the existing `GET …/postmortem` carries it. It is **never** included in any agent-context assembly (FR-036).
 

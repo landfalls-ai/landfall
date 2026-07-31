@@ -2,7 +2,7 @@
 
 Every entity is a **projection of the engagement event timeline** — no new tables. New event *types* are appended to the existing generic `TimelineEvent` rows (JSON payload); the core `projectState()` ignores unknown types, and a new `projectClaims()` fold in `libs/vetting` reads them, exactly as `projectVetting()` does for feature 029. Types are added to `libs/vetting/src/types.ts` alongside the shipped vetting types so the two share one vocabulary (research.md D1).
 
-**One schema change, US4 only**: an additive nullable `Organization.admissionPolicy Json?` column (mirrors 031's `incidentCounter` and 024's `guestJoinEnabled`).
+**One schema change, US4 only**: a single additive nullable `Organization.admissionPolicy Json?` column (mirrors 031's `incidentCounter` and 024's `guestJoinEnabled`), holding `{ enabled: boolean, kinds: Partial<Record<EngagementKind, Partial<AdmissionPolicy>>> }`. The per-tenant enablement flag lives **inside** that JSON, so the feature adds exactly one column; the product-level kill switch `ADMISSION_GATE_ENABLED` is separate config, and the effective gate is the **conjunction** of the two.
 
 **Identity**: a claim is identified by the **timeline seq of its staging event** — the same referencing convention 029 uses (`targetSeq`). No new identifier scheme (research.md D11).
 
@@ -122,6 +122,15 @@ The minimum any effective policy may express. `clampToFloor(policy)` is applied 
 | `withdrawnCount` | number | for the close-out appendix (content withheld, FR-034) |
 | `engagementOpen` | boolean | when false, admission is frozen |
 | `gateEnabled` | boolean | when false, `admittedSeqs` is every claim (pass-through, FR-037) |
+
+### ViewerRef (the context-filter input that makes the boundary viewer-aware)
+| Field | Type | Notes |
+|---|---|---|
+| `humanActorId` | string? | the human **who owns** this agent instance (feature 006/024 actor model) — empty for the shared investigator |
+| `agentInstanceId` | string? | the assembling agent instance, when the viewer is an agent |
+| `kind` | `ParticipantKind` | `member` / `guest` / `agent` |
+
+Ownership rule (FR-015): a staged claim is retained for a viewer iff `viewer.humanActorId === claim.author.humanActorId` and that value is non-empty. An **ownerless** viewer is the shared platform investigator agent and receives admitted context only. Defined and consumed in `apps/core-api/src/vetting/context-filter.ts` — the single enforcement chokepoint.
 
 ### ConsideredNotAdmittedSection (close-out, folded into the postmortem)
 | Field | Type | Notes |

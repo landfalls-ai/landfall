@@ -81,7 +81,7 @@
 
 ### Implementation for User Story 2
 
-- [ ] T020 [US2] Extend `apps/core-api/src/vetting/context-filter.ts` with `admittedOnly(timeline, viewer, opts)` per contracts/admission.md §2 — **in the same file** as the shipped `excludeQuarantined`, so the safety property keeps exactly one chokepoint. Resolve viewer ownership from the `humanActorId`/`agentInstanceId` actor model; tag retained staged rows `staged: true`.
+- [ ] T020 [US2] Extend `apps/core-api/src/vetting/context-filter.ts` with `admittedOnly(timeline, viewer, opts)` and the `ViewerRef` type per contracts/admission.md §2 — **in the same file** as the shipped `excludeQuarantined`, so the safety property keeps exactly one chokepoint. Resolve viewer ownership from the `humanActorId`/`agentInstanceId` actor model (an ownerless viewer is the shared investigator and gets admitted context only); tag retained staged rows `staged: true`; and honor the effective `gateEnabled` (product `ADMISSION_GATE_ENABLED` AND the per-tenant flag) as a pass-through.
 - [ ] T021 [US2] In `apps/core-api/src/diagnosis/diagnosis.service.ts` `ports.room.updates`, compose `admittedOnly(...)` with the existing `excludeQuarantined(...)` (quarantine first) and pass the turn's viewer. The compact row shape must carry `staged` only as a neutral marker.
 - [ ] T022 [P] [US2] In `apps/core-api/src/diagnosis/chat-reaction.service.ts` `react()`, apply the same composition with the same viewer resolution.
 - [ ] T023 [US2] Enforce FR-018 at the agent tool boundary: an agent that wants a chat assertion, an artifact, or another participant's staged claim in the shared context must **stage its own claim** carrying that lower-confidence provenance. Update the `read_room_activity` tool description and validate on the stage path that an agent cannot assert admission by citation. `apps/core-api/src/diagnosis/diagnosis.service.ts`.
@@ -123,8 +123,8 @@
 
 ### Implementation for User Story 4
 
-- [ ] T030 [US4] Add the additive nullable column `Organization.admissionPolicy Json?` (plus `admissionGateEnabled Boolean @default(false)`) to `libs/persistence/prisma/schema.prisma` and generate the migration, mirroring 031's `incidentCounter`. No other schema change in this feature.
-- [ ] T031 [US4] Add `GET`/`PATCH /orgs/:slug/admission-policy` — admin-gated via the existing RBAC guards, audited via the existing global audit interceptor, returning **422** on a `PRODUCT_FLOOR` violation with the rejection audited. `apps/core-api/src/vetting/admission.controller.ts` (or an `admission-policy.controller.ts` alongside it).
+- [ ] T030 [US4] Add the single additive nullable column `Organization.admissionPolicy Json?` to `libs/persistence/prisma/schema.prisma` and generate the migration, mirroring 031's `incidentCounter`. The per-tenant enablement flag lives **inside** that JSON (`{ enabled, kinds }`) so the feature adds exactly one column. This is the only schema change in the feature.
+- [ ] T031 [US4] Add `GET`/`PATCH /orgs/:slug/admission-policy` in a new `apps/core-api/src/vetting/admission-policy.controller.ts` — admin-gated via the existing RBAC guards, audited via the existing global audit interceptor, returning **422** on a `PRODUCT_FLOOR` violation with the rejection audited.
 - [ ] T032 [US4] Support the per-engagement `admission.policy.tightened` event in `libs/vetting/src/claims.ts` via `tightenOnly()` — stricter-only, loosening fields ignored (FR-030) — and expose the write on the admission controller.
 - [ ] T033 [P] [US4] Web: an org-settings surface for the gate toggle and per-kind bars that shows the floor as a hard limit rather than allowing a value the server will reject. `apps/web/src/…`
 

@@ -88,10 +88,14 @@ apps/core-api/src/vetting/             # EXTENDED (the same module 029 introduce
 │                                      #     admittedOnly(excludeQuarantined(tl), viewer)
 ├── admission.service.ts               #   NEW — stage/corroborate/contest/withdraw/override writes; resolves
 │                                      #     ActorRef server-side; appends the derived claim.admitted event
-├── admission.controller.ts            #   NEW — HTTP surface (guarded, default-deny, throttled)
+├── admission.controller.ts            #   NEW — claim HTTP surface (guarded, default-deny, throttled)
+├── admission-policy.controller.ts     #   NEW (US4) — GET/PATCH /orgs/:slug/admission-policy (admin-gated,
+│                                      #     audited, 422 on a PRODUCT_FLOOR violation)
 ├── verification.service.ts            #   NEW — re-resolves a claim's data descriptor through the existing
 │                                      #     credential-proxied DataProxy; appends claim.verified
 └── vetting.module.ts                  #   EXTEND — register the above
+
+libs/config/src/                       # EXTEND — ADMISSION_GATE_ENABLED (default false, FR-037)
 
 apps/core-api/src/diagnosis/           # EXTEND — the SAME two boundaries 029 already filters
 ├── diagnosis.service.ts               #   ports.room.updates: compose admittedOnly(...) with the existing
@@ -102,8 +106,10 @@ libs/scribe/src/                       # EXTEND — one optional section (mirror
 ├── types.ts                           #   add ConsideredNotAdmittedSection + optional field on PostmortemDraft
 └── postmortem.ts                      #   fold claim.* events inside the existing switch
 
-libs/persistence/prisma/               # US4 ONLY — one additive nullable column
-└── schema.prisma + migrations/        #   Organization.admissionPolicy Json?  (mirrors 031's incidentCounter)
+libs/persistence/prisma/               # US4 ONLY — ONE additive nullable column
+└── schema.prisma + migrations/        #   Organization.admissionPolicy Json?  (mirrors 031's incidentCounter).
+                                       #   The per-tenant enablement flag lives INSIDE that JSON
+                                       #   (`{ enabled, kinds }`) so the feature adds exactly one column.
 
 apps/web/src/…                         # EXTEND — staging area (opt-in, labeled), pending-claim count,
                                        #   "why is this here?" explanation panel, shortfall for authors,
