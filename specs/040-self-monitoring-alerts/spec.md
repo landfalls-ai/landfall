@@ -76,6 +76,80 @@ As the operator, I want the system to be explicit about the situations where it 
 - **Retry semantics.** The alert channel may deliver the same notification more than once by design; duplicate delivery must be a non-event.
 - **Which incidents are these?** They are real incidents in the operator's own organization and will appear in that organization's metrics and postmortems. Whether they should be excluded from product metrics the way the feature-036 demo incident is needs a deliberate answer rather than an accident.
 
+## Clarifications
+
+### Session 2026-07-31 — planning-phase decisions (AGENT-MADE, PENDING HUMAN REVIEW)
+
+The spec was operator-approved with several questions deliberately left to planning. Every answer
+below was made by the implementing agent under an autonomous-run instruction and is **pending human
+review**. Each is cross-referenced to the decision that justifies it; the same list appears in
+`plan.md`'s "Decisions needing review" table.
+
+- **Q: Is feature 011's ingest token sufficient for a cloud-provider-signed public webhook?**
+  **A: No — it is replaced for this endpoint, not layered on** (research.md D1). Two independent
+  reasons: SNS cannot set an `Authorization` header, so the token would have to live in the URL
+  where feature 039 now writes Caddy access logs to CloudWatch; and a bearer token proves knowledge
+  of a string, not *origin*, which is what FR-005 requires. Authentication is AWS SNS message
+  signature verification plus an exact topic-ARN pin. Feature 011's `POST /triggers` is untouched;
+  this feature reuses its entire downstream incident-seeding pipeline, its CloudWatch normalizer
+  and its audited-rejection pattern.
+- **Q: What is the episode key that makes repeat/recovery/flap produce one incident (FR-003/013)?**
+  **A: `alarmKey` = the alarm's `AlarmArn`, and an episode ends on *human resolution*, not on the
+  alarm returning to OK** (research.md D6.2). Delivery replay (FR-006) is a *separate* key: the SNS
+  `MessageId`. Concurrency is serialized by a Postgres transaction-scoped advisory lock.
+- **Q: Where does the enumerated alarm allow-list (FR-014) live?**
+  **A: A frozen, checked-in TypeScript constant** at `apps/core-api/src/selfmon/alarm-allowlist.ts`,
+  with a mandatory `noiseNote` per entry — not an environment variable, so adding an alarm requires
+  a commit, a diff and a review (research.md D7). Initial set: the two `*-log-ingest-daily` alarms
+  and the budget **100%** notification only; budget 50%/80% deliberately excluded as cry-wolf.
+  Emergency stop is `SELFMON_ENABLED=false`, not editing the list.
+- **Q: Which organization owns these incidents, and are they excluded from product metrics the way
+  feature 036's demo incident is?**
+  **A: The operator's existing organization** (`SELFMON_ORG_SLUG`), and **partially excluded via a
+  new, orthogonal marker** — *not* 036's `synthetic` flag (research.md D11). `synthetic` means "this
+  never happened", which would be false here and would hide these from postmortems. A new
+  `selfMonitoring` projection field means: excluded from product-usage metrics and MTTR benchmarks,
+  but **included** in the incident list (with a badge) and in postmortems.
+- **Q: How is the loop prevented from self-feeding (FR-012)?**
+  **A: Four independent brakes** (research.md D9): the upstream alarm's 24h period; episode dedup;
+  an explicit circuit breaker of 3 new incidents per `alarmKey` per rolling 24h; and aggregated
+  rejection logging, which closes the second-order loop where a *forged-request flood* inflates log
+  ingest and fires the very alarm being ingested.
+- **Q: How is the self-monitoring paradox handled (FR-010/FR-011, US3)?**
+  **A: Three mechanisms, and an explicit statement of what remains unsolvable** (research.md D12).
+  The email subscription stays and is pinned with `prevent_destroy`. SNS **delivery-failure
+  feedback** logs every failed delivery to CloudWatch *outside* Landfall and alarms to a **separate,
+  HTTPS-free topic** so the gap detector cannot feed itself. A 15-minute in-app sweep reconciles
+  CloudWatch `DescribeAlarmHistory` against Landfall's own timeline and records
+  `selfmon.gap.detected`, with `GET .../coverage` exposing `sweepStale` so silence is
+  distinguishable from health. **Not solved**: nothing inside Landfall records anything in real time
+  while Landfall is down — and 035's Budget Action stops compute exactly when the most important
+  alarm fires. FR-011 is therefore satisfied *retrospectively*, not in real time.
+- **Q: Endpoint identity — secret in the URL, or a fixed public path?**
+  **A: A fixed, publicly known path `POST /triggers/aws-sns`, with no secret in the URL**
+  (research.md D2). A capability URL would leak into Caddy access logs and SNS subscription
+  attributes; the cost-ordered check pipeline provides the cheap scanner pre-filter for free.
+- **Q: Rate limiting (FR-007)?**
+  **A: Three existing layers** — Caddy 60/10s per IP (already site-scoped, no Caddyfile change),
+  the global `@nestjs/throttler` 300/60s, and a new `@Throttle({ limit: 30, ttl: 60_000 })` on the
+  controller (research.md D10). Known limitation: throttler storage is per-replica in-memory, the
+  same posture as every other throttled route in this repo.
+- **Q: Signature algorithm version?**
+  **A: Require `SignatureVersion 2` (RSA-SHA256) and reject v1**, which requires setting
+  `signature_version = 2` on the SNS topic in Terraform **before** creating the HTTPS subscription
+  (research.md D3.3). SHA-1 is not acceptable for a new trust boundary.
+- **Q: Build or adopt the signature verifier?**
+  **A: Adopt `sns-validator`** (AWS's own JS validator), wrapped to add the region-anchored cert-URL
+  host allow-list, the v2 requirement, the topic-ARN pin, the freshness window and a bounded cert
+  cache — with a documented ~40-line `node:crypto` fallback so the dependency stays replaceable
+  (research.md D4).
+- **Q: The known OTel noise on live dev.**
+  **A: A hard, blocking prerequisite** (research.md D13). core-api emits an OTel export failure with
+  a full stack trace every ~30s — ~5 MB/day against dev's 34 MB/day log-ingest alarm threshold
+  (~15% of the budget). Fixing/silencing it, re-measuring over 24 clean hours, and re-tuning
+  `daily_ingest_alarm_bytes` all block enablement; otherwise the feature's first output is a junk
+  incident, which is the SC-006 failure mode on day one.
+
 ## Requirements *(mandatory)*
 
 ### Functional Requirements
