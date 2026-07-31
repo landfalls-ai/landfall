@@ -5,6 +5,10 @@ export interface MeProfile {
   displayName: string | null;
   email: string;
   kind?: 'member' | 'guest';
+  /** Feature 038 — read-only, derived usage-analytics pseudonym (`lf_<16 hex>`).
+   * Absent when the server has no `ANALYTICS_ID_SALT` configured; never a raw
+   * id (contracts/analytics-events.md §4). */
+  analyticsId?: string;
 }
 
 export interface UpdateProfileInput {

@@ -5,6 +5,7 @@ import {
   revokeInvitation,
   type Invitation,
 } from '../api';
+import { track } from '../analytics/client';
 
 interface InvitationsProps {
   slug: string;
@@ -48,6 +49,7 @@ export function Invitations({ slug }: InvitationsProps): React.ReactElement {
     setSending(true);
     try {
       const created = await sendInvitation(slug, email.trim(), role);
+      track('invite.sent', { count: 1 });
       setInvitations((prev) => [created, ...prev.filter((i) => i.id !== created.id)]);
       setEmail('');
     } catch (err) {

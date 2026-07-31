@@ -16,6 +16,9 @@ export interface CurrentUser {
   loading: boolean;
   /** True once a profile has been resolved (the icon hides otherwise — FR-018). */
   available: boolean;
+  /** Feature 038 — read-only usage-analytics pseudonym (`lf_<16 hex>`), or
+   * `null` when the server has no `ANALYTICS_ID_SALT` configured. Never a raw id. */
+  analyticsId: string | null;
 }
 
 export function useCurrentUser(): CurrentUser {
@@ -38,5 +41,6 @@ export function useCurrentUser(): CurrentUser {
     initials: name ? toInitials(name) : '',
     loading: isLoading,
     available: Boolean(data) && !isError,
+    analyticsId: data?.analyticsId ?? null,
   };
 }
