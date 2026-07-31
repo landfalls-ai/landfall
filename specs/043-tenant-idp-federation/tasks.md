@@ -185,6 +185,24 @@ column, log, audit record, or response.
   `tenant_identity_providers`, the audit log, the application log, and every response body contains **zero**
   occurrences of the client secret (FR-003, FR-004, SC-005).
 
+### Premium gating (operator decision 2026-08-01 — FR-057..FR-062)
+
+- [ ] **T092** [US1] `EntitlementsGuard` + `@RequiresEntitlement('sso' | 'scim')` in
+  `apps/core-api/src/billing/` — resolves the route's org, reads its `Subscription.plan`, and calls the
+  **existing** `resolveEntitlements` / `hasFeature` from `libs/entitlements`. No new gating machinery
+  (FR-062). A missing entitlement is `402 { error: 'plan_upgrade_required', feature, … }` — specific and
+  actionable, never a `401` and never a 5xx (FR-061).
+- [ ] **T093** [US1] Apply it to **configuration endpoints only** (FR-059): every route on
+  `tenant-idp-admin.controller.ts` and `domain-claim.controller.ts`, plus `PATCH /o/:slug/sso-policy`.
+  ⚠️ **It must not appear on `/auth/discover`, sign-in start, sign-in callback, session issuance, the CLI
+  handoff, or the SCIM ingest path** — that placement is what makes FR-060 true rather than aspirational.
+- [ ] **T094** [P] Seed `scim: true` alongside the existing `sso: true` on the `team` plan in
+  `apps/core-api/src/organizations/plans-seed.service.ts`. `starter` keeps no flags.
+- [ ] **T095** ⚠️ **[US1] The lapse test (SC-011)** — one organization, entitlement removed while its
+  provider is `active`: (a) a member still completes a full SSO sign-in and gets a working session;
+  (b) every configuration endpoint refuses with `402`, not `401`, not 5xx. Both halves, same org, that
+  order.
+
 **Checkpoint**: admins configure and test; `TENANT_IDP_ENABLED=false` keeps everyone else unaffected.
 
 ---
@@ -426,7 +444,8 @@ Phase 9 (T085–T089)
 
 ## Task count
 
-**91 tasks** across 9 phases / 6 shippable slices. Six carry a ⚠️ and are the ones a review should read
+**95 tasks** across 9 phases / 6 shippable slices (91 as planned, plus T092–T095 added by the operator's
+2026-08-01 premium-gating decision). Six carry a ⚠️ and are the ones a review should read
 first: **T013** (the impersonation fix), **T044** (the callback — the isolation enforcement point),
 **T047** (the org pin, in the application layer because RLS is inert), **T055** (the 12-case battery),
 **T065** (the account-linking rule), **T071** (owner break-glass). A seventh ordering hazard is flagged in
@@ -450,4 +469,5 @@ Every FR maps to at least one task; the ones a naive reading would leave uncover
 | FR-046..FR-047 (provisioning additions) | T073 |
 | FR-048..FR-053 (migration, Keycloak) | T007, T012, T015–T017, T076–T084 |
 | FR-054..FR-056 (rollout) | T002, T033, T057, T058, T063 |
-| SC-001..SC-010 | T087 (SC-002 → T055, SC-003 → T038, SC-004 → T090, SC-005 → T039, SC-006 → T074, SC-009 → T075, SC-010 → T058/T063) |
+| **FR-057..FR-062 (premium gating)** | **T092–T095** — operator decision, 2026-08-01 |
+| SC-001..SC-011 | T087 (SC-002 → T055, SC-003 → T038, SC-004 → T090, SC-005 → T039, SC-006 → T074, SC-009 → T075, SC-010 → T058/T063, **SC-011 → T095**) |

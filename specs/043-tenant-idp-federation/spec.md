@@ -86,6 +86,31 @@ Three further facts make the correction urgent rather than cosmetic:
   → **A: Keycloak remains the identity provider for Landfall's own personnel, in `prod` only, reachable only by organizations explicitly marked as internal. Everything that made it a customer-facing broker is deprecated and removed within this feature.** Removed: the per-organization identity-provider brokering, the `keycloak_org_id` column, and the customer path through `ssoConfig`. Retained and narrowed: the Keycloak token family in the verifier, accepted only for organizations on the internal-staff allowlist. Handed over: the Dynamic Client Registration proxy that points at Keycloak (feature 030) is declared dead here and its replacement is feature 042's responsibility — it is default-OFF and has never been enabled in any environment, so nothing depends on it.
   *Agent-made decision pending human review.*
 
+### Session 2026-08-01 — commercial packaging (**operator decision**)
+
+*Added after the artifact set was approved. Unlike the session above, the three decisions below were **made by the operator**, not by the agent, and are not pending review. They are new scope: the spec as originally written treated per-tenant IdP federation as unconditionally available to every organization.*
+
+**The requirement, as stated:** *"The IdP should be a premium feature. SCIM and IdP connection. In the freemium version, users just use the username, password, and creation of organization."*
+
+- **Q: What exactly is premium, and what stays free?**
+  → **A: Premium is exactly two capabilities — the per-tenant IdP connection, and SCIM. Everything else in the product stays free.** Organization creation, native email+password registration and login, password reset, invitations, incidents, agents, the war room, the edge bridge, and the mobile connector are all freemium and are **not** gated by this feature. The premium surface is deliberately small and enumerable: if a capability is not "configure an identity provider" or "provision users over SCIM", it is free.
+  *Rationale*: SSO and directory sync are the two capabilities enterprise buyers already expect to pay for and already budget for; they are also the two that carry real per-tenant operational cost (validated discovery fetches, key-set caches, a DNS re-verification job, a provisioning surface). Gating anything on the incident-response path would make a paywall stand between a responder and an outage, which is the opposite of what the product is for.
+  *Tradeoff*: revenue from this feature is therefore bounded to organizations that want SSO/SCIM specifically. Accepted.
+  **Operator decision — confirmed, not pending review.**
+
+- **Q: What happens when an organization's plan lapses while it is using SSO?**
+  → **A: Existing SSO keeps working. Only *configuration changes* are blocked. No user is ever locked out by a billing event.** If the entitlement is removed — downgrade, trial expiry, failed payment — the organization's members continue to sign in through their identity provider exactly as before, with no interruption and no degradation. What the organization loses is the ability to *change* anything: it cannot alter its IdP configuration, rotate its client secret through the product, register a new provider, claim or verify a new domain, change its SSO policy, or enable SCIM, until the entitlement is restored. Existing SCIM provisioning traffic likewise continues to be accepted; only the SCIM *enablement and configuration* surface is closed.
+  *Rationale*: **Landfall is an incident-response tool. Locking an organization out of its own war room, mid-incident, because a card expired is an unacceptable failure mode — and it is a failure mode that would arrive at exactly the worst moment, since a billing lapse is silent and an outage is not.** The commercial lever that matters is "you cannot grow or change your SSO setup without paying", not "your responders cannot get in". This is the same reasoning that produced the owner break-glass path in FR-043: no billing state, and no misconfiguration, may ever produce an organization that nobody can enter.
+  *Tradeoff*: an organization that lapses retains the *benefit* of SSO indefinitely as long as it changes nothing. Accepted deliberately — the alternative trades a small amount of recoverable revenue for the possibility of a customer being locked out of an incident.
+  *Consequence for the implementation, stated so it is testable rather than aspirational*: **the entitlement check lives on the admin configuration endpoints, and MUST NOT appear anywhere on the sign-in path.** Putting it on the sign-in path is precisely the mistake this decision forbids — it would convert a lapse into a lockout. That placement is the mechanism that makes this decision true.
+  **Operator decision — confirmed, not pending review.**
+
+- **Q: What does the freemium tier consist of?**
+  → **A: Native email+password authentication, organization creation, and every other capability in the product.** A freemium organization is a fully working Landfall organization; it simply has no per-tenant IdP and no SCIM. This is already the shipped default: `TENANT_IDP_ENABLED` is off by default (FR-054), no organization has a provider configured, and feature 037's email+password is the working sign-in path. The premium tier adds to that baseline; it does not unlock a restricted one.
+  **Operator decision — confirmed, not pending review.**
+
+**Mechanism (no new machinery).** `libs/entitlements` already exists and already uses `'sso'` as its worked example of a feature key; plans `starter` (free, no flags) and `team` (`{ sso: true }`) are already seeded. This feature therefore adds **no new gating system** — it calls the existing `resolveEntitlements(plan)` / `hasFeature(entitlements, key)` with the keys `sso` and `scim`, and seeds `scim: true` onto the `team` plan alongside the `sso: true` that is already there.
+
 ---
 
 ## User Scenarios & Testing *(mandatory)*
@@ -312,6 +337,15 @@ The operator's correction, made literal in the code: the brokering path is remov
 - **FR-055**: No step of this feature's rollout MUST leave any interface — web, command-line, or connector — able to be reached without authentication, and each step MUST be independently revertible.
 - **FR-056**: All three interfaces MUST resolve the three authentication branches through one shared component; a second implementation MUST NOT exist.
 
+#### Commercial packaging — premium gating *(operator decision, 2026-08-01)*
+
+- **FR-057**: The per-tenant identity-provider connection and SCIM provisioning MUST be premium capabilities, gated on the organization's plan entitlements. The entitlement keys are `sso` (the identity-provider connection, its domain claims, and its SSO policy) and `scim` (provisioning). These two capabilities are the **complete** premium surface introduced by this feature.
+- **FR-058**: Every other capability MUST remain available on the free tier and MUST NOT be gated by this feature — specifically: organization creation, native email+password registration, login and password reset, invitations, incidents, agents, the war room, the edge bridge, and the mobile connector. A change that gates any of these is a defect against this requirement.
+- **FR-059**: The entitlement check MUST be enforced **only on the administrative configuration endpoints** — registering, replacing, revalidating, rotating the secret of, activating, disabling or deleting a provider; claiming, verifying or revoking a domain; changing the organization's SSO policy; and enabling SCIM. It MUST NOT be enforced on the sign-in path (`/auth/discover`, sign-in start, sign-in callback, session issuance, session verification, the CLI handoff), nor on the acceptance of provisioning traffic for an already-enabled connector.
+- **FR-060**: When an organization's entitlement lapses, its members MUST continue to be able to complete sign-in through its already-configured identity provider, with no interruption, for as long as that configuration remains unchanged. **No billing state MUST ever be capable of denying a person access to their organization.** This is a hard invariant of the same class as FR-043's break-glass path, and for the same reason: this is an incident-response product, and a lockout arrives at the worst possible moment.
+- **FR-061**: A configuration attempt by an organization lacking the entitlement MUST be refused with a clear, actionable, non-5xx response that names the missing capability and the fact that it requires a plan upgrade. It MUST NOT be an authentication failure, MUST NOT be generic, and MUST NOT be an unhandled error — the caller is an authenticated organization administrator for whom specificity is helpful, exactly as in FR-002's validation failures.
+- **FR-062**: The gate MUST reuse the platform's existing entitlements component (`libs/entitlements`) and the existing seeded plans. A second gating mechanism MUST NOT be introduced.
+
 ### Key Entities
 
 - **Tenant Identity Provider**: an organization's own OIDC provider. Holds the discovery/issuer location, the client identifier, a reference to the client secret in the secret store, the requested scopes, the lifecycle state (draft → verified → active → disabled), when it was last verified, and who configured it. Tenant-scoped. At most one active per organization.
@@ -334,6 +368,7 @@ The operator's correction, made literal in the code: the brokering path is remov
 - **SC-008**: Every interface — web, command-line, connector — authenticates every request at every step of the rollout; the count of interfaces reachable without authentication at any intermediate step is zero.
 - **SC-009**: An organization that has required SSO and then broken its provider configuration can always be recovered by its owner, without operator intervention, in under 5 minutes.
 - **SC-010**: The three branches are resolved by exactly one shared component, verified by there being exactly one place in the codebase that decides which branch applies.
+- **SC-011**: **A billing lapse never locks anyone out.** For an organization whose `sso` entitlement is removed while it has an active identity provider: the number of its members who can no longer complete a sign-in is **zero**, and the number of its administrative configuration attempts that succeed is **zero** — each refused with a specific, non-5xx, upgrade-actionable response. Verified by a test that performs both halves against the same organization, in that order.
 
 ## Assumptions
 
