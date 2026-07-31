@@ -1,4 +1,4 @@
-# Quickstart: Durable, Secret-Manager-Backed Integration ConfigStore (feature 035)
+# Quickstart: Durable, Secret-Manager-Backed Integration ConfigStore (feature 041)
 
 ## Local dev
 
@@ -9,7 +9,7 @@ The dev stack already runs everything this feature needs — Postgres and LocalS
 pnpm install
 pnpm dev:up                                   # postgres + localstack (+ the rest)
 pnpm nx run persistence:db:generate           # regenerate the Prisma client (new IntegrationConfig model)
-(cd libs/persistence && pnpm exec prisma migrate deploy)   # applies 0013_integration_configs
+(cd libs/persistence && pnpm exec prisma migrate deploy)   # applies 0017_integration_configs
 pnpm nx serve core-api
 ```
 
@@ -65,7 +65,7 @@ pnpm nx run core-api:test:integration --testPathPattern='integrations|oncall-egr
 
 ### What changes operationally
 
-1. **Run the migration.** `0013_integration_configs` creates one tenant-scoped, RLS-protected table.
+1. **Run the migration.** `0017_integration_configs` creates one tenant-scoped, RLS-protected table.
    Nothing to backfill — the previous store was in-memory, so there is no prior durable state.
 2. **Grant the application access to the secret manager.** The app now *writes* per-tenant secrets at
    runtime, so its identity needs `secretsmanager:CreateSecret`, `PutSecretValue`, `GetSecretValue` and

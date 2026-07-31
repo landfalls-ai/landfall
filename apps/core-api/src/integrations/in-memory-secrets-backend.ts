@@ -1,4 +1,4 @@
-// in-memory-secrets-backend.ts — test-only SecretsBackend (feature 035, FR-012).
+// in-memory-secrets-backend.ts — test-only SecretsBackend (feature 041, FR-012).
 // Selected via INTEGRATION_SECRETS_BACKEND=memory. Refuses to construct in a
 // production configuration so a real deploy can never silently hold tenant
 // secrets in a process Map (the exact bug this feature exists to fix).

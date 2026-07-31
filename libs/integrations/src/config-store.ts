@@ -1,7 +1,7 @@
 // config-store.ts — integration config persistence contract (feature 018f). Non-
 // secret config + a "configured" status are stored; SECRET VALUES are held in the
 // store's secret slot and are NEVER returned in listings (only which secret keys
-// are set). In prod, secrets go to the external secret manager (feature 035,
+// are set). In prod, secrets go to the external secret manager (feature 041,
 // apps/core-api/src/integrations/prisma-config-store.ts + secrets-backend.port.ts)
 // — the durable store implements this same port unchanged; the in-memory store
 // here is for unit tests only. Pure — jest-testable.
@@ -42,7 +42,7 @@ export function redact(entry: StoredIntegrationWithSecrets): StoredIntegration {
   return safe;
 }
 
-/** Unit-test-only in-memory store. Production uses PrismaConfigStore (feature 035, same port). */
+/** Unit-test-only in-memory store. Production uses PrismaConfigStore (feature 041, same port). */
 export class InMemoryConfigStore implements ConfigStore {
   private readonly byTenant = new Map<string, Map<string, StoredIntegrationWithSecrets>>();
 

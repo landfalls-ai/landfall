@@ -120,7 +120,7 @@ export async function startStack(
     process.env.WEB_BASE_URL = 'http://localhost:5173';
     process.env.PUBLIC_BASE_URL = 'http://localhost:3001';
     process.env.AUTH_SESSION_SECRET = 'integration-test-session-secret';
-    // Feature 035: default the durable ConfigStore's secrets backend to the
+    // Feature 041: default the durable ConfigStore's secrets backend to the
     // test-only in-memory adapter, so specs that don't care about secret
     // durability (most of them) don't need a LocalStack `secretsmanager`
     // container. A spec exercising the real AWS-Secrets-Manager path sets this
@@ -164,7 +164,7 @@ export async function startStack(
 
     const containers = [pg, nats, fga, mail, redis];
     // `stop` reads `result.app` (not the closed-over `app` const) so a spec
-    // that rebuilds the Nest context mid-test (feature 035's "restart the
+    // that rebuilds the Nest context mid-test (feature 041's "restart the
     // platform" pattern — reassigns `stack.app` to a fresh app on the SAME
     // database) still closes the CURRENT app on teardown, not a stale one.
     // Closing is best-effort: an app closed early by the spec itself must

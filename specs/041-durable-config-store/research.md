@@ -1,4 +1,4 @@
-# Research: Durable, Secret-Manager-Backed Integration ConfigStore (feature 035)
+# Research: Durable, Secret-Manager-Backed Integration ConfigStore (feature 041)
 
 Phase 0 research for GitHub issue #120. Each decision records what was evaluated and why the
 alternatives were rejected — required by Constitution Principle I (Buy/Adopt Over Build) for

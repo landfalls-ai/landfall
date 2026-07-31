@@ -1,5 +1,5 @@
 // secrets-backend.port.ts — where per-tenant integration secret VALUES live
-// (feature 035, GitHub issue #120). Never Postgres. An abstract class doubles
+// (feature 041, GitHub issue #120). Never Postgres. An abstract class doubles
 // as the Nest DI token (mirroring apps/core-api/src/artifacts/object-store.port.ts),
 // so the AWS Secrets Manager adapter (or the test-only in-memory fake) is
 // injected without PrismaConfigStore knowing which.

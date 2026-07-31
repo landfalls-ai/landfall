@@ -342,7 +342,7 @@ model SloDefinition {
   @@map("slo_definitions")
 }
 
-/// A tenant's configuration for one integration provider (feature 035, GitHub
+/// A tenant's configuration for one integration provider (feature 041, GitHub
 /// issue #120). Replaces the dev-only in-memory ConfigStore. Holds NON-SECRET
 /// config + health history only: secret VALUES live in the external secret
 /// manager behind the SecretsBackend port (`secretRef` names the entry) and are

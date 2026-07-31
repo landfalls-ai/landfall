@@ -1,10 +1,10 @@
 ---
-description: "Task list for feature 035 — durable, secret-manager-backed integration ConfigStore"
+description: "Task list for feature 041 — durable, secret-manager-backed integration ConfigStore"
 ---
 
 # Tasks: Durable, Secret-Manager-Backed Integration ConfigStore
 
-**Input**: Design documents from `/specs/035-durable-config-store/`
+**Input**: Design documents from `/specs/041-durable-config-store/`
 **Prerequisites**: [plan.md](./plan.md), [spec.md](./spec.md), [research.md](./research.md), [data-model.md](./data-model.md), [contracts/secrets-backend.md](./contracts/secrets-backend.md)
 
 **Tests**: REQUIRED. Constitution Principle VII (test-backed delivery) plus the issue's own acceptance
@@ -38,11 +38,12 @@ named task below.
 - [x] **T004** Add the `IntegrationConfig` model to `libs/persistence/prisma/schema.prisma` exactly as
       specified in data-model.md §1 (including the doc comment explaining that secret VALUES never live
       here), plus the `integrationConfigs IntegrationConfig[]` back-relation on `Organization`.
-- [x] **T005** Create migration `libs/persistence/prisma/migrations/0013_integration_configs/migration.sql`
+- [x] **T005** Create migration `libs/persistence/prisma/migrations/0017_integration_configs/migration.sql`
       per data-model.md §1: table, `@@unique(tenant_id, integration_id)`, tenant index, FK to
       `organizations`, the `last_health_status` CHECK, and the `tenant_isolation` RLS policy
-      (`ENABLE` + `FORCE` + `USING`/`WITH CHECK`) copied from `0011_slo_definitions`. Renumber if `0012`
-      is no longer the head. Verify with `pnpm nx run persistence:db:generate` and
+      (`ENABLE` + `FORCE` + `USING`/`WITH CHECK`) copied from `0011_slo_definitions`. **Renumbered
+      to `0017` on the rebase onto `main`**: `0013`–`0016` were taken by features 037/032/036, and
+      `0016_admission_policy` is main's head. Verify with `pnpm nx run persistence:db:generate` and
       `(cd libs/persistence && pnpm exec prisma migrate deploy)` against the dev database
       (`deploy/db-migrate.sh` is the deploy-time equivalent).
 - [x] **T006** [P] Create `apps/core-api/src/integrations/config-store.token.ts` — the `CONFIG_STORE` DI
@@ -138,7 +139,7 @@ and no audit record.
 - [x] **T020** [P] [US2] Unit spec for `InMemorySecretsBackend` (`put` replaces wholesale, `get` returns
       `{}` when absent, `delete` is idempotent) and for the production guard in T015.
 - [x] **T021** [US2] Extend the durability integration spec (LocalStack alongside the stack, per
-      `artifacts.integration-spec.ts`): configure a provider carrying `apiKey: 'sk-SENTINEL-035'` →
+      `artifacts.integration-spec.ts`): configure a provider carrying `apiKey: 'sk-SENTINEL-041'` →
       rebuild the app context → a server-side credential-consuming path receives the original value
       (**SC-002**, spec US2 scenario 2).
 - [x] **T022** [US2] The **no-leak** assertion, in the same spec (**SC-003**, US2 scenarios 3–5): after

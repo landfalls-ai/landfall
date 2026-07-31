@@ -1,4 +1,4 @@
-// prisma-config-store.ts — the durable ConfigStore (feature 035, GitHub issue
+// prisma-config-store.ts — the durable ConfigStore (feature 041, GitHub issue
 // #120). Implements the UNCHANGED `ConfigStore` port from `@landfall/integrations`
 // over Postgres (non-secret config + health history, tenant-isolated by RLS via
 // `withTenant`) + a `SecretsBackend` (secret VALUES, never a column — see

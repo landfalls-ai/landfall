@@ -1,6 +1,6 @@
 // integrations.service.ts — the Integrations surface (feature 018). Holds the
 // provider registry, persists per-tenant config via a durable, RLS-protected
-// ConfigStore (feature 035 — PrismaConfigStore, injected via CONFIG_STORE), and
+// ConfigStore (feature 041 — PrismaConfigStore, injected via CONFIG_STORE), and
 // runs health checks. SECRET VALUES are never returned in listings. Real provider
 // adapters call their real API in verify(), ONLY with the user's config — never
 // autonomously.

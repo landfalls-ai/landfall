@@ -1,4 +1,4 @@
-// in-memory-secrets-backend.spec.ts — unit spec (feature 035, T020): put()
+// in-memory-secrets-backend.spec.ts — unit spec (feature 041, T020): put()
 // replaces wholesale, get() returns {} when absent, delete() is idempotent, and
 // the production guard (FR-012) refuses to construct when NODE_ENV=production.
 import { InMemorySecretsBackend } from './in-memory-secrets-backend';

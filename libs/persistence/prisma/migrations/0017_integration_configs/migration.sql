@@ -1,4 +1,4 @@
--- Feature 035 (GitHub issue #120): durable per-tenant integration configuration.
+-- Feature 041 (GitHub issue #120): durable per-tenant integration configuration.
 -- Replaces the dev-only InMemoryConfigStore. NON-SECRET config + health history
 -- only -- secret VALUES go to the external secret manager (SecretsBackend port),
 -- never a column here. Tenant-scoped + RLS, identical in shape to

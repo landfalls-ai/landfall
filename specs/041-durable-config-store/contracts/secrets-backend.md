@@ -1,4 +1,4 @@
-# Contracts: Durable ConfigStore + SecretsBackend (feature 035)
+# Contracts: Durable ConfigStore + SecretsBackend (feature 041)
 
 ## 0. REST surface — **unchanged**
 
@@ -92,7 +92,7 @@ for that property (rejects a non-UUID tenant id, matching `assertTenantId`).
 ## 3. Configuration (`libs/config/src/config.schema.ts`)
 
 ```ts
-  // Feature 035: where per-tenant integration secret VALUES are stored. `aws` =
+  // Feature 041: where per-tenant integration secret VALUES are stored. `aws` =
   // the secret manager the External Secrets ClusterSecretStore already targets
   // (LocalStack in dev/CI via AWS_ENDPOINT_URL). `memory` is TEST-ONLY and is
   // rejected when NODE_ENV=production.

@@ -1,4 +1,4 @@
-# Data Model: Durable, Secret-Manager-Backed Integration ConfigStore (feature 035)
+# Data Model: Durable, Secret-Manager-Backed Integration ConfigStore (feature 041)
 
 ## 1. New table — `integration_configs`
 
@@ -9,7 +9,7 @@ secret values. Tenant-owned, RLS-protected with the identical `tenant_isolation`
 ### Prisma model (`libs/persistence/prisma/schema.prisma`)
 
 ```prisma
-/// A tenant's configuration for one integration provider (feature 035, GitHub
+/// A tenant's configuration for one integration provider (feature 041, GitHub
 /// issue #120). Replaces the dev-only in-memory ConfigStore. Holds NON-SECRET
 /// config + health history only: secret VALUES live in the external secret
 /// manager behind the SecretsBackend port (`secretRef` names the entry) and are
@@ -58,13 +58,13 @@ model IntegrationConfig {
 
 `Organization` gains the back-relation `integrationConfigs IntegrationConfig[]`.
 
-### Migration `0013_integration_configs`
+### Migration `0017_integration_configs`
 
 > Numbering note: `0012_slo_tenant_discovery` is the current head. If a concurrent branch lands another
 > migration first, renumber — the content is order-independent.
 
 ```sql
--- Feature 035 (GitHub issue #120): durable per-tenant integration configuration.
+-- Feature 041 (GitHub issue #120): durable per-tenant integration configuration.
 -- Replaces the dev-only InMemoryConfigStore. NON-SECRET config + health history
 -- only -- secret VALUES go to the external secret manager (SecretsBackend port),
 -- never a column here. Tenant-scoped + RLS, identical in shape to

@@ -1,5 +1,5 @@
 // aws-secrets-manager-backend.ts — the shipped SecretsBackend adapter (feature
-// 035, D1 in research.md). Uses @aws-sdk/client-secrets-manager against
+// 041, D1 in research.md). Uses @aws-sdk/client-secrets-manager against
 // AWS_ENDPOINT_URL — LocalStack `secretsmanager` in dev/CI, real AWS Secrets
 // Manager in prod — mirroring apps/core-api/src/artifacts/s3-object-store.ts.
 // Secret VALUES never touch Postgres; this is the only place they are read or

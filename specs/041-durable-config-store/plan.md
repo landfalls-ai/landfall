@@ -1,7 +1,7 @@
 # Implementation Plan: Durable, Secret-Manager-Backed Integration ConfigStore
 
-**Branch**: `035-durable-config-store` (authored on `autopilot/slot-1`) | **Date**: 2026-07-29 | **Spec**: [spec.md](./spec.md)
-**Input**: Feature specification from `/specs/035-durable-config-store/spec.md` (GitHub issue #120)
+**Branch**: `041-durable-config-store` (authored on `autopilot/slot-1`) | **Date**: 2026-07-29 | **Spec**: [spec.md](./spec.md)
+**Input**: Feature specification from `/specs/041-durable-config-store/spec.md` (GitHub issue #120)
 
 ## Summary
 
@@ -33,7 +33,7 @@ env) and `libs/observability` global `AuditInterceptor` (reused, no new audit pa
 **`@aws-sdk/client-secrets-manager` (NEW package)** — the only dependency addition, mirroring
 `@aws-sdk/client-s3` adopted for feature 025.
 **Storage**: PostgreSQL — one NEW tenant-scoped RLS table `integration_configs` (migration
-`0013_integration_configs`), no backfill (the prior store was never durable). Secret **values**:
+`0017_integration_configs`), no backfill (the prior store was never durable). Secret **values**:
 external secret manager only, one JSON entry per `(tenant, integration)` named
 `landfall/tenants/{tenantId}/integrations/{integrationId}`.
 **Testing**: Jest unit specs for the pure pieces (`secretRef` naming/tenant-boundary,
@@ -121,7 +121,7 @@ or test (SC-008); no silent fallback to a non-durable store (FR-018).
 ### Documentation (this feature)
 
 ```
-specs/035-durable-config-store/
+specs/041-durable-config-store/
 ├── spec.md
 ├── plan.md              # this file
 ├── research.md          # buy-vs-build evidence (Principle I)
@@ -141,7 +141,7 @@ libs/integrations/src/
 ├── config-store.ts                     # UNCHANGED port + redact + InMemoryConfigStore (tests)
 libs/persistence/prisma/
 ├── schema.prisma                       # + model IntegrationConfig, Organization back-relation
-└── migrations/0013_integration_configs/migration.sql   # NEW
+└── migrations/0017_integration_configs/migration.sql   # NEW
 libs/config/src/config.schema.ts        # + INTEGRATION_SECRETS_BACKEND, INTEGRATION_SECRETS_PREFIX
 apps/core-api/src/integrations/
 ├── integrations.controller.ts          # UNCHANGED
@@ -187,4 +187,4 @@ at them). They are still independently *testable*, per the spec's Independent Te
 | Feature 028 real-egress opt-in now persists across restart | A tenant that opted in stays opted in | Intended and documented (Constitution Check V, spec Edge Cases, quickstart); the opt-in was always admin-gated + audited, and default-OFF is unchanged for anyone who never opted in |
 | One extra secret-manager round trip per credential use | Latency on egress paths | Paths are low-frequency; caching deliberately deferred with a stale-rotation rationale (research.md §6) |
 | Prod deploy loses in-memory configs | Admins must re-enter credentials once | Documented in quickstart; unavoidable and already true on every restart today |
-| Migration number collides with a concurrent branch | Migration fails to apply | data-model.md notes the renumber; `0012` is the current head |
+| Migration number collides with a concurrent branch | Migration fails to apply | **Materialized**: the original `0013` collided with 037's `0013_password_auth`. Renumbered to `0017` on the rebase; `0016_admission_policy` is main's head |

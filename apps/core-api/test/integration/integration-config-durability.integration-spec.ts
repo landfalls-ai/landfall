@@ -1,4 +1,4 @@
-// integration-config-durability.integration-spec.ts — feature 035 (GitHub issue
+// integration-config-durability.integration-spec.ts — feature 041 (GitHub issue
 // #120), the MVP acceptance gate: a durable, secret-manager-backed ConfigStore
 // behind the UNCHANGED ConfigStore port.
 //
@@ -37,7 +37,7 @@ interface Provider {
   healthFreshness: string;
 }
 
-const SENTINEL = 'sk-SENTINEL-035';
+const SENTINEL = 'sk-SENTINEL-041';
 
 /** "Restart the platform": close the current app, then compile + boot a FRESH
  * Nest DI container from the (already env-configured) AppModule against the
@@ -58,7 +58,7 @@ async function resolveTenantId(prisma: PrismaService, slug: string): Promise<str
   return org.id;
 }
 
-describe('durable, secret-manager-backed integration ConfigStore (feature 035) integration', () => {
+describe('durable, secret-manager-backed integration ConfigStore (feature 041) integration', () => {
   let localstack: StartedLocalStack;
   let stack: IntegrationStack;
   let app: INestApplication;

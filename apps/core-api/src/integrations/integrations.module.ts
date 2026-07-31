@@ -1,5 +1,5 @@
 // integrations.module.ts — Integrations framework surface (feature 018b).
-// Provider registry + health-check endpoints. Feature 035 (GitHub issue #120)
+// Provider registry + health-check endpoints. Feature 041 (GitHub issue #120)
 // wires the durable Postgres-backed ConfigStore + a SecretsBackend (AWS Secrets
 // Manager by default, LocalStack in dev/CI) behind the SAME ConfigStore port —
 // no caller changes. There is deliberately NO production fallback to an

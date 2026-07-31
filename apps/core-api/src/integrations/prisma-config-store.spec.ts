@@ -1,5 +1,5 @@
 // prisma-config-store.spec.ts — unit spec for the pure pieces of the durable
-// ConfigStore (feature 035, T011): the row ↔ port field mapping and the
+// ConfigStore (feature 041, T011): the row ↔ port field mapping and the
 // blank-secret filtering rule from the spec's Edge Cases. The Prisma/RLS/
 // SecretsBackend-touching methods are covered by the Testcontainers +
 // LocalStack integration spec (integration-config-durability.integration-spec.ts).

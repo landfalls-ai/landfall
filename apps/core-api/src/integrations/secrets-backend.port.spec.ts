@@ -1,4 +1,4 @@
-// secrets-backend.port.spec.ts — unit spec for secretRef() (feature 035, T019):
+// secrets-backend.port.spec.ts — unit spec for secretRef() (feature 041, T019):
 // tenant-scoped naming, the SC-004 tenant-boundary property, and the
 // non-UUID-tenant-id guard shared with withTenant/assertTenantId.
 import { secretRef } from './secrets-backend.port';
