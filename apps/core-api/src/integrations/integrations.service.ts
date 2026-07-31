@@ -1,11 +1,11 @@
 // integrations.service.ts — the Integrations surface (feature 018). Holds the
-// provider registry, persists per-tenant config via a ConfigStore (in-memory dev
-// store; a durable vault-backed store is the prod follow-up), and runs health
-// checks. SECRET VALUES are never returned in listings. Real provider adapters call
-// their real API in verify(), ONLY with the user's config — never autonomously.
-import { BadRequestException, Injectable } from '@nestjs/common';
+// provider registry, persists per-tenant config via a durable, RLS-protected
+// ConfigStore (feature 041 — PrismaConfigStore, injected via CONFIG_STORE), and
+// runs health checks. SECRET VALUES are never returned in listings. Real provider
+// adapters call their real API in verify(), ONLY with the user's config — never
+// autonomously.
+import { BadRequestException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import {
-  InMemoryConfigStore,
   healthFreshness,
   IntegrationRegistry,
   MockIntegrationAdapter,
@@ -24,6 +24,7 @@ import {
   type IntegrationConfigValues,
 } from '@landfall/integrations';
 import { PrismaService } from '@landfall/persistence';
+import { CONFIG_STORE } from './config-store.token';
 
 /** Per-tenant egress posture derived from the config store (feature 028). Real
  * egress is DEFAULT-OFF: it is only `true` when a tenant admin has configured the
@@ -58,18 +59,28 @@ export class IntegrationsService {
     .register(new AzureIntegrationAdapter())
     .register(new GcpIntegrationAdapter());
 
-  // Dev/test store. Prod: a durable, vault-backed ConfigStore (same port) — secrets
-  // to the External Secrets/vault path, never a plaintext DB column.
-  private readonly store: ConfigStore = new InMemoryConfigStore();
+  constructor(
+    private readonly prisma: PrismaService,
+    @Inject(CONFIG_STORE) private readonly store: ConfigStore,
+  ) {}
 
-  constructor(private readonly prisma: PrismaService) {}
-
+  /** Resolve strictly: an unknown slug is a 404, never a fabricated pseudo-tenant
+   * id (FR-014). The prior `org?.id ?? slug` fallback could not survive contact
+   * with a tenant-isolated table (`withTenant` rejects non-UUID tenant ids). */
   private async tenantId(slug: string): Promise<string> {
     const org = await this.prisma.organization.findUnique({ where: { slug }, select: { id: true } });
-    return org?.id ?? slug;
+    if (!org) throw new NotFoundException(`Organization not found: ${slug}`);
+    return org.id;
   }
 
-  /** Provider listing merged with per-tenant configured status + health freshness (NO secret values). */
+  /** Provider listing merged with per-tenant configured status + health freshness (NO secret values).
+   *
+   * FR-017 (T027): reads `store.list()` and NOTHING else. `list()` is Postgres-only
+   * by construction, so this endpoint keeps answering through a total secret-manager
+   * outage — an operator can still see what is configured and how healthy it was
+   * while credentials are unresolvable. Do not add a `store.get()` here to enrich
+   * the response: it would couple a read-only listing to the secrets backend and
+   * take the integrations page down with it. */
   async listProviders(slug: string, capability?: string) {
     const tenantId = await this.tenantId(slug);
     const configured = new Map((await this.store.list(tenantId)).map((c) => [c.integrationId, c]));
@@ -117,9 +128,28 @@ export class IntegrationsService {
   // ---- feature 028: egress posture + real provider operations (all server-side;
   // secrets never returned by any read API; real egress is default-OFF) ----
 
-  /** Merge a stored integration's non-secret + secret config into the flat map the
-   * adapter operations expect. Returns undefined when the provider isn't configured.
-   * SERVER-SIDE ONLY — never returned by a controller. */
+  /**
+   * Merge a stored integration's non-secret + secret config into the flat map the
+   * adapter operations expect. SERVER-SIDE ONLY — never returned by a controller.
+   *
+   * FR-015 fail-closed contract (T026 audit). This is the ONE funnel every
+   * credential-consuming path goes through — `readOnCall`, `lookupSlackUser`,
+   * `ensureSlackChannel` and the comms bridge's `slackConfigResolver` all call
+   * it and nothing else reads secrets. It distinguishes exactly two outcomes,
+   * and deliberately has no third:
+   *
+   *   `undefined`  the provider is genuinely NOT configured for this tenant.
+   *                Callers translate this into an honest "not configured"
+   *                (a simulated channel, a lookup-failed) — never a real
+   *                provider call.
+   *   throws       the secrets backend is unreachable, or returned a set that
+   *                does not carry every key the row says is set. Deliberately
+   *                NOT caught here: it must reach the caller as a failure so no
+   *                adapter is ever invoked with an empty or partial config.
+   *
+   * There is intentionally no `catch` and no `?? {}` anywhere on this path — a
+   * swallowed error is precisely the fail-OPEN bug FR-015 exists to prevent.
+   */
   private async configWithSecrets(tenantId: string, id: string): Promise<IntegrationConfigValues | undefined> {
     const entry = await this.store.get(tenantId, id);
     if (!entry?.configured) return undefined;
@@ -127,7 +157,14 @@ export class IntegrationsService {
   }
 
   /** The tenant's egress posture. `realEgressEnabled` is true only when the admin
-   * enabled it AND Slack creds exist — default-OFF otherwise (FR-005/SC-004/SC-008). */
+   * enabled it AND Slack creds exist — default-OFF otherwise (FR-005/SC-004/SC-008).
+   *
+   * FR-017 (T027): like `listProviders`, this reads `store.list()` only — the
+   * `oncall-egress` marker's state is a non-secret, so the posture stays readable
+   * during a secrets outage. Note the direction of the failure: an outage cannot
+   * turn egress ON (the flag is durable and independent), and any actual send
+   * still has to resolve credentials through `configWithSecrets`, which fails
+   * closed. */
   async getEgressStatus(slug: string): Promise<EgressStatus> {
     const tenantId = await this.tenantId(slug);
     const list = await this.store.list(tenantId);

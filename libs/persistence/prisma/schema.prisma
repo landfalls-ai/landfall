@@ -97,6 +97,7 @@ model Organization {
   auditLogEntries AuditLogEntry[]
   outboxEvents    OutboxEvent[]
   sloDefinitions  SloDefinition[]
+  integrationConfigs IntegrationConfig[]
 
   @@map("organizations")
 }
@@ -339,6 +340,56 @@ model SloDefinition {
 
   @@index([tenantId])
   @@map("slo_definitions")
+}
+
+/// A tenant's configuration for one integration provider (feature 041, GitHub
+/// issue #120). Replaces the dev-only in-memory ConfigStore. Holds NON-SECRET
+/// config + health history only: secret VALUES live in the external secret
+/// manager behind the SecretsBackend port (`secretRef` names the entry) and are
+/// NEVER stored in any column here. `secretKeys` records only WHICH secret
+/// fields are set, so the UI can render "configured" without ever seeing a
+/// value. Mutations are audited by the existing global AuditInterceptor — this
+/// is admin org configuration, not an incident fact (see spec Clarifications,
+/// same precedent as Organization.guestJoinEnabled / SloDefinition).
+model IntegrationConfig {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  tenantId  String   @map("tenant_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  /// Registry id of the provider ('slack', 'pagerduty', 'datadog', …) or the
+  /// feature-028 internal marker 'oncall-egress' (never a registered provider,
+  /// so it can never appear in a provider listing).
+  integrationId String @map("integration_id")
+
+  configured Boolean @default(true)
+
+  /// Non-secret wizard values, exactly as partitioned by partitionSecrets().
+  nonSecrets Json @map("non_secrets")
+
+  /// Names ONLY of the secret fields that are set — never values.
+  /// `@default([])` mirrors the migration's `DEFAULT ARRAY[]::TEXT[]`; without
+  /// it `prisma migrate diff` reports permanent drift between the schema and a
+  /// migrated database (and `db push`, which the integration suite uses, would
+  /// create the column without the default).
+  secretKeys String[] @default([]) @map("secret_keys")
+
+  /// Name of the secret-manager entry holding this integration's secret VALUES,
+  /// e.g. `landfall/tenants/{tenantId}/integrations/{integrationId}`. NULL when
+  /// the provider declares no secret fields (nothing to hold).
+  secretRef String? @map("secret_ref")
+
+  configuredAt DateTime @map("configured_at") @db.Timestamptz(6)
+
+  /// Last health-check run + outcome (feature 019d freshness input).
+  lastHealthCheckAt DateTime? @map("last_health_check_at") @db.Timestamptz(6)
+  lastHealthStatus  String?   @map("last_health_status") // 'connected' | 'failed'
+
+  organization Organization @relation(fields: [tenantId], references: [id])
+
+  @@unique([tenantId, integrationId])
+  @@index([tenantId])
+  @@map("integration_configs")
 }
 
 // ---------------------------------------------------------------------------

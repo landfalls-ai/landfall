@@ -108,6 +108,52 @@ Argo adopts Keycloak/PostgreSQL/Redis/NATS/OpenFGA/OTel from Artifact Hub (pinne
 
 ---
 
+## Per-tenant integration secrets (feature 041)
+
+There are **two independent paths into the same secret manager**, and only the first
+one is ESO's:
+
+| | Platform secrets | Per-tenant integration secrets |
+|---|---|---|
+| What | `DATABASE_URL`, session secret, Stripe keys… | the Slack bot token / PagerDuty key a customer admin enters in the integrations wizard |
+| Who writes | operator, at deploy time | **core-api, at runtime**, when a tenant admin saves the wizard |
+| How | External Secrets Operator syncs → k8s Secret (`deploy/external-secrets/`) | the app's own `SecretsBackend` adapter, direct AWS Secrets Manager API |
+| Prefix | `landfall/database`, `landfall/app` | `landfall/tenants/{tenantId}/integrations/{id}` |
+
+ESO is **not** in the second path — those values are created and rotated by end users
+while the app is running, so a deploy-time sync cannot carry them. What the app needs
+instead is its **own least-privilege grant**, disjoint from ESO's:
+
+```
+# core-api's task/pod role — NOT ESO's role
+secretsmanager:CreateSecret, PutSecretValue, GetSecretValue, DeleteSecret
+Resource: arn:aws:secretsmanager:<region>:<acct>:secret:landfall/tenants/*
+```
+
+Do not widen either grant to `landfall/*` — keeping the prefixes disjoint is what makes
+"the deploy pipeline cannot read tenant credentials, and the app cannot read platform
+credentials" enforceable in IAM rather than by convention.
+
+Config (`.env` / container env):
+
+- `INTEGRATION_SECRETS_BACKEND` — `aws` (default; honours `AWS_ENDPOINT_URL`, so it
+  targets **LocalStack** in dev/CI with no real cloud credentials) or `memory`
+  (**test-only**; the adapter refuses to construct when `NODE_ENV=production`).
+- `INTEGRATION_SECRETS_PREFIX` — default `landfall/tenants`; must match the IAM grant.
+
+Non-secret integration config + health history live in Postgres
+(`integration_configs`, migration `0017`), tenant-isolated by the same RLS policy as
+every other tenant table. **No secret value is ever written to a column.**
+
+> **Path C (`deploy/aws/`) is not granted this yet.** The adapter uses the static
+> `AWS_ACCESS_KEY_ID`/`AWS_SECRET_ACCESS_KEY` passed through `module.secrets`, which are
+> sandbox-worker's read-only telemetry credentials — no `secretsmanager` permission. Saving
+> an integration on live dev will fail closed until that principal is granted
+> `landfall/tenants/*` (or the client is moved onto the instance role). See
+> `specs/041-durable-config-store/quickstart.md` → "AWS Path C".
+
+---
+
 ## CI auto-deploy (GitHub Actions)
 `.github/workflows/deploy.yml` deploys on push to `main` (or manual `workflow_dispatch`): the web app → Vercel and the four services → Fly.io (matrix, remote build). Add these **repo secrets** first (Settings → Secrets and variables → Actions):
 - `VERCEL_TOKEN`, `VERCEL_ORG_ID`, `VERCEL_PROJECT_ID` — web → Vercel

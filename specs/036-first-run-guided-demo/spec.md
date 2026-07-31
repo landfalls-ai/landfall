@@ -278,8 +278,14 @@ connection gate itself is proven out.
 
 ## Numbering note
 
-`035` is double-claimed: `035-durable-config-store` is committed on the autopilot's PR #128 branch,
-while `CLAUDE.md` names `035-secured-aws-infra` as the active plan though it is committed nowhere.
+`035` was double-claimed: `035-durable-config-store` was committed on the autopilot's PR #128 branch,
+while `CLAUDE.md` named `035-secured-aws-infra` as the active plan though it was committed nowhere.
 This feature took `036` to avoid a third collision. The underlying cause is that the autopilot
 allocates numbers from `main`, which cannot see in-flight or uncommitted work — worth fixing
 separately.
+
+**RESOLVED** when the PR #128 work was rebased onto `main`: it became
+`specs/041-durable-config-store/`, and `035-secured-aws-infra` keeps `035`. The same collision hit its
+migration — `0013_integration_configs` vs. 037's `0013_password_auth` — renumbered to `0017`. Both are
+the same root cause and it recurred at a second layer, so the fix is worth doing: number allocation
+must consider open branches, not just `main`.
