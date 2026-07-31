@@ -43,6 +43,17 @@ services:
     env_file: [.env]
     environment:
       PORT: "3001"
+      # Overrides the BEDROCK_MODEL_ID that user_data writes into .env. Compose's
+      # `environment` wins over `env_file`, and THAT is the point: the model id must
+      # track `bedrock_model_arns` in variables.tf (the IAM policy scopes
+      # bedrock:InvokeModel* to exactly that ARN — never a wildcard), but user_data is
+      # part of the instance's replace-triggering hash, so changing it there destroys
+      # and recreates the instance. Dev's Postgres is a Docker named volume on the root
+      # EBS volume with no snapshot, so that replacement means total data loss.
+      # This parameter, by contrast, lives in SSM and hot-redeploys in place.
+      # Keep this value and `bedrock_model_arns` in lockstep; if they drift, every
+      # Bedrock call fails closed with AccessDenied.
+      BEDROCK_MODEL_ID: "amazon.nova-lite-v1:0"
     restart: unless-stopped
     depends_on:
       - nats

@@ -71,7 +71,7 @@ aws ssm get-parameters-by-path \
   # Must match the model/inference-profile the instance's IAM role is actually scoped to
   # (app_instance/variables.tf's bedrock_model_arns) — kept explicit here rather than
   # relying solely on model.mjs's own default, so the two can't silently drift apart.
-  echo "BEDROCK_MODEL_ID=amazon.nova-lite-v1:0"
+  echo "BEDROCK_MODEL_ID=us.anthropic.claude-haiku-4-5-20251001-v1:0"
 %{ if deploy_keycloak ~}
   echo "KEYCLOAK_HOSTNAME=${keycloak_hostname}"
 %{ endif ~}
