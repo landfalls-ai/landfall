@@ -227,7 +227,15 @@ As a responder in a long engagement, I want admitted claims about a live system 
 
 ## Clarifications
 
-> **Autonomy note**: this feature was specified and clarified by an autonomous agent under an explicit instruction never to block on a human. Every answer below is an **agent-made decision pending human review**, chosen against the shipped behavior of feature 029, the ratified constitution, and PRODUCT_PLAN §6/§14. Items marked **(product fork)** are genuine forks where a reviewer may reasonably choose the alternative.
+> **Autonomy note**: this feature was specified and clarified by an autonomous agent under an explicit instruction never to block on a human. Every answer below was originally an agent-made decision, chosen against the shipped behavior of feature 029, the ratified constitution, and PRODUCT_PLAN §6/§14.
+>
+> **REVIEW STATUS — all 17 decisions below were reviewed and CONFIRMED by the operator on 2026-07-31, with no changes.** This includes all four items marked **(product fork)**:
+> 1. **Gate scope = claims only, not chat** — confirmed. The accepted consequence is that a human can still put a wrong causal claim into agent context by typing it in chat; FR-018 (an agent must re-stage anything it derives from chat) mitigates but does not eliminate this.
+> 2. **Confidence is a lattice, not a 0–1 number** — confirmed, *knowingly superseding `BRIEF.md`'s own `AdmissionOutcome { confidence: number }` sketch*. `BRIEF.md` is a pre-spec research seed; where it and this spec disagree, **this spec wins**.
+> 3. **Three policy layers + the four-item hard floor** — confirmed, including the floor's exact contents.
+> 4. **Staged claims enter the postmortem in a segregated "considered, not admitted" appendix** — confirmed, accepting that this changes the social contract of staging.
+>
+> Nothing in this section is pending further review.
 
 ### Session 2026-07-31
 
