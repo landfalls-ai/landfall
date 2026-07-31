@@ -2,10 +2,39 @@
 # from Terraform (rather than a separate manual/CI step) keeps SC-004 true — either environment
 # stands up via Terraform alone, zero manual console/CLI steps beyond what's documented as such.
 #
-# Each null_resource's trigger is a hash of its Dockerfile (+ build context marker), so `docker
-# build` only re-runs when that Dockerfile actually changes, not on every `terraform apply`.
+# Each null_resource triggers on its Dockerfile's hash AND on the revision of the application
+# source, so `docker build` re-runs when either changes — but not on every `terraform apply`.
+#
+# The source trigger is NOT optional decoration. Keying the rebuild on the Dockerfile alone meant
+# `terraform apply` silently never deployed application code: on 2026-07-31 the running dev image
+# was 7 hours older than three merged features (034, 038, 040) plus an observability fix, because
+# no Dockerfile had changed since. Terraform reported "no changes" and everyone reasonably read
+# that as "dev is up to date". It was not. An apply that cannot deploy the app is a trap, not an
+# optimisation.
+#
+# `app_source_revision` is the SHA of the last commit touching `apps/` or `libs/` — precise enough
+# that a docs-only commit does not rebuild four images, and cheap enough to evaluate on every plan
+# (one `git log`, versus hashing thousands of files).
+#
+# KNOWN LIMIT, stated so nobody is surprised: this tracks COMMITTED source only. Uncommitted local
+# edits will not trigger a rebuild — commit first, then apply. That is the right default for a
+# Terraform-driven deploy (the artifact should correspond to a revision you can point at), but it
+# does mean "I changed a file and applied" is still not enough on its own.
+
+# The revision of the application source that goes INTO the images. Falls back to the literal
+# "unknown" when git is unavailable or this is not a checkout — in that case the value is constant,
+# so behaviour degrades to the old Dockerfile-only trigger rather than failing the plan.
+data "external" "app_source_revision" {
+  program = ["sh", "-c", <<-EOT
+    rev=$(git -C '${var.repo_root}' log -1 --format=%H -- apps libs 2>/dev/null || true)
+    printf '{"sha":"%s"}' "$${rev:-unknown}"
+  EOT
+  ]
+}
 
 locals {
+  app_source_revision = data.external.app_source_revision.result.sha
+
   # name -> Dockerfile path (relative to repo root) for the 4 existing app services + Keycloak.
   # All of these Dockerfiles already exist (deploy/docker/*.Dockerfile) — built for the Fly.io
   # path, reused here unmodified.
@@ -38,6 +67,8 @@ resource "null_resource" "build_push_app" {
   triggers = {
     dockerfile_hash = filesha256("${var.repo_root}/${each.value}")
     repository_url  = aws_ecr_repository.app[each.key].repository_url
+    # Without this, application code changes never reach the instance — see the header comment.
+    app_source_revision = local.app_source_revision
   }
 
   provisioner "local-exec" {
