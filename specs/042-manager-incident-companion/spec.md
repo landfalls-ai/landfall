@@ -7,6 +7,63 @@
 
 ---
 
+## ⚠️ Amendment 2026-08-01 — depends on feature 043; the Keycloak framing below is corrected
+
+The operator corrected a premise this spec was written on:
+
+> "Keycloak is just the IdP for **Landfall personnel**. It is not for external companies. External
+> companies should be able to use SSO, or use another mechanism to authenticate."
+
+**What this spec originally said** — that sign-in "redirects the manager into the existing Landfall
+web application to authenticate with whatever method that organization already uses … an enterprise
+identity provider where one is configured", with Keycloak "demoted to one possible way of logging in
+behind the consent screen" — is *directionally* right but describes a capability that **does not
+exist yet**, and misstates Keycloak's role.
+
+**The actual state of the code**, verified 2026-08-01:
+
+- `apps/core-api/src/sso/sso.service.ts` stores an org's `{issuer, clientId, clientSecret}` in
+  `Organization.ssoConfig` and then calls `keycloak.upsertOrgIdentityProvider(...)`. **Keycloak is
+  the federation broker for customer IdPs** — the customer's IdP sits *behind* Keycloak, and the
+  token Landfall verifies is Keycloak-issued.
+- `libs/auth/src/token-verifier.ts` knows exactly two token families: `issuer: 'native' | 'keycloak'`.
+  There is no per-tenant path.
+- `Organization.ssoConfig` is written and brokered but **never read for token verification**.
+
+So "an enterprise IdP where one is configured" today means *Keycloak-brokered*, which is precisely
+what the operator says must not be true for external companies.
+
+**The target model**, which `042` now assumes rather than invents:
+
+| Org type | Authentication |
+|---|---|
+| External company, no SSO | Native email + password (feature 037) |
+| External company, with SSO | **Their own IdP, directly — Keycloak not involved** |
+| Landfall personnel | Keycloak |
+
+**Dependency**: delivering that third issuer family — per-tenant OIDC with issuer/JWKS resolved from
+the org's own configuration, plus removing Keycloak from the customer path — is
+**`specs/043-tenant-idp-federation/`**. It is a platform-wide authentication change affecting web,
+CLI and MCP simultaneously, deliberately kept out of this spec so a mobile feature does not carry a
+tenant-isolation-critical auth rewrite.
+
+**What that changes here, concretely:**
+
+1. This feature's core decision is **unaffected and better justified** — Landfall as its own OAuth
+   authorization server for the connector, with `authorize()` delegating rather than authenticating,
+   is exactly the shape that lets each org use its own mechanism.
+2. `authorize()`'s delegation must resolve **three explicit branches** (native / tenant IdP /
+   Keycloak-for-staff), not the single vague "whatever the org uses" described below.
+3. **Keycloak is not on the external-company path at all.** Any statement in this spec implying a
+   customer might log in via Keycloak applies only to Landfall's own personnel.
+4. 042's US1–US5 can be **built and verified on `dev` against native auth alone**, because dev has no
+   Keycloak and external companies no longer need it. The tenant-IdP branch cannot be verified until
+   043 ships.
+
+Where this amendment and the body below disagree, **this amendment wins**.
+
+---
+
 ## Context: what already exists, and why this feature is needed anyway
 
 This is not a greenfield feature. **Feature 030 (`specs/030-mobile-mcp-access/`) already specified, built, and merged a hosted remote MCP gateway** for Claude iOS and ChatGPT iOS: an MCP Streamable-HTTP endpoint with OAuth discovery, Dynamic Client Registration, and four read-only tools (`list_incidents`, `get_incident_status`, `get_investigation_summary`, `read_shared_context`). That code lives in `libs/mcp-gateway/` and `apps/core-api/src/mcp-gateway/`. Anyone implementing this feature must read it first.
@@ -282,7 +339,7 @@ As a manager, I want to record that I have seen an incident — optionally with 
 
 - Q: **What happens to feature 030 — delta, extension, or replacement?** → A: **Superseded in place, code absorbed.** 042 keeps 030's module locations, keeps its four read tool names and their read-only character, and replaces its authorization design, its identifier scheme, and its (never-exercised) delivery. Because 030 was never enabled in any environment, there are no clients and no compatibility obligation. *Rationale*: the operator chose a full fresh spec treating 030 as prior art; forking the code into a parallel gateway would leave two internet-facing surfaces where one is already too many. *Agent-made decision pending human review.*
 
-- Q: **How does a manager authenticate where there is no Keycloak?** → A: **Landfall becomes its own authorization server for the connector.** The connector's discovery names Landfall itself as the authorization server; self-registration is handled and persisted by Landfall; and the sign-in step **redirects the manager into the existing Landfall web application to authenticate with whatever method that organization already uses** — native email and password today (037), an enterprise identity provider where one is configured. Keycloak is demoted from a hard dependency to one possible way of logging in behind the consent screen. *Rationale*: this is the only option that makes the connector's behaviour independent of which identity provider an environment happens to have, which is precisely the failure that made 030 undeliverable. The alternatives were rejected — see research D2. *Tradeoff*: Landfall takes on authorization-server responsibilities it did not have, including three new stored records and a token-issuance path that must be kept correct. Mitigated by adopting a maintained library for the protocol machinery rather than hand-rolling it, by pinning every registration to one safe shape, and by making the issued credential strictly narrower than a session credential. *Agent-made decision pending human review.* **(product fork — this is the largest new responsibility in the feature.)**
+- Q: **How does a manager authenticate where there is no Keycloak?** → A: **Landfall becomes its own authorization server for the connector.** The connector's discovery names Landfall itself as the authorization server; self-registration is handled and persisted by Landfall; and the sign-in step **redirects the manager into the existing Landfall web application to authenticate with whatever method that organization already uses** — native email and password today (037), an enterprise identity provider where one is configured. Keycloak is demoted from a hard dependency to one possible way of logging in behind the consent screen. **[AMENDED 2026-08-01 — see the amendment banner at the top of this file.** Keycloak is for **Landfall personnel only**; it is not on the external-company path at all. "An enterprise identity provider where one is configured" currently means *Keycloak-brokered*, which is exactly what must stop being true for customers. The direct per-tenant OIDC branch this sentence assumes is delivered by **feature 043**, not here; until it ships, this feature is verifiable on `dev` against native email+password only.**] *Rationale*: this is the only option that makes the connector's behaviour independent of which identity provider an environment happens to have, which is precisely the failure that made 030 undeliverable. The alternatives were rejected — see research D2. *Tradeoff*: Landfall takes on authorization-server responsibilities it did not have, including three new stored records and a token-issuance path that must be kept correct. Mitigated by adopting a maintained library for the protocol machinery rather than hand-rolling it, by pinning every registration to one safe shape, and by making the issued credential strictly narrower than a session credential. *Agent-made decision pending human review.* **(product fork — this is the largest new responsibility in the feature.)**
 
 - Q: **Is the connector's credential the same as a web session credential?** → A: **No — deliberately a different, narrower credential.** It is signed with a different key, carries a different audience, is pinned to one organization (or one incident), carries only the approved permissions, expires in **30 minutes**, and is refused by every other interface in the platform. *Rationale*: if the connector minted ordinary session credentials, a self-registered third-party application would obtain full API access on the strength of one consent click. That would be a privilege escalation created by this feature, on a public endpoint. The narrower credential is the single most important security decision here. *Agent-made decision pending human review.*
 
