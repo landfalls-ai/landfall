@@ -1,7 +1,15 @@
 // Native email+password sign-in (feature 037, US2) — the default entry point,
 // replacing the old magic-link request form.
+//
+// Feature 043 adds domain-routed SSO continuation. It is deliberately layered
+// ON TOP of the password form rather than replacing it: the person types their
+// email as they always did, and only if that domain has been PROVEN to belong
+// to an organization with an active provider are they offered the redirect.
+// The password field stays available throughout — an organization owner's
+// break-glass path (FR-043) and every non-SSO organization depend on it.
 import React, { useState } from 'react';
-import { login, setAccessToken, type VerifyResponse } from '../../api';
+import { discoverIdp, login, setAccessToken, type VerifyResponse } from '../../api';
+import { SsoContinue } from './SsoContinue';
 
 interface LoginFormProps {
   onSignedIn: (result: VerifyResponse) => void;
@@ -18,6 +26,32 @@ export function LoginForm({
   const [password, setPassword] = useState('');
   const [status, setStatus] = useState<'idle' | 'loading'>('idle');
   const [error, setError] = useState<string | null>(null);
+  const [sso, setSso] = useState<{ redirectUrl: string; providerDisplayName?: string } | null>(
+    null,
+  );
+
+  /**
+   * Ask the server whether this email's domain routes to an organization's own
+   * provider. Best-effort in the strictest sense: ANY failure — the endpoint
+   * being rate-limited, the feature being switched off, the network being
+   * flaky — falls through to the password form. Discovery is a convenience,
+   * and a convenience must never be able to block a sign-in.
+   */
+  async function onEmailBlur(): Promise<void> {
+    const value = email.trim();
+    if (!value.includes('@') || sso) return;
+    try {
+      const result = await discoverIdp(value);
+      if (result.method === 'sso' && result.redirectUrl) {
+        setSso({
+          redirectUrl: result.redirectUrl,
+          providerDisplayName: result.providerDisplayName,
+        });
+      }
+    } catch {
+      /* fall through to the password form */
+    }
+  }
 
   async function onSubmit(e: React.FormEvent): Promise<void> {
     e.preventDefault();
@@ -33,6 +67,16 @@ export function LoginForm({
     }
   }
 
+  if (sso) {
+    return (
+      <SsoContinue
+        providerDisplayName={sso.providerDisplayName}
+        redirectUrl={sso.redirectUrl}
+        onUsePassword={() => setSso(null)}
+      />
+    );
+  }
+
   return (
     <div className="card">
       <h1>Sign in to Landfall</h1>
@@ -46,6 +90,7 @@ export function LoginForm({
           placeholder="you@company.com"
           value={email}
           onChange={(e) => setEmail(e.target.value)}
+          onBlur={() => void onEmailBlur()}
         />
         <label htmlFor="login-password">Password</label>
         <input

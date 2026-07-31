@@ -5,17 +5,25 @@
 //   ?org=1&slug=…                org dashboard
 //   ?warroom=1&slug=…&incident=…  the incident war room
 //   ?integrations=1&slug=…        integrations settings
+//   ?security=1&slug=…            SSO + domain settings (043)
 //   ?postmortem=1&slug=…&incident=…  postmortem document
 //   ?comms=1&slug=…&incident=…       stakeholder comms
 //   ?status=1&slug=…&incident=…      exec status page
+//   /cli-auth?port=…&nonce=…         the CLI browser handoff (043)
+//   /auth/sso/complete?token=…       landing after a tenant-OIDC sign-in (043)
 // Precedence mirrors the historical App.tsx switch so no existing link
 // changes meaning.
 
 export type Route =
   | { kind: 'warroom' | 'postmortem' | 'comms' | 'status'; slug: string; incident: string }
-  | { kind: 'integrations' | 'org'; slug: string }
+  | { kind: 'integrations' | 'org' | 'security'; slug: string }
   | { kind: 'accept-invite' }
   | { kind: 'reset-password'; token: string | null }
+  // Feature 043. These two are PATH routes rather than query params because
+  // they are targets of an external redirect (the CLI, and the customer's
+  // identity provider), and a path is what those systems have registered.
+  | { kind: 'cli-auth' }
+  | { kind: 'sso-complete'; token: string | null; org: string | null; returnTo: string | null }
   | { kind: 'onboarding' };
 
 export function parseRoute(): Route {
@@ -24,12 +32,22 @@ export function parseRoute(): Route {
   const incident = p.get('incident') ?? '';
   if (p.get('warroom')) return { kind: 'warroom', slug, incident };
   if (p.get('integrations')) return { kind: 'integrations', slug };
+  if (p.get('security')) return { kind: 'security', slug };
   if (p.get('org')) return { kind: 'org', slug };
   if (p.get('postmortem')) return { kind: 'postmortem', slug, incident };
   if (p.get('comms')) return { kind: 'comms', slug, incident };
   if (p.get('status')) return { kind: 'status', slug, incident };
   if (p.get('resetPassword')) return { kind: 'reset-password', token: p.get('token') };
   const path = window.location.pathname.replace(/\/+$/, '');
+  if (path === '/cli-auth') return { kind: 'cli-auth' };
+  if (path === '/auth/sso/complete') {
+    return {
+      kind: 'sso-complete',
+      token: p.get('token'),
+      org: p.get('org'),
+      returnTo: p.get('returnTo'),
+    };
+  }
   if (path === '/invitations/accept' || p.has('invite')) return { kind: 'accept-invite' };
   return { kind: 'onboarding' };
 }
@@ -44,6 +62,7 @@ export const href = {
   org: (slug: string) => q({ org: '1', slug }),
   warroom: (slug: string, incident: string) => q({ warroom: '1', slug, incident }),
   integrations: (slug: string) => q({ integrations: '1', slug }),
+  security: (slug: string) => q({ security: '1', slug }),
   postmortem: (slug: string, incident: string) => q({ postmortem: '1', slug, incident }),
   comms: (slug: string, incident: string) => q({ comms: '1', slug, incident }),
   status: (slug: string, incident: string) => q({ status: '1', slug, incident }),

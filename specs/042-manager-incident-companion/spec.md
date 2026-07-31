@@ -60,6 +60,42 @@ tenant-isolation-critical auth rewrite.
    Keycloak and external companies no longer need it. The tenant-IdP branch cannot be verified until
    043 ships.
 
+### Update 2026-08-01 — 043's branch resolver has shipped; here is what to call
+
+`resolveAuthBranch()` is implemented and exported from **`libs/auth`**
+(`libs/auth/src/branch-resolver.ts`), and it is the ONE place the three branches are chosen
+(FR-056 / SC-010). 042's `authorize()` step delegates to it and **must not** re-implement any part
+of it, verify a tenant IdP's assertion itself, read `TenantIdentityProvider`, fetch a JWKS, or
+reproduce the linking policy. The full contract is
+`specs/043-tenant-idp-federation/contracts/identity-resolution.md` §1 and §3.
+
+```ts
+import { resolveAuthBranch, type BranchResolution } from '@landfall/auth';
+
+const resolution: BranchResolution = resolveAuthBranch({
+  organization,      // { id, slug, isInternal, ssoRequired, ownerUserId, provider }
+  userId,            // optional — enables the owner break-glass re-add
+  tenantIdpEnabled,  // AppConfigService.tenantIdp.enabled
+  keycloakIssuer,    // undefined where there is no Keycloak (i.e. on `dev`)
+  publicBaseUrl,
+});
+```
+
+It is a **pure function** — no I/O beyond the organization record the caller already read — so 042
+can unit-test its own delegation exhaustively without a database.
+
+Two properties 042 should rely on rather than re-derive:
+
+- `resolution.branches` is **empty** (with `resolution.operatorError` set) for an internal
+  organization in an environment with no Keycloak. That is deliberate and must be surfaced as an
+  operator error, **never** fallen back to a password branch.
+- The connector-scoped credential 042 mints inherits `tid` from the authorizing Landfall session and
+  is strictly narrower, never wider — so it can never reach an organization the authorizing session
+  could not. `libs/auth`'s `assertOrgPin()` is the shared predicate for enforcing that.
+
+Also note FR-052: 030's Keycloak-pointed DCR proxy is now **explicitly declared dead** in
+`libs/mcp-gateway/src/oauth.ts`, naming 042 as its successor.
+
 Where this amendment and the body below disagree, **this amendment wins**.
 
 ---

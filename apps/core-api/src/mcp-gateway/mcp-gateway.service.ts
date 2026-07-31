@@ -62,7 +62,17 @@ export class McpGatewayService {
     return this.config.mcpGateway.enabled;
   }
 
-  /** The Keycloak realm issuer URL (the authorization server for this resource). */
+  /**
+   * The Keycloak realm issuer URL advertised as this resource's authorization
+   * server.
+   *
+   * Uses the NON-optional accessor deliberately: this is metadata advertising,
+   * not verification, and an OAuth metadata document with no authorization
+   * server is meaningless. The gateway is default-OFF and has never been
+   * enabled in any environment; feature 043 FR-052 declares this whole
+   * Keycloak-pointed surface dead, with feature 042 (Landfall as its own
+   * authorization server) named as its successor.
+   */
   private keycloakIssuer(): string {
     const kc = this.config.keycloak;
     return keycloakVerifyInput(kc.url, kc.realm).issuer;
@@ -96,10 +106,15 @@ export class McpGatewayService {
    */
   async resolveScope(token: string | undefined, slug: string): Promise<MobileSessionScope> {
     if (!token) throw new UnauthorizedException('missing bearer token');
-    const kc = this.config.keycloak;
+    const kc = this.config.keycloakOptional;
+    // Feature 043 (T004/T062): Keycloak is OPTIONAL. `dev` runs without one,
+    // and after this feature it is reachable only by internal organizations —
+    // so its absence must mean "there is no personnel branch", never a boot or
+    // request failure. Verification itself is the ONE shared verifier
+    // (SC-010); this module does not have its own.
     const principal = await verifyLandfallToken(token, {
       sessionSecret: new TextEncoder().encode(this.config.authSessionSecret),
-      keycloak: keycloakVerifyInput(kc.url, kc.realm),
+      ...(kc ? { keycloak: keycloakVerifyInput(kc.url, kc.realm) } : {}),
     }).catch(() => {
       throw new UnauthorizedException('invalid session token');
     });
@@ -230,6 +245,8 @@ export class McpGatewayService {
     if (!decision.ok) {
       return { status: 400, body: { error: 'invalid_client_metadata', error_description: decision.error } };
     }
+    // See `keycloakIssuer()`: the DCR proxy is Keycloak-specific by
+    // construction and is declared dead by FR-052.
     const kc = this.config.keycloak;
     const url = `${kc.url.replace(/\/$/, '')}/realms/${kc.realm}/clients-registrations/openid-connect`;
     const doFetch: FetchLike = this.fetchImpl ?? ((globalThis.fetch as unknown) as FetchLike);

@@ -17,6 +17,7 @@ Read `tasks.md` in each spec for the authoritative per-task detail; this is the 
 
 | Spec | State | Open |
 |---|---|---|
+| **043** tenant IdP federation | 🟡 slices 1–5 implemented, **default-OFF** (`TENANT_IDP_ENABLED=false`); **slice 6 deliberately not implemented** | see below |
 | **034** context-confidence fabric | ✅ implemented, merged, **default-OFF** (`ADMISSION_GATE_ENABLED=false`) | 0 / 42 |
 | **038** usage analytics | ✅ implemented, merged; **deployed to dev's live web app** | 6 / 64 |
 | **039** log collection | ✅ implemented, **applied and verified on live dev** | 5 / 38 |
@@ -138,3 +139,59 @@ Found during implementation; each is real and none has an owner.
 6. **033 is blocked upstream, not by us.** ACP is stdio/subprocess with no network transport, so a
    hosted, horizontally-scaled Landfall cannot be invoked through it. Worth re-checking periodically;
    nothing to build until that changes.
+
+
+---
+
+## Feature 043 — tenant IdP federation: what is deliberately left open
+
+**Slices 1–5 are implemented** (identity model + the impersonation fix, provider configuration +
+the SSRF boundary, web sign-in + the isolation battery, CLI + connector, linking/policy/break-glass)
+and ship **default-OFF** behind `TENANT_IDP_ENABLED`. Migrations `0018`–`0020` are applied and
+verified against a clean database.
+
+### Slice 6 (T076–T084) is NOT implemented, and that is the design
+
+Tasks T076–T084 remove Keycloak from the customer path and drop
+`organizations.keycloak_org_id` / `sso_config` / `sso_enabled` and `users.keycloak_sub` in migration
+`0021`. `tasks.md` states the precondition plainly: *"Nothing here runs until slices 1–5 are live and
+soaked for one release."*
+
+That is not caution for its own sake. `0021` is **forward-only**. Slice 3 flips identity reads from
+`users.keycloak_sub` to `user_identities`; if that flip has to be rolled back, the column must still
+be there to roll back *to*. Shipping the drop in the same release as the read flip is precisely how
+an identity migration becomes an outage — which is why `contracts/db-migrations.md` puts `0021` in
+release **N+1** and why implementing it now would violate the contract this feature was approved on.
+
+**What a human must do to close slice 6**, in order:
+
+1. Ship slices 1–5 and let them soak one full release.
+2. **T078 first** — open the dual-accept window (a Keycloak credential for a previously-brokered org
+   stays accepted, audited as `deprecated-broker-path`). This MUST precede T076, or narrowing to
+   `isInternal` locks out the very organizations the window exists to protect.
+3. T076/T077 — narrow the Keycloak branch to `isInternal` organizations.
+4. T079 — run the gate query. It is expected to return 0:
+   `SELECT count(*) FROM organizations WHERE keycloak_org_id IS NOT NULL OR sso_config IS NOT NULL;`
+5. T080–T084 — delete `keycloak-admin.service.ts`, close the window, `pg_dump`, apply `0021`, and
+   confirm `grep -rn "keycloakSub\|upsertOrgIdentityProvider" apps libs --include="*.ts"` returns zero.
+
+### Two pre-existing defects this feature deliberately does NOT fix
+
+Both are recorded here rather than silently inherited.
+
+- **`dev`'s `DATABASE_URL` is a Postgres superuser**, and Postgres exempts superusers from row-level
+  security. RLS is therefore **inert on the only live environment**. Feature 043 works around this
+  correctly — every isolation guarantee is an application-layer one, and the battery runs with RLS
+  explicitly disabled to prove it — but the underlying gap is real and belongs to whoever owns
+  `deploy/aws`. The fix is to point `dev` at the `landfall_app` role. *Technical, small, not 043's.*
+- **Three tenant-unfiltered queries in `apps/core-api/src/incidents/incidents.service.ts`.** They
+  would leak under a pinned session too. 043 does not widen them — the org pin is asserted at the
+  guard, *before* those queries run — but it does not close them either. *Technical.*
+
+### Verified on `dev` against a real external IdP: NOT done (T088)
+
+Slices 1–5 have been verified locally (unit suites, the 12-case isolation battery, and the full
+52-suite core-api integration run). They have **not** been exercised against a real Okta or Entra ID
+tenant. That matters more than it sounds: Google's static issuer, Entra's `v2.0` issuer suffix and
+Okta's org-vs-custom authorization servers are exactly the quirks a local stand-in provider cannot
+surface. *Process — someone must create a developer tenant and click through it.*

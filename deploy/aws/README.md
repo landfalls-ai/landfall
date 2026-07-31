@@ -514,6 +514,37 @@ never in Terraform source or committed `.tfvars` (only `*.tfvars.example` is
 committed — `deploy/aws/**/terraform.tfvars` is gitignored). One CloudTrail trail
 covers both environments' management-event API history.
 
+### Feature 043 — per-tenant OIDC federation
+
+Two parameters, both under `/landfall/{env}/`:
+
+| Parameter | Type | dev | prod | Notes |
+|---|---|---|---|---|
+| `TENANT_IDP_ENABLED` | String | `false` | `false` | Default-OFF (FR-054). When not `true`, `TenantIdpModule` mounts **no controller at all**, so the routes do not exist rather than returning 403 — the same posture as `SELFMON_ENABLED`. Turning it on is per-environment; an organization *additionally* opts in by activating its own provider. |
+| `TENANT_IDP_ALLOW_INSECURE` | String | **unset** | **unset** | **Never set in any deployed environment.** |
+
+**`TENANT_IDP_ALLOW_INSECURE` deserves the emphasis.** It permits `http://` discovery, JWKS and
+token URLs so a developer can point at a plain-text stand-in provider on a laptop. In a deployed
+environment it would make every provider validation trivially interceptable. It is therefore
+**forced to `false` whenever `NODE_ENV === 'production'`, inside `AppConfigService.tenantIdp`** —
+not at the call sites, so there is exactly one place it can be got wrong. Setting the parameter in
+`prod` would have no effect; it is listed here so nobody adds it believing it does.
+
+**No new IAM is required for the feature itself.** Customer client secrets go to the *existing*
+Secrets Manager backend under `landfall/tenants/<tenantId>/idp/<providerId>` — the same
+`SecretsBackend` port, the same `AWS_ENDPOINT_URL`-driven adapter and the same
+`INTEGRATION_SECRETS_PREFIX` scoping that feature 041 introduced for integration credentials. If
+the instance role's `secretsmanager` policy is scoped by name prefix, confirm it covers
+`landfall/tenants/*` and not only `landfall/tenants/*/integrations/*`.
+
+**Egress note.** With the feature enabled, `core-api` makes outbound HTTPS requests to
+customer-supplied hostnames (discovery, JWKS, token exchange) — a genuinely new egress class. Those
+requests go through the SSRF-guarded fetch: `https` only, every forbidden address range refused
+(loopback, RFC1918, CGNAT, and specifically `169.254.169.254`), DNS resolved once and the connection
+**pinned** to the validated address, every redirect hop re-validated, bounded timeouts and size
+caps. The instance-metadata refusal is not decorative on EC2: IMDS is what an SSRF would go for
+first. Prefer IMDSv2-only on the instance as defence in depth.
+
 ## How this was tested
 
 Every module `terraform validate`s cleanly. Beyond that, both `envs/dev` and

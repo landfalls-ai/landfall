@@ -20,6 +20,9 @@ export * from './invitations';
 export * from './incidents';
 export * from './billing';
 export * from './sso';
+// Feature 043 — per-tenant OIDC federation (supersedes the './sso' Keycloak
+// brokering surface, which is removed in slice 6).
+export * from './tenant-idp';
 export * from './guestJoin';
 export * from './warroom';
 export * from './comms';
