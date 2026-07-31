@@ -160,3 +160,16 @@ a.od-row:hover {
   font-weight: 700;
   color: var(--t3);
 }
+
+/* Feature 040 US3 — self-monitoring coverage-unknown banner (contracts/coverage-api.md
+   §5). Amber, never green: it reports "unverified", never "healthy". */
+.od-coverage-banner {
+  border: 1px solid var(--ambd);
+  border-left: 3px solid var(--am);
+  border-radius: 10px;
+  background: var(--sf);
+  padding: 10px 14px;
+  font-size: 13px;
+  color: var(--t2);
+  margin-bottom: 14px;
+}
