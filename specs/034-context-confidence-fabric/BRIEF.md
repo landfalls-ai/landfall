@@ -1,7 +1,15 @@
 # 034 — Context-confidence fabric (BRIEF, pre-spec seed)
 
-Status: **research complete, spec not yet written.** Needs `/speckit.clarify` on the five
-open questions at the bottom before a spec is worth writing.
+Status: **SUPERSEDED by `spec.md` (2026-07-31).** All 8 open questions below have been resolved
+and operator-confirmed — see `spec.md`'s `## Clarifications`. This file is kept as the research
+record of how the design was reached, not as the design.
+
+> ⚠️ **Where this brief and `spec.md` disagree, `spec.md` wins.** One deliberate reversal to know
+> about: this brief sketches `AdmissionOutcome { confidence: number }`, but the shipped design
+> uses an **ordered lattice** (`unsupported < asserted < corroborated < reproduced`) and produces
+> **no 0–1 admission score at all** — because a single float invites false precision and can
+> average away a contradiction, which is the exact failure mode the feature exists to prevent.
+> Do not implement the number.
 
 ## The thesis, restated
 
