@@ -29,7 +29,8 @@ document, not on implementation details.
 | G3 | `/landfall/dev/*` and `/landfall/prod/*` are managed by **separate Terraform states** and separate IAM scopes; neither environment's instance can write to the other's. |
 | G4 | `/landfall/*/localstack` **does not exist** and must not be created — the feature-036 public demo sandbox is deliberately excluded (FR-001, research.md Decision 7). |
 
-**Full group list**: see `data-model.md` → *Log Group* (7 in dev, 5 in prod).
+**Full group list**: see `data-model.md` → *Log Group* (9 in dev, 9 in prod — ten distinct names,
+with `postgres` dev-only and `keycloak` prod-only).
 
 ## 2. Log stream names
 
@@ -128,7 +129,7 @@ fields @timestamp, @log, @message
 stats count(*) as records, latest(@timestamp) as last_seen by @log
 | sort records desc
 ```
-Expect 7 rows in `dev`, 5 in `prod`, and **no** `localstack` row (G4).
+Expect 9 rows in `dev`, 9 in `prod`, and **no** `localstack` row (G4).
 
 > **Cost caution.** Logs Insights bills **$0.005 per GB scanned** and is **not** in the always-free
 > tier. Retention caps the worst case (~0.9 GB combined ⇒ ~$0.005 for the largest possible single

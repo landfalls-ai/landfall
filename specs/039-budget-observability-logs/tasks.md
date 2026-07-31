@@ -82,11 +82,11 @@ as real fields rather than buried in the raw message.
 - [ ] T014 [US1] Instantiate `module "logging"` in `deploy/aws/envs/dev/main.tf` — `services = ["core-api","gateway","billing","sandbox-worker","openfga","postgres","caddy","nats","redis"]` (note: **`postgres` yes** — dev's DB is containerized; **`keycloak` no** — 035 Decision 0), `retention_days = {default=7, caddy=3, nats=3, redis=3}`, `daily_ingest_alarm_bytes = 35651584`, `sns_topic_arn = data.terraform_remote_state.shared.outputs.sns_topic_arn`. Wire `log_group_prefix` and `write_policy_json` into `module "app_instance"`
 - [ ] T015 [US1] Instantiate `module "logging"` in `deploy/aws/envs/prod/main.tf` — `services = ["core-api","gateway","billing","sandbox-worker","openfga","keycloak","caddy","nats","redis"]` (**`keycloak` yes, `postgres` no** — prod uses RDS), `retention_days = {default=14, caddy=7, nats=7, redis=7}`, `daily_ingest_alarm_bytes = 104857600`, same shared SNS ARN. Wire both outputs into `module "app_instance"`. **Leave `enabled_cloudwatch_logs_exports` on the RDS instance untouched** (research.md Decision 7)
 - [ ] T016 [US1] Run `terraform fmt -recursive` and `terraform validate` in `envs/shared`, `envs/dev`, and `envs/prod`. Watch specifically for the unknown-until-apply `for_each` class of bug 035 hit twice (README "How this was tested") — `var.services` is a static list, so it should be plan-time-known, but confirm rather than assume
-- [ ] T017 [US1] `terraform apply` `envs/shared`, then `envs/dev`. **Review the plan before confirming**: expect 7 log-group creations, 1 alarm, 1 in-place IAM policy update, and the two compose `null_resource`s re-running. **If the plan shows an `aws_instance` replacement, abort** — that means `user_data` changed (T010 violated)
+- [ ] T017 [US1] `terraform apply` `envs/shared`, then `envs/dev`. **Review the plan before confirming**: expect 9 log-group creations, 1 alarm, 1 in-place IAM policy update, and the two compose `null_resource`s re-running. **If the plan shows an `aws_instance` replacement, abort** — that means `user_data` changed (T010 violated)
 
 ### Verification (each maps to a Success Criterion)
 
-- [ ] T018 [US1] **SC-004** — `aws logs describe-log-groups --log-group-name-prefix /landfall/dev` returns exactly **7** groups, each with a non-null `retentionInDays` matching T014's map. Any group with null retention is a bug: it means the driver auto-created it and it will never expire
+- [ ] T018 [US1] **SC-004** — `aws logs describe-log-groups --log-group-name-prefix /landfall/dev` returns exactly **9** groups, each with a non-null `retentionInDays` matching T014's map. Any group with null retention is a bug: it means the driver auto-created it and it will never expire
 - [ ] T019 [P] [US1] **FR-001 / contract G4** — assert **no** `/landfall/dev/localstack` group exists, and confirm via SSM that the `localstack` container still uses the default `json-file` driver (`docker inspect landfall-localstack-1 --format '{{.HostConfig.LogConfig.Type}}'`)
 - [ ] T020 [US1] **FR-002 / SC-001 — the single most important check in this feature.** Run quickstart.md's Logs Insights query against `/landfall/dev/core-api` and confirm `level`, `context`, `message`, and `timestamp` come back as **discrete result fields**, not as text inside `@message`. If they do not, CloudWatch's JSON field discovery is not behaving as research.md Decision 1 predicts, and the mechanism choice must be revisited before proceeding (the Tier B Fluent Bit path exists for exactly this contingency) — **do not paper over it with a client-side parse**
 - [ ] T021 [P] [US1] **FR-003** — run canned query Q1 across all `/landfall/dev/*` groups with a bounded time window and `filter level in ["error","fatal"]`; confirm only matching lines return, from multiple services, ordered by time (Story 1 scenario 2)
@@ -129,12 +129,44 @@ channel, and reported twice daily before it can cost anything.
 
 ## Phase 5: Polish & Documentation
 
-- [ ] T033 [P] Add a **"Logs"** section to `deploy/aws/README.md`'s Operational runbook: where logs live, the canned queries (link contracts/log-groups.md), how to attach `landfall-logs-reader`, what the volume alarm means and the response ladder if it fires, and the **Logs Insights $0.005/GB-scanned caution** — the one genuine surprise-bill vector in this feature
+- [ ] T033 [P] **FR-009 / SC-005** — add a **"Logs"** section to `deploy/aws/README.md`'s Operational runbook: where logs live, the canned queries (link contracts/log-groups.md), how to attach `landfall-logs-reader`, what the volume alarm means and the response ladder if it fires, and the **Logs Insights $0.005/GB-scanned caution** — the one genuine surprise-bill vector in this feature. Link `specs/039-budget-observability-logs/research.md` as the authoritative record of *why* this architecture was chosen and which alternatives (CloudWatch agent, Fluent Bit sidecar, application-side shipping, self-hosted Loki) were rejected on cost/complexity grounds — that link is what makes FR-009 discoverable from the code rather than only from the spec tree
 - [ ] T034 Verify and correct the README's existing `docker logs <container>` runbook guidance (currently under "Check container status / logs"). Docker's dual-logging cache is *expected* to keep `docker logs` working alongside the `awslogs` driver — **confirm this on the live instance via SSM** rather than assuming. If it does not hold, replace that runbook step with the CloudWatch path
 - [ ] T035 [P] Update `deploy/aws/README.md`'s "Cost" section: log collection adds **< $0.01/month** recurring (the `GetMetricData` call), and note the free-tier headroom figures from research.md
 - [ ] T036 [P] Retag the stale `feature 039` comments in `deploy/aws/modules/cost_report/main.tf` + `lambda/index.js` and the `Feature 039`/`Feature 040` comments in `deploy/aws/envs/shared/main.tf`. Those refer to an earlier spec-less cost-report/DNS change (PR #138), and their numbers now collide with this spec. Retag them descriptively (e.g. "cost report (PR #138)") so one codebase does not contain two different 039s
 - [ ] T037 [P] Record the two deferrals so neither is silently lost: (a) `apps/billing` still lacks the shared structured logger — its lines are collected but have no queryable fields until it adopts `createLogger('billing')` (a one-line change, its own small follow-up); (b) **metrics collection remains out of scope** (FR-010) — point at research.md Decision 9 for what a future spec must decide. Add both to `deploy/aws/README.md`'s known-gaps list, matching how 035 recorded its Bedrock gap
 - [ ] T038 Record that **`envs/prod`'s log collection ships written but unverified** — `prod` has never been applied (035's README says so), so T018–T024 and T029–T031 must be repeated against `prod` when it is first deployed. Add this to `deploy/aws/README.md` alongside 035's existing "prod has not been applied yet" note
+
+---
+
+## Requirement → Task Coverage
+
+Every FR and SC maps to at least one task. Verified during `/speckit-analyze`; keep in sync if
+tasks are renumbered.
+
+| Requirement | Tasks |
+|---|---|
+| FR-001 collect every container, minus the 036 sandbox | T003 (validation), T009, T014, T015, T018, T019 |
+| FR-002 structured fields individually queryable | T009, **T020 (hard gate)** |
+| FR-002a tolerate mixed JSON / plain text | T009, T023 |
+| FR-003 search/filter without host access + read permission | T012, T013, T021, T033 |
+| FR-004 $0 additional recurring cost | T031, T035 |
+| FR-005 spike detection, notify-only, reuse 035's channels | T005, T026, T027, T029, T030 |
+| FR-006 no new recurring commitment beyond 035 | T031, T035 |
+| FR-007 applied to dev and prod independently | T014, T015, T038 |
+| FR-008 attributable to environment and service | T004, T018 |
+| FR-009 documented rationale + rejected alternatives | research.md (delivered); surfaced by T033 |
+| FR-010 metrics out of scope; no custom-metric path | T011 (drops `PutMetricData`), T037 |
+| FR-011 no weakening of 035's security posture | T006, T011, T012 |
+| SC-001 find relevant logs in minutes, no host access | T020, T021 |
+| SC-002 no new recurring cost over a full month | T031 |
+| SC-003 spike visible before a charge | T030, T032 |
+| SC-004 every service covered, none silently excluded | T018, T019, T023 |
+| SC-005 future maintainer understands the rationale | research.md (delivered); surfaced by T033 |
+| SC-006 named least-privilege read permission exists | T012, T013 |
+
+**Note on FR-004 / FR-006**: these overlap substantially (both assert "no new recurring cost"),
+FR-004 from the architecture side and FR-006 from the commitment side. They share verification
+tasks deliberately rather than being merged, since the spec states them separately.
 
 ---
 

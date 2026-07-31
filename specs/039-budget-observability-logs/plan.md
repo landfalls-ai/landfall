@@ -18,7 +18,7 @@ the **running** instance via `null_resource.redeploy_compose` — so this deploy
 replacement.
 
 Two-tier retention (application 7d/14d, edge-infra 3d/7d across dev/prod) sizes storage to
-**~0.91 GB against the 5 GB always-free ceiling**, while ingest — the actual binding constraint at
+**~0.90 GB against the 5 GB always-free ceiling**, while ingest — the actual binding constraint at
 **~2.8 GB against 5 GB/month** — is guarded by two signals that **extend 035's existing machinery
 rather than duplicating it**: a per-environment daily `IncomingBytes` alarm publishing to 035's
 already-subscribed `landfall-budget-alerts` SNS topic, and a new "Log volume" section in 035's
@@ -40,7 +40,7 @@ JavaScript addition to the existing Node.js 20 `cost_report` Lambda
 **Primary Dependencies**: Docker's built-in `awslogs` logging driver (already present in the
 Docker daemon `user_data.sh.tftpl` installs — nothing new to install); AWS CloudWatch Logs;
 `@aws-sdk/client-cloudwatch` added to the existing cost-report Lambda's dependencies.
-**Storage**: CloudWatch Logs — 12 log groups across two environments (research.md Decision 2),
+**Storage**: CloudWatch Logs — 18 log groups across two environments (9 each; research.md Decision 2),
 Standard log class, explicit per-group retention. No new database, volume, or bucket.
 **Testing**: `terraform validate` / `terraform fmt` on all modules; then verification against the
 **live `dev` environment** mapped 1:1 to Success Criteria — a real emitted log line retrieved with
@@ -59,9 +59,9 @@ feature must live inside CloudWatch's always-free 5 GB ingest + 5 GB storage + 1
 inbound port, credential, or trust boundary (FR-011); no instance replacement; must not weaken
 035's no-SSH/least-privilege posture; **metrics are out of scope** (FR-010) and this plan actively
 *removes* the latent `cloudwatch:PutMetricData` grant that would let them appear by accident.
-**Scale/Scope**: 12 log groups (7 dev + 5 prod), 2 alarms, 1 new Terraform module, 1 new read-only
-IAM policy, ~10 `logging:` blocks in one compose template, 1 Lambda section. Estimated combined
-volume ~2.8 GB ingest/month.
+**Scale/Scope**: 18 log groups (9 dev + 9 prod), 2 alarms, 1 new Terraform module, 1 new read-only
+IAM policy, 9 `logging:` blocks per environment in one compose template, 1 Lambda section.
+Estimated combined volume ~2.8 GB ingest/month.
 
 ## Constitution Check
 

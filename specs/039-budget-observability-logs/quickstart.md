@@ -32,7 +32,7 @@ terraform apply
 parameter → `null_resource.redeploy_compose`, which sends an SSM Run Command to the live instance
 and runs `docker compose up -d`. Containers restart; the instance does not.
 
-**Expect `terraform apply` to show**, for `envs/dev`: 7 `aws_cloudwatch_log_group` creations, 1
+**Expect `terraform apply` to show**, for `envs/dev`: 9 `aws_cloudwatch_log_group` creations, 1
 `aws_cloudwatch_metric_alarm` creation, 1 in-place IAM role-policy update (the narrowed write
 grant), and a replacement of the two `null_resource`s that roll out compose. If you see an
 `aws_instance` replacement, **stop** — something changed `user_data`, which this feature must not.
@@ -40,7 +40,7 @@ grant), and a replacement of the two `null_resource`s that roll out compose. If 
 ## Verifying it worked (maps to spec.md Success Criteria)
 
 ```bash
-# SC-004 — every expected group exists and is receiving data (7 in dev, 5 in prod)
+# SC-004 — every expected group exists and is receiving data (9 in dev, 9 in prod)
 aws logs describe-log-groups --log-group-name-prefix /landfall/dev \
   --query 'logGroups[].{name:logGroupName,retention:retentionInDays,bytes:storedBytes}' --output table
 

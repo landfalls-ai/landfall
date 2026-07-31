@@ -63,7 +63,8 @@ default AWS-managed keys at no extra cost).
 | `/landfall/{env}/nats` | edge/infra | 3 d | 7 d | both |
 | `/landfall/{env}/redis` | edge/infra | 3 d | 7 d | both |
 
-**7 groups in dev, 5 in prod → 12 total.**
+**9 groups in dev, 9 in prod → 18 total.** (Ten distinct names, two of which are
+environment-conditional: `postgres` exists only in dev, `keycloak` only in prod.)
 
 **Deliberately absent**: `localstack` (the feature-036 public demo sandbox). It keeps Docker's
 default `json-file` driver and ships nowhere — its volume is attacker-controlled and its
@@ -102,7 +103,7 @@ retention_days = {
 ```
 
 Steady-state storage implied (uncompressed worst case; CloudWatch bills *compressed* bytes, so
-real usage is materially lower): **dev ~79 MB + prod ~830 MB ≈ 0.91 GB of the 5 GB always-free
+real usage is materially lower): **dev ~79 MB + prod ~817 MB ≈ 0.90 GB of the 5 GB always-free
 storage allowance — ~82% headroom.** Full arithmetic in research.md Decision 4.
 
 ---

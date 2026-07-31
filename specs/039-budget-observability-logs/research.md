@@ -205,12 +205,16 @@ overhead. A representative `StructuredLogger` line — six fields plus a `detail
 
 → 43,800 × 350 B ≈ **15.3 MB/day** ≈ **0.46 GB/month** for `dev`.
 
-**`prod`** is modelled as **5× dev's application traffic** (a handful of real users versus none)
-plus Keycloak (~1,000 lines/day) and minus the dev-only `postgres` container (prod uses RDS —
-Decision 7). ≈ 219,000 lines/day × 350 B ≈ **77 MB/day** ≈ **2.3 GB/month**.
+**`prod`** is modelled as **5× dev's traffic** (a handful of real users versus none), **minus** the
+dev-only `postgres` container (prod uses RDS, whose logs are deliberately not exported —
+Decision 7), **plus** Keycloak (~1,000 lines/day):
 
-**Combined ≈ 2.8 GB/month of ingest against the 5 GB/month always-free ingest allowance —
-about 44% headroom.**
+- application tier: (23,500 − 500 `postgres`) × 5 = 115,000, + 1,000 Keycloak = **116,000 ln/day**
+- edge/infra tier: 20,300 × 5 = **101,500 ln/day**
+- **prod total ≈ 217,500 ln/day** × 350 B ≈ **76 MB/day** ≈ **2.3 GB/month**
+
+**Combined ≈ 2.8 GB/month of ingest (dev 0.46 + prod 2.28) against the 5 GB/month always-free
+ingest allowance — about 45% headroom.**
 
 **The key finding: ingest is the binding constraint, not storage.** Storage (Decision 4) lands
 near 0.9 GB against a 5 GB ceiling, while ingest lands at 2.8 GB against a 5 GB ceiling. This is
@@ -243,11 +247,11 @@ bytes, and repetitive JSON typically compresses 5–10×, so real usage will be 
 
 | | dev | prod |
 |---|---|---|
-| App tier | 23,500 ln/day × 350 B = 8.2 MB/day × **7** = **58 MB** | 118,500 ln/day × 350 B = 41.5 MB/day × **14** = **581 MB** |
+| App tier | 23,500 ln/day × 350 B = 8.2 MB/day × **7** = **58 MB** | 116,000 ln/day × 350 B = 40.6 MB/day × **14** = **568 MB** |
 | Edge tier | 20,300 ln/day × 350 B = 7.1 MB/day × **3** = **21 MB** | 101,500 ln/day × 350 B = 35.5 MB/day × **7** = **249 MB** |
-| **Stored** | **~79 MB** | **~830 MB** |
+| **Stored** | **~79 MB** | **~817 MB** |
 
-**Combined steady-state storage ≈ 0.91 GB against the 5 GB free ceiling — ~82% headroom,
+**Combined steady-state storage ≈ 0.90 GB against the 5 GB free ceiling — ~82% headroom,
 uncompressed.** Even if Decision 3's volume estimate is wrong by **3×**, storage lands at ~2.7 GB
 and still fits.
 
@@ -322,7 +326,7 @@ Thresholds allocate the 5 GB/month free ingest deliberately, **holding back a re
 | | Monthly allocation | Daily alarm threshold | Estimated actual (Decision 3) | Utilisation |
 |---|---|---|---|---|
 | `dev` | 1.0 GB | **34 MB/day** | 15.3 MB/day | 45% |
-| `prod` | 3.0 GB | **100 MB/day** | 77 MB/day | 77% |
+| `prod` | 3.0 GB | **100 MB/day** | 76 MB/day | 76% |
 | **Incident reserve** | **1.0 GB** | *unallocated, deliberately* | — | — |
 
 That 1.0 GB reserve is the direct, quantified answer to the spec's incident-surge edge case
@@ -394,7 +398,7 @@ the ceiling, exactly when logs matter most?* Four independent properties make th
 1. **Exceeding the free tier does not drop logs — it bills.** CloudWatch Logs charges $0.50/GB of
    Standard-class ingest beyond the free 5 GB; it does not throttle or discard. So the worst-case
    failure mode is a **small bill, never lost diagnostics**. Quantified: a **10× surge in prod for
-   a full day** = 770 MB in 24h ≈ 0.6 GB over allocation ≈ **$0.30**. Three consecutive such days
+   a full day** = 760 MB in 24h ≈ 0.6 GB over allocation ≈ **$0.30**. Three consecutive such days
    ≈ **$0.90**. That is the correct trade, and it is why FR-004 is scoped to *normal* traffic.
 2. **Nothing auto-throttles** (FR-005, Decision 6). The alarm notifies a human; no automation
    sheds load. The only automatic action in the account remains 035's $200 Budget Action, which
@@ -438,8 +442,8 @@ metrics/tracing backend inherits a working join key rather than needing to retro
 
 | Item | dev | prod | Note |
 |---|---|---|---|
-| CloudWatch Logs ingest | 0.46 GB/mo | 2.3 GB/mo | Combined 2.8 GB of the **5 GB/mo always-free** allowance |
-| CloudWatch Logs storage | ~79 MB | ~830 MB | Combined 0.91 GB of the **5 GB always-free** allowance (uncompressed worst case) |
+| CloudWatch Logs ingest | 0.46 GB/mo | 2.28 GB/mo | Combined 2.8 GB of the **5 GB/mo always-free** allowance |
+| CloudWatch Logs storage | ~79 MB | ~817 MB | Combined 0.90 GB of the **5 GB always-free** allowance (uncompressed worst case) |
 | CloudWatch alarms | 1 | 1 | 2 of the **10 always-free** alarms |
 | `AWS/Logs` metrics | — | — | AWS-provided, not custom metrics — **$0** |
 | `GetMetricData` (cost-report Lambda) | shared | shared | ~**$0.007/mo** — the only new charge, disclosed not rounded away |
