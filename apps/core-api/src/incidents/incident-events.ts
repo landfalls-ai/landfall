@@ -10,9 +10,11 @@
 /** The dotted event types the incident projection folds over. */
 export const INCIDENT_EVENT_TYPES = [
   'incident.opened',
+  'incident.triggered',
   'status.changed',
   'severity.changed',
   'demo.marked',
+  'selfmon.marked',
 ] as const;
 
 /** Union of the recognized incident timeline event types. */
@@ -40,6 +42,26 @@ export interface IncidentState {
    * filter on this unconditionally (FR-013).
    */
   synthetic: boolean;
+  /**
+   * Feature 040: true once a `selfmon.marked` event has been folded — this
+   * incident is about LANDFALL'S OWN infrastructure (a CloudWatch alarm on the
+   * platform arrived over the verified SNS ingest path) rather than a customer's.
+   *
+   * Orthogonal to {@link synthetic}, and never both true: `synthetic` means
+   * "this never happened"; `selfMonitoring` means "this really happened, to us".
+   * Both are excluded from product-usage metrics, but a self-monitoring incident
+   * stays in the incident list AND in postmortems — it is a real incident
+   * (data-model.md §3's table).
+   */
+  selfMonitoring: boolean;
+  /**
+   * Feature 040: the episode key of the alarm that opened this incident — the
+   * CloudWatch `AlarmArn`, or `budget:<name>:<pct>` for an AWS Budgets
+   * notification. `null` for every incident that is not self-monitoring. This is
+   * what makes an open episode findable, so a repeat alarm appends here instead
+   * of opening a second room (FR-003/FR-013).
+   */
+  alarmKey: string | null;
 }
 
 /** Minimal shape the fold needs from a timeline event (order by `seq`). */
@@ -50,7 +72,15 @@ export interface ProjectableEvent {
 
 /** The empty/initial state before any event has been applied. */
 export function emptyState(): IncidentState {
-  return { title: null, status: null, severity: null, number: null, synthetic: false };
+  return {
+    title: null,
+    status: null,
+    severity: null,
+    number: null,
+    synthetic: false,
+    selfMonitoring: false,
+    alarmKey: null,
+  };
 }
 
 /** Reads an integer field from an event payload, or `null` when absent/invalid. */
@@ -98,6 +128,32 @@ export function applyEvent(
         severity: readString(event.payload, 'severity') ?? state.severity,
         number: readInt(event.payload, 'number') ?? state.number,
       };
+    // Feature 040 (T006a) — a strictly ADDITIVE repair of a latent feature-002
+    // defect that feature 040 surfaces rather than causes.
+    //
+    // `title`/`status` were folded ONLY from `incident.opened` — but the trigger
+    // gateway (feature 002, `TriggersService.ingest`) never appends that event.
+    // It creates the incident and goes straight to `incident.triggered` (seq 0)
+    // + `severity.proposed` (seq 1). Consequence: EVERY trigger-created incident
+    // projected — and therefore persisted into the denormalized read-model by
+    // `refreshReadModel()` — `title = null, status = null`.
+    //
+    // Additive because both fields are `null` today for exactly these incidents:
+    // nothing that currently has a value loses or changes one. `incident.opened`
+    // and `status.changed` are folded the same way as before and still override,
+    // because ordering is by `seq` and this only fills what was empty.
+    //
+    // DELIBERATELY NOT DONE HERE: folding `severity.proposed` into `severity`. A
+    // proposal is not a decision (Principle V) — the proposed severity is already
+    // on the timeline where a responder can see it AS a proposal. Promoting it to
+    // the read model would silently turn an agent's suggestion into the
+    // incident's severity of record. That is a feature-002 question, not this one.
+    case 'incident.triggered':
+      return {
+        ...state,
+        title: readString(event.payload, 'title') ?? state.title,
+        status: state.status ?? 'open',
+      };
     case 'status.changed':
       return {
         ...state,
@@ -112,6 +168,15 @@ export function applyEvent(
       return {
         ...state,
         synthetic: readBoolean(event.payload, 'synthetic') ?? state.synthetic,
+      };
+    // Feature 040 — mirrors `demo.marked` above exactly. Appended ONCE, right
+    // after the incident is created, by the verified SNS ingest path.
+    case 'selfmon.marked':
+      return {
+        ...state,
+        selfMonitoring:
+          readBoolean(event.payload, 'selfMonitoring') ?? state.selfMonitoring,
+        alarmKey: readString(event.payload, 'alarmKey') ?? state.alarmKey,
       };
     default:
       return state;
