@@ -32,3 +32,4 @@ export * from './me';
 export * from './demo';
 export * from './slo';
 export * from './admission';
+export * from './selfMonitoring';

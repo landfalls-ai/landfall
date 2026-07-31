@@ -36,4 +36,14 @@ describe('WarRoomHeader (clean top bar)', () => {
     );
     expect(html).toContain('USER_SLOT_MARKER');
   });
+
+  it('badges self-monitoring incidents distinct from customer incidents (FR-015)', () => {
+    const html = renderToStaticMarkup(<WarRoomHeader displayId="Acme 42" selfMonitoring />);
+    expect(html).toContain('Self-monitoring');
+  });
+
+  it('does not badge an ordinary customer incident', () => {
+    const html = renderToStaticMarkup(<WarRoomHeader displayId="Acme 42" />);
+    expect(html).not.toContain('Self-monitoring');
+  });
 });
