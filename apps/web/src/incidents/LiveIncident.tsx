@@ -5,6 +5,7 @@ import {
   type Incident,
 } from '../api';
 import { useIncidentSocket } from './useIncidentSocket';
+import { track } from '../analytics/client';
 
 interface LiveIncidentProps {
   slug: string;
@@ -63,6 +64,10 @@ export function LiveIncident({ slug }: LiveIncidentProps): React.ReactElement {
     setCreating(true);
     try {
       const created = await createIncident(slug);
+      // This form is a manual, ad-hoc creation tool — never feature 036's
+      // server-seeded first-run demo incident (which has no client-side
+      // creation call site at all, so is_demo is always false here).
+      track('incident.created', { source: 'manual', is_demo: false });
       setIncident(created);
     } catch (err) {
       setCreateError(

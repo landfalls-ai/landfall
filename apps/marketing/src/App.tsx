@@ -1,10 +1,16 @@
-import React from 'react';
+import React, { useEffect, useRef } from 'react';
 import { Brand, LinkButton, Card, Badge } from './ds';
 import { APP_URL } from './config';
+import { track, decorateCtaHref, parseUtmParams, referrerHost, classifyDevice } from './analytics/client';
+import type { CtaId, LandingSection } from './analytics/events';
 import beaconMascot from './assets/sprites/beacon-mascot.svg';
 import iconStorm from './assets/sprites/icon-storm.svg';
 import iconShip from './assets/sprites/icon-ship.svg';
 import iconSun from './assets/sprites/icon-sun.svg';
+
+/** The four sections the golden-path `landing.section_viewed` funnel step
+ * tracks (data-model.md §5) — each must carry a matching `id` in the JSX below. */
+const SECTION_IDS: LandingSection[] = ['hero', 'voyage', 'features', 'cta'];
 
 const STAGES = [
   {
@@ -84,6 +90,48 @@ const FEATURES = [
 ];
 
 export function App(): React.ReactElement {
+  const viewedSections = useRef<Set<string>>(new Set());
+
+  // Once per page load — a route pattern, host-only referrer, coarse device
+  // bucket, and only the three allowlisted UTM keys. Never a full URL, never
+  // the raw referrer, never anything else in the query string (FR-013).
+  useEffect(() => {
+    track('landing.viewed', {
+      route: typeof window !== 'undefined' ? window.location.pathname : '/',
+      referrer_host: typeof document !== 'undefined' ? referrerHost(document.referrer) : '',
+      device: typeof window !== 'undefined' ? classifyDevice(window.innerWidth) : 'desktop',
+      ...(typeof window !== 'undefined' ? parseUtmParams(window.location.search) : {}),
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Once per section per visit, via IntersectionObserver — no scroll-position
+  // math, no library.
+  useEffect(() => {
+    if (typeof IntersectionObserver === 'undefined') return undefined;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          if (!entry.isIntersecting) continue;
+          const id = entry.target.id;
+          if (!id || viewedSections.current.has(id)) continue;
+          viewedSections.current.add(id);
+          track('landing.section_viewed', { section: id as LandingSection });
+        }
+      },
+      { threshold: 0.5 },
+    );
+    for (const id of SECTION_IDS) {
+      const el = document.getElementById(id);
+      if (el) observer.observe(el);
+    }
+    return () => observer.disconnect();
+  }, []);
+
+  function onCtaClick(cta: CtaId): void {
+    track('landing.cta_clicked', { cta });
+  }
+
   return (
     <>
       <header className="lf-nav">
@@ -92,10 +140,20 @@ export function App(): React.ReactElement {
           <nav className="lf-nav-links">
             <a href="#voyage">How it works</a>
             <a href="#features">Features</a>
-            <LinkButton href={APP_URL} variant="outline" small>
+            <LinkButton
+              href={decorateCtaHref(APP_URL)}
+              variant="outline"
+              small
+              onClick={() => onCtaClick('nav_signin')}
+            >
               Sign in
             </LinkButton>
-            <LinkButton href={APP_URL} variant="primary" small>
+            <LinkButton
+              href={decorateCtaHref(APP_URL)}
+              variant="primary"
+              small
+              onClick={() => onCtaClick('nav_signup')}
+            >
               Create your organization
             </LinkButton>
           </nav>
@@ -104,7 +162,7 @@ export function App(): React.ReactElement {
 
       <main>
         {/* ---- Hero ---- */}
-        <section className="lf-hero lf-scan">
+        <section className="lf-hero lf-scan" id="hero">
           <div className="lf-container lf-hero-grid">
             <div>
               <div className="lf-badge-row">
@@ -118,10 +176,20 @@ export function App(): React.ReactElement {
                 ship — from the first alert to the all-clear.
               </p>
               <div className="lf-hero-cta">
-                <LinkButton href={APP_URL} variant="primary" onDark>
+                <LinkButton
+                  href={decorateCtaHref(APP_URL)}
+                  variant="primary"
+                  onDark
+                  onClick={() => onCtaClick('hero_primary')}
+                >
                   Create your organization →
                 </LinkButton>
-                <LinkButton href="#voyage" variant="outline" onDark>
+                <LinkButton
+                  href="#voyage"
+                  variant="outline"
+                  onDark
+                  onClick={() => onCtaClick('hero_secondary')}
+                >
                   See how it works
                 </LinkButton>
               </div>
@@ -279,13 +347,18 @@ export function App(): React.ReactElement {
         </section>
 
         {/* ---- Final CTA ---- */}
-        <section className="lf-section lf-cta lf-scan">
+        <section className="lf-section lf-cta lf-scan" id="cta">
           <div className="lf-container lf-cta-inner">
             <h2 className="lf-h2 lf-h2--onDark">Ready to make landfall?</h2>
             <p className="lf-lead lf-lead--onDark">
               Create your organization and invite your crew — the first war room is minutes away.
             </p>
-            <LinkButton href={APP_URL} variant="primary" onDark>
+            <LinkButton
+              href={decorateCtaHref(APP_URL)}
+              variant="primary"
+              onDark
+              onClick={() => onCtaClick('footer_cta')}
+            >
               Create your organization →
             </LinkButton>
           </div>

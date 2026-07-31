@@ -1,7 +1,8 @@
 // Native email+password registration (feature 037, US1) — immediately signs
 // the new user in, no email round-trip required.
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { register, setAccessToken, type VerifyResponse } from '../../api';
+import { track } from '../../analytics/client';
 
 const MIN_PASSWORD_LENGTH = 12;
 
@@ -19,6 +20,12 @@ export function RegisterForm({
   const [status, setStatus] = useState<'idle' | 'loading'>('idle');
   const [error, setError] = useState<string | null>(null);
 
+  // "The registration form is opened" (data-model.md §2) — once per mount.
+  useEffect(() => {
+    track('signup.started', { method: 'password' });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   async function onSubmit(e: React.FormEvent): Promise<void> {
     e.preventDefault();
     setError(null);
@@ -26,6 +33,7 @@ export function RegisterForm({
     try {
       const result = await register(email.trim(), password);
       setAccessToken(result.accessToken);
+      track('signup.completed', { method: 'password' });
       onRegistered(result);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Something went wrong');

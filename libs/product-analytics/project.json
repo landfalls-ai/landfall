@@ -1,0 +1,32 @@
+{
+  "$schema": "../../node_modules/nx/schemas/project-schema.json",
+  "name": "product-analytics",
+  "sourceRoot": "libs/product-analytics/src",
+  "projectType": "library",
+  "targets": {
+    "lint": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "echo \"lint product-analytics (placeholder)\""
+      }
+    },
+    "typecheck": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "tsc -p libs/product-analytics/tsconfig.lib.json --noEmit"
+      }
+    },
+    "test": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "pnpm exec jest --config libs/product-analytics/jest.config.ts --runInBand"
+      }
+    },
+    "watch": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "ts-node --project libs/product-analytics/tsconfig.lib.json -r tsconfig-paths/register libs/product-analytics/scripts/watch.ts"
+      }
+    }
+  }
+}

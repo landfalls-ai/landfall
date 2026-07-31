@@ -144,11 +144,14 @@ infrastructure, but one thing still needs doing by hand afterward. `quickstart.m
 full commands; summary:
 
 1. **Build + upload the static site**: `terraform apply` creates the S3 bucket/CloudFront/DNS but
-   never builds or uploads `apps/web`. Build it with `VITE_API_BASE=https://api-dev.landfalls.ai`
-   and `VITE_SANDBOX_BASE=https://sandbox-dev.landfalls.ai` set (both are Vite build-time env
-   vars — baked into the bundle, not read at runtime; omitting either silently ships a build that
-   calls `localhost:3001`/`localhost:4566`), then `aws s3 sync` it to `landfall-dev-web` and
-   invalidate the CloudFront distribution.
+   never builds or uploads `apps/web`. Build it with `VITE_API_BASE=https://api-dev.landfalls.ai`,
+   `VITE_SANDBOX_BASE=https://sandbox-dev.landfalls.ai`, `VITE_POSTHOG_KEY=$(terraform output
+   -raw posthog_project_key)`, and `VITE_POSTHOG_HOST=$(terraform output -raw posthog_host)` set
+   (all four are Vite build-time env vars — baked into the bundle, not read at runtime; omitting
+   any of them silently ships a build that either calls `localhost:3001`/`localhost:4566` or has
+   usage analytics disabled — feature 038), then `aws s3 sync` it to `landfall-dev-web` and
+   invalidate the CloudFront distribution. The same four variables apply to `apps/marketing`
+   wherever it's deployed (prod only — see quickstart.md §4).
 
 ### The hosted sandbox (feature 036 — first-run guided demo)
 

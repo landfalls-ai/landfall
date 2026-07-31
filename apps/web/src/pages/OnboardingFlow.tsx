@@ -12,7 +12,7 @@
 // several picks from a list (SelectOrganization) — "create a new
 // organization" is now an option alongside joining one you already belong
 // to, not the only path.
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import {
   getAccessToken,
@@ -36,14 +36,40 @@ import { SsoConfig } from '../admin/SsoConfig';
 import { GuestJoinConfig } from '../admin/GuestJoinConfig';
 import { Billing } from '../billing/Billing';
 import { LiveIncident } from '../incidents/LiveIncident';
+import { track } from '../analytics/client';
 
 type Step = 'loading' | 'signin' | 'select-org' | 'create-org' | 'workspace';
+
+// Feature 038's `onboarding.*` funnel steps map onto THIS state machine's own
+// steps (there is no separate multi-step "wizard" UI here — 'create-org' and
+// 'workspace' ARE the onboarding sequence a freshly-registered caller walks
+// through). 'select-org' is a branch, not a step of the sequence, so it is
+// deliberately excluded from `STEP_INDEX`.
+const STEP_INDEX: Partial<Record<Step, number>> = { 'create-org': 1, workspace: 2 };
+const TOTAL_ONBOARDING_STEPS = 2;
 
 export function OnboardingFlow(): React.ReactElement {
   const [step, setStep] = useState<Step>(() => (getAccessToken() ? 'loading' : 'signin'));
   const [organizations, setOrganizations] = useState<MyOrganization[]>([]);
   const [org, setOrg] = useState<Organization | null>(null);
   const [authMode, setAuthMode] = useState<'login' | 'register' | 'reset'>('login');
+  // Guards `onboarding.completed` to fire exactly once per mount, even though
+  // `step === 'workspace' && org` can re-render multiple times.
+  const completedRef = useRef(false);
+
+  useEffect(() => {
+    const index = STEP_INDEX[step];
+    if (index !== undefined) {
+      track('onboarding.step_viewed', { step, index });
+    }
+  }, [step]);
+
+  useEffect(() => {
+    if (step === 'workspace' && org && !completedRef.current) {
+      completedRef.current = true;
+      track('onboarding.completed', { steps_completed: TOTAL_ONBOARDING_STEPS });
+    }
+  }, [step, org]);
 
   // Feature 036 FR-006: "invite your team" stays hidden until the first-run
   // guided demo completes (or is skipped) — this workspace screen is reached
@@ -83,10 +109,15 @@ export function OnboardingFlow(): React.ReactElement {
     const cachedSlug = getCachedOrgSlug();
     const cachedMatch = cachedSlug && orgs.find((o) => o.slug === cachedSlug);
     if (cachedMatch) {
+      // A returning caller with a cached org never walks the create-org ->
+      // workspace sequence at all — that IS the onboarding wizard being
+      // skipped (as distinct from a fresh signup completing it).
+      track('onboarding.skipped', { steps_completed: 0 });
       enterOrganization(cachedMatch.slug);
       return;
     }
     if (orgs.length === 1) {
+      track('onboarding.skipped', { steps_completed: 0 });
       enterOrganization(orgs[0].slug);
       return;
     }
@@ -128,6 +159,7 @@ export function OnboardingFlow(): React.ReactElement {
           <CreateOrg
             onCreated={(created) => {
               if (created.slug) setCachedOrgSlug(created.slug);
+              track('onboarding.step_completed', { step: 'create-org', index: 1 });
               setOrg(created);
               setStep('workspace');
             }}
@@ -160,6 +192,7 @@ export function OnboardingFlow(): React.ReactElement {
           <CreateOrg
             onCreated={(created) => {
               if (created.slug) setCachedOrgSlug(created.slug);
+              track('onboarding.step_completed', { step: 'create-org', index: 1 });
               setOrg(created);
               setStep('workspace');
             }}

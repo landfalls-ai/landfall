@@ -8,6 +8,7 @@ import { AgentMark, Button } from '../../ds';
 import { fmtTime, initials, participantName } from '../../lib/format';
 import type { IncidentEvent } from '../../api';
 import { agentColor } from './agentColor';
+import { track } from '../../analytics/client';
 
 /** Wraps agent-authored content: ✦ avatar, meta line, well bubble. */
 export function AgentBubble({
@@ -242,6 +243,12 @@ export function renderMessage(
       const rid = String(p.remediationId ?? '');
       const ver = String(p.version ?? '');
       const pending = ctx.approvePendingId === rid;
+      // Feature 027's dual-track widget tags a proposal with `track`
+      // ('fast-stabilization' | 'production-mitigation'); the older
+      // feature-007 single-track path carries none, hence the 'other' fallback.
+      const proposalTrack = (
+        p.track === 'fast-stabilization' || p.track === 'production-mitigation' ? p.track : 'other'
+      ) as 'fast-stabilization' | 'production-mitigation' | 'other';
       return (
         <AgentBubble key={key} time={time}>
           <div className="wr-proposal-label">
@@ -254,7 +261,13 @@ export function renderMessage(
               variant="primary"
               small
               disabled={pending}
-              onClick={() => ctx.onApproveAndExecute(rid, ver)}
+              onClick={() => {
+                // Execution here is always dry-run/simulated — only the
+                // SimulationWriteAdapter is registered (Principle V) — hence
+                // dry_run: true unconditionally.
+                track('agent_action.approved', { track: proposalTrack, dry_run: true });
+                ctx.onApproveAndExecute(rid, ver);
+              }}
             >
               {pending ? 'Running…' : 'Approve & run (dry-run)'}
             </Button>

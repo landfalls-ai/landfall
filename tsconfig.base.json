@@ -33,6 +33,7 @@
       "@landfall/oncall": ["libs/oncall/src/index.ts"],
       "@landfall/org-metrics": ["libs/org-metrics/src/index.ts"],
       "@landfall/persistence": ["libs/persistence/src/index.ts"],
+      "@landfall/product-analytics": ["libs/product-analytics/src/index.ts"],
       "@landfall/remediation": ["libs/remediation/src/index.ts"],
       "@landfall/scribe": ["libs/scribe/src/index.ts"],
       "@landfall/signals": ["libs/signals/src/index.ts"],
