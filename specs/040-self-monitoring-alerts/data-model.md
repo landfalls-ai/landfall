@@ -171,6 +171,38 @@ case 'selfmon.marked':
 
 `emptyState()` gains `selfMonitoring: false, alarmKey: null`.
 
+### 3.1 A latent gap this feature must also fix: `title` and `status`
+
+`title` and `status` are folded **only** from `incident.opened` — and the feature-002 trigger
+gateway never appends that event. It creates the incident and goes straight to `incident.triggered`
+(seq 0) + `severity.proposed` (seq 1). The consequence, verifiable in
+`apps/core-api/src/incidents/incident-events.ts` today: **every trigger-created incident has
+`title = null` and `status = null`** in the read model.
+
+That directly contradicts this feature's FR-002 and spec Acceptance Scenario 1 ("an incident is
+created ... whose **title** identifies the alarm"), and SC-002 ("a responder can determine what
+fired ... entirely from the incident"). It is a pre-existing feature-002 defect that this feature
+surfaces rather than causes.
+
+**Fix** (task T006a) — add `'incident.triggered'` to `INCIDENT_EVENT_TYPES` and fold it:
+
+```ts
+case 'incident.triggered':
+  return {
+    ...state,
+    title: readString(event.payload, 'title') ?? state.title,
+    status: state.status ?? 'open',
+  };
+```
+
+`IncidentTriggeredPayload` already carries `title`, so nothing new is written — only read.
+The fix is strictly additive (both fields are `null` today), repairs feature 002's own path at the
+same time, and a later `incident.opened` or `status.changed` still overrides.
+
+**Deliberately not fixed here**: `severity.proposed` is **not** folded into `severity`. A proposal
+is not a decision (Principle V), and the proposed severity is already on the timeline where a
+responder can see it as a proposal. Changing that is a feature-002 question, not this one.
+
 **`selfMonitoring` and `synthetic` are orthogonal booleans** and are never both true
 (research.md Decision 11):
 

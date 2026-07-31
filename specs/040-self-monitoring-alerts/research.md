@@ -2,8 +2,8 @@
 
 **Feature**: `040-self-monitoring-alerts` | **Date**: 2026-07-31
 
-Fourteen decisions. Decisions 1–4 are the security core (US2/FR-005/FR-006) and are the ones a
-reviewer should read first. Decision 12 is the honest accounting of what US3 cannot do.
+Fifteen decisions (0–14). Decisions 1–5 are the security core (US2/FR-005/FR-006) and are the ones
+a reviewer should read first. Decision 12 is the honest accounting of what US3 cannot do.
 
 ---
 

@@ -44,7 +44,8 @@ because they are the feature's stated hard prerequisite (research.md Decision 13
 longest-lead item (a 24-hour measurement window).
 
 - [ ] T006 Extend the incident projection in `apps/core-api/src/incidents/incident-events.ts`: add `'selfmon.marked'` to `INCIDENT_EVENT_TYPES`, add `selfMonitoring: boolean` and `alarmKey: string | null` to `IncidentState`, add them to `emptyState()`, and add the `case 'selfmon.marked'` fold — mirroring the existing `demo.marked` → `synthetic` handling exactly (data-model.md §3)
-- [ ] T007 [P] Unit-test the projection change in `apps/core-api/test/incident-events.spec.ts` (or the existing projection spec): `selfmon.marked` sets both fields; unrelated events leave them untouched; `synthetic` and `selfMonitoring` are independent and never both true
+- [ ] T006a **Fix the latent title/status gap** in the same file (data-model.md §3.1): add `'incident.triggered'` to `INCIDENT_EVENT_TYPES` and fold it to `title: readString(payload,'title')` and `status: 'open'`. **Required by FR-002 and spec Acceptance Scenario 1** ("an incident ... whose title identifies the alarm") — today `title` and `status` are only folded from `incident.opened`, which the feature-002 trigger gateway never appends, so *every* trigger-created incident has `title = null` and `status = null`. This is a pre-existing feature-002 defect that this feature surfaces; the fix is strictly additive (those fields are `null` today) and repairs 002's path at the same time. **Do not** fold `severity.proposed` → `severity`: a proposal is not a decision (Principle V), and the proposed severity is already on the timeline
+- [ ] T007 [P] Unit-test both projection changes in `apps/core-api/test/incident-events.spec.ts` (or the existing projection spec): `selfmon.marked` sets `selfMonitoring` + `alarmKey`; `incident.triggered` sets `title` + `status: 'open'`; a later `incident.opened` or `status.changed` still wins; unrelated events leave everything untouched; `synthetic` and `selfMonitoring` are independent and never both true; `severity` is **not** set by `severity.proposed`
 - [ ] T008 **[PREREQUISITE — needs a human]** Diagnose and resolve the OTel exporter failure loop on live `dev` core-api (a full stack trace every ~30s, ~5 MB/day): either point the exporter at a working collector or set `OTEL_TRACES_EXPORTER=none` in `deploy/aws/envs/dev/main.tf`'s `module.secrets`, recording *which* and why in research.md Decision 13
 - [ ] T009 **[PREREQUISITE — needs a human, 24h wall-clock]** After T008, measure `dev`'s real daily CloudWatch Logs ingest over 24 clean hours (`aws cloudwatch get-metric-data` on `AWS/Logs IncomingBytes`, or 039's existing cost-report "Log volume" section) and record the clean baseline in `contracts/alarm-allowlist.md` §5
 - [ ] T010 **[PREREQUISITE]** Re-tune `daily_ingest_alarm_bytes` in `deploy/aws/envs/dev/main.tf` and `deploy/aws/envs/prod/main.tf` against T009's clean baseline (039's own research flagged prod's threshold as sitting at ~77% of estimate and needing re-measurement)
@@ -74,19 +75,19 @@ verification.
 - [ ] T012 [P] [US2] Unit tests for the canonical string in `libs/self-monitoring/test/canonical.spec.ts`: exact field order per `contracts/sns-ingest.md` §4 for all three message types, **plus the two `Subject` cases** — present (pair included) and absent (pair omitted entirely, NOT emitted as `Subject\n\n`)
 - [ ] T013 [P] [US2] Unit tests for the `SigningCertURL` allow-list in `libs/self-monitoring/test/cert-url.spec.ts`: the valid case plus **each of the seven rejection shapes** in `contracts/sns-ingest.md` §3 (suffix-appended host, host-in-query, embedded credentials, `http://`, wrong region, `.com.cn` partition, non-`.pem` path)
 - [ ] T014 [P] [US2] Unit tests for envelope validation + freshness + version + ARN pin in `libs/self-monitoring/test/verify.spec.ts`: valid signature passes; tampered `Message` fails; `SignatureVersion: '1'` rejected; timestamp >1h old or >1h future rejected; `TopicArn` mismatch rejected (and rejected **before** any cert fetch — assert the fetch stub was never called)
-- [ ] T015 [P] [US2] Integration tests in `apps/core-api/test/integration/selfmon-security.integration-spec.ts` covering the four SC-004 classes end-to-end (unsigned → 401, wrongly-signed → 401, replayed → 200 `duplicate` with no second incident, malformed → 400) **plus**: missing header → 400, `>30` requests/min → 429, uniform reason-free 401 bodies across all auth failures, and **zero incidents created** in every rejection case
+- [ ] T015 [P] [US2] Integration tests in `apps/core-api/test/integration/selfmon-security.integration-spec.ts` covering the four SC-004 classes end-to-end — FR-005 (unsigned → 401, wrongly-signed → 401), FR-006 (replayed → 200 `duplicate` with no second incident), FR-008 (malformed → 400) **plus**: missing header → 400, `>30` requests/min → 429, uniform reason-free 401 bodies across all auth failures, and **zero incidents created** in every rejection case
 - [ ] T016 [P] [US2] Integration test for the `SubscriptionConfirmation` handshake in the same file: a validly-signed confirmation for the pinned topic triggers exactly one outbound `GET` to a `SubscribeURL` on the allow-listed host and is audited; a confirmation with an off-host `SubscribeURL` is rejected 401 with no outbound request; an `UnsubscribeConfirmation` is logged but **never acted on**
 - [ ] T017 [P] [US2] Integration test that rejections are recorded (FR-009): cheap rejections produce an aggregated `selfmon.rejected` audit entry with `{count, firstAt, lastAt}` capped at one per (IP, reason) per minute; a bad-signature rejection produces an individual `selfmon.rejected.signature` entry
 
 ### Implementation for User Story 2
 
-- [ ] T018 [P] [US2] Zod schemas for the three SNS message types in `libs/self-monitoring/src/envelope.ts` per `contracts/sns-ingest.md` §2
+- [ ] T018 [P] [US2] Zod schemas for the three SNS message types in `libs/self-monitoring/src/envelope.ts` per `contracts/sns-ingest.md` §2 — a malformed payload is rejected cleanly here, before any state is touched (FR-008)
 - [ ] T019 [P] [US2] `SELFMON_EVENT_TYPES` + payload interfaces in `libs/self-monitoring/src/events.ts` per data-model.md §2
-- [ ] T020 [US2] The verifier in `libs/self-monitoring/src/verify.ts`: canonical-string builder, `SigningCertURL` allow-list (anchored host from `region`, `https:` only, `.pem` path, no embedded credentials), the `sns-validator` wrapper promisified with `AbortSignal.timeout(3000)` and a 16 KB response cap, the bounded 8-entry/24h cert cache, the `SignatureVersion === '2'` requirement, the exact topic-ARN pin, and the ±1h freshness window
-- [ ] T021 [US2] `SnsSignatureGuard` in `apps/core-api/src/selfmon/sns-signature.guard.ts` implementing the ordered pipeline steps 1–9 of `contracts/sns-ingest.md` §6, attaching the verified envelope to the request; fails **closed** with 503 when `SELFMON_SNS_TOPIC_ARN` or `SELFMON_ORG_SLUG` is unset
-- [ ] T022 [US2] Rejection auditing in `apps/core-api/src/selfmon/rejection-audit.ts`: individual entries for signature/cert failures, LRU-bounded (1000 keys) per-(IP, reason)-per-minute aggregation for cheap rejections, flushed through the existing `AuditService` with `tenantId: null` (research.md Decision 10)
+- [ ] T020 [US2] The verifier (FR-005) in `libs/self-monitoring/src/verify.ts`: canonical-string builder, `SigningCertURL` allow-list (anchored host from `region`, `https:` only, `.pem` path, no embedded credentials), the `sns-validator` wrapper promisified with `AbortSignal.timeout(3000)` and a 16 KB response cap, the bounded 8-entry/24h cert cache, the `SignatureVersion === '2'` requirement, the exact topic-ARN pin, and the ±1h freshness window
+- [ ] T021 [US2] `SnsSignatureGuard` (FR-005/FR-008) in `apps/core-api/src/selfmon/sns-signature.guard.ts` implementing the ordered pipeline steps 1–9 of `contracts/sns-ingest.md` §6, attaching the verified envelope to the request; fails **closed** with 503 when `SELFMON_SNS_TOPIC_ARN` or `SELFMON_ORG_SLUG` is unset
+- [ ] T022 [US2] Rejection auditing in `apps/core-api/src/selfmon/rejection-audit.ts` (FR-009): individual entries for signature/cert failures, LRU-bounded (1000 keys) per-(IP, reason)-per-minute aggregation for cheap rejections, flushed through the existing `AuditService` with `tenantId: null`. **The same aggregation must gate the emitted log lines, not just the audit rows** — this is FR-012's second-order brake: a forged-request flood that emitted one log line each would inflate CloudWatch ingest and fire the very alarm this feature ingests (research.md Decisions 9.4 and 10)
 - [ ] T023 [US2] `SelfMonitoringModule` in `apps/core-api/src/selfmon/selfmon.module.ts` with a static `.register()` that returns an empty module unless `SELFMON_ENABLED==='true'` — copying `McpGatewayModule.register()`'s pattern; import it in `apps/core-api/src/app.module.ts`
-- [ ] T024 [US2] The controller in `apps/core-api/src/selfmon/selfmon.controller.ts`: `POST /triggers/aws-sns` with `@Throttle({ limit: 30, ttl: 60_000 })` and `@UseGuards(SnsSignatureGuard)`. **Handle SNS's `Content-Type: text/plain` body** (read `req.rawBody` and `JSON.parse`, per `contracts/sns-ingest.md` §1) and return the exact status/body table in §7 — including the never-5xx invariant
+- [ ] T024 [US2] The controller in `apps/core-api/src/selfmon/selfmon.controller.ts`: `POST /triggers/aws-sns` with `@Throttle({ limit: 30, ttl: 60_000 })` (FR-007) and `@UseGuards(SnsSignatureGuard)`. **Handle SNS's `Content-Type: text/plain` body** (read `req.rawBody` and `JSON.parse`, per `contracts/sns-ingest.md` §1) and return the exact status/body table in §7 — including the never-5xx invariant
 - [ ] T025 [US2] The `SubscriptionConfirmation` / `UnsubscribeConfirmation` handler in `apps/core-api/src/selfmon/selfmon.service.ts` per `contracts/sns-ingest.md` §8: auto-confirm only on a verified signature + pinned ARN + host-checked `SubscribeURL`; 5s timeout; audited; never act on an unsubscribe
 
 **Checkpoint**: The endpoint exists and is safe to expose. **It creates nothing yet** — every
@@ -119,8 +120,8 @@ timeline.
 - [ ] T034 [P] [US1] `libs/self-monitoring/src/allowlist.ts` — the pure `matchAllowedAlarm()` matcher (exact string equality only)
 - [ ] T035 [P] [US1] `libs/self-monitoring/src/episode.ts` — `deriveAlarmKey()` and the pure episode state machine of data-model.md §5
 - [ ] T036 [US1] The enumerated alarm set in `apps/core-api/src/selfmon/alarm-allowlist.ts` — a frozen const with the three initial entries and their mandatory `noiseNote`s, per `contracts/alarm-allowlist.md` §3
-- [ ] T037 [US1] Ingest orchestration in `apps/core-api/src/selfmon/selfmon.service.ts`: `MessageId` replay check (§4.1 of data-model.md), `pg_advisory_xact_lock(hashtext(alarmKey))` inside `withTenant`, episode lookup, circuit-breaker check, then create-or-append
-- [ ] T038 [US1] Incident seeding in the same service, reusing feature 002's pipeline verbatim: `IncidentsService.create()` → `appendSystemEvent('incident.triggered', seq 0)` → `appendSystemEvent('severity.proposed', seq 1)` → `selfmon.marked` → `selfmon.alert.raised`; add `'sns'` to the existing `IngestPath` union in `apps/core-api/src/triggers/triggers.service.ts`
+- [ ] T037 [US1] Ingest orchestration (FR-006 replay, FR-003 episode, FR-012 circuit breaker) in `apps/core-api/src/selfmon/selfmon.service.ts`: `MessageId` replay check (§4.1 of data-model.md), `pg_advisory_xact_lock(hashtext(alarmKey))` inside `withTenant`, episode lookup, circuit-breaker check, then create-or-append
+- [ ] T038 [US1] Incident seeding (FR-001/FR-002/FR-015) in the same service, reusing feature 002's pipeline verbatim: `IncidentsService.create()` → `appendSystemEvent('incident.triggered', seq 0)` → `appendSystemEvent('severity.proposed', seq 1)` → `selfmon.marked` → `selfmon.alert.raised`; add `'sns'` to the existing `IngestPath` union in `apps/core-api/src/triggers/triggers.service.ts`
 - [ ] T039 [US1] Recovery + repeat handling in the same service: append `selfmon.alert.recovered` / `selfmon.alert.raised{repeat:true}` and **never** write `status.changed` (FR-004, Principle V)
 - [ ] T040 [US1] Success/ignored/throttled audit entries per `contracts/sns-ingest.md` §9
 
@@ -186,7 +187,7 @@ in this phase **requires a human** — each one applies to real AWS or flips a l
 
 ## Phase 8: Polish & Cross-Cutting
 
-- [ ] T062 [P] Add a "Self-monitoring" runbook section to `deploy/aws/README.md` covering the enablement order, the emergency stop (`SELFMON_ENABLED=false`), the four runbook scenarios from `quickstart.md` §7, and an explicit **"never remove the email subscription"** warning (FR-010)
+- [ ] T062 [P] Add a "Self-monitoring" runbook section to `deploy/aws/README.md` covering the enablement order, the emergency stop (`SELFMON_ENABLED=false`), the four runbook scenarios from `quickstart.md` §7, an explicit **"never remove the email subscription"** warning (FR-010), and a dated **SC-006 review reminder** — one month after enablement, walk `contracts/alarm-allowlist.md` §6 step 6 and remove any entry the operator did not in fact want to know about
 - [ ] T063 [P] Add a `selfMonitoring` badge to the incident list / war-room header in `apps/web/` so these incidents are visibly distinguishable from customer incidents (FR-015), reading `state.selfMonitoring` from the existing incident-state read
 - [ ] T064 [P] Apply the metrics-exclusion filter (`selfMonitoring = true`) wherever `synthetic = true` is already filtered for product-usage metrics, per data-model.md §3's table — **and confirm these incidents remain included in the incident list and postmortems**
 - [ ] T065 [P] Add the coverage banner to the org incident list in `apps/web/` when `sweepStale || gapsLast24h > 0`, per `contracts/coverage-api.md` §5
@@ -200,11 +201,11 @@ in this phase **requires a human** — each one applies to real AWS or flips a l
 ### Phase dependencies
 
 - **Phase 1 (Setup)** — no dependencies
-- **Phase 2 (Foundational)** — T006/T007 depend on Phase 1. **T008→T009→T010 are strictly
+- **Phase 2 (Foundational)** — T006/T006a/T007 depend on Phase 1. **T008→T009→T010 are strictly
   sequential** and include a 24-hour wall-clock wait; start them first, in parallel with everything
   else, because they gate Phase 7
-- **Phase 3 (US2)** — depends on Phase 1 + T006. **Deliberately before US1**
-- **Phase 4 (US1)** — depends on Phase 3 (needs the verified envelope on the request) + T006
+- **Phase 3 (US2)** — depends on Phase 1 + T006/T006a. **Deliberately before US1**
+- **Phase 4 (US1)** — depends on Phase 3 (needs the verified envelope on the request) + T006/T006a
 - **Phase 5 (US3)** — depends on Phase 1 + T006; independent of US1/US2 code paths, though its
   gap-diff is only meaningful once US1 writes `selfmon.alert.raised`
 - **Phase 6 (Terraform)** — independent of Phases 3–5; **T046 must precede T050**
@@ -255,7 +256,7 @@ T062, T063, T064, T065
 ### MVP (US2 + US1)
 
 1. Phase 1 Setup, and **kick off T008 immediately** — it has a 24-hour measurement window
-2. Phase 2 T006/T007 (the projection)
+2. Phase 2 T006/T006a/T007 (the projection, including the latent title/status fix)
 3. Phase 3 — US2 in full. **Stop and validate**: the endpoint exists, is publicly reachable, and
    rejects everything. Shippable with `SELFMON_ENABLED=false`
 4. Phase 4 — US1. **Stop and validate**: an alarm becomes exactly one incident
@@ -293,14 +294,14 @@ Ten tasks cannot be completed by an agent:
 | Phase | Tasks | Count |
 |---|---|---|
 | 1 — Setup | T001–T005 | 5 |
-| 2 — Foundational | T006–T010 | 5 |
+| 2 — Foundational | T006, T006a, T007–T010 | 6 |
 | 3 — US2 (security gate, P1) | T011–T025 | 15 |
 | 4 — US1 (MVP, P1) | T026–T040 | 15 |
 | 5 — US3 (P2) | T041–T045 | 5 |
 | 6 — Infrastructure | T046–T053 | 8 |
 | 7 — Enablement & live verification | T054–T061 | 8 |
 | 8 — Polish | T062–T067 | 6 |
-| **Total** | | **67** |
+| **Total** | | **68** |
 
 Test tasks: 17 (T007, T011–T017, T026–T032, T041, T042). Human-gated: 10.
 

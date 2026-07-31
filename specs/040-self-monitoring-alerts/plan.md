@@ -69,7 +69,7 @@ tables via new `selfmon.*` timeline event types folded into the existing project
 via `pg_advisory_xact_lock`. Cert cache and rejection-aggregation counters are bounded in-process
 (non-authoritative, safe to lose).
 **Testing**: Vitest unit tests for the pure lib (`libs/self-monitoring`) — canonical-string
-construction incl. the `Subject`-only-if-present rule, cert-URL allow-list including the four named
+construction incl. the `Subject`-only-if-present rule, cert-URL allow-list including the seven named
 bypass shapes, allow-list matching, episode-key derivation, both payload shapes, gap diffing.
 Testcontainers integration tests for the endpoint — the four US2 rejection classes (unsigned,
 wrongly-signed, replayed, malformed), the handshake, one-episode-one-incident across
@@ -89,8 +89,8 @@ long-lived credential in core-api beyond the existing instance role; must not we
 posture; **must not disable or replace the email channel** (FR-010); default-OFF until explicitly
 enabled (Decision 14); blocked on the OTel noise fix (Decision 13).
 **Scale/Scope**: 3 allow-listed alarms initially; expected volume single-digit alerts/month. One
-new pure lib, one new core-api module (~6 files), 3 new timeline event types, 2 new projection
-fields, 1 read-only API endpoint, ~5 Terraform resource additions across 2 modules.
+new pure lib, one new core-api module (~7 files), 4 new timeline event types, 2 new projection
+fields (+1 latent title/status projection fix — data-model.md §3.1), 1 read-only API endpoint, ~5 Terraform resource additions across 2 modules.
 
 ## Constitution Check
 
@@ -161,13 +161,16 @@ apps/core-api/src/selfmon/                # NEW — the IO/Nest layer
 ├── sns-signature.guard.ts                #   the ordered check pipeline (Decision 5)
 ├── selfmon.service.ts                    #   dedup, advisory lock, episode routing, incident
 │                                         #     create/append, circuit breaker
+├── rejection-audit.ts                    #   individual vs. aggregated rejection recording (FR-009)
 ├── alarm-allowlist.ts                    #   THE enumerated alarm set (FR-014) — checked-in const
 └── selfmon-reconcile.service.ts          #   @Cron 15m sweep vs DescribeAlarmHistory (US3)
 
 apps/core-api/src/
 ├── app.module.ts                         # MODIFIED — import SelfMonitoringModule.register()
 ├── incidents/incident-events.ts          # MODIFIED — fold `selfmon.marked` → selfMonitoring +
-│                                         #   alarmKey (mirrors 036's `demo.marked` → synthetic)
+│                                         #   alarmKey (mirrors 036's `demo.marked` → synthetic);
+│                                         #   ALSO fold `incident.triggered` → title + status,
+│                                         #   fixing a latent feature-002 gap (data-model.md §3.1)
 └── package.json                          # MODIFIED — + sns-validator; promote
                                           #   @aws-sdk/client-cloudwatch to a dependency
 
@@ -187,7 +190,7 @@ deploy/aws/
 │                                         #   gap_alerts_topic_arn
 ├── envs/shared/main.tf                   # MODIFIED — pass the new budget-module variables
 ├── envs/dev/main.tf                      # MODIFIED — SELFMON_* into module.secrets
-├── envs/prod/main.tf                      # MODIFIED — same (written, not applied)
+├── envs/prod/main.tf                     # MODIFIED — same (written, not applied)
 └── README.md                             # MODIFIED — new "Self-monitoring" runbook section
 ```
 
