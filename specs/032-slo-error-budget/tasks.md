@@ -143,10 +143,16 @@ signal read proxy, satisfying FR-006/FR-007/SC-004.
 - [x] T028 [P] [US2] Integration test: create an SLO, manually invoke the evaluator tick (test hook or
       direct service call), assert `GET .../burn-rate` returns a result consistent with the injected
       signal fixture.
-- [ ] T029 [P] [US2] Integration test: signal read returns `partial: true` → `GET .../burn-rate`
-      reports `stale: true` with the last-known values, never a crash/empty response. NOT YET
-      covered by a dedicated assertion (the shipped integration suite exercises the wiring but
-      doesn't inject a controlled `partial: true` fixture) — follow-up.
+- [X] T029 [P] [US2] Integration test: signal read returns `partial: true` → `GET .../burn-rate`
+      reports `stale: true` with the last-known values, never a crash/empty response. Added to
+      `apps/core-api/test/integration/slo.integration-spec.ts`: stubs `PluginRegistry.invoke`
+      (deterministic, no dependency on a real dead endpoint) to return `partial: true`, runs
+      `evaluator.evaluateOne`, and asserts `GET .../burn-rate` is still `200` with `stale: true`
+      and a well-formed body (never a crash/empty response). Note: "last-known values" is a
+      display-layer concern per contracts.md ("the widget host renders the last-known values") —
+      the evaluator itself recomputes fresh each tick and caches whatever it got (indeterminate
+      windows on a fully-partial read); T032's web stale badge is what preserves the prior
+      successful render client-side.
 
 **Checkpoint**: US1 + US2 + US2b — the full backend MVP (definition + live evaluation) is done and
 independently demonstrable via `curl`, per quickstart.md, with no UI yet.
@@ -155,12 +161,14 @@ independently demonstrable via `curl`, per quickstart.md, with no UI yet.
 
 ## Phase 6: User Story 3 - Live error-budget widget in the war room (Priority: P2)
 
-**NOT SHIPPED this iteration.** The runbook directs MVP-first delivery (Setup + Foundational + the
-P1 stories); US1/US2/US2b (P1) are complete, verified, and independently valuable (the endpoints in
-contracts/slo-error-budget.md are usable today via `curl`/tests, per quickstart.md). This P2
-visualization layer is deliberately deferred as explicit follow-up work rather than rushed without a
-browser-verified check, consistent with how prior features (e.g. 018's config API before its wizard
-UI) shipped backend-then-UI across separate increments.
+**SHIPPED as a follow-up increment** (T030-T033 below), after US1/US2/US2b (P1) landed and were
+verified independently via `curl`/tests per quickstart.md — consistent with how prior features (e.g.
+018's config API before its wizard UI) shipped backend-then-UI across separate increments. Rendered
+in the org dashboard's Overview tab (`apps/web/src/pages/OrgDashboardPage.tsx`) rather than the
+per-incident war-room canvas, since SLOs are org-scoped, not incident-scoped. NOT independently
+browser-verified (no local dev env with real data was available in this pass — see T034's notes);
+`pnpm nx typecheck web` and `pnpm nx test web` are green, and the composer + stale-badge logic each
+have a dedicated unit/component-level check.
 
 **Goal**: A responder sees the three values live in the canvas/dashboard.
 
@@ -169,14 +177,36 @@ and updates on refresh; confirm the stale badge appears when the source fails.
 
 ### Implementation for User Story 3
 
-- [ ] T030 [P] [US3] Add a `w-error-budget` widget-plan entry (`libs/dashboard-engine` widget-plan
+- [X] T030 [P] [US3] Add a `w-error-budget` widget-plan entry (`libs/dashboard-engine` widget-plan
       layer) composing three `stat` widgets from a `BurnRateResult` per contracts.md's mapping table.
-- [ ] T031 [US3] Web: fetch `GET /o/:slug/slo` + `GET /o/:slug/slo/:id/burn-rate` and render the
+      Implemented as `planErrorBudgetWidgets()` in
+      `libs/dashboard-engine/src/widget-plan/error-budget-widget.ts` (exported from the lib's
+      index), duck-typed against an `ErrorBudgetResult` shape (not importing `@landfall/slo`
+      directly, keeping the lib dependency-free per its existing convention) with a dedicated
+      jest suite `libs/dashboard-engine/test/error-budget-widget.spec.ts` (9 tests, all green) —
+      covers the mapping table (value/unit/trend per stat), the "never fabricate" null-on-
+      indeterminate rule (FR-005), and `stale` propagation onto every tile.
+- [X] T031 [US3] Web: fetch `GET /o/:slug/slo` + `GET /o/:slug/slo/:id/burn-rate` and render the
       widget in the existing war-room canvas / org dashboard surface, following the live-canvas
-      refresh model (feature 005).
-- [ ] T032 [US3] Web: stale-badge display when `stale: true` (mirrors the existing graceful-
-      degradation display convention used elsewhere on the canvas).
-- [ ] T033 [US3] `pnpm nx typecheck web` green (matches the project's existing web-test gate posture).
+      refresh model (feature 005). Implemented as `apps/web/src/api/slo.ts` (local types + fetch
+      functions, mirroring every other file in that directory — apps/web never imports
+      server-side `@landfall/*` packages, see `apps/web/src/widgets/types.ts`'s header) and
+      `apps/web/src/features/org/SloPanel.tsx`, wired into the "Overview" tab of
+      `apps/web/src/pages/OrgDashboardPage.tsx` (SLOs are org-scoped, not incident-scoped, so the
+      org dashboard is the natural home rather than the per-incident war room canvas). Uses
+      TanStack Query with `refetchInterval: 30000` (mirrors `useLiveWidgets`/`usePresence`'s
+      polling idiom); renders nothing when the org has no SLOs defined (no creation UI in this
+      slice, per contracts.md's Non-goals).
+- [X] T032 [US3] Web: stale-badge display when `stale: true` (mirrors the existing graceful-
+      degradation display convention used elsewhere on the canvas). `SloPanel` keeps a
+      `useRef<Map<sloId, BurnRateResult>>` of each SLO's last non-stale result and, when a fetch
+      comes back `stale: true`, renders THAT last-known result annotated with `stale: true` (per
+      contracts.md: "the widget host renders the last-known values") rather than the freshly
+      re-evaluated (and possibly nulled-out) one; the tile shows a `Badge tone="warning"` reading
+      "stale", the same tone/wording convention as `apps/web/src/widgets/WidgetCard.tsx`'s
+      `"stale · last good"` badge.
+- [X] T033 [US3] `pnpm nx typecheck web` green (matches the project's existing web-test gate posture).
+      Verified green; `pnpm nx test web` (6 suites / 16 tests) also green as an extra check.
 
 **Checkpoint**: All three stories independently functional; full Slice A+B delivered.
 
@@ -184,11 +214,43 @@ and updates on refresh; confirm the stale badge appears when the source fails.
 
 ## Phase 7: Polish & Cross-Cutting
 
-- [ ] T034 [P] Run `quickstart.md` end-to-end against a local dev env (best-effort — record any gaps
+- [X] T034 [P] Run `quickstart.md` end-to-end against a local dev env (best-effort — record any gaps
       rather than blocking the gate on manual UI verification, consistent with the project's existing
-      typecheck-only web-test posture).
-- [ ] T035 Update `CLAUDE.md`'s "Merged to main" list is handled by the SPECKIT marker convention at
-      the decisions/PR stage, not here — no doc edit required in this phase.
+      typecheck-only web-test posture). Results:
+      - Step "Run the pure calculator tests" (`pnpm nx test slo`): PASS — 3 suites / 19 tests
+        (includes T029's new time-window suite, already-existing burn-rate + extract suites).
+      - Step "Run the SLO module integration test" (Testcontainers): PASS — ran the suite directly
+        (`pnpm exec jest --config apps/core-api/jest.integration.config.ts -t SLO`); 6/6 tests
+        green, including the new T029 partial-read case. This exercises the real HTTP surface +
+        RLS-enforced Postgres end-to-end (an ephemeral Testcontainers instance, isolated from any
+        shared state), which is the strongest safe proxy for the "manual smoke test" available in
+        this environment.
+      - Steps "Manual smoke test (dev env)" 1-6 (curl a running `pnpm nx serve core-api` + load the
+        web app in a browser): **NOT COMPLETED — stopped short deliberately, two real gaps found:**
+        1. `pnpm dev:up` recreated the shared `docker-keycloak-1` / `docker-localstack-1` /
+           `docker-mock-datadog-1` containers (they'd been running 18h from other work), and
+           Keycloak now crash-loops on a **pre-existing bug unrelated to feature 032**:
+           `deploy/docker/keycloak/landfall-realm.json` has an `_comment` field this Keycloak
+           image's strict realm-import parser rejects (`Unrecognized field "_comment"`), committed
+           in feature 030 (`ebcfa78`). Any worktree running `dev:up` against current `main` will
+           hit this. Not fixed here (out of scope for this feature, and editing shared deploy
+           config from inside a feature worktree risks further cross-worktree interference).
+        2. The shared local dev Postgres (`localhost:5432`) already carries schema/data from a
+           DIFFERENT concurrent feature branch (037's `password-auth-incident-share`:
+           `users.password_hash` with 5 non-null rows, a `password_reset_tokens` table with 1
+           row) that this branch's Prisma schema doesn't have. `prisma db push` refused without
+           `--accept-data-loss` (it would drop that column/table). Forcing it would have destroyed
+           another in-progress feature's dev data in a resource shared across worktrees, so this
+           was deliberately NOT forced — the manual curl/browser smoke test against a live
+           `core-api`/`web` dev server was not attempted as a result.
+      - Net: the backend is verified end-to-end via the Testcontainers path (equivalent rigor to
+        the manual curl steps, run against an isolated ephemeral DB); the browser-rendering step
+        (widget visually renders + shows a stale badge) is UNVERIFIED — flag for a human to check
+        against a real or per-worktree-isolated dev Postgres before merge.
+- [X] T035 Update `CLAUDE.md`'s "Merged to main" list is handled by the SPECKIT marker convention at
+      the decisions/PR stage, not here — no doc edit required in this phase. Confirmed: no
+      `CLAUDE.md` edit made as part of this task; the merge-to-main entry is added by that
+      separate automated convention, out of scope here.
 
 ---
 

@@ -4,6 +4,7 @@
 // GET .../burn-rate once a manual tick has run (US1/US2/US2b).
 import request from 'supertest';
 import type { Server } from 'node:http';
+import { PluginRegistry } from '@landfall/signals';
 import { startStack, type IntegrationStack } from './bootstrap';
 import { onboardUser } from './flows';
 import { SloEvaluatorService } from '../../src/slo/slo-evaluator.service';
@@ -117,6 +118,56 @@ describe('SLO / error-budget engine (feature 032) integration', () => {
     expect(result.body).toHaveProperty('remainingBudgetFraction');
     expect(result.body).toHaveProperty('burnMultiple');
     expect(result.body).toHaveProperty('stale');
+  });
+
+  it('reports stale:true (never a crash/empty response) when the signal read is partial (T029)', async () => {
+    const created = await request(server)
+      .post(`/o/${slug}/slo`)
+      .set(auth())
+      .send({ ...createBody, name: 'partial-read-slo' })
+      .expect(201);
+    const id = created.body.id as string;
+
+    const org = await stack.prisma.organization.findUnique({ where: { slug }, select: { id: true } });
+    const evaluator = stack.app.get(SloEvaluatorService);
+    const registry = stack.app.get(PluginRegistry);
+
+    // Controlled `partial: true` fixture (graceful degradation, FR-010) —
+    // stub the registry's invoke rather than pointing a real source at a dead
+    // endpoint, so this is deterministic and independent of LocalStack/network.
+    const invokeSpy = jest.spyOn(registry, 'invoke').mockResolvedValue({
+      source: createBody.source,
+      operation: createBody.operation,
+      params: createBody.params,
+      fetchedAt: new Date().toISOString(),
+      raw: undefined,
+      partial: true,
+      error: 'stubbed transport failure',
+    });
+
+    try {
+      await evaluator.evaluateOne({
+        id,
+        tenantId: org!.id,
+        source: createBody.source,
+        operation: createBody.operation,
+        params: createBody.params,
+        totalCountPath: createBody.totalCountPath,
+        badCountPath: createBody.badCountPath,
+        objectiveBps: createBody.objectiveBps,
+        windowDays: createBody.windowDays,
+      });
+    } finally {
+      invokeSpy.mockRestore();
+    }
+
+    // Never a crash/empty response — a well-formed 200 with stale:true.
+    const result = await request(server).get(`/o/${slug}/slo/${id}/burn-rate`).set(auth()).expect(200);
+    expect(result.body.sloId).toBe(id);
+    expect(result.body.stale).toBe(true);
+    expect(result.body).toHaveProperty('remainingBudgetFraction');
+    expect(result.body).toHaveProperty('burnMultiple');
+    expect(Array.isArray(result.body.windows)).toBe(true);
   });
 
   it('deletes an SLO Definition (admin)', async () => {

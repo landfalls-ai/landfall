@@ -121,4 +121,66 @@ describe('RLS enforcement under the least-privilege landfall_app role (SC-005)',
       ),
     ).rejects.toThrow(/permission denied/i);
   });
+
+  describe('SLO tenant discovery for the evaluator background job (feature 032 follow-up fix)', () => {
+    // Regression coverage for the bug PR #114's review flagged: the
+    // evaluator's original SloDefinitionsService.listAll() called a bare
+    // cross-tenant sloDefinition.findMany() with no withTenant(...) wrapper.
+    // Since slo_definitions is FORCE ROW LEVEL SECURITY, that silently
+    // returned zero rows under the least-privilege landfall_app role
+    // (production's DATABASE_URL role) -- the evaluator never ran for any
+    // tenant. The fix (migration 0012 + a rewritten listAll()) is already
+    // shipped on main; this proves both the original failure mode AND the
+    // fix end-to-end, against the real restricted role.
+    let sloId: string;
+
+    beforeAll(async () => {
+      const row = await superuser.sloDefinition.create({
+        data: {
+          tenantId: orgAId,
+          name: 'checkout-availability',
+          source: 'cloudwatch',
+          operation: 'getMetricStatistics',
+          params: { Namespace: 'AWS/CloudFront', MetricName: '5xxErrorRate' },
+          totalCountPath: 'Datapoints[].SampleCount',
+          badCountPath: 'Datapoints[].Errors',
+          objectiveBps: 9990,
+          windowDays: 30,
+        },
+      });
+      sloId = row.id;
+    });
+
+    it('reproduces the original bug: a bare cross-tenant findMany() returns zero rows', async () => {
+      const rows = await appClientBare.sloDefinition.findMany();
+      expect(rows).toHaveLength(0);
+    });
+
+    it('landfall_list_slo_tenant_ids() returns the tenant id without exposing row data', async () => {
+      const result = await appClientBare.$queryRaw<Array<{ tenant_id: string }>>`
+        SELECT * FROM landfall_list_slo_tenant_ids()
+      `;
+      expect(result.some((r) => r.tenant_id === orgAId)).toBe(true);
+      expect(result.some((r) => r.tenant_id === orgBId)).toBe(false);
+
+      // Confirms it is scoped to id-only resolution, like landfall_resolve_tenant_by_slug:
+      // a bare cross-tenant SELECT of the actual row is still denied.
+      const direct = await appClientBare.$queryRaw<Array<unknown>>`
+        SELECT id FROM slo_definitions WHERE tenant_id = ${orgAId}::uuid
+      `;
+      expect(direct).toHaveLength(0);
+    });
+
+    it('re-entering RLS via withTenant for the discovered id returns the actual row (the fix, end to end)', async () => {
+      const discovered = await appClientBare.$queryRaw<Array<{ tenant_id: string }>>`
+        SELECT * FROM landfall_list_slo_tenant_ids()
+      `;
+      const [{ tenant_id: tenantId }] = discovered;
+
+      const rows = await withTenant(appClient, tenantId, (tx) =>
+        tx.sloDefinition.findMany({ where: { tenantId } }),
+      );
+      expect(rows.some((r) => r.id === sloId)).toBe(true);
+    });
+  });
 });

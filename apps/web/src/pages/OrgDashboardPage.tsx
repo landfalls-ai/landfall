@@ -10,6 +10,7 @@ import { fmtDuration } from '../lib/format';
 import { effectiveTheme, toggleTheme } from '../theme/theme';
 import { DemoWizard } from '../features/demo-wizard/DemoWizard';
 import { Invitations } from '../members/Invitations';
+import { SloPanel } from '../features/org/SloPanel';
 import '../features/org/org.css';
 
 type Tab = 'overview' | 'incidents' | 'postmortems' | 'integrations' | 'settings';
@@ -162,6 +163,8 @@ export function OrgDashboardPage({ slug }: { slug: string }): React.ReactElement
                 </div>
               </>
             )}
+            {/* Feature 032 US3: SLOs & error budgets — renders nothing if none defined. */}
+            <SloPanel slug={slug} />
           </>
         )}
 
