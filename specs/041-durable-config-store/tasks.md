@@ -164,48 +164,48 @@ and no audit record.
 
 ### Implementation
 
-- [ ] **T025** [US3] Ensure `save()` replaces the secret set **wholesale** so keys absent from the new
+- [x] **T025** [US3] Ensure `save()` replaces the secret set **wholesale** so keys absent from the new
       config disappear from both `secret_keys` and the secret-manager entry (FR-013); when the new config
       has no secrets at all and a `secretRef` existed, call `SecretsBackend.delete()` and null the column.
-- [ ] **T026** [US3] Audit every credential-consuming path in `integrations.service.ts`
+- [x] **T026** [US3] Audit every credential-consuming path in `integrations.service.ts`
       (`configWithSecrets`, `healthCheck`, `readOnCall`, `lookupSlackUser`, `ensureSlackChannel`,
       `slackConfigResolver`) so a secrets-backend failure **propagates** and no provider adapter is
       invoked with an empty or partial config (FR-015). Distinguish "not configured" (`undefined`, the
       existing honest-failure path) from "configured but unresolvable" (throws) — these must not collapse.
-- [ ] **T027** [US3] Confirm `listProviders` / `getEgressStatus` read `list()` only, so they still answer
+- [x] **T027** [US3] Confirm `listProviders` / `getEgressStatus` read `list()` only, so they still answer
       during a secrets outage (FR-017). `getEgressStatus` already uses `list()` — assert it stays that way.
 
 ### Tests for User Story 3
 
-- [ ] **T028** [P] [US3] Integration test: re-configure with a changed value and a **removed** key →
+- [x] **T028** [P] [US3] Integration test: re-configure with a changed value and a **removed** key →
       resolution returns only the new value, the removed key is gone from `secret_keys` and from the
       secret-manager entry; exactly one row and one secret entry remain (**SC-007**, US3 scenarios 1–2).
-- [ ] **T029** [US3] Fail-closed test: point the secrets backend at an unreachable endpoint (or inject a
+- [x] **T029** [US3] Fail-closed test: point the secrets backend at an unreachable endpoint (or inject a
       throwing backend) → a credential-consuming call fails explicitly and **no** external provider call
       is attempted; a configure fails and writes no row (**SC-006**, US3 scenarios 3 and 5).
-- [ ] **T030** [US3] Outage-tolerance test: with the same broken backend, `GET /o/:slug/integrations`
+- [x] **T030** [US3] Outage-tolerance test: with the same broken backend, `GET /o/:slug/integrations`
       still returns 200 with configured status + health history (FR-017, US3 scenario 4).
 
 ---
 
 ## Phase 6: Polish & Documentation
 
-- [ ] **T031** [P] Update `deploy/DEPLOY.md` and a header comment in `deploy/external-secrets/` with the
+- [x] **T031** [P] Update `deploy/DEPLOY.md` and a header comment in `deploy/external-secrets/` with the
       two-path story from quickstart.md: ESO keeps syncing **platform** secrets; the app writes
       **per-tenant** integration secrets directly to the same secret manager, under the separate
       `landfall/tenants/*` prefix, needing its own least-privilege grant.
-- [ ] **T032** [P] Update the stale comments that this feature obsoletes: the "Dev/test store. Prod: a
+- [x] **T032** [P] Update the stale comments that this feature obsoletes: the "Dev/test store. Prod: a
       durable, vault-backed ConfigStore (same port)" note in `integrations.service.ts`, the header of
       `libs/integrations/src/config-store.ts`, and the `InMemoryConfigStore` doc comment (now: unit
       tests only).
-- [ ] **T033** [P] Update `CLAUDE.md`'s merged-features list and `specs/NEXT-SPEC.md` follow-up #1
+- [x] **T033** [P] Update `CLAUDE.md`'s merged-features list and `specs/NEXT-SPEC.md` follow-up #1
       (mark the durable ConfigStore delivered; leave the Vault-adapter, caching, and org-deletion-purge
       items as open follow-ups).
-- [ ] **T034** Append the decision block to `.specify/autopilot/decisions.md`: the AWS-Secrets-Manager-
+- [x] **T034** Append the decision block to `.specify/autopilot/decisions.md`: the AWS-Secrets-Manager-
       over-Vault choice and its rationale (with the rejected alternatives from research.md §1), the
       audited-not-event-sourced choice, the strict tenant resolution, and the two flagged risks —
       LocalStack/real-AWS behavioral drift, and the now-persistent feature-028 real-egress opt-in.
-- [ ] **T035** Run the full gate: `pnpm nx run-many -t typecheck` + `pnpm nx run-many -t test` +
+- [x] **T035** Run the full gate: `pnpm nx run-many -t typecheck` + `pnpm nx run-many -t test` +
       the changed-project integration specs. Must be green before any PR (runbook step 7).
 
 ---

@@ -1297,3 +1297,65 @@ Format per entry:
     config/health lost on restart with the InMemory store).
 - BACKLOG COMPLETE: features 001–020 implemented + merged to main. Recommended follow-ups recorded in
   specs/NEXT-SPEC.md (durable vault store; real media/STT adapters + audio retention; web test harness; live STT).
+
+---
+
+## Feature 041 — durable, secret-manager-backed integration ConfigStore (GitHub issue #120)
+
+Closes NEXT-SPEC follow-up #1, carried since 018's "T014". Landed on `main` after a rebase: the work was
+authored as feature **035** with migration **0013** on a branch that fell 103 commits behind, and both
+numbers had since been claimed (`035-secured-aws-infra`, `0013_password_auth`). Renumbered to
+`041-durable-config-store` / `0017_integration_configs` on the way in.
+
+- **AWS Secrets Manager over HashiCorp Vault**, despite the issue title literally saying "Vault"
+  (research.md §1). The decisive finding is that the External Secrets Operator — the thing feature 010
+  shipped and the thing the issue points at — is a *sync controller*, not a runtime secret API: it polls
+  upstream on a `refreshInterval` and materializes Kubernetes Secrets at deploy time, and has no write
+  path at all. A tenant admin typing a Datadog key into the wizard at 3am is a runtime write of a
+  per-tenant secret, which ESO structurally cannot serve. So: leave ESO alone for platform secrets, and
+  write per-tenant secrets **directly to the secret manager ESO is already pointed at**, under a
+  disjoint `landfall/tenants/*` prefix that can carry its own least-privilege IAM grant.
+  - *Vault rejected (for now)*: legitimate, named in PRODUCT_PLAN §14.4, and the port is
+    provider-agnostic — but adopting it means operating a second secret component in dev and CI for zero
+    capability gain over the one already configured. `INTEGRATION_SECRETS_BACKEND=vault` is accepted by
+    the config schema and throws at construction; the adapter is a follow-up, not a gap.
+  - *A plaintext/encrypted DB column rejected*: the entire point of the feature.
+  - *Kubernetes Secrets directly rejected*: couples a runtime write path to the orchestrator and does
+    not exist on the Fly.io or AWS-Path-C deploy targets.
+- **Audited, not event-sourced.** Integration config is admin org configuration, not an incident fact,
+  so mutations ride the existing global `AuditInterceptor` rather than the incident timeline — the same
+  precedent as `Organization.guestJoinEnabled` and `SloDefinition`. (Principle IV is about incident
+  truth; this is not incident state.)
+- **Strict tenant resolution.** `IntegrationsService.tenantId()` used to do `org?.id ?? slug`, quietly
+  fabricating a pseudo-tenant id from the URL slug for an unknown org. That was survivable against an
+  in-memory Map and is not survivable against an RLS-protected table (`withTenant` rejects a non-UUID
+  tenant id). It now 404s. This is a behaviour change on an existing endpoint, not new-feature scope.
+- **Fail closed, twice.** A `SecretsBackend` error propagates (no `catch`, no `?? {}` anywhere on the
+  credential path). Separately, a *successful* read that does not carry every key the row records as set
+  is rejected: the AWS adapter correctly maps `ResourceNotFound` to `{}`, so without that second gate an
+  entry deleted or truncated out of band would have yielded a credential set silently missing its token
+  and an unauthenticated external call. Read-only surfaces (`listProviders` / `getEgressStatus`) are
+  Postgres-only by construction and stay up through a secret-manager outage.
+
+**Risks carried forward.**
+
+1. **LocalStack vs. real AWS behavioural drift.** The whole path is exercised against LocalStack
+   `secretsmanager` in dev and CI, with no real cloud credentials — good for the guardrail, but
+   LocalStack is not AWS. Rotation semantics, the deletion recovery window (the adapter only forces an
+   immediate delete when `NODE_ENV !== 'production'`), throttling and IAM denials are the likely places
+   to diverge. Nothing here has been run against real AWS Secrets Manager.
+2. **Feature 028's real-egress opt-in is now persistent.** Before this change the `oncall-egress` marker
+   lived in a process Map, so a restart silently reverted real Slack/PagerDuty egress to OFF. That was a
+   bug, and fixing it removes an accidental safety net: an admin who enables real egress now stays
+   enabled across restarts, which is the correct behaviour and also the first time it is true.
+3. **Integration specs are not typechecked by the gate.** `apps/core-api/tsconfig.app.json` includes
+   `src/**` only, so `pnpm nx run-many -t typecheck` never compiles `test/**`. This feature's integration
+   spec was calling `onboardUser(app, mailhogApiUrl, email)` — a signature feature 037 had changed to
+   `(app, email)` — and the gate was green the whole time. Only running the suite caught it. Worth
+   closing separately.
+4. **No integration spec in this repo had ever exercised RLS.** The harness builds the schema with
+   `prisma db push`, which applies `schema.prisma` only and never runs migration SQL, so no policy from
+   any migration exists in a test database; and it connects as the container's bootstrap **superuser**,
+   which has `rolbypassrls`. This feature's isolation test is the first to try, and it had to replay the
+   policy and probe via `SET LOCAL ROLE` to a non-bypassing role to be able to fail for the right
+   reason. Every other tenant table's RLS is still unverified by tests.

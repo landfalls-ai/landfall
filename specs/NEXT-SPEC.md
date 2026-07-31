@@ -11,11 +11,19 @@ shared artifacts in feature 025), but the items below are still open unless note
 
 ## Recommended follow-ups (priority order)
 
-1. **Durable VAULT-backed ConfigStore (carried from 018, "T014").** The shipped `InMemoryConfigStore` is
-   dev/test only — integration config + health history are lost on restart. Implement a durable `ConfigStore`
-   (same port) persisting non-secrets to Postgres (tenant-scoped, RLS) and secret VALUES to the External
-   Secrets / Vault path (feature 010); never a plaintext DB column. Last production-durability gap for the
-   integrations surface.
+1. ~~**Durable VAULT-backed ConfigStore (carried from 018, "T014").**~~ **DELIVERED — feature 041**
+   (`specs/041-durable-config-store/`). Non-secrets + health history now persist in the tenant-scoped,
+   RLS-protected `integration_configs` table (migration `0017`); secret VALUES go through the new
+   `SecretsBackend` port to AWS Secrets Manager (LocalStack in dev/CI), never a DB column.
+   Still open, deliberately out of scope for 041:
+   - **A Vault adapter.** The port is provider-agnostic and `INTEGRATION_SECRETS_BACKEND=vault` is
+     accepted by the schema, but the factory throws — only the AWS adapter ships. Vault becomes worth
+     writing when a deployment target actually runs Vault rather than a cloud secret manager.
+   - **Read-through caching.** Every credential resolution is a live secret-manager call today. Correct,
+     but it puts an external dependency on the hot path of any real egress; a short TTL cache with
+     explicit invalidation on `save()` is the fix if it ever shows up in latency.
+   - **Purging tenant secrets on org deletion.** The row goes away with the tenant (FK), but the
+     secret-manager entries under `landfall/tenants/{tenantId}/*` are not swept. Needs a deletion hook.
 
 2. **Real media (SFU) + STT adapters for voice (020 production wiring).** Behind the existing
    `MediaServerAdapter` / `SttAdapter` ports: a LiveKit(or similar) media adapter + a Whisper/provider STT
