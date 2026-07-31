@@ -2,6 +2,10 @@
 # One EC2 instance running the full container set via docker-compose, fronted by a custom Caddy
 # image (TLS + rate limiting), no SSH, encrypted root volume, Bedrock-ready IAM.
 
+data "aws_subnet" "app" {
+  id = var.subnet_id
+}
+
 data "aws_ami" "amazon_linux" {
   most_recent = true
   owners      = ["amazon"]
@@ -143,6 +147,43 @@ resource "aws_eip" "app" {
     environment = var.environment
     project     = "landfall"
   }
+}
+
+# Persistent store for Caddy's TLS certificate cache (caddy-data/caddy-config), independent of
+# the instance's own lifecycle. Docker named volumes live on the instance's own ephemeral root
+# disk — every instance replacement (AMI change, user_data change, ...) wiped them, forcing a
+# fresh Let's Encrypt issuance for the SAME domains every time. That's exactly what tripped LE's
+# production rate limit ("5 certificates per exact identifier set per 168h") after enough
+# replacements in a short window, leaving Caddy stuck serving an untrusted staging-CA fallback
+# cert for hours. A separate EBS volume, attached independently of which instance currently
+# exists, means the cached cert survives every future replacement — issued once, reused forever
+# (barring an actual expiry/renewal, which Caddy handles automatically well before that).
+resource "aws_ebs_volume" "caddy_data" {
+  availability_zone = data.aws_subnet.app.availability_zone
+  size              = 2
+  type              = "gp3"
+  encrypted         = true
+
+  tags = {
+    Name        = "landfall-${var.environment}-caddy-data"
+    environment = var.environment
+    project     = "landfall"
+  }
+
+  # Never destroy this via `terraform apply` — it exists specifically so the cached cert
+  # survives instance churn; destroying and recreating it defeats the entire point (and would
+  # immediately re-trigger the rate-limit problem this resource exists to solve). If this
+  # environment is ever genuinely torn down, remove this block first as a deliberate step.
+  lifecycle {
+    prevent_destroy = true
+  }
+}
+
+resource "aws_volume_attachment" "caddy_data" {
+  device_name  = "/dev/sdf"
+  volume_id    = aws_ebs_volume.caddy_data.id
+  instance_id  = aws_instance.app.id
+  force_detach = true # lets a replacement instance re-attach cleanly without a manual detach step
 }
 
 # Rolls a container-set change out to the ALREADY-RUNNING instance via SSM Run Command — no

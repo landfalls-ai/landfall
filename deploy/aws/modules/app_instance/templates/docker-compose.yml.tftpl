@@ -143,8 +143,13 @@ services:
       - "443:443"
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
-      - caddy-data:/data
-      - caddy-config:/config
+      # Bind-mounted from the persistent EBS volume (main.tf's aws_ebs_volume.caddy_data,
+      # mounted at /mnt/caddy-data by user_data.sh.tftpl) rather than plain Docker named
+      # volumes — those live on the instance's own ephemeral root disk and were wiped on every
+      # instance replacement, forcing a fresh Let's Encrypt issuance each time and eventually
+      # tripping LE's production rate limit. This survives replacement.
+      - /mnt/caddy-data/data:/data
+      - /mnt/caddy-data/config:/config
     restart: unless-stopped
     depends_on:
       - core-api
@@ -158,8 +163,6 @@ services:
 volumes:
   nats-data:
   valkey-data:
-  caddy-data:
-  caddy-config:
 %{ if containerized_db ~}
   postgres-data:
 %{ endif ~}
