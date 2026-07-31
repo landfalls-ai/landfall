@@ -6,38 +6,33 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import { AppConfigService } from '@landfall/config';
-import { createRemoteJWKSet, jwtVerify, type JWTPayload } from 'jose';
 import { TenantContext } from './tenant-context';
+import { keycloakVerifyInput, verifyLandfallToken } from './token-verifier';
 import type { AuthenticatedRequest, AuthenticatedUser } from './types';
-
-/** A verifier produced by {@link createRemoteJWKSet}. */
-type RemoteJWKSet = ReturnType<typeof createRemoteJWKSet>;
-
-/**
- * Module-level cache of remote JWK sets keyed by JWKS URL. `createRemoteJWKSet`
- * maintains its own in-memory key cache, so we must reuse the same function
- * across requests rather than rebuilding it each time (the guard is
- * request-scoped by virtue of injecting {@link TenantContext}).
- */
-const jwksCache = new Map<string, RemoteJWKSet>();
-
-interface KeycloakRealmAccess {
-  roles?: string[];
-}
-
-interface KeycloakResourceAccess {
-  [clientId: string]: { roles?: string[] } | undefined;
-}
 
 /**
  * Guard that authenticates the request by verifying its `Authorization: Bearer`
- * token against Keycloak's JWKS using **jose** (T017, FR-021).
+ * token, then populates `request.user` and the request-scoped
+ * {@link TenantContext}. Default-deny: any missing or invalid token yields
+ * {@link UnauthorizedException}.
  *
- * Landfall acts as an OIDC relying party: tokens are Keycloak-issued JWTs verified
- * against `${keycloak.url}/realms/${realm}/protocol/openid-connect/certs`. On
- * success the guard populates `request.user` and the request-scoped
- * {@link TenantContext} (userId + roles). It is default-deny: any missing or
- * invalid token yields {@link UnauthorizedException}.
+ * ── Repointed by feature 043 (task T063, SC-010) ──────────────────────────
+ * This guard used to run its own `jose` verification against Keycloak's JWKS —
+ * a SECOND, independent verification path alongside `verifyLandfallToken`,
+ * which core-api's `SessionAuthGuard`, the realtime gateway and the MCP gateway
+ * all share. Two verifiers means two algorithm allow-lists, two issuer
+ * policies, and two places a narrowing (such as feature 043's "Keycloak only
+ * for internal organizations") has to be remembered. SC-010 asks for exactly
+ * one, so this now delegates.
+ *
+ * The behavioural consequence is intentional and slightly wider than before:
+ * a native Landfall session is now accepted here too, where previously only a
+ * Keycloak token was. That matches every other surface in the platform, and it
+ * is what lets `dev` — which has no Keycloak at all — exercise this route.
+ *
+ * Keycloak is OPTIONAL (T004): when it is not configured the Keycloak branch
+ * simply does not exist and the guard verifies native sessions only. That is
+ * "there is no personnel branch here", not a failure.
  */
 @Injectable()
 export class JwtAuthGuard implements CanActivate {
@@ -49,46 +44,38 @@ export class JwtAuthGuard implements CanActivate {
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
-    const request = context
-      .switchToHttp()
-      .getRequest<AuthenticatedRequest>();
+    const request = context.switchToHttp().getRequest<AuthenticatedRequest>();
 
     const token = this.extractBearerToken(request);
     if (!token) {
-      throw new UnauthorizedException('Missing bearer token');
+      throw new UnauthorizedException({ error: 'authentication_failed' });
     }
 
-    const { url, realm } = this.config.keycloak;
-    const issuer = `${url.replace(/\/$/, '')}/realms/${realm}`;
-    const jwks = this.getJwkSet(`${issuer}/protocol/openid-connect/certs`);
-
-    let payload: JWTPayload;
+    const kc = this.config.keycloakOptional;
+    let user: AuthenticatedUser;
     try {
-      ({ payload } = await jwtVerify(token, jwks, { issuer }));
+      const principal = await verifyLandfallToken(token, {
+        sessionSecret: new TextEncoder().encode(this.config.authSessionSecret),
+        ...(kc ? { keycloak: keycloakVerifyInput(kc.url, kc.realm) } : {}),
+      });
+      user = {
+        sub: principal.sub,
+        email: principal.email,
+        roles: principal.roles ?? [],
+      };
     } catch (error) {
       this.logger.debug(
-        `JWT verification failed: ${
-          error instanceof Error ? error.message : String(error)
-        }`,
+        `JWT verification failed: ${error instanceof Error ? error.message : String(error)}`,
       );
-      throw new UnauthorizedException('Invalid bearer token');
+      // Uniform with every other authentication refusal in the platform
+      // (FR-029): the shape must not tell the caller which check failed.
+      throw new UnauthorizedException({ error: 'authentication_failed' });
     }
-
-    if (!payload.sub) {
-      throw new UnauthorizedException('Token has no subject');
-    }
-
-    const roles = this.extractRoles(payload);
-    const user: AuthenticatedUser = {
-      sub: payload.sub,
-      email: typeof payload['email'] === 'string' ? payload['email'] : undefined,
-      roles,
-    };
 
     request.user = user;
     request.tenantContext = this.tenantContext;
     this.tenantContext.setUserId(user.sub);
-    this.tenantContext.setRoles(roles);
+    this.tenantContext.setRoles(user.roles);
 
     return true;
   }
@@ -104,36 +91,5 @@ export class JwtAuthGuard implements CanActivate {
       return undefined;
     }
     return token.trim();
-  }
-
-  private getJwkSet(jwksUri: string): RemoteJWKSet {
-    let cached = jwksCache.get(jwksUri);
-    if (!cached) {
-      cached = createRemoteJWKSet(new URL(jwksUri));
-      jwksCache.set(jwksUri, cached);
-    }
-    return cached;
-  }
-
-  /** Flattens Keycloak realm roles and this client's resource roles. */
-  private extractRoles(payload: JWTPayload): string[] {
-    const roles = new Set<string>();
-
-    const realmAccess = payload['realm_access'] as
-      | KeycloakRealmAccess
-      | undefined;
-    for (const role of realmAccess?.roles ?? []) {
-      roles.add(role);
-    }
-
-    const resourceAccess = payload['resource_access'] as
-      | KeycloakResourceAccess
-      | undefined;
-    const { clientId } = this.config.keycloak;
-    for (const role of resourceAccess?.[clientId]?.roles ?? []) {
-      roles.add(role);
-    }
-
-    return [...roles];
   }
 }

@@ -203,6 +203,19 @@ export const configSchema = z.object({
   INTEGRATION_SECRETS_BACKEND: z.enum(['aws', 'memory', 'vault']).default('aws'),
   /** Name prefix for tenant integration secrets; keeps them separable in IAM policy. */
   INTEGRATION_SECRETS_PREFIX: z.string().default('landfall/tenants'),
+
+  // ── Feature 043: per-tenant OIDC federation ────────────────────────────────
+  /** Platform-level switch for tenant IdP federation (FR-054). DEFAULT-OFF, and
+   *  additionally per-organization opt-in via `TenantIdentityProvider.status`.
+   *  When false, `TenantIdpModule` mounts NO controllers — the routes do not
+   *  exist, which is stronger than a runtime 403 on an unauthenticated surface. */
+  TENANT_IDP_ENABLED: z.string().default('false'),
+  /** Allows `http://` discovery/JWKS/token URLs for LOCAL development against a
+   *  plain-text stand-in provider (FR-031). Default-off, and forced to `false`
+   *  whenever NODE_ENV === 'production' — see `AppConfigService.tenantIdp`. The
+   *  clamp lives in the config service, NOT at the call sites, so there is
+   *  exactly one place it can be got wrong. */
+  TENANT_IDP_ALLOW_INSECURE: z.string().default('false'),
 });
 
 /** Fully parsed + validated configuration shape. */

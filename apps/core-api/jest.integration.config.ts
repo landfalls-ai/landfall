@@ -31,6 +31,7 @@ const config: Config = {
     '^@landfall/self-monitoring$': '<rootDir>/../../libs/self-monitoring/src/index.ts',
     '^@landfall/signals$': '<rootDir>/../../libs/signals/src/index.ts',
     '^@landfall/simulation$': '<rootDir>/../../libs/simulation/src/index.ts',
+    '^@landfall/tenant-idp$': '<rootDir>/../../libs/tenant-idp/src/index.ts',
     '^@landfall/testing$': '<rootDir>/../../libs/testing/src/index.ts',
     '^@landfall/voice$': '<rootDir>/../../libs/voice/src/index.ts',
   },

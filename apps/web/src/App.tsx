@@ -10,6 +10,9 @@ import { StatusPage } from './pages/StatusPage';
 import { IntegrationsPage } from './pages/IntegrationsPage';
 import { OrgDashboardPage } from './pages/OrgDashboardPage';
 import { ResetPasswordPage } from './pages/ResetPasswordPage';
+import { CliAuthHandoff } from './features/auth/CliAuthHandoff';
+import { SsoCompletePage } from './pages/SsoCompletePage';
+import { SecuritySettingsPage } from './pages/SecuritySettingsPage';
 import { Brand } from './ds';
 import './styles.css';
 
@@ -20,6 +23,8 @@ export function App(): React.ReactElement {
       return <WarRoomPage slug={route.slug} incident={route.incident} />;
     case 'integrations':
       return <IntegrationsPage slug={route.slug} />;
+    case 'security':
+      return <SecuritySettingsPage slug={route.slug} />;
     case 'org':
       return <OrgDashboardPage slug={route.slug} />;
     case 'postmortem':
@@ -39,6 +44,10 @@ export function App(): React.ReactElement {
       );
     case 'reset-password':
       return <ResetPasswordPage token={route.token} />;
+    case 'cli-auth':
+      return <CliAuthHandoff />;
+    case 'sso-complete':
+      return <SsoCompletePage token={route.token} org={route.org} returnTo={route.returnTo} />;
     case 'onboarding':
     default:
       return <OnboardingFlow />;

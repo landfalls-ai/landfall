@@ -1,0 +1,63 @@
+// SsoCompletePage — feature 043. Where a tenant-OIDC sign-in lands.
+//
+// The API's callback has already done everything that matters: verified the
+// assertion against the organization's own keys, resolved the identity through
+// the composite-keyed lookup, checked membership, and minted an org-pinned
+// Landfall session. This page's whole job is to take that session out of the
+// URL, put it where the rest of the app expects it, and get out of the way.
+//
+// The token is stripped from the address bar immediately: a session sitting in
+// `window.location` ends up in browser history, in the `Referer` of the next
+// outbound request, and in any analytics that records URLs.
+
+import React, { useEffect, useState } from 'react';
+import { setAccessToken, setCachedOrgSlug } from '../api';
+import { Brand } from '../ds';
+
+interface Props {
+  token: string | null;
+  org: string | null;
+  returnTo: string | null;
+}
+
+/**
+ * Accept only a same-origin path. The value made a round trip through the
+ * customer's identity provider, so it is treated as untrusted here even though
+ * the server validated it on the way out — this is the second of the two
+ * places an open redirect could be introduced, and it costs four lines.
+ */
+function safePath(value: string | null): string {
+  if (!value || !value.startsWith('/') || value.startsWith('//') || value.includes('\\')) {
+    return '/';
+  }
+  return value;
+}
+
+export function SsoCompletePage({ token, org, returnTo }: Props): React.ReactElement {
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!token) {
+      setError('That sign-in link is no longer valid. Please sign in again.');
+      return;
+    }
+    setAccessToken(token);
+    if (org) setCachedOrgSlug(org);
+
+    // Strip the token from the address bar BEFORE navigating anywhere.
+    window.history.replaceState(null, '', safePath(returnTo));
+    window.location.replace(safePath(returnTo));
+  }, [token, org, returnTo]);
+
+  return (
+    <main className="app">
+      <div className="brand">
+        <Brand size={22} />
+      </div>
+      <div className="card">
+        <h1>{error ? 'Sign-in failed' : 'Signing you in…'}</h1>
+        {error && <p className="error">{error}</p>}
+      </div>
+    </main>
+  );
+}

@@ -57,6 +57,26 @@ export interface UserData {
   createdAt: string;
 }
 
+/**
+ * Feature 043 (T016) — the `UserIdentity` row that accompanies every user.
+ *
+ * `keycloakSub` above is the DEPRECATED single global namespace; this is what
+ * replaces it. Built alongside rather than instead of, so tests written against
+ * the old shape keep working through the expand/contract window while
+ * exercising the new model.
+ */
+export interface UserIdentityData {
+  id: string;
+  userId: string;
+  provider: 'native' | 'tenant_oidc' | 'keycloak' | 'scim';
+  issuer: string;
+  subject: string;
+  tenantId: string | null;
+  email: string | null;
+  emailVerified: boolean;
+  linkedAt: string;
+}
+
 export interface MembershipData {
   id: string;
   tenantId: string;
@@ -120,6 +140,33 @@ export function makeUser(overrides: Partial<UserData> = {}): UserData {
     email: `user-${id.slice(-12)}@example.test`,
     emailVerified: true,
     createdAt: BASE_TIMESTAMP,
+    ...overrides,
+  };
+}
+
+/**
+ * Build the {@link UserIdentityData} for a user. Defaults to the `native`
+ * identity every password/invitation account gets.
+ *
+ * Note the shape of the uniqueness this respects: the triple
+ * `(provider, issuer, subject)`, never `subject` alone. A factory that
+ * generated colliding subjects across providers would be generating exactly
+ * the state the production schema forbids.
+ */
+export function makeUserIdentity(
+  user: UserData,
+  overrides: Partial<UserIdentityData> = {},
+): UserIdentityData {
+  return {
+    id: overrides.id ?? nextId(),
+    userId: user.id,
+    provider: 'native',
+    issuer: 'landfall-core',
+    subject: user.keycloakSub,
+    tenantId: null,
+    email: user.email,
+    emailVerified: user.emailVerified,
+    linkedAt: BASE_TIMESTAMP,
     ...overrides,
   };
 }

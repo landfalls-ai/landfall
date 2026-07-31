@@ -6,13 +6,17 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import { AppConfigService } from '@landfall/config';
+import { PrismaService } from '@landfall/persistence';
 import {
   verifyLandfallToken,
   keycloakVerifyInput,
   edgeScopeFromClaims,
+  assertOrgPin,
   LANDFALL_SESSION_ISSUER,
   EDGE_SESSION_AUDIENCE,
+  type AuthMethod,
   type EdgeScope,
+  type Principal,
   type PrincipalKind,
 } from '@landfall/auth';
 
@@ -34,6 +38,45 @@ export interface SessionUser {
   kind?: PrincipalKind;
   /** Present iff the token is an incident-scoped edge/guest session (021/024). */
   edge?: EdgeScope;
+  /**
+   * Which token family verified this caller (feature 043).
+   *
+   * This field USED TO BE DROPPED here, and that omission is why identity
+   * resolution downstream was issuer-blind: `me.service` could not tell a
+   * Landfall-minted `sub` from an external one, so it tried both — resolving
+   * the subject against `User.id` FIRST. Harmless while every subject was a
+   * Landfall uuid or a Keycloak subject; an impersonation primitive the moment
+   * a customer can mint their own. Propagating it is what lets the resolver
+   * pick the right lookup instead of guessing.
+   */
+  issuer?: Principal['issuer'];
+  /** The organization pin (FR-019). Present on a tenant-OIDC session. */
+  tid?: string;
+  /** How this person authenticated (FR-020). */
+  amr?: AuthMethod;
+  /** Session generation at issue time, for org-wide revocation (FR-044). */
+  sgen?: number;
+}
+
+/**
+ * THE UNIFORM AUTHENTICATION REFUSAL (feature 043, FR-029;
+ * contracts/auth-flows.md §7).
+ *
+ * Every authentication failure on every surface returns exactly this — same
+ * status, same body, same headers — whatever the cause: a missing token, a
+ * malformed one, a bad signature, an expired one, an edge session on the wrong
+ * incident, a pinned session on another organization, or a revoked generation.
+ *
+ * This used to be Nest's default `{ message, error, statusCode }`, which
+ * differed from the body the sign-in callback returns. The isolation battery's
+ * byte-identical check (T056) caught the divergence: two distinguishable
+ * refusal shapes on the authentication surface are an enumeration oracle,
+ * because the shape tells an attacker which layer refused them and therefore
+ * which check they got past. The reason still exists — in the audit record and
+ * the debug log, neither of which the caller can see.
+ */
+export function authenticationRefused(): UnauthorizedException {
+  return new UnauthorizedException({ error: 'authentication_failed' });
 }
 
 /** Minimal structural request shape the session guard reads/writes. */
@@ -53,18 +96,24 @@ export interface SessionRequest {
 export class SessionAuthGuard implements CanActivate {
   private readonly logger = new Logger(SessionAuthGuard.name);
 
-  constructor(private readonly config: AppConfigService) {}
+  constructor(
+    private readonly config: AppConfigService,
+    private readonly prisma: PrismaService,
+  ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const request = context.switchToHttp().getRequest<SessionRequest>();
     const token = this.extractBearerToken(request);
-    if (!token) throw new UnauthorizedException('Missing session token');
+    if (!token) throw authenticationRefused();
 
     try {
-      const kc = this.config.keycloak;
+      // Feature 043 (T004): Keycloak is optional. `dev` runs without one, and
+      // an absent configuration must mean "there is no personnel branch" — not
+      // a boot failure, and not a fallback.
+      const kc = this.config.keycloakOptional;
       const principal = await verifyLandfallToken(token, {
         sessionSecret: new TextEncoder().encode(this.config.authSessionSecret),
-        keycloak: keycloakVerifyInput(kc.url, kc.realm),
+        ...(kc ? { keycloak: keycloakVerifyInput(kc.url, kc.realm) } : {}),
       });
       if (principal.edge) {
         // Edge/guest session (021/024): only valid on routes bound to ITS incident.
@@ -75,20 +124,79 @@ export class SessionAuthGuard implements CanActivate {
           throw new Error('edge session not valid for this resource');
         }
       }
+
+      // ⚠️ THE ORGANIZATION PIN (feature 043, FR-019/FR-030, task T047).
+      //
+      // Asserted HERE, in the application layer, BEFORE any query runs —
+      // because row-level security is inert on `dev` (the connection is a
+      // database superuser, and Postgres exempts superusers from RLS). If this
+      // check lived in the database, it would not exist on the only
+      // environment this feature actually runs on. The isolation battery runs
+      // with RLS disabled precisely to prove that this line is what holds.
+      await this.assertPin(principal, request);
+
       request.user = {
         sub: principal.sub,
         email: principal.email ?? '',
         displayName: principal.displayName,
         kind: principal.kind,
         ...(principal.edge ? { edge: principal.edge } : {}),
+        // Propagated, no longer discarded — see the note on `SessionUser.issuer`.
+        issuer: principal.issuer,
+        ...(principal.tid ? { tid: principal.tid } : {}),
+        ...(principal.amr ? { amr: principal.amr } : {}),
+        ...(principal.sgen !== undefined ? { sgen: principal.sgen } : {}),
       };
       return true;
     } catch (error) {
       this.logger.debug(
         `Session token verification failed: ${error instanceof Error ? error.message : String(error)}`,
       );
-      throw new UnauthorizedException('Invalid session token');
+      throw authenticationRefused();
     }
+  }
+
+  /**
+   * Resolve the tenant this request targets and hand both facts to the shared
+   * {@link assertOrgPin} predicate, which the WebSocket handshake also uses.
+   *
+   * An unpinned (native) session returns immediately: it legitimately spans
+   * every organization its owner belongs to, and is constrained by the
+   * membership + OpenFGA checks that already exist.
+   */
+  private async assertPin(principal: Principal, request: SessionRequest): Promise<void> {
+    if (!principal.tid) return;
+
+    const slug = request.params?.['slug'];
+    let routeTenantId: string | undefined;
+    let currentSessionGeneration: number | undefined;
+
+    if (slug) {
+      const org = await this.prisma.organization.findUnique({
+        where: { slug },
+        select: { id: true, sessionGeneration: true },
+      });
+      routeTenantId = org?.id;
+      currentSessionGeneration = org?.sessionGeneration;
+    } else {
+      // A route with no `:slug` is not tenant-scoped by path. The pinned
+      // session is still bound to its own organization, so the generation
+      // check still applies — and a pinned session may act on non-tenant
+      // routes (e.g. `/me`) as itself.
+      const org = await this.prisma.organization.findUnique({
+        where: { id: principal.tid },
+        select: { id: true, sessionGeneration: true },
+      });
+      routeTenantId = org?.id;
+      currentSessionGeneration = org?.sessionGeneration;
+    }
+
+    assertOrgPin({
+      pinnedTenantId: principal.tid,
+      sessionGeneration: principal.sgen,
+      routeTenantId,
+      currentSessionGeneration,
+    });
   }
 
   private extractBearerToken(request: SessionRequest): string | undefined {

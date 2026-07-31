@@ -8,7 +8,10 @@ export const MembershipStatusSchema = z.enum([
 ]);
 export type MembershipStatus = z.infer<typeof MembershipStatusSchema>;
 
-export const MembershipSourceSchema = z.enum(['owner', 'invite', 'scim']);
+// `sso` added by feature 043: a membership created by just-in-time
+// provisioning on a tenant-OIDC sign-in, distinct from SCIM provisioning so an
+// organization can see how each member arrived.
+export const MembershipSourceSchema = z.enum(['owner', 'invite', 'scim', 'sso']);
 export type MembershipSource = z.infer<typeof MembershipSourceSchema>;
 
 export const MembershipSchema = z.object({

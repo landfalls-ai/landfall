@@ -1,6 +1,21 @@
 // oauth.ts — pure builders + policy for the remote gateway's OAuth / MCP
 // authorization discovery (feature 030, DCR decision).
 //
+// ⚠️ DECLARED DEAD by feature 043, FR-052. ⚠️
+//
+// Everything below points at Keycloak, and after feature 043 Keycloak is the
+// identity provider for LANDFALL'S OWN PERSONNEL only — customer organizations
+// authenticate against their own providers and never touch it. A Dynamic
+// Client Registration proxy in front of Keycloak therefore has no customer it
+// can serve.
+//
+// It is stated here rather than silently deleted because the code is still
+// reachable and someone will read it: the successor is **feature 042**, which
+// makes Landfall its own OAuth authorization server for the hosted connector.
+// Until 042 lands, this surface remains DEFAULT-OFF (`MCP_GATEWAY_ENABLED`)
+// and has never been enabled in any environment — which is why declaring it
+// dead costs nothing and breaks nobody.
+//
 // The hosted MCP server advertises, per the MCP authorization spec:
 //   • protected-resource metadata (RFC 9728) → which authorization server(s)
 //     protect this resource (the existing Keycloak realm);

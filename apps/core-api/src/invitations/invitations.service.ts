@@ -25,6 +25,7 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { createTransport, type Transporter } from 'nodemailer';
 import { SignJWT } from 'jose';
 import { LANDFALL_SESSION_ISSUER } from '../onboarding/session-auth.guard';
+import { NATIVE_ISSUER, recordUserIdentity } from '../tenant-idp/identity-dual-write';
 
 /** Invitations are valid for 7 days and single-use (FR-013). */
 const INVITE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
@@ -257,14 +258,28 @@ export class InvitationsService {
     const tenantId = invitation.tenantId;
 
     // Native user upsert (users are not tenant-scoped).
+    const nativeSubject = `native:${randomUUID()}`;
     const user = await this.prisma.user.upsert({
       where: { email: invitation.email },
       update: { emailVerified: true },
       create: {
         email: invitation.email,
         emailVerified: true,
-        keycloakSub: `native:${randomUUID()}`,
+        keycloakSub: nativeSubject,
       },
+    });
+
+    // Feature 043 dual-write. Keyed on the user's ACTUAL `keycloakSub`, not on
+    // the value generated above: an upsert that hit the `update` branch left
+    // the existing subject in place, and recording the unused one would create
+    // an identity row that resolves to nobody.
+    await recordUserIdentity(this.prisma, {
+      userId: user.id,
+      provider: 'native',
+      issuer: NATIVE_ISSUER,
+      subject: user.keycloakSub,
+      email: user.email,
+      emailVerified: true,
     });
 
     const roleKey = await withTenant(this.prisma, tenantId, async (tx) => {

@@ -28,8 +28,23 @@ export interface EdgeScope {
 /** Participant kind derivable from the token alone. */
 export type PrincipalKind = 'member' | 'guest';
 
+/** How the person actually proved who they are (feature 043, FR-020). */
+export type AuthMethod = 'pwd' | 'tenant_oidc' | 'keycloak';
+
 /** The caller resolved from any accepted token. */
 export interface Principal {
+  /**
+   * For every credential LANDFALL issues (native, tenant-oidc, CLI) this is the
+   * Landfall `User.id` — never an IdP subject. The one exception is a Keycloak
+   * access token, which is a third-party token presented directly and whose
+   * `sub` is the Keycloak subject; it is resolved to a user through
+   * `UserIdentity` (provider `keycloak`) exactly like any other external
+   * subject.
+   *
+   * SECURITY (feature 043): a value arriving here from an external issuer MUST
+   * NOT be compared against `User.id`. Doing so is an impersonation primitive
+   * the moment customers can mint their own subjects.
+   */
   sub: string;
   email?: string;
   displayName?: string;
@@ -39,7 +54,25 @@ export interface Principal {
   /** Keycloak realm/resource roles, when present. */
   roles?: string[];
   /** Which token family verified this principal. */
-  issuer: 'native' | 'keycloak';
+  issuer: 'native' | 'keycloak' | 'tenant-oidc';
+  /**
+   * THE ORGANIZATION PIN (feature 043, FR-019). Single-valued and **mandatory**
+   * on a session minted through a tenant OIDC provider. Absent on a native
+   * session, which may legitimately span every organization the person belongs
+   * to. When present, every tenant-scoped route must refuse unless the route's
+   * resolved tenant equals it — asserted in the APPLICATION layer, before any
+   * query, because row-level security is inert on `dev`.
+   */
+  tid?: string;
+  /** How this person authenticated. Enables `ssoRequired` enforcement (FR-020). */
+  amr?: AuthMethod;
+  /**
+   * `Organization.sessionGeneration` at issue time. A session whose `sgen` is
+   * below the organization's current value is refused, which is how the
+   * org-wide "revoke all sessions" action works without a session-table scan
+   * (FR-044).
+   */
+  sgen?: number;
 }
 
 /**
@@ -100,12 +133,29 @@ export async function verifyLandfallToken(token: string, opts: VerifyOptions): P
     if (scope === 'invalid') throw new Error('token audience/scope is not a valid session');
     const sub = payload.sub;
     const kind: PrincipalKind = sub.startsWith('guest:') ? 'guest' : 'member';
+    // Feature 043: a native-family session may have been minted by the tenant
+    // OIDC callback. It is the SAME token family (HS256, `landfall-core`) —
+    // only the `amr`/`tid`/`sgen` claims distinguish it, and `tid` is what the
+    // org pin is asserted against downstream.
+    const amr = readAuthMethod(payload['amr']);
+    const tid = typeof payload['tid'] === 'string' ? (payload['tid'] as string) : undefined;
+    const sgen = typeof payload['sgen'] === 'number' ? (payload['sgen'] as number) : undefined;
+    // FR-019: the pin is MANDATORY on a tenant-OIDC session. A token claiming
+    // `amr: tenant_oidc` without a `tid` is malformed, and accepting it would
+    // produce an unpinned session that spans every org the person belongs to —
+    // precisely the privilege widening the pin exists to prevent. Fail closed.
+    if (amr === 'tenant_oidc' && !tid) {
+      throw new Error('tenant-oidc session is missing its mandatory organization pin');
+    }
     return {
       sub,
       email: typeof payload['email'] === 'string' ? (payload['email'] as string) : undefined,
       kind,
       ...(scope ? { edge: scope } : {}),
-      issuer: 'native',
+      issuer: amr === 'tenant_oidc' ? 'tenant-oidc' : 'native',
+      ...(tid ? { tid } : {}),
+      ...(amr ? { amr } : {}),
+      ...(sgen !== undefined ? { sgen } : {}),
     };
   }
 
@@ -124,10 +174,16 @@ export async function verifyLandfallToken(token: string, opts: VerifyOptions): P
       kind: 'member',
       roles: rolesFrom(payload),
       issuer: 'keycloak',
+      amr: 'keycloak',
     };
   }
 
   throw new Error(`unrecognized token issuer: ${unverifiedIss ?? '(none)'}`);
+}
+
+/** Narrow an untrusted `amr` claim to the closed set, or `undefined`. */
+function readAuthMethod(value: unknown): AuthMethod | undefined {
+  return value === 'pwd' || value === 'tenant_oidc' || value === 'keycloak' ? value : undefined;
 }
 
 /** Module cache of remote JWK sets keyed by JWKS URL (jose caches keys within). */

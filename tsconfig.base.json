@@ -40,6 +40,7 @@
       "@landfall/signals": ["libs/signals/src/index.ts"],
       "@landfall/simulation": ["libs/simulation/src/index.ts"],
       "@landfall/slo": ["libs/slo/src/index.ts"],
+      "@landfall/tenant-idp": ["libs/tenant-idp/src/index.ts"],
       "@landfall/triggers": ["libs/triggers/src/index.ts"],
       "@landfall/vetting": ["libs/vetting/src/index.ts"],
       "@landfall/voice": ["libs/voice/src/index.ts"],
