@@ -49,6 +49,13 @@ import { SelfMonRejectionAudit, type RejectionReason } from './rejection-audit';
  */
 export const SELFMON_CERT_FETCHER = Symbol('SELFMON_CERT_FETCHER');
 
+/**
+ * Hard cap on the bytes this endpoint will read from an unauthenticated request.
+ * SNS caps a message at 256 KB; 512 KB leaves headroom for the envelope while
+ * keeping the pre-authentication memory cost bounded.
+ */
+export const MAX_BODY_BYTES = 512 * 1024;
+
 /** The request shape this guard reads and augments. */
 export interface SnsIngestRequest {
   headers: Record<string, string | string[] | undefined>;
@@ -95,10 +102,7 @@ export class SnsSignatureGuard implements CanActivate {
     }
 
     // --- Step 3: parse + schema-validate the envelope (FR-008) ---------------
-    // SNS sends JSON with `Content-Type: text/plain`, which Express's JSON
-    // parser will not touch — so the raw bytes are parsed here. `main.ts`
-    // already sets `rawBody: true` for the Stripe webhook, so they are available.
-    const parsedBody = this.readBody(request);
+    const parsedBody = await this.readBody(request);
     if (parsedBody === undefined) {
       await this.reject('malformed_body', sourceIp, 'bad_request');
     }
@@ -159,28 +163,75 @@ export class SnsSignatureGuard implements CanActivate {
       : new UnauthorizedException(UNIFORM_UNAUTHORIZED);
   }
 
-  /** JSON-decodes the raw body; `undefined` when it is absent or not JSON. */
-  private readBody(request: SnsIngestRequest): unknown | undefined {
+  /**
+   * JSON-decodes the request body; `undefined` when it is absent or not JSON.
+   *
+   * SNS SENDS JSON WITH `Content-Type: text/plain`. Express's JSON parser will
+   * not touch that content type, and no `text/*` parser is registered
+   * app-wide — so for a genuine SNS delivery there is NO parsed `body` AND NO
+   * `rawBody` (Nest's `rawBody: true` only captures bytes that a registered
+   * parser actually processed). Getting this wrong is silent and total: every
+   * real message becomes an empty body and a confusing "malformed payload",
+   * while every hand-crafted `application/json` test passes.
+   *
+   * Three sources, in order of preference, so the route works no matter which
+   * parser did or did not run:
+   *   1. `req.rawBody`         — a parser ran and captured the bytes.
+   *   2. `req.body`            — a parser ran and produced an object/string.
+   *   3. the raw stream        — nothing ran; read it here, WITH A HARD CAP.
+   *
+   * The cap matters: this is a public endpoint, so an unbounded read would be a
+   * memory-exhaustion vector reachable before any authentication.
+   */
+  private async readBody(request: SnsIngestRequest): Promise<unknown | undefined> {
     if (request.rawBody && request.rawBody.length > 0) {
-      try {
-        return JSON.parse(request.rawBody.toString('utf8'));
-      } catch {
-        return undefined;
-      }
+      return this.parseJson(request.rawBody.toString('utf8'));
     }
-    // Fallback for the case where a body parser already produced an object
-    // (e.g. a client that correctly sent `application/json`).
     if (request.body !== undefined && request.body !== null && typeof request.body === 'object') {
-      return request.body;
-    }
-    if (typeof request.body === 'string') {
-      try {
-        return JSON.parse(request.body);
-      } catch {
-        return undefined;
+      // An empty `{}` from a parser that ran on a bodyless request is not a body.
+      if (Object.keys(request.body as Record<string, unknown>).length > 0) {
+        return request.body;
       }
     }
-    return undefined;
+    if (typeof request.body === 'string' && request.body.length > 0) {
+      return this.parseJson(request.body);
+    }
+
+    const raw = await this.readStream(request);
+    return raw === undefined ? undefined : this.parseJson(raw);
+  }
+
+  /** Reads the unconsumed request stream, capped at {@link MAX_BODY_BYTES}. */
+  private async readStream(request: SnsIngestRequest): Promise<string | undefined> {
+    const stream = request as unknown as AsyncIterable<Buffer> & {
+      readable?: boolean;
+      readableEnded?: boolean;
+    };
+    if (stream.readableEnded === true || stream.readable === false) {
+      return undefined;
+    }
+    try {
+      const chunks: Buffer[] = [];
+      let total = 0;
+      for await (const chunk of stream) {
+        total += chunk.length;
+        if (total > MAX_BODY_BYTES) {
+          return undefined;
+        }
+        chunks.push(chunk);
+      }
+      return total === 0 ? undefined : Buffer.concat(chunks).toString('utf8');
+    } catch {
+      return undefined;
+    }
+  }
+
+  private parseJson(raw: string): unknown | undefined {
+    try {
+      return JSON.parse(raw);
+    } catch {
+      return undefined;
+    }
   }
 
   private sourceIp(request: SnsIngestRequest): string {

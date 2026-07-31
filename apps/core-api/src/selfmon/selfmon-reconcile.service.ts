@@ -227,9 +227,13 @@ export class SelfMonReconcileService {
   }
 
   /**
-   * Records a gap, idempotently. A gap is appended to the newest incident for
-   * that alarm when one exists; otherwise it is audit-only, because opening an
-   * incident for "we might have missed something" would itself be noise.
+   * Records a gap, IDEMPOTENTLY on `(alarmKey, missedTransitionAt)`.
+   *
+   * Audit-only, deliberately: the sweep re-examines the same 24h window every
+   * tick, so the same gap is re-derived up to 96 times a day. Opening an incident
+   * for "we might have missed something" — repeatedly — would be exactly the
+   * cry-wolf noise SC-006 forbids, and the gap's whole job is to make a window
+   * DISCOVERABLE, which the audit trail plus `GET .../coverage` already do.
    */
   private async recordGap(
     tenantId: string,
@@ -237,19 +241,17 @@ export class SelfMonReconcileService {
     alarmName: string,
     missedTransitionAt: string,
   ): Promise<void> {
-    const already = await withTenant(this.prisma, tenantId, (tx) =>
-      tx.$queryRaw<Array<{ one: number }>>(
-        Prisma.sql`
-          SELECT 1 AS one
-          FROM timeline_events
-          WHERE type = ${SELFMON_EVENT_TYPES.GAP_DETECTED}
-            AND payload->>'alarmKey' = ${alarmKey}
-            AND payload->>'missedTransitionAt' = ${missedTransitionAt}
-          LIMIT 1
-        `,
-      ),
-    );
-    if (already.length > 0) {
+    const duplicates = await this.prisma.auditLogEntry.count({
+      where: {
+        tenantId,
+        action: 'selfmon.gap.detected',
+        AND: [
+          { metadata: { path: ['alarmKey'], equals: alarmKey } },
+          { metadata: { path: ['missedTransitionAt'], equals: missedTransitionAt } },
+        ],
+      },
+    });
+    if (duplicates > 0) {
       return;
     }
 
