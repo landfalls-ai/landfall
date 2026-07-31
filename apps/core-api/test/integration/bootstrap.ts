@@ -71,7 +71,21 @@ async function applySchema(pg: StartedPostgres): Promise<void> {
  * containers start in parallel; the schema is pushed before the Nest app boots
  * so `PrismaService.onModuleInit` / `PlansSeedService` succeed.
  */
-export async function startStack(): Promise<IntegrationStack> {
+/**
+ * Optional DI overrides applied to the compiled AppModule (feature 040).
+ *
+ * Additive and defaulted, so every existing caller is unaffected. Used to swap a
+ * pure TRANSPORT (e.g. the SNS signing-certificate fetch) for one that does not
+ * touch the network — never to disable a check.
+ */
+export interface StackOverride {
+  token: unknown;
+  value: unknown;
+}
+
+export async function startStack(
+  overrides: readonly StackOverride[] = [],
+): Promise<IntegrationStack> {
   let pg: StartedPostgres | undefined;
   let nats: StartedNats | undefined;
   let fga: StartedOpenFga | undefined;
@@ -124,9 +138,11 @@ export async function startStack(): Promise<IntegrationStack> {
     const { AppModule } =
       require('../../src/app.module') as typeof import('../../src/app.module');
 
-    const moduleRef = await Test.createTestingModule({
-      imports: [AppModule],
-    }).compile();
+    let builder = Test.createTestingModule({ imports: [AppModule] });
+    for (const override of overrides) {
+      builder = builder.overrideProvider(override.token).useValue(override.value);
+    }
+    const moduleRef = await builder.compile();
 
     // `rawBody: true` mirrors main.ts so the Stripe webhook route (US5) can read
     // the exact request bytes (`req.rawBody`) for signature verification.

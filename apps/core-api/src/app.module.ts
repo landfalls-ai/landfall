@@ -38,6 +38,7 @@ import { AuditModule as AuditQueryModule } from './audit/audit.module';
 import { McpGatewayModule } from './mcp-gateway/mcp-gateway.module';
 import { SloModule } from './slo/slo.module';
 import { DemoModule } from './demo/demo.module';
+import { SelfMonitoringModule } from './selfmon/selfmon.module';
 
 @Module({
   imports: [
@@ -109,6 +110,10 @@ import { DemoModule } from './demo/demo.module';
     // Also imported by OrganizationsModule (the actual seed trigger point);
     // listed here too for discoverability alongside every other feature module.
     DemoModule,
+    // Feature 040 — Landfall monitors its own infrastructure. Config-gated and
+    // DEFAULT-OFF: adds a public, incident-creating endpoint, so when
+    // SELFMON_ENABLED is not 'true' the route does not exist at all.
+    SelfMonitoringModule.register(),
   ],
   controllers: [AppController],
   providers: [{ provide: APP_GUARD, useClass: ThrottlerGuard }],

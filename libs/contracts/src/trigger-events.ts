@@ -38,8 +38,17 @@ export const IncidentTriggeredPayloadSchema = z.object({
   title: z.string(),
   entity: EventEntityRefSchema,
   rawSummary: z.string(),
-  /** Which credential path admitted the trigger. */
-  ingest: z.enum(['token', 'session']),
+  /**
+   * Which credential path admitted the trigger.
+   *
+   * `token`   — feature 002/011's per-tenant ingest token (`POST /triggers`).
+   * `session` — a signed-in user's manual trigger.
+   * `sns`     — feature 040's `POST /triggers/aws-sns`, admitted by an RSA-SHA256
+   *             SNS message signature plus an exact topic-ARN pin. A DIFFERENT
+   *             KIND OF PROOF from the other two: it authenticates that AWS SNS
+   *             published this on our topic, not that a caller knows a secret.
+   */
+  ingest: z.enum(['token', 'session', 'sns']),
 });
 export type IncidentTriggeredPayload = z.infer<
   typeof IncidentTriggeredPayloadSchema
