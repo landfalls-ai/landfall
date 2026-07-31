@@ -12,8 +12,8 @@
 // tally, and latest-decision-wins per item (a restored item can be re-contested).
 
 import { DEFAULT_POLICY, decideQuarantine, type QuarantinePolicy } from './policy';
+import { humanSupport, tallyPositions } from './quorum';
 import {
-  isAgentActor,
   voterKey,
   type ActorRef,
   type ConfidenceTally,
@@ -50,29 +50,23 @@ function resolveActor(e: VettingEvent | undefined): ActorRef {
   return { humanActorId, agentInstanceId, edgeAgentLabel, displayName: fallbackName, kind };
 }
 
-/** Derive the tally from the current one-active-vote-per-voter map. */
+/** Derive the tally from the current one-active-vote-per-voter map.
+ *
+ * The distinct-actor counting itself lives in quorum.ts, shared verbatim with
+ * feature 034's decideAdmission (034 research.md D1 — one quorum implementation,
+ * not two). `votes` is already keyed by voterKey, so the re-keying inside
+ * tallyPositions is a no-op here and the result is identical to the inline
+ * counting this replaced. `concurByKind.human` stays `member + guest` (an actor
+ * whose kind is unresolved still counts as human, as before). */
 function computeTally(targetSeq: number, votes: Map<string, Vote>): ConfidenceTally {
-  const concur = new Set<string>();
-  const dissent = new Set<string>();
-  let human = 0;
-  let agent = 0;
-  for (const [key, v] of votes) {
-    if (v.stance === 'concur') {
-      concur.add(key);
-      if (isAgentActor(v.actor)) agent += 1;
-      else human += 1;
-    } else {
-      dissent.add(key);
-    }
-  }
-  const all = new Set<string>([...concur, ...dissent]);
+  const tally = tallyPositions([...votes.values()].map((v) => ({ actor: v.actor, support: v.stance === 'concur' })));
   return {
     targetSeq,
-    concur: concur.size,
-    dissent: dissent.size,
-    net: concur.size - dissent.size,
-    distinctVoters: all.size,
-    concurByKind: { human, agent },
+    concur: tally.support,
+    dissent: tally.oppose,
+    net: tally.net,
+    distinctVoters: tally.distinct,
+    concurByKind: { human: humanSupport(tally), agent: tally.byKind.agent },
   };
 }
 

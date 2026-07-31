@@ -8,6 +8,7 @@
 // A human OVERRIDE beats this rule entirely and is handled in the projection, not
 // here. Pure, total, no I/O.
 
+import { meetsCorroborationQuorum } from './quorum';
 import type { ConfidenceTally, Flag } from './types';
 
 export interface QuarantinePolicy {
@@ -40,7 +41,11 @@ export function decideQuarantine(
   const threshold = Number.isFinite(policy.threshold) ? policy.threshold : DEFAULT_POLICY.threshold;
   const minVoters = Number.isFinite(policy.minVoters) ? policy.minVoters : DEFAULT_POLICY.minVoters;
 
-  const corroborated = tally.concur >= minVoters && tally.concurByKind.human >= 1;
+  // The distinct-supporters + at-least-one-human rule lives in quorum.ts, shared
+  // verbatim with feature 034's decideAdmission — one agent-alone guard, not two
+  // (034 research.md D1). This call is behavior-identical to the inline
+  // `tally.concur >= minVoters && tally.concurByKind.human >= 1` it replaced.
+  const corroborated = meetsCorroborationQuorum(tally.concur, tally.concurByKind.human, minVoters);
   if (tally.net >= threshold && corroborated) return { quarantine: true, trigger: 'tally' };
 
   return { quarantine: false };

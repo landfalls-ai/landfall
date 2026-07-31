@@ -109,6 +109,15 @@ export class AppConfigService {
     };
   }
 
+  /**
+   * Feature 034: the product-level admission-gate kill switch. DEFAULT-OFF
+   * (FR-037). The effective per-tenant gate is `this.admissionGateEnabled AND
+   * Organization.admissionPolicy.enabled` — see AdmissionService.effectiveGate().
+   */
+  get admissionGateEnabled(): boolean {
+    return this.get('ADMISSION_GATE_ENABLED') === 'true';
+  }
+
   /** Local comms-egress webhook URL (feature 016). Empty = use the dry-run simulation adapter. */
   get commsWebhookUrl(): string {
     return this.get('COMMS_WEBHOOK_URL');
