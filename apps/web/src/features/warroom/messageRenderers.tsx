@@ -172,6 +172,19 @@ export function renderMessage(
         </AgentBubble>
       );
 
+    // feature 034: an ADMITTED claim. It only reaches the feed at all once it has
+    // earned admission (ChatStream filters on the admitted set) — so by the time
+    // this renders, the gate has already been passed. Rendered as an ordinary
+    // room contribution: admission changed its VISIBILITY, not its authority.
+    case 'claim.staged':
+      return (
+        <AgentBubble key={key} time={time}>
+          <b>✦ Claim</b> <span className="wr-mono">[{String(p.claimClass ?? 'claim')}]</span>{' '}
+          {String(p.statement ?? '')}
+          {p.displayName ? <span className="ds-muted"> — {String(p.displayName)}</span> : null}
+        </AgentBubble>
+      );
+
     case 'agent.hypothesis.raised':
       return (
         <AgentBubble key={key} time={time}>

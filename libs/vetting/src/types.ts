@@ -32,9 +32,13 @@ export type ContextItemKind = 'chat.message' | 'finding';
 /** Why an item transitioned state (audit). */
 export type QuarantineTrigger = 'tally' | 'self-retraction' | 'human-override' | 'restore';
 
-/** A single supporting citation for a flag/vote (untrusted data, never executed). */
+/** A single supporting citation for a flag/vote/claim (untrusted data, never
+ * executed). Feature 034 widened the source union additively so an agent can
+ * carry the LOWER-confidence provenance of a chat assertion / artifact / another
+ * claim into a claim it stages itself (FR-018) — it may never launder such
+ * material into shared context by citation alone. */
 export interface ProvenanceRef {
-  sourceType: 'finding' | 'hypothesis' | 'telemetry';
+  sourceType: 'finding' | 'hypothesis' | 'telemetry' | 'chat' | 'artifact' | 'claim';
   /** Timeline seq of the supporting/flagged event, when applicable. */
   sourceSeq?: number;
   /** Short verbatim snippet — display-only, treated as data. */
@@ -209,6 +213,320 @@ export interface PathVoteInput {
   label: string;
   /** Confidence in `[0,1]`. */
   confidence: number;
+  actor: ActorRef;
+}
+
+// ---------------------------------------------------------------------------
+// Feature 034 — the context-confidence fabric (ADMISSION).
+//
+// 029 governs the CONVERSATION as a deny-list: anything published is visible
+// until it is voted wrong and quarantined. 034 governs CLAIMS as an allow-list:
+// a finding / hypothesis / causal claim / directive is STAGED by default and
+// reaches the room feed and other participants' agent context only once it has
+// earned admission. Ordinary chat is NEVER staged (operator-confirmed
+// clarification) — it stays 029's business.
+//
+// The two features share one vocabulary, one quorum module (`quorum.ts`) and one
+// enforcement chokepoint (`apps/core-api/src/vetting/context-filter.ts`).
+// Admission is the gate IN; 029's quarantine remains, unchanged, the way OUT.
+// ---------------------------------------------------------------------------
+
+/** The blast-radius tier that selects the bar. Ordinary chat is not a claim and
+ * has no class. Ordered `observation < correlation < causal < directive`. */
+export type ClaimClass = 'observation' | 'correlation' | 'causal' | 'directive';
+
+/** Ascending blast-radius order — the bars scale along it. */
+export const CLAIM_CLASSES: readonly ClaimClass[] = ['observation', 'correlation', 'causal', 'directive'];
+
+/** Position of a class in the blast-radius order (unknown → the safest tier). */
+export function claimClassRank(c: ClaimClass | undefined): number {
+  const i = CLAIM_CLASSES.indexOf(c as ClaimClass);
+  return i < 0 ? CLAIM_CLASSES.length - 1 : i;
+}
+
+/** A claim's lifecycle. `stale` is a derived MARKER on an admitted claim, not a
+ * state. A demotion returns a claim to `staged`. `contested`/`demoted` are
+ * deliberately NOT states — contesting an ALREADY-ADMITTED claim is feature
+ * 029's flag/vote/quarantine path, not a second mechanism (research.md D8). */
+export type AdmissionState = 'staged' | 'admitted' | 'withdrawn';
+
+/**
+ * An ORDERED LATTICE, reported for EXPLANATION only.
+ *
+ * ⚠️ There is deliberately **NO 0..1 admission score** (research.md D3): a single
+ * float invites false precision and averages away a contradiction, which is
+ * precisely the failure mode this feature exists to prevent. The GATE itself is a
+ * conjunction of named, individually-testable conditions (corroborator count,
+ * human requirement, member requirement, verification, contradiction penalty) —
+ * the level never decides admission, it only explains it.
+ *
+ * ⚠️ This is NOT feature 029's `PathConfidence.score`. That is a `[0,1]` STEERING
+ * PREFERENCE over candidate investigation paths and is a different quantity
+ * entirely. The two MUST NOT be conflated or unified.
+ */
+export type EvidenceLevel = 'unsupported' | 'asserted' | 'corroborated' | 'reproduced';
+
+/** Ascending rungs of the evidence lattice. */
+export const EVIDENCE_LEVELS: readonly EvidenceLevel[] = ['unsupported', 'asserted', 'corroborated', 'reproduced'];
+
+/** Position of a level on the lattice (unknown → the lowest rung). */
+export function evidenceRank(l: EvidenceLevel | undefined): number {
+  const i = EVIDENCE_LEVELS.indexOf(l as EvidenceLevel);
+  return i < 0 ? 0 : i;
+}
+
+/** Why a claim was admitted (audit). */
+export type AdmissionTrigger = 'bar-met' | 'auto-verified' | 'human-override' | 'grandfathered';
+
+/** Why an admitted claim returned to staging — NEVER a silent removal (FR-032). */
+export type DemotionTrigger = 'decay' | 'human-override' | 'verification-failed';
+
+/** A distinct participant's one active stance on a STAGED claim. */
+export type Position = 'corroborate' | 'contest';
+
+/** The container a room forms around. Only `incident` is reachable in 034; the
+ * rest ship purely as policy-table data so adding a kind is a data change
+ * (FR-027). No aggregate, route or stored record is renamed (research.md D2). */
+export type EngagementKind = 'incident' | 'feature' | 'security' | 'network-op' | 'change';
+
+/** A staged/admitted assertion. Identity is the timeline seq of its staging
+ * event — the same referencing convention 029 uses for `targetSeq`. */
+export interface Claim {
+  seq: number;
+  class: ClaimClass;
+  author: ActorRef;
+  /** The assertion. UNTRUSTED DATA — display-only, never executed, never an
+   * instruction to an agent regardless of admission state (FR-017). */
+  statement: string;
+  provenance: ProvenanceRef[];
+  /** The portable data descriptor the platform re-resolves for the
+   * reproducibility signal. An agent's *claim* of verifiability is never it. */
+  descriptorRef?: string;
+  state: AdmissionState;
+  /** Seqs of ADMITTED claims this one conflicts with — raises the bar. */
+  contradicts: number[];
+  /** Ordered transitions (audit). */
+  history: AdmissionDecision[];
+  at: string;
+  /** DERIVED: the outcome recomputed at projection time — the "why is this
+   * here?" payload (FR-022) and the author-facing shortfall (FR-023). */
+  outcome?: AdmissionOutcome;
+  /** DERIVED: admitted but past the freshness window (FR-031). */
+  stale?: boolean;
+  /** DERIVED: the age in ms of the newest supporting evidence, at `now`. */
+  evidenceAgeMs?: number;
+}
+
+/** A distinct participant's corroboration/contest of a staged claim. */
+export interface Corroboration {
+  claimSeq: number;
+  position: Position;
+  actor: ActorRef;
+  /** Short, untrusted data. */
+  reason?: string;
+  at: string;
+}
+
+/** The PLATFORM's own re-resolution of a claim's data descriptor. Appended by
+ * the verification service and attributed to it — never to the asserting agent
+ * (research.md D6). This is what keeps invariant 1 intact for auto-admission. */
+export interface VerificationRecord {
+  claimSeq: number;
+  outcome: 'succeeded' | 'failed';
+  descriptorRef: string;
+  /** Short machine summary (row count, resolved window) — untrusted display data. */
+  detail: string;
+  at: string;
+}
+
+/** The named sources of evidence. Every element of an outcome must trace to one
+ * of these — no unexplained aggregates (FR-026). */
+export type ContributionSignal =
+  | 'corroboration'
+  | 'provenance-class'
+  | 'reproducibility'
+  | 'contradiction'
+  | 'human-override'
+  | 'grandfathered';
+
+/** One named, attributed reason the outcome is what it is. */
+export interface Contribution {
+  signal: ContributionSignal;
+  /** Direction + magnitude (negative for a contradiction / failed verification). */
+  weight: number;
+  /** Human-readable — the answer to "why is this here?". */
+  why: string;
+  /** Present when the signal came from a participant. */
+  actor?: ActorRef;
+}
+
+/** What is still needed. Present iff the claim was NOT admitted (FR-023). */
+export interface Shortfall {
+  /** One actionable sentence. */
+  text: string;
+  /** The machine-checkable gap, so the UI renders affordances rather than
+   * parsing prose (FR-025). */
+  missing: {
+    corroborators?: number;
+    memberCorroborator?: boolean;
+    /** No human anywhere in {author} ∪ {corroborators}. */
+    humanInChain?: boolean;
+    verification?: boolean;
+    /** Seqs of the admitted claims this one contradicts. */
+    contradiction?: number[];
+  };
+}
+
+/** The bar for one claim class. */
+export interface ClassBar {
+  corroborators: number;
+  requireHumanInChain: boolean;
+  requireMemberCorroborator: boolean;
+  verificationSubstitutesOneCorroborator: boolean;
+}
+
+/** The per-engagement-kind policy. Data, not code (FR-027). */
+export interface AdmissionPolicy {
+  kind: EngagementKind;
+  bars: Record<ClaimClass, ClassBar>;
+  /** null = no decay (the feature-work default). */
+  freshnessMs: number | null;
+  /** false (default) = `stale` is a MARKER; when true, a stale claim is demoted
+   * by an EXPLICIT, attributed, replayable event — never a silent removal. */
+  demoteOnStale: boolean;
+  /** Permitted for `observation` class ONLY, and only with a SUCCESSFUL PLATFORM
+   * verification — both enforced structurally inside `decideAdmission`. */
+  autoAdmitVerifiedObservations: boolean;
+}
+
+/** The result of the admission decision. */
+export interface AdmissionOutcome {
+  admit: boolean;
+  /** The lattice rung reached — EXPLANATION, never the gate. */
+  level: EvidenceLevel;
+  contributions: Contribution[];
+  /** Present iff `admit === false`. */
+  shortfall?: Shortfall;
+  /** The EFFECTIVE (floor-clamped, contradiction-adjusted) bar, so the UI can
+   * show what was actually required. */
+  requiredBar: ClassBar;
+  /** Present iff `admit === true`. */
+  trigger?: AdmissionTrigger;
+}
+
+/** A recorded state transition (audit). */
+export interface AdmissionDecision {
+  claimSeq: number;
+  state: AdmissionState;
+  trigger: AdmissionTrigger | DemotionTrigger;
+  /** Present for a human override. */
+  decidedBy?: ActorRef;
+  outcomeSnapshot?: AdmissionOutcome;
+  /** Present on a demotion. */
+  shortfall?: Shortfall;
+  at: string;
+  /** Timeline seq of the deciding event. */
+  seq?: number;
+}
+
+/** A demotion the projection has DERIVED but which has no event yet — the
+ * service materializes each as an explicit `claim.demoted`, so a time-triggered
+ * transition is never a silent disappearance (invariant 14). */
+export interface PendingDemotion {
+  claimSeq: number;
+  trigger: DemotionTrigger;
+  shortfall: Shortfall;
+}
+
+/** The `projectClaims` result. */
+export interface ClaimsProjection {
+  claims: Claim[];
+  /** THE inclusion set consumed by the context filter + the room feed. */
+  admittedSeqs: number[];
+  /** Staged claims keyed by the author's `voterKey` — drives the
+   * author's-own-agent delta (FR-015). */
+  stagedSeqsByAuthorKey: Record<string, number[]>;
+  /** Admitted claims past the freshness window. */
+  staleSeqs: number[];
+  /** Withdrawn claims — the close-out appendix reports a COUNT only (FR-034). */
+  withdrawnCount: number;
+  pendingDemotions: PendingDemotion[];
+  /** When false, admission is frozen. */
+  engagementOpen: boolean;
+  /** When false, `admittedSeqs` contains EVERY claim (pass-through, FR-037). */
+  gateEnabled: boolean;
+  /** The effective policy after any per-engagement tightening. */
+  policy: AdmissionPolicy;
+}
+
+/** One entry in the segregated close-out appendix. */
+export interface ConsideredNotAdmittedEntry {
+  claimSeq: number;
+  statement: string;
+  /** A display name — never a raw id (FR-024). */
+  authoredBy: string;
+  class: ClaimClass;
+  finalLevel: EvidenceLevel;
+  finalShortfall?: Shortfall;
+}
+
+/** The close-out appendix folded into the postmortem, mirroring the shipped
+ * `wrongContext?`. NEVER fed to any agent (FR-036). */
+export interface ConsideredNotAdmittedSection {
+  entries: ConsideredNotAdmittedEntry[];
+  /** Withdrawn claims — count only, never content (FR-034). */
+  withdrawnCount: number;
+  /** States "No claims were left unadmitted." when empty (FR-035). */
+  note?: string;
+}
+
+// ---- feature 034 builder inputs ----
+
+export interface StageInput {
+  claimClass: ClaimClass;
+  statement: string;
+  provenance?: ProvenanceRef[];
+  descriptorRef?: string;
+  contradicts?: number[];
+  actor: ActorRef;
+}
+
+export interface PositionInput {
+  claimSeq: number;
+  position: Position;
+  reason?: string;
+  actor: ActorRef;
+}
+
+export interface VerificationInput {
+  claimSeq: number;
+  outcome: 'succeeded' | 'failed';
+  descriptorRef: string;
+  detail?: string;
+}
+
+export interface AdmitInput {
+  claimSeq: number;
+  trigger: AdmissionTrigger;
+  outcomeSnapshot?: AdmissionOutcome;
+  actor?: ActorRef;
+}
+
+export interface DemoteInput {
+  claimSeq: number;
+  trigger: DemotionTrigger;
+  shortfall?: Shortfall;
+  actor?: ActorRef;
+}
+
+export interface WithdrawInput {
+  claimSeq: number;
+  actor: ActorRef;
+}
+
+export interface PolicyTightenInput {
+  bars: Partial<Record<ClaimClass, Partial<ClassBar>>>;
+  reason?: string;
   actor: ActorRef;
 }
 

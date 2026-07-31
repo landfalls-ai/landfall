@@ -2,11 +2,16 @@
 // incident timeline and projects a structured, attributed draft; it never writes
 // to external systems and never fabricates content.
 
-import type { WrongContextSection } from '@landfall/vetting';
+import type { ConsideredNotAdmittedSection, WrongContextSection } from '@landfall/vetting';
 
 // feature 029: re-export the wrong-context section shape so postmortem consumers
 // have one import. The section itself is projected by @landfall/vetting.
 export type { WrongContextSection, WrongContextSummaryEntry } from '@landfall/vetting';
+
+// feature 034: the segregated close-out appendix of claims that were CONSIDERED
+// but never admitted to the shared context. Same re-export pattern as 029's
+// wrong-context section — the section itself is projected by @landfall/vetting.
+export type { ConsideredNotAdmittedSection, ConsideredNotAdmittedEntry } from '@landfall/vetting';
 
 export interface ScribeEvent {
   seq?: number;
@@ -115,6 +120,17 @@ export interface PostmortemDraft {
    * down-voted context item with poster, outcome, and rejection reason
    * (feature 029). Mirrors the optional `voice?` section. */
   wrongContext?: WrongContextSection;
+  /**
+   * feature 034: claims that were considered and NEVER ADMITTED to the shared
+   * context, plus a COUNT of author-withdrawn ones (content withheld, FR-034).
+   *
+   * Segregated and clearly labeled ON PURPOSE. This is unvetted material by
+   * construction — it failed to earn admission — so it must never be readable as
+   * a finding, and it is NEVER fed to any agent (FR-036). It is here because
+   * invariant 4 forbids silently losing staged context, and because a near-miss
+   * is exactly what a postmortem should be examining.
+   */
+  consideredNotAdmitted?: ConsideredNotAdmittedSection;
 }
 
 export const SCRIBE_EVENT_TYPES = {

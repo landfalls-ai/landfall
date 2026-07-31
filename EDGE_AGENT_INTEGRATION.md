@@ -1300,3 +1300,96 @@ item is **quarantined**.
   rejection reason; explicit "No context was flagged." when empty (FR-016).
 - **Config**: `VETTING_QUARANTINE_THRESHOLD` / `VETTING_MIN_VOTERS` (default 2/2).
   Everything event-sourced, incident-scoped, tenant-isolated, audited.
+
+## The admission gate — context-confidence fabric (feature 034)
+
+029 governs the **conversation** as a *deny-list*: anything published is visible
+until the room votes it wrong and quarantines it. 034 governs **claims** as an
+*allow-list*: a finding / hypothesis / causal claim / directive is **STAGED by
+default** and reaches shared context only once it has **earned admission**.
+
+Ordinary chat is **never** staged — that stays 029's business. (Accepted
+consequence: a human can still put a wrong causal claim in front of the agents by
+typing it in chat. FR-018 mitigates it — an agent that wants to build on chat must
+stage its own claim — but does not eliminate it.)
+
+**Admission is the gate IN; 029's quarantine is, unchanged, the way OUT.** 034
+builds no second contest/demotion mechanism.
+
+### The two enforcement boundaries
+
+There is exactly **one chokepoint**, `apps/core-api/src/vetting/context-filter.ts`,
+and it is called at exactly **two** agent-context-assembly boundaries:
+
+```ts
+// apps/core-api/src/diagnosis/diagnosis.service.ts  — ports.room.updates()
+// apps/core-api/src/diagnosis/chat-reaction.service.ts — react()
+const rows = admittedOnly(excludeQuarantined(timeline), viewer, opts);
+```
+
+**Quarantine is applied FIRST**, so admission can never weaken it: a quarantined
+claim stays out regardless of admission state.
+
+> ⚠️ **If you add a new place that assembles context for an agent, it MUST call
+> this same composition.** The safety property is a property of the call sites,
+> not of the filter — a boundary that forgets it silently leaks staged context.
+
+### What the gate guarantees
+
+| | |
+|---|---|
+| **Agents alone can never admit** | `quorum.ts#meetsCorroborationQuorum` requires a human among the supporters, and the product floor forces `requireHumanInChain` on for every class. Two independent mechanisms; both must fail. |
+| **A human override always wins** | In and out, and it is not undone by decay or by a failed re-verification. |
+| **Admission changes visibility, never instruction** | The filter adds exactly one field, the neutral `staged` marker. It never renders an evidence level, a contribution, or a corroborator as authority. **This is the prompt-injection boundary.** Admitted context is still untrusted data. |
+| **Staged is never silently lost** | Rejection is not deletion. Every non-admitted claim reaches the close-out appendix; withdrawal hides content but never deletes the event. |
+| **The decision is a replayable projection** | No hidden mutable score. Decay reads an injected clock and either *marks* stale or emits an **explicit** `claim.demoted` — never a silent disappearance. |
+| **Admission ≠ approval** | An admitted **directive** changes no approval, dry-run, or execution state. `AdmissionService` has no access to those surfaces at all. |
+
+### Confidence is a lattice, not a number
+
+`EvidenceLevel` is an **ordered lattice** — `unsupported < asserted <
+corroborated < reproduced` — reported to **explain** an outcome. The gate itself
+is a **conjunction of named conditions**, not a threshold. There is deliberately
+**no 0..1 admission score**: a float invites false precision and averages away a
+contradiction, which is the exact failure mode this feature exists to prevent.
+
+> ⚠️ `EvidenceLevel` is **not** feature 029's `PathConfidence.score`. That is a
+> `[0,1]` *steering preference* over investigation paths. Do not conflate them.
+
+### Policy: three layers and a floor
+
+1. shipped per-kind defaults — `KIND_POLICIES` in `libs/vetting/src/kinds.ts`
+2. tenant override — `Organization.admissionPolicy` (admin-gated, audited, **422**
+   on a floor violation), stricter-only
+3. per-engagement — `admission.policy.tightened`, stricter-only; loosening fields
+   are ignored
+
+…and a **non-overridable `PRODUCT_FLOOR`** clamped **inside `decideAdmission`**,
+not merely validated at the write path — so a floor-violating policy that reached
+the database by any route still cannot weaken the gate.
+
+### Surfaces
+
+- **Pure lib `@landfall/vetting`** (extended in place, *not* a sibling lib):
+  `decideAdmission`, `projectClaims`, `clampToFloor` / `tightenOnly`,
+  `buildConsideredNotAdmitted`, and the shared `quorum.ts` that
+  `decideQuarantine` now also calls.
+- **HTTP (`VettingModule`)**: `POST/GET …/claims`, `…/claims/:seq/position`,
+  `/verify`, `/withdraw` (author only), `/override` (human only),
+  `…/claims/:seq/explanation`, and `GET/PATCH /o/:slug/admission-policy` (admin).
+- **`claim.verified` is appended by the platform verification service**, never by
+  the asserting agent — an agent's *claim* of verifiability is worth nothing.
+- **Close-out**: an optional `consideredNotAdmitted?` section on `PostmortemDraft`,
+  mirroring 029's `wrongContext?`. Segregated and clearly labeled, and **never
+  fed to any agent**.
+- **Config**: `ADMISSION_GATE_ENABLED` (**default false**). The effective gate is
+  that **AND** the tenant's own flag. With it off the whole feature is a
+  pass-through, byte-identical to pre-034; enabling it mid-engagement
+  **grandfathers** every pre-existing claim as admitted, visibly.
+
+### Deferred, deliberately
+
+Persona lenses, the `Engagement` root aggregate, and the kind-agnostic UI are
+**out of scope** and belong to follow-on features. "Engagement" is adopted as
+vocabulary only — nothing is renamed. The per-kind policy table is keyed by
+engagement kind so that later abstraction is a data change, not a rewrite.

@@ -31,3 +31,4 @@ export * from './vetting';
 export * from './me';
 export * from './demo';
 export * from './slo';
+export * from './admission';

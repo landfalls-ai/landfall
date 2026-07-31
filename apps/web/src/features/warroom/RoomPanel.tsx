@@ -22,6 +22,9 @@ interface RoomPanelProps {
   /** Feature 029: quarantined seqs hidden from the feed + a flag handler. */
   quarantinedSeqs?: Set<number>;
   onFlag?: (targetSeq: number, kind: 'chat.message' | 'finding') => void;
+  /** feature 034: claims that have earned admission — the only ones the main
+   * feed may render. Staged claims are absent from it entirely. */
+  admittedClaimSeqs?: Set<number>;
 }
 
 export function RoomPanel({
@@ -36,6 +39,7 @@ export function RoomPanel({
   onVoice,
   quarantinedSeqs,
   onFlag,
+  admittedClaimSeqs,
 }: RoomPanelProps): React.ReactElement {
   const collapsed = useWarroomStore((s) => s.roomCollapsed);
   const toggleRoom = useWarroomStore((s) => s.toggleRoom);
@@ -112,6 +116,7 @@ export function RoomPanel({
         approvePendingId={approvePendingId}
         quarantinedSeqs={quarantinedSeqs}
         onFlag={onFlag}
+        admittedClaimSeqs={admittedClaimSeqs}
       />
       <Composer onSend={onSend} sending={sending} />
     </section>

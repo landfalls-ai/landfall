@@ -210,6 +210,55 @@ export function PostmortemPage({
         </div>
       )}
 
+      {/*
+        feature 034: the SEGREGATED "considered, not admitted" appendix. Styled
+        deliberately apart from the findings — muted, dashed, and labeled with
+        what it is — because these claims FAILED to earn shared context. It must
+        never be readable as an accepted finding, and it is never fed to an agent.
+        It is here because rejection is not deletion: a near-miss is exactly what
+        a postmortem should be looking at.
+      */}
+      {post?.consideredNotAdmitted && (
+        <div>
+          <div className="doc-section-title">
+            Considered, not admitted{' '}
+            <span className="ds-muted" style={{ fontSize: 12, fontWeight: 400 }}>
+              · claims the room examined that never earned shared context — NOT findings
+            </span>
+          </div>
+          {post.consideredNotAdmitted.entries.length === 0 ? (
+            <p className="doc-prose">{post.consideredNotAdmitted.note ?? 'No claims were left unadmitted.'}</p>
+          ) : (
+            <div
+              className="doc-rows"
+              style={{ border: '1px dashed var(--bd)', borderRadius: 6, padding: 8, opacity: 0.85 }}
+            >
+              {post.consideredNotAdmitted.entries.map((e) => (
+                <div key={e.claimSeq} className="doc-row" style={{ flexWrap: 'wrap', gap: 6 }}>
+                  <span style={{ flex: 1, minWidth: 200 }}>
+                    <b>#{e.claimSeq}</b> “{e.statement}”
+                    <span style={{ flexBasis: '100%', color: 'var(--t2)' }}>
+                      {e.authoredBy} · {e.class}
+                      {e.finalShortfall ? ` · ${e.finalShortfall.text}` : ''}
+                    </span>
+                  </span>
+                  <Badge small tone="neutral">
+                    not admitted · {e.finalLevel}
+                  </Badge>
+                </div>
+              ))}
+            </div>
+          )}
+          {post.consideredNotAdmitted.withdrawnCount > 0 && (
+            <p className="ds-muted" style={{ fontSize: 12, marginTop: 4 }}>
+              {post.consideredNotAdmitted.withdrawnCount} further claim
+              {post.consideredNotAdmitted.withdrawnCount === 1 ? ' was' : 's were'} withdrawn by their author; the
+              content is not reproduced here.
+            </p>
+          )}
+        </div>
+      )}
+
       {!post && <div className="doc-prose">Loading the postmortem draft…</div>}
 
       <div className="doc-footer-note">

@@ -9,7 +9,28 @@
 // agent; the underlying timeline events are never mutated or deleted. Items that
 // PASS the filter remain untrusted data — a vote never turns context into an
 // instruction (FR-007/SC-004); this decides membership only.
-import { projectVetting, type QuarantinePolicy, type VettingEvent } from '@landfall/vetting';
+//
+// ---------------------------------------------------------------------------
+// Feature 034 extends this file rather than adding a second one, DELIBERATELY.
+// The whole value of 029's design is that there is exactly ONE place a row can
+// be dropped from an agent's context window. Admission is the gate IN;
+// quarantine remains the escape hatch OUT; both live here and callers compose
+// them in a single expression:
+//
+//     const rows = admittedOnly(excludeQuarantined(timeline), viewer, opts);
+//
+// Quarantine is applied FIRST so it can never be weakened by admission: a
+// quarantined claim stays out regardless of whether it was admitted.
+// ---------------------------------------------------------------------------
+import {
+  projectClaims,
+  projectVetting,
+  voterKey,
+  type AdmissionPolicy,
+  type ParticipantKind,
+  type QuarantinePolicy,
+  type VettingEvent,
+} from '@landfall/vetting';
 
 /** The minimal shape both enforcement points share (a timeline row with a seq). */
 export interface SeqRow {
@@ -33,3 +54,99 @@ export function excludeQuarantined<T extends SeqRow>(timeline: T[], policy?: Qua
   if (quarantined.size === 0) return timeline;
   return timeline.filter((e) => !quarantined.has(e.seq ?? -1));
 }
+
+// ---- feature 034: the ADMISSION half of the same chokepoint --------------
+
+/**
+ * WHO is this context being assembled for.
+ *
+ * `humanActorId` is the human who OWNS this agent instance (the feature 006/024
+ * actor model already binds an edge agent to the human who joined it). The
+ * shared platform investigator agent has NO owning human — which is exactly why
+ * it receives admitted context only.
+ */
+export interface ViewerRef {
+  humanActorId?: string;
+  agentInstanceId?: string;
+  kind?: ParticipantKind;
+}
+
+export interface AdmittedOnlyOptions {
+  policy?: AdmissionPolicy;
+  /** The EFFECTIVE gate: product `ADMISSION_GATE_ENABLED` AND the tenant flag.
+   * `false` ⇒ pure pass-through, byte-identical to pre-034 behavior (SC-014). */
+  gateEnabled?: boolean;
+  gateEnabledAt?: string;
+  now?: string;
+}
+
+/**
+ * THE SC-001 enforcement point for the admission gate.
+ *
+ * Contract, for any turn whose assembly begins at `now` with viewer `V`:
+ *   • EXCLUDE every claim `staged` at that moment — UNLESS `V` is an agent
+ *     instance owned by that claim's author, in which case it is retained and
+ *     tagged `staged: true`;
+ *   • INCLUDE every claim admitted at that moment;
+ *   • an OWNERLESS viewer (the shared investigator) gets admitted context only.
+ *
+ * Evaluated per turn ⇒ NEXT-TURN semantics in both directions: no turn assembled
+ * after staging can see a staged claim, and a turn already in flight may not yet
+ * see a just-admitted one.
+ *
+ * ⚠️ FR-017 — THE PROMPT-INJECTION BOUNDARY. The `staged` tag is a NEUTRAL
+ * MARKER and is the ONLY field this filter adds. It never attaches `level`,
+ * `contributions`, corroborator identity, or any other endorsement to a row.
+ * An admitted claim must reach an agent framed EXACTLY like any other context
+ * row: admission changed its VISIBILITY, not its authority. It is still
+ * untrusted data, and it is never an instruction.
+ */
+export function admittedOnly<T extends SeqRow>(timeline: T[], viewer: ViewerRef | undefined, opts?: AdmittedOnlyOptions): Array<T & { staged?: true }> {
+  // Pass-through when the gate is off — nothing is staged, nothing is dropped.
+  if (opts?.gateEnabled === false) return timeline;
+
+  const events = timeline as unknown as VettingEvent[];
+  const projection = projectClaims(events, {
+    ...(opts?.policy ? { policy: opts.policy } : {}),
+    gateEnabled: opts?.gateEnabled ?? true,
+    ...(opts?.gateEnabledAt ? { gateEnabledAt: opts.gateEnabledAt } : {}),
+    ...(opts?.now ? { now: opts.now } : {}),
+  });
+
+  // No claims in this engagement at all ⇒ nothing to filter (fast path, and it
+  // keeps referential identity for the common case).
+  if (projection.claims.length === 0) return timeline;
+
+  const admitted = new Set(projection.admittedSeqs);
+
+  // Ownership (FR-015): a staged claim survives only for an agent instance bound
+  // to that claim's author. An ownerless viewer keeps NOTHING staged.
+  const ownedStaged = new Set<number>();
+  const ownerKey = viewer?.humanActorId ? voterKey({ humanActorId: viewer.humanActorId, agentInstanceId: '', displayName: '', kind: 'member' }) : '';
+  if (ownerKey) for (const s of projection.stagedSeqsByAuthorKey[ownerKey] ?? []) ownedStaged.add(s);
+
+  const claimSeqs = new Set(projection.claims.map((c) => c.seq));
+
+  const out: Array<T & { staged?: true }> = [];
+  for (const row of timeline) {
+    const seq = row.seq ?? -1;
+    // Rows that are not claims are none of this filter's business.
+    if (!claimSeqs.has(seq)) {
+      out.push(row);
+      continue;
+    }
+    if (admitted.has(seq)) {
+      out.push(row);
+      continue;
+    }
+    if (ownedStaged.has(seq)) {
+      // The author's own agent may see the author's own staged claim, marked as
+      // staged. Nothing else about the row changes.
+      out.push({ ...row, staged: true as const });
+      continue;
+    }
+    // staged (for anyone else) or withdrawn → excluded.
+  }
+  return out;
+}
+

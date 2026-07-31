@@ -109,6 +109,14 @@ export const configSchema = z.object({
   VETTING_QUARANTINE_THRESHOLD: z.coerce.number().default(2),
   VETTING_MIN_VOTERS: z.coerce.number().default(2),
 
+  // Feature 034: the context-confidence ADMISSION gate (claims are staged by
+  // default and must earn entry into shared context). Product-level kill switch,
+  // DEFAULT-OFF (FR-037) — house style for behavior-changing features. The
+  // EFFECTIVE gate for a tenant is this flag AND the per-tenant
+  // `Organization.admissionPolicy.enabled` flag; either one being false makes the
+  // whole gate a pass-through, byte-identical to pre-034 behavior (SC-014).
+  ADMISSION_GATE_ENABLED: z.string().default('false'),
+
   // Feature 028: the on-call Slack-channel mirror reacts to material status changes
   // and refreshes the dedicated channel's status. Default ON, but note this only
   // records DRY-RUN previews unless a tenant admin has enabled REAL egress (which is

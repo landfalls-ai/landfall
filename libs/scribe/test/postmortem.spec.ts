@@ -3,7 +3,7 @@
 // leakage; failed remediations shown as failed.
 
 import { buildPostmortem, draftedEvent, type ScribeEvent } from '../src';
-import { flaggedEvent, restoredEvent, votedEvent } from '@landfall/vetting';
+import { flaggedEvent, positionEvent, restoredEvent, stagedEvent, votedEvent, withdrawnEvent } from '@landfall/vetting';
 
 const INC = 'inc-1';
 function ev(type: string, payload: Record<string, unknown>, seq: number): ScribeEvent {
@@ -185,5 +185,66 @@ describe('scribe postmortem draft (feature 008)', () => {
 
   it('029: no wrong-context section when there were no vetting events', () => {
     expect(buildPostmortem(INC, populated()).wrongContext).toBeUndefined();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Feature 034 (T035) — the "considered, not admitted" appendix, mirroring the
+// optional-section pattern 029's `wrongContext?` established. `buildPostmortem`
+// keeps its signature; the section is folded from the same event stream.
+// ---------------------------------------------------------------------------
+describe('034: considered-not-admitted appendix', () => {
+  const dana = { humanActorId: 'u-dana', agentInstanceId: '', displayName: 'Dana Ops', kind: 'member' as const };
+  const ravi = { humanActorId: 'u-ravi', agentInstanceId: '', displayName: 'Ravi IC', kind: 'member' as const };
+  const bot = { humanActorId: '', agentInstanceId: 'diagnosis-agent', displayName: 'Diagnosis Agent', kind: 'agent' as const };
+  const wrap = (b: { type: string; payload: Record<string, unknown> }, seq: number): ScribeEvent => ({ seq, type: b.type, payload: b.payload });
+
+  /** One admitted claim, one staged (agent-only), one author-withdrawn. */
+  function withClaims(): ScribeEvent[] {
+    return [
+      wrap(stagedEvent({ claimClass: 'correlation', statement: 'the 5xx spike tracks the rollback', actor: dana }, 't1'), 1),
+      wrap(positionEvent({ claimSeq: 1, position: 'corroborate', actor: ravi }, 't2'), 2),
+      wrap(stagedEvent({ claimClass: 'causal', statement: 'the cache eviction caused it', actor: bot }, 't3'), 3),
+      wrap(stagedEvent({ claimClass: 'directive', statement: 'SENSITIVE retracted directive', actor: dana }, 't4'), 4),
+      wrap(withdrawnEvent({ claimSeq: 4, actor: dana }, 't5'), 5),
+    ];
+  }
+
+  it('is present when the timeline carried claim events', () => {
+    const d = buildPostmortem(INC, withClaims());
+    expect(d.consideredNotAdmitted).toBeDefined();
+    expect(d.consideredNotAdmitted!.entries).toHaveLength(1);
+    expect(d.consideredNotAdmitted!.entries[0]).toMatchObject({ claimSeq: 3, authoredBy: 'Diagnosis Agent', class: 'causal' });
+    expect(d.consideredNotAdmitted!.entries[0].finalShortfall?.text.length).toBeGreaterThan(0);
+  });
+
+  it('reports withdrawn claims as a COUNT only, never by content (FR-034)', () => {
+    const d = buildPostmortem(INC, withClaims());
+    expect(d.consideredNotAdmitted!.withdrawnCount).toBe(1);
+    expect(JSON.stringify(d)).not.toContain('SENSITIVE');
+  });
+
+  it('never lists an ADMITTED claim, and never folds an unadmitted one into the findings', () => {
+    const d = buildPostmortem(INC, withClaims());
+    expect(d.consideredNotAdmitted!.entries.some((e) => e.claimSeq === 1)).toBe(false);
+    // the unadmitted claim's text must not appear in the hypothesis/root-cause surfaces
+    const findings = JSON.stringify({ rootCause: d.rootCause, considered: d.consideredHypotheses, timeline: d.timeline });
+    expect(findings).not.toContain('the cache eviction caused it');
+  });
+
+  it('carries the explicit empty note when nothing was left unadmitted (FR-035)', () => {
+    const events = [
+      wrap(stagedEvent({ claimClass: 'correlation', statement: 'admitted', actor: dana }, 't1'), 1),
+      wrap(positionEvent({ claimSeq: 1, position: 'corroborate', actor: ravi }, 't2'), 2),
+    ];
+    expect(buildPostmortem(INC, events).consideredNotAdmitted).toEqual({ entries: [], withdrawnCount: 0, note: 'No claims were left unadmitted.' });
+  });
+
+  it('is ABSENT when the timeline carried no claim events (mirrors wrongContext?)', () => {
+    expect(buildPostmortem(INC, populated()).consideredNotAdmitted).toBeUndefined();
+  });
+
+  it('buildPostmortem keeps its signature and stays deterministic', () => {
+    expect(buildPostmortem(INC, withClaims())).toEqual(buildPostmortem(INC, withClaims()));
   });
 });

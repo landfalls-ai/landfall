@@ -19,7 +19,8 @@ import {
 } from './reaction-events';
 import { STATUS_WIDGET_ID, STATUS_WIDGET_TITLE, STATUS_WIDGET_TYPE, statusWidgetLines } from './status-widget';
 import { planRemediationRefresh } from './remediation-widget';
-import { quarantinedSeqSet } from '../vetting/context-filter';
+import { admittedOnly, excludeQuarantined, type SeqRow, type ViewerRef } from '../vetting/context-filter';
+import { AdmissionService } from '../vetting/admission.service';
 
 const AGENT_ACTOR = 'diagnosis-agent';
 
@@ -54,6 +55,7 @@ export class ChatReactionService implements OnModuleInit {
     private readonly prisma: PrismaService,
     private readonly config: AppConfigService,
     private readonly signals: SignalsService,
+    private readonly admission: AdmissionService,
   ) {}
 
   async onModuleInit(): Promise<void> {
@@ -131,12 +133,26 @@ export class ChatReactionService implements OnModuleInit {
   private async react(slug: string, incidentId: string, question: string, inReplyToSeq: number): Promise<void> {
     const tl = await this.incidents.getTimeline(slug, incidentId);
     const p = (e: { payload?: unknown }) => (e.payload ?? {}) as Record<string, unknown>;
-    // feature 029 (SC-001): exclude quarantined (voted-wrong) context from the
-    // assembled context BEFORE gathering findings/hypothesis/proposal, so no agent
-    // turn beginning after quarantine can ingest or cite it. Hide-not-delete (the
-    // events are untouched); items that pass remain untrusted data (FR-007/SC-004).
-    const quarantined = quarantinedSeqSet(tl);
-    const visible = tl.filter((e) => !quarantined.has(e.seq ?? -1));
+    // The SECOND agent-context assembly boundary — same composition, same order,
+    // same viewer resolution as diagnosis.service.ts `ports.room.updates`:
+    //
+    //   feature 029 (SC-001) — drop QUARANTINED (voted-wrong) context first, so
+    //     admission can never weaken it;
+    //   feature 034 (SC-001) — then drop every claim that has not earned
+    //     ADMISSION. The chat reactor is the SHARED agent: it has no owning
+    //     human, so it sees NOBODY's staged claims.
+    //
+    // Applied BEFORE gathering findings/hypothesis/proposal, so nothing excluded
+    // can be ingested or cited. Hide-not-delete; whatever passes is still
+    // untrusted data (FR-007/SC-004, FR-017/SC-006).
+    const gate = await this.admission.effectiveGate(slug).catch(() => ({ gateEnabled: false }) as { gateEnabled: boolean });
+    const viewer: ViewerRef = { agentInstanceId: AGENT_ACTOR, kind: 'agent' };
+    const visible = admittedOnly(excludeQuarantined(tl as unknown as SeqRow[]), viewer, {
+      ...('policy' in gate ? { policy: gate.policy } : {}),
+      gateEnabled: gate.gateEnabled,
+      ...('gateEnabledAt' in gate && gate.gateEnabledAt ? { gateEnabledAt: gate.gateEnabledAt } : {}),
+      now: new Date().toISOString(),
+    });
     const findings = visible.filter((e) => e.type === 'agent.finding' || e.type === 'edge.finding');
     const hyp = [...visible].reverse().find((e) => e.type === 'agent.hypothesis.raised');
     const prop = [...visible].reverse().find((e) => e.type === 'agent.remediation.proposed' || e.type === 'edge.action.proposed');

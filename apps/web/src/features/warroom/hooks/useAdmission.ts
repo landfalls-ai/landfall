@@ -1,0 +1,106 @@
+// useAdmission (feature 034) — the room's claims projection + mutations.
+//
+// Polls at the app's 1s cadence, the same as `useVetting`, so an admission or a
+// demotion reaches every viewer well inside the 5s realtime window (SC-002), and
+// the pending-staged count updates just as fast (SC-013). Mutations invalidate
+// the claims cache AND the incident-events cache, because `claim.admitted`
+// moving an item into the feed is a re-projection of the event stream, not a
+// separate list.
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  getClaims,
+  overrideClaim,
+  positionClaim,
+  stageClaim,
+  verifyClaim,
+  withdrawClaim,
+  type Claim,
+  type ClaimClass,
+  type ClaimsView,
+  type Position,
+} from '../../../api';
+import { eventsKey } from './useIncidentEvents';
+
+export const claimsKey = (slug: string, incident: string): [string, string, string] => ['claims', slug, incident];
+
+export interface UseAdmission {
+  claims: ClaimsView;
+  /** Claims that have EARNED shared context — these belong in the main feed. */
+  admitted: Claim[];
+  /** Claims still in the staging area (opt-in, clearly labeled, never the feed). */
+  staged: Claim[];
+  admittedSeqs: Set<number>;
+  staleSeqs: Set<number>;
+  stage: (input: { claimClass?: ClaimClass; statement: string; descriptorRef?: string }) => void;
+  position: (seq: number, position: Position, reason?: string) => void;
+  verify: (seq: number) => void;
+  withdraw: (seq: number) => void;
+  override: (seq: number, decision: 'admit' | 'demote', reason?: string) => void;
+}
+
+const EMPTY: ClaimsView = {
+  claims: [],
+  admittedSeqs: [],
+  staleSeqs: [],
+  pendingStagedCount: 0,
+  engagementOpen: true,
+  // Default OFF: until the server says the gate is on for this tenant, the UI
+  // must behave exactly as it did before this feature existed (SC-014).
+  gateEnabled: false,
+  policy: {
+    kind: 'incident',
+    bars: {
+      observation: { corroborators: 1, requireHumanInChain: true, requireMemberCorroborator: false, verificationSubstitutesOneCorroborator: true },
+      correlation: { corroborators: 1, requireHumanInChain: true, requireMemberCorroborator: false, verificationSubstitutesOneCorroborator: true },
+      causal: { corroborators: 2, requireHumanInChain: true, requireMemberCorroborator: true, verificationSubstitutesOneCorroborator: true },
+      directive: { corroborators: 2, requireHumanInChain: true, requireMemberCorroborator: true, verificationSubstitutesOneCorroborator: true },
+    },
+    freshnessMs: 1_800_000,
+    demoteOnStale: false,
+    autoAdmitVerifiedObservations: true,
+  },
+};
+
+export function useAdmission(slug: string, incident: string): UseAdmission {
+  const qc = useQueryClient();
+  const invalidate = (): void => {
+    void qc.invalidateQueries({ queryKey: claimsKey(slug, incident) });
+    void qc.invalidateQueries({ queryKey: eventsKey(slug, incident) });
+  };
+
+  const { data } = useQuery({
+    queryKey: claimsKey(slug, incident),
+    queryFn: () => getClaims(slug, incident),
+    refetchInterval: 1000,
+    refetchIntervalInBackground: true,
+  });
+
+  const stageM = useMutation({
+    mutationFn: (v: { claimClass?: ClaimClass; statement: string; descriptorRef?: string }) => stageClaim(slug, incident, v),
+    onSettled: invalidate,
+  });
+  const positionM = useMutation({
+    mutationFn: (v: { seq: number; position: Position; reason?: string }) => positionClaim(slug, incident, v.seq, { position: v.position, reason: v.reason }),
+    onSettled: invalidate,
+  });
+  const verifyM = useMutation({ mutationFn: (seq: number) => verifyClaim(slug, incident, seq), onSettled: invalidate });
+  const withdrawM = useMutation({ mutationFn: (seq: number) => withdrawClaim(slug, incident, seq), onSettled: invalidate });
+  const overrideM = useMutation({
+    mutationFn: (v: { seq: number; decision: 'admit' | 'demote'; reason?: string }) => overrideClaim(slug, incident, v.seq, { decision: v.decision, reason: v.reason }),
+    onSettled: invalidate,
+  });
+
+  const claims = data ?? EMPTY;
+  return {
+    claims,
+    admitted: claims.claims.filter((c) => c.state === 'admitted'),
+    staged: claims.claims.filter((c) => c.state === 'staged'),
+    admittedSeqs: new Set(claims.admittedSeqs),
+    staleSeqs: new Set(claims.staleSeqs),
+    stage: (input) => stageM.mutate(input),
+    position: (seq, position, reason) => positionM.mutate({ seq, position, reason }),
+    verify: (seq) => verifyM.mutate(seq),
+    withdraw: (seq) => withdrawM.mutate(seq),
+    override: (seq, decision, reason) => overrideM.mutate({ seq, decision, reason }),
+  };
+}

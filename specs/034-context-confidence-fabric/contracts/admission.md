@@ -193,29 +193,29 @@ Standard `DomainEvent` envelope (`streamKey: incident:{incidentId}`, tenant-scop
 
 **Claim write surface** — engagement-scoped, tenant-isolated, authorization-checked (default-deny), rate-limited via `@nestjs/throttler` (FR-021):
 ```
-POST /incidents/:slug/:incidentId/claims                { claimClass?, statement, provenance[], descriptorRef?, contradicts?[] }
-POST /incidents/:slug/:incidentId/claims/:seq/position  { position: 'corroborate'|'contest', reason? }
-POST /incidents/:slug/:incidentId/claims/:seq/verify    { }                       # triggers PLATFORM re-resolution
-POST /incidents/:slug/:incidentId/claims/:seq/withdraw  { }                       # author only
-POST /incidents/:slug/:incidentId/claims/:seq/override  { decision: 'admit'|'demote', reason }   # human only
-POST /incidents/:slug/:incidentId/admission/policy      { bars }                  # per-engagement, stricter-only
+POST /o/:slug/incidents/:incidentId/claims                { claimClass?, statement, provenance[], descriptorRef?, contradicts?[] }
+POST /o/:slug/incidents/:incidentId/claims/:seq/position  { position: 'corroborate'|'contest', reason? }
+POST /o/:slug/incidents/:incidentId/claims/:seq/verify    { }                       # triggers PLATFORM re-resolution
+POST /o/:slug/incidents/:incidentId/claims/:seq/withdraw  { }                       # author only
+POST /o/:slug/incidents/:incidentId/claims/:seq/override  { decision: 'admit'|'demote', reason }   # human only
+POST /o/:slug/incidents/:incidentId/claims/policy/tighten { bars, reason? }       # per-engagement, stricter-only
 ```
 The service resolves the `ActorRef` **server-side** (never trusting a client-supplied name or kind), appends the event, recomputes `projectClaims(timeline)` and — if the bar now crosses — appends the derived `claim.admitted`, so admission is an event rather than a side effect. This mirrors exactly how the shipped vetting service appends `context.quarantined`.
 
 **Read surface:**
 ```
-GET /incidents/:slug/:incidentId/claims
+GET /o/:slug/incidents/:incidentId/claims
   -> 200 { claims: Claim[], admittedSeqs: number[], staleSeqs: number[],
            pendingStagedCount: number, engagementOpen: boolean, gateEnabled: boolean }
-GET /incidents/:slug/:incidentId/claims/:seq/explanation
+GET /o/:slug/incidents/:incidentId/claims/:seq/explanation
   -> 200 AdmissionOutcome        # the "why is this here?" payload (FR-022) / the shortfall (FR-023)
 ```
 Both are read-only projections under the existing guards + `withTenant` RLS. Every participant in either response is a `displayName`/`initials`/`kind` — never a raw id (FR-024).
 
 **Tenant policy administration** (US4; admin-gated + audited via the existing global audit interceptor):
 ```
-GET  /orgs/:slug/admission-policy  -> 200 { enabled: boolean, kinds: Record<EngagementKind, AdmissionPolicy>, floor: … }
-PATCH /orgs/:slug/admission-policy    { enabled?, kinds? }
+GET  /o/:slug/admission-policy  -> 200 { enabled: boolean, kinds: Record<EngagementKind, AdmissionPolicy>, floor: … }
+PATCH /o/:slug/admission-policy    { enabled?, kinds? }
   -> 200 on success
   -> 422 when the submitted policy would cross PRODUCT_FLOOR; the rejection is audited (FR-029/SC-011)
 ```

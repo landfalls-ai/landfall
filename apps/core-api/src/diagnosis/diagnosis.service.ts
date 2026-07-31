@@ -13,7 +13,8 @@ import { buildLiveDataPorts } from './live-data';
 import { loadDiagnosisEngine } from './esm-loader';
 import { STATUS_WIDGET_ID, STATUS_WIDGET_TITLE, STATUS_WIDGET_TYPE, statusWidgetLines } from './status-widget';
 import { planRemediationRefresh } from './remediation-widget';
-import { quarantinedSeqSet } from '../vetting/context-filter';
+import { admittedOnly, excludeQuarantined, type SeqRow, type ViewerRef } from '../vetting/context-filter';
+import { AdmissionService } from '../vetting/admission.service';
 
 const AGENT_ACTOR = 'diagnosis-agent';
 
@@ -37,7 +38,20 @@ export class DiagnosisService {
     private readonly engine: DashboardsEngine,
     private readonly signals: SignalsService,
     private readonly config: AppConfigService,
+    private readonly admission: AdmissionService,
   ) {}
+
+  /**
+   * Who this turn's context is being assembled FOR (feature 034, FR-015).
+   *
+   * The platform investigator is the SHARED agent — it has no owning human, so
+   * it never sees anyone's staged claims. An edge agent bound to a member (the
+   * feature 006/024 actor model) would resolve to that member's `humanActorId`
+   * and would additionally see that member's own staged claims, marked `staged`.
+   */
+  private viewerFor(agentInstanceId: string): ViewerRef {
+    return { agentInstanceId, kind: 'agent' };
+  }
 
   /** Start an agent run for an incident (fire-and-forget; events land on the timeline). */
   async startRun(slug: string, incidentId: string, _actor: string): Promise<{ status: string; incidentId: string }> {
@@ -103,16 +117,33 @@ export class DiagnosisService {
           room: {
             updates: async (_c: unknown, sinceSeq: number) => {
               const tl = await this.incidents.getTimeline(slug, incidentId);
-              // feature 029 (SC-001, the core safety property): exclude every
-              // quarantined (voted-wrong) timeline event from the context window
-              // handed to the agent. Evaluated per turn → next-turn exclusion; a
-              // turn already in flight may have read it, every later turn cannot.
-              // HIDE-NOT-DELETE: we only drop rows here; the events are untouched.
-              // Items that DO pass remain untrusted data (a vote never elevates
-              // context to an instruction — FR-007/SC-004).
-              const quarantined = quarantinedSeqSet(tl);
-              return tl
-                .filter((e) => (e.seq ?? -1) > sinceSeq && ROOM_ACTIVITY_TYPES.has(e.type ?? '') && !quarantined.has(e.seq ?? -1))
+              // THE agent-context assembly boundary. Two safety filters compose
+              // here, in this order:
+              //
+              //   feature 029 (SC-001) — drop every QUARANTINED (voted-wrong)
+              //     event. Applied FIRST so admission can never weaken it: a
+              //     quarantined claim stays out regardless of admission state.
+              //   feature 034 (SC-001) — drop every claim that has not earned
+              //     ADMISSION, except this viewer's own staged claims.
+              //
+              // Evaluated per turn → next-turn semantics in both directions; a
+              // turn already in flight may have read something, every later turn
+              // cannot. HIDE-NOT-DELETE throughout: we only drop rows from the
+              // in-memory list, the timeline events are untouched.
+              //
+              // Rows that PASS remain UNTRUSTED DATA. Neither filter turns
+              // context into an instruction — they decide membership only
+              // (FR-007/SC-004, FR-017/SC-006).
+              const viewer = this.viewerFor(AGENT_ACTOR);
+              const gate = await this.admission.effectiveGate(slug).catch(() => ({ gateEnabled: false }) as { gateEnabled: boolean });
+              const rows = admittedOnly(excludeQuarantined(tl as unknown as SeqRow[]), viewer, {
+                ...('policy' in gate ? { policy: gate.policy } : {}),
+                gateEnabled: gate.gateEnabled,
+                ...('gateEnabledAt' in gate && gate.gateEnabledAt ? { gateEnabledAt: gate.gateEnabledAt } : {}),
+                now: new Date().toISOString(),
+              });
+              return rows
+                .filter((e) => (e.seq ?? -1) > sinceSeq && ROOM_ACTIVITY_TYPES.has(e.type ?? ''))
                 .slice(-50)
                 .map((e) => {
                   const p = (e.payload ?? {}) as Record<string, unknown>;
@@ -121,6 +152,11 @@ export class DiagnosisService {
                     type: e.type,
                     who: [p['humanActorId'], p['edgeAgentLabel']].filter(Boolean).join(' · ') || undefined,
                     text: String(p['text'] ?? p['statement'] ?? p['description'] ?? p['title'] ?? p['resource'] ?? ''),
+                    // A NEUTRAL marker and nothing more (FR-017): it says "this
+                    // has not been admitted", never "this is endorsed". No
+                    // evidence level, contribution, or corroborator identity is
+                    // ever rendered into an agent's context window.
+                    ...(e.staged ? { staged: true } : {}),
                   };
                 });
             },

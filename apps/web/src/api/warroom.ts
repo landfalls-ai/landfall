@@ -218,6 +218,23 @@ export interface Postmortem {
     }>;
     note?: string;
   };
+  /** Feature 034: claims that were CONSIDERED and never admitted to the shared
+   * context, plus a count of author-withdrawn ones (content withheld, FR-034).
+   * Segregated on purpose — this is unvetted material by construction and must
+   * never be rendered as a finding. Never fed to any agent (FR-036). */
+  consideredNotAdmitted?: {
+    entries: Array<{
+      claimSeq: number;
+      statement: string;
+      /** A display name — never a raw id. */
+      authoredBy: string;
+      class: 'observation' | 'correlation' | 'causal' | 'directive';
+      finalLevel: 'unsupported' | 'asserted' | 'corroborated' | 'reproduced';
+      finalShortfall?: { text: string; missing: Record<string, unknown> };
+    }>;
+    withdrawnCount: number;
+    note?: string;
+  };
 }
 
 export async function getPostmortem(slug: string, incident: string): Promise<Postmortem> {

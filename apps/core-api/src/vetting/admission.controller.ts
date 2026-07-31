@@ -1,0 +1,122 @@
+// admission.controller.ts — the claim REST surface for the context-confidence
+// fabric (feature 034, T015 + T027).
+//
+// Same guard pattern as the shipped vetting/incidents/edge controllers:
+// SessionAuthGuard + PoliciesGuard, member-scoped, DEFAULT-DENY, audited by the
+// global AuditInterceptor, tenant-isolated by `withTenant` RLS underneath.
+//
+// `humanActorId` is ALWAYS the verified session subject (`req.user.sub`) and is
+// never taken from the body — the identity of a corroborator is load-bearing for
+// the admission decision, so accepting a client's claim about who it is would
+// hand an attacker the whole gate.
+//
+// Writes are rate-limited (@nestjs/throttler) ON TOP OF the
+// one-active-position-per-participant rule (FR-021): the throttle bounds noise,
+// but it is the distinct-actor counting in `quorum.ts` that makes a flood
+// structurally incapable of admitting anything.
+//
+// Override is human-gated by construction: there is no agent session, so only a
+// member reaches this handler at all.
+import { Body, Controller, Get, HttpCode, Param, ParseIntPipe, Post, Req, UseGuards } from '@nestjs/common';
+import { Throttle } from '@nestjs/throttler';
+import { PoliciesGuard, RequirePermission } from '@landfall/auth';
+import type { ProvenanceRef } from '@landfall/vetting';
+import { SessionAuthGuard, type SessionRequest } from '../onboarding/session-auth.guard';
+import { AdmissionService } from './admission.service';
+import { VerificationService } from './verification.service';
+
+interface StageBody {
+  claimClass?: string;
+  statement?: string;
+  provenance?: ProvenanceRef[];
+  descriptorRef?: string;
+  contradicts?: number[];
+}
+interface PositionBody { position?: string; reason?: string }
+interface OverrideBody { decision?: string; reason?: string }
+interface TightenBody { bars?: Record<string, unknown>; reason?: string }
+
+@Controller('o/:slug/incidents/:incidentId/claims')
+@UseGuards(SessionAuthGuard, PoliciesGuard)
+@RequirePermission('member', { objectType: 'organization', param: 'slug' })
+export class AdmissionController {
+  constructor(
+    private readonly admission: AdmissionService,
+    private readonly verification: VerificationService,
+  ) {}
+
+  /** STAGE a claim. It enters the staging area — not the feed, and not any other
+   * participant's agent context — until it earns admission. */
+  @Post()
+  @HttpCode(202)
+  @Throttle({ default: { limit: 30, ttl: 60_000 } })
+  stage(@Param('slug') slug: string, @Param('incidentId') incidentId: string, @Body() body: StageBody, @Req() req: SessionRequest) {
+    return this.admission.stage(slug, incidentId, req.user!.sub, body);
+  }
+
+  /** CORROBORATE or CONTEST a staged claim. One active position per participant. */
+  @Post(':seq/position')
+  @HttpCode(202)
+  @Throttle({ default: { limit: 30, ttl: 60_000 } })
+  position(
+    @Param('slug') slug: string,
+    @Param('incidentId') incidentId: string,
+    @Param('seq', ParseIntPipe) seq: number,
+    @Body() body: PositionBody,
+    @Req() req: SessionRequest,
+  ) {
+    return this.admission.position(slug, incidentId, req.user!.sub, seq, body);
+  }
+
+  /** Ask the PLATFORM to re-resolve this claim's descriptor. The result is
+   * whatever the credential-proxied read returns — the caller cannot supply it. */
+  @Post(':seq/verify')
+  @HttpCode(202)
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  verify(@Param('slug') slug: string, @Param('incidentId') incidentId: string, @Param('seq', ParseIntPipe) seq: number) {
+    return this.verification.verify(slug, incidentId, seq);
+  }
+
+  /** WITHDRAW — author only, enforced server-side against the staging event. */
+  @Post(':seq/withdraw')
+  @HttpCode(202)
+  @Throttle({ default: { limit: 30, ttl: 60_000 } })
+  withdraw(@Param('slug') slug: string, @Param('incidentId') incidentId: string, @Param('seq', ParseIntPipe) seq: number, @Req() req: SessionRequest) {
+    return this.admission.withdraw(slug, incidentId, req.user!.sub, seq);
+  }
+
+  /** HUMAN OVERRIDE in either direction — beats the computed decision (FR-009). */
+  @Post(':seq/override')
+  @HttpCode(202)
+  @Throttle({ default: { limit: 30, ttl: 60_000 } })
+  override(
+    @Param('slug') slug: string,
+    @Param('incidentId') incidentId: string,
+    @Param('seq', ParseIntPipe) seq: number,
+    @Body() body: OverrideBody,
+    @Req() req: SessionRequest,
+  ) {
+    return this.admission.override(slug, incidentId, req.user!.sub, seq, body);
+  }
+
+  /** Tighten THIS engagement's bars. Stricter only — loosening is ignored. */
+  @Post('policy/tighten')
+  @HttpCode(202)
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  tighten(@Param('slug') slug: string, @Param('incidentId') incidentId: string, @Body() body: TightenBody, @Req() req: SessionRequest) {
+    return this.admission.tighten(slug, incidentId, req.user!.sub, body);
+  }
+
+  /** READ the claims projection (staging area + admitted set + pending count). */
+  @Get()
+  list(@Param('slug') slug: string, @Param('incidentId') incidentId: string) {
+    return this.admission.getClaims(slug, incidentId);
+  }
+
+  /** "Why is this here?" (FR-022) for an admitted claim; the actionable
+   * shortfall (FR-023) for a staged one. Read-only, guarded, tenant-isolated. */
+  @Get(':seq/explanation')
+  explanation(@Param('slug') slug: string, @Param('incidentId') incidentId: string, @Param('seq', ParseIntPipe) seq: number) {
+    return this.admission.getExplanation(slug, incidentId, seq);
+  }
+}

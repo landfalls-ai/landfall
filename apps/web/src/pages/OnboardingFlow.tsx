@@ -34,6 +34,7 @@ import { SelectOrganization } from '../onboarding/SelectOrganization';
 import { Invitations } from '../members/Invitations';
 import { SsoConfig } from '../admin/SsoConfig';
 import { GuestJoinConfig } from '../admin/GuestJoinConfig';
+import { AdmissionPolicyConfig } from '../admin/AdmissionPolicyConfig';
 import { Billing } from '../billing/Billing';
 import { LiveIncident } from '../incidents/LiveIncident';
 import { track } from '../analytics/client';
@@ -185,6 +186,7 @@ export function OnboardingFlow(): React.ReactElement {
             )}
             <LiveIncident slug={org.slug} />
             <GuestJoinConfig slug={org.slug} />
+            <AdmissionPolicyConfig slug={org.slug} />
             <SsoConfig slug={org.slug} />
             <Billing slug={org.slug} />
           </>
