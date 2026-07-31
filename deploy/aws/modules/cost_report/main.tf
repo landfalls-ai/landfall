@@ -1,8 +1,14 @@
-# Cost report module (feature 039) — twice-daily AWS cost email (Cost Explorer -> Lambda -> SES),
+# Cost report module (PR #138) — twice-daily AWS cost email (Cost Explorer -> Lambda -> SES),
 # fired by EventBridge Scheduler at 07:00 and 19:00 Asia/Jerusalem (DST-safe: EventBridge
 # Scheduler's schedule_expression_timezone handles the twice-yearly Israel DST shift itself,
 # unlike a fixed-UTC cron which would drift by an hour half the year). Instantiated once, in
 # deploy/aws/envs/shared/, alongside the (also account-wide) $200 budget guardrail.
+#
+# Feature 039 (specs/039-budget-observability-logs/) extended this module with the "Log volume
+# (month-to-date)" section below — see the cloudwatch_metrics IAM statement and
+# var.log_group_prefixes. This comment used to say "feature 039" itself, before 039 existed as a
+# real spec; retagged to PR #138 so there's only one 039 in this codebase (research.md preamble,
+# task T036).
 
 # ---------------------------------------------------------------------------
 # SES: verify the domain so any @<domain_name> address can send. Verifying the
@@ -88,7 +94,8 @@ resource "aws_iam_role_policy_attachment" "lambda_basic_execution" {
   policy_arn = "arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole"
 }
 
-# Least-privilege: read-only Cost Explorer + send-only SES, nothing else.
+# Least-privilege: read-only Cost Explorer + read-only CloudWatch metrics + send-only SES,
+# nothing else.
 resource "aws_iam_role_policy" "lambda_cost_and_email" {
   name = "cost-explorer-and-ses"
   role = aws_iam_role.lambda.id
@@ -100,6 +107,20 @@ resource "aws_iam_role_policy" "lambda_cost_and_email" {
         Effect   = "Allow"
         Action   = ["ce:GetCostAndUsage"]
         Resource = "*" # Cost Explorer's API does not support resource-level scoping
+      },
+      {
+        # Feature 039's "Log volume" section. GetMetricData is the action
+        # contracts/module-interface.md names explicitly. ListMetrics is ALSO required and is a
+        # deviation from that contract's stated single-action list, discovered while implementing:
+        # AWS/Logs' IncomingBytes metric has no server-side "log group name starts with" filter,
+        # so the only way to sum a whole environment's ingest from a PREFIX (rather than an
+        # explicit list of group names) is to enumerate every reporting log group via
+        # ListMetrics and filter client-side. Both actions are read-only and, like
+        # ce:GetCostAndUsage above, neither CloudWatch API supports resource-level scoping for
+        # these action shapes.
+        Effect   = "Allow"
+        Action   = ["cloudwatch:GetMetricData", "cloudwatch:ListMetrics"]
+        Resource = "*"
       },
       {
         Effect   = "Allow"
@@ -128,9 +149,10 @@ resource "aws_lambda_function" "cost_report" {
 
   environment {
     variables = {
-      FROM_EMAIL       = var.from_email
-      TO_EMAIL         = var.to_email
-      BUDGET_LIMIT_USD = tostring(var.budget_limit_usd)
+      FROM_EMAIL         = var.from_email
+      TO_EMAIL           = var.to_email
+      BUDGET_LIMIT_USD   = tostring(var.budget_limit_usd)
+      LOG_GROUP_PREFIXES = join(",", var.log_group_prefixes) # feature 039
     }
   }
 

@@ -11,8 +11,8 @@ variable "secrets" {
     so state itself MUST be treated as sensitive (encrypted S3 backend + restricted IAM — see
     deploy/aws/bootstrap and each root's backend.tf).
   EOT
-  type      = map(string)
-  sensitive = true
+  type        = map(string)
+  sensitive   = true
 }
 
 variable "generated_values" {
@@ -22,7 +22,7 @@ variable "generated_values" {
     than being hand-supplied via tfvars. Kept as a separate map only for documentation clarity at
     the call site — stored identically to `secrets`.
   EOT
-  type      = map(string)
-  sensitive = true
-  default   = {}
+  type        = map(string)
+  sensitive   = true
+  default     = {}
 }

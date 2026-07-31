@@ -10,7 +10,18 @@
 #   deploy_sandbox     - bool (feature 036 research.md Decision 1) — true when var.sandbox_domain
 #                         is set; adds the hosted, publicly-reachable LocalStack container this
 #                         environment's first-run guided demo seeds and points its AWS clients at.
+#   log_group_prefix   - string, e.g. "/landfall/dev" (feature 039) — module.logging's output
+#   aws_region         - string, e.g. "us-east-1" (feature 039)
 #
+# Feature 039 — awslogs on every service except `localstack`. `mode: non-blocking` and
+# `awslogs-create-group: "false"` are BOTH non-negotiable; see specs/039-*/contracts/log-groups.md
+# (D1, G2) for why. NOTE: this whole file is stored in one SSM parameter capped at 8192 chars,
+# so keep comments terse and reuse the *logopts anchor — prose belongs in the contract, not here.
+#
+# The logging options WERE written out per service (greppable for an operator reading this over
+# SSM mid-incident). That had to be reversed: fully expanded, this file is 10162 chars against
+# SSM's hard 8192 cap, so the apply fails outright. Shared options now live in the *logopts
+# anchor below; only the per-service `awslogs-group` stays inline.
 # Simplification, noted deliberately: core-api, OpenFGA, and (prod) Keycloak all share ONE
 # Postgres database rather than separate per-service database names — each tool's own migrations
 # use distinctly-named tables, so there's no real collision risk at this scale, and it avoids
@@ -19,6 +30,12 @@
 # All containers share the same .env (written by user_data.sh.tftpl from SSM at boot) — simplest
 # correct option for a single-instance, single-tenant-of-itself box; not meant to be a template
 # for a future multi-tenant-per-container split.
+
+x-logopts: &logopts
+  awslogs-region: ${aws_region}
+  awslogs-create-group: "false"
+  mode: non-blocking
+  max-buffer-size: 4m
 
 services:
 %{ if containerized_db ~}
@@ -36,6 +53,11 @@ services:
       timeout: 5s
       retries: 5
     restart: unless-stopped
+    logging:
+      driver: awslogs
+      options:
+        <<: *logopts
+        awslogs-group: ${log_group_prefix}/postgres
 %{ endif ~}
 
   core-api:
@@ -43,22 +65,20 @@ services:
     env_file: [.env]
     environment:
       PORT: "3001"
-      # Overrides the BEDROCK_MODEL_ID that user_data writes into .env. Compose's
-      # `environment` wins over `env_file`, and THAT is the point: the model id must
-      # track `bedrock_model_arns` in variables.tf (the IAM policy scopes
-      # bedrock:InvokeModel* to exactly that ARN — never a wildcard), but user_data is
-      # part of the instance's replace-triggering hash, so changing it there destroys
-      # and recreates the instance. Dev's Postgres is a Docker named volume on the root
-      # EBS volume with no snapshot, so that replacement means total data loss.
-      # This parameter, by contrast, lives in SSM and hot-redeploys in place.
-      # Keep this value and `bedrock_model_arns` in lockstep; if they drift, every
-      # Bedrock call fails closed with AccessDenied.
+      # Overrides .env's stale value (compose `environment` beats `env_file`). Set here and
+      # NOT in user_data, which is part of the instance replace hash — see main.tf.
+      # Must stay in lockstep with `bedrock_model_arns` or Bedrock fails with AccessDenied.
       BEDROCK_MODEL_ID: "amazon.nova-lite-v1:0"
     restart: unless-stopped
     depends_on:
       - nats
       - openfga
       - redis
+    logging:
+      driver: awslogs
+      options:
+        <<: *logopts
+        awslogs-group: ${log_group_prefix}/core-api
 
   gateway:
     image: ${gateway_image}
@@ -69,6 +89,11 @@ services:
     depends_on:
       - nats
       - redis
+    logging:
+      driver: awslogs
+      options:
+        <<: *logopts
+        awslogs-group: ${log_group_prefix}/gateway
 
   billing:
     image: ${billing_image}
@@ -78,6 +103,11 @@ services:
     restart: unless-stopped
     depends_on:
       - nats
+    logging:
+      driver: awslogs
+      options:
+        <<: *logopts
+        awslogs-group: ${log_group_prefix}/billing
 
   sandbox-worker:
     image: ${sandbox_worker_image}
@@ -87,6 +117,11 @@ services:
     restart: unless-stopped
     depends_on:
       - nats
+    logging:
+      driver: awslogs
+      options:
+        <<: *logopts
+        awslogs-group: ${log_group_prefix}/sandbox-worker
 
   nats:
     image: nats:2.10-alpine
@@ -94,6 +129,11 @@ services:
     volumes:
       - nats-data:/data
     restart: unless-stopped
+    logging:
+      driver: awslogs
+      options:
+        <<: *logopts
+        awslogs-group: ${log_group_prefix}/nats
 
   openfga:
     image: openfga/openfga:latest
@@ -103,12 +143,22 @@ services:
       OPENFGA_DATASTORE_URI: $${DATABASE_URL}
     env_file: [.env]
     restart: unless-stopped
+    logging:
+      driver: awslogs
+      options:
+        <<: *logopts
+        awslogs-group: ${log_group_prefix}/openfga
 
   redis:
     image: valkey/valkey:8-alpine
     volumes:
       - valkey-data:/data
     restart: unless-stopped
+    logging:
+      driver: awslogs
+      options:
+        <<: *logopts
+        awslogs-group: ${log_group_prefix}/redis
 
 %{ if deploy_sandbox ~}
   # Feature 036 — the shared, publicly-reachable LocalStack instance the first-run
@@ -130,6 +180,11 @@ services:
     volumes:
       - localstack-data:/var/lib/localstack
     restart: unless-stopped
+    # Deliberately NO `logging:` block — keeps Docker's default `json-file` driver. This
+    # container is excluded from CloudWatch collection on purpose (FR-001, research.md
+    # Decision 7): it is public, unauthenticated, and its volume is attacker-controlled, so
+    # wiring it to a metered service would be a real, uncapped cost risk. Caddy's own access
+    # log still records every request TO this container, so abuse remains visible.
 %{ endif ~}
 
 %{ if deploy_keycloak ~}
@@ -145,6 +200,11 @@ services:
       KEYCLOAK_ADMIN_PASSWORD: $${KEYCLOAK_ADMIN_PASSWORD}
     env_file: [.env]
     restart: unless-stopped
+    logging:
+      driver: awslogs
+      options:
+        <<: *logopts
+        awslogs-group: ${log_group_prefix}/keycloak
 %{ endif ~}
 
   caddy:
@@ -162,6 +222,11 @@ services:
       - /mnt/caddy-data/data:/data
       - /mnt/caddy-data/config:/config
     restart: unless-stopped
+    logging:
+      driver: awslogs
+      options:
+        <<: *logopts
+        awslogs-group: ${log_group_prefix}/caddy
     depends_on:
       - core-api
       - gateway

@@ -30,7 +30,7 @@ resource "aws_budgets_budget" "combined" {
   limit_amount = tostring(var.limit_usd)
   limit_unit   = "USD"
   time_unit    = "ANNUALLY" # covers the whole bounded evaluation window (resolved FR-006); no
-                            # monthly reset — the $200 is a one-time ceiling, not a recurring budget
+  # monthly reset — the $200 is a one-time ceiling, not a recurring budget
 
   dynamic "notification" {
     for_each = [50, 80, 100]

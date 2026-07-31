@@ -97,6 +97,29 @@ module "secrets" {
   }
 }
 
+# ---- Centralized log collection (feature 039 — research.md Decisions 2, 3/4, 6) ----
+# postgres YES (containerized DB — 035 Decision 5), keycloak NO (035 Decision 0), localstack
+# NEVER (FR-001 — the module's own validation block rejects it if ever added by mistake).
+
+module "logging" {
+  source = "../../modules/logging"
+
+  environment = "dev"
+  services = [
+    "core-api", "gateway", "billing", "sandbox-worker", "openfga",
+    "postgres", "caddy", "nats", "redis",
+  ]
+  retention_days = {
+    default = 7 # application tier — 035 Decision 5 already treats dev as disposable
+    caddy   = 3 # edge/infra tier — volume, not value (mostly bot-scan noise)
+    nats    = 3
+    redis   = 3
+  }
+  daily_ingest_alarm_bytes = 35651584 # 34 MB/day — 1 GB/month allocation (research.md Decision 6)
+  sns_topic_arn            = data.terraform_remote_state.shared.outputs.sns_topic_arn
+  aws_region               = var.aws_region
+}
+
 # ---- App instance (no Keycloak, t4g.small — research.md Decisions 0/1) ----
 
 module "app_instance" {
@@ -113,6 +136,8 @@ module "app_instance" {
   api_domain               = "api-dev.landfalls.ai"
   sandbox_domain           = "sandbox-dev.landfalls.ai" # feature 036 — first-run guided demo's hosted LocalStack
   aws_region               = var.aws_region
+  log_group_prefix         = module.logging.log_group_prefix  # feature 039
+  logs_write_policy_json   = module.logging.write_policy_json # feature 039
 }
 
 # ---- Static site: web only (dev has no landing page — FR-003) ----

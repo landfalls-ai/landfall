@@ -29,7 +29,16 @@ data "aws_ami" "amazon_linux" {
 locals {
   deploy_sandbox = var.sandbox_domain != ""
 
-  docker_compose_rendered = templatefile("${path.module}/templates/docker-compose.yml.tftpl", {
+  # The rendered body goes into ONE SSM parameter with a hard 8192-char ceiling (Advanced tier —
+  # there is no larger tier). Comments in the .tftpl render into that value, and with feature 039's
+  # per-service `logging:` blocks the fully-commented file came to 10162 chars, which fails the
+  # apply outright. Stripping whole-line comments at render time keeps the template well documented
+  # for whoever edits it while shipping only the YAML that Docker actually needs — worth ~2KB, i.e.
+  # the difference between "fits" and "does not". Only lines whose first non-space character is `#`
+  # are removed, so a `#` inside any value is untouched.
+  docker_compose_rendered = replace(local.docker_compose_full, "/(?m)^[ \\t]*#.*\\n/", "")
+
+  docker_compose_full = templatefile("${path.module}/templates/docker-compose.yml.tftpl", {
     deploy_keycloak      = var.deploy_keycloak
     containerized_db     = var.containerized_db
     core_api_image       = "${aws_ecr_repository.app["core-api"].repository_url}:latest"
@@ -39,6 +48,8 @@ locals {
     keycloak_image       = var.deploy_keycloak ? "${aws_ecr_repository.keycloak[0].repository_url}:latest" : ""
     caddy_image          = "${aws_ecr_repository.caddy.repository_url}:latest"
     deploy_sandbox       = local.deploy_sandbox
+    log_group_prefix     = var.log_group_prefix # feature 039
+    aws_region           = var.aws_region       # feature 039
   })
 
   caddyfile_rendered = templatefile("${path.module}/templates/Caddyfile.tftpl", {

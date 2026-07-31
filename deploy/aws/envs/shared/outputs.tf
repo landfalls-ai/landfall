@@ -17,3 +17,8 @@ output "sns_topic_arn" {
 output "cloudtrail_arn" {
   value = module.audit.trail_arn
 }
+
+output "logs_reader_policy_arn" {
+  description = "landfall-logs-reader — attach to an engineer's IAM user/role to grant read-only CloudWatch Logs access (feature 039, FR-003/SC-006). See quickstart.md."
+  value       = module.iam_logs_reader.policy_arn
+}
