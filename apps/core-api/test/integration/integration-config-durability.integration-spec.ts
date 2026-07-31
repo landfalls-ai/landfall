@@ -151,18 +151,29 @@ describe('durable, secret-manager-backed integration ConfigStore (feature 041) i
   let tokenA: string;
   let tokenB: string;
 
+  // This is the only spec that repoints the process-wide AWS/secrets env, so it
+  // restores it afterwards. Jest gives each test file its own environment today,
+  // so nothing currently leaks — but the leak would be silent and confusing if
+  // that ever changed (a later spec would build an AwsSecretsManagerBackend
+  // aimed at a LocalStack container this spec has already stopped).
+  const savedEnv: Record<string, string | undefined> = {};
+  const setEnv = (key: string, value: string) => {
+    savedEnv[key] = process.env[key];
+    process.env[key] = value;
+  };
+
   beforeAll(async () => {
     localstack = await startLocalStack();
     // Point the AWS SDK clients (S3 AND SecretsManager) at LocalStack, and
     // select the REAL AwsSecretsManagerBackend BEFORE the app boots — this is
     // the one spec in the suite that exercises it end to end (every other spec
     // uses the test-only in-memory backend via bootstrap.ts's default).
-    process.env.AWS_ENDPOINT_URL = localstack.endpoint;
-    process.env.AWS_REGION = localstack.region;
-    process.env.AWS_ACCESS_KEY_ID = localstack.credentials.accessKeyId;
-    process.env.AWS_SECRET_ACCESS_KEY = localstack.credentials.secretAccessKey;
-    process.env.INTEGRATION_SECRETS_BACKEND = 'aws';
-    process.env.INTEGRATION_SECRETS_PREFIX = 'landfall-test/tenants';
+    setEnv('AWS_ENDPOINT_URL', localstack.endpoint);
+    setEnv('AWS_REGION', localstack.region);
+    setEnv('AWS_ACCESS_KEY_ID', localstack.credentials.accessKeyId);
+    setEnv('AWS_SECRET_ACCESS_KEY', localstack.credentials.secretAccessKey);
+    setEnv('INTEGRATION_SECRETS_BACKEND', 'aws');
+    setEnv('INTEGRATION_SECRETS_PREFIX', 'landfall-test/tenants');
 
     stack = await startStack();
     app = stack.app;
@@ -179,6 +190,10 @@ describe('durable, secret-manager-backed integration ConfigStore (feature 041) i
     // `stack.stop()` closes the CURRENT app and then stops every container.
     await stack?.stop();
     await localstack?.stop();
+    for (const [key, value] of Object.entries(savedEnv)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
   }, 60_000);
 
   const authA = () => ({ Authorization: `Bearer ${tokenA}` });
