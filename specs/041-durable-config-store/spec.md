@@ -1,8 +1,8 @@
 # Feature Specification: Durable, Secret-Manager-Backed Integration ConfigStore
 
-**Feature Branch**: `041-durable-config-store` (built on `autopilot/slot-1`)
+**Feature Branch**: `impl/041-durable-config-store` (originally authored as `035-durable-config-store` on `autopilot/slot-1`, PR #128; renumbered on the rebase onto `main`)
 **Created**: 2026-07-29
-**Status**: Draft
+**Status**: Implemented (all 35 tasks; US1+US2+US3+Polish)
 **Input**: GitHub issue #120 — "Durable Vault-backed ConfigStore (carried from 018 T014)". Replace the dev/test-only `InMemoryConfigStore` with a durable implementation **behind the same port**: non-secret integration config + health history persisted to Postgres (tenant-scoped, RLS), and secret VALUES to the External Secrets / Vault path from feature 010. Blocks `033-buzz-integration`, which needs somewhere safe to hold each agent's secp256k1 keypair.
 
 ## Clarifications

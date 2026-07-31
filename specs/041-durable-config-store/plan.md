@@ -1,6 +1,6 @@
 # Implementation Plan: Durable, Secret-Manager-Backed Integration ConfigStore
 
-**Branch**: `041-durable-config-store` (authored on `autopilot/slot-1`) | **Date**: 2026-07-29 | **Spec**: [spec.md](./spec.md)
+**Branch**: `impl/041-durable-config-store` (authored as `035-durable-config-store` on `autopilot/slot-1`; renumbered on the rebase onto `main`) | **Date**: 2026-07-29 | **Spec**: [spec.md](./spec.md)
 **Input**: Feature specification from `/specs/041-durable-config-store/spec.md` (GitHub issue #120)
 
 ## Summary
