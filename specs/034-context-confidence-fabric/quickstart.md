@@ -9,7 +9,7 @@ The worked example is `BRIEF.md`'s: an agent asserts *"origin rollback at 14:02 
 - Dev stack up: `pnpm dev:up && pnpm nx run persistence:db:generate`
 - core-api running: `pnpm nx serve core-api`
 - Agents enabled: `DIAGNOSIS_DATA_SOURCE=live`, `CHAT_REACTION_ENABLED=true`
-- **The gate is OFF by default.** Turn it on for your org: `PATCH /orgs/:slug/admission-policy { "enabled": true }` (or `ADMISSION_GATE_ENABLED=true` for the whole dev instance)
+- **The gate is OFF by default.** Turn it on for your org: `PATCH /o/:slug/admission-policy { "enabled": true }` (or `ADMISSION_GATE_ENABLED=true` for the whole dev instance)
 - At least two participants plus one edge agent joined by a *different* human than the claim's author — the boundary is not observable with a single participant
 
 ## Happy path — a causal claim earns admission
@@ -43,7 +43,7 @@ The worked example is `BRIEF.md`'s: an agent asserts *"origin rollback at 14:02 
 - **Never silently lost (SC-009, invariant 4)**: a non-admitted claim is always retrievable by its author with its current shortfall; withdrawing hides content but deletes nothing.
 - **Replay (SC-008, invariant 5)**: replay the timeline through `projectClaims` and assert byte-identical outcomes — nothing depends on state outside the log (decay uses the injected clock).
 - **Decay**: with a short `freshnessMs`, an admitted claim is marked `stale` with its evidence age; with `demoteOnStale` enabled it emits an explicit `claim.demoted { trigger: "decay" }` — **never** a silent disappearance.
-- **Policy floor (SC-011)**: `PATCH /orgs/:slug/admission-policy` with `requireHumanInChain: false` or zero `causal` corroborators → **422**, audited. Then confirm defense-in-depth: even a floor-violating policy passed directly to `decideAdmission` produces floor behavior anyway.
+- **Policy floor (SC-011)**: `PATCH /o/:slug/admission-policy` with `requireHumanInChain: false` or zero `causal` corroborators → **422**, audited. Then confirm defense-in-depth: even a floor-violating policy passed directly to `decideAdmission` produces floor behavior anyway.
 - **Composition with feature 029**: quarantine an *admitted* claim via the existing flag → vote → quarantine path → it leaves the feed and every agent's context as it does today (FR-019). Admission never re-admits a quarantined claim.
 - **Rollout (SC-014)**: with the gate **off**, confirm behavior is byte-identical to today. Enable it mid-incident → **zero** already-shared claims disappear; each shows `trigger: "grandfathered"` in its explanation.
 - **Attribution (SC-012)**: every claim, position, verification, and decision shows a `displayName`/`kind` — never a raw id.
