@@ -9,5 +9,9 @@
     "noUnusedLocals": false,
     "noUnusedParameters": false
   },
-  "include": ["test/**/*.ts", "src/**/*.ts"]
+  "include": [
+    "test/**/*.ts",
+    "src/**/*.ts",
+    "../../apps/core-api/src/selfmon/alarm-allowlist.ts"
+  ]
 }

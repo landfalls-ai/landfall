@@ -13,6 +13,12 @@ const config: Config = {
   transform: {
     '^.+\\.ts$': ['ts-jest', { tsconfig: '<rootDir>/tsconfig.spec.json' }],
   },
+  // `allowlist.spec.ts` deliberately imports the REAL enumerated alarm set from
+  // core-api (contracts/alarm-allowlist.md §6 step 5 makes adding a case here
+  // part of adding an alarm), and that file imports the lib by its package name.
+  moduleNameMapper: {
+    '^@landfall/self-monitoring$': '<rootDir>/src/index.ts',
+  },
   testTimeout: 10_000,
   forceExit: true,
 };
