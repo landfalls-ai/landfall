@@ -44,7 +44,8 @@ callback p95 < 400 ms with a warm JWKS cache; provider validation bounded at 10 
 **Constraints**: `dev` has **no Keycloak** and **inert row-level security** (superuser `DATABASE_URL`) —
 both are hard constraints on the design, not environment quirks to work around; the whole feature must
 work on `dev` minus the personnel branch
-**Scale/Scope**: one active provider per organization; ~10 new endpoints; 3 new tables; ~76 tasks
+**Scale/Scope**: one active provider per organization; 17 new endpoints; 3 new tables; 4 migrations;
+91 tasks across 6 shippable slices
 
 ## Constitution Check
 
@@ -100,8 +101,9 @@ libs/tenant-idp/src/                  # NEW pure lib — no Nest, no DB, unit-te
 ├── ip-policy.ts                      # pure address classification (v4, v6, mapped forms)
 ├── jwks-policy.ts                    # key-set validation: alg allow-list, key strength, count
 ├── discovery.ts                      # discovery document parse + issuer match
-├── state.ts                          # sign-in request state shape + single-use semantics
 └── domain-claim.ts                   # DNS TXT proof value + verification predicate
+                                      # (the sign-in state RECORD is Redis-backed and lives in
+                                      #  core-api's sign-in-state.store.ts — data-model §6)
 
 apps/core-api/src/tenant-idp/         # NEW Nest module
 ├── tenant-idp.module.ts

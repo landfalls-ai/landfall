@@ -159,7 +159,13 @@ amendment says its US1–US5 are verifiable on `dev` against native auth alone.
 
 ```ts
 export interface Principal {
-  sub: string;                 // ALWAYS the Landfall User.id. Never an IdP subject.
+  /** For every credential LANDFALL issues (native, tenant-oidc, CLI), this is the
+   *  Landfall `User.id` — never an IdP subject. The one exception is a Keycloak
+   *  access token, which is a third-party token presented directly and whose `sub`
+   *  is the Keycloak subject; it is resolved to a user through `UserIdentity`
+   *  (provider `keycloak`) exactly like any other external subject, and is
+   *  reachable only for `isInternal` organizations after slice 6. */
+  sub: string;
   email?: string;
   displayName?: string;
   kind: 'member' | 'guest';

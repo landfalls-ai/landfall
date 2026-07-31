@@ -251,6 +251,15 @@ battery **with row-level security disabled** and see every case refused with a b
   provider. **Every one must produce a byte-identical `401`.** SC-002.
 - [ ] **T056** [P] [US2] A test that the 12 responses are byte-identical to each other — not merely all
   `401`. A differing `WWW-Authenticate` header or body is an oracle.
+- [ ] **T090** [US1] **Fail-closed IdP outage test (FR-039, SC-004)** — with org A's provider made
+  unreachable: a new sign-in for A fails with `502 provider_unavailable`; a session **already issued** to
+  A keeps working until its natural expiry; and org B's sign-ins and requests are entirely unaffected.
+  This is the property that justifies the relying-party design (research Decision 1) and nothing else
+  currently asserts it.
+- [ ] **T091** [P] [US1] **No-regression test for the untouched paths (FR-045, FR-053, US1 §8)** — for an
+  org with **no** provider configured: email+password registration, login, password reset, magic-link
+  incident share, and SCIM provisioning all behave exactly as before this feature, with
+  `TENANT_IDP_ENABLED` both `true` and `false`.
 
 **Checkpoint**: the MVP. An external company signs in with its own IdP; T055 proves the boundary holds
 with the database enforcing nothing.
@@ -337,13 +346,15 @@ soaked for one release.**
 presented for a customer org is refused; Landfall personnel still sign in; `dev` (no Keycloak) runs
 everything else.
 
+- [ ] **T078** [US6] **FIRST in this phase** — open the dual-accept window (research Decision 9): a
+  Keycloak credential for a **previously-brokered** org is still accepted, audited on **every** use with
+  `reason: 'deprecated-broker-path'`, and raises a persistent admin banner (FR-049). This must land
+  **before** T076, or narrowing to `isInternal` would lock out any org the window exists to protect.
 - [ ] **T076** [US6] Narrow the Keycloak branch of `verifyLandfallToken` to require the resolved
-  organization to be `isInternal`. Today it is accepted for anyone (FR-050).
+  organization to be `isInternal` **or** to be inside T078's still-open dual-accept window. Today it is
+  accepted for anyone (FR-050).
 - [ ] **T077** [P] [US6] Integration test: a Keycloak-issued token presented for a non-internal org →
   `401`. A Keycloak-issued token for an internal org → accepted.
-- [ ] **T078** [US6] The dual-accept window (research Decision 9): during it, a Keycloak credential for a
-  **previously-brokered** org is still accepted, audited on every use with
-  `reason: 'deprecated-broker-path'`, and raises a persistent admin banner. **Dated close-out is T081.**
 - [ ] **T079** [US6] Verify the migration population is still empty before closing the window:
   `SELECT count(*) FROM organizations WHERE keycloak_org_id IS NOT NULL OR sso_config IS NOT NULL;`
   Non-zero → execute the re-configuration procedure of research Decision 9 before proceeding.
@@ -391,14 +402,16 @@ Phase 3 slice 1 (T011–T018)
 Phase 4 slice 2 (T019–T039)
    ├─ T019/T021/T022 ──► T023 ──► T024, T038
    └─ T025 ──► T026 ──► T029 ──► T031, T032
-Phase 5 slice 3 (T040–T056)   ← THE MVP
+Phase 5 slice 3 (T040–T056, T090, T091)   ← THE MVP
    ├─ T040 ──► T042, T044
    ├─ T044 ──► T046 ──► T047 ──► T048
    └─ T047 + T049 ──► T055  ← the isolation battery
 Phase 6 slice 4 (T057–T064)   ← needs T057 before T059/T060/T062
 Phase 7 slice 5 (T065–T075)   ← needs T049 (resolve) and T069 (columns)
-Phase 8 slice 6 (T076–T084)   ← needs slices 1–5 LIVE AND SOAKED one release
-   └─ T079 ──► T081 ──► T082  (verify empty → close window → drop)
+Phase 8 slice 6 (T078 → T076 → T077, T080, T079 → T081 → T082 → T083, T084)
+   ← needs slices 1–5 LIVE AND SOAKED one release
+   ⚠ T078 (open the dual-accept window) MUST precede T076 (narrow to isInternal),
+     or an org the window exists to protect is locked out the moment T076 lands.
 Phase 9 (T085–T089)
 ```
 
@@ -406,27 +419,35 @@ Phase 9 (T085–T089)
 
 - **Phase 1**: T002, T004, T005 in parallel after T001; T003 in parallel with all of them.
 - **Phase 4**: the whole pure core — T019, T021, T022, T027, T034 — in parallel; T023 waits on T019/T021.
-- **Phase 5**: T053 and T054 (web) in parallel with the backend from T046 onward.
-- **Phase 8**: T083 and T084 after T082; nothing else in this phase parallelizes safely.
+- **Phase 5**: T053 and T054 (web) in parallel with the backend from T046 onward; T091 in parallel with
+  everything (it touches only existing paths).
+- **Phase 8**: T083 and T084 after T082; **nothing else in this phase parallelizes safely**, and T078
+  must strictly precede T076.
 
 ## Task count
 
-**89 tasks** across 9 phases / 6 shippable slices. Five carry a ⚠️ and are the ones a review should read
+**91 tasks** across 9 phases / 6 shippable slices. Six carry a ⚠️ and are the ones a review should read
 first: **T013** (the impersonation fix), **T044** (the callback — the isolation enforcement point),
 **T047** (the org pin, in the application layer because RLS is inert), **T055** (the 12-case battery),
-**T065** (the account-linking rule), **T071** (owner break-glass).
+**T065** (the account-linking rule), **T071** (owner break-glass). A seventh ordering hazard is flagged in
+Dependencies: **T078 before T076**.
 
 ## Requirement coverage
 
+Every FR maps to at least one task; the ones a naive reading would leave uncovered are called out.
+
 | FRs | Tasks |
 |---|---|
-| FR-001..FR-008 (configuration) | T025–T033, T039 |
+| FR-001..FR-008 (configuration) | T025–T033, T039; audit of config changes is inside T029/T030 |
 | FR-009..FR-014 (discovery) | T034–T037, T050 |
 | FR-015..FR-023 (authenticating) | T040–T048, T052 |
 | FR-024..FR-030 (identity + isolation) | T011, T013, T014, T018, T044, T047, T049, T051, T055, T056 |
-| FR-031..FR-040 (outbound fetch) | T019–T024, T038, T045 |
-| FR-041..FR-044 (require SSO, break-glass) | T069–T072, T075 |
-| FR-045..FR-047 (provisioning) | T073 |
+| FR-031..FR-038 (outbound fetch) | T019–T024, T038, T045 |
+| **FR-039 (fail closed on IdP outage)** | **T090** — added by the analyze pass; nothing else asserted it |
+| FR-040 (rate limits) | T031, T036, T050 |
+| FR-041..FR-044 (require SSO, break-glass, revoke) | T069–T072, T075 |
+| **FR-045 (provisioning unchanged)** | **T091** — added by the analyze pass; T073 only covered the *additions* |
+| FR-046..FR-047 (provisioning additions) | T073 |
 | FR-048..FR-053 (migration, Keycloak) | T007, T012, T015–T017, T076–T084 |
 | FR-054..FR-056 (rollout) | T002, T033, T057, T058, T063 |
-| SC-001..SC-010 | T087 |
+| SC-001..SC-010 | T087 (SC-002 → T055, SC-003 → T038, SC-004 → T090, SC-005 → T039, SC-006 → T074, SC-009 → T075, SC-010 → T058/T063) |
