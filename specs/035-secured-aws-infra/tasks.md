@@ -5,6 +5,20 @@ description: "Task list for Secured AWS Infrastructure (Terraform)"
 
 # Tasks: Secured AWS Infrastructure (Terraform)
 
+> ⚠️ **The checkboxes in this file are NOT a reliable record of state — do not read them as one.**
+>
+> `envs/dev` has been **live on real AWS since 2026-07-30** and serves production traffic today:
+> `https://dev.landfalls.ai` and `https://api-dev.landfalls.ai` both respond, on a trusted cert, with
+> containers running and the database migrated. Features 038, 039 and 040 have since been built on top
+> of this environment and applied to it. Yet almost every box below is unticked, because the work was
+> done and verified without anyone coming back to update the file.
+>
+> Treat **live AWS as the source of truth for `dev`**, and this file as a historical plan. Only tasks
+> carrying an explicit evidence note (like T036) have been individually re-verified.
+>
+> **`envs/prod` has never been applied.** Everything here describing prod is written-but-unverified, and
+> that gap now spans several features — see `specs/OPEN-WORK.md` §5.1.
+
 **Input**: Design documents from `/specs/035-secured-aws-infra/`
 **Prerequisites**: plan.md, spec.md, research.md, data-model.md, contracts/endpoints.md, quickstart.md
 
@@ -118,7 +132,8 @@ convention of `deploy/fly/` and `deploy/helm/` — no `apps/*` source changes.
 
 **Independent Test**: Review the AWS Budgets configuration and confirm alert thresholds and the auto-stop action are set correctly — no need to wait for real overspend.
 
-- [ ] T036 [US3] Verify the T013/T015 budget module's SNS email subscription is confirmed (AWS requires manual email confirmation on first subscribe) and document this one manual step in `deploy/aws/README.md`
+- [X] T036 [US3] Verify the T013/T015 budget module's SNS email subscription is confirmed (AWS requires manual email confirmation on first subscribe) and document this one manual step in `deploy/aws/README.md`
+      - **COMPLETED 2026-07-31 — and it was genuinely broken, not merely unverified.** The subscription had been sitting in `PendingConfirmation` since 2026-07-30 because the AWS confirmation email was **deleted to Trash without being clicked**. Nothing surfaces this: Terraform reports the resource as created, the topic exists, and alarms publish to it happily while delivery goes nowhere. For that whole window the $200 budget alerts AND feature 039's `landfall-dev-log-ingest-daily` alarm were firing into a topic with **zero confirmed subscribers**. Recovered the token from the trashed email (inside SNS's ~3-day expiry) and confirmed via `aws sns confirm-subscription`. Now verified: `SubscriptionsConfirmed: 1, SubscriptionsPending: 0` on both `landfall-combined-alerts` and `landfall-selfmon-gap-alerts`. **Re-check this after any apply that creates a subscription** — see `specs/OPEN-WORK.md` §5.2.
 - [ ] T037 [US3] Tag every billable resource created across T004–T035 (network, database, app_instance, static_site) with `environment = "dev"|"prod"` and `project = "landfall"` so spend is attributable per environment in Cost Explorer, even though the budget itself tracks combined spend
 - [ ] T038 [US3] Verify SC-003: confirm (via `aws budgets describe-budget` or the console) that the $200 budget exists with notifications configured at 50%, 80%, and 100%, and that combined dev+prod spend is being tracked against it, not per-environment
 - [ ] T039 [US3] Verify the Budget Action is correctly attached and configured: confirm (via `aws budgets describe-budget-action` or the console) that the 100%-threshold action targets both environments' EC2 instance IDs and is in an armed/active state — a configuration check, not a real trigger (don't actually spend to $200 to test it)
