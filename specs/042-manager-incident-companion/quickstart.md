@@ -141,11 +141,17 @@ curl -si -H "Authorization: Bearer $SESSION_JWT" $BASE/o/$SLUG/mcp | head -3
 #                                → tool error, and NO state change
 # 7  malformed registrations     → 400 invalid_client_metadata for each
 curl -s -X POST $BASE/mcp/register -H 'content-type: application/json' \
-  -d '{"redirect_uris":["http://localhost:1234/cb"]}'                       # plain http → 400
+  -d '{"redirect_uris":["http://evil.example.com/cb"]}'         # non-loopback http → 400
+curl -s -X POST $BASE/mcp/register -H 'content-type: application/json' \
+  -d '{"redirect_uris":["javascript:alert(1)"]}'                # dangerous scheme  → 400
 curl -s -X POST $BASE/mcp/register -H 'content-type: application/json' \
   -d '{"redirect_uris":["https://x/cb"],"token_endpoint_auth_method":"client_secret_post"}'  # 400
 curl -s -X POST $BASE/mcp/register -H 'content-type: application/json' \
   -d '{"redirect_uris":["https://x/cb"],"grant_types":["implicit"]}'        # 400
+# …and the POSITIVE half of the same check — loopback MUST be accepted, or no
+# desktop client and no conformance tool can ever connect:
+curl -s -X POST $BASE/mcp/register -H 'content-type: application/json' \
+  -d '{"redirect_uris":["http://127.0.0.1:6274/oauth/callback"]}'           # 201
 
 # 8  burst — throttled at BOTH the Caddy per-IP zone and the per-identity throttle
 ```
@@ -180,7 +186,7 @@ PUBLIC_BASE_URL=http://localhost:3001 \
 npx @modelcontextprotocol/inspector    # → http://localhost:3001/o/{slug}/mcp
 ```
 
-Two things behave differently locally and are worth knowing:
+Two things are worth knowing:
 
-- **`http` redirect URIs are refused by the registration policy, including loopback.** That is deliberate (research D4). Inspector registers an `http://localhost` callback, so for local work either use the pre-registered development client id or temporarily relax the policy in a local-only config — **never** in a deployed environment.
+- **Loopback redirect URIs are allowed** (`http://127.0.0.1:*`, `http://[::1]:*`, `http://localhost:*`) — this is what Inspector and desktop assistant applications use, and refusing it would make the feature unusable from a desktop and unverifiable anywhere (research D4). Every **other** unencrypted target is refused, as are `javascript:`/`data:`/`file:` schemes. Do not "tidy up" this rule into a blanket http refusal — feature 030 had exactly that rule, and it is one of the reasons nothing ever connected.
 - **RLS is inert against a superuser database connection**, which is what dev uses. The explicit tenant filter in every query is therefore the *operative* isolation locally and on dev, not a redundancy. Do not remove one because "RLS covers it" — on the only environment we can verify against, it does not.

@@ -19,7 +19,7 @@ A client application that registered itself (RFC 7591) or was pre-provisioned. *
 | `id` | uuid, pk | internal |
 | `clientId` | text, unique | the OAuth `client_id` the SDK generates |
 | `clientName` | text | self-declared by the client. **Attacker-controlled text.** Displayed as unverified on the consent screen; sanitized and length-capped on write |
-| `redirectUris` | text[] | validated by `enforceSafeRegistration`: `https` or a native custom scheme; never plain `http`, including loopback |
+| `redirectUris` | text[] | validated by `enforceSafeRegistration`: `https` any host, `http` **loopback only** (`127.0.0.1` / `[::1]` / `localhost`, any port — required for desktop clients, research D4), or a reverse-DNS custom scheme. Every other `http` host and every dangerous scheme (`javascript:`, `data:`, `file:`, …) refused |
 | `grantTypes` | text[] | pinned to `['authorization_code','refresh_token']` |
 | `responseTypes` | text[] | pinned to `['code']` |
 | `tokenEndpointAuthMethod` | text | pinned to `'none'` (public client) |

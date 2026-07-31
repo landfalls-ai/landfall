@@ -54,7 +54,7 @@ Two things that look like violations and are not, recorded so a reviewer does no
 
 ```text
 specs/042-manager-incident-companion/
-├── spec.md              # Feature specification (6 user stories, 46 FRs, 18 SCs, 13 clarifications)
+├── spec.md              # Feature specification (6 user stories, 46 FRs, 18 SCs, 14 clarifications)
 ├── checklists/
 │   └── requirements.md  # Spec quality checklist + feature-specific gates
 ├── research.md          # Phase 0 — D0 (what was verified about 030) … D16 (defects to fix)
@@ -97,7 +97,8 @@ apps/core-api/src/mcp-gateway/             # ABSORBED from 030 — the NestJS wi
 ├── mcp-token.service.ts                   # NEW — mint/verify/rotate/revoke the connector credential
 ├── incident-reader.ts                     # EXTENDED — manager projections; bounded reads (D16.3)
 ├── manager-brief.service.ts               # NEW — assembles the brief from the existing projections
-├── mcp-throttle.guard.ts                  # KEPT
+├── assistants.controller.ts               # NEW — session-guarded GET/DELETE /me/assistants
+├── mcp-throttle.guard.ts                  # KEPT — per-identity throttle, keyed on the token sub
 └── mcp-gateway.module.ts                  # EXTENDED — same default-OFF register() gate
 
 libs/auth/src/

@@ -65,11 +65,24 @@ When `MCP_GATEWAY_ENABLED` is not `true`, **none of these exist** — the module
 | `grant_types` | pinned `["authorization_code","refresh_token"]`. Any other value → 400 |
 | `response_types` | pinned `["code"]`. Any other value → 400 |
 | PKCE | `S256` required at authorize time |
-| `redirect_uris` | required, non-empty. `https` or a native custom scheme. **Plain `http` refused, including loopback** |
+| `redirect_uris` | required, non-empty. See the redirect rule below |
 | `client_name` | optional; trimmed, sanitized, capped at 120 chars. **Treated as attacker-controlled throughout** |
 | `scope` | narrowed to `mcp:read mcp:ack` |
 
 The policy **pins** rather than passes through, so a crafted request can never widen a client's capability, and **refuses** rather than corrects, so a wrong request fails loudly.
+
+### The redirect-URI rule
+
+**Corrected from 030 in both directions** (research D4 / D16.5) — 030's rule was stricter than the standard where that blocked delivery, and laxer where that mattered for safety.
+
+| Target | Verdict | Why |
+|---|---|---|
+| `https://…` any host | **allow** | |
+| `http://127.0.0.1:{port}/…`, `http://[::1]:{port}/…`, `http://localhost:{port}/…` | **allow** | RFC 8252 *recommends* loopback redirection for native applications: a loopback address is not remotely reachable. **Required** — desktop assistant applications and `@modelcontextprotocol/inspector` both receive their result this way. Refusing it makes SC-002 unachievable and the feature unverifiable |
+| `http://` any other host | **refuse** | a genuinely unencrypted remote target |
+| `com.example.app:/callback` (reverse-DNS custom scheme) | **allow** | the standard native-application pattern |
+| `javascript:`, `data:`, `file:`, `blob:`, `vbscript:` | **refuse** | 030 accepted these — its check was "any scheme that is not `http`" |
+| any other scheme not shaped like a reverse-DNS identifier | **refuse** | must contain a dot, no whitespace, bounded length |
 
 Additional controls that did not exist in 030 (which relied on a Keycloak realm policy as a second layer that no longer sits behind us):
 
@@ -157,7 +170,7 @@ Effective within one access-token lifetime in the worst case, immediately in pra
 | 4 | A **Landfall session token** presented to the connector | `401` — proves SC-010 |
 | 5 | `tools/call` with an unknown capability name | tool error, reader never touched |
 | 6 | `tools/call` with a state-changing name from the local bridge (`post_finding`, `propose_action`, `approve`) | tool error, no state change |
-| 7 | Registration asking for a confidential client / `http` redirect / implicit grant | `400 invalid_client_metadata` each |
+| 7 | Registration asking for a confidential client / a non-loopback `http` redirect / a `javascript:` redirect / an implicit grant | `400 invalid_client_metadata` each — **and** a loopback redirect registers successfully, which is the positive half of the same check |
 | 8 | Request burst from one identity and from one source IP | throttled at both layers, no other tenant's data returned |
 
 ## 9. Configuration

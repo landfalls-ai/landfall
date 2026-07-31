@@ -37,7 +37,7 @@ description: "Task list for feature 042 — Manager Incident Companion"
 
 ### Configuration and secrets
 
-- [ ] T005 [FND] Add to `libs/config/src/config.schema.ts`: `MCP_TOKEN_SECRET` (no default), `MCP_ACCESS_TOKEN_TTL` (1800), `MCP_REFRESH_TOKEN_TTL` (30 d), `MCP_DCR_ENABLED` (`true`), `MCP_DCR_MAX_CLIENTS` (500), `MCP_CHATGPT_COMPAT` (`false`). Keep `MCP_GATEWAY_ENABLED` default `false`.
+- [ ] T005 [FND] Add to `libs/config/src/config.schema.ts`: `MCP_TOKEN_SECRET` (no default), `MCP_ACCESS_TOKEN_TTL` (1800), `MCP_REFRESH_TOKEN_TTL` (30 d), `MCP_DCR_ENABLED` (`true`), `MCP_DCR_MAX_CLIENTS` (500), `MCP_CHATGPT_COMPAT` (`false`). Keep `MCP_GATEWAY_ENABLED` default `false`. Keep `MCP_MOBILE_CLIENT_ID` — it becomes the **pre-registered client id** used when `MCP_DCR_ENABLED=false` (research D4), so it is no longer a Keycloak client reference; update its comment accordingly.
 - [ ] T006 [FND] Extend `libs/config/src/app-config.service.ts`'s `mcpGateway` getter with the new values, and **fail startup** when the gateway is enabled and `MCP_TOKEN_SECRET` is absent **or equal to `AUTH_SESSION_SECRET`**. This check is the enforcement of the credential-family separation (contracts/oauth.md §5), not a nicety — write a unit test for both failure modes.
 
 ### Persistence
@@ -74,7 +74,7 @@ description: "Task list for feature 042 — Manager Incident Companion"
 
 ### Tests for US1 ⚠️ write first, ensure they fail
 
-- [ ] T017 [P] [US1] `libs/mcp-gateway/test/registration-policy.spec.ts` — extend 030's kept tests: confidential client refused; `http` redirect refused **including loopback**; implicit/password/client-credentials grants refused; non-`code` response types refused; `client_name` sanitized and capped; grants/response types **pinned** regardless of request. (FR-006, contracts/oauth.md §3)
+- [ ] T017 [P] [US1] `libs/mcp-gateway/test/registration-policy.spec.ts` — extend 030's kept tests: confidential client refused; implicit/password/client-credentials grants refused; non-`code` response types refused; `client_name` sanitized and capped; grants/response types **pinned** regardless of request. **Plus the corrected redirect rule** (research D4, contracts/oauth.md §3): `https` allowed; **`http://127.0.0.1:*`, `http://[::1]:*`, `http://localhost:*` ALLOWED** (030 refused these, which would have made Claude desktop and the conformance tool unusable); every other `http` host refused; reverse-DNS custom schemes allowed; `javascript:`/`data:`/`file:`/`blob:`/`vbscript:` refused (030 accepted them). Both the positive and negative halves are tested. (FR-006)
 - [ ] T018 [P] [US1] `apps/core-api/test/integration/mcp-oauth.integration-spec.ts` (Testcontainers) — the full flow with **no Keycloak configured**: register → authorize → consent as a native-password user → token → authenticated `tools/list`. (FR-003, SC-001)
 - [ ] T019 [P] [US1] Same spec — refusal cases: no credential → 401 + `WWW-Authenticate`; expired → 401; **a session token presented to the connector → 401** (SC-010); a token for org A at org B → 401 **byte-identical to an unknown org** (FR-011, SC-009, SC-011).
 - [ ] T020 [P] [US1] Same spec — revocation: revoke a grant → the next request fails within seconds (SC-012); refresh-token **reuse revokes the whole grant** and writes an audit record (FR-013).
@@ -82,15 +82,18 @@ description: "Task list for feature 042 — Manager Incident Companion"
 
 ### Implementation for US1
 
-- [ ] T022 [US1] `apps/core-api/src/mcp-gateway/oauth-clients.store.ts` — implement `OAuthRegisteredClientsStore` over `McpOAuthClient`, running `enforceSafeRegistration` **before** persisting, enforcing the cap and the `MCP_DCR_ENABLED` flag, and sanitizing `client_name`. (FR-006, FR-007)
+- [ ] T022 [US1] `apps/core-api/src/mcp-gateway/oauth-clients.store.ts` — implement `OAuthRegisteredClientsStore` over `McpOAuthClient`, running `enforceSafeRegistration` (with T017's corrected redirect rule) **before** persisting, enforcing the cap and the `MCP_DCR_ENABLED` flag, and sanitizing `client_name`. (FR-006, FR-007)
+- [ ] T022a [US1] Sweep **unused registrations**: a `McpOAuthClient` never used to complete an authorization is deleted after 30 days, and expired/consumed `McpAuthorizationCode` rows are swept. Reuse the repository's existing scheduled-task pattern; write a unit test for the selection predicate so a client in active use is never swept. (FR-007)
 - [ ] T023 [US1] `apps/core-api/src/mcp-gateway/mcp-token.service.ts` — mint/verify/rotate/revoke: 30-minute HS256 access tokens under `MCP_TOKEN_SECRET` with `aud=landfall-mcp` and `{tid, gid, scope, resource}`; opaque refresh tokens stored as SHA-256 hashes, **rotated every use**, with reuse detection revoking the grant. (FR-013, contracts/oauth.md §5)
 - [ ] T024 [US1] `apps/core-api/src/mcp-gateway/oauth-provider.ts` — implement `OAuthServerProvider`: `authorize()` **302s to the SPA consent route** with a signed short-lived envelope and authenticates nobody; `challengeForAuthorizationCode`, `exchangeAuthorizationCode` (single-use via a conditional update on `consumedAt IS NULL`), `exchangeRefreshToken`, `verifyAccessToken`, `revokeToken`. (FR-004, FR-005, research D2)
 - [ ] T025 [US1] Rewrite `apps/core-api/src/mcp-gateway/mcp-gateway.controller.ts`: mount `mcpAuthRouter({ provider, issuerUrl: PUBLIC_BASE_URL, scopesSupported: ['mcp:read','mcp:ack'], resourceServerUrl })`; **delete** the hand-rolled `.well-known` routes and the Keycloak DCR proxy; keep the transport route, now behind `requireBearerAuth`; add `POST /mcp/authorize/decision` (session-guarded).
 - [ ] T026 [US1] Rewrite the auth half of `apps/core-api/src/mcp-gateway/mcp-gateway.service.ts`: `resolveScope` now verifies a **connector** token only (no session tokens, no Keycloak tokens), checks the grant is live, cross-checks the grant's tenant against the org resolved from the path, and re-reads active membership under `withTenant` **with an explicit tenant filter**. Keep the dispatch half. **Remove** the whole-tenant `incident.findMany` (research D16.2).
 - [ ] T027 [US1] `apps/web/src/pages/ConnectAssistantPage.tsx` — the consent screen: `client_name` rendered as **explicitly unverified**, redirect host shown, organization shown, scopes itemised, `mcp:ack` checkbox **default unchecked**, Approve/Decline. Requires a logged-in session; falls through to the app's normal sign-in and returns. (FR-005)
 - [ ] T028 [US1] `apps/web/src/app/routes.ts` — add the `?connectAssistant=1` route and its `href` builder, following the existing query-param convention.
-- [ ] T029 [P] [US1] `apps/web/src/features/settings/ConnectedAssistants.tsx` + `GET /me/assistants` and `DELETE /me/assistants/{grantId}` in core-api — list grants (client name, organization, scopes, last used) and revoke. Also surfaces the connector URL with a copy button (FR-012, FR-046).
-- [ ] T030 [US1] Audit records for connection established, consent granted/declined, and revocation, via the existing `AuditService`, carrying **no** token material. (FR-042, FR-014)
+- [ ] T029 [P] [US1] `apps/web/src/features/settings/ConnectedAssistants.tsx` + a session-guarded `GET /me/assistants` and `DELETE /me/assistants/{grantId}` in `apps/core-api/src/mcp-gateway/assistants.controller.ts` — list grants (client name **shown as self-declared**, organization, scopes, last used) and revoke. Also surfaces the connector URL with a copy button (FR-012, FR-046).
+- [ ] T030 [US1] Audit records for connection established, consent granted/declined, revocation, **and every capability invocation** (actor, organization, capability, target, outcome), via the existing `AuditService`, carrying **no** token material. 030's per-invocation audit in `mcp-gateway.service.ts` is kept through the rewrite — verify it survives. (FR-042, FR-014, SC-015)
+- [ ] T030a [US1] Apply the **per-identity throttle** to the transport route: keep `mcp-throttle.guard.ts`, key it on the token `sub`, and drive its limit from `MCP_GATEWAY_RATE_LIMIT`. Add an integration assertion that a burst from one identity is throttled and that throttling returns no incident data. This is the second of the three rate-limiting layers; the Caddy layer is T057 and the registration layer is the SDK's own. (FR-041, SC-007-adjacent)
+- [ ] T030b [P] [US1] **Statelessness check** (FR-044): an integration assertion that two independent service instances sharing the database both accept the same connector token and serve the same request — no in-process session authority. Cheap to write now, expensive to discover later.
 
 **Checkpoint**: a manager can connect and list capabilities in an environment with no IdP. This is the MVP.
 
@@ -117,7 +120,8 @@ description: "Task list for feature 042 — Manager Incident Companion"
 - [ ] T038 [US2] `libs/mcp-gateway/src/brief.ts` — the deterministic `ManagerBriefView` projection with fixed sentence templates, assembled **field by field from named sources** (allow-list, never a filtered blob), including `stakeholderUpdate`, `unknowns`, `confidenceNote`, `coverage`, `presentationRules`. (contracts/manager-brief.md)
 - [ ] T039 [US2] `apps/core-api/src/mcp-gateway/manager-brief.service.ts` — wire the projection to the real sources: incident state, `libs/vetting` claims + quarantine, `libs/edge-consolidation` `projectActivitySummary`, `libs/oncall` `projectRoster`/`joinStates`, `libs/dual-track` tracks. **One bounded timeline read per request** (fixes research D16.3).
 - [ ] T040 [US2] Extend `apps/core-api/src/mcp-gateway/incident-reader.ts` with the manager projections and the bounded read; replace every `incidentId` in its outputs with `IncidentRef` (fixes research D16.1).
-- [ ] T041 [US2] Dispatch `get_manager_brief` in `libs/mcp-gateway/src/mapping.ts`, and set the standing MCP `instructions` + per-result `presentationRules` text from `contracts/mcp-capabilities.md`. (FR-025)
+- [ ] T041 [US2] Dispatch `get_manager_brief` in `libs/mcp-gateway/src/mapping.ts`, and set the standing MCP `instructions` + per-result `presentationRules` text from `contracts/mcp-capabilities.md`. (FR-025, FR-045)
+- [ ] T041a [P] [US2] Write the advertised **descriptions** for `get_manager_brief` and `get_investigation_summary` so an assistant reliably picks the right one — the manager brief says "prefer this when the person asking is not debugging", the investigation summary says it is engineer-facing. Add a test asserting both descriptions exist, differ, and each names its audience: this is the whole mechanism by which FR-017 ("the two are distinct and neither replaces the other") is enforced at runtime. (FR-017)
 - [ ] T042 [US2] Update `read_shared_context` to exclude quarantined items unconditionally and to label each claim-shaped row with its confidence — 030 did neither. (FR-020)
 - [ ] T043 [P] [US2] `apps/core-api/test/integration/mcp-gateway.integration-spec.ts` — end-to-end brief against a seeded incident carrying an uncorroborated hypothesis, a quarantined claim, and a pending proposal. (SC-003, SC-004)
 
@@ -208,6 +212,7 @@ description: "Task list for feature 042 — Manager Incident Companion"
 
 - [ ] T071 [US6] Append `incident.manager.acknowledged` (payload `{ displayName, kind, note? ≤ 280 }`) through the existing incident event path so it is attributed, ordered, replayable, visible in the room feed, and included in the postmortem for free. **No new table, no state field.** (data-model §9)
 - [ ] T072 [US6] Enforce the gates in dispatch: scope, member-only, per-incident rate limit, audit. (FR-036)
+- [ ] T072a [US6] Add a **standing comment and a test** at the write gate recording FR-038: any future action exposed through this connector must be a proposal a human approves inside the war room with a dry-run preview, never a direct execution. FR-038 is a constraint on future change rather than buildable behaviour, so the gate is where it is recorded — a reviewer adding a capability meets it there. (FR-038)
 - [ ] T073 [P] [US6] Render the acknowledgement in the war-room feed with the manager's display name and note.
 
 **Checkpoint**: a manager can signal awareness; nothing else became writable.
@@ -257,20 +262,46 @@ description: "Task list for feature 042 — Manager Incident Companion"
 
 ## Traceability
 
-| Requirement group | Tasks |
-|---|---|
-| FR-001…FR-014 (connection, identity, revocation) | T005–T010, T017–T030, T057–T060, T067 |
-| FR-015…FR-027 (the manager brief, truthfulness) | T031–T043 |
-| FR-028…FR-034 (decisions, ownership, scoping) | T044–T056 |
-| FR-035…FR-038 (the write boundary) | T011, T013, T069–T073 |
-| FR-039…FR-046 (operation, isolation, evidence) | T016, T030, T057–T068, T074–T079 |
-| SC-001, SC-002 | T018, T061–T064 |
-| SC-003…SC-006 | T031–T036, T043 |
-| SC-007, SC-008 | T011, T069, T070 |
-| SC-009…SC-012 | T009, T019, T020, T051, T065 |
-| SC-013, SC-014 | T014, T015, T045, T056, T066 |
-| SC-015 | T030, T072 |
-| SC-016, SC-017 | T065, T067 |
-| SC-018 | T049 |
+Per-requirement, so a gap is visible rather than hidden inside a range.
 
-**Total: 79 tasks** across 6 user stories, 2 shared phases, and polish.
+| FR | Tasks | | FR | Tasks |
+|---|---|---|---|---|
+| FR-001 | T025 | | FR-024 | T034, T038 |
+| FR-002 | T025 | | FR-025 | T041 |
+| FR-003 | T018, T024, T027 | | FR-026 | T035, T039, T078 |
+| FR-004 | T024, T027 | | FR-027 | T035 |
+| FR-005 | T024, T027 | | FR-028 | T044, T046, T048 |
+| FR-006 | T017, T022 | | FR-029 | T045, T047 |
+| FR-007 | T021, T022, **T022a** | | FR-030 | T012, T056 |
+| FR-008 | T009, T010, T023, T026 | | FR-031 | T049, T052, T053 |
+| FR-009 | T019, T026 | | FR-032 | T050 |
+| FR-010 | T026 | | FR-033 | T051, T054 |
+| FR-011 | T019, T049 | | FR-034 | T044, T050 |
+| FR-012 | T029 | | FR-035 | T011, T013 |
+| FR-013 | T020, T023 | | FR-036 | T069, T070, T072 |
+| FR-014 | T030, T066 | | FR-037 | T070, T071 |
+| FR-015 | T038 | | FR-038 | **T072a** (constraint on future change) |
+| FR-016 | T036, T038 | | FR-039 | T016, T067 |
+| FR-017 | **T041a** | | FR-040 | T060–T065 |
+| FR-018 | T031, T037 | | FR-041 | T057, **T030a** |
+| FR-019 | T033, T038 | | FR-042 | T030, T072 |
+| FR-020 | T033, T042 | | FR-043 | T039, T040 |
+| FR-021 | T032, T037 | | FR-044 | **T030b** |
+| FR-022 | T031, T037 | | FR-045 | T041 |
+| FR-023 | T035, T038 | | FR-046 | T029, T075 |
+
+| SC | Tasks | | SC | Tasks |
+|---|---|---|---|---|
+| SC-001 | T018, T061 | | SC-010 | T009, T019, T065 |
+| SC-002 | T062–T064 | | SC-011 | T019, T065 |
+| SC-003 | T043, T062 | | SC-012 | T020 |
+| SC-004 | T033, T043 | | SC-013 | T014, T015, T045, T056 |
+| SC-005 | T032 | | SC-014 | T014, T066 |
+| SC-006 | T034 | | SC-015 | T030, T072 |
+| SC-007 | T011, T065 | | SC-016 | T065 |
+| SC-008 | T069, T070 | | SC-017 | T067 |
+| SC-009 | T019, T051, T065, T076 | | SC-018 | T049 |
+
+**Coverage: 46/46 FRs, 18/18 SCs.** FR-038 is a constraint on future change rather than buildable behaviour; T072a records it at the write gate, which is where a reviewer adding a capability will meet it.
+
+**Total: 84 tasks** (T001–T079 plus T022a, T030a, T030b, T041a, T072a, added by the analyze pass to close coverage gaps) across 6 user stories, 2 shared phases, and polish.
