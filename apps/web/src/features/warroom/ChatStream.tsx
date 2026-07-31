@@ -8,8 +8,20 @@ import { useWarroomStore } from './state/warroomStore';
 
 const EDGE_STREAM = ['edge.participant.joined', 'edge.finding', 'edge.query', 'edge.hypothesis', 'edge.action.proposed', 'edge.widget'];
 
-export function filterChatEvents(events: IncidentEvent[], subTab: string): IncidentEvent[] {
+/**
+ * feature 034: a claim reaches the MAIN FEED only once it has been ADMITTED.
+ * `claim.staged` rows are otherwise invisible here — they live in the opt-in
+ * StagingPanel until they earn shared context. Re-projecting the same event
+ * stream against `admittedClaimSeqs` is what makes `claim.admitted` move an item
+ * INTO the feed and `claim.demoted` return it to staging, both within the
+ * realtime window and with no separate list to keep in sync.
+ */
+export function filterChatEvents(events: IncidentEvent[], subTab: string, admittedClaimSeqs?: Set<number>): IncidentEvent[] {
   return events.filter((e) => {
+    if (e.type === 'claim.staged') {
+      if (!(admittedClaimSeqs?.has(e.seq ?? -1) ?? false)) return false;
+      return subTab === 'all' || String((e.payload as { humanActorId?: string }).humanActorId ?? '') === subTab;
+    }
     // feature 024 (US5): also surface the build-start (`agent.widget.requested`)
     // so the room sees a widget "being built" narration, not only the finished one.
     const isAgentChat =
@@ -47,6 +59,9 @@ interface ChatStreamProps {
   quarantinedSeqs?: Set<number>;
   /** Feature 029: flag a specific feed event as wrong/misleading context. */
   onFlag?: (targetSeq: number, kind: 'chat.message' | 'finding') => void;
+  /** Feature 034: claims that have EARNED admission. Staged claims are absent
+   * from the main feed entirely — they are not "collapsed", they are not here. */
+  admittedClaimSeqs?: Set<number>;
 }
 
 export function ChatStream({
@@ -56,6 +71,7 @@ export function ChatStream({
   approvePendingId,
   quarantinedSeqs,
   onFlag,
+  admittedClaimSeqs,
 }: ChatStreamProps): React.ReactElement {
   const subTab = useWarroomStore((s) => s.subTab);
   const flashWidget = useWarroomStore((s) => s.flashWidget);
@@ -63,7 +79,12 @@ export function ChatStream({
   // feature 029: quarantined items leave the MAIN feed (hide-not-delete; they
   // live in the "under review" area of the VettingPanel) so wrong context can no
   // longer mislead the room.
-  const chatEvents = filterChatEvents(events, subTab).filter(
+  // Two independent exclusions, both hide-not-delete:
+  //   029 — quarantined (voted-wrong) items leave the feed for the
+  //         VettingPanel's "under review" area;
+  //   034 — claims that have not earned admission never enter the feed at all;
+  //         they live in the StagingPanel until they do.
+  const chatEvents = filterChatEvents(events, subTab, admittedClaimSeqs).filter(
     (e) => !(quarantinedSeqs?.has(e.seq ?? -1) ?? false),
   );
 

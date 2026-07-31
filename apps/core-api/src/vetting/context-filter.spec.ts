@@ -3,8 +3,8 @@
 // so the SC-001 safety property holds at the enforcement point. The filter never
 // mutates events (hide-not-delete) and items that pass are unchanged (still
 // untrusted data — FR-007/SC-004: the filter decides membership only).
-import { excludeQuarantined, quarantinedSeqSet, type SeqRow } from './context-filter';
-import { flaggedEvent, votedEvent, type ActorRef } from '@landfall/vetting';
+import { admittedOnly, excludeQuarantined, quarantinedSeqSet, type SeqRow, type ViewerRef } from './context-filter';
+import { flaggedEvent, positionEvent, stagedEvent, verifiedEvent, votedEvent, type ActorRef } from '@landfall/vetting';
 
 const dana: ActorRef = { humanActorId: 'u-dana', agentInstanceId: '', displayName: 'Dana Ops', kind: 'member' };
 const ravi: ActorRef = { humanActorId: 'u-ravi', agentInstanceId: '', displayName: 'Ravi IC', kind: 'member' };
@@ -65,5 +65,172 @@ describe('agent-context exclusion filter (feature 029, SC-001)', () => {
   it('empty/clean timeline returns unchanged', () => {
     const timeline: SeqRow[] = [chat('hello', dana)];
     expect(excludeQuarantined(timeline)).toBe(timeline);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Feature 034 (T018) — the ADMISSION half of the same chokepoint. This is where
+// the SC-001 safety property for staged claims is enforced, and where FR-017 (the
+// prompt-injection boundary) is asserted structurally.
+// ---------------------------------------------------------------------------
+
+const bot: ActorRef = { humanActorId: '', agentInstanceId: 'diagnosis-agent', displayName: 'Diagnosis Agent', kind: 'agent' };
+const T = (m: number): string => new Date(Date.UTC(2026, 6, 31, 14, m, 0)).toISOString();
+const NOW = T(20);
+
+/** Dana's own edge agent. */
+const danasAgent: ViewerRef = { humanActorId: 'u-dana', agentInstanceId: 'edge-dana-1', kind: 'agent' };
+/** Ravi's own edge agent — a DIFFERENT participant's agent. */
+const ravisAgent: ViewerRef = { humanActorId: 'u-ravi', agentInstanceId: 'edge-ravi-1', kind: 'agent' };
+/** The shared platform investigator: no owning human. */
+const sharedInvestigator: ViewerRef = { agentInstanceId: 'diagnosis-agent', kind: 'agent' };
+
+describe('admission filter (feature 034, SC-001)', () => {
+  beforeEach(() => {
+    seq = 0;
+  });
+
+  /** Dana stages a causal claim (seq 0); nobody has corroborated it. */
+  function stagedByDana(): { timeline: SeqRow[]; claimSeq: number } {
+    const timeline: SeqRow[] = [
+      wrap(stagedEvent({ claimClass: 'causal', statement: 'the origin rollback caused the 5xx spike', actor: dana }, T(5))),
+      chat('unrelated chatter', ravi),
+    ];
+    return { timeline, claimSeq: 0 };
+  }
+
+  it('drops a staged claim for ANOTHER participant’s agent', () => {
+    const { timeline, claimSeq } = stagedByDana();
+    const rows = admittedOnly(timeline, ravisAgent, { now: NOW });
+    expect(rows.some((e) => e.seq === claimSeq)).toBe(false);
+  });
+
+  it('drops a staged claim for the OWNERLESS shared investigator', () => {
+    const { timeline, claimSeq } = stagedByDana();
+    const rows = admittedOnly(timeline, sharedInvestigator, { now: NOW });
+    expect(rows.some((e) => e.seq === claimSeq)).toBe(false);
+  });
+
+  it('RETAINS the author’s own staged claim for the author’s own agent, tagged `staged`', () => {
+    const { timeline, claimSeq } = stagedByDana();
+    const rows = admittedOnly(timeline, danasAgent, { now: NOW });
+    const row = rows.find((e) => e.seq === claimSeq);
+    expect(row).toBeDefined();
+    expect(row!.staged).toBe(true);
+  });
+
+  it('never drops NON-claim rows (chat, findings, telemetry) for anyone', () => {
+    const { timeline } = stagedByDana();
+    for (const viewer of [danasAgent, ravisAgent, sharedInvestigator]) {
+      const rows = admittedOnly(timeline, viewer, { now: NOW });
+      expect(rows.some((e) => e.type === 'chat.message')).toBe(true);
+    }
+  });
+
+  it('once ADMITTED the claim reaches every viewer, and carries no `staged` tag', () => {
+    const { timeline, claimSeq } = stagedByDana();
+    timeline.push(
+      wrap(positionEvent({ claimSeq, position: 'corroborate', actor: ravi }, T(6))),
+      wrap(verifiedEvent({ claimSeq, outcome: 'succeeded', descriptorRef: 'd1', detail: 'ok' }, T(7))),
+    );
+    for (const viewer of [danasAgent, ravisAgent, sharedInvestigator]) {
+      const row = admittedOnly(timeline, viewer, { now: NOW }).find((e) => e.seq === claimSeq);
+      expect(row).toBeDefined();
+      expect(row!.staged).toBeUndefined();
+    }
+  });
+
+  it('is a PASS-THROUGH when the gate is disabled (SC-014 — identical to pre-034)', () => {
+    const { timeline, claimSeq } = stagedByDana();
+    for (const viewer of [danasAgent, ravisAgent, sharedInvestigator, undefined]) {
+      const rows = admittedOnly(timeline, viewer, { gateEnabled: false, now: NOW });
+      expect(rows).toBe(timeline); // same array — nothing computed, nothing copied
+      expect(rows.some((e) => e.seq === claimSeq)).toBe(true);
+    }
+  });
+
+  it('a timeline with no claims at all is returned untouched', () => {
+    const timeline: SeqRow[] = [chat('hello', dana)];
+    expect(admittedOnly(timeline, sharedInvestigator, { now: NOW })).toBe(timeline);
+  });
+
+  it('an undefined viewer is treated as OWNERLESS — default-deny, not default-allow', () => {
+    const { timeline, claimSeq } = stagedByDana();
+    expect(admittedOnly(timeline, undefined, { now: NOW }).some((e) => e.seq === claimSeq)).toBe(false);
+  });
+});
+
+describe('FR-019 — composition with feature 029: quarantine can never be weakened by admission', () => {
+  beforeEach(() => {
+    seq = 0;
+  });
+
+  it('a QUARANTINED claim stays excluded regardless of admission state, for every viewer', () => {
+    const timeline: SeqRow[] = [
+      wrap(stagedEvent({ claimClass: 'correlation', statement: 'stale claim from another incident', actor: dana }, T(5))),
+      wrap(positionEvent({ claimSeq: 0, position: 'corroborate', actor: ravi }, T(6))), // → admitted
+    ];
+    // sanity: it IS admitted before quarantine
+    expect(admittedOnly(timeline, sharedInvestigator, { now: NOW }).some((e) => e.seq === 0)).toBe(true);
+
+    // …now the room votes it wrong through 029's unchanged path.
+    timeline.push(
+      wrap(flaggedEvent({ targetSeq: 0, targetKind: 'finding', reason: 'wrong incident', actor: ravi }, 't1')),
+      wrap(votedEvent({ targetSeq: 0, stance: 'concur', actor: ravi }, 't2')),
+      wrap(votedEvent({ targetSeq: 0, stance: 'concur', actor: guest }, 't3')),
+    );
+
+    for (const viewer of [danasAgent, ravisAgent, sharedInvestigator]) {
+      // THE composition used at both enforcement boundaries — quarantine first.
+      const rows = admittedOnly(excludeQuarantined(timeline), viewer, { now: NOW });
+      expect(rows.some((e) => e.seq === 0)).toBe(false);
+    }
+  });
+
+  it('quarantine also beats the author’s own-agent staged exemption', () => {
+    const timeline: SeqRow[] = [
+      wrap(stagedEvent({ claimClass: 'causal', statement: 'staged and flagged', actor: dana }, T(5))),
+      wrap(flaggedEvent({ targetSeq: 0, targetKind: 'finding', reason: 'wrong', actor: ravi }, 't1')),
+      wrap(votedEvent({ targetSeq: 0, stance: 'concur', actor: ravi }, 't2')),
+      wrap(votedEvent({ targetSeq: 0, stance: 'concur', actor: guest }, 't3')),
+    ];
+    expect(admittedOnly(excludeQuarantined(timeline), danasAgent, { now: NOW }).some((e) => e.seq === 0)).toBe(false);
+  });
+});
+
+describe('FR-017 / invariant 3 — the prompt-injection boundary: admission changes visibility, never authority', () => {
+  beforeEach(() => {
+    seq = 0;
+  });
+
+  const AUTHORITY_FIELDS = ['level', 'contributions', 'trigger', 'requiredBar', 'outcome', 'corroborators', 'admitted', 'endorsed', 'authority', 'verified', 'confidence', 'score', 'shortfall'];
+
+  it('an admitted claim row is byte-identical to the row before admission', () => {
+    const timeline: SeqRow[] = [wrap(stagedEvent({ claimClass: 'correlation', statement: 'the 5xx spike tracks the rollback', actor: dana }, T(5)))];
+    const before = JSON.parse(JSON.stringify(timeline[0]));
+    timeline.push(wrap(positionEvent({ claimSeq: 0, position: 'corroborate', actor: ravi }, T(6))));
+
+    const row = admittedOnly(timeline, sharedInvestigator, { now: NOW }).find((e) => e.seq === 0)!;
+    expect(row).toEqual(before);
+  });
+
+  it('the ONLY field the filter ever adds is the neutral `staged` marker', () => {
+    const timeline: SeqRow[] = [wrap(stagedEvent({ claimClass: 'causal', statement: 's', actor: dana }, T(5)))];
+    const row = admittedOnly(timeline, danasAgent, { now: NOW }).find((e) => e.seq === 0)!;
+    const added = Object.keys(row).filter((k) => !Object.keys(timeline[0]).includes(k));
+    expect(added).toEqual(['staged']);
+  });
+
+  it('no assembled row renders an evidence level, a contribution, or a corroborator as authority', () => {
+    const timeline: SeqRow[] = [
+      wrap(stagedEvent({ claimClass: 'causal', statement: 'the rollback caused it', actor: bot }, T(5))),
+      wrap(positionEvent({ claimSeq: 0, position: 'corroborate', reason: 'matches the deploy log', actor: dana }, T(6))),
+      wrap(positionEvent({ claimSeq: 0, position: 'corroborate', actor: ravi }, T(7))),
+    ];
+    for (const viewer of [danasAgent, ravisAgent, sharedInvestigator]) {
+      for (const row of admittedOnly(timeline, viewer, { now: NOW })) {
+        for (const field of AUTHORITY_FIELDS) expect(Object.keys(row)).not.toContain(field);
+      }
+    }
   });
 });

@@ -12,6 +12,8 @@ import { formatIncidentDisplayId } from '../lib/incidentDisplayId';
 import { RoomPanel } from '../features/warroom/RoomPanel';
 import { CanvasPanel, type SubInvestigation } from '../features/warroom/CanvasPanel';
 import { VettingPanel } from '../features/warroom/VettingPanel';
+import { StagingPanel } from '../features/warroom/StagingPanel';
+import { useAdmission } from '../features/warroom/hooks/useAdmission';
 import { VoicePanel } from '../features/warroom/VoicePanel';
 import { AgentShareDialog } from '../features/warroom/AgentShareDialog';
 import { ShareIncidentDialog } from '../features/warroom/ShareIncidentDialog';
@@ -39,6 +41,10 @@ export function WarRoomPage({
   const { presence, summary } = usePresence(slug, incident);
   const { approveAndExecute, pendingId } = useRemediation(slug, incident);
   const vetting = useVetting(slug, incident);
+  // feature 034: which claims have EARNED shared context. A staged claim is not
+  // in the feed at all until it does; the StagingPanel is the only place it is
+  // visible, and only to room members (agents never see another's staged claim).
+  const admission = useAdmission(slug, incident);
   const composer = useComposer(slug, incident);
   // feature 029: flag a specific feed event as wrong/misleading context. A short
   // reason is prompted (untrusted display-only data — the server sanitizes it).
@@ -131,6 +137,7 @@ export function WarRoomPage({
           onVoice={() => setVoiceOpen(true)}
           quarantinedSeqs={vetting.quarantinedSeqs}
           onFlag={onFlag}
+          admittedClaimSeqs={admission.admittedSeqs}
         />
         <CanvasPanel
           widgets={widgets}
@@ -138,7 +145,12 @@ export function WarRoomPage({
           artifacts={artifacts}
           sub={sub}
           onExitSub={() => setSubTab('all')}
-          extra={<VettingPanel slug={slug} incident={incident} />}
+          extra={
+            <>
+              <StagingPanel slug={slug} incident={incident} />
+              <VettingPanel slug={slug} incident={incident} />
+            </>
+          }
         />
       </div>
       {voiceOpen && <VoicePanel slug={slug} incident={incident} onClose={() => setVoiceOpen(false)} />}

@@ -1,0 +1,29 @@
+-- Feature 034: the context-confidence fabric (admission-gated shared context).
+--
+-- THE ONLY SCHEMA CHANGE IN THE ENTIRE FEATURE. Everything else — claims,
+-- corroborations, verifications, admissions, demotions, withdrawals and the
+-- per-engagement policy override — is a new EVENT TYPE on the existing
+-- `timeline_events` table, folded by `projectClaims()` in @landfall/vetting.
+-- The core `projectState()` ignores unknown types, so no table was needed.
+--
+-- This one column holds the tenant's admission settings as JSON:
+--   { "enabled": boolean,
+--     "enabledAt": "<ISO timestamp the admin switched it on>",
+--     "kinds": { "<engagement kind>": { <partial AdmissionPolicy> } } }
+--
+-- The per-tenant ENABLEMENT FLAG deliberately lives INSIDE the JSON rather than
+-- as a second boolean column, so the feature costs exactly one column. The
+-- effective gate for a tenant is that flag AND the product-level
+-- ADMISSION_GATE_ENABLED config — the conjunction, so either can kill it.
+--
+-- Additive and NULLABLE (mirrors 031's `incident_counter` and 024's
+-- `guest_join_enabled`): NULL means "shipped defaults, gate off", which is the
+-- state every existing organization is in after this migration. Nothing about
+-- an existing tenant's behavior changes until an admin opts in.
+--
+-- SAFETY NOTE: a value stored here can never weaken the gate. `clampToFloor()`
+-- is applied again INSIDE `decideAdmission()`, so even a floor-violating policy
+-- that reached this column by some other route still cannot permit agent-only
+-- admission or disable the staging boundary (FR-029, defense in depth).
+
+ALTER TABLE "organizations" ADD COLUMN "admission_policy" JSONB;

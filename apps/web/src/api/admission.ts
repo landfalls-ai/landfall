@@ -1,0 +1,170 @@
+// The context-confidence fabric (feature 034) — the admission gate.
+//
+// A CLAIM (a finding, hypothesis, causal claim or directive — never ordinary
+// chat) is STAGED by default: it sits in an opt-in, clearly-labeled staging area
+// and reaches neither the main feed nor any other participant's agent context
+// until it earns admission. Admission is a decision the server computes from the
+// timeline, so everything here is a read of a projection or an append to it.
+//
+// ⚠️ `EvidenceLevel` is an ordered LATTICE, not a score. It is reported to
+// EXPLAIN an outcome; it never decides one, and it is NOT the `[0,1]`
+// `PathConfidence.score` in `./vetting` (a steering preference, feature 029).
+import { fetchJson, fetchVoid, incidentPath, orgPath } from './client';
+import type { VettingActor } from './vetting';
+
+export type ClaimClass = 'observation' | 'correlation' | 'causal' | 'directive';
+export type AdmissionState = 'staged' | 'admitted' | 'withdrawn';
+export type EvidenceLevel = 'unsupported' | 'asserted' | 'corroborated' | 'reproduced';
+export type AdmissionTrigger = 'bar-met' | 'auto-verified' | 'human-override' | 'grandfathered';
+export type Position = 'corroborate' | 'contest';
+export type EngagementKind = 'incident' | 'feature' | 'security' | 'network-op' | 'change';
+
+export interface Contribution {
+  signal: 'corroboration' | 'provenance-class' | 'reproducibility' | 'contradiction' | 'human-override' | 'grandfathered';
+  weight: number;
+  why: string;
+  actor?: VettingActor;
+}
+
+/** The machine-checkable gap, so the UI renders AFFORDANCES rather than parsing
+ * the prose sentence next to it. */
+export interface Shortfall {
+  text: string;
+  missing: {
+    corroborators?: number;
+    memberCorroborator?: boolean;
+    humanInChain?: boolean;
+    verification?: boolean;
+    contradiction?: number[];
+  };
+}
+
+export interface ClassBar {
+  corroborators: number;
+  requireHumanInChain: boolean;
+  requireMemberCorroborator: boolean;
+  verificationSubstitutesOneCorroborator: boolean;
+}
+
+export interface AdmissionOutcome {
+  admit: boolean;
+  level: EvidenceLevel;
+  contributions: Contribution[];
+  shortfall?: Shortfall;
+  requiredBar: ClassBar;
+  trigger?: AdmissionTrigger;
+}
+
+export interface AdmissionDecision {
+  claimSeq: number;
+  state: AdmissionState;
+  trigger: string;
+  decidedBy?: VettingActor;
+  shortfall?: Shortfall;
+  at: string;
+}
+
+export interface Claim {
+  seq: number;
+  class: ClaimClass;
+  author: VettingActor;
+  statement: string;
+  provenance: Array<{ sourceType: string; sourceSeq?: number; quote: string }>;
+  descriptorRef?: string;
+  state: AdmissionState;
+  contradicts: number[];
+  history: AdmissionDecision[];
+  at: string;
+  outcome?: AdmissionOutcome;
+  stale?: boolean;
+  evidenceAgeMs?: number;
+}
+
+export interface AdmissionPolicy {
+  kind: EngagementKind;
+  bars: Record<ClaimClass, ClassBar>;
+  freshnessMs: number | null;
+  demoteOnStale: boolean;
+  autoAdmitVerifiedObservations: boolean;
+}
+
+export interface ClaimsView {
+  claims: Claim[];
+  admittedSeqs: number[];
+  staleSeqs: number[];
+  pendingStagedCount: number;
+  engagementOpen: boolean;
+  /** The EFFECTIVE gate (product switch AND tenant flag). When false the whole
+   * feature is a pass-through and the staging area should not be shown at all. */
+  gateEnabled: boolean;
+  policy: AdmissionPolicy;
+}
+
+export interface ClaimExplanation {
+  claimSeq: number;
+  class: ClaimClass;
+  state: AdmissionState;
+  author: VettingActor;
+  stale: boolean;
+  evidenceAgeMs?: number;
+  outcome?: AdmissionOutcome;
+  history: AdmissionDecision[];
+}
+
+export interface AdmissionPolicyView {
+  enabled: boolean;
+  enabledAt?: string;
+  kinds: Partial<Record<EngagementKind, Partial<AdmissionPolicy>>>;
+  defaults: Record<EngagementKind, AdmissionPolicy>;
+  floor: { bars: Record<ClaimClass, Partial<ClassBar>>; maxAgentOnlyClass: ClaimClass; autoAdmitOnlyClass: ClaimClass };
+  productEnabled: boolean;
+}
+
+const base = (slug: string, incident: string): string => `${incidentPath(slug, incident)}/claims`;
+
+export async function getClaims(slug: string, incident: string): Promise<ClaimsView> {
+  return fetchJson(base(slug, incident));
+}
+
+export async function getClaimExplanation(slug: string, incident: string, seq: number): Promise<ClaimExplanation> {
+  return fetchJson(`${base(slug, incident)}/${seq}/explanation`);
+}
+
+export async function stageClaim(
+  slug: string,
+  incident: string,
+  input: { claimClass?: ClaimClass; statement: string; descriptorRef?: string; contradicts?: number[] },
+): Promise<void> {
+  await fetchVoid(base(slug, incident), { method: 'POST', body: input });
+}
+
+export async function positionClaim(slug: string, incident: string, seq: number, input: { position: Position; reason?: string }): Promise<void> {
+  await fetchVoid(`${base(slug, incident)}/${seq}/position`, { method: 'POST', body: input });
+}
+
+/** Ask the PLATFORM to re-resolve the claim's descriptor. The caller cannot
+ * supply the result — that is the whole point (research.md D6). */
+export async function verifyClaim(slug: string, incident: string, seq: number): Promise<void> {
+  await fetchVoid(`${base(slug, incident)}/${seq}/verify`, { method: 'POST', body: {} });
+}
+
+export async function withdrawClaim(slug: string, incident: string, seq: number): Promise<void> {
+  await fetchVoid(`${base(slug, incident)}/${seq}/withdraw`, { method: 'POST', body: {} });
+}
+
+export async function overrideClaim(slug: string, incident: string, seq: number, input: { decision: 'admit' | 'demote'; reason?: string }): Promise<void> {
+  await fetchVoid(`${base(slug, incident)}/${seq}/override`, { method: 'POST', body: input });
+}
+
+// ---- tenant policy administration (admin-gated) --------------------------
+
+export async function getAdmissionPolicy(slug: string): Promise<AdmissionPolicyView> {
+  return fetchJson(`${orgPath(slug)}/admission-policy`);
+}
+
+export async function setAdmissionPolicy(
+  slug: string,
+  input: { enabled?: boolean; kinds?: Partial<Record<EngagementKind, Partial<AdmissionPolicy>>> },
+): Promise<AdmissionPolicyView> {
+  return fetchJson(`${orgPath(slug)}/admission-policy`, { method: 'PATCH', body: input });
+}

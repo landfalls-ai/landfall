@@ -4,7 +4,7 @@
 // when data is absent. Reads the vocabularies of 004 (findings/hypotheses), 005
 // (agent.widget.*), 006 (edge.*), and 007 (remediation.*).
 
-import { buildWrongContextSummary, isVettingEvent, projectVetting } from '@landfall/vetting';
+import { buildConsideredNotAdmitted, buildWrongContextSummary, isClaimEvent, isVettingEvent, projectClaims, projectVetting } from '@landfall/vetting';
 import {
   SCRIBE_EVENT_TYPES,
   type Hypothesis,
@@ -17,6 +17,7 @@ import {
   type VoiceSpeakerRollup,
   type VoiceSummarySection,
   type WidgetEntry,
+  type ConsideredNotAdmittedSection,
   type WrongContextSection,
 } from './types';
 
@@ -35,6 +36,7 @@ export function buildPostmortem(incidentId: string, events: ScribeEvent[]): Post
   // (mirrors the optional `voice?` section). The section itself is projected by
   // @landfall/vetting from the full timeline (needed to resolve each poster).
   let hasVetting = false;
+  let hasClaims = false;
   // feature 028: fold the on-call roster + paging/channel-mirror ledger so the
   // postmortem records who was paged and who engaged. Latest resolution wins.
   let onCallLatest: { outcome: string; responders: Array<{ responderId: string; displayName: string; role: string; email?: string; slackHandle?: string }> } | undefined;
@@ -206,6 +208,10 @@ export function buildPostmortem(incidentId: string, events: ScribeEvent[]): Post
         // lives in @landfall/vetting (single source of truth); here we only note
         // that vetting activity occurred so the section is produced below.
         if (isVettingEvent(e)) hasVetting = true;
+        // feature 034: same pattern for the claim/admission event family. The
+        // admission logic lives in @landfall/vetting (single source of truth);
+        // here we only note that claims existed so the appendix is produced.
+        if (isClaimEvent(e)) hasClaims = true;
         break;
     }
   }
@@ -229,6 +235,18 @@ export function buildPostmortem(incidentId: string, events: ScribeEvent[]): Post
   const wrongContext: WrongContextSection | undefined = hasVetting
     ? buildWrongContextSummary(projectVetting(events, { incidentOpen: false }))
     : undefined;
+  // feature 034: the SEGREGATED "considered, not admitted" appendix — 100% of
+  // the claims that never earned admission, by content, plus a count of the
+  // author-withdrawn ones. Produced only when the timeline carried claim events,
+  // and frozen for the draft (engagementOpen:false) exactly as 029's section is.
+  //
+  // Note what is NOT here: this section is not folded into `timeline`,
+  // `rootCause` or `consideredHypotheses`. Laundering an unadmitted claim into
+  // the findings is precisely the thing the gate exists to prevent, and it is
+  // never included in any agent-context assembly (FR-036).
+  const consideredNotAdmitted: ConsideredNotAdmittedSection | undefined = hasClaims
+    ? buildConsideredNotAdmitted(projectClaims(events, { engagementOpen: false }))
+    : undefined;
 
   return {
     incidentId,
@@ -242,6 +260,7 @@ export function buildPostmortem(incidentId: string, events: ScribeEvent[]): Post
     ...(voice ? { voice } : {}),
     ...(onCall ? { onCall } : {}),
     ...(wrongContext ? { wrongContext } : {}),
+    ...(consideredNotAdmitted ? { consideredNotAdmitted } : {}),
   };
 }
 

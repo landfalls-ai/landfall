@@ -1,0 +1,424 @@
+// admission.service.ts — the claim write surface + read projections for the
+// context-confidence fabric (feature 034).
+//
+// All decision logic lives in the pure @landfall/vetting lib. This service only:
+//   (a) resolves the acting participant's name/kind SERVER-SIDE — a client-supplied
+//       displayName or kind is never trusted, because "who corroborated this" is
+//       load-bearing for the admission decision;
+//   (b) appends the immutable, attributed claim events to the incident timeline
+//       (event-sourced, tenant-isolated via IncidentsService/RLS); and
+//   (c) recomputes `projectClaims(timeline)` after every write and appends the
+//       DERIVED `claim.admitted` / `claim.demoted` events when the bar crosses —
+//       so admission and demotion are auditable events, never side effects. This
+//       mirrors exactly how the shipped VettingService appends
+//       `context.quarantined`.
+//
+// It deliberately has no access to the approval/remediation surfaces. Admission
+// is a membership decision about shared context; it is NOT approval (FR-020),
+// and the cleanest way to keep that true is for this service to be structurally
+// incapable of touching approval state.
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import {
+  admittedEvent,
+  buildConsideredNotAdmitted,
+  CLAIM_EVENT_TYPES,
+  clampToFloor,
+  demotedEvent,
+  KIND_POLICIES,
+  policyForKind,
+  policyTightenedEvent,
+  positionEvent,
+  projectClaims,
+  stagedEvent,
+  tightenOnly,
+  voterKey,
+  withdrawnEvent,
+  type ActorRef,
+  type AdmissionPolicy,
+  type ClaimClass,
+  type ClaimsProjection,
+  type EngagementKind,
+  type ParticipantKind,
+  type Position,
+  type ProvenanceRef,
+  type VettingEvent,
+} from '@landfall/vetting';
+import { sanitizeDisplayName } from '@landfall/edge-consolidation';
+import { AppConfigService } from '@landfall/config';
+import { PrismaService } from '@landfall/persistence';
+import { IncidentsService } from '../incidents/incidents.service';
+
+const ADMISSION_ACTOR = 'admission-service';
+
+/** The tenant's stored settings shape (one nullable JSON column, FR-028). */
+export interface StoredAdmissionPolicy {
+  enabled?: boolean;
+  /** When an admin switched the gate on — drives grandfathering (FR-038). */
+  enabledAt?: string;
+  kinds?: Partial<Record<EngagementKind, Partial<AdmissionPolicy>>>;
+}
+
+export interface EffectiveGate {
+  policy: AdmissionPolicy;
+  gateEnabled: boolean;
+  gateEnabledAt?: string;
+}
+
+@Injectable()
+export class AdmissionService {
+  private readonly logger = new Logger(AdmissionService.name);
+
+  constructor(
+    private readonly incidents: IncidentsService,
+    private readonly prisma: PrismaService,
+    private readonly config: AppConfigService,
+  ) {}
+
+  // ---- effective policy -------------------------------------------------
+
+  /**
+   * The EFFECTIVE gate for a tenant: the product-level kill switch AND the
+   * tenant's own flag. Either being false makes the whole feature a
+   * pass-through (SC-014). The resulting policy is floor-clamped here AND again
+   * inside `decideAdmission` — a stored value can never weaken the gate.
+   */
+  async effectiveGate(slug: string, kind: EngagementKind = 'incident'): Promise<EffectiveGate> {
+    const base = policyForKind(kind);
+    if (!this.config.admissionGateEnabled) return { policy: base, gateEnabled: false };
+
+    const org = await this.prisma.organization
+      .findUnique({ where: { slug }, select: { admissionPolicy: true } })
+      .catch(() => null);
+    const stored = (org?.admissionPolicy ?? null) as StoredAdmissionPolicy | null;
+    if (!stored?.enabled) return { policy: base, gateEnabled: false };
+
+    // A tenant override may only TIGHTEN the shipped default (FR-030), and the
+    // result is floor-clamped regardless (FR-029).
+    const policy = clampToFloor(tightenOnly(base, stored.kinds?.[kind] as Partial<AdmissionPolicy> | undefined));
+    return { policy, gateEnabled: true, ...(stored.enabledAt ? { gateEnabledAt: stored.enabledAt } : {}) };
+  }
+
+  // ---- writes -----------------------------------------------------------
+
+  /** STAGE a claim (FR-001). It does NOT enter the feed or any other
+   * participant's agent context until it earns admission. */
+  async stage(
+    slug: string,
+    incidentId: string,
+    humanActorId: string,
+    body: { claimClass?: string; statement?: string; provenance?: ProvenanceRef[]; descriptorRef?: string; contradicts?: number[] },
+  ): Promise<{ ok: true; claimSeq: number; state: string }> {
+    const tl = await this.timeline(slug, incidentId);
+    this.assertOpen(tl, slug);
+    const statement = sanitizeText(body.statement, 2000);
+    if (!statement) throw new BadRequestException('statement required');
+
+    const actor = await this.actorFor(humanActorId);
+    const ev = stagedEvent(
+      {
+        // FR-018 / research.md D11: an ABSENT class is inferred CONSERVATIVELY —
+        // never lower than the text supports — so an agent cannot obtain an
+        // observation's cheap bar simply by omitting the field.
+        claimClass: inferClass(body.claimClass, statement),
+        statement,
+        provenance: sanitizeProvenance(body.provenance),
+        ...(body.descriptorRef ? { descriptorRef: sanitizeText(body.descriptorRef, 200) } : {}),
+        contradicts: (body.contradicts ?? []).map(Number).filter((n) => Number.isFinite(n)),
+        actor,
+      },
+      new Date().toISOString(),
+    );
+    const claimSeq = await this.append(slug, incidentId, ev.type, ev.payload, humanActorId);
+    const projection = await this.reconcile(slug, incidentId);
+    return { ok: true, claimSeq, state: projection.claims.find((c) => c.seq === claimSeq)?.state ?? 'staged' };
+  }
+
+  /** CORROBORATE or CONTEST a staged claim (FR-006/FR-006a). One active position
+   * per participant — a re-submission replaces, never accumulates, so a flooder
+   * cannot admit anything alone (invariant 9). */
+  async position(
+    slug: string,
+    incidentId: string,
+    humanActorId: string,
+    claimSeq: number,
+    body: { position?: string; reason?: string },
+  ): Promise<{ ok: true; state: string }> {
+    const tl = await this.timeline(slug, incidentId);
+    this.assertOpen(tl, slug);
+    this.assertClaim(tl, claimSeq);
+    const position: Position = body.position === 'contest' ? 'contest' : 'corroborate';
+    const actor = await this.actorFor(humanActorId);
+    const ev = positionEvent({ claimSeq, position, reason: sanitizeText(body.reason, 500), actor }, new Date().toISOString());
+    await this.append(slug, incidentId, ev.type, ev.payload, humanActorId);
+    const projection = await this.reconcile(slug, incidentId);
+    return { ok: true, state: projection.claims.find((c) => c.seq === claimSeq)?.state ?? 'staged' };
+  }
+
+  /** WITHDRAW a claim — author only. Hides content, never deletes the event. */
+  async withdraw(slug: string, incidentId: string, humanActorId: string, claimSeq: number): Promise<{ ok: true; state: string }> {
+    const tl = await this.timeline(slug, incidentId);
+    this.assertOpen(tl, slug);
+    const staged = this.assertClaim(tl, claimSeq);
+    const authorId = String((staged.payload ?? {})['humanActorId'] ?? '');
+    if (!authorId || authorId !== humanActorId) throw new ForbiddenException('only the claim’s author may withdraw it');
+    const actor = await this.actorFor(humanActorId);
+    const ev = withdrawnEvent({ claimSeq, actor }, new Date().toISOString());
+    await this.append(slug, incidentId, ev.type, ev.payload, humanActorId);
+    await this.reconcile(slug, incidentId);
+    return { ok: true, state: 'withdrawn' };
+  }
+
+  /** HUMAN OVERRIDE in either direction (FR-009, invariant 2). Beats the computed
+   * decision, and is not undone by decay or by a failed verification. Only a
+   * human reaches this path — there is no agent session on the controller. */
+  async override(
+    slug: string,
+    incidentId: string,
+    humanActorId: string,
+    claimSeq: number,
+    body: { decision?: string; reason?: string },
+  ): Promise<{ ok: true; state: string }> {
+    const tl = await this.timeline(slug, incidentId);
+    this.assertClaim(tl, claimSeq);
+    if (body.decision !== 'admit' && body.decision !== 'demote') {
+      throw new BadRequestException('decision must be "admit" or "demote"');
+    }
+    const actor = await this.actorFor(humanActorId);
+    const at = new Date().toISOString();
+    const ev =
+      body.decision === 'admit'
+        ? admittedEvent({ claimSeq, trigger: 'human-override', actor }, at)
+        : demotedEvent({ claimSeq, trigger: 'human-override', shortfall: { text: sanitizeText(body.reason, 500) || 'Demoted by a human override.', missing: {} }, actor }, at);
+    await this.append(slug, incidentId, ev.type, ev.payload, humanActorId);
+    return { ok: true, state: body.decision === 'admit' ? 'admitted' : 'staged' };
+  }
+
+  /** Per-engagement policy tightening (FR-030). STRICTER ONLY — a loosening
+   * payload is accepted and then ignored by the projection, so there is no way
+   * to weaken this engagement's bar by writing an event. */
+  async tighten(
+    slug: string,
+    incidentId: string,
+    humanActorId: string,
+    body: { bars?: Record<string, unknown>; reason?: string },
+  ): Promise<{ ok: true }> {
+    const tl = await this.timeline(slug, incidentId);
+    this.assertOpen(tl, slug);
+    const actor = await this.actorFor(humanActorId);
+    const ev = policyTightenedEvent({ bars: (body.bars ?? {}) as never, reason: sanitizeText(body.reason, 500), actor }, new Date().toISOString());
+    await this.append(slug, incidentId, ev.type, ev.payload, humanActorId);
+    return { ok: true };
+  }
+
+  // ---- reads ------------------------------------------------------------
+
+  /** The claims projection for this engagement (FR-022). Every participant in the
+   * response is a displayName/kind — never a raw id (FR-024). */
+  async getClaims(slug: string, incidentId: string) {
+    const projection = await this.project(slug, incidentId);
+    return {
+      claims: projection.claims,
+      admittedSeqs: projection.admittedSeqs,
+      staleSeqs: projection.staleSeqs,
+      pendingStagedCount: projection.claims.filter((c) => c.state === 'staged').length,
+      engagementOpen: projection.engagementOpen,
+      gateEnabled: projection.gateEnabled,
+      policy: projection.policy,
+    };
+  }
+
+  /** The "why is this here?" payload (FR-022) / the author's shortfall (FR-023). */
+  async getExplanation(slug: string, incidentId: string, claimSeq: number) {
+    const projection = await this.project(slug, incidentId);
+    const claim = projection.claims.find((c) => c.seq === claimSeq);
+    if (!claim) throw new NotFoundException(`no claim at seq ${claimSeq}`);
+    return {
+      claimSeq,
+      class: claim.class,
+      state: claim.state,
+      author: claim.author,
+      stale: claim.stale ?? false,
+      evidenceAgeMs: claim.evidenceAgeMs,
+      outcome: claim.outcome,
+      history: claim.history,
+    };
+  }
+
+  /** The segregated close-out appendix (FR-033). NEVER fed to any agent (FR-036). */
+  async getConsideredNotAdmitted(slug: string, incidentId: string) {
+    return buildConsideredNotAdmitted(await this.project(slug, incidentId, { engagementOpen: false }));
+  }
+
+  // ---- internals --------------------------------------------------------
+
+  private async project(slug: string, incidentId: string, over?: { engagementOpen?: boolean }): Promise<ClaimsProjection> {
+    const tl = await this.timeline(slug, incidentId);
+    const gate = await this.effectiveGate(slug);
+    return projectClaims(tl, {
+      policy: gate.policy,
+      gateEnabled: gate.gateEnabled,
+      ...(gate.gateEnabledAt ? { gateEnabledAt: gate.gateEnabledAt } : {}),
+      now: new Date().toISOString(),
+      ...(over ?? {}),
+    });
+  }
+
+  /**
+   * After any write, recompute the projection and materialize its derived
+   * transitions as events:
+   *   • a claim that now clears the bar gets a `claim.admitted`;
+   *   • a claim the projection has DEMOTED (decay / failed verification) gets a
+   *     `claim.demoted` — this is what makes invariant 14 real: a time-triggered
+   *     transition is never a silent disappearance from shared context.
+   * Idempotent: an event is only appended when it is not already the claim's
+   * latest admission-affecting event.
+   */
+  private async reconcile(slug: string, incidentId: string): Promise<ClaimsProjection> {
+    const projection = await this.project(slug, incidentId);
+    if (!projection.gateEnabled) return projection;
+
+    const tl = await this.timeline(slug, incidentId);
+    for (const claim of projection.claims) {
+      if (claim.state !== 'admitted') continue;
+      if (this.latestDecisionType(tl, claim.seq) === CLAIM_EVENT_TYPES.admitted) continue;
+      const ev = admittedEvent({ claimSeq: claim.seq, trigger: claim.outcome?.trigger ?? 'bar-met', outcomeSnapshot: claim.outcome }, new Date().toISOString());
+      await this.appendSystem(slug, incidentId, ev.type, ev.payload);
+    }
+    for (const pending of projection.pendingDemotions) {
+      if (this.latestDecisionType(tl, pending.claimSeq) === CLAIM_EVENT_TYPES.demoted) continue;
+      const ev = demotedEvent({ claimSeq: pending.claimSeq, trigger: pending.trigger, shortfall: pending.shortfall }, new Date().toISOString());
+      await this.appendSystem(slug, incidentId, ev.type, ev.payload);
+    }
+    return projection;
+  }
+
+  /** The type of the newest admission-affecting event for a claim, if any. */
+  private latestDecisionType(tl: VettingEvent[], claimSeq: number): string | undefined {
+    let best: { seq: number; type: string } | undefined;
+    for (const e of tl) {
+      if (e.type !== CLAIM_EVENT_TYPES.admitted && e.type !== CLAIM_EVENT_TYPES.demoted && e.type !== CLAIM_EVENT_TYPES.withdrawn) continue;
+      if (Number((e.payload ?? {})['claimSeq']) !== claimSeq) continue;
+      const seq = e.seq ?? -1;
+      if (!best || seq > best.seq) best = { seq, type: e.type };
+    }
+    return best?.type;
+  }
+
+  private assertClaim(tl: VettingEvent[], claimSeq: number): VettingEvent {
+    if (!Number.isFinite(claimSeq)) throw new BadRequestException('claimSeq required');
+    const staged = tl.find((e) => e.seq === claimSeq && e.type === CLAIM_EVENT_TYPES.staged);
+    if (!staged) throw new NotFoundException(`no claim at seq ${claimSeq}`);
+    return staged;
+  }
+
+  private assertOpen(tl: VettingEvent[], _slug: string): void {
+    if (!projectClaims(tl, { gateEnabled: true }).engagementOpen) {
+      throw new ConflictException('engagement is closed; admission is frozen');
+    }
+  }
+
+  /**
+   * Resolve a human name + kind for the acting participant at WRITE time
+   * (feature 024), so the payload — and every downstream reader and every
+   * admission decision — carries a name and a trustworthy kind, never a raw id
+   * and never a client's claim about itself. Mirrors VettingService.
+   */
+  private async resolveIdentity(humanActorId: string): Promise<{ displayName: string; kind: ParticipantKind }> {
+    if (humanActorId.startsWith('guest:')) return { displayName: 'Guest', kind: 'guest' };
+    const user = await this.prisma.user.findUnique({ where: { id: humanActorId } }).catch(() => null);
+    if (user) {
+      const name = sanitizeDisplayName(user.displayName) || user.email.split('@')[0] || 'Member';
+      return { displayName: name, kind: 'member' };
+    }
+    return { displayName: 'Member', kind: 'member' };
+  }
+
+  private async actorFor(humanActorId: string): Promise<ActorRef> {
+    const { displayName, kind } = await this.resolveIdentity(humanActorId);
+    return { humanActorId, agentInstanceId: '', displayName, kind };
+  }
+
+  private async timeline(slug: string, incidentId: string): Promise<VettingEvent[]> {
+    const tl = await this.incidents.getTimeline(slug, incidentId);
+    return tl.map((e) => ({
+      seq: e.seq,
+      type: e.type ?? '',
+      actorType: (e.actorType as 'human' | 'system' | undefined) ?? undefined,
+      actorId: e.actorId ?? undefined,
+      occurredAt: e.occurredAt ?? undefined,
+      payload: (e.payload ?? {}) as Record<string, unknown>,
+    }));
+  }
+
+  /** Append a HUMAN claim event with optimistic-concurrency retry. Returns the
+   * seq it landed on — which IS the claim's identity for a `claim.staged`. */
+  private async append(slug: string, incidentId: string, type: string, payload: Record<string, unknown>, actor: string): Promise<number> {
+    for (let attempt = 0; attempt < 6; attempt++) {
+      const tl = await this.incidents.getTimeline(slug, incidentId);
+      const expectedSeq = tl.length ? Math.max(...tl.map((e) => e.seq ?? 0)) + 1 : 0;
+      try {
+        await this.incidents.appendEvent(slug, incidentId, { type, expectedSeq, payload }, actor);
+        return expectedSeq;
+      } catch (e) {
+        if (e instanceof ConflictException) continue;
+        throw e;
+      }
+    }
+    throw new ConflictException('could not append claim event after retries');
+  }
+
+  /** Append a DERIVED system event (the admission/demotion decision). */
+  private async appendSystem(slug: string, incidentId: string, type: string, payload: Record<string, unknown>): Promise<void> {
+    for (let attempt = 0; attempt < 6; attempt++) {
+      const tl = await this.incidents.getTimeline(slug, incidentId);
+      const expectedSeq = tl.length ? Math.max(...tl.map((e) => e.seq ?? 0)) + 1 : 0;
+      try {
+        await this.incidents.appendSystemEvent(slug, incidentId, { type, expectedSeq, payload }, ADMISSION_ACTOR);
+        return;
+      } catch (e) {
+        if (e instanceof ConflictException) continue;
+        throw e;
+      }
+    }
+    this.logger.warn(`could not append derived ${type} after retries`);
+  }
+}
+
+/** The shipped default policy table, re-exported for the admin surface. */
+export const DEFAULT_KIND_POLICIES = KIND_POLICIES;
+
+/**
+ * Conservative class inference (research.md D11). An ABSENT or unrecognized
+ * class must never resolve to the cheapest bar — a claim that reads causal or
+ * directive gets the causal/directive bar even if the caller said nothing.
+ */
+function inferClass(declared: string | undefined, statement: string): ClaimClass {
+  if (declared === 'observation' || declared === 'correlation' || declared === 'causal' || declared === 'directive') return declared;
+  const s = statement.toLowerCase();
+  if (/\b(roll ?back|restart|scale|deploy|disable|delete|revert|failover|apply|run|execute)\b/.test(s)) return 'directive';
+  return 'causal'; // the conservative default — never `observation`
+}
+
+/** Untrusted free text: strip control chars, collapse whitespace, bound length. */
+function sanitizeText(raw: unknown, max: number): string {
+  return String(raw ?? '')
+    .replace(/[\x00-\x1F\x7F]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, max);
+}
+
+function sanitizeProvenance(raw: unknown): ProvenanceRef[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.slice(0, 20).map((r) => {
+    const o = (r ?? {}) as Record<string, unknown>;
+    return {
+      sourceType: (['finding', 'hypothesis', 'telemetry', 'chat', 'artifact', 'claim'].includes(String(o['sourceType'])) ? o['sourceType'] : 'finding') as ProvenanceRef['sourceType'],
+      ...(Number.isFinite(Number(o['sourceSeq'])) ? { sourceSeq: Number(o['sourceSeq']) } : {}),
+      quote: sanitizeText(o['quote'], 300),
+    };
+  });
+}
+
+/** Stable key for a participant, shared with the projection. */
+export const participantKey = voterKey;
