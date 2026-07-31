@@ -135,6 +135,39 @@ resource "aws_iam_role_policy" "compose_read" {
   policy = data.aws_iam_policy_document.compose_read.json
 }
 
+# ---- 6. Read this environment's own CloudWatch ALARM state (feature 040) ----
+#
+# US3's reconciliation sweep asks CloudWatch what it believes happened and diffs
+# that against what Landfall recorded, so an unrecorded window becomes visibly
+# UNRECORDED rather than indistinguishable from a healthy one (FR-011).
+#
+# READ-ONLY and RESOURCE-SCOPED, following feature 039's scoped-policy pattern:
+# only this environment's own `landfall-{environment}-*` alarms, never `*`. There
+# is deliberately no cloudwatch:SetAlarmState — the sweep observes; it never
+# changes an alarm, which would let the platform rewrite the very history it is
+# using to audit itself.
+#
+# `Describe*` calls are free, so the 15-minute sweep costs nothing.
+data "aws_iam_policy_document" "cloudwatch_alarms_read" {
+  statement {
+    sid    = "ReadLandfall${title(var.environment)}AlarmHistory"
+    effect = "Allow"
+    actions = [
+      "cloudwatch:DescribeAlarmHistory",
+      "cloudwatch:DescribeAlarms",
+    ]
+    resources = [
+      "arn:aws:cloudwatch:*:*:alarm:landfall-${var.environment}-*",
+    ]
+  }
+}
+
+resource "aws_iam_role_policy" "cloudwatch_alarms_read" {
+  name   = "cloudwatch-alarms-read-scoped"
+  role   = aws_iam_role.instance.id
+  policy = data.aws_iam_policy_document.cloudwatch_alarms_read.json
+}
+
 resource "aws_iam_instance_profile" "instance" {
   name = "landfall-${var.environment}-app-instance"
   role = aws_iam_role.instance.name

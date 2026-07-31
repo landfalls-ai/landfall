@@ -14,6 +14,11 @@ output "sns_topic_arn" {
   value = module.budget.sns_topic_arn
 }
 
+output "gap_alerts_topic_arn" {
+  description = "Feature 040: the email-only topic the SNS delivery-failure alarm publishes to. NEVER add an HTTPS subscriber — its lack of one is what makes the delivery-failure loop structurally impossible."
+  value       = module.budget.gap_alerts_topic_arn
+}
+
 output "cloudtrail_arn" {
   value = module.audit.trail_arn
 }

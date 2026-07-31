@@ -94,3 +94,12 @@ variable "posthog_host" {
   type        = string
   default     = "https://eu.i.posthog.com"
 }
+
+# ---- Feature 040: self-monitoring ----
+# WRITTEN BUT UNAPPLIED, like the rest of envs/prod (see deploy/aws/README.md).
+
+variable "selfmon_org_slug" {
+  description = "Slug of the operator's Landfall organization that OWNS every self-monitoring incident (feature 040). Empty ⇒ the ingest endpoint fails CLOSED with 503 rather than falling open."
+  type        = string
+  default     = ""
+}

@@ -21,6 +21,16 @@ module "dns" {
 module "budget" {
   source      = "../../modules/budget"
   alert_email = var.alert_email
+  aws_region  = var.aws_region
+
+  # Feature 040 — the HTTPS subscription that delivers alarms to Landfall's own
+  # ingest endpoint. DEFAULT FALSE. Follow the enablement order in
+  # specs/040-self-monitoring-alerts/quickstart.md §1 exactly: everything else
+  # here (signature_version = 2, the failure-feedback role, the separate gap
+  # topic) must be applied FIRST, and the endpoint must be proven to reject
+  # forgeries, before this is flipped.
+  enable_self_monitoring = var.enable_self_monitoring
+  selfmon_endpoint_url   = var.selfmon_endpoint_url
 }
 
 module "audit" {
