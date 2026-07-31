@@ -13,9 +13,19 @@ Landfall's AWS deployment (035) runs every service for an environment as contain
 
 ### Session 2026-07-31
 
-> **All five answers below were made by the implementing agent, not by a human**, under an
-> explicit autonomous-run instruction. Each is grounded in what feature 035 already does and is
-> flagged as **pending human review** — see `plan.md`'s "Decisions needing review" table.
+> **All five answers below were originally made by the implementing agent** under an autonomous-run
+> instruction, and have since been **reviewed and CONFIRMED by the operator on 2026-07-31**. They
+> are no longer pending.
+>
+> One *plan-level* decision was **overruled** in the same review and is recorded in
+> `research.md` Decision 5 / `plan.md`'s decisions table: the agent proposed removing
+> `cloudwatch:PutMetricData` from the instance role to enforce FR-010 structurally. The operator
+> declined — working 035 infrastructure is not edited for a hypothetical. **Consequence: FR-010 is
+> enforced by intention and review, not by IAM.** Accepted residual risk, with the twice-daily cost
+> report and 035's Budget Action as compensating (detective, not preventive) controls.
+>
+> Also confirmed: ingest allocation and alarm thresholds ship as estimated and are re-tuned from
+> real measurement once `dev` is collecting.
 
 - Q: Does FR-001's "every containerized service" mean only the four Landfall NestJS services, or every container in the environment's `docker-compose` set? → **A: Every container, with one named exclusion — the feature-036 LocalStack sandbox.** *(Agent-made decision, pending human review.)* Rationale: the adopted-infra containers (Caddy, NATS, OpenFGA, Valkey, dev's containerized Postgres, prod's Keycloak) are frequently *where* the answer is when the app misbehaves, and 035 already runs them all on the same instance under the same compose file. The 036 sandbox LocalStack container is excluded because it is a deliberately public, unauthenticated demo endpoint whose request logs say nothing about Landfall's own health while being the single largest free-tier ingest risk in the environment.
 - Q: FR-003 says an engineer searches "without direct host or container access" — does that access path itself need to be provisioned by this feature? → **A: Yes — a minimal, explicitly-scoped read-only log-access permission is in scope; building a log-viewer UI inside the Landfall app is not.** *(Agent-made decision, pending human review.)* Rationale: without a defined read path, acceptance scenario 4 ("an engineer with no SSH/SSM access can still review logs") is untestable; matching 035's least-privilege posture means that path is a named, scoped policy rather than broad account access.

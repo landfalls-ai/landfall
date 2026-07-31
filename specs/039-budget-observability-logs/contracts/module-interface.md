@@ -40,7 +40,7 @@ than inventing one.
 | | |
 |---|---|
 | M1 | `write_policy_json` is scoped to `log-group:/landfall/{environment}/*` only — it grants **no** access to the other environment's groups. |
-| M2 | It grants **no** `logs:CreateLogGroup` and **no** `cloudwatch:PutMetricData` (research.md Decision 5 — the latter structurally enforces FR-010). |
+| M2 | It grants **no** `logs:CreateLogGroup`. It says nothing about `cloudwatch:PutMetricData`, which remains granted by `app_instance`'s own pre-existing 035 policy and is deliberately left untouched (research.md Decision 5, human decision 2026-07-31). |
 | M3 | Every group is created with a finite retention. There is no code path that yields never-expire. |
 | M4 | The module creates **no** SNS topic, subscription, or email path of its own — it only publishes to the topic passed in. |
 
@@ -77,7 +77,9 @@ than inventing one.
    key is not.
 
 2. **`iam.tf`**'s `cloudwatch-write` policy is replaced by `var.logs_write_policy_json`, dropping
-   `logs:CreateLogGroup` and `cloudwatch:PutMetricData` and narrowing the rest off `Resource: "*"`.
+   `logs:CreateLogGroup` and narrowing the log grants off `Resource: "*"`. The existing
+   `cloudwatch:PutMetricData` statement is **preserved as-is** (human decision 2026-07-31 — do not
+   edit that 035 grant).
 
 3. **No change** to `aws_instance`, `user_data.sh.tftpl`, the AMI, or the EBS volumes — so
    **no instance replacement**. The compose change flows through the existing

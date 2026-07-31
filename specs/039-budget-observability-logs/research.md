@@ -280,7 +280,7 @@ resource-scoped one, and add a **separate, human-facing read-only policy**.
 | `logs:CreateLogStream`, `logs:PutLogEvents` | `arn:aws:logs:{region}:{account}:log-group:/landfall/{env}/*:log-stream:*` | was `"*"` |
 | `logs:DescribeLogStreams` | `arn:aws:logs:{region}:{account}:log-group:/landfall/{env}/*` | was `"*"` |
 | ~~`logs:CreateLogGroup`~~ | — | **removed** — Terraform owns groups (Decision 2) |
-| ~~`cloudwatch:PutMetricData`~~ | — | **removed** — see below |
+| `cloudwatch:PutMetricData` | `"*"` (unchanged) | **left in place** — human decision, see below |
 
 *Read (new, `landfall-logs-reader` IAM policy, attachable to a human/role — FR-003, SC-006):*
 `logs:StartQuery`, `logs:StopQuery`, `logs:GetQueryResults`, `logs:DescribeLogGroups`,
@@ -294,13 +294,26 @@ real, it can and should be scoped to the exact groups this environment owns — 
 `dev`'s instance cannot write into (or enumerate) `prod`'s log groups, mirroring 035's
 environment-isolation posture at the IAM layer.
 
-**Removing `cloudwatch:PutMetricData` deserves its own note** ⚠️ **AGENT DECISION — pending human
-review**, because it edits an existing 035 grant. Nothing on the instance calls it (no CloudWatch
-agent is installed; no application code publishes metrics — verified by search). Leaving it is
-precisely how a future change accidentally starts publishing **custom metrics at $0.30/metric/month**
-— the deferred-and-more-expensive thing FR-010 exists to keep out. Removing it is the enforcement
-mechanism for FR-010 rather than a mere promise. If a human wants metrics later, restoring one
-statement is trivial and will be a **deliberate, costed** act.
+**`cloudwatch:PutMetricData` is LEFT IN PLACE** ✅ **HUMAN DECISION (2026-07-31) — the agent
+proposed removing it; the operator overruled that and kept the grant.**
+
+The agent's original argument was: nothing on the instance calls it (no CloudWatch agent is
+installed; no application code publishes metrics — verified by search), so removing it would be a
+no-op today while structurally enforcing FR-010, and restoring it later would be a deliberate,
+costed act.
+
+The operator's decision is to **not touch working 035 infrastructure for a hypothetical**. This
+keeps 039's IAM change strictly a *narrowing* of the log-write grant (still valuable: `Resource:
+"*"` → this environment's own group ARNs) and leaves the metrics path open for whenever metrics
+collection is actually specced.
+
+**Residual risk, explicitly accepted**: FR-010 ("no metrics collection") is therefore enforced by
+*intention and review*, not by IAM. A future change — or a misconfigured CloudWatch agent — could
+publish **custom metrics at $0.30/metric/month** without hitting a permissions wall. The
+compensating controls are (a) the twice-daily `cost_report` email, which surfaces any new spend
+line within a day, and (b) 035's existing Budget Action at 100% of the $200 ceiling. Neither
+*prevents* the charge; both make it visible quickly. If metrics ever do get built, that is the
+moment to revisit whether this grant should be scoped rather than wildcard.
 
 The read policy is created but **not attached to any principal** by Terraform — there is no
 human IAM user in this account's Terraform state to attach it to. Attaching it is a documented

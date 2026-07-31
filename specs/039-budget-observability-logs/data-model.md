@@ -173,7 +173,7 @@ Not a new entity — a **narrowing** of `deploy/aws/modules/app_instance/iam.tf`
 | `logs:CreateLogStream`, `logs:PutLogEvents` | `Resource: "*"` | `log-group:/landfall/{env}/*:log-stream:*` |
 | `logs:DescribeLogStreams` | `Resource: "*"` | `log-group:/landfall/{env}/*` |
 | `logs:CreateLogGroup` | granted | **removed** — Terraform owns groups |
-| `cloudwatch:PutMetricData` | granted | **removed** — structurally enforces FR-010 |
+| `cloudwatch:PutMetricData` | granted | **unchanged — left in place** (human decision 2026-07-31; FR-010 enforced by review, not IAM) |
 
 Net effect: `dev`'s instance can no longer write to, enumerate, or create anything in `prod`'s log
 namespace, and neither instance can publish a custom metric.
