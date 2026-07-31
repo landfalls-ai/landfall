@@ -35,12 +35,28 @@ with `postgres` dev-only and `keycloak` prod-only).
 ## 2. Log stream names
 
 ```
-{container-name}/{container-id}       e.g.  landfall-core-api-1/3f2a9c1b8e4d
+{container-id}                        e.g.  3f2a9c1b8e4d0a7b...
 ```
 
-Set by the driver's `tag: "{{.Name}}/{{.ID}}"`. Each container incarnation gets its own stream, so
-a restart or crash-loop appears as a sequence of short-lived streams. Streams are transient and are
-not Terraform-managed.
+The driver's **default** stream name (the container id). Each container incarnation gets its own
+stream, so a restart or crash-loop appears as a sequence of short-lived streams. Streams are
+transient and are not Terraform-managed.
+
+> ⚠️ **Do not add `tag: "{{.Name}}/{{.ID}}"` to the logging options.** It looks like an obvious
+> readability win — it prefixes the stream with the human-readable container name — and it is what
+> this contract originally specified. It cannot work here: the whole compose body is stored in an
+> **SSM Parameter Store** parameter, and SSM rejects any value containing `{{ }}`, which it parses
+> as a nested-parameter reference:
+>
+> ```
+> failed to satisfy constraint: Parameter value can't nest another parameter.
+> Do not use "{{}}" in the value.
+> ```
+>
+> This surfaces only at `terraform apply` — `validate` and `fmt` both pass — so it will not be
+> caught by a plan. Nothing depends on the stream name: per **C1** below, severity is read from the
+> `level` field and never from the stream, and every service already has its own log *group*, which
+> is what identifies it.
 
 ## 3. Guaranteed queryable fields
 

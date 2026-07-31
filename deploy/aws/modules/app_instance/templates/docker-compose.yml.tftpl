@@ -62,7 +62,6 @@ services:
         awslogs-region: ${aws_region}
         awslogs-group: ${log_group_prefix}/postgres
         awslogs-create-group: "false"
-        tag: "{{.Name}}/{{.ID}}"
         mode: non-blocking
         max-buffer-size: 4m
 %{ endif ~}
@@ -94,7 +93,6 @@ services:
         awslogs-region: ${aws_region}
         awslogs-group: ${log_group_prefix}/core-api
         awslogs-create-group: "false"
-        tag: "{{.Name}}/{{.ID}}"
         mode: non-blocking
         max-buffer-size: 4m
 
@@ -113,7 +111,6 @@ services:
         awslogs-region: ${aws_region}
         awslogs-group: ${log_group_prefix}/gateway
         awslogs-create-group: "false"
-        tag: "{{.Name}}/{{.ID}}"
         mode: non-blocking
         max-buffer-size: 4m
 
@@ -131,7 +128,6 @@ services:
         awslogs-region: ${aws_region}
         awslogs-group: ${log_group_prefix}/billing
         awslogs-create-group: "false"
-        tag: "{{.Name}}/{{.ID}}"
         mode: non-blocking
         max-buffer-size: 4m
 
@@ -149,7 +145,6 @@ services:
         awslogs-region: ${aws_region}
         awslogs-group: ${log_group_prefix}/sandbox-worker
         awslogs-create-group: "false"
-        tag: "{{.Name}}/{{.ID}}"
         mode: non-blocking
         max-buffer-size: 4m
 
@@ -165,7 +160,6 @@ services:
         awslogs-region: ${aws_region}
         awslogs-group: ${log_group_prefix}/nats
         awslogs-create-group: "false"
-        tag: "{{.Name}}/{{.ID}}"
         mode: non-blocking
         max-buffer-size: 4m
 
@@ -183,7 +177,6 @@ services:
         awslogs-region: ${aws_region}
         awslogs-group: ${log_group_prefix}/openfga
         awslogs-create-group: "false"
-        tag: "{{.Name}}/{{.ID}}"
         mode: non-blocking
         max-buffer-size: 4m
 
@@ -198,7 +191,6 @@ services:
         awslogs-region: ${aws_region}
         awslogs-group: ${log_group_prefix}/redis
         awslogs-create-group: "false"
-        tag: "{{.Name}}/{{.ID}}"
         mode: non-blocking
         max-buffer-size: 4m
 
@@ -248,7 +240,6 @@ services:
         awslogs-region: ${aws_region}
         awslogs-group: ${log_group_prefix}/keycloak
         awslogs-create-group: "false"
-        tag: "{{.Name}}/{{.ID}}"
         mode: non-blocking
         max-buffer-size: 4m
 %{ endif ~}
@@ -274,7 +265,6 @@ services:
         awslogs-region: ${aws_region}
         awslogs-group: ${log_group_prefix}/caddy
         awslogs-create-group: "false"
-        tag: "{{.Name}}/{{.ID}}"
         mode: non-blocking
         max-buffer-size: 4m
     depends_on:
