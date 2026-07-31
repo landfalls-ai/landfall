@@ -13,24 +13,15 @@
 #   log_group_prefix   - string, e.g. "/landfall/dev" (feature 039) — module.logging's output
 #   aws_region         - string, e.g. "us-east-1" (feature 039)
 #
-# Feature 039 — every service below gets a `logging:` block using Docker's built-in `awslogs`
-# driver, EXCEPT `localstack` (deliberately excluded — FR-001, research.md Decision 7: it is a
-# public, unauthenticated, attacker-reachable endpoint, so wiring its volume to a metered service
-# would be a real, uncapped cost risk). Two things are non-negotiable about every block below:
+# Feature 039 — awslogs on every service except `localstack`. `mode: non-blocking` and
+# `awslogs-create-group: "false"` are BOTH non-negotiable; see specs/039-*/contracts/log-groups.md
+# (D1, G2) for why. NOTE: this whole file is stored in one SSM parameter capped at 8192 chars,
+# so keep comments terse and reuse the *logopts anchor — prose belongs in the contract, not here.
 #
-#   (a) `mode: non-blocking` — a CloudWatch outage, throttle, or network blip must NEVER block a
-#       container's stdout/stderr write and stall the application itself (contracts/log-groups.md
-#       D1; this is a hard requirement, not a tuning knob). Buffered records are dropped rather
-#       than blocking, under sustained backpressure — an accepted, documented tradeoff.
-#   (b) `awslogs-create-group: "false"` — Terraform (modules/logging) owns every group with an
-#       EXPLICIT retention_in_days. A driver-auto-created group defaults to retention = Never
-#       Expire, which is this feature's single largest silent-cost risk. A missing/misnamed group
-#       fails LOUDLY (visible in `docker inspect`) instead of silently creating one that never
-#       expires (contracts/log-groups.md G2).
-#
-# Written out per service rather than via a YAML anchor, deliberately: this rendered file is what
-# an operator reads directly over SSM mid-incident, and an explicit `logging:` block is greppable
-# where a YAML merge key is not.
+# The logging options WERE written out per service (greppable for an operator reading this over
+# SSM mid-incident). That had to be reversed: fully expanded, this file is 10162 chars against
+# SSM's hard 8192 cap, so the apply fails outright. Shared options now live in the *logopts
+# anchor below; only the per-service `awslogs-group` stays inline.
 # Simplification, noted deliberately: core-api, OpenFGA, and (prod) Keycloak all share ONE
 # Postgres database rather than separate per-service database names — each tool's own migrations
 # use distinctly-named tables, so there's no real collision risk at this scale, and it avoids
@@ -39,6 +30,12 @@
 # All containers share the same .env (written by user_data.sh.tftpl from SSM at boot) — simplest
 # correct option for a single-instance, single-tenant-of-itself box; not meant to be a template
 # for a future multi-tenant-per-container split.
+
+x-logopts: &logopts
+  awslogs-region: ${aws_region}
+  awslogs-create-group: "false"
+  mode: non-blocking
+  max-buffer-size: 4m
 
 services:
 %{ if containerized_db ~}
@@ -59,11 +56,8 @@ services:
     logging:
       driver: awslogs
       options:
-        awslogs-region: ${aws_region}
+        <<: *logopts
         awslogs-group: ${log_group_prefix}/postgres
-        awslogs-create-group: "false"
-        mode: non-blocking
-        max-buffer-size: 4m
 %{ endif ~}
 
   core-api:
@@ -71,16 +65,9 @@ services:
     env_file: [.env]
     environment:
       PORT: "3001"
-      # Overrides the BEDROCK_MODEL_ID that user_data writes into .env. Compose's
-      # `environment` wins over `env_file`, and THAT is the point: the model id must
-      # track `bedrock_model_arns` in variables.tf (the IAM policy scopes
-      # bedrock:InvokeModel* to exactly that ARN — never a wildcard), but user_data is
-      # part of the instance's replace-triggering hash, so changing it there destroys
-      # and recreates the instance. Dev's Postgres is a Docker named volume on the root
-      # EBS volume with no snapshot, so that replacement means total data loss.
-      # This parameter, by contrast, lives in SSM and hot-redeploys in place.
-      # Keep this value and `bedrock_model_arns` in lockstep; if they drift, every
-      # Bedrock call fails closed with AccessDenied.
+      # Overrides .env's stale value (compose `environment` beats `env_file`). Set here and
+      # NOT in user_data, which is part of the instance replace hash — see main.tf.
+      # Must stay in lockstep with `bedrock_model_arns` or Bedrock fails with AccessDenied.
       BEDROCK_MODEL_ID: "amazon.nova-lite-v1:0"
     restart: unless-stopped
     depends_on:
@@ -90,11 +77,8 @@ services:
     logging:
       driver: awslogs
       options:
-        awslogs-region: ${aws_region}
+        <<: *logopts
         awslogs-group: ${log_group_prefix}/core-api
-        awslogs-create-group: "false"
-        mode: non-blocking
-        max-buffer-size: 4m
 
   gateway:
     image: ${gateway_image}
@@ -108,11 +92,8 @@ services:
     logging:
       driver: awslogs
       options:
-        awslogs-region: ${aws_region}
+        <<: *logopts
         awslogs-group: ${log_group_prefix}/gateway
-        awslogs-create-group: "false"
-        mode: non-blocking
-        max-buffer-size: 4m
 
   billing:
     image: ${billing_image}
@@ -125,11 +106,8 @@ services:
     logging:
       driver: awslogs
       options:
-        awslogs-region: ${aws_region}
+        <<: *logopts
         awslogs-group: ${log_group_prefix}/billing
-        awslogs-create-group: "false"
-        mode: non-blocking
-        max-buffer-size: 4m
 
   sandbox-worker:
     image: ${sandbox_worker_image}
@@ -142,11 +120,8 @@ services:
     logging:
       driver: awslogs
       options:
-        awslogs-region: ${aws_region}
+        <<: *logopts
         awslogs-group: ${log_group_prefix}/sandbox-worker
-        awslogs-create-group: "false"
-        mode: non-blocking
-        max-buffer-size: 4m
 
   nats:
     image: nats:2.10-alpine
@@ -157,11 +132,8 @@ services:
     logging:
       driver: awslogs
       options:
-        awslogs-region: ${aws_region}
+        <<: *logopts
         awslogs-group: ${log_group_prefix}/nats
-        awslogs-create-group: "false"
-        mode: non-blocking
-        max-buffer-size: 4m
 
   openfga:
     image: openfga/openfga:latest
@@ -174,11 +146,8 @@ services:
     logging:
       driver: awslogs
       options:
-        awslogs-region: ${aws_region}
+        <<: *logopts
         awslogs-group: ${log_group_prefix}/openfga
-        awslogs-create-group: "false"
-        mode: non-blocking
-        max-buffer-size: 4m
 
   redis:
     image: valkey/valkey:8-alpine
@@ -188,11 +157,8 @@ services:
     logging:
       driver: awslogs
       options:
-        awslogs-region: ${aws_region}
+        <<: *logopts
         awslogs-group: ${log_group_prefix}/redis
-        awslogs-create-group: "false"
-        mode: non-blocking
-        max-buffer-size: 4m
 
 %{ if deploy_sandbox ~}
   # Feature 036 — the shared, publicly-reachable LocalStack instance the first-run
@@ -237,11 +203,8 @@ services:
     logging:
       driver: awslogs
       options:
-        awslogs-region: ${aws_region}
+        <<: *logopts
         awslogs-group: ${log_group_prefix}/keycloak
-        awslogs-create-group: "false"
-        mode: non-blocking
-        max-buffer-size: 4m
 %{ endif ~}
 
   caddy:
@@ -262,11 +225,8 @@ services:
     logging:
       driver: awslogs
       options:
-        awslogs-region: ${aws_region}
+        <<: *logopts
         awslogs-group: ${log_group_prefix}/caddy
-        awslogs-create-group: "false"
-        mode: non-blocking
-        max-buffer-size: 4m
     depends_on:
       - core-api
       - gateway
