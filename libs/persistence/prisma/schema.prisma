@@ -368,7 +368,11 @@ model IntegrationConfig {
   nonSecrets Json @map("non_secrets")
 
   /// Names ONLY of the secret fields that are set — never values.
-  secretKeys String[] @map("secret_keys")
+  /// `@default([])` mirrors the migration's `DEFAULT ARRAY[]::TEXT[]`; without
+  /// it `prisma migrate diff` reports permanent drift between the schema and a
+  /// migrated database (and `db push`, which the integration suite uses, would
+  /// create the column without the default).
+  secretKeys String[] @default([]) @map("secret_keys")
 
   /// Name of the secret-manager entry holding this integration's secret VALUES,
   /// e.g. `landfall/tenants/{tenantId}/integrations/{integrationId}`. NULL when

@@ -5,7 +5,7 @@
 // secrets-backend.port.ts). Write order matters: the secret set is written
 // FIRST, and only on success is the row upserted, so a secrets-backend failure
 // never leaves a row claiming the provider is configured (FR-016, data-model §4).
-import { Injectable } from '@nestjs/common';
+import { Injectable, ServiceUnavailableException } from '@nestjs/common';
 import { Prisma, PrismaService, withTenant } from '@landfall/persistence';
 import type { ConfigStore, StoredIntegration, StoredIntegrationWithSecrets } from '@landfall/integrations';
 import { AppConfigService } from '@landfall/config';
@@ -63,6 +63,21 @@ export class PrismaConfigStore implements ConfigStore {
     const secretsToStore = effectiveSecrets(entry.secrets ?? {});
     const keys = Object.keys(secretsToStore);
 
+    // T025 / FR-013 — the secret set is replaced WHOLESALE, never merged. Two
+    // cases, and the second is the one that used to leak:
+    //   * some secrets remain -> `put()` overwrites the entire entry, so a key
+    //     absent from the new payload disappears from the secret manager too.
+    //   * NO secrets remain -> `put()` is never called, so without an explicit
+    //     delete the previous entry would survive in the secret manager while
+    //     the row's `secret_ref` was nulled: an orphaned credential nothing
+    //     points at and nothing ever cleans up.
+    const previousRef = await withTenant(this.prisma, tenantId, (tx) =>
+      tx.integrationConfig.findUnique({
+        where: { tenantId_integrationId: { tenantId, integrationId: entry.integrationId } },
+        select: { secretRef: true },
+      }),
+    );
+
     // Write the secret set FIRST: on failure the whole save() throws and no row
     // is written, so nothing ever claims to be configured without its
     // credentials actually being durable (FR-016).
@@ -73,6 +88,14 @@ export class PrismaConfigStore implements ConfigStore {
             secretsToStore,
           )
         : null;
+
+    // Drop the stale entry before the row stops pointing at it. Ordered this
+    // way deliberately: if the delete fails the save fails too and the row keeps
+    // its `secret_ref`, so the entry is still reachable (and retryable) rather
+    // than orphaned. `delete()` is idempotent, so a re-run is safe.
+    if (ref === null && previousRef?.secretRef) {
+      await this.secrets.delete(previousRef.secretRef);
+    }
 
     await withTenant(this.prisma, tenantId, (tx) =>
       tx.integrationConfig.upsert({
@@ -105,6 +128,21 @@ export class PrismaConfigStore implements ConfigStore {
     // Fails closed (FR-015): a SecretsBackend.get() failure propagates — the
     // caller MUST NOT proceed with a partial/empty credential set.
     const secrets = row.secretRef ? await this.secrets.get(row.secretRef) : {};
+
+    // Second fail-closed gate (T029). A *successful* get() is not enough: the
+    // AWS adapter maps ResourceNotFound to `{}` (correct for "never written"),
+    // and a truncated/rewritten entry returns a subset. Either way the row still
+    // records which keys MUST be present, so a mismatch means the credential set
+    // is not trustworthy — refuse rather than hand a caller a config that
+    // silently lacks its token and lets it make an unauthenticated external
+    // call. Only KEY NAMES appear in the message; they are already public via
+    // the `secretKeys` listing. Never a value.
+    const missing = row.secretKeys.filter((key) => !(key in secrets));
+    if (missing.length > 0) {
+      throw new ServiceUnavailableException(
+        `integration "${integrationId}": secret store did not return ${missing.join(', ')} — refusing to resolve a partial credential set`,
+      );
+    }
     return { ...toStoredIntegration(row), secrets };
   }
 
