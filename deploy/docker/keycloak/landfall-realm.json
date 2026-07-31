@@ -41,10 +41,11 @@
         "http://127.0.0.1/*",
         "http://localhost/*"
       ],
-      "webOrigins": ["+"]
+      "webOrigins": [
+        "+"
+      ]
     },
     {
-      "_comment": "feature 030 — the public PKCE client for the hosted, remote MCP gateway used by mobile AI clients (Claude iOS / ChatGPT). Public + PKCE S256 + authorization-code only. Mobile clients that support Dynamic Client Registration auto-register instead (see the clientRegistration components below); this pre-registered client is the safe default / fallback. Loopback redirects (as landfall-cli uses) are unusable from a phone, so mobile redirect URIs are https / universal-link / custom-scheme.",
       "clientId": "landfall-mobile",
       "enabled": true,
       "protocol": "openid-connect",
@@ -61,21 +62,28 @@
         "https://chatgpt.com/connector_platform_oauth_redirect",
         "com.anthropic.claude://*"
       ],
-      "webOrigins": ["+"]
+      "webOrigins": [
+        "+"
+      ]
     }
   ],
-  "clientRegistrationAllowed": true,
   "components": {
     "org.keycloak.services.clientregistration.policy.ClientRegistrationPolicy": [
       {
-        "_comment": "feature 030 — SAFE anonymous Dynamic Client Registration (RFC 7591) policies. DCR is intentionally CONSTRAINED, not opened up: registration requests still flow through the gateway's /mcp/register proxy which pins public-client + PKCE-S256 + authorization-code-only + restricted redirect schemes, and these Keycloak policies are the second, independent layer. Do NOT replace these with a permissive/empty policy set — that would let anyone create arbitrary clients.",
         "name": "Trusted Hosts",
         "providerId": "trusted-hosts",
         "subType": "anonymous",
         "config": {
-          "host-sending-registration-request-must-match": ["true"],
-          "client-uris-must-match": ["true"],
-          "trusted-hosts": ["claude.ai", "chatgpt.com"]
+          "host-sending-registration-request-must-match": [
+            "true"
+          ],
+          "client-uris-must-match": [
+            "true"
+          ],
+          "trusted-hosts": [
+            "claude.ai",
+            "chatgpt.com"
+          ]
         }
       },
       {
@@ -94,13 +102,21 @@
         "name": "Max Clients Limit",
         "providerId": "max-clients",
         "subType": "anonymous",
-        "config": { "max-clients": ["200"] }
+        "config": {
+          "max-clients": [
+            "200"
+          ]
+        }
       },
       {
         "name": "Allowed Client Scopes",
         "providerId": "allowed-client-templates",
         "subType": "anonymous",
-        "config": { "allow-default-scopes": ["true"] }
+        "config": {
+          "allow-default-scopes": [
+            "true"
+          ]
+        }
       },
       {
         "name": "Allowed Protocol Mapper Types",
