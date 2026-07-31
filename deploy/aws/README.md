@@ -324,6 +324,90 @@ without applying anything).
 
 ---
 
+## Self-monitoring (feature 040) — Landfall's own alarms become Landfall incidents
+
+CloudWatch alarms on Landfall's own infrastructure are delivered by SNS to a public endpoint
+(`POST /triggers/aws-sns`) and become real incidents inside Landfall. Full spec:
+`specs/040-self-monitoring-alerts/`; the security contract is `contracts/sns-ingest.md` and is
+authoritative.
+
+**Status: shipped OFF.** `SELFMON_ENABLED=false` in both `envs/dev` and `envs/prod`, and
+`enable_self_monitoring = false` in `envs/shared`. Nothing is exposed until someone turns it on.
+
+**`envs/prod` is WRITTEN BUT UNVERIFIED.** `envs/prod` has never been applied at all (see "Status"
+at the top of this file), so feature 040's prod configuration — the `SELFMON_*` SSM values, the
+`landfall-prod-log-ingest-daily` allow-list entry, and the scoped `DescribeAlarmHistory` grant —
+has been `terraform validate`d and nothing more. On top of that, feature 039's own research flagged
+prod's `daily_ingest_alarm_bytes` as sitting at ~77% of its volume estimate and needing
+re-measurement, so the prod entry must not be enabled until that threshold is re-tuned against a
+real prod baseline.
+
+### Enablement order — follow it exactly
+
+Two of these orderings are load-bearing, not stylistic.
+
+| # | Step | Why the order matters |
+|---|---|---|
+| 1 | Deploy the code with `SELFMON_ENABLED=false` | The module registers no controller, so the route **does not exist** (404). |
+| 2 | `terraform apply envs/shared` (`signature_version = 2`, the feedback role, the gap topic + alarm) | ⚠️ **Must precede step 6.** SNS's first delivery to a new HTTPS subscriber is the `SubscriptionConfirmation`; the endpoint rejects `SignatureVersion 1`, so a subscription created while the topic is still on v1 **silently never confirms**. |
+| 3 | **Resolve the OTel exporter noise loop** on live `dev` core-api, re-measure log ingest over 24 clean hours, and re-tune `daily_ingest_alarm_bytes` | ⚠️ **Must precede step 4.** Dev's core-api currently emits an OpenTelemetry exporter failure with a full stack trace roughly every 30s — about **5 MB/day against a 34 MB/day alarm threshold**, ~15% of the budget consumed by one broken exporter before the app does anything. Enable first and the feature's very first output is a junk incident: "log ingest is high", caused by "we are logging that we cannot export traces". |
+| 4 | Set `SELFMON_ENABLED=true`, `SELFMON_SNS_TOPIC_ARN`, `SELFMON_ORG_SLUG` in SSM; redeploy `core-api` | Endpoint live, still no subscription pointed at it. |
+| 5 | **Run the full rejection battery** (`specs/040-self-monitoring-alerts/quickstart.md` §4) against the live endpoint | Prove the trust boundary *before* pointing a real topic at it. Confirm all seven cases are rejected, **zero incidents created**, and that the 401 bodies are byte-identical. |
+| 6 | `terraform apply -var enable_self_monitoring=true -var selfmon_endpoint_url=https://api-dev.landfalls.ai/triggers/aws-sns` | Creates the HTTPS subscription; the app performs the handshake on first delivery. |
+| 7 | `aws cloudwatch set-alarm-state --alarm-name landfall-dev-log-ingest-daily --state-value ALARM …` | Confirm exactly one incident appears, carrying the alarm name, metric, threshold and reason. |
+
+### The emergency stop
+
+**`SELFMON_ENABLED=false` in SSM + redeploy `core-api`.** The route disappears. That is the stop —
+**not** editing `apps/core-api/src/selfmon/alarm-allowlist.ts` under pressure. Diagnose afterwards:
+is the *alarm* wrong (threshold badly tuned → fix Terraform) or the *entry* wrong (the alarm is
+inherently noisy → remove it per `contracts/alarm-allowlist.md` §6)?
+
+### ⚠️ Never remove the email subscription
+
+`aws_sns_topic_subscription.budget_alerts_email` (and `selfmon_gap_alerts_email`) carry
+`lifecycle { prevent_destroy = true }` deliberately (FR-010). They are the **only** alerting
+channel that does not depend on Landfall being alive — which is precisely the situation
+self-monitoring cannot cover itself. Do not remove them "because the app handles alerts now": the
+whole point is that when the app does not, these still do.
+
+Likewise, **never add an HTTPS subscriber to `landfall-selfmon-gap-alerts`.** Its lack of one is
+what makes the delivery-failure loop structurally impossible.
+
+### Runbook
+
+**A self-monitoring incident appeared.** Open it. The timeline carries the alarm name, metric,
+threshold, environment and the verbatim `NewStateReason` — you should not need the AWS console.
+Treat it as a real incident, because it is one. **Resolve it explicitly when done**: nothing
+auto-closes (FR-004), and the episode does not end until you do, so a later occurrence keeps
+appending to the same room rather than opening a new one.
+
+**It is producing junk.** Emergency stop above, then diagnose, then re-enable.
+
+**The endpoint is being probed.** `GET /o/<slug>/audit`, filter `selfmon.rejected*`. Aggregated
+entries carry `{count, firstAt, lastAt}` per IP+reason. Steady probing on a fixed path is expected
+internet background noise and needs no action — the pipeline rejects it on string comparisons for
+free. Escalate only on `selfmon.rejected.signature` entries, which mean someone is attempting
+actual forgery.
+
+**`GET .../coverage` says `sweepStale: true`.** Coverage is **unknown**, not healthy. Either
+core-api restarted in the last 30 minutes (benign — `lastSweepAt` is in-memory by design, so a
+fresh replica reports "unverified since restart" rather than inheriting a stale green tick), or the
+sweep is failing. Check core-api logs for `SelfMonReconcileService` and confirm the instance role
+still carries `cloudwatch:DescribeAlarmHistory`.
+
+**Adding an alarm.** `contracts/alarm-allowlist.md` §6 — six steps, ending in "revisit against
+SC-006, and remove it if the operator did not want to know."
+
+### 📅 SC-006 review — one month after enablement
+
+Walk `contracts/alarm-allowlist.md` §6 step 6 for every entry in `SELF_MONITORING_ALARMS` and ask
+the operator, per alarm: **did you actually want to know about that?** Remove any entry where the
+honest answer is no. Removal is as legitimate as addition, and a monitoring feature that survives
+its first month unexamined is how cry-wolf starts.
+
+---
+
 ## Interim architecture — what changes at real production scale
 
 This environment is deliberately cost-minimized to fit a bounded ~$200 evaluation

@@ -184,6 +184,36 @@ export class AppConfigService {
   }
 
   /**
+   * Feature 040: Landfall monitoring its own infrastructure (data-model.md §8).
+   *
+   * `enabled` gates whether the public `POST /triggers/aws-sns` endpoint is
+   * mounted at ALL (default OFF — when false the route does not exist, and that
+   * is the documented emergency stop). `topicArn` is the single ARN accepted by
+   * exact string equality; an empty value makes the endpoint fail CLOSED with a
+   * 503 rather than fall open. `orgSlug` is the operator's org that owns every
+   * self-monitoring incident. `region` pins the anchored `SigningCertURL` host
+   * allow-list. `maxIncidentsPerDay` is FR-012's circuit breaker.
+   * `reconcileEnabled` gates US3's sweep independently of ingest.
+   */
+  get selfMonitoring(): {
+    enabled: boolean;
+    topicArn: string;
+    orgSlug: string;
+    region: string;
+    maxIncidentsPerDay: number;
+    reconcileEnabled: boolean;
+  } {
+    return {
+      enabled: this.get('SELFMON_ENABLED') === 'true',
+      topicArn: this.get('SELFMON_SNS_TOPIC_ARN'),
+      orgSlug: this.get('SELFMON_ORG_SLUG'),
+      region: this.get('SELFMON_AWS_REGION'),
+      maxIncidentsPerDay: this.get('SELFMON_MAX_INCIDENTS_PER_DAY'),
+      reconcileEnabled: this.get('SELFMON_RECONCILE_ENABLED') === 'true',
+    };
+  }
+
+  /**
    * Secret used to sign/verify the short-lived native onboarding session JWT
    * (app-level magic-link path). Distinct from Keycloak enterprise SSO.
    */

@@ -225,6 +225,33 @@ concern the swap is one file. **Implementation-time check**: confirm the package
 constructor signature is `new MessageValidator(hostPattern, encoding)` before building on it; if it
 does not, fall back to the documented hand-rolled path and record that in the task.
 
+### 4.1 IMPLEMENTATION-TIME OUTCOME (T003, 2026-07-31): the fallback was taken
+
+`sns-validator@0.3.5` was fetched and read line-by-line before any code was written. The
+constructor check **passes** (`function MessageValidator(hostPattern, encoding)`), but three of
+`contracts/sns-ingest.md` §3's **mandatory** rules are structurally unreachable through the
+package, because the whole cert-handling path lives in private module-level closures with no
+injection point:
+
+| Contract rule (mandatory) | `sns-validator@0.3.5` reality |
+|---|---|
+| §3.1 "Parse with `new URL()`. Never regex or substring-test the raw string." | `validateUrl()` uses the deprecated `url.parse()` and tests `parsed.host` (which carries the port) against the pattern |
+| §3.6 cert fetch with `AbortSignal.timeout(3000)` and a **16 KB response cap** | `getCertificate()` is a bare `https.get` with **no timeout and no size cap** — a slow-loris or multi-GB response on the cert host stalls/roasts the request |
+| §3.7 cert cache "max 8 entries, 24h TTL" | module-level `var certCache = {}` — **unbounded and never expiring**, for the process lifetime |
+
+Rules 3.2–3.5 (https, anchored host, `.pem`, no embedded credentials) can be layered on top; these
+three cannot. Since the endpoint is public and unauthenticated by URL, an uncapped, untimed
+outbound fetch is exactly the availability hole the check-order design (Decision 5) exists to
+avoid — so wrapping the package would have meant shipping a contract violation.
+
+**Therefore**: the pre-documented fallback in `contracts/sns-ingest.md` §4.1 was implemented —
+`libs/self-monitoring/src/verify.ts`, ~40 lines of `node:crypto`, with the canonical-string builder
+in `canonical.ts` and the cert fetch/cache in `cert.ts`. No new runtime dependency was added. This
+is not a rejection of Principle I (buy-over-build): AWS's own field order and the exact rule set
+are still the specification being implemented — they are simply implemented against
+`crypto.createVerify('RSA-SHA256')` directly rather than through a wrapper that would have to be
+fought. `sns-validator` remains the reference implementation the unit tests were written against.
+
 ---
 
 ## Decision 5 — Check order: reject cheaply, reject early

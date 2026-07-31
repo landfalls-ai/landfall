@@ -20,6 +20,7 @@
     "@landfall/events": "workspace:*",
     "@landfall/observability": "workspace:*",
     "@landfall/persistence": "workspace:*",
+    "@landfall/self-monitoring": "workspace:*",
     "@landfall/signals": "workspace:*",
     "@landfall/slo": "workspace:*",
     "@socket.io/redis-adapter": "^8.3.0",
@@ -32,6 +33,7 @@
     "socket.io": "^4.8.0",
     "stripe": "^17.0.0",
     "@landfall/diagnosis-agent": "workspace:*",
+    "@aws-sdk/client-cloudwatch": "^3.700.0",
     "@aws-sdk/client-ecs": "^3.700.0",
     "@aws-sdk/client-cloudfront": "^3.700.0",
     "@aws-sdk/client-s3": "^3.700.0",
@@ -42,7 +44,6 @@
     "@pagerduty/pdjs": "^2.2.4"
   },
   "devDependencies": {
-    "@aws-sdk/client-cloudwatch": "^3.700.0",
     "@aws-sdk/client-cloudwatch-logs": "^3.700.0",
     "@types/nodemailer": "^6.4.0",
     "@types/supertest": "^6.0.0",

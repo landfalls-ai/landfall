@@ -36,6 +36,7 @@
       "@landfall/product-analytics": ["libs/product-analytics/src/index.ts"],
       "@landfall/remediation": ["libs/remediation/src/index.ts"],
       "@landfall/scribe": ["libs/scribe/src/index.ts"],
+      "@landfall/self-monitoring": ["libs/self-monitoring/src/index.ts"],
       "@landfall/signals": ["libs/signals/src/index.ts"],
       "@landfall/simulation": ["libs/simulation/src/index.ts"],
       "@landfall/slo": ["libs/slo/src/index.ts"],

@@ -164,6 +164,36 @@ export const configSchema = z.object({
   // and severs funnel continuity (data-model.md §4). Never logged, never
   // returned in any response.
   ANALYTICS_ID_SALT: z.string().optional(),
+
+  // Feature 040 — Landfall monitors its OWN infrastructure: CloudWatch alarms
+  // arrive as SNS notifications on `POST /triggers/aws-sns` and become real
+  // incidents inside Landfall (data-model.md §8).
+  //
+  // DEFAULT-OFF, and that IS the emergency stop. When false,
+  // `SelfMonitoringModule.register()` mounts no controller at all — the route
+  // does not exist (404), which is a stronger posture than a runtime 403 for a
+  // public, unauthenticated-by-URL, incident-creating endpoint.
+  SELFMON_ENABLED: z.string().default('false'),
+  /** The ONE SNS topic ARN the endpoint accepts, compared by exact string
+   *  equality. Empty ⇒ FAIL CLOSED (503 + audit); it never falls open. The
+   *  signature alone proves only "AWS signed this", not "AWS SNS published this
+   *  on OUR topic" — anyone with an AWS account can get AWS to sign their own
+   *  message, so this pin is load-bearing, not defence in depth. */
+  SELFMON_SNS_TOPIC_ARN: z.string().default(''),
+  /** The operator's org slug — every self-monitoring incident is created here.
+   *  Unset or unresolvable ⇒ 503 + audit (never 404: a 404 would leak slug
+   *  existence to an unauthenticated caller). */
+  SELFMON_ORG_SLUG: z.string().default(''),
+  /** Pins the `SigningCertURL` host allow-list to `sns.<region>.amazonaws.com`,
+   *  anchored at BOTH ends. Config-driven so tests can point it at a local stub
+   *  host without weakening the production default — never a NODE_ENV bypass. */
+  SELFMON_AWS_REGION: z.string().default('us-east-1'),
+  /** Circuit breaker (FR-012): max NEW incidents per alarmKey per rolling 24h.
+   *  Beyond it the alert is appended to the newest existing incident instead. */
+  SELFMON_MAX_INCIDENTS_PER_DAY: z.coerce.number().int().default(3),
+  /** US3's 15-minute reconciliation sweep. Deliberately SEPARATE from
+   *  SELFMON_ENABLED so the safety net keeps running even when ingest is off. */
+  SELFMON_RECONCILE_ENABLED: z.string().default('true'),
 });
 
 /** Fully parsed + validated configuration shape. */

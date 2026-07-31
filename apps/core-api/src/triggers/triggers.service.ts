@@ -16,8 +16,16 @@ import { resolveTrigger } from './resolve';
 import type { NormalizedTrigger } from './triggers.types';
 import type { TriggerOrg } from './ingest-token.guard';
 
-/** How the trigger was admitted — an ingest token or a user session. */
-export type IngestPath = 'token' | 'session';
+/**
+ * How the trigger was admitted — an ingest token, a user session, or (feature
+ * 040) a signature-verified AWS SNS delivery on Landfall's own pinned alerts
+ * topic. The `sns` path deliberately does NOT flow through this service: it
+ * proves a different thing (that AWS SNS published the message on our topic,
+ * rather than that a caller knows a per-tenant secret) and so has its own guard
+ * in `apps/core-api/src/selfmon/`. See contracts/sns-ingest.md §10 for why
+ * merging the two guards would weaken both.
+ */
+export type IngestPath = 'token' | 'session' | 'sns';
 
 /**
  * The trigger gateway (feature 002, US1).

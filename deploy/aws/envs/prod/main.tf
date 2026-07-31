@@ -85,6 +85,17 @@ module "secrets" {
     # drops empty-string values); once set, treat as PERMANENT — rotating it
     # re-pseudonymizes every user and severs funnel continuity.
     ANALYTICS_ID_SALT = var.analytics_id_salt
+
+    # Feature 040 — self-monitoring. SHIPPED OFF, and WRITTEN BUT UNAPPLIED:
+    # envs/prod has never been applied at all (deploy/aws/README.md "Status").
+    # prod's log-ingest alarm threshold is the one feature 039's own research
+    # flagged as sitting at ~77% of estimate and needing re-measurement, so this
+    # must stay false until that is re-tuned against a real prod baseline —
+    # otherwise the first self-monitoring incident in prod is a junk one.
+    SELFMON_ENABLED       = "false"
+    SELFMON_SNS_TOPIC_ARN = data.terraform_remote_state.shared.outputs.sns_topic_arn
+    SELFMON_ORG_SLUG      = var.selfmon_org_slug
+    SELFMON_AWS_REGION    = var.aws_region
   }
 
   generated_values = {

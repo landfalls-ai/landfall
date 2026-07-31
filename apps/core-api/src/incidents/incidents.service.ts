@@ -356,9 +356,28 @@ export class IncidentsService {
     // every org-level metric, unconditionally — no "unless explicitly included"
     // exception. Detected the same way any other reader distinguishes it: a
     // `demo.marked` event with `synthetic: true` on its timeline.
-    const real = [...byIncident.values()].filter(
-      (t) => !t.events.some((e) => e.type === 'demo.marked' && (e.payload as Record<string, unknown>)?.['synthetic'] === true),
-    );
+    //
+    // Feature 040 FR-015: self-monitoring incidents (`selfmon.marked`) are
+    // excluded from the SAME metrics, for a DIFFERENT reason. The demo incident
+    // is excluded because it never happened; a self-monitoring incident really
+    // happened — just to Landfall's own infrastructure, not to the customer's.
+    // Counting our own alarms as the customer's incident volume would distort
+    // exactly the numbers (MTTR, incident count) the org dashboard exists to
+    // report.
+    //
+    // Crucially they are excluded from METRICS ONLY. Unlike the demo incident, a
+    // self-monitoring incident STAYS in the incident list and in postmortems
+    // (data-model.md §3's table) — hiding a real incident because it is
+    // inconvenient to count would be worse than counting it.
+    const excluded = (t: IncidentTimeline): boolean =>
+      t.events.some(
+        (e) =>
+          (e.type === 'demo.marked' &&
+            (e.payload as Record<string, unknown>)?.['synthetic'] === true) ||
+          (e.type === 'selfmon.marked' &&
+            (e.payload as Record<string, unknown>)?.['selfMonitoring'] === true),
+      );
+    const real = [...byIncident.values()].filter((t) => !excluded(t));
     return computeOrgMetrics(real);
   }
 

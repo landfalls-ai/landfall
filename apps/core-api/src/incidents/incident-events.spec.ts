@@ -36,3 +36,161 @@ describe('incident projection — synthetic tag (SC-003 / FR-002)', () => {
     expect(state.synthetic).toBe(false);
   });
 });
+
+// --- Feature 040 (T007) ------------------------------------------------------
+
+describe('incident projection — self-monitoring marker (feature 040, FR-015)', () => {
+  const alarmArn =
+    'arn:aws:cloudwatch:us-east-1:123456789012:alarm:landfall-dev-log-ingest-daily';
+
+  it('selfmon.marked sets selfMonitoring + alarmKey', () => {
+    const state = projectState([
+      { type: 'incident.triggered', payload: { title: 'landfall-dev-log-ingest-daily', source: 'cloudwatch' } },
+      {
+        type: 'selfmon.marked',
+        payload: {
+          selfMonitoring: true,
+          alarmKey: alarmArn,
+          alarmName: 'landfall-dev-log-ingest-daily',
+          environment: 'dev',
+        },
+      },
+    ]);
+    expect(state.selfMonitoring).toBe(true);
+    expect(state.alarmKey).toBe(alarmArn);
+  });
+
+  it('an ordinary incident projects selfMonitoring=false and alarmKey=null', () => {
+    const state = projectState([
+      { type: 'incident.opened', payload: { title: 'Real outage', severity: 'sev1', number: 7 } },
+      { type: 'status.changed', payload: { status: 'investigating' } },
+    ]);
+    expect(state.selfMonitoring).toBe(false);
+    expect(state.alarmKey).toBeNull();
+  });
+
+  it('the marker survives later events (recovery/resolution) without re-assertion', () => {
+    const state = projectState([
+      { type: 'incident.triggered', payload: { title: 'landfall-dev-log-ingest-daily' } },
+      { type: 'selfmon.marked', payload: { selfMonitoring: true, alarmKey: alarmArn } },
+      { type: 'selfmon.alert.recovered', payload: { alarmKey: alarmArn, state: 'OK' } },
+      { type: 'status.changed', payload: { status: 'resolved' } },
+    ]);
+    expect(state.selfMonitoring).toBe(true);
+    expect(state.alarmKey).toBe(alarmArn);
+    expect(state.status).toBe('resolved');
+  });
+
+  it('a malformed selfmon.marked payload is ignored, not coerced', () => {
+    const state = applyEvent(emptyState(), {
+      type: 'selfmon.marked',
+      payload: { selfMonitoring: 'true', alarmKey: 42 },
+    });
+    expect(state.selfMonitoring).toBe(false);
+    expect(state.alarmKey).toBeNull();
+  });
+
+  it('synthetic and selfMonitoring are independent, and never both true in practice', () => {
+    const demo = projectState([
+      { type: 'incident.opened', payload: { title: 'Demo' } },
+      { type: 'demo.marked', payload: { synthetic: true, scenario: 'cloudfront-5xx' } },
+    ]);
+    expect(demo.synthetic).toBe(true);
+    expect(demo.selfMonitoring).toBe(false);
+
+    const selfmon = projectState([
+      { type: 'incident.triggered', payload: { title: 'landfall-dev-log-ingest-daily' } },
+      { type: 'selfmon.marked', payload: { selfMonitoring: true, alarmKey: alarmArn } },
+    ]);
+    expect(selfmon.selfMonitoring).toBe(true);
+    expect(selfmon.synthetic).toBe(false);
+  });
+
+  it('unrelated selfmon.* events leave the projection untouched (forward-compatible)', () => {
+    const before = projectState([
+      { type: 'incident.triggered', payload: { title: 'landfall-dev-log-ingest-daily' } },
+    ]);
+    const after = projectState([
+      { type: 'incident.triggered', payload: { title: 'landfall-dev-log-ingest-daily' } },
+      { type: 'selfmon.alert.raised', payload: { alarmKey: alarmArn, state: 'ALARM' } },
+      { type: 'selfmon.gap.detected', payload: { alarmKey: alarmArn } },
+    ]);
+    expect(after).toEqual(before);
+  });
+});
+
+describe('incident projection — incident.triggered fills title/status (T006a, FR-002)', () => {
+  // Reproduces feature 002's trigger gateway EXACTLY: create -> incident.triggered
+  // (seq 0) -> severity.proposed (seq 1). No `incident.opened` is ever appended
+  // on this path, which is why title/status used to project as null.
+  const triggerGatewayStream = [
+    {
+      type: 'incident.triggered',
+      payload: {
+        source: 'cloudwatch',
+        title: 'landfall-dev-log-ingest-daily',
+        entity: { kind: 'service', id: 'core-api' },
+        rawSummary: 'Threshold Crossed: …',
+        ingest: 'sns',
+      },
+    },
+    { type: 'severity.proposed', payload: { severity: 'sev4', basis: 'allow-list entry' } },
+  ];
+
+  it('incident.triggered sets title from the payload and status to open', () => {
+    const state = projectState(triggerGatewayStream);
+    expect(state.title).toBe('landfall-dev-log-ingest-daily');
+    expect(state.status).toBe('open');
+  });
+
+  it('severity.proposed does NOT set severity — a proposal is not a decision (Principle V)', () => {
+    const state = projectState(triggerGatewayStream);
+    expect(state.severity).toBeNull();
+  });
+
+  it('a later status.changed still wins over the triggered default', () => {
+    const state = projectState([
+      ...triggerGatewayStream,
+      { type: 'status.changed', payload: { status: 'resolved' } },
+    ]);
+    expect(state.status).toBe('resolved');
+  });
+
+  it('a later incident.opened still overrides title/severity/number', () => {
+    const state = projectState([
+      ...triggerGatewayStream,
+      {
+        type: 'incident.opened',
+        payload: { title: 'Renamed by a human', severity: 'sev2', number: 12 },
+      },
+    ]);
+    expect(state.title).toBe('Renamed by a human');
+    expect(state.severity).toBe('sev2');
+    expect(state.number).toBe(12);
+  });
+
+  it('a title-less incident.triggered leaves title null rather than coercing', () => {
+    const state = applyEvent(emptyState(), {
+      type: 'incident.triggered',
+      payload: { source: 'cloudwatch' },
+    });
+    expect(state.title).toBeNull();
+    expect(state.status).toBe('open');
+  });
+
+  it('is strictly additive: an incident.opened-led stream projects exactly as before', () => {
+    const state = projectState([
+      { type: 'incident.opened', payload: { title: 'Opened by hand', status: 'triage', severity: 'sev1', number: 3 } },
+      { type: 'severity.changed', payload: { severity: 'sev2' } },
+    ]);
+    expect(state).toEqual({
+      title: 'Opened by hand',
+      status: 'triage',
+      severity: 'sev2',
+      number: 3,
+      synthetic: false,
+      selfMonitoring: false,
+      alarmKey: null,
+    });
+  });
+});

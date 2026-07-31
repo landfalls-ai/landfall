@@ -92,6 +92,24 @@ module "secrets" {
     # fine without it — data-model.md §11); once set, treat it as PERMANENT —
     # rotating it re-pseudonymizes every user and severs funnel continuity.
     ANALYTICS_ID_SALT = var.analytics_id_salt
+
+    # Feature 040 — Landfall monitors its OWN infrastructure. SHIPPED OFF.
+    #
+    # SELFMON_ENABLED=false means SelfMonitoringModule registers no controller at
+    # all, so POST /triggers/aws-sns does not exist (404, not 403). Flipping this
+    # to "true" is step 4 of specs/040-self-monitoring-alerts/quickstart.md §1 —
+    # and it comes AFTER the OTel-noise prerequisite (T008-T010) and BEFORE the
+    # subscription, so the rejection battery can be run against a live endpoint
+    # that no real topic is pointed at yet. It is also the documented EMERGENCY
+    # STOP if the feature ever starts producing junk mid-incident.
+    #
+    # SELFMON_SNS_TOPIC_ARN and SELFMON_ORG_SLUG are NOT secrets — they are plain
+    # configuration. They ride in module.secrets purely because that is 035's one
+    # delivery mechanism for container environment.
+    SELFMON_ENABLED       = "false"
+    SELFMON_SNS_TOPIC_ARN = data.terraform_remote_state.shared.outputs.sns_topic_arn
+    SELFMON_ORG_SLUG      = var.selfmon_org_slug
+    SELFMON_AWS_REGION    = var.aws_region
   }
 
   generated_values = {
