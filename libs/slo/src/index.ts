@@ -4,3 +4,4 @@ export * from './types';
 export * from './windows';
 export * from './burn-rate';
 export * from './extract';
+export * from './time-window';

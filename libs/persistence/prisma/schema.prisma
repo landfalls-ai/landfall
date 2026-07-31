@@ -315,6 +315,18 @@ model SloDefinition {
   objectiveBps Int @map("objective_bps")
   windowDays   Int @map("window_days")
 
+  /// Caller-declared time-range param keys (feature 032 follow-up fix): when
+  /// both are set, the evaluator overrides these two keys in a copy of
+  /// `params` with a fresh [now-lookback, now] range for each fast/slow/
+  /// full-window read it issues per tick, instead of replaying the same
+  /// static read for all three. Mirrors totalCountPath/badCountPath's
+  /// caller-supplied, no-normalization design (libs/slo/src/time-window.ts).
+  /// Null for a non-windowed operation or an SLO created before this fix --
+  /// the evaluator falls back to the pre-fix single-static-read behavior.
+  startParamKey     String? @map("start_param_key")
+  endParamKey       String? @map("end_param_key")
+  timeParamEncoding String  @default("iso") @map("time_param_encoding")
+
   organization Organization @relation(fields: [tenantId], references: [id])
 
   @@index([tenantId])

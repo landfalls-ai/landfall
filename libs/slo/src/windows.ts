@@ -5,6 +5,9 @@ import type { BurnWindow } from './types';
 const HOUR_MS = 60 * 60 * 1000;
 const MIN_MS = 60 * 1000;
 
+/** One day in ms — used to derive the full rolling-`windowDays` lookback. */
+export const DAY_MS = 24 * HOUR_MS;
+
 /** Fast window: catches a sharp spike quickly (1h long-window / 5m short-window). */
 export const FAST_WINDOW: BurnWindow = {
   label: 'fast',
