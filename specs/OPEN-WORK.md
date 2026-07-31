@@ -1,0 +1,121 @@
+# Open work — what's left, and why each item is still open
+
+**Generated 2026-07-31.** Every spec that is not blocked upstream is **implemented and merged**.
+Nothing below is unwritten code waiting to be written, with two small exceptions noted as such.
+
+The purpose of this file is to separate three things that get conflated in a task list:
+
+- **Process** — someone must talk to a person or click a console. No code involved.
+- **Technical** — a real engineering or operations action.
+- **Time-gated** — nothing to do but wait for data to accumulate.
+
+Read `tasks.md` in each spec for the authoritative per-task detail; this is the map, not the territory.
+
+---
+
+## Feature status
+
+| Spec | State | Open |
+|---|---|---|
+| **034** context-confidence fabric | ✅ implemented, merged, **default-OFF** (`ADMISSION_GATE_ENABLED=false`) | 0 / 42 |
+| **038** usage analytics | ✅ implemented, merged; **deployed to dev's live web app** | 6 / 64 |
+| **039** log collection | ✅ implemented, **applied and verified on live dev** | 5 / 38 |
+| **040** self-monitoring | ✅ implemented, merged, **default-OFF** (`SELFMON_ENABLED=false`) | 12 / 68 |
+| **033** buzz integration | 🔴 **BLOCKED upstream** — brief only, no spec | — |
+
+---
+
+## 1. Process — deliberately parked
+
+These block **real end-user traffic only**. They do not block building, deploying, or dogfooding.
+Dev's traffic is the operator and their tooling, so none of this is currently load-bearing.
+
+| Task | What it needs | Why it can wait |
+|---|---|---|
+| **038 T062** | Counsel sign-off on the consent posture; a signed PostHog DPA; a `landfalls.ai` privacy-notice update disclosing **US** processing; a GDPR **Chapter V transfer assessment** | FR-016 / SC-008 gate *processing real visitor data*. No real visitors exist yet. |
+
+**The Chapter V item is a consequence of a choice, not an inherent cost.** The design specified
+PostHog **EU** precisely so this assessment stayed off the critical path; the deployed project is
+**US Cloud** (`536427`) because that is the account that existed. Moving to EU discharges it and is
+one env var plus a new project token and an SPA rebuild — no code change. See research.md Decision 1's
+superseded note.
+
+> ⚠️ Do not let "parked" decay into "forgotten". The moment the marketing site is publicly reachable
+> with analytics enabled, these stop being paperwork and become a live compliance exposure.
+
+---
+
+## 2. Console actions — small, but not code
+
+Someone with account access has to click these. Grouped here because they look technical in a task
+list and are not.
+
+| Task | Where | Note |
+|---|---|---|
+| **038 T004** | PostHog console | Enable the authorized-domains allowlist. This is the *only* mitigation for the public project key — worth doing even while parked. |
+| **038 T005** | GitHub + local shell | Create labels `analytics-regression` and `automated`; export `POSTHOG_READ_API_KEY` (personal key, `query:read`) and `POSTHOG_PROJECT_ID=536427` locally. The read key is genuinely secret and per research Decision 7 belongs in the operator's shell, nowhere else. |
+| **038 T030** | PostHog console | Build and save the `golden-path` funnel dashboard; record its URL in quickstart §7. |
+| **038 T064** | PostHog console | Confirm free tier with **no payment method on file**, so quota exhaustion stops ingestion instead of billing. |
+| **040 T055** | Judgement | The go/no-go gate before enabling self-monitoring. Depends on T009/T010 below. |
+
+---
+
+## 3. Technical — real work, ready to do
+
+| Task | What | Blocker |
+|---|---|---|
+| **040 T054** | `terraform apply envs/shared` — signature_version 2, `prevent_destroy`, feedback role, gap topic + alarm | none — **ready now** |
+| **040 T056** | Set `SELFMON_ENABLED=true` + topic ARN + org slug in dev SSM; redeploy | after T054 |
+| **040 T057** | Run the rejection battery against the **live** endpoint while no subscription exists | after T056 |
+| **040 T058** | `terraform apply` creating the SNS subscription | **must follow T057** — see ordering trap below |
+| **040 T059/T060** | Live alarm→incident verification; stop/restart the instance to exercise the gap sweep | after T058 |
+| **039 T022** | Trace correlation — needs an **authenticated** request against dev. Unauthenticated ones are rejected by the auth guard before anything is logged, so no `traceId` line ever reaches CloudWatch | needs a dev account |
+| **039 T030** | Invoke the cost-report Lambda manually — **sends an email** | none |
+
+> 🪤 **Ordering trap, T057 before T058.** SNS's *first* delivery to a new subscription is the
+> `SubscriptionConfirmation`. `signature_version = 2` must already be applied or that confirmation is
+> rejected and the subscription silently never confirms. Verify the endpoint *before* pointing SNS at it.
+
+---
+
+## 4. Time-gated — nothing to do but wait
+
+| Task | Needs | Started |
+|---|---|---|
+| **040 T009** | 24 hours of clean log volume, now that the OTel noise is fixed | fix landed 2026-07-31 ~21:30 UTC+3 |
+| **040 T010** | Re-tune the ingest alarm threshold from T009's real number | after T009 |
+| **039 T031** | ≥48h of collection before reading real `IncomingBytes`/`storedBytes` | collection began 2026-07-31 |
+| **039 T032** | ~2 weeks of dev data to replace research.md Decision 3's estimates | after T031 |
+
+**T009 is the longest-lead item and gates 040's enablement.** It could not start until the OTel
+exporter loop was fixed, because that loop alone was ~5 MB/day — roughly 15% of dev's 34 MB/day alarm
+threshold — which would have made the very first self-monitoring incident a junk one about our own
+logging. That fix is now live and verified (OTel errors: ~20 per 5 min → **0**), so the clock has started.
+
+---
+
+## 5. Known gaps not tracked by any task
+
+Found during implementation; each is real and none has an owner.
+
+1. **`envs/prod` has never been applied.** Every feature now ships a prod path that is written but
+   unverified — 039's log collection, 040's Terraform, and 038's landing-page half, which produces
+   **zero** data until prod exists because `apps/marketing` deploys in prod only. This debt compounds:
+   the longer it runs, the larger and riskier the first prod apply becomes.
+
+2. **Docker Desktop's credential helper deadlocks on concurrent logins.** The image build/push
+   provisioners log in per-image, so any `terraform apply` rebuilding more than one image can hang
+   indefinitely at 0% CPU with no error. Worked around with `-parallelism=1` and an isolated
+   `DOCKER_CONFIG`; the durable fix is a single login before the per-image builds.
+
+3. **`pnpm install` / `db:generate` after every merge.** Three times in one day a merge left `main`
+   red for a reason that was not merge breakage: an uninstalled new dependency (`argon2`, then
+   `posthog-js`) and a stale Prisma client after migration `0016`. A post-merge hook or a CI check
+   would stop this reading as breakage each time.
+
+4. **`apps/billing` does not use the shared structured logger.** Its lines stay full-text searchable
+   in CloudWatch but have no queryable fields. Recorded as a follow-up in 039, not scheduled.
+
+5. **033 is blocked upstream, not by us.** ACP is stdio/subprocess with no network transport, so a
+   hosted, horizontally-scaled Landfall cannot be invoked through it. Worth re-checking periodically;
+   nothing to build until that changes.
