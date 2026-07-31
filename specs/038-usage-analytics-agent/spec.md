@@ -39,7 +39,7 @@ As a growth/product owner, I want to see how visitors move through the public ma
 
 1. **Given** a visitor lands on the public marketing site, **When** they view the page or interact with a primary call-to-action, **Then** an anonymized visit/engagement event is recorded without requiring an account.
 2. **Given** the landing-page funnel and the in-app funnel from User Story 1, **When** a product owner reviews the combined golden path, **Then** landing-page visit through first agent action approved is visible as one continuous funnel, not two disconnected data sets.
-3. **Given** a visitor who never returns after visiting the landing page, **When** drop-off is reported, **Then** they are counted as a drop-off at the landing-page stage, distinguishable from someone who signed up but abandoned in-app.
+3. **Given** a visitor who leaves the landing page without proceeding to signup during that visit, **When** drop-off is reported, **Then** they are counted as a drop-off at the landing-page stage, distinguishable from someone who signed up but abandoned in-app.
 
 ---
 
@@ -68,6 +68,23 @@ As a product owner, I want an agent to continuously watch the funnel data from U
 - What happens if the GitHub API/CLI is unavailable or rate-limited when the watcher agent tries to file an issue? The detected regression is retried on the next scheduled check rather than lost silently.
 - How is duplicate/spam issue filing prevented across multiple consecutive regression detections of the same underlying problem? The agent must recognize an already-open automated issue for the same funnel/step and skip re-filing.
 - What happens for a brand-new funnel step or feature with too little traffic to compute a statistically meaningful baseline yet? It is excluded from drop-off detection until it accumulates enough volume, rather than producing noisy false positives.
+- What happens to a visitor who returns to the landing page days later on the same device? Because nothing is stored on their device (FR-013), the return is counted as a new anonymous visit rather than a continuation. Landing-page visit counts therefore over-count unique people; this is an accepted, documented consequence of the cookieless posture, not a defect.
+- What happens if the golden path itself is edited (a step renamed, added, or removed)? The affected step's baseline is treated as reset — it re-enters the "insufficient data" state until it accumulates enough volume again, so a definition change can never itself be reported as a regression.
+
+## Clarifications
+
+### Session 2026-07-31
+
+> **All five answers below were decided by the implementing agent, not by a human.** They are
+> recorded here so they are explicit and reviewable; each is flagged **[AGENT-DECIDED — pending
+> human review]**. Anything a human disagrees with should be corrected here first, then
+> propagated to `plan.md`/`tasks.md`.
+
+- Q: Where does a product owner actually *look* at the funnels (FR-005) — PostHog's own hosted UI, or a Landfall-built in-app analytics screen? → A: **PostHog's own hosted UI** (saved Funnel insights on a shared dashboard). No bespoke analytics UI is built in `apps/web`. *Rationale: Constitution Principle I (buy/adopt over build) — funnel visualization is exactly the commodity capability the collector already provides; building a second one would be pure duplicated effort and a second surface to secure.* **[AGENT-DECIDED — pending human review]**
+- Q: Is the watcher (US3) an LLM agent that reasons about the data, or a deterministic detector that emits a templated issue? → A: **Deterministic detector + templated issue body.** No model call sits in the detection or filing path; the "suggested fix" is a rule-derived, evidence-linked next step. Deeper reasoning is deliberately delegated downstream to the repo's existing issue-triage pipeline, which already applies an LLM to newly filed issues. *Rationale: keeps the check free (no inference spend, honoring FR-011), deterministic, unit-testable as a regression eval (Principle VII), and non-hallucinating about numbers a human will act on.* **[AGENT-DECIDED — pending human review]**
+- Q: If no raw identifiers may be sent (FR-004), what stitches a single person's events into one funnel — and across the landing-page → app boundary (US2 AS2)? → A: **A pseudonymous, non-reversible, salted-hash identifier derived server-side from the internal user id**, plus an **ephemeral anonymous visitor id on the landing page that is handed to the app on CTA click and merged with the pseudonymous identifier at signup.** No raw UUID, email, organization name, or tenant id is ever transmitted. *Rationale: satisfies FR-004 and SC-003 literally while still yielding one continuous funnel; the salt never leaves the server, so the mapping is not reversible by the analytics processor.* **[AGENT-DECIDED — pending human review]**
+- Q: What is the consent/cookie posture for the public marketing site, which is the one surface serving people who have no account and have agreed to nothing? → A: **Cookieless by default — no identifier is written to the visitor's device, no autocapture, no session/heatmap recording, IP not retained, EU data region.** Therefore **no consent banner ships in v1**. The tradeoff accepted is that returning-visitor recognition is lost (each visit is a fresh anonymous id). *Rationale: not storing anything on a visitor's terminal equipment avoids the consent trigger entirely and is stricter than a banner would be in practice; it also keeps the marketing site's UX unchanged.* **This is the one item with genuine legal exposure and MUST be confirmed by a human (and, before any move to persistent identifiers, autocapture, or session replay, by counsel) — see FR-013 and the Privacy & Consent Posture assumption.** **[AGENT-DECIDED — pending human review]**
+- Q: Is drop-off evaluated globally across all organizations, or per organization? → A: **Globally aggregated only.** Per-organization or per-tenant funnels are explicitly out of scope. *Rationale: per-tenant funnels would both re-introduce tenant-identifying data (contradicting FR-004) and produce volumes far too small for a meaningful baseline, guaranteeing false positives; this is Landfall-the-operator's own product telemetry, not a customer-facing analytics feature.* **[AGENT-DECIDED — pending human review]**
 
 ## Requirements *(mandatory)*
 
@@ -76,14 +93,18 @@ As a product owner, I want an agent to continuously watch the funnel data from U
 - **FR-001**: System MUST record anonymized usage events for the app's key journeys, at minimum: onboarding wizard progress, incident creation, agent-action approval, and team invite.
 - **FR-002**: System MUST record anonymized visit/engagement events on the public marketing site without requiring an account.
 - **FR-003**: System MUST define at least one end-to-end "golden path" funnel spanning landing-page visit through first agent action approved, with per-step (not just overall) conversion visibility.
-- **FR-004**: System MUST NOT include cross-tenant-identifying or raw internal identifiers (e.g. raw UUIDs) in any analytics event, consistent with the platform's existing identity guardrail.
-- **FR-005**: System MUST make funnel/drop-off data reviewable by a product owner without requiring direct database or log access.
+- **FR-004**: System MUST NOT include cross-tenant-identifying or raw internal identifiers (e.g. raw UUIDs, email addresses, organization names, tenant ids) in any analytics event, consistent with the platform's existing identity guardrail. Where a per-person identifier is needed to stitch a funnel, it MUST be a pseudonymous, non-reversible value that the analytics processor cannot map back to a Landfall account.
+- **FR-005**: System MUST make funnel/drop-off data reviewable by a product owner in the analytics provider's own hosted UI (saved funnel views on a shared dashboard), without requiring direct database or log access, and without building a bespoke in-app analytics screen.
 - **FR-006**: System MUST run a recurring, automated check of funnel/conversion data for meaningful, sustained drop-offs or regressions.
 - **FR-007**: When a meaningful, sustained regression is detected, the system MUST open a GitHub issue in this repository describing the affected step, the evidence for the regression, and a suggested fix.
 - **FR-008**: The system MUST NOT modify application code, configuration, or behavior as part of detection or issue-filing — it is propose-only; a human reviews and acts on the issue.
 - **FR-009**: System MUST avoid filing a duplicate issue for a regression that already has an open, unresolved automated issue.
 - **FR-010**: System MUST distinguish "insufficient data to evaluate" from "confirmed regression" and MUST NOT file an issue in the former case.
 - **FR-011**: Analytics collection MUST operate within the existing free-tier budget constraint (no new recurring spend introduced by this feature).
+- **FR-012**: Funnels and drop-off detection MUST be computed over globally aggregated data across all organizations. The system MUST NOT produce per-organization or per-tenant funnel views.
+- **FR-013**: The public marketing site MUST NOT write any analytics identifier to the visitor's device, MUST NOT capture interactions indiscriminately (no blanket autocapture), and MUST NOT record sessions, replays, or heatmaps. Only the explicitly enumerated events in the funnel definition may be sent.
+- **FR-014**: Regression detection and issue filing MUST be deterministic and reproducible — the same input data MUST always produce the same detection verdict and the same issue content, with no language-model call in the detection or filing path.
+- **FR-015**: Every automatically filed issue MUST be attributed to automation and carry the evidence used (metric, comparison window, magnitude, sample sizes) so a human can verify the claim without re-deriving it.
 
 ### Key Entities
 
@@ -91,6 +112,7 @@ As a product owner, I want an agent to continuously watch the funnel data from U
 - **Usage/Engagement Event**: A single anonymized, timestamped record that a user or visitor reached a specific tracked step, with no cross-tenant or raw-identifier data attached.
 - **Drop-off Detection**: A computed comparison of a funnel step's current conversion rate against its own rolling baseline, used to decide whether a regression is meaningful and sustained enough to act on.
 - **Automated Issue Record**: A reference linking a detected regression to the GitHub issue filed for it, used to prevent duplicate filing and to recognize when a regression has already been reported.
+- **Pseudonymous Actor Reference**: The non-reversible, salted-hash stand-in for a signed-in person used to stitch their steps into one funnel; and, on the public site, the ephemeral anonymous visitor reference that exists only for the duration of a visit and is handed to the app on CTA click so the pre-signup and post-signup halves of the golden path join up.
 
 ## Success Criteria *(mandatory)*
 
@@ -101,6 +123,8 @@ As a product owner, I want an agent to continuously watch the funnel data from U
 - **SC-003**: No analytics event contains cross-tenant-identifying or raw internal identifier data, verified by review of the event schema.
 - **SC-004**: The watcher agent produces at most one open issue per distinct unresolved regression — no duplicate issue spam for the same underlying problem.
 - **SC-005**: Analytics collection introduces no new recurring cost beyond the existing free-tier allowance.
+- **SC-006**: A visit to the public marketing site writes zero analytics identifiers to the visitor's device (verifiable by inspecting cookies and local/session storage after a visit), and sends only events named in the funnel definition.
+- **SC-007**: Re-running the drop-off check over an unchanged data window produces an identical verdict and identical issue content every time (deterministic detection).
 
 ## Assumptions
 
@@ -108,5 +132,7 @@ As a product owner, I want an agent to continuously watch the funnel data from U
 - A single, platform-wide analytics collector configuration is sufficient (this is Landfall-the-operator's own product telemetry, not a per-tenant customer integration like the existing Slack/PagerDuty egress features) — it does not need per-tenant credential gating the way customer-facing integrations do.
 - The free tier of the chosen SaaS analytics collector (~1M events/month) is assumed sufficient for current traffic volume; revisiting this assumption is out of scope for this spec.
 - The exact scheduling mechanism for the recurring watcher check (e.g. a periodic job vs. an existing agent-automation pattern already in the repo) is a planning-level decision, not specified here.
-- GitHub issue filing uses this repository's existing GitHub remote and available automation credentials; no new external ticketing system is introduced.
+- GitHub issue filing uses this repository's existing GitHub remote and available automation credentials; no new external ticketing system is introduced. Filed issues are expected to flow into the repo's existing issue-triage/delivery pipeline like any human-filed issue.
 - "Meaningful, sustained" regression thresholds (magnitude, duration/number of consecutive checks) are a planning-level decision to be defined with concrete numbers during `/speckit.plan`, not fixed in this spec.
+- **Privacy & consent posture (needs human confirmation)**: this feature sends end-user behavioral data to an external processor. The posture adopted (see Clarifications) is *data minimization instead of consent collection* — nothing is stored on a visitor's device, no blanket autocapture, no session replay, no IP retention, EU data region — on the basis that this avoids the consent trigger for the public site and keeps the processed data pseudonymous. **This is a legal/compliance judgement made by an agent, not by counsel.** It MUST be confirmed by a human before launch, and re-examined by counsel before any change toward persistent identifiers, autocapture, session replay, or a non-EU data region. A processor agreement (DPA) with the analytics provider and a privacy-notice update are assumed to be operator responsibilities outside this repo's code changes.
+- The marketing site is currently deployed only in the `prod` AWS environment (`envs/dev` deliberately has no landing page), and `envs/prod` has not been applied yet. Landing-page instrumentation is therefore buildable and locally verifiable now, but only observable in production once `prod` is applied.
