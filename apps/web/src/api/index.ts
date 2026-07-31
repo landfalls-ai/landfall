@@ -30,3 +30,4 @@ export * from './oncall';
 export * from './vetting';
 export * from './me';
 export * from './demo';
+export * from './slo';
