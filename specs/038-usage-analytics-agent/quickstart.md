@@ -1,4 +1,10 @@
-# Quickstart: Usage Analytics & Automated Drop-off Triage (038)
+# Quickstart
+
+> **REGION NOTE (2026-07-31).** These examples use `https://us.i.posthog.com` because the deployed
+> project is PostHog **US Cloud** (`536427`), not the EU region research.md Decision 1 specifies.
+> That is an operator decision, recorded in Decision 1's superseded note. It adds a GDPR Chapter V
+> transfer assessment to the FR-016 launch blockers (see spec.md FR-016(d)). Switching to EU later
+> is one env var plus a new project token and an SPA rebuild.: Usage Analytics & Automated Drop-off Triage (038)
 
 **Feature**: `038-usage-analytics-agent` | **Plan**: [plan.md](./plan.md)
 
@@ -82,7 +88,7 @@ pnpm nx serve core-api
 
 # SPAs — omit the key entirely to disable analytics (init() no-ops, track() no-ops)
 export VITE_POSTHOG_KEY=phc_your_dev_key
-export VITE_POSTHOG_HOST=https://eu.i.posthog.com
+export VITE_POSTHOG_HOST=https://us.i.posthog.com
 pnpm nx serve web
 pnpm nx serve marketing
 ```
@@ -170,7 +176,7 @@ the PostHog key enters:
 VITE_API_BASE=https://api-dev.landfalls.ai \
 VITE_SANDBOX_BASE=https://sandbox-dev.landfalls.ai \
 VITE_POSTHOG_KEY=phc_… \
-VITE_POSTHOG_HOST=https://eu.i.posthog.com \
+VITE_POSTHOG_HOST=https://us.i.posthog.com \
   pnpm nx build web
 aws s3 sync apps/web/dist s3://landfall-dev-web --delete
 aws cloudfront create-invalidation --distribution-id <id> --paths '/*'

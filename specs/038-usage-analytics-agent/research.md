@@ -12,10 +12,36 @@ section explicitly punted to planning.
 
 ---
 
-## Decision 1 — Analytics collector: PostHog Cloud (EU region)
+## Decision 1 — Analytics collector: PostHog Cloud (~~EU~~ **US** region)
 
-**Decision**: PostHog Cloud, **EU region** (`https://eu.i.posthog.com`), free tier
-(~1M events/month, 1-year event retention). One project shared by both SPAs.
+> ⚠️ **SUPERSEDED IN PART — operator decision, 2026-07-31.** The operator's existing PostHog
+> account is on **US Cloud**, and they elected to use it rather than stand up an EU project.
+> The wired configuration is therefore project `536427`, host `https://us.i.posthog.com`,
+> token `phc_x8Rc…` (public write-only ingestion key). The EU rationale below is preserved
+> because it is still the *right* answer on the merits — it simply is not what is deployed.
+>
+> **What this changes, and it is not cosmetic.** The EU choice existed to remove a **GDPR
+> Chapter V international-transfer assessment** from the critical path for anonymous,
+> EU-reachable visitors to the public marketing site. Sending that data to US Cloud puts that
+> assessment **back in scope**. It also weakens one leg of Decision 6's consent posture, which
+> cited the EU region as part of "the strongest data-minimization position available".
+>
+> **Consequences to carry into the FR-016 launch review** (counsel sign-off, DPA, privacy
+> notice — all still hard blockers):
+> 1. Counsel must now assess the transfer mechanism (PostHog's DPA + SCCs / Data Privacy
+>    Framework status), not merely the consent question.
+> 2. The privacy notice must disclose US processing, not just "an analytics processor".
+> 3. The mitigations that made this defensible remain in force and matter more now, not less:
+>    nothing is stored on any visitor's device, no autocapture, no session replay, IP is
+>    denylisted, and only enumerated events are sent. The data reaching the US is pseudonymous
+>    and minimal.
+>
+> **Reversibility**: moving to EU later is one env var (`posthog_host`) plus a new project token
+> and an SPA rebuild — no code change. Historical events do not migrate between regions.
+
+**Original decision (still the recommended target)**: PostHog Cloud, **EU region**
+(`https://eu.i.posthog.com`), free tier (~1M events/month, 1-year event retention). One project
+shared by both SPAs.
 
 **Rationale**:
 
@@ -37,7 +63,7 @@ section explicitly punted to planning.
 
 | Option | Why rejected |
 |---|---|
-| PostHog US region | Works identically, but makes the transfer question live for EU visitors for no benefit. |
+| PostHog US region | Works identically, but makes the transfer question live for EU visitors for no benefit. **← This is what was actually deployed** (operator decision 2026-07-31 — an existing US account). The objection stands and is now a live obligation on the FR-016 review, not a rejected alternative. |
 | Self-hosted PostHog | Excluded by the user. Would also need a container + Postgres + ClickHouse — impossible inside 035's $200 one-time budget and its single small EC2 instance. |
 | Plausible / Umami (hosted) | No per-step funnel product on the free tier; would require building funnel computation ourselves (violates Principle I). |
 | OpenTelemetry / `libs/observability` | Wrong tool. That is *operational* telemetry (spans, health, audit) about system behaviour. Product funnels need person-scoped, long-retention, session-joined behavioural events with a funnel query engine. Reusing it would mean building an analytics product inside an APM pipeline. **This feature deliberately does not touch `libs/observability`.** |
@@ -247,7 +273,7 @@ that the usual consent triggers do not arise:
 | `disable_session_recording` | `true` | No session replay, no heatmaps, no DOM capture. |
 | `property_denylist` | `['$ip','$current_url','$referrer','$initial_referrer','$initial_current_url']` | No IP, no raw URLs (which can carry ids), no raw referrer. |
 | `person_profiles` | `'identified_only'` | Person profiles exist only for ids we explicitly set; they carry no attributes. |
-| Region | EU | No international-transfer analysis needed. |
+| Region | ~~EU~~ **US** | ⚠️ **No longer true.** This row originally read "EU — no international-transfer analysis needed". The deployed configuration is US Cloud (Decision 1's superseded note), so a **Chapter V transfer assessment IS needed** and belongs to the FR-016 counsel review. Every other row in this table still holds, and they carry more weight now: the data crossing the Atlantic is pseudonymous, device-storage-free, IP-stripped, and limited to enumerated events. |
 
 **Rationale**: The consent obligation under ePrivacy attaches primarily to *storing or accessing
 information on a visitor's terminal equipment*. Storing nothing removes that trigger. What remains

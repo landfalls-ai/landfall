@@ -69,13 +69,13 @@ variable "analytics_id_salt" {
 }
 
 variable "posthog_project_key" {
-  description = "PostHog Cloud EU project API key (phc_...) — inherently public (write-only ingestion key; cannot read/query/administer), deliberately NOT in the secrets map (038 research.md Decision 7). Baked into the SPA bundles at BUILD time as VITE_POSTHOG_KEY, not read here at runtime."
+  description = "PostHog Cloud project API key (phc_...) — inherently public (write-only ingestion key; cannot read/query/administer), deliberately NOT in the secrets map (038 research.md Decision 7). Baked into the SPA bundles at BUILD time as VITE_POSTHOG_KEY, not read here at runtime."
   type        = string
   default     = ""
 }
 
 variable "posthog_host" {
-  description = "PostHog Cloud EU API host — non-sensitive."
+  description = "PostHog Cloud API host — non-sensitive. Default is the EU region, which 038 research.md Decision 1 specifies. NOTE: `dev` is deliberately overridden to https://us.i.posthog.com in its (gitignored) terraform.tfvars, because the operator's existing account is US Cloud — a recorded, reversible deviation that puts a GDPR Chapter V transfer assessment in scope for the FR-016 launch review."
   type        = string
   default     = "https://eu.i.posthog.com"
 }
