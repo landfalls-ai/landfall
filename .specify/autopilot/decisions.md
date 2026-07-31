@@ -1359,3 +1359,10 @@ numbers had since been claimed (`035-secured-aws-infra`, `0013_password_auth`). 
    which has `rolbypassrls`. This feature's isolation test is the first to try, and it had to replay the
    policy and probe via `SET LOCAL ROLE` to a non-bypassing role to be able to fail for the right
    reason. Every other tenant table's RLS is still unverified by tests.
+5. **AWS Path C has no `secretsmanager` grant.** `AwsSecretsManagerBackend` builds its client from the
+   **static** `AWS_ACCESS_KEY_ID`/`AWS_SECRET_ACCESS_KEY` in `deploy/aws/envs/dev/main.tf`'s
+   `module.secrets` — sandbox-worker's read-only telemetry credentials — not the EC2 instance profile
+   that `modules/app_instance/iam.tf` scopes for Bedrock/SSM. With the backend defaulting to `aws`, the
+   first integration saved on live dev will fail closed on an IAM denial. Not fixed here: it needs a
+   Terraform apply against real AWS to verify. Options and tradeoffs are written up in
+   `specs/041-durable-config-store/quickstart.md` → "AWS Path C".

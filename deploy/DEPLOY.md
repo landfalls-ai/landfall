@@ -145,6 +145,13 @@ Non-secret integration config + health history live in Postgres
 (`integration_configs`, migration `0017`), tenant-isolated by the same RLS policy as
 every other tenant table. **No secret value is ever written to a column.**
 
+> **Path C (`deploy/aws/`) is not granted this yet.** The adapter uses the static
+> `AWS_ACCESS_KEY_ID`/`AWS_SECRET_ACCESS_KEY` passed through `module.secrets`, which are
+> sandbox-worker's read-only telemetry credentials — no `secretsmanager` permission. Saving
+> an integration on live dev will fail closed until that principal is granted
+> `landfall/tenants/*` (or the client is moved onto the instance role). See
+> `specs/041-durable-config-store/quickstart.md` → "AWS Path C".
+
 ---
 
 ## CI auto-deploy (GitHub Actions)

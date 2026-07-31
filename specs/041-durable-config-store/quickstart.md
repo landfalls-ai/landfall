@@ -78,6 +78,34 @@ pnpm nx run core-api:test:integration --testPathPattern='integrations|oncall-egr
 4. **On Fly.io / non-Kubernetes**, ESO is not in play at all; the app talks to the secret manager with
    its own scoped identity, same as it already does for S3 artifacts.
 
+### ⚠ AWS Path C (`deploy/aws/envs/dev`) — this is NOT wired yet
+
+Verified while rebasing, not fixed here because it cannot be verified without applying Terraform
+against real AWS:
+
+`AwsSecretsManagerBackend` builds its client from `AppConfigService.aws` — the **static**
+`AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` passed through `module.secrets` in
+`deploy/aws/envs/dev/main.tf`, *not* the EC2 instance profile that `modules/app_instance/iam.tf`
+carefully scopes (Bedrock, SSM, …). Those static keys are sandbox-worker's read-only telemetry
+credentials (feature 002) and by design carry no `secretsmanager` permission. With
+`INTEGRATION_SECRETS_BACKEND` defaulting to `aws`, the first tenant admin to save an integration on
+live dev gets a clean failure — the fail-closed path working exactly as designed, on a deployment
+that was never granted the access.
+
+Pick one before enabling the integrations wizard on a Path C environment:
+
+- **Grant it**: attach `secretsmanager:CreateSecret|PutSecretValue|GetSecretValue|DeleteSecret` on
+  `arn:…:secret:landfall/tenants/*` to the principal behind those keys — or, better, drop the static
+  keys for this client and let it use the instance role, which is already the least-privilege story
+  everywhere else in that module.
+- **Or point it at the sandbox**: set `INTEGRATION_SECRETS_BACKEND=aws` with the SDK aimed at the
+  hosted LocalStack (feature 036's `sandbox-dev.landfalls.ai`). Fine for a demo environment; note that
+  those secrets then live in a **publicly reachable** LocalStack, so it is acceptable only for
+  throwaway credentials.
+
+Prod (`deploy/aws/envs/prod`) has never been applied, so it is unaffected today — but it inherits the
+same module and needs the same decision.
+
 ### Two consequences to communicate before deploying
 
 - **Admins re-enter provider credentials once.** Nothing was ever persisted by the old store, so every
