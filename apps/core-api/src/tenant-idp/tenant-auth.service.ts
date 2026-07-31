@@ -16,38 +16,26 @@
 // selects a tenant. Everything else here is defence in depth on top of that one
 // structural fact.
 
-import {
-  BadGatewayException,
-  Injectable,
-  Logger,
-  NotFoundException,
-  UnauthorizedException,
-} from '@nestjs/common';
+import { BadGatewayException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { AppConfigService } from '@landfall/config';
 import { PrismaService } from '@landfall/persistence';
 import { AuditService } from '@landfall/observability';
 import { domainOfEmail, safeCliPort, safeReturnTo, type DiscoveredMetadata } from '@landfall/tenant-idp';
 import type { DiscoverIdpView } from '@landfall/contracts';
+import { authenticationRefused } from '../onboarding/session-auth.guard';
 import { SessionIssuer } from '../onboarding/session-issuer.service';
 import { OidcClientFactory } from './oidc-client.factory';
 import { IdentityResolverService, type RefusalReason } from './identity-resolver.service';
 import { SignInStateStore, type SignInMode } from './sign-in-state.store';
 import { TenantIdpService } from './tenant-idp.service';
 
-/**
- * THE UNIFORM REFUSAL (FR-029). Every authentication failure on this contract
- * returns exactly this — the same status, the same body, the same headers —
- * whatever the cause: expired state, replayed state, wrong org, bad signature,
- * wrong audience, unknown subject, no membership, inactive provider.
- *
- * The specific reason lives ONLY in the audit record. A caller probing the
- * callback learns nothing about which check failed; a differing header or body
- * would be an enumeration oracle, which is why T056 asserts the twelve
- * responses are byte-identical to one another and not merely all `401`.
- */
-export function authenticationRefused(): UnauthorizedException {
-  return new UnauthorizedException({ error: 'authentication_failed' });
-}
+// THE UNIFORM REFUSAL (FR-029) is defined ONCE, in `session-auth.guard.ts`,
+// and re-exported here for the sign-in flow. Two definitions would be two
+// chances for the shapes to drift apart — and the isolation battery's
+// byte-identical check (T056) exists precisely because a drift is an
+// enumeration oracle: the shape of a refusal tells an attacker which layer
+// refused them, and therefore which check they got past.
+export { authenticationRefused } from '../onboarding/session-auth.guard';
 
 export interface StartResult {
   redirectUrl: string;

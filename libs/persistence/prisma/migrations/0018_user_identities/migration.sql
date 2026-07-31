@@ -44,7 +44,7 @@ CREATE INDEX "user_identities_tenant_id_idx" ON "user_identities"("tenant_id");
 ALTER TABLE "user_identities" ADD CONSTRAINT "user_identities_user_id_fkey"
   FOREIGN KEY ("user_id") REFERENCES "users"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 ALTER TABLE "user_identities" ADD CONSTRAINT "user_identities_tenant_id_fkey"
-  FOREIGN KEY ("tenant_id") REFERENCES "organizations"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+  FOREIGN KEY ("tenant_id") REFERENCES "organizations"("id") ON DELETE SET NULL ON UPDATE CASCADE;
 
 -- BACKFILL: exactly one row per existing user, provider derived from the prefix
 -- the codebase has been stuffing into `keycloak_sub`.

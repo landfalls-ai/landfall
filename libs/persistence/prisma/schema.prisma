@@ -122,6 +122,9 @@ model Organization {
   outboxEvents    OutboxEvent[]
   sloDefinitions  SloDefinition[]
   integrationConfigs IntegrationConfig[]
+  /// The role granted by JIT provisioning (feature 043). Named relation so it
+  /// does not collide with `Role.tenantId`'s own organization back-reference.
+  defaultRole      Role?           @relation("OrgDefaultRole", fields: [defaultRoleId], references: [id])
   identityProvider TenantIdentityProvider?
   domainClaims     TenantDomainClaim[]
   userIdentities   UserIdentity[]
@@ -375,6 +378,8 @@ model Role {
   organization Organization @relation(fields: [tenantId], references: [id])
   invitations  Invitation[]
   memberships  Membership[]
+  /// feature 043: organizations that JIT-provision new members into this role.
+  defaultForOrganizations Organization[] @relation("OrgDefaultRole")
 
   @@unique([tenantId, key])
   @@index([tenantId])

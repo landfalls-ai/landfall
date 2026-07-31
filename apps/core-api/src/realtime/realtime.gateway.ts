@@ -125,9 +125,12 @@ export class RealtimeGateway implements OnGatewayInit, OnGatewayConnection {
           error instanceof Error ? error.message : String(error)
         }`,
       );
+      // Uniform with the REST surface (FR-029): the socket refusal says the
+      // same thing for a missing token, a bad signature, a wrong-incident edge
+      // session and a cross-organization pin.
       client.emit('error', {
         code: 'unauthorized',
-        message: 'Invalid session token',
+        message: 'authentication_failed',
       });
       client.disconnect(true);
     }

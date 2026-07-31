@@ -11,6 +11,7 @@
 
 import { DynamicModule, Module } from '@nestjs/common';
 import { AppConfigService } from '@landfall/config';
+import { AuditModule } from '@landfall/observability';
 import { OnboardingModule } from '../onboarding/onboarding.module';
 import { IntegrationsModule } from '../integrations/integrations.module';
 import { SecretsBackend } from '../integrations/secrets-backend.port';
@@ -49,7 +50,7 @@ export class TenantIdpModule {
     const enabled = process.env['TENANT_IDP_ENABLED'] === 'true';
     return {
       module: TenantIdpModule,
-      imports: [OnboardingModule, IntegrationsModule],
+      imports: [AuditModule, OnboardingModule, IntegrationsModule],
       controllers: enabled
         ? [TenantIdpAdminController, DomainClaimController, TenantAuthController, SsoPolicyController]
         : [],

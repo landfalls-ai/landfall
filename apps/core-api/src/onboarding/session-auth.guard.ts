@@ -58,6 +58,27 @@ export interface SessionUser {
   sgen?: number;
 }
 
+/**
+ * THE UNIFORM AUTHENTICATION REFUSAL (feature 043, FR-029;
+ * contracts/auth-flows.md §7).
+ *
+ * Every authentication failure on every surface returns exactly this — same
+ * status, same body, same headers — whatever the cause: a missing token, a
+ * malformed one, a bad signature, an expired one, an edge session on the wrong
+ * incident, a pinned session on another organization, or a revoked generation.
+ *
+ * This used to be Nest's default `{ message, error, statusCode }`, which
+ * differed from the body the sign-in callback returns. The isolation battery's
+ * byte-identical check (T056) caught the divergence: two distinguishable
+ * refusal shapes on the authentication surface are an enumeration oracle,
+ * because the shape tells an attacker which layer refused them and therefore
+ * which check they got past. The reason still exists — in the audit record and
+ * the debug log, neither of which the caller can see.
+ */
+export function authenticationRefused(): UnauthorizedException {
+  return new UnauthorizedException({ error: 'authentication_failed' });
+}
+
 /** Minimal structural request shape the session guard reads/writes. */
 export interface SessionRequest {
   headers: Record<string, string | string[] | undefined>;
@@ -83,7 +104,7 @@ export class SessionAuthGuard implements CanActivate {
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const request = context.switchToHttp().getRequest<SessionRequest>();
     const token = this.extractBearerToken(request);
-    if (!token) throw new UnauthorizedException('Missing session token');
+    if (!token) throw authenticationRefused();
 
     try {
       // Feature 043 (T004): Keycloak is optional. `dev` runs without one, and
@@ -131,7 +152,7 @@ export class SessionAuthGuard implements CanActivate {
       this.logger.debug(
         `Session token verification failed: ${error instanceof Error ? error.message : String(error)}`,
       );
-      throw new UnauthorizedException('Invalid session token');
+      throw authenticationRefused();
     }
   }
 

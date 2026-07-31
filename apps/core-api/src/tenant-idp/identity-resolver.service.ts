@@ -100,7 +100,9 @@ export class IdentityResolverService {
     sub: string,
     issuer: 'native' | 'keycloak' | 'tenant-oidc' | undefined,
   ): Promise<{ id: string; email: string; displayName: string | null } | null> {
-    // A Landfall-minted session (native or tenant-OIDC): `sub` is our own id.
+    // LANDFALL-MINTED-SUBJECT: for a native or tenant-OIDC session, `sub` came
+    // from a token Landfall signed and IS our own `User.id`. See the marker's
+    // contract in `identity-lookup-shape.spec.ts`.
     if (issuer === undefined || issuer === 'native' || issuer === 'tenant-oidc') {
       return this.prisma.user
         .findUnique({

@@ -92,3 +92,55 @@ describe('verifyLandfallToken — dual-issuer (feature 024)', () => {
     await expect(verifyLandfallToken('not-a-jwt', { sessionSecret: SESSION_SECRET })).rejects.toThrow(/malformed/);
   });
 });
+
+// ── Feature 043 additions ──────────────────────────────────────────────────
+describe('verifyLandfallToken — the organization pin (feature 043)', () => {
+  async function sign(claims: Record<string, unknown>): Promise<string> {
+    return new SignJWT(claims)
+      .setProtectedHeader({ alg: 'HS256' })
+      .setSubject('user-1')
+      .setIssuer(LANDFALL_SESSION_ISSUER)
+      .setIssuedAt()
+      .setExpirationTime('1h')
+      .sign(SESSION_SECRET);
+  }
+
+  it('propagates tid / amr / sgen and reports issuer `tenant-oidc`', async () => {
+    const token = await sign({
+      email: 'a@acme.test',
+      amr: 'tenant_oidc',
+      tid: 'org-a',
+      sgen: 4,
+    });
+    const p = await verifyLandfallToken(token, { sessionSecret: SESSION_SECRET });
+    expect(p.issuer).toBe('tenant-oidc');
+    expect(p.tid).toBe('org-a');
+    expect(p.amr).toBe('tenant_oidc');
+    expect(p.sgen).toBe(4);
+  });
+
+  // FR-019. A tenant-OIDC session without a pin is not a session missing a
+  // field — it is an UNPINNED session spanning every organization the person
+  // belongs to, which is a privilege widening. Fail closed.
+  it('REFUSES a token claiming amr=tenant_oidc with no tid', async () => {
+    const token = await sign({ email: 'a@acme.test', amr: 'tenant_oidc' });
+    await expect(
+      verifyLandfallToken(token, { sessionSecret: SESSION_SECRET }),
+    ).rejects.toThrow(/organization pin/i);
+  });
+
+  it('treats an unrecognised amr as absent rather than trusting it', async () => {
+    const token = await sign({ email: 'a@acme.test', amr: 'totally-made-up', tid: 'org-a' });
+    const p = await verifyLandfallToken(token, { sessionSecret: SESSION_SECRET });
+    expect(p.amr).toBeUndefined();
+    expect(p.issuer).toBe('native');
+  });
+
+  it('leaves an ordinary native session unpinned', async () => {
+    const token = await sign({ email: 'a@acme.test' });
+    const p = await verifyLandfallToken(token, { sessionSecret: SESSION_SECRET });
+    expect(p.issuer).toBe('native');
+    expect(p.tid).toBeUndefined();
+    expect(p.sgen).toBeUndefined();
+  });
+});
