@@ -13,6 +13,7 @@ export * from './dto/dashboards';
 export * from './dto/audit';
 export * from './dto/agent';
 export * from './dto/slo';
+export * from './dto/tenant-idp';
 export * from './events';
 export * from './trigger-events';
 

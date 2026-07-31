@@ -19,3 +19,7 @@ ALTER TABLE "organizations"
 
 ALTER TABLE "organizations" ADD CONSTRAINT "organizations_default_role_id_fkey"
   FOREIGN KEY ("default_role_id") REFERENCES "roles"("id") ON DELETE SET NULL ON UPDATE CASCADE;
+
+-- JIT-provisioned memberships are distinguishable from SCIM-provisioned ones,
+-- so an organization can see how each member arrived.
+ALTER TYPE "MembershipSource" ADD VALUE IF NOT EXISTS 'sso';

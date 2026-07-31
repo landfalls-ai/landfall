@@ -39,6 +39,7 @@ import { McpGatewayModule } from './mcp-gateway/mcp-gateway.module';
 import { SloModule } from './slo/slo.module';
 import { DemoModule } from './demo/demo.module';
 import { SelfMonitoringModule } from './selfmon/selfmon.module';
+import { TenantIdpModule } from './tenant-idp/tenant-idp.module';
 
 @Module({
   imports: [
@@ -114,6 +115,14 @@ import { SelfMonitoringModule } from './selfmon/selfmon.module';
     // DEFAULT-OFF: adds a public, incident-creating endpoint, so when
     // SELFMON_ENABLED is not 'true' the route does not exist at all.
     SelfMonitoringModule.register(),
+    // Feature 043 — per-tenant OIDC federation. Landfall is the RELYING PARTY:
+    // the customer's own provider authenticates at the front door and Landfall
+    // mints its own org-pinned session. Config-gated and DEFAULT-OFF: when
+    // TENANT_IDP_ENABLED is not 'true' no controller is mounted at all, so the
+    // routes do not exist. The SERVICES are always provided, because the
+    // identity resolver backs the dual-write in registration/invitations/SCIM
+    // whether or not federation is switched on.
+    TenantIdpModule.register(),
   ],
   controllers: [AppController],
   providers: [{ provide: APP_GUARD, useClass: ThrottlerGuard }],

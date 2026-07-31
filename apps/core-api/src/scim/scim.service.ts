@@ -26,6 +26,7 @@ import {
   type ScimUserPayload,
   type ScimUserResource,
 } from './scim.types';
+import { recordUserIdentity, scimIssuer } from '../tenant-idp/identity-dual-write';
 
 /** Role keys that map to the OpenFGA `admin` relation (vs. plain `member`). */
 const ADMIN_ROLE_KEYS = new Set(['owner', 'admin']);
@@ -159,6 +160,43 @@ export class ScimService {
         keycloakSub: `scim:${randomUUID()}`,
       },
     });
+
+    // ── Feature 043 (FR-046) ─────────────────────────────────────────────
+    // Record the SCIM identity, and — when the directory supplies one — the
+    // IdP's OWN `externalId` as a `tenant_oidc` identity for this org.
+    //
+    // The second is the point of this change: a person provisioned with their
+    // provider's subject is later matched at sign-in DETERMINISTICALLY BY
+    // SUBJECT (step 1 of the resolver) rather than heuristically by email. That
+    // is strictly safer — email linking depends on a domain claim and on the
+    // IdP's own `email_verified` assertion, and subject matching depends on
+    // neither.
+    await recordUserIdentity(this.prisma, {
+      userId: user.id,
+      provider: 'scim',
+      issuer: scimIssuer(org.id),
+      subject: user.keycloakSub,
+      tenantId: org.id,
+      email: user.email,
+      emailVerified: true,
+    });
+    if (payload.externalId) {
+      const provider = await this.prisma.tenantIdentityProvider.findUnique({
+        where: { tenantId: org.id },
+        select: { issuer: true },
+      });
+      if (provider) {
+        await recordUserIdentity(this.prisma, {
+          userId: user.id,
+          provider: 'tenant_oidc',
+          issuer: provider.issuer,
+          subject: payload.externalId,
+          tenantId: org.id,
+          email: user.email,
+          emailVerified: true,
+        });
+      }
+    }
 
     const effectiveRoleKey = await withTenant(
       this.prisma,
@@ -383,6 +421,14 @@ export class ScimService {
     }
 
     await this.clearOrgTuples(org.id, id);
+
+    // FR-047: remove this organization's identity links for the person as well
+    // as ending the membership. Leaving them would let a RE-provisioned person
+    // inherit a stale binding — and the binding carries a subject chosen by the
+    // customer's IdP, so inheriting one is not a cosmetic problem.
+    await this.prisma.userIdentity
+      .deleteMany({ where: { tenantId: org.id, userId: id } })
+      .catch(() => undefined);
 
     await this.audit.record({
       tenantId: org.id,

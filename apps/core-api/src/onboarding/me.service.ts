@@ -26,8 +26,8 @@ export class MeService {
   ) {}
 
   /** The caller's own profile (display name + email); never a raw id/subject. */
-  async getProfile(sub: string): Promise<MeProfile> {
-    const user = await this.findUser(sub);
+  async getProfile(sub: string, issuer?: SessionIssuerKind): Promise<MeProfile> {
+    const user = await this.findUser(sub, issuer);
     if (!user) throw new NotFoundException('User not found');
     return {
       displayName: user.displayName ?? null,
@@ -51,14 +51,18 @@ export class MeService {
   }
 
   /** Update the caller's own display name (sanitized + validated). */
-  async updateProfile(sub: string, input: UpdateProfile): Promise<MeProfile> {
+  async updateProfile(
+    sub: string,
+    input: UpdateProfile,
+    issuer?: SessionIssuerKind,
+  ): Promise<MeProfile> {
     const clean = sanitizeDisplayName(input.displayName);
     // FR-016: reject empty / whitespace-only / letter-less names; the stored
     // value is left unchanged on rejection (we throw before any write).
     if (!clean || !/\p{L}/u.test(clean)) {
       throw new BadRequestException('Display name must contain at least one letter');
     }
-    const user = await this.findUser(sub);
+    const user = await this.findUser(sub, issuer);
     if (!user) throw new NotFoundException('User not found');
     const updated = await this.prisma.user.update({
       where: { id: user.id },
@@ -69,23 +73,57 @@ export class MeService {
 
   /**
    * Resolve a session `sub` claim to the caller's internal `User.id` — the id
-   * every other tenant-scoped table (e.g. `memberships`) actually stores. A
-   * native session `sub` already IS the Landfall user id; a Keycloak `sub` is
-   * the `keycloakSub` and must be resolved. Returns null if no such user.
+   * every other tenant-scoped table (e.g. `memberships`) actually stores.
+   *
+   * `issuer` is required to disambiguate and is propagated by
+   * `SessionAuthGuard` (feature 043). See {@link findUser}.
    */
-  async resolveUserId(sub: string): Promise<string | null> {
-    const user = await this.findUser(sub);
+  async resolveUserId(sub: string, issuer?: SessionIssuerKind): Promise<string | null> {
+    const user = await this.findUser(sub, issuer);
     return user?.id ?? null;
   }
 
   /**
-   * Resolve the caller's User row. A native session `sub` is the Landfall user
-   * id (uuid); a Keycloak `sub` is the `keycloakSub`. Try id first (guarding the
-   * non-uuid case), then keycloakSub — mirrors edge.service's lookup.
+   * Resolve the caller's `User` row.
+   *
+   * ⚠️ SECURITY FIX (feature 043, task T013 — research Decision 3).
+   *
+   * This method previously tried `user.findUnique({ where: { id: sub } })`
+   * FIRST and fell back to `keycloakSub`. That ordering was an impersonation
+   * primitive waiting for a precondition: it was harmless only because every
+   * subject in existence was either a Landfall uuid (which the caller could not
+   * choose) or a Keycloak subject (which Keycloak chose). Per-tenant IdP
+   * federation removes that precondition — a customer's provider mints its own
+   * subjects — so an IdP configured to emit a victim's `User.id` as `sub` would
+   * have resolved straight to the victim's account.
+   *
+   * The fix is structural rather than defensive: **an external subject is never
+   * compared against a primary key.** Which lookup applies is decided by the
+   * issuer, not by trying both and taking whichever hits:
+   *
+   *   • `native` / `tenant-oidc` — the token was MINTED BY LANDFALL and its
+   *     `sub` is our own `User.id`. A primary-key lookup is correct, and the
+   *     value was never attacker-chosen.
+   *   • `keycloak` — a third-party token presented directly. Its `sub` is an
+   *     EXTERNAL subject and is resolved only through `UserIdentity`.
+   *
+   * `keycloakSub` is no longer read here (task T017). It is still written
+   * during slices 1-2 and is dropped by migration 0021, one release later.
    */
-  private async findUser(sub: string) {
-    const byId = await this.prisma.user.findUnique({ where: { id: sub } }).catch(() => null);
-    if (byId) return byId;
-    return this.prisma.user.findUnique({ where: { keycloakSub: sub } }).catch(() => null);
+  private async findUser(sub: string, issuer?: SessionIssuerKind) {
+    if (issuer === 'keycloak') {
+      const identity = await this.prisma.userIdentity
+        .findFirst({
+          where: { provider: 'keycloak', subject: sub },
+          select: { user: true },
+        })
+        .catch(() => null);
+      return identity?.user ?? null;
+    }
+    // A Landfall-minted session (native or tenant-OIDC).
+    return this.prisma.user.findUnique({ where: { id: sub } }).catch(() => null);
   }
 }
+
+/** Which token family produced the `sub` being resolved. */
+export type SessionIssuerKind = 'native' | 'keycloak' | 'tenant-oidc';

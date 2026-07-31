@@ -26,6 +26,9 @@ enum MembershipSource {
   owner
   invite
   scim
+  /// feature 043: created by just-in-time provisioning on a tenant-OIDC
+  /// sign-in. Distinct from `scim` so an org can tell how a member arrived.
+  sso
 }
 
 enum InvitationStatus {

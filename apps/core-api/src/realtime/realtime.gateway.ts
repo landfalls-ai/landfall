@@ -7,7 +7,14 @@ import {
 } from '@nestjs/websockets';
 import { AppConfigService } from '@landfall/config';
 import { PrismaService, withTenant } from '@landfall/persistence';
-import { verifyLandfallToken, keycloakVerifyInput, type EdgeScope } from '@landfall/auth';
+import {
+  verifyLandfallToken,
+  keycloakVerifyInput,
+  assertOrgPin,
+  type AuthMethod,
+  type EdgeScope,
+  type Principal,
+} from '@landfall/auth';
 import type { Namespace, Socket } from 'socket.io';
 import { IncidentsService } from '../incidents/incidents.service';
 import { incidentRoom, RealtimePublisher } from './realtime.publisher';
@@ -19,6 +26,12 @@ interface SocketState {
   slug: string;
   /** Present iff the socket authenticated with an incident-scoped edge token (021). */
   edge?: EdgeScope;
+  /** Feature 043: which token family authenticated this socket. */
+  issuer?: Principal['issuer'];
+  /** Feature 043: the organization pin, asserted at handshake time (FR-019). */
+  tid?: string;
+  amr?: AuthMethod;
+  sgen?: number;
 }
 
 interface SubscribePayload {
@@ -83,6 +96,27 @@ export class RealtimeGateway implements OnGatewayInit, OnGatewayConnection {
       if (identity.edge && identity.edge.slug !== slug) {
         throw new Error('edge session not valid for this workspace');
       }
+
+      // ⚠️ THE ORGANIZATION PIN on the socket (feature 043, task T048).
+      //
+      // A WebSocket is as much a tenant boundary as a REST route, and it is
+      // the boundary an isolation test is most likely to forget. A session
+      // pinned to organization A must not be able to open a socket on
+      // organization B's workspace — and, like the REST guard, this is asserted
+      // in the APPLICATION layer, because row-level security is inert on `dev`.
+      if (identity.tid) {
+        const org = await this.prisma.organization.findUnique({
+          where: { slug },
+          select: { id: true, sessionGeneration: true },
+        });
+        assertOrgPin({
+          pinnedTenantId: identity.tid,
+          sessionGeneration: identity.sgen,
+          routeTenantId: org?.id,
+          currentSessionGeneration: org?.sessionGeneration,
+        });
+      }
+
       const state: SocketState = { ...identity, slug };
       client.data = state;
     } catch (error) {
@@ -268,17 +302,36 @@ export class RealtimeGateway implements OnGatewayInit, OnGatewayConnection {
    * Also accepts an incident-scoped edge session token (021) and returns its
    * scope so subscribe/resync can enforce it; any other audience fails closed.
    */
-  private async verifySession(
-    token: string,
-  ): Promise<{ sub: string; email: string; edge?: EdgeScope }> {
+  private async verifySession(token: string): Promise<{
+    sub: string;
+    email: string;
+    edge?: EdgeScope;
+    issuer?: Principal['issuer'];
+    tid?: string;
+    amr?: AuthMethod;
+    sgen?: number;
+  }> {
     // feature 024: accept BOTH a native HS256 session and a Keycloak RS256 token
     // (unified verifier), so a member authenticated via OAuth can open the socket.
-    const kc = this.config.keycloak;
+    // feature 043 (T004): Keycloak is OPTIONAL — `dev` has none, and its absence
+    // must mean "no personnel branch", not a boot failure.
+    const kc = this.config.keycloakOptional;
     const principal = await verifyLandfallToken(token, {
       sessionSecret: new TextEncoder().encode(this.config.authSessionSecret),
-      keycloak: keycloakVerifyInput(kc.url, kc.realm),
+      ...(kc ? { keycloak: keycloakVerifyInput(kc.url, kc.realm) } : {}),
     });
-    return { sub: principal.sub, email: principal.email ?? '', ...(principal.edge ? { edge: principal.edge } : {}) };
+    // feature 043 (T010): `issuer`/`tid`/`amr`/`sgen` are PROPAGATED, not
+    // dropped. The socket path used to discard them exactly as the REST guard
+    // did, which is why an org pin could not be asserted here at all.
+    return {
+      sub: principal.sub,
+      email: principal.email ?? '',
+      ...(principal.edge ? { edge: principal.edge } : {}),
+      issuer: principal.issuer,
+      ...(principal.tid ? { tid: principal.tid } : {}),
+      ...(principal.amr ? { amr: principal.amr } : {}),
+      ...(principal.sgen !== undefined ? { sgen: principal.sgen } : {}),
+    };
   }
 
   /** Reads a handshake value from `auth.<key>` then falls back to `?<key>=`. */

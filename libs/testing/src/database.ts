@@ -8,6 +8,10 @@ import type { PrismaService } from '@landfall/persistence';
  * sync with `libs/persistence/prisma/schema.prisma`.
  */
 const APP_TABLES = [
+  // feature 043 — child-first, before `users` and `organizations`.
+  'user_identities',
+  'tenant_domain_claims',
+  'tenant_identity_providers',
   'timeline_events',
   'incidents',
   'outbox_events',

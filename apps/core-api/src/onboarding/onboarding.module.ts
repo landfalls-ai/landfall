@@ -20,6 +20,6 @@ import { MailerService } from './mailer.service';
   imports: [OrganizationsModule, IncidentsModule],
   controllers: [OnboardingController, MeController],
   providers: [MeService, SessionAuthGuard, SessionIssuer, MailerService],
-  exports: [SessionIssuer, MailerService],
+  exports: [SessionIssuer, MailerService, MeService],
 })
 export class OnboardingModule {}

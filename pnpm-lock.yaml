@@ -149,6 +149,9 @@ importers:
       '@landfall/slo':
         specifier: workspace:*
         version: link:../../libs/slo
+      '@landfall/tenant-idp':
+        specifier: workspace:*
+        version: link:../../libs/tenant-idp
       '@modelcontextprotocol/sdk':
         specifier: 1.29.0
         version: 1.29.0(zod@4.4.3)
@@ -644,6 +647,8 @@ importers:
         version: 7.8.1
 
   libs/slo: {}
+
+  libs/tenant-idp: {}
 
   libs/testing:
     dependencies:

@@ -28,7 +28,7 @@ export class MeController {
   /** Read the caller's own profile. */
   @Get()
   get(@Req() req: SessionRequest): Promise<MeProfile> {
-    return this.me.getProfile(req.user!.sub);
+    return this.me.getProfile(req.user!.sub, req.user!.issuer);
   }
 
   /**
@@ -41,7 +41,7 @@ export class MeController {
     // req.user.sub is the Keycloak subject for SSO sessions, not the internal
     // User.id memberships.userId actually stores — resolve it first (the same
     // resolution getProfile/updateProfile already do via MeService).
-    const userId = await this.me.resolveUserId(req.user!.sub);
+    const userId = await this.me.resolveUserId(req.user!.sub, req.user!.issuer);
     if (!userId) throw new NotFoundException('User not found');
     return this.organizations.listForUser(userId);
   }
@@ -52,6 +52,6 @@ export class MeController {
     @Req() req: SessionRequest,
     @Body(new ZodValidationPipe(UpdateProfileSchema)) body: UpdateProfile,
   ): Promise<MeProfile> {
-    return this.me.updateProfile(req.user!.sub, body);
+    return this.me.updateProfile(req.user!.sub, body, req.user!.issuer);
   }
 }

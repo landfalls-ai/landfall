@@ -27,13 +27,23 @@ export class PlansSeedService implements OnModuleInit {
       },
     });
 
+    // Feature 043 (T094, operator decision 2026-08-01): the premium tier is
+    // EXACTLY two capabilities — the per-tenant identity-provider connection
+    // (`sso`) and SCIM provisioning (`scim`). Everything else in the product is
+    // free, including organization creation, email+password auth, incidents and
+    // the war room.
+    //
+    // `update` is non-empty here, unlike `starter` above: an existing `team`
+    // row seeded before this feature carries only `{ sso: true }`, and would
+    // otherwise never gain `scim`.
+    const teamFlags = { sso: true, scim: true } as Prisma.InputJsonValue;
     await this.prisma.plan.upsert({
       where: { key: 'team' },
-      update: {},
+      update: { featureFlags: teamFlags },
       create: {
         key: 'team',
         seatLimit: 25,
-        featureFlags: { sso: true } as Prisma.InputJsonValue,
+        featureFlags: teamFlags,
       },
     });
 

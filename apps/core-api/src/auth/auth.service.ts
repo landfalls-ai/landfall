@@ -4,6 +4,7 @@ import type { Membership, User, VerifyResult } from '@landfall/contracts';
 import * as argon2 from 'argon2';
 import { randomUUID } from 'node:crypto';
 import { SessionIssuer } from '../onboarding/session-issuer.service';
+import { NATIVE_ISSUER, recordUserIdentity } from '../tenant-idp/identity-dual-write';
 
 /**
  * A hash of a value nobody will ever submit, verified on every unknown-email
@@ -43,11 +44,25 @@ export class AuthService {
       throw new ConflictException('An account with this email is already registered');
     }
 
+    const nativeSubject = `native:${randomUUID()}`;
     const user = existing
       ? await this.prisma.user.update({ where: { id: existing.id }, data: { passwordHash } })
       : await this.prisma.user.create({
-          data: { email, passwordHash, keycloakSub: `native:${randomUUID()}` },
+          data: { email, passwordHash, keycloakSub: nativeSubject },
         });
+
+    // Feature 043 dual-write: the column above stays the authority through
+    // slices 1-2, and this row becomes it at the read flip.
+    if (!existing) {
+      await recordUserIdentity(this.prisma, {
+        userId: user.id,
+        provider: 'native',
+        issuer: NATIVE_ISSUER,
+        subject: nativeSubject,
+        email: user.email,
+        emailVerified: user.emailVerified,
+      });
+    }
 
     return this.sessionResult(user.id, user.email, user.emailVerified);
   }
