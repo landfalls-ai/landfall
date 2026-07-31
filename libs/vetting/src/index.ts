@@ -15,3 +15,14 @@ export * from './policy';
 export * from './vetting';
 export * from './confidence';
 export * from './summary';
+
+// Feature 034 — the ADMISSION gate, added INSIDE this lib rather than as a
+// sibling `libs/context-fabric` (research.md D1): the brief's own top risk was
+// promotion and quarantine drifting apart, and two libs guarantee two quorum
+// implementations. `decideAdmission` therefore lives beside `decideQuarantine`
+// and both call the same `quorum.ts`. Admission is the gate IN; 029's quarantine
+// remains, unchanged, the escape hatch OUT.
+export * from './kinds';
+export * from './admission';
+export * from './claims';
+export * from './appendix';
