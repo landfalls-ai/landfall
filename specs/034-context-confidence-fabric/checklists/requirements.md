@@ -57,8 +57,15 @@ The brief's six invariants must each appear as a **testable** functional require
 - [x] Per-actor calibration explicitly excluded with rationale (reputation hazard + breaks the pure-projection property)
 - [x] Every user story is independently testable and independently shippable (US1+US2 alone deliver the stated goal)
 
+## Compatibility & Rollout
+
+- [x] The feature can ship without changing any live engagement's behavior — the gate is default-OFF and enabled per tenant by an audited admin action (FR-037 → SC-014)
+- [x] Enabling mid-engagement is specified and non-destructive — pre-enablement claims are grandfathered as admitted and labeled as such (FR-038)
+- [x] The residual human-relay path is stated as an accepted limitation rather than overclaimed, keeping SC-001 testable
+
 ## Notes
 
 - All items pass. The spec names no framework, storage engine, transport, or library; every capability traces to a user-visible outcome.
-- **All eight of the brief's open questions plus four additional forks are resolved in `## Clarifications` as agent-made decisions pending human review.** Four are flagged `(product fork)` — the claim/chat scope boundary, the lattice-vs-number decision (which deviates from the brief's own `AdmissionOutcome.confidence: number`), the tenant-policy blast radius and its floor, and publishing staged content in the close-out record. A reviewer may reasonably choose the alternative on any of these; each records its tradeoff inline.
+- **All eight of the brief's open questions plus nine additional forks are resolved in `## Clarifications` (two sessions) as agent-made decisions pending human review.** Four are flagged `(product fork)` — the claim/chat scope boundary, the lattice-vs-number decision (which deviates from the brief's own `AdmissionOutcome.confidence: number`), the tenant-policy blast radius and its floor, and publishing staged content in the close-out record. A reviewer may reasonably choose the alternative on any of these; each records its tradeoff inline.
+- The second clarification session (an ambiguity scan of the drafted spec) added FR-006a (contest on staged), the guest weighting in FR-005, FR-037/FR-038 (enablement + grandfathering), SC-014, three edge cases, and three assumptions.
 - No `[NEEDS CLARIFICATION]` marker remains and no clarification blocker stands in the way of planning.
