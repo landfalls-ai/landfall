@@ -20,6 +20,30 @@ chmod +x /usr/local/lib/docker/cli-plugins/docker-compose
 mkdir -p /opt/landfall
 cd /opt/landfall
 
+# ---- Mount the persistent EBS volume holding Caddy's TLS certificate cache ----
+# A separate volume (main.tf's aws_ebs_volume.caddy_data), attached independently of the
+# instance's own lifecycle, so the cached Let's Encrypt cert survives every future instance
+# replacement instead of forcing a fresh issuance each time (which is exactly what tripped LE's
+# production rate limit after enough replacements in a short window). Nitro instances (t4g.*)
+# expose EBS volumes as NVMe devices regardless of the `device_name` given at attachment time —
+# the second block device (after the root volume, nvme0n1) is nvme1n1 for this one additional
+# volume. Formats it ONCE (first boot only — `blkid` finding a filesystem means a later
+# replacement instance is reattaching an already-initialized volume, so skip mkfs entirely).
+CADDY_DEVICE=/dev/nvme1n1
+CADDY_MOUNT=/mnt/caddy-data
+mkdir -p "$CADDY_MOUNT"
+for i in $(seq 1 30); do
+  [ -b "$CADDY_DEVICE" ] && break
+  sleep 2
+done
+if ! blkid "$CADDY_DEVICE" >/dev/null 2>&1; then
+  mkfs.ext4 -F "$CADDY_DEVICE"
+fi
+CADDY_UUID=$(blkid -s UUID -o value "$CADDY_DEVICE")
+grep -q "$CADDY_UUID" /etc/fstab || echo "UUID=$CADDY_UUID $CADDY_MOUNT ext4 defaults,nofail 0 2" >> /etc/fstab
+mount "$CADDY_MOUNT"
+mkdir -p "$CADDY_MOUNT/data" "$CADDY_MOUNT/config"
+
 # ---- Pull this environment's secrets from SSM (research.md Decision 6) into .env ----
 # Least-privilege: the instance role can only read /landfall/${environment}/* (secrets module's
 # read_only_policy_json), nothing else.
