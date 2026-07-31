@@ -1,8 +1,14 @@
-# Cost report module (feature 039) — twice-daily AWS cost email (Cost Explorer -> Lambda -> SES),
+# Cost report module (PR #138) — twice-daily AWS cost email (Cost Explorer -> Lambda -> SES),
 # fired by EventBridge Scheduler at 07:00 and 19:00 Asia/Jerusalem (DST-safe: EventBridge
 # Scheduler's schedule_expression_timezone handles the twice-yearly Israel DST shift itself,
 # unlike a fixed-UTC cron which would drift by an hour half the year). Instantiated once, in
 # deploy/aws/envs/shared/, alongside the (also account-wide) $200 budget guardrail.
+#
+# Feature 039 (specs/039-budget-observability-logs/) extended this module with the "Log volume
+# (month-to-date)" section below — see the cloudwatch_metrics IAM statement and
+# var.log_group_prefixes. This comment used to say "feature 039" itself, before 039 existed as a
+# real spec; retagged to PR #138 so there's only one 039 in this codebase (research.md preamble,
+# task T036).
 
 # ---------------------------------------------------------------------------
 # SES: verify the domain so any @<domain_name> address can send. Verifying the

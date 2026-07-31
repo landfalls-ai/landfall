@@ -44,13 +44,18 @@ module "iam_logs_reader" {
   source = "../../modules/iam_logs_reader"
 }
 
-# Feature 040: route landfalls.ai's mail to Google Workspace (the domain had zero
+# DNS/MX follow-up (PR #138): route landfalls.ai's mail to Google Workspace (the domain had zero
 # MX records — jhonny@landfalls.ai wasn't actually receivable anywhere — so the
-# 039 cost-report email had nowhere to land). Single simplified MX record per
+# cost-report email above had nowhere to land). Single simplified MX record per
 # Google's current setup guidance (replaces the older 5-record ASPMX.L.GOOGLE.COM
 # set). SPF authorizes both Google Workspace's own outbound mail AND the SES
-# identity 039 sends the cost report from, so mail from either doesn't get
+# identity the cost report sends from, so mail from either doesn't get
 # spam-flagged for lacking SPF alignment.
+#
+# (These comments used to say "Feature 039" / "Feature 040" — both predate and are unrelated to
+# specs/039-budget-observability-logs/, which is the AUTHORITATIVE "039" in this codebase. Retagged
+# here and in modules/cost_report/ so one repo doesn't contain two different 039s — research.md's
+# preamble and task T036.)
 resource "aws_route53_record" "google_workspace_mx" {
   zone_id = module.dns.zone_id
   name    = var.domain_name

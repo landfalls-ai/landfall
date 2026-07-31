@@ -218,6 +218,64 @@ aws ssm get-command-invocation --command-id <command-id> --instance-id <instance
 'commands=["docker logs landfall-core-api-1 --tail 50"]'
 ```
 
+Every container (except the feature-036 `localstack` sandbox) now also ships its stdout/stderr to
+CloudWatch Logs — see "Logs" below for the no-SSM-needed path, which is the intended day-to-day
+workflow for anything beyond a quick tail. The `docker logs` command above is **expected** to keep
+working alongside the `awslogs` driver, because Docker's dual-logging cache retains a local buffer
+regardless of which log driver is configured — but this specific claim has **not yet been verified
+against the live instance** (task T034 requires an SSM session against a running environment,
+which is outside what this feature's implementation pass could do; see quickstart.md's own
+caution). Treat it as *expected*, not *confirmed*, until someone checks it — if it turns out not to
+hold, this is the step to replace with the CloudWatch path below.
+
+### Logs (feature 039)
+
+Every non-`localstack` container ships stdout/stderr to CloudWatch Logs via Docker's built-in
+`awslogs` driver — no agent, no sidecar, no SSH/SSM needed to read them day-to-day. Full detail
+(naming, retention, IAM, cost) is in `specs/039-budget-observability-logs/`; this is the
+day-to-day summary.
+
+**Where logs live**: `/landfall/{dev|prod}/{service}`, e.g. `/landfall/dev/core-api` —
+see `specs/039-budget-observability-logs/contracts/log-groups.md` for the full naming
+contract and the guaranteed-queryable field set (`level`, `message`, `context`, `timestamp`,
+`traceId`, `spanId` are individually filterable for anything using `libs/observability`'s
+`StructuredLogger` — today `core-api`/`gateway`/`sandbox-worker`; other containers are
+full-text searchable via `@message` only).
+
+**Querying**: CloudWatch console → Logs Insights → select the `/landfall/{env}/` groups → paste
+one of the canned queries from `contracts/log-groups.md` §4 (errors across services, one trace
+across services, a single service's timeline, error rate by service, full-text search). Or from
+the CLI, `aws logs start-query` / `aws logs get-query-results` — see quickstart.md for a worked
+example.
+
+**Getting read access**: Terraform creates a read-only `landfall-logs-reader` IAM policy
+(`envs/shared` output `logs_reader_policy_arn`) but attaches it to nothing — there is no human
+IAM principal in this account's Terraform state to attach it to. Grant it deliberately:
+```bash
+aws iam attach-user-policy --user-name <engineer> \
+  --policy-arn "$(cd deploy/aws/envs/shared && terraform output -raw logs_reader_policy_arn)"
+```
+Read-only: no `Put*`, `Delete*`, or `PutRetentionPolicy` — a reader can't extend retention and
+create storage cost.
+
+**The volume alarm**: one `aws_cloudwatch_metric_alarm` per environment (dev 34 MB/day, prod
+100 MB/day) on `AWS/Logs` `IncomingBytes`, publishing to 035's **existing**
+`landfall-budget-alerts` SNS topic — no new subscription to confirm. **It is notification-only**:
+nothing throttles, samples, or disables collection when it fires (FR-005) — an incident's own
+error surge is exactly when logs matter most. If it fires: (a) find the noisy source with the
+contract's Q4 query and fix the over-logging code; (b) shorten that group's retention; (c) accept
+the overage, which is $0.50/GB — even a sustained 1 GB/month overrun is $0.50/month; (d) if volume
+is structurally high, the Fluent Bit "Tier B" path in research.md Decision 1 exists for exactly
+this. The twice-daily cost-report email (see "Cost" below) also carries a "Log volume
+(month-to-date)" trend line — check that to see volume creeping up *before* the alarm fires.
+
+**Cost caution — Logs Insights queries are NOT in the always-free tier.** Ingest and storage are
+$0 at expected volume (see "Cost" below), but Logs Insights bills **$0.005 per GB scanned**. At
+this feature's retained volume a query over an entire environment's history costs well under a
+cent, but this is a **usage-driven** charge: never poll Logs Insights from a script over wide time
+ranges — use `FilterLogEvents`/`GetLogEvents` for anything automated, and narrow the console's
+time range for interactive use. Full arithmetic in research.md's "Estimated cost" section.
+
 **Tunnel to the database** (dev: containerized Postgres, not on the host's network directly;
 prod: RDS, in a private subnet):
 ```bash
@@ -306,6 +364,29 @@ documentation URI) while this infrastructure uses the operator's actual domain,
 `landfalls.ai`. Reconciling those references is out of scope here — noted so it isn't
 silently lost, but it doesn't block standing up the infrastructure itself.
 
+**Known gap (feature 039):** `apps/billing` still does not use `libs/observability`'s shared
+`createLogger('billing')` — `NestFactory.create(AppModule)` is called with no `logger` option, so
+its lines ship to CloudWatch (`/landfall/{env}/billing`) as plain Nest-default text, full-text
+searchable via `@message` but with none of `level`/`context`/`traceId` as discrete fields. A
+one-line follow-up (adopt the shared logger, same as `core-api`/`gateway`/`sandbox-worker`) closes
+this with no collection-side change needed. See
+`specs/039-budget-observability-logs/research.md` Decision 1 and `contracts/log-groups.md` C3.
+
+**Known gap (feature 039):** metrics collection remains explicitly out of scope (FR-010) — this
+feature is logs only. `specs/039-budget-observability-logs/research.md` Decision 9 records what a
+future metrics spec must decide (the $0.30/custom-metric/month cost cliff, whether to adopt the
+constitution's own named Prometheus/Grafana stack vs. CloudWatch metric filters vs. the
+already-initialized-but-nowhere-exported OpenTelemetry SDK, and whether single-instance topology
+can even host it). `traceId`/`spanId` are already correlated on every structured log line, so
+whichever metrics/tracing backend comes next inherits a working join key rather than needing to
+retrofit one.
+
+**Known gap (feature 039):** `envs/prod`'s log collection (the `logging` module instantiation in
+`envs/prod/main.tf`) ships **written but unverified** — `prod` has never been `terraform apply`'d
+(see "Status" above), so none of feature 039's verification tasks have run against it. When `prod`
+is first deployed, repeat `specs/039-budget-observability-logs/tasks.md` T018–T024 and T029–T031
+against it, exactly as this note's sibling gaps above already apply to the rest of `envs/prod`.
+
 ---
 
 ## Cost
@@ -315,6 +396,17 @@ breakdown. Summary: **~$9/mo (dev) + ~$27/mo (prod) ≈ $36/mo fixed**, plus usa
 Bedrock token cost — roughly a 5+ month runway on the $200 credit even at full
 on-demand pricing. These are estimates pending confirmation in Cost Explorer once both
 environments have actually run for a few days; treat them as directional.
+
+**Centralized log collection (feature 039) adds < $0.01/month recurring.** Ingest (~2.8 GB/month
+combined, estimated) and storage (~0.90 GB, estimated) both sit comfortably inside CloudWatch
+Logs' always-free 5 GB + 5 GB allowances — **$0** at expected volume, with ~45% ingest headroom
+and ~82% storage headroom even before accounting for compression. The two daily volume alarms are
+$0 (2 of the always-free 10; `AWS/Logs` is an AWS-provided metric, not billable custom metrics).
+The only genuinely new recurring charge is the cost-report Lambda's `GetMetricData` call
+(~**$0.007/month**, ~60 invocations × ~12 metrics/month) — disclosed rather than rounded away.
+Overage beyond the free tier bills at $0.50/GB rather than dropping data, so the worst case is a
+small bill, never lost diagnostics (research.md Decision 8 quantifies a 10× single-day prod surge
+at ~$0.30). Full arithmetic: `specs/039-budget-observability-logs/research.md` → "Estimated cost".
 
 ## Security posture
 
