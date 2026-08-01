@@ -124,7 +124,13 @@ variable "java_opts_append" {
     starts OOM-killing on first login.
   EOT
   type        = string
-  default     = "-Xms128m -Xmx384m -XX:MaxMetaspaceSize=128m -XX:MaxDirectMemorySize=64m -XX:+UseSerialGC -XX:+ExitOnOutOfMemoryError"
+  # `-XX:-UseG1GC` before `-XX:+UseSerialGC` is REQUIRED, not tidiness: the Keycloak image already
+  # selects G1 in its own JAVA_OPTS, and JAVA_OPTS_APPEND is appended to it — so asking for Serial
+  # without switching G1 off gives the JVM two collectors and it refuses to start with
+  # "Error occurred during initialization of VM / Multiple garbage collectors selected". That is a
+  # startup failure, not a memory failure, and it presents as a crash-loop that looks exactly like
+  # an OOM on a 1 GB box. Found on the first real boot, 2026-08-01.
+  default = "-Xms128m -Xmx384m -XX:MaxMetaspaceSize=128m -XX:MaxDirectMemorySize=64m -XX:-UseG1GC -XX:+UseSerialGC -XX:+ExitOnOutOfMemoryError"
 }
 
 variable "root_volume_size" {
@@ -135,12 +141,18 @@ variable "root_volume_size" {
     the 2 GB Caddy certificate volume). 8 GB here is ~10 GB over the allowance
     at $0.08/GB-month, i.e. about $0.80/month.
 
-    If a launch ever fails with "volume of size 8 GiB is smaller than snapshot",
-    the x86_64 AL2023 AMI's own snapshot has grown — raise this to match it
-    rather than working around it.
+    RAISED TO 30 on 2026-08-01: the launch failed exactly as this note predicted —
+    "Volume of size 8GB is smaller than snapshot 'snap-0873adaba019c39da', expect
+    size >= 30GB". The x86_64 AL2023 AMI restores from a 30 GB snapshot, same as
+    the arm64 one the app instance uses, so 30 is the floor and not a choice.
+
+    Revised cost: app instance 32 GB + this 30 GB = 62 GB, i.e. 32 GB beyond the
+    30 GB free-tier allowance at $0.08/GB-month ~= $2.56/month of EBS. With the
+    second public IPv4 (~$3.60) the instance costs about **$6.20/month**, not the
+    $4.40 originally estimated. Compute itself remains free.
   EOT
   type        = number
-  default     = 8
+  default     = 30
 }
 
 variable "swap_mb" {

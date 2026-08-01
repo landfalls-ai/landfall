@@ -52,7 +52,15 @@ module "network" {
 # modules/keycloak/variables.tf's `private_ip`.
 locals {
   keycloak_private_ip = "10.0.1.50"
-  keycloak_origin     = "https://api-dev.landfalls.ai"
+
+  # MUST include the /auth path. Keycloak 26 treats a full-URL KC_HOSTNAME as authoritative and
+  # derives the issuer from it, OVERRIDING the KC_HTTP_RELATIVE_PATH=/auth baked into the image.
+  # With the bare origin here, Keycloak advertised issuer
+  # `https://api-dev.landfalls.ai/realms/landfall` while core-api builds its expected issuer from
+  # KEYCLOAK_URL (`https://api-dev.landfalls.ai/auth`) — a silent mismatch in which Keycloak works
+  # perfectly, tokens are issued fine, and every single one is refused by verification.
+  # Observed on the first real boot, 2026-08-01.
+  keycloak_origin = "https://api-dev.landfalls.ai/auth"
 }
 
 resource "random_password" "keycloak_db" {
