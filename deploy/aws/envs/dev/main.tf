@@ -112,8 +112,31 @@ module "database" {
   database_security_group_id = module.network.database_security_group_id
 }
 
+# The runtime role's password. Migration 0006 creates `landfall_app` with the literal
+# password 'landfall_app' — a guessable credential, committed to git, on a role holding
+# full DML over every table. That was survivable only while nothing connected as it.
+# Pointing the application at the role makes it a live credential, so it gets a generated
+# one first; the redeploy provisioner rotates the role to this value out of SSM.
+resource "random_password" "app_db" {
+  length  = 32
+  special = false
+}
+
 locals {
-  database_url = "postgresql://landfall:${random_password.postgres.result}@postgres:5432/landfall"
+  # ── Two roles, deliberately ────────────────────────────────────────────────────────
+  # The application connects as `landfall_app`: NOSUPERUSER, NOBYPASSRLS, DML only.
+  # That is the ONLY thing that makes Row-Level Security actually bind. `landfall` is
+  # the bootstrap superuser, and Postgres exempts a superuser from RLS unconditionally —
+  # FORCE ROW LEVEL SECURITY raises the bar for a table's owner, but nothing constrains a
+  # superuser. Measured on this environment while it still connected as `landfall`, with
+  # the tenant GUC set to a nonexistent tenant, `SELECT count(*) FROM incidents` returned
+  # 1 where it must return 0: every tenant_isolation policy in the schema was inert.
+  #
+  # Migrations keep the privileged role — DDL needs an owner, and CREATE EXTENSION
+  # genuinely requires superuser for untrusted extensions like pgvector. The entrypoint
+  # uses MIGRATION_DATABASE_URL for `prisma migrate deploy` and nothing else.
+  database_url           = "postgresql://landfall_app:${random_password.app_db.result}@postgres:5432/landfall"
+  migration_database_url = "postgresql://landfall:${random_password.postgres.result}@postgres:5432/landfall"
 }
 
 # ---- Secrets ----
@@ -217,8 +240,11 @@ module "secrets" {
   }
 
   generated_values = {
-    DATABASE_URL      = local.database_url
-    POSTGRES_PASSWORD = random_password.postgres.result
+    DATABASE_URL = local.database_url
+    # Read by core-api-entrypoint.sh for `prisma migrate deploy` only — never by the app.
+    MIGRATION_DATABASE_URL = local.migration_database_url
+    APP_DB_PASSWORD        = random_password.app_db.result
+    POSTGRES_PASSWORD      = random_password.postgres.result
     REDIS_URL         = "redis://redis:6379"
     NATS_URL          = "nats://nats:4222"
     OPENFGA_API_URL   = "http://openfga:8080"

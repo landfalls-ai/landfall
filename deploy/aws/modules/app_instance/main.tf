@@ -291,6 +291,19 @@ resource "null_resource" "redeploy_compose" {
 "aws ssm get-parameter --name /landfall-compose/$ENVIRONMENT/caddyfile --with-decryption --query Parameter.Value --output text --region $REGION > Caddyfile",
 "aws ecr get-login-password --region $REGION | docker login --username AWS --password-stdin $ECR_REGISTRY",
 "docker compose pull",
+${var.containerized_db ? jsonencode(
+  # Rotate the runtime role off migration 0006's committed literal password ('landfall_app')
+  # onto the generated one BEFORE the application starts. Ordering is the point: core-api's
+  # DATABASE_URL now names `landfall_app`, so bringing it up first would crash-loop it until
+  # the password existed. Postgres alone is started here, the role is rotated, and the full
+  # `up -d` follows on the next line.
+  #
+  # The secret is fetched from SSM ON THE INSTANCE and piped into psql on stdin — it is never
+  # an argument to send-command, so it stays out of the SSM command history, out of
+  # CloudTrail's recorded request parameters, and out of any argv. Same handling the Keycloak
+  # database role got. Idempotent: re-running just sets the same password again.
+  "docker compose up -d postgres; PGC=$(docker compose ps -q postgres); until docker exec $PGC pg_isready -U landfall >/dev/null 2>&1; do sleep 2; done; APPPW=$(aws ssm get-parameter --name /landfall/$ENVIRONMENT/APP_DB_PASSWORD --with-decryption --query Parameter.Value --output text --region $REGION); printf \"ALTER ROLE landfall_app LOGIN PASSWORD '%s';\\n\" \"$APPPW\" | docker exec -i $PGC psql -U landfall -d landfall -v ON_ERROR_STOP=1 -q -f -"
+) : ""}${var.containerized_db ? "," : ""}
 "docker compose up -d --remove-orphans",
 "docker compose run --rm openfga migrate || true"
 ]
