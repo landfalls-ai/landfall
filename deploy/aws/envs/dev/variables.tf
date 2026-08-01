@@ -17,6 +17,17 @@ variable "auth_session_secret" {
   sensitive   = true
 }
 
+# Feature 042 — the hosted connector's OWN signing key. MUST NOT equal
+# `auth_session_secret`: core-api refuses to boot when the gateway is enabled and
+# the two match, because that would leave the connector credential and the
+# platform session separated by their audience claim alone.
+variable "mcp_token_secret" {
+  description = "openssl rand -hex 32 — MUST differ from auth_session_secret"
+  type        = string
+  sensitive   = true
+  default     = ""
+}
+
 variable "smtp_host" {
   type = string
 }

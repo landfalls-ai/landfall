@@ -117,8 +117,14 @@ export async function startStack(
     process.env.REDIS_URL = redis.redisUrl;
     process.env.SMTP_HOST = mail.smtpHost;
     process.env.SMTP_PORT = String(mail.smtpPort);
-    process.env.WEB_BASE_URL = 'http://localhost:5173';
-    process.env.PUBLIC_BASE_URL = 'http://localhost:3001';
+    // `??=` so a spec that must serve on a REAL socket can pin these before
+    // calling startStack(). Feature 042's connector builds every OAuth metadata
+    // document and every credential's `resource` claim from PUBLIC_BASE_URL, and
+    // AppConfigModule snapshots the environment at import time — an
+    // unconditional assignment here made the server advertise a port nothing was
+    // listening on, which no in-memory (supertest) spec could ever have noticed.
+    process.env.WEB_BASE_URL ??= 'http://localhost:5173';
+    process.env.PUBLIC_BASE_URL ??= 'http://localhost:3001';
     process.env.AUTH_SESSION_SECRET = 'integration-test-session-secret';
     // Feature 041: default the durable ConfigStore's secrets backend to the
     // test-only in-memory adapter, so specs that don't care about secret
@@ -269,8 +275,14 @@ export async function startRealtimeStack(): Promise<RealtimeStack> {
     process.env.REDIS_URL = redis.redisUrl;
     process.env.SMTP_HOST = mail.smtpHost;
     process.env.SMTP_PORT = String(mail.smtpPort);
-    process.env.WEB_BASE_URL = 'http://localhost:5173';
-    process.env.PUBLIC_BASE_URL = 'http://localhost:3001';
+    // `??=` so a spec that must serve on a REAL socket can pin these before
+    // calling startStack(). Feature 042's connector builds every OAuth metadata
+    // document and every credential's `resource` claim from PUBLIC_BASE_URL, and
+    // AppConfigModule snapshots the environment at import time — an
+    // unconditional assignment here made the server advertise a port nothing was
+    // listening on, which no in-memory (supertest) spec could ever have noticed.
+    process.env.WEB_BASE_URL ??= 'http://localhost:5173';
+    process.env.PUBLIC_BASE_URL ??= 'http://localhost:3001';
     process.env.AUTH_SESSION_SECRET = 'integration-test-session-secret';
     process.env.INTEGRATION_SECRETS_BACKEND ??= 'memory';
     process.env.KEYCLOAK_URL = 'http://127.0.0.1:1';

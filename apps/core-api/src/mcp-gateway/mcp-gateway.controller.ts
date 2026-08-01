@@ -56,10 +56,34 @@ interface ReqLike extends IncomingMessage {
   body?: unknown;
 }
 
-/** Adapt an Express-style SDK handler to a Nest `@Req`/`@Res` pair. */
-function runHandler(handler: McpRequestHandler, req: unknown, res: unknown): Promise<void> {
+/**
+ * Adapt an Express-style SDK handler to a Nest `@Req`/`@Res` pair.
+ *
+ * ⚠️ `req.url` MUST BE REWRITTEN TO `/` FIRST, and this is not cosmetic.
+ *
+ * Each SDK handler is itself an `express.Router` that registers its logic on
+ * `'/'`. Express normally strips a router's mount path before dispatching into
+ * it, so the inner route sees `/`. Invoking the handler directly skips that,
+ * the inner router sees `/mcp/authorize`, MATCHES NOTHING, and calls `next()` —
+ * at which point this promise resolves with no response ever written and the
+ * request HANGS UNTIL THE CLIENT GIVES UP.
+ *
+ * That failure is silent in every check short of a real client: the route
+ * exists, it returns 200 to nothing, and no test that does not actually
+ * complete a handshake would notice. It is exactly the class of defect that let
+ * feature 030 ship, and it was found here by driving the real MCP SDK client
+ * against a real socket (`mcp-connector.integration-spec.ts`).
+ */
+function runHandler(handler: McpRequestHandler, req: ReqLike, res: unknown): Promise<void> {
+  const original = req.url ?? '';
+  const query = original.includes('?') ? original.slice(original.indexOf('?')) : '';
   return new Promise((resolve, reject) => {
-    handler(req, res, (err?: unknown) => (err ? reject(err) : resolve()));
+    (req as { url: string }).url = `/${query}`;
+    handler(req, res, (err?: unknown) => {
+      (req as { url: string }).url = original;
+      if (err) reject(err);
+      else resolve();
+    });
   });
 }
 

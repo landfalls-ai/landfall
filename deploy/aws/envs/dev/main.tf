@@ -110,6 +110,27 @@ module "secrets" {
     SELFMON_SNS_TOPIC_ARN = data.terraform_remote_state.shared.outputs.sns_topic_arn
     SELFMON_ORG_SLUG      = var.selfmon_org_slug
     SELFMON_AWS_REGION    = var.aws_region
+
+    # Feature 042 — the hosted MANAGER CONNECTOR (Claude mobile / Claude desktop
+    # / ChatGPT mobile). SHIPPED OFF, and turning it on is a first-class task of
+    # the feature rather than a follow-up: feature 030 built this surface,
+    # merged it, and never enabled it anywhere, which is indistinguishable from
+    # never having built it. `MCP_GATEWAY_ENABLED=false` means McpGatewayModule
+    # mounts no controller, so /o/{slug}/mcp and the OAuth metadata do not exist
+    # (404, not 403) — and that IS the documented emergency stop (FR-039).
+    #
+    # ⚠️ MCP_TOKEN_SECRET MUST DIFFER FROM AUTH_SESSION_SECRET. core-api REFUSES
+    # TO BOOT otherwise when the gateway is enabled. The connector accepts
+    # self-registered clients on a public endpoint; if its credential could be
+    # confused with a platform session, one consent tap on an application anyone
+    # could have registered would yield full API access. The distinct key is one
+    # of the two mechanisms that prevents that (the other is the audience).
+    MCP_GATEWAY_ENABLED = "false"
+    MCP_TOKEN_SECRET    = var.mcp_token_secret
+    # ChatGPT capability aliases stay OFF until live verification (US5) shows
+    # that client actually needs them — adding capability surface speculatively
+    # is the opposite of what a public endpoint wants.
+    MCP_CHATGPT_COMPAT = "false"
   }
 
   generated_values = {
