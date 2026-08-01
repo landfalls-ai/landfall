@@ -13,7 +13,7 @@
     "typecheck": {
       "executor": "nx:run-commands",
       "options": {
-        "command": "tsc -p libs/tenant-idp/tsconfig.lib.json --noEmit"
+        "command": "tsc -p libs/tenant-idp/tsconfig.lib.json --noEmit && tsc -p libs/tenant-idp/tsconfig.spec.json --noEmit"
       }
     },
     "test": {

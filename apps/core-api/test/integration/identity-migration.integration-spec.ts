@@ -26,7 +26,10 @@ import { execSync } from 'node:child_process';
 import { mkdtempSync, cpSync, rmSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { PrismaClient } from '@prisma/client';
+// Via @landfall/persistence, which re-exports the generated client. `@prisma/client` is a
+// dependency of libs/persistence, NOT of core-api, so importing it directly only resolved
+// by accident of hoisting — and not at all under pnpm's strict layout.
+import { PrismaClient } from '@landfall/persistence';
 import { startPostgres, type StartedPostgres } from '@landfall/testing';
 
 const REPO_ROOT = resolve(__dirname, '..', '..', '..', '..');

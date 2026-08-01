@@ -51,11 +51,17 @@ import {
 /** Everything the decision is allowed to see. No incident-external history — the
  * decision is a pure projection of THIS engagement's timeline (SC-008), which is
  * also why per-actor reputation/calibration is explicitly out of scope. */
+// `readonly` on all three arrays, deliberately: `decideAdmission` is a pure function and
+// must never mutate the evidence it is handed. Stating that in the type both enforces it
+// on the implementation and lets callers pass frozen/`as const` evidence — which the
+// purity test in test/admission.spec.ts does, and which did not compile before.
+// Widening a parameter to `readonly T[]` is backward compatible: a mutable array is still
+// assignable to it, so no existing caller is affected.
 export interface AdmissionEvidence {
-  positions: Corroboration[];
-  verifications: VerificationRecord[];
+  positions: readonly Corroboration[];
+  verifications: readonly VerificationRecord[];
   /** Currently-admitted claims — consulted ONLY to resolve `claim.contradicts`. */
-  admittedClaims: Claim[];
+  admittedClaims: readonly Claim[];
 }
 
 function name(a: ActorRef | undefined): string {

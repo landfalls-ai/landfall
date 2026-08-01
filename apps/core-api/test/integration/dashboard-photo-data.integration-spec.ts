@@ -85,7 +85,17 @@ describe('capture live dashboard data', () => {
 
     const startMs = result.windows.baseline.startMs;
     const endMs = result.windows.recovery.endMs;
-    const full: PhaseWindow = { from: new Date(startMs), to: new Date(endMs), startMs, endMs };
+    // PhaseWindow's from/to are ISO strings, not Dates — the runner emits them that way
+    // (libs/simulation/src/model.ts). Passing Dates here typechecked as `any` for as long
+    // as this file went unchecked; at runtime `series()` interpolates them into a
+    // CloudWatch query, where a Date stringifies to "Wed Jul 30 2026 …" rather than an
+    // ISO timestamp.
+    const full: PhaseWindow = {
+      from: new Date(startMs).toISOString(),
+      to: new Date(endMs).toISOString(),
+      startMs,
+      endMs,
+    };
     const fault = result.windows.fault;
     const faultLogs = await logLines(refs.cloudfrontLogGroup, fault);
     const deployLogs = await logLines(refs.deployLogGroup, fault);

@@ -222,6 +222,14 @@ resource "aws_budgets_budget" "combined" {
   time_unit    = "ANNUALLY" # covers the whole bounded evaluation window (resolved FR-006); no
   # monthly reset — the $200 is a one-time ceiling, not a recurring budget
 
+  # Without this block AWS applies its own default of IncludeCredit = true, which subtracts
+  # promotional credits before comparing spend to the limit. Everything downstream — the three
+  # notifications AND the Budget Action in modules/budget/action — reads that one number, so
+  # while credits cover the bill it is $0.00 and none of them can fire. See variables.tf.
+  cost_types {
+    include_credit = var.include_credit
+  }
+
   dynamic "notification" {
     for_each = [50, 80, 100]
     content {

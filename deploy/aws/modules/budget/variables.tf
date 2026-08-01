@@ -9,6 +9,31 @@ variable "limit_usd" {
   default     = 200
 }
 
+variable "include_credit" {
+  description = <<-DESC
+    Whether promotional credits COUNT AGAINST the budget (AWS `CostTypes.IncludeCredit`).
+
+    `false` (the default) means the budget tracks GROSS usage — what the account would
+    owe with no credits applied.
+
+    This is not a cosmetic setting; it decides whether the Budget Action can ever fire.
+    AWS defaults it to `true`, which subtracts credits before comparing to the limit. With
+    credits covering the whole bill, `ActualSpend` reports $0.00 no matter how much is
+    actually consumed — as it did here, reading $0.00 against ~$0.72/month of real usage.
+    The 50/80/100% notifications and the auto-stop action at 100% all read that same
+    number, so the circuit breaker sits armed against a meter pinned at zero, and the
+    ceiling that is supposed to be enforced quietly is not.
+
+    Under the reading that the $200 IS the credit, tracking gross usage is exactly right:
+    consuming the credit is the thing being budgeted. Under the reading that $200 is a
+    ceiling ON TOP of credits, this fires early — a conservative false alarm, and the
+    variable is here so that case can be flipped back deliberately rather than inherited
+    from an AWS default nobody chose.
+  DESC
+  type        = bool
+  default     = false
+}
+
 variable "alert_email" {
   description = "Email address for budget alerts and Budget Action notifications. AWS requires manual confirmation of the SNS subscription on first apply (tasks.md T036). Feature 040 FR-010: this is the ONE channel that does not depend on Landfall being alive — see the prevent_destroy block in main.tf."
   type        = string

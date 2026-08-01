@@ -24,9 +24,15 @@ import { createServer, type Server as HttpServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import type { Server } from 'node:http';
 import request from 'supertest';
-import { SignJWT, exportJWK, generateKeyPair, type CryptoKey } from 'jose';
+import { SignJWT, exportJWK, generateKeyPair } from 'jose';
 import { startStack, type IntegrationStack } from './bootstrap';
 import { onboardUser } from './flows';
+
+// jose re-exports its types from './types.d.ts', a specifier that only resolves under
+// node16/bundler module resolution — this project is on classic `node`, so `CryptoKey`
+// is not importable from 'jose' here. Derive it from generateKeyPair's own return type
+// instead: that tracks whatever jose actually produces, with no resolution dependency.
+type SigningKey = Awaited<ReturnType<typeof generateKeyPair>>['privateKey'];
 
 const REALM = 'landfall';
 const KC_SUBJECT = 'kc-subject-under-test';
@@ -37,14 +43,14 @@ describe('Keycloak is for Landfall personnel only (feature 043 slice 6, T077)', 
   let server: Server;
   let jwks: HttpServer;
   let issuer: string;
-  let signingKey: CryptoKey;
+  let signingKey: SigningKey;
   let organizationId: string;
   let slug: string;
 
   beforeAll(async () => {
     // ── A local stand-in for Keycloak's realm JWKS ───────────────────────
     const { publicKey, privateKey } = await generateKeyPair('RS256', { extractable: true });
-    signingKey = privateKey as CryptoKey;
+    signingKey = privateKey;
     const jwk = await exportJWK(publicKey);
     jwk.kid = 'integration-test-key';
     jwk.alg = 'RS256';

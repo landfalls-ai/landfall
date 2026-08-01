@@ -45,6 +45,9 @@ blob-report/
 .terraform/
 .terraform.lock.hcl
 *.tfplan
+# Also the bare `-out=tfplan<suffix>` form, which `*.tfplan` does not match —
+# a real 40 MB plan file (tfplan036h) reached the working tree this way.
+tfplan*
 *.tfstate
 *.tfstate.*
 # Lambda deployment packages built by null_resource/archive_file at apply time
