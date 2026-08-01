@@ -125,3 +125,38 @@ describe('FR-017 — the manager brief and the investigation summary are distinc
     expect(summary!.description).toContain('get_manager_brief');
   });
 });
+
+describe('FR-038 — the constraint on FUTURE change, recorded at the write gate (T072a)', () => {
+  // FR-038 is not buildable behaviour: it says that any action added to this
+  // connector later must be a PROPOSAL a human approves in the war room with a
+  // dry-run preview, never a direct execution. There is nothing to execute
+  // today, so the requirement is enforced by (a) a standing comment on
+  // `isReadOnlyTool`, which is where a reviewer adding a capability will land,
+  // and (b) this test, which fails the moment the gate widens.
+  it('has EXACTLY ONE non-read-only capability, and it is acknowledgement', () => {
+    const writes = [...READ_TOOLS, ACK_TOOL, ...ALIAS_TOOLS].filter((t) => !t.readOnly);
+    expect(writes.map((t) => t.name)).toEqual(['acknowledge_incident']);
+    // …and it requires its own scope, so it is off unless a human ticked it.
+    expect(writes[0].requiredScope).toBe('mcp:ack');
+  });
+
+  it('records the constraint in the source, where a reviewer adding a capability will meet it', () => {
+    // Deliberately asserted against the SOURCE: a comment is the only place a
+    // constraint on future change can live, and a comment nobody is required to
+    // read is not a control.
+    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    const src = require('node:fs').readFileSync(
+      require('node:path').join(__dirname, '..', 'src', 'tools.ts'),
+      'utf8',
+    ) as string;
+    expect(src).toContain('FR-038');
+    expect(src).toMatch(/PROPOSAL that a human approves inside the war room/);
+    expect(src).toContain('dry-run preview');
+  });
+
+  it('advertises no capability whose description implies it can act', () => {
+    for (const tool of [...READ_TOOLS, ACK_TOOL, ...ALIAS_TOOLS]) {
+      expect(tool.description).not.toMatch(/\b(approve|execute|run|page|deploy|rollback)\s+(a|the|this)\b/i);
+    }
+  });
+});

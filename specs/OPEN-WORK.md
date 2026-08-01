@@ -136,7 +136,22 @@ Found during implementation; each is real and none has an owner.
 5. **`apps/billing` does not use the shared structured logger.** Its lines stay full-text searchable
    in CloudWatch but have no queryable fields. Recorded as a follow-up in 039, not scheduled.
 
-6. **033 is blocked upstream, not by us.** ACP is stdio/subprocess with no network transport, so a
+6. **RLS is INERT on `dev`, so the explicit tenant filter is the only isolation there.** `dev`'s
+   `DATABASE_URL` uses the Postgres **superuser**, and Postgres exempts superusers from row-level
+   security — so every `ENABLE ROW LEVEL SECURITY` policy in the schema is decorative on the one
+   environment any feature is ever verified against. Every tenant-scoped query therefore carries an
+   explicit `tenantId` filter as the **operative** isolation, not as defence in depth, and feature
+   042's SC-009 ("0 cross-organization leakage") is single-layer there rather than the two layers its
+   design assumes.
+
+   This is not a defect in any one feature; it is a property of the environment that quietly
+   downgrades the guarantee of all of them. **The durable fix is a non-superuser application role on
+   `dev`** with `DATABASE_URL` pointed at it, so the policies actually engage — after which the
+   application-layer filters become the redundancy they were always documented as. Until then,
+   removing an "unnecessary" explicit tenant filter because "RLS covers it" is a data-isolation bug,
+   and reviewers should treat it as one.
+
+7. **033 is blocked upstream, not by us.** ACP is stdio/subprocess with no network transport, so a
    hosted, horizontally-scaled Landfall cannot be invoked through it. Worth re-checking periodically;
    nothing to build until that changes.
 
