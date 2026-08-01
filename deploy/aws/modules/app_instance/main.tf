@@ -40,6 +40,7 @@ locals {
 
   docker_compose_full = templatefile("${path.module}/templates/docker-compose.yml.tftpl", {
     deploy_keycloak      = var.deploy_keycloak
+    expose_postgres_port = var.expose_postgres_port # feature 044
     containerized_db     = var.containerized_db
     core_api_image       = "${aws_ecr_repository.app["core-api"].repository_url}:latest"
     gateway_image        = "${aws_ecr_repository.app["gateway"].repository_url}:latest"
@@ -52,13 +53,29 @@ locals {
     aws_region           = var.aws_region       # feature 039
   })
 
-  caddyfile_rendered = templatefile("${path.module}/templates/Caddyfile.tftpl", {
-    api_domain      = var.api_domain
-    deploy_keycloak = var.deploy_keycloak
-    keycloak_domain = var.keycloak_hostname
-    deploy_sandbox  = local.deploy_sandbox
-    sandbox_domain  = var.sandbox_domain
-    acme_email      = var.acme_email
+  # Feature 044 — ONE `/auth/*` handler with ONE upstream. It renders when Keycloak runs as a
+  # container here (`deploy_keycloak`, prod) OR on its own instance (`keycloak_upstream`, dev);
+  # `keycloak_upstream` wins if both are somehow set, and validate_keycloak_upstream below makes
+  # that combination impossible in the first place.
+  keycloak_upstream = var.keycloak_upstream != "" ? var.keycloak_upstream : "keycloak:8080"
+  route_keycloak    = var.deploy_keycloak || var.keycloak_upstream != ""
+
+  # Feature 044 applies docker_compose_rendered's comment-stripping to the Caddyfile too, and for
+  # the same reason: this value goes into its own SSM parameter with the same hard 8192-char
+  # ceiling, and the template was already at 6.3 KB before the /auth/* handler was documented.
+  # Caddy uses `#` for whole-line comments exactly as YAML does, so the identical regex applies —
+  # and only to lines whose first non-space character is `#`, so a `#` inside a value (a URL
+  # fragment, a placeholder) is untouched.
+  caddyfile_rendered = replace(local.caddyfile_full, "/(?m)^[ \\t]*#.*\\n/", "")
+
+  caddyfile_full = templatefile("${path.module}/templates/Caddyfile.tftpl", {
+    api_domain        = var.api_domain
+    route_keycloak    = local.route_keycloak
+    keycloak_upstream = local.keycloak_upstream
+    keycloak_domain   = var.keycloak_hostname
+    deploy_sandbox    = local.deploy_sandbox
+    sandbox_domain    = var.sandbox_domain
+    acme_email        = var.acme_email
   })
 
   # user_data no longer embeds the compose/Caddyfile bodies (it fetches them from SSM at boot,
@@ -66,12 +83,28 @@ locals {
   # forces user_data_replace_on_change to replace the whole instance. Only a change that
   # genuinely needs a fresh instance (AMI, instance_type, ...) still does.
   user_data_rendered = templatefile("${path.module}/templates/user_data.sh.tftpl", {
-    environment       = var.environment
-    aws_region        = var.aws_region
-    deploy_keycloak   = var.deploy_keycloak
-    keycloak_hostname = var.keycloak_hostname
-    ecr_registry      = split("/", aws_ecr_repository.caddy.repository_url)[0]
+    environment          = var.environment
+    aws_region           = var.aws_region
+    deploy_keycloak      = var.deploy_keycloak
+    keycloak_hostname    = var.keycloak_hostname
+    expose_postgres_port = var.expose_postgres_port # feature 044 — see that variable's warning
+    ecr_registry         = split("/", aws_ecr_repository.caddy.repository_url)[0]
   })
+}
+
+# Two Keycloaks would mean two issuers and two `/auth/*` upstreams — a split-brain identity
+# provider, which is worth failing the plan over rather than discovering at runtime.
+resource "terraform_data" "validate_keycloak_upstream" {
+  lifecycle {
+    precondition {
+      condition     = !(var.deploy_keycloak && var.keycloak_upstream != "")
+      error_message = "deploy_keycloak (Keycloak as a container here) and keycloak_upstream (Keycloak on its own instance) are mutually exclusive — set exactly one."
+    }
+    precondition {
+      condition     = !(var.expose_postgres_port && !var.containerized_db)
+      error_message = "expose_postgres_port only applies when containerized_db = true; an environment on RDS should point Keycloak at RDS directly."
+    }
+  }
 }
 
 # The rendered docker-compose.yml/Caddyfile live in SSM Parameter Store (not baked into
@@ -110,10 +143,12 @@ resource "aws_ssm_parameter" "caddyfile" {
 }
 
 resource "aws_instance" "app" {
-  ami                    = data.aws_ami.amazon_linux.id
-  instance_type          = var.instance_type
-  subnet_id              = var.subnet_id
-  vpc_security_group_ids = [var.security_group_id]
+  ami           = data.aws_ami.amazon_linux.id
+  instance_type = var.instance_type
+  subnet_id     = var.subnet_id
+  # Feature 044: `extra_security_group_ids` is empty by default, so this is byte-identical to the
+  # single-group form it replaces. Attaching a group is an in-place update, not a replacement.
+  vpc_security_group_ids = concat([var.security_group_id], var.extra_security_group_ids)
   iam_instance_profile   = aws_iam_instance_profile.instance.name
 
   # No SSH key pair — administrative access is SSM Session Manager only (research.md Decision 9).

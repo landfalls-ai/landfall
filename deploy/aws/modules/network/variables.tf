@@ -15,6 +15,31 @@ variable "public_subnet_cidr" {
   default     = "10.0.1.0/24"
 }
 
+variable "enable_keycloak_instance" {
+  description = <<-EOT
+    Feature 044 — when true, this module also emits the TWO security groups the
+    dedicated Keycloak instance needs. Default false, so an environment that
+    does not run a standalone Keycloak produces byte-identical resources to
+    before this variable existed (no plan diff on `dev` today).
+
+    Both groups live HERE rather than in `modules/keycloak` on purpose:
+
+      * the app-instance side of the pairing (`keycloak_db_access`) has to be
+        ATTACHED to the app instance, and `modules/app_instance` must not depend
+        on `modules/keycloak` — the Keycloak instance depends on the app
+        instance's private IP for its database, and the reverse dependency would
+        be a graph cycle;
+      * the app-instance security group in this file uses INLINE `ingress`
+        blocks. Adding a standalone `aws_security_group_rule` to that same group
+        from another module is the classic AWS-provider footgun: Terraform
+        reconciles the inline set on every apply and silently deletes the
+        out-of-band rule. A SECOND group attached to the same instance avoids
+        that entirely.
+  EOT
+  type        = bool
+  default     = false
+}
+
 variable "private_subnet_cidrs" {
   description = <<-EOT
     CIDRs for the private (database) subnets. RDS DB Subnet Groups require subnets spanning at

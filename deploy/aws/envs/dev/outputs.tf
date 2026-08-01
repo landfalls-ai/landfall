@@ -19,3 +19,15 @@ output "posthog_project_key" {
 output "posthog_host" {
   value = var.posthog_host
 }
+
+# ---- Feature 044 (null when deploy_keycloak_instance = false) ----
+
+output "keycloak_issuer_url" {
+  description = "The realm issuer personnel tokens carry. Must match KEYCLOAK_URL + /realms/ + KEYCLOAK_REALM."
+  value       = one(module.keycloak[*].issuer_url)
+}
+
+output "keycloak_instance_id" {
+  description = "For `aws ssm start-session --target ...` — there is no SSH."
+  value       = one(module.keycloak[*].instance_id)
+}

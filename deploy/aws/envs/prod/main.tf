@@ -99,14 +99,24 @@ module "secrets" {
   }
 
   generated_values = {
-    DATABASE_URL            = module.database.database_url
-    REDIS_URL               = "redis://redis:6379"
-    NATS_URL                = "nats://nats:4222"
-    OPENFGA_API_URL         = "http://openfga:8080"
-    KEYCLOAK_DB_JDBC_URL    = local.keycloak_db_jdbc_url
-    KEYCLOAK_URL            = "http://keycloak:8080"
+    DATABASE_URL         = module.database.database_url
+    REDIS_URL            = "redis://redis:6379"
+    NATS_URL             = "nats://nats:4222"
+    OPENFGA_API_URL      = "http://openfga:8080"
+    KEYCLOAK_DB_JDBC_URL = local.keycloak_db_jdbc_url
+    # Feature 044 — this used to be "http://keycloak:8080", the container's INTERNAL address.
+    # That is a token-verification bug, not a style preference: `keycloakVerifyInput` builds the
+    # expected issuer as `<KEYCLOAK_URL>/realms/<realm>` and compares it to the `iss` Keycloak
+    # actually stamps, which is derived from KC_HOSTNAME — the public origin. The two never
+    # matched, so every Keycloak token would have been refused as an unrecognized issuer. The
+    # /auth suffix is Keycloak's KC_HTTP_RELATIVE_PATH; see the Caddyfile's /auth/* handler.
+    KEYCLOAK_URL            = "https://api.landfalls.ai/auth"
     KEYCLOAK_ADMIN_USER     = "admin"
     KEYCLOAK_ADMIN_PASSWORD = random_password.keycloak_admin.result
+    # Consumed by docker-compose.yml.tftpl's keycloak service. Previously absent entirely: the
+    # Fly-targeted image derived them from a `postgres://` URI that nothing here ever set.
+    KEYCLOAK_DB_USERNAME = "landfall"
+    KEYCLOAK_DB_PASSWORD = random_password.rds_master.result
   }
 }
 
@@ -150,6 +160,18 @@ module "app_instance" {
   secrets_read_policy_json = module.secrets.read_only_policy_json
   api_domain               = "api.landfalls.ai"
   keycloak_hostname        = "api.landfalls.ai" # served at api.landfalls.ai/auth/* — Caddyfile.tftpl
+
+  # Feature 044, for consistency with `dev` — but NOT the same choice. Prod runs Keycloak as a
+  # container on its own t4g.medium (`deploy_keycloak = true` above), which has the headroom
+  # `dev`'s t4g.small does not, and its database is RDS rather than a container. So there is no
+  # separate instance here and nothing to expose: `keycloak_upstream` stays empty (Caddy uses the
+  # in-compose `keycloak:8080`) and `expose_postgres_port` stays false.
+  #
+  # ⚠️ envs/prod HAS NEVER BEEN APPLIED (deploy/aws/README.md "Status"). These lines are written
+  # and validated, not verified against real infrastructure — like the rest of this root.
+  keycloak_upstream        = ""
+  expose_postgres_port     = false
+  extra_security_group_ids = module.network.app_extra_security_group_ids
   aws_region               = var.aws_region
   log_group_prefix         = module.logging.log_group_prefix  # feature 039
   logs_write_policy_json   = module.logging.write_policy_json # feature 039

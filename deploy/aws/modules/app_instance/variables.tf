@@ -82,6 +82,63 @@ variable "keycloak_hostname" {
   default     = ""
 }
 
+# ---- Feature 044: Keycloak on its own instance ----
+
+variable "keycloak_upstream" {
+  description = <<-EOT
+    `host:port` Caddy reverse-proxies `/auth/*` to, when Keycloak runs on a
+    SEPARATE instance (modules/keycloak) instead of as a container in this
+    instance's compose file.
+
+    Empty string (the default) means "no separate Keycloak"; the `/auth/*` route
+    then renders only if `deploy_keycloak` is true, pointing at the in-compose
+    `keycloak:8080` exactly as before. The two are mutually exclusive by
+    construction — there is one `/auth/*` handler and it has one upstream.
+
+    Deliberately a plain string rather than `module.keycloak.upstream`: the
+    Keycloak instance needs THIS instance's private IP for its database, so
+    taking a computed value from it here would close a dependency cycle. See
+    modules/keycloak/variables.tf's `private_ip`.
+  EOT
+  type        = string
+  default     = ""
+}
+
+variable "extra_security_group_ids" {
+  description = <<-EOT
+    Additional security groups attached to this instance alongside
+    `security_group_id`. Feature 044 uses it for the group that admits Postgres
+    from the Keycloak instance — as a SECOND group rather than a rule added to
+    the first, because `modules/network` declares that group with inline
+    `ingress` blocks and the AWS provider deletes out-of-band rules on such a
+    group at every apply.
+
+    Attaching a group is an in-place update; it does not replace the instance.
+  EOT
+  type        = list(string)
+  default     = []
+}
+
+variable "expose_postgres_port" {
+  description = <<-EOT
+    Publishes the containerized Postgres on this instance's PRIVATE address so
+    the Keycloak instance can reach it over the VPC. Only meaningful when
+    `containerized_db` is true (dev); prod's Keycloak talks to RDS directly.
+
+    Bound to the private IP, never 0.0.0.0 — so even before the security group
+    is consulted, there is no listener on the public interface. The group
+    (`landfall-{env}-keycloak-db-access`) then admits 5432 from the Keycloak
+    instance's group alone.
+
+    ⚠️ Turning this on changes the rendered `user_data` (it has to publish the
+    instance's own private address into the compose environment), which REPLACES
+    the app instance. Off by default precisely so that nothing about enabling
+    the Keycloak work is a surprise.
+  EOT
+  type        = bool
+  default     = false
+}
+
 variable "acme_email" {
   description = <<-EOT
     Contact email for the TLS certificate issuer's ACME account. Also used by Caddy to

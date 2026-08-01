@@ -100,8 +100,17 @@ resource "aws_ecr_repository" "keycloak" {
 resource "null_resource" "build_push_keycloak" {
   count = var.deploy_keycloak ? 1 : 0
 
+  # Feature 044 repointed this at keycloak-standalone.Dockerfile (from keycloak.Dockerfile). The
+  # Fly-targeted one wraps Keycloak in an entrypoint that derives KC_DB_URL/USERNAME/PASSWORD
+  # from the `postgres://` URI `fly postgres attach` provides — a variable nothing sets here, so
+  # this environment's Keycloak was starting with no database credentials at all. The standalone
+  # image takes those three directly, which is what docker-compose.yml.tftpl passes it, and it
+  # bakes in KC_HTTP_RELATIVE_PATH=/auth so the /auth/* route Caddy has always declared actually
+  # resolves. No `--platform` here (unlike modules/keycloak): this instance is Graviton and a
+  # native build on the operator's ARM Mac is already the right architecture.
   triggers = {
-    dockerfile_hash = filesha256("${var.repo_root}/deploy/docker/keycloak.Dockerfile")
+    dockerfile_hash = filesha256("${var.repo_root}/deploy/docker/keycloak-standalone.Dockerfile")
+    realm_hash      = filesha256("${var.repo_root}/deploy/docker/keycloak/landfall-realm.json")
     repository_url  = aws_ecr_repository.keycloak[0].repository_url
   }
 
@@ -110,7 +119,7 @@ resource "null_resource" "build_push_keycloak" {
     command     = <<-EOT
       aws ecr get-login-password --region ${var.aws_region} \
         | docker login --username AWS --password-stdin ${aws_ecr_repository.keycloak[0].repository_url}
-      docker build -f deploy/docker/keycloak.Dockerfile -t ${aws_ecr_repository.keycloak[0].repository_url}:latest .
+      docker build -f deploy/docker/keycloak-standalone.Dockerfile -t ${aws_ecr_repository.keycloak[0].repository_url}:latest .
       docker push ${aws_ecr_repository.keycloak[0].repository_url}:latest
     EOT
   }

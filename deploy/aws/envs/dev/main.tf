@@ -29,8 +29,64 @@ locals {
 # ---- Network ----
 
 module "network" {
-  source      = "../../modules/network"
-  environment = "dev"
+  source                   = "../../modules/network"
+  environment              = "dev"
+  enable_keycloak_instance = var.deploy_keycloak_instance # feature 044
+}
+
+# ---- Feature 044: Keycloak for LANDFALL STAFF ONLY ----
+#
+# Default OFF (`deploy_keycloak_instance = false`), so this whole block is inert until the
+# operator deliberately turns it on — applying the commit that introduced it creates nothing.
+#
+# Landfall's own personnel organization authenticates through Keycloak; every customer
+# organization uses native email+password until it is onboarded to the enterprise tier, at
+# which point feature 043's per-tenant OIDC/SCIM applies. Feature 043 slice 6 makes that a
+# structural property in code: a Keycloak-issued token presented for a non-internal
+# organization is refused (libs/auth/src/keycloak-org-gate.ts).
+#
+# The fixed private address is what keeps the module graph acyclic:
+#   network -> app_instance -> keycloak
+# The app instance names this address as its Caddy upstream WITHOUT depending on the Keycloak
+# module, which in turn depends on the app instance's private IP for its database. See
+# modules/keycloak/variables.tf's `private_ip`.
+locals {
+  keycloak_private_ip = "10.0.1.50"
+  keycloak_origin     = "https://api-dev.landfalls.ai"
+}
+
+resource "random_password" "keycloak_db" {
+  count   = var.deploy_keycloak_instance ? 1 : 0
+  length  = 32
+  special = false # embedded in a JDBC URL / env file without escaping concerns
+}
+
+resource "random_password" "keycloak_admin" {
+  count   = var.deploy_keycloak_instance ? 1 : 0
+  length  = 24
+  special = false
+}
+
+module "keycloak" {
+  count  = var.deploy_keycloak_instance ? 1 : 0
+  source = "../../modules/keycloak"
+
+  environment       = "dev"
+  repo_root         = local.repo_root
+  subnet_id         = module.network.public_subnet_id
+  private_ip        = local.keycloak_private_ip
+  security_group_id = module.network.keycloak_security_group_id
+  keycloak_hostname = local.keycloak_origin
+  keycloak_realm    = var.keycloak_realm
+  aws_region        = var.aws_region
+
+  # Keycloak's database is the Postgres CONTAINER on the app instance, reached over the VPC —
+  # not a second Postgres. On a 1 GB box that reuse is the single biggest memory saving
+  # available (modules/keycloak/main.tf's memory budget). The dedicated role and database are
+  # created ONCE by the operator; see deploy/aws/README.md.
+  app_instance_private_ip = module.app_instance.private_ip
+  db_password             = random_password.keycloak_db[0].result
+  admin_password          = random_password.keycloak_admin[0].result
 }
 
 # ---- Database: containerized (use_managed_db = false emits zero RDS resources) ----
@@ -131,6 +187,25 @@ module "secrets" {
     # that client actually needs them — adding capability surface speculatively
     # is the opposite of what a public endpoint wants.
     MCP_CHATGPT_COMPAT = "false"
+
+    # Feature 044 — Keycloak for LANDFALL STAFF ONLY. Empty strings when the
+    # instance is disabled, and the secrets module DROPS empty values outright,
+    # so `dev`'s parameter set is unchanged until the operator turns this on.
+    #
+    # KEYCLOAK_URL deliberately carries the /auth path segment: the realm issuer
+    # is `<KEYCLOAK_URL>/realms/<KEYCLOAK_REALM>`
+    # (libs/auth/src/token-verifier.ts's keycloakVerifyInput), which must equal
+    # what Keycloak actually stamps into tokens — and Keycloak is built with
+    # KC_HTTP_RELATIVE_PATH=/auth because Caddy proxies it as a PATH on the API
+    # host rather than on a subdomain of its own.
+    #
+    # An ABSENT KEYCLOAK_URL is a supported, first-class state (043 T004,
+    # AppConfigService.keycloakOptional): it means "this environment has no
+    # personnel branch", never a boot failure and never a fallback.
+    KEYCLOAK_URL           = var.deploy_keycloak_instance ? "${local.keycloak_origin}/auth" : ""
+    KEYCLOAK_REALM         = var.deploy_keycloak_instance ? var.keycloak_realm : ""
+    KEYCLOAK_CLIENT_ID     = var.deploy_keycloak_instance ? var.keycloak_client_id : ""
+    KEYCLOAK_CLIENT_SECRET = var.deploy_keycloak_instance ? var.keycloak_client_secret : ""
   }
 
   generated_values = {
@@ -170,13 +245,23 @@ module "logging" {
 module "app_instance" {
   source = "../../modules/app_instance"
 
-  environment              = "dev"
-  repo_root                = local.repo_root
-  instance_type            = "t4g.small"
+  environment       = "dev"
+  repo_root         = local.repo_root
+  instance_type     = "t4g.small"
+  containerized_db  = true
+  subnet_id         = module.network.public_subnet_id
+  security_group_id = module.network.app_instance_security_group_id
+
+  # Feature 044. `deploy_keycloak` stays FALSE — dev's app instance is a t4g.small with roughly
+  # 426 MB free across ten containers, which is why Keycloak got its own box in the first place.
+  # `keycloak_upstream` is the separate instance's fixed private address; the two are mutually
+  # exclusive and modules/app_instance fails the plan if both are set.
   deploy_keycloak          = false
-  containerized_db         = true
-  subnet_id                = module.network.public_subnet_id
-  security_group_id        = module.network.app_instance_security_group_id
+  keycloak_upstream        = var.deploy_keycloak_instance ? "${local.keycloak_private_ip}:8080" : ""
+  keycloak_hostname        = var.deploy_keycloak_instance ? local.keycloak_origin : ""
+  expose_postgres_port     = var.deploy_keycloak_instance
+  extra_security_group_ids = module.network.app_extra_security_group_ids
+
   secrets_read_policy_json = module.secrets.read_only_policy_json
   api_domain               = "api-dev.landfalls.ai"
   sandbox_domain           = "sandbox-dev.landfalls.ai" # feature 036 — first-run guided demo's hosted LocalStack
