@@ -1,0 +1,343 @@
+# Feature Specification: Org-First Sign-In
+
+**Feature Branch**: `045-org-first-signin`
+**Created**: 2026-08-01
+**Status**: Draft
+**Input**: User description: "wire resolveAuthBranch into the login path. The flow should be: I browse to https://dev.landfalls.ai and get a login page with a few options — first the join org / create org (with caching of previously logged-in orgs). Then according to the org settings I should be redirected to authenticate. If SSO is configured we should be directed to the SSO provider and back. If user/pass, just the login screen."
+
+---
+
+## Why this exists
+
+Feature 043 built `resolveAuthBranch` in `libs/auth/src/branch-resolver.ts` and its own header calls it
+**"THE ONE PLACE the three authentication branches are chosen"**, naming web sign-in as its first
+consumer. That never happened. The function is exported from `libs/auth/src/index.ts` and **called by no
+application code** — verified 2026-08-01 by grepping every `apps/` and `libs/` source file; the only
+non-test reference is a comment in `apps/core-api/src/mcp-gateway/oauth-provider.ts`. `POST /auth/login`
+reads neither `isInternal` nor `ssoRequired`.
+
+The gap is not theoretical. On `dev` today:
+
+- The `landfall` organization is `is_internal = true` and has a linked Keycloak identity for
+  `jhonny@landfalls.ai` (subject `e873e056-…`, issuer `https://api-dev.landfalls.ai/auth/realms/landfall`).
+- `keycloak-org-gate.ts` correctly **accepts** Keycloak-issued tokens for that organization.
+- **Nothing in the browser can obtain one.** There is no redirect to Keycloak anywhere in `apps/web`.
+- Sign-in works only because the password branch was never removed — i.e. the org is nominally on
+  Keycloak while actually authenticating by password. That is precisely the privilege confusion 043's
+  FR-050 exists to eliminate.
+
+`LoginForm.tsx` already *anticipates* this flow: it probes for an SSO method on email blur and falls
+through to the password form. Both candidate discovery endpoints return 404 — the probe has never
+resolved to anything.
+
+This feature wires the existing decision into the existing UI. It is mostly seams.
+
+### What already exists (do not rebuild)
+
+| Piece | Location | State |
+|---|---|---|
+| Branch decision | `libs/auth/src/branch-resolver.ts` | Built, pure, unit-tested. **Do not modify** — see FR-016 |
+| Tenant-OIDC round trip | `GET /o/:slug/auth/sso/start`, `/callback` | Built (043) |
+| Post-SSO landing page | `apps/web/src/pages/SsoCompletePage.tsx` | Built, routed at `/auth/sso/complete` |
+| Password sign-in | `POST /auth/login`, `LoginForm.tsx` | Built (037) |
+| Keycloak realm + clients | `deploy/docker/keycloak/landfall-realm.json` | Deployed and verified on `dev` |
+| **Pre-auth branch lookup** | — | **Missing. The core gap.** |
+| **Org selection + recall UI** | — | **Missing** |
+| **Keycloak browser round trip** | — | **Missing** |
+
+---
+
+## User Scenarios & Testing *(mandatory)*
+
+### User Story 1 - Choose an organization, then authenticate the way it says (Priority: P1)
+
+A person opens the app and is asked **which organization** they are signing in to, before being asked
+for any credential. Having named one, they are sent down exactly the path that organization is
+configured for: a password form, a redirect to their company's identity provider, or a redirect to
+Keycloak for Landfall's own personnel. They never see a credential field their organization does not
+use.
+
+**Why this priority**: This is the whole feature. Without it the branch resolver stays unreachable and
+an internal organization keeps signing in by password — the defect this exists to close. Every other
+story is convenience layered on top.
+
+**Independent Test**: Point three organizations at three different configurations (internal,
+tenant-OIDC active, plain password) and confirm each lands on a different, correct screen from the same
+starting URL, with no credential field belonging to another branch rendered at any point.
+
+**Acceptance Scenarios**:
+
+1. **Given** an organization with no identity provider and `sso_required = false`, **When** its slug is
+   submitted on the org screen, **Then** the email + password form is shown.
+2. **Given** an organization with an `active` provider and `sso_required = true`, **When** its slug is
+   submitted, **Then** the browser is sent to that provider and **no password field is rendered**.
+3. **Given** an organization with `is_internal = true`, **When** its slug is submitted, **Then** the
+   browser is sent to Keycloak and **no password field is rendered**.
+4. **Given** an organization with `is_internal = true` in an environment with **no** Keycloak
+   configured, **When** its slug is submitted, **Then** sign-in fails closed with an operator-facing
+   error and **no password fallback is offered** (branch-resolver step 1 returns an empty list).
+5. **Given** any organization, **When** the branch is resolved, **Then** the set of methods offered is
+   exactly `resolveAuthBranch`'s output — asserted against the same function, not a reimplementation.
+
+---
+
+### User Story 2 - Come back to an organization you have used before (Priority: P2)
+
+Someone who has signed in before sees the organizations they have used, and picks one instead of typing
+a slug. On a fresh browser, or after clearing the list, they type the slug as in Story 1.
+
+**Why this priority**: Real convenience, and the user asked for it — but sign-in is complete without it,
+and it is the part carrying the privacy question (FR-011/FR-012). Shipping it second keeps that decision
+from blocking the correctness work.
+
+**Independent Test**: Sign in to two organizations, return to the sign-in URL, confirm both are offered
+and selecting one goes straight to that org's branch; clear the list and confirm the typed-slug path
+still works.
+
+**Acceptance Scenarios**:
+
+1. **Given** a previous successful sign-in to `acme`, **When** the sign-in page is opened again, **Then**
+   `acme` is offered as a choice showing its display name.
+2. **Given** a recalled organization is selected, **When** the branch is resolved, **Then** it is resolved
+   **fresh from the server**, never from the stored copy (an org that has since enabled SSO must not get
+   a password form from a stale cache).
+3. **Given** no prior sign-in, **When** the sign-in page is opened, **Then** the typed-slug path is
+   offered with no empty-list UI dead end.
+4. **Given** a recalled organization, **When** the person removes it from the list, **Then** it is gone
+   after reload and nothing about it remains in browser storage.
+
+---
+
+### User Story 3 - Create a new organization, or join one you were invited to (Priority: P3)
+
+A person with no organization can create one from the same screen. A person holding an invitation can
+accept it from the same screen.
+
+**Why this priority**: Both journeys already exist (onboarding creates orgs; feature 037 mints
+incident-scoped invites). This story is about surfacing them at the new entry point, so it is genuinely
+additive and last.
+
+**Independent Test**: From the sign-in page, create a new organization and land signed in; separately,
+redeem an invitation and land in the correct organization.
+
+**Acceptance Scenarios**:
+
+1. **Given** a person with no organization, **When** they choose "create an organization", **Then** they
+   complete the existing onboarding flow and land signed in to it.
+2. **Given** a valid invitation, **When** it is redeemed from this screen, **Then** they land in the
+   inviting organization with the role the invitation carries.
+3. **Given** a newly created organization, **When** it is created, **Then** it defaults to password
+   sign-in — creating an organization never yields an internal or SSO-required one.
+
+---
+
+### Edge Cases
+
+- **An owner whose IdP is broken.** See FR-006 — the sharpest problem in this feature.
+- **A person who belongs to several organizations** and types the slug of one they are not a member of:
+  the branch is a property of the *organization*, so it resolves normally and membership is enforced
+  after authentication, not before. Sign-in must not become a membership oracle.
+- **A slug that does not exist.** See FR-009.
+- **An organization whose provider is configured but `status != 'active'`**: branch-resolver step 5
+  yields password. The screen must not advertise a provider that would fail.
+- **`TENANT_IDP_ENABLED` off** while an organization has an active provider: step 2 short-circuits to
+  password. The platform switch wins, and the UI must reflect the resolver rather than the database.
+- **Returning from a provider with a failed or cancelled authentication** — the person must land back on
+  the org screen with a plain message, not a dead end or a raw callback error.
+- **Two tabs, two organizations**, signing in concurrently: whatever holds the pending org must not let
+  one tab complete into the other's organization.
+- **A stored organization that has since been deleted, renamed, or lost the person's membership.**
+- **Deep link with a `returnTo`** into an org-scoped page while signed out: after the round trip the
+  person should arrive where they were going, and `returnTo` must not be an open redirect.
+
+---
+
+## Requirements *(mandatory)*
+
+### Functional Requirements
+
+**Resolving the branch**
+
+- **FR-001**: The system MUST expose a way for a signed-out browser to learn how a named organization
+  authenticates, before any credential is collected.
+- **FR-002**: The offered methods MUST be produced by `resolveAuthBranch` and by nothing else. No second
+  implementation, no UI-side inference from `is_internal` / `sso_required` / provider status.
+- **FR-003**: When the resolver returns an empty list, the system MUST fail closed — show that sign-in
+  is unavailable for that organization, surface `operatorError` to operators (log/audit), and **never**
+  fall back to password.
+- **FR-004**: The system MUST NOT render a credential input belonging to a branch the resolver did not
+  offer.
+- **FR-005**: The branch MUST be re-resolved server-side at the moment of use. A stored or previously
+  fetched branch MUST NOT be trusted to decide how someone authenticates.
+
+**Owner break-glass — the load-bearing one**
+
+- **FR-006**: An organization owner MUST retain a password path even when `sso_required = true`, per
+  043's FR-043 ("undisableable" break-glass). The tension is structural: `resolveAuthBranch` grants this
+  by comparing `ctx.userId` to `org.ownerUserId`, but at an org-first screen **nobody is authenticated
+  yet**, so a pre-auth resolution has no `userId` and will withhold the password branch from exactly the
+  owner whose IdP has just broken.
+  [NEEDS CLARIFICATION: how is break-glass reached from a signed-out org-first screen? Candidates: (a) an
+  explicit, rate-limited, audited "sign in as owner with a password" affordance always present when
+  `sso_required`; (b) resolve the branch a second time after an email is known, upgrading the offer if
+  that address owns the org — which leaks owner identity; (c) a separate unlisted route. Whichever is
+  chosen, FR-043's "cannot be disabled" and SC-009's recoverability-without-operator-intervention must
+  still hold.]
+- **FR-007**: Every use of the break-glass path MUST be audited, as 043 already requires.
+
+**Not becoming an enumeration oracle**
+
+- **FR-008**: The organization lookup is unauthenticated by necessity. The system MUST NOT let it reveal
+  more than the sign-in screen genuinely needs.
+  [NEEDS CLARIFICATION: is "organization `x` exists and uses SSO / password / Keycloak" acceptable to
+  disclose to an anonymous caller? Slugs already appear in URLs and invitations, which argues yes; but
+  it newly discloses each org's authentication posture and which orgs are Landfall-internal, and 029/040
+  set a precedent that refusals stay byte-identical so nothing acts as an oracle.]
+- **FR-009**: A slug that does not exist MUST be handled per the FR-008 decision, and the chosen
+  behaviour MUST be indistinguishable in shape and timing from whatever a real organization returns if
+  that decision is "do not disclose existence".
+- **FR-010**: The lookup MUST be rate-limited per-IP, consistent with the existing throttles on
+  `/auth/login` (10/min) and `/auth/password-reset` (5/15min).
+
+**Recalling organizations**
+
+- **FR-011**: Previously used organizations MUST be recalled on the same browser and offered as choices.
+- **FR-012**: Stored data MUST be the minimum needed to render the choice.
+  [NEEDS CLARIFICATION: exactly which fields? Slug + display name is the presumed floor. Constraints:
+  024/031 forbid showing raw UUIDs or user ids to users; this store is unauthenticated and readable by
+  anything on the device; on a shared machine it discloses which organizations that person belongs to.
+  Also undecided: whether an email is ever stored (convenience vs. leaking who works where), and how
+  long entries live.]
+- **FR-013**: A person MUST be able to remove a recalled organization, and removal MUST leave nothing
+  behind.
+- **FR-014**: Recall MUST be a convenience only — never a credential, never a membership claim, and
+  never a substitute for FR-005's fresh resolution.
+
+**Entering and returning**
+
+- **FR-015**: For a redirecting branch, the system MUST send the browser to that provider and accept the
+  return, landing the person signed in to the organization they chose.
+- **FR-016**: `libs/auth/src/branch-resolver.ts` MUST NOT be modified by this feature. Its policy is
+  already correct and 043's SC-010 is verified by there being exactly one decision site; this feature
+  adds a caller.
+- **FR-017**: A person MUST be able to abandon a chosen organization and pick a different one without
+  clearing browser state by hand.
+- **FR-018**: `returnTo` MUST be confined to paths within this application.
+- **FR-019**: The pending organization MUST be held so that concurrent sign-ins in different tabs cannot
+  complete into each other's organization.
+
+**Not regressing what works**
+
+- **FR-020**: Direct password sign-in for an organization whose resolved branch includes password MUST
+  keep working exactly as today.
+- **FR-021**: Existing sessions MUST remain valid across this change; nobody is signed out by deploying
+  it.
+- **FR-022**: The `landfall` organization MUST end up genuinely authenticating through Keycloak in the
+  browser — the concrete acceptance test for the defect described in "Why this exists".
+
+### Key Entities
+
+- **Organization sign-in posture**: how one organization authenticates — derived, never stored. Sourced
+  from the existing `organizations` columns (`is_internal`, `sso_required`, `owner_user_id`) and its
+  provider, evaluated by `resolveAuthBranch`.
+- **Recalled organization**: a browser-local hint that a person has used an organization before. Not
+  authoritative, not a credential, carries no membership.
+- **Pending sign-in**: the organization chosen but not yet authenticated into, surviving a redirect to
+  an external provider and back.
+
+**No schema change is anticipated.** Every field the resolver needs already exists (043 migration
+`0020_org_sso_policy`).
+
+---
+
+## Success Criteria *(mandatory)*
+
+### Measurable Outcomes
+
+- **SC-001**: From one starting URL, three organizations configured three ways reach three different,
+  correct authentication screens, and none renders another branch's credential field.
+- **SC-002**: The set of methods offered equals `resolveAuthBranch`'s output for every configuration in
+  its existing unit-test matrix, asserted against the function itself.
+- **SC-003**: An internal organization in a Keycloak-less environment fails closed, with the operator
+  error recorded and no password form shown.
+- **SC-004**: An owner of an `sso_required` organization whose provider is broken can still sign in
+  unaided, and every such sign-in appears in the audit log.
+- **SC-005**: `resolveAuthBranch` has at least one non-test caller in `apps/`, and still exactly one
+  definition — 043's SC-010 continues to hold.
+- **SC-006**: Signing in to the `landfall` organization goes through Keycloak, and disabling the password
+  branch for it changes nothing about whether sign-in succeeds.
+- **SC-007**: A returning person reaches their organization's authentication screen in one interaction.
+- **SC-008**: Browser storage after sign-in contains only the fields FR-012 permits — asserted, not
+  eyeballed.
+- **SC-009**: A stale recalled organization whose posture has changed still authenticates by its current
+  posture.
+- **SC-010**: Password sign-in for a password-branch organization is unchanged, and no existing session
+  is invalidated by the deploy.
+
+---
+
+## Assumptions
+
+- Organization slugs are already semi-public (they appear in URLs, invitations and the connector's
+  resource URLs), so asking for one before authenticating is not a new disclosure. **The authentication
+  posture attached to a slug is new** — hence FR-008.
+- `resolveAuthBranch` encodes the intended policy correctly. This feature is a caller, not a revision.
+- The tenant-OIDC round trip (`/o/:slug/auth/sso/start` → `/callback` → `SsoCompletePage`) works as 043
+  built it. A Keycloak browser round trip is **not** yet proven end-to-end and is the main unknown —
+  the realm, issuer and JWKS are verified live, but no browser flow has ever exercised them.
+- Only `landfall` is internal, and internal status stays operator-set via SQL, absent from every admin
+  API (043 migration `0020`'s own note).
+- `TENANT_IDP_ENABLED` remains the platform switch; when off, everyone gets password regardless of
+  per-org configuration.
+- No new external dependency and no schema change are expected. If planning finds otherwise, that is a
+  finding worth recording rather than absorbing.
+
+---
+
+## Out of Scope
+
+- Changing `resolveAuthBranch`'s policy (FR-016).
+- Per-tenant IdP administration UI — 043 built it.
+- SCIM, entitlements, and the premium gating of SSO — 043, unchanged here.
+- Email-domain-based org discovery ("we recognise your domain, here is your org"). Tempting adjacent
+  feature; it is a different disclosure question and belongs in its own spec.
+- The MCP connector's authorization screen (042), which resolves its own branch server-side and does not
+  use this UI.
+- Removing the password branch from `POST /auth/login` for orgs that should not have it. That is the
+  natural follow-on once this ships and is worth its own decision, since it is the step that can lock
+  people out.
+
+---
+
+## Open Questions for `/speckit.clarify`
+
+1. **FR-006 — owner break-glass from a signed-out screen.** The one that must be answered before
+   implementation; every other question has a safe default and this does not.
+2. **FR-008 — how much the unauthenticated lookup may disclose**, and what a nonexistent slug returns.
+3. **FR-012 — exactly what may be persisted in the browser**, whether an email is ever included, and for
+   how long.
+
+---
+
+## Notes carried from the session that produced this spec (2026-08-01)
+
+Verified live on `dev`, so the next session need not re-derive it:
+
+- `resolveAuthBranch` has **zero** non-test callers. Confirmed by grep across `apps/` and `libs/`.
+- `POST /auth/login` reads neither `isInternal` nor `ssoRequired` — `auth.service.ts` has no reference to
+  either.
+- `LoginForm.tsx` probes for an SSO method on email blur; both candidate endpoints
+  (`/auth/sso/discover`, `/auth/discover`) return **404**, and the code comments that it "falls through
+  to the password form" — which is what happens, always.
+- `organizations` already has `is_internal`, `sso_required`, `jit_provisioning_enabled`,
+  `default_role_id`, `session_generation` from migration `0020_org_sso_policy`.
+- On `dev`: `landfall` is `is_internal = t`, `sso_required = f`; `jhonny@landfalls.ai` has an active
+  membership, a usable password, **and** a linked `keycloak` identity.
+- Keycloak is live and correct: issuer `https://api-dev.landfalls.ai/auth/realms/landfall`, JWKS 200,
+  realm clients `landfall-core` / `landfall-cli` / `landfall-mobile` imported.
+- **Caddy routes only Keycloak's own prefixes** — `/auth/realms/*`, `/auth/admin/*`, `/auth/resources/*`,
+  `/auth/js/*`. A blanket `/auth/*` previously swallowed core-api's `/auth/login`, `/auth/register` and
+  `/auth/password-reset` and broke native sign-in for every organization. **Any new sign-in route placed
+  under `/auth/` must not collide with those four prefixes**, or it will be silently proxied to Keycloak.
+- `MCP_GATEWAY_ENABLED=true` on `dev`; the connector's OAuth metadata serves and resolves its branch
+  independently of this UI.
