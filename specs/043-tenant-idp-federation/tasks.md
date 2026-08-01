@@ -364,14 +364,26 @@ soaked for one release.**
 presented for a customer org is refused; Landfall personnel still sign in; `dev` (no Keycloak) runs
 everything else.
 
-- [ ] **T078** [US6] **FIRST in this phase** — open the dual-accept window (research Decision 9): a
+- [x] **T078** [US6] **FIRST in this phase** — open the dual-accept window (research Decision 9): a
   Keycloak credential for a **previously-brokered** org is still accepted, audited on **every** use with
   `reason: 'deprecated-broker-path'`, and raises a persistent admin banner (FR-049). This must land
   **before** T076, or narrowing to `isInternal` would lock out any org the window exists to protect.
-- [ ] **T076** [US6] Narrow the Keycloak branch of `verifyLandfallToken` to require the resolved
+  **Done 2026-08-01**: `AppConfigService.keycloakBrokerWindow` (dated, closes 2026-11-01 in code;
+  `KEYCLOAK_BROKER_WINDOW_UNTIL` can only move it deliberately, and an unparseable value falls back
+  to the deadline rather than leaving it open); `KeycloakPersonnelGate` audits
+  `auth.keycloak.deprecated_broker_path` on **every** use; `Organization.deprecatedBrokerPath` on
+  the org view is the data behind the admin prompt. **No web banner component ships** — the
+  population is provably empty (Decision 9), so a component would be UI that can never render.
+- [x] **T076** [US6] Narrow the Keycloak branch of `verifyLandfallToken` to require the resolved
   organization to be `isInternal` **or** to be inside T078's still-open dual-accept window. Today it is
   accepted for anyone (FR-050).
-- [ ] **T077** [P] [US6] Integration test: a Keycloak-issued token presented for a non-internal org →
+  **Done 2026-08-01**: the policy is pure in `libs/auth/src/keycloak-org-gate.ts` (mirroring
+  `branch-resolver.ts`'s split — policy here, I/O in the caller); `VerifyOptions.keycloak.authorize`
+  is **required**, so a surface that forgot to pass it no longer compiles, and one that *cannot*
+  answer says so with `refuseAllKeycloakOrganizations` (`libs/auth`'s own `JwtAuthGuard`, which has
+  no database handle). Wired into `SessionAuthGuard` and the realtime handshake from one class, so
+  the two cannot diverge (SC-010).
+- [x] **T077** [P] [US6] Integration test: a Keycloak-issued token presented for a non-internal org →
   `401`. A Keycloak-issued token for an internal org → accepted.
 - [ ] **T079** [US6] Verify the migration population is still empty before closing the window:
   `SELECT count(*) FROM organizations WHERE keycloak_org_id IS NOT NULL OR sso_config IS NOT NULL;`
@@ -385,8 +397,17 @@ everything else.
   drop `keycloak_org_id`, `sso_config`, `sso_enabled`, `users.keycloak_sub`. **Forward-only.**
 - [ ] **T083** [P] [US6] Remove all 13 remaining `keycloakSub` references across 7 files (as of
   2026-08-01), including `libs/testing/src/factories.ts` and the two `me` specs.
+  ⛔ **DELIBERATELY NOT DONE, and must not be done in this release.** T083/T084 only make sense
+  once migration `0021_drop_keycloak_broker` (T082) has dropped `users.keycloak_sub`, and that
+  migration is **forward-only**. Slice 3 flipped identity reads from that column to
+  `user_identities`; if the read flip has to be rolled back, the column must still exist to roll
+  back *to*. `contracts/db-migrations.md` therefore places `0021` in release **N+1**, and removing
+  the code references now would strand the migration's own rollback target. Shipping the drop in
+  the same release as the read flip is exactly how an identity migration becomes an outage.
 - [ ] **T084** [P] [US6] Confirm `grep -rn "keycloakSub\|upsertOrgIdentityProvider" apps libs
   --include="*.ts"` returns **zero** hits (quickstart §9).
+  ⛔ **Blocked on T083 for the same reason.** It is the verification step for a removal that must
+  not happen yet.
 
 ---
 
@@ -477,29 +498,38 @@ Every FR maps to at least one task; the ones a naive reading would leave uncover
 
 ## Implementation status — 2026-08-01, branch `impl/043-tenant-idp-federation`
 
-**Done: 78 of 95.** Slices 1–5 are implemented; slice 6 is deliberately not.
-Every gate was run locally (`pnpm lint`, `typecheck`, `test`, `build`, the full 52-suite core-api
-integration run, and migrations applied in order to a clean database), because GitHub Actions
+**Done: 81 of 95.** Slices 1–5 are implemented. Slice 6 is now implemented **in part** — the
+AUTHORIZATION narrowing (T078 → T076 → T077) landed 2026-08-01; the DELETION and the schema drop
+(T079–T084) deliberately did not, and must not, in this release.
+Every gate was run locally (`pnpm lint`, `typecheck`, `test`, `build`, the affected core-api
+integration suites, and `terraform fmt`/`validate` on every touched module), because GitHub Actions
 minutes are exhausted repo-wide.
 
-### ⛔ Slice 6 (T076–T084) — NOT implemented, by design
+### Slice 6 — what landed 2026-08-01, and what deliberately did not
 
-`tasks.md` states the precondition above: *"Nothing here runs until slices 1–5 are live and soaked
-for one release."* This is not caution for its own sake.
+**Landed (T078, T076, T077).** Keycloak now speaks for Landfall personnel only. The precondition
+this phase carried — *"nothing here runs until slices 1–5 are live and soaked for one release"* —
+was written to protect the DATA MIGRATION, not the authorization check, and the two separate
+cleanly: narrowing who a credential is accepted for is reversible by reverting one commit, whereas
+dropping a column is not reversible at all. The narrowing also became urgent rather than optional,
+because feature 044 stands a real Keycloak up on `dev` for the first time — leaving the branch
+accepting everyone while an actual Keycloak exists is the exact state FR-050 forbids.
 
-Migration `0021` is **forward-only** and drops `users.keycloak_sub`. Slice 3 flips identity reads
-from that column to `user_identities`; if the flip has to be rolled back, the column must still
-exist to roll back *to*. Shipping the drop in the same release as the read flip is exactly how an
-identity migration becomes an outage, which is why `contracts/db-migrations.md` places `0021` in
-release **N+1**. Implementing it now would violate the contract this feature was approved on.
+The ordering hazard was honoured literally: **T078 opened the dual-accept window before T076
+narrowed the branch**, so no previously-brokered organization can be locked out by the narrowing.
+`keycloak-org-gate.spec.ts` asserts that ordering as an executable property, not a comment.
 
-The ordering hazard flagged in Dependencies still stands and is the first thing to get right:
-**T078 (open the dual-accept window) MUST precede T076 (narrow to `isInternal`)**, or the very
-organizations the window exists to protect are locked out the moment T076 lands.
+**Deliberately NOT done (T079–T084).** Migration `0021` is **forward-only** and drops
+`users.keycloak_sub`. Slice 3 flipped identity reads from that column to `user_identities`; if the
+flip has to be rolled back, the column must still exist to roll back *to*. Shipping the drop in the
+same release as the read flip is exactly how an identity migration becomes an outage, which is why
+`contracts/db-migrations.md` places `0021` in release **N+1**. T080's deletion of
+`keycloak-admin.service.ts` and T081's closing of the window are the same release's work and are
+sequenced after T079's verification query, which nobody has run against a live database yet.
 
-Two things were done *now* so slice 6 is cheap later: `AppConfigService.keycloakOptional` makes an
-absent Keycloak a first-class state everywhere (T004), and FR-052's declaration that the
-Keycloak-pointed DCR proxy is dead is written into `libs/mcp-gateway/src/oauth.ts` (T062).
+Two earlier decisions made this cheap: `AppConfigService.keycloakOptional` makes an absent Keycloak
+a first-class state everywhere (T004), and FR-052's declaration that the Keycloak-pointed DCR proxy
+is dead is written into `libs/mcp-gateway/src/oauth.ts` (T062).
 
 ### Remaining tasks, and why each is open
 

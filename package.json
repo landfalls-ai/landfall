@@ -13,6 +13,7 @@
     "build": "nx run-many -t build",
     "lint": "nx run-many -t lint",
     "typecheck": "nx run-many -t typecheck",
+    "typecheck:tools": "tsc -p tools/tsconfig.json",
     "test": "nx run-many -t test",
     "test:integration": "nx run-many -t test:integration",
     "serve": "nx run-many -t serve",

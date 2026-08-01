@@ -628,6 +628,147 @@ requests go through the SSRF-guarded fetch: `https` only, every forbidden addres
 caps. The instance-metadata refusal is not decorative on EC2: IMDS is what an SSRF would go for
 first. Prefer IMDSv2-only on the instance as defence in depth.
 
+## Keycloak for Landfall staff (feature 044 + feature 043 slice 6)
+
+**Who authenticates how, after this change:**
+
+| Organization | Sign-in |
+|---|---|
+| **Landfall's own** (`is_internal = true`) | **Keycloak, and only Keycloak.** There is deliberately no password fallback — an internal organization silently falling back to a password is precisely the privilege confusion feature 043 removed. |
+| Every other organization | Native **email + password**, until it is onboarded to the enterprise tier — at which point feature 043's per-tenant OIDC/SCIM applies, gated behind `hasFeature('sso'\|'scim')`. |
+
+A Keycloak-issued token presented for a **non-internal** organization is refused with the
+platform's uniform `401 {"error":"authentication_failed"}`, and the refusal is audited as
+`auth.keycloak.refused`. That is asserted end-to-end by
+`apps/core-api/test/integration/keycloak-personnel-only.integration-spec.ts`.
+
+### The instance
+
+`dev`'s app instance is a `t4g.small` with roughly **426 MB free** across its ten containers. A
+JVM does not fit in that, so Keycloak gets its **own `t3.micro`** — x86_64, because the standard
+12-month free tier covers 750 h/month of `t2/t3.micro`, an allowance entirely separate from the
+`t4g` promotional trial the app instance depends on.
+
+* Public subnet, **public IP for EGRESS ONLY** (this VPC has no NAT Gateway — 035 Decision 2 — so
+  a private-subnet instance could not pull its own container image).
+* Inbound: **8080 from the app instance's security group and nothing else.** Keycloak is not
+  reachable from the internet.
+* No SSH, encrypted 8 GB root, IMDSv2 required, its own SSM namespace
+  (`/landfall-keycloak/dev/*`) that does **not** include the application's secrets.
+* Its database is the **existing Postgres container on the app instance**, over the VPC. A second
+  Postgres does not fit in 1 GB alongside a JVM.
+
+**Memory budget and its honest risk** are documented in
+`deploy/aws/modules/keycloak/main.tf`'s header. Short version: `-Xmx384m` plus non-heap plus the
+operating system lands around **830–910 MB of ~950 MB usable**. It is tight. If Keycloak
+crash-loops on first login, the fix is `instance_type = "t3.small"` (2 GB, ~$15/mo, outside the
+free tier) — not more JVM flags.
+
+**Cost:** ~**$3.60/month** for the second public IPv4 address (billed per address since Feb 2024),
+plus ~**$0.80/month** of EBS beyond the 30 GB free-tier allowance the app instance already
+exhausts. Compute is free-tier while the 750 h/month `t3.micro` allowance lasts. **≈ $4.40/month.**
+
+### The route
+
+Keycloak has **no subdomain and no certificate of its own**. The app instance's existing Caddy
+proxies `https://api-dev.landfalls.ai/auth/*` to it over the VPC, reusing that host's certificate,
+its Route 53 record and the persistent cert-cache volume. The `/auth` prefix is **preserved**
+(`handle`, not `handle_path`) because the image is built with `KC_HTTP_RELATIVE_PATH=/auth`.
+
+So the realm issuer is `https://api-dev.landfalls.ai/auth/realms/landfall`, and `KEYCLOAK_URL` is
+`https://api-dev.landfalls.ai/auth` — `keycloakVerifyInput(url, realm)` rebuilds exactly that
+string and compares it to the token's `iss`. **If those two ever disagree, every personnel token
+is refused as an unrecognized issuer.** That is not hypothetical: `envs/prod` had
+`KEYCLOAK_URL = "http://keycloak:8080"`, the container's internal address, which could never have
+matched. Fixed in the same change.
+
+### Bringing it up — in this order
+
+Everything below is off by default; applying the commit that introduced it creates nothing.
+
+```bash
+# 1. A client secret matching the landfall-core client in the imported realm.
+#    Add to deploy/aws/envs/dev/terraform.tfvars (gitignored):
+#      deploy_keycloak_instance = true
+#      keycloak_client_secret   = "<the secret from landfall-realm.json>"
+
+# 2. Apply. ⚠️ This REPLACES the app instance — enabling expose_postgres_port
+#    changes the rendered user_data. The Elastic IP and the Caddy certificate
+#    volume both survive; the containerized Postgres volume does too.
+cd deploy/aws/envs/dev && terraform apply
+
+# 3. ONE-TIME database bootstrap, on the APP instance, over SSM (no SSH).
+#    Terraform deliberately does NOT do this: it would require handing the
+#    Keycloak instance the application database's superuser credentials, and the
+#    whole point of a dedicated role is that it never has them.
+aws ssm start-session --target "$(terraform output -raw instance_id)"
+#   then, in the session:
+#     sudo -i && cd /opt/landfall
+#     KCPW=$(aws ssm get-parameter --name /landfall-keycloak/dev/KC_DB_PASSWORD \
+#       --with-decryption --query Parameter.Value --output text --region us-east-1)
+#     docker compose exec -T postgres psql -U landfall -d landfall <<SQL
+#       CREATE ROLE keycloak LOGIN PASSWORD '$KCPW';
+#       CREATE DATABASE keycloak OWNER keycloak;
+#     SQL
+
+# 4. Restart the Keycloak instance so it retries against the now-existing database.
+aws ec2 reboot-instances --instance-ids "$(terraform output -raw keycloak_instance_id)"
+
+# 5. Confirm BY OBSERVATION, not by configuration:
+curl -s https://api-dev.landfalls.ai/auth/realms/landfall/.well-known/openid-configuration | jq .issuer
+#   → "https://api-dev.landfalls.ai/auth/realms/landfall"
+#   → must equal `terraform output -raw keycloak_issuer_url`
+```
+
+### Marking the Landfall organization internal
+
+`Organization.isInternal` is the switch that decides whose credentials Keycloak may speak for. It
+is **deliberately absent from every admin API** — an administrator who could set it on their own
+organization would be handing themselves the personnel branch. There is exactly one supported way
+to set it, and it is **audited on the same tamper-evident hash chain as every other privilege
+change** (a bare `UPDATE` leaves no trace anywhere but the row):
+
+```bash
+# Dry run first — it prints exactly what it would do and changes nothing.
+LANDFALL_OPERATOR="you@landfalls.ai" \
+  pnpm exec ts-node -r tsconfig-paths/register \
+  tools/mark-organization-internal.ts --slug landfall
+
+# Then, with --confirm:
+LANDFALL_OPERATOR="you@landfalls.ai" \
+  pnpm exec ts-node -r tsconfig-paths/register \
+  tools/mark-organization-internal.ts --slug landfall --confirm
+```
+
+It refuses to flag a second organization while one is already internal (pass `--allow-multiple`
+only if you are certain), and `--unset` reverses it, audited identically. On the deployed
+environment, run it inside the `core-api` container over an SSM session — `DATABASE_URL` is
+already in its environment. The audit record is `organization.is_internal.set`, and
+`pnpm typecheck:tools` keeps the script compiling.
+
+**⚠️ Order matters.** Marking an organization internal in an environment with **no** Keycloak
+makes its sign-in fail **closed** with an operator error — by design (`branch-resolver.ts` step 1:
+an internal organization has no password fallback, ever). Bring Keycloak up first, verify the
+issuer in step 5, and only then run this.
+
+### The FR-049 transition window
+
+While it is open, a Keycloak credential presented for a **previously brokered** organization is
+still accepted, is audited as `auth.keycloak.deprecated_broker_path` on **every** use, and sets
+`deprecatedBrokerPath: true` on that organization's view for an admin prompt to read. It closes on
+`2026-11-01` in code (`BROKER_WINDOW_DEFAULT_CLOSES_AT`); `KEYCLOAK_BROKER_WINDOW_UNTIL` can only
+move that date deliberately, and an unparseable value falls back to the deadline rather than
+leaving the window open.
+
+The expected population is **zero** — `dev` has always run `deploy_keycloak = false` and `prod`
+has never been applied, so no organization has ever been brokered. Verify before task T081 closes
+the window for good:
+
+```sql
+SELECT count(*) FROM organizations WHERE keycloak_org_id IS NOT NULL OR sso_config IS NOT NULL;
+-- MUST return 0.
+```
+
 ## How this was tested
 
 Every module `terraform validate`s cleanly. Beyond that, both `envs/dev` and
