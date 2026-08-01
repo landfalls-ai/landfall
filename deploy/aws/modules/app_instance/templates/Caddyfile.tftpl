@@ -36,6 +36,26 @@ ${api_domain} {
 		}
 	}
 
+	# Feature 042 — the hosted MANAGER CONNECTOR. A public, self-registration-
+	# accepting OAuth + MCP surface, so it gets its own STRICTER zone than the
+	# authenticated API: a manager checking a phone makes a handful of requests a
+	# minute, while an abusive script against a registration endpoint is the one
+	# thing that could fill the client table or drive up cost. This is the
+	# outermost of the connector's three rate-limiting layers (the others are the
+	# per-identity throttle on the transport route and the MCP SDK's own
+	# per-endpoint limiters).
+	@connector path /o/*/mcp /o/*/i/*/mcp /mcp/* /.well-known/oauth-authorization-server /.well-known/oauth-protected-resource/*
+	handle @connector {
+		rate_limit {
+			zone mcp_connector {
+				key {remote_host}
+				events 20
+				window 10s
+			}
+		}
+		reverse_proxy core-api:3001
+	}
+
 	# core-api (REST + magic-link + org/incident APIs)
 	handle /api/* {
 		reverse_proxy core-api:3001

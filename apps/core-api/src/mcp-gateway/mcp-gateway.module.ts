@@ -1,17 +1,38 @@
-// mcp-gateway.module.ts — the remote read-only MCP gateway for mobile clients
-// (feature 030). A NEW internet-facing surface, so it is CONFIG-GATED and
-// default-OFF: `register()` mounts the controller + providers ONLY when
-// MCP_GATEWAY_ENABLED is 'true'. When disabled the endpoint + OAuth discovery
-// are not mounted at all (safe default). It imports IncidentsModule for the
-// authoritative, tenant-isolated read surfaces (IncidentsService); auth
-// (@landfall/auth), RLS (@landfall/persistence), audit (@landfall/observability,
-// global), and the throttler are all reused, not rebuilt.
+// mcp-gateway.module.ts — the hosted manager connector (feature 042,
+// superseding feature 030's remote gateway).
+//
+// ⚠️ THE KILL SWITCH IS THIS FILE (FR-039, SC-017).
+//
+// `register()` mounts the controller and providers ONLY when
+// `MCP_GATEWAY_ENABLED === 'true'`. When it is false, the OAuth endpoints, the
+// discovery documents and the transport route DO NOT EXIST — every path 404s.
+// That is a stronger posture for a public, self-registration-accepting surface
+// than a runtime 403, and it is the single documented operator action that
+// makes the whole feature unreachable.
+//
+// The lesson of feature 030 is the other half of the same fact: a default-off,
+// never-enabled, internet-facing surface is indistinguishable from an unbuilt
+// one. This flag is why 030 shipped nothing, so US5 requires turning it on and
+// verifying by OBSERVATION rather than assuming from configuration.
+//
+// Everything else is reuse, not rebuild (Principle I): the MCP SDK's
+// authorization server, `@landfall/auth`'s session guard for the consent
+// decision, `@landfall/persistence`'s RLS path, `@nestjs/throttler`, the global
+// audit interceptor, and the vetting/on-call/dual-track/edge projections.
 import { Module, type DynamicModule } from '@nestjs/common';
+import { ScheduleModule } from '@nestjs/schedule';
 import { AuditModule } from '@landfall/observability';
 import { IncidentsModule } from '../incidents/incidents.module';
+import { VettingModule } from '../vetting/vetting.module';
 import { McpGatewayController } from './mcp-gateway.controller';
 import { McpGatewayService } from './mcp-gateway.service';
 import { McpIncidentReader } from './incident-reader';
+import { McpOAuthClientsStore } from './oauth-clients.store';
+import { McpOAuthProvider } from './oauth-provider';
+import { McpTokenService } from './mcp-token.service';
+import { McpAssistantsController } from './assistants.controller';
+import { McpSweepService } from './mcp-sweep.service';
+import { SessionAuthGuard } from '../onboarding/session-auth.guard';
 
 @Module({})
 export class McpGatewayModule {
@@ -19,9 +40,21 @@ export class McpGatewayModule {
     const enabled = process.env.MCP_GATEWAY_ENABLED === 'true';
     return {
       module: McpGatewayModule,
-      imports: enabled ? [IncidentsModule, AuditModule] : [],
-      controllers: enabled ? [McpGatewayController] : [],
-      providers: enabled ? [McpGatewayService, McpIncidentReader] : [],
+      imports: enabled
+        ? [ScheduleModule.forRoot(), IncidentsModule, VettingModule, AuditModule]
+        : [],
+      controllers: enabled ? [McpGatewayController, McpAssistantsController] : [],
+      providers: enabled
+        ? [
+            McpGatewayService,
+            McpIncidentReader,
+            McpOAuthClientsStore,
+            McpOAuthProvider,
+            McpTokenService,
+            McpSweepService,
+            SessionAuthGuard,
+          ]
+        : [],
     };
   }
 }

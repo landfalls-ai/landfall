@@ -1,0 +1,226 @@
+// fixtures.ts — shared builders for the pure-core specs. Deliberately explicit:
+// every field a test cares about is set at the call site, so a test that passes
+// is passing for the reason it says it is.
+import type {
+  AcknowledgementView,
+  BriefCoverage,
+  ClaimLike,
+  IncidentCandidate,
+  IncidentQuery,
+  IncidentReader,
+  IncidentStatusView,
+  InvestigationSummaryView,
+  ManagerBriefView,
+  OngoingIncidentView,
+  OpenDecisionsView,
+  OwnershipView,
+  ResolvedIncident,
+  SessionScope,
+  SharedContextView,
+} from '../src/types';
+import type { ConfidenceInputs } from '../src/confidence';
+import type { BriefInput } from '../src/brief';
+
+export function scope(over: Partial<SessionScope> = {}): SessionScope {
+  return {
+    sub: 'user-1',
+    displayName: 'Priya Nair',
+    kind: 'member',
+    tenantId: 'tenant-1',
+    slug: 'acme',
+    orgName: 'Acme',
+    scopes: ['mcp:read'],
+    grantId: 'grant-1',
+    incidentScope: 'organization',
+    ...over,
+  };
+}
+
+export function candidate(
+  number: number,
+  title: string,
+  lifecycle: IncidentCandidate['lifecycle'] = 'ongoing',
+  org = 'Acme',
+): IncidentCandidate {
+  return {
+    incidentId: `incident-${number}`,
+    ref: { displayId: `${org} ${number}`, number, title },
+    lifecycle,
+  };
+}
+
+export function resolved(c: IncidentCandidate): ResolvedIncident {
+  return { ref: c.ref, incidentId: c.incidentId, lifecycle: c.lifecycle };
+}
+
+export function claim(over: Partial<ClaimLike> & { seq: number }): ClaimLike {
+  return {
+    statement: 'Something was observed.',
+    claimClass: 'observation',
+    humanInChain: true,
+    ...over,
+  };
+}
+
+export function confidenceInputs(over: Partial<ConfidenceInputs> = {}): ConfidenceInputs {
+  return {
+    gateEnabled: true,
+    admittedSeqs: new Set<number>(),
+    quarantinedSeqs: new Set<number>(),
+    verifiedSeqs: new Set<number>(),
+    ...over,
+  };
+}
+
+export const OWNERSHIP_EMPTY: OwnershipView = {
+  engaged: [],
+  expectedNotJoined: [],
+  confidence: 'established',
+  basis: 'recorded-fact',
+};
+
+export const COVERAGE: BriefCoverage = {
+  window: 'since the incident opened',
+  eventsConsidered: 12,
+  truncated: false,
+};
+
+export function briefInput(over: Partial<BriefInput> = {}): BriefInput {
+  return {
+    incident: { displayId: 'Acme 42', number: 42, title: 'Checkout errors for EU customers' },
+    lifecycle: 'ongoing',
+    severity: 'sev-1',
+    startedAt: '2026-07-31T14:02:11.000Z',
+    lastUpdated: '2026-07-31T15:44:02.000Z',
+    now: '2026-07-31T15:49:11.000Z',
+    resolution: null,
+    claims: [],
+    confidence: confidenceInputs({ gateEnabled: false }),
+    remediation: { proposedCount: 0, approvedCount: 0, executedCount: 0 },
+    ownership: OWNERSHIP_EMPTY,
+    pendingDecisions: [],
+    coverage: COVERAGE,
+    ...over,
+  };
+}
+
+/**
+ * A reader that records every call. Every method throws by default, so a test
+ * asserting "the reader was never touched" is not merely asserting that a
+ * particular method was not called — nothing can be reached without an explicit
+ * override.
+ */
+export class SpyReader implements IncidentReader {
+  calls: string[] = [];
+  candidates: IncidentCandidate[] = [];
+
+  constructor(over: Partial<IncidentReader> = {}, candidates: IncidentCandidate[] = []) {
+    this.candidates = candidates;
+    Object.assign(this, over);
+  }
+
+  async listOngoing(_s: SessionScope): Promise<OngoingIncidentView[]> {
+    this.calls.push('listOngoing');
+    return this.candidates
+      .filter((c) => c.lifecycle === 'ongoing')
+      .map((c) => ({
+        incident: c.ref.displayId,
+        title: c.ref.title,
+        lifecycle: 'ongoing' as const,
+        startedAt: '2026-07-31T14:02:11.000Z',
+        elapsed: '1h 47m',
+      }));
+  }
+
+  async lookup(_s: SessionScope, _q: IncidentQuery): Promise<IncidentCandidate[]> {
+    this.calls.push('lookup');
+    return this.candidates;
+  }
+
+  async status(_s: SessionScope, i: ResolvedIncident): Promise<IncidentStatusView> {
+    this.calls.push('status');
+    return {
+      incident: i.ref.displayId,
+      title: i.ref.title,
+      lifecycle: i.lifecycle,
+      pendingApproval: false,
+      startedAt: '2026-07-31T14:02:11.000Z',
+      elapsed: '1h 47m',
+      lastUpdated: '2026-07-31T15:44:02.000Z',
+    };
+  }
+
+  async summary(_s: SessionScope, i: ResolvedIncident): Promise<InvestigationSummaryView> {
+    this.calls.push('summary');
+    return {
+      incident: i.ref.displayId,
+      summary: 'Phase: investigating. 0 finding(s) so far.',
+      findingsCount: 0,
+      whosDoingWhat: [],
+      lastUpdated: '2026-07-31T15:44:02.000Z',
+    };
+  }
+
+  async sharedContext(_s: SessionScope, i: ResolvedIncident): Promise<SharedContextView> {
+    this.calls.push('sharedContext');
+    return {
+      incident: i.ref.displayId,
+      events: [],
+      findings: [],
+      proposedFixes: [],
+      coverage: COVERAGE,
+    };
+  }
+
+  async managerBrief(_s: SessionScope, i: ResolvedIncident): Promise<ManagerBriefView> {
+    this.calls.push('managerBrief');
+    return {
+      incident: i.ref,
+      severity: { value: 'sev-1', confidence: 'established', basis: 'recorded-fact' },
+      lifecycle: { value: i.lifecycle, confidence: 'established', basis: 'recorded-fact' },
+      startedAt: '2026-07-31T14:02:11.000Z',
+      elapsed: '1h 47m',
+      lastUpdated: '2026-07-31T15:44:02.000Z',
+      impact: { unknown: true },
+      containment: { state: 'unknown', confidence: 'established', basis: 'recorded-fact' },
+      ownership: OWNERSHIP_EMPTY,
+      pendingDecisions: [],
+      workingTheories: [],
+      unknowns: [],
+      stakeholderUpdate: 'We are investigating.',
+      confidenceNote: 'note',
+      coverage: COVERAGE,
+      presentationRules: [],
+    };
+  }
+
+  async openDecisions(_s: SessionScope, i: ResolvedIncident): Promise<OpenDecisionsView> {
+    this.calls.push('openDecisions');
+    return {
+      incident: i.ref.displayId,
+      pendingDecisions: [],
+      ownership: OWNERSHIP_EMPTY,
+      note: 'Nothing is currently waiting on a human decision.',
+    };
+  }
+
+  async acknowledge(
+    s: SessionScope,
+    i: ResolvedIncident,
+    note?: string,
+  ): Promise<AcknowledgementView> {
+    this.calls.push(`acknowledge:${note ?? ''}`);
+    return {
+      acknowledged: true,
+      incident: i.ref.displayId,
+      by: s.displayName,
+      at: '2026-07-31T15:50:00.000Z',
+      changed: 'nothing — this records that you have seen the incident',
+    };
+  }
+}
+
+/** Parse the JSON body a tool result carries. */
+export function body(result: { content: Array<{ text: string }> }): Record<string, unknown> {
+  return JSON.parse(result.content[0].text) as Record<string, unknown>;
+}

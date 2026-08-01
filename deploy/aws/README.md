@@ -333,6 +333,89 @@ without applying anything).
 
 ---
 
+## The hosted manager connector (feature 042)
+
+A public MCP endpoint that lets a manager point Claude mobile / Claude desktop / ChatGPT mobile at
+one incident and get a read-only brief. Full spec: `specs/042-manager-incident-companion/`; the
+connect-and-verify runbook is that feature's `quickstart.md`.
+
+**It ships OFF, and that is also the emergency stop.** `MCP_GATEWAY_ENABLED` defaults to `false`,
+and when it is false `McpGatewayModule.register()` mounts **no controller at all** — the OAuth
+endpoints, the discovery documents and the transport route do not exist (404, not 403).
+
+> Feature 030 built this same surface, merged it, and left the flag false in every environment.
+> A never-enabled internet-facing endpoint is indistinguishable from an unbuilt one, which is why
+> 042 treats enabling it as a first-class deliverable rather than a deployment footnote.
+
+### Enable
+
+```bash
+# 1. A signing key of the connector's OWN. MUST differ from AUTH_SESSION_SECRET —
+#    core-api REFUSES TO BOOT when the gateway is enabled and the two match.
+terraform apply -var "mcp_token_secret=$(openssl rand -hex 32)"     # in deploy/aws/envs/dev
+
+# 2. Apply the migration (0021_mcp_oauth) — see the migration section above.
+
+# 3. Confirm PUBLIC_BASE_URL is the API's real public URL. Every metadata
+#    document and every credential's `resource` claim is built from it; if it is
+#    wrong, clients discover endpoints that do not answer.
+aws ssm get-parameter --name /landfall/dev/PUBLIC_BASE_URL --query Parameter.Value --output text
+
+# 4. Flip MCP_GATEWAY_ENABLED to "true" in envs/dev/main.tf, apply, redeploy core-api.
+
+# 5. CONFIRM BY OBSERVATION, not by configuration:
+curl -s https://api-dev.landfalls.ai/.well-known/oauth-authorization-server | jq -r .issuer
+#    → https://api-dev.landfalls.ai   (a Keycloak URL here means the old path is live)
+curl -si https://api-dev.landfalls.ai/o/<slug>/mcp | head -3
+#    → 401 + WWW-Authenticate       (404 means it is still disabled)
+```
+
+### Disable — the one-action kill switch
+
+```bash
+# Set MCP_GATEWAY_ENABLED = "false" in envs/dev/main.tf, apply, redeploy.
+curl -si https://api-dev.landfalls.ai/o/<slug>/mcp | head -3     # → 404, the surface is gone
+```
+
+### Rotate `MCP_TOKEN_SECRET`
+
+Rotation invalidates every outstanding connector access token immediately; refresh tokens survive,
+so connected assistants recover on their next refresh (within 30 minutes) without anyone
+reconnecting. Apply with a new value and redeploy — there is no dual-key window and none is needed,
+because the blast radius is one short-lived token per connection.
+
+### Revoke one connection
+
+A manager does it themselves: **Settings → Connected assistants → Revoke**. It takes effect on that
+connection's very next request, because the grant is re-read from the database on every request.
+Operator-side, the same thing is `UPDATE mcp_grants SET revoked_at = now() WHERE id = '<grant>'`.
+
+### Read the audit trail
+
+Every connection, consent decision, revocation and capability invocation is audited. No token
+material is ever recorded.
+
+```sql
+SELECT occurred_at, action, target_type, target_id, outcome, metadata
+FROM audit_log_entries
+WHERE action LIKE 'mcp.%'
+ORDER BY occurred_at DESC
+LIMIT 50;
+```
+
+`mcp.session.established` — a connection served a request. `mcp.tool.call` — one capability
+invocation, with the human-readable incident reference (never a raw id). `mcp.grant.revoked` — a
+manager cut a connection.
+
+### Rate limiting
+
+Three independent layers, outermost first: Caddy's `mcp_connector` zone (20 req/10 s per IP, tighter
+than the 60/10 s API zone), the per-identity `McpThrottlerGuard` on the transport route keyed on the
+token subject (`MCP_GATEWAY_RATE_LIMIT`, default 60/min), and the MCP SDK's own per-endpoint limiters
+on authorize/token/register/revoke.
+
+---
+
 ## Self-monitoring (feature 040) — Landfall's own alarms become Landfall incidents
 
 CloudWatch alarms on Landfall's own infrastructure are delivered by SNS to a public endpoint

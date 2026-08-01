@@ -134,14 +134,78 @@ Each local agent connects directly to a hosted Landfall MCP endpoint.
 
 **Decision:** Offer later as a reduced-capability mode, not the primary integration.
 
-#### 5.2.1 Implemented — read-only remote gateway for mobile (feature 030)
+#### 5.2.1 Implemented — the hosted manager connector (feature 042, superseding 030)
 
-The reduced-capability remote mode above is now implemented for **mobile AI clients that cannot run a local process** (Claude iOS, ChatGPT iOS). It is a **hosted, read-only lens** — deliberately NOT a control surface:
+The reduced-capability remote mode above is implemented for **assistant clients that cannot run a
+local process**: Claude mobile, **Claude desktop**, and ChatGPT mobile. It is a **hosted, read-only
+lens** — deliberately not a control surface — and its hero is a **manager**, not an on-call engineer.
 
-- **Endpoint (per tenant):** `https://<host>/o/<slug>/mcp` — the MCP **Streamable HTTP** transport (adopted from `@modelcontextprotocol/sdk`; Principle I). No local daemon.
-- **Auth (OAuth, no local process):** the endpoint advertises MCP authorization discovery — RFC 9728 protected-resource metadata at `/.well-known/oauth-protected-resource/o/<slug>/mcp` and RFC 8414 authorization-server metadata at `/.well-known/oauth-authorization-server` — both referencing the existing Keycloak realm (feature 024). A missing/invalid token gets `401` + `WWW-Authenticate` (default-deny). Clients that support **Dynamic Client Registration (RFC 7591)** auto-register through the gateway's safe DCR proxy (`POST /mcp/register` → pins public + PKCE-S256 + authorization-code-only + restricted redirect schemes, then forwards to Keycloak); a pre-registered `landfall-mobile` public PKCE client is the fallback.
-- **Exactly four READ-ONLY tools** — no write/presence tool is advertised or reachable: `list_incidents` (ongoing, tenant-scoped), `get_incident_status`, `get_investigation_summary`, `read_shared_context`. The local bridge's write/presence tools (`post_finding`, `note`, `post_widget`, `upload_artifact`, `propose_action`, `record_activity`, `join_war_room`) are excluded and unreachable.
-- **Enforcement (single in-process point, core-api `McpGatewayModule`):** every request verifies the token (`verifyLandfallToken`), resolves the tenant from the slug (never a token claim) + active membership, scopes reads to the caller's authorized incidents under `withTenant` RLS, rate-limits per identity, audits session + each tool call, and returns all incident content as untrusted data. Config-gated + default-OFF (`MCP_GATEWAY_ENABLED`).
+> **Claude desktop uses THIS connector, not the local `landfall` CLI bridge.** A manager on a desktop
+> is the same person as a manager on a phone and should not have to install a command-line tool or a
+> runtime. The stdio Edge Bridge (feature 012) is unchanged and remains the **engineer's**
+> write-capable laptop path. One connector, three clients, one code path to keep correct.
+
+- **Endpoints (per tenant, and per incident):** `https://<host>/o/<slug>/mcp` — the MCP **Streamable
+  HTTP** transport — and `https://<host>/o/<slug>/i/<number>/mcp` for a connection pinned to one
+  incident, which is refused for every other incident in the same organization.
+
+- **Auth — Landfall is its OWN OAuth 2.1 authorization server.** This is the load-bearing change from
+  feature 030, which advertised a **Keycloak realm** as the authorization server: `dev` is deployed
+  without Keycloak (035), and after feature 043 Keycloak is the identity provider for **Landfall's
+  own personnel only**, so a Keycloak-fronted flow has no customer it can serve. Discovery now names
+  Landfall itself — RFC 9728 protected-resource metadata at
+  `/.well-known/oauth-protected-resource/o/<slug>/mcp` and RFC 8414 authorization-server metadata at
+  `/.well-known/oauth-authorization-server`. The protocol machinery is **adopted** from
+  `@modelcontextprotocol/sdk`'s authorization server (Principle I); Landfall implements two adapter
+  interfaces and one consent screen.
+
+  **`authorize()` authenticates nobody.** It redirects the manager into the existing web
+  application, which signs them in with whatever method their organization already uses. The
+  connector therefore inherits native email+password today (037) and a tenant's own OIDC provider
+  when one is configured (043), without a line of connector code changing.
+
+- **Registration (RFC 7591)** is open but pinned: public client, PKCE-S256, authorization-code +
+  refresh only, and a redirect rule that follows RFC 8252 §7.3 — **`http` loopback is allowed**
+  (`127.0.0.1`, `[::1]`, `localhost`, any port), every other unencrypted host is refused, and custom
+  schemes must look like reverse-DNS application identifiers. Feature 030 refused *all* http
+  including loopback, which is how a desktop client receives its authorization response, and then
+  accepted *any* other scheme, including `javascript:`. Registration is independently disableable,
+  capped, expiring and rate-limited. **A registered client grants nothing** — access requires a human
+  to sign in and consent on a Landfall screen that shows the app's self-declared name as *unverified*.
+
+- **The credential is a different family from a session** — distinct signing key
+  (`MCP_TOKEN_SECRET`), distinct issuer and audience (`landfall-mcp`), 30-minute TTL, pinned to one
+  organization and one resource URL, carrying only the approved scopes, and **refused by every other
+  interface in the platform**. Without that, one consent tap on a self-registered third-party
+  application would yield a full API session on a public endpoint.
+
+- **Six READ-ONLY capabilities plus one scoped write.** `list_incidents`, `get_incident_status`,
+  `get_investigation_summary`, `read_shared_context` (all four kept from 030, read-only character
+  unchanged), plus `get_manager_brief` and `list_open_decisions`. `acknowledge_incident` is the one
+  write: it requires a scope the human ticked explicitly, is members-only, is rate-limited, appends a
+  single attributed timeline event, and changes **no** incident state. Every write/presence tool of
+  the local bridge (`post_finding`, `note`, `post_widget`, `upload_artifact`, `propose_action`,
+  `record_activity`, `join_war_room`) is refused **by name**, before any reader is touched.
+
+- **Incidents are named `{organization} {number}`** (feature 031) in both directions. No raw
+  identifier is accepted as a reference or emitted anywhere, asserted structurally: every serialized
+  result is checked for UUID-shaped and token-shaped strings before it leaves.
+
+- **The manager brief is a deterministic projection — no language model runs in the connector.** It
+  is assembled field by field from an allow-list of named projections with fixed sentence templates,
+  so identical recorded state yields byte-identical output. Every element is classed `established` /
+  `working-theory` / excluded; quarantined content (029) is filtered *before* classification;
+  and when 034's corroboration gate is **off — its shipped default** — nothing claim-shaped is
+  established and the brief says so, because disabling a safety mechanism must make it more cautious,
+  not less.
+
+- **Enforcement (one in-process point, core-api `McpGatewayModule`):** verify the connector token →
+  check its `resource` against the endpoint actually addressed → re-read the grant (this is what
+  makes revocation effective in seconds) → cross-check the path's organization against the grant's
+  tenant → re-read **active membership** under `withTenant` with an explicit tenant filter → throttle
+  per identity → check scope per capability. Every refusal is byte-identical, so the endpoint is not
+  an organization-enumeration oracle. Config-gated and default-OFF (`MCP_GATEWAY_ENABLED`), which is
+  also the documented emergency stop.
 
 ### 5.3 Vendor-specific plugins and hooks
 

@@ -10,6 +10,7 @@ import React from 'react';
 import { Brand } from '../ds';
 import { IdentityProviderSettings } from '../features/settings/IdentityProviderSettings';
 import { DomainClaims } from '../features/settings/DomainClaims';
+import { ConnectedAssistants } from '../features/settings/ConnectedAssistants';
 
 export function SecuritySettingsPage({ slug }: { slug: string }): React.ReactElement {
   return (
@@ -20,6 +21,9 @@ export function SecuritySettingsPage({ slug }: { slug: string }): React.ReactEle
       <h1>Security</h1>
       <IdentityProviderSettings slug={slug} />
       <DomainClaims slug={slug} />
+      {/* Feature 042 — the hosted connector: where to find its URL, and how to
+          cut a connection without needing the assistant app. */}
+      <ConnectedAssistants slug={slug} />
       <section className="card">
         <h2>Break-glass access</h2>
         {/* FR-043, surfaced in the organization's security settings exactly as

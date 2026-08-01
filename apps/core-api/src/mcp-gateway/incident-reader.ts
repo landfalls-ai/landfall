@@ -1,170 +1,524 @@
-// incident-reader.ts — the read-only facade the remote MCP gateway dispatches
-// through (feature 030). It implements @landfall/mcp-gateway's IncidentReader
-// over the platform's EXISTING incident-scoped, tenant-isolated read surfaces —
-// IncidentsService.listIncidents / getState / getTimeline and the edge
-// "who's-doing-what" activity summary — so mobile sees the SAME authoritative,
-// event-sourced state the war room sees (FR-009/FR-018). There is no parallel
-// data path and no mutation: every method only reads projections.
+// incident-reader.ts — the read facade the connector dispatches through
+// (feature 042, absorbing 030). It implements `@landfall/mcp-gateway`'s
+// `IncidentReader` over the platform's EXISTING tenant-isolated read surfaces,
+// so a manager sees the SAME authoritative, event-sourced state the war room
+// sees. There is no parallel data path and no copy of incident data (FR-043).
 //
-// Tenant isolation is enforced on two independent layers: (1) dispatchTool
-// rejects any incidentId outside scope.authorizedIncidentIds (computed under
-// RLS from active membership) before this reader is ever called; (2) every read
-// here goes through IncidentsService, which resolves the tenant from the slug
-// and runs the query under withTenant('app.tenant_id') RLS. A crafted
-// cross-tenant id is denied at layer (1) and would additionally miss under RLS
-// at layer (2) — zero cross-tenant leakage (SC-004).
-import { Injectable } from '@nestjs/common';
-import { projectActivitySummary, type EdgeTimelineEvent } from '@landfall/edge-consolidation';
-import type {
-  ContextEvent,
-  IncidentReader,
-  IncidentStatusView,
-  IncidentLifecycle,
-  InvestigationSummaryView,
-  MobileSessionScope,
-  OngoingIncidentView,
-  ParticipantKind,
-  ProposedFixView,
-  SharedContextView,
-} from '@landfall/mcp-gateway';
-import type { TimelineEvent as TimelineEventDto } from '@landfall/contracts';
-import { IncidentsService } from '../incidents/incidents.service';
+// ── Three things that changed from feature 030 ──────────────────────────────
+//
+// 1. ONE BOUNDED TIMELINE READ PER REQUEST (research D16.3). 030's `status()`
+//    read the timeline and then the state (which reads it again), and
+//    `summary()` and `sharedContext()` each read it unbounded a third and
+//    fourth time. Here the timeline is read ONCE, bounded, and every projection
+//    — claims, quarantine, remediation tracks, activity, on-call — is folded
+//    over that one array.
+//
+// 2. NO RAW IDENTIFIER LEAVES THIS FILE (research D16.1). Every returned shape
+//    names an incident by `{organization} {number}`. The raw id survives only in
+//    `ResolvedIncident`, which the dispatcher holds and never serializes.
+//
+// 3. RESOLUTION IS A TARGETED, INDEXED LOOKUP (research D16.2), not the
+//    whole-tenant `incident.findMany` 030 ran on every single request.
+//
+// TENANT ISOLATION: every query runs under `withTenant` RLS **and** carries an
+// EXPLICIT `tenantId` filter. That is not belt-and-braces here — `dev`'s
+// DATABASE_URL is a Postgres superuser and Postgres exempts superusers from RLS,
+// so on the only environment this feature is verified against the explicit
+// filter is the ONLY isolation there is (research D16.4, specs/OPEN-WORK.md).
 
-/** Recent-context event window returned by read_shared_context (bounded). */
-const CONTEXT_WINDOW = 50;
+import { Injectable } from '@nestjs/common';
+import { PrismaService, withTenant } from '@landfall/persistence';
+import {
+  projectActivitySummary,
+  projectPresence,
+  type EdgeTimelineEvent,
+} from '@landfall/edge-consolidation';
+import { projectVetting, projectClaims, type VettingEvent } from '@landfall/vetting';
+import { projectTracks } from '@landfall/dual-track';
+import { joinStates, projectRoster } from '@landfall/oncall';
+import type { TimelineEvent as TimelineEventDto } from '@landfall/contracts';
+import {
+  buildManagerBrief,
+  pendingDecisionsNote,
+  type AcknowledgementView,
+  type BriefCoverage,
+  type ClaimLike,
+  type ContextEvent,
+  type IncidentCandidate,
+  type IncidentLifecycle,
+  type IncidentQuery,
+  type IncidentReader,
+  type IncidentStatusView,
+  type InvestigationSummaryView,
+  type ManagerBriefView,
+  type OngoingIncidentView,
+  type OpenDecisionsView,
+  type OwnershipView,
+  type ParticipantKind,
+  type PendingDecisionView,
+  type ProposedFixView,
+  type ResolvedIncident,
+  type SessionScope,
+  type SharedContextView,
+} from '@landfall/mcp-gateway';
+import { classifyClaims, formatElapsed } from '@landfall/mcp-gateway';
+import { IncidentsService } from '../incidents/incidents.service';
+import { AdmissionService } from '../vetting/admission.service';
+import { formatIncidentDisplayId } from '../incidents/incident-display-id';
+
+/** The bounded timeline window one request may consider (FR-026). */
+export const TIMELINE_WINDOW = 500;
+/** The recent-context window `read_shared_context` returns. */
+export const CONTEXT_WINDOW = 50;
+/** Upper bound on rows a reference lookup may return. */
+export const LOOKUP_LIMIT = 25;
 
 const FINDING_TYPES = new Set(['agent.finding', 'edge.finding']);
 const HYPOTHESIS_TYPE = 'agent.hypothesis.raised';
 const PROPOSAL_TYPES = new Set(['agent.remediation.proposed', 'edge.action.proposed']);
+/** The one event this connector ever appends (data-model §9). */
+export const ACK_EVENT_TYPE = 'incident.manager.acknowledged';
 
 @Injectable()
 export class McpIncidentReader implements IncidentReader {
-  constructor(private readonly incidents: IncidentsService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly incidents: IncidentsService,
+    private readonly admission: AdmissionService,
+  ) {}
 
-  /** Ongoing (lifecycle==='open') incidents the caller is authorized to see. */
-  async listOngoing(scope: MobileSessionScope): Promise<OngoingIncidentView[]> {
-    const authorized = new Set(scope.authorizedIncidentIds);
-    const rows = await this.incidents.listIncidents(scope.slug);
+  // -------------------------------------------------------------------------
+  // Listing and resolution
+  // -------------------------------------------------------------------------
+
+  async listOngoing(scope: SessionScope): Promise<OngoingIncidentView[]> {
+    const rows = await this.query(scope, { status: { not: null } }, LOOKUP_LIMIT);
+    const now = new Date().toISOString();
     return rows
-      .filter((r) => authorized.has(r.id) && lifecycleOf(r.status) === 'open')
+      .filter((r) => lifecycleOf(r.status) === 'ongoing')
+      .filter((r) => this.visible(scope, r.id))
       .map((r) => ({
-        incidentId: r.id,
-        slug: scope.slug,
+        incident: formatIncidentDisplayId(scope.orgName, r.number),
         title: r.title ?? 'Untitled incident',
-        lifecycle: 'open' as const,
+        lifecycle: 'ongoing' as const,
         ...(r.severity ? { severity: r.severity } : {}),
-        openedAt: r.createdAt,
+        startedAt: r.createdAt.toISOString(),
+        elapsed: formatElapsed(r.createdAt.toISOString(), now),
       }));
   }
 
-  /** One incident's current status/phase projection (honest even if closed). */
-  async status(scope: MobileSessionScope, incidentId: string): Promise<IncidentStatusView> {
-    const tl = await this.incidents.getTimeline(scope.slug, incidentId);
-    const state = await this.incidents.getState(scope.slug, incidentId);
-    const s = (state.state ?? {}) as { title?: string | null; status?: string | null; severity?: string | null };
-    const derived = deriveInvestigation(tl);
+  /**
+   * A TARGETED lookup for one parsed reference. Every branch is an indexed
+   * query inside the tenant — `@@unique([tenantId, number])` for a number, a
+   * bounded `contains` for a phrase — rather than 030's whole-tenant scan.
+   */
+  async lookup(scope: SessionScope, query: IncidentQuery): Promise<IncidentCandidate[]> {
+    let where: Record<string, unknown>;
+    switch (query.kind) {
+      case 'number':
+      case 'displayId':
+        where = { number: query.number };
+        break;
+      case 'phrase':
+        where = { title: { contains: query.phrase, mode: 'insensitive' } };
+        break;
+      case 'omitted':
+        where = {};
+        break;
+    }
+    const rows = await this.query(scope, where, LOOKUP_LIMIT);
+    return rows
+      .filter((r) => this.visible(scope, r.id))
+      .map((r) => ({
+        incidentId: r.id,
+        ref: {
+          displayId: formatIncidentDisplayId(scope.orgName, r.number),
+          number: r.number,
+          title: r.title ?? 'Untitled incident',
+        },
+        lifecycle: lifecycleOf(r.status),
+      }));
+  }
+
+  /**
+   * The one query shape. `withTenant` sets the RLS GUC **and** the `where`
+   * carries an explicit `tenantId`, because RLS is inert on `dev`.
+   */
+  private async query(
+    scope: SessionScope,
+    where: Record<string, unknown>,
+    take: number,
+  ): Promise<
+    Array<{
+      id: string;
+      number: number;
+      title: string | null;
+      status: string | null;
+      severity: string | null;
+      createdAt: Date;
+    }>
+  > {
+    return withTenant(this.prisma, scope.tenantId, (tx) =>
+      tx.incident.findMany({
+        where: { ...where, tenantId: scope.tenantId },
+        select: { id: true, number: true, title: true, status: true, severity: true, createdAt: true },
+        orderBy: { number: 'desc' },
+        take,
+      }),
+    );
+  }
+
+  /** An incident-scoped connection sees exactly one incident (FR-033). */
+  private visible(scope: SessionScope, incidentId: string): boolean {
+    return typeof scope.incidentScope === 'string' || scope.incidentScope.incidentId === incidentId;
+  }
+
+  // -------------------------------------------------------------------------
+  // Per-incident reads — each takes ONE bounded timeline read
+  // -------------------------------------------------------------------------
+
+  async status(scope: SessionScope, incident: ResolvedIncident): Promise<IncidentStatusView> {
+    const tl = await this.timeline(scope, incident);
+    const derived = deriveInvestigation(tl.events);
+    const severity = await this.severityOf(scope, incident);
+    const now = new Date().toISOString();
     return {
-      incidentId,
-      title: s.title ?? 'Untitled incident',
-      lifecycle: lifecycleOf(s.status ?? null),
+      incident: incident.ref.displayId,
+      title: incident.ref.title,
+      lifecycle: incident.lifecycle,
       phase: derived.phase,
-      ...(s.severity ? { severity: s.severity } : {}),
-      ...(derived.hypothesis ? { leadingHypothesis: derived.hypothesis } : {}),
+      ...(severity ? { severity } : {}),
       pendingApproval: derived.proposals.length > 0,
-      updatedAt: latestAt(tl),
+      startedAt: tl.startedAt,
+      elapsed: formatElapsed(tl.startedAt, now),
+      lastUpdated: tl.lastUpdated,
     };
   }
 
-  /** The live investigation summary — same content the war room's w-status shows. */
-  async summary(scope: MobileSessionScope, incidentId: string): Promise<InvestigationSummaryView> {
-    const tl = await this.incidents.getTimeline(scope.slug, incidentId);
-    const derived = deriveInvestigation(tl);
-    const edgeTl: EdgeTimelineEvent[] = tl.map((e) => ({
-      seq: e.seq,
-      type: e.type ?? '',
-      occurredAt: e.occurredAt ?? undefined,
-      payload: (e.payload ?? {}) as Record<string, unknown>,
+  async summary(scope: SessionScope, incident: ResolvedIncident): Promise<InvestigationSummaryView> {
+    const tl = await this.timeline(scope, incident);
+    const derived = deriveInvestigation(tl.events);
+    const whosDoingWhat = projectActivitySummary(toEdgeEvents(tl.events), Date.now()).map((i) => ({
+      who: i.displayName || 'Investigator',
+      kind: (i.kind ?? 'agent') as ParticipantKind,
+      doing: i.doing,
     }));
-    const whosDoingWhat = projectActivitySummary(edgeTl, Date.now()).map((item) => ({
-      who: item.displayName || 'Investigator',
-      kind: (item.kind ?? 'agent') as ParticipantKind,
-      doing: item.doing,
-    }));
-    const summaryParts = [
+    const parts = [
       `Phase: ${derived.phase}.`,
       `${derived.findings.length} finding(s) so far.`,
       derived.hypothesis ? `Current hypothesis: ${derived.hypothesis}.` : 'No confirmed hypothesis yet.',
-      derived.proposals.length ? `Proposed fix (needs approval): ${derived.proposals[0].description}.` : '',
+      derived.proposals.length
+        ? `Proposed fix (needs approval): ${derived.proposals[0].description}.`
+        : '',
     ].filter(Boolean);
     return {
-      incidentId,
-      summary: summaryParts.join(' '),
+      incident: incident.ref.displayId,
+      summary: parts.join(' '),
       findingsCount: derived.findings.length,
       ...(derived.hypothesis ? { leadingHypothesis: derived.hypothesis } : {}),
       whosDoingWhat,
-      updatedAt: latestAt(tl),
+      lastUpdated: tl.lastUpdated,
     };
   }
 
-  /** The shared investigation context — timeline / findings / hypothesis / propose-only fixes. */
+  /**
+   * The shared investigation context. Two changes from 030: quarantined items
+   * (feature 029) are EXCLUDED unconditionally, and each claim-shaped row
+   * carries its confidence label. 030 did neither (FR-020).
+   */
   async sharedContext(
-    scope: MobileSessionScope,
-    incidentId: string,
+    scope: SessionScope,
+    incident: ResolvedIncident,
     sinceSeq?: number,
   ): Promise<SharedContextView> {
-    const tl = await this.incidents.getTimeline(scope.slug, incidentId);
-    const derived = deriveInvestigation(tl);
-    const windowed = (typeof sinceSeq === 'number' ? tl.filter((e) => (e.seq ?? -1) > sinceSeq) : tl).slice(-CONTEXT_WINDOW);
-    const events = windowed.map(toContextEvent);
-    const findings = tl.filter((e) => FINDING_TYPES.has(e.type ?? '')).map(toContextEvent);
-    const proposedFixes: ProposedFixView[] = derived.proposals.map((p) => ({
-      description: p.description,
-      ...(p.dryRunPreview ? { dryRunPreview: p.dryRunPreview } : {}),
-      // FR-007: mobile is a read-only lens — a proposed fix is ALWAYS surfaced as
-      // not-yet-approved / not-approvable; never `approved`/`executed`.
-      status: 'awaiting-approval' as const,
-      proposedBy: p.proposedBy,
-    }));
-    return {
-      incidentId,
-      events,
-      findings,
-      ...(derived.hypothesis ? { currentHypothesis: derived.hypothesis } : {}),
-      proposedFixes,
+    const tl = await this.timeline(scope, incident);
+    const { quarantinedSeqs, classifiedBySeq } = await this.confidenceFor(scope, tl.events);
+    const derived = deriveInvestigation(tl.events);
+
+    const live = tl.events.filter((e) => !quarantinedSeqs.has(e.seq ?? -1));
+    const windowed = (
+      typeof sinceSeq === 'number' ? live.filter((e) => (e.seq ?? -1) > sinceSeq) : live
+    ).slice(-CONTEXT_WINDOW);
+
+    const label = (e: TimelineEventDto): ContextEvent => {
+      const base = toContextEvent(e);
+      const c = classifiedBySeq.get(e.seq ?? -1);
+      return c ? { ...base, confidence: c.confidence, basis: c.basis } : base;
     };
+
+    const hypothesisSeq = derived.hypothesisSeq;
+    const hypothesisConfidence =
+      hypothesisSeq !== undefined ? classifiedBySeq.get(hypothesisSeq) : undefined;
+
+    return {
+      incident: incident.ref.displayId,
+      events: windowed.map(label),
+      findings: live.filter((e) => FINDING_TYPES.has(e.type ?? '')).map(label),
+      ...(derived.hypothesis && !quarantinedSeqs.has(hypothesisSeq ?? -1)
+        ? {
+            currentHypothesis: {
+              statement: derived.hypothesis,
+              confidence: hypothesisConfidence?.confidence ?? 'working-theory',
+              basis: hypothesisConfidence?.basis ?? 'agent-hypothesis',
+              ...(hypothesisConfidence?.whatWouldEstablishIt
+                ? { whatWouldEstablishIt: hypothesisConfidence.whatWouldEstablishIt }
+                : {}),
+            },
+          }
+        : {}),
+      proposedFixes: derived.proposals.map(
+        (p): ProposedFixView => ({
+          description: p.description,
+          status: 'awaiting-approval',
+          proposedBy: p.proposedBy,
+          actionableIn: 'war-room',
+        }),
+      ),
+      coverage: tl.coverage,
+    };
+  }
+
+  /** THE HERO READ. Assembles the pure projection from the real sources. */
+  async managerBrief(scope: SessionScope, incident: ResolvedIncident): Promise<ManagerBriefView> {
+    const tl = await this.timeline(scope, incident);
+    const gate = await this.admission.effectiveGate(scope.slug);
+    const vetting = projectVetting(tl.events as unknown as VettingEvent[]);
+    const quarantinedSeqs = new Set(vetting.quarantinedSeqs);
+    const claimsProjection = projectClaims(tl.events as unknown as VettingEvent[], {
+      policy: gate.policy,
+      gateEnabled: gate.gateEnabled,
+      ...(gate.gateEnabledAt ? { gateEnabledAt: gate.gateEnabledAt } : {}),
+      now: new Date().toISOString(),
+    });
+
+    const tracks = projectTracks(tl.events as never, incident.lifecycle === 'ongoing');
+    const proposals = [tracks.fast, tracks.mitigation].filter((p) => p.kind !== 'none');
+
+    return buildManagerBrief({
+      incident: incident.ref,
+      lifecycle: incident.lifecycle,
+      severity: await this.severityOf(scope, incident),
+      startedAt: tl.startedAt,
+      lastUpdated: tl.lastUpdated,
+      now: new Date().toISOString(),
+      resolution: this.resolutionOf(tl.events, incident.lifecycle),
+      claims: toClaimLikes(claimsProjection.claims),
+      confidence: {
+        gateEnabled: gate.gateEnabled,
+        admittedSeqs: new Set(claimsProjection.admittedSeqs),
+        quarantinedSeqs,
+        verifiedSeqs: verifiedSeqsOf(tl.events),
+      },
+      remediation: {
+        proposedCount: proposals.filter((p) => p.status === 'proposed').length,
+        approvedCount: proposals.filter((p) => p.status === 'approved').length,
+        executedCount: proposals.filter((p) => p.status === 'executed').length,
+      },
+      ownership: this.ownershipOf(tl.events),
+      pendingDecisions: this.pendingDecisionsOf(tl.events),
+      coverage: tl.coverage,
+    });
+  }
+
+  async openDecisions(scope: SessionScope, incident: ResolvedIncident): Promise<OpenDecisionsView> {
+    const tl = await this.timeline(scope, incident);
+    const pendingDecisions = this.pendingDecisionsOf(tl.events);
+    return {
+      incident: incident.ref.displayId,
+      pendingDecisions,
+      ownership: this.ownershipOf(tl.events),
+      note: pendingDecisionsNote(pendingDecisions),
+    };
+  }
+
+  /**
+   * THE ONE WRITE (FR-036/FR-037). Appends `incident.manager.acknowledged`
+   * through the ordinary incident event path, so it is attributed, ordered,
+   * replayable, visible in the room feed and included in the postmortem for
+   * free. NO NEW TABLE, NO STATE FIELD — severity, lifecycle, approvals and
+   * assignment are untouched, because nothing here writes them.
+   */
+  async acknowledge(
+    scope: SessionScope,
+    incident: ResolvedIncident,
+    note?: string,
+  ): Promise<AcknowledgementView> {
+    const at = new Date().toISOString();
+    const timeline = await this.incidents.getTimeline(scope.slug, incident.incidentId);
+    const expectedSeq = timeline.length;
+    await this.incidents.appendEvent(
+      scope.slug,
+      incident.incidentId,
+      {
+        type: ACK_EVENT_TYPE,
+        expectedSeq,
+        payload: {
+          displayName: scope.displayName,
+          kind: 'member',
+          ...(note ? { note: note.slice(0, 280) } : {}),
+          at,
+        },
+      },
+      scope.sub,
+    );
+    return {
+      acknowledged: true,
+      incident: incident.ref.displayId,
+      by: scope.displayName,
+      at,
+      changed: 'nothing — this records that you have seen the incident',
+    };
+  }
+
+  // -------------------------------------------------------------------------
+  // Internals
+  // -------------------------------------------------------------------------
+
+  /** THE one timeline read per request, bounded and reported (FR-026). */
+  private async timeline(
+    scope: SessionScope,
+    incident: ResolvedIncident,
+  ): Promise<{
+    events: TimelineEventDto[];
+    startedAt: string;
+    lastUpdated: string;
+    coverage: BriefCoverage;
+  }> {
+    const all = await this.incidents.getTimeline(scope.slug, incident.incidentId);
+    const truncated = all.length > TIMELINE_WINDOW;
+    const events = truncated ? all.slice(-TIMELINE_WINDOW) : all;
+    const startedAt = all[0]?.occurredAt ?? new Date().toISOString();
+    let lastUpdated = startedAt;
+    for (const e of events) if ((e.occurredAt ?? '') > lastUpdated) lastUpdated = e.occurredAt ?? '';
+    return {
+      events,
+      startedAt,
+      lastUpdated,
+      coverage: {
+        window: truncated ? `the most recent ${TIMELINE_WINDOW} events` : 'since the incident opened',
+        eventsConsidered: events.length,
+        truncated,
+      },
+    };
+  }
+
+  /** The classification map used to label `read_shared_context` rows. */
+  private async confidenceFor(scope: SessionScope, events: TimelineEventDto[]) {
+    const gate = await this.admission.effectiveGate(scope.slug);
+    const vetting = projectVetting(events as unknown as VettingEvent[]);
+    const quarantinedSeqs = new Set(vetting.quarantinedSeqs);
+    const claims = projectClaims(events as unknown as VettingEvent[], {
+      policy: gate.policy,
+      gateEnabled: gate.gateEnabled,
+      now: new Date().toISOString(),
+    });
+    const classified = classifyClaims(toClaimLikes(claims.claims), {
+      gateEnabled: gate.gateEnabled,
+      admittedSeqs: new Set(claims.admittedSeqs),
+      quarantinedSeqs,
+      verifiedSeqs: verifiedSeqsOf(events),
+    });
+    return {
+      quarantinedSeqs,
+      classifiedBySeq: new Map(classified.map((c) => [c.seq, c])),
+    };
+  }
+
+  /** Severity as a human declared it — read from the state projection. */
+  private async severityOf(scope: SessionScope, incident: ResolvedIncident): Promise<string | null> {
+    const state = await this.incidents.getState(scope.slug, incident.incidentId);
+    const s = (state.state ?? {}) as { severity?: string | null };
+    return s.severity ?? null;
+  }
+
+  /** How the incident ended, when it has (FR-027). */
+  private resolutionOf(
+    events: TimelineEventDto[],
+    lifecycle: IncidentLifecycle,
+  ): { at: string; how: string } | null {
+    if (lifecycle === 'ongoing') return null;
+    for (let i = events.length - 1; i >= 0; i--) {
+      const e = events[i];
+      if (e.type !== 'status.changed') continue;
+      const p = payloadOf(e);
+      const status = String(p['status'] ?? '').toLowerCase();
+      if (status.includes('resolved') || status.includes('closed')) {
+        const how = String(p['reason'] ?? p['note'] ?? p['summary'] ?? '');
+        return { at: e.occurredAt ?? '', how: how || 'The incident was closed out in the war room.' };
+      }
+    }
+    return null;
+  }
+
+  /**
+   * Ownership — who is engaged versus who is expected and absent (FR-029).
+   * Both halves are RECORDS: presence events and the on-call roster lookup.
+   * Every participant is a display name plus a role; no raw identifier.
+   */
+  private ownershipOf(events: TimelineEventDto[]): OwnershipView {
+    const edge = toEdgeEvents(events);
+    const engaged = projectActivitySummary(edge, Date.now()).map((i) => ({
+      name: i.displayName || 'Investigator',
+      role: (i.kind ?? 'agent') as ParticipantKind,
+      doing: i.doing,
+    }));
+    const roster = projectRoster(events as never);
+    const presence = projectPresence(edge, Date.now());
+    const expectedNotJoined = joinStates(roster.responders, presence)
+      .filter((j) => j.join === 'not-joined')
+      .map((j) => ({ name: j.displayName, role: `on-call (${j.role})` }));
+    return { engaged, expectedNotJoined, confidence: 'established', basis: 'recorded-fact' };
+  }
+
+  /**
+   * What is waiting on a human (FR-028). Shared by the brief and
+   * `list_open_decisions` so the two can never disagree.
+   *
+   * `state` is ALWAYS `awaiting-approval` and `actionableIn` is ALWAYS
+   * `war-room`: this connector reports a decision, it never takes one, and a
+   * proposal that has already been approved is not a pending decision.
+   */
+  private pendingDecisionsOf(events: TimelineEventDto[]): PendingDecisionView[] {
+    const tracks = projectTracks(events as never, true);
+    const out: PendingDecisionView[] = [];
+    for (const p of [tracks.fast, tracks.mitigation]) {
+      if (p.kind === 'none' || p.status !== 'proposed') continue;
+      out.push({
+        kind: 'remediation-proposal',
+        track: p.track,
+        whatItWouldDo: p.description || 'A remediation has been proposed.',
+        whatItWouldAffect: p.dryRunPreview || 'Scope not stated by the proposal.',
+        state: 'awaiting-approval',
+        proposedBy: 'Diagnosis Agent',
+        actionableIn: 'war-room',
+      });
+    }
+    return out;
   }
 }
 
-// --- pure projection helpers (attribution by display name only) ---
+// ---------------------------------------------------------------------------
+// Pure helpers — attribution by display name only
+// ---------------------------------------------------------------------------
 
-interface DerivedInvestigation {
-  phase: string;
-  hypothesis: string;
-  findings: TimelineEventDto[];
-  proposals: Array<{ description: string; dryRunPreview?: string; proposedBy: string }>;
-}
-
-/** Payload as a plain record (Prisma types it as possibly-null / non-object). */
 function payloadOf(e: TimelineEventDto): Record<string, unknown> {
   const p = e.payload;
   return p !== null && typeof p === 'object' && !Array.isArray(p) ? (p as Record<string, unknown>) : {};
 }
 
-/** Resolve a participant kind from the payload, else the actor type. Never an id. */
 function kindOf(e: TimelineEventDto): ParticipantKind {
   const k = payloadOf(e)['kind'];
   if (k === 'member' || k === 'guest' || k === 'agent') return k;
   return e.actorType === 'system' ? 'agent' : 'member';
 }
 
-/** Resolve a display name from the payload, else a kind-based fallback. Never an id. */
 function whoOf(e: TimelineEventDto): string {
   const name = payloadOf(e)['displayName'];
   if (typeof name === 'string' && name.trim() !== '') return name;
   return e.actorType === 'system' ? 'Diagnosis Agent' : 'Investigator';
 }
 
-/** Free-text for a context event — untrusted DATA, passed through as-is (FR-010). */
+/** Free text — UNTRUSTED DATA, passed through as-is and never as instructions. */
 function textOf(e: TimelineEventDto): string {
   const p = payloadOf(e);
   const v = p['text'] ?? p['description'] ?? p['statement'] ?? p['doing'] ?? p['summary'] ?? '';
@@ -182,41 +536,90 @@ function toContextEvent(e: TimelineEventDto): ContextEvent {
   };
 }
 
-/** Derive the current investigation phase/hypothesis/findings/proposals from the timeline. */
+function toEdgeEvents(events: TimelineEventDto[]): EdgeTimelineEvent[] {
+  return events.map((e) => ({
+    seq: e.seq ?? -1,
+    type: e.type ?? '',
+    occurredAt: e.occurredAt ?? undefined,
+    payload: payloadOf(e),
+  }));
+}
+
+/** Claims the PLATFORM re-resolved successfully (`claim.verified`, succeeded). */
+function verifiedSeqsOf(events: TimelineEventDto[]): Set<number> {
+  const out = new Set<number>();
+  for (const e of events) {
+    if (e.type !== 'claim.verified') continue;
+    const p = payloadOf(e);
+    if (p['outcome'] === 'succeeded' && Number.isFinite(Number(p['claimSeq']))) {
+      out.add(Number(p['claimSeq']));
+    }
+  }
+  return out;
+}
+
+/** Narrow feature 034's `Claim` to the brief's input shape. */
+function toClaimLikes(
+  claims: Array<{
+    seq: number;
+    statement: string;
+    class: string;
+    author?: { kind?: string };
+    outcome?: { shortfall?: { text?: string } };
+  }>,
+): ClaimLike[] {
+  return claims.map((c) => ({
+    seq: c.seq,
+    statement: c.statement,
+    claimClass: (['observation', 'correlation', 'causal', 'directive'] as const).includes(
+      c.class as never,
+    )
+      ? (c.class as ClaimLike['claimClass'])
+      : 'causal',
+    humanInChain: c.author?.kind !== 'agent',
+    ...(c.outcome?.shortfall?.text ? { shortfallText: c.outcome.shortfall.text } : {}),
+  }));
+}
+
+interface DerivedInvestigation {
+  phase: string;
+  hypothesis: string;
+  hypothesisSeq?: number;
+  findings: TimelineEventDto[];
+  proposals: Array<{ description: string; proposedBy: string }>;
+}
+
 function deriveInvestigation(tl: TimelineEventDto[]): DerivedInvestigation {
   const findings = tl.filter((e) => FINDING_TYPES.has(e.type ?? ''));
   const hyp = [...tl].reverse().find((e) => e.type === HYPOTHESIS_TYPE);
   const hypothesis = hyp ? String(payloadOf(hyp)['statement'] ?? '') : '';
   const proposals = tl
     .filter((e) => PROPOSAL_TYPES.has(e.type ?? ''))
-    .map((e) => {
-      const p = payloadOf(e);
-      const dry = p['dryRunPreview'];
-      return {
-        description: String(p['description'] ?? ''),
-        ...(typeof dry === 'string' && dry ? { dryRunPreview: dry } : {}),
-        proposedBy: whoOf(e),
-      };
-    });
-  const phase = proposals.length ? 'awaiting approval' : hypothesis ? 'hypothesis formed' : 'investigating';
-  return { phase, hypothesis, findings, proposals };
-}
-
-/** Latest event timestamp (freshness marker); empty string when no events. */
-function latestAt(tl: TimelineEventDto[]): string {
-  let at = '';
-  for (const e of tl) if ((e.occurredAt ?? '') > at) at = e.occurredAt ?? '';
-  return at;
+    .map((e) => ({
+      description: String(payloadOf(e)['description'] ?? ''),
+      proposedBy: whoOf(e),
+    }));
+  const phase = proposals.length
+    ? 'awaiting approval'
+    : hypothesis
+      ? 'hypothesis formed'
+      : 'investigating';
+  return {
+    phase,
+    hypothesis,
+    ...(hyp?.seq !== undefined ? { hypothesisSeq: hyp.seq } : {}),
+    findings,
+    proposals,
+  };
 }
 
 /**
- * Map an incident's free-text status to a coarse lifecycle. Honest: a status
- * mentioning resolved/closed is reported as such; everything else (incl. the
- * default `open`) is `open` / ongoing (FR-008).
+ * Coarse lifecycle from the incident's free-text status. Honest: a status
+ * mentioning resolved/closed is reported as such, everything else is ongoing.
  */
-function lifecycleOf(status: string | null): IncidentLifecycle {
+export function lifecycleOf(status: string | null): IncidentLifecycle {
   const s = (status ?? 'open').toLowerCase();
   if (s.includes('closed')) return 'closed';
   if (s.includes('resolved')) return 'resolved';
-  return 'open';
+  return 'ongoing';
 }

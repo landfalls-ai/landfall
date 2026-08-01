@@ -1,0 +1,218 @@
+// ConnectAssistantPage — the consent screen (feature 042, FR-005).
+//
+// ⚠️ THIS IS A PHISHING SURFACE, and it is designed as one.
+//
+// Any application on the internet can register itself with Landfall and pick
+// its own `client_name`. A manager who taps a link in a message can arrive here
+// looking at an application calling itself "Claude" that is nothing of the
+// sort. So the screen never renders that name as an identity:
+//
+//   • the name is labelled explicitly as SELF-DECLARED and UNVERIFIED;
+//   • the REDIRECT HOST is shown, because that is the one thing the attacker
+//     cannot fake — it is where the credential will actually be delivered;
+//   • the capabilities are itemised in plain language, not as scope strings;
+//   • `mcp:ack` — the only capability that writes anything — is a SEPARATE,
+//     DEFAULT-UNCHECKED checkbox, so it is never granted by momentum;
+//   • Decline is a real, equally-weighted choice.
+//
+// The page requires a signed-in Landfall session. It does not authenticate
+// anyone itself: the app's normal sign-in runs first, with whatever method the
+// organization uses, and the person lands back here.
+
+import React, { useMemo, useState } from 'react';
+import { getAccessToken } from '../api';
+import { postConsentDecision } from '../api/assistants';
+import { Brand, Button } from '../ds';
+
+interface Props {
+  /** The signed envelope from `GET /mcp/authorize`. Opaque to this page. */
+  req: string | null;
+  slug: string;
+}
+
+/** Claims the envelope carries that are safe to show without verifying here. */
+interface EnvelopePreview {
+  clientName: string;
+  redirectHost: string;
+  scopes: string[];
+  incidentNumber?: number;
+}
+
+/**
+ * Read the display fields out of the signed envelope for RENDERING ONLY.
+ *
+ * The signature is verified by the API when the decision is posted; nothing on
+ * this page is trusted for an authorization decision, and the server re-derives
+ * every one of these values from its own verified copy. Decoding here exists so
+ * the manager can see what they are approving without a second round trip.
+ */
+function preview(req: string | null): EnvelopePreview | null {
+  if (!req) return null;
+  try {
+    const payload = JSON.parse(atob(req.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))) as {
+      env?: {
+        clientId?: string;
+        redirectUri?: string;
+        scopes?: string[];
+        incidentNumber?: number;
+      };
+    };
+    const env = payload.env;
+    if (!env) return null;
+    let redirectHost = 'an unknown destination';
+    try {
+      const u = new URL(env.redirectUri ?? '');
+      redirectHost = u.protocol === 'http:' || u.protocol === 'https:' ? u.host : u.protocol;
+    } catch {
+      /* keep the fallback */
+    }
+    return {
+      clientName: '',
+      redirectHost,
+      scopes: env.scopes ?? ['mcp:read'],
+      ...(env.incidentNumber !== undefined ? { incidentNumber: env.incidentNumber } : {}),
+    };
+  } catch {
+    return null;
+  }
+}
+
+/** Plain-language descriptions. A manager should not have to read a scope string. */
+const SCOPE_TEXT: Record<string, { title: string; detail: string }> = {
+  'mcp:read': {
+    title: 'Read your incidents',
+    detail:
+      'List ongoing incidents, read their status and investigation, get a manager brief, and see what is waiting on a decision.',
+  },
+  'mcp:ack': {
+    title: 'Record that you have seen an incident',
+    detail:
+      'Post an acknowledgement to the war room under your name. It changes nothing else — not severity, not lifecycle, not any approval.',
+  },
+};
+
+export function ConnectAssistantPage({ req, slug }: Props): React.ReactElement {
+  const env = useMemo(() => preview(req), [req]);
+  const [grantAck, setGrantAck] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const signedIn = getAccessToken() !== null;
+  const offersAck = env?.scopes.includes('mcp:ack') ?? false;
+
+  async function decide(approve: boolean): Promise<void> {
+    if (!req) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const scopes = ['mcp:read', ...(approve && grantAck && offersAck ? ['mcp:ack'] : [])];
+      const { redirectTo } = await postConsentDecision({ req, approve, scopes });
+      window.location.replace(redirectTo);
+    } catch (e) {
+      setError((e as Error).message);
+      setBusy(false);
+    }
+  }
+
+  if (!req || !env) {
+    return (
+      <Shell>
+        <h1>That connection request is not valid</h1>
+        <p className="muted">
+          It may have expired. Start again from your assistant app and you will be brought back here.
+        </p>
+      </Shell>
+    );
+  }
+
+  if (!signedIn) {
+    return (
+      <Shell>
+        <h1>Sign in to connect your assistant</h1>
+        <p className="muted">
+          Sign in to Landfall the way you normally do, and you will be returned to this screen to
+          approve the connection.
+        </p>
+        <Button onClick={() => window.location.assign('/')}>Sign in</Button>
+      </Shell>
+    );
+  }
+
+  return (
+    <Shell>
+      <h1>Connect an assistant to {slug}</h1>
+
+      {/* The attacker-controlled part, framed as attacker-controlled. */}
+      <div className="card" style={{ borderLeft: '3px solid var(--warn, #d08700)' }}>
+        <p style={{ margin: 0 }}>
+          <strong>An app that calls itself an assistant</strong> is asking for access.
+        </p>
+        <p className="muted" style={{ marginBottom: 0 }}>
+          Landfall cannot verify who wrote this app or what it is called. What it{' '}
+          <em>can</em> tell you is where your access would be delivered:{' '}
+          <strong>{env.redirectHost}</strong>. If you do not recognise that, decline.
+        </p>
+      </div>
+
+      <p>
+        This connection would cover{' '}
+        <strong>
+          {env.incidentNumber === undefined
+            ? `every incident in ${slug}`
+            : `one incident only (${slug} ${env.incidentNumber})`}
+        </strong>
+        .
+      </p>
+
+      <ul style={{ listStyle: 'none', padding: 0 }}>
+        <li>
+          <strong>{SCOPE_TEXT['mcp:read'].title}</strong>
+          <div className="muted">{SCOPE_TEXT['mcp:read'].detail}</div>
+        </li>
+      </ul>
+
+      {offersAck && (
+        <label style={{ display: 'flex', gap: 8, alignItems: 'flex-start' }}>
+          {/* DEFAULT UNCHECKED. The one capability that writes is never granted
+              by momentum — the manager has to reach for it. */}
+          <input
+            type="checkbox"
+            checked={grantAck}
+            onChange={(e) => setGrantAck(e.target.checked)}
+          />
+          <span>
+            <strong>{SCOPE_TEXT['mcp:ack'].title}</strong>
+            <div className="muted">{SCOPE_TEXT['mcp:ack'].detail}</div>
+          </span>
+        </label>
+      )}
+
+      <p className="muted">
+        This connection can never approve a fix, run anything, change a severity, page anyone, or
+        message a stakeholder. You can revoke it from Landfall at any time.
+      </p>
+
+      {error && <p className="error">{error}</p>}
+
+      <div style={{ display: 'flex', gap: 12 }}>
+        <Button onClick={() => void decide(true)} disabled={busy}>
+          Approve
+        </Button>
+        <Button variant="ghost" onClick={() => void decide(false)} disabled={busy}>
+          Decline
+        </Button>
+      </div>
+    </Shell>
+  );
+}
+
+function Shell({ children }: { children: React.ReactNode }): React.ReactElement {
+  return (
+    <main className="app">
+      <div className="brand">
+        <Brand size={22} />
+      </div>
+      <div className="card">{children}</div>
+    </main>
+  );
+}

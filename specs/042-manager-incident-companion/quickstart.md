@@ -62,7 +62,13 @@ aws ssm get-parameter --name /landfall/dev/PUBLIC_BASE_URL --query Parameter.Val
 # expect: https://api-dev.landfalls.ai
 ```
 
-Migration `0018_mcp_oauth` must be applied.
+Migration **`0021_mcp_oauth`** must be applied. (The plan and data-model say `0018`; `0018`–`0020` were taken by features 043 and 037 between planning and implementation, and `main`'s head is `0020_org_sso_policy`. Prisma applies migrations in lexical order, so renumbering was the only correct resolution.)
+
+```bash
+# From the deploy host, against the dev database:
+pnpm --filter @landfall/persistence exec prisma migrate deploy
+# expect: `0021_mcp_oauth` applied, `All migrations have been successfully applied.`
+```
 
 ### 4.2 Parameters
 
@@ -79,7 +85,11 @@ aws ssm put-parameter --name /landfall/dev/MCP_GATEWAY_RATE_LIMIT --type String 
 aws ssm put-parameter --name /landfall/dev/MCP_CHATGPT_COMPAT   --type String --value false   # until §6 says otherwise
 ```
 
-Then `terraform apply` in `deploy/aws/envs/dev` for the Caddy rate-limit block, and redeploy core-api.
+`MCP_TOKEN_SECRET` is also wired as a Terraform variable (`deploy/aws/envs/dev/variables.tf`), so it can be supplied through the normal `terraform apply` path instead of a manual `put-parameter`. Either way it MUST differ from `auth_session_secret`.
+
+Then `terraform apply` in `deploy/aws/envs/dev` — this adds the Caddy `mcp_connector` rate-limit zone (20 req/10 s per IP, tighter than the 60/10 s API zone) and the `MCP_*` environment — and redeploy core-api.
+
+Finally flip the switch: set `MCP_GATEWAY_ENABLED = "true"` in `deploy/aws/envs/dev/main.tf` (it ships `"false"`), apply, redeploy.
 
 ### 4.3 Confirm it is actually there
 
@@ -93,7 +103,32 @@ curl -si https://api-dev.landfalls.ai/o/{slug}/mcp | head -5
 # 404 means the gateway is still disabled.
 ```
 
-## 5. Verify with the MCP Inspector (the fast loop, before real clients)
+## 5. Verify with a real MCP client (the fast loop, before real phones)
+
+### 5.0 What is already proven, and by what
+
+Before touching live, the whole handshake is exercised **against a real listening
+server by the real `@modelcontextprotocol/sdk` client** — the same library Claude
+and the Inspector are built on — in
+`apps/core-api/test/integration/mcp-connector.integration-spec.ts`:
+
+```
+pnpm exec jest --config apps/core-api/jest.integration.config.ts \
+  --rootDir apps/core-api apps/core-api/test/integration/mcp-connector.integration-spec.ts
+
+Tests:       25 passed, 25 total
+```
+
+That covers discovery → dynamic client registration → authorize → consent →
+PKCE token exchange → `initialize` → `tools/list` → `tools/call`, the refusal
+battery, revocation, incident scoping, and the scoped write. **It found two
+defects that nothing short of a real client could have found** — see §11.
+
+It does **not** replace §6: it cannot tell you what Claude iOS's connector UI
+requires, and that is exactly the class of thing feature 030 assumed and got
+wrong.
+
+### 5.1 The MCP Inspector
 
 ```bash
 npx @modelcontextprotocol/inspector
@@ -190,3 +225,63 @@ Two things are worth knowing:
 
 - **Loopback redirect URIs are allowed** (`http://127.0.0.1:*`, `http://[::1]:*`, `http://localhost:*`) — this is what Inspector and desktop assistant applications use, and refusing it would make the feature unusable from a desktop and unverifiable anywhere (research D4). Every **other** unencrypted target is refused, as are `javascript:`/`data:`/`file:` schemes. Do not "tidy up" this rule into a blanket http refusal — feature 030 had exactly that rule, and it is one of the reasons nothing ever connected.
 - **RLS is inert against a superuser database connection**, which is what dev uses. The explicit tenant filter in every query is therefore the *operative* isolation locally and on dev, not a redundancy. Do not remove one because "RLS covers it" — on the only environment we can verify against, it does not.
+
+
+---
+
+## 10. Status of this runbook
+
+**§1–§3, §5.0, §9 and §11 are done and verified locally.** §4, §5.1, §6, §7 and
+§8 require an operator with AWS credentials and a phone; they are written to be
+run as-is, and the tasks they correspond to (T059–T067) are deliberately left
+unchecked in `tasks.md` rather than marked done on the strength of code that
+compiles. That distinction is the entire lesson of feature 030.
+
+### What a human must do, in order
+
+1. `terraform apply` in `deploy/aws/envs/dev` with `mcp_token_secret` set to a
+   fresh `openssl rand -hex 32` that is **not** `auth_session_secret`. This adds
+   the Caddy zone and the `MCP_*` environment while the gateway is still off.
+2. Apply migration `0021_mcp_oauth` to the dev database (§4.1).
+3. Confirm `PUBLIC_BASE_URL` is `https://api-dev.landfalls.ai` (§4.1). Every
+   metadata document and every credential's `resource` claim is built from it;
+   if it is wrong, clients will discover endpoints that do not answer. This is
+   not hypothetical — it is one of the two defects §11 records.
+4. Set `MCP_GATEWAY_ENABLED = "true"`, apply, redeploy core-api.
+5. Confirm by **observation**, not by configuration (§4.3): the metadata
+   document's `issuer` must be `https://api-dev.landfalls.ai`, and
+   `/o/{slug}/mcp` must return 401 rather than 404.
+6. Run the MCP Inspector against live (§5.1) and record the transcript.
+7. Run the three-client matrix (§6) and fill it in with what each client
+   *actually did*, including anything unanticipated. If ChatGPT needs the
+   `search`/`fetch` names, set `MCP_CHATGPT_COMPAT=true` and re-test — aliases
+   only, no new capability.
+8. Run the refusal battery against live (§7) and record 8 of 8.
+9. Scan the live logs for credential material (§7).
+10. Verify the kill switch by observation (§8), then re-enable.
+
+---
+
+## 11. Two defects the SDK-client harness found, and why they matter
+
+Recorded because both are invisible to every cheaper form of verification, and
+both are the same *shape* as the defect that made feature 030 undeliverable.
+
+**1. The Express mount-path bug.** Each SDK auth handler is itself an
+`express.Router` that registers its logic on `'/'`. Express normally strips a
+router's mount path before dispatching into it; invoking the handler directly
+from a Nest route skips that step, so the inner router saw `/mcp/authorize`,
+matched nothing, called `next()`, and **the request hung until the client gave
+up**. The route existed, typechecked, and returned 200 to nothing. Only a client
+that waits for an answer notices. Fixed in `runHandler`.
+
+**2. `PUBLIC_BASE_URL` overwritten by the integration bootstrap**, so the server
+advertised OAuth metadata pointing at a port nothing was listening on. Every
+in-memory (supertest) spec passes regardless, because none of them ever follows
+an advertised URL — they address the server directly. Fixed by making the
+bootstrap's assignment `??=`.
+
+The general lesson: **a self-referential surface cannot be verified by a client
+that does not follow its own references.** Discovery metadata, redirect URIs and
+resource URLs are all promises about where things are; a test that bypasses them
+tests everything except the promise.

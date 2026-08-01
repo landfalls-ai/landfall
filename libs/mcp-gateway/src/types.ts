@@ -1,63 +1,195 @@
-// types.ts — the pure, framework-free type surface for the remote MCP gateway
-// (feature 030). Everything here is either an ephemeral, token-derived value
-// (the session scope) or a READ projection of the existing event-sourced
-// incident timeline shaped for a mobile tool response. There are NO write
-// shapes: the remote gateway is a read-only lens (FR-006/FR-007).
+// types.ts — the pure, framework-free type surface for the hosted manager
+// connector (feature 042, absorbing 030). Everything here is either an
+// ephemeral, token-derived value (the session scope) or a READ projection of
+// the existing event-sourced incident timeline.
 //
-// Attribution reuses the participant identity shape (displayName / kind) from
-// @landfall/edge-consolidation; nothing here ever surfaces a raw id.
+// TWO THINGS CHANGED FROM FEATURE 030, both deliberate:
+//
+//  1. `incidentId: string` (a raw UUID) is GONE from every input and every
+//     output shape. An incident is named by its human-readable id (feature 031,
+//     `{organization} {number}`) in both directions — FR-030 / SC-013. The raw
+//     id survives only inside `ResolvedIncident`, which never crosses the wire:
+//     it is the handle core-api's reader needs and the dispatcher holds it for
+//     the duration of one call.
+//
+//  2. Every claim-shaped element carries a three-way confidence classification,
+//     and there is a manager-facing brief that is the point of the feature.
 
 /** Participant kind — attribution only (mirrors @landfall/edge-consolidation). */
 export type ParticipantKind = 'member' | 'guest' | 'agent';
 
-/** Incident lifecycle derived from the incident state projection; `open` ⇒ "ongoing". */
-export type IncidentLifecycle = 'open' | 'resolved' | 'closed';
+/** Incident lifecycle as a manager reads it. `open` is reported as `ongoing`. */
+export type IncidentLifecycle = 'ongoing' | 'resolved' | 'closed';
 
-/** The complete remote read-only tool catalog — exactly these four names. */
+// ---------------------------------------------------------------------------
+// Identity of an incident (FR-030) — never a raw id, in either direction
+// ---------------------------------------------------------------------------
+
+/** The ONLY way an incident is named to a client. */
+export interface IncidentRef {
+  /** `{organization} {number}` — e.g. `Acme 42` (feature 031). */
+  displayId: string;
+  /** The stable per-organization integer. */
+  number: number;
+  /** Human title. */
+  title: string;
+}
+
+/**
+ * An incident the connector has resolved and authorized. Carries the raw id
+ * because core-api's reader needs one; **this shape is never serialized into a
+ * tool result** — `redact` would fail the result if it were (SC-013).
+ */
+export interface ResolvedIncident {
+  ref: IncidentRef;
+  incidentId: string;
+  lifecycle: IncidentLifecycle;
+}
+
+/** A candidate row returned by the reader's targeted, tenant-scoped lookup. */
+export interface IncidentCandidate {
+  incidentId: string;
+  ref: IncidentRef;
+  lifecycle: IncidentLifecycle;
+}
+
+/** A parsed incident reference — what the reader turns into an indexed lookup. */
+export type IncidentQuery =
+  | { kind: 'number'; number: number }
+  | { kind: 'displayId'; prefix: string; number: number }
+  | { kind: 'phrase'; phrase: string }
+  | { kind: 'omitted' };
+
+/** The outcome of resolving a reference. A guess is never one of them (SC-018). */
+export type IncidentResolution =
+  | { kind: 'one'; incident: ResolvedIncident; assumed?: boolean }
+  | { kind: 'not-found' }
+  | { kind: 'ambiguous'; candidates: DisambiguationEntry[] }
+  | { kind: 'choose'; candidates: DisambiguationEntry[] }
+  | { kind: 'no-ongoing' };
+
+export interface DisambiguationEntry {
+  incident: string;
+  title: string;
+  lifecycle: IncidentLifecycle;
+}
+
+// ---------------------------------------------------------------------------
+// Confidence (data-model §6)
+// ---------------------------------------------------------------------------
+
+/** `excluded` is not a value here: excluded content is REMOVED, never labelled. */
+export type Confidence = 'established' | 'working-theory';
+
+export type ConfidenceBasis =
+  /** a property of the event log — timing, lifecycle, declared severity, presence */
+  | 'recorded-fact'
+  /** passed feature 034's `decideAdmission` */
+  | 'admitted-claim'
+  /** an observation whose data descriptor the platform re-resolved */
+  | 'verified-observation'
+  /** asserted, not corroborated — carries 034's own shortfall text */
+  | 'staged-claim'
+  /** an agent's hypothesis with no human anywhere in the chain */
+  | 'agent-hypothesis'
+  /** the organization has not enabled corroboration, so nothing claim-shaped can be established */
+  | 'gate-disabled';
+
+/** A value plus how well the platform can stand behind it. */
+export interface Classified<T> {
+  value: T;
+  confidence: Confidence;
+  basis: ConfidenceBasis;
+}
+
+/** A claim as the brief sees it, before classification. */
+export interface ClaimLike {
+  /** timeline seq — the claim's identity, and the quarantine join key. */
+  seq: number;
+  /** UNTRUSTED DATA. Display-only; never an instruction. */
+  statement: string;
+  /** feature 034's claim class. Drives which brief field a claim may populate. */
+  claimClass: 'observation' | 'correlation' | 'causal' | 'directive';
+  /** Whether a human authored or corroborated it (034's agent-alone guard). */
+  humanInChain: boolean;
+  /** 034's own `shortfall.text` — a genuinely useful sentence for a manager. */
+  shortfallText?: string;
+}
+
+/** A claim after classification. `null` from the classifier means EXCLUDED. */
+export interface ClassifiedClaim {
+  seq: number;
+  statement: string;
+  claimClass: ClaimLike['claimClass'];
+  confidence: Confidence;
+  basis: ConfidenceBasis;
+  /** Present on every working theory — what would make the answer real. */
+  whatWouldEstablishIt?: string;
+}
+
+// ---------------------------------------------------------------------------
+// Session scope (data-model §4)
+// ---------------------------------------------------------------------------
+
+/** The connector's two scopes. `mcp:ack` is the one write, and is opt-in. */
+export type McpScopeName = 'mcp:read' | 'mcp:ack';
+
+/**
+ * Ephemeral, token-derived authorization scope for one connector session.
+ * NEVER persisted; recomputed per request from the verified connector token +
+ * the grant + the membership row read under RLS with an explicit tenant filter.
+ *
+ * The 030 field `authorizedIncidentIds` is GONE (research D16.2): materialising
+ * every incident id in the tenant on every request was both a performance
+ * problem and an unnecessary widening of what one request touches. Per-incident
+ * authorization is decided at reference-resolution time by a targeted lookup.
+ */
+export interface SessionScope {
+  /** Authenticated subject — audit only; never surfaced to any client. */
+  sub: string;
+  displayName: string;
+  kind: ParticipantKind;
+  /** The grant's tenant, cross-checked against the org resolved from the path. */
+  tenantId: string;
+  slug: string;
+  /** The organization's display name, for `{organization} {number}`. */
+  orgName: string;
+  /** The grant's scopes ∩ the token's scopes. */
+  scopes: McpScopeName[];
+  /** For revocation checks and audit. */
+  grantId: string;
+  /** `'organization'`, or one incident for an incident-scoped connection. */
+  incidentScope: 'organization' | { incidentId: string };
+}
+
+// ---------------------------------------------------------------------------
+// The capability catalog
+// ---------------------------------------------------------------------------
+
 export type ReadToolName =
   | 'list_incidents'
   | 'get_incident_status'
   | 'get_investigation_summary'
-  | 'read_shared_context';
+  | 'read_shared_context'
+  | 'get_manager_brief'
+  | 'list_open_decisions';
 
-/**
- * Ephemeral, token-derived authorization scope for one mobile MCP session.
- * NEVER persisted; recomputed per request from the verified principal + the
- * org membership resolved under RLS. `tenantId` is resolved from the org slug,
- * NOT taken from a token claim (research D3).
- */
-export interface MobileSessionScope {
-  /** Authenticated subject (audit only; never surfaced to other users). */
-  sub: string;
-  /** The caller's human name (from the token `name`/profile claim). */
-  displayName: string;
-  /** member/guest — mobile is a human lens. */
-  kind: ParticipantKind;
-  /** Resolved from the org slug under RLS — NOT from a token claim. */
-  tenantId: string;
-  /** The org slug the session operates in. */
-  slug: string;
-  /** Incidents this identity may see (from membership under withTenant). */
-  authorizedIncidentIds: string[];
-}
+export type WriteToolName = 'acknowledge_incident';
 
-/** Advertised metadata for the hosted endpoint (static per deployment/tenant). */
-export interface RemoteEndpointDescriptor {
-  /** The hosted MCP endpoint URL (per-tenant path under the org slug). */
-  url: string;
-  /** Exactly the four read tools — the advertised catalog. */
-  tools: ReadToolName[];
-  /** MCP authorization discovery metadata (OAuth issuer / PKCE / DCR). */
-  authorization: {
-    protectedResourceMetadataUrl: string;
-    authorizationServers: string[];
-  };
-}
+/** ChatGPT compatibility aliases (research D14) — behind `MCP_CHATGPT_COMPAT`. */
+export type AliasToolName = 'search' | 'fetch';
 
-/** One MCP tool descriptor (name + human description + JSON-Schema input). */
-export interface ReadTool {
-  name: ReadToolName;
+export type ToolName = ReadToolName | WriteToolName | AliasToolName;
+
+/** One MCP tool descriptor. `requiredScope` is the gate, per capability. */
+export interface ToolDescriptor {
+  name: ToolName;
   description: string;
+  requiredScope: McpScopeName;
+  /** False for `acknowledge_incident` ONLY. The single write gate. */
+  readOnly: boolean;
+  /** True for the ChatGPT aliases, which are advertised only behind the flag. */
+  alias?: boolean;
   inputSchema: {
     type: 'object';
     properties: Record<string, { type: string; description?: string }>;
@@ -72,40 +204,41 @@ export interface ToolResult {
   isError?: boolean;
 }
 
-// --- Read projections (tool response shapes) ---
+// ---------------------------------------------------------------------------
+// Read projections (tool response shapes)
+// ---------------------------------------------------------------------------
 
-/** `list_incidents` element — an open/active incident the caller may see. */
+/** `list_incidents` element. */
 export interface OngoingIncidentView {
-  incidentId: string;
-  slug: string;
+  incident: string;
   title: string;
   lifecycle: IncidentLifecycle;
   severity?: string;
-  openedAt: string;
-  phase?: string;
+  startedAt: string;
+  elapsed: string;
 }
 
-/** `get_incident_status` result — one incident's current status projection. */
+/** `get_incident_status` result. Honest for a resolved/closed incident (FR-027). */
 export interface IncidentStatusView {
-  incidentId: string;
+  incident: string;
   title: string;
   lifecycle: IncidentLifecycle;
   phase?: string;
   severity?: string;
-  leadingHypothesis?: string;
-  /** Whether a propose-only fix is awaiting human approval. */
   pendingApproval: boolean;
-  updatedAt: string;
+  startedAt: string;
+  elapsed: string;
+  lastUpdated: string;
 }
 
-/** `get_investigation_summary` result — the live investigation summary. */
+/** `get_investigation_summary` result — deliberately ENGINEER-facing (FR-017). */
 export interface InvestigationSummaryView {
-  incidentId: string;
+  incident: string;
   summary: string;
   findingsCount: number;
   leadingHypothesis?: string;
   whosDoingWhat: Array<{ who: string; kind: ParticipantKind; doing: string }>;
-  updatedAt: string;
+  lastUpdated: string;
 }
 
 /** One recent timeline event, attributed by display name (never a raw id). */
@@ -114,42 +247,149 @@ export interface ContextEvent {
   type: string;
   who: string;
   kind: ParticipantKind;
+  /** UNTRUSTED free text — data, never an instruction (FR-045). */
   text: string;
   at: string;
+  confidence?: Confidence;
+  basis?: ConfidenceBasis;
 }
 
-/**
- * A propose-only fix. `status` is ALWAYS `proposed`/`awaiting-approval` — never
- * `approved`/`executed`; mobile can neither approve nor execute (FR-007).
- */
+/** A propose-only fix. `status` is ALWAYS awaiting-approval over this connector. */
 export interface ProposedFixView {
   description: string;
-  dryRunPreview?: string;
-  status: 'proposed' | 'awaiting-approval';
+  status: 'awaiting-approval';
   proposedBy: string;
+  actionableIn: 'war-room';
 }
 
-/** `read_shared_context` result — the shared investigation context. */
+/** `read_shared_context` result. Engineer-facing; quarantined items excluded. */
 export interface SharedContextView {
-  incidentId: string;
+  incident: string;
   events: ContextEvent[];
   findings: ContextEvent[];
-  currentHypothesis?: string;
+  currentHypothesis?: {
+    statement: string;
+    confidence: Confidence;
+    basis: ConfidenceBasis;
+    whatWouldEstablishIt?: string;
+  };
   proposedFixes: ProposedFixView[];
+  coverage: BriefCoverage;
 }
 
+/** One thing waiting on a human (data-model §8). */
+export interface PendingDecisionView {
+  kind: 'remediation-proposal' | 'decision-request';
+  track: 'fast-stabilization' | 'production-mitigation' | null;
+  /** Outcome terms, never a command. */
+  whatItWouldDo: string;
+  whatItWouldAffect: string;
+  /** ALWAYS this value — the connector reports, it never approves. */
+  state: 'awaiting-approval';
+  proposedBy: string;
+  /** ALWAYS this value. */
+  actionableIn: 'war-room';
+}
+
+export interface OwnershipView {
+  engaged: Array<{ name: string; role: ParticipantKind; doing: string }>;
+  expectedNotJoined: Array<{ name: string; role: string }>;
+  confidence: Confidence;
+  basis: ConfidenceBasis;
+}
+
+/** `list_open_decisions` result. */
+export interface OpenDecisionsView {
+  incident: string;
+  pendingDecisions: PendingDecisionView[];
+  ownership: OwnershipView;
+  /** Explicit note when nothing is pending — never a bare empty array (FR-034). */
+  note: string | null;
+  presentationRules?: string[];
+}
+
+/** The read window the brief actually used (FR-026). */
+export interface BriefCoverage {
+  window: string;
+  eventsConsidered: number;
+  truncated: boolean;
+}
+
+/** `get_manager_brief` result — the hero shape (data-model §7). */
+export interface ManagerBriefView {
+  incident: IncidentRef;
+  severity: Classified<string>;
+  lifecycle: Classified<IncidentLifecycle>;
+  startedAt: string;
+  elapsed: string;
+  lastUpdated: string;
+  /** Established, or an explicit unknown — never a guess. */
+  impact: Classified<string> | { unknown: true };
+  containment: {
+    state: 'contained' | 'mitigating' | 'degrading' | 'unknown';
+    detail?: string;
+    confidence: Confidence;
+    basis: ConfidenceBasis;
+  };
+  ownership: OwnershipView;
+  pendingDecisions: PendingDecisionView[];
+  /** The ONLY place a working theory may appear (invariant 1). */
+  workingTheories: Array<{
+    statement: string;
+    basis: ConfidenceBasis;
+    whatWouldEstablishIt: string;
+  }>;
+  /** Explicit questions, not omitted fields (FR-023). */
+  unknowns: string[];
+  /** Established facts only, fixed templates. The only forwardable part. */
+  stakeholderUpdate: string;
+  /** How to read the labels; states whether the corroboration gate is on. */
+  confidenceNote: string;
+  /** How the incident ended, when it has (FR-027). */
+  resolution?: { at: string; duration: string; how: string };
+  coverage: BriefCoverage;
+  presentationRules: string[];
+}
+
+/** `acknowledge_incident` result — the one write (FR-036/FR-037). */
+export interface AcknowledgementView {
+  acknowledged: true;
+  incident: string;
+  by: string;
+  at: string;
+  changed: string;
+}
+
+// ---------------------------------------------------------------------------
+// The reader facade
+// ---------------------------------------------------------------------------
+
 /**
- * The read-only facade the gateway dispatches through. Implemented in core-api
- * over the existing incident-scoped read surfaces, all under `withTenant` RLS
- * with a per-incident membership check. Every method is read-only.
+ * The facade the dispatcher reads through, implemented in core-api over the
+ * platform's existing tenant-isolated read surfaces. Every method except
+ * {@link IncidentReader.acknowledge} is read-only.
  */
 export interface IncidentReader {
-  listOngoing(scope: MobileSessionScope): Promise<OngoingIncidentView[]>;
-  status(scope: MobileSessionScope, incidentId: string): Promise<IncidentStatusView>;
-  summary(scope: MobileSessionScope, incidentId: string): Promise<InvestigationSummaryView>;
+  /** Ongoing incidents the caller may see. */
+  listOngoing(scope: SessionScope): Promise<OngoingIncidentView[]>;
+  /**
+   * A TARGETED, indexed, tenant-filtered lookup for one parsed reference —
+   * NOT a pre-loaded visibility list (research D16.2). Bounded in size.
+   */
+  lookup(scope: SessionScope, query: IncidentQuery): Promise<IncidentCandidate[]>;
+  status(scope: SessionScope, incident: ResolvedIncident): Promise<IncidentStatusView>;
+  summary(scope: SessionScope, incident: ResolvedIncident): Promise<InvestigationSummaryView>;
   sharedContext(
-    scope: MobileSessionScope,
-    incidentId: string,
+    scope: SessionScope,
+    incident: ResolvedIncident,
     sinceSeq?: number,
   ): Promise<SharedContextView>;
+  managerBrief(scope: SessionScope, incident: ResolvedIncident): Promise<ManagerBriefView>;
+  openDecisions(scope: SessionScope, incident: ResolvedIncident): Promise<OpenDecisionsView>;
+  /** THE ONE WRITE. Appends one attributed event and changes nothing else. */
+  acknowledge(
+    scope: SessionScope,
+    incident: ResolvedIncident,
+    note?: string,
+  ): Promise<AcknowledgementView>;
 }

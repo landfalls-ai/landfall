@@ -9,6 +9,7 @@
 //   ?postmortem=1&slug=…&incident=…  postmortem document
 //   ?comms=1&slug=…&incident=…       stakeholder comms
 //   ?status=1&slug=…&incident=…      exec status page
+//   ?connectAssistant=1&slug=…&req=… hosted-connector consent screen (042)
 //   /cli-auth?port=…&nonce=…         the CLI browser handoff (043)
 //   /auth/sso/complete?token=…       landing after a tenant-OIDC sign-in (043)
 // Precedence mirrors the historical App.tsx switch so no existing link
@@ -24,6 +25,9 @@ export type Route =
   // identity provider), and a path is what those systems have registered.
   | { kind: 'cli-auth' }
   | { kind: 'sso-complete'; token: string | null; org: string | null; returnTo: string | null }
+  // Feature 042 — the hosted connector's consent screen. `GET /mcp/authorize`
+  // 302s here with a signed envelope; the app's normal sign-in runs first.
+  | { kind: 'connect-assistant'; slug: string; req: string | null }
   | { kind: 'onboarding' };
 
 export function parseRoute(): Route {
@@ -38,6 +42,7 @@ export function parseRoute(): Route {
   if (p.get('comms')) return { kind: 'comms', slug, incident };
   if (p.get('status')) return { kind: 'status', slug, incident };
   if (p.get('resetPassword')) return { kind: 'reset-password', token: p.get('token') };
+  if (p.get('connectAssistant')) return { kind: 'connect-assistant', slug, req: p.get('req') };
   const path = window.location.pathname.replace(/\/+$/, '');
   if (path === '/cli-auth') return { kind: 'cli-auth' };
   if (path === '/auth/sso/complete') {
@@ -66,4 +71,5 @@ export const href = {
   postmortem: (slug: string, incident: string) => q({ postmortem: '1', slug, incident }),
   comms: (slug: string, incident: string) => q({ comms: '1', slug, incident }),
   status: (slug: string, incident: string) => q({ status: '1', slug, incident }),
+  connectAssistant: (slug: string, req: string) => q({ connectAssistant: '1', slug, req }),
 };

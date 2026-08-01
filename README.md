@@ -24,7 +24,7 @@ On top of the base platform, the war room ships the agentic incident flow (each 
 - **Coordinate humans** — stakeholder/status-update drafts + approval-gated Slack/Teams mirror (009); **on-call paging** reads PagerDuty and pages via Slack through the approval gate, mirrors a Slack channel, and shows on-call presence (028); real egress is credential- + admin-gated and default-OFF.
 - **Trust the record** — a **context-vetting** layer quarantines corroborated wrong context out of both the agent context window and the room feed, hide-not-delete (029); an **admission gate** stages *claims* (findings/hypotheses/causal claims/directives — never ordinary chat) until they earn entry into shared context by an explainable, replayable decision that no agent quorum can satisfy alone (034, `ADMISSION_GATE_ENABLED`, default-OFF); the **scribe** projects a postmortem draft (root cause + timeline + per-participant + remediation + wrong-context summary + a segregated "considered, not admitted" appendix) (008); **voice** collaboration transcribes into the timeline + postmortem (020).
 - **Triage & operate** — multi-source triggers normalize Datadog/Coralogix/Grafana alerts + similar-incident retrieval (011); an **org dashboard** shows MTTR/MTTA + an incidents explorer + an integrations wizard for 10 real providers with live health checks (018/019); a minimal war-room chrome shows a human-readable incident id (`{org} {number}`, never a raw UUID) + a left-edge collapsible side menu (closed by default, coexists with the right-docked chat) + profile settings, and a cleaner canvas (no redundant title, clear empty state) (031).
-- **Mobile access (read-only)** — a hosted remote MCP gateway (see below) lets Claude iOS / ChatGPT iOS ask about live incidents (030).
+- **A manager's phone** — a hosted MCP **connector** (see below) lets Claude mobile / Claude desktop / ChatGPT mobile read live incidents and get an honestly-hedged manager brief (042, superseding 030).
 
 ## Stack
 
@@ -104,16 +104,40 @@ specs/      Spec-Driven Development artifacts (spec, plan, research, data-model,
 - **Deploy**: two supported paths. (1) **Vercel + Fly.io** — the web SPA on Vercel and each NestJS service + managed data (Postgres/Redis/NATS/OpenFGA/Keycloak) on Fly.io, driven by `.github/workflows/deploy.yml`, the `deploy/fly/*.toml` app configs, and the `deploy/*.sh` operator scripts; step-by-step in **`deploy/DEPLOY.md`**. (2) **Kubernetes** — containerized services via the Helm chart in `deploy/helm/landfall` (per-service Deployment/Service/HPA, `/health/live`+`/health/ready` probes, `replicas: 2`), delivered by Argo CD (`deploy/argocd/`), with secrets provisioned by the External Secrets Operator (`deploy/external-secrets/`). Load-test script in `deploy/load/`.
 - **Externally-gated items** not exercised locally: finalizing Keycloak Organizations + the OpenFGA model against a live cluster, and a full enterprise SSO login (needs a real external IdP).
 
-## Mobile MCP access (read-only, feature 030)
+## The manager connector — Claude mobile, Claude desktop, ChatGPT mobile (feature 042)
 
-On-call from your phone? Point a **mobile MCP client** (Claude iOS / ChatGPT iOS) at Landfall to **ask about live incidents** — no laptop, no local process. It is a **read-only lens**: you can list ongoing incidents and read status/summary/shared-context, but you cannot post, propose, approve, or execute anything.
+Away from your desk? Point your assistant at Landfall and ask **"what's going on with Acme 42?"**
+No laptop, no local process, no command-line tool. It is a **read-only lens**, not a control room:
+you can read, and you can record that you have seen an incident — you cannot approve a fix, run
+anything, change a severity, page anyone, or message a stakeholder.
 
-1. Enable the gateway on the server: set `MCP_GATEWAY_ENABLED=true` (default off — it is a new internet-facing surface).
-2. In your mobile MCP client, add a connector/server pointing at your org's endpoint: `https://<host>/o/<your-slug>/mcp`.
-3. Authenticate: the client discovers OAuth automatically (MCP authorization discovery → your existing Keycloak identity). Clients that support **Dynamic Client Registration** auto-register; otherwise the pre-registered `landfall-mobile` public PKCE client is used. Sign in with your organization identity.
-4. Ask: e.g. *"What incidents are ongoing?"*, *"What's the status of the checkout outage?"*, *"What has the investigation found so far?"*.
+1. **Operator:** enable it — `MCP_GATEWAY_ENABLED=true` plus an `MCP_TOKEN_SECRET` that differs from
+   `AUTH_SESSION_SECRET` (core-api refuses to boot otherwise). Default off, because it is a public
+   internet-facing surface. See `deploy/aws/README.md` for the full runbook.
+2. **Find the URL:** Landfall → **Settings → Connected assistants** shows
+   `https://<host>/o/<your-slug>/mcp` with a copy button. From a war room, **Connect an assistant**
+   gives you a URL scoped to that one incident.
+3. **Add it** as a custom connector in your assistant app and follow the sign-in — **the same
+   sign-in you already use for the web app**. No enterprise identity provider is required, and no
+   second password is created.
+4. **Approve** on Landfall's own consent screen. Read the app name carefully: it is shown as
+   *unverified*, because an application picks its own name.
+5. **Ask:** *"What incidents are ongoing?"* · *"What's going on with Acme 42?"* ·
+   *"What do you need from me?"* · *"Give me something I can send to the exec team."*
 
-Each session is scoped to **your tenant and only the incidents you're authorized to see** — two different orgs each reach only their own scope, never each other's. The four available tools are `list_incidents`, `get_incident_status`, `get_investigation_summary`, and `read_shared_context`. See `EDGE_AGENT_INTEGRATION.md` §5.2.1 and `specs/030-mobile-mcp-access/`.
+Incidents are named the way you see them everywhere else in Landfall — `Acme 42` — and never by a
+raw identifier. Every element of a brief is labelled with how well established it is, working
+theories are kept in their own section and never restated as fact, and content the room has judged
+wrong is excluded entirely. The brief is a deterministic projection: **no language model runs inside
+the connector**, so it cannot invent a number.
+
+Revoke any connection from **Settings → Connected assistants**; it stops working on its next request.
+
+Capabilities: `list_incidents`, `get_incident_status`, `get_investigation_summary`,
+`read_shared_context`, `get_manager_brief`, `list_open_decisions`, plus `acknowledge_incident` only
+if you ticked that box at sign-in. See `specs/042-manager-incident-companion/quickstart.md` and
+`EDGE_AGENT_INTEGRATION.md` §5.2.1. *(Feature 042 supersedes feature 030, which was merged but never
+enabled anywhere.)*
 
 ## Development process
 

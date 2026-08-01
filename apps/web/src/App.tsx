@@ -13,6 +13,7 @@ import { ResetPasswordPage } from './pages/ResetPasswordPage';
 import { CliAuthHandoff } from './features/auth/CliAuthHandoff';
 import { SsoCompletePage } from './pages/SsoCompletePage';
 import { SecuritySettingsPage } from './pages/SecuritySettingsPage';
+import { ConnectAssistantPage } from './pages/ConnectAssistantPage';
 import { Brand } from './ds';
 import './styles.css';
 
@@ -46,6 +47,8 @@ export function App(): React.ReactElement {
       return <ResetPasswordPage token={route.token} />;
     case 'cli-auth':
       return <CliAuthHandoff />;
+    case 'connect-assistant':
+      return <ConnectAssistantPage slug={route.slug} req={route.req} />;
     case 'sso-complete':
       return <SsoCompletePage token={route.token} org={route.org} returnTo={route.returnTo} />;
     case 'onboarding':

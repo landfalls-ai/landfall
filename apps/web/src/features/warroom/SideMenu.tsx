@@ -37,6 +37,8 @@ interface SideMenuProps {
   onVoice: () => void;
   onShareAgent: () => void;
   onShareIncident: () => void;
+  /** Feature 042 — hand this incident's connector URL to a phone assistant. */
+  onConnectAssistant: () => void;
 }
 
 export function SideMenu({
@@ -49,6 +51,7 @@ export function SideMenu({
   onVoice,
   onShareAgent,
   onShareIncident,
+  onConnectAssistant,
 }: SideMenuProps): React.ReactElement {
   const collapsed = useWarroomStore((s) => s.menuCollapsed);
   const toggleMenu = useWarroomStore((s) => s.toggleMenu);
@@ -155,6 +158,9 @@ export function SideMenu({
         </Button>
         <Button variant="outline" onClick={onShareAgent}>
           ›_ Share with agent
+        </Button>
+        <Button variant="outline" onClick={onConnectAssistant}>
+          ⌁ Connect an assistant
         </Button>
         <Button variant="outline" onClick={onVoice}>
           🎙 Voice

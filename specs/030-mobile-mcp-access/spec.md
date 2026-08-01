@@ -1,3 +1,42 @@
+> # ⛔ SUPERSEDED BY FEATURE 042 — DO NOT IMPLEMENT THIS
+>
+> **`specs/042-manager-incident-companion/` replaces this feature in full.** If you
+> found 030 first, stop here and read 042 instead.
+>
+> 030 was specified, built, and merged — and then **never enabled in any
+> environment**. `MCP_GATEWAY_ENABLED` defaults to `false`, the module mounts no
+> controller when it is false, and the flag has never been set to `true` anywhere.
+> `GET /mcp` on live `dev` returned 404.
+>
+> It could not have worked even if it had been switched on. Its OAuth discovery
+> advertises a **Keycloak realm** as the authorization server, and:
+>
+> - `dev` is deployed deliberately **without Keycloak** (feature 035), on native
+>   email+password (feature 037);
+> - `envs/prod`, the only environment that would have Keycloak, has never been
+>   applied;
+> - feature 043 makes Keycloak the identity provider for **Landfall's own
+>   personnel only** — a customer organization must never be brokered through it,
+>   so a Keycloak-fronted DCR proxy has no customer it can serve.
+>
+> Two further defects, both found by 042's cross-artifact review:
+>
+> - `isAllowedRedirectUri` refused **all** plain http including loopback, so
+>   Claude desktop and `@modelcontextprotocol/inspector` — which both receive the
+>   authorization response on `http://127.0.0.1` — could never have completed a
+>   handshake. RFC 8252 §7.3 *recommends* loopback redirection precisely because a
+>   loopback address is not remotely reachable.
+> - The same function then did `return scheme.length > 0`, accepting **any** other
+>   scheme, so a `javascript:` or `data:` redirect target would have registered.
+>
+> 042 absorbs this code in place (`libs/mcp-gateway/`,
+> `apps/core-api/src/mcp-gateway/`), keeps the four read tool names and their
+> read-only character, and replaces the authorization design, the identifier
+> scheme, and the never-exercised delivery. Because 030 was never enabled, there
+> are **no clients and no backward-compatibility obligation**.
+>
+> Where 030 and 042 disagree, **042 wins**.
+
 # Feature Specification: Remote MCP Gateway for Mobile Clients (Read-Only Incident Access over OAuth)
 
 **Feature Branch**: `030-mobile-mcp-access`

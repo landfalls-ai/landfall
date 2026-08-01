@@ -1,0 +1,45 @@
+// assistants.ts — the connector's two web-facing API surfaces (feature 042).
+import { API_BASE, fetchJson, fetchVoid } from './client';
+
+/** What the consent screen posts, and where it sends the browser next. */
+export interface ConsentDecision {
+  req: string;
+  approve: boolean;
+  scopes: string[];
+}
+
+export interface ConnectedAssistant {
+  id: string;
+  /** SELF-DECLARED by the application. Never render this as verified. */
+  clientNameAsDeclared: string;
+  organization: string;
+  incident: string | null;
+  scopes: string[];
+  createdAt: string;
+  lastUsedAt: string | null;
+  connectorUrl: string;
+}
+
+/** Approve or decline a connection. Returns where to send the browser. */
+export async function postConsentDecision(body: ConsentDecision): Promise<{ redirectTo: string }> {
+  return fetchJson<{ redirectTo: string }>(`${API_BASE}/mcp/authorize/decision`, {
+    method: 'POST',
+    body,
+  });
+}
+
+export async function listAssistants(): Promise<ConnectedAssistant[]> {
+  const res = await fetchJson<{ assistants: ConnectedAssistant[] }>(`${API_BASE}/me/assistants`);
+  return res.assistants;
+}
+
+export async function revokeAssistant(id: string): Promise<void> {
+  await fetchVoid(`${API_BASE}/me/assistants/${encodeURIComponent(id)}`, { method: 'DELETE' });
+}
+
+/** The URL a manager pastes into their assistant app (FR-046). */
+export function connectorUrlFor(slug: string, incidentNumber?: number): string {
+  return incidentNumber === undefined
+    ? `${API_BASE}/o/${encodeURIComponent(slug)}/mcp`
+    : `${API_BASE}/o/${encodeURIComponent(slug)}/i/${incidentNumber}/mcp`;
+}
