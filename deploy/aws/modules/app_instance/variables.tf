@@ -170,3 +170,18 @@ variable "logs_write_policy_json" {
   EOT
   type        = string
 }
+
+variable "env_config_version" {
+  description = <<-DESC
+    An opaque fingerprint of this environment's SSM parameter set — names AND versions.
+    Feeds the redeploy provisioner's trigger so the instance re-renders /opt/landfall/.env
+    when configuration changes.
+
+    Without it, `terraform apply` could update any parameter, report success, and leave the
+    containers on the .env written at first boot: .env is rendered from SSM, and user_data
+    (the only other place that renders it) deliberately never re-runs, because it feeds the
+    instance's replace hash and replacing this instance destroys the containerized database.
+  DESC
+  type        = string
+  default     = ""
+}

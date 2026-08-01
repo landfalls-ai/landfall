@@ -1,0 +1,65 @@
+#!/bin/sh
+# Regenerate /opt/landfall/.env from SSM. Run by the redeploy_compose provisioner on EVERY
+# apply, and shipped to the instance base64-encoded so none of this has to survive a round
+# trip through an unquoted heredoc (see the warning above `cat > "$PARAMS_FILE"` in main.tf).
+#
+# ── Why this exists ────────────────────────────────────────────────────────────────────
+# .env used to be written ONLY by user_data.sh.tftpl, which runs once at first boot. But
+# user_data is part of the instance's replace hash, so it deliberately never re-runs — this
+# environment's Postgres lives in a docker named volume on the ROOT disk, and replacing the
+# instance would take the whole dev database with it.
+#
+# The consequence was that `terraform apply` could change any SSM parameter it liked and the
+# containers would never see it. Observed directly: after an apply that set
+# MCP_GATEWAY_ENABLED=true, added MCP_TOKEN_SECRET and repointed DATABASE_URL at the
+# least-privilege `landfall_app` role, the running core-api still had MCP unset and was still
+# connecting as the `landfall` superuser. Terraform reported success, the plan was correct,
+# and none of it had reached the application. Config changes had silently required an
+# instance replacement — the one operation that is never safe here.
+#
+# ⚠️ MIRRORS user_data.sh.tftpl's own .env block. Both must stay in sync; a value added to
+# one and not the other survives a reboot but not an apply, or the reverse.
+
+set -eu
+cd /opt/landfall
+
+# Every /landfall/<env>/* parameter becomes one KEY=VALUE line. The instance role can read
+# only this path, so the blast radius of the wildcard is the environment's own secrets.
+aws ssm get-parameters-by-path \
+  --path "/landfall/${environment}" \
+  --with-decryption \
+  --recursive \
+  --region "${aws_region}" \
+  --query "Parameters[*].{Name:Name,Value:Value}" \
+  --output text \
+| awk -F'\t' -v prefix="/landfall/${environment}/" '{
+    name = $1; sub(prefix, "", name); print name "=" $2
+  }' > .env
+
+# Non-secret, environment-identifying values — no reason to pay for or manage a secret for
+# something that isn't one.
+{
+  echo "NODE_ENV=production"
+  echo "AWS_REGION=${aws_region}"
+  echo "DIAGNOSIS_DATA_SOURCE=live"
+  echo "LANDFALL_AGENT_PROVIDER=bedrock"
+  echo "BEDROCK_MODEL_ID=us.anthropic.claude-haiku-4-5-20251001-v1:0"
+%{ if deploy_keycloak ~}
+  echo "KEYCLOAK_HOSTNAME=${keycloak_hostname}"
+%{ endif ~}
+} >> .env
+
+# The instance's own private address, for the Postgres port binding feature 044's Keycloak
+# instance connects to. Read from IMDSv2 here rather than baked in by Terraform, because it
+# is only knowable on the box.
+TOKEN=$(curl -sf -X PUT http://169.254.169.254/latest/api/token \
+  -H 'X-aws-ec2-metadata-token-ttl-seconds: 60' || true)
+IP=$(curl -sf -H "X-aws-ec2-metadata-token: $TOKEN" \
+  http://169.254.169.254/latest/meta-data/local-ipv4 || true)
+if [ -n "$IP" ]; then
+  sed -i '/^HOST_PRIVATE_IP=/d' .env
+  echo "HOST_PRIVATE_IP=$IP" >> .env
+fi
+
+chmod 600 .env
+echo "rendered .env with $(wc -l < .env) entries"

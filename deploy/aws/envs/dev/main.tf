@@ -225,8 +225,14 @@ module "secrets" {
     # of the two mechanisms that prevents that (the other is the audience).
     # ENABLED 2026-08-01 on the operator's instruction. The three-client matrix
     # (US5, T059–T067) still needs a human with a phone; this makes that possible.
+    #
+    # MCP_TOKEN_SECRET is NOT here — it moved to `generated_values` below. This map is
+    # filtered by value (`if v != ""`), and that filter must only ever see values known at
+    # plan time. Once the secret became a generated `random_password` attribute rather than
+    # a tfvar, putting it here made the whole for_each KEY SET unknown before apply:
+    # "local.all_secrets will be known only after apply". The secrets module's own header
+    # says exactly this, and reserves `generated_values` for the unfiltered case.
     MCP_GATEWAY_ENABLED = "true"
-    MCP_TOKEN_SECRET    = var.mcp_token_secret != "" ? var.mcp_token_secret : random_password.mcp_token_secret.result
     # ChatGPT capability aliases stay OFF until live verification (US5) shows
     # that client actually needs them — adding capability surface speculatively
     # is the opposite of what a public endpoint wants.
@@ -258,6 +264,10 @@ module "secrets" {
     MIGRATION_DATABASE_URL = local.migration_database_url
     APP_DB_PASSWORD        = random_password.app_db.result
     POSTGRES_PASSWORD      = random_password.postgres.result
+    # Feature 042's connector token-signing key. Generated, so it belongs in this
+    # (deliberately unfiltered) map rather than in `secrets` — see the note there. The tfvar
+    # still wins when an operator pins a specific value.
+    MCP_TOKEN_SECRET = var.mcp_token_secret != "" ? var.mcp_token_secret : random_password.mcp_token_secret.result
     REDIS_URL         = "redis://redis:6379"
     NATS_URL          = "nats://nats:4222"
     OPENFGA_API_URL   = "http://openfga:8080"
@@ -310,6 +320,9 @@ module "app_instance" {
   extra_security_group_ids = module.network.app_extra_security_group_ids
 
   secrets_read_policy_json = module.secrets.read_only_policy_json
+  # Names + versions of every SSM parameter, so a changed secret actually redeploys. See the
+  # variable's own description for what silently broke without it.
+  env_config_version = sha256(jsonencode(module.secrets.parameter_versions))
   api_domain               = "api-dev.landfalls.ai"
   sandbox_domain           = "sandbox-dev.landfalls.ai" # feature 036 — first-run guided demo's hosted LocalStack
   aws_region               = var.aws_region

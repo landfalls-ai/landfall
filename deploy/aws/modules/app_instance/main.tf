@@ -29,6 +29,20 @@ data "aws_ami" "amazon_linux" {
 locals {
   deploy_sandbox = var.sandbox_domain != ""
 
+  # Shipped to the instance base64-encoded and run on every redeploy, so that SSM parameter
+  # changes actually reach the containers without replacing the instance (which would destroy
+  # this environment's Postgres — it lives in a docker named volume on the root disk). The
+  # encoding is not decoration: this script would otherwise have to survive the unquoted
+  # heredoc below, where every `$` and `"` is a chance to run something on the operator's
+  # machine instead of the instance. See templates/render-env.sh.tftpl.
+  render_env_script = templatefile("${path.module}/templates/render-env.sh.tftpl", {
+    environment       = var.environment
+    aws_region        = var.aws_region
+    deploy_keycloak   = var.deploy_keycloak
+    keycloak_hostname = var.keycloak_hostname
+  })
+  render_env_b64 = base64encode(local.render_env_script)
+
   # The rendered body goes into ONE SSM parameter with a hard 8192-char ceiling (Advanced tier —
   # there is no larger tier). Comments in the .tftpl render into that value, and with feature 039's
   # per-service `logging:` blocks the fully-commented file came to 10162 chars, which fails the
@@ -247,6 +261,12 @@ resource "null_resource" "redeploy_compose" {
     # to ECR and then simply sit there, with Terraform reporting success — the containers would
     # keep serving the old code until something unrelated happened to change the compose body.
     app_source_revision = local.app_source_revision
+    # Third leg of the same deploy gap. .env is rendered from SSM by this provisioner, so a
+    # change to the SECRET SET — a new parameter, a rotated value, a repointed DATABASE_URL —
+    # must re-run it. Without this, `terraform apply` updates a parameter, reports success,
+    # and the containers keep running on whatever .env was written at first boot.
+    render_env_hash    = sha256(local.render_env_script)
+    env_config_version = var.env_config_version
   }
 
   depends_on = [
@@ -279,6 +299,19 @@ resource "null_resource" "redeploy_compose" {
 
       PARAMS_FILE=$(mktemp)
       trap 'rm -f "$PARAMS_FILE"' EXIT
+      # ⚠️ THIS HEREDOC IS UNQUOTED (<<JSON, not <<'JSON'), so the LOCAL shell expands it as
+      # it is written. That is deliberate — $ENVIRONMENT, $REGION and $ECR_REGISTRY above are
+      # meant to be baked in here. But it means anything intended to run ON THE INSTANCE must
+      # escape its dollar signs: \$(command) and \$VAR, never $(command) or $VAR.
+      #
+      # Get this wrong and the command substitution runs on the OPERATOR'S MACHINE instead. It
+      # is not a subtle failure once you know to look for it, but it is a confusing one: adding
+      # an unescaped `PGC=$(docker compose ps -q postgres)` here made the apply die with
+      # "no configuration file provided: not found" — docker-compose running in the Terraform
+      # directory, which of course has no compose file. Worse, an unescaped
+      # `$(aws ssm get-parameter ... --with-decryption ...)` would have resolved LOCALLY and
+      # inlined the plaintext secret into the send-command payload, putting it in the SSM
+      # command history and CloudTrail — the exact opposite of fetching it on the instance.
       cat > "$PARAMS_FILE" <<JSON
 {
 "Parameters": {
@@ -286,24 +319,14 @@ resource "null_resource" "redeploy_compose" {
 "set -e",
 "cloud-init status --wait >/dev/null 2>&1 || true",
 "mkdir -p /opt/landfall && cd /opt/landfall",
-"TOK=\$(curl -sf -X PUT http://169.254.169.254/latest/api/token -H 'X-aws-ec2-metadata-token-ttl-seconds: 60'); IP=\$(curl -sf -H \"X-aws-ec2-metadata-token: \$TOK\" http://169.254.169.254/latest/meta-data/local-ipv4); touch .env; sed -i '/^HOST_PRIVATE_IP=/d' .env; echo \"HOST_PRIVATE_IP=\$IP\" >> .env",
+"echo ${local.render_env_b64} | base64 -d > render-env.sh && sh render-env.sh",
 "aws ssm get-parameter --name /landfall-compose/$ENVIRONMENT/docker-compose-yml --with-decryption --query Parameter.Value --output text --region $REGION > docker-compose.yml",
 "aws ssm get-parameter --name /landfall-compose/$ENVIRONMENT/caddyfile --with-decryption --query Parameter.Value --output text --region $REGION > Caddyfile",
 "aws ecr get-login-password --region $REGION | docker login --username AWS --password-stdin $ECR_REGISTRY",
 "docker compose pull",
-${var.containerized_db ? jsonencode(
-  # Rotate the runtime role off migration 0006's committed literal password ('landfall_app')
-  # onto the generated one BEFORE the application starts. Ordering is the point: core-api's
-  # DATABASE_URL now names `landfall_app`, so bringing it up first would crash-loop it until
-  # the password existed. Postgres alone is started here, the role is rotated, and the full
-  # `up -d` follows on the next line.
-  #
-  # The secret is fetched from SSM ON THE INSTANCE and piped into psql on stdin — it is never
-  # an argument to send-command, so it stays out of the SSM command history, out of
-  # CloudTrail's recorded request parameters, and out of any argv. Same handling the Keycloak
-  # database role got. Idempotent: re-running just sets the same password again.
-  "docker compose up -d postgres; PGC=$(docker compose ps -q postgres); until docker exec $PGC pg_isready -U landfall >/dev/null 2>&1; do sleep 2; done; APPPW=$(aws ssm get-parameter --name /landfall/$ENVIRONMENT/APP_DB_PASSWORD --with-decryption --query Parameter.Value --output text --region $REGION); printf \"ALTER ROLE landfall_app LOGIN PASSWORD '%s';\\n\" \"$APPPW\" | docker exec -i $PGC psql -U landfall -d landfall -v ON_ERROR_STOP=1 -q -f -"
-) : ""}${var.containerized_db ? "," : ""}
+%{ if var.containerized_db ~}
+"docker compose up -d postgres; PGC=\$(docker compose ps -q postgres); until docker exec \$PGC pg_isready -U landfall >/dev/null 2>&1; do sleep 2; done; APPPW=\$(aws ssm get-parameter --name /landfall/$ENVIRONMENT/APP_DB_PASSWORD --with-decryption --query Parameter.Value --output text --region $REGION); echo \"ALTER ROLE landfall_app LOGIN PASSWORD '\$APPPW';\" | docker exec -i \$PGC psql -U landfall -d landfall -v ON_ERROR_STOP=1 -q",
+%{ endif ~}
 "docker compose up -d --remove-orphans",
 "docker compose run --rm openfga migrate || true"
 ]

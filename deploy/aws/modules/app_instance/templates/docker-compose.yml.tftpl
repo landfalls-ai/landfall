@@ -165,7 +165,20 @@ services:
     command: ["run"]
     environment:
       OPENFGA_DATASTORE_ENGINE: postgres
-      OPENFGA_DATASTORE_URI: $${DATABASE_URL}
+      # The PRIVILEGED url, not DATABASE_URL. OpenFGA owns and migrates its own tables in
+      # this same database (`docker compose run --rm openfga migrate` in the redeploy
+      # provisioner), so it needs DDL — and DATABASE_URL now names `landfall_app`, which is
+      # deliberately DML-only so Postgres RLS binds for the application. Pointing OpenFGA at
+      # that role would make its migrate step fail; the step is `|| true`, so it would fail
+      # SILENTLY and only surface whenever OpenFGA next shipped a schema change.
+      #
+      # This is not a hole in the isolation boundary: OpenFGA's tables carry none of
+      # Landfall's tenant_isolation policies, and tenancy in the authz store is expressed in
+      # the tuples themselves rather than by RLS.
+      #
+      # Falls back to DATABASE_URL so an environment that has not split the roles (prod,
+      # which is on RDS and sets only DATABASE_URL) keeps working unchanged.
+      OPENFGA_DATASTORE_URI: $${MIGRATION_DATABASE_URL:-$${DATABASE_URL}}
     env_file: [.env]
     restart: unless-stopped
     logging:
