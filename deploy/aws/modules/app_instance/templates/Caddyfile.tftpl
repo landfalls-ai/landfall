@@ -3,7 +3,9 @@
 #
 # Variables (passed from app_instance/main.tf):
 #   api_domain        - e.g. "api.landfalls.ai" or "api-dev.landfalls.ai"
-#   route_keycloak    - bool; when true, /auth/* is proxied to keycloak_upstream
+#   route_keycloak    - bool; when true, Keycloak's OWN paths under /auth (realms, admin,
+#                       resources, js) are proxied to keycloak_upstream. NOT all of /auth/* —
+#                       core-api owns /auth/login, /auth/register and /auth/password-reset.
 #   keycloak_upstream - "keycloak:8080" (in-compose, prod) or "<private ip>:8080" (feature 044's
 #                       dedicated instance). ONE handler, ONE upstream — never both.
 #   keycloak_domain   - informational; the public origin Keycloak issues tokens under
@@ -98,7 +100,31 @@ ${api_domain} {
 	#
 	# Its own rate-limit zone, stricter than the API's. Sign-in is a credential-guessing surface,
 	# and a real human authenticating makes a handful of requests, not sixty.
-	handle /auth/* {
+	# ⚠️ SCOPED TO KEYCLOAK'S OWN PATHS, never a blanket /auth/*.
+	#
+	# core-api mounts its native email+password endpoints under the SAME prefix —
+	# `@Controller('auth')` gives /auth/login, /auth/register and /auth/password-reset. A
+	# blanket `handle /auth/*` therefore swallows all three and hands them to Keycloak, which
+	# answers 404 "Unable to find matching target resource method". Enabling Keycloak on dev
+	# did exactly that: native sign-in, registration and password reset were dead for EVERY
+	# organization — not only internal ones — and the web app calls those very paths.
+	#
+	# Nothing else caught it. The route was written for prod, where it had never been applied,
+	# and dev had `deploy_keycloak = false` until feature 044, so the collision only became
+	# reachable the moment Keycloak came up. It is invisible to `terraform validate`, to every
+	# unit test, and to Keycloak's own health checks — the realm, the issuer and the JWKS all
+	# work perfectly while the product cannot sign anybody in.
+	#
+	# Keycloak's entire surface lives under these four prefixes (realms = OIDC/token/JWKS,
+	# admin = REST + console, resources/js = static). None collides with a core-api route, so
+	# scoping the matcher fixes the shadowing WITHOUT moving Keycloak to another path or
+	# subdomain — which matters, because the issuer is pinned in `user_identities.issuer` for
+	# every linked personnel account and changing it would break each of those links.
+	#
+	# If a future Keycloak feature adds a top-level path, add it HERE. Do not widen this back
+	# to /auth/*.
+	@keycloak path /auth/realms/* /auth/admin/* /auth/resources/* /auth/js/*
+	handle @keycloak {
 		rate_limit {
 			zone keycloak {
 				key {remote_host}

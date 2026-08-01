@@ -122,6 +122,17 @@ resource "random_password" "app_db" {
   special = false
 }
 
+# The connector's token-signing key (feature 042). Generated rather than required as a
+# tfvar: `var.mcp_token_secret` defaults to "", so enabling the gateway without separately
+# remembering to set it makes core-api refuse to boot — the guard is correct, but it turns
+# a one-line flag flip into an outage of the whole API. Generating it means the only way to
+# enable the connector is with a valid key that differs from AUTH_SESSION_SECRET by
+# construction. The tfvar still wins if set, so an operator can pin a specific value.
+resource "random_password" "mcp_token_secret" {
+  length  = 32
+  special = false
+}
+
 locals {
   # ── Two roles, deliberately ────────────────────────────────────────────────────────
   # The application connects as `landfall_app`: NOSUPERUSER, NOBYPASSRLS, DML only.
@@ -212,8 +223,10 @@ module "secrets" {
     # confused with a platform session, one consent tap on an application anyone
     # could have registered would yield full API access. The distinct key is one
     # of the two mechanisms that prevents that (the other is the audience).
-    MCP_GATEWAY_ENABLED = "false"
-    MCP_TOKEN_SECRET    = var.mcp_token_secret
+    # ENABLED 2026-08-01 on the operator's instruction. The three-client matrix
+    # (US5, T059–T067) still needs a human with a phone; this makes that possible.
+    MCP_GATEWAY_ENABLED = "true"
+    MCP_TOKEN_SECRET    = var.mcp_token_secret != "" ? var.mcp_token_secret : random_password.mcp_token_secret.result
     # ChatGPT capability aliases stay OFF until live verification (US5) shows
     # that client actually needs them — adding capability surface speculatively
     # is the opposite of what a public endpoint wants.
