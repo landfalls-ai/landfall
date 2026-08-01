@@ -1,70 +1,291 @@
-// mcp-gateway.controller.ts — the internet-facing HTTP surface of the remote
-// read-only MCP gateway (feature 030). It exposes:
-//   • OAuth / MCP-authorization DISCOVERY (unauthenticated, per the MCP auth
-//     spec): protected-resource metadata (RFC 9728) + authorization-server
-//     metadata (RFC 8414) referencing the existing Keycloak realm;
-//   • Dynamic Client Registration (RFC 7591) via a SAFE proxy to Keycloak;
-//   • the MCP Streamable-HTTP transport at /o/:slug/mcp — auth-gated (401 +
-//     WWW-Authenticate on a missing/invalid token, default-deny) and
-//     per-identity rate-limited.
-// The controller stays thin: all auth/scope/dispatch/audit logic is in the
-// service; the SDK transport writes the MCP response directly to `res`.
-import { All, Controller, Get, Param, Post, Req, Res, UnauthorizedException, UseGuards } from '@nestjs/common';
+// mcp-gateway.controller.ts — the internet-facing HTTP surface of the hosted
+// manager connector (feature 042, contracts/oauth.md §1).
+//
+// Landfall is its OWN OAuth authorization server here. Everything
+// protocol-shaped is the MCP SDK's — PKCE validation, the RFC 7591 registration
+// handler, the two token grants, RFC 7009 revocation, and each endpoint's own
+// rate limiter. What this file owns is the ROUTE TABLE and the two Landfall
+// routes the SDK has no opinion about: the consent decision, and the transport.
+//
+// ── A deliberate deviation from contracts/oauth.md §1, recorded here ─────────
+//
+// The contract puts the OAuth endpoints at `/mcp/authorize`, `/mcp/token`,
+// `/mcp/register`, `/mcp/revoke`. `mcpAuthRouter` cannot produce those paths:
+// it builds them with `new URL('/authorize', baseUrl)`, and a leading slash
+// resolves against the ORIGIN, so the path component of `baseUrl` is discarded
+// and the endpoints always land at the root. Rather than mount the router at the
+// root and let the metadata document disagree with the contract, this file
+// composes the SDK's individual handlers at the contract's paths and builds the
+// metadata to match. The critical property — that the advertised endpoints and
+// the mounted handlers are the same URLs — is preserved, and it is the single
+// most common way to break discovery.
+//
+// When `MCP_GATEWAY_ENABLED` is not `true`, NONE of this is mounted: the module
+// registers no controller at all, so every path 404s. That is the kill switch
+// (FR-039), and US5 verifies it by observation rather than assuming it.
+
+import {
+  All,
+  Body,
+  Controller,
+  Get,
+  Param,
+  Post,
+  Req,
+  Res,
+  UnauthorizedException,
+  UseGuards,
+} from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import { AppConfigService } from '@landfall/config';
+import { PrismaService, withTenant } from '@landfall/persistence';
+import { SAFE_DCR_POLICY } from '@landfall/mcp-gateway';
+import { authorizationHandler } from '@modelcontextprotocol/sdk/server/auth/handlers/authorize.js';
+import { tokenHandler } from '@modelcontextprotocol/sdk/server/auth/handlers/token.js';
+import { clientRegistrationHandler } from '@modelcontextprotocol/sdk/server/auth/handlers/register.js';
+import { revocationHandler } from '@modelcontextprotocol/sdk/server/auth/handlers/revoke.js';
+import type { McpRequestHandler } from '@modelcontextprotocol/sdk/server/auth/router.js';
 import { McpGatewayService } from './mcp-gateway.service';
+import { McpOAuthProvider, buildResourceUrl } from './oauth-provider';
 import { McpThrottlerGuard, MCP_RATE_LIMIT, MCP_RATE_TTL_MS } from './mcp-throttle.guard';
+import { SessionAuthGuard, type SessionRequest } from '../onboarding/session-auth.guard';
 
-/** Structural shape of the Express req/res we touch (kept framework-agnostic). */
 interface ReqLike extends IncomingMessage {
   headers: IncomingMessage['headers'];
   body?: unknown;
 }
 
+/** Adapt an Express-style SDK handler to a Nest `@Req`/`@Res` pair. */
+function runHandler(handler: McpRequestHandler, req: unknown, res: unknown): Promise<void> {
+  return new Promise((resolve, reject) => {
+    handler(req, res, (err?: unknown) => (err ? reject(err) : resolve()));
+  });
+}
+
 @Controller()
 export class McpGatewayController {
-  constructor(private readonly gateway: McpGatewayService) {}
+  private readonly authorize: McpRequestHandler;
+  private readonly token: McpRequestHandler;
+  private readonly register: McpRequestHandler;
+  private readonly revoke: McpRequestHandler;
 
-  /** RFC 9728 protected-resource metadata for a specific per-tenant resource. */
-  @Get('.well-known/oauth-protected-resource/o/:slug/mcp')
-  protectedResourceForSlug(@Param('slug') slug: string) {
-    return this.gateway.protectedResourceMetadata(slug);
+  constructor(
+    private readonly gateway: McpGatewayService,
+    private readonly provider: McpOAuthProvider,
+    private readonly config: AppConfigService,
+    private readonly prisma: PrismaService,
+  ) {
+    // The SDK owns the protocol. Its per-endpoint rate limiters are left ON —
+    // this is the third of the three rate-limiting layers (Caddy, the
+    // per-identity throttle on the transport, and these).
+    this.authorize = authorizationHandler({ provider });
+    this.token = tokenHandler({ provider });
+    this.register = clientRegistrationHandler({ clientsStore: provider.clientsStore });
+    this.revoke = revocationHandler({ provider });
   }
 
-  /** RFC 8414 authorization-server metadata (references Keycloak + the DCR proxy). */
-  @Get('.well-known/oauth-authorization-server')
-  authorizationServer() {
-    return this.gateway.authorizationServerMetadata();
+  private get base(): string {
+    return this.config.publicBaseUrl.replace(/\/$/, '');
   }
 
-  /** Dynamic Client Registration proxy (RFC 7591) — safe policy enforced in the service. */
-  @Post('mcp/register')
-  async register(@Req() req: ReqLike, @Res() res: ServerResponse) {
-    const body = (req.body ?? {}) as Record<string, unknown>;
-    const { status, body: out } = await this.gateway.register(body);
-    res.statusCode = status;
-    res.setHeader('content-type', 'application/json');
-    res.end(JSON.stringify(out));
-  }
+  // -------------------------------------------------------------------------
+  // Discovery (unauthenticated, per the MCP authorization spec)
+  // -------------------------------------------------------------------------
 
   /**
-   * The MCP Streamable-HTTP transport (POST for JSON-RPC, GET for the server
-   * event stream). Every request MUST carry a valid bearer token; a missing/
-   * invalid one is answered 401 + WWW-Authenticate (default-deny discovery).
+   * RFC 8414 authorization-server metadata.
+   *
+   * ⚠️ THE SINGLE MOST IMPORTANT LINE IN THIS FEATURE is that `issuer` is
+   * LANDFALL. Feature 030 put a Keycloak realm URL here, which is why it could
+   * not run on `dev` (no Keycloak) and must not run for a customer at all
+   * (feature 043). Which identity provider actually authenticates the human is
+   * an internal detail behind the consent screen.
    */
+  @Get('.well-known/oauth-authorization-server')
+  authorizationServerMetadata() {
+    return {
+      issuer: this.base,
+      authorization_endpoint: `${this.base}/mcp/authorize`,
+      token_endpoint: `${this.base}/mcp/token`,
+      registration_endpoint: `${this.base}/mcp/register`,
+      revocation_endpoint: `${this.base}/mcp/revoke`,
+      response_types_supported: [...SAFE_DCR_POLICY.allowedResponseTypes],
+      grant_types_supported: [...SAFE_DCR_POLICY.allowedGrantTypes],
+      code_challenge_methods_supported: [SAFE_DCR_POLICY.codeChallengeMethod],
+      token_endpoint_auth_methods_supported: [SAFE_DCR_POLICY.tokenEndpointAuthMethod],
+      revocation_endpoint_auth_methods_supported: [SAFE_DCR_POLICY.tokenEndpointAuthMethod],
+      scopes_supported: [...SAFE_DCR_POLICY.scopes],
+    };
+  }
+
+  /** RFC 9728 protected-resource metadata for the organization-wide resource. */
+  @Get('.well-known/oauth-protected-resource/o/:slug/mcp')
+  protectedResource(@Param('slug') slug: string) {
+    return this.resourceMetadata(buildResourceUrl(this.base, slug));
+  }
+
+  /** …and for an incident-scoped resource (FR-033). */
+  @Get('.well-known/oauth-protected-resource/o/:slug/i/:number/mcp')
+  protectedResourceForIncident(@Param('slug') slug: string, @Param('number') number: string) {
+    return this.resourceMetadata(buildResourceUrl(this.base, slug, Number(number)));
+  }
+
+  private resourceMetadata(resource: string) {
+    return {
+      resource,
+      authorization_servers: [this.base],
+      bearer_methods_supported: ['header'],
+      scopes_supported: [...SAFE_DCR_POLICY.scopes],
+      resource_name: 'Landfall incident connector',
+    };
+  }
+
+  // -------------------------------------------------------------------------
+  // The SDK's authorization-server endpoints, at the contract's paths
+  // -------------------------------------------------------------------------
+
+  @All('mcp/register')
+  async registerClient(@Req() req: ReqLike, @Res() res: ServerResponse) {
+    await runHandler(this.register, req, res);
+  }
+
+  @All('mcp/authorize')
+  async authorizeRequest(@Req() req: ReqLike, @Res() res: ServerResponse) {
+    await runHandler(this.authorize, req, res);
+  }
+
+  @All('mcp/token')
+  async tokenRequest(@Req() req: ReqLike, @Res() res: ServerResponse) {
+    await runHandler(this.token, req, res);
+  }
+
+  @All('mcp/revoke')
+  async revokeRequest(@Req() req: ReqLike, @Res() res: ServerResponse) {
+    await runHandler(this.revoke, req, res);
+  }
+
+  // -------------------------------------------------------------------------
+  // The consent decision — a LANDFALL route, behind a LANDFALL session
+  // -------------------------------------------------------------------------
+
+  /**
+   * The consent screen posts here after the manager has signed in with whatever
+   * method their organization uses. `SessionAuthGuard` is the whole delegation:
+   * the connector never sees a password, never sees an assertion, and never
+   * learns which branch authenticated them.
+   *
+   * Membership is re-verified HERE too, not only at request time — a consent
+   * screen for an organization the signed-in person does not belong to must not
+   * mint a code, whatever the envelope says.
+   */
+  @Post('mcp/authorize/decision')
+  @UseGuards(SessionAuthGuard)
+  async consentDecision(
+    @Req() req: SessionRequest,
+    @Body() body: { req?: string; approve?: boolean; scopes?: string[] },
+  ): Promise<{ redirectTo: string }> {
+    const user = req.user;
+    if (!user) throw new UnauthorizedException({ error: 'authentication_failed' });
+
+    const envelope = await this.provider.openEnvelope(String(body?.req ?? ''));
+
+    const org = await this.prisma.organization.findUnique({
+      where: { slug: envelope.slug },
+      select: { id: true },
+    });
+    if (!org) throw new UnauthorizedException({ error: 'authentication_failed' });
+
+    const member = await withTenant(this.prisma, org.id, (tx) =>
+      tx.membership.findFirst({
+        where: { tenantId: org.id, userId: user.sub },
+        select: { status: true },
+      }),
+    );
+    if (!member || member.status !== 'active') {
+      throw new UnauthorizedException({ error: 'authentication_failed' });
+    }
+
+    const redirect = new URL(envelope.redirectUri);
+    if (envelope.state) redirect.searchParams.set('state', envelope.state);
+
+    if (body?.approve !== true) {
+      redirect.searchParams.set('error', 'access_denied');
+      return { redirectTo: redirect.href };
+    }
+
+    // Only what the HUMAN ticked, intersected with what the envelope requested.
+    // `mcp:ack` is default-unchecked on the screen, so a client asking for it
+    // does not get it unless the manager deliberately grants it.
+    const approved = (body?.scopes ?? ['mcp:read']).filter((s) => envelope.scopes.includes(s));
+    if (approved.length === 0) approved.push('mcp:read');
+
+    let incidentId: string | null = null;
+    if (envelope.incidentNumber !== undefined) {
+      const incident = await withTenant(this.prisma, org.id, (tx) =>
+        tx.incident.findFirst({
+          where: { tenantId: org.id, number: envelope.incidentNumber },
+          select: { id: true },
+        }),
+      );
+      if (!incident) throw new UnauthorizedException({ error: 'authentication_failed' });
+      incidentId = incident.id;
+    }
+
+    const code = await this.provider.mintAuthorizationCode({
+      envelope,
+      tenantId: org.id,
+      userId: user.sub,
+      approvedScopes: approved,
+      incidentId,
+    });
+    redirect.searchParams.set('code', code);
+    return { redirectTo: redirect.href };
+  }
+
+  // -------------------------------------------------------------------------
+  // The MCP transport
+  // -------------------------------------------------------------------------
+
+  /** Organization-wide. Default-deny: 401 + `WWW-Authenticate` discovery hint. */
   @All('o/:slug/mcp')
   @UseGuards(McpThrottlerGuard)
   @Throttle({ default: { limit: MCP_RATE_LIMIT, ttl: MCP_RATE_TTL_MS } })
   async mcp(@Param('slug') slug: string, @Req() req: ReqLike, @Res() res: ServerResponse) {
+    await this.transport(slug, undefined, req, res);
+  }
+
+  /** Incident-scoped (FR-033). Same code path, a narrower resource. */
+  @All('o/:slug/i/:number/mcp')
+  @UseGuards(McpThrottlerGuard)
+  @Throttle({ default: { limit: MCP_RATE_LIMIT, ttl: MCP_RATE_TTL_MS } })
+  async mcpForIncident(
+    @Param('slug') slug: string,
+    @Param('number') number: string,
+    @Req() req: ReqLike,
+    @Res() res: ServerResponse,
+  ) {
+    await this.transport(slug, Number(number), req, res);
+  }
+
+  private async transport(
+    slug: string,
+    incidentNumber: number | undefined,
+    req: ReqLike,
+    res: ServerResponse,
+  ): Promise<void> {
     const token = extractBearer(req);
     try {
-      await this.gateway.handleMcpRequest(slug, req, res, token, req.body);
+      await this.gateway.handleMcpRequest(slug, req, res, token, req.body, incidentNumber);
     } catch (err) {
       if (err instanceof UnauthorizedException) {
         if (!res.headersSent) {
           res.statusCode = 401;
-          res.setHeader('WWW-Authenticate', this.gateway.wwwAuthenticate(slug));
+          res.setHeader('WWW-Authenticate', this.gateway.wwwAuthenticate(slug, incidentNumber));
           res.setHeader('content-type', 'application/json');
+          // THE UNIFORM BODY. Identical for an unknown organization, a
+          // non-member, a revoked grant, an expired credential and a session
+          // token presented here (FR-011, SC-011).
           res.end(JSON.stringify({ error: 'unauthorized' }));
         }
         return;
@@ -74,7 +295,7 @@ export class McpGatewayController {
   }
 }
 
-/** Read the Bearer token from an Authorization header (case-insensitive). */
+/** Read the Bearer credential from an Authorization header (case-insensitive). */
 function extractBearer(req: ReqLike): string | undefined {
   const header = req.headers['authorization'];
   const value = Array.isArray(header) ? header[0] : header;

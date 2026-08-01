@@ -17,6 +17,7 @@ import { useAdmission } from '../features/warroom/hooks/useAdmission';
 import { VoicePanel } from '../features/warroom/VoicePanel';
 import { AgentShareDialog } from '../features/warroom/AgentShareDialog';
 import { ShareIncidentDialog } from '../features/warroom/ShareIncidentDialog';
+import { ConnectAssistantAction } from '../features/warroom/ConnectAssistantAction';
 import { useIncidentEvents } from '../features/warroom/hooks/useIncidentEvents';
 import { useLiveRoom } from '../features/warroom/hooks/useLiveRoom';
 import { useIncidentMeta } from '../features/warroom/hooks/useIncidentMeta';
@@ -58,6 +59,7 @@ export function WarRoomPage({
   const setSubTab = useWarroomStore((s) => s.setSubTab);
   const [shareOpen, setShareOpen] = React.useState(false);
   const [shareIncidentOpen, setShareIncidentOpen] = React.useState(false);
+  const [connectAssistantOpen, setConnectAssistantOpen] = React.useState(false);
 
   const agentEvents = events.filter((e) => e.type.startsWith('agent.'));
   const projected = projectWidgets(agentEvents);
@@ -128,6 +130,7 @@ export function WarRoomPage({
           onVoice={() => setVoiceOpen(true)}
           onShareAgent={() => setShareOpen(true)}
           onShareIncident={() => setShareIncidentOpen(true)}
+          onConnectAssistant={() => setConnectAssistantOpen(true)}
         />
         <RoomPanel
           events={events}
@@ -166,6 +169,14 @@ export function WarRoomPage({
           slug={slug}
           incident={incident}
           onClose={() => setShareIncidentOpen(false)}
+        />
+      )}
+      {connectAssistantOpen && (
+        <ConnectAssistantAction
+          slug={slug}
+          incidentNumber={meta.number ?? null}
+          displayId={displayId}
+          onClose={() => setConnectAssistantOpen(false)}
         />
       )}
     </div>
