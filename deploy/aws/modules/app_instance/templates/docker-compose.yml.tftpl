@@ -48,9 +48,13 @@ services:
       POSTGRES_PASSWORD: $${POSTGRES_PASSWORD}
       POSTGRES_DB: landfall
 %{ if expose_postgres_port ~}
-    # feature 044 — Keycloak's database. Bound to HOST_PRIVATE_IP (written into .env by
-    # user_data), never 0.0.0.0: no listener ever exists on the public interface. Reachable
-    # only from the keycloak-db-access security group.
+    # feature 044 — Keycloak's database. Bound to HOST_PRIVATE_IP, never 0.0.0.0: no listener
+    # ever exists on the public interface. Reachable only from the keycloak-db-access SG.
+    # HOST_PRIVATE_IP is written into .env by the redeploy_compose provisioner, NOT by
+    # user_data. That distinction is load-bearing: user_data feeds the instance's replace
+    # hash, so writing it there would destroy and recreate the instance — and postgres-data
+    # is a docker named volume on the ROOT disk with no separate EBS volume, so a
+    # replacement takes the entire dev database with it. The provisioner runs in place.
     ports:
       - "$${HOST_PRIVATE_IP}:5432:5432"
 %{ endif ~}

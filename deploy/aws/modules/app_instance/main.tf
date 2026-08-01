@@ -83,12 +83,11 @@ locals {
   # forces user_data_replace_on_change to replace the whole instance. Only a change that
   # genuinely needs a fresh instance (AMI, instance_type, ...) still does.
   user_data_rendered = templatefile("${path.module}/templates/user_data.sh.tftpl", {
-    environment          = var.environment
-    aws_region           = var.aws_region
-    deploy_keycloak      = var.deploy_keycloak
-    keycloak_hostname    = var.keycloak_hostname
-    expose_postgres_port = var.expose_postgres_port # feature 044 — see that variable's warning
-    ecr_registry         = split("/", aws_ecr_repository.caddy.repository_url)[0]
+    environment       = var.environment
+    aws_region        = var.aws_region
+    deploy_keycloak   = var.deploy_keycloak
+    keycloak_hostname = var.keycloak_hostname
+    ecr_registry      = split("/", aws_ecr_repository.caddy.repository_url)[0]
   })
 }
 
@@ -287,6 +286,7 @@ resource "null_resource" "redeploy_compose" {
 "set -e",
 "cloud-init status --wait >/dev/null 2>&1 || true",
 "mkdir -p /opt/landfall && cd /opt/landfall",
+"TOK=$(curl -sf -X PUT http://169.254.169.254/latest/api/token -H 'X-aws-ec2-metadata-token-ttl-seconds: 60'); IP=$(curl -sf -H \"X-aws-ec2-metadata-token: $TOK\" http://169.254.169.254/latest/meta-data/local-ipv4); touch .env; sed -i '/^HOST_PRIVATE_IP=/d' .env; echo \"HOST_PRIVATE_IP=$IP\" >> .env",
 "aws ssm get-parameter --name /landfall-compose/$ENVIRONMENT/docker-compose-yml --with-decryption --query Parameter.Value --output text --region $REGION > docker-compose.yml",
 "aws ssm get-parameter --name /landfall-compose/$ENVIRONMENT/caddyfile --with-decryption --query Parameter.Value --output text --region $REGION > Caddyfile",
 "aws ecr get-login-password --region $REGION | docker login --username AWS --password-stdin $ECR_REGISTRY",

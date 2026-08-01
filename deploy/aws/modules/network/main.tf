@@ -184,7 +184,7 @@ resource "aws_security_group" "keycloak" {
   vpc_id      = aws_vpc.main.id
 
   ingress {
-    description     = "Keycloak HTTP from the app instance's Caddy only"
+    description     = "Keycloak HTTP from the app instance Caddy only"
     from_port       = 8080
     to_port         = 8080
     protocol        = "tcp"
