@@ -19,6 +19,7 @@ import {
   type Principal,
   type PrincipalKind,
 } from '@landfall/auth';
+import { KeycloakPersonnelGate } from './keycloak-personnel.gate';
 
 // Re-exported for the modules that historically imported these from the guard
 // (edge-share.service, realtime.gateway) — one source of truth now lives in
@@ -96,6 +97,14 @@ export interface SessionRequest {
 export class SessionAuthGuard implements CanActivate {
   private readonly logger = new Logger(SessionAuthGuard.name);
 
+  /**
+   * Feature 043 slice 6 (FR-050). Built here rather than injected — see
+   * `keycloak-personnel.gate.ts`'s header for why twenty module edits was the
+   * alternative. Lazily, so a guard instance that never sees a Keycloak token
+   * never constructs it.
+   */
+  private keycloakGate?: KeycloakPersonnelGate;
+
   constructor(
     private readonly config: AppConfigService,
     private readonly prisma: PrismaService,
@@ -113,7 +122,17 @@ export class SessionAuthGuard implements CanActivate {
       const kc = this.config.keycloakOptional;
       const principal = await verifyLandfallToken(token, {
         sessionSecret: new TextEncoder().encode(this.config.authSessionSecret),
-        ...(kc ? { keycloak: keycloakVerifyInput(kc.url, kc.realm) } : {}),
+        // Feature 043 slice 6 (T076): the Keycloak branch now also has to answer
+        // "may Keycloak speak for this person's organization?" — internal only,
+        // plus FR-049's dated window. An authentic token is no longer enough.
+        ...(kc
+          ? {
+              keycloak: {
+                ...keycloakVerifyInput(kc.url, kc.realm),
+                authorize: this.personnelGate().authorizer(),
+              },
+            }
+          : {}),
       });
       if (principal.edge) {
         // Edge/guest session (021/024): only valid on routes bound to ITS incident.
@@ -197,6 +216,11 @@ export class SessionAuthGuard implements CanActivate {
       routeTenantId,
       currentSessionGeneration,
     });
+  }
+
+  private personnelGate(): KeycloakPersonnelGate {
+    this.keycloakGate ??= new KeycloakPersonnelGate(this.prisma, this.config);
+    return this.keycloakGate;
   }
 
   private extractBearerToken(request: SessionRequest): string | undefined {

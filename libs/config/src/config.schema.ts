@@ -26,6 +26,14 @@ export const configSchema = z.object({
   KEYCLOAK_CLIENT_SECRET: z.string().default('dev-only-not-a-real-secret'),
   /** Public OAuth 2.1 + PKCE client the `landfall` CLI authenticates with (feature 024). */
   KEYCLOAK_CLI_CLIENT_ID: z.string().default('landfall-cli'),
+  /**
+   * Feature 043 FR-049 — ISO-8601 instant at which the deprecated-broker-path
+   * window closes. Empty (the default) uses the compiled-in deadline in
+   * `AppConfigService.keycloakBrokerWindow`; set it only to close the window
+   * EARLIER or to move the date deliberately. An unparseable value falls back
+   * to the compiled-in deadline rather than leaving the window open.
+   */
+  KEYCLOAK_BROKER_WINDOW_UNTIL: z.string().default(''),
 
   // OpenFGA (fine-grained authorization)
   OPENFGA_API_URL: z.string().default('http://localhost:8081'),

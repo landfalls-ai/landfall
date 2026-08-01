@@ -4,9 +4,25 @@
 // Keycloak token never accidentally gains edge scope; unknown issuers fail closed.
 import { SignJWT, generateKeyPair, exportJWK, importJWK, type JWTVerifyGetKey } from 'jose';
 import { verifyLandfallToken, LANDFALL_SESSION_ISSUER, EDGE_SESSION_AUDIENCE } from '../src/token-verifier';
+import {
+  refuseAllKeycloakOrganizations,
+  type KeycloakOrgAuthorizer,
+} from '../src/keycloak-org-gate';
 
 const SESSION_SECRET = new TextEncoder().encode('test-session-secret');
 const KC_ISSUER = 'http://localhost:8080/realms/landfall';
+
+/**
+ * Feature 043 slice 6: the Keycloak branch now requires an organization
+ * authorizer. This one accepts, so the pre-existing assertions below keep
+ * testing exactly what they always tested — the SIGNATURE/issuer behaviour —
+ * rather than silently becoming tests of the new gate.
+ */
+const acceptInternal: KeycloakOrgAuthorizer = async () => ({
+  accept: true,
+  organizationId: 'org-landfall',
+  reason: 'internal',
+});
 
 /** Build a local RS256 key pair + a JWKS resolver (stand-in for Keycloak certs). */
 async function rsaSetup() {
@@ -58,7 +74,7 @@ describe('verifyLandfallToken — dual-issuer (feature 024)', () => {
       .sign(privateKey);
     const p = await verifyLandfallToken(token, {
       sessionSecret: SESSION_SECRET,
-      keycloak: { issuer: KC_ISSUER, keys },
+      keycloak: { issuer: KC_ISSUER, keys, authorize: acceptInternal },
     });
     expect(p).toMatchObject({ sub: 'kc-user', kind: 'member', issuer: 'keycloak', displayName: 'Sso User' });
     expect(p.edge).toBeUndefined();
@@ -142,5 +158,108 @@ describe('verifyLandfallToken — the organization pin (feature 043)', () => {
     expect(p.issuer).toBe('native');
     expect(p.tid).toBeUndefined();
     expect(p.sgen).toBeUndefined();
+  });
+});
+
+// ── Feature 043 slice 6 (FR-050, tasks T076/T078) ──────────────────────────
+// An authentic Keycloak token is no longer sufficient. These assert the
+// VERIFIER's half of the contract: it consults the authorizer, refuses when the
+// authorizer refuses, and reports how the acceptance was reached. The POLICY
+// itself is covered exhaustively in keycloak-org-gate.spec.ts.
+describe('verifyLandfallToken — Keycloak is for Landfall personnel only', () => {
+  async function keycloakToken(): Promise<{ token: string; keys: JWTVerifyGetKey }> {
+    const { privateKey, keys } = await rsaSetup();
+    const token = await new SignJWT({ email: 'staff@landfalls.ai' })
+      .setProtectedHeader({ alg: 'RS256', kid: 'test-key' })
+      .setSubject('kc-staff')
+      .setIssuer(KC_ISSUER)
+      .setIssuedAt()
+      .setExpirationTime('1h')
+      .sign(privateKey);
+    return { token, keys };
+  }
+
+  it('REFUSES an authentic Keycloak token when the organization is not internal', async () => {
+    const { token, keys } = await keycloakToken();
+    await expect(
+      verifyLandfallToken(token, {
+        sessionSecret: SESSION_SECRET,
+        keycloak: {
+          issuer: KC_ISSUER,
+          keys,
+          authorize: async () => ({ accept: false, reason: 'not_internal' }),
+        },
+      }),
+    ).rejects.toThrow(/not accepted for this organization/i);
+  });
+
+  it('REFUSES when the subject maps to no Landfall user at all', async () => {
+    const { token, keys } = await keycloakToken();
+    await expect(
+      verifyLandfallToken(token, {
+        sessionSecret: SESSION_SECRET,
+        keycloak: {
+          issuer: KC_ISSUER,
+          keys,
+          authorize: async () => ({ accept: false, reason: 'unknown_subject' }),
+        },
+      }),
+    ).rejects.toThrow(/unknown_subject/);
+  });
+
+  it('accepts an internal organization and reports how it was accepted', async () => {
+    const { token, keys } = await keycloakToken();
+    const p = await verifyLandfallToken(token, {
+      sessionSecret: SESSION_SECRET,
+      keycloak: { issuer: KC_ISSUER, keys, authorize: acceptInternal },
+    });
+    expect(p.issuer).toBe('keycloak');
+    expect(p.keycloakAcceptedVia).toBe('internal');
+  });
+
+  // FR-049. The caller MUST audit this on every use, and it can only do that if
+  // the verifier tells it the acceptance came through the deprecated path.
+  it('surfaces the deprecated-broker-path acceptance so the caller can audit it', async () => {
+    const { token, keys } = await keycloakToken();
+    const p = await verifyLandfallToken(token, {
+      sessionSecret: SESSION_SECRET,
+      keycloak: {
+        issuer: KC_ISSUER,
+        keys,
+        authorize: async () => ({
+          accept: true,
+          organizationId: 'org-legacy',
+          reason: 'deprecated-broker-path',
+        }),
+      },
+    });
+    expect(p.keycloakAcceptedVia).toBe('deprecated-broker-path');
+  });
+
+  // A surface with no database handle cannot answer "is this org internal?", so
+  // it says so explicitly. `libs/auth`'s own JwtAuthGuard is the real consumer.
+  it('refuseAllKeycloakOrganizations refuses every Keycloak credential', async () => {
+    const { token, keys } = await keycloakToken();
+    await expect(
+      verifyLandfallToken(token, {
+        sessionSecret: SESSION_SECRET,
+        keycloak: { issuer: KC_ISSUER, keys, authorize: refuseAllKeycloakOrganizations },
+      }),
+    ).rejects.toThrow(/not accepted for this organization/i);
+  });
+
+  // The narrowing must not have touched the native family. Every customer
+  // organization signs in with email+password, and that path is untouched.
+  it('leaves the native email+password session path completely untouched', async () => {
+    const token = await new SignJWT({ email: 'customer@acme.test', amr: 'pwd' })
+      .setProtectedHeader({ alg: 'HS256' })
+      .setSubject('user-42')
+      .setIssuer(LANDFALL_SESSION_ISSUER)
+      .setIssuedAt()
+      .setExpirationTime('1h')
+      .sign(SESSION_SECRET);
+    const p = await verifyLandfallToken(token, { sessionSecret: SESSION_SECRET });
+    expect(p).toMatchObject({ sub: 'user-42', issuer: 'native', amr: 'pwd' });
+    expect(p.keycloakAcceptedVia).toBeUndefined();
   });
 });

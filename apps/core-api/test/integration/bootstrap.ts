@@ -135,7 +135,14 @@ export async function startStack(
     process.env.INTEGRATION_SECRETS_BACKEND ??= 'memory';
     // Keycloak brokering is best-effort; point it at a closed port so it fails
     // fast (connection refused) instead of blocking on a real host.
-    process.env.KEYCLOAK_URL = 'http://127.0.0.1:1';
+    //
+    // `??=`, not `=`, for the same reason PUBLIC_BASE_URL above uses it: feature
+    // 043's slice-6 spec serves a REAL local JWKS so it can drive an authentic
+    // Keycloak token through the real guard, and it pins this before calling
+    // startStack(). An unconditional assignment would silently point the
+    // verifier at a closed port and make every such token fail for the wrong
+    // reason — which would look exactly like the refusal the spec is asserting.
+    process.env.KEYCLOAK_URL ??= 'http://127.0.0.1:1';
     // Billing (US5): a deterministic webhook secret so specs can sign test
     // events; Stripe network calls are best-effort and target a closed port so
     // they fail fast (the local Subscription is the entitlement source of truth).

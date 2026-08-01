@@ -8,6 +8,7 @@ import {
 import { AppConfigService } from '@landfall/config';
 import { TenantContext } from './tenant-context';
 import { keycloakVerifyInput, verifyLandfallToken } from './token-verifier';
+import { refuseAllKeycloakOrganizations } from './keycloak-org-gate';
 import type { AuthenticatedRequest, AuthenticatedUser } from './types';
 
 /**
@@ -56,7 +57,26 @@ export class JwtAuthGuard implements CanActivate {
     try {
       const principal = await verifyLandfallToken(token, {
         sessionSecret: new TextEncoder().encode(this.config.authSessionSecret),
-        ...(kc ? { keycloak: keycloakVerifyInput(kc.url, kc.realm) } : {}),
+        // Feature 043 slice 6 (FR-050): answering "may Keycloak speak for this
+        // person's organization?" requires a database lookup, and this guard —
+        // which lives in `libs/auth` and is used from `apps/gateway` — has no
+        // Prisma handle. It therefore REFUSES the Keycloak branch outright,
+        // stated in code rather than left implicit.
+        //
+        // The practical effect is nil: this guard's single consumer is
+        // `apps/gateway/src/whoami.controller.ts`, and T063 already widened it
+        // to accept native Landfall sessions, which is how `dev` (no Keycloak
+        // at all) exercises that route. If a personnel Keycloak token ever
+        // genuinely needs to reach this surface, the fix is to give the guard
+        // the gate — not to relax this to "accept everyone".
+        ...(kc
+          ? {
+              keycloak: {
+                ...keycloakVerifyInput(kc.url, kc.realm),
+                authorize: refuseAllKeycloakOrganizations,
+              },
+            }
+          : {}),
       });
       user = {
         sub: principal.sub,
