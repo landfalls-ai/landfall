@@ -203,6 +203,40 @@ one and confirm subsequent reads follow it.
   configurations; if not, the difference needs stating, because two Datadog configs per org is exactly
   the duplication this feature exists to remove.]
 
+**Multiple connections per provider**
+
+- **FR-021**: An organization MUST be able to configure **more than one connection for the same
+  provider** — several AWS accounts, and by the same rule several Datadog or Slack connections.
+  **ADDED (operator, 2026-08-01)**: *"integrations can actually have multiple integration. For example,
+  I want to connect a multiple AWS accounts."*
+
+  This **contradicts the "no new schema" assumption below, and that assumption is now withdrawn.** Two
+  places enforce one-connection-per-provider today and both must change:
+
+  | | |
+  |---|---|
+  | `integration_configs` | `@@unique([tenantId, integrationId])` — one row per provider per tenant |
+  | `secretRef()` | `landfall/tenants/{tenantId}/integrations/{integrationId}` — one secret path per provider per tenant, so two accounts would overwrite each other |
+
+  A migration is therefore in scope, as is a discriminator in the secret namespace. Every consumer of
+  `configWithSecrets(tenantId, id)` must additionally say *which* connection it means.
+
+- **FR-022**: Each connection MUST carry a human-meaningful label, since an administrator will otherwise
+  be unable to tell two AWS accounts apart. Labels are for humans and MUST NOT be used as identifiers in
+  the resolution path.
+- **FR-023**: A telemetry read MUST resolve to exactly one connection, deterministically.
+  [NEEDS CLARIFICATION: **which one?** This is the question FR-021 reopens. Collapsing demo-vs-real into
+  one path removed a *binary* choice; supporting N accounts reintroduces an *N-way* one — now
+  user-configured rather than product-invented, which is better, but it still has to be answered.
+  Candidates: a per-organization default connection with explicit override; selection carried on the
+  incident (which entity/account it concerns); selection carried on the widget or signal descriptor; or
+  derived from the resource being read (an ARN names its account). The last is the only one that needs no
+  new user-facing concept, but it only works where the resource identifier actually carries the account.]
+- **FR-024**: Removing a connection MUST NOT orphan its secrets, and MUST NOT silently repoint reads that
+  referenced it at a different account. Failing closed is required; silently reading the wrong AWS
+  account is the worst outcome available here.
+- **FR-025**: Existing single-connection configurations MUST survive the migration and keep working.
+
 **Cost of moving credentials onto the read path**
 
 - **FR-010**: Credential resolution MUST NOT make telemetry reads unacceptably slow or expensive.
@@ -220,13 +254,15 @@ one and confirm subsequent reads follow it.
 
 **Seeding the demo**
 
-- **FR-013**: A newly created organization MAY be seeded with an AWS configuration pointing at the demo
-  sandbox. Its provenance MUST be evident to an administrator.
-  [NEEDS CLARIFICATION: how? The sandbox uses literal `test`/`test` credentials against a public,
-  unauthenticated endpoint, so a seeded entry appears in the integrations UI as an AWS integration the
-  administrator never created. Options include a visible "demo" marker, a distinct provider entry, or
-  removing it when the demo archives. It also decides what happens to the demo incident's reads once real
-  AWS is configured — the demo auto-archives, which may make this moot.]
+- **FR-013**: A newly created organization MUST be seeded with an ordinary AWS integration whose endpoint
+  is the LocalStack sandbox, and the guided demo MUST run through it.
+  **RESOLVED (operator, 2026-08-01)**: *"we should keep the flow not having one path for them or another
+  path to work with the real AWS integration, but just use AWS integration with a configured LocalStack
+  out of the box when an organization starts and then walk through the demo."*
+  There is therefore **no demo-specific provider, no demo marker in the read path, and no separate code
+  path** — it is the AWS integration, configured to point somewhere else. The administrator edits or
+  replaces it exactly as they would any integration. Any "this is the starter sandbox" affordance is
+  presentational only and MUST NOT be consulted when resolving credentials.
 - **FR-014**: Reads that legitimately have no organization context MUST have a defined behaviour.
   [NEEDS CLARIFICATION: which paths are these, and what do they do? `sandbox-worker` builds its own
   registry in a separate process; SLO evaluation runs on a schedule. Candidates: pass tenant explicitly
@@ -262,9 +298,13 @@ one and confirm subsequent reads follow it.
 - **Seeded demo configuration**: an organization telemetry configuration created at organization-creation
   time pointing at the shared sandbox. Ordinary configuration, distinguished only by provenance.
 
-**No new schema is anticipated.** `integration_configs` (migration `0017`) already carries `tenantId`,
-`integrationId`, `nonSecrets` and the set-secret names, with RLS. If planning finds a column is needed
-for FR-013's provenance, that is a finding to record rather than absorb.
+- **Connection**: one configured instance of a provider for one organization — e.g. "AWS – production",
+  "AWS – staging". New concept, introduced by FR-021.
+
+**A schema change IS required** — this reverses the original draft. `integration_configs` is unique on
+`(tenantId, integrationId)` and `secretRef()` namespaces one secret path per provider per tenant, so
+neither can hold two AWS accounts. A migration adding a connection identity, and a discriminator in the
+secret namespace, are both in scope (FR-021).
 
 ---
 
@@ -283,7 +323,14 @@ for FR-013's provenance, that is a finding to record rather than absorb.
 - **SC-005**: Telemetry read latency stays within the FR-010 bound at the read frequency an active
   incident produces — measured, with the measurement recorded.
 - **SC-006**: The guided demo reads the sandbox with **zero** incident-level branching: no `isSynthetic`
-  parameter, no second registry, and no reference to `config.demoAws` anywhere in the tree.
+  parameter, no second registry, and no reference to `config.demoAws` anywhere in the tree. The demo is
+  served by the ordinary AWS integration, and removing every demo-specific line from the read path
+  changes nothing about whether it works.
+- **SC-011**: One organization can hold two AWS connections to different accounts simultaneously, and a
+  read against each reaches the right account — asserted at the outbound boundary, not by configuration
+  inspection.
+- **SC-012**: An organization configured before this feature keeps working across the migration with no
+  administrator action.
 - **SC-007**: An organization with no configuration for a source gets FR-004's defined behaviour, and
   never another organization's data.
 - **SC-008**: Every pre-existing signals, dashboards and diagnosis test still passes, and the read
@@ -332,17 +379,20 @@ for FR-013's provenance, that is a finding to record rather than absorb.
 
 ## Open Questions for `/speckit.clarify`
 
-1. **FR-010 — the caching decision.** The load-bearing one. 041 declined to cache and wrote down exactly
+1. **FR-023 — which connection a read resolves to**, once an organization has several for one provider.
+   Newly opened by FR-021 and equal in weight to the caching question: an ambiguous answer means reads
+   silently hit the wrong AWS account.
+2. **FR-010 — the caching decision.** The load-bearing one. 041 declined to cache and wrote down exactly
    why; this feature breaks that reasoning by moving credential resolution onto a hot path. Acceptable
    rotation staleness and acceptable in-memory residency are the same decision and must be answered
    together.
-2. **FR-014 — what happens to callers with no tenant context**, `sandbox-worker` above all. If the answer
+3. **FR-014 — what happens to callers with no tenant context**, `sandbox-worker` above all. If the answer
    is "leave them on env config", the feature does not fully remove the duplication and should say so
    plainly.
-3. **FR-018 — existing organizations at cutover**, and whether seeding them from the current global
+4. **FR-018 — existing organizations at cutover**, and whether seeding them from the current global
    configuration is acceptable.
-4. **FR-009 — whether Datadog's integration config and signals-plugin config become one thing.**
-5. **FR-013 — how a seeded demo configuration is distinguished** from one an administrator created.
+5. **FR-009 — whether Datadog's integration config and signals-plugin config become one thing.**
+   (FR-013 is now RESOLVED — see the requirement.)
 
 ---
 
