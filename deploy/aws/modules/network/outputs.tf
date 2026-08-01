@@ -17,3 +17,25 @@ output "app_instance_security_group_id" {
 output "database_security_group_id" {
   value = aws_security_group.database.id
 }
+
+# ---- Feature 044 (null / empty when enable_keycloak_instance is false) ----
+
+output "keycloak_security_group_id" {
+  description = "Attach to the standalone Keycloak instance. Null when the instance is disabled."
+  value       = one(aws_security_group.keycloak[*].id)
+}
+
+output "app_extra_security_group_ids" {
+  description = <<-EOT
+    Additional security groups to attach to the APP instance
+    (module.app_instance's `extra_security_group_ids`). Empty list when the
+    standalone Keycloak is disabled, so the app instance's group set is
+    unchanged.
+  EOT
+  value       = aws_security_group.keycloak_db_access[*].id
+}
+
+output "public_subnet_cidr" {
+  description = "Used to place the Keycloak instance at a fixed private address inside it."
+  value       = aws_subnet.public.cidr_block
+}

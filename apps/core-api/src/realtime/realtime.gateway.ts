@@ -17,6 +17,7 @@ import {
 } from '@landfall/auth';
 import type { Namespace, Socket } from 'socket.io';
 import { IncidentsService } from '../incidents/incidents.service';
+import { KeycloakPersonnelGate } from '../onboarding/keycloak-personnel.gate';
 import { incidentRoom, RealtimePublisher } from './realtime.publisher';
 
 /** Verified session identity + tenant context stashed on the socket. */
@@ -67,12 +68,20 @@ interface ResyncPayload {
 export class RealtimeGateway implements OnGatewayInit, OnGatewayConnection {
   private readonly logger = new Logger(RealtimeGateway.name);
 
+  /** Feature 043 slice 6 — see keycloak-personnel.gate.ts for why it is not injected. */
+  private keycloakGate?: KeycloakPersonnelGate;
+
   constructor(
     private readonly config: AppConfigService,
     private readonly prisma: PrismaService,
     private readonly incidents: IncidentsService,
     private readonly publisher: RealtimePublisher,
   ) {}
+
+  private personnelGate(): KeycloakPersonnelGate {
+    this.keycloakGate ??= new KeycloakPersonnelGate(this.prisma, this.config);
+    return this.keycloakGate;
+  }
 
   /** Bind the namespace server into the publisher so appends can fan out. */
   afterInit(server: Namespace): void {
@@ -318,10 +327,21 @@ export class RealtimeGateway implements OnGatewayInit, OnGatewayConnection {
     // (unified verifier), so a member authenticated via OAuth can open the socket.
     // feature 043 (T004): Keycloak is OPTIONAL — `dev` has none, and its absence
     // must mean "no personnel branch", not a boot failure.
+    // feature 043 slice 6 (T076): identical narrowing to the REST guard's, and
+    // deliberately built from the same gate class — a socket that accepted a
+    // Keycloak credential the REST surface refuses would be exactly the second,
+    // divergent verification path SC-010 forbids.
     const kc = this.config.keycloakOptional;
     const principal = await verifyLandfallToken(token, {
       sessionSecret: new TextEncoder().encode(this.config.authSessionSecret),
-      ...(kc ? { keycloak: keycloakVerifyInput(kc.url, kc.realm) } : {}),
+      ...(kc
+        ? {
+            keycloak: {
+              ...keycloakVerifyInput(kc.url, kc.realm),
+              authorize: this.personnelGate().authorizer(),
+            },
+          }
+        : {}),
     });
     // feature 043 (T010): `issuer`/`tid`/`amr`/`sgen` are PROPAGATED, not
     // dropped. The socket path used to discard them exactly as the REST guard

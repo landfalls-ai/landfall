@@ -35,6 +35,13 @@ type OrganizationRow = {
   ssoEnabled: boolean;
   scimEnabled: boolean;
   guestJoinEnabled: boolean;
+  /**
+   * Feature 043 FR-049. Present when the row was read in full (`getBySlug`);
+   * absent on the narrow projection the create path builds, where the answer is
+   * trivially "no" — a freshly-created organization was never brokered.
+   */
+  keycloakOrgId?: string | null;
+  ssoConfig?: unknown;
 };
 
 /**
@@ -270,6 +277,15 @@ export class OrganizationsService {
       scimEnabled: org.scimEnabled,
       guestJoinEnabled: org.guestJoinEnabled,
       workspaceUrl: `${this.config.publicBaseUrl}/o/${org.slug}`,
+      // Feature 043 FR-049 — the data behind the re-configuration prompt. True
+      // means this organization's people are signing in through the DEPRECATED
+      // Keycloak brokering path, which stops working when the transition window
+      // closes; its administrators must re-run the SSO wizard against their own
+      // IdP directly. Expected to be false everywhere, always: research
+      // Decision 9 records that no organization has ever been brokered in any
+      // environment (`dev` runs without Keycloak, `prod` was never applied).
+      deprecatedBrokerPath:
+        (org.keycloakOrgId ?? null) !== null || (org.ssoConfig ?? null) !== null,
     };
   }
 }

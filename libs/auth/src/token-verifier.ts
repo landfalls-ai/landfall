@@ -6,12 +6,18 @@
 //   • native session JWT   — iss `landfall-core`, HS256, signed with the shared
 //     AUTH_SESSION_SECRET (magic-link + edge sessions).
 //   • Keycloak access token — iss `${KEYCLOAK_URL}/realms/<realm>`, RS256,
-//     verified against the realm JWKS (the CLI's OAuth 2.1 + PKCE flow).
+//     verified against the realm JWKS. **Landfall personnel only** since
+//     feature 043 slice 6 — see `keycloak-org-gate.ts` and `VerifyOptions`.
 //
 // SECURITY: the algorithm allow-list is pinned PER ISSUER (HS256-only vs
 // RS256-only) so an RS256-claimed token can never be verified with the HS
 // secret, nor vice-versa (classic alg-confusion). Unknown issuer → reject.
 import { createRemoteJWKSet, decodeJwt, jwtVerify, type JWTPayload, type JWTVerifyGetKey, type KeyLike } from 'jose';
+import {
+  KeycloakOrganizationRefused,
+  type KeycloakAcceptanceReason,
+  type KeycloakOrgAuthorizer,
+} from './keycloak-org-gate';
 
 /** Issuer stamped on native Landfall session tokens (magic-link + edge). */
 export const LANDFALL_SESSION_ISSUER = 'landfall-core';
@@ -73,6 +79,14 @@ export interface Principal {
    * (FR-044).
    */
   sgen?: number;
+  /**
+   * Present ONLY on a Keycloak principal (feature 043 slice 6): which rule let
+   * it through. `deprecated-broker-path` is FR-049's dated transition window
+   * and MUST be audited by the caller on every single use — that auditing is
+   * the whole point of the window being a window rather than a permanent
+   * exception.
+   */
+  keycloakAcceptedVia?: KeycloakAcceptanceReason;
 }
 
 /**
@@ -97,8 +111,15 @@ export type KeycloakKeyInput = JWTVerifyGetKey | KeyLike | Uint8Array;
 export interface VerifyOptions {
   /** HS256 secret for native tokens (AUTH_SESSION_SECRET as bytes). */
   sessionSecret: Uint8Array;
-  /** Keycloak issuer + key source; omit to disable the Keycloak branch. */
-  keycloak?: { issuer: string; keys: KeycloakKeyInput };
+  /**
+   * Keycloak issuer + key source + the FR-050 organization gate; omit the whole
+   * object to disable the Keycloak branch (`dev` before feature 044 ran without
+   * one at all, and that is a supported state, not a failure).
+   *
+   * `authorize` is REQUIRED. See `keycloak-org-gate.ts` for why an optional
+   * field would have re-created the exact defect this slice removes.
+   */
+  keycloak?: { issuer: string; keys: KeycloakKeyInput; authorize: KeycloakOrgAuthorizer };
 }
 
 function rolesFrom(payload: JWTPayload, clientId?: string): string[] | undefined {
@@ -166,6 +187,20 @@ export async function verifyLandfallToken(token: string, opts: VerifyOptions): P
       algorithms: ['RS256'],
     });
     if (!payload.sub) throw new Error('token has no subject');
+
+    // ⚠️ FR-050 (feature 043 slice 6, task T076). An authentic Keycloak token is
+    // NOT sufficient. Keycloak speaks only for Landfall's own personnel — plus,
+    // while FR-049's dated window is open, for an organization that was once
+    // brokered through it. Anyone else has a password or their organization's
+    // own provider, and this branch must refuse them.
+    //
+    // This runs AFTER signature verification on purpose: an unauthentic token
+    // must never reach a database lookup keyed on its subject.
+    const acceptance = await opts.keycloak.authorize(payload.sub);
+    if (!acceptance.accept) {
+      throw new KeycloakOrganizationRefused(acceptance.reason);
+    }
+
     // A Keycloak token never carries our edge audience → always a plain member session.
     return {
       sub: payload.sub,
@@ -175,6 +210,7 @@ export async function verifyLandfallToken(token: string, opts: VerifyOptions): P
       roles: rolesFrom(payload),
       issuer: 'keycloak',
       amr: 'keycloak',
+      keycloakAcceptedVia: acceptance.reason,
     };
   }
 

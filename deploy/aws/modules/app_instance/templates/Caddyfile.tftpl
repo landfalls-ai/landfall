@@ -2,9 +2,11 @@
 # TLS, not ACM+ALB) and Decision 12 (per-IP rate limiting, the free-tier bot/traffic protection).
 #
 # Variables (passed from app_instance/main.tf):
-#   api_domain       - e.g. "api.landfalls.ai" or "api-dev.landfalls.ai"
-#   deploy_keycloak  - bool; when true, also proxies Keycloak on its own path
-#   keycloak_domain  - only used when deploy_keycloak = true
+#   api_domain        - e.g. "api.landfalls.ai" or "api-dev.landfalls.ai"
+#   route_keycloak    - bool; when true, /auth/* is proxied to keycloak_upstream
+#   keycloak_upstream - "keycloak:8080" (in-compose, prod) or "<private ip>:8080" (feature 044's
+#                       dedicated instance). ONE handler, ONE upstream — never both.
+#   keycloak_domain   - informational; the public origin Keycloak issues tokens under
 #   deploy_sandbox   - bool (feature 036); when true, also proxies the hosted LocalStack
 #   sandbox_domain   - only used when deploy_sandbox = true
 #   acme_email       - contact email for the ACME account (also used to auto-fetch ZeroSSL EAB)
@@ -76,10 +78,42 @@ ${api_domain} {
 		reverse_proxy sandbox-worker:3005
 	}
 
-%{ if deploy_keycloak ~}
-	# Keycloak (prod only — research.md Decision 0)
+%{ if route_keycloak ~}
+	# ── Keycloak — LANDFALL PERSONNEL ONLY (feature 043 FR-050, feature 044) ──
+	#
+	# This is the whole of "fix the routes". Keycloak is NOT on its own subdomain and has NO TLS
+	# certificate of its own: it is a path under the API host that already has one, so it reuses
+	# this site's existing certificate, its existing Route 53 record and the persistent cert
+	# cache on `aws_ebs_volume.caddy_data`. Inventing a second TLS/DNS path would have meant a
+	# second ACME issuance for a service that must not be publicly reachable in the first place.
+	#
+	# `handle`, NOT `handle_path` — the /auth prefix is deliberately PRESERVED and forwarded.
+	# Keycloak is built with KC_HTTP_RELATIVE_PATH=/auth (deploy/docker/keycloak-standalone.Dockerfile),
+	# so it expects to see it; stripping the prefix would make every URL Keycloak issues — the
+	# issuer, the JWKS URI, the authorization endpoint — point one path segment too high.
+	#
+	# The upstream is plain HTTP over the VPC. That is not a downgrade: the Keycloak instance's
+	# security group admits 8080 from THIS instance's security group and nothing else, and its
+	# listener is bound to its private address, so the hop never leaves the VPC.
+	#
+	# Its own rate-limit zone, stricter than the API's. Sign-in is a credential-guessing surface,
+	# and a real human authenticating makes a handful of requests, not sixty.
 	handle /auth/* {
-		reverse_proxy keycloak:8080
+		rate_limit {
+			zone keycloak {
+				key {remote_host}
+				events 20
+				window 10s
+			}
+		}
+		reverse_proxy ${keycloak_upstream} {
+			# Keycloak runs with KC_PROXY_HEADERS=xforwarded and builds absolute URLs from these.
+			# Without them it would issue http:// URLs on its private address — which is exactly
+			# how a proxied Keycloak usually breaks.
+			header_up X-Forwarded-Proto {scheme}
+			header_up X-Forwarded-Host {host}
+			header_up X-Forwarded-For {remote_host}
+		}
 	}
 %{ endif ~}
 

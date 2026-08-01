@@ -21,6 +21,20 @@ export const OrganizationSchema = z.object({
   guestJoinEnabled: z.boolean().optional(),
   /** e.g. https://landfall.app/o/{slug} */
   workspaceUrl: z.string().url().optional(),
+  /**
+   * Feature 043 FR-049 — this organization is still authenticating through the
+   * REMOVED Keycloak brokering path, inside the bounded transition window. Its
+   * administrators must re-run the SSO wizard against their own IdP directly
+   * before the window closes; after that, Keycloak accepts only organizations
+   * flagged internal (FR-050).
+   *
+   * This is the DATA behind the admin prompt the requirement asks for. No web
+   * banner component ships with it, deliberately: the population is provably
+   * empty (research Decision 9 — `dev` deploys without Keycloak and `prod` has
+   * never been applied), so a component would be UI that can never render.
+   * Anything that does want to prompt has the field.
+   */
+  deprecatedBrokerPath: z.boolean().optional(),
 });
 export type Organization = z.infer<typeof OrganizationSchema>;
 

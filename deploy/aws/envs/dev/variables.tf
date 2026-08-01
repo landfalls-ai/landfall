@@ -70,6 +70,58 @@ variable "sandbox_worker_aws_secret_access_key" {
   sensitive = true
 }
 
+# ---- Feature 044: Keycloak for Landfall staff, on its own small instance ----
+
+variable "deploy_keycloak_instance" {
+  description = <<-EOT
+    **Defaults to false, so applying this change creates nothing by itself.**
+
+    When true, `dev` additionally gets:
+      * a `t3.micro` Keycloak instance in the public subnet, reachable ONLY from
+        the app instance's security group (deploy/aws/modules/keycloak);
+      * two security groups pairing it with the app instance;
+      * Caddy's `/auth/*` route on api-dev.landfalls.ai pointed at it;
+      * Postgres published on the app instance's PRIVATE address for it to use;
+      * the KEYCLOAK_* configuration core-api needs for the personnel branch.
+
+    ⚠️ Flipping this to true REPLACES the app instance — enabling
+    `expose_postgres_port` changes the rendered `user_data`. Read the
+    "Keycloak for Landfall staff" runbook in deploy/aws/README.md before
+    applying; there is a required one-time database bootstrap step in it.
+
+    ⚠️ It also adds a SECOND billable public IPv4 address (~$3.60/month since
+    February 2024). The Keycloak instance needs one for EGRESS only — this VPC
+    has no NAT Gateway (035 research.md Decision 2), so a private-subnet
+    instance could not pull its own container image.
+  EOT
+  type        = bool
+  default     = false
+}
+
+variable "keycloak_realm" {
+  description = "Realm imported from deploy/docker/keycloak/landfall-realm.json."
+  type        = string
+  default     = "landfall"
+}
+
+variable "keycloak_client_id" {
+  description = "Must match a client in the imported realm."
+  type        = string
+  default     = "landfall-core"
+}
+
+variable "keycloak_client_secret" {
+  description = <<-EOT
+    Must match the `landfall-core` client in
+    deploy/docker/keycloak/landfall-realm.json. Only read when
+    deploy_keycloak_instance = true; the secrets module drops empty values, so
+    leaving it unset keeps `dev`'s parameter set unchanged.
+  EOT
+  type        = string
+  sensitive   = true
+  default     = ""
+}
+
 # ---- Feature 038: usage analytics ----
 
 variable "analytics_id_salt" {

@@ -54,6 +54,23 @@ export type {
   BranchResolution,
 } from './branch-resolver';
 
+// Feature 043 slice 6 — Keycloak speaks for LANDFALL PERSONNEL ONLY (FR-050).
+// The policy is pure and lives here; the database lookup that feeds it belongs
+// to the caller (core-api's KeycloakPersonnelGate).
+export {
+  decideKeycloakOrgAcceptance,
+  refuseAllKeycloakOrganizations,
+  KeycloakOrganizationRefused,
+} from './keycloak-org-gate';
+export type {
+  KeycloakAcceptanceReason,
+  KeycloakGateOptions,
+  KeycloakOrgAcceptance,
+  KeycloakOrgAuthorizer,
+  KeycloakOrgFacts,
+  KeycloakRefusalReason,
+} from './keycloak-org-gate';
+
 // Feature 043 — the organization pin, asserted in the APPLICATION layer.
 export { assertOrgPin, OrgPinViolation } from './org-pin';
 export type { OrgPinInput } from './org-pin';

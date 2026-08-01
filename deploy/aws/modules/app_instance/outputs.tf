@@ -10,3 +10,14 @@ output "public_ip" {
 output "instance_role_arn" {
   value = aws_iam_role.instance.arn
 }
+
+output "private_ip" {
+  description = <<-EOT
+    The VPC-internal address. Feature 044: the Keycloak instance's database is
+    the Postgres container running HERE, reached over the VPC at this address on
+    5432. This is the one-directional edge of that pairing — the app instance
+    never consumes anything computed by modules/keycloak (see that module's
+    `private_ip` variable for why).
+  EOT
+  value       = aws_instance.app.private_ip
+}

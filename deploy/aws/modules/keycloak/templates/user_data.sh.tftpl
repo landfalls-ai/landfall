@@ -1,0 +1,112 @@
+#!/bin/bash
+# Rendered by Terraform's templatefile() from modules/keycloak/main.tf.
+#
+# ⚠️ EVERY EDIT TO THIS FILE REPLACES THE INSTANCE (`user_data_replace_on_change = true`).
+# That is safe here — Keycloak keeps no state on this disk; the realm lives in Postgres on the
+# app instance — but it is not free, so configuration that changes often belongs in SSM (which
+# this script re-reads on every boot), not here.
+#
+# Variables: aws_region, ssm_prefix, ecr_registry, keycloak_image, keycloak_realm, swap_mb
+set -euxo pipefail
+
+# ---- Swap FIRST, before anything memory-hungry runs ---------------------------
+# Insurance for a 1 GB box: turns a transient spike during the container pull or Keycloak's
+# first-boot realm import into slowness rather than an OOM kill. See main.tf's memory budget —
+# this is not headroom, and Keycloak living in swap means the instance is undersized.
+%{ if swap_mb > 0 ~}
+if [ ! -f /swapfile ]; then
+  dd if=/dev/zero of=/swapfile bs=1M count=${swap_mb}
+  chmod 600 /swapfile
+  mkswap /swapfile
+  swapon /swapfile
+  grep -q '^/swapfile' /etc/fstab || echo '/swapfile none swap sw 0 0' >> /etc/fstab
+fi
+# Prefer RAM strongly; only spill under genuine pressure.
+sysctl -w vm.swappiness=10
+grep -q '^vm.swappiness' /etc/sysctl.d/99-landfall.conf 2>/dev/null || \
+  echo 'vm.swappiness=10' >> /etc/sysctl.d/99-landfall.conf
+%{ endif ~}
+
+# ---- Docker ----
+dnf install -y docker
+systemctl enable --now docker
+
+mkdir -p /opt/keycloak
+cd /opt/keycloak
+
+# ---- Configuration from this instance's own SSM namespace --------------------
+# Re-read on every boot, so rotating a value is "change it in SSM, reboot" — not an instance
+# replacement. The instance role can read ONLY this prefix (iam.tf).
+aws ssm get-parameters-by-path \
+  --path "${ssm_prefix}" \
+  --with-decryption \
+  --recursive \
+  --region "${aws_region}" \
+  --query "Parameters[*].{Name:Name,Value:Value}" \
+  --output text \
+| awk -F'\t' -v prefix="${ssm_prefix}/" '{
+    name = $1; sub(prefix, "", name); print name "=" $2
+  }' > /opt/keycloak/keycloak.env
+
+chmod 600 /opt/keycloak/keycloak.env
+
+# Settings that are neither secret nor environment-specific. KC_DB and KC_HTTP_RELATIVE_PATH are
+# BUILD-time options already baked into the image; they are repeated here only so that a reader
+# of `docker inspect` sees the whole effective configuration in one place.
+cat >> /opt/keycloak/keycloak.env <<'ENVEOF'
+KC_DB=postgres
+KC_HTTP_ENABLED=true
+KC_HTTP_PORT=8080
+KC_HTTP_RELATIVE_PATH=/auth
+KC_PROXY_HEADERS=xforwarded
+KC_HOSTNAME_STRICT=false
+KC_HEALTH_ENABLED=true
+KC_METRICS_ENABLED=false
+KC_CACHE=local
+KC_LOG_LEVEL=info
+ENVEOF
+
+# ---- ECR login + pull --------------------------------------------------------
+aws ecr get-login-password --region "${aws_region}" \
+  | docker login --username AWS --password-stdin "${ecr_registry}"
+docker pull "${keycloak_image}"
+
+# ---- Run ---------------------------------------------------------------------
+# `--restart unless-stopped` plus `-XX:+ExitOnOutOfMemoryError` (in JAVA_OPTS_APPEND, from SSM)
+# is the crash-loud-not-quiet posture from main.tf's header: heap exhaustion kills the JVM and
+# Docker restarts it, rather than leaving a thrashing half-alive Keycloak.
+#
+# Bound to the instance's PRIVATE address only. The security group already blocks the internet,
+# but binding narrowly means the public interface never has a listener at all — defence in depth,
+# and it costs nothing.
+PRIVATE_IP=$(curl -sf -H "X-aws-ec2-metadata-token: $(curl -sf -X PUT 'http://169.254.169.254/latest/api/token' -H 'X-aws-ec2-metadata-token-ttl-seconds: 60')" \
+  http://169.254.169.254/latest/meta-data/local-ipv4)
+
+docker rm -f keycloak >/dev/null 2>&1 || true
+docker run -d \
+  --name keycloak \
+  --restart unless-stopped \
+  --env-file /opt/keycloak/keycloak.env \
+  -p "$PRIVATE_IP:8080:8080" \
+  --memory 780m \
+  --memory-swap 1780m \
+  "${keycloak_image}"
+
+# ---- Wait for readiness, and leave the evidence in the boot log --------------
+# Deliberately NOT Keycloak's own /health/ready: since Keycloak 25 that lives on the separate
+# management port 9000, which this instance does not publish. The realm's OIDC discovery document
+# is a stronger signal anyway — serving it proves the HTTP listener is up, the database on the
+# app instance is reachable, AND the realm import completed. All three are things that can fail
+# independently on a first boot.
+READY_URL="http://$PRIVATE_IP:8080/auth/realms/${keycloak_realm}/.well-known/openid-configuration"
+for i in $(seq 1 60); do
+  if curl -sf "$READY_URL" >/dev/null; then
+    echo "keycloak ready: $READY_URL"
+    break
+  fi
+  sleep 5
+done
+# Always print the tail, ready or not — an operator reading /var/log/cloud-init-output.log after
+# a failed boot needs the reason, and on this box the most likely reason is memory.
+free -m || true
+docker logs --tail 80 keycloak || true

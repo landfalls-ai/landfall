@@ -378,4 +378,53 @@ export class AppConfigService {
     }
     return this.keycloak;
   }
+
+  /**
+   * Feature 043 FR-049 (task T078) — the DEPRECATED-BROKER-PATH WINDOW.
+   *
+   * While it is open, a Keycloak credential presented for an organization that
+   * was once brokered through Keycloak is still accepted, and is audited with
+   * `reason: 'deprecated-broker-path'` on **every** use.
+   *
+   * ── Why it defaults to OPEN ────────────────────────────────────────────
+   * The ordering hazard the analyze pass caught: T078 must land BEFORE T076
+   * narrows the branch to `isInternal`, or the very organizations the window
+   * exists to protect are locked out the moment the narrowing ships. A window
+   * that defaulted CLOSED would re-create that hazard for any environment whose
+   * operator did not know to set an environment variable — which is every
+   * environment, on the day of the deploy.
+   *
+   * ── Why it is nonetheless BOUNDED ──────────────────────────────────────
+   * Research Decision 9 specifies a *bounded* window closing on a dated task,
+   * not a permanent exception. So it has a hard-coded deadline in code rather
+   * than living forever behind a flag nobody revisits: after
+   * {@link BROKER_WINDOW_DEFAULT_CLOSES_AT} it is closed whether or not anyone
+   * remembered, and `KEYCLOAK_BROKER_WINDOW_UNTIL` can only be used to close it
+   * EARLIER or to move the date deliberately.
+   *
+   * The expected population is zero: `deploy/aws/envs/dev` ran with
+   * `deploy_keycloak = false`, and `envs/prod` has never been applied, so no
+   * organization has ever been brokered anywhere. T079 re-verifies that with a
+   * query before T081 closes the window for good.
+   */
+  get keycloakBrokerWindow(): { open: boolean; closesAt: Date } {
+    const raw = this.get('KEYCLOAK_BROKER_WINDOW_UNTIL').trim();
+    const parsed = raw ? new Date(raw) : undefined;
+    // An unparseable override must not silently widen the window; fall back to
+    // the compiled-in deadline rather than to "open forever".
+    const closesAt =
+      parsed && !Number.isNaN(parsed.getTime()) ? parsed : new Date(BROKER_WINDOW_DEFAULT_CLOSES_AT);
+    return { open: Date.now() < closesAt.getTime(), closesAt };
+  }
 }
+
+/**
+ * The dated end of FR-049's transition window (research Decision 9 step 4).
+ *
+ * 2026-11-01 is ~90 days after slice 6 was implemented (2026-08-01) — long
+ * enough for an organization to notice a banner, run the SSO wizard and have
+ * its people re-link, short enough that it is not a permanent second
+ * authentication path. Task T081 removes the mechanism entirely; this constant
+ * is the backstop for the case where that task slips.
+ */
+export const BROKER_WINDOW_DEFAULT_CLOSES_AT = '2026-11-01T00:00:00.000Z';

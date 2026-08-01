@@ -159,3 +159,77 @@ resource "aws_security_group" "database" {
     project     = "landfall"
   }
 }
+
+# ---- Feature 044: the dedicated Keycloak instance's security groups ----
+#
+# Emitted only when var.enable_keycloak_instance is true (default false), so an
+# environment without a standalone Keycloak has no diff at all. See that
+# variable's own documentation for why BOTH groups live in this module.
+#
+# The pairing is deliberately narrow and symmetric:
+#
+#   keycloak            ingress 8080  <- app_instance SG   (Caddy reverse-proxies here)
+#   keycloak_db_access  ingress 5432  <- keycloak SG       (attached to the APP instance)
+#
+# Keycloak is NEVER reachable from the internet. It has a public IP for EGRESS
+# only (there is no NAT Gateway in this VPC — research.md Decision 2 — so an
+# instance in a private subnet could not pull its container image or patch
+# itself). Every inbound rule below is security-group-referenced; not one uses a
+# CIDR. Constitution Principle II, least privilege.
+
+resource "aws_security_group" "keycloak" {
+  count       = var.enable_keycloak_instance ? 1 : 0
+  name        = "landfall-${var.environment}-keycloak"
+  description = "Landfall Keycloak - reachable only from the app instance, never the internet"
+  vpc_id      = aws_vpc.main.id
+
+  ingress {
+    description     = "Keycloak HTTP from the app instance Caddy only"
+    from_port       = 8080
+    to_port         = 8080
+    protocol        = "tcp"
+    security_groups = [aws_security_group.app_instance.id]
+  }
+
+  # No port 22 anywhere — SSM Session Manager is the only administrative path
+  # (research.md Decision 9), exactly as for the app instance.
+  egress {
+    description = "All outbound (container image pull, SSM, dnf updates, Postgres over the VPC)"
+    from_port   = 0
+    to_port     = 0
+    protocol    = "-1"
+    cidr_blocks = ["0.0.0.0/0"]
+  }
+
+  tags = {
+    Name        = "landfall-${var.environment}-keycloak-sg"
+    environment = var.environment
+    project     = "landfall"
+  }
+}
+
+# Attached to the APP instance as a second group (see enable_keycloak_instance's
+# note on inline-vs-standalone rules). Its only purpose is to let the Keycloak
+# instance reach the containerized Postgres that runs on the app instance —
+# reusing that database rather than running a second Postgres is the single
+# biggest memory saving available on a 1 GB box.
+resource "aws_security_group" "keycloak_db_access" {
+  count       = var.enable_keycloak_instance ? 1 : 0
+  name        = "landfall-${var.environment}-keycloak-db-access"
+  description = "Postgres on the app instance, reachable from the Keycloak instance only"
+  vpc_id      = aws_vpc.main.id
+
+  ingress {
+    description     = "Postgres from the Keycloak instance only"
+    from_port       = 5432
+    to_port         = 5432
+    protocol        = "tcp"
+    security_groups = [aws_security_group.keycloak[0].id]
+  }
+
+  tags = {
+    Name        = "landfall-${var.environment}-keycloak-db-access-sg"
+    environment = var.environment
+    project     = "landfall"
+  }
+}

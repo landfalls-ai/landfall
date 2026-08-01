@@ -1,0 +1,13 @@
+// Operator scripts. Not an Nx project (nothing imports them and nothing bundles
+// them), but they must still typecheck — an ops script that only fails at 3am
+// against a production database is the worst place to discover a type error.
+// `pnpm typecheck:tools` runs this; deploy/aws/README.md's runbook references it.
+{
+  "extends": "../tsconfig.base.json",
+  "compilerOptions": {
+    "types": ["node"],
+    "noEmit": true,
+    "rootDir": ".."
+  },
+  "include": ["**/*.ts"]
+}
