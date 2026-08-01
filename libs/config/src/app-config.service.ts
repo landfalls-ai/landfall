@@ -169,18 +169,70 @@ export class AppConfigService {
   }
 
   /**
-   * Feature 030: the hosted, remote read-only MCP gateway for mobile clients.
-   * `enabled` gates whether the internet-facing endpoint + OAuth discovery are
-   * mounted at all (default OFF, safe default). `mobileClientId` is the public
-   * OAuth client id used/registered for mobile; `rateLimit` is the per-identity
-   * request cap per minute (tighter than the global throttle).
+   * Feature 042 (superseding 030): the hosted manager connector.
+   *
+   * `enabled` gates whether the internet-facing endpoint + its OAuth
+   * authorization server are mounted at all (default OFF — and that is the
+   * documented kill switch, FR-039). `tokenSecret` signs the connector's own
+   * access tokens and is validated by {@link assertMcpGatewayConfig}.
    */
-  get mcpGateway(): { enabled: boolean; mobileClientId: string; rateLimit: number } {
+  get mcpGateway(): {
+    enabled: boolean;
+    mobileClientId: string;
+    rateLimit: number;
+    tokenSecret: string;
+    accessTokenTtlSeconds: number;
+    refreshTokenTtlSeconds: number;
+    dcrEnabled: boolean;
+    dcrMaxClients: number;
+    chatgptCompat: boolean;
+  } {
     return {
       enabled: this.get('MCP_GATEWAY_ENABLED') === 'true',
       mobileClientId: this.get('MCP_MOBILE_CLIENT_ID'),
       rateLimit: this.get('MCP_GATEWAY_RATE_LIMIT'),
+      tokenSecret: this.get('MCP_TOKEN_SECRET') ?? '',
+      accessTokenTtlSeconds: this.get('MCP_ACCESS_TOKEN_TTL'),
+      refreshTokenTtlSeconds: this.get('MCP_REFRESH_TOKEN_TTL'),
+      dcrEnabled: this.get('MCP_DCR_ENABLED') === 'true',
+      dcrMaxClients: this.get('MCP_DCR_MAX_CLIENTS'),
+      chatgptCompat: this.get('MCP_CHATGPT_COMPAT') === 'true',
     };
+  }
+
+  /**
+   * ⚠️ FAIL STARTUP rather than run the connector with a mergeable credential
+   * family (feature 042, contracts/oauth.md §5).
+   *
+   * Two failure modes, and BOTH must abort the boot:
+   *
+   *   • `MCP_TOKEN_SECRET` absent — the connector would have no key of its own,
+   *     and any fallback would necessarily be the session key.
+   *   • `MCP_TOKEN_SECRET === AUTH_SESSION_SECRET` — the two token families
+   *     would then be separated by their audience claim ALONE. The whole point
+   *     of the design is that two independent mechanisms hold, so that neither a
+   *     code change nor a key mix-up alone can turn a connector credential into
+   *     a platform session. An operator copying one secret into both variables
+   *     is exactly the mix-up this catches, and it is silent otherwise.
+   *
+   * This is enforcement, not validation hygiene: without it, one consent tap on
+   * a self-registered client on a public endpoint becomes full API access.
+   */
+  assertMcpGatewayConfig(): void {
+    if (this.get('MCP_GATEWAY_ENABLED') !== 'true') return;
+    const secret = (this.get('MCP_TOKEN_SECRET') ?? '').trim();
+    if (secret === '') {
+      throw new Error(
+        'MCP_GATEWAY_ENABLED=true requires MCP_TOKEN_SECRET. The connector must sign its ' +
+          'credentials with a key of its own, distinct from the session key.',
+      );
+    }
+    if (secret === this.get('AUTH_SESSION_SECRET').trim()) {
+      throw new Error(
+        'MCP_TOKEN_SECRET must differ from AUTH_SESSION_SECRET. Sharing the key would leave the ' +
+          'connector credential and the platform session separated by their audience claim alone.',
+      );
+    }
   }
 
   /**

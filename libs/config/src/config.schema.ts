@@ -147,15 +147,44 @@ export const configSchema = z.object({
   // research.md Decision 5). Default false — matches today's demo-seeding posture.
   FIRST_RUN_DEMO_ENABLED: z.string().default('false'),
 
-  // Feature 030: the hosted, remote READ-ONLY MCP gateway for mobile clients
-  // (Claude iOS / ChatGPT). A NEW internet-facing surface, so it is default-OFF:
-  // the endpoint + OAuth metadata are only mounted when explicitly enabled.
+  // Feature 042 (superseding 030): the hosted MANAGER CONNECTOR — a remote MCP
+  // endpoint for Claude mobile / Claude desktop / ChatGPT mobile, for which
+  // Landfall is its OWN OAuth authorization server (no Keycloak on this path).
+  // A public internet-facing surface, so it is default-OFF and that IS the kill
+  // switch: when false the module mounts no controller and no metadata at all.
   MCP_GATEWAY_ENABLED: z.string().default('false'),
-  /** The public OAuth client id used/registered for mobile (DCR default name). */
+  /**
+   * The PRE-REGISTERED public client id used when `MCP_DCR_ENABLED=false`
+   * (research D4). Feature 030 used this as a Keycloak client reference; it is
+   * no longer that — Landfall issues its own client records now.
+   */
   MCP_MOBILE_CLIENT_ID: z.string().default('landfall-mobile'),
   /** Max remote MCP requests per authenticated identity per minute (tighter than
    *  the global 300/60s; a public read surface must not be abusable — SC-007). */
   MCP_GATEWAY_RATE_LIMIT: z.coerce.number().int().default(60),
+  /**
+   * ⚠️ THE CREDENTIAL-FAMILY SEPARATION ⚠️
+   *
+   * The HS256 secret the connector's own access tokens are signed with. REQUIRED
+   * when the gateway is enabled, and it MUST DIFFER from `AUTH_SESSION_SECRET` —
+   * startup fails otherwise (contracts/oauth.md §5). If the connector minted
+   * ordinary session credentials, one consent tap on a self-registered
+   * third-party client would yield full platform API access on a public
+   * endpoint. Two independent mechanisms keep the families apart: a distinct key
+   * (this) AND a distinct audience (`landfall-mcp`), so neither a key mix-up nor
+   * a code change alone can merge them.
+   */
+  MCP_TOKEN_SECRET: z.string().optional(),
+  /** Connector access-token lifetime, seconds. Short by design. */
+  MCP_ACCESS_TOKEN_TTL: z.coerce.number().int().default(1800),
+  /** Connector refresh-token lifetime, seconds (sliding). Default 30 days. */
+  MCP_REFRESH_TOKEN_TTL: z.coerce.number().int().default(2_592_000),
+  /** RFC 7591 dynamic client registration. Independently disableable (FR-007). */
+  MCP_DCR_ENABLED: z.string().default('true'),
+  /** Total registered clients allowed. At the cap, registration FAILS CLOSED. */
+  MCP_DCR_MAX_CLIENTS: z.coerce.number().int().default(500),
+  /** ChatGPT capability aliases (research D14). Off until live evidence says otherwise. */
+  MCP_CHATGPT_COMPAT: z.string().default('false'),
 
   // Feature 038 — usage analytics pseudonym salt. Optional so core-api boots
   // normally without it (local dev, CI): when unset, GET /me simply omits

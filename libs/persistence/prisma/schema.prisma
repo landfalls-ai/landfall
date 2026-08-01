@@ -128,6 +128,8 @@ model Organization {
   identityProvider TenantIdentityProvider?
   domainClaims     TenantDomainClaim[]
   userIdentities   UserIdentity[]
+  /// feature 042: hosted-connector connections consented into this organization.
+  mcpGrants        McpGrant[]
 
   @@map("organizations")
 }
@@ -625,4 +627,128 @@ model OutboxEvent {
   @@index([tenantId])
   @@index([publishedAt])
   @@map("outbox_events")
+}
+
+// ---------------------------------------------------------------------------
+// Feature 042 — the hosted manager connector's OAuth authorization-server state
+//
+// Feature 030 needed no tables only because it named KEYCLOAK as the
+// authorization server, so Keycloak held this state. Removing that dependency —
+// which is the whole point of 042, since `dev` runs without Keycloak and
+// customer organizations must never be brokered through it (feature 043) —
+// necessarily moves the state here. Three small tables, no incident data.
+// ---------------------------------------------------------------------------
+
+/// A registered assistant application (RFC 7591 dynamic client registration, or
+/// pre-provisioned). A REGISTERED CLIENT CONFERS NO ACCESS ON ITS OWN: access
+/// requires a human to sign in and consent, which produces an `McpGrant`.
+///
+/// Deliberately NOT tenant-scoped, and therefore carrying no RLS policy: a
+/// client registers before it knows which organization a user will consent for,
+/// and one Claude installation may be consented into several organizations.
+/// Tenant scoping lives on the grant, never on the client. The row holds no
+/// tenant data — only a public client id, a self-declared name, and redirect
+/// targets that were validated by `enforceSafeRegistration` before insert.
+model McpOAuthClient {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  /// The public OAuth `client_id`.
+  clientId  String   @unique @map("client_id")
+  /// SELF-DECLARED BY THE CLIENT — attacker-controlled text. Sanitized and
+  /// length-capped on write, and displayed on the consent screen as UNVERIFIED.
+  clientName String  @map("client_name")
+  /// Validated by `enforceSafeRegistration`: https any host, http LOOPBACK ONLY
+  /// (RFC 8252 §7.3 — required for desktop clients), or a reverse-DNS private
+  /// scheme. Every other http host and every dangerous scheme is refused.
+  redirectUris String[] @map("redirect_uris")
+  /// Pinned to ['authorization_code','refresh_token'] — never client-supplied.
+  grantTypes   String[] @map("grant_types")
+  /// Pinned to ['code'].
+  responseTypes String[] @map("response_types")
+  /// Pinned to 'none' — public clients only; a mobile app cannot hold a secret.
+  tokenEndpointAuthMethod String @map("token_endpoint_auth_method")
+  /// A subset of {mcp:read, mcp:ack}. The ceiling on what this client may ask for.
+  scopes    String[]
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  /// Set when a grant is first issued to this client. NULL ⇒ never used, and
+  /// therefore sweepable.
+  lastUsedAt DateTime? @map("last_used_at") @db.Timestamptz(6)
+  /// Registration expiry. A client never used within 30 days is swept (FR-007).
+  expiresAt DateTime @map("expires_at") @db.Timestamptz(6)
+
+  authorizationCodes McpAuthorizationCode[]
+  grants             McpGrant[]
+
+  @@index([expiresAt])
+  @@map("mcp_oauth_clients")
+}
+
+/// A one-time authorization code bridging the consent decision to the token
+/// exchange. Lives for 60 seconds. The CODE ITSELF IS NEVER STORED — only its
+/// SHA-256 digest, so a database read cannot mint a token.
+model McpAuthorizationCode {
+  id         String   @id @default(uuid(7)) @db.Uuid
+  codeHash   String   @unique @map("code_hash")
+  clientId   String   @map("client_id")
+  /// The organization consented for.
+  tenantId   String   @map("tenant_id") @db.Uuid
+  /// The Landfall `User.id` of the human who consented.
+  userId     String   @map("user_id") @db.Uuid
+  redirectUri String  @map("redirect_uri")
+  /// PKCE S256 challenge; validated by the SDK's token handler.
+  codeChallenge String @map("code_challenge")
+  /// The RFC 8707 resource URL the resulting grant is pinned to.
+  resource   String
+  /// Set only for an incident-scoped connection.
+  incidentId String?  @map("incident_id") @db.Uuid
+  /// Exactly what the human ticked.
+  scopes     String[]
+  expiresAt  DateTime @map("expires_at") @db.Timestamptz(6)
+  /// Single use, enforced by a conditional update on `consumed_at IS NULL`, so
+  /// two concurrent exchanges cannot both succeed.
+  consumedAt DateTime? @map("consumed_at") @db.Timestamptz(6)
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  client McpOAuthClient @relation(fields: [clientId], references: [clientId], onDelete: Cascade)
+
+  @@index([expiresAt])
+  @@map("mcp_authorization_codes")
+}
+
+/// One manager's approved connection — the durable object behind "connected
+/// assistants" in the UI, and THE UNIT OF REVOCATION.
+model McpGrant {
+  /// Stamped into every access token as `gid`.
+  id         String   @id @default(uuid(7)) @db.Uuid
+  clientId   String   @map("client_id")
+  /// THE ORGANIZATION THIS CONNECTION MAY READ. Never widened after issue, and
+  /// re-checked against the organization resolved from the request path on
+  /// every request.
+  tenantId   String   @map("tenant_id") @db.Uuid
+  userId     String   @map("user_id") @db.Uuid
+  /// Non-null ⇒ this connection may read that ONE incident only (FR-033).
+  incidentId String?  @map("incident_id") @db.Uuid
+  /// The resource URL; every request's path must match it.
+  resource   String
+  scopes     String[]
+  /// SHA-256 of the CURRENT refresh token, rotated on every use.
+  refreshTokenHash String? @map("refresh_token_hash")
+  /// The immediately-prior hash, kept for REUSE DETECTION: presenting it means
+  /// the token was replayed after rotation, which revokes the whole grant.
+  previousRefreshHash String? @map("previous_refresh_hash")
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  lastUsedAt DateTime? @map("last_used_at") @db.Timestamptz(6)
+  /// Sliding, from last use.
+  expiresAt  DateTime @map("expires_at") @db.Timestamptz(6)
+  /// Non-null ⇒ every token descended from this grant is dead. Checked on every
+  /// request, so revocation is effective in seconds (SC-012 allows 5 minutes).
+  revokedAt  DateTime? @map("revoked_at") @db.Timestamptz(6)
+
+  client       McpOAuthClient @relation(fields: [clientId], references: [clientId], onDelete: Cascade)
+  organization Organization   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId])
+  /// Drives the "connected assistants" list on the settings screen.
+  @@index([userId])
+  @@index([refreshTokenHash])
+  @@map("mcp_grants")
 }

@@ -36,6 +36,13 @@ export {
 } from './token-verifier';
 export type { Principal, PrincipalKind, EdgeScope, VerifyOptions, KeycloakKeyInput, AuthMethod } from './token-verifier';
 
+// Feature 042 — the HOSTED CONNECTOR's own credential family. Deliberately a
+// separate verifier: `verifyLandfallToken` is never taught about it, so a
+// connector credential is refused by the REST guard, the realtime handshake and
+// the edge-join path without any of them changing (FR-008, SC-010).
+export { verifyMcpAccessToken, MCP_TOKEN_ISSUER, MCP_TOKEN_AUDIENCE } from './mcp-token';
+export type { McpPrincipal, McpTokenScope, McpVerifyOptions } from './mcp-token';
+
 // Feature 043 — the ONE place the three authentication branches are chosen
 // (FR-056, SC-010). Consumed by core-api (web), libs/edge-bridge (CLI) and
 // feature 042 (the hosted connector). A second implementation must not exist.

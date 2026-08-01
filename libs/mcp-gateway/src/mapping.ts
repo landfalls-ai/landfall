@@ -1,41 +1,64 @@
-// mapping.ts — the pure tool dispatcher (feature 030). This is the single seam
-// where an MCP tool call turns into a read against the platform's authoritative
-// surfaces. It is deliberately total and side-effect-free (the injected
-// `IncidentReader` performs the actual reads under RLS in core-api), so the
-// safety invariants are exhaustively unit-testable without a database:
+// mapping.ts — the pure capability dispatcher (feature 042, absorbing 030).
 //
-//   1. Any name that is NOT one of the four read tools is rejected as an
-//      unknown tool BEFORE the reader is ever touched (proves no write/unknown
-//      path is reachable — SC-003).
-//   2. Args are validated against the tool's schema (a missing/invalid
-//      incidentId is rejected).
-//   3. An `incidentId` outside the caller's authorized set is denied WITHOUT
-//      calling the reader (default-deny; zero cross-tenant leakage — SC-004).
-//   4. The resulting view is passed through redact() before serialization
-//      (no secret/raw-id leaks — SC-006).
+// The single seam where an MCP tool call becomes a read against the platform's
+// authoritative surfaces. Deliberately total and side-effect-free — the injected
+// {@link IncidentReader} performs the actual I/O under RLS in core-api — so
+// every safety invariant is exhaustively unit-testable without a database.
+//
+// THE GATES, in order, and NONE of them may be reordered:
+//
+//   1. UNKNOWN NAME → refused before the reader is touched. Every write-capable
+//      name from the local stdio bridge lands here (SC-007).
+//   2. SCOPE → a capability whose `requiredScope` the grant lacks is refused,
+//      and is not advertised in the first place (FR-036).
+//   3. WRITE GATE → `isReadOnlyTool` is consulted separately from the scope
+//      check, so a scope bug alone cannot make a write reachable.
+//   4. INCIDENT-SCOPED SESSION → a connection pinned to one incident may reach
+//      that incident and no other, even inside its own organization (FR-033).
+//   5. REFERENCE RESOLUTION → ambiguity yields a disambiguation list, never a
+//      guess (SC-018); a miss yields an answer identical whether or not the
+//      incident exists elsewhere (FR-011).
+//   6. SERIALIZATION → every result passes through `serializeToolResult`, which
+//      redacts and then ASSERTS that no raw identifier or credential escaped.
 
-import { isReadOnlyTool } from './tools';
-import { redact } from './redact';
-import type { IncidentReader, MobileSessionScope, ToolResult } from './types';
+import {
+  AMBIGUOUS_MESSAGE,
+  CHOOSE_MESSAGE,
+  NOT_FOUND_MESSAGE,
+  NO_ONGOING_MESSAGE,
+  parseIncidentReference,
+  resolveIncidentReference,
+} from './incident-ref';
+import { serializeToolResult } from './redact';
+import { PRESENTATION_RULES, isKnownTool, isReadOnlyTool, toolByName } from './tools';
+import type {
+  IncidentReader,
+  ResolvedIncident,
+  SessionScope,
+  ToolResult,
+} from './types';
 
 /** Build the standard MCP text-content result from a JSON-serializable view. */
 function ok(view: unknown): ToolResult {
-  return { content: [{ type: 'text', text: JSON.stringify(redact(view)) }] };
+  const withRules =
+    view && typeof view === 'object' && !Array.isArray(view)
+      ? { ...(view as Record<string, unknown>), presentationRules: [...PRESENTATION_RULES] }
+      : view;
+  return { content: [{ type: 'text', text: serializeToolResult(withRules) }] };
 }
 
-/** Build an MCP error result (isError) — never leaks internal detail. */
-function err(message: string): ToolResult {
-  return { content: [{ type: 'text', text: message }], isError: true };
+/** An MCP error result. Fixed text — never leaks internal detail. */
+function err(message: string, extra?: Record<string, unknown>): ToolResult {
+  const body = extra ? { error: message, ...extra } : { error: message };
+  return { content: [{ type: 'text', text: serializeToolResult(body) }], isError: true };
 }
 
-/** Read a required string `incidentId` from an args object, or `undefined`. */
-function readIncidentId(args: unknown): string | undefined {
+function readString(args: unknown, key: string): string | undefined {
   if (!args || typeof args !== 'object') return undefined;
-  const v = (args as Record<string, unknown>)['incidentId'];
-  return typeof v === 'string' && v.length > 0 ? v : undefined;
+  const v = (args as Record<string, unknown>)[key];
+  return typeof v === 'string' && v.trim() !== '' ? v : undefined;
 }
 
-/** Read an optional numeric `sinceSeq` from an args object. */
 function readSinceSeq(args: unknown): number | undefined {
   if (!args || typeof args !== 'object') return undefined;
   const v = (args as Record<string, unknown>)['sinceSeq'];
@@ -44,44 +67,154 @@ function readSinceSeq(args: unknown): number | undefined {
   return undefined;
 }
 
+/** The `incident` argument, under whichever name this capability calls it. */
+function incidentArgOf(name: string, args: unknown): string | undefined {
+  if (name === 'fetch') return readString(args, 'id');
+  if (name === 'search') return readString(args, 'query');
+  return readString(args, 'incident');
+}
+
 /**
- * Dispatch one MCP tool call. Rejects unknown/write tool names and out-of-scope
- * incident ids WITHOUT touching the reader; otherwise reads the projection and
- * returns a redacted text result. Pure w.r.t. its inputs (the reader is the
- * only I/O, injected by core-api).
+ * Resolve the `incident` argument to exactly one authorized incident, or to a
+ * {@link ToolResult} explaining why not. Never guesses.
+ */
+async function resolveIncident(
+  name: string,
+  args: unknown,
+  scope: SessionScope,
+  reader: IncidentReader,
+): Promise<{ incident: ResolvedIncident; assumed: boolean } | { refusal: ToolResult }> {
+  const raw = incidentArgOf(name, args);
+  const query = parseIncidentReference(raw);
+
+  const candidates = await reader.lookup(scope, query);
+
+  // (4) An incident-scoped connection may reach exactly one incident (FR-033).
+  const pinned = typeof scope.incidentScope === 'object' ? scope.incidentScope.incidentId : null;
+  const visible = pinned ? candidates.filter((c) => c.incidentId === pinned) : candidates;
+
+  const resolution = resolveIncidentReference(query, visible);
+
+  switch (resolution.kind) {
+    case 'one':
+      return { incident: resolution.incident, assumed: resolution.assumed === true };
+    case 'not-found':
+      // Identical whether or not the incident exists in another organization.
+      return { refusal: err(NOT_FOUND_MESSAGE) };
+    case 'no-ongoing':
+      return { refusal: err(NO_ONGOING_MESSAGE) };
+    case 'ambiguous':
+      return { refusal: err(AMBIGUOUS_MESSAGE, { candidates: resolution.candidates }) };
+    case 'choose':
+      return { refusal: err(CHOOSE_MESSAGE, { candidates: resolution.candidates }) };
+  }
+}
+
+/**
+ * Dispatch one MCP tool call.
+ *
+ * `chatgptCompat` gates the two aliases; when it is false they are neither
+ * advertised nor dispatchable, exactly like an unknown name.
  */
 export async function dispatchTool(
   name: string,
   args: unknown,
-  scope: MobileSessionScope,
+  scope: SessionScope,
   reader: IncidentReader,
+  opts?: { chatgptCompat?: boolean },
 ): Promise<ToolResult> {
-  // (1) Read-only gate: reject any non-catalog name before the reader is touched.
-  if (!isReadOnlyTool(name)) {
-    return err(`unknown tool: ${name}`);
+  // (1) Catalog gate — every unknown name and every local-bridge write name.
+  const tool = toolByName(name);
+  if (!isKnownTool(name) || !tool) {
+    return err(`unknown tool: ${sanitizeToolName(name)}`);
+  }
+  if (tool.alias && !opts?.chatgptCompat) {
+    return err(`unknown tool: ${sanitizeToolName(name)}`);
+  }
+
+  // (2) Scope gate — default-deny.
+  if (!scope.scopes.includes(tool.requiredScope)) {
+    return err(`not permitted: this connection was not granted ${tool.requiredScope}`);
+  }
+
+  // (3) Write gate, checked SEPARATELY from the scope so that neither alone is
+  //     load-bearing. `acknowledge_incident` is the one capability that may be
+  //     both non-read-only and dispatchable, and only with `mcp:ack`.
+  if (!isReadOnlyTool(name) && name !== 'acknowledge_incident') {
+    return err(`not permitted: ${sanitizeToolName(name)} would change state`);
   }
 
   if (name === 'list_incidents') {
     const incidents = await reader.listOngoing(scope);
-    return ok({ incidents });
+    return incidents.length === 0
+      ? ok({ incidents: [], note: NO_ONGOING_MESSAGE })
+      : ok({ incidents });
   }
 
-  // (2) The remaining three tools require an authorized incidentId.
-  const incidentId = readIncidentId(args);
-  if (!incidentId) {
-    return err('incidentId is required');
+  if (name === 'search') {
+    // An alias over incident lookup — exposes nothing the named capabilities do
+    // not already expose (research D14).
+    const query = parseIncidentReference(readString(args, 'query'));
+    const rows = await reader.lookup(scope, query);
+    const pinned = typeof scope.incidentScope === 'object' ? scope.incidentScope.incidentId : null;
+    const visible = pinned ? rows.filter((c) => c.incidentId === pinned) : rows;
+    return ok({
+      results: visible.map((c) => ({
+        incident: c.ref.displayId,
+        title: c.ref.title,
+        lifecycle: c.lifecycle,
+      })),
+    });
   }
-  // (3) Tenant/authorization gate: default-deny an id outside the caller's set.
-  if (!scope.authorizedIncidentIds.includes(incidentId)) {
-    return err('incident not found or not authorized');
-  }
+
+  // (4)+(5) Everything else names one incident.
+  const resolved = await resolveIncident(name, args, scope, reader);
+  if ('refusal' in resolved) return resolved.refusal;
+  const { incident, assumed } = resolved;
+
+  // FR-032: when the reference was omitted and one ongoing incident was used,
+  // the response must SAY which incident it answered about.
+  const assumedNote = assumed
+    ? { answeredAbout: incident.ref.displayId, note: `Answering about ${incident.ref.displayId}, the only ongoing incident.` }
+    : {};
 
   switch (name) {
     case 'get_incident_status':
-      return ok(await reader.status(scope, incidentId));
+      return ok({ ...(await reader.status(scope, incident)), ...assumedNote });
     case 'get_investigation_summary':
-      return ok(await reader.summary(scope, incidentId));
+      return ok({ ...(await reader.summary(scope, incident)), ...assumedNote });
     case 'read_shared_context':
-      return ok(await reader.sharedContext(scope, incidentId, readSinceSeq(args)));
+      return ok({
+        ...(await reader.sharedContext(scope, incident, readSinceSeq(args))),
+        ...assumedNote,
+      });
+    case 'get_manager_brief':
+    case 'fetch':
+      return ok({ ...(await reader.managerBrief(scope, incident)), ...assumedNote });
+    case 'list_open_decisions':
+      return ok({ ...(await reader.openDecisions(scope, incident)), ...assumedNote });
+    case 'acknowledge_incident': {
+      // Members only — a guest or an incident-scoped link participant may not
+      // speak for leadership (FR-036).
+      if (scope.kind !== 'member') {
+        return err('not permitted: only organization members may acknowledge an incident');
+      }
+      const note = readString(args, 'note');
+      return ok(await reader.acknowledge(scope, incident, note?.slice(0, 280)));
+    }
   }
+
+  /* istanbul ignore next — unreachable: the catalog gate above is exhaustive. */
+  return err(`unknown tool: ${sanitizeToolName(name)}`);
+}
+
+/**
+ * Echo a rejected tool name back safely. The name is attacker-supplied, is about
+ * to be rendered by someone's assistant, and must not become a vehicle for
+ * anything: bounded length, no control characters, no newlines.
+ */
+function sanitizeToolName(name: string): string {
+  return String(name)
+    .replace(/[^A-Za-z0-9_.:-]/g, '')
+    .slice(0, 64);
 }

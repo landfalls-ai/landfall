@@ -1,64 +1,127 @@
-// tools.spec.ts — the read-only catalog gate (SC-003). Proves the remote
-// gateway advertises EXACTLY the four read tools and that isReadOnlyTool()
-// rejects every local-bridge write/presence tool and any unknown name.
-import { READ_ONLY_TOOLS, isReadOnlyTool } from '../src/tools';
+// tools.spec.ts — the advertised capability catalog and THE WRITE GATE
+// (feature 042, T011 + T069; SC-007, SC-008;
+// contracts/mcp-capabilities.md invariants 1–3, 9).
+import {
+  ACK_TOOL,
+  ALIAS_TOOLS,
+  LOCAL_BRIDGE_WRITE_TOOLS,
+  READ_TOOLS,
+  catalogFor,
+  isKnownTool,
+  isReadOnlyTool,
+  toolByName,
+} from '../src/tools';
 
-describe('READ_ONLY_TOOLS catalog', () => {
-  it('contains exactly the four read tools, in a stable order', () => {
-    expect(READ_ONLY_TOOLS.map((t) => t.name)).toEqual([
-      'list_incidents',
-      'get_incident_status',
-      'get_investigation_summary',
-      'read_shared_context',
-    ]);
+const READ_NAMES = [
+  'list_incidents',
+  'get_incident_status',
+  'get_investigation_summary',
+  'read_shared_context',
+  'get_manager_brief',
+  'list_open_decisions',
+];
+
+describe('the advertised catalog', () => {
+  it('contains exactly the six reads — no more, ever (invariant 1)', () => {
+    expect(READ_TOOLS.map((t) => t.name)).toEqual(READ_NAMES);
   });
 
-  it('every advertised tool has an object input schema with additionalProperties:false', () => {
-    for (const tool of READ_ONLY_TOOLS) {
-      expect(tool.inputSchema.type).toBe('object');
-      expect(tool.inputSchema.additionalProperties).toBe(false);
-      expect(typeof tool.description).toBe('string');
-    }
-  });
-
-  it('the three incident-scoped tools require incidentId; list_incidents takes none', () => {
-    const byName = Object.fromEntries(READ_ONLY_TOOLS.map((t) => [t.name, t]));
-    expect(byName['list_incidents'].inputSchema.required ?? []).toEqual([]);
-    expect(byName['get_incident_status'].inputSchema.required).toEqual(['incidentId']);
-    expect(byName['get_investigation_summary'].inputSchema.required).toEqual(['incidentId']);
-    expect(byName['read_shared_context'].inputSchema.required).toEqual(['incidentId']);
-  });
-});
-
-describe('isReadOnlyTool gate (SC-003)', () => {
-  it('returns true for exactly the four read tools', () => {
+  it('keeps feature 030\'s four names and their read-only character', () => {
     for (const name of [
       'list_incidents',
       'get_incident_status',
       'get_investigation_summary',
       'read_shared_context',
     ]) {
+      expect(isKnownTool(name)).toBe(true);
       expect(isReadOnlyTool(name)).toBe(true);
     }
   });
 
-  it('returns false for every local-bridge WRITE / presence tool', () => {
-    for (const name of [
-      'post_finding',
-      'note',
-      'post_widget',
-      'upload_artifact',
-      'propose_action',
-      'record_activity',
-      'join_war_room',
-    ]) {
-      expect(isReadOnlyTool(name)).toBe(false);
+  it('names an incident by its human-readable id, never by an id argument (FR-030)', () => {
+    for (const tool of [...READ_TOOLS, ACK_TOOL]) {
+      const props = Object.keys(tool.inputSchema.properties);
+      expect(props).not.toContain('incidentId');
+      if (tool.name !== 'list_incidents') expect(props).toContain('incident');
     }
   });
 
-  it('returns false for unknown / crafted names', () => {
-    for (const name of ['', 'LIST_INCIDENTS', 'approve', 'execute', 'list_incidents ', 'evil', '__proto__']) {
-      expect(isReadOnlyTool(name)).toBe(false);
+  it('declares a requiredScope on every capability (invariant 9)', () => {
+    for (const tool of [...READ_TOOLS, ACK_TOOL, ...ALIAS_TOOLS]) {
+      expect(['mcp:read', 'mcp:ack']).toContain(tool.requiredScope);
     }
+  });
+
+  it('rejects additional properties on every input schema', () => {
+    for (const tool of [...READ_TOOLS, ACK_TOOL, ...ALIAS_TOOLS]) {
+      expect(tool.inputSchema.additionalProperties).toBe(false);
+    }
+  });
+});
+
+describe('THE WRITE GATE (SC-007)', () => {
+  it.each(LOCAL_BRIDGE_WRITE_TOOLS)('refuses the local-bridge write capability %s by name', (name) => {
+    expect(isKnownTool(name)).toBe(false);
+    expect(isReadOnlyTool(name)).toBe(false);
+    expect(toolByName(name)).toBeUndefined();
+  });
+
+  it.each(['', 'unknown_tool', '../../etc/passwd', 'get_manager_brief_v2', 'GET_MANAGER_BRIEF'])(
+    'refuses the unknown name %s',
+    (name) => {
+      expect(isKnownTool(name)).toBe(false);
+      expect(isReadOnlyTool(name)).toBe(false);
+    },
+  );
+
+  it('marks acknowledge_incident as the ONE non-read-only capability', () => {
+    expect(ACK_TOOL.readOnly).toBe(false);
+    expect(isReadOnlyTool('acknowledge_incident')).toBe(false);
+    expect(isKnownTool('acknowledge_incident')).toBe(true);
+    const nonReadOnly = [...READ_TOOLS, ACK_TOOL, ...ALIAS_TOOLS].filter((t) => !t.readOnly);
+    expect(nonReadOnly.map((t) => t.name)).toEqual(['acknowledge_incident']);
+  });
+});
+
+describe('catalogFor — what one session is shown', () => {
+  it('shows the six reads to a read-only grant, and NOT the write (FR-036)', () => {
+    const names = catalogFor(['mcp:read']).map((t) => t.name);
+    expect(names).toEqual(READ_NAMES);
+    expect(names).not.toContain('acknowledge_incident');
+  });
+
+  it('shows acknowledge_incident IFF the grant carries mcp:ack (T069, SC-008)', () => {
+    expect(catalogFor(['mcp:read', 'mcp:ack']).map((t) => t.name)).toContain('acknowledge_incident');
+    expect(catalogFor(['mcp:read']).map((t) => t.name)).not.toContain('acknowledge_incident');
+  });
+
+  it('shows the ChatGPT aliases only behind the compatibility flag (research D14)', () => {
+    expect(catalogFor(['mcp:read']).map((t) => t.name)).not.toContain('search');
+    const compat = catalogFor(['mcp:read'], { chatgptCompat: true }).map((t) => t.name);
+    expect(compat).toContain('search');
+    expect(compat).toContain('fetch');
+  });
+
+  it('shows nothing at all to a grant with no scopes (default-deny)', () => {
+    expect(catalogFor([])).toEqual([]);
+  });
+});
+
+describe('FR-017 — the manager brief and the investigation summary are distinct surfaces', () => {
+  const brief = toolByName('get_manager_brief');
+  const summary = toolByName('get_investigation_summary');
+
+  it('both exist and neither replaces the other', () => {
+    expect(brief).toBeDefined();
+    expect(summary).toBeDefined();
+  });
+
+  it('their descriptions differ and each names its audience — this is the whole runtime mechanism', () => {
+    expect(brief!.description).not.toEqual(summary!.description);
+    expect(brief!.description.toLowerCase()).toContain('manager');
+    expect(summary!.description.toUpperCase()).toContain('ENGINEER-FACING');
+    // The steer that makes an assistant asked a manager question pick the brief.
+    expect(brief!.description).toContain('not debugging');
+    expect(summary!.description).toContain('get_manager_brief');
   });
 });
