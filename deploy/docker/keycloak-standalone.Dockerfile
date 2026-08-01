@@ -19,7 +19,11 @@
 # and an arm64 image would fail at RUNTIME with `exec format error`, long after Terraform
 # reported success.
 
-FROM quay.io/keycloak/keycloak:26.0 AS builder
+# --platform on BOTH stages, not just the `docker build` flag: this instance is t3.micro (x86_64)
+# while the operator's machine is Apple Silicon. Without it the builder stage resolves to the
+# native arm64 image and `COPY --from=builder` then fails with "does not provide the specified
+# platform" — the multi-stage cross-build trap.
+FROM --platform=linux/amd64 quay.io/keycloak/keycloak:26.0 AS builder
 
 # ---- Build-time options (must match the runtime env in the module's user_data) ----
 # KC_DB                   postgres driver only; drops the other JDBC drivers from the image.
@@ -38,11 +42,14 @@ ENV KC_HTTP_RELATIVE_PATH=/auth
 ENV KC_CACHE=local
 ENV KC_HEALTH_ENABLED=true
 ENV KC_METRICS_ENABLED=false
-ENV KC_FEATURES_DISABLED=impersonation,kerberos,par,step-up-authentication,web-authn,recovery-codes,update-email,device-flow,ciba,client-secret-rotation,dynamic-scopes,token-exchange,admin-fine-grained-authz,declarative-user-profile
+# NOTE: `declarative-user-profile` was here and is NOT a valid feature in Keycloak 26 —
+# `kc.sh build` exits 2 and prints the valid set. The nearest real name is `declarative-ui`,
+# which is a different thing (admin console UI), so it is simply dropped rather than renamed.
+ENV KC_FEATURES_DISABLED=impersonation,kerberos,par,step-up-authentication,web-authn,recovery-codes,update-email,device-flow,ciba,client-secret-rotation,dynamic-scopes,token-exchange,admin-fine-grained-authz
 
 RUN /opt/keycloak/bin/kc.sh build
 
-FROM quay.io/keycloak/keycloak:26.0
+FROM --platform=linux/amd64 quay.io/keycloak/keycloak:26.0
 COPY --from=builder /opt/keycloak/ /opt/keycloak/
 
 # The Landfall realm + landfall-core / landfall-cli clients — the SAME realm definition the Fly
