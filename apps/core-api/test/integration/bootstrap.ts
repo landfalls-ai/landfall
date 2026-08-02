@@ -31,6 +31,19 @@ const REPO_ROOT = resolve(__dirname, '..', '..', '..', '..');
 /** Deterministic Stripe webhook secret used to sign test webhook events (US5). */
 export const STRIPE_TEST_WEBHOOK_SECRET = 'whsec_integration_test_secret';
 
+/**
+ * Deterministic widget capability-token signing key (feature 046).
+ *
+ * `WidgetTokenService` refuses to construct on an empty secret — deliberately,
+ * because a forgeable capability token is worse than no feature — and
+ * `WidgetDataModule` is imported unconditionally by `AppModule`. So an unset
+ * `WIDGET_TOKEN_SECRET` is not a widget-data problem: the DI graph never
+ * finishes compiling, and EVERY integration spec dies inside `startStack`
+ * before its first assertion. Exported so a spec that needs to mint or forge a
+ * token can sign with the same key rather than reaching into the container.
+ */
+export const WIDGET_TOKEN_TEST_SECRET = 'integration-test-widget-token-secret';
+
 /** A fully booted integration stack: app + containers + a Prisma handle. */
 export interface IntegrationStack {
   app: INestApplication;
@@ -176,8 +189,10 @@ export async function startStack(
     // example for whoever copies it next.
     //
     // `??=` so a spec that must pin a specific key — to assert a token minted
-    // under a different one is rejected, say — can set it before calling.
-    process.env.WIDGET_TOKEN_SECRET ??= 'integration-test-widget-token-secret';
+    // under a different one is rejected, say — can set it before calling. The
+    // value comes from the exported constant so a spec that needs to mint or
+    // forge a token signs with the same key rather than hard-coding a copy.
+    process.env.WIDGET_TOKEN_SECRET ??= WIDGET_TOKEN_TEST_SECRET;
     // Feature 041: default the durable ConfigStore's secrets backend to the
     // test-only in-memory adapter, so specs that don't care about secret
     // durability (most of them) don't need a LocalStack `secretsmanager`
@@ -360,7 +375,7 @@ export async function startRealtimeStack(): Promise<RealtimeStack> {
     process.env.AUTH_SESSION_SECRET = 'integration-test-session-secret';
     // Same reason as in startStack() above — this path boots AppModule too, so
     // WidgetTokenService is constructed here as well and throws without it.
-    process.env.WIDGET_TOKEN_SECRET ??= 'integration-test-widget-token-secret';
+    process.env.WIDGET_TOKEN_SECRET ??= WIDGET_TOKEN_TEST_SECRET;
     process.env.INTEGRATION_SECRETS_BACKEND ??= 'memory';
     process.env.KEYCLOAK_URL = 'http://127.0.0.1:1';
 
