@@ -29,7 +29,11 @@ import { withTenant, PrismaService } from '@landfall/persistence';
 import { startStack, type IntegrationStack } from './bootstrap';
 import { onboardUser } from './flows';
 import { IntegrationsService } from '../../src/integrations/integrations.service';
-import { SecretsBackend, secretRef } from '../../src/integrations/secrets-backend.port';
+import {
+  DEFAULT_CONNECTION_ID,
+  SecretsBackend,
+  secretRef,
+} from '../../src/integrations/secrets-backend.port';
 
 interface Provider {
   id: string;
@@ -41,6 +45,18 @@ interface Provider {
 }
 
 const SENTINEL = 'sk-SENTINEL-041';
+
+/**
+ * Secret-name prefix for this spec's LocalStack entries, kept clear of the
+ * `landfall/tenants` default.
+ *
+ * It is a constant rather than a literal repeated at each site because it has
+ * to be the SAME value in two places that look unrelated: the environment the
+ * app is configured with, and the `secretRef()` calls the assertions compute an
+ * expected path from. Drift between them does not fail loudly — it just looks
+ * up a path nobody wrote.
+ */
+const TEST_SECRETS_PREFIX = 'landfall-test/tenants';
 
 /** "Restart the platform": close the current app, then compile + boot a FRESH
  * Nest DI container from the (already env-configured) AppModule against the
@@ -173,7 +189,7 @@ describe('durable, secret-manager-backed integration ConfigStore (feature 041) i
     setEnv('AWS_ACCESS_KEY_ID', localstack.credentials.accessKeyId);
     setEnv('AWS_SECRET_ACCESS_KEY', localstack.credentials.secretAccessKey);
     setEnv('INTEGRATION_SECRETS_BACKEND', 'aws');
-    setEnv('INTEGRATION_SECRETS_PREFIX', 'landfall-test/tenants');
+    setEnv('INTEGRATION_SECRETS_PREFIX', TEST_SECRETS_PREFIX);
 
     stack = await startStack();
     app = stack.app;
@@ -336,7 +352,7 @@ describe('durable, secret-manager-backed integration ConfigStore (feature 041) i
     const prisma = app.get(PrismaService);
     const tenantA = await resolveTenantId(prisma, slugA);
     const backend = app.get(SecretsBackend);
-    const ref = secretRef(tenantA, 'datadog', 'landfall-test/tenants');
+    const ref = secretRef(tenantA, 'datadog', DEFAULT_CONNECTION_ID, TEST_SECRETS_PREFIX);
 
     await request(server)
       .post(`/o/${slugA}/integrations/datadog/configure`)
@@ -389,7 +405,7 @@ describe('durable, secret-manager-backed integration ConfigStore (feature 041) i
     const tenantB = await resolveTenantId(prisma, slugB);
     const backend = app.get(SecretsBackend);
     const store = app.get<ConfigStore>(CONFIG_STORE);
-    const ref = secretRef(tenantB, 'rotation-probe', 'landfall-test/tenants');
+    const ref = secretRef(tenantB, 'rotation-probe', DEFAULT_CONNECTION_ID, TEST_SECRETS_PREFIX);
 
     await store.save(tenantB, {
       integrationId: 'rotation-probe', connectionId: 'default',
