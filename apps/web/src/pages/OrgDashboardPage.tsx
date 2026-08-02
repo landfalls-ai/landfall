@@ -2,7 +2,7 @@
 // metrics up top, tab nav to incidents/integrations. Data via TanStack Query
 // (lazy per tab), styling on the global design tokens.
 import React, { useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import {
   getOrgMetrics,
   getIncidentState,
@@ -179,11 +179,18 @@ export function OrgDashboardPage({ slug }: { slug: string }): React.ReactElement
     queryKey: ['org-metrics', slug],
     queryFn: () => getOrgMetrics(slug),
   });
-  const incidentsQuery = useQuery({
+  // Feature 047 (#122): keyset-paginated via useInfiniteQuery — the listing no
+  // longer returns the whole tenant in one response, so reaching every page
+  // is part of the feature (FR-023/SC-009), not a follow-up.
+  const incidentsQuery = useInfiniteQuery({
     queryKey: ['org-incidents', slug],
-    queryFn: () => listIncidents(slug),
+    queryFn: ({ pageParam }: { pageParam: string | undefined }) =>
+      listIncidents(slug, { cursor: pageParam }),
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: (last) => last.nextCursor ?? undefined,
     enabled: tab === 'incidents',
   });
+  const incidentRows = incidentsQuery.data?.pages.flatMap((p) => p.items) ?? [];
   const providersQuery = useQuery({
     queryKey: ['integrations', slug],
     queryFn: () => listProviders(slug),
@@ -272,10 +279,21 @@ export function OrgDashboardPage({ slug }: { slug: string }): React.ReactElement
             <h1 className="od-h1">Incidents &amp; war rooms</h1>
             <CoverageBanner slug={slug} />
             {incidentsQuery.isLoading && <div className="od-muted">Loading…</div>}
-            {incidentsQuery.data?.length === 0 && <div className="od-muted">No incidents yet.</div>}
-            {(incidentsQuery.data ?? []).map((inc) => (
+            {incidentsQuery.isSuccess && incidentRows.length === 0 && (
+              <div className="od-muted">No incidents yet.</div>
+            )}
+            {incidentRows.map((inc) => (
               <IncidentRow key={inc.id} slug={slug} incident={inc} />
             ))}
+            {incidentsQuery.hasNextPage && (
+              <Button
+                variant="outline"
+                onClick={() => incidentsQuery.fetchNextPage()}
+                disabled={incidentsQuery.isFetchingNextPage}
+              >
+                {incidentsQuery.isFetchingNextPage ? 'Loading…' : 'Load more'}
+              </Button>
+            )}
           </>
         )}
 

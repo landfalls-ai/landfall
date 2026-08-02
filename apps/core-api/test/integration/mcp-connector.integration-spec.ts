@@ -606,8 +606,8 @@ describe('hosted manager connector (feature 042) — end to end', () => {
 
       const before = (
         await request(server).get(`/o/${slugA}/incidents`).set(authA).expect(200)
-      ).body as Array<{ number: number; severity: string | null; status: string | null }>;
-      const beforeOne = before.find((i) => i.number === 1)!;
+      ).body as { items: Array<{ number: number; severity: string | null; status: string | null }> };
+      const beforeOne = before.items.find((i) => i.number === 1)!;
 
       const result = await client.callTool({
         name: 'acknowledge_incident',
@@ -619,8 +619,8 @@ describe('hosted manager connector (feature 042) — end to end', () => {
       // FR-037: severity, lifecycle and every other piece of state UNCHANGED.
       const after = (
         await request(server).get(`/o/${slugA}/incidents`).set(authA).expect(200)
-      ).body as Array<{ number: number; severity: string | null; status: string | null }>;
-      const afterOne = after.find((i) => i.number === 1)!;
+      ).body as { items: Array<{ number: number; severity: string | null; status: string | null }> };
+      const afterOne = after.items.find((i) => i.number === 1)!;
       expect(afterOne.severity).toBe(beforeOne.severity);
       expect(afterOne.status).toBe(beforeOne.status);
     });

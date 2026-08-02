@@ -1366,3 +1366,75 @@ numbers had since been claimed (`035-secured-aws-infra`, `0013_password_auth`). 
    first integration saved on live dev will fail closed on an IAM denial. Not fixed here: it needs a
    Terraform apply against real AWS to verify. Options and tradeoffs are written up in
    `specs/041-durable-config-store/quickstart.md` → "AWS Path C".
+
+## Feature 047 — scale hardening: rolled-up incident-metrics projection + paginated incident listing (GitHub issue #122)
+
+Closes `specs/NEXT-SPEC.md` follow-up #6, flagged as a risk when 019b shipped. Two full-tenant-scan read
+paths (`getOrgMetrics` folding every timeline; `listIncidents` returning the whole tenant) become bounded,
+without moving a single number the dashboard shows.
+
+- **Synchronous, in-transaction projection refresh, not an async/outbox projection.** The append path
+  (`refreshReadModel`, renamed `refreshProjections`) already reloads and refolds an incident's full
+  timeline on every append to refresh the denormalized `incidents.title/status/severity` columns. The
+  metrics rollup is computed from those SAME loaded rows, so it costs one extra write and zero extra
+  reads. The alternative (a `@nestjs/cqrs`/outbox-driven projection, which the codebase already has
+  machinery for) was rejected because it introduces a read-your-writes gap on a surface where a human
+  resolves an incident and immediately looks at the dashboard, and makes the projection's freshness
+  depend on the outbox relay being healthy — a second failure mode for a number that is currently always
+  exact.
+- **Per-incident rollup row, aggregated on read — not one row per organization.** A single org-level row
+  would need delta arithmetic on mutable buckets (severity/status change over an incident's life;
+  metrics-exclusion can flip when `demo.marked`/`selfmon.marked` lands after other events), which is
+  exactly the error class that silently drifts and needs a full recompute to detect. It would also
+  serialize every append across the whole org on one row — the opposite of what a scale-hardening change
+  should do.
+- **TypeScript aggregation over the projection rows, not SQL.** `rollupOrgMetrics` (extracted verbatim
+  from `computeOrgMetrics`) already exists as a tested pure function; expressing the same means/rounding
+  a second time in SQL would create two definitions of the same numbers that can diverge on rounding
+  alone. Revisit threshold recorded explicitly: 50,000 incidents in one organization.
+- **`Incident.number` descending, not `createdAt` descending, as the pagination sort key.** `number` is
+  `@@unique([tenantId, number])` (feature 031) — a TOTAL order. `createdAt` ties on same-millisecond
+  creation, which is a latent paging bug (a cursor built on a non-total order is unstable) closed as a
+  side effect of this feature rather than left for someone to discover later.
+- **The listing response shape changes unconditionally to `{ items, nextCursor }`**, not conditionally on
+  whether a query parameter was supplied. A shape that depends on caller input is fine until the day it
+  isn't, and there is exactly one production client (`apps/web`). This DID surface a blind spot in the
+  planning: the T001 consumer search covered `apps/web` and application code, but not other **test**
+  files making direct HTTP calls to the bare endpoint. Running the full `core-api:test:integration` suite
+  (not just the specs written for this feature) found four more call sites — `demo-seed`,
+  `selfmon-ingest`, `selfmon-security` (all reading `.length` off what used to be a bare array) and
+  `mcp-connector` (`.find()` over the array) — all fixed. Lesson for future response-shape changes: grep
+  finds production consumers; only running the suite finds test-only ones.
+- **Lazy backfill on first read, not a SQL backfill in the migration.** The fold rules (resolved-status
+  classification, the acknowledgement rule, metrics exclusion) exist only in tested TypeScript;
+  re-expressing them in a migration would be a second, untestable implementation of the same logic. Cost
+  is bounded and explicit: the first metrics read after deploy, per tenant, per incident, costs exactly
+  what today's fold-on-read costs — once.
+- **SC-001's "no timeline reads" proof renames `timeline_events` away for the duration of the call**,
+  rather than `REVOKE`. The integration-test connection is a Postgres superuser (same reasoning as
+  `specs/OPEN-WORK.md`'s RLS note) and would be exempt from a `REVOKE`, so that assertion could never
+  fail. The rename is the only technique that can actually fail if a metrics read ever touches the
+  timeline table again.
+- **The monotonic guard is `UPDATE … WHERE last_seq <= :new` then `INSERT … ON CONFLICT DO NOTHING`**,
+  never an unconditional upsert, on the append-time write path — a concurrent writer that folded an
+  earlier prefix must never overwrite one that folded a later prefix (FR-008, verified directly by
+  driving `writeRollup` with a stale `lastSeq` in
+  `incident-metrics-rebuild.integration-spec.ts`). The rebuild path (`rebuildRollupRow`) uses an
+  unconditional upsert instead, because a rebuild is authoritative by definition.
+- **Migration `0023_incident_metrics`** landed cleanly on top of `0022_integration_connections` (feature
+  046's head) with no renumbering needed — verified with `prisma migrate deploy` against a real
+  (dockerized) Postgres from `0001` through `0023`, plus a `migrate diff` against the live schema showing
+  zero drift for the new table.
+
+**Not done in this increment** (recorded, not silently dropped):
+
+1. **The append-side full refold stays O(n).** Every append still reloads and refolds an incident's whole
+   timeline to refresh the read-model columns; this feature piggybacks on that fold rather than fixing
+   it. Direct next step, named in the spec's "Out of scope" section.
+2. **The quickstart's benchmark table (§5) was left with its placeholders unfilled.** The issue's
+   "benchmark showing constant-ish read cost" acceptance box is discharged by the structural SC-001 test
+   (`timeline_events` renamed away, the read must still answer correctly) rather than a wall-clock
+   number, per the plan's explicit research note that a CI timing assertion is a flaky test waiting to
+   be disabled. Actually filling in the informational table needs a standalone benchmark harness (the
+   integration bootstrap alone brings up five containers and is not a profiling rig); left for a
+   follow-up rather than approximated.

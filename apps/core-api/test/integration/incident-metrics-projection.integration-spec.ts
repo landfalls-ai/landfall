@@ -1,0 +1,296 @@
+// incident-metrics-projection.integration-spec.ts — feature 047 (GitHub issue
+// #122): the derived `incident_metrics` rollup. Boots the real stack and
+// asserts SC-001, SC-002, SC-003, SC-005, SC-008 (rows half) and the FR-013
+// lazy backfill.
+import request from 'supertest';
+import type { Server } from 'node:http';
+import { computeOrgMetrics, type IncidentTimeline } from '@landfall/org-metrics';
+import { withTenant, PrismaService } from '@landfall/persistence';
+import { startStack, type IntegrationStack } from './bootstrap';
+import { onboardUser } from './flows';
+
+type OrgMetricsBody = {
+  totalIncidents: number;
+  openIncidents: number;
+  resolvedIncidents: number;
+  mttaMs: number | null;
+  mttrMs: number | null;
+  bySeverity: Record<string, number>;
+  byStatus: Record<string, number>;
+};
+
+async function resolveTenantId(prisma: PrismaService, slug: string): Promise<string> {
+  const org = await prisma.organization.findUnique({ where: { slug }, select: { id: true } });
+  if (!org) throw new Error(`org not found: ${slug}`);
+  return org.id;
+}
+
+describe('incident metrics projection (feature 047) integration', () => {
+  let stack: IntegrationStack;
+  let server: Server;
+  let prisma: PrismaService;
+  // POST /auth/register is throttled to 5/15min (auth.controller.ts); this
+  // suite needs several organizations, so register ONE user up front and
+  // create every org under that single token (a user may own many orgs).
+  let sharedToken: string;
+
+  beforeAll(async () => {
+    stack = await startStack();
+    server = stack.app.getHttpServer();
+    prisma = stack.prisma;
+    sharedToken = await onboardUser(stack.app, 'proj-047-owner@example.com');
+  }, 180_000);
+
+  afterAll(async () => {
+    await stack?.app?.close();
+  });
+
+  async function onboardOrg(slug: string): Promise<string> {
+    await request(server)
+      .post('/onboarding/organizations')
+      .set('Authorization', `Bearer ${sharedToken}`)
+      .send({ name: slug, slug })
+      .expect(201);
+    return sharedToken;
+  }
+
+  function authHeader(token: string) {
+    return { Authorization: `Bearer ${token}` };
+  }
+
+  async function createIncident(token: string, slug: string): Promise<string> {
+    const res = await request(server)
+      .post(`/o/${slug}/incidents`)
+      .set(authHeader(token))
+      .expect(201);
+    return (res.body as { id: string }).id;
+  }
+
+  async function append(
+    token: string,
+    slug: string,
+    id: string,
+    type: string,
+    expectedSeq: number,
+    payload: Record<string, unknown>,
+  ) {
+    await request(server)
+      .post(`/o/${slug}/incidents/${id}/events`)
+      .set(authHeader(token))
+      .send({ type, expectedSeq, payload })
+      .expect(201);
+  }
+
+  it('SC-003: projection-derived metrics equal fold-derived metrics for open/ack/resolved/event-less/excluded incidents', async () => {
+    const slug = 'proj-equiv-org';
+    const token = await onboardOrg(slug);
+
+    // Resolved
+    const resolved = await createIncident(token, slug);
+    await append(token, slug, resolved, 'incident.opened', 0, { title: 'R', status: 'open', severity: 'sev1' });
+    await append(token, slug, resolved, 'status.changed', 1, { status: 'investigating' });
+    await append(token, slug, resolved, 'status.changed', 2, { status: 'resolved' });
+
+    // Acknowledged, still open
+    const ack = await createIncident(token, slug);
+    await append(token, slug, ack, 'incident.opened', 0, { title: 'A', status: 'open', severity: 'sev2' });
+    await append(token, slug, ack, 'status.changed', 1, { status: 'acknowledged' });
+
+    // Event-less
+    await createIncident(token, slug);
+
+    // Excluded: demo
+    const demo = await createIncident(token, slug);
+    await append(token, slug, demo, 'incident.opened', 0, { title: 'Demo', status: 'open', severity: 'sev3' });
+    await append(token, slug, demo, 'demo.marked', 1, { synthetic: true });
+
+    // Excluded: selfmon
+    const selfmon = await createIncident(token, slug);
+    await append(token, slug, selfmon, 'incident.opened', 0, { title: 'Selfmon', status: 'open', severity: 'sev3' });
+    await append(token, slug, selfmon, 'selfmon.marked', 1, { selfMonitoring: true });
+
+    const res = await request(server).get(`/o/${slug}/metrics`).set(authHeader(token)).expect(200);
+    const projected = res.body as OrgMetricsBody;
+
+    // Independently fold the same tenant's timelines directly from the DB and
+    // compute via the SAME library function the projection is supposed to agree with.
+    const tenantId = await resolveTenantId(prisma, slug);
+    const { incidents, events } = await withTenant(prisma, tenantId, async (tx) => {
+      const incidents = await tx.incident.findMany({ where: { tenantId }, select: { id: true } });
+      const events = await tx.timelineEvent.findMany({
+        where: { tenantId },
+        orderBy: [{ incidentId: 'asc' }, { seq: 'asc' }],
+      });
+      return { incidents, events };
+    });
+    const byIncident = new Map<string, IncidentTimeline>();
+    for (const inc of incidents) byIncident.set(inc.id, { incidentId: inc.id, events: [] });
+    for (const ev of events) {
+      const t = byIncident.get(ev.incidentId)!;
+      t.events.push({
+        type: ev.type,
+        occurredAt: ev.occurredAt.toISOString(),
+        payload: (ev.payload as Record<string, unknown>) ?? {},
+      });
+    }
+    const isExcluded = (t: IncidentTimeline) =>
+      t.events.some(
+        (e) =>
+          (e.type === 'demo.marked' && (e.payload as Record<string, unknown>)?.['synthetic'] === true) ||
+          (e.type === 'selfmon.marked' && (e.payload as Record<string, unknown>)?.['selfMonitoring'] === true),
+      );
+    const expected = computeOrgMetrics([...byIncident.values()].filter((t) => !isExcluded(t)));
+
+    expect(projected).toEqual(expected);
+    expect(projected.totalIncidents).toBe(3); // resolved, ack, event-less — demo/selfmon excluded
+  }, 60_000);
+
+  it('SC-001: metrics read touches ZERO timeline_events rows once the projection is complete', async () => {
+    const slug = 'proj-no-timeline-read-org';
+    const token = await onboardOrg(slug);
+
+    const a = await createIncident(token, slug);
+    await append(token, slug, a, 'incident.opened', 0, { title: 'A', status: 'open', severity: 'sev1' });
+    await append(token, slug, a, 'status.changed', 1, { status: 'resolved' });
+
+    // Sanity: projection answers correctly WITH the table present first.
+    const before = await request(server).get(`/o/${slug}/metrics`).set(authHeader(token)).expect(200);
+
+    // `REVOKE` would not do here: the test connection is a Postgres superuser
+    // and exempt from grants, so the assertion could never fail. Renaming the
+    // table away is the only technique that can actually fail if a metrics
+    // read tries to touch timeline_events.
+    await prisma.$executeRawUnsafe('ALTER TABLE timeline_events RENAME TO timeline_events_hidden_047');
+    try {
+      const res = await request(server).get(`/o/${slug}/metrics`).set(authHeader(token)).expect(200);
+      expect(res.body).toEqual(before.body);
+      expect((res.body as OrgMetricsBody).resolvedIncidents).toBe(1);
+    } finally {
+      await prisma.$executeRawUnsafe('ALTER TABLE timeline_events_hidden_047 RENAME TO timeline_events');
+    }
+  }, 60_000);
+
+  it('SC-002: metrics are identical after appending 10x more non-lifecycle events', async () => {
+    const slug = 'proj-noise-org';
+    const token = await onboardOrg(slug);
+
+    const a = await createIncident(token, slug);
+    await append(token, slug, a, 'incident.opened', 0, { title: 'A', status: 'open', severity: 'sev1' });
+    await append(token, slug, a, 'status.changed', 1, { status: 'resolved' });
+
+    const before = await request(server).get(`/o/${slug}/metrics`).set(authHeader(token)).expect(200);
+
+    let seq = 2;
+    const noiseTypes = ['agent.message', 'edge.presence', 'agent.finding'];
+    for (let i = 0; i < 30; i += 1) {
+      await append(token, slug, a, noiseTypes[i % noiseTypes.length], seq, { note: `noise-${i}` });
+      seq += 1;
+    }
+
+    const after = await request(server).get(`/o/${slug}/metrics`).set(authHeader(token)).expect(200);
+    expect(after.body).toEqual(before.body);
+  }, 60_000);
+
+  it('SC-005: a metrics read immediately after a status-change append already reflects it', async () => {
+    const slug = 'proj-rmw-org';
+    const token = await onboardOrg(slug);
+
+    const a = await createIncident(token, slug);
+    await append(token, slug, a, 'incident.opened', 0, { title: 'A', status: 'open', severity: 'sev1' });
+
+    const openRead = await request(server).get(`/o/${slug}/metrics`).set(authHeader(token)).expect(200);
+    expect((openRead.body as OrgMetricsBody).resolvedIncidents).toBe(0);
+
+    await append(token, slug, a, 'status.changed', 1, { status: 'resolved' });
+
+    const resolvedRead = await request(server).get(`/o/${slug}/metrics`).set(authHeader(token)).expect(200);
+    expect((resolvedRead.body as OrgMetricsBody).resolvedIncidents).toBe(1);
+    expect(typeof (resolvedRead.body as OrgMetricsBody).mttrMs).toBe('number');
+  }, 60_000);
+
+  it('SC-008 (rows half): two organizations never see each others incidents in metrics', async () => {
+    const slugA = 'proj-tenant-a';
+    const slugB = 'proj-tenant-b';
+    const tokenA = await onboardOrg(slugA);
+    const tokenB = await onboardOrg(slugB);
+
+    const a = await createIncident(tokenA, slugA);
+    await append(tokenA, slugA, a, 'incident.opened', 0, { title: 'A', status: 'open', severity: 'sev1' });
+    await append(tokenA, slugA, a, 'status.changed', 1, { status: 'resolved' });
+
+    const b1 = await createIncident(tokenB, slugB);
+    await append(tokenB, slugB, b1, 'incident.opened', 0, { title: 'B1', status: 'open', severity: 'sev2' });
+    const b2 = await createIncident(tokenB, slugB);
+    await append(tokenB, slugB, b2, 'incident.opened', 0, { title: 'B2', status: 'open', severity: 'sev2' });
+
+    const metricsA = (await request(server).get(`/o/${slugA}/metrics`).set(authHeader(tokenA)).expect(200))
+      .body as OrgMetricsBody;
+    expect(metricsA.totalIncidents).toBe(1);
+    expect(metricsA.resolvedIncidents).toBe(1);
+
+    const tenantA = await resolveTenantId(prisma, slugA);
+    const rowsUnderA = await withTenant(prisma, tenantA, (tx) => tx.incidentMetrics.findMany({ where: { tenantId: tenantA } }));
+    expect(rowsUnderA).toHaveLength(1);
+    expect(rowsUnderA[0]?.incidentId).toBe(a);
+  }, 60_000);
+
+  it('FR-013: incidents inserted outside the append path are backfilled lazily on first read, then never re-touch the timeline', async () => {
+    const slug = 'proj-backfill-org';
+    const token = await onboardOrg(slug);
+    const tenantId = await resolveTenantId(prisma, slug);
+
+    // Simulate pre-047 data: insert an incident + its timeline directly,
+    // bypassing IncidentsService.create() (which would otherwise seed the row).
+    const preExistingId = await withTenant(prisma, tenantId, async (tx) => {
+      const inc = await tx.incident.create({ data: { tenantId, number: 9001 } });
+      await tx.timelineEvent.create({
+        data: {
+          tenantId,
+          incidentId: inc.id,
+          seq: 0n,
+          type: 'incident.opened',
+          actorType: 'human',
+          actorId: 'test',
+          payload: { title: 'Pre-existing', status: 'open', severity: 'sev1' },
+        },
+      });
+      await tx.timelineEvent.create({
+        data: {
+          tenantId,
+          incidentId: inc.id,
+          seq: 1n,
+          type: 'status.changed',
+          actorType: 'human',
+          actorId: 'test',
+          payload: { status: 'resolved' },
+        },
+      });
+      return inc.id;
+    });
+
+    // No projection row exists yet for this incident.
+    const rowBefore = await withTenant(prisma, tenantId, (tx) =>
+      tx.incidentMetrics.findUnique({ where: { incidentId: preExistingId } }),
+    );
+    expect(rowBefore).toBeNull();
+
+    const res = await request(server).get(`/o/${slug}/metrics`).set(authHeader(token)).expect(200);
+    expect((res.body as OrgMetricsBody).totalIncidents).toBe(1);
+    expect((res.body as OrgMetricsBody).resolvedIncidents).toBe(1);
+
+    const rowAfter = await withTenant(prisma, tenantId, (tx) =>
+      tx.incidentMetrics.findUnique({ where: { incidentId: preExistingId } }),
+    );
+    expect(rowAfter).not.toBeNull();
+    expect(rowAfter?.lastSeq).toBe(1n);
+
+    // Second read: the row now exists, so no timeline read should occur at all.
+    await prisma.$executeRawUnsafe('ALTER TABLE timeline_events RENAME TO timeline_events_hidden_047b');
+    try {
+      const res2 = await request(server).get(`/o/${slug}/metrics`).set(authHeader(token)).expect(200);
+      expect(res2.body).toEqual(res.body);
+    } finally {
+      await prisma.$executeRawUnsafe('ALTER TABLE timeline_events_hidden_047b RENAME TO timeline_events');
+    }
+  }, 60_000);
+});

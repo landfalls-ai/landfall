@@ -87,7 +87,9 @@ describe('feature 040 US2 — the ingest path cannot be used to forge incidents'
       .get(`/o/${SLUG}/incidents`)
       .set('Authorization', `Bearer ${ownerToken}`)
       .expect(200);
-    return (res.body as unknown[]).length;
+    // feature 047: GET /o/:slug/incidents returns { items, nextCursor }, not a
+    // bare array. This suite's counts stay well under the default page size.
+    return (res.body as { items: unknown[] }).items.length;
   }
 
   // --- FR-008: malformed input -------------------------------------------
