@@ -9,7 +9,7 @@ variable "services" {
   description = <<-EOT
     Docker-compose service keys that get their own CloudWatch log group, one
     aws_cloudwatch_log_group per entry (research.md Decision 2). dev:
-    ["core-api","gateway","billing","sandbox-worker","openfga","postgres","caddy","nats","redis"];
+    ["core-api","sandbox-worker","openfga","postgres","caddy","nats","redis"];
     prod: same minus "postgres", plus "keycloak".
   EOT
   type        = list(string)

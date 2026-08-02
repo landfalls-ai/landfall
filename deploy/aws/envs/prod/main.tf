@@ -131,7 +131,7 @@ module "logging" {
 
   environment = "prod"
   services = [
-    "core-api", "gateway", "billing", "sandbox-worker", "openfga",
+    "core-api", "sandbox-worker", "openfga",
     "keycloak", "caddy", "nats", "redis",
   ]
   retention_days = {

@@ -57,8 +57,6 @@ locals {
     expose_postgres_port = var.expose_postgres_port # feature 044
     containerized_db     = var.containerized_db
     core_api_image       = "${aws_ecr_repository.app["core-api"].repository_url}:latest"
-    gateway_image        = "${aws_ecr_repository.app["gateway"].repository_url}:latest"
-    billing_image        = "${aws_ecr_repository.app["billing"].repository_url}:latest"
     sandbox_worker_image = "${aws_ecr_repository.app["sandbox-worker"].repository_url}:latest"
     keycloak_image       = var.deploy_keycloak ? "${aws_ecr_repository.keycloak[0].repository_url}:latest" : ""
     caddy_image          = "${aws_ecr_repository.caddy.repository_url}:latest"

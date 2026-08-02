@@ -65,14 +65,24 @@ ${api_domain} {
 		reverse_proxy core-api:3001
 	}
 
-	# gateway (Socket.IO / realtime) — Caddy proxies WebSocket upgrades transparently.
+	# Socket.IO / realtime — Caddy proxies WebSocket upgrades transparently.
+	#
+	# ⚠️ THIS UPSTREAM WAS WRONG UNTIL THE gateway/billing REMOVAL. It pointed at
+	# `gateway:3000` on the assumption that the edge service hosted the realtime
+	# namespace. It never did: `RealtimeGateway` (@WebSocketGateway namespace
+	# '/realtime') lives in core-api, and core-api's main.ts is where the Socket.IO
+	# Redis adapter is attached for cross-replica fan-out. `apps/gateway` had no
+	# WebSocket gateway at all — only a demo /whoami controller.
+	#
+	# The effect on the live dev environment: apps/web builds with VITE_WS_BASE
+	# defaulting to VITE_API_BASE, so the browser opened
+	# https://api-dev.landfalls.ai/socket.io/ — which Caddy handed to a service with
+	# no Socket.IO server. Every war room fell back to its polling path, and the
+	# realtime push (feature 021's whole point) was dead in that environment.
+	# Nothing caught it: the route was never exercised by a test, and the polling
+	# fallback made the failure look like ordinary latency.
 	handle /socket.io/* {
-		reverse_proxy gateway:3000
-	}
-
-	# billing
-	handle /billing/* {
-		reverse_proxy billing:3002
+		reverse_proxy core-api:3001
 	}
 
 	# sandbox-worker (dashboard widget codegen/execution)

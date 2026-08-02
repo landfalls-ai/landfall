@@ -1,10 +1,15 @@
 # Deploying Landfall
 
-Landfall is a pnpm+Nx monorepo: a **React/Vite SPA** (`apps/web`) plus four
-long-running **NestJS services** (`core-api`, `gateway`, `billing`,
-`sandbox-worker`) that hold Socket.IO connections and a live NATS JetStream
-consumer + outbox relay. So it is **not** a single serverless deploy — the SPA
-goes on a static/edge host and the services run as always-on containers.
+Landfall is a pnpm+Nx monorepo: a **React/Vite SPA** (`apps/web`) plus two
+long-running **NestJS services** (`core-api`, `sandbox-worker`). `core-api` holds
+the Socket.IO connections and the live NATS JetStream consumer + outbox relay. So
+it is **not** a single serverless deploy — the SPA goes on a static/edge host and
+the services run as always-on containers.
+
+> `gateway` and `billing` used to be listed here as separate services. Both were
+> empty scaffolds and were removed: billing's implementation has always lived in
+> core-api's `BillingModule`, and the Socket.IO `/realtime` namespace has always
+> been served by core-api, not by the edge app.
 
 Two supported paths:
 
@@ -33,7 +38,7 @@ Set `PUBLIC_BASE_URL` = the public core-api URL and `WEB_BASE_URL` = the Vercel 
 
 #### All-on-Fly shortcut
 `bash deploy/fly-provision-data.sh` provisions **all five** on Fly and wires the connection secrets onto the service apps automatically (run it after `deploy/fly-apps-create.sh`):
-- **Postgres+pgvector** → `fly postgres create` (`landfall-db`), attached to core-api/gateway/billing (`DATABASE_URL`) and to `landfall-openfga`/`landfall-keycloak` under their own var names.
+- **Postgres+pgvector** → `fly postgres create` (`landfall-db`), attached to core-api (`DATABASE_URL`) and to `landfall-openfga`/`landfall-keycloak` under their own var names.
 - **Redis** → `fly redis create` (Upstash), URL set as `REDIS_URL` on the service apps.
 - **NATS / OpenFGA / Keycloak** → deployed as Fly apps (`deploy/fly/{nats,openfga,keycloak}.toml`; Keycloak from `deploy/docker/keycloak.Dockerfile`, realm baked in). Private apps reached over 6PN (`*.internal`); Keycloak is public at `landfall-keycloak.fly.dev`.
 
@@ -57,9 +62,9 @@ fly apps create landfall-core-api                       # once
 fly deploy --config deploy/fly/core-api.toml \
            --dockerfile deploy/docker/core-api.Dockerfile .   # build context = repo root
 ```
-Repeat for `gateway` (3000), `billing` (3002), `sandbox-worker` (3005).
+Repeat for `sandbox-worker` (3005).
 
-**Shortcut:** `bash deploy/fly-apps-create.sh` creates all four apps (idempotent) and imports secrets from `deploy/.env.deploy` (copy `deploy/env.deploy.example`, fill in real values — it's gitignored). Then just `fly deploy` each, or let GitHub Actions do it.
+**Shortcut:** `bash deploy/fly-apps-create.sh` creates both apps (idempotent) and imports secrets from `deploy/.env.deploy` (copy `deploy/env.deploy.example`, fill in real values — it's gitignored). Then just `fly deploy` each, or let GitHub Actions do it.
 
 Or do it by hand — set secrets per app (NOT in the toml), e.g. core-api:
 ```bash
@@ -70,7 +75,7 @@ fly secrets set --app landfall-core-api \
   PUBLIC_BASE_URL=https://landfall-core-api.fly.dev WEB_BASE_URL=https://<your-vercel-domain> \
   CHAT_REACTION_ENABLED=true DIAGNOSIS_DATA_SOURCE=live
 ```
-`billing` also needs the Stripe secrets. `min_machines_running = 1` + `auto_stop_machines = false` keep the Socket.IO server and the NATS consumer/outbox-relay always-on. `sandbox-worker` has no public surface — you can make it a Fly **private** service (drop `[http_service]`, run as a machine) if you don't want it internet-exposed.
+core-api also needs the Stripe secrets (it serves the billing surface). `min_machines_running = 1` + `auto_stop_machines = false` keep the Socket.IO server and the NATS consumer/outbox-relay always-on. `sandbox-worker` has no public surface — you can make it a Fly **private** service (drop `[http_service]`, run as a machine) if you don't want it internet-exposed.
 
 #### Migrate shortcut
 `bash deploy/db-migrate.sh` enables `vector`/`citext` (superuser, via `fly postgres connect`) and runs `prisma migrate deploy` against the Fly Postgres through a `fly proxy` tunnel — using the core-api DB URL saved by the provisioner in `deploy/.secrets/database-url`. No credential is printed.
@@ -80,7 +85,7 @@ fly secrets set --app landfall-core-api \
 
 Or by hand: import the repo in Vercel with **root = repo root** (Nx needs the whole workspace). `vercel.json` already sets the build command (`pnpm nx build web`), output (`apps/web/dist`), and the SPA rewrite. Add **Environment Variables** (Production):
 ```
-VITE_API_BASE = https://landfall-core-api.fly.dev     # or the gateway URL
+VITE_API_BASE = https://landfall-core-api.fly.dev     # REST surface
 VITE_WS_BASE  = https://landfall-core-api.fly.dev     # Socket.IO base (realtime)
 ```
 Deploy. The SPA is static + CDN; all API/WS calls go to Fly.
@@ -94,7 +99,7 @@ curl https://landfall-core-api.fly.dev/health/ready       # {"status":"ok"...}
 - `landfall login` (edge CLI) → OAuth against Keycloak; join a room with no share link.
 
 ### CORS / origins
-core-api/gateway restrict origins to `WEB_BASE_URL`; make sure it matches the exact Vercel domain (incl. any custom domain), or realtime/API calls from the browser will be blocked.
+core-api is *intended* to restrict origins to `WEB_BASE_URL`; make sure it matches the exact Vercel domain (incl. any custom domain). Note that `main.ts` currently calls `enableCors({ origin: true, credentials: true })`, which reflects any origin — tracked in issue #171.
 
 ---
 

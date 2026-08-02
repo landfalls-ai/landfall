@@ -105,35 +105,6 @@ services:
         <<: *logopts
         awslogs-group: ${log_group_prefix}/core-api
 
-  gateway:
-    image: ${gateway_image}
-    env_file: [.env]
-    environment:
-      PORT: "3000"
-    restart: unless-stopped
-    depends_on:
-      - nats
-      - redis
-    logging:
-      driver: awslogs
-      options:
-        <<: *logopts
-        awslogs-group: ${log_group_prefix}/gateway
-
-  billing:
-    image: ${billing_image}
-    env_file: [.env]
-    environment:
-      PORT: "3002"
-    restart: unless-stopped
-    depends_on:
-      - nats
-    logging:
-      driver: awslogs
-      options:
-        <<: *logopts
-        awslogs-group: ${log_group_prefix}/billing
-
   sandbox-worker:
     image: ${sandbox_worker_image}
     env_file: [.env]
@@ -201,7 +172,7 @@ services:
 %{ if deploy_sandbox ~}
   # Feature 036 — the shared, publicly-reachable LocalStack instance the first-run
   # guided demo seeds (plantCtfFlags()) and points core-api's AWS_ENDPOINT_URL at.
-  # Official image, no custom build — unlike core-api/gateway/caddy above.
+  # Official image, no custom build — unlike core-api/caddy above.
   localstack:
     image: localstack/localstack:3
     environment:
@@ -278,8 +249,6 @@ services:
         awslogs-group: ${log_group_prefix}/caddy
     depends_on:
       - core-api
-      - gateway
-      - billing
       - sandbox-worker
 %{ if deploy_sandbox ~}
       - localstack

@@ -23,7 +23,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        service: [gateway, core-api, billing, sandbox-worker, web]
+        service: [core-api, sandbox-worker, web]
     steps:
       - name: Checkout
         uses: actions/checkout@v4

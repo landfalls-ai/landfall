@@ -133,8 +133,14 @@ Found during implementation; each is real and none has an owner.
    `posthog-js`) and a stale Prisma client after migration `0016`. A post-merge hook or a CI check
    would stop this reading as breakage each time.
 
-5. **`apps/billing` does not use the shared structured logger.** Its lines stay full-text searchable
-   in CloudWatch but have no queryable fields. Recorded as a follow-up in 039, not scheduled.
+5. ~~**`apps/billing` does not use the shared structured logger.**~~ **Closed by removal.**
+   `apps/billing` and `apps/gateway` were both deleted — each was an empty scaffold. Billing's
+   implementation has always lived in core-api's `BillingModule`; gateway served one demo
+   `/whoami` route, and the Socket.IO `/realtime` namespace everyone assumed it hosted has always
+   run inside core-api (the Caddy `/socket.io/*` route pointed at it anyway, which is why realtime
+   push was dead on `dev`). The packaging problem that made billing's logger awkward to adopt —
+   the `@landfall/observability` barrel dragging in Terminus and Prisma — is unresolved and still
+   blocks any future lightweight service: issue #168.
 
 6. **RLS is INERT on `dev`, so the explicit tenant filter is the only isolation there.** `dev`'s
    `DATABASE_URL` uses the Postgres **superuser**, and Postgres exempts superusers from row-level

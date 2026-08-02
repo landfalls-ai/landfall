@@ -10,8 +10,10 @@ import { SessionAuthGuard } from '../onboarding/session-auth.guard';
 
 /**
  * Billing & entitlements module (US5). Implemented as a module inside core-api
- * (rather than the standalone apps/billing service) to reuse the existing app +
- * integration harness. The PCI boundary still holds: payment happens on
+ * (rather than the standalone `apps/billing` service that feature 001 scaffolded)
+ * to reuse the existing app + integration harness. That scaffold was never filled
+ * in and has since been deleted — this module is the whole of Landfall's billing.
+ * The PCI boundary still holds: payment happens on
  * Stripe-hosted pages and NO card data is ever stored — only opaque Stripe
  * references live on the Subscription.
  *

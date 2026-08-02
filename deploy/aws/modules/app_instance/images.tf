@@ -35,13 +35,21 @@ data "external" "app_source_revision" {
 locals {
   app_source_revision = data.external.app_source_revision.result.sha
 
-  # name -> Dockerfile path (relative to repo root) for the 4 existing app services + Keycloak.
-  # All of these Dockerfiles already exist (deploy/docker/*.Dockerfile) — built for the Fly.io
+  # name -> Dockerfile path (relative to repo root) for the app services + Keycloak.
+  # These Dockerfiles already exist (deploy/docker/*.Dockerfile) — built for the Fly.io
   # path, reused here unmodified.
+  #
+  # `gateway` and `billing` were removed in the NestJS review cleanup: both were empty
+  # scaffolds. billing was a literal `@Module({})`, and the real billing implementation
+  # lives in core-api's BillingModule; gateway served only a demo /whoami route while the
+  # Socket.IO namespace it was assumed to host has always run inside core-api.
+  #
+  # ⚠️ Their ECR repositories (landfall-<env>-gateway / landfall-<env>-billing) are NOT
+  # destroyed by removing them here — Terraform will plan to destroy them on the next
+  # apply, which is intended. If an apply fails because a repository is not empty, delete
+  # the images first: `aws ecr batch-delete-image` or `aws ecr delete-repository --force`.
   app_images = {
     core-api       = "deploy/docker/core-api.Dockerfile"
-    gateway        = "deploy/docker/gateway.Dockerfile"
-    billing        = "deploy/docker/billing.Dockerfile"
     sandbox-worker = "deploy/docker/sandbox-worker.Dockerfile"
   }
 }
