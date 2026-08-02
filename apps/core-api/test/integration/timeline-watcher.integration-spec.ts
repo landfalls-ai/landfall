@@ -31,6 +31,7 @@ import {
   type FetchLike,
 } from '@landfall/simulation';
 import { startLocalStack, type StartedLocalStack } from '@landfall/testing';
+import { seedAwsConnection } from './connections';
 import { WatcherService } from '../../src/incidents/watcher/watcher.service';
 import { startRealtimeStack, type RealtimeStack } from './bootstrap';
 import { onboardUser } from './flows';
@@ -147,6 +148,16 @@ describe('timeline watcher enrichment + realtime (feature 002 US5)', () => {
       .send({ name: 'Watcher Org', slug })
       .expect(201);
     orgId = org.body.id as string;
+
+    // Feature 046: the watcher's CloudWatch reads resolve credentials from THIS
+    // organization's stored connection, not from the AWS_* env set above. Without
+    // it every read returns `not-configured` and no threshold can cross.
+    await seedAwsConnection(stack.appA, stack.prisma, slug, {
+      endpoint: localstack.endpoint,
+      region: localstack.region,
+      accessKeyId: localstack.credentials.accessKeyId,
+      secretAccessKey: localstack.credentials.secretAccessKey,
+    });
 
     const issue = await request(serverA)
       .post(`/o/${slug}/triggers/ingest-token`)
