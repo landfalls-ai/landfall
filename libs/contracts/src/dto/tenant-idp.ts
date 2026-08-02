@@ -130,6 +130,46 @@ export const DiscoverIdpViewSchema = z.object({
 });
 export type DiscoverIdpView = z.infer<typeof DiscoverIdpViewSchema>;
 
+// ── Org-first sign-in (feature 045) ───────────────────────────────────────
+
+/**
+ * The wire projection of `resolveAuthBranch`'s output (feature 045, FR-008).
+ *
+ * ⚠️ WHAT IS DELIBERATELY ABSENT is the point of this type. `AuthBranch`
+ * carries `providerId`, the provider's `displayName`, and the Keycloak
+ * `issuer`. None of them is here, because this endpoint answers an
+ * ANONYMOUS caller: the response is "how does this organization
+ * authenticate", never "which organization is this" or "who is its IdP".
+ *
+ * The picker can therefore only ever display the slug the person typed. A
+ * friendlier name is available only to a browser that has held an
+ * authenticated session (see `MeProfile.sessionOrganization`).
+ *
+ * `startUrl` is exempt from that rule because it is derived entirely from the
+ * slug the caller already supplied — it discloses nothing they did not bring.
+ */
+export const OrgAuthMethodViewSchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('password') }),
+  z.object({ kind: z.literal('sso'), startUrl: z.string() }),
+  z.object({ kind: z.literal('keycloak'), startUrl: z.string() }),
+]);
+export type OrgAuthMethodView = z.infer<typeof OrgAuthMethodViewSchema>;
+
+/**
+ * `GET /o/:slug/auth/methods`.
+ *
+ * An EMPTY `methods` array is the fail-closed state (FR-003): sign-in is
+ * unavailable for this organization and no password fallback is offered. The
+ * resolver's `operatorError` is logged and audited, never returned.
+ *
+ * A slug that does not exist returns `{ methods: [{ kind: 'password' }] }` —
+ * byte-identical to a password-branch organization (FR-009).
+ */
+export const OrgAuthMethodsViewSchema = z.object({
+  methods: z.array(OrgAuthMethodViewSchema),
+});
+export type OrgAuthMethodsView = z.infer<typeof OrgAuthMethodsViewSchema>;
+
 // ── Errors ────────────────────────────────────────────────────────────────
 
 /**

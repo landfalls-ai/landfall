@@ -5,6 +5,8 @@ import * as argon2 from 'argon2';
 import { randomUUID } from 'node:crypto';
 import { SessionIssuer } from '../onboarding/session-issuer.service';
 import { NATIVE_ISSUER, recordUserIdentity } from '../tenant-idp/identity-dual-write';
+import { OrgSignInService } from '../tenant-idp/org-signin.service';
+import { allowsPassword } from '@landfall/auth';
 
 /**
  * A hash of a value nobody will ever submit, verified on every unknown-email
@@ -27,6 +29,7 @@ export class AuthService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly sessionIssuer: SessionIssuer,
+    private readonly branches: OrgSignInService,
   ) {}
 
   /**
@@ -72,25 +75,80 @@ export class AuthService {
    * generic failure for "unknown email", "no password set" (e.g. a
    * magic-link-only account), and "wrong password" — never confirms or denies
    * whether a given email is registered (FR-004).
+   *
+   * ── Feature 045: the optional `orgSlug` ────────────────────────────────
+   * When the caller names the organization they are signing in to (which the
+   * org-first screen always does), two things change and NOTHING else does:
+   *
+   *   1. The branch is RE-RESOLVED server-side, here, at the moment of use
+   *      (FR-005). If `resolveAuthBranch` does not offer this organization a
+   *      password branch — it requires SSO, or it is Landfall-internal — the
+   *      request is refused with the SAME body a wrong password produces. A
+   *      distinct message would be a new oracle, and it would tell an
+   *      unauthenticated caller which check they tripped.
+   *
+   *      Note there is no owner break-glass here, and that is deliberate: the
+   *      resolution runs with NO `userId`, because at this point in the request
+   *      nobody is authenticated. FR-006 records the operator's decision that
+   *      recovery is operator-assisted rather than self-service, so an
+   *      `sso_required` organization genuinely has no password path from this
+   *      screen.
+   *
+   *   2. The minted session is PINNED to that organization (`amr:'pwd'`,
+   *      `tid`, `sgen`) — the same pin 043 already mints for tenant-OIDC and
+   *      already asserts on every REST route and WebSocket handshake. That is
+   *      what makes "a valid session goes straight into its organization"
+   *      (FR-023) answerable from the session rather than from browser storage.
+   *
+   * With `orgSlug` ABSENT the behaviour is byte-for-byte what it was: an
+   * unpinned native session, spanning every organization the person belongs to
+   * (FR-020, FR-021, SC-010). An `orgSlug` naming an organization that does not
+   * exist is treated as absent, so an unknown slug is not distinguishable here
+   * either.
    */
-  async login(email: string, password: string): Promise<VerifyResult> {
+  async login(email: string, password: string, orgSlug?: string): Promise<VerifyResult> {
+    // Resolved BEFORE the credential check so an org that offers no password
+    // branch costs the same work whether or not the password was right.
+    const pin = orgSlug ? await this.resolvePin(orgSlug) : undefined;
+
     const user = await this.prisma.user.findUnique({ where: { email } });
 
     const valid = await argon2.verify(user?.passwordHash ?? DUMMY_HASH, password).catch(() => false);
-    if (!user?.passwordHash || !valid) {
+    if (!user?.passwordHash || !valid || pin === 'refused') {
       throw new UnauthorizedException('Invalid email or password');
     }
 
-    return this.sessionResult(user.id, user.email, user.emailVerified);
+    // `pin` is narrowed to `{ tid, sgen } | undefined` here: the guard above
+    // threw for `'refused'`.
+    return this.sessionResult(user.id, user.email, user.emailVerified, pin);
+  }
+
+  /**
+   * `'refused'` when the organization exists but its branch excludes password;
+   * `undefined` when there is nothing to pin to (an unknown slug — treated
+   * exactly like an absent one, so it discloses nothing).
+   */
+  private async resolvePin(
+    slug: string,
+  ): Promise<{ tid: string; sgen: number } | 'refused' | undefined> {
+    const { resolution, organization } = await this.branches.resolveBranch(slug);
+    if (!organization) return undefined;
+    if (!allowsPassword(resolution)) return 'refused';
+    return { tid: organization.id, sgen: organization.sessionGeneration };
   }
 
   private async sessionResult(
     userId: string,
     email: string,
     emailVerified: boolean,
+    pin?: { tid: string; sgen: number },
   ): Promise<VerifyResult> {
     const memberships = await this.prisma.membership.findMany({ where: { userId } });
-    const accessToken = await this.sessionIssuer.signSession(userId, email);
+    const accessToken = await this.sessionIssuer.signSession(
+      userId,
+      email,
+      pin ? { amr: 'pwd', tid: pin.tid, sgen: pin.sgen } : {},
+    );
 
     const userDto: User = { id: userId, email, emailVerified };
     const membershipDtos: Membership[] = memberships.map((m) => ({

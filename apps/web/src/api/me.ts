@@ -9,6 +9,16 @@ export interface MeProfile {
    * Absent when the server has no `ANALYTICS_ID_SALT` configured; never a raw
    * id (contracts/analytics-events.md §4). */
   analyticsId?: string;
+  /**
+   * Feature 045 (FR-023) — the organization THIS SESSION is pinned to, derived
+   * server-side from the token's `tid`.
+   *
+   * This is what places an authenticated person, and it is the ONLY thing that
+   * may: the recall list in `features/auth/orgRecall.ts` is an unauthenticated
+   * convenience hint and must never decide where a signed-in person lands.
+   * `null` for an unpinned (legacy native) session.
+   */
+  sessionOrganization?: { slug: string; name: string } | null;
 }
 
 export interface UpdateProfileInput {

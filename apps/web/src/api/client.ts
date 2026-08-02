@@ -9,7 +9,6 @@ export const SANDBOX_BASE: string =
   (import.meta.env.VITE_SANDBOX_BASE as string | undefined) ?? 'http://localhost:4566';
 
 const TOKEN_KEY = 'landfall.accessToken';
-const LAST_ORG_KEY = 'landfall.lastOrgSlug';
 
 export function getAccessToken(): string | null {
   try {
@@ -36,36 +35,24 @@ export function clearAccessToken(): void {
 }
 
 /**
- * The org the caller last entered (feature 037) — set whenever they select
- * or create one, read on the next visit so a returning, already-signed-in
- * user lands straight back in their workspace instead of re-picking every
- * time. Purely a UX shortcut: the org dashboard itself still authorizes
- * every read, so a stale/revoked cached slug just 403s there, same as
- * following a stale bookmark would.
+ * ── REMOVED BY FEATURE 045 (FR-023) ───────────────────────────────────────
+ *
+ * `getCachedOrgSlug` / `setCachedOrgSlug` / `clearCachedOrgSlug` and their
+ * `landfall.lastOrgSlug` key are gone. They existed because a
+ * password-authenticated session carried no organization, so the web had to
+ * remember which one the person last used in order to place them on a return
+ * visit.
+ *
+ * That is exactly what FR-023 forbids: browser storage is an unauthenticated
+ * convenience hint and must not decide where an AUTHENTICATED person lands.
+ * The session now carries its own organization pin (`tid`), surfaced as
+ * `MeProfile.sessionOrganization`, and that — and only that — places them.
+ *
+ * The organizations a signed-OUT person is offered on the picker live in
+ * `features/auth/orgRecall.ts`, which stores `{slug, displayName, lastUsedAt}`,
+ * is bounded to 5 entries and 90 days, and is never consulted for anything but
+ * rendering that list.
  */
-export function getCachedOrgSlug(): string | null {
-  try {
-    return window.localStorage.getItem(LAST_ORG_KEY);
-  } catch {
-    return null;
-  }
-}
-
-export function setCachedOrgSlug(slug: string): void {
-  try {
-    window.localStorage.setItem(LAST_ORG_KEY, slug);
-  } catch {
-    /* ignore storage failures (e.g. private mode) */
-  }
-}
-
-export function clearCachedOrgSlug(): void {
-  try {
-    window.localStorage.removeItem(LAST_ORG_KEY);
-  } catch {
-    /* ignore */
-  }
-}
 
 export async function parseError(res: Response): Promise<string> {
   try {

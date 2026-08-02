@@ -30,6 +30,10 @@ import { TenantIdpAdminController } from './tenant-idp-admin.controller';
 import { DomainClaimController } from './domain-claim.controller';
 import { TenantAuthController } from './tenant-auth.controller';
 import { SsoPolicyController } from './sso-policy.controller';
+import { OrgSignInService } from './org-signin.service';
+import { OrgSignInController } from './org-signin.controller';
+import { KeycloakAuthService } from './keycloak-auth.service';
+import { KeycloakAuthController } from './keycloak-auth.controller';
 
 /** Mirrors `IntegrationsModule`'s factory so both resolve the same backend. */
 function secretsBackendFactory(config: AppConfigService): SecretsBackend {
@@ -51,10 +55,35 @@ export class TenantIdpModule {
     return {
       module: TenantIdpModule,
       imports: [AuditModule, OnboardingModule, IntegrationsModule],
-      controllers: enabled
-        ? [TenantIdpAdminController, DomainClaimController, TenantAuthController, SsoPolicyController]
-        : [],
+      controllers: [
+        // ── Feature 045, MOUNTED UNCONDITIONALLY — deliberately outside the
+        //    `enabled` ternary below.
+        //
+        //    `TENANT_IDP_ENABLED` is false by DEFAULT and governs whether
+        //    CUSTOMERS may federate. These two routes are orthogonal to that:
+        //    the branch lookup must answer for every organization, including a
+        //    plain password one and Landfall's own internal one, and the
+        //    Keycloak round trip is the PERSONNEL path, which has nothing to do
+        //    with customer federation. Behind the flag, the org-first sign-in
+        //    screen would 404 on every default deployment.
+        //
+        //    The platform switch still wins where it should: `tenantIdpEnabled`
+        //    is passed straight into `resolveAuthBranch`, whose step 2
+        //    short-circuits to password regardless of what the database says.
+        OrgSignInController,
+        KeycloakAuthController,
+        ...(enabled
+          ? [
+              TenantIdpAdminController,
+              DomainClaimController,
+              TenantAuthController,
+              SsoPolicyController,
+            ]
+          : []),
+      ],
       providers: [
+        OrgSignInService,
+        KeycloakAuthService,
         IdentityResolverService,
         SignInStateStore,
         OidcClientFactory,
@@ -70,7 +99,15 @@ export class TenantIdpModule {
           inject: [AppConfigService],
         },
       ],
-      exports: [IdentityResolverService, SsoPolicyService, TenantAuthService],
+      exports: [
+        IdentityResolverService,
+        SsoPolicyService,
+        TenantAuthService,
+        // Feature 045: `PasswordAuthModule` re-resolves the branch on
+        // `POST /auth/login` and on the org switch. It uses THIS instance —
+        // there must be exactly one caller of `resolveAuthBranch` (SC-005).
+        OrgSignInService,
+      ],
     };
   }
 }

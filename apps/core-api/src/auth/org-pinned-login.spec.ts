@@ -1,0 +1,274 @@
+// org-pinned-login.spec.ts — feature 045, SC-010 / SC-014.
+//
+// Two properties, and the second is the one that makes the first safe.
+//
+//  • SC-010 — "password sign-in for a password-branch organization is
+//    unchanged, and no existing session is invalidated by the deploy." So the
+//    `orgSlug`-absent path must mint EXACTLY what it minted before: an unpinned
+//    session, with no `amr`, no `tid`, no `sgen`.
+//
+//  • SC-014 — "a session pinned to organization A never grants access to
+//    organization B — switching organization yields a differently-pinned
+//    session, and the old one is not silently reused." The pin assertion itself
+//    is 043's `assertOrgPin`, exercised here at the boundary this feature newly
+//    puts sessions through.
+//
+// Also asserted: a password sign-in naming an organization whose branch
+// excludes password is refused with the SAME body a wrong password produces. A
+// distinct message would tell an unauthenticated caller which check they
+// tripped.
+
+import { UnauthorizedException } from '@nestjs/common';
+import { assertOrgPin, OrgPinViolation } from '@landfall/auth';
+import * as argon2 from 'argon2';
+import { AuthService } from './auth.service';
+import { SwitchOrganizationService } from './switch-organization.service';
+import { OrgSignInService } from '../tenant-idp/org-signin.service';
+
+const PASSWORD = 'correct-horse-battery-staple';
+const PUBLIC_BASE_URL = 'https://api.landfalls.ai';
+
+interface OrgSpec {
+  id: string;
+  slug: string;
+  isInternal?: boolean;
+  ssoRequired?: boolean;
+  sessionGeneration?: number;
+  provider?: { id: string; displayName: string; status: string } | null;
+}
+
+/**
+ * Run something that must be refused, and return the refusal typed. Written as
+ * a helper so the assertions below can compare refusal SHAPES without every
+ * call site carrying a `.catch(e => e as ...)` union.
+ */
+async function refusalOf(run: () => Promise<unknown>): Promise<UnauthorizedException> {
+  try {
+    await run();
+  } catch (error) {
+    if (error instanceof UnauthorizedException) return error;
+    throw error;
+  }
+  throw new Error('expected the call to be refused, but it resolved');
+}
+
+async function harness(orgs: OrgSpec[], opts: { membershipIn?: string[] } = {}) {
+  const passwordHash = await argon2.hash(PASSWORD, { type: argon2.argon2id });
+  const rows = orgs.map((o) => ({
+    id: o.id,
+    slug: o.slug,
+    name: o.slug,
+    isInternal: o.isInternal ?? false,
+    ssoRequired: o.ssoRequired ?? false,
+    ownerUserId: null,
+    sessionGeneration: o.sessionGeneration ?? 0,
+  }));
+
+  const prisma = {
+    organization: {
+      findUnique: (args: { where: { slug?: string; id?: string } }) =>
+        Promise.resolve(
+          rows.find((r) => r.slug === args.where.slug || r.id === args.where.id) ?? null,
+        ),
+    },
+    tenantIdentityProvider: {
+      findUnique: (args: { where: { tenantId: string } }) =>
+        Promise.resolve(orgs.find((o) => o.id === args.where.tenantId)?.provider ?? null),
+    },
+    user: {
+      findUnique: () =>
+        Promise.resolve({
+          id: 'user-1',
+          email: 'a@b.test',
+          emailVerified: true,
+          passwordHash,
+        }),
+    },
+    membership: {
+      findMany: () => Promise.resolve([]),
+      findUnique: (args: { where: { tenantId_userId: { tenantId: string } } }) => {
+        const allowed = opts.membershipIn ?? orgs.map((o) => o.id);
+        return Promise.resolve(
+          allowed.includes(args.where.tenantId_userId.tenantId) ? { status: 'active' } : null,
+        );
+      },
+    },
+  };
+
+  const config = {
+    keycloakOptional: {
+      url: 'https://kc.test/auth',
+      realm: 'landfall',
+      clientId: 'c',
+      clientSecret: 's',
+      cliClientId: 'cli',
+    },
+    tenantIdp: { enabled: true, allowInsecureHttp: false },
+    publicBaseUrl: PUBLIC_BASE_URL,
+  };
+
+  const signed: Array<{ sub: string; claims: Record<string, unknown> }> = [];
+  const sessions = {
+    signSession: (sub: string, _email: string, claims: Record<string, unknown> = {}) => {
+      signed.push({ sub, claims });
+      return Promise.resolve('token');
+    },
+  };
+
+  const branches = new OrgSignInService(
+    prisma as never,
+    config as never,
+    { record: () => Promise.resolve(undefined) } as never,
+  );
+  const auth = new AuthService(prisma as never, sessions as never, branches);
+  const switcher = new SwitchOrganizationService(
+    prisma as never,
+    sessions as never,
+    branches,
+  );
+
+  return { auth, switcher, signed };
+}
+
+describe('POST /auth/login — orgSlug ABSENT is unchanged (SC-010)', () => {
+  it('mints an UNPINNED session: no amr, no tid, no sgen', async () => {
+    const { auth, signed } = await harness([{ id: 'org-a', slug: 'acme' }]);
+    await auth.login('a@b.test', PASSWORD);
+    expect(signed).toHaveLength(1);
+    expect(signed[0].claims).toEqual({});
+  });
+
+  it('an unknown orgSlug behaves exactly like an absent one', async () => {
+    const { auth, signed } = await harness([{ id: 'org-a', slug: 'acme' }]);
+    await auth.login('a@b.test', PASSWORD, 'no-such-org');
+    expect(signed[0].claims).toEqual({});
+  });
+});
+
+describe('POST /auth/login — orgSlug PRESENT pins the session (FR-023)', () => {
+  it('carries amr=pwd, the tenant id, and the current session generation', async () => {
+    const { auth, signed } = await harness([
+      { id: 'org-a', slug: 'acme', sessionGeneration: 7 },
+    ]);
+    await auth.login('a@b.test', PASSWORD, 'acme');
+    expect(signed[0].claims).toEqual({ amr: 'pwd', tid: 'org-a', sgen: 7 });
+  });
+
+  it('refuses an SSO-REQUIRED organization with the SAME body as a wrong password', async () => {
+    const { auth } = await harness([
+      {
+        id: 'org-a',
+        slug: 'acme',
+        ssoRequired: true,
+        provider: { id: 'idp-1', displayName: 'Okta', status: 'active' },
+      },
+    ]);
+
+    const refusedBranch = await refusalOf(() => auth.login('a@b.test', PASSWORD, 'acme'));
+    const wrongPassword = await refusalOf(() => auth.login('a@b.test', 'wrong', 'acme'));
+
+    expect(JSON.stringify(refusedBranch.getResponse())).toBe(
+      JSON.stringify(wrongPassword.getResponse()),
+    );
+    expect(refusedBranch.getStatus()).toBe(wrongPassword.getStatus());
+  });
+
+  it('refuses an INTERNAL organization — no password path exists for personnel', async () => {
+    const { auth } = await harness([{ id: 'org-k', slug: 'landfall', isInternal: true }]);
+    await expect(auth.login('a@b.test', PASSWORD, 'landfall')).rejects.toBeInstanceOf(
+      UnauthorizedException,
+    );
+  });
+});
+
+describe('POST /auth/switch-organization (SC-014)', () => {
+  it('yields a DIFFERENTLY-pinned session, never an unpinned one', async () => {
+    const { switcher, signed } = await harness([
+      { id: 'org-a', slug: 'acme' },
+      { id: 'org-b', slug: 'globex', sessionGeneration: 2 },
+    ]);
+
+    const result = await switcher.switchTo({
+      userId: 'user-1',
+      email: 'a@b.test',
+      slug: 'globex',
+      amr: 'pwd',
+    });
+
+    expect(result).toEqual({ accessToken: 'token', orgSlug: 'globex' });
+    expect(signed[0].claims).toEqual({ amr: 'pwd', tid: 'org-b', sgen: 2 });
+  });
+
+  it('does NOT re-mint into an SSO-required org — it returns that org’s startUrl', async () => {
+    const { switcher, signed } = await harness([
+      { id: 'org-a', slug: 'acme' },
+      {
+        id: 'org-b',
+        slug: 'globex',
+        ssoRequired: true,
+        provider: { id: 'idp-1', displayName: 'Okta', status: 'active' },
+      },
+    ]);
+
+    const result = await switcher.switchTo({
+      userId: 'user-1',
+      email: 'a@b.test',
+      slug: 'globex',
+      amr: 'pwd',
+    });
+
+    expect(result.accessToken).toBeNull();
+    expect(result.startUrl).toBe(`${PUBLIC_BASE_URL}/o/globex/auth/sso/start`);
+    expect(signed).toHaveLength(0);
+  });
+
+  it('refuses a non-member with the uniform refusal — never a membership oracle', async () => {
+    const { switcher } = await harness(
+      [
+        { id: 'org-a', slug: 'acme' },
+        { id: 'org-b', slug: 'globex' },
+      ],
+      { membershipIn: ['org-a'] },
+    );
+
+    const nonMember = await refusalOf(() =>
+      switcher.switchTo({ userId: 'user-1', email: 'a@b.test', slug: 'globex', amr: 'pwd' }),
+    );
+    const unknownOrg = await refusalOf(() =>
+      switcher.switchTo({ userId: 'user-1', email: 'a@b.test', slug: 'nope', amr: 'pwd' }),
+    );
+
+    expect(JSON.stringify(nonMember.getResponse())).toBe(
+      JSON.stringify(unknownOrg.getResponse()),
+    );
+    expect(nonMember.getResponse()).toEqual({ error: 'authentication_failed' });
+  });
+});
+
+describe('the pin itself — a session for A is refused on B (SC-014)', () => {
+  it('refuses a wrong tenant, and a revoked generation', () => {
+    expect(() =>
+      assertOrgPin({ pinnedTenantId: 'org-a', routeTenantId: 'org-b' }),
+    ).toThrow(OrgPinViolation);
+
+    // Same organization, but the org-wide revocation moved the generation on.
+    expect(() =>
+      assertOrgPin({
+        pinnedTenantId: 'org-a',
+        routeTenantId: 'org-a',
+        sessionGeneration: 1,
+        currentSessionGeneration: 2,
+      }),
+    ).toThrow(OrgPinViolation);
+
+    // The freshly-minted one is fine.
+    expect(() =>
+      assertOrgPin({
+        pinnedTenantId: 'org-a',
+        routeTenantId: 'org-a',
+        sessionGeneration: 2,
+        currentSessionGeneration: 2,
+      }),
+    ).not.toThrow();
+  });
+});

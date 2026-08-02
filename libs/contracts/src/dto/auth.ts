@@ -15,12 +15,47 @@ export const RegisterSchema = z.object({
 });
 export type Register = z.infer<typeof RegisterSchema>;
 
-/** Sign in with email + password (US2). */
+/**
+ * Sign in with email + password (US2).
+ *
+ * Feature 045 adds `orgSlug`, and it is OPTIONAL on purpose. When it is
+ * absent the behaviour is byte-for-byte what it was before that feature: an
+ * unpinned native session (FR-020/FR-021). When it is present, the branch is
+ * re-resolved server-side for that organization and the minted session is
+ * PINNED to it — which is what lets a later visit answer "which organization"
+ * from the session instead of from browser storage (FR-023).
+ */
 export const LoginSchema = z.object({
   email: z.string().email(),
   password: z.string(),
+  orgSlug: z.string().min(1).max(128).optional(),
 });
 export type Login = z.infer<typeof LoginSchema>;
+
+/**
+ * Change which organization the current session is pinned to (feature 045,
+ * FR-025) — a DISTINCT action from signing out.
+ */
+export const SwitchOrganizationSchema = z.object({
+  slug: z.string().min(1).max(128),
+});
+export type SwitchOrganization = z.infer<typeof SwitchOrganizationSchema>;
+
+/**
+ * Either a re-minted session pinned to the target, or an instruction to
+ * authenticate there through that organization's own branch.
+ *
+ * `accessToken: null` is not a failure. It is the case where re-minting would
+ * be a privilege widening — a password-authenticated person must not walk into
+ * an SSO-required or internal organization by asking nicely — so the browser is
+ * sent through that organization's branch instead.
+ */
+export const SwitchOrganizationViewSchema = z.object({
+  accessToken: z.string().nullable(),
+  orgSlug: z.string(),
+  startUrl: z.string().optional(),
+});
+export type SwitchOrganizationView = z.infer<typeof SwitchOrganizationViewSchema>;
 
 /** Request a password-reset link (US5). Always resolves the same way
  * regardless of whether the email is registered (no account enumeration). */

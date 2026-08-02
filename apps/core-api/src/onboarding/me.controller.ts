@@ -25,10 +25,16 @@ export class MeController {
     private readonly organizations: OrganizationsService,
   ) {}
 
-  /** Read the caller's own profile. */
+  /**
+   * Read the caller's own profile.
+   *
+   * Feature 045: the session's organization pin (`tid`) is passed through so
+   * the response can name the organization THIS session belongs to. It comes
+   * from the verified token and never from the request body or query.
+   */
   @Get()
   get(@Req() req: SessionRequest): Promise<MeProfile> {
-    return this.me.getProfile(req.user!.sub, req.user!.issuer);
+    return this.me.getProfile(req.user!.sub, req.user!.issuer, req.user!.tid);
   }
 
   /**

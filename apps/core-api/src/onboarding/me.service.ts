@@ -25,8 +25,21 @@ export class MeService {
     private readonly config: AppConfigService,
   ) {}
 
-  /** The caller's own profile (display name + email); never a raw id/subject. */
-  async getProfile(sub: string, issuer?: SessionIssuerKind): Promise<MeProfile> {
+  /**
+   * The caller's own profile (display name + email); never a raw id/subject.
+   *
+   * Feature 045 adds `sessionOrganization`, derived from the session's `tid`
+   * pin and from NOTHING else — not from a client-supplied value, not from
+   * browser storage, and not from "which org did they use last". That is the
+   * whole server side of FR-023: a browser holding a valid session asks once
+   * and knows where to go, so the destination of an authenticated person is
+   * never decided by an unauthenticated hint.
+   *
+   * It is also the only place the recall list can get an organization's
+   * display NAME from, because the anonymous branch lookup deliberately
+   * returns none (FR-008/FR-012).
+   */
+  async getProfile(sub: string, issuer?: SessionIssuerKind, tid?: string): Promise<MeProfile> {
     const user = await this.findUser(sub, issuer);
     if (!user) throw new NotFoundException('User not found');
     return {
@@ -34,7 +47,19 @@ export class MeService {
       email: user.email,
       kind: 'member',
       analyticsId: this.deriveAnalyticsId(user.id),
+      sessionOrganization: await this.sessionOrganization(tid),
     };
+  }
+
+  /** The organization this session is pinned to, or `null` for an unpinned one. */
+  private async sessionOrganization(
+    tid: string | undefined,
+  ): Promise<{ slug: string; name: string } | null> {
+    if (!tid) return null;
+    const org = await this.prisma.organization
+      .findUnique({ where: { id: tid }, select: { slug: true, name: true } })
+      .catch(() => null);
+    return org ? { slug: org.slug, name: org.name } : null;
   }
 
   /**

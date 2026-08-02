@@ -9,8 +9,22 @@ export async function register(email: string, password: string): Promise<VerifyR
   return fetchJson(`${API_BASE}/auth/register`, { method: 'POST', body: { email, password } });
 }
 
-export async function login(email: string, password: string): Promise<VerifyResponse> {
-  return fetchJson(`${API_BASE}/auth/login`, { method: 'POST', body: { email, password } });
+/**
+ * Feature 045: `orgSlug` is optional. When supplied, the server re-resolves
+ * that organization's branch and refuses if it does not offer password (with
+ * the same body a wrong password produces), and the session it mints is pinned
+ * to that organization — which is what lets a later visit land there without
+ * consulting browser storage (FR-023).
+ */
+export async function login(
+  email: string,
+  password: string,
+  orgSlug?: string,
+): Promise<VerifyResponse> {
+  return fetchJson(`${API_BASE}/auth/login`, {
+    method: 'POST',
+    body: { email, password, ...(orgSlug ? { orgSlug } : {}) },
+  });
 }
 
 export async function requestPasswordReset(email: string): Promise<void> {
