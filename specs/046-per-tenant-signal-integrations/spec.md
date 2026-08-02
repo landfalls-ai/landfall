@@ -205,12 +205,18 @@ one and confirm subsequent reads follow it.
 - **FR-007**: Its secret values MUST go only to the `SecretsBackend`; only the *names* of set secrets may
   be recorded alongside the non-secret configuration.
 - **FR-008**: It MUST offer a health check consistent with the existing adapters.
-- **FR-009**: Datadog is already both an integration adapter and a signals plugin. The two MUST end up
-  describing one configuration per organization, not two that can disagree.
-  [NEEDS CLARIFICATION: is the existing Datadog *integration* config the same thing the Datadog *signals
-  plugin* should consume? If so this feature unifies them and must not break existing Datadog
-  configurations; if not, the difference needs stating, because two Datadog configs per org is exactly
-  the duplication this feature exists to remove.]
+- **FR-009**: Datadog's integration config and its signals-plugin config MUST become **one configuration
+  per organization**. The signals plugin reads the same stored connection the integrations wizard writes;
+  the global env-level Datadog config stops being a credential source (FR-028).
+  **RESOLVED (operator, 2026-08-02): "for now let's start with one integration of Datadog per org."**
+
+  So Datadog is deliberately capped at **one connection per organization** for this feature, even though
+  the storage introduced by FR-021 can hold several. That is a scoping choice, not a structural limit:
+  multi-connection exists because AWS needs it (several accounts), and Datadog can be lifted to it later
+  by relaxing the cap alone.
+
+  Existing Datadog configurations MUST survive — no re-entry of API keys, no migration of the values
+  themselves.
 
 **Multiple connections per provider**
 
@@ -378,10 +384,18 @@ in any integration."* And: *"every org will have its own integrations, the appli
 - **FR-017**: After this feature there MUST be no code path that selects a telemetry backend by anything
   other than the calling organization's configuration.
 - **FR-018**: Existing organizations MUST keep working across the change.
-  [NEEDS CLARIFICATION: what happens to organizations that exist when this ships and have no AWS
-  configuration, given that today they all implicitly use the env-level account? A migration that seeds
-  every existing organization with the current global config preserves behaviour but silently copies one
-  account's credentials into every tenant's record — which is the opposite of the isolation being built.]
+  **RESOLVED (operator, 2026-08-02): "don't worry about that, we are only in demo."**
+
+  **No backfill.** No migration copies the env-level AWS account into any organization's record — which
+  would have been the opposite of the isolation this feature builds. An organization that exists at
+  cutover and has configured nothing simply has no AWS connection, and behaves per FR-004/FR-033: AWS is
+  not offered as a capability and nothing attempts to read it.
+
+  This is safe *because* the product is pre-customer: at time of writing exactly one organization
+  (`landfall`) exists, and the demo seeding (FR-013) gives every newly created organization a working
+  connection anyway. **If that stops being true before this ships — if real customer organizations exist
+  and depend on the env-level account — this decision must be revisited**, because "no backfill" would
+  then mean "every existing customer silently loses telemetry".
 
 **Not regressing**
 
@@ -431,7 +445,8 @@ secret namespace, are both in scope (FR-021).
   read against each reaches the right account — asserted at the outbound boundary, not by configuration
   inspection.
 - **SC-012**: An organization configured before this feature keeps working across the migration with no
-  administrator action.
+  administrator action — for Datadog, whose existing configurations are preserved. AWS has no
+  pre-existing per-org configuration to preserve (FR-018: no backfill).
 - **SC-013**: No tenant integration credential is readable from process environment variables. Asserted
   statically: no integration or signals code path reads `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` or a
   per-provider equivalent from the environment.
@@ -504,12 +519,11 @@ secret namespace, are both in scope (FR-021).
 
 1. **FR-014 — what happens to callers with no tenant context**, `sandbox-worker` above all. If the answer
    is "leave them on env config", the feature does not fully remove the duplication and should say so
-   plainly.
-2. **FR-018 — existing organizations at cutover**, and whether seeding them from the current global
-   configuration is acceptable.
-3. **FR-009 — whether Datadog's integration config and signals-plugin config become one thing.**
+   plainly. **The only question still open.**
    **RESOLVED and no longer open:** FR-013 (single path, LocalStack out of the box),
-   FR-023 (fail closed on ambiguity), FR-010 (60-second cache), FR-032 (SecretsBackend, never Postgres).
+   FR-023 (fail closed on ambiguity), FR-010 (60-second cache), FR-032 (SecretsBackend, never Postgres),
+   FR-004/FR-033 (an unconfigured source is not offered, so never queried), FR-009 (one Datadog
+   connection per organization for now), FR-018 (no backfill — pre-customer).
 
 ---
 
