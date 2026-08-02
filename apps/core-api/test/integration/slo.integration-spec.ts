@@ -7,6 +7,7 @@ import type { Server } from 'node:http';
 import { PluginRegistry } from '@landfall/signals';
 import { startStack, type IntegrationStack } from './bootstrap';
 import { onboardUser } from './flows';
+import { UNREACHABLE_AWS_ENDPOINT, seedAwsConnection } from './connections';
 import { SloEvaluatorService } from '../../src/slo/slo-evaluator.service';
 
 describe('SLO / error-budget engine (feature 032) integration', () => {
@@ -31,6 +32,19 @@ describe('SLO / error-budget engine (feature 032) integration', () => {
       .set('Authorization', `Bearer ${token}`)
       .send({ name: 'Slo Other Org', slug: otherSlug })
       .expect(201);
+
+    // Feature 046: `create` refuses a source the ORGANIZATION has not connected,
+    // so `cloudwatch` has to exist for this org before an SLO can name it.
+    // Deliberately pointed at a closed port: this spec never reads a real
+    // metric — the evaluator tests stub the transport or assert graceful
+    // degradation — and a blank endpoint would send the read to real AWS.
+    await seedAwsConnection(stack.app, stack.prisma, slug, {
+      endpoint: UNREACHABLE_AWS_ENDPOINT,
+      region: 'us-east-1',
+      accessKeyId: 'test',
+      secretAccessKey: 'test',
+      label: 'unreachable (fixture)',
+    });
   }, 180_000);
 
   afterAll(async () => {

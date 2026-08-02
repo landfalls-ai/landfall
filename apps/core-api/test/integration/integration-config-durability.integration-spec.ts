@@ -29,7 +29,11 @@ import { withTenant, PrismaService } from '@landfall/persistence';
 import { startStack, type IntegrationStack } from './bootstrap';
 import { onboardUser } from './flows';
 import { IntegrationsService } from '../../src/integrations/integrations.service';
-import { SecretsBackend, secretRef } from '../../src/integrations/secrets-backend.port';
+import {
+  DEFAULT_CONNECTION_ID,
+  SecretsBackend,
+  secretRef,
+} from '../../src/integrations/secrets-backend.port';
 
 interface Provider {
   id: string;
@@ -41,6 +45,18 @@ interface Provider {
 }
 
 const SENTINEL = 'sk-SENTINEL-041';
+
+/**
+ * Secret-name prefix for this spec's LocalStack entries, kept clear of the
+ * `landfall/tenants` default.
+ *
+ * It is a constant rather than a literal repeated at each site because it has
+ * to be the SAME value in two places that look unrelated: the environment the
+ * app is configured with, and the `secretRef()` calls the assertions compute an
+ * expected path from. Drift between them does not fail loudly — it just looks
+ * up a path nobody wrote.
+ */
+const TEST_SECRETS_PREFIX = 'landfall-test/tenants';
 
 /** "Restart the platform": close the current app, then compile + boot a FRESH
  * Nest DI container from the (already env-configured) AppModule against the
@@ -173,7 +189,7 @@ describe('durable, secret-manager-backed integration ConfigStore (feature 041) i
     setEnv('AWS_ACCESS_KEY_ID', localstack.credentials.accessKeyId);
     setEnv('AWS_SECRET_ACCESS_KEY', localstack.credentials.secretAccessKey);
     setEnv('INTEGRATION_SECRETS_BACKEND', 'aws');
-    setEnv('INTEGRATION_SECRETS_PREFIX', 'landfall-test/tenants');
+    setEnv('INTEGRATION_SECRETS_PREFIX', TEST_SECRETS_PREFIX);
 
     stack = await startStack();
     app = stack.app;
@@ -330,51 +346,120 @@ describe('durable, secret-manager-backed integration ConfigStore (feature 041) i
 
   // ---- US3: rotation is wholesale, and a secrets outage fails closed ----
 
-  it('replaces the secret set wholesale on re-configure: a changed value wins and a removed key is really gone (T028, SC-007, US3 scenarios 1-2)', async () => {
-    // `datadog` is the one registered provider with TWO secret fields — apiKey
-    // (required) and appKey (optional) — so a re-configure can genuinely drop one.
+  it('replaces the secret value wholesale on re-configure through the wizard, and never echoes it back (T028, SC-007, US3 scenario 1)', async () => {
+    // Uses `slack`, NOT `datadog`, even though datadog is the only registered
+    // provider with two secret fields.
+    //
+    // Feature 046 (FR-027) put datadog in VERIFY_BEFORE_SAVE: `configure` now
+    // calls the provider for real and refuses to persist anything the provider
+    // will not authenticate. That is the point of the feature, so this spec must
+    // not stub it out — a test that disables the check would keep passing on the
+    // day the check breaks. Fake datadog keys therefore cannot reach the store
+    // through the wizard at all, by design.
+    //
+    // Slack is not verification-gated, and its schema still exercises what this
+    // test is about: one secret field (`botToken`) and one non-secret
+    // (`defaultChannel`), so the partition is real. The half this cannot show —
+    // a secret key REMOVED from the set — is asserted at the port in the next
+    // test, where a provider's live credentials are not in the way.
     const prisma = app.get(PrismaService);
     const tenantA = await resolveTenantId(prisma, slugA);
     const backend = app.get(SecretsBackend);
-    const ref = secretRef(tenantA, 'datadog', 'landfall-test/tenants');
+    const ref = secretRef(tenantA, 'slack', DEFAULT_CONNECTION_ID, TEST_SECRETS_PREFIX);
 
     await request(server)
-      .post(`/o/${slugA}/integrations/datadog/configure`)
+      .post(`/o/${slugA}/integrations/slack/configure`)
       .set(authA())
-      .send({ config: { apiKey: 'dd-key-v1', appKey: 'dd-app-v1', site: 'datadoghq.com' } })
+      .send({ config: { botToken: 'xoxb-v1', defaultChannel: '#incidents' } })
       .expect(201);
-    expect(await backend.get(ref)).toEqual({ apiKey: 'dd-key-v1', appKey: 'dd-app-v1' });
+    expect(await backend.get(ref)).toEqual({ botToken: 'xoxb-v1' });
 
-    // Rotate apiKey and DROP appKey entirely.
+    // Rotate the token and change the non-secret alongside it.
     await request(server)
-      .post(`/o/${slugA}/integrations/datadog/configure`)
+      .post(`/o/${slugA}/integrations/slack/configure`)
       .set(authA())
-      .send({ config: { apiKey: 'dd-key-v2', site: 'datadoghq.eu' } })
+      .send({ config: { botToken: 'xoxb-v2', defaultChannel: '#ops' } })
       .expect(201);
 
-    // The secret-manager entry is replaced, not merged: no stale appKey survives.
-    expect(await backend.get(ref)).toEqual({ apiKey: 'dd-key-v2' });
+    // The secret-manager entry is replaced, not merged: the old value is gone.
+    expect(await backend.get(ref)).toEqual({ botToken: 'xoxb-v2' });
 
-    // ...and the row agrees, both in `secret_keys` and in the resolved config.
+    // ...and the row agrees, both in `secret_keys` and in the non-secret config.
     const row = await withTenant(prisma, tenantA, (tx) =>
       tx.integrationConfig.findUnique({
-        where: { tenantId_integrationId_connectionId: { tenantId: tenantA, integrationId: 'datadog', connectionId: 'default' } },
+        where: { tenantId_integrationId_connectionId: { tenantId: tenantA, integrationId: 'slack', connectionId: 'default' } },
+      }),
+    );
+    expect(row!.secretKeys).toEqual(['botToken']);
+    expect(row!.nonSecrets).toMatchObject({ defaultChannel: '#ops' });
+
+    // Exactly one row survives two configures (no rotation-by-duplication).
+    const count = await withTenant(prisma, tenantA, (tx) =>
+      tx.integrationConfig.count({ where: { tenantId: tenantA, integrationId: 'slack' } }),
+    );
+    expect(count).toBe(1);
+
+    // The listing never carries a value, only the key name.
+    const listing = await request(server).get(`/o/${slugA}/integrations`).set(authA()).expect(200);
+    const slack = (listing.body as { providers: Provider[] }).providers.find((p) => p.id === 'slack')!;
+    expect(slack.secretKeys).toEqual(['botToken']);
+    expect(JSON.stringify(listing.body)).not.toContain('xoxb-v1');
+    expect(JSON.stringify(listing.body)).not.toContain('xoxb-v2');
+  }, 120_000);
+
+  it('drops a secret key that is no longer in the set, rather than merging it forward (T028, SC-007, US3 scenario 2)', async () => {
+    // The other half of wholesale replacement: not "the value changed" but "the
+    // key is gone". Exercised at the ConfigStore PORT for the same reason the
+    // deletion test below is — the only registered providers with two secret
+    // fields (datadog, aws) are both verification-gated by feature 046, so the
+    // wizard cannot reach the store with credentials a test can invent.
+    //
+    // This is the store's contract, not the wizard's: `save` is handed a secret
+    // SET, and what it writes must be that set and nothing carried over.
+    const prisma = app.get(PrismaService);
+    const tenantB = await resolveTenantId(prisma, slugB);
+    const backend = app.get(SecretsBackend);
+    const store = app.get<ConfigStore>(CONFIG_STORE);
+    const ref = secretRef(tenantB, 'two-secret-probe', DEFAULT_CONNECTION_ID, TEST_SECRETS_PREFIX);
+
+    await store.save(tenantB, {
+      integrationId: 'two-secret-probe',
+      connectionId: 'default',
+      configured: true,
+      nonSecrets: { site: 'datadoghq.com' },
+      secretKeys: ['apiKey', 'appKey'],
+      secrets: { apiKey: 'key-v1', appKey: 'app-v1' },
+      configuredAt: new Date().toISOString(),
+    });
+    expect(await backend.get(ref)).toEqual({ apiKey: 'key-v1', appKey: 'app-v1' });
+
+    // Re-save with appKey absent from the set entirely, and apiKey rotated.
+    await store.save(tenantB, {
+      integrationId: 'two-secret-probe',
+      connectionId: 'default',
+      configured: true,
+      nonSecrets: { site: 'datadoghq.eu' },
+      secretKeys: ['apiKey'],
+      secrets: { apiKey: 'key-v2' },
+      configuredAt: new Date().toISOString(),
+    });
+
+    // No stale appKey survives — the set was replaced, not merged.
+    expect(await backend.get(ref)).toEqual({ apiKey: 'key-v2' });
+
+    const row = await withTenant(prisma, tenantB, (tx) =>
+      tx.integrationConfig.findUnique({
+        where: { tenantId_integrationId_connectionId: { tenantId: tenantB, integrationId: 'two-secret-probe', connectionId: 'default' } },
       }),
     );
     expect(row!.secretKeys).toEqual(['apiKey']);
     expect(row!.nonSecrets).toMatchObject({ site: 'datadoghq.eu' });
 
-    // Exactly one row survives two configures (no rotation-by-duplication).
-    const count = await withTenant(prisma, tenantA, (tx) =>
-      tx.integrationConfig.count({ where: { tenantId: tenantA, integrationId: 'datadog' } }),
+    // Exactly one row survives two saves (no rotation-by-duplication).
+    const count = await withTenant(prisma, tenantB, (tx) =>
+      tx.integrationConfig.count({ where: { tenantId: tenantB, integrationId: 'two-secret-probe' } }),
     );
     expect(count).toBe(1);
-
-    // The listing never carries a value, only the surviving key name.
-    const listing = await request(server).get(`/o/${slugA}/integrations`).set(authA()).expect(200);
-    const dd = (listing.body as { providers: Provider[] }).providers.find((p) => p.id === 'datadog')!;
-    expect(dd.secretKeys).toEqual(['apiKey']);
-    expect(JSON.stringify(listing.body)).not.toContain('dd-key-v2');
   }, 120_000);
 
   it('deletes the secret-manager entry when a save leaves no secrets at all, rather than orphaning it (T025, FR-013)', async () => {
@@ -389,7 +474,7 @@ describe('durable, secret-manager-backed integration ConfigStore (feature 041) i
     const tenantB = await resolveTenantId(prisma, slugB);
     const backend = app.get(SecretsBackend);
     const store = app.get<ConfigStore>(CONFIG_STORE);
-    const ref = secretRef(tenantB, 'rotation-probe', 'landfall-test/tenants');
+    const ref = secretRef(tenantB, 'rotation-probe', DEFAULT_CONNECTION_ID, TEST_SECRETS_PREFIX);
 
     await store.save(tenantB, {
       integrationId: 'rotation-probe', connectionId: 'default',
