@@ -83,8 +83,12 @@ starting URL, with no credential field belonging to another branch rendered at a
 
 ### User Story 2 - Come back to an organization you have used before (Priority: P2)
 
-Someone who has signed in before sees the organizations they have used, and picks one instead of typing
-a slug. On a fresh browser, or after clearing the list, they type the slug as in Story 1.
+Someone who has **signed out** sees the organizations they have used, and picks one instead of typing a
+slug. On a fresh browser, or after clearing the list, they type the slug as in Story 1.
+
+Note the precedence set by FR-023: a person who still has a valid session never reaches this screen at
+all — they land in their organization directly. This story is about the signed-out return, not the
+everyday one.
 
 **Why this priority**: Real convenience, and the user asked for it — but sign-in is complete without it,
 and it is the part carrying the privacy question (FR-011/FR-012). Shipping it second keeps that decision
@@ -256,6 +260,34 @@ redeem an invitation and land in the correct organization.
   adds a caller.
 - **FR-017**: A person MUST be able to abandon a chosen organization and pick a different one without
   clearing browser state by hand.
+
+- **FR-023**: **A returning person with a valid session MUST go straight into their organization — the
+  picker is for signed-out people only.**
+  **ADDED (operator, 2026-08-02):** *"After a user first logs in to his existing organization, by
+  definition, when he reaches the application again it should be automatically logged to his last known
+  organization. Only if he logs out, then he should see the picker."*
+
+  **The session already carries the organization**, so nothing needs to be inferred. Feature 043 pins a
+  session to one organization (`libs/auth/src/org-pin.ts`, FR-019/FR-030) and asserts that pin on every
+  REST route and WebSocket handshake. A valid session therefore *is* the answer to "which organization",
+  and the org-first screen MUST NOT be shown to someone who already has one.
+
+  This is deliberately **not** driven by the recalled-organizations list (FR-011/FR-012). Browser storage
+  is an unauthenticated convenience hint; it MUST NOT decide where an authenticated person lands. Session
+  first, recall only when there is no session.
+
+- **FR-024**: Signing out MUST be what returns a person to the picker. After sign-out the session is
+  gone, so the next visit resolves to no organization and the org screen is shown — with the recall list
+  (FR-011) making re-entry one click.
+
+- **FR-025**: **Switching organization MUST be a distinct action from signing out.** Because the pin is
+  one-organization-per-session, a person who belongs to several cannot be in two at once; changing
+  organization means obtaining a differently-pinned session. That MUST be reachable without making them
+  sign out and back in, and it MUST NOT weaken the pin — a session pinned to A never becomes valid for B.
+
+- **FR-026**: A session that is expired, revoked, or whose organization is no longer accessible (removed
+  membership, bumped `sessionGeneration`) MUST fall back to the picker rather than erroring. Losing
+  access to one organization must not strand a person who still belongs to others.
 - **FR-018**: `returnTo` MUST be confined to paths within this application.
 - **FR-019**: The pending organization MUST be held so that concurrent sign-ins in different tabs cannot
   complete into each other's organization.
@@ -303,7 +335,15 @@ redeem an invitation and land in the correct organization.
   definition — 043's SC-010 continues to hold.
 - **SC-006**: Signing in to the `landfall` organization goes through Keycloak, and disabling the password
   branch for it changes nothing about whether sign-in succeeds.
-- **SC-007**: A returning person reaches their organization's authentication screen in one interaction.
+- **SC-007**: A returning person with a valid session reaches their organization's app with **no
+  interaction at all** — no picker, no credential prompt (FR-023). A signed-out person reaches their
+  organization's authentication screen in one interaction.
+- **SC-013**: After signing out, the next visit shows the picker with the recall list populated, and
+  re-entry to a recently used organization takes one click.
+- **SC-014**: A session pinned to organization A never grants access to organization B — switching
+  organization yields a differently-pinned session, and the old one is not silently reused (FR-025).
+- **SC-015**: An expired or revoked session, or one for an organization the person can no longer access,
+  lands on the picker rather than an error page (FR-026).
 - **SC-008**: Browser storage after sign-in contains only `{ slug, displayName, lastUsedAt }` — asserted,
   not eyeballed. In particular it contains no email, no user or organization id, and no token.
 - **SC-012**: The recall list never exceeds 5 entries, and an entry older than 90 days is gone on the
