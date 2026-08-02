@@ -1,7 +1,9 @@
-// voice.controller.ts — war-room voice REST surface (feature 020b). Same /o/:slug
-// member-gated pattern as the incidents/edge/comms controllers; identity/actor is
-// ALWAYS the verified session subject, never the body. Recording is consent-gated.
+// voice.controller.ts — war-room voice REST surface (feature 020b; streaming
+// session endpoints added by feature 048). Same /o/:slug member-gated pattern
+// as the incidents/edge/comms controllers; identity/actor is ALWAYS the
+// verified session subject, never the body. Recording is consent-gated.
 import { Body, Controller, Get, HttpCode, Param, Post, Req, UseGuards } from '@nestjs/common';
+import { Throttle } from '@nestjs/throttler';
 import { PoliciesGuard, RequirePermission } from '@landfall/auth';
 import { SessionAuthGuard, type SessionRequest } from '../onboarding/session-auth.guard';
 import { VoiceService } from './voice.service';
@@ -9,6 +11,17 @@ import { VoiceService } from './voice.service';
 interface RecordingBody { consent?: unknown }
 interface SegmentsBody { engine?: string; segments?: Array<{ speaker: string; startMs: number; endMs: number; text: string; lang: string; confidence?: number }> }
 interface TranscribeBody { mode?: 'live' | 'batch'; utterances?: Array<{ speaker: string; text: string; durationMs: number; lang?: string }> }
+interface StreamChunkBody {
+  utteranceId?: unknown;
+  revision?: unknown;
+  speaker?: unknown;
+  startMs?: unknown;
+  endMs?: unknown;
+  text?: unknown;
+  isFinal?: unknown;
+  lang?: unknown;
+  confidence?: unknown;
+}
 
 @Controller('o/:slug/incidents/:incidentId/voice')
 @UseGuards(SessionAuthGuard, PoliciesGuard)
@@ -55,5 +68,45 @@ export class VoiceController {
   @Get('summary')
   summary(@Param('slug') slug: string, @Param('incidentId') incidentId: string) {
     return this.voice.summary(slug, incidentId);
+  }
+
+  /**
+   * Opens a live streaming transcription session (feature 048). Refused
+   * (409 recording_not_active) unless the incident's timeline shows an
+   * active consent-gated recording — the existing 020b gate, unchanged.
+   */
+  @Post('stream/open')
+  @HttpCode(201)
+  openStream(@Param('slug') slug: string, @Param('incidentId') incidentId: string, @Req() req: SessionRequest) {
+    return this.voice.openStream(slug, incidentId, req.user!.sub);
+  }
+
+  /**
+   * Pushes one partial/final hypothesis for one utterance — the high-frequency
+   * route (600/60s override on the global 300/60s throttle, FR-020).
+   */
+  @Post('stream/:sessionId/chunk')
+  @HttpCode(201)
+  @Throttle({ default: { limit: 600, ttl: 60_000 } })
+  pushStreamChunk(
+    @Param('slug') slug: string,
+    @Param('incidentId') incidentId: string,
+    @Param('sessionId') sessionId: string,
+    @Body() body: StreamChunkBody,
+    @Req() req: SessionRequest,
+  ) {
+    return this.voice.pushChunk(slug, incidentId, sessionId, body, req.user!.sub);
+  }
+
+  /** Closes a streaming session, flushing any still-open utterance into a final append. */
+  @Post('stream/:sessionId/close')
+  @HttpCode(201)
+  closeStream(
+    @Param('slug') slug: string,
+    @Param('incidentId') incidentId: string,
+    @Param('sessionId') sessionId: string,
+    @Req() req: SessionRequest,
+  ) {
+    return this.voice.closeStream(slug, incidentId, sessionId, req.user!.sub);
   }
 }

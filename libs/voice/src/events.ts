@@ -24,7 +24,12 @@ export interface VoiceTimelineEvent {
   payload: Record<string, unknown>;
 }
 
-/** Build the payload for a `voice.segment` event (provenance embedded; text is data). */
+/**
+ * Build the payload for a `voice.segment` event (provenance embedded; text is
+ * data). `utteranceId` (feature 048) is additive and optional: present only
+ * when the segment carries one (the live path), so a batch-produced payload
+ * is byte-identical to before this feature.
+ */
 export function segmentPayload(segment: VoiceSegment, provenance: VoiceProvenance): Record<string, unknown> {
   return {
     speaker: segment.speaker,
@@ -33,6 +38,7 @@ export function segmentPayload(segment: VoiceSegment, provenance: VoiceProvenanc
     text: segment.text,
     lang: segment.lang,
     ...(segment.confidence !== undefined ? { confidence: segment.confidence } : {}),
+    ...(segment.utteranceId !== undefined ? { utteranceId: segment.utteranceId } : {}),
     provenance: { engine: provenance.engine, mode: provenance.mode, ...(provenance.recordingKey ? { recordingKey: provenance.recordingKey } : {}) },
   };
 }

@@ -15,7 +15,7 @@
 
 ## 020c — STT adapter (Hebrew + English)
 - [x] T010 SttAdapter port + MockSttAdapter (deterministic diarized transcript) + detectLang(he/en); wired to timeline via VoiceService.transcribe + POST .../voice/transcribe; local-Whisper/provider = follow-up [020c]
-- [x] T011 he/en language detection per segment (batch path); live-streaming path = follow-up [020c partial]
+- [x] T011 he/en language detection per segment (batch path); live-streaming path = follow-up [020c partial] — delivered by `specs/048-live-streaming-transcription/`
 
 ## 020d — postmortem voice summary + web panel
 - [x] T012 scribe: fold voice.segment events into a postmortem voice summary section (propose-only) [020d]

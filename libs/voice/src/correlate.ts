@@ -5,6 +5,20 @@
 import { segmentPayload, VOICE_EVENT_TYPES, type VoiceTimelineEvent } from './events';
 import type { SpeakerStat, VoiceLang, VoiceSummary, VoiceTranscript } from './types';
 
+/**
+ * Stable sort by `(startMs, seq)` (feature 048, FR-022). Streaming finals can
+ * commit out of chronological order when speakers overlap — the timeline
+ * keeps arrival order, but a projection like the voice summary should read
+ * chronologically. `seq` is the tiebreaker because the event store already
+ * guarantees it as a total order, making the result deterministic for two
+ * utterances starting in the same millisecond. A no-op for a batch transcript
+ * (its segments already arrive in `startMs` order), so the digest built from
+ * it is byte-identical to before this feature (SC-008).
+ */
+export function orderSegments<T extends { startMs: number; seq: number }>(segments: readonly T[]): T[] {
+  return [...segments].sort((a, b) => a.startMs - b.startMs || a.seq - b.seq);
+}
+
 /** ms → "mm:ss" (or "h:mm:ss" past an hour), for the digest. */
 function clock(ms: number): string {
   const total = Math.max(0, Math.floor(ms / 1000));
