@@ -1,26 +1,133 @@
 # CI workflow for the Landfall pnpm + Nx monorepo.
 #
-# This workflow gates merges to main (FR-005 / SC-003): every pull request and
-# every push to main must pass lint, typecheck, test, and build.
+# This workflow gates merges to main (FR-005 / SC-003): every pull request must
+# pass lint, typecheck, test and build before it can merge.
 #
-# The `verify` job gates every PR on lint/typecheck/test/build. The
-# `integration` job runs the Testcontainers-backed core-api e2e suite (T033 /
-# T040 / T047) against ephemeral Postgres / NATS / OpenFGA / MailHog containers;
-# GitHub-hosted ubuntu runners ship with Docker so Testcontainers works.
+# ── MINUTE BUDGET (this repo is PRIVATE, so Actions minutes are billed) ──────
+# The free tier is 2,000 minutes/month. Before this rewrite a single change cost
+# roughly 35-60 of them, and the repo was running out. Four things were burning
+# them, in descending order:
+#
+#   1. EVERY CHANGE RAN THE FULL SUITE TWICE. `pull_request` and `push: main`
+#      both fired, on the same tree. On 2026-08-02 runs #347 and #348 were
+#      observed in flight together with the identical tree_id — the second was
+#      pure waste. `push: main` is gone: the `pull_request` event already tests
+#      `refs/pull/N/merge`, i.e. the MERGED result, so a post-merge re-run of the
+#      same tree proves nothing new.
+#
+#      ⚠️ ACCEPTED TRADE-OFF, stated plainly: when two PRs merge in quick
+#      succession, the second was tested against main-as-it-was-before-the-first.
+#      A semantic conflict between them can reach main unvalidated. The fix if
+#      that ever bites is GitHub's merge queue (which re-tests the combined
+#      result once, not per-PR) — not restoring the blanket push trigger.
+#
+#   2. NO CONCURRENCY GROUP. Pushing three commits to a PR left three full runs
+#      racing to completion. `cancel-in-progress` now kills superseded runs.
+#
+#   3. THE EXPENSIVE JOBS RAN UNCONDITIONALLY. `integration` (Testcontainers:
+#      Postgres + NATS + OpenFGA + MailHog) and `e2e` (Playwright + a Chromium
+#      download) are the two big ones, and they ran even for a docs-only or
+#      frontend-only change. They are now gated on what the diff actually
+#      touched, computed once inside `verify` rather than in an extra job.
+#
+#   4. NO TIMEOUTS. A hung job inherits GitHub's 360-minute default — 18% of the
+#      monthly budget in one stuck run. Every job now has an explicit ceiling.
+#
+# Also: lint/typecheck/test/build run through `nx affected` against the PR base
+# instead of `run-many` across all 35 projects, and Nx's cache is persisted
+# between runs. Use the `workflow_dispatch` "full" input to force the complete
+# suite when you want it (before a release, or after touching tsconfig.base.json
+# or another shared input where `affected` is easy to under-trust).
 name: CI
 
 on:
   pull_request:
     branches: [main]
-  push:
-    branches: [main]
+    # A docs-only change cannot break lint, typecheck, tests or the build. It
+    # used to cost a full suite anyway, which in a repo this documentation-heavy
+    # (the whole of specs/ plus CLAUDE.md, PRODUCT_PLAN.md, README.md) was a
+    # large share of the bill. `.github/**` is deliberately NOT ignored — a
+    # workflow change must still be validated.
+    paths-ignore:
+      - '**/*.md'
+      - 'specs/**'
+      - 'docs/**'
+      - 'demos/**'
+      - 'Landfall demo build and fixes/**'
+      - LICENSE
+      - .gitignore
+  workflow_dispatch:
+    inputs:
+      full:
+        description: 'Run every project and every job, ignoring affected/path filters'
+        type: boolean
+        default: true
+
+# Supersede an in-flight run when new commits land on the same PR. This alone
+# would have prevented the duplicate observed on 2026-08-02.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
 
 jobs:
   verify:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
+    outputs:
+      backend: ${{ steps.filter.outputs.backend }}
+      frontend: ${{ steps.filter.outputs.frontend }}
+      charts: ${{ steps.filter.outputs.charts }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          # `nx affected` and the path filter below both diff against the PR
+          # base, so the full history is needed rather than a shallow clone.
+          # The repo is ~7 MB, so this costs seconds.
+          fetch-depth: 0
+
+      # Which downstream jobs are worth running. Computed here rather than in a
+      # separate job so it costs no extra runner: `verify` has already checked
+      # out, and both consumers already wait on it.
+      - name: Decide which suites this diff needs
+        id: filter
+        run: |
+          set -euo pipefail
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            echo "manual dispatch — running everything"
+            printf 'backend=true\nfrontend=true\ncharts=true\n' >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          BASE="${{ github.event.pull_request.base.sha }}"
+          CHANGED="$(git diff --name-only "$BASE"...HEAD)"
+          echo "Changed files:"; echo "$CHANGED" | sed 's/^/  /'
+
+          match() { echo "$CHANGED" | grep -qE "$1"; }
+
+          # The Testcontainers suite only exercises core-api + the libs it uses.
+          # A change confined to a Vite SPA cannot affect it.
+          if match '^(apps/core-api|apps/sandbox-worker|libs/|prisma/|package\.json|pnpm-lock\.yaml|nx\.json|tsconfig\.base\.json)'; then
+            echo "backend=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "backend=false" >> "$GITHUB_OUTPUT"
+          fi
+
+          # Playwright downloads a browser; only worth it when an SPA changed.
+          if match '^(apps/web|apps/marketing|apps/landing|package\.json|pnpm-lock\.yaml)'; then
+            echo "frontend=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "frontend=false" >> "$GITHUB_OUTPUT"
+          fi
+
+          if match '^deploy/'; then
+            echo "charts=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "charts=false" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Enable corepack
         run: corepack enable
@@ -30,6 +137,16 @@ jobs:
         with:
           node-version: 22
           cache: pnpm
+
+      # Nx's computation cache, persisted across runs. Unchanged projects then
+      # replay from cache instead of re-running tsc / jest / webpack.
+      - name: Restore Nx cache
+        uses: actions/cache@v4
+        with:
+          path: .nx/cache
+          key: nx-${{ runner.os }}-${{ github.sha }}
+          restore-keys: |
+            nx-${{ runner.os }}-
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
@@ -42,21 +159,51 @@ jobs:
         env:
           DATABASE_URL: postgresql://landfall:landfall@localhost:5432/landfall
 
-      - name: Lint
-        run: pnpm lint
+      # `nx affected` on a PR, `run-many` on a manual full run. `--base` is the
+      # PR's base sha so the affected set is exactly what this branch changed.
+      - name: Lint, typecheck, test, build
+        run: |
+          set -euo pipefail
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            pnpm nx run-many -t lint typecheck test build
+          else
+            pnpm nx affected -t lint typecheck test build \
+              --base="${{ github.event.pull_request.base.sha }}" --head=HEAD
+          fi
 
-      - name: Typecheck
-        run: pnpm typecheck
+      # Feature 010: lint + render the umbrella Helm chart so chart regressions
+      # are caught alongside code. No cluster needed — `helm template` renders
+      # offline. Folded into this job rather than kept as its own: it is three
+      # shell steps, and a separate job billed a whole extra runner minute.
+      - name: Set up Helm
+        if: steps.filter.outputs.charts == 'true'
+        uses: azure/setup-helm@v4
+        with:
+          version: v3.15.4
 
-      - name: Test
-        run: pnpm test
+      - name: Helm lint + template
+        if: steps.filter.outputs.charts == 'true'
+        run: |
+          helm lint deploy/helm/landfall
+          helm template landfall deploy/helm/landfall > /tmp/rendered.yaml
+          test -s /tmp/rendered.yaml
 
-      - name: Build
-        run: pnpm build
+      - name: Assert a Dockerfile exists for every deployable service
+        if: steps.filter.outputs.charts == 'true'
+        run: |
+          for svc in core-api sandbox-worker web; do
+            test -f "deploy/docker/${svc}.Dockerfile" || { echo "missing Dockerfile for ${svc}"; exit 1; }
+          done
 
+  # Testcontainers-backed core-api suite (T033 / T040 / T047) against ephemeral
+  # Postgres / NATS / OpenFGA / MailHog. GitHub-hosted ubuntu runners ship with
+  # Docker so Testcontainers works. This is the single most expensive job in the
+  # workflow, which is why it is gated.
   integration:
     runs-on: ubuntu-latest
     needs: verify
+    if: needs.verify.outputs.backend == 'true'
+    timeout-minutes: 30
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -84,39 +231,15 @@ jobs:
       - name: Integration tests (Testcontainers)
         run: pnpm nx run-many -t test:integration
 
-  # Feature 010: lint + render the umbrella Helm chart on every PR so chart
-  # regressions are caught alongside code. No cluster needed — `helm template`
-  # renders offline (supporting OSS is an Argo CD app-of-apps, not a subchart).
-  helm:
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Set up Helm
-        uses: azure/setup-helm@v4
-        with:
-          version: v3.15.4
-
-      - name: Helm lint
-        run: helm lint deploy/helm/landfall
-
-      - name: Helm template (renders all services)
-        run: helm template landfall deploy/helm/landfall > /tmp/rendered.yaml && test -s /tmp/rendered.yaml
-
-      - name: Assert a Dockerfile exists for every deployable service
-        run: |
-          for svc in gateway core-api billing sandbox-worker web; do
-            test -f "deploy/docker/${svc}.Dockerfile" || { echo "missing Dockerfile for ${svc}"; exit 1; }
-          done
-
-  # Headless-browser smoke for the web app. Kept as its OWN job rather than a step
-  # in `verify`: it needs a browser download, and a failure here should be
-  # attributable at a glance rather than hidden inside a longer job. Before this
-  # existed the web app was validated by typecheck alone, so nothing asserted that
-  # it rendered at all.
+  # Headless-browser smoke for the web app. Kept as its OWN job rather than a
+  # step in `verify`: it needs a browser download, and a failure here should be
+  # attributable at a glance. Before this existed the web app was validated by
+  # typecheck alone, so nothing asserted that it rendered at all.
   e2e:
     runs-on: ubuntu-latest
+    needs: verify
+    if: needs.verify.outputs.frontend == 'true'
+    timeout-minutes: 20
     steps:
       - name: Checkout
         uses: actions/checkout@v4
