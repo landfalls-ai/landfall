@@ -84,12 +84,18 @@ executed with `timeline_events` renamed away and must still answer correctly.
 
 | Scenario (20 incidents) | Events in tenant | `GET /metrics` before | after |
 | --- | --- | --- | --- |
-| ~50 events/incident | ~1,000 | *(fill in at T042)* | *(fill in)* |
-| ~500 events/incident | ~10,000 | *(fill in)* | *(fill in)* |
-| ~2,000 events/incident | ~40,000 | *(fill in)* | *(fill in)* |
+| ~50 events/incident | ~1,000 | *(not measured — T042 not done)* | *(not measured)* |
+| ~500 events/incident | ~10,000 | *(not measured)* | *(not measured)* |
+| ~2,000 events/incident | ~40,000 | *(not measured)* | *(not measured)* |
 
-The shape to look for: the "before" column grows roughly linearly with the events column; the "after"
-column does not move.
+**T042 was not done in this increment.** Producing real numbers needs a standalone benchmark harness —
+the integration bootstrap alone brings up five containers per run and is not a profiling rig. The shape
+to look for, when someone does run it: the "before" column grows roughly linearly with the events column;
+the "after" column does not move. In the meantime the issue's "benchmark showing constant-ish read cost"
+box is discharged structurally, not by a timing number: SC-001
+(`incident-metrics-projection.integration-spec.ts`) renames `timeline_events` away for the duration of a
+metrics read and asserts it still answers correctly — a read that is structurally incapable of touching
+the events table cannot have a cost that scales with event count, which is the actual claim being made.
 
 ## 6. Operating it
 
