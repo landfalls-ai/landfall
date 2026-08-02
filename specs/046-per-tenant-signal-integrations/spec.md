@@ -252,6 +252,11 @@ one and confirm subsequent reads follow it.
 
   **No default-connection column is to be added** — storing one would presume the answer this decision
   rejects.
+
+  **Interaction with FR-035:** a *widget's* connection is fixed in its durable descriptor, so widget
+  reads always name one explicitly and never reach the ambiguous case. This rule therefore governs the
+  paths that do NOT go through a widget descriptor — the diagnosis agent's own reads, the watcher's
+  polls, SLO evaluation. The two mechanisms complement each other; neither replaces the other.
 - **FR-024**: Removing a connection MUST NOT orphan its secrets, and MUST NOT silently repoint reads that
   referenced it at a different account. Failing closed is required; silently reading the wrong AWS
   account is the worst outcome available here.
@@ -282,10 +287,13 @@ in any integration."* And: *"every org will have its own integrations, the appli
 - **FR-029**: The SSM-populated `.env` MUST NOT carry tenant integration credentials. SSM keeps its role
   for **platform** configuration (database URL, session secret, the platform's own AWS identity); it
   stops being a place customer cloud credentials live.
-- **FR-030**: Widget code MUST receive credentials by **injection** at execution time — passed in by the
-  caller that already resolved the organization — or operate under the platform's own service identity.
-  It MUST NOT read them from the environment, and it MUST NOT be able to reach a credential belonging to
-  an organization other than the one it is executing for.
+- **FR-030**: Widget code MUST receive a **capability token**, never a credential.
+
+  ⚠️ **Corrected 2026-08-02.** This requirement previously read *"widget code MUST receive credentials by
+  injection at execution time."* That was wrong, and the operator's design replaces it: **no cloud
+  credential is injected into the sandbox at all.** The widget is issued a token that authenticates it to
+  *Landfall*, names an organization + integration + connection, and buys it nothing anywhere else. The
+  backend performs the provider call. See FR-035–FR-040.
 - **FR-031**: Credentials MUST be encrypted at rest and MUST NOT be readable from a plain database dump.
 
   ⚠️ **Correction to the instruction as given.** The operator asked for credentials "saved hashed to the
@@ -339,6 +347,57 @@ in any integration."* And: *"every org will have its own integrations, the appli
 - **FR-034**: Adding or removing a connection MUST change the offered capability set without a restart —
   the agent's view of what exists follows the organization's configuration, bounded by FR-010's cache.
 
+**How widgets get data — the capability token (operator design, 2026-08-02)**
+
+*"When a widget gets created he should get injected with a token. When the widget calls the backend he
+should use the token which resolves to org and integration — integration in the case of AWS should be AWS
+and the account the widget wants to query. Then the backend gets the raw logs/metrics the widget needs and
+returns [them to] the widget. Widget shouldn't call the actual integration."*
+
+This makes the credential wall a **network boundary** instead of a function call. `SignalsDataProxy`
+already says it *"holds NO credentials itself"* — true, but it holds a `PluginRegistry` that does, in the
+same process. Under this design, untrusted code is on the far side of a hop it cannot reach across.
+
+- **FR-035**: Two artifacts with two lifetimes, and they MUST NOT be conflated:
+  - the **widget descriptor** — organization, integration, connection, declared resource scope — is
+    **durable**, stored with the dashboard as part of event-sourced state, and MUST outlive the incident;
+  - the **token** is **ephemeral**, minted when a viewer actually opens the widget, and MUST NOT be
+    embedded in the stored widget module.
+
+  This is what lets a war room from months ago render its widgets and history (the operator's
+  requirement) **without** a standing credential existing anywhere. A render is a mint. A non-expiring
+  token baked into a module would be a bearer credential that works forever if it leaks — precisely what
+  this feature removes.
+
+- **FR-036**: The token MUST be a **capability, not a parameter set**. Organization, integration,
+  connection and permitted resources are **claims**, verified server-side. Widget code MUST NOT be able
+  to influence any of them — it cannot name another organization, another account, or a resource outside
+  its declared scope.
+- **FR-037**: The token MUST be audience-bound to the widget-data endpoint and refused by every other
+  interface — it is a different credential family from a session, exactly as feature 042 requires of the
+  connector's token.
+- **FR-038**: The token MUST be minted from **the viewer's own session** plus the stored descriptor, so a
+  viewer never obtains more data reach than they already have. This satisfies `PRODUCT_PLAN` §6's
+  *"enforced per-viewer"* **by construction** rather than by remembering to check — and it means a guest
+  in a war room does not inherit the widget creator's reach.
+- **FR-039**: Removing a connection MUST cause subsequent mints naming it to fail closed (FR-024). A
+  widget whose connection no longer exists MUST report that plainly and MUST NOT be repointed at a
+  different account.
+- **FR-040**: The sandbox MUST have **no provider credentials, no secret-store access, no database
+  access, and no network path to any cloud provider**. Its only egress is to Landfall.
+- **FR-041**: Every widget data fetch MUST be rate-limited and audited server-side, identifying the
+  organization, connection, viewer and resource — the same guarantees the direct read path has.
+- **FR-042**: A widget descriptor MUST name exactly one connection (FR-035). How that connection is
+  chosen when the **agent** builds a widget autonomously, for an organization with several accounts, is
+  undecided.
+  [NEEDS CLARIFICATION: no human is present when the agent builds a widget, so something must supply the
+  connection. Candidates: (a) the agent infers it from incident context — the alarm, entity or resource
+  identifier that opened the incident names an account; (b) the incident is pinned to a connection when
+  it is created, and every widget built inside it inherits that; (c) the agent builds the widget without
+  a connection and it renders as "choose an account" until a human picks. Only arises when an
+  organization has more than one connection for a provider — with exactly one, FR-023's single-connection
+  rule already answers it.]
+
 **Cost of moving credentials onto the read path**
 
 - **FR-010**: Credential resolution MUST NOT make telemetry reads unacceptably slow or expensive.
@@ -371,10 +430,17 @@ in any integration."* And: *"every org will have its own integrations, the appli
   replaces it exactly as they would any integration. Any "this is the starter sandbox" affordance is
   presentational only and MUST NOT be consulted when resolving credentials.
 - **FR-014**: Reads that legitimately have no organization context MUST have a defined behaviour.
-  [NEEDS CLARIFICATION: which paths are these, and what do they do? `sandbox-worker` builds its own
-  registry in a separate process; SLO evaluation runs on a schedule. Candidates: pass tenant explicitly
-  through those boundaries, or declare them out of scope and leave them on env config — which would
-  preserve exactly the duplication this feature removes, so it needs stating rather than defaulting.]
+  **RESOLVED (operator, 2026-08-02): the sandbox never holds credentials and never calls a provider.**
+
+  `sandbox-worker` does not need an organization context because it does not resolve credentials at all.
+  It receives a capability token with the widget, calls **Landfall** for data, and Landfall — which does
+  have the organization context — performs the provider call. The worker requires no `PersistenceModule`,
+  no secret-store access, and **no network reachability to any cloud provider**; outbound HTTPS to
+  Landfall is sufficient.
+
+  This removes the last global-credential construction site on a tenant-facing path, so the duplication
+  is genuinely gone rather than documented as a residual. `remediation.service.ts` (writes) remains out
+  of scope — a different trust decision, worth its own spec.
 - **FR-015**: Seeding MUST be best-effort — a failure MUST NOT prevent an organization being created.
 
 **Deleting the parallel mechanism**
@@ -462,6 +528,15 @@ secret namespace, are both in scope (FR-021).
   does not attempt a CloudWatch call, and no failing read appears in that incident's timeline.
 - **SC-019**: The capability list returned for two organizations with different configured providers
   differs accordingly, and neither includes a provider it has not configured.
+- **SC-020**: A war room closed months earlier renders its widgets with live data, using a token minted
+  at view time — with no token, credential or secret persisted in the stored widget module.
+- **SC-021**: The sandbox has no provider credential, no secret-store access, no database access and no
+  cloud egress. Asserted structurally, not by inspection of behaviour.
+- **SC-022**: A widget presenting a token for organization A cannot obtain data for organization B, nor
+  for a connection or resource outside its claims — attempted at the endpoint, refused there.
+- **SC-023**: A viewer with narrower access than the widget's creator gets their own reach, not the
+  creator's (FR-038).
+- **SC-024**: A widget whose connection has been removed reports that plainly and reads nothing.
 - **SC-007**: An organization with no configuration for a source gets FR-004's defined behaviour, and
   never another organization's data.
 - **SC-008**: Every pre-existing signals, dashboards and diagnosis test still passes, and the read
@@ -517,10 +592,11 @@ secret namespace, are both in scope (FR-021).
 
 ## Open Questions for `/speckit.clarify`
 
-1. **FR-014 — what happens to callers with no tenant context**, `sandbox-worker` above all. If the answer
-   is "leave them on env config", the feature does not fully remove the duplication and should say so
-   plainly. **The only question still open.**
-   **RESOLVED and no longer open:** FR-013 (single path, LocalStack out of the box),
+1. **FR-042 — which connection an AGENT-BUILT widget names**, when the organization has several accounts.
+   The agent builds widgets autonomously, so no human is present to choose. The only question still
+   open.
+   **RESOLVED and no longer open:** FR-014 (sandbox holds no credentials — capability-token design),
+   FR-013 (single path, LocalStack out of the box),
    FR-023 (fail closed on ambiguity), FR-010 (60-second cache), FR-032 (SecretsBackend, never Postgres),
    FR-004/FR-033 (an unconfigured source is not offered, so never queried), FR-009 (one Datadog
    connection per organization for now), FR-018 (no backfill — pre-customer).
