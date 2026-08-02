@@ -112,8 +112,8 @@ check, and confirm the stored configuration is what subsequent reads use.
 1. **Given** an administrator on the integrations surface, **When** they list providers, **Then** AWS
    appears alongside the existing ten.
 2. **Given** AWS configuration entered in the wizard, **When** it is saved, **Then** non-secret values
-   persist in `integration_configs` and credential material is written **encrypted, never in plaintext**,
-   to whichever store FR-032 selects.
+   persist in `integration_configs` and credential material goes **only to the `SecretsBackend`, never to
+   a database column** (FR-032, upholding 041's rule).
 3. **Given** credentials entered in the wizard, **When** they are saved, **Then** they are **verified
    against AWS first** and refused with an actionable message if they cannot authenticate (FR-027).
 4. **Given** an administrator who prefers not to hand over long-lived keys, **When** they configure a
@@ -283,20 +283,30 @@ in any integration."* And: *"every org will have its own integrations, the appli
   elsewhere), not hashed. Hashing is right for passwords, which are only ever *compared*. This is a
   correction of mechanism, not of intent — the intent (never plaintext at rest) is carried through.
 
-- **FR-032**: Where the encrypted credential lives is a decision this feature must make explicitly.
-  [NEEDS CLARIFICATION: the operator asked for the database. Feature 041 shipped the opposite on purpose —
-  `secrets-backend.port.ts` states *"Where per-tenant integration secret VALUES live. **Never Postgres.**"*
-  — with values in AWS Secrets Manager behind a `SecretsBackend` port and only the *names* of set secrets
-  in `integration_configs`.
-  **Option A — keep the SecretsBackend.** No reversal, rotation and audit are the secret manager's job,
-  and a database dump contains no credential material at all. Costs a per-read round trip (bounded by
-  FR-010's 60s cache) and is billed per secret.
-  **Option B — encrypted column in Postgres, as asked.** One store, no external dependency, no per-read
-  round trip. Requires envelope encryption with a key that is *not* in the database (KMS or equivalent) —
-  otherwise "encrypted at rest" means only "encrypted with the key sitting next to it" — plus key
-  rotation, and it puts credential material inside every backup and replica.
-  Either satisfies FR-031. Option B reverses a deliberate, shipped decision, so it should be chosen
-  knowingly rather than inherited from a phrasing.]
+- **FR-032**: Credential material MUST live in the `SecretsBackend`, **never in Postgres**.
+  **RESOLVED (operator, 2026-08-02): "use the secrets backend, don't put creds in Postgres."**
+
+  This upholds feature 041's existing rule rather than reversing it —
+  `secrets-backend.port.ts`: *"Where per-tenant integration secret VALUES live. **Never Postgres.**"*
+  `integration_configs` therefore continues to hold **only** non-secret configuration plus the *names* of
+  the secret fields that are set, exactly as 041 designed it. **No encrypted credential column is added
+  to any table.**
+
+  Consequences, accepted:
+  - A database dump, backup or read replica contains **no credential material at all** — SC-016 holds by
+    construction rather than by encryption being correct.
+  - Encryption at rest, key management and key rotation are the secret manager's responsibility, not
+    Landfall's. There is no envelope-encryption scheme to design, and no key for Landfall to lose.
+  - Each distinct credential costs one secret-store read, bounded by FR-010's 60-second cache.
+  - The backend is a **port**, so this decision is not a bet on AWS Secrets Manager specifically. The
+    shipped adapter is `AwsSecretsManagerBackend`, reachable via `AWS_ENDPOINT_URL` so it runs against
+    LocalStack in dev and CI; `InMemorySecretsBackend` refuses to construct when `NODE_ENV=production`;
+    a Vault adapter remains an open 041 follow-up (`INTEGRATION_SECRETS_BACKEND=vault` currently throws).
+
+  Note the distinction this preserves: **FR-028/FR-029 forbid credentials arriving from the process
+  environment.** They say nothing about the secret store, which is a per-tenant, access-controlled,
+  audited service reached at runtime — the opposite of a process-wide env var. Using it is what makes
+  per-organization credentials possible in the first place.
 
 **Cost of moving credentials onto the read path**
 
@@ -404,7 +414,8 @@ secret namespace, are both in scope (FR-021).
   it is accepted, and an unusable one is refused with a message the administrator can act on.
 - **SC-015**: An organization can connect two AWS accounts by two different methods — one static key pair,
   one assumed IAM role — and reads against each reach the right account.
-- **SC-016**: A database dump contains no usable credential material.
+- **SC-016**: A database dump contains no credential material at all — holds by construction under
+  FR-032, since nothing writes credentials to Postgres in the first place.
 - **SC-017**: Widget execution receives credentials by injection and cannot obtain a credential for any
   organization other than the one it is executing for.
 - **SC-007**: An organization with no configuration for a source gets FR-004's defined behaviour, and
@@ -427,8 +438,9 @@ secret namespace, are both in scope (FR-021).
   2026-08-02). There is therefore no such thing as a correct process-wide credential, and no global
   fallback should exist to inherit — which is why FR-028 forbids env-sourced credentials outright rather
   than merely deprecating them.
-- 041's `integration_configs` remains the home for non-secret configuration. Where the *secret* material
-  lives is reopened by FR-032 and is no longer an assumption.
+- 041's `integration_configs` remains the home for non-secret configuration, and its `SecretsBackend`
+  remains the home for secret material (FR-032, decided 2026-08-02). This feature adds a consumer and a
+  provider, not a second store.
 - RLS genuinely enforces tenant scoping now. Verified live on `dev` 2026-08-01: the application connects
   as `landfall_app` (NOSUPERUSER, NOBYPASSRLS), and a query under a foreign tenant context returns zero
   rows where it previously returned data. Before that fix, per-tenant credential reads would have been
@@ -448,6 +460,8 @@ secret namespace, are both in scope (FR-021).
 - Reworking `PluginRegistry` or the plugin interface itself.
 - Adding telemetry sources beyond AWS and the existing Datadog.
 - The Vault `SecretsBackend` adapter — 041 left the port with `vault` throwing, and that is unchanged.
+  FR-032 makes the port load-bearing for every tenant credential, which raises the value of a second
+  adapter, but building one is still a separate piece of work.
 - Purging a deleted organization's secrets — a real 041 follow-up this makes more pressing, but a
   separate concern.
 - Feature 036's wizard, seeding mechanics and archive behaviour, except where FR-013 touches them.
@@ -459,17 +473,14 @@ secret namespace, are both in scope (FR-021).
 
 ## Open Questions for `/speckit.clarify`
 
-1. **FR-032 — where the encrypted credential lives**, given the operator asked for the database and 041
-   deliberately shipped "never Postgres". The one remaining load-bearing question: it decides the storage
-   architecture and reverses a shipped decision if answered as asked.
-2. **FR-014 — what happens to callers with no tenant context**, `sandbox-worker` above all. If the answer
+1. **FR-014 — what happens to callers with no tenant context**, `sandbox-worker` above all. If the answer
    is "leave them on env config", the feature does not fully remove the duplication and should say so
    plainly.
-3. **FR-018 — existing organizations at cutover**, and whether seeding them from the current global
+2. **FR-018 — existing organizations at cutover**, and whether seeding them from the current global
    configuration is acceptable.
-4. **FR-009 — whether Datadog's integration config and signals-plugin config become one thing.**
+3. **FR-009 — whether Datadog's integration config and signals-plugin config become one thing.**
    **RESOLVED and no longer open:** FR-013 (single path, LocalStack out of the box),
-   FR-023 (fail closed on ambiguity), FR-010 (60-second cache).
+   FR-023 (fail closed on ambiguity), FR-010 (60-second cache), FR-032 (SecretsBackend, never Postgres).
 
 ---
 
