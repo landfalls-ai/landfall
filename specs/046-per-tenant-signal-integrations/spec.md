@@ -387,16 +387,34 @@ same process. Under this design, untrusted code is on the far side of a hop it c
   access, and no network path to any cloud provider**. Its only egress is to Landfall.
 - **FR-041**: Every widget data fetch MUST be rate-limited and audited server-side, identifying the
   organization, connection, viewer and resource — the same guarantees the direct read path has.
-- **FR-042**: A widget descriptor MUST name exactly one connection (FR-035). How that connection is
-  chosen when the **agent** builds a widget autonomously, for an organization with several accounts, is
-  undecided.
-  [NEEDS CLARIFICATION: no human is present when the agent builds a widget, so something must supply the
-  connection. Candidates: (a) the agent infers it from incident context — the alarm, entity or resource
-  identifier that opened the incident names an account; (b) the incident is pinned to a connection when
-  it is created, and every widget built inside it inherits that; (c) the agent builds the widget without
-  a connection and it renders as "choose an account" until a human picks. Only arises when an
-  organization has more than one connection for a provider — with exactly one, FR-023's single-connection
-  rule already answers it.]
+- **FR-042**: A widget descriptor MUST name exactly one connection (FR-035). When the **agent** builds a
+  widget autonomously, it MUST **infer that connection from incident context** — the alarm, entity or
+  resource identifier the incident concerns.
+  **RESOLVED (operator, 2026-08-02): agent infers per widget from context.**
+
+  Chosen for flexibility: an incident can genuinely span two accounts, and per-widget inference handles
+  that where a single per-incident pin would not.
+
+  The accepted risk is that **inference can be wrong**, and a wrong inference means a chart quietly
+  showing another account's data mid-incident. FR-024 calls that the worst outcome available, so the
+  choice is admitted only with these three constraints, which convert a silent error into a visible one:
+
+  - **FR-042a**: The inferred connection MUST be written into the durable descriptor. Inference happens
+    **once, at build time** — never re-evaluated per render, so a widget cannot change which account it
+    reads after a human has looked at it.
+  - **FR-042b**: The resolved connection MUST be **visible on the widget itself**. A responder must be
+    able to see that a chart is showing `staging` without opening a descriptor. This is what makes a bad
+    inference correctable rather than misleading.
+  - **FR-042c**: Inference MUST **fail closed**. If context yields no connection, or more than one
+    equally, the agent MUST NOT pick arbitrarily — the widget is built unresolved and renders as needing
+    a choice, exactly as FR-023 refuses an ambiguous read. Guessing is never permitted; the fallback is
+    to ask.
+
+  What the agent inferred *from* SHOULD be recorded with the descriptor, so a wrong inference can be
+  diagnosed rather than merely observed.
+
+  Only arises when an organization has more than one connection for a provider — with exactly one,
+  FR-023's single-connection rule already answers it.
 
 **Cost of moving credentials onto the read path**
 
@@ -537,6 +555,11 @@ secret namespace, are both in scope (FR-021).
 - **SC-023**: A viewer with narrower access than the widget's creator gets their own reach, not the
   creator's (FR-038).
 - **SC-024**: A widget whose connection has been removed reports that plainly and reads nothing.
+- **SC-025**: Every rendered widget shows which connection it is reading from, so a mis-inferred account
+  is visible without inspecting anything (FR-042b).
+- **SC-026**: When incident context does not determine a single connection, the agent builds the widget
+  unresolved rather than picking one — asserted with a context that names two accounts and one that names
+  none (FR-042c).
 - **SC-007**: An organization with no configuration for a source gets FR-004's defined behaviour, and
   never another organization's data.
 - **SC-008**: Every pre-existing signals, dashboards and diagnosis test still passes, and the read
@@ -592,10 +615,9 @@ secret namespace, are both in scope (FR-021).
 
 ## Open Questions for `/speckit.clarify`
 
-1. **FR-042 — which connection an AGENT-BUILT widget names**, when the organization has several accounts.
-   The agent builds widgets autonomously, so no human is present to choose. The only question still
-   open.
-   **RESOLVED and no longer open:** FR-014 (sandbox holds no credentials — capability-token design),
+**None — every question is resolved.** The spec is ready for `/speckit.plan`.
+   **RESOLVED:** FR-042 (agent infers per widget, fail-closed and visible),
+   FR-014 (sandbox holds no credentials — capability-token design),
    FR-013 (single path, LocalStack out of the box),
    FR-023 (fail closed on ambiguity), FR-010 (60-second cache), FR-032 (SecretsBackend, never Postgres),
    FR-004/FR-033 (an unconfigured source is not offered, so never queried), FR-009 (one Datadog
