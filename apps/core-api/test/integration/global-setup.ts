@@ -29,6 +29,8 @@ import { execFileSync, execSync } from 'node:child_process';
 import { join, resolve } from 'node:path';
 
 const REPO_ROOT = resolve(__dirname, '..', '..', '..', '..');
+/** The only workspace package that depends on the `prisma` CLI. */
+const PRISMA_DIR = join(REPO_ROOT, 'libs', 'persistence');
 
 export default async function globalSetup(): Promise<void> {
   const databaseUrl = (process.env.TEST_POSTGRES_URL ?? '').trim();
@@ -40,10 +42,15 @@ export default async function globalSetup(): Promise<void> {
 
   // The schema uses `@db.Citext`, and pgvector for embeddings. Both extensions
   // must exist before `db push` materialises the tables that depend on them.
+  // `cwd` is load-bearing: `prisma` is a dependency of libs/persistence ONLY,
+  // not of the workspace root, so `pnpm exec prisma` from the repo root fails
+  // with ERR_PNPM_RECURSIVE_EXEC_FIRST_FAIL / "Command \"prisma\" not found".
+  // That is exactly how run #353 failed. The `db push` below has always had it.
   execFileSync(
     'pnpm',
     ['exec', 'prisma', 'db', 'execute', '--url', databaseUrl, '--stdin'],
     {
+      cwd: PRISMA_DIR,
       input:
         'CREATE EXTENSION IF NOT EXISTS citext; CREATE EXTENSION IF NOT EXISTS vector;',
       stdio: ['pipe', 'inherit', 'inherit'],
@@ -53,7 +60,7 @@ export default async function globalSetup(): Promise<void> {
   execSync(
     'pnpm exec prisma db push --schema prisma/schema.prisma --skip-generate --accept-data-loss',
     {
-      cwd: join(REPO_ROOT, 'libs', 'persistence'),
+      cwd: PRISMA_DIR,
       env: { ...process.env, DATABASE_URL: databaseUrl },
       stdio: 'inherit',
     },

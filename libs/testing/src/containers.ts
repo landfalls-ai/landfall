@@ -37,6 +37,7 @@
 // move the other.
 
 import { execFileSync } from 'node:child_process';
+import { resolve } from 'node:path';
 import { GenericContainer, StartedTestContainer, Wait } from 'testcontainers';
 
 /** Reads a non-empty external-service URL from the environment. */
@@ -176,7 +177,14 @@ function execSqlVia(databaseUrl: string, sql: string): Promise<void> {
   execFileSync(
     'pnpm',
     ['exec', 'prisma', 'db', 'execute', '--url', databaseUrl, '--stdin'],
-    { input: sql, stdio: ['pipe', 'inherit', 'inherit'] },
+    {
+      // `prisma` is a dependency of libs/persistence ONLY, never of the
+      // workspace root, so this must run from there or pnpm cannot find the
+      // binary. Run #353 failed on exactly this.
+      cwd: resolve(__dirname, '..', '..', 'persistence'),
+      input: sql,
+      stdio: ['pipe', 'inherit', 'inherit'],
+    },
   );
   return Promise.resolve();
 }
