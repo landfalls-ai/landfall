@@ -28,6 +28,30 @@ export function escapeHtml(value: string): string {
   return escapeAttribute(value).replace(/'/g, '&#39;');
 }
 
+/**
+ * Flattens a tenant-supplied string to one bounded line, for the places that
+ * are NOT HTML — chiefly the subject, which is a mail header.
+ *
+ * `escapeHtml` protects the body; a header has a different injection model
+ * entirely, where a CR or LF ends the field and starts another one. Nodemailer
+ * does strip those when it encodes a header, so this is defence in depth
+ * rather than a live hole — but "we are safe because the transport library
+ * happens to sanitise for us" is a property nobody here controls, and it would
+ * fail silently the day the transport changes. Control characters go first,
+ * then whitespace collapses, then the value is clamped so an organization with
+ * a 4KB name cannot produce a 4KB subject line.
+ */
+export function singleLine(value: string, maxLength = 64): string {
+  // eslint-disable-next-line no-control-regex
+  const flattened = value
+    .replace(/[\u0000-\u001f\u007f]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return flattened.length <= maxLength
+    ? flattened
+    : `${flattened.slice(0, maxLength - 1).trimEnd()}…`;
+}
+
 /** An empty presentational table — the email layout unit. */
 function table(attrs: string, inner: string): string {
   return `<table role="presentation" border="0" cellpadding="0" cellspacing="0" ${attrs}><tbody>${inner}</tbody></table>`;

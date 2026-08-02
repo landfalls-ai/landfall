@@ -19,6 +19,7 @@ import {
   heading,
   linkFallback,
   paragraph,
+  singleLine,
   spacer,
   transcript,
 } from '../components';
@@ -41,9 +42,12 @@ export interface IncidentInviteInput {
 }
 
 export function incidentInviteEmail(input: IncidentInviteInput): RenderedEmail {
-  const displayId = (input.displayId ?? '').trim();
-  const title = (input.title ?? '').trim();
-  const severity = (input.severity ?? '').trim();
+  // All three are tenant-supplied and reach the preheader and the plain-text
+  // part as well as the escaped HTML, so they are flattened to one bounded
+  // line each — a title with a newline in it must not restructure the message.
+  const displayId = singleLine(input.displayId ?? '');
+  const title = singleLine(input.title ?? '', 120);
+  const severity = singleLine(input.severity ?? '', 16);
   const validity = `Valid for ${input.expiresInMinutes} minutes · single use`;
 
   // The HUD line above the fold: what the room is about, in the mono voice the

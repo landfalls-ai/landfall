@@ -2,7 +2,7 @@
 //
 // Source: apps/marketing/src/assets/sprites/*.svg (the landing page's own
 // sprites, so an email and the website can never drift apart).
-// Regenerate: pnpm exec tsx tools/sprites-to-email-pixels.ts
+// Regenerate: pnpm exec ts-node --compiler-options '{"module":"commonjs"}' tools/sprites-to-email-pixels.ts
 //
 // Each sprite is row-major run-length encoded: every row is a list of
 // [colour, runLength] pairs, and `null` means transparent. See

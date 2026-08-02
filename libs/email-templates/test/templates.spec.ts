@@ -105,6 +105,41 @@ describe('escaping', () => {
     expect(email.html).not.toContain('"><b>admin');
   });
 
+  it('keeps a CRLF-bearing organization name out of the subject header', () => {
+    // The body is protected by escapeHtml; the subject is a mail HEADER, where
+    // a bare CR or LF ends the field and starts another one. Nodemailer strips
+    // those itself, but that is the transport's behaviour, not ours.
+    const email = organizationInvitationEmail({
+      acceptUrl: ACCEPT_URL,
+      organizationName: 'Acme\r\nBcc: victim@example.com',
+      expiresInDays: 7,
+    });
+    expect(email.subject).not.toMatch(/[\r\n]/);
+    expect(email.subject).toBe('You have been invited to Acme Bcc: victim@example.com on Landfall');
+  });
+
+  it('clamps a pathologically long organization name', () => {
+    const email = organizationInvitationEmail({
+      acceptUrl: ACCEPT_URL,
+      organizationName: 'A'.repeat(4096),
+      expiresInDays: 7,
+    });
+    expect(email.subject.length).toBeLessThan(120);
+    expect(email.subject).toContain('…');
+  });
+
+  it('flattens a multi-line incident title so it cannot restructure the message', () => {
+    const email = incidentInviteEmail({
+      shareUrl: SHARE_URL,
+      displayId: 'Acme 42',
+      title: 'Checkout down\nSeverity: sev1 (not really)',
+      expiresInMinutes: 15,
+    });
+    // One `Title:` line in the text part, and no injected second line.
+    expect(email.text.match(/^Title: /gm)?.length).toBe(1);
+    expect(email.text).not.toMatch(/^Severity: sev1 \(not really\)$/m);
+  });
+
   it('escapes a hostile URL into the href without breaking out of the attribute', () => {
     const email = passwordResetEmail({
       resetUrl: 'https://app.landfalls.ai/?token=t"><script>alert(1)</script>',

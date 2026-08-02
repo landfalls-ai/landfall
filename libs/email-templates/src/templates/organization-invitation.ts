@@ -14,6 +14,7 @@ import {
   heading,
   linkFallback,
   paragraph,
+  singleLine,
   spacer,
 } from '../components';
 import { renderEmail } from '../layout';
@@ -32,7 +33,10 @@ export interface OrganizationInvitationInput {
 }
 
 export function organizationInvitationEmail(input: OrganizationInvitationInput): RenderedEmail {
-  const org = (input.organizationName ?? '').trim();
+  // The org name is tenant-supplied and reaches the SUBJECT, which is a mail
+  // header rather than HTML — a different injection model that escapeHtml does
+  // not address. `singleLine` strips control characters and clamps the length.
+  const org = singleLine(input.organizationName ?? '');
   const crew = org.length > 0 ? org : 'a team';
   const validity = `Valid for ${input.expiresInDays} ${input.expiresInDays === 1 ? 'day' : 'days'} · single use`;
 
