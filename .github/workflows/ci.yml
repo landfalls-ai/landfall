@@ -4,9 +4,33 @@
 # pass lint, typecheck, test and build before it can merge.
 #
 # ── MINUTE BUDGET (this repo is PRIVATE, so Actions minutes are billed) ──────
-# The free tier is 2,000 minutes/month. Before this rewrite a single change cost
-# roughly 35-60 of them, and the repo was running out. Four things were burning
-# them, in descending order:
+# The free tier is 2,000 minutes/month, and the repo was running out.
+#
+# MEASURED, not estimated — run #346 (id 30751993790), a representative run.
+# GitHub bills each job by wall clock rounded UP to the whole minute:
+#
+#     verify        4m35s  ->  5 billed min
+#     integration   9m55s  -> 10 billed min
+#     e2e           1m19s  ->  2 billed min
+#     helm             7s  ->  1 billed min
+#     ------------------------------------
+#     one run                18 billed min
+#     x2 (see cause 1)       36 billed min PER CHANGE
+#
+# ~10 changes were pushed on 2026-08-02 alone: ~360 minutes, 18% of the monthly
+# budget, in one day.
+#
+# After this rewrite, by the shape of the change:
+#
+#     docs only       0 min  (paths-ignore skips the workflow)   -100%
+#     frontend only   7 min  (verify + e2e)                       -81%
+#     backend        15 min  (verify + integration)               -58%
+#
+# `integration` is now ~2/3 of the remaining cost on a backend PR. The next
+# lever, if this is still too much, is inside the Testcontainers suite itself
+# (container reuse / Jest concurrency) — not in this file.
+#
+# Four things were burning the minutes, in descending order:
 #
 #   1. EVERY CHANGE RAN THE FULL SUITE TWICE. `pull_request` and `push: main`
 #      both fired, on the same tree. On 2026-08-02 runs #347 and #348 were
