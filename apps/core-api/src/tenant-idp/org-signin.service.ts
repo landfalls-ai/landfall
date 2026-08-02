@@ -24,15 +24,16 @@
 // literal that could drift out of sync the next time the resolver's step 5
 // changes.
 //
-// The timing half is what `methodsFor` is shaped around: it runs a FIXED
-// two-query plan whatever the slug. There is no early return for "no such
+// The timing half is what this is shaped around: it runs a FIXED THREE-query
+// plan whatever the slug — the SECURITY DEFINER slug->id resolver, the
+// organization row, and the provider row. There is no early return for "no such
 // organization", because an early return is exactly the observable difference.
-// The second query runs against UNMATCHABLE_TENANT_ID, a well-formed UUID that
-// is never assigned, so it does the same index work and finds nothing.
+// The last two run against UNMATCHABLE_TENANT_ID, a well-formed UUID that is
+// never assigned, so they do the same index work and find nothing.
 
 import { Injectable, Logger } from '@nestjs/common';
 import { AppConfigService } from '@landfall/config';
-import { PrismaService } from '@landfall/persistence';
+import { PrismaService, withTenant } from '@landfall/persistence';
 import { AuditService } from '@landfall/observability';
 import {
   resolveAuthBranch,
@@ -80,26 +81,68 @@ export class OrgSignInService {
    * not to sneak an identity into the anonymous path.
    */
   async resolveBranch(slug: string, userId?: string): Promise<ResolvedBranch> {
-    // ── QUERY 1 — always issued.
-    const org = await this.prisma.organization.findUnique({
-      where: { slug },
-      select: {
-        id: true,
-        slug: true,
-        name: true,
-        isInternal: true,
-        ssoRequired: true,
-        ownerUserId: true,
-        sessionGeneration: true,
-      },
-    });
+    // ── QUERY 1 — resolve slug → tenant id through the SECURITY DEFINER function.
+    //
+    // A plain `organization.findUnique({ where: { slug } })` CANNOT work here, and it
+    // failed silently in production on 2026-08-02. This path is by definition
+    // pre-authentication, so no `app.tenant_id` is set; the application now connects
+    // as the non-superuser `landfall_app` role (feature 046), so RLS returns ZERO rows
+    // and every organization looked unknown. The endpoint then answered with the
+    // synthetic password default for all of them — including internal ones, which must
+    // route to Keycloak and render no password field. It failed OPEN: exactly the
+    // privilege confusion 043's FR-050 exists to remove.
+    //
+    // `landfall_resolve_tenant_by_slug` (migration 0006) exists for precisely this
+    // moment. It is SECURITY DEFINER, so it runs as the owner and is not subject to
+    // FORCE RLS, and it exposes ONLY id-by-slug — never row data — so it cannot be
+    // turned into a way to read another tenant's rows.
+    const resolved = await this.prisma.$queryRaw<{ id: string | null }[]>`
+      SELECT landfall_resolve_tenant_by_slug(${slug}::citext) AS id
+    `;
+    const tenantId = resolved[0]?.id ?? null;
 
-    // ── QUERY 2 — ALSO always issued. For an unknown slug it runs against a
-    //    value that cannot match, which is the whole reason it is not skipped.
-    const provider = await this.prisma.tenantIdentityProvider.findUnique({
-      where: { tenantId: org?.id ?? UNMATCHABLE_TENANT_ID },
-      select: { id: true, displayName: true, status: true },
-    });
+    // ── QUERY 2 — the organization row, read INSIDE its own tenant scope so RLS is
+    //    satisfied. For an unknown slug this runs against a value that cannot match,
+    //    which is the whole reason it is not skipped: FR-009 requires the unknown-slug
+    //    answer to be indistinguishable from a password organization's in query trace
+    //    as well as in body.
+    const org = tenantId
+      ? await withTenant(this.prisma, tenantId, (tx) =>
+          tx.organization.findUnique({
+            where: { id: tenantId },
+            select: {
+              id: true,
+              slug: true,
+              name: true,
+              isInternal: true,
+              ssoRequired: true,
+              ownerUserId: true,
+              sessionGeneration: true,
+            },
+          }),
+        )
+      : await withTenant(this.prisma, UNMATCHABLE_TENANT_ID, (tx) =>
+          tx.organization.findUnique({
+            where: { id: UNMATCHABLE_TENANT_ID },
+            select: {
+              id: true,
+              slug: true,
+              name: true,
+              isInternal: true,
+              ssoRequired: true,
+              ownerUserId: true,
+              sessionGeneration: true,
+            },
+          }),
+        );
+
+    // ── QUERY 3 — ALSO always issued, same reasoning as QUERY 2.
+    const provider = await withTenant(this.prisma, org?.id ?? UNMATCHABLE_TENANT_ID, (tx) =>
+      tx.tenantIdentityProvider.findUnique({
+        where: { tenantId: org?.id ?? UNMATCHABLE_TENANT_ID },
+        select: { id: true, displayName: true, status: true },
+      }),
+    );
 
     // The synthetic record for an unknown slug carries the defaults of a plain
     // password organization, so the resolver's own step 5 produces the answer.

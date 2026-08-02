@@ -256,17 +256,24 @@ module "secrets" {
     # instance is disabled, and the secrets module DROPS empty values outright,
     # so `dev`'s parameter set is unchanged until the operator turns this on.
     #
-    # KEYCLOAK_URL deliberately carries the /auth path segment: the realm issuer
+    # KEYCLOAK_URL must carry the /auth path segment exactly ONCE. The realm issuer
     # is `<KEYCLOAK_URL>/realms/<KEYCLOAK_REALM>`
-    # (libs/auth/src/token-verifier.ts's keycloakVerifyInput), which must equal
-    # what Keycloak actually stamps into tokens — and Keycloak is built with
-    # KC_HTTP_RELATIVE_PATH=/auth because Caddy proxies it as a PATH on the API
-    # host rather than on a subdomain of its own.
+    # (libs/auth/src/token-verifier.ts's keycloakVerifyInput), and it must equal what
+    # Keycloak actually stamps into tokens — Keycloak is built with
+    # KC_HTTP_RELATIVE_PATH=/auth because Caddy proxies it as a PATH on the API host
+    # rather than on a subdomain of its own.
+    #
+    # ⚠️ `local.keycloak_origin` ALREADY ENDS IN `/auth` — it has to, because Keycloak 26
+    # derives its issuer from a full-URL KC_HOSTNAME and overrides the baked-in relative
+    # path. Appending `/auth` here as well produced `.../auth/auth/realms/landfall`,
+    # while Keycloak stamped `.../auth/realms/landfall`. Verification compares the two,
+    # so Keycloak would have worked perfectly and had every token it issued refused —
+    # the same silent mismatch fixed on 2026-08-01, reintroduced by the fix for it.
     #
     # An ABSENT KEYCLOAK_URL is a supported, first-class state (043 T004,
     # AppConfigService.keycloakOptional): it means "this environment has no
     # personnel branch", never a boot failure and never a fallback.
-    KEYCLOAK_URL           = var.deploy_keycloak_instance ? "${local.keycloak_origin}/auth" : ""
+    KEYCLOAK_URL           = var.deploy_keycloak_instance ? local.keycloak_origin : ""
     KEYCLOAK_REALM         = var.deploy_keycloak_instance ? var.keycloak_realm : ""
     KEYCLOAK_CLIENT_ID     = var.deploy_keycloak_instance ? var.keycloak_client_id : ""
     KEYCLOAK_CLIENT_SECRET = var.deploy_keycloak_instance ? var.keycloak_client_secret : ""

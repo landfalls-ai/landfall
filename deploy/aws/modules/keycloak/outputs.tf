@@ -25,7 +25,11 @@ output "issuer_url" {
     libs/auth/src/token-verifier.ts, or every personnel token is refused with
     "unrecognized token issuer".
   EOT
-  value       = "${var.keycloak_hostname}/auth/realms/${var.keycloak_realm}"
+  # `keycloak_hostname` already carries the /auth path segment — Keycloak 26 derives its
+  # issuer from a full-URL KC_HOSTNAME, overriding the image's KC_HTTP_RELATIVE_PATH, so
+  # the caller must pass it with /auth included. Appending /auth again here reported
+  # `.../auth/auth/realms/landfall`, which is not what Keycloak stamps.
+  value       = "${var.keycloak_hostname}/realms/${var.keycloak_realm}"
 }
 
 output "instance_role_arn" {

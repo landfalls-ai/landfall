@@ -61,14 +61,21 @@ function harness(options: {
   keycloak?: typeof KEYCLOAK | undefined;
 }) {
   const calls: Call[] = [];
-  const prisma = {
+
+  // Mirrors the real query path (see org-signin.service.ts's header): a SECURITY
+  // DEFINER slug->id resolve, then the organization row and the provider row, each
+  // read INSIDE `withTenant`. The earlier mock modelled a plain
+  // `organization.findUnique({ where: { slug } })`, which cannot work in production —
+  // that path is pre-authentication, so no tenant is set, and under RLS as
+  // `landfall_app` it returns zero rows for every organization. The endpoint then
+  // answered "password" for all of them, including internal ones. Mocking the shape
+  // the code no longer uses is how a spec keeps passing while the feature is broken.
+  const models = {
     organization: {
       findUnique: (args: { where: unknown }) => {
         calls.push({ model: 'organization', where: args.where });
-        const where = args.where as { slug?: string };
-        return Promise.resolve(
-          options.org && where.slug === options.org.slug ? options.org : null,
-        );
+        const where = args.where as { id?: string };
+        return Promise.resolve(options.org && where.id === options.org.id ? options.org : null);
       },
     },
     tenantIdentityProvider: {
@@ -81,6 +88,26 @@ function harness(options: {
             : null,
         );
       },
+    },
+  };
+
+  const prisma = {
+    ...models,
+    // `withTenant(prisma, id, fn)` opens a transaction and issues
+    // `set_config('app.tenant_id', …)` on the tx client before running fn. The tx mock
+    // therefore needs `$executeRaw` as well as the models, or withTenant throws before
+    // the query under test ever runs.
+    $transaction: (fn: (tx: unknown) => unknown) =>
+      Promise.resolve(fn({ ...models, $executeRaw: () => Promise.resolve(0) })),
+    $executeRaw: () => Promise.resolve(0),
+    $queryRaw: (strings: TemplateStringsArray, ...values: unknown[]) => {
+      const sql = strings.join('?');
+      if (sql.includes('landfall_resolve_tenant_by_slug')) {
+        const slug = values[0] as string;
+        calls.push({ model: 'resolveTenantBySlug', where: { slug } });
+        return Promise.resolve([{ id: options.org && options.org.slug === slug ? options.org.id : null }]);
+      }
+      return Promise.resolve([]);
     },
   };
 
@@ -108,7 +135,7 @@ function harness(options: {
 
 function branchOrg(overrides: Partial<BranchOrganization> = {}): BranchOrganization {
   return {
-    id: 'org-a',
+    id: '11111111-1111-4111-8111-111111111111',
     slug: 'acme',
     isInternal: false,
     ssoRequired: false,
@@ -120,7 +147,7 @@ function branchOrg(overrides: Partial<BranchOrganization> = {}): BranchOrganizat
 
 function row(overrides: Partial<OrgRow> = {}): OrgRow {
   return {
-    id: 'org-a',
+    id: '11111111-1111-4111-8111-111111111111',
     slug: 'acme',
     name: 'Acme',
     isInternal: false,
@@ -232,7 +259,7 @@ describe('OrgSignInService — the response NEVER carries more than the methods 
     expect(body).not.toContain('idp-secret-1'); // provider id
     expect(body).not.toContain('Acme Okta'); // provider display name
     expect(body).not.toContain('realms'); // the keycloak issuer
-    expect(body).not.toContain('org-a'); // the organization id
+    expect(body).not.toContain('11111111-1111-4111-8111-111111111111'); // the organization id
   });
 });
 
@@ -255,20 +282,28 @@ describe('OrgSignInService — an unknown slug is indistinguishable (SC-011)', (
     await known.service.methodsFor('acme');
     await unknown.service.methodsFor('no-such-org-9f2c');
 
-    // Two queries either way. A short-circuit that skipped the second for an
+    // THREE queries either way: the SECURITY DEFINER slug->id resolve, the organization
+    // row, and the provider row. A short-circuit that skipped the later ones for an
     // unknown slug is exactly the observable difference this asserts against.
-    expect(known.calls).toHaveLength(2);
-    expect(unknown.calls).toHaveLength(2);
+    //
+    // The count went 2 -> 3 when the lookup stopped using a plain
+    // `organization.findUnique({ where: { slug } })`, which returns nothing under RLS on
+    // this pre-authentication path. What matters is not the number but that the two
+    // traces are IDENTICAL — that is the property, and it is asserted directly below.
+    expect(known.calls).toHaveLength(3);
+    expect(unknown.calls).toHaveLength(3);
     expect(known.calls.map((c) => c.model)).toEqual(unknown.calls.map((c) => c.model));
     expect(known.calls.map((c) => c.model)).toEqual([
+      'resolveTenantBySlug',
       'organization',
       'tenantIdentityProvider',
     ]);
 
-    // The second query for an unknown slug runs against a value that cannot
-    // match — the same index work, no result.
-    expect(unknown.calls[1].where).toEqual({ tenantId: UNMATCHABLE_TENANT_ID });
-    expect(known.calls[1].where).toEqual({ tenantId: 'org-a' });
+    // For an unknown slug the last two run against a value that cannot match — the same
+    // index work, no result.
+    expect(unknown.calls[1].where).toEqual({ id: UNMATCHABLE_TENANT_ID });
+    expect(unknown.calls[2].where).toEqual({ tenantId: UNMATCHABLE_TENANT_ID });
+    expect(known.calls[2].where).toEqual({ tenantId: '11111111-1111-4111-8111-111111111111' });
   });
 
   it('never 404s and never throws for an unknown slug', async () => {

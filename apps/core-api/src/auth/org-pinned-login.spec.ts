@@ -64,7 +64,22 @@ async function harness(orgs: OrgSpec[], opts: { membershipIn?: string[] } = {}) 
     sessionGeneration: o.sessionGeneration ?? 0,
   }));
 
-  const prisma = {
+  // OrgSignInService resolves the slug through landfall_resolve_tenant_by_slug and reads
+  // rows inside `withTenant`, because a plain findUnique-by-slug returns nothing under
+  // RLS on a pre-authentication path. The mock mirrors that.
+  const models: Record<string, unknown> = {};
+  const prisma: Record<string, unknown> = {
+    $queryRaw: (strings: TemplateStringsArray, ...values: unknown[]) =>
+      Promise.resolve(
+        strings.join('?').includes('landfall_resolve_tenant_by_slug')
+          ? [{ id: rows.find((r) => r.slug === values[0])?.id ?? null }]
+          : [],
+      ),
+    $executeRaw: () => Promise.resolve(0),
+    $transaction: (fn: (tx: unknown) => unknown) =>
+      Promise.resolve(fn({ ...models, $executeRaw: () => Promise.resolve(0) })),
+  };
+  Object.assign(models, {
     organization: {
       findUnique: (args: { where: { slug?: string; id?: string } }) =>
         Promise.resolve(
@@ -93,7 +108,8 @@ async function harness(orgs: OrgSpec[], opts: { membershipIn?: string[] } = {}) 
         );
       },
     },
-  };
+  });
+  Object.assign(prisma, models);
 
   const config = {
     keycloakOptional: {
@@ -132,14 +148,14 @@ async function harness(orgs: OrgSpec[], opts: { membershipIn?: string[] } = {}) 
 
 describe('POST /auth/login — orgSlug ABSENT is unchanged (SC-010)', () => {
   it('mints an UNPINNED session: no amr, no tid, no sgen', async () => {
-    const { auth, signed } = await harness([{ id: 'org-a', slug: 'acme' }]);
+    const { auth, signed } = await harness([{ id: '33333333-3333-4333-8333-333333333333', slug: 'acme' }]);
     await auth.login('a@b.test', PASSWORD);
     expect(signed).toHaveLength(1);
     expect(signed[0].claims).toEqual({});
   });
 
   it('an unknown orgSlug behaves exactly like an absent one', async () => {
-    const { auth, signed } = await harness([{ id: 'org-a', slug: 'acme' }]);
+    const { auth, signed } = await harness([{ id: '33333333-3333-4333-8333-333333333333', slug: 'acme' }]);
     await auth.login('a@b.test', PASSWORD, 'no-such-org');
     expect(signed[0].claims).toEqual({});
   });
@@ -148,16 +164,16 @@ describe('POST /auth/login — orgSlug ABSENT is unchanged (SC-010)', () => {
 describe('POST /auth/login — orgSlug PRESENT pins the session (FR-023)', () => {
   it('carries amr=pwd, the tenant id, and the current session generation', async () => {
     const { auth, signed } = await harness([
-      { id: 'org-a', slug: 'acme', sessionGeneration: 7 },
+      { id: '33333333-3333-4333-8333-333333333333', slug: 'acme', sessionGeneration: 7 },
     ]);
     await auth.login('a@b.test', PASSWORD, 'acme');
-    expect(signed[0].claims).toEqual({ amr: 'pwd', tid: 'org-a', sgen: 7 });
+    expect(signed[0].claims).toEqual({ amr: 'pwd', tid: '33333333-3333-4333-8333-333333333333', sgen: 7 });
   });
 
   it('refuses an SSO-REQUIRED organization with the SAME body as a wrong password', async () => {
     const { auth } = await harness([
       {
-        id: 'org-a',
+        id: '33333333-3333-4333-8333-333333333333',
         slug: 'acme',
         ssoRequired: true,
         provider: { id: 'idp-1', displayName: 'Okta', status: 'active' },
@@ -174,7 +190,7 @@ describe('POST /auth/login — orgSlug PRESENT pins the session (FR-023)', () =>
   });
 
   it('refuses an INTERNAL organization — no password path exists for personnel', async () => {
-    const { auth } = await harness([{ id: 'org-k', slug: 'landfall', isInternal: true }]);
+    const { auth } = await harness([{ id: '55555555-5555-4555-8555-555555555555', slug: 'landfall', isInternal: true }]);
     await expect(auth.login('a@b.test', PASSWORD, 'landfall')).rejects.toBeInstanceOf(
       UnauthorizedException,
     );
@@ -184,8 +200,8 @@ describe('POST /auth/login — orgSlug PRESENT pins the session (FR-023)', () =>
 describe('POST /auth/switch-organization (SC-014)', () => {
   it('yields a DIFFERENTLY-pinned session, never an unpinned one', async () => {
     const { switcher, signed } = await harness([
-      { id: 'org-a', slug: 'acme' },
-      { id: 'org-b', slug: 'globex', sessionGeneration: 2 },
+      { id: '33333333-3333-4333-8333-333333333333', slug: 'acme' },
+      { id: '44444444-4444-4444-8444-444444444444', slug: 'globex', sessionGeneration: 2 },
     ]);
 
     const result = await switcher.switchTo({
@@ -196,14 +212,14 @@ describe('POST /auth/switch-organization (SC-014)', () => {
     });
 
     expect(result).toEqual({ accessToken: 'token', orgSlug: 'globex' });
-    expect(signed[0].claims).toEqual({ amr: 'pwd', tid: 'org-b', sgen: 2 });
+    expect(signed[0].claims).toEqual({ amr: 'pwd', tid: '44444444-4444-4444-8444-444444444444', sgen: 2 });
   });
 
   it('does NOT re-mint into an SSO-required org — it returns that org’s startUrl', async () => {
     const { switcher, signed } = await harness([
-      { id: 'org-a', slug: 'acme' },
+      { id: '33333333-3333-4333-8333-333333333333', slug: 'acme' },
       {
-        id: 'org-b',
+        id: '44444444-4444-4444-8444-444444444444',
         slug: 'globex',
         ssoRequired: true,
         provider: { id: 'idp-1', displayName: 'Okta', status: 'active' },
@@ -225,10 +241,10 @@ describe('POST /auth/switch-organization (SC-014)', () => {
   it('refuses a non-member with the uniform refusal — never a membership oracle', async () => {
     const { switcher } = await harness(
       [
-        { id: 'org-a', slug: 'acme' },
-        { id: 'org-b', slug: 'globex' },
+        { id: '33333333-3333-4333-8333-333333333333', slug: 'acme' },
+        { id: '44444444-4444-4444-8444-444444444444', slug: 'globex' },
       ],
-      { membershipIn: ['org-a'] },
+      { membershipIn: ['33333333-3333-4333-8333-333333333333'] },
     );
 
     const nonMember = await refusalOf(() =>
@@ -248,14 +264,14 @@ describe('POST /auth/switch-organization (SC-014)', () => {
 describe('the pin itself — a session for A is refused on B (SC-014)', () => {
   it('refuses a wrong tenant, and a revoked generation', () => {
     expect(() =>
-      assertOrgPin({ pinnedTenantId: 'org-a', routeTenantId: 'org-b' }),
+      assertOrgPin({ pinnedTenantId: '33333333-3333-4333-8333-333333333333', routeTenantId: '44444444-4444-4444-8444-444444444444' }),
     ).toThrow(OrgPinViolation);
 
     // Same organization, but the org-wide revocation moved the generation on.
     expect(() =>
       assertOrgPin({
-        pinnedTenantId: 'org-a',
-        routeTenantId: 'org-a',
+        pinnedTenantId: '33333333-3333-4333-8333-333333333333',
+        routeTenantId: '33333333-3333-4333-8333-333333333333',
         sessionGeneration: 1,
         currentSessionGeneration: 2,
       }),
@@ -264,8 +280,8 @@ describe('the pin itself — a session for A is refused on B (SC-014)', () => {
     // The freshly-minted one is fine.
     expect(() =>
       assertOrgPin({
-        pinnedTenantId: 'org-a',
-        routeTenantId: 'org-a',
+        pinnedTenantId: '33333333-3333-4333-8333-333333333333',
+        routeTenantId: '33333333-3333-4333-8333-333333333333',
         sessionGeneration: 2,
         currentSessionGeneration: 2,
       }),

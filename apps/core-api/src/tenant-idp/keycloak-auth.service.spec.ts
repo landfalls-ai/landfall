@@ -37,7 +37,7 @@ interface HarnessOptions {
 
 function harness(options: HarnessOptions = {}) {
   const org = {
-    id: 'org-landfall',
+    id: '22222222-2222-4222-8222-222222222222',
     slug: 'landfall',
     name: 'Landfall',
     isInternal: options.isInternal ?? true,
@@ -46,7 +46,23 @@ function harness(options: HarnessOptions = {}) {
     sessionGeneration: 3,
   };
 
-  const prisma = {
+  // OrgSignInService (which this service delegates the branch decision to) resolves the
+  // slug through the SECURITY DEFINER function and reads rows inside `withTenant`, so the
+  // mock has to offer $queryRaw and $transaction as well as the models. A plain
+  // findUnique-by-slug cannot work on a pre-authentication path once RLS binds.
+  const models: Record<string, unknown> = {};
+  const prisma: Record<string, unknown> = {
+    $queryRaw: (strings: TemplateStringsArray, ...values: unknown[]) =>
+      Promise.resolve(
+        strings.join('?').includes('landfall_resolve_tenant_by_slug')
+          ? [{ id: values[0] === org.slug ? org.id : null }]
+          : [],
+      ),
+    $executeRaw: () => Promise.resolve(0),
+    $transaction: (fn: (tx: unknown) => unknown) =>
+      Promise.resolve(fn({ ...models, $executeRaw: () => Promise.resolve(0) })),
+  };
+  Object.assign(models, {
     organization: {
       findUnique: (args: { where: { slug?: string; id?: string } }) =>
         Promise.resolve(
@@ -71,7 +87,8 @@ function harness(options: HarnessOptions = {}) {
             : { status: options.membershipStatus ?? 'active' },
         ),
     },
-  };
+  });
+  Object.assign(prisma, models);
 
   const config = {
     keycloakOptional: 'keycloak' in options ? options.keycloak : KEYCLOAK,
@@ -148,7 +165,7 @@ describe('KeycloakAuthService.start', () => {
 
     expect(created).toHaveLength(1);
     expect(created[0]).toMatchObject({
-      organizationId: 'org-landfall',
+      organizationId: '22222222-2222-4222-8222-222222222222',
       organizationSlug: 'landfall',
       providerId: KEYCLOAK_PROVIDER_MARKER,
       mode: 'signin',
