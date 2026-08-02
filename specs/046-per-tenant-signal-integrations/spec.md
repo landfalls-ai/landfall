@@ -186,11 +186,16 @@ one and confirm subsequent reads follow it.
   the property `createPluginRegistry`'s own comment claims today.
 - **FR-004**: An organization with no configuration for a source MUST NOT fall back to another
   organization's credentials, nor to a global default.
-  [NEEDS CLARIFICATION: what does a read against an unconfigured source return — an explicit "not
-  configured" that the UI can render, or the existing `partial` + `error` envelope that
-  `PluginRegistry.invoke` already produces for failures? The latter reuses machinery callers already
-  handle; the former distinguishes "you have not set this up" from "your provider is down", which is a
-  materially different message.]
+  **RESOLVED (operator, 2026-08-02): "the agent shouldn't be querying AWS or any other integration if
+  they don't exist and [aren't] configured in the system."**
+
+  The answer is upstream of the one the question asked. An unconfigured source is not a read that fails
+  — it is **a read that is never attempted**, because the source is not offered as a capability in the
+  first place. See FR-033.
+
+  A read that reaches an unconfigured source anyway MUST still fail closed with an explicit
+  `not-configured` (distinguishable from "the provider is down"), but that path is **defence in depth**,
+  not the normal way an organization without AWS behaves.
 - **FR-005**: A partial credential set MUST be rejected rather than used, per 041's existing rule.
 
 **AWS as a configurable integration**
@@ -308,6 +313,26 @@ in any integration."* And: *"every org will have its own integrations, the appli
   audited service reached at runtime — the opposite of a process-wide env var. Using it is what makes
   per-organization credentials possible in the first place.
 
+**What the agent is allowed to know exists**
+
+- **FR-033**: The set of telemetry sources offered to the diagnosis agent, to widget code, and to the UI
+  MUST be **derived from the organization's own configured connections**. A source the organization has
+  not configured MUST NOT appear as an available capability, and MUST NOT be reachable by the agent's
+  discovery port.
+
+  Today `listPlugins()` takes **no tenant argument at all** (`signals.service.ts:41`) — it enumerates
+  whatever the process-wide registry happens to have connected. Every organization is therefore told
+  about every plugin, configured or not, and the agent's `discover` port
+  (`diagnosis/live-data.ts`) will let it invoke any source/operation pair it likes.
+
+  This matters beyond tidiness. An agent told that CloudWatch exists **will** try to use it, spend a turn
+  on a failing call, and then reason about the failure — producing a finding shaped by an error that is
+  really just "this customer never connected AWS". Withholding the capability is both cheaper and more
+  truthful than letting the call fail well.
+
+- **FR-034**: Adding or removing a connection MUST change the offered capability set without a restart —
+  the agent's view of what exists follows the organization's configuration, bounded by FR-010's cache.
+
 **Cost of moving credentials onto the read path**
 
 - **FR-010**: Credential resolution MUST NOT make telemetry reads unacceptably slow or expensive.
@@ -418,6 +443,10 @@ secret namespace, are both in scope (FR-021).
   FR-032, since nothing writes credentials to Postgres in the first place.
 - **SC-017**: Widget execution receives credentials by injection and cannot obtain a credential for any
   organization other than the one it is executing for.
+- **SC-018**: An organization with no AWS connection is never offered AWS as a capability — the agent
+  does not attempt a CloudWatch call, and no failing read appears in that incident's timeline.
+- **SC-019**: The capability list returned for two organizations with different configured providers
+  differs accordingly, and neither includes a provider it has not configured.
 - **SC-007**: An organization with no configuration for a source gets FR-004's defined behaviour, and
   never another organization's data.
 - **SC-008**: Every pre-existing signals, dashboards and diagnosis test still passes, and the read
