@@ -115,7 +115,9 @@ describe('feature 040 US1 — an infrastructure alarm opens a real incident', ()
       .get(`/o/${SLUG}/incidents`)
       .set('Authorization', `Bearer ${ownerToken}`)
       .expect(200);
-    return (res.body as unknown[]).length;
+    // feature 047: GET /o/:slug/incidents returns { items, nextCursor }, not a
+    // bare array. This suite's counts stay well under the default page size.
+    return (res.body as { items: unknown[] }).items.length;
   }
 
   let incidentId: string;
