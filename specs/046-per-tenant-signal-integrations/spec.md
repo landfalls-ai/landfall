@@ -112,11 +112,15 @@ check, and confirm the stored configuration is what subsequent reads use.
 1. **Given** an administrator on the integrations surface, **When** they list providers, **Then** AWS
    appears alongside the existing ten.
 2. **Given** AWS configuration entered in the wizard, **When** it is saved, **Then** non-secret values
-   persist in `integration_configs` and secret values go only to the secrets backend — never a database
-   column (041's FR-013).
-3. **Given** a saved AWS configuration, **When** its health check runs, **Then** it reports reachability
+   persist in `integration_configs` and credential material is written **encrypted, never in plaintext**,
+   to whichever store FR-032 selects.
+3. **Given** credentials entered in the wizard, **When** they are saved, **Then** they are **verified
+   against AWS first** and refused with an actionable message if they cannot authenticate (FR-027).
+4. **Given** an administrator who prefers not to hand over long-lived keys, **When** they configure a
+   connection, **Then** an assumed-IAM-role option is available (FR-026b).
+5. **Given** a saved AWS configuration, **When** its health check runs, **Then** it reports reachability
    without persisting anything new.
-4. **Given** a saved configuration missing a secret the record says is set, **When** it is resolved,
+6. **Given** a saved configuration missing a secret the record says is set, **When** it is resolved,
    **Then** it is rejected rather than used as a partial credential set (041's fail-closed rule).
 
 ---
@@ -225,17 +229,74 @@ one and confirm subsequent reads follow it.
   be unable to tell two AWS accounts apart. Labels are for humans and MUST NOT be used as identifiers in
   the resolution path.
 - **FR-023**: A telemetry read MUST resolve to exactly one connection, deterministically.
-  [NEEDS CLARIFICATION: **which one?** This is the question FR-021 reopens. Collapsing demo-vs-real into
-  one path removed a *binary* choice; supporting N accounts reintroduces an *N-way* one — now
-  user-configured rather than product-invented, which is better, but it still has to be answered.
-  Candidates: a per-organization default connection with explicit override; selection carried on the
-  incident (which entity/account it concerns); selection carried on the widget or signal descriptor; or
-  derived from the resource being read (an ARN names its account). The last is the only one that needs no
-  new user-facing concept, but it only works where the resource identifier actually carries the account.]
+  **RESOLVED (operator, 2026-08-01): fail closed on ambiguity.**
+  - 0 connections → `not-configured`
+  - 1 connection → use it
+  - 2+ with none named → **refuse as `ambiguous`. Never guess.**
+  - An explicit connection id always wins; a *missing* requested id is an error, **not** a fallback.
+
+  Rejected: a per-organization default (a stale default silently reads the wrong account — the exact
+  outcome FR-024 calls the worst available), incident-carried selection, and derivation from the resource
+  identifier (only works where the identifier actually carries the account, which is not every read).
+
+  **No default-connection column is to be added** — storing one would presume the answer this decision
+  rejects.
 - **FR-024**: Removing a connection MUST NOT orphan its secrets, and MUST NOT silently repoint reads that
   referenced it at a different account. Failing closed is required; silently reading the wrong AWS
   account is the worst outcome available here.
 - **FR-025**: Existing single-connection configurations MUST survive the migration and keep working.
+
+**How credentials are supplied, stored and reach the code that uses them**
+
+Added by the operator 2026-08-01/02: *"an org should be able to connect to a couple of AWS accounts via
+creds (AWS keys or AWS IAM access), the keys should be checked, and widgets should work with injected
+creds or the service account, not env vars. The integrations shouldn't work with creds from env vars —
+creds should be saved to the DB and be loaded or injected to widgets. Don't work with env vars from SSM
+in any integration."* And: *"every org will have its own integrations, the application is SaaS."*
+
+- **FR-026**: An AWS connection MUST support **both** credential styles:
+  (a) **static keys** — access key id + secret access key, optionally a session token; and
+  (b) **IAM role access** — an assumed role (role ARN + external id), so a customer can grant access
+  without ever handing over long-lived keys.
+  (b) is the form most enterprise customers will insist on, and it is also the only one that yields
+  short-lived credentials by construction.
+- **FR-027**: Credentials MUST be **verified against the provider at the moment they are saved**, and the
+  result surfaced to the administrator. A connection that cannot authenticate MUST NOT be silently
+  accepted and left to fail later inside an incident.
+- **FR-028**: **No integration may read credentials from process environment variables.** This is
+  absolute and applies to every provider, not only AWS. `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` and
+  their per-provider equivalents MUST NOT be a credential source for tenant-facing work. Landfall is
+  multi-tenant SaaS: a process-wide credential cannot be correct for more than one organization, so an
+  env-sourced credential is not a fallback but a bug.
+- **FR-029**: The SSM-populated `.env` MUST NOT carry tenant integration credentials. SSM keeps its role
+  for **platform** configuration (database URL, session secret, the platform's own AWS identity); it
+  stops being a place customer cloud credentials live.
+- **FR-030**: Widget code MUST receive credentials by **injection** at execution time — passed in by the
+  caller that already resolved the organization — or operate under the platform's own service identity.
+  It MUST NOT read them from the environment, and it MUST NOT be able to reach a credential belonging to
+  an organization other than the one it is executing for.
+- **FR-031**: Credentials MUST be encrypted at rest and MUST NOT be readable from a plain database dump.
+
+  ⚠️ **Correction to the instruction as given.** The operator asked for credentials "saved hashed to the
+  DB". **Hashing cannot be used here.** A hash is one-way by definition; these credentials must be
+  presented back to AWS in their original form, so they must be **encrypted** (reversible with a key held
+  elsewhere), not hashed. Hashing is right for passwords, which are only ever *compared*. This is a
+  correction of mechanism, not of intent — the intent (never plaintext at rest) is carried through.
+
+- **FR-032**: Where the encrypted credential lives is a decision this feature must make explicitly.
+  [NEEDS CLARIFICATION: the operator asked for the database. Feature 041 shipped the opposite on purpose —
+  `secrets-backend.port.ts` states *"Where per-tenant integration secret VALUES live. **Never Postgres.**"*
+  — with values in AWS Secrets Manager behind a `SecretsBackend` port and only the *names* of set secrets
+  in `integration_configs`.
+  **Option A — keep the SecretsBackend.** No reversal, rotation and audit are the secret manager's job,
+  and a database dump contains no credential material at all. Costs a per-read round trip (bounded by
+  FR-010's 60s cache) and is billed per secret.
+  **Option B — encrypted column in Postgres, as asked.** One store, no external dependency, no per-read
+  round trip. Requires envelope encryption with a key that is *not* in the database (KMS or equivalent) —
+  otherwise "encrypted at rest" means only "encrypted with the key sitting next to it" — plus key
+  rotation, and it puts credential material inside every backup and replica.
+  Either satisfies FR-031. Option B reverses a deliberate, shipped decision, so it should be chosen
+  knowingly rather than inherited from a phrasing.]
 
 **Cost of moving credentials onto the read path**
 
@@ -244,10 +305,15 @@ one and confirm subsequent reads follow it.
   use, on the stated rationale that "the read paths are low-frequency (a health check the admin triggers,
   an on-call lookup, a Slack send behind the approval gate)". **This feature invalidates that premise** —
   agent runs, widget refreshes and watcher polls are none of those things.
-  [NEEDS CLARIFICATION: what is the acceptable staleness window after a credential rotation, and the
-  acceptable duration for plaintext credentials to stay resident in process memory? 041 named both as the
-  reasons it declined to cache. Both must be answered together; a cache TTL is the same number as a
-  rotation-staleness window.]
+  **RESOLVED (operator, 2026-08-01): 60 seconds.** One number, three meanings, all accepted:
+  a resolved credential may be reused for up to 60s; a rotated credential stays live for up to 60s; and
+  plaintext may sit in process memory for up to 60s. Rotations are rare and a restart flushes the cache,
+  so both costs are operationally trivial — while removing a secret-store round trip from every read,
+  which matters most during an incident, when the agent, widgets and watcher all poll.
+
+  The cache MUST be **in-process**, not Redis: the shared store holds no plaintext tenant cloud
+  credentials today and this must not be the change that puts them there. It MUST be keyed by
+  `(tenantId, integrationId, connectionId)` so no cache hit can cross an organization.
 - **FR-011**: A rotated credential MUST take effect within the FR-010 bound, and that bound MUST be
   stated where an operator will see it.
 - **FR-012**: Resolution MUST NOT hold plaintext credentials beyond what FR-010 permits.
@@ -331,6 +397,16 @@ secret namespace, are both in scope (FR-021).
   inspection.
 - **SC-012**: An organization configured before this feature keeps working across the migration with no
   administrator action.
+- **SC-013**: No tenant integration credential is readable from process environment variables. Asserted
+  statically: no integration or signals code path reads `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` or a
+  per-provider equivalent from the environment.
+- **SC-014**: A credential saved through the integrations surface is verified against the provider before
+  it is accepted, and an unusable one is refused with a message the administrator can act on.
+- **SC-015**: An organization can connect two AWS accounts by two different methods — one static key pair,
+  one assumed IAM role — and reads against each reach the right account.
+- **SC-016**: A database dump contains no usable credential material.
+- **SC-017**: Widget execution receives credentials by injection and cannot obtain a credential for any
+  organization other than the one it is executing for.
 - **SC-007**: An organization with no configuration for a source gets FR-004's defined behaviour, and
   never another organization's data.
 - **SC-008**: Every pre-existing signals, dashboards and diagnosis test still passes, and the read
@@ -347,8 +423,12 @@ secret namespace, are both in scope (FR-021).
 
 ## Assumptions
 
-- 041's `integration_configs` + `SecretsBackend` is the right home. This feature adds a consumer and a
-  provider, not a second store.
+- **Landfall is multi-tenant SaaS and every organization brings its own integrations** (operator,
+  2026-08-02). There is therefore no such thing as a correct process-wide credential, and no global
+  fallback should exist to inherit — which is why FR-028 forbids env-sourced credentials outright rather
+  than merely deprecating them.
+- 041's `integration_configs` remains the home for non-secret configuration. Where the *secret* material
+  lives is reopened by FR-032 and is no longer an assumption.
 - RLS genuinely enforces tenant scoping now. Verified live on `dev` 2026-08-01: the application connects
   as `landfall_app` (NOSUPERUSER, NOBYPASSRLS), and a query under a foreign tenant context returns zero
   rows where it previously returned data. Before that fix, per-tenant credential reads would have been
@@ -379,20 +459,17 @@ secret namespace, are both in scope (FR-021).
 
 ## Open Questions for `/speckit.clarify`
 
-1. **FR-023 — which connection a read resolves to**, once an organization has several for one provider.
-   Newly opened by FR-021 and equal in weight to the caching question: an ambiguous answer means reads
-   silently hit the wrong AWS account.
-2. **FR-010 — the caching decision.** The load-bearing one. 041 declined to cache and wrote down exactly
-   why; this feature breaks that reasoning by moving credential resolution onto a hot path. Acceptable
-   rotation staleness and acceptable in-memory residency are the same decision and must be answered
-   together.
-3. **FR-014 — what happens to callers with no tenant context**, `sandbox-worker` above all. If the answer
+1. **FR-032 — where the encrypted credential lives**, given the operator asked for the database and 041
+   deliberately shipped "never Postgres". The one remaining load-bearing question: it decides the storage
+   architecture and reverses a shipped decision if answered as asked.
+2. **FR-014 — what happens to callers with no tenant context**, `sandbox-worker` above all. If the answer
    is "leave them on env config", the feature does not fully remove the duplication and should say so
    plainly.
-4. **FR-018 — existing organizations at cutover**, and whether seeding them from the current global
+3. **FR-018 — existing organizations at cutover**, and whether seeding them from the current global
    configuration is acceptable.
-5. **FR-009 — whether Datadog's integration config and signals-plugin config become one thing.**
-   (FR-013 is now RESOLVED — see the requirement.)
+4. **FR-009 — whether Datadog's integration config and signals-plugin config become one thing.**
+   **RESOLVED and no longer open:** FR-013 (single path, LocalStack out of the box),
+   FR-023 (fail closed on ambiguity), FR-010 (60-second cache).
 
 ---
 
