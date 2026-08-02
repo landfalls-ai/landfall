@@ -161,6 +161,23 @@ export async function startStack(
     process.env.WEB_BASE_URL ??= 'http://localhost:5173';
     process.env.PUBLIC_BASE_URL ??= 'http://localhost:3001';
     process.env.AUTH_SESSION_SECRET = 'integration-test-session-secret';
+    // Feature 046's widget capability token. `WIDGET_TOKEN_SECRET` is in the zod
+    // schema but defaults to '', and `WidgetTokenService` deliberately THROWS on
+    // an empty secret rather than inventing one — a forgeable capability token is
+    // worse than no feature. That is right for production, and it also means the
+    // app cannot boot without it. Nothing here set it, so every spec calling
+    // startStack() died in DI with "WidgetTokenService requires a non-empty
+    // signing secret". `fix(deploy): provision WIDGET_TOKEN_SECRET` fixed the
+    // deployed environments and missed the test harness.
+    //
+    // Deliberately DISTINCT from AUTH_SESSION_SECRET above: these are separate
+    // credential families (the same separation `assertMcpGatewayConfig` enforces
+    // for the connector key), and a fixture that collapsed them would be a bad
+    // example for whoever copies it next.
+    //
+    // `??=` so a spec that must pin a specific key — to assert a token minted
+    // under a different one is rejected, say — can set it before calling.
+    process.env.WIDGET_TOKEN_SECRET ??= 'integration-test-widget-token-secret';
     // Feature 041: default the durable ConfigStore's secrets backend to the
     // test-only in-memory adapter, so specs that don't care about secret
     // durability (most of them) don't need a LocalStack `secretsmanager`
@@ -341,6 +358,9 @@ export async function startRealtimeStack(): Promise<RealtimeStack> {
     process.env.WEB_BASE_URL ??= 'http://localhost:5173';
     process.env.PUBLIC_BASE_URL ??= 'http://localhost:3001';
     process.env.AUTH_SESSION_SECRET = 'integration-test-session-secret';
+    // Same reason as in startStack() above — this path boots AppModule too, so
+    // WidgetTokenService is constructed here as well and throws without it.
+    process.env.WIDGET_TOKEN_SECRET ??= 'integration-test-widget-token-secret';
     process.env.INTEGRATION_SECRETS_BACKEND ??= 'memory';
     process.env.KEYCLOAK_URL = 'http://127.0.0.1:1';
 
