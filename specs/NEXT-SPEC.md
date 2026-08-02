@@ -39,6 +39,17 @@ shared artifacts in feature 025), but the items below are still open unless note
 
 5. **Live streaming transcription.** 020c implements batch (utterances → segments); add the incremental
    live-diarization path (partial results, streaming appends) behind the STT port.
+   **SPECIFIED, NOT YET IMPLEMENTED — feature 048** (GitHub issue #123),
+   `specs/048-live-streaming-transcription/`. The load-bearing decision: **partials are broadcast
+   ephemerally and never persisted; only finals become `voice.segment` events** — so no migration, no new
+   timeline event type, and every downstream consumer (scribe, postmortem, vetting, MCP brief) is
+   unchanged. Durable at-most-once is checked against the incident's own timeline rather than in-process
+   session state, so it survives a replica switch. What that spec deliberately leaves open:
+   (a) the batch endpoints still have **no** consent precondition, unlike the streaming ones — kept that
+   way so "batch path unchanged" holds; (b) ephemeral revision-ordering is per-replica (a stale
+   provisional line may flicker; nothing durable is affected); (c) live transcript is **not** wired to any
+   agent — putting untrusted, revisable text on an agent's input path needs its own spec; (d) live appends
+   make feature 047's open O(n)-refold follow-up more frequent during a call.
 
 6. **Scale hardening.** ~~Org metrics (`getOrgMetrics`) and incident listing do full-tenant scans; add
    rolled-up projections + pagination (`?limit`/`?cursor`) before large tenants.~~ Done: feature 047
