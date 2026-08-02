@@ -45,16 +45,8 @@ export interface IntegrationStack {
  * `prisma db push` materialises every table. Push (not migrate) is used because
  * integration DBs are disposable and we only need the current shape.
  */
-async function applySchema(pg: StartedPostgres): Promise<void> {
-  await pg.container.exec([
-    'psql',
-    '-U',
-    'landfall',
-    '-d',
-    'landfall',
-    '-c',
-    'CREATE EXTENSION IF NOT EXISTS citext;',
-  ]);
+export async function applySchema(pg: StartedPostgres): Promise<void> {
+  await pg.execSql('CREATE EXTENSION IF NOT EXISTS citext;');
 
   execSync(
     'pnpm exec prisma db push --schema prisma/schema.prisma --skip-generate --accept-data-loss',
@@ -64,6 +56,49 @@ async function applySchema(pg: StartedPostgres): Promise<void> {
       stdio: 'inherit',
     },
   );
+}
+
+/**
+ * Reset a database whose schema is ALREADY current, without re-pushing it.
+ *
+ * `prisma db push` spawns a Node process, loads the Prisma engine, introspects
+ * and then emits DDL — several seconds, and it was running once per spec file
+ * (53 of them). When `globalSetup` has already pushed the schema, the only
+ * thing a spec actually needs is an empty set of tables, which is one round
+ * trip.
+ *
+ * The table list is read from `pg_tables` rather than hard-coded so a new model
+ * cannot silently start leaking rows between specs the day it is added.
+ * `RESTART IDENTITY` keeps sequence-derived values (e.g. per-org incident
+ * numbers, feature 031) starting from the same place each file, and `CASCADE`
+ * handles the foreign-key graph without needing a topological order.
+ *
+ * Row-level-security policies, extensions and sequences all survive truncation,
+ * so the database stays byte-identical in shape to one `db push` just produced.
+ * Seed data does NOT need restoring here: `PlansSeedService` re-seeds on every
+ * app boot, which is per spec file already.
+ */
+async function resetSchema(prisma: PrismaService): Promise<void> {
+  const rows: { tablename: string }[] = await prisma.$queryRaw`
+    SELECT tablename FROM pg_tables
+    WHERE schemaname = 'public' AND tablename NOT LIKE '\\_prisma%'
+  `;
+  if (rows.length === 0) return;
+  const list = rows.map((row) => `"public"."${row.tablename}"`).join(', ');
+  await prisma.$executeRawUnsafe(`TRUNCATE TABLE ${list} RESTART IDENTITY CASCADE;`);
+}
+
+/**
+ * True when `globalSetup` has already created and migrated the shared database.
+ *
+ * Set by `global-setup.ts`, never by a human. When absent — which is every local
+ * run without the CI service containers — `startStack()` falls back to the
+ * original per-file `prisma db push`, so behaviour is unchanged off CI. That
+ * fallback is also the revert path: unset the variable and the fast path is
+ * gone, with no code change.
+ */
+function sharedSchemaReady(): boolean {
+  return process.env.TEST_SHARED_SCHEMA === '1';
 }
 
 /**
@@ -149,7 +184,22 @@ export async function startStack(
     process.env.STRIPE_WEBHOOK_SECRET = STRIPE_TEST_WEBHOOK_SECRET;
     process.env.STRIPE_API_BASE = 'http://127.0.0.1:1';
 
-    await applySchema(pg);
+    if (sharedSchemaReady()) {
+      // globalSetup already pushed the schema into this database. Empty the
+      // tables and move on — seconds per file saved, 53 files.
+      // `PrismaService` reads DATABASE_URL, which the block above has already
+      // pointed at `pg.databaseUrl`. Using it avoids importing @prisma/client
+      // directly (core-api's tsconfig does not resolve it — the generated client
+      // reaches this app only via @landfall/persistence).
+      const resetClient = new PrismaService();
+      try {
+        await resetSchema(resetClient);
+      } finally {
+        await resetClient.$disconnect();
+      }
+    } else {
+      await applySchema(pg);
+    }
 
     // Load AppModule ONLY now: importing it evaluates
     // `AppConfigModule.forRoot()` → `ConfigModule.forRoot()`, which snapshots

@@ -35,8 +35,18 @@ const config: Config = {
     '^@landfall/testing$': '<rootDir>/../../libs/testing/src/index.ts',
     '^@landfall/voice$': '<rootDir>/../../libs/voice/src/index.ts',
   },
+  // Pushes the Prisma schema ONCE when infrastructure is supplied externally
+  // (CI service containers, i.e. TEST_POSTGRES_URL is set). Without it, each of
+  // the 53 spec files that call `startStack()` shelled out to `prisma db push`
+  // on its own — ~9 of the 10 minutes this job used to bill. No-ops entirely
+  // when running locally against Testcontainers.
+  globalSetup: '<rootDir>/test/integration/global-setup.ts',
   // Container startup + schema push dominate; keep the ceiling generous.
   testTimeout: 180_000,
+  // Deliberately still 1. The specs now SHARE one Postgres, one NATS, one
+  // OpenFGA and one Redis, so raising this would let two files truncate each
+  // other's tables mid-run. Parallelism needs per-worker databases (and
+  // per-worker OpenFGA stores) first — a separate change, not a knob to turn.
   maxWorkers: 1,
   forceExit: true,
 };

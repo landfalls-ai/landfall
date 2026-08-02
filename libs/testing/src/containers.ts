@@ -10,7 +10,40 @@
 // it. `startOpenFga()` and `startMailhog()` below back the US2/US3/US4
 // core-api integration suites (T033 / T040 / T047).
 
+// ── EXTERNAL-SERVICE MODE (CI) ───────────────────────────────────────────────
+//
+// Every fixture below has two modes:
+//
+//   * TESTCONTAINERS (default, and what local `pnpm nx run core-api:test:integration`
+//     still does): start a throwaway container, return its mapped port.
+//   * EXTERNAL: an instance is ALREADY running and its URL is in the environment.
+//     Return a handle pointing at it whose `stop()` is a no-op.
+//
+// The second mode exists because the integration suite was booting all five
+// containers ONCE PER SPEC FILE — 53 files × 5 containers, serially, because
+// `startStack()` memoises nothing and Jest gives each file a fresh module
+// registry. That was ~9 of the ~10 minutes the job billed, and essentially none
+// of it was running assertions.
+//
+// In CI the runner now provides these as GitHub Actions service containers,
+// which boot concurrently with checkout/install and are therefore free. Locally
+// nothing changes: with no TEST_* variables set, every function below behaves
+// exactly as it did before.
+//
+// The variables are deliberately named TEST_* rather than reusing DATABASE_URL /
+// REDIS_URL / NATS_URL: `startStack()` OVERWRITES those to point the app at the
+// fixtures, so reusing them would make "where the app connects" and "where the
+// fixture lives" the same mutable slot, and a spec that pins one would silently
+// move the other.
+
+import { execFileSync } from 'node:child_process';
 import { GenericContainer, StartedTestContainer, Wait } from 'testcontainers';
+
+/** Reads a non-empty external-service URL from the environment. */
+function external(name: string): string | undefined {
+  const value = (process.env[name] ?? '').trim();
+  return value === '' ? undefined : value;
+}
 
 const POSTGRES_IMAGE = 'pgvector/pgvector:pg16';
 const REDIS_IMAGE = 'valkey/valkey:8-alpine';
@@ -29,30 +62,38 @@ const POSTGRES_USER = 'landfall';
 const POSTGRES_PASSWORD = 'landfall';
 const POSTGRES_DB = 'landfall';
 
-/** A running Postgres fixture with a ready-to-use connection string. */
+/**
+ * A running Postgres fixture with a ready-to-use connection string.
+ *
+ * `container` is `undefined` in external-service mode — use {@link StartedPostgres.execSql}
+ * rather than reaching for `container.exec([...psql...])`, which only works for
+ * a container this process started.
+ */
 export interface StartedPostgres {
-  readonly container: StartedTestContainer;
+  readonly container?: StartedTestContainer;
   readonly databaseUrl: string;
+  /** Run one or more SQL statements against this database. Mode-independent. */
+  execSql(sql: string): Promise<void>;
   stop(): Promise<void>;
 }
 
 /** A running Redis/Valkey fixture. */
 export interface StartedRedis {
-  readonly container: StartedTestContainer;
+  readonly container?: StartedTestContainer;
   readonly redisUrl: string;
   stop(): Promise<void>;
 }
 
 /** A running NATS (JetStream enabled) fixture. */
 export interface StartedNats {
-  readonly container: StartedTestContainer;
+  readonly container?: StartedTestContainer;
   readonly natsUrl: string;
   stop(): Promise<void>;
 }
 
 /** A running OpenFGA (in-memory datastore) fixture. */
 export interface StartedOpenFga {
-  readonly container: StartedTestContainer;
+  readonly container?: StartedTestContainer;
   /** Base HTTP API URL, e.g. `http://localhost:54xxx`. */
   readonly apiUrl: string;
   stop(): Promise<void>;
@@ -60,7 +101,7 @@ export interface StartedOpenFga {
 
 /** A running MailHog fixture (SMTP sink + query API). */
 export interface StartedMailhog {
-  readonly container: StartedTestContainer;
+  readonly container?: StartedTestContainer;
   /** SMTP host the app should send through. */
   readonly smtpHost: string;
   /** Dynamically mapped SMTP port. */
@@ -76,7 +117,24 @@ export interface StartedMailhog {
  * is ready to accept connections, then builds a `postgresql://` URL from the
  * dynamically mapped host port.
  */
-export async function startPostgres(): Promise<StartedPostgres> {
+export async function startPostgres(
+  options: { dedicated?: boolean } = {},
+): Promise<StartedPostgres> {
+  // `dedicated` opts OUT of the shared external instance. Used by a spec that
+  // owns the whole database — `identity-migration.integration-spec.ts` replays
+  // migrations from an empty schema, so it cannot share a database that
+  // globalSetup has already pushed the current schema into.
+  const shared = options.dedicated ? undefined : external('TEST_POSTGRES_URL');
+  if (shared) {
+    return {
+      databaseUrl: shared,
+      execSql: (sql) => execSqlVia(shared, sql),
+      stop: async () => {
+        /* externally managed — the runner tears it down */
+      },
+    };
+  }
+
   const container = await new GenericContainer(POSTGRES_IMAGE)
     .withExposedPorts(POSTGRES_PORT)
     .withEnvironment({
@@ -96,6 +154,11 @@ export async function startPostgres(): Promise<StartedPostgres> {
   return {
     container,
     databaseUrl,
+    // `psql` inside the container: no extra process spawn on the host, and no
+    // dependency on psql being installed wherever the tests happen to run.
+    execSql: async (sql) => {
+      await container.exec(['psql', '-U', POSTGRES_USER, '-d', POSTGRES_DB, '-c', sql]);
+    },
     stop: async () => {
       await container.stop();
     },
@@ -103,10 +166,31 @@ export async function startPostgres(): Promise<StartedPostgres> {
 }
 
 /**
+ * Run SQL against a database by URL, with no container and no `psql` on PATH.
+ *
+ * `prisma db execute` is already a dependency of this repo and takes a raw
+ * `--url`, so it works identically against a Testcontainers instance, a GitHub
+ * Actions service container, or a developer's local Postgres.
+ */
+function execSqlVia(databaseUrl: string, sql: string): Promise<void> {
+  execFileSync(
+    'pnpm',
+    ['exec', 'prisma', 'db', 'execute', '--url', databaseUrl, '--stdin'],
+    { input: sql, stdio: ['pipe', 'inherit', 'inherit'] },
+  );
+  return Promise.resolve();
+}
+
+/**
  * Start an ephemeral `valkey/valkey:8-alpine` (Redis-compatible) container on
  * 6379. Waits until the port is listening, then builds a `redis://` URL.
  */
 export async function startRedis(): Promise<StartedRedis> {
+  const shared = external('TEST_REDIS_URL');
+  if (shared) {
+    return { redisUrl: shared, stop: async () => {} };
+  }
+
   const container = await new GenericContainer(REDIS_IMAGE)
     .withExposedPorts(REDIS_PORT)
     .withWaitStrategy(Wait.forListeningPorts())
@@ -130,6 +214,11 @@ export async function startRedis(): Promise<StartedRedis> {
  * enabled. Waits for the server-ready log line, then builds a `nats://` URL.
  */
 export async function startNats(): Promise<StartedNats> {
+  const shared = external('TEST_NATS_URL');
+  if (shared) {
+    return { natsUrl: shared, stop: async () => {} };
+  }
+
   const container = await new GenericContainer(NATS_IMAGE)
     .withExposedPorts(NATS_PORT)
     .withCommand(['-js'])
@@ -157,6 +246,11 @@ export async function startNats(): Promise<StartedNats> {
  * authorization model against this endpoint on boot.
  */
 export async function startOpenFga(): Promise<StartedOpenFga> {
+  const shared = external('TEST_OPENFGA_URL');
+  if (shared) {
+    return { apiUrl: shared, stop: async () => {} };
+  }
+
   const container = await new GenericContainer(OPENFGA_IMAGE)
     .withCommand(['run'])
     .withEnvironment({ OPENFGA_DATASTORE_ENGINE: 'memory' })
@@ -186,6 +280,16 @@ export async function startOpenFga(): Promise<StartedOpenFga> {
  * until both ports are listening.
  */
 export async function startMailhog(): Promise<StartedMailhog> {
+  const sharedApi = external('TEST_MAILHOG_API_URL');
+  if (sharedApi) {
+    return {
+      smtpHost: external('TEST_MAILHOG_SMTP_HOST') ?? '127.0.0.1',
+      smtpPort: Number(external('TEST_MAILHOG_SMTP_PORT') ?? MAILHOG_SMTP_PORT),
+      apiUrl: sharedApi,
+      stop: async () => {},
+    };
+  }
+
   const container = await new GenericContainer(MAILHOG_IMAGE)
     .withExposedPorts(MAILHOG_SMTP_PORT, MAILHOG_HTTP_PORT)
     .withWaitStrategy(Wait.forListeningPorts())

@@ -20,15 +20,31 @@
 # ~10 changes were pushed on 2026-08-02 alone: ~360 minutes, 18% of the monthly
 # budget, in one day.
 #
-# After this rewrite, by the shape of the change:
+# WHERE THE 10 MINUTES OF `integration` WENT — the single biggest line item:
+# 53 of the 57 spec files call `startStack()`, which memoised nothing. Each one
+# booted five containers AND shelled out to `prisma db push`, serially
+# (maxWorkers: 1). ~9m22s of setup for ~20s of assertions.
+#
+# That is fixed in three places, not here:
+#   * the five services are now GitHub service containers (below) started once
+#     per job, concurrently with checkout/install — see the `services:` block;
+#   * `libs/testing/src/containers.ts` connects to them instead of starting its
+#     own, when the TEST_* variables are present;
+#   * `test/integration/global-setup.ts` pushes the schema ONCE, and each spec
+#     truncates instead of re-pushing.
+# Locally, with no TEST_* set, all three fall back to the old behaviour exactly.
+#
+# TARGET after this rewrite, by the shape of the change:
 #
 #     docs only       0 min  (paths-ignore skips the workflow)   -100%
-#     frontend only   7 min  (verify + e2e)                       -81%
-#     backend        15 min  (verify + integration)               -58%
+#     frontend only  ~4 min  (verify + e2e)                       -89%
+#     backend        ~6 min  (verify + integration)               -83%
 #
-# `integration` is now ~2/3 of the remaining cost on a backend PR. The next
-# lever, if this is still too much, is inside the Testcontainers suite itself
-# (container reuse / Jest concurrency) — not in this file.
+# ⚠️ The `integration` figure is a TARGET, not a measurement — it could not be
+# verified locally (the dev container has no Docker). Re-derive it from the job
+# timings on the first green run and correct this block if it is wrong. The
+# previous version of this comment carried an estimate presented as fact; that
+# is the mistake being avoided here.
 #
 # Four things were burning the minutes, in descending order:
 #
@@ -99,6 +115,11 @@ permissions:
 jobs:
   verify:
     runs-on: ubuntu-latest
+    # Draft PRs cost nothing. Push as often as you like while the work is in
+    # progress; CI fires when you mark it ready for review. `integration` and
+    # `e2e` inherit this for free — they `needs: verify`, so a skipped verify
+    # skips them too.
+    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.draft == false
     timeout-minutes: 20
     outputs:
       backend: ${{ steps.filter.outputs.backend }}
@@ -228,9 +249,63 @@ jobs:
     needs: verify
     if: needs.verify.outputs.backend == 'true'
     timeout-minutes: 30
+
+    # ── SERVICE CONTAINERS, NOT TESTCONTAINERS ────────────────────────────────
+    # The runner starts these DURING job setup, concurrently with checkout and
+    # install, and reuses them for the whole job. That replaces 53 × 5 = 265
+    # container boots the test process used to perform itself, serially.
+    #
+    # Only the three that need no command override live here — a GitHub service
+    # container cannot be given a command, only an image, env and options. NATS
+    # needs `-js` and OpenFGA needs `run`, so those two are started in a step
+    # below instead.
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: landfall
+          POSTGRES_PASSWORD: landfall
+          POSTGRES_DB: landfall
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U landfall"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+      redis:
+        image: valkey/valkey:8-alpine
+        ports: ['6379:6379']
+        options: >-
+          --health-cmd "valkey-cli ping"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+      mailhog:
+        image: mailhog/mailhog:latest
+        ports: ['1025:1025', '8025:8025']
+
+    env:
+      # Consumed by libs/testing's fixtures. Their presence is what switches the
+      # suite from "start a container" to "connect to what is already running";
+      # absent (i.e. locally) the Testcontainers path is unchanged.
+      TEST_POSTGRES_URL: postgresql://landfall:landfall@localhost:5432/landfall
+      TEST_REDIS_URL: redis://localhost:6379
+      TEST_NATS_URL: nats://localhost:4222
+      TEST_OPENFGA_URL: http://localhost:8080
+      TEST_MAILHOG_SMTP_HOST: localhost
+      TEST_MAILHOG_SMTP_PORT: '1025'
+      TEST_MAILHOG_API_URL: http://localhost:8025
+
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+
+      # NATS and OpenFGA need a command (`-js`, `run`), which the `services:`
+      # block above cannot express. Started detached here instead — the images
+      # are small and this runs while dependencies install.
+      - name: Start NATS + OpenFGA
+        run: |
+          set -euo pipefail
+          docker run -d --name nats -p 4222:4222 nats:2.10-alpine -js
+          docker run -d --name openfga -p 8080:8080 \
+            -e OPENFGA_DATASTORE_ENGINE=memory \
+            openfga/openfga:latest run
 
       - name: Enable corepack
         run: corepack enable
@@ -244,15 +319,29 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      # The integration bootstrap runs `prisma db push` against the ephemeral
-      # container DB at runtime, but the app still imports the generated client,
-      # so it must exist before the app boots.
+      # The app imports the generated client, so it must exist before boot.
+      # The schema itself is pushed once by Jest's globalSetup, not here.
       - name: Generate Prisma client
         run: pnpm nx run persistence:db:generate
         env:
           DATABASE_URL: postgresql://landfall:landfall@localhost:5432/landfall
 
-      - name: Integration tests (Testcontainers)
+      - name: Wait for NATS + OpenFGA
+        run: |
+          set -euo pipefail
+          for i in $(seq 1 30); do
+            if curl -sf http://localhost:8080/healthz >/dev/null \
+               && (echo > /dev/tcp/localhost/4222) 2>/dev/null; then
+              echo "services ready"; exit 0
+            fi
+            sleep 1
+          done
+          echo "::error::NATS or OpenFGA did not become ready"
+          docker logs nats || true
+          docker logs openfga || true
+          exit 1
+
+      - name: Integration tests
         run: pnpm nx run-many -t test:integration
 
   # Headless-browser smoke for the web app. Kept as its OWN job rather than a
@@ -280,8 +369,19 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      # The browser download was 25s of this job's 79s. Cached on the resolved
+      # Playwright version so a dependency bump busts it automatically.
+      - name: Cache Playwright browser
+        id: pw-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: pw-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+
       # Only chromium: the smoke asserts the app mounts and renders, which is not
       # engine-specific. Adding webkit/firefox triples the download for no signal.
+      # `--with-deps` still runs on a cache hit: it installs OS packages, which
+      # the cache does not carry.
       - name: Install Chromium for Playwright
         run: pnpm exec playwright install --with-deps chromium
 

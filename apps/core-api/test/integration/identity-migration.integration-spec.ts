@@ -49,16 +49,14 @@ describe('identity migration 0018 (feature 043, T012)', () => {
   let stagingDir: string;
 
   beforeAll(async () => {
-    pg = await startPostgres();
-    await pg.container.exec([
-      'psql',
-      '-U',
-      'landfall',
-      '-d',
-      'landfall',
-      '-c',
+    // `dedicated: true` — this spec REPLAYS migrations from an empty schema, so
+    // it must not join the shared database that globalSetup has already pushed
+    // the current schema into. It is the one spec that still pays for its own
+    // container, and that is correct rather than an oversight.
+    pg = await startPostgres({ dedicated: true });
+    await pg.execSql(
       'CREATE EXTENSION IF NOT EXISTS citext; CREATE EXTENSION IF NOT EXISTS vector;',
-    ]);
+    );
 
     // A staging copy of the WHOLE `prisma` directory — schema and migrations
     // together. Prisma resolves `migrations/` relative to the `--schema` it is
