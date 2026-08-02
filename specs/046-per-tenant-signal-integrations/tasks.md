@@ -45,7 +45,11 @@ Dependency-ordered. `[P]` = parallelizable with its neighbours.
 - [x] **T019** `TenantSignalsModule` exporting the `PluginRegistry` token; `SignalsModule` and
       `DashboardsModule` import it and **stop** calling `createPluginRegistry(config.aws, …)`.
 - [x] **T020** `SignalsService.listPlugins(tenantId)`; controller passes the resolved tenant;
-      `SloDefinitionsService.create` uses `listFor` (FR-033).
+      `SloDefinitionsService.create` uses `listFor` (FR-033). The agent's discover port is gated
+      **inside** `buildLiveDataPorts` rather than by a new argument — a first attempt added an
+      `availableSources` parameter and the typechecker immediately showed it forced edits at
+      `verification.service.ts` and `chat-reaction.service.ts`, two of the five SC-010 paths. Reverted:
+      the gate resolves the tenant already in the context it was handed.
 - [x] **T021** `SignalsService.invoke` accepts/forwards `connectionId`; controller accepts it in the
       invoke body; audit metadata records it (FR-020).
 - [x] **T022** [P] Unit tests: resolver cache hit/miss/expiry/rotation; no cross-tenant hit; the four
@@ -100,6 +104,27 @@ Dependency-ordered. `[P]` = parallelizable with its neighbours.
       `isSynthetic` anywhere in the tree.
 - [x] **T042** Full verification run: `typecheck` + `test` with `--skip-nx-cache`.
 
+## Verification performed
+
+- `pnpm nx run-many -t typecheck` — **35/35 projects pass** (covers `.spec.ts` via each project's
+  `tsconfig.spec.json`).
+- `pnpm nx run-many -t test --skip-nx-cache` — **all suites pass.**
+- `pnpm nx run persistence:db:generate` — clean after the schema change.
+- **Migration `0022` applied against real Postgres** (`pgvector/pgvector:pg16`, throwaway container,
+  never the live `dev` database), twice:
+  1. all 22 migrations on an empty database → clean; `prisma migrate diff` shows **no drift** on
+     `integration_configs` (the only diff reported is a pre-existing `memberships` FK/index
+     difference unrelated to this feature);
+  2. migrations **0001–0021**, then a pre-046-shaped Datadog row inserted, then `0022` applied on top
+     → the row takes `connection_id='default'` and its `secret_ref` is **unchanged**, which is
+     SC-012 demonstrated rather than asserted. Two AWS connections then insert side by side; a
+     duplicate `(tenant, integration, connection)` is refused by the unique index and `../escape` is
+     refused by the CHECK constraint.
+- **Isolation proven at the outbound boundary** (`signals/tenant-isolation.spec.ts`), by replacing the
+  AWS SDK's own `requestHandler` on the client the plugin constructed and asserting on the request's
+  host and the access key id inside the SigV4 `Authorization` header. No test asserts isolation by
+  reading configuration back.
+
 ## Deliberately NOT done
 
 - [ ] **T043** Paint the resolved connection label in the React widget chrome (FR-042b's pixels).
@@ -107,3 +132,14 @@ Dependency-ordered. `[P]` = parallelizable with its neighbours.
 - [ ] **T044** Apply `0022` to the live `dev` database and re-verify there. Needs an operator.
 - [ ] **T045** SC-005's recorded latency measurement at incident read frequency. Needs a populated
       environment; the cache bound is unit-tested, the wall-clock number is not measured.
+- [ ] **T046** Run the Testcontainers integration suites (`pnpm nx run-many -t test:integration`).
+      `signals.integration-spec.ts` and `integration-config-durability.integration-spec.ts` were
+      **updated** for the new shapes and they typecheck, but they were not executed here — they need
+      LocalStack + Postgres containers and several minutes. Flagged rather than claimed.
+- [ ] **T047** Wire the widget-data path end to end. `POST /widget-data`, `WidgetTokenService` and
+      `CapabilityTokenDataProxy` exist and are unit-tested against each other, and `sandbox-worker`
+      no longer holds any credential — but **nothing yet mints a token at render time and hands it to
+      the worker**. `DashboardsEngine` still renders in-process through `SignalsDataProxy` (which is
+      now per-organization, so widgets work). The credential wall is therefore *available* as a
+      network boundary and *structurally enforced on the worker side*, but the in-process render path
+      has not been switched over to it.

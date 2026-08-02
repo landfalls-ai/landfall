@@ -110,6 +110,10 @@ export class TenantCredentialResolver {
    */
   private readonly cache = new Map<string, CacheEntry>();
 
+  /** The capability set, cached under the same bound. Holds no credential — only
+   * the names of the sources this organization has configured. */
+  private readonly sourceCache = new Map<string, { value: string[]; expiresAt: number }>();
+
   constructor(
     private readonly store: ConfigStore,
     private readonly aws: AwsIntegrationAdapter,
@@ -123,6 +127,7 @@ export class TenantCredentialResolver {
   /** Test/operational hook: drop everything (a restart does the same). */
   clearCache(): void {
     this.cache.clear();
+    this.sourceCache.clear();
   }
 
   /**
@@ -130,15 +135,25 @@ export class TenantCredentialResolver {
    * set. A source is offered only when resolution would succeed, so "offered" and
    * "usable" cannot drift apart. An `ambiguous` source is NOT offered without a
    * named connection, because a read against it would be refused.
+   *
+   * Cached under the SAME 60-second bound as credential resolution, because the
+   * agent's discovery port consults this on every tool call. FR-034's "without a
+   * restart — bounded by FR-010's cache" is exactly this.
    */
   async configuredSources(tenantId: string): Promise<string[]> {
+    const key = TenantCredentialResolver.key(tenantId, '*sources*', '');
+    const hit = this.sourceCache.get(key);
+    if (hit && hit.expiresAt > this.now()) return hit.value;
+
     const stored = await this.store.list(tenantId);
     const sources: string[] = [];
     for (const [source, integrationId] of Object.entries(SOURCE_TO_INTEGRATION)) {
       const r = resolveConnection(integrationId, stored);
       if (r.status === 'ok') sources.push(source);
     }
-    return sources.sort();
+    sources.sort();
+    this.sourceCache.set(key, { value: sources, expiresAt: this.now() + CREDENTIAL_CACHE_TTL_MS });
+    return sources;
   }
 
   /** Every configured connection for a provider (for the integrations UI and for

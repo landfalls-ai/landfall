@@ -42,7 +42,16 @@ export class SignalsDataProxy implements DataProxy {
       invocation.source,
       operation,
       params,
-      { tenantId: ctx.tenantId, actorId: ctx.actorId },
+      // Feature 046: the tenant (and, when the descriptor names one, the
+      // connection) pass straight through to the registry. This one argument is
+      // why THIS FILE NEEDED NO CHANGE to become per-organization — it was
+      // already handing the registry a real tenant, and the registry bound to
+      // that token is now the one that resolves credentials from it (SC-010).
+      {
+        tenantId: ctx.tenantId,
+        actorId: ctx.actorId,
+        ...(ctx.connectionId ? { connectionId: ctx.connectionId } : {}),
+      },
     )) as RawData;
 
     if (mapped?.kind === 'metric') {

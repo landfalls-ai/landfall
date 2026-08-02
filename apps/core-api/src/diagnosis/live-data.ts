@@ -60,18 +60,51 @@ const LIVE_RESOURCES: Record<string, LiveRead> = {
   'deploy/changes': logs('/landfall/deployments/web-edge'),
 };
 
-/** The live ports.data/ports.discover pair bound to one tenant + incident. */
+/**
+ * The live ports.data/ports.discover pair bound to one tenant + incident.
+ *
+ * Feature 046 (FR-033): the discover port is gated on the ORGANIZATION's own
+ * configured sources. The spec is specific about why this matters beyond
+ * tidiness — an agent told CloudWatch exists WILL try to use it, spend a turn on
+ * a failing call, and then reason about the failure, producing a finding shaped
+ * by an error that really just means "this customer never connected AWS".
+ *
+ * NOTE THE SIGNATURE IS UNCHANGED. The available-source set is resolved from the
+ * tenant already in `tenant.tenantId` rather than passed in as a new argument —
+ * deliberately, because `verification.service.ts` and `chat-reaction.service.ts`
+ * also call this function and they are two of the five paths SC-010 requires to
+ * become per-organization WITHOUT bespoke wiring. Adding a parameter here would
+ * have forced an edit at both, which is exactly the shape the spec calls "the
+ * design has not actually removed the duplication".
+ *
+ * The lookup is cheap: it goes through the same 60-second per-organization cache
+ * every credential resolution uses (FR-010), so the capability set follows
+ * configuration within that bound and no restart is needed (FR-034).
+ */
 export function buildLiveDataPorts(signals: SignalsService, tenant: TenantContext, incidentId: string) {
+  const offers = async (source: string): Promise<boolean> =>
+    (await signals.listPlugins(tenant.tenantId)).some((p) => p.source === source);
+
   return {
     query: async (_ctx: unknown, i: { resource: string }): Promise<unknown> => {
       const read = LIVE_RESOURCES[i.resource];
       if (!read) return { error: `no such resource: ${i.resource}` };
+      if (!(await offers('cloudwatch'))) {
+        return { error: 'not-configured: this organization has no AWS connection' };
+      }
       return signals.invoke('cloudwatch', read.operation, read.params(), tenant, incidentId);
     },
     discover: async (
       _ctx: unknown,
       i: { source: string; operation: string; params?: Record<string, unknown> },
     ): Promise<unknown> => {
+      // Refused BEFORE the registry, so an unconfigured source is not merely a
+      // read that fails — it is a read that is never attempted (FR-004). The
+      // agent's discovery port cannot reach a source the organization has not
+      // connected, whatever the model asks for.
+      if (!(await offers(i.source))) {
+        return { error: `not-configured: this organization has no "${i.source}" connection` };
+      }
       return signals.invoke(i.source, i.operation, i.params ?? {}, tenant, incidentId);
     },
   };

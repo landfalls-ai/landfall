@@ -137,37 +137,32 @@ describe('capability set follows configuration (FR-033/FR-034)', () => {
     expect(await registry.listFor(ORG_A)).toEqual([]);
   });
 
-  it('adding a connection changes the capability set without a restart (FR-034)', async () => {
+  it('adding a connection changes the capability set without a restart, bounded by FR-010\'s cache (FR-034)', async () => {
     let now = 1_000_000;
     const { store, registry } = build(() => now);
 
     expect(await registry.listFor(ORG_A)).toEqual([]);
     await store.save(ORG_A, awsEntryWithKeyId('default'));
 
-    // No wait needed: the capability question ("which providers are configured?")
-    // reads Postgres directly rather than the credential cache, because it is a
-    // low-frequency admin/agent-planning call — unlike a telemetry read, which is
-    // the hot path FR-010's cache exists for. Deliberate, and strictly tighter
-    // than FR-034's bound requires.
-    expect((await registry.listFor(ORG_A)).map((p) => p.source)).toEqual(['cloudwatch']);
-  });
-
-  it('a source whose credentials were resolved as unusable BEFORE configuration is withheld until the cache turns over — the bounded case FR-034 actually describes', async () => {
-    let now = 1_000_000;
-    const { store, registry } = build(() => now);
-
-    // A read happened first and cached the refusal.
-    expect((await registry.invoke('cloudwatch', 'describeLogGroups', {}, CTX(ORG_A))).error).toContain(
-      'not-configured',
-    );
-    await store.save(ORG_A, awsEntryWithKeyId('default'));
-
-    // The provider row exists, but the cached refusal still governs, so the
-    // capability is withheld rather than advertised-then-failing.
+    // Still withheld inside the window. The capability set is cached under the
+    // same 60s bound as credential resolution, because the agent's discovery port
+    // consults it on every tool call — and "withheld a little longer" is the safe
+    // direction: a source is never ADVERTISED before it is usable.
     expect(await registry.listFor(ORG_A)).toEqual([]);
 
     now += CREDENTIAL_CACHE_TTL_MS + 1;
     expect((await registry.listFor(ORG_A)).map((p) => p.source)).toEqual(['cloudwatch']);
+  });
+
+  it('a fresh process sees current configuration immediately — the cache is an optimisation, never correctness (Principle III)', async () => {
+    const { store } = build();
+    await store.save(ORG_A, awsEntryWithKeyId('default'));
+
+    // A second resolver over the same durable store, as a second replica would be.
+    const cold = new TenantPluginRegistry(
+      new TenantCredentialResolver(store, new AwsIntegrationAdapter()),
+    );
+    expect((await cold.listFor(ORG_A)).map((p) => p.source)).toEqual(['cloudwatch']);
   });
 });
 
