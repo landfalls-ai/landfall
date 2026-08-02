@@ -28,6 +28,10 @@ export const INCIDENT_SHARE_REDEEMED_EVENT = 'incident.share.redeemed';
 /** Both link types are single-use and short-lived, matching magic-link's TTL. */
 const TICKET_TTL = '15m';
 const TICKET_TTL_MS = 15 * 60 * 1000;
+/** The same TTL in minutes, for the invite email's "valid for N minutes" copy —
+ * exported so the promise in the email is derived from the ticket rather than
+ * restated next to it. */
+export const TICKET_TTL_MINUTES = TICKET_TTL_MS / 60_000;
 
 export interface MintedShare {
   shareUrl: string;
