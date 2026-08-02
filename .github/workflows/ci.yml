@@ -90,6 +90,22 @@ jobs:
         # Diagnosing a red run then costs one full CI round per failure found.
         # Streaming makes the log complete as it happens.
         run: pnpm nx run-many -t test:integration --output-style=stream
+        env:
+          # The core-api integration suite runs 57 specs `--runInBand`, each
+          # booting a full Nest application in the SAME node process. Heap use
+          # therefore grows across the run, and it reached node's ~2 GB default
+          # after 46 suites: V8 aborted with "Reached heap limit", jest was
+          # killed with SIGABRT, and the last 11 suites never executed — no
+          # summary, no results, a red run with nothing to read.
+          #
+          # This raises the ceiling rather than fixing the growth. The growth is
+          # worth a proper look (each suite's Nest app, Prisma client and
+          # Testcontainers handles should be fully released on teardown, and the
+          # `audit-persist-failed` errors after teardown suggest at least one
+          # listener outliving its test), but a suite that cannot finish cannot
+          # tell us anything about anything, so raise the ceiling first.
+          # GitHub's runners have 16 GB.
+          NODE_OPTIONS: --max-old-space-size=8192
 
   # Feature 010: lint + render the umbrella Helm chart on every PR so chart
   # regressions are caught alongside code. No cluster needed — `helm template`

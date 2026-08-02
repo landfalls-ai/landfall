@@ -44,6 +44,7 @@ import {
   type ScenarioRunResult,
 } from '@landfall/simulation';
 import { startLocalStack, type StartedLocalStack } from '@landfall/testing';
+import { seedAwsConnection } from './connections';
 import { SignalsService } from '../../src/signals/signals.service';
 import { startStack, type IntegrationStack } from './bootstrap';
 import { onboardUser } from './flows';
@@ -83,6 +84,16 @@ describe('cloudfront-5xx scenario-as-eval (feature 002 US4)', () => {
       .expect(201);
     orgId = org.body.id as string;
     tenantCtx = { tenantId: orgId, actorId: 'eval' };
+
+    // Feature 046: the eval reads RAW signals through the tenant registry, which
+    // resolves credentials from this organization's own connection. Without it
+    // every golden expectation fails on `undefined.Datapoints`.
+    await seedAwsConnection(stack.app, stack.prisma, slug, {
+      endpoint: localstack.endpoint,
+      region: localstack.region,
+      accessKeyId: localstack.credentials.accessKeyId,
+      secretAccessKey: localstack.credentials.secretAccessKey,
+    });
 
     const issue = await request(server)
       .post(`/o/${slug}/triggers/ingest-token`)
