@@ -1,0 +1,32 @@
+{
+  "$schema": "../../node_modules/nx/schemas/project-schema.json",
+  "name": "email-templates",
+  "sourceRoot": "libs/email-templates/src",
+  "projectType": "library",
+  "targets": {
+    "lint": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "echo \"lint email-templates (placeholder)\""
+      }
+    },
+    "typecheck": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "tsc -p libs/email-templates/tsconfig.lib.json --noEmit && tsc -p libs/email-templates/tsconfig.spec.json --noEmit"
+      }
+    },
+    "test": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "pnpm exec jest --config libs/email-templates/jest.config.ts --runInBand"
+      }
+    },
+    "preview": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "pnpm exec ts-node --compiler-options '{\"module\":\"commonjs\"}' libs/email-templates/tools/preview.ts"
+      }
+    }
+  }
+}

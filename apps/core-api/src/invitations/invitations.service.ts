@@ -21,20 +21,21 @@ import type {
   User,
   VerifyResult,
 } from '@landfall/contracts';
+import { organizationInvitationEmail } from '@landfall/email-templates';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
-import { createTransport, type Transporter } from 'nodemailer';
 import { SignJWT } from 'jose';
+import { MailerService } from '../onboarding/mailer.service';
 import { LANDFALL_SESSION_ISSUER } from '../onboarding/session-auth.guard';
 import { NATIVE_ISSUER, recordUserIdentity } from '../tenant-idp/identity-dual-write';
 
 /** Invitations are valid for 7 days and single-use (FR-013). */
 const INVITE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+/** The same TTL in days, for the email's "valid for N days" copy — derived
+ * from the TTL above rather than restated next to it. */
+const INVITE_TTL_DAYS = INVITE_TTL_MS / (24 * 60 * 60 * 1000);
 
 /** Native Landfall session JWTs are short-lived (matches the onboarding flow). */
 const SESSION_TTL = '1h';
-
-/** From address for outbound invitation mail. */
-const MAIL_FROM = 'Landfall <no-reply@landfall.app>';
 
 /** Role keys permitted to invite/revoke teammates. */
 const ADMIN_ROLE_KEYS = new Set(['owner', 'admin']);
@@ -60,7 +61,6 @@ type InvitationWithRole = {
 @Injectable()
 export class InvitationsService {
   private readonly logger = new Logger(InvitationsService.name);
-  private readonly transporter: Transporter;
 
   constructor(
     private readonly prisma: PrismaService,
@@ -68,10 +68,8 @@ export class InvitationsService {
     private readonly outbox: OutboxService,
     private readonly config: AppConfigService,
     private readonly openfga: OpenFgaService,
-  ) {
-    const { host, port } = this.config.smtp;
-    this.transporter = createTransport({ host, port, secure: false });
-  }
+    private readonly mailer: MailerService,
+  ) {}
 
   /**
    * Invites `email` to the org identified by `slug` with role `role`. Requires
@@ -154,7 +152,10 @@ export class InvitationsService {
       },
     );
 
-    await this.sendInviteEmail(dto.email, rawToken);
+    await this.sendInviteEmail(dto.email, rawToken, {
+      organizationName: await this.organizationName(slug),
+      role: roleKey,
+    });
 
     await this.audit.record({
       tenantId,
@@ -387,6 +388,28 @@ export class InvitationsService {
   }
 
   /**
+   * The org's display name, for the invitation email. Best-effort: the template
+   * falls back to generic copy when it is missing, which is a better outcome
+   * than failing an invitation over a cosmetic lookup.
+   */
+  private async organizationName(slug: string): Promise<string | null> {
+    try {
+      const org = await this.prisma.organization.findUnique({
+        where: { slug },
+        select: { name: true },
+      });
+      return org?.name ?? null;
+    } catch (error) {
+      this.logger.warn(
+        `Could not resolve org name for ${slug}: ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+      );
+      return null;
+    }
+  }
+
+  /**
    * Requires `userId` to hold an active owner/admin membership in `tenantId`.
    * Records a denied audit entry and throws 403 when the check fails.
    */
@@ -423,24 +446,24 @@ export class InvitationsService {
     }
   }
 
-  private async sendInviteEmail(email: string, rawToken: string): Promise<void> {
+  private async sendInviteEmail(
+    email: string,
+    rawToken: string,
+    context: { organizationName?: string | null; role?: string | null },
+  ): Promise<void> {
     const link = `${this.config.webBaseUrl}/invitations/accept?token=${rawToken}`;
-    try {
-      await this.transporter.sendMail({
-        to: email,
-        from: MAIL_FROM,
-        subject: 'You have been invited to Landfall',
-        text: `You have been invited to join a team on Landfall. Accept your invitation (valid for 7 days):\n\n${link}\n\nIf you were not expecting this, you can ignore this email.`,
-        html: `<p>You have been invited to join a team on Landfall.</p><p><a href="${link}">Accept your invitation</a> (valid for 7 days).</p><p>If you were not expecting this, you can ignore this email.</p>`,
-      });
-    } catch (error) {
-      // Delivery failure is logged, not surfaced — the invitation still exists.
-      this.logger.error(
-        `Failed to send invitation email: ${
-          error instanceof Error ? error.message : String(error)
-        }`,
-      );
-    }
+    // MailerService logs and swallows a delivery failure itself — the
+    // invitation row exists either way, and an admin who has just invited
+    // someone must not see a 500 because SMTP blinked.
+    await this.mailer.send(
+      email,
+      organizationInvitationEmail({
+        acceptUrl: link,
+        organizationName: context.organizationName,
+        role: context.role,
+        expiresInDays: INVITE_TTL_DAYS,
+      }),
+    );
   }
 
   private hashToken(raw: string): string {

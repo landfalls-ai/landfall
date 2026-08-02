@@ -1,6 +1,7 @@
 import { GoneException, Injectable } from '@nestjs/common';
 import { AppConfigService } from '@landfall/config';
 import { PrismaService } from '@landfall/persistence';
+import { passwordResetEmail } from '@landfall/email-templates';
 import type { VerifyResult } from '@landfall/contracts';
 import * as argon2 from 'argon2';
 import { createHash, randomBytes } from 'node:crypto';
@@ -50,9 +51,12 @@ export class PasswordResetService {
     const link = `${this.config.webBaseUrl}/?resetPassword=1&token=${rawToken}`;
     await this.mailer.send(
       email,
-      'Reset your Landfall password',
-      `Reset your password using this link (valid for 15 minutes):\n\n${link}\n\nIf you did not request this, you can ignore this email.`,
-      `<p>Reset your password using this link (valid for 15 minutes):</p><p><a href="${link}">Reset password</a></p><p>If you did not request this, you can ignore this email.</p>`,
+      passwordResetEmail({
+        resetUrl: link,
+        // Derived from the TTL the token was actually minted with, so the copy
+        // cannot promise a lifetime the token does not have.
+        expiresInMinutes: TOKEN_TTL_MS / 60_000,
+      }),
     );
   }
 

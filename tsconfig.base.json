@@ -25,6 +25,7 @@
       "@landfall/dashboard-engine": ["libs/dashboard-engine/src/index.ts"],
       "@landfall/dual-track": ["libs/dual-track/src/index.ts"],
       "@landfall/edge-consolidation": ["libs/edge-consolidation/src/index.ts"],
+      "@landfall/email-templates": ["libs/email-templates/src/index.ts"],
       "@landfall/entitlements": ["libs/entitlements/src/index.ts"],
       "@landfall/events": ["libs/events/src/index.ts"],
       "@landfall/integrations": ["libs/integrations/src/index.ts"],

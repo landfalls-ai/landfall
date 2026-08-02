@@ -456,6 +456,8 @@ importers:
 
   libs/edge-consolidation: {}
 
+  libs/email-templates: {}
+
   libs/entitlements: {}
 
   libs/events:
