@@ -36,3 +36,17 @@ export const IncidentStateSchema = z.object({
   state: z.record(z.string(), z.unknown()).optional(),
 });
 export type IncidentState = z.infer<typeof IncidentStateSchema>;
+
+/**
+ * Query params for `GET /o/:slug/incidents` (feature 047, GitHub issue #122).
+ * `limit` defaults to 50 and must be an integer in [1, 200] — out of range or
+ * non-integer is a 400, never a silently substituted size (FR-020); there is
+ * deliberately no value that returns the whole table. `cursor` is opaque
+ * (see incident-cursor.ts) and validated for shape only here — decoding
+ * happens in the controller so a bad cursor's specific reason stays there.
+ */
+export const ListIncidentsQuerySchema = z.object({
+  limit: z.coerce.number().int().min(1).max(200).optional(),
+  cursor: z.string().min(1).optional(),
+});
+export type ListIncidentsQuery = z.infer<typeof ListIncidentsQuerySchema>;

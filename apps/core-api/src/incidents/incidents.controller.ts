@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   Body,
   Controller,
   Get,
@@ -12,8 +13,10 @@ import {
 import { PoliciesGuard, RequirePermission } from '@landfall/auth';
 import {
   AppendEventSchema,
+  ListIncidentsQuerySchema,
   type AppendEvent,
   type IncidentState,
+  type ListIncidentsQuery,
   type TimelineEvent,
 } from '@landfall/contracts';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
@@ -21,7 +24,10 @@ import {
   SessionAuthGuard,
   type SessionRequest,
 } from '../onboarding/session-auth.guard';
+import { decodeCursor } from './incident-cursor';
 import { IncidentsService, type IncidentView } from './incidents.service';
+
+const DEFAULT_PAGE_SIZE = 50;
 
 /**
  * Incident event-backbone endpoints (US7, T072).
@@ -47,10 +53,23 @@ export class IncidentsController {
     return this.incidents.create(slug, req.user!.sub);
   }
 
-  /** List the tenant's incidents (projected views, newest first) — 019c explorer. */
+  /**
+   * List the tenant's incidents, keyset-paginated by `number` descending
+   * (feature 047/#122; 019c explorer). `?limit` (default 50, max 200) and
+   * `?cursor` (opaque, as returned in a previous response's `nextCursor`) are
+   * both malformed-input-rejecting (400), never silently substituted or
+   * falling back to page one.
+   */
   @Get()
-  async list(@Param('slug') slug: string): Promise<IncidentView[]> {
-    return this.incidents.listIncidents(slug);
+  async list(
+    @Param('slug') slug: string,
+    @Query(new ZodValidationPipe(ListIncidentsQuerySchema)) query: ListIncidentsQuery,
+  ): Promise<{ items: IncidentView[]; nextCursor: string | null }> {
+    const cursorNumber = query.cursor === undefined ? undefined : decodeCursorOr400(query.cursor);
+    return this.incidents.listIncidents(slug, {
+      limit: query.limit ?? DEFAULT_PAGE_SIZE,
+      cursorNumber,
+    });
   }
 
   /** Append an event to the incident's timeline (optimistic concurrency). */
@@ -99,4 +118,18 @@ function parseThroughSeq(raw?: string): number | undefined {
   }
   const parsed = Number.parseInt(raw, 10);
   return Number.isNaN(parsed) ? undefined : parsed;
+}
+
+/**
+ * Decodes a listing cursor as a 400, never a silent fallback to page one
+ * (FR-019) — a paging client that mis-encodes a cursor would otherwise loop
+ * over page one forever, and the loop is far harder to diagnose than the 400
+ * that prevents it.
+ */
+function decodeCursorOr400(raw: string): number {
+  try {
+    return decodeCursor(raw);
+  } catch {
+    throw new BadRequestException('Invalid cursor');
+  }
 }

@@ -1,6 +1,9 @@
-// incidents-list.integration-spec.ts — feature 019c. Boots the real stack: create a
-// couple of incidents, drive their state, then GET /o/:slug/incidents and assert the
-// projected listing (newest first, read-model columns) + auth.
+// incidents-list.integration-spec.ts — feature 019c, envelope updated by
+// feature 047 (#122). Boots the real stack: create a couple of incidents,
+// drive their state, then GET /o/:slug/incidents and assert the projected
+// listing (`{ items, nextCursor }`, newest-by-number first, read-model
+// columns) + auth. Pagination itself is covered by
+// incident-pagination.integration-spec.ts.
 import request from 'supertest';
 import type { Server } from 'node:http';
 import { startStack, type IntegrationStack } from './bootstrap';
@@ -30,15 +33,20 @@ describe('incidents list (feature 019c) integration', () => {
 
   it('lists incidents with projected title/status/severity (read-only)', async () => {
     const res = await request(server).get(`/o/${slug}/incidents`).set(auth()).expect(200);
-    const list = res.body as Array<{ id: string; title: string | null; status: string | null; severity: string | null; createdAt: string }>;
+    const body = res.body as {
+      items: Array<{ id: string; number: number; title: string | null; status: string | null; severity: string | null; createdAt: string }>;
+      nextCursor: string | null;
+    };
+    expect(body.nextCursor).toBeNull();
+    const list = body.items;
     expect(list).toHaveLength(2);
     const titles = list.map((i) => i.title);
     expect(titles).toEqual(expect.arrayContaining(['Checkout 5xx', 'Latency spike']));
     const resolved = list.find((i) => i.title === 'Checkout 5xx');
     expect(resolved?.status).toBe('resolved');
     expect(resolved?.severity).toBe('sev1');
-    // newest first (createdAt descending)
-    expect(new Date(list[0].createdAt).getTime()).toBeGreaterThanOrEqual(new Date(list[1].createdAt).getTime());
+    // newest first (number descending — the total order feature 047 pages on)
+    expect(list[0].number).toBeGreaterThanOrEqual(list[1].number);
   }, 60_000);
 
   it('requires authentication (401 without a token)', async () => {

@@ -31,6 +31,7 @@ import {
 import { buildDemoIncidents } from '@landfall/simulation';
 import { projectState, type ProjectableEvent } from './incident-events';
 import { formatIncidentDisplayId } from './incident-display-id';
+import { encodeCursor } from './incident-cursor';
 import {
   rebuildRollupRow,
   toLibraryMetrics,
@@ -331,14 +332,33 @@ export class IncidentsService {
   }
 
   /**
-   * Lists the tenant's incidents (feature 019c) as projected views, newest first.
-   * Read-only over the denormalized read-model columns (kept in sync from the fold
-   * on every append); no timeline replay needed for a listing.
+   * Lists the tenant's incidents (feature 019c), keyset-paginated (feature
+   * 047/#122) by `Incident.number` descending — a TOTAL order within the
+   * tenant (`@@unique([tenantId, number])`, feature 031), unlike the previous
+   * `createdAt desc` ordering, which ties on same-millisecond creation and so
+   * cannot back a stable cursor. Read-only over the denormalized read-model
+   * columns; no timeline replay needed for a listing.
+   *
+   * Fetches `limit + 1` rows as an "is there a next page?" probe, then slices
+   * it off — `nextCursor` is emitted only when the probe row came back, so
+   * its absence is an exact end-of-list signal (FR-018), not a heuristic.
    */
-  async listIncidents(slug: string): Promise<IncidentView[]> {
+  async listIncidents(
+    slug: string,
+    opts: { limit: number; cursorNumber?: number },
+  ): Promise<{ items: IncidentView[]; nextCursor: string | null }> {
     const org = await this.resolveOrg(slug);
     const rows = await withTenant(this.prisma, org.id, (tx) =>
       tx.incident.findMany({
+        // The explicit tenantId predicate is not redundant with RLS: dev's
+        // DATABASE_URL is a Postgres superuser, exempt from RLS, so on the
+        // only environment this is verified against, this filter IS the
+        // isolation boundary (specs/OPEN-WORK.md; same posture as feature
+        // 042's incident-reader.ts).
+        where: {
+          tenantId: org.id,
+          ...(opts.cursorNumber !== undefined ? { number: { lt: opts.cursorNumber } } : {}),
+        },
         select: {
           id: true,
           createdAt: true,
@@ -347,10 +367,19 @@ export class IncidentsService {
           status: true,
           severity: true,
         },
-        orderBy: { createdAt: 'desc' },
+        orderBy: { number: 'desc' },
+        take: opts.limit + 1,
       }),
     );
-    return rows.map((r) => this.toIncidentView(r, org.name));
+
+    const hasMore = rows.length > opts.limit;
+    const page = hasMore ? rows.slice(0, opts.limit) : rows;
+    const nextCursor = hasMore ? encodeCursor(page[page.length - 1]!.number) : null;
+
+    return {
+      items: page.map((r) => this.toIncidentView(r, org.name)),
+      nextCursor,
+    };
   }
 
   /**
