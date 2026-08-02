@@ -31,6 +31,24 @@ export const MeProfileSchema = z.object({
   email: z.string(),
   kind: z.enum(['member', 'guest']).optional(),
   analyticsId: z.string().optional(),
+  /**
+   * Feature 045 (FR-023): the organization THIS SESSION is pinned to, derived
+   * from the token's `tid` and from nothing else.
+   *
+   * This is the whole server side of "a valid session goes straight into its
+   * organization". The browser asks once and knows where to go, so the
+   * destination is never decided by `localStorage` — which is an
+   * unauthenticated convenience hint and must not place an authenticated
+   * person. `null` for an unpinned (legacy native) session.
+   *
+   * It is also the ONLY source of an organization's display name for the
+   * recall list: the anonymous lookup at `GET /o/:slug/auth/methods`
+   * deliberately returns no name at all (FR-008/FR-012).
+   */
+  sessionOrganization: z
+    .object({ slug: z.string(), name: z.string() })
+    .nullable()
+    .optional(),
 });
 export type MeProfile = z.infer<typeof MeProfileSchema>;
 

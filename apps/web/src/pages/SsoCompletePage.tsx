@@ -11,7 +11,7 @@
 // outbound request, and in any analytics that records URLs.
 
 import React, { useEffect, useState } from 'react';
-import { setAccessToken, setCachedOrgSlug } from '../api';
+import { setAccessToken } from '../api';
 import { Brand } from '../ds';
 
 interface Props {
@@ -42,7 +42,12 @@ export function SsoCompletePage({ token, org, returnTo }: Props): React.ReactEle
       return;
     }
     setAccessToken(token);
-    if (org) setCachedOrgSlug(org);
+    // Feature 045: nothing about the organization is written here. The minted
+    // session is pinned to it, so `GET /me` names it authoritatively on the
+    // next screen — and that is also where the recall list gets its display
+    // name from (FR-012: from an authenticated session, never from a URL
+    // parameter that made a round trip through an identity provider).
+    void org;
 
     // Strip the token from the address bar BEFORE navigating anywhere.
     window.history.replaceState(null, '', safePath(returnTo));

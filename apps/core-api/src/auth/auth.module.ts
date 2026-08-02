@@ -1,7 +1,10 @@
 import { Module } from '@nestjs/common';
+import { AuditModule } from '@landfall/observability';
 import { OnboardingModule } from '../onboarding/onboarding.module';
+import { OrgSignInService } from '../tenant-idp/org-signin.service';
 import { AuthController } from './auth.controller';
 import { AuthService } from './auth.service';
+import { SwitchOrganizationService } from './switch-organization.service';
 import { PasswordResetController } from './password-reset.controller';
 import { PasswordResetService } from './password-reset.service';
 
@@ -13,8 +16,22 @@ import { PasswordResetService } from './password-reset.service';
  * MailerService (reset delivery reuses the same outbound-mail transport).
  */
 @Module({
-  imports: [OnboardingModule],
+  // `AuditModule` is imported for feature 045's `OrgSignInService`, which
+  // records `auth.branch_unavailable` when an organization has no usable
+  // authentication branch at all.
+  imports: [OnboardingModule, AuditModule],
   controllers: [AuthController, PasswordResetController],
-  providers: [AuthService, PasswordResetService],
+  providers: [
+    AuthService,
+    PasswordResetService,
+    SwitchOrganizationService,
+    // Provided here rather than imported from `TenantIdpModule`, which is a
+    // DynamicModule: importing it a second time would risk Nest instantiating
+    // its controllers twice and registering duplicate routes. `OrgSignInService`
+    // is stateless (Prisma + config + audit), so a second instance is free —
+    // and SC-005's property is about `resolveAuthBranch` having exactly one
+    // CALL SITE, which is inside that service either way.
+    OrgSignInService,
+  ],
 })
 export class PasswordAuthModule {}

@@ -15,12 +15,21 @@ interface LoginFormProps {
   onSignedIn: (result: VerifyResponse) => void;
   onSwitchToRegister: () => void;
   onForgotPassword: () => void;
+  /**
+   * Feature 045: the organization the person already chose on the org-first
+   * screen. When set, two things follow — the email-blur SSO probe is skipped
+   * (the branch is already known, resolved server-side, and this form is only
+   * rendered when it includes password), and the slug is sent with the
+   * credentials so the minted session is PINNED to that organization (FR-023).
+   */
+  orgSlug?: string;
 }
 
 export function LoginForm({
   onSignedIn,
   onSwitchToRegister,
   onForgotPassword,
+  orgSlug,
 }: LoginFormProps): React.ReactElement {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -39,6 +48,12 @@ export function LoginForm({
    */
   async function onEmailBlur(): Promise<void> {
     const value = email.trim();
+    // Feature 045: on the org-first path the branch has already been decided,
+    // server-side, for a NAMED organization. Domain guessing from an email is
+    // strictly less reliable than that, and running it here could offer a
+    // redirect belonging to a different organization than the one the person
+    // chose. So it does not run at all.
+    if (orgSlug) return;
     if (!value.includes('@') || sso) return;
     try {
       const result = await discoverIdp(value);
@@ -58,7 +73,7 @@ export function LoginForm({
     setError(null);
     setStatus('loading');
     try {
-      const result = await login(email.trim(), password);
+      const result = await login(email.trim(), password, orgSlug);
       setAccessToken(result.accessToken);
       onSignedIn(result);
     } catch (err) {

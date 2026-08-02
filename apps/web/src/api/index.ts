@@ -5,9 +5,6 @@ export {
   getAccessToken,
   setAccessToken,
   clearAccessToken,
-  getCachedOrgSlug,
-  setCachedOrgSlug,
-  clearCachedOrgSlug,
   authHeaders,
   fetchJson,
   fetchVoid,
@@ -16,6 +13,8 @@ export {
 } from './client';
 export * from './onboarding';
 export * from './auth';
+// Feature 045 — org-first sign-in: the pre-auth branch lookup + org switching.
+export * from './orgSignin';
 export * from './invitations';
 export * from './incidents';
 export * from './billing';

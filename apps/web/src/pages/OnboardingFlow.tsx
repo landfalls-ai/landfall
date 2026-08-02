@@ -3,22 +3,36 @@
 // 'verify' step (magic-link) was retired with feature 037 — native
 // register/login is now the only sign-in path handled here.
 //
-// Feature 037 (follow-up): a signed-in caller — freshly registered/logged
-// in, or returning with a still-valid session — is no longer *always*
-// funneled into "create a new organization". Their existing memberships
-// (GET /me/organizations) are checked first: a returning user with orgs
-// lands directly back in the last one they used (cached in localStorage), a
-// user with exactly one org enters it automatically, and a user with
-// several picks from a list (SelectOrganization) — "create a new
-// organization" is now an option alongside joining one you already belong
-// to, not the only path.
+// ── FEATURE 045 CHANGED THE ENTRY, AND THE PRECEDENCE ─────────────────────
+//
+// 1. SIGNED OUT, the first question is now "which organization?" (`OrgPicker`),
+//    and only then "which credential?" (`OrgAuthGate`) — chosen by the server's
+//    branch resolver, never guessed here.
+//
+// 2. SIGNED IN, the picker is not shown AT ALL (FR-023). A valid session is
+//    already pinned to one organization, so it IS the answer to "which
+//    organization", and the person lands there with no interaction (SC-007).
+//
+// 3. That destination comes from `GET /me` → `sessionOrganization`, and from
+//    NOTHING ELSE. The old `landfall.lastOrgSlug` localStorage cache is gone:
+//    letting browser storage place an authenticated person is precisely what
+//    FR-023 forbids. The recall list that survives is offered only to
+//    signed-OUT people, on the picker.
+//
+// 4. Any failure to establish who/where the caller is — expired, revoked, an
+//    organization they can no longer reach — falls back to the picker rather
+//    than an error page (FR-026, SC-015). Losing one organization must not
+//    strand someone who still belongs to others.
+//
+// An UNPINNED legacy session (issued before this feature, or by a sign-in that
+// named no organization) still has no organization of its own, so the old
+// membership-based resolution is kept for exactly that case.
 import React, { useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import {
   getAccessToken,
   clearAccessToken,
-  getCachedOrgSlug,
-  setCachedOrgSlug,
+  getMe,
   getMyOrganizations,
   getDemoStatus,
   type MyOrganization,
@@ -26,7 +40,9 @@ import {
 } from '../api';
 import { href } from '../app/routes';
 import { Brand } from '../ds';
-import { LoginForm } from '../features/auth/LoginForm';
+import { OrgPicker } from '../features/auth/OrgPicker';
+import { OrgAuthGate } from '../features/auth/OrgAuthGate';
+import { rememberOrg } from '../features/auth/orgRecall';
 import { RegisterForm } from '../features/auth/RegisterForm';
 import { ResetPasswordForm } from '../features/auth/ResetPasswordForm';
 import { CreateOrg } from '../onboarding/CreateOrg';
@@ -49,11 +65,30 @@ type Step = 'loading' | 'signin' | 'select-org' | 'create-org' | 'workspace';
 const STEP_INDEX: Partial<Record<Step, number>> = { 'create-org': 1, workspace: 2 };
 const TOTAL_ONBOARDING_STEPS = 2;
 
+/** A sign-in round trip that came back unhappy lands with `?signin=unavailable`. */
+function signInNotice(): string | null {
+  try {
+    return new URLSearchParams(window.location.search).get('signin') === 'unavailable'
+      ? 'That sign-in didn’t complete. Please try again.'
+      : null;
+  } catch {
+    return null;
+  }
+}
+
 export function OnboardingFlow(): React.ReactElement {
   const [step, setStep] = useState<Step>(() => (getAccessToken() ? 'loading' : 'signin'));
   const [organizations, setOrganizations] = useState<MyOrganization[]>([]);
   const [org, setOrg] = useState<Organization | null>(null);
   const [authMode, setAuthMode] = useState<'login' | 'register' | 'reset'>('login');
+  /**
+   * The organization chosen on the picker, but not yet authenticated into
+   * (spec, Key Entities: "Pending sign-in"). `null` ⇒ show the picker. It lives
+   * in component state, not storage, so two tabs picking two organizations
+   * cannot see each other's choice.
+   */
+  const [pendingOrg, setPendingOrg] = useState<string | null>(null);
+  const [notice] = useState<string | null>(() => signInNotice());
   // Guards `onboarding.completed` to fire exactly once per mount, even though
   // `step === 'workspace' && org` can re-render multiple times.
   const completedRef = useRef(false);
@@ -85,19 +120,45 @@ export function OnboardingFlow(): React.ReactElement {
   });
   const inviteGated = demoQuery.data ? demoQuery.data.status !== 'archived' : false;
 
-  /** Cache the choice and enter that org's dashboard directly — used both
-   * for "the cache already told us where to go" and "the user just picked
-   * one from the list", so the caching behavior is identical either way. */
-  function enterOrganization(slug: string): void {
-    setCachedOrgSlug(slug);
+  /** Enter that org's dashboard. */
+  function enterOrganization(slug: string, displayName?: string): void {
+    // Recorded ONLY here, on an authenticated entry, and only ever with a name
+    // that came from `GET /me` — the anonymous branch lookup returns none
+    // (FR-008/FR-012). This list is offered to signed-OUT people on the picker
+    // and is consulted for nothing else.
+    if (displayName) rememberOrg(slug, displayName);
     window.location.href = href.org(slug);
   }
 
-  /** Decide where a signed-in caller belongs: their cached org (if still
-   * valid), their one-and-only org (no real choice to make), a picker (2+
-   * orgs), or org creation (none yet). Also the recovery path for an
-   * expired/invalid token. */
+  /**
+   * Where does this signed-in caller belong?
+   *
+   * FR-023's precedence, in order:
+   *   1. THE SESSION. If it is pinned, that organization is the answer and
+   *      there is nothing to infer. No picker, no prompt (SC-007).
+   *   2. Otherwise it is an unpinned legacy session, which genuinely spans
+   *      every organization its owner belongs to, so memberships decide.
+   *   3. Any failure ⇒ the picker, never an error page (FR-026, SC-015).
+   *
+   * Browser storage appears nowhere in this function, and that is the point.
+   */
   async function resolveDestination(): Promise<void> {
+    let sessionOrg: { slug: string; name: string } | null | undefined;
+    try {
+      sessionOrg = (await getMe()).sessionOrganization;
+    } catch {
+      // Expired, revoked, or an organization this person can no longer reach.
+      clearAccessToken();
+      setStep('signin');
+      return;
+    }
+
+    if (sessionOrg) {
+      track('onboarding.skipped', { steps_completed: 0 });
+      enterOrganization(sessionOrg.slug, sessionOrg.name);
+      return;
+    }
+
     let orgs: MyOrganization[];
     try {
       orgs = await getMyOrganizations();
@@ -107,19 +168,9 @@ export function OnboardingFlow(): React.ReactElement {
       return;
     }
 
-    const cachedSlug = getCachedOrgSlug();
-    const cachedMatch = cachedSlug && orgs.find((o) => o.slug === cachedSlug);
-    if (cachedMatch) {
-      // A returning caller with a cached org never walks the create-org ->
-      // workspace sequence at all — that IS the onboarding wizard being
-      // skipped (as distinct from a fresh signup completing it).
-      track('onboarding.skipped', { steps_completed: 0 });
-      enterOrganization(cachedMatch.slug);
-      return;
-    }
     if (orgs.length === 1) {
       track('onboarding.skipped', { steps_completed: 0 });
-      enterOrganization(orgs[0].slug);
+      enterOrganization(orgs[0].slug, orgs[0].name);
       return;
     }
     if (orgs.length === 0) {
@@ -151,7 +202,9 @@ export function OnboardingFlow(): React.ReactElement {
         return (
           <SelectOrganization
             organizations={organizations}
-            onSelect={enterOrganization}
+            onSelect={(slug) =>
+              enterOrganization(slug, organizations.find((o) => o.slug === slug)?.name)
+            }
             onCreateNew={() => setStep('create-org')}
           />
         );
@@ -159,7 +212,7 @@ export function OnboardingFlow(): React.ReactElement {
         return (
           <CreateOrg
             onCreated={(created) => {
-              if (created.slug) setCachedOrgSlug(created.slug);
+              if (created.slug) rememberOrg(created.slug, created.name);
               track('onboarding.step_completed', { step: 'create-org', index: 1 });
               setOrg(created);
               setStep('workspace');
@@ -193,7 +246,7 @@ export function OnboardingFlow(): React.ReactElement {
         ) : (
           <CreateOrg
             onCreated={(created) => {
-              if (created.slug) setCachedOrgSlug(created.slug);
+              if (created.slug) rememberOrg(created.slug, created.name);
               track('onboarding.step_completed', { step: 'create-org', index: 1 });
               setOrg(created);
               setStep('workspace');
@@ -216,8 +269,27 @@ export function OnboardingFlow(): React.ReactElement {
         if (authMode === 'reset') {
           return <ResetPasswordForm onBackToLogin={() => setAuthMode('login')} />;
         }
+
+        // ── ORG FIRST (feature 045, US1) ──────────────────────────────────
+        // No credential is asked for until the organization is named and the
+        // SERVER has said how it authenticates. `OrgAuthGate` renders exactly
+        // that answer and nothing else — there is no password form here to
+        // fall back to, which is the whole point.
+        if (!pendingOrg) {
+          return (
+            <OrgPicker
+              notice={notice}
+              onChoose={setPendingOrg}
+              onCreateOrganization={() => setAuthMode('register')}
+            />
+          );
+        }
         return (
-          <LoginForm
+          <OrgAuthGate
+            slug={pendingOrg}
+            // FR-017: abandoning a chosen organization is one click and clears
+            // no browser state by hand.
+            onChangeOrganization={() => setPendingOrg(null)}
             onSignedIn={() => {
               setStep('loading');
               void resolveDestination();

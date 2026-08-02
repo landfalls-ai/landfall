@@ -10,7 +10,6 @@ import {
   listIncidents,
   listProviders,
   getDemoStatus,
-  clearCachedOrgSlug,
   type Incident,
 } from '../api';
 import { Badge, Brand, Button, LinkButton, severityTone } from '../ds';
@@ -20,6 +19,7 @@ import { effectiveTheme, toggleTheme } from '../theme/theme';
 import { DemoWizard } from '../features/demo-wizard/DemoWizard';
 import { Invitations } from '../members/Invitations';
 import { SloPanel } from '../features/org/SloPanel';
+import { SwitchOrgMenu } from '../features/auth/SwitchOrgMenu';
 import '../features/org/org.css';
 
 type Tab = 'overview' | 'incidents' | 'postmortems' | 'integrations' | 'settings';
@@ -207,18 +207,12 @@ export function OrgDashboardPage({ slug }: { slug: string }): React.ReactElement
       <header className="od-header">
         <Brand size={18} />
         <span className="od-slug">{slug}</span>
-        <Button
-          variant="outline"
-          style={{ marginLeft: 'auto' }}
-          onClick={() => {
-            // 037: return to the org picker for another workspace — clearing
-            // the cache means the next visit won't just bounce back here.
-            clearCachedOrgSlug();
-            window.location.href = '/';
-          }}
-        >
-          Switch organization
-        </Button>
+        {/* Feature 045 (FR-024/FR-025): switching organization and signing
+            out are DIFFERENT actions and are no longer the same button.
+            Clearing a localStorage cache and hoping the next visit lands
+            elsewhere is not switching — the session itself is pinned, so
+            switching means obtaining a differently-pinned session. */}
+        <SwitchOrgMenu currentSlug={slug} />
         <Button
           variant="outline"
           aria-label="Toggle light/dark theme"

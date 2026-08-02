@@ -1,19 +1,30 @@
-import { Body, Controller, HttpCode, Post } from '@nestjs/common';
+import { Body, Controller, HttpCode, Post, Req, UseGuards } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
 import {
   LoginSchema,
   RegisterSchema,
+  SwitchOrganizationSchema,
   type Login,
   type Register,
+  type SwitchOrganization,
+  type SwitchOrganizationView,
   type VerifyResult,
 } from '@landfall/contracts';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
+import { SessionAuthGuard, type SessionRequest } from '../onboarding/session-auth.guard';
+import { MeService } from '../onboarding/me.service';
+import { authenticationRefused } from '../onboarding/session-auth.guard';
 import { AuthService } from './auth.service';
+import { SwitchOrganizationService } from './switch-organization.service';
 
 /** Native email+password auth endpoints (feature 037, US1/US2). */
 @Controller('auth')
 export class AuthController {
-  constructor(private readonly auth: AuthService) {}
+  constructor(
+    private readonly auth: AuthService,
+    private readonly switcher: SwitchOrganizationService,
+    private readonly me: MeService,
+  ) {}
 
   /** Register a new account; immediately signed in on success (FR-001). */
   @Post('register')
@@ -25,11 +36,42 @@ export class AuthController {
     return this.auth.register(body.email, body.password);
   }
 
-  /** Sign in with email + password (FR-003/FR-004). */
+  /**
+   * Sign in with email + password (FR-003/FR-004).
+   *
+   * Feature 045: `orgSlug` is optional. Present ⇒ the branch is re-resolved for
+   * that organization and the session is pinned to it. Absent ⇒ unchanged.
+   */
   @Post('login')
   @HttpCode(200)
   @Throttle({ default: { limit: 10, ttl: 60_000 } })
   async login(@Body(new ZodValidationPipe(LoginSchema)) body: Login): Promise<VerifyResult> {
-    return this.auth.login(body.email, body.password);
+    return this.auth.login(body.email, body.password, body.orgSlug);
+  }
+
+  /**
+   * Move this session to another organization (feature 045, FR-025) — a
+   * DISTINCT action from signing out, and never a relaxation of the pin. See
+   * `switch-organization.service.ts` for the reasoning.
+   *
+   * The route carries no `:slug`, so a pinned session may reach it: the pin
+   * assertion checks only that the session's generation is current.
+   */
+  @Post('switch-organization')
+  @HttpCode(200)
+  @UseGuards(SessionAuthGuard)
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  async switchOrganization(
+    @Body(new ZodValidationPipe(SwitchOrganizationSchema)) body: SwitchOrganization,
+    @Req() req: SessionRequest,
+  ): Promise<SwitchOrganizationView> {
+    const userId = await this.me.resolveUserId(req.user!.sub, req.user!.issuer);
+    if (!userId) throw authenticationRefused();
+    return this.switcher.switchTo({
+      userId,
+      email: req.user!.email,
+      slug: body.slug,
+      ...(req.user!.amr ? { amr: req.user!.amr } : {}),
+    });
   }
 }
