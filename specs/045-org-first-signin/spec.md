@@ -177,25 +177,52 @@ redeem an invitation and land in the correct organization.
   by comparing `ctx.userId` to `org.ownerUserId`, but at an org-first screen **nobody is authenticated
   yet**, so a pre-auth resolution has no `userId` and will withhold the password branch from exactly the
   owner whose IdP has just broken.
-  [NEEDS CLARIFICATION: how is break-glass reached from a signed-out org-first screen? Candidates: (a) an
-  explicit, rate-limited, audited "sign in as owner with a password" affordance always present when
-  `sso_required`; (b) resolve the branch a second time after an email is known, upgrading the offer if
-  that address owns the org — which leaks owner identity; (c) a separate unlisted route. Whichever is
-  chosen, FR-043's "cannot be disabled" and SC-009's recoverability-without-operator-intervention must
-  still hold.]
-- **FR-007**: Every use of the break-glass path MUST be audited, as 043 already requires.
+  **RESOLVED (operator, 2026-08-02): operator intervention. No self-service break-glass path is built in
+  this feature.** A locked-out owner contacts Landfall, and an operator restores access out of band.
+
+  ⚠️ **This is a deliberate, recorded deviation from feature 043.** 043's FR-043 calls owner break-glass
+  **"undisableable"** and its SC-009 requires an organization that misconfigures its IdP to be
+  **"recoverable by its owner without operator intervention"**. This feature does not provide that. One
+  of the two documents must therefore be reconciled before 043 can be considered fully satisfied — either
+  043's FR-043/SC-009 is amended to permit an operator-assisted path, or this decision is revisited.
+
+  **Why it is acceptable now, and exactly when it stops being:** the requirement only bites for an
+  organization with `sso_required = true`. At the time of writing **no organization has it set**, only
+  one organization exists, and Landfall is pre-customer — so "operator intervention" means the operator
+  assisting themselves. **This MUST be revisited before the first customer organization sets
+  `sso_required = true`**, because from that moment a broken IdP means a paying customer cannot reach
+  their own incident-response tool, and the operator becomes a single point of failure during someone
+  else's outage.
+
+  Consequence for the sign-in screen: when the resolver offers no password branch, the screen offers no
+  password affordance and no recovery link. It states that sign-in is unavailable and directs the person
+  to contact support.
+- **FR-007**: Any operator-assisted restoration of access MUST be audited, as 043 already requires of the
+  break-glass path it replaces. An out-of-band recovery that leaves no record is worse than the
+  self-service path it stands in for.
 
 **Not becoming an enumeration oracle**
 
 - **FR-008**: The organization lookup is unauthenticated by necessity. The system MUST NOT let it reveal
   more than the sign-in screen genuinely needs.
-  [NEEDS CLARIFICATION: is "organization `x` exists and uses SSO / password / Keycloak" acceptable to
-  disclose to an anonymous caller? Slugs already appear in URLs and invitations, which argues yes; but
-  it newly discloses each org's authentication posture and which orgs are Landfall-internal, and 029/040
-  set a precedent that refusals stay byte-identical so nothing acts as an oracle.]
-- **FR-009**: A slug that does not exist MUST be handled per the FR-008 decision, and the chosen
-  behaviour MUST be indistinguishable in shape and timing from whatever a real organization returns if
-  that decision is "do not disclose existence".
+  **RESOLVED (operator, 2026-08-02): methods only, and an unknown slug is indistinguishable.**
+
+  The response carries **the authentication methods and nothing else** — no organization name, no id, no
+  provider display name, no issuer URL. A slug that does not exist returns **byte-identically** to a
+  password-branch organization, and MUST do the same amount of work (the same number of queries, the
+  second against a value that cannot match) so response timing does not separate the two either. This
+  follows 029/040's precedent that a refusal must never act as an oracle.
+
+  **Accepted residual, stated plainly:** for a slug the caller *already knows*, the response reveals that
+  organization's authentication posture — including that it is Landfall-internal. That is unavoidable
+  rather than a concession: redirecting a browser to Keycloak **is** the disclosure, and no design that
+  routes correctly can hide it.
+
+  **Consequence for the UI:** the org picker can only display the slug the person typed, not a friendly
+  organization name, since the server will not return one to an anonymous caller. Recalled organizations
+  (FR-011/FR-012) may still show a name the browser stored from a previous *authenticated* session.
+- **FR-009**: A slug that does not exist MUST return the same body, status and shape as a password-branch
+  organization, and MUST NOT be distinguishable by response timing.
 - **FR-010**: The lookup MUST be rate-limited per-IP, consistent with the existing throttles on
   `/auth/login` (10/min) and `/auth/password-reset` (5/15min).
 
@@ -203,11 +230,18 @@ redeem an invitation and land in the correct organization.
 
 - **FR-011**: Previously used organizations MUST be recalled on the same browser and offered as choices.
 - **FR-012**: Stored data MUST be the minimum needed to render the choice.
-  [NEEDS CLARIFICATION: exactly which fields? Slug + display name is the presumed floor. Constraints:
-  024/031 forbid showing raw UUIDs or user ids to users; this store is unauthenticated and readable by
-  anything on the device; on a shared machine it discloses which organizations that person belongs to.
-  Also undecided: whether an email is ever stored (convenience vs. leaking who works where), and how
-  long entries live.]
+  **RESOLVED (operator, 2026-08-02): `{ slug, displayName, lastUsedAt }` — at most 5 entries, expiring
+  after 90 days.**
+
+  - **No email, ever.** A shared or stolen device may reveal *which organizations were used here*, but
+    never *who used them*. That distinction is the whole point of the exclusion, and it costs only the
+    convenience of a pre-filled email field.
+  - **No user id, no organization id, no token, no credential** — consistent with 024/031, which forbid
+    exposing raw identifiers to users at all.
+  - `displayName` comes from a previous **authenticated** session, never from the public lookup, which
+    returns no name (FR-008).
+  - Entries MUST be bounded on both axes: the newest 5 are kept, and anything older than 90 days is
+    dropped on read so the list cannot accumulate indefinitely on a long-lived device.
 - **FR-013**: A person MUST be able to remove a recalled organization, and removal MUST leave nothing
   behind.
 - **FR-014**: Recall MUST be a convenience only — never a credential, never a membership claim, and
@@ -256,19 +290,24 @@ redeem an invitation and land in the correct organization.
 
 - **SC-001**: From one starting URL, three organizations configured three ways reach three different,
   correct authentication screens, and none renders another branch's credential field.
+- **SC-011**: A request for a nonexistent slug and one for a password-branch organization are
+  indistinguishable — identical body and status, and no timing signal that separates them.
 - **SC-002**: The set of methods offered equals `resolveAuthBranch`'s output for every configuration in
   its existing unit-test matrix, asserted against the function itself.
 - **SC-003**: An internal organization in a Keycloak-less environment fails closed, with the operator
   error recorded and no password form shown.
-- **SC-004**: An owner of an `sso_required` organization whose provider is broken can still sign in
-  unaided, and every such sign-in appears in the audit log.
+- **SC-004**: An organization whose provider is broken and which offers no password branch shows a clear
+  "sign-in unavailable, contact support" state — never a dead end, a raw error, or a password field that
+  cannot work. Operator-assisted restoration is audited (FR-006/FR-007).
 - **SC-005**: `resolveAuthBranch` has at least one non-test caller in `apps/`, and still exactly one
   definition — 043's SC-010 continues to hold.
 - **SC-006**: Signing in to the `landfall` organization goes through Keycloak, and disabling the password
   branch for it changes nothing about whether sign-in succeeds.
 - **SC-007**: A returning person reaches their organization's authentication screen in one interaction.
-- **SC-008**: Browser storage after sign-in contains only the fields FR-012 permits — asserted, not
-  eyeballed.
+- **SC-008**: Browser storage after sign-in contains only `{ slug, displayName, lastUsedAt }` — asserted,
+  not eyeballed. In particular it contains no email, no user or organization id, and no token.
+- **SC-012**: The recall list never exceeds 5 entries, and an entry older than 90 days is gone on the
+  next read.
 - **SC-009**: A stale recalled organization whose posture has changed still authenticates by its current
   posture.
 - **SC-010**: Password sign-in for a password-branch organization is unchanged, and no existing session
@@ -311,11 +350,11 @@ redeem an invitation and land in the correct organization.
 
 ## Open Questions for `/speckit.clarify`
 
-1. **FR-006 — owner break-glass from a signed-out screen.** The one that must be answered before
-   implementation; every other question has a safe default and this does not.
-2. **FR-008 — how much the unauthenticated lookup may disclose**, and what a nonexistent slug returns.
-3. **FR-012 — exactly what may be persisted in the browser**, whether an email is ever included, and for
-   how long.
+**None — every question is resolved** (2026-08-02). FR-006 (operator-assisted recovery, recorded as a
+deviation from 043's FR-043/SC-009), FR-008 (methods only, unknown slug indistinguishable), FR-012
+(`{slug, displayName, lastUsedAt}`, 5 entries, 90 days, never an email).
+
+The spec is ready for `/speckit.plan`.
 
 ---
 
