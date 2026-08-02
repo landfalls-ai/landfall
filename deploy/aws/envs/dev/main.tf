@@ -122,6 +122,20 @@ resource "random_password" "app_db" {
   special = false
 }
 
+# Feature 046's widget capability-token signing key. Generated for the same reason as
+# the connector's key below: `WIDGET_TOKEN_SECRET` has a schema default of `''`, which
+# LOOKS safe, but WidgetTokenService refuses to construct on an empty secret — "a
+# signing key that is guessable is not a signing key". So the app boots, Nest throws
+# during DI, and core-api crash-loops. That is exactly how it failed on 2026-08-02.
+#
+# Generating it means the secret cannot be forgotten. It is deliberately its own value,
+# never shared with AUTH_SESSION_SECRET or MCP_TOKEN_SECRET — three token families,
+# three keys, so a token forged for one is worthless against the others.
+resource "random_password" "widget_token_secret" {
+  length  = 32
+  special = false
+}
+
 # The connector's token-signing key (feature 042). Generated rather than required as a
 # tfvar: `var.mcp_token_secret` defaults to "", so enabling the gateway without separately
 # remembering to set it makes core-api refuse to boot — the guard is correct, but it turns
@@ -268,6 +282,8 @@ module "secrets" {
     # (deliberately unfiltered) map rather than in `secrets` — see the note there. The tfvar
     # still wins when an operator pins a specific value.
     MCP_TOKEN_SECRET = var.mcp_token_secret != "" ? var.mcp_token_secret : random_password.mcp_token_secret.result
+    # Feature 046 — signs the short-lived tokens widgets present to /widget-data.
+    WIDGET_TOKEN_SECRET = random_password.widget_token_secret.result
     REDIS_URL         = "redis://redis:6379"
     NATS_URL          = "nats://nats:4222"
     OPENFGA_API_URL   = "http://openfga:8080"
