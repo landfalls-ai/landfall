@@ -20,11 +20,27 @@ import type {
   TimelineEvent as TimelineEventDto,
 } from '@landfall/contracts';
 import { randomUUID } from 'node:crypto';
-import { computeOrgMetrics, type IncidentTimeline, type OrgMetrics } from '@landfall/org-metrics';
+import {
+  computeIncidentMetrics,
+  isExcludedFromMetrics,
+  rollupOrgMetrics,
+  type IncidentMetrics,
+  type MetricEvent,
+  type OrgMetrics,
+} from '@landfall/org-metrics';
 import { buildDemoIncidents } from '@landfall/simulation';
 import { projectState, type ProjectableEvent } from './incident-events';
 import { formatIncidentDisplayId } from './incident-display-id';
+import {
+  rebuildRollupRow,
+  toLibraryMetrics,
+  writeRollup,
+  type RollupInput,
+} from './incident-metrics.store';
 import { RealtimePublisher } from '../realtime/realtime.publisher';
+
+/** Bounded batch size for the one-time lazy backfill of pre-047 incidents (FR-013). */
+const METRICS_BACKFILL_BATCH_SIZE = 50;
 
 /** The projected incident record returned by create / reads. */
 export interface IncidentView {
@@ -81,9 +97,24 @@ export class IncidentsService {
         data: { incidentCounter: { increment: 1 } },
         select: { incidentCounter: true },
       });
-      return tx.incident.create({
+      const created = await tx.incident.create({
         data: { tenantId, number: bumped.incidentCounter },
       });
+
+      // Feature 047 (FR-003): seed the metrics rollup for this incident, in
+      // the SAME transaction, so an incident with no events is still counted
+      // in totalIncidents — the fold of an empty timeline (lastSeq = -1).
+      await tx.incidentMetrics.create({
+        data: {
+          incidentId: created.id,
+          tenantId,
+          lastSeq: -1n,
+          open: true,
+          excludedFromMetrics: false,
+        },
+      });
+
+      return created;
     });
 
     // Best-effort: a down FGA never breaks incident creation (mirrors org
@@ -176,9 +207,9 @@ export class IncidentsService {
           },
         });
 
-        // Refresh the denormalized read-model by refolding the full stream
+        // Refresh both derived projections by refolding the full stream
         // (including the event just appended) — authoritative from the stream.
-        await this.refreshReadModel(tx, incidentId);
+        await this.refreshProjections(tx, incidentId, tenantId);
 
         const event: DomainEvent = {
           id: randomUUID(),
@@ -323,62 +354,134 @@ export class IncidentsService {
   }
 
   /**
-   * Org operational-metrics rollup (feature 019b): MTTR/MTTA + incident counts,
-   * a READ-ONLY fold over every incident's timeline for the tenant. No new store
-   * and no mutation — the event stream stays the source of truth (constitution IV).
-   * Events are passed to the pure calculator in per-incident seq order.
+   * Org operational-metrics rollup (feature 019b; feature 047/#122 changed
+   * where the numbers come from, never what they are): MTTR/MTTA + incident
+   * counts, read from the derived per-incident `incident_metrics` projection
+   * rather than by folding every incident's full timeline on every call. The
+   * projection is refreshed synchronously inside the append transaction
+   * (see {@link refreshProjections}), so there is no eventual-consistency
+   * window here. Incidents that predate the projection (no row yet) are
+   * folded and persisted transparently, once, on this read (FR-013).
+   *
+   * Feature 036 FR-013 / feature 040 FR-015: the guided-demo incident and
+   * self-monitoring incidents are excluded from every org-level metric —
+   * recorded on the rollup as `excludedFromMetrics` by {@link
+   * isExcludedFromMetrics} — for different reasons (the demo incident never
+   * happened; a self-monitoring incident happened to Landfall's own
+   * infrastructure, not the customer's). Both stay in the incident LISTING;
+   * only the metrics exclude them.
    */
   async getOrgMetrics(slug: string): Promise<OrgMetrics> {
     const tenantId = await this.resolveTenantId(slug);
-    const { incidents, events } = await withTenant(this.prisma, tenantId, async (tx) => {
-      const incidents = await tx.incident.findMany({ select: { id: true } });
-      const events = await tx.timelineEvent.findMany({
-        select: { incidentId: true, type: true, payload: true, occurredAt: true },
-        orderBy: [{ incidentId: 'asc' }, { seq: 'asc' }],
+
+    const entries = await withTenant(this.prisma, tenantId, async (tx) => {
+      const incidents = await tx.incident.findMany({
+        where: { tenantId },
+        select: { id: true },
       });
-      return { incidents, events };
+      const rows = await tx.incidentMetrics.findMany({ where: { tenantId } });
+
+      const byId = new Map<string, { metrics: IncidentMetrics; excludedFromMetrics: boolean }>(
+        rows.map((row) => [
+          row.incidentId,
+          { metrics: toLibraryMetrics(row), excludedFromMetrics: row.excludedFromMetrics },
+        ]),
+      );
+
+      // One-time lazy backfill (FR-013): incidents created before this
+      // projection existed have no row yet. This is the ONLY path on which a
+      // metrics read touches timeline_events, and only for an incident that
+      // has never been folded — once per incident, ever.
+      const missing = incidents.map((i) => i.id).filter((id) => !byId.has(id));
+      if (missing.length > 0) {
+        let backfilled = 0;
+        for (let i = 0; i < missing.length; i += METRICS_BACKFILL_BATCH_SIZE) {
+          const batch = missing.slice(i, i + METRICS_BACKFILL_BATCH_SIZE);
+          for (const incidentId of batch) {
+            const timelineRows = await this.loadTimeline(tx, incidentId);
+            const input = this.computeRollup(incidentId, tenantId, timelineRows);
+            await writeRollup(tx, input);
+            byId.set(incidentId, {
+              metrics: input.metrics,
+              excludedFromMetrics: input.excludedFromMetrics,
+            });
+            backfilled += 1;
+          }
+        }
+        this.logger.debug(
+          `incident-metrics: lazily backfilled ${backfilled} row(s) for tenant ${tenantId}`,
+        );
+      }
+
+      return [...byId.values()];
     });
 
-    // Build a seq-ordered timeline per incident (include incidents with no events
-    // so totalIncidents reflects every incident, not only those with lifecycle events).
-    const byIncident = new Map<string, IncidentTimeline>();
-    for (const inc of incidents) byIncident.set(inc.id, { incidentId: inc.id, events: [] });
-    for (const ev of events) {
-      const t = byIncident.get(ev.incidentId) ?? { incidentId: ev.incidentId, events: [] };
-      t.events.push({
-        type: ev.type,
-        occurredAt: ev.occurredAt.toISOString(),
-        payload: (ev.payload as Record<string, unknown>) ?? {},
+    const included = entries.filter((e) => !e.excludedFromMetrics).map((e) => e.metrics);
+    return rollupOrgMetrics(included);
+  }
+
+  /**
+   * Drops and rebuilds the metrics rollup for one incident, or every incident
+   * in the tenant (feature 047 US3). Unconditional write — a rebuild is
+   * authoritative by definition, unlike {@link refreshProjections}'s
+   * monotonic-guarded write. Never on a request path.
+   */
+  async rebuildIncidentMetrics(slug: string, opts?: { incidentId?: string }): Promise<number> {
+    const tenantId = await this.resolveTenantId(slug);
+    return withTenant(this.prisma, tenantId, async (tx) => {
+      const incidents = await tx.incident.findMany({
+        where: { tenantId, ...(opts?.incidentId ? { id: opts.incidentId } : {}) },
+        select: { id: true },
       });
-      byIncident.set(ev.incidentId, t);
-    }
-    // Feature 036 FR-013: the ONE first-run guided demo incident is excluded from
-    // every org-level metric, unconditionally — no "unless explicitly included"
-    // exception. Detected the same way any other reader distinguishes it: a
-    // `demo.marked` event with `synthetic: true` on its timeline.
-    //
-    // Feature 040 FR-015: self-monitoring incidents (`selfmon.marked`) are
-    // excluded from the SAME metrics, for a DIFFERENT reason. The demo incident
-    // is excluded because it never happened; a self-monitoring incident really
-    // happened — just to Landfall's own infrastructure, not to the customer's.
-    // Counting our own alarms as the customer's incident volume would distort
-    // exactly the numbers (MTTR, incident count) the org dashboard exists to
-    // report.
-    //
-    // Crucially they are excluded from METRICS ONLY. Unlike the demo incident, a
-    // self-monitoring incident STAYS in the incident list and in postmortems
-    // (data-model.md §3's table) — hiding a real incident because it is
-    // inconvenient to count would be worse than counting it.
-    const excluded = (t: IncidentTimeline): boolean =>
-      t.events.some(
-        (e) =>
-          (e.type === 'demo.marked' &&
-            (e.payload as Record<string, unknown>)?.['synthetic'] === true) ||
-          (e.type === 'selfmon.marked' &&
-            (e.payload as Record<string, unknown>)?.['selfMonitoring'] === true),
-      );
-    const real = [...byIncident.values()].filter((t) => !excluded(t));
-    return computeOrgMetrics(real);
+      let rebuilt = 0;
+      for (let i = 0; i < incidents.length; i += METRICS_BACKFILL_BATCH_SIZE) {
+        const batch = incidents.slice(i, i + METRICS_BACKFILL_BATCH_SIZE);
+        for (const { id: incidentId } of batch) {
+          const rows = await this.loadTimeline(tx, incidentId);
+          const input = this.computeRollup(incidentId, tenantId, rows);
+          await rebuildRollupRow(tx, input);
+          rebuilt += 1;
+        }
+      }
+      return rebuilt;
+    });
+  }
+
+  /**
+   * Reports every incident whose rollup has fallen behind its timeline
+   * (feature 047 US3, FR-012): compares the row's `lastSeq` against
+   * `MAX(seq)` from `timeline_events`, plus incidents with no row at all.
+   * This is the feature's ONLY deliberate full scan — an operator/test
+   * entrypoint, never called from a request path.
+   */
+  async checkIncidentMetrics(
+    slug: string,
+  ): Promise<Array<{ incidentId: string; rowLastSeq: number | null; timelineMaxSeq: number }>> {
+    const tenantId = await this.resolveTenantId(slug);
+    return withTenant(this.prisma, tenantId, async (tx) => {
+      const incidents = await tx.incident.findMany({ where: { tenantId }, select: { id: true } });
+      const rows = await tx.incidentMetrics.findMany({ where: { tenantId } });
+      const rowByIncident = new Map(rows.map((r) => [r.incidentId, r.lastSeq]));
+
+      const disagreements: Array<{
+        incidentId: string;
+        rowLastSeq: number | null;
+        timelineMaxSeq: number;
+      }> = [];
+      for (const { id: incidentId } of incidents) {
+        const maxSeqRow = await tx.timelineEvent.aggregate({
+          where: { incidentId },
+          _max: { seq: true },
+        });
+        const timelineMaxSeq = maxSeqRow._max.seq === null ? -1 : Number(maxSeqRow._max.seq);
+        const rowLastSeqBig = rowByIncident.get(incidentId);
+        const rowLastSeq = rowLastSeqBig === undefined ? null : Number(rowLastSeqBig);
+        if (rowLastSeq !== timelineMaxSeq) {
+          disagreements.push({ incidentId, rowLastSeq, timelineMaxSeq });
+        }
+      }
+      return disagreements;
+    });
   }
 
   /** Loads timeline rows ordered by seq, optionally truncated at throughSeq. */
@@ -398,10 +501,21 @@ export class IncidentsService {
     });
   }
 
-  /** Refolds the full timeline and writes the read-model columns back. */
-  private async refreshReadModel(
+  /**
+   * Refolds the full timeline and writes back BOTH derived projections: the
+   * denormalized `incidents.title/status/severity` read-model columns
+   * (unchanged), and the metrics rollup (feature 047) — computed from the
+   * SAME loaded rows, at no extra read cost. The rollup is refreshed
+   * synchronously, in this transaction, rather than off an async projection:
+   * this append path already refolds the full timeline to maintain the first
+   * projection, so the second piggybacks on a read that already happened
+   * (research §2), and a human resolving an incident sees the change on the
+   * dashboard immediately, with no eventual-consistency window.
+   */
+  private async refreshProjections(
     tx: DbClient,
     incidentId: string,
+    tenantId: string,
   ): Promise<void> {
     const rows = await this.loadTimeline(tx, incidentId);
     const state = projectState(rows.map(toProjectable));
@@ -413,6 +527,34 @@ export class IncidentsService {
         severity: state.severity,
       },
     });
+    await writeRollup(tx, this.computeRollup(incidentId, tenantId, rows));
+  }
+
+  /**
+   * Folds a loaded, seq-ascending timeline into a full rollup input (feature
+   * 047). Pure given the rows — callers own loading them, so a caller that
+   * already has the rows (e.g. {@link refreshProjections}) pays no extra
+   * query.
+   */
+  private computeRollup(
+    incidentId: string,
+    tenantId: string,
+    rows: TimelineRow[],
+  ): RollupInput {
+    const events: MetricEvent[] = rows.map((row) => ({
+      type: row.type,
+      occurredAt: row.occurredAt.toISOString(),
+      payload: (row.payload as Record<string, unknown>) ?? {},
+    }));
+    const metrics = computeIncidentMetrics({ incidentId, events });
+    const lastSeq = rows.length === 0 ? -1n : rows[rows.length - 1].seq;
+    return {
+      incidentId,
+      tenantId,
+      metrics,
+      excludedFromMetrics: isExcludedFromMetrics(events),
+      lastSeq,
+    };
   }
 
   /** Throws 404 when no incident with `incidentId` exists in the tenant. */
