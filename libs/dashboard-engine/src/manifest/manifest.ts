@@ -13,6 +13,28 @@ export interface Scope {
   operations: string[];
   /** Allowed resource selectors (namespaces / log groups / metric names / entity ids). */
   resources: string[];
+  /**
+   * Feature 046 (FR-035/FR-042a): WHICH of the organization's connections for
+   * this source the widget reads — one AWS account out of several.
+   *
+   * This is part of the DURABLE descriptor, signed with the rest of the scope, so
+   * a war room from months ago renders against the same account it always did.
+   * When the agent builds a widget it INFERS this from incident context ONCE, at
+   * build time (FR-042a) — never re-evaluated per render, so a widget cannot
+   * change which account it reads after a human has looked at it.
+   *
+   * Absent means "the organization had exactly one connection, so FR-023's
+   * single-connection rule answers it" — NOT "pick one". If the organization
+   * later gains a second connection, a read from this widget is refused as
+   * ambiguous rather than guessed.
+   *
+   * The TOKEN that authorizes a render is a separate artifact with a separate
+   * lifetime and is never stored here (FR-035).
+   */
+  connectionId?: string;
+  /** What the agent inferred `connectionId` FROM, so a wrong inference can be
+   * diagnosed rather than merely observed (FR-042). Provenance only. */
+  connectionEvidence?: string;
 }
 
 /** The manifest as signed (everything except the signature). */

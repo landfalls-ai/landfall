@@ -71,11 +71,16 @@ export const configSchema = z.object({
   AWS_ACCESS_KEY_ID: z.string().default('test'),
   AWS_SECRET_ACCESS_KEY: z.string().default('test'),
 
-  // Feature 036 — the first-run guided demo's hosted LocalStack. Deliberately a
-  // SEPARATE credential set from AWS_* above: those may carry real, scoped
-  // production AWS credentials (see envs/dev's sandbox_worker_aws_* secrets),
-  // while this is always the shared, unauthenticated-by-construction demo
-  // sandbox — never real AWS.
+  // Feature 036 — the first-run guided demo's hosted LocalStack sandbox.
+  //
+  // Feature 046 narrowed what this IS. It used to be a second credential source
+  // read on the telemetry path (`config.demoAws`), chosen per incident — which
+  // FR-016/SC-006 delete outright. It is now PLATFORM configuration read at
+  // exactly one moment: organization creation, where it is copied into that
+  // organization's ordinary AWS connection (FR-013). It is not reachable from any
+  // read path, and FR-029 explicitly preserves SSM's role for platform config.
+  //
+  // The env var NAMES are kept so no deployment configuration changes.
   DEMO_AWS_ENDPOINT_URL: z.string().default('http://localhost:4566'),
   DEMO_AWS_REGION: z.string().default('us-east-1'),
   DEMO_AWS_ACCESS_KEY_ID: z.string().default('test'),
@@ -88,11 +93,19 @@ export const configSchema = z.object({
   ARTIFACTS_BUCKET: z.string().default('landfall-artifacts'),
   MAX_ARTIFACT_BYTES: z.coerce.number().int().default(5 * 1024 * 1024),
 
-  // Datadog (read-only telemetry adapter, feature 002). Base-URL-configurable so
-  // it targets the mock Datadog HTTP endpoint for the sim. Dev placeholders.
-  DATADOG_API_BASE: z.string().default('http://localhost:8083'),
-  DATADOG_API_KEY: z.string().default('dev-only-datadog-api-key'),
-  DATADOG_APP_KEY: z.string().default('dev-only-datadog-app-key'),
+  // Feature 046 (FR-009/FR-028) REMOVED `DATADOG_API_BASE`, `DATADOG_API_KEY` and
+  // `DATADOG_APP_KEY`. Datadog's signals plugin now reads the SAME per-tenant
+  // connection the integrations wizard writes; a process-wide API key cannot be
+  // correct for more than one organization, so an env-sourced one is not a
+  // fallback but a bug. The simulation harness's mock endpoint lives on the
+  // connection's own `apiBase` override field instead.
+
+  // Feature 046 (FR-030/FR-035): signs the ephemeral capability token a widget
+  // presents to `POST /widget-data`. A DIFFERENT credential family from a session
+  // and from feature 042's connector token — distinct key, distinct audience.
+  // No default: `WidgetTokenService` refuses to construct on an empty secret,
+  // because a forgeable capability token is worse than no feature at all.
+  WIDGET_TOKEN_SECRET: z.string().default(''),
 
   // Diagnosis agent auto-start (feature 014/015). When 'true', a newly triggered
   // incident automatically starts the propose-only Diagnosis Agent run. Default

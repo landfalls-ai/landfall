@@ -10,6 +10,7 @@ import {
   type TenantContext,
 } from '@landfall/signals';
 import { IncidentsService } from '../incidents/incidents.service';
+import type { TenantPluginRegistry } from './tenant-plugin-registry';
 
 /** The resolved caller/entity context a plugin invocation for an incident runs under. */
 export interface SignalContext {
@@ -37,9 +38,36 @@ export class SignalsService {
     private readonly audit: AuditService,
   ) {}
 
-  /** Enumerate the connected plugins and the read operations each exposes. */
-  listPlugins(): ConnectedPlugin[] {
-    return this.registry.list();
+  /** The per-organization capability listing (feature 046). The injected
+   * `PluginRegistry` is always the tenant-resolving binding in production; this
+   * narrows to the subtype rather than adding a second injected dependency, so
+   * every existing test that constructs a `SignalsService` with a plain registry
+   * still compiles and still exercises `invoke()`. */
+  private get tenantRegistry(): TenantPluginRegistry {
+    const registry = this.registry as Partial<TenantPluginRegistry>;
+    if (typeof registry.listFor !== 'function') {
+      throw new Error(
+        'SignalsService requires the per-tenant PluginRegistry binding (TenantSignalsModule) to list capabilities.',
+      );
+    }
+    return this.registry as TenantPluginRegistry;
+  }
+
+  /**
+   * Enumerate the plugins THIS ORGANIZATION has connected, and the read
+   * operations each exposes.
+   *
+   * Feature 046 (FR-033): this took no tenant argument at all, so it enumerated
+   * whatever the process-wide registry happened to hold and told every
+   * organization about every plugin, configured or not. That matters beyond
+   * tidiness — an agent told CloudWatch exists WILL try to use it, spend a turn
+   * on a failing call, and then reason about the failure, producing a finding
+   * shaped by an error that really just means "this customer never connected
+   * AWS". Withholding the capability is cheaper and more truthful than letting
+   * the call fail well.
+   */
+  listPlugins(tenantId: string): Promise<ConnectedPlugin[]> {
+    return this.tenantRegistry.listFor(tenantId);
   }
 
   /**
@@ -118,6 +146,10 @@ export class SignalsService {
           // JSON so it is a guaranteed-serializable audit value.
           params: JSON.parse(JSON.stringify(params ?? {})),
           ...(incidentId ? { incidentId } : {}),
+          // FR-020: an audit record must now also say WHICH of the organization's
+          // connections the read went through. Absent means the read did not name
+          // one — which is only valid when the organization has exactly one.
+          ...(ctx.connectionId ? { connectionId: ctx.connectionId } : {}),
           partial: result.partial ?? false,
           ...(result.error ? { error: result.error } : {}),
         },

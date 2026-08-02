@@ -8,6 +8,8 @@ import { effectiveSecrets, toStoredIntegration, type ConfigRow } from './prisma-
 describe('toStoredIntegration (row -> port mapping)', () => {
   const baseRow: ConfigRow = {
     integrationId: 'slack',
+    connectionId: 'default',
+    label: null,
     configured: true,
     nonSecrets: { workspace: 'acme' },
     secretKeys: ['botToken'],
@@ -20,6 +22,7 @@ describe('toStoredIntegration (row -> port mapping)', () => {
   it('maps every field, converting timestamps to ISO strings', () => {
     expect(toStoredIntegration(baseRow)).toEqual({
       integrationId: 'slack',
+      connectionId: 'default',
       configured: true,
       nonSecrets: { workspace: 'acme' },
       secretKeys: ['botToken'],

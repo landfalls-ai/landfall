@@ -26,14 +26,47 @@ export abstract class SecretsBackend {
   abstract delete(ref: string): Promise<void>;
 }
 
+/** The pre-046 single connection. Reserved: it names WHICH row a config is, and
+ * is never consulted to decide which connection a read should use (FR-023). */
+export const DEFAULT_CONNECTION_ID = 'default';
+
+/** A connection id becomes a path segment in a secret-manager entry name, so it
+ * must not be able to escape its segment. Same posture as `assertTenantId`:
+ * reject at the boundary rather than sanitize. Mirrored as a CHECK constraint in
+ * migration 0022 — defence in depth, since an id that reached the database
+ * unvalidated would otherwise reach the secret store on the next read. */
+export function assertConnectionId(connectionId: string): void {
+  if (!/^[A-Za-z0-9_-]{1,64}$/.test(connectionId)) {
+    throw new Error(`Invalid connection id: ${JSON.stringify(connectionId)}`);
+  }
+}
+
 /**
  * Tenant-scoped, collision-free secret name (data-model.md §3). The tenant id
  * is embedded IN the name, so a caller resolving tenant A's credentials can
  * never address tenant B's entry (SC-004). Rejects a non-UUID tenant id (same
  * guard as `withTenant`) — a malformed tenant id must never reach the secret
  * manager as part of a name.
+ *
+ * Feature 046 (FR-021) adds the connection discriminator, because one path per
+ * (tenant, provider) meant two AWS accounts would overwrite each other.
+ *
+ * `DEFAULT_CONNECTION_ID` deliberately yields the **exact legacy path**, with no
+ * suffix. That is what makes FR-025/SC-012 hold with no data migration at all:
+ * migration 0022 backfills every pre-046 row to `'default'`, so the path this
+ * function computes for it is byte-identical to the one its secrets already live
+ * at. Nothing is renamed, nothing is orphaned, and no administrator re-enters a
+ * key. Do not "tidy" this into an unconditional suffix — doing so silently
+ * orphans every existing credential.
  */
-export function secretRef(tenantId: string, integrationId: string, prefix = 'landfall/tenants'): string {
+export function secretRef(
+  tenantId: string,
+  integrationId: string,
+  connectionId: string = DEFAULT_CONNECTION_ID,
+  prefix = 'landfall/tenants',
+): string {
   assertTenantId(tenantId);
-  return `${prefix}/${tenantId}/integrations/${integrationId}`;
+  assertConnectionId(connectionId);
+  const base = `${prefix}/${tenantId}/integrations/${integrationId}`;
+  return connectionId === DEFAULT_CONNECTION_ID ? base : `${base}/${connectionId}`;
 }

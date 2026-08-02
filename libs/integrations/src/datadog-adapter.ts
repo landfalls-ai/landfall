@@ -14,6 +14,12 @@ export class DatadogIntegrationAdapter implements IntegrationAdapter {
       { key: 'apiKey', label: 'API key', type: 'secret' as const, required: true, help: 'Datadog API key (DD-API-KEY)' },
       { key: 'appKey', label: 'Application key', type: 'secret' as const, required: false, help: 'Needed for metric/log reads (DD-APPLICATION-KEY)' },
       { key: 'site', label: 'Site', type: 'select' as const, required: false, options: SITES, help: 'Datadog site (default datadoghq.com)' },
+      // Feature 046 (FR-009/FR-028): the signals plugin now reads THIS stored
+      // connection instead of the process-wide `DATADOG_API_BASE`, so the one
+      // legitimate use of that env var — pointing the simulation harness at a
+      // mock Datadog — needs somewhere per-organization to live. Blank means the
+      // real Datadog API for the selected site.
+      { key: 'apiBase', label: 'API base override', type: 'url' as const, required: false, help: 'Leave blank for real Datadog. Set only to point at a compatible endpoint.' },
     ],
   };
 

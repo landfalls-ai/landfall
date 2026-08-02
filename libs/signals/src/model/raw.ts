@@ -65,4 +65,19 @@ export interface OperationDescriptor {
 export interface TenantContext {
   tenantId: string;
   actorId: string;
+  /**
+   * Feature 046 (FR-023): WHICH of the organization's connections for this
+   * provider the read means, when it has more than one (e.g. two AWS accounts).
+   *
+   * Optional, and absent is not "pick one" — with several connections configured
+   * and none named, the read is refused as `ambiguous` rather than guessed. An
+   * explicit id always wins, and an id that no longer exists is an ERROR, never a
+   * fallback to a remaining connection (which would be FR-024's "silently reading
+   * the wrong AWS account", the worst outcome available here).
+   *
+   * This lives on the context rather than in `params` deliberately: `params` are
+   * passed verbatim to the provider SDK and are influenceable by widget code, so
+   * a scoping decision must not travel in them.
+   */
+  connectionId?: string;
 }

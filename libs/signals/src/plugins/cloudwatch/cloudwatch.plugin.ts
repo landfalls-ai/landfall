@@ -46,12 +46,22 @@ import {
 import type { OperationDescriptor, RawResult, TenantContext } from '../../model/raw';
 import { rawResult, type SourcePlugin } from '../plugin';
 
-/** Endpoint + region + credentials the AWS read clients are built from. */
+/**
+ * Endpoint + region + credentials the AWS read clients are built from.
+ *
+ * Feature 046: `endpoint` is optional (blank/absent means real AWS — before this
+ * feature every deployment pointed at LocalStack, so an override was always
+ * present), and `sessionToken` carries the third component of the temporary
+ * credentials an assumed IAM role yields (FR-026b). A connection configured as a
+ * role is resolved to short-lived credentials by the caller and arrives here in
+ * exactly this shape, so the plugin itself needs no notion of role assumption.
+ */
 export interface AwsPluginConfig {
-  endpoint: string;
+  endpoint?: string;
   region: string;
   accessKeyId: string;
   secretAccessKey: string;
+  sessionToken?: string;
 }
 
 /** Coerce a param value to a `Date` (AWS SDK timestamp fields). */
@@ -97,11 +107,19 @@ export class CloudWatchPlugin implements SourcePlugin {
 
   constructor(config: AwsPluginConfig) {
     const clientConfig = {
-      endpoint: config.endpoint,
+      // Omitted entirely when blank, so the SDK resolves the real regional
+      // endpoint. Passing `endpoint: ''` would produce an unusable client.
+      ...(config.endpoint ? { endpoint: config.endpoint } : {}),
       region: config.region,
+      // Credentials are ALWAYS explicit. Never fall back to the SDK's default
+      // provider chain: that chain reads AWS_ACCESS_KEY_ID / instance metadata,
+      // i.e. the PLATFORM's own identity, and a process-wide credential cannot be
+      // correct for more than one organization (FR-028). An absent credential
+      // must fail this read, not quietly serve it from the platform's account.
       credentials: {
         accessKeyId: config.accessKeyId,
         secretAccessKey: config.secretAccessKey,
+        ...(config.sessionToken ? { sessionToken: config.sessionToken } : {}),
       },
     };
     this.cloudWatch = new CloudWatchClient(clientConfig);

@@ -4,9 +4,12 @@
 // runs health checks. SECRET VALUES are never returned in listings. Real provider
 // adapters call their real API in verify(), ONLY with the user's config — never
 // autonomously.
-import { BadRequestException, Inject, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import {
+  AwsIntegrationAdapter,
+  describeResolution,
   healthFreshness,
+  resolveConnection,
   IntegrationRegistry,
   MockIntegrationAdapter,
   PagerDutyIntegrationAdapter,
@@ -22,9 +25,11 @@ import {
   validateConfig,
   type ConfigStore,
   type IntegrationConfigValues,
+  type StoredIntegration,
 } from '@landfall/integrations';
 import { PrismaService } from '@landfall/persistence';
 import { CONFIG_STORE } from './config-store.token';
+import { DEFAULT_CONNECTION_ID, assertConnectionId } from './secrets-backend.port';
 
 /** Per-tenant egress posture derived from the config store (feature 028). Real
  * egress is DEFAULT-OFF: it is only `true` when a tenant admin has configured the
@@ -39,8 +44,59 @@ export interface EgressStatus {
  * Not a registered provider, so it never appears in any listing/read API. */
 const EGRESS_FLAG_ID = 'oncall-egress';
 
+/**
+ * Feature 046 (FR-027): providers whose credentials are VERIFIED AGAINST THE
+ * PROVIDER before the connection is persisted, so a credential that cannot
+ * authenticate is refused at configuration time rather than left to fail later
+ * inside an incident.
+ *
+ * Scoped to the telemetry/cloud capability set this feature owns. The paging and
+ * chat providers keep their existing configure-then-test-separately behaviour —
+ * this feature is explicitly out of scope for them ("they already read per-tenant
+ * config correctly"), and silently changing the semantics of six adapters would
+ * be a larger blast radius than the requirement asked for. Recorded as a
+ * deliberate narrowing in research.md D7.
+ */
+const VERIFY_BEFORE_SAVE = new Set(['aws', 'datadog', 'coralogix', 'azure', 'gcp']);
+
+/**
+ * FR-009, resolved by the operator: "for now let's start with one integration of
+ * Datadog per org." A SCOPING CHOICE, not a structural limit — the storage
+ * introduced by FR-021 holds several, and lifting the cap is deleting an entry
+ * from this set. Multi-connection exists because AWS needs it (several accounts).
+ */
+const SINGLE_CONNECTION_PROVIDERS = new Set(['datadog']);
+
+/** One configured connection, as returned to an administrator. Never a secret value. */
+export interface ConnectionView {
+  integrationId: string;
+  connectionId: string;
+  label?: string;
+  nonSecrets: IntegrationConfigValues;
+  secretKeys: string[];
+  configuredAt: string;
+  lastHealthCheckAt?: string;
+  lastHealthStatus?: 'connected' | 'failed';
+}
+
+/** Stored row → the administrator-facing connection view. Never a secret value. */
+function toConnectionView(c: StoredIntegration): ConnectionView {
+  return {
+    integrationId: c.integrationId,
+    connectionId: c.connectionId,
+    ...(c.label ? { label: c.label } : {}),
+    nonSecrets: c.nonSecrets,
+    secretKeys: c.secretKeys,
+    configuredAt: c.configuredAt,
+    ...(c.lastHealthCheckAt ? { lastHealthCheckAt: c.lastHealthCheckAt } : {}),
+    ...(c.lastHealthStatus ? { lastHealthStatus: c.lastHealthStatus } : {}),
+  };
+}
+
 @Injectable()
 export class IntegrationsService {
+  private readonly logger = new Logger(IntegrationsService.name);
+
   // Concrete adapter instances kept so feature-028 can call the real operations
   // (readOnCall / sendMessage / ensureIncidentChannel) — the same instances are
   // registered below.
@@ -62,7 +118,14 @@ export class IntegrationsService {
   constructor(
     private readonly prisma: PrismaService,
     @Inject(CONFIG_STORE) private readonly store: ConfigStore,
-  ) {}
+    // Feature 046 (FR-006): AWS/CloudWatch becomes the 11th provider. Injected
+    // rather than `new`ed because the signals credential resolver needs the SAME
+    // adapter — both must agree on what a valid AWS connection is, and on how a
+    // role connection turns into short-lived credentials.
+    private readonly awsAdapter: AwsIntegrationAdapter,
+  ) {
+    this.registry.register(this.awsAdapter);
+  }
 
   /** Resolve strictly: an unknown slug is a 404, never a fabricated pseudo-tenant
    * id (FR-014). The prior `org?.id ?? slug` fallback could not survive contact
@@ -83,13 +146,19 @@ export class IntegrationsService {
    * take the integrations page down with it. */
   async listProviders(slug: string, capability?: string) {
     const tenantId = await this.tenantId(slug);
-    const configured = new Map((await this.store.list(tenantId)).map((c) => [c.integrationId, c]));
+    const stored = await this.store.list(tenantId);
     const now = Date.now();
     const providers = this.registry.describe(capability as never).map((p) => {
-      const c = configured.get(p.id);
+      // Feature 046: a provider may now have SEVERAL connections. The
+      // provider-level view reports the first (by configuredAt) for backwards
+      // compatibility with the existing page, plus the full connection list.
+      const connections = stored.filter((c) => c.integrationId === p.id && c.configured);
+      const c = connections[0];
       return {
         ...p,
-        configured: c?.configured ?? false,
+        configured: connections.length > 0,
+        connectionCount: connections.length,
+        connections: connections.map(toConnectionView),
         secretKeys: c?.secretKeys ?? [],
         nonSecrets: c?.nonSecrets ?? {},
         lastHealthCheckAt: c?.lastHealthCheckAt ?? null,
@@ -101,27 +170,107 @@ export class IntegrationsService {
     return { providers };
   }
 
-  /** Persist a provider's config: validate → partition secrets → store (secrets never returned). */
-  async configure(slug: string, id: string, config: IntegrationConfigValues) {
+  /** The organization's configured connections for one provider. Never a secret value. */
+  async listConnections(slug: string, id: string): Promise<{ connections: ConnectionView[] }> {
+    const tenantId = await this.tenantId(slug);
+    const stored = await this.store.list(tenantId);
+    return { connections: stored.filter((c) => c.integrationId === id).map(toConnectionView) };
+  }
+
+  /**
+   * Persist a provider's config: validate → **verify against the provider** →
+   * partition secrets → store (secrets never returned, and never a database
+   * column — FR-032).
+   *
+   * `connectionId` defaults to the reserved `'default'`, which is what every
+   * pre-046 caller wrote and what migration 0022 backfilled onto every existing
+   * row — so an existing configuration is UPDATED IN PLACE by an unchanged
+   * caller, rather than a second connection quietly appearing beside it.
+   */
+  async configure(
+    slug: string,
+    id: string,
+    config: IntegrationConfigValues,
+    options: { connectionId?: string; label?: string } = {},
+  ) {
     const adapter = this.registry.get(id);
     if (!adapter) throw new BadRequestException(`unknown integration "${id}"`);
     const v = validateConfig(adapter.configSchema, config ?? {});
     if (!v.ok) throw new BadRequestException(`missing required: ${v.missing.join(', ')}`);
-    const { secrets, nonSecrets } = partitionSecrets(adapter.configSchema, config ?? {});
+
+    const connectionId = options.connectionId ?? DEFAULT_CONNECTION_ID;
+    try {
+      assertConnectionId(connectionId);
+    } catch (e) {
+      throw new BadRequestException((e as Error).message);
+    }
+
     const tenantId = await this.tenantId(slug);
+
+    // FR-009: the Datadog cap. A scoping choice, so the refusal says so — an
+    // administrator hitting it should learn it is a product decision they can ask
+    // to have lifted, not a storage limitation.
+    if (SINGLE_CONNECTION_PROVIDERS.has(id)) {
+      const existing = (await this.store.list(tenantId)).filter(
+        (c) => c.integrationId === id && c.connectionId !== connectionId,
+      );
+      if (existing.length > 0) {
+        throw new BadRequestException(
+          `"${id}" is limited to one connection per organization; "${existing[0].connectionId}" is already configured`,
+        );
+      }
+    }
+
+    // FR-027: verified BEFORE anything is persisted. On failure nothing is
+    // written — not the row, and not the secret — so a credential that cannot
+    // authenticate never becomes a configuration that looks healthy until an
+    // incident touches it.
+    if (VERIFY_BEFORE_SAVE.has(id)) {
+      const check = await this.registry.runHealthCheck(id, config ?? {}, { tenantId });
+      if (check.status !== 'connected') {
+        throw new BadRequestException(
+          `"${id}" credentials were refused by the provider: ${check.detail ?? 'verification failed'}`,
+        );
+      }
+    }
+
+    const { secrets, nonSecrets } = partitionSecrets(adapter.configSchema, config ?? {});
     await this.store.save(tenantId, {
-      integrationId: id, configured: true, nonSecrets, secretKeys: Object.keys(secrets), secrets, configuredAt: new Date().toISOString(),
+      integrationId: id,
+      connectionId,
+      ...(options.label ? { label: options.label } : {}),
+      configured: true,
+      nonSecrets,
+      secretKeys: Object.keys(secrets),
+      secrets,
+      configuredAt: new Date().toISOString(),
     });
-    return { integrationId: id, configured: true, secretKeys: Object.keys(secrets) };
+    return { integrationId: id, connectionId, label: options.label, configured: true, secretKeys: Object.keys(secrets) };
+  }
+
+  /**
+   * FR-024: remove one connection. Its secrets go with it (never orphaned), and
+   * reads that named it now fail closed rather than being silently repointed at a
+   * different account — which the spec calls the worst outcome available here.
+   */
+  async removeConnection(slug: string, id: string, connectionId: string): Promise<{ removed: true }> {
+    const tenantId = await this.tenantId(slug);
+    await this.store.remove(tenantId, id, connectionId);
+    return { removed: true };
   }
 
   /** Run a provider health check with wizard-supplied config → connected / failed (approve / deny). */
-  async healthCheck(slug: string, id: string, config: IntegrationConfigValues) {
+  async healthCheck(
+    slug: string,
+    id: string,
+    config: IntegrationConfigValues,
+    connectionId: string = DEFAULT_CONNECTION_ID,
+  ) {
     const tenantId = await this.tenantId(slug);
     const result = await this.registry.runHealthCheck(id, config ?? {}, { tenantId });
-    // Record the outcome on a configured integration so the dashboard can flag staleness (019d).
+    // Record the outcome on a configured connection so the dashboard can flag staleness (019d).
     // No-op for an unconfigured provider (a pre-save "Test connection").
-    await this.store.recordHealth(tenantId, id, result.status === 'connected' ? 'connected' : 'failed', new Date().toISOString());
+    await this.store.recordHealth(tenantId, id, connectionId, result.status === 'connected' ? 'connected' : 'failed', new Date().toISOString());
     return result;
   }
 
@@ -150,8 +299,26 @@ export class IntegrationsService {
    * There is intentionally no `catch` and no `?? {}` anywhere on this path — a
    * swallowed error is precisely the fail-OPEN bug FR-015 exists to prevent.
    */
-  private async configWithSecrets(tenantId: string, id: string): Promise<IntegrationConfigValues | undefined> {
-    const entry = await this.store.get(tenantId, id);
+  private async configWithSecrets(
+    tenantId: string,
+    id: string,
+    connectionId?: string,
+  ): Promise<IntegrationConfigValues | undefined> {
+    // Feature 046 (FR-023): with several connections possible, "which one" is now
+    // a real question and it is answered deterministically or refused. The three
+    // non-`ok` outcomes all collapse to `undefined` here — the port's documented
+    // "the provider is genuinely NOT configured for this tenant" — because that
+    // is what every caller of this method already handles safely (an honest
+    // lookup-failed, a simulated channel), and because guessing between two Slack
+    // workspaces is the same mistake as guessing between two AWS accounts.
+    const resolution = resolveConnection(id, await this.store.list(tenantId), connectionId);
+    if (resolution.status !== 'ok') {
+      if (resolution.status !== 'not-configured') {
+        this.logger.warn(`integration "${id}" not resolved for tenant ${tenantId}: ${describeResolution(resolution)}`);
+      }
+      return undefined;
+    }
+    const entry = await this.store.get(tenantId, id, resolution.connectionId);
     if (!entry?.configured) return undefined;
     return { ...entry.nonSecrets, ...entry.secrets };
   }
@@ -186,6 +353,8 @@ export class IntegrationsService {
     const tenantId = await this.tenantId(slug);
     await this.store.save(tenantId, {
       integrationId: EGRESS_FLAG_ID,
+      // A marker, not a provider — one row, always the reserved connection.
+      connectionId: DEFAULT_CONNECTION_ID,
       configured: true,
       nonSecrets: { realEgressEnabled: enabled },
       secretKeys: [],

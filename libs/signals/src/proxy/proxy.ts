@@ -7,6 +7,22 @@
 // credentials are held inside the plugins' private fields and are NEVER returned
 // to a caller (FR-008): the registry exposes only `list`/`get`/`invoke`, all
 // read-only. Callers pass an operation + params and get a `RawResult` envelope.
+//
+// Feature 046 changes WHO calls this and HOW OFTEN, not what it does. It used to
+// be invoked from three module-scope singletons built from process-wide env
+// config, which is why every organization read the same AWS account. It is now
+// invoked once per (organization, connection) by core-api's
+// `TenantCredentialResolver`, from credentials stored per organization. The
+// comment below — "this factory is the only place the raw credentials are read"
+// — was true before and is required by FR-003 to stay true; it is now true of a
+// per-tenant credential rather than a global one.
+//
+// Both sources are OPTIONAL (FR-033). An organization that has configured only
+// Datadog gets a registry with only the Datadog plugin, and `cloudwatch` is
+// therefore not offered to it as a capability at all — not offered, rather than
+// offered and failing. An agent told CloudWatch exists WILL try to use it, burn a
+// turn on a failing call and then reason about the failure, producing a finding
+// shaped by an error that really means "this customer never connected AWS".
 
 import { PluginRegistry } from '../registry/registry';
 import {
@@ -20,21 +36,22 @@ import {
 
 /**
  * Source credentials the proxy resolves from config (never exposed to callers).
- * Populated from `@landfall/config` at composition time.
+ * Each source is optional: absent means the organization has not configured it,
+ * and the resulting registry simply does not serve that source.
  */
 export interface SignalsProxyConfig {
-  aws: AwsPluginConfig;
-  datadog: DatadogPluginConfig;
+  aws?: AwsPluginConfig;
+  datadog?: DatadogPluginConfig;
 }
 
 /**
- * Build a {@link PluginRegistry} with both source plugins connected from config.
+ * Build a {@link PluginRegistry} with the configured source plugins connected.
  * The plugins (not the caller) own the resulting credentialed clients — this
- * factory is the only place the raw credentials are read.
+ * factory is the only place the raw credentials are read (FR-003).
  */
 export function createPluginRegistry(config: SignalsProxyConfig): PluginRegistry {
   const registry = new PluginRegistry();
-  registry.register(new CloudWatchPlugin(config.aws));
-  registry.register(new DatadogPlugin(config.datadog));
+  if (config.aws) registry.register(new CloudWatchPlugin(config.aws));
+  if (config.datadog) registry.register(new DatadogPlugin(config.datadog));
   return registry;
 }

@@ -9,6 +9,7 @@ import { AppConfigService } from '@landfall/config';
 import { PrismaService, withTenant } from '@landfall/persistence';
 import { plantCtfFlags } from '@landfall/simulation';
 import { IncidentsService } from '../incidents/incidents.service';
+import { IntegrationsService } from '../integrations/integrations.service';
 
 /** The single scenario the guided demo always seeds (spec's resolved Decision 4). */
 const DEMO_SCENARIO = 'cloudfront-5xx';
@@ -21,6 +22,7 @@ export class DemoSeedService {
     private readonly config: AppConfigService,
     private readonly prisma: PrismaService,
     private readonly incidents: IncidentsService,
+    private readonly integrations: IntegrationsService,
   ) {}
 
   /**
@@ -36,6 +38,13 @@ export class DemoSeedService {
         return;
       }
 
+      // Feature 046 (FR-013): the demo is the ORDINARY AWS integration, pointed
+      // at the sandbox. Seeded BEFORE the incident so the demo incident's very
+      // first read already resolves — and seeded through the same code path an
+      // administrator uses, so there is no demo-specific provider, no demo marker
+      // in the read path, and no separate code path anywhere.
+      await this.seedSandboxConnection(slug);
+
       const incident = await this.incidents.create(slug, actorUserId);
       await this.incidents.appendEvent(
         slug,
@@ -47,11 +56,46 @@ export class DemoSeedService {
         },
         actorUserId,
       );
-      await plantCtfFlags(this.config.demoAws, Date.now());
+      await plantCtfFlags(this.config.demoSandbox, Date.now());
       this.logger.log(`first-run demo seeded for ${slug}: incident ${incident.id}`);
     } catch (err) {
       this.logger.warn(`first-run demo seed skipped for ${slug}: ${(err as Error).message}`);
     }
+  }
+
+  /**
+   * FR-013: give the new organization an ordinary AWS connection pointed at the
+   * shared LocalStack sandbox.
+   *
+   * Nothing about this connection is special. `provenance: 'starter-sandbox'` is
+   * a NON-SECRET presentational marker so the administrator can see where it came
+   * from and is not misled into thinking they configured it (US3 acceptance 2) —
+   * and FR-013 is explicit that such an affordance "MUST NOT be consulted when
+   * resolving credentials". Nothing reads it; `resolveConnection` does not know it
+   * exists.
+   *
+   * Skipped when a connection is already present, so a retried organization
+   * creation cannot overwrite an administrator's own AWS configuration with the
+   * sandbox.
+   */
+  private async seedSandboxConnection(slug: string): Promise<void> {
+    const existing = await this.integrations.listConnections(slug, 'aws');
+    if (existing.connections.length > 0) return;
+
+    const sandbox = this.config.demoSandbox;
+    await this.integrations.configure(
+      slug,
+      'aws',
+      {
+        authMode: 'keys',
+        region: sandbox.region,
+        endpoint: sandbox.endpoint,
+        accessKeyId: sandbox.accessKeyId,
+        secretAccessKey: sandbox.secretAccessKey,
+        provenance: 'starter-sandbox',
+      },
+      { label: 'Starter sandbox' },
+    );
   }
 
   /** FR-001 idempotency check: has this tenant already been seeded? */

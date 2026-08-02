@@ -19,6 +19,11 @@ import { SignalsService } from './signals.service';
 interface InvokeBody {
   operation: string;
   params?: Record<string, unknown>;
+  /** Feature 046 (FR-023): which of the organization's connections for this
+   * source to read. Required when the organization has more than one — omitting
+   * it is refused as `ambiguous` rather than guessed, and naming one that does
+   * not exist is an error rather than a fallback. */
+  connectionId?: string;
 }
 
 /**
@@ -45,9 +50,11 @@ export class SignalsController {
     @Param('slug') slug: string,
     @Req() req: SessionRequest,
   ): Promise<{ plugins: ConnectedPlugin[] }> {
-    // Resolve (and thereby validate) the tenant for the slug before listing.
-    await this.signals.resolveTenant(slug, req.user!.sub);
-    return { plugins: this.signals.listPlugins() };
+    // Resolve (and thereby validate) the tenant for the slug, then list only what
+    // THIS organization has configured (FR-033) — not whatever the process
+    // happens to be connected to, which is what this used to return.
+    const { tenantId } = await this.signals.resolveTenant(slug, req.user!.sub);
+    return { plugins: await this.signals.listPlugins(tenantId) };
   }
 
   @Post('incidents/:id/plugins/:source/invoke')
@@ -63,7 +70,10 @@ export class SignalsController {
       source,
       body.operation,
       body.params ?? {},
-      ctx,
+      // The connection rides on the CONTEXT, never in `params` — params are
+      // passed verbatim to the provider SDK, so a scoping decision must not
+      // travel in them (research D2).
+      { ...ctx, ...(body.connectionId ? { connectionId: body.connectionId } : {}) },
       id,
     );
   }
