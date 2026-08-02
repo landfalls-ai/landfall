@@ -83,6 +83,13 @@ name: CI
 on:
   pull_request:
     branches: [main]
+    # `ready_for_review` is NOT in the default type list
+    # (`[opened, synchronize, reopened]`), and it has to be here because the
+    # `verify` job below skips drafts. Without it, a PR opened as a draft and
+    # then marked ready with no further push would never be tested: every
+    # `synchronize` while it was a draft hit the skip guard, and the
+    # draft -> ready transition fires no event this workflow listens for.
+    types: [opened, synchronize, reopened, ready_for_review]
     # A docs-only change cannot break lint, typecheck, tests or the build. It
     # used to cost a full suite anyway, which in a repo this documentation-heavy
     # (the whole of specs/ plus CLAUDE.md, PRODUCT_PLAN.md, README.md) was a
