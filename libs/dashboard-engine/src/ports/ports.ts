@@ -10,6 +10,10 @@
 export interface CallerContext {
   tenantId: string;
   actorId: string;
+  /** Feature 046 (FR-035/FR-042a): which of the organization's connections this
+   * widget reads. Comes from the SIGNED, DURABLE descriptor — like `tenantId`,
+   * never from module input, and never re-inferred at render time. */
+  connectionId?: string;
 }
 
 /**

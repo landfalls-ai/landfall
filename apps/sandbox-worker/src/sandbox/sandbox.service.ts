@@ -1,12 +1,16 @@
 // sandbox.service.ts — wires @landfall/dashboard-engine into a NestJS provider.
 //
-// Holds the signed module registry + the runtime PanelHost, with the credential
-// wall backed by feature-002's PluginRegistry (via SignalsDataProxy) and audit
-// emitted through the platform logger. `build` publishes a signed module;
-// `render` runs it in the sandbox under hard limits. The Diagnosis Agent (later)
-// and core-api's dashboards module (US5) drive these.
+// Holds the signed module registry + the runtime PanelHost. `build` publishes a
+// signed module; `render` runs it in the sandbox under hard limits. The Diagnosis
+// Agent (later) and core-api's dashboards module (US5) drive these.
+//
+// Feature 046 (FR-040): the credential wall here is a NETWORK BOUNDARY, not a
+// function call. This service no longer receives a `PluginRegistry` — it holds a
+// `CapabilityTokenDataProxy` that calls Landfall with the token issued for the
+// render. There is no credential in this process to leak, and no route from here
+// to any cloud provider.
 import { Injectable, Logger } from '@nestjs/common';
-import { PluginRegistry } from '@landfall/signals';
+import { CapabilityTokenDataProxy } from './capability-token-proxy';
 import {
   buildModule,
   EphemeralKeyProvider,
@@ -14,7 +18,6 @@ import {
   PanelHost,
   runSelfDebug,
   shapeWidgetData,
-  SignalsDataProxy,
   StubCodeGenerator,
   validateWidgetData,
   WIDGET_TYPES,
@@ -50,10 +53,24 @@ export class SandboxService {
   /** Deterministic stub until the Diagnosis Agent (later feature) is injected. */
   readonly generator = new StubCodeGenerator();
 
-  constructor(pluginRegistry: PluginRegistry) {
+  /**
+   * The capability token for the render currently in flight.
+   *
+   * Held for the duration of ONE render and cleared in a `finally`, so nothing
+   * durable in this process ever holds one (FR-035). It is deliberately not a map
+   * keyed by module: a stale entry would be a token outliving its render, which
+   * is the standing-credential shape this feature removes.
+   */
+  private renderToken?: string;
+
+  constructor() {
     this.host = new PanelHost({
       registry: this.registry,
-      proxy: new SignalsDataProxy(pluginRegistry),
+      proxy: new CapabilityTokenDataProxy(
+        // Landfall's widget-data endpoint. The ONLY egress this app has.
+        process.env.WIDGET_DATA_ENDPOINT ?? 'http://localhost:3000/widget-data',
+        () => this.renderToken,
+      ),
       audit: new LoggerAudit(),
       // Trusted tenant vocabulary — replaced by real tenant-context resolution
       // when core-api's dashboards module (US5) drives execution per session.
@@ -65,8 +82,19 @@ export class SandboxService {
     return buildModule({ code, scope }, this.keys, this.registry);
   }
 
-  async render(req: RenderRequest): Promise<ExecutionResult> {
-    return this.host.render(req);
+  /**
+   * Run a published module. `capabilityToken` is minted per render by Landfall
+   * from the VIEWER's own session plus the stored descriptor (FR-038) — a render
+   * is a mint. Without one the module simply gets no data; there is no fallback
+   * credential path, which is the point.
+   */
+  async render(req: RenderRequest, capabilityToken?: string): Promise<ExecutionResult> {
+    this.renderToken = capabilityToken;
+    try {
+      return await this.host.render(req);
+    } finally {
+      this.renderToken = undefined;
+    }
   }
 
   /**

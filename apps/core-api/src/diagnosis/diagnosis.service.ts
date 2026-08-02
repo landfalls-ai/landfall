@@ -101,6 +101,11 @@ export class DiagnosisService {
         // Data port (022): 'live' routes reads through the credential-proxied
         // signals plugins (CloudWatch → LocalStack in dev/CTF); default stays
         // the deterministic recorded fixture.
+        //
+        // Feature 046 (FR-033): the sources reachable through these ports are
+        // THIS organization's own configured connections. An unconfigured source
+        // is not offered as a capability and is never queried — the gate lives
+        // inside buildLiveDataPorts, so no call site here changed.
         const live =
           this.config.diagnosisDataSource === 'live'
             ? buildLiveDataPorts(this.signals, { tenantId, actorId: AGENT_ACTOR }, incidentId)

@@ -303,8 +303,8 @@ describe('durable, secret-manager-backed integration ConfigStore (feature 041) i
     // its own value, and the two secret-manager references differ by tenant.
     const resolvedB = await integrations.slackConfigResolver()(tenantB);
     expect(resolvedB).toMatchObject({ botToken: 'sk-org-b-different' });
-    const rowA = await withTenant(prisma, tenantA, (tx) => tx.integrationConfig.findUnique({ where: { tenantId_integrationId: { tenantId: tenantA, integrationId: 'slack' } } }));
-    const rowB = await withTenant(prisma, tenantB, (tx) => tx.integrationConfig.findUnique({ where: { tenantId_integrationId: { tenantId: tenantB, integrationId: 'slack' } } }));
+    const rowA = await withTenant(prisma, tenantA, (tx) => tx.integrationConfig.findUnique({ where: { tenantId_integrationId_connectionId: { tenantId: tenantA, integrationId: 'slack', connectionId: 'default' } } }));
+    const rowB = await withTenant(prisma, tenantB, (tx) => tx.integrationConfig.findUnique({ where: { tenantId_integrationId_connectionId: { tenantId: tenantB, integrationId: 'slack', connectionId: 'default' } } }));
     expect(rowA!.secretRef).not.toBe(rowB!.secretRef);
     expect(rowA!.secretRef).toContain(tenantA);
     expect(rowB!.secretRef).toContain(tenantB);
@@ -358,7 +358,7 @@ describe('durable, secret-manager-backed integration ConfigStore (feature 041) i
     // ...and the row agrees, both in `secret_keys` and in the resolved config.
     const row = await withTenant(prisma, tenantA, (tx) =>
       tx.integrationConfig.findUnique({
-        where: { tenantId_integrationId: { tenantId: tenantA, integrationId: 'datadog' } },
+        where: { tenantId_integrationId_connectionId: { tenantId: tenantA, integrationId: 'datadog', connectionId: 'default' } },
       }),
     );
     expect(row!.secretKeys).toEqual(['apiKey']);
@@ -392,7 +392,7 @@ describe('durable, secret-manager-backed integration ConfigStore (feature 041) i
     const ref = secretRef(tenantB, 'rotation-probe', 'landfall-test/tenants');
 
     await store.save(tenantB, {
-      integrationId: 'rotation-probe',
+      integrationId: 'rotation-probe', connectionId: 'default',
       configured: true,
       nonSecrets: { note: 'first' },
       secretKeys: ['apiKey'],
@@ -405,7 +405,7 @@ describe('durable, secret-manager-backed integration ConfigStore (feature 041) i
     // string as unset, so the new secret set is empty and the entry must be
     // DELETED — nulling the row's `secret_ref` is not enough on its own.
     await store.save(tenantB, {
-      integrationId: 'rotation-probe',
+      integrationId: 'rotation-probe', connectionId: 'default',
       configured: true,
       nonSecrets: { note: 'second' },
       secretKeys: [],
@@ -415,7 +415,7 @@ describe('durable, secret-manager-backed integration ConfigStore (feature 041) i
 
     const row = await withTenant(prisma, tenantB, (tx) =>
       tx.integrationConfig.findUnique({
-        where: { tenantId_integrationId: { tenantId: tenantB, integrationId: 'rotation-probe' } },
+        where: { tenantId_integrationId_connectionId: { tenantId: tenantB, integrationId: 'rotation-probe', connectionId: 'default' } },
       }),
     );
     expect(row!.secretRef).toBeNull();

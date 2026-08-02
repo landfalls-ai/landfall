@@ -7,6 +7,11 @@
 // IsolationRunner seam. Registry is in-memory (per process); production persists.
 import { Injectable } from '@nestjs/common';
 import { PluginRegistry } from '@landfall/signals';
+import {
+  inferConnection,
+  type IncidentConnectionContext,
+  type StoredIntegration,
+} from '@landfall/integrations';
 import { buildLiveResourceResolver } from './live-resource-catalog';
 import {
   buildModule,
@@ -52,10 +57,46 @@ export interface RenderedWidget {
   data?: Record<string, unknown>;
   error?: { kind: string; message: string };
   provenance: Provenance;
+  /**
+   * FR-042b: WHICH connection this chart is reading from, so a responder can see
+   * that it is showing `staging` without opening a descriptor. That visibility is
+   * what makes a bad inference correctable rather than misleading, and it is why
+   * per-widget inference was admissible at all.
+   *
+   * Read from the DURABLE descriptor, never re-inferred at render (FR-042a) — a
+   * widget must not be able to change which account it reads after a human has
+   * looked at it.
+   *
+   * `unresolved` is a first-class state, not an error: FR-042c requires the agent
+   * to build a widget unresolved rather than guess between two accounts.
+   */
+  connection?: { connectionId?: string; resolved: boolean; evidence?: string };
 }
 
 function asType(type: string): WidgetType {
   return (WIDGET_TYPES as readonly string[]).includes(type) ? (type as WidgetType) : 'chart';
+}
+
+/**
+ * FR-042a: pin the inferred connection into the durable scope, ONCE, at build
+ * time — or leave it unset and let the widget render as needing a choice.
+ *
+ * Exported so the FR-042c fail-closed behaviour is directly testable without
+ * standing up the whole build pipeline.
+ */
+export function withInferredConnection(
+  scope: Scope,
+  context: IncidentConnectionContext | undefined,
+  connections: StoredIntegration[] | undefined,
+): Scope {
+  // An explicitly pinned scope wins: a human (or an earlier build) already
+  // decided, and FR-042a forbids re-evaluating that.
+  if (scope.connectionId) return scope;
+  if (!context || !connections?.length) return scope;
+
+  const inferred = inferConnection(context, connections);
+  if (inferred.status !== 'resolved') return scope; // unresolved — never a guess
+  return { ...scope, connectionId: inferred.connectionId, connectionEvidence: inferred.evidence };
 }
 
 @Injectable()
@@ -110,16 +151,34 @@ export class DashboardsEngine {
    * Build + sign a widget module from a Diagnosis Agent request (feature 005),
    * using the REAL deterministic template CodeGenerator (not the honest stub) and
    * the narrowed, agent-derived scope. Self-debug retries build failures.
+   *
+   * Feature 046 (FR-042): when the organization has more than one connection for
+   * the source, the agent INFERS which one from incident context and the result
+   * is written into the durable scope HERE — once, at build time. It is never
+   * re-evaluated per render, so a widget cannot change which account it reads
+   * after a human has looked at it (FR-042a).
+   *
+   * `incidentContext` absent, or inference refusing, leaves `scope.connectionId`
+   * unset. That is the FR-042c outcome and it is deliberate: the widget is built
+   * UNRESOLVED and renders as needing a choice, rather than reading an arbitrary
+   * account. Guessing is never permitted; the fallback is to ask.
    */
   async buildAgentWidget(
     tenantId: string,
-    params: { intent: WidgetIntent; scope: Scope; transform: WidgetTransform },
+    params: {
+      intent: WidgetIntent;
+      scope: Scope;
+      transform: WidgetTransform;
+      incidentContext?: IncidentConnectionContext;
+      connections?: StoredIntegration[];
+    },
   ): Promise<BuiltWidget> {
     const wtype = asType(params.intent.type);
+    const scope = withInferredConnection(params.scope, params.incidentContext, params.connections);
     const generator: CodeGenerator = new TemplateCodeGenerator({ transform: params.transform });
     const session = await runSelfDebug(params.intent, {
       generator,
-      build: (code) => buildModule({ code, scope: params.scope }, this.keys, this.registry),
+      build: (code) => buildModule({ code, scope }, this.keys, this.registry),
       render: (moduleId) =>
         Promise.resolve({ outcome: 'ok', data: { series: [] }, provenance: { moduleId, hash: '', pluginCalls: [] }, resourceUsage: { wallMs: 0 } }),
       maxAttempts: 2,
@@ -150,17 +209,32 @@ export class DashboardsEngine {
     config: DescriptorConfig,
   ): Promise<RenderedWidget> {
     const host = new PanelHost({ registry: this.registry, proxy: this.proxy, audit: { record() {} }, tenants: [tenantId] });
-    const result = await host.render({ ctx: { tenantId, actorId }, moduleId, config, widgetType: type });
+
+    // FR-042a/FR-042b: read the connection from the SIGNED, DURABLE descriptor.
+    // Never re-inferred here — inference happens once, at build time.
+    const scope = this.registry.getManifest(moduleId)?.scope;
+    const connection = {
+      ...(scope?.connectionId ? { connectionId: scope.connectionId } : {}),
+      resolved: Boolean(scope?.connectionId),
+      ...(scope?.connectionEvidence ? { evidence: scope.connectionEvidence } : {}),
+    };
+
+    const result = await host.render({
+      ctx: { tenantId, actorId, ...(scope?.connectionId ? { connectionId: scope.connectionId } : {}) },
+      moduleId,
+      config,
+      widgetType: type,
+    });
     if (result.outcome !== 'ok' || !result.data) {
-      return { error: result.error ?? { kind: 'unknown', message: 'no data' }, provenance: result.provenance };
+      return { error: result.error ?? { kind: 'unknown', message: 'no data' }, provenance: result.provenance, connection };
     }
     // Feature 013: NON-numeric raw shapes (logs/events/lists) render from the
     // planner's raw-derived data; metric shapes use the transformed numeric series.
     const data = result.data.shaped ?? shapeWidgetData(type, result.data.series);
     const check = validateWidgetData(type, data);
     if (!check.ok) {
-      return { error: { kind: 'contract-invalid', message: check.errors[0] }, provenance: result.provenance };
+      return { error: { kind: 'contract-invalid', message: check.errors[0] }, provenance: result.provenance, connection };
     }
-    return { data, provenance: result.provenance };
+    return { data, provenance: result.provenance, connection };
   }
 }

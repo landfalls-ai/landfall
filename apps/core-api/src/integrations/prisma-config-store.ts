@@ -1,15 +1,21 @@
 // prisma-config-store.ts — the durable ConfigStore (feature 041, GitHub issue
-// #120). Implements the UNCHANGED `ConfigStore` port from `@landfall/integrations`
-// over Postgres (non-secret config + health history, tenant-isolated by RLS via
+// #120). Implements the `ConfigStore` port from `@landfall/integrations` over
+// Postgres (non-secret config + health history, tenant-isolated by RLS via
 // `withTenant`) + a `SecretsBackend` (secret VALUES, never a column — see
 // secrets-backend.port.ts). Write order matters: the secret set is written
 // FIRST, and only on success is the row upserted, so a secrets-backend failure
 // never leaves a row claiming the provider is configured (FR-016, data-model §4).
+//
+// Feature 046 (FR-021) widens every operation by a CONNECTION, so an organization
+// can hold several AWS accounts. The row key becomes
+// `(tenantId, integrationId, connectionId)` and the secret name gains the same
+// discriminator — `secretRef()` maps the reserved `'default'` connection back to
+// the exact legacy path, so no existing secret is renamed or orphaned (FR-025).
 import { Injectable, ServiceUnavailableException } from '@nestjs/common';
 import { Prisma, PrismaService, withTenant } from '@landfall/persistence';
 import type { ConfigStore, StoredIntegration, StoredIntegrationWithSecrets } from '@landfall/integrations';
 import { AppConfigService } from '@landfall/config';
-import { SecretsBackend, secretRef } from './secrets-backend.port';
+import { SecretsBackend, secretRef, DEFAULT_CONNECTION_ID } from './secrets-backend.port';
 
 /** A value that must be treated as "no secret set" (spec Edge Cases). */
 function isBlank(v: unknown): boolean {
@@ -29,6 +35,8 @@ export function effectiveSecrets(secrets: Record<string, unknown>): Record<strin
 
 export type ConfigRow = {
   integrationId: string;
+  connectionId: string;
+  label: string | null;
   configured: boolean;
   nonSecrets: Prisma.JsonValue;
   secretKeys: string[];
@@ -42,6 +50,8 @@ export type ConfigRow = {
 export function toStoredIntegration(row: ConfigRow): StoredIntegration {
   return {
     integrationId: row.integrationId,
+    connectionId: row.connectionId,
+    ...(row.label !== null ? { label: row.label } : {}),
     configured: row.configured,
     nonSecrets: (row.nonSecrets ?? {}) as Record<string, unknown>,
     secretKeys: row.secretKeys,
@@ -59,7 +69,13 @@ export class PrismaConfigStore implements ConfigStore {
     private readonly config: AppConfigService,
   ) {}
 
+  /** The composite key every operation addresses a row by (FR-021). */
+  private static where(tenantId: string, integrationId: string, connectionId: string) {
+    return { tenantId_integrationId_connectionId: { tenantId, integrationId, connectionId } };
+  }
+
   async save(tenantId: string, entry: StoredIntegrationWithSecrets): Promise<void> {
+    const connectionId = entry.connectionId || DEFAULT_CONNECTION_ID;
     const secretsToStore = effectiveSecrets(entry.secrets ?? {});
     const keys = Object.keys(secretsToStore);
 
@@ -73,7 +89,7 @@ export class PrismaConfigStore implements ConfigStore {
     //     points at and nothing ever cleans up.
     const previousRef = await withTenant(this.prisma, tenantId, (tx) =>
       tx.integrationConfig.findUnique({
-        where: { tenantId_integrationId: { tenantId, integrationId: entry.integrationId } },
+        where: PrismaConfigStore.where(tenantId, entry.integrationId, connectionId),
         select: { secretRef: true },
       }),
     );
@@ -84,7 +100,7 @@ export class PrismaConfigStore implements ConfigStore {
     const ref =
       keys.length > 0
         ? await this.secrets.put(
-            secretRef(tenantId, entry.integrationId, this.config.integrationSecrets.namePrefix),
+            secretRef(tenantId, entry.integrationId, connectionId, this.config.integrationSecrets.namePrefix),
             secretsToStore,
           )
         : null;
@@ -97,12 +113,15 @@ export class PrismaConfigStore implements ConfigStore {
       await this.secrets.delete(previousRef.secretRef);
     }
 
+    const label = entry.label ?? null;
     await withTenant(this.prisma, tenantId, (tx) =>
       tx.integrationConfig.upsert({
-        where: { tenantId_integrationId: { tenantId, integrationId: entry.integrationId } },
+        where: PrismaConfigStore.where(tenantId, entry.integrationId, connectionId),
         create: {
           tenantId,
           integrationId: entry.integrationId,
+          connectionId,
+          label,
           configured: entry.configured,
           nonSecrets: entry.nonSecrets as Prisma.InputJsonValue,
           secretKeys: keys,
@@ -110,6 +129,7 @@ export class PrismaConfigStore implements ConfigStore {
           configuredAt: new Date(entry.configuredAt),
         },
         update: {
+          label,
           configured: entry.configured,
           nonSecrets: entry.nonSecrets as Prisma.InputJsonValue,
           secretKeys: keys,
@@ -120,13 +140,22 @@ export class PrismaConfigStore implements ConfigStore {
     );
   }
 
-  async get(tenantId: string, integrationId: string): Promise<StoredIntegrationWithSecrets | undefined> {
+  async get(
+    tenantId: string,
+    integrationId: string,
+    connectionId: string = DEFAULT_CONNECTION_ID,
+  ): Promise<StoredIntegrationWithSecrets | undefined> {
     const row = await withTenant(this.prisma, tenantId, (tx) =>
-      tx.integrationConfig.findUnique({ where: { tenantId_integrationId: { tenantId, integrationId } } }),
+      tx.integrationConfig.findUnique({ where: PrismaConfigStore.where(tenantId, integrationId, connectionId) }),
     );
     if (!row) return undefined;
     // Fails closed (FR-015): a SecretsBackend.get() failure propagates — the
     // caller MUST NOT proceed with a partial/empty credential set.
+    //
+    // Note this reads the STORED `secret_ref` rather than recomputing one. That
+    // is deliberate and load-bearing under feature 046: a row written before the
+    // connection discriminator existed keeps pointing at exactly where its
+    // secrets are, whatever the naming scheme does later.
     const secrets = row.secretRef ? await this.secrets.get(row.secretRef) : {};
 
     // Second fail-closed gate (T029). A *successful* get() is not enough: the
@@ -140,7 +169,7 @@ export class PrismaConfigStore implements ConfigStore {
     const missing = row.secretKeys.filter((key) => !(key in secrets));
     if (missing.length > 0) {
       throw new ServiceUnavailableException(
-        `integration "${integrationId}": secret store did not return ${missing.join(', ')} — refusing to resolve a partial credential set`,
+        `integration "${integrationId}" connection "${connectionId}": secret store did not return ${missing.join(', ')} — refusing to resolve a partial credential set`,
       );
     }
     return { ...toStoredIntegration(row), secrets };
@@ -150,14 +179,44 @@ export class PrismaConfigStore implements ConfigStore {
     // Postgres only — NEVER touches the secrets backend (FR-017), so the
     // listing keeps working through a secret-manager outage.
     const rows = await withTenant(this.prisma, tenantId, (tx) =>
-      tx.integrationConfig.findMany({ where: { tenantId }, orderBy: { configuredAt: 'asc' } }),
+      tx.integrationConfig.findMany({
+        where: { tenantId },
+        orderBy: [{ integrationId: 'asc' }, { configuredAt: 'asc' }],
+      }),
     );
     return rows.map(toStoredIntegration);
+  }
+
+  /**
+   * FR-024: remove one connection without orphaning its secrets.
+   *
+   * The secret is deleted BEFORE the row, mirroring `save()`'s ordering and for
+   * the same reason: if the secret-store delete fails, the row survives still
+   * pointing at the entry, so it stays reachable and the removal is retryable. A
+   * row deleted first would leave a credential in the secret manager that nothing
+   * references and nothing will ever clean up.
+   *
+   * Reads that named this connection now fail closed with `unknown-connection`
+   * (see `resolveConnection`) rather than being repointed at a remaining account.
+   */
+  async remove(tenantId: string, integrationId: string, connectionId: string): Promise<void> {
+    const row = await withTenant(this.prisma, tenantId, (tx) =>
+      tx.integrationConfig.findUnique({
+        where: PrismaConfigStore.where(tenantId, integrationId, connectionId),
+        select: { secretRef: true },
+      }),
+    );
+    if (!row) return; // idempotent
+    if (row.secretRef) await this.secrets.delete(row.secretRef);
+    await withTenant(this.prisma, tenantId, (tx) =>
+      tx.integrationConfig.deleteMany({ where: { tenantId, integrationId, connectionId } }),
+    );
   }
 
   async recordHealth(
     tenantId: string,
     integrationId: string,
+    connectionId: string,
     status: 'connected' | 'failed',
     at: string,
   ): Promise<void> {
@@ -165,7 +224,7 @@ export class PrismaConfigStore implements ConfigStore {
     // never an implicit configure (FR-006).
     await withTenant(this.prisma, tenantId, (tx) =>
       tx.integrationConfig.updateMany({
-        where: { tenantId, integrationId },
+        where: { tenantId, integrationId, connectionId },
         data: { lastHealthStatus: status, lastHealthCheckAt: new Date(at) },
       }),
     );
