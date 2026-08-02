@@ -1,11 +1,9 @@
 import { Module } from '@nestjs/common';
 import { AuditModule } from '@landfall/observability';
-import { PluginRegistry } from '@landfall/signals';
 import { IncidentsModule } from '../incidents/incidents.module';
 import { SessionAuthGuard } from '../onboarding/session-auth.guard';
 import { SignalsController } from './signals.controller';
 import { SignalsService } from './signals.service';
-import { TenantPluginRegistry } from './tenant-plugin-registry';
 import { TenantSignalsModule } from './tenant-signals.module';
 
 /**
@@ -29,10 +27,21 @@ import { TenantSignalsModule } from './tenant-signals.module';
   imports: [IncidentsModule, AuditModule, TenantSignalsModule],
   controllers: [SignalsController],
   providers: [SignalsService, SessionAuthGuard],
-  // PluginRegistry is re-exported (feature 032) so other tenant-scoped readers
-  // (e.g. SloModule's evaluator) reuse the one per-tenant binding instead of
-  // constructing a second registry from config — which is the duplication this
-  // feature exists to remove.
-  exports: [SignalsService, PluginRegistry, TenantPluginRegistry, TenantSignalsModule],
+  // Consumers still get `PluginRegistry` (feature 032 — SloModule's evaluator and
+  // DashboardsModule reuse the one per-tenant binding rather than constructing a
+  // second registry from config), but they get it by re-exporting the MODULE that
+  // provides it, not by naming the token here.
+  //
+  // Naming it here is what broke the 2026-08-02 deploy. Since feature 046 the
+  // registry is provided by TenantSignalsModule, not by this module, and Nest
+  // refuses to export a provider a module does not own:
+  //   "Nest cannot export a provider/module that is not a part of the currently
+  //    processed module (SignalsModule)"
+  // core-api crash-looped and the API served 502 until this was corrected.
+  //
+  // Nothing in typecheck or the unit suite could have caught it — the DI graph is
+  // only assembled at bootstrap. `module-exports.spec.ts` now asserts this class of
+  // mistake statically; see its header.
+  exports: [SignalsService, TenantSignalsModule],
 })
 export class SignalsModule {}
