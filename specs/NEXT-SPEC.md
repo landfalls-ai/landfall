@@ -40,8 +40,11 @@ shared artifacts in feature 025), but the items below are still open unless note
 5. **Live streaming transcription.** 020c implements batch (utterances → segments); add the incremental
    live-diarization path (partial results, streaming appends) behind the STT port.
 
-6. **Scale hardening.** Org metrics (`getOrgMetrics`) and incident listing do full-tenant scans; add
-   rolled-up projections + pagination (`?limit`/`?cursor`) before large tenants.
+6. **Scale hardening.** ~~Org metrics (`getOrgMetrics`) and incident listing do full-tenant scans; add
+   rolled-up projections + pagination (`?limit`/`?cursor`) before large tenants.~~ Done: feature 047
+   (GitHub issue #122) — `specs/047-scale-hardening-projections/`. Two follow-ups it deliberately left
+   open: (a) the append-side full refold is still O(n) per incident (every append reloads and refolds the
+   whole timeline); (b) SQL-side aggregation of the projection, if any org exceeds 50,000 incidents.
 
 ## What's built (001–031)
 Base platform; trigger/telemetry sim; dashboard engine; diagnosis agent; live canvas data; edge
