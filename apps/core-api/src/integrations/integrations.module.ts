@@ -6,6 +6,7 @@
 // in-memory store (FR-018): PrismaConfigStore is the only ConfigStore binding.
 import { Module } from '@nestjs/common';
 import { AppConfigService } from '@landfall/config';
+import { AwsIntegrationAdapter } from '@landfall/integrations';
 import { SessionAuthGuard } from '../onboarding/session-auth.guard';
 import { IntegrationsController } from './integrations.controller';
 import { IntegrationsService } from './integrations.service';
@@ -34,7 +35,17 @@ function secretsBackendFactory(config: AppConfigService): SecretsBackend {
     SessionAuthGuard,
     { provide: SecretsBackend, useFactory: secretsBackendFactory, inject: [AppConfigService] },
     { provide: CONFIG_STORE, useClass: PrismaConfigStore },
+    // Feature 046: AWS is now a configurable provider like any other. The adapter
+    // is a provider (not a `new` in the service) because the signals path also
+    // needs it — `TenantCredentialResolver` calls `resolveCredentials()` to turn a
+    // stored role connection into short-lived credentials (FR-026b), and both must
+    // agree on what a valid AWS connection is.
+    AwsIntegrationAdapter,
   ],
-  exports: [IntegrationsService],
+  // CONFIG_STORE + the AWS adapter are exported so the signals path can resolve a
+  // tenant's own credentials. This is the import that replaces
+  // `createPluginRegistry({ aws: config.aws })` — configuration comes from the
+  // organization's stored connections, never from process env (FR-028).
+  exports: [IntegrationsService, CONFIG_STORE, AwsIntegrationAdapter],
 })
 export class IntegrationsModule {}

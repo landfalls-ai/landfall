@@ -149,12 +149,26 @@ export class AppConfigService {
   }
 
   /**
-   * Feature 036's hosted, publicly-reachable LocalStack demo sandbox. Deliberately
-   * distinct from {@link aws} — that getter may be configured with real, scoped
-   * production AWS credentials (sandbox-worker's own telemetry adapters); this one
-   * is always the shared, unauthenticated-by-construction demo endpoint.
+   * Feature 036's hosted, publicly-reachable LocalStack demo sandbox — where it
+   * IS, plus the dummy credentials LocalStack accepts from anyone.
+   *
+   * Feature 046 renamed this from `demoAws` and narrowed what it is for, and the
+   * rename is the point rather than cosmetic. `demoAws` was a SECOND CREDENTIAL
+   * SOURCE ON THE READ PATH: a parallel registry the telemetry path chose between
+   * per incident, which FR-016/SC-006 delete outright ("no reference to
+   * `config.demoAws` anywhere in the tree").
+   *
+   * What remains is platform configuration describing an endpoint. It is read at
+   * exactly one moment — organization creation — and COPIED INTO that
+   * organization's ordinary AWS integration connection (FR-013), which the
+   * administrator can then edit or replace like any other. Nothing on any read
+   * path consults it, so the guided demo needs no branch anywhere: it is simply an
+   * organization whose AWS connection happens to point at the sandbox.
+   *
+   * FR-029 explicitly preserves SSM's role for platform configuration; what it
+   * forbids is customer cloud credentials living there.
    */
-  get demoAws(): {
+  get demoSandbox(): {
     endpoint: string;
     region: string;
     accessKeyId: string;
@@ -166,6 +180,15 @@ export class AppConfigService {
       accessKeyId: this.get('DEMO_AWS_ACCESS_KEY_ID'),
       secretAccessKey: this.get('DEMO_AWS_SECRET_ACCESS_KEY'),
     };
+  }
+
+  /**
+   * Feature 046 (FR-030): the key that signs a widget's ephemeral capability
+   * token. Empty by default and NOT defaulted to anything guessable —
+   * `WidgetTokenService` refuses to construct on an empty secret.
+   */
+  get widgetTokenSecret(): string {
+    return this.get('WIDGET_TOKEN_SECRET') ?? '';
   }
 
   /**
@@ -305,17 +328,11 @@ export class AppConfigService {
     };
   }
 
-  /**
-   * Datadog access config for the read-only telemetry adapter (feature 002).
-   * `apiBase` targets the mock Datadog HTTP endpoint for the sim.
-   */
-  get datadog(): { apiBase: string; apiKey: string; appKey: string } {
-    return {
-      apiBase: this.get('DATADOG_API_BASE'),
-      apiKey: this.get('DATADOG_API_KEY'),
-      appKey: this.get('DATADOG_APP_KEY'),
-    };
-  }
+  // Feature 046 (FR-009/FR-028) REMOVED the `datadog` getter. The Datadog signals
+  // plugin now reads the same per-tenant connection the integrations wizard
+  // writes — Landfall is multi-tenant SaaS, so a process-wide API key cannot be
+  // correct for more than one organization and an env-sourced credential is not a
+  // fallback but a bug. See `TenantCredentialResolver`.
 
   /**
    * Feature 038 — the salt used to derive `GET /me`'s pseudonymous

@@ -2,12 +2,21 @@
 // admins list providers and run a provider health check with wizard-entered config;
 // the UI shows connected ✓ (approve) / failed ✗ (deny). Real APIs are only reached
 // with the user's own config at request time — never by the autopilot.
-import { Body, Controller, Get, HttpCode, Param, Post, Query, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Param, Post, Query, UseGuards } from '@nestjs/common';
 import { PoliciesGuard, RequirePermission } from '@landfall/auth';
 import { SessionAuthGuard } from '../onboarding/session-auth.guard';
 import { IntegrationsService } from './integrations.service';
 
-interface HealthCheckBody { config?: Record<string, unknown> }
+interface HealthCheckBody {
+  config?: Record<string, unknown>;
+  /** Feature 046 (FR-021): which connection this configure/check is for.
+   * Omitted means the reserved `'default'` — so every pre-046 caller keeps
+   * updating the single connection in place rather than silently creating a
+   * second one beside it. */
+  connectionId?: string;
+  /** Human label, so an administrator can tell two AWS accounts apart (FR-022). */
+  label?: string;
+}
 
 @Controller('o/:slug/integrations')
 @UseGuards(SessionAuthGuard, PoliciesGuard)
@@ -23,13 +32,72 @@ export class IntegrationsController {
   @Post(':id/health-check')
   @HttpCode(200)
   healthCheck(@Param('slug') slug: string, @Param('id') id: string, @Body() body: HealthCheckBody) {
-    return this.integrations.healthCheck(slug, id, body.config ?? {});
+    return this.integrations.healthCheck(slug, id, body.config ?? {}, body.connectionId);
   }
 
-  /** Persist a provider's config (secrets partitioned away; never returned). */
+  /**
+   * Persist a provider's config (secrets partitioned away; never returned, and
+   * never a database column — FR-032).
+   *
+   * Feature 046: for a telemetry/cloud provider the credentials are VERIFIED
+   * against the provider first, and a set that cannot authenticate is refused
+   * with the provider's own message (FR-027). Nothing is written on failure.
+   */
   @Post(':id/configure')
   @HttpCode(201)
   configure(@Param('slug') slug: string, @Param('id') id: string, @Body() body: HealthCheckBody) {
-    return this.integrations.configure(slug, id, body.config ?? {});
+    return this.integrations.configure(slug, id, body.config ?? {}, {
+      connectionId: body.connectionId,
+      label: body.label,
+    });
   }
+
+  // ---- feature 046 (FR-021/FR-022/FR-024): several connections per provider ----
+
+  /** The organization's configured connections for one provider. Never a secret value. */
+  @Get(':id/connections')
+  listConnections(@Param('slug') slug: string, @Param('id') id: string) {
+    return this.integrations.listConnections(slug, id);
+  }
+
+  /** Add a connection — e.g. a second AWS account. Same validate → verify →
+   * store path as `configure`; a connection id is generated from the label when
+   * the caller does not supply one. */
+  @Post(':id/connections')
+  @HttpCode(201)
+  addConnection(
+    @Param('slug') slug: string,
+    @Param('id') id: string,
+    @Body() body: HealthCheckBody,
+  ) {
+    const connectionId = body.connectionId ?? slugifyConnectionId(body.label);
+    return this.integrations.configure(slug, id, body.config ?? {}, { connectionId, label: body.label });
+  }
+
+  /**
+   * FR-024: remove a connection. Its secrets go with it, and reads that named it
+   * fail closed afterwards rather than being silently repointed at a different
+   * account — the spec calls that the worst outcome available here.
+   */
+  @Delete(':id/connections/:connectionId')
+  @HttpCode(200)
+  removeConnection(
+    @Param('slug') slug: string,
+    @Param('id') id: string,
+    @Param('connectionId') connectionId: string,
+  ) {
+    return this.integrations.removeConnection(slug, id, connectionId);
+  }
+}
+
+/** A stable, path-safe connection id from a human label. Falls back to a random
+ * suffix so two unlabelled connections cannot collide — an id collision would
+ * silently overwrite one AWS account's configuration with another's. */
+function slugifyConnectionId(label: string | undefined): string {
+  const base = (label ?? '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 48);
+  return base || `conn-${Math.random().toString(36).slice(2, 10)}`;
 }

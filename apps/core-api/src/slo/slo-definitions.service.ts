@@ -6,21 +6,28 @@
 // no bespoke audit/event code is needed (see spec.md Clarifications).
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma, PrismaService, withTenant } from '@landfall/persistence';
-import { PluginRegistry } from '@landfall/signals';
 import type { CreateSloDefinition, SloDefinitionView } from '@landfall/contracts';
+import { TenantPluginRegistry } from '../signals/tenant-plugin-registry';
 
 @Injectable()
 export class SloDefinitionsService {
+  // Injected by the base class token (which is what every module binds), but
+  // typed as the per-tenant subtype because this service needs `listFor` —
+  // feature 046 made "which sources exist" a per-organization question.
   constructor(
     private readonly prisma: PrismaService,
-    private readonly registry: PluginRegistry,
+    private readonly registry: TenantPluginRegistry,
   ) {}
 
   async create(slug: string, input: CreateSloDefinition): Promise<SloDefinitionView> {
     const tenantId = await this.resolveTenantId(slug);
 
-    // Fail fast: the SLO can never evaluate against a source that isn't connected.
-    const connected = this.registry.list().some((p) => p.source === input.source);
+    // Fail fast: the SLO can never evaluate against a source that isn't
+    // connected. Feature 046: "connected" is now a per-ORGANIZATION question —
+    // `registry.list()` used to answer "what is this process wired to", which was
+    // the same answer for every tenant and is why this check could pass for an
+    // organization that had configured nothing.
+    const connected = (await this.registry.listFor(tenantId)).some((p) => p.source === input.source);
     if (!connected) {
       throw new NotFoundException(`Unknown signal source: ${input.source}`);
     }

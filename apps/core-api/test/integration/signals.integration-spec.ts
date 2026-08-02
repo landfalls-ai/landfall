@@ -37,6 +37,8 @@ import {
   type AwsPluginConfig,
   type TenantContext,
 } from '@landfall/signals';
+import type { ConfigStore } from '@landfall/integrations';
+import { CONFIG_STORE } from '../../src/integrations/config-store.token';
 import { startStack, type IntegrationStack } from './bootstrap';
 import { onboardUser } from './flows';
 
@@ -181,12 +183,17 @@ describe('signals: read-only credential-proxied RAW plugins (feature 002 US2)', 
       }),
     );
 
-    // --- Boot the app with its registry pointed at LocalStack + the DD stub ---
+    // --- Boot the app ---
+    //
+    // Feature 046: AWS_* stays set only because LocalStack ALSO backs the
+    // platform's own secret manager (041's AwsSecretsManagerBackend, reached via
+    // AWS_ENDPOINT_URL). It is no longer a telemetry credential source — the
+    // organization's own connections are configured below, and are what the read
+    // path resolves. `DATADOG_API_BASE` is gone entirely (FR-028).
     process.env.AWS_ENDPOINT_URL = awsConfig.endpoint;
     process.env.AWS_REGION = awsConfig.region;
     process.env.AWS_ACCESS_KEY_ID = awsConfig.accessKeyId;
     process.env.AWS_SECRET_ACCESS_KEY = awsConfig.secretAccessKey;
-    process.env.DATADOG_API_BASE = datadog.url;
 
     stack = await startStack();
     server = stack.app.getHttpServer();
@@ -197,6 +204,39 @@ describe('signals: read-only credential-proxied RAW plugins (feature 002 US2)', 
       .set('Authorization', `Bearer ${ownerToken}`)
       .send({ name: 'Signals Org', slug })
       .expect(201);
+
+    // Feature 046 (FR-001/FR-033): this ORGANIZATION's own telemetry connections.
+    // Written straight through the ConfigStore rather than the wizard endpoint so
+    // the fixture does not depend on a real STS being reachable for FR-027's
+    // verify-before-save. Secret values still go to the SecretsBackend, never a
+    // column — the store is the same one production uses.
+    const org = await stack.prisma.organization.findUnique({ where: { slug }, select: { id: true } });
+    const configStore = stack.app.get<ConfigStore>(CONFIG_STORE);
+    await configStore.save(org!.id, {
+      integrationId: 'aws',
+      connectionId: 'default',
+      label: 'LocalStack',
+      configured: true,
+      nonSecrets: {
+        authMode: 'keys',
+        region: awsConfig.region,
+        endpoint: awsConfig.endpoint,
+        accessKeyId: awsConfig.accessKeyId,
+      },
+      secretKeys: ['secretAccessKey'],
+      secrets: { secretAccessKey: awsConfig.secretAccessKey },
+      configuredAt: new Date().toISOString(),
+    });
+    await configStore.save(org!.id, {
+      integrationId: 'datadog',
+      connectionId: 'default',
+      label: 'Datadog stub',
+      configured: true,
+      nonSecrets: { apiBase: datadog.url },
+      secretKeys: ['apiKey', 'appKey'],
+      secrets: { apiKey: 'k', appKey: 'a' },
+      configuredAt: new Date().toISOString(),
+    });
 
     // A trigger creates an incident whose resolved entity is the distribution.
     const issue = await request(server)

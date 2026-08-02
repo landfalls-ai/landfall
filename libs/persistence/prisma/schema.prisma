@@ -554,6 +554,19 @@ model IntegrationConfig {
   /// so it can never appear in a provider listing).
   integrationId String @map("integration_id")
 
+  /// Feature 046 (FR-021): WHICH connection of this provider this row is, so an
+  /// organization can hold several AWS accounts. The reserved value 'default' is
+  /// the pre-046 single connection — it names which row this IS, never which one
+  /// to PICK. FR-023 rejected a stored default outright ("storing one would
+  /// presume the answer this decision rejects"), and nothing consults this value
+  /// to select a connection; `resolveConnection()` does that, and fails closed.
+  connectionId String @default("default") @map("connection_id")
+
+  /// Human-meaningful name ("AWS – production"), so an administrator can tell two
+  /// AWS accounts apart. FOR HUMANS ONLY (FR-022) — never an identifier in the
+  /// resolution path.
+  label String?
+
   configured Boolean @default(true)
 
   /// Non-secret wizard values, exactly as partitioned by partitionSecrets().
@@ -579,7 +592,7 @@ model IntegrationConfig {
 
   organization Organization @relation(fields: [tenantId], references: [id])
 
-  @@unique([tenantId, integrationId])
+  @@unique([tenantId, integrationId, connectionId])
   @@index([tenantId])
   @@map("integration_configs")
 }

@@ -1,0 +1,281 @@
+// tenant-credential-resolver.ts — feature 046, FR-001/FR-003.
+//
+// THE one place a stored per-organization integration configuration becomes a
+// credentialed, usable telemetry plugin. Before this feature the equivalent step
+// happened in three module-scope factories built from `AppConfigService.aws` /
+// `.datadog`, which is exactly why organization A and organization B read the
+// same AWS account: there was only one.
+//
+// Everything about tenant safety here is a property of the KEY, not of a check:
+//   * the config read goes through `ConfigStore`, which reads inside `withTenant`
+//     so RLS applies (FR-002);
+//   * the secret name embeds the tenant id (041), so resolving tenant A can never
+//     address tenant B's entry;
+//   * the cache key is `(tenantId, integrationId, connectionId)` exactly as
+//     FR-010 requires, so no cache hit can cross an organization.
+//
+// Failure is closed in every direction: an unconfigured source, an ambiguous
+// choice between two connections, or a named connection that no longer exists
+// each produce a REFUSAL carrying its reason — never a fallback to another
+// organization's credentials and never a fallback to a global default (FR-004).
+
+import { Injectable } from '@nestjs/common';
+import {
+  AwsIntegrationAdapter,
+  readAwsConnection,
+  resolveConnection,
+  describeResolution,
+  type ConnectionResolution,
+  type ConfigStore,
+} from '@landfall/integrations';
+import { createPluginRegistry, PluginRegistry } from '@landfall/signals';
+
+/**
+ * How long a resolved credential may be reused, how long a rotated credential
+ * may stay live, and how long plaintext may sit in process memory — FR-010's one
+ * number with three meanings, all accepted by the operator.
+ *
+ * OPERATOR-VISIBLE (FR-011): after rotating a credential, the next read picks it
+ * up within this window. A process restart flushes the cache immediately.
+ */
+export const CREDENTIAL_CACHE_TTL_MS = 60_000;
+
+/** Which stored integration serves which signals source. This map is the ONLY
+ * place the two vocabularies meet; a source absent from it is not a telemetry
+ * source an organization can configure, and is therefore never offered. */
+export const SOURCE_TO_INTEGRATION: Readonly<Record<string, string>> = {
+  cloudwatch: 'aws',
+  datadog: 'datadog',
+};
+
+/** The reverse of {@link SOURCE_TO_INTEGRATION}. */
+export const INTEGRATION_TO_SOURCE: Readonly<Record<string, string>> = Object.fromEntries(
+  Object.entries(SOURCE_TO_INTEGRATION).map(([source, integration]) => [integration, source]),
+);
+
+/** Datadog's default site, matching `DatadogIntegrationAdapter`'s own default,
+ * so a pre-046 row that never had a `site` field resolves identically (FR-009). */
+const DATADOG_DEFAULT_SITE = 'datadoghq.com';
+
+/**
+ * FR-009: the signals plugin reads the SAME stored connection the integrations
+ * wizard writes. The plugin wants an `apiBase`; the wizard collects a `site`. The
+ * base is therefore DERIVED rather than stored as a second field, which is what
+ * lets an existing Datadog configuration survive with no key re-entry and nothing
+ * new to fill in. An explicit `apiBase` override wins when present — that is how
+ * the simulation harness points at its mock Datadog, now that the process-wide
+ * `DATADOG_API_BASE` has stopped being a credential source (FR-028).
+ */
+export function datadogApiBase(config: Record<string, unknown>): string {
+  const override = typeof config.apiBase === 'string' ? config.apiBase.trim() : '';
+  if (override) return override;
+  const site = typeof config.site === 'string' && config.site.trim() ? config.site.trim() : DATADOG_DEFAULT_SITE;
+  return `https://api.${site}`;
+}
+
+/** A successful resolution: one source, one connection, one credentialed registry. */
+export interface ResolvedSource {
+  status: 'ok';
+  source: string;
+  integrationId: string;
+  connectionId: string;
+  /** A registry serving exactly this one source. */
+  registry: PluginRegistry;
+}
+
+/** A refusal, carrying which of the three distinct failures it is. FR-004
+ * requires `not-configured` in particular to be distinguishable from "the
+ * provider is down". */
+export interface RefusedSource {
+  status: 'not-configured' | 'ambiguous' | 'unknown-connection' | 'unknown-source' | 'invalid-config';
+  source: string;
+  reason: string;
+}
+
+export type SourceResolution = ResolvedSource | RefusedSource;
+
+interface CacheEntry {
+  value: SourceResolution;
+  expiresAt: number;
+}
+
+@Injectable()
+export class TenantCredentialResolver {
+  /**
+   * In-process only. FR-010 is explicit that this must NOT be Redis: the shared
+   * store holds no plaintext tenant cloud credentials today, and this must not be
+   * the change that puts them there. What is cached is the constructed plugin —
+   * the plaintext lives inside the SDK client's private fields, where it already
+   * lived — so expiry dropping the entry is the whole of FR-012.
+   */
+  private readonly cache = new Map<string, CacheEntry>();
+
+  /** The capability set, cached under the same bound. Holds no credential — only
+   * the names of the sources this organization has configured. */
+  private readonly sourceCache = new Map<string, { value: string[]; expiresAt: number }>();
+
+  constructor(
+    private readonly store: ConfigStore,
+    private readonly aws: AwsIntegrationAdapter,
+    private readonly now: () => number = Date.now,
+  ) {}
+
+  private static key(tenantId: string, integrationId: string, connectionId: string): string {
+    return `${tenantId}|${integrationId}|${connectionId}`;
+  }
+
+  /** Test/operational hook: drop everything (a restart does the same). */
+  clearCache(): void {
+    this.cache.clear();
+    this.sourceCache.clear();
+  }
+
+  /**
+   * The sources this organization has actually configured — FR-033's capability
+   * set. A source is offered only when resolution would succeed, so "offered" and
+   * "usable" cannot drift apart. An `ambiguous` source is NOT offered without a
+   * named connection, because a read against it would be refused.
+   *
+   * Cached under the SAME 60-second bound as credential resolution, because the
+   * agent's discovery port consults this on every tool call. FR-034's "without a
+   * restart — bounded by FR-010's cache" is exactly this.
+   */
+  async configuredSources(tenantId: string): Promise<string[]> {
+    const key = TenantCredentialResolver.key(tenantId, '*sources*', '');
+    const hit = this.sourceCache.get(key);
+    if (hit && hit.expiresAt > this.now()) return hit.value;
+
+    const stored = await this.store.list(tenantId);
+    const sources: string[] = [];
+    for (const [source, integrationId] of Object.entries(SOURCE_TO_INTEGRATION)) {
+      const r = resolveConnection(integrationId, stored);
+      if (r.status === 'ok') sources.push(source);
+    }
+    sources.sort();
+    this.sourceCache.set(key, { value: sources, expiresAt: this.now() + CREDENTIAL_CACHE_TTL_MS });
+    return sources;
+  }
+
+  /** Every configured connection for a provider (for the integrations UI and for
+   * FR-042 inference). Never includes secret values. */
+  async connectionsFor(tenantId: string, integrationId: string) {
+    return (await this.store.list(tenantId)).filter(
+      (c) => c.integrationId === integrationId && c.configured,
+    );
+  }
+
+  /**
+   * Resolve one source for one organization, honouring an explicitly requested
+   * connection. Cached for {@link CREDENTIAL_CACHE_TTL_MS}.
+   *
+   * Refusals are cached under the same TTL, deliberately. That is what keeps
+   * FR-034 ("configuration changes take effect without a restart") bounded but
+   * real, and stops an organization with nothing configured from hitting Postgres
+   * once per watcher poll for an answer that will not change.
+   */
+  async resolve(tenantId: string, source: string, connectionId?: string): Promise<SourceResolution> {
+    const integrationId = SOURCE_TO_INTEGRATION[source];
+    if (!integrationId) {
+      return { status: 'unknown-source', source, reason: `unknown-source: no telemetry source "${source}"` };
+    }
+
+    // The cache key must include the REQUESTED connection, not the resolved one:
+    // a request naming a deleted connection and a request naming none are
+    // different questions with different correct answers, and must not share an
+    // entry (that would be FR-024's silent repointing, via the cache).
+    const key = TenantCredentialResolver.key(tenantId, integrationId, connectionId ?? '');
+    const hit = this.cache.get(key);
+    if (hit && hit.expiresAt > this.now()) return hit.value;
+
+    const value = await this.build(tenantId, source, integrationId, connectionId);
+    this.cache.set(key, { value, expiresAt: this.now() + CREDENTIAL_CACHE_TTL_MS });
+    return value;
+  }
+
+  private async build(
+    tenantId: string,
+    source: string,
+    integrationId: string,
+    connectionId: string | undefined,
+  ): Promise<SourceResolution> {
+    const stored = await this.store.list(tenantId);
+    const resolution: ConnectionResolution = resolveConnection(integrationId, stored, connectionId);
+    if (resolution.status !== 'ok') {
+      return { status: resolution.status, source, reason: describeResolution(resolution) };
+    }
+
+    // `get()` fails closed twice over (041): a secrets-backend error propagates,
+    // and a successful read missing any key the row says is set is REFUSED rather
+    // than handed on as a partial credential set — which would have produced an
+    // unauthenticated external call. Deliberately not caught here (FR-005).
+    const entry = await this.store.get(tenantId, integrationId, resolution.connectionId);
+    if (!entry?.configured) {
+      // Raced with a removal between list() and get(). Fail closed.
+      return {
+        status: 'not-configured',
+        source,
+        reason: describeResolution({ status: 'not-configured', integrationId }),
+      };
+    }
+
+    const config = { ...entry.nonSecrets, ...entry.secrets };
+    const registry = await this.buildRegistry(source, config);
+    if ('reason' in registry) {
+      return { status: 'invalid-config', source, reason: registry.reason };
+    }
+    return {
+      status: 'ok',
+      source,
+      integrationId,
+      connectionId: resolution.connectionId,
+      registry: registry.registry,
+    };
+  }
+
+  /** Turn one connection's resolved config into a one-source registry. */
+  private async buildRegistry(
+    source: string,
+    config: Record<string, unknown>,
+  ): Promise<{ registry: PluginRegistry } | { reason: string }> {
+    if (source === 'cloudwatch') {
+      const parsed = readAwsConnection(config);
+      if (!parsed.ok) return { reason: `invalid-config: aws connection is unusable — ${parsed.detail}` };
+      try {
+        // For an assumed role this performs the STS AssumeRole and yields
+        // SHORT-LIVED credentials (FR-026b). Bounded by the 60s cache, so the
+        // assumption is re-performed at most once a minute per connection.
+        const credentials = await this.aws.resolveCredentials(parsed.value);
+        if (!credentials) return { reason: 'invalid-config: aws connection produced no credentials' };
+        return {
+          registry: createPluginRegistry({
+            aws: {
+              region: parsed.value.region,
+              endpoint: parsed.value.endpoint,
+              accessKeyId: credentials.accessKeyId,
+              secretAccessKey: credentials.secretAccessKey,
+              sessionToken: credentials.sessionToken,
+            },
+          }),
+        };
+      } catch (e) {
+        return { reason: `invalid-config: aws credentials could not be resolved — ${(e as Error).message}` };
+      }
+    }
+
+    if (source === 'datadog') {
+      const apiKey = typeof config.apiKey === 'string' ? config.apiKey.trim() : '';
+      if (!apiKey) return { reason: 'invalid-config: datadog connection has no apiKey' };
+      return {
+        registry: createPluginRegistry({
+          datadog: {
+            apiBase: datadogApiBase(config),
+            apiKey,
+            appKey: typeof config.appKey === 'string' ? config.appKey : '',
+          },
+        }),
+      };
+    }
+
+    return { reason: `unknown-source: no telemetry source "${source}"` };
+  }
+}

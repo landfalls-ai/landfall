@@ -16,5 +16,13 @@ export * from './datadog-adapter';
 export * from './coralogix-adapter';
 export * from './azure-adapter';
 export * from './gcp-adapter';
+// Feature 046: AWS/CloudWatch, the 11th provider — and the first telemetry source
+// an organization can express as its own rather than as process-wide env config.
+export * from './aws-adapter';
 export * from './config-store';
+// Feature 046 (FR-023): deterministic, fail-closed connection resolution.
+export * from './connection-resolver';
+// Feature 046 (FR-042): fail-closed inference of a widget's connection from
+// incident context. Never picks; refuses.
+export * from './connection-inference';
 export * from './health-freshness';

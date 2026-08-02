@@ -313,7 +313,13 @@ The operator's correction, made literal in the code: the brokering path is remov
 
 - **FR-041**: An organization MUST be able to require that its members authenticate through its provider, disabling password sign-in for them.
 - **FR-042**: That requirement MUST be settable only when the organization's provider is verified and tested, and only by an administrator who has themselves completed a successful sign-in through it.
-- **FR-043**: The organization owner MUST always retain a password path as break-glass; it MUST NOT be possible to disable, and every use of it MUST be audited and surfaced in the organization's security settings.
+- **FR-043**: ~~The organization owner MUST always retain a password path as break-glass; it MUST NOT be possible to disable~~ — **AMENDED 2026-08-02 by feature 045 (operator decision).** An organization that has broken its identity provider is recovered by **operator-assisted restoration**, not by a self-service password path. Every such restoration MUST still be audited and surfaced in the organization's security settings.
+
+  *Why this changed*: FR-043 was written assuming the person is already identified when the branch is chosen. Feature 045 makes sign-in **organization-first** — the branch is resolved before anyone authenticates — so `resolveAuthBranch` has no `userId` to compare against `ownerUserId` and structurally cannot grant the owner a password path at that moment. The alternatives all cost more than they buy: asking for an email first turns the screen into an owner-identity oracle probeable with no credential, and an unlisted recovery URL fails on discoverability precisely during an outage.
+
+  *What this costs, stated plainly*: recovery is no longer possible without Landfall. **This is acceptable only while Landfall is pre-customer** — at amendment time no organization has `sso_required = true`, one organization exists, and "operator intervention" means the operator assisting themselves. **It MUST be revisited before the first customer organization sets `sso_required`**, because from that point a broken IdP means a paying customer cannot reach their own incident-response tool and the operator becomes a single point of failure during someone else's outage. See feature 045's FR-006.
+
+  *Unchanged*: FR-060's billing invariant. No billing state may deny access — that is a separate mechanism and is not affected by this amendment.
 - **FR-044**: An administrator MUST be able to revoke all active sessions for their organization in one action.
 
 #### Provisioning
@@ -366,7 +372,7 @@ The operator's correction, made literal in the code: the brokering path is remov
 - **SC-006**: A person who has used all three credential paths has exactly one profile, one membership per organization, and one display name.
 - **SC-007**: After the removal step, zero requests are made to Keycloak on behalf of any customer organization, and zero Keycloak credentials are accepted for one.
 - **SC-008**: Every interface — web, command-line, connector — authenticates every request at every step of the rollout; the count of interfaces reachable without authentication at any intermediate step is zero.
-- **SC-009**: An organization that has required SSO and then broken its provider configuration can always be recovered by its owner, without operator intervention, in under 5 minutes.
+- **SC-009**: ~~An organization that has required SSO and then broken its provider configuration can always be recovered by its owner, without operator intervention, in under 5 minutes.~~ — **AMENDED 2026-08-02 by feature 045.** Such an organization is recovered by operator-assisted restoration, which MUST be audited. The sign-in screen MUST show a clear "sign-in unavailable, contact support" state rather than a dead end, a raw error, or a password field that cannot work. See FR-043's amendment note for why, what it costs, and when it must be revisited.
 - **SC-010**: The three branches are resolved by exactly one shared component, verified by there being exactly one place in the codebase that decides which branch applies.
 - **SC-011**: **A billing lapse never locks anyone out.** For an organization whose `sso` entitlement is removed while it has an active identity provider: the number of its members who can no longer complete a sign-in is **zero**, and the number of its administrative configuration attempts that succeed is **zero** — each refused with a specific, non-5xx, upgrade-actionable response. Verified by a test that performs both halves against the same organization, in that order.
 

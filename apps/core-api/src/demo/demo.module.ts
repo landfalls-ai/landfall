@@ -7,6 +7,7 @@ import { Module } from '@nestjs/common';
 import { IncidentsModule } from '../incidents/incidents.module';
 import { DiagnosisModule } from '../diagnosis/diagnosis.module';
 import { ScribeModule } from '../scribe/scribe.module';
+import { IntegrationsModule } from '../integrations/integrations.module';
 import { SessionAuthGuard } from '../onboarding/session-auth.guard';
 import { DemoController } from './demo.controller';
 import { DemoSeedService } from './demo-seed.service';
@@ -16,7 +17,10 @@ import { DemoAutoArchiveService } from './demo-auto-archive.service';
 @Module({
   // Agent-join detection reuses presenceFromTimeline() directly (a pure function
   // over the timeline, not EdgeService) — no EdgeModule import needed.
-  imports: [IncidentsModule, DiagnosisModule, ScribeModule],
+  // Feature 046 (FR-013): the demo sandbox is seeded as an ORDINARY AWS
+  // integration connection through the same service an administrator uses — hence
+  // the IntegrationsModule import, and hence no demo-specific provider anywhere.
+  imports: [IncidentsModule, DiagnosisModule, ScribeModule, IntegrationsModule],
   controllers: [DemoController],
   providers: [DemoSeedService, DemoConnectionService, DemoAutoArchiveService, SessionAuthGuard],
   exports: [DemoSeedService, DemoConnectionService],
