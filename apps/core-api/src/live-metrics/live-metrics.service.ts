@@ -4,7 +4,7 @@
 // this on an interval, so the widgets move as the traffic simulator feeds fresh
 // datapoints. Read-only; no writes; the plugin owns the AWS creds.
 import { Injectable, NotFoundException } from '@nestjs/common';
-import { PrismaService } from '@landfall/persistence';
+import { PrismaService, resolveTenantIdBySlug } from '@landfall/persistence';
 import { SignalsService } from '../signals/signals.service';
 
 const ACTOR = 'live-metrics';
@@ -129,7 +129,9 @@ export class LiveMetricsService {
   }
 
   private async resolveTenantId(slug: string): Promise<string> {
-    const org = await this.prisma.organization.findUnique({ where: { slug }, select: { id: true } });
+    const org = await resolveTenantIdBySlug(this.prisma, slug).then((id) =>
+      id ? { id } : null,
+    );
     if (!org) throw new NotFoundException(`Organization not found: ${slug}`);
     return org.id;
   }

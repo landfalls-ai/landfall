@@ -6,6 +6,7 @@
 // way it always has.
 import React from 'react';
 import { parseRoute, href } from './app/routes';
+import { onNavigate } from './app/navigate';
 import { getAccessToken, clearAccessToken } from './api';
 import { useCurrentUser } from './app/useCurrentUser';
 import { OnboardingFlow } from './pages/OnboardingFlow';
@@ -117,7 +118,19 @@ function RequireSession({
   );
 }
 
+/**
+ * The route switch stays exactly as it was — this just wraps it in a
+ * `key`-forced remount driven by `navigate()`/`popstate` instead of the
+ * previous full browser reload (see `app/navigate.ts`). Same subtree, same
+ * per-page mount-time assumptions; only the reload mechanism changed.
+ */
 export function App(): React.ReactElement {
+  const [, forceRerender] = React.useReducer((c: number) => c + 1, 0);
+  React.useEffect(() => onNavigate(forceRerender), []);
+  return <React.Fragment key={window.location.pathname + window.location.search}>{renderRoute()}</React.Fragment>;
+}
+
+function renderRoute(): React.ReactElement {
   const route = parseRoute();
   switch (route.kind) {
     case 'warroom':

@@ -1,4 +1,5 @@
 import React from 'react';
+import { handleLinkClick } from '../app/navigate';
 
 export type ButtonVariant = 'primary' | 'outline' | 'ghost' | 'danger';
 
@@ -25,17 +26,29 @@ interface LinkButtonProps extends React.AnchorHTMLAttributes<HTMLAnchorElement> 
   small?: boolean;
 }
 
-/** Anchor styled as a pill button (header nav, external links). */
+/** Anchor styled as a pill button (header nav, external links). Internal
+ * (relative) hrefs navigate client-side — see `app/navigate.ts` — external
+ * links, modifier-clicks, and `target="_blank"` are left to the browser. */
 export function LinkButton({
   variant = 'ghost',
   small = false,
   className,
+  onClick,
   ...rest
 }: LinkButtonProps): React.ReactElement {
   const classes = ['ds-btn', `ds-btn--${variant}`];
   if (small) classes.push('ds-btn--sm');
   if (className) classes.push(className);
-  return <a className={classes.join(' ')} {...rest} />;
+  return (
+    <a
+      className={classes.join(' ')}
+      onClick={(e) => {
+        onClick?.(e);
+        handleLinkClick(e, rest.href);
+      }}
+      {...rest}
+    />
+  );
 }
 
 interface IconButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {

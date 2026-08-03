@@ -179,10 +179,15 @@ test.describe('feature 048 — visual tour', () => {
   });
 
   // ── signed OUT: the conversion screens ──────────────────────────────────
-  test('01 — org picker (signed out)', async ({ page }) => {
+  // Sign-in is ONE screen now: email + password. The org-first picker this
+  // used to assert is gone — you are put in your own organization rather than
+  // asked to name it (the session is pinned to it server-side at login).
+  test('01 — sign in (signed out)', async ({ page }) => {
     await page.goto('/');
-    await expect(page.getByRole('heading', { name: /sign in to your organization/i })).toBeVisible();
-    await page.screenshot({ path: `${SHOTS}/01-org-picker.png`, fullPage: true });
+    await expect(page.getByRole('heading', { name: /sign in to landfall/i })).toBeVisible();
+    await expect(page.getByLabel(/email/i)).toBeVisible();
+    await expect(page.getByLabel(/password/i)).toBeVisible();
+    await page.screenshot({ path: `${SHOTS}/01-signin.png`, fullPage: true });
   });
 
   test('02 — register, reached via the marketing CTA', async ({ page }) => {
@@ -244,7 +249,7 @@ test.describe('feature 048 — visual tour', () => {
   test('08 — signed out, deep link is guarded', async ({ page }) => {
     // No token: the 048 guard must refuse to render a war room for a stranger.
     await page.goto(`/?warroom=1&slug=${SLUG}&incident=${INCIDENT}`);
-    await expect(page.getByRole('heading', { name: /sign in to your organization/i })).toBeVisible();
+    await expect(page.getByRole('heading', { name: /sign in to landfall/i })).toBeVisible();
     await page.screenshot({ path: `${SHOTS}/08-guarded.png`, fullPage: true });
   });
 

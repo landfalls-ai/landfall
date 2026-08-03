@@ -25,12 +25,10 @@ export class AwsSecretsManagerBackend extends SecretsBackend {
 
   constructor(config: AppConfigService) {
     super();
-    const aws = config.aws;
-    this.client = new SecretsManagerClient({
-      endpoint: aws.endpoint,
-      region: aws.region,
-      credentials: { accessKeyId: aws.accessKeyId, secretAccessKey: aws.secretAccessKey },
-    });
+    // Endpoint + credentials are omitted when unset, so a deployed environment
+    // reaches real Secrets Manager under the instance's IAM role rather than a
+    // LocalStack that isn't there (dev's runs no `secretsmanager`).
+    this.client = new SecretsManagerClient(config.awsClientConfig);
     // Real deletes MUST honor the recovery window in production; only tests/dev
     // force an immediate, unrecoverable delete.
     this.forceDelete = config.nodeEnv !== 'production';

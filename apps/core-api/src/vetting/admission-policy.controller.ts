@@ -14,7 +14,7 @@
 // not permit agent-only admission or disable the staging boundary (FR-029).
 import { BadRequestException, Body, Controller, Get, Param, Patch, UnprocessableEntityException, UseGuards } from '@nestjs/common';
 import { PoliciesGuard, RequirePermission } from '@landfall/auth';
-import { PrismaService, withTenant } from '@landfall/persistence';
+import { PrismaService, resolveTenantIdBySlug, withTenant } from '@landfall/persistence';
 import { CLAIM_CLASSES, floorViolations, KIND_POLICIES, PRODUCT_FLOOR, type AdmissionPolicy, type EngagementKind } from '@landfall/vetting';
 import { AppConfigService } from '@landfall/config';
 import { SessionAuthGuard } from '../onboarding/session-auth.guard';
@@ -41,7 +41,14 @@ export class AdmissionPolicyController {
    * server is going to reject (FR-029). */
   @Get()
   async get(@Param('slug') slug: string) {
-    const org = await this.prisma.organization.findUnique({ where: { slug }, select: { admissionPolicy: true } });
+    // slug -> id pre-tenant, then the policy INSIDE the tenant: `admissionPolicy`
+    // is ordinary tenant row data, so a bare read is RLS default-denied under
+    // `landfall_app` and rendered as "Organization not found" on Settings.
+    const tenantId = await resolveTenantIdBySlug(this.prisma, slug);
+    if (!tenantId) throw new BadRequestException(`Organization not found: ${slug}`);
+    const org = await withTenant(this.prisma, tenantId, (tx) =>
+      tx.organization.findUnique({ where: { id: tenantId }, select: { admissionPolicy: true } }),
+    );
     if (!org) throw new BadRequestException(`Organization not found: ${slug}`);
     const stored = (org.admissionPolicy ?? null) as StoredAdmissionPolicy | null;
     return {
@@ -80,7 +87,14 @@ export class AdmissionPolicyController {
       });
     }
 
-    const org = await this.prisma.organization.findUnique({ where: { slug }, select: { id: true, admissionPolicy: true } });
+    const tenantId = await resolveTenantIdBySlug(this.prisma, slug);
+    if (!tenantId) throw new BadRequestException(`Organization not found: ${slug}`);
+    const org = await withTenant(this.prisma, tenantId, (tx) =>
+      tx.organization.findUnique({
+        where: { id: tenantId },
+        select: { id: true, admissionPolicy: true },
+      }),
+    );
     if (!org) throw new BadRequestException(`Organization not found: ${slug}`);
     const current = (org.admissionPolicy ?? {}) as StoredAdmissionPolicy;
 

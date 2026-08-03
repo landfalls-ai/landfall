@@ -4,7 +4,7 @@
 // bound here to the trusted incident context. Model = local Ollama/Qwen (dev).
 import { ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { AppConfigService } from '@landfall/config';
-import { PrismaService } from '@landfall/persistence';
+import { PrismaService, resolveTenantIdBySlug } from '@landfall/persistence';
 import { IncidentsService } from '../incidents/incidents.service';
 import { DashboardsEngine } from '../dashboards/dashboards.engine';
 import { SignalsService } from '../signals/signals.service';
@@ -291,7 +291,9 @@ export class DiagnosisService {
   }
 
   private async resolveTenantId(slug: string): Promise<string> {
-    const org = await this.prisma.organization.findUnique({ where: { slug }, select: { id: true } });
+    const org = await resolveTenantIdBySlug(this.prisma, slug).then((id) =>
+      id ? { id } : null,
+    );
     if (!org) throw new NotFoundException(`Organization not found: ${slug}`);
     return org.id;
   }

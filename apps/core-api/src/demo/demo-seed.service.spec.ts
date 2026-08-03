@@ -170,3 +170,79 @@ describe('DemoSeedService — FR-001 idempotency + FR-008 default-off', () => {
     );
   });
 });
+
+describe('DemoSeedService.startDemo — member-initiated replay', () => {
+  const tenantId = '11111111-1111-4111-8111-111111111111';
+
+  it('seeds a fresh demo incident when none exists yet', async () => {
+    const create = jest.fn().mockResolvedValue({ id: 'incident-1' });
+    const appendEvent = jest.fn().mockResolvedValue({});
+    const getState = jest.fn();
+    const incidents = { create, appendEvent, getState } as unknown as IncidentsService;
+    const { prisma } = makePrisma(null);
+    const svc = new DemoSeedService(makeConfig(true), prisma, incidents, makeIntegrations().double);
+
+    const result = await svc.startDemo('acme', tenantId, 'user-1');
+
+    expect(result).toEqual({ incidentId: 'incident-1' });
+    expect(create).toHaveBeenCalledTimes(1);
+    expect(getState).not.toHaveBeenCalled(); // nothing existed to check
+  });
+
+  it('reuses the live demo incident instead of forking a second one', async () => {
+    const create = jest.fn();
+    const getState = jest.fn().mockResolvedValue({ state: { status: 'open' } });
+    const incidents = { create, appendEvent: jest.fn(), getState } as unknown as IncidentsService;
+    const { prisma } = makePrisma('existing-incident');
+    const svc = new DemoSeedService(makeConfig(true), prisma, incidents, makeIntegrations().double);
+
+    const result = await svc.startDemo('acme', tenantId, 'user-1');
+
+    expect(result).toEqual({ incidentId: 'existing-incident' });
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it('seeds a fresh incident when the prior demo has already been archived', async () => {
+    const create = jest.fn().mockResolvedValue({ id: 'incident-2' });
+    const getState = jest.fn().mockResolvedValue({ state: { status: 'archived' } });
+    const incidents = {
+      create,
+      appendEvent: jest.fn().mockResolvedValue({}),
+      getState,
+    } as unknown as IncidentsService;
+    const { prisma } = makePrisma('old-archived-incident');
+    const svc = new DemoSeedService(makeConfig(true), prisma, incidents, makeIntegrations().double);
+
+    const result = await svc.startDemo('acme', tenantId, 'user-1');
+
+    expect(result).toEqual({ incidentId: 'incident-2' });
+    expect(create).toHaveBeenCalledTimes(1);
+  });
+
+  it('refuses when the guided demo is not enabled in this environment', async () => {
+    const incidents = {
+      create: jest.fn(),
+      appendEvent: jest.fn(),
+      getState: jest.fn(),
+    } as unknown as IncidentsService;
+    const { prisma } = makePrisma(null);
+    const svc = new DemoSeedService(makeConfig(false), prisma, incidents, makeIntegrations().double);
+
+    await expect(svc.startDemo('acme', tenantId, 'user-1')).rejects.toThrow(
+      /not enabled/i,
+    );
+    expect(incidents.create).not.toHaveBeenCalled();
+  });
+
+  it('orders the demo-incident lookup by most recent, so a repeated replay resolves the latest one', async () => {
+    const { prisma, tx } = makePrisma(null);
+    const incidents = { create: jest.fn(), appendEvent: jest.fn(), getState: jest.fn() } as unknown as IncidentsService;
+    const svc = new DemoSeedService(makeConfig(true), prisma, incidents, makeIntegrations().double);
+
+    await svc.findDemoIncidentId(tenantId);
+
+    expect(tx.timelineEvent.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({ orderBy: { occurredAt: 'desc' } }),
+    );
+  });
+});

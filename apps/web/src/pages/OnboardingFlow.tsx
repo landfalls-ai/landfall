@@ -52,8 +52,7 @@ import React, { useEffect, useState } from 'react';
 import { getAccessToken, clearAccessToken, getMe, getMyOrganizations, type MyOrganization } from '../api';
 import { href } from '../app/routes';
 import { Brand } from '../ds';
-import { OrgPicker } from '../features/auth/OrgPicker';
-import { OrgAuthGate } from '../features/auth/OrgAuthGate';
+import { LoginForm } from '../features/auth/LoginForm';
 import { rememberOrg } from '../features/auth/orgRecall';
 import { safeReturnTo } from './returnTo';
 import { RegisterForm } from '../features/auth/RegisterForm';
@@ -106,13 +105,6 @@ export function OnboardingFlow(): React.ReactElement {
   const [authMode, setAuthMode] = useState<'login' | 'register' | 'reset'>(
     () => startIntent() ?? 'login',
   );
-  /**
-   * The organization chosen on the picker, but not yet authenticated into
-   * (spec, Key Entities: "Pending sign-in"). `null` ⇒ show the picker. It lives
-   * in component state, not storage, so two tabs picking two organizations
-   * cannot see each other's choice.
-   */
-  const [pendingOrg, setPendingOrg] = useState<string | null>(null);
   const [notice] = useState<string | null>(() => signInNotice());
 
   useEffect(() => {
@@ -244,26 +236,44 @@ export function OnboardingFlow(): React.ReactElement {
           return <ResetPasswordForm onBackToLogin={() => setAuthMode('login')} />;
         }
 
-        // ── ORG FIRST (feature 045, US1) ──────────────────────────────────
-        // No credential is asked for until the organization is named and the
-        // SERVER has said how it authenticates. `OrgAuthGate` renders exactly
-        // that answer and nothing else — there is no password form here to
-        // fall back to, which is the whole point.
-        if (!pendingOrg) {
+        // ── CREDENTIAL FIRST ──────────────────────────────────────────────
+        // Feature 045 asked "which organization?" BEFORE any credential, so
+        // that a tenant-OIDC organization could be redirected to its own
+        // provider without ever showing a password box. In practice that put a
+        // step in front of every single sign-in to serve a minority of them,
+        // and the overwhelmingly common case — one person, one organization —
+        // was made to name the organization they were about to be put in
+        // anyway.
+        //
+        // So sign-in is now one screen: email + password. Nothing is lost for
+        // SSO, because `LoginForm` probes the typed email's DOMAIN and offers
+        // the provider redirect when (and only when) that domain is PROVEN to
+        // belong to an organization with an active provider — the same
+        // server-side answer, reached without an extra step. And nothing is
+        // lost for placement, because `login` now pins the session to the
+        // caller's organization when they belong to exactly one, so
+        // `resolveDestination` above lands them in it with no picker.
+        if (notice) {
+          // A failed/cancelled provider round trip still needs somewhere to say
+          // so; it used to land on the picker.
           return (
-            <OrgPicker
-              notice={notice}
-              onChoose={setPendingOrg}
-              onCreateOrganization={() => setAuthMode('register')}
-            />
+            <>
+              <div className="card">
+                <p className="error">{notice}</p>
+              </div>
+              <LoginForm
+                onSignedIn={() => {
+                  setStep('loading');
+                  void resolveDestination();
+                }}
+                onSwitchToRegister={() => setAuthMode('register')}
+                onForgotPassword={() => setAuthMode('reset')}
+              />
+            </>
           );
         }
         return (
-          <OrgAuthGate
-            slug={pendingOrg}
-            // FR-017: abandoning a chosen organization is one click and clears
-            // no browser state by hand.
-            onChangeOrganization={() => setPendingOrg(null)}
+          <LoginForm
             onSignedIn={() => {
               setStep('loading');
               void resolveDestination();

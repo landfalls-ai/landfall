@@ -13,7 +13,7 @@
 // strip behavior silently drops it if a client sends one — nothing to reject.
 import { createHmac } from 'node:crypto';
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
-import { PrismaService } from '@landfall/persistence';
+import { PrismaService, withTenant } from '@landfall/persistence';
 import { sanitizeDisplayName } from '@landfall/edge-consolidation';
 import { AppConfigService } from '@landfall/config';
 import type { MeProfile, UpdateProfile } from '@landfall/contracts';
@@ -56,9 +56,14 @@ export class MeService {
     tid: string | undefined,
   ): Promise<{ slug: string; name: string } | null> {
     if (!tid) return null;
-    const org = await this.prisma.organization
-      .findUnique({ where: { id: tid }, select: { slug: true, name: true } })
-      .catch(() => null);
+    // Read inside the tenant the session is pinned to. A bare read here is RLS
+    // default-denied under `landfall_app` and silently returned null, so an
+    // authenticated person's own browser could not learn which organization
+    // they were in — which is precisely the question this field exists to
+    // answer, and the one the app uses to route them to their dashboard.
+    const org = await withTenant(this.prisma, tid, (tx) =>
+      tx.organization.findUnique({ where: { id: tid }, select: { slug: true, name: true } }),
+    ).catch(() => null);
     return org ? { slug: org.slug, name: org.name } : null;
   }
 

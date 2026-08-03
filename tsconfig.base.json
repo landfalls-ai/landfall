@@ -48,5 +48,15 @@
       "@landfall/testing": ["libs/testing/src/index.ts"]
     }
   },
+  // ts-node (every `serve` target: core-api/gateway/sandbox-worker) defaults to
+  // `files: false`, which seeds its Program only from files reached via runtime
+  // `require()` — never from tsconfig's own `include`. A pure ambient `.d.ts`
+  // (e.g. apps/core-api/src/mcp-gateway/mcp-sdk.d.ts, which patches subpath
+  // types `moduleResolution: "node"` can't see) is never required by anything,
+  // so ts-node silently drops its module augmentation and resolves the SDK's
+  // real, unaugmented .d.ts instead — a spurious compile error that `tsc`,
+  // `ts-jest` and the webpack build (all of which honor `include`) never hit.
+  // This is the documented fix: make ts-node behave the same way.
+  "ts-node": { "files": true },
   "exclude": ["node_modules", "dist"]
 }

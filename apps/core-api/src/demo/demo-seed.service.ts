@@ -4,7 +4,7 @@
 // into the hosted LocalStack. Best-effort and idempotent (FR-001): a seed
 // failure — or a retried/duplicate call — must never break org creation or
 // produce a second demo incident.
-import { Injectable, Logger } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger } from '@nestjs/common';
 import { AppConfigService } from '@landfall/config';
 import { PrismaService, withTenant } from '@landfall/persistence';
 import { plantCtfFlags } from '@landfall/simulation';
@@ -37,30 +37,65 @@ export class DemoSeedService {
         this.logger.debug(`first-run demo already seeded for ${slug}, skipping`);
         return;
       }
-
-      // Feature 046 (FR-013): the demo is the ORDINARY AWS integration, pointed
-      // at the sandbox. Seeded BEFORE the incident so the demo incident's very
-      // first read already resolves — and seeded through the same code path an
-      // administrator uses, so there is no demo-specific provider, no demo marker
-      // in the read path, and no separate code path anywhere.
-      await this.seedSandboxConnection(slug);
-
-      const incident = await this.incidents.create(slug, actorUserId);
-      await this.incidents.appendEvent(
-        slug,
-        incident.id,
-        {
-          type: 'demo.marked',
-          expectedSeq: 0,
-          payload: { synthetic: true, scenario: DEMO_SCENARIO },
-        },
-        actorUserId,
-      );
-      await plantCtfFlags(this.config.demoSandbox, Date.now());
+      const incident = await this.seedDemoIncident(slug, actorUserId);
       this.logger.log(`first-run demo seeded for ${slug}: incident ${incident.id}`);
     } catch (err) {
       this.logger.warn(`first-run demo seed skipped for ${slug}: ${(err as Error).message}`);
     }
+  }
+
+  /**
+   * A member-initiated replay of the guided demo — "let me show a teammate the
+   * dual-connection join flow again" — distinct from {@link seedFirstRunDemo}'s
+   * once-ever, best-effort org-creation seed. Unlike that path this is a direct
+   * user action, so it surfaces failures instead of swallowing them.
+   *
+   * Reuses rather than duplicates the live demo when one is already in progress
+   * (any non-archived demo incident) so a second click from a second member
+   * lands in the SAME room instead of forking the timeline `findDemoIncidentId`
+   * relies on being singular-per-tenant-in-practice. Only once the prior demo
+   * has been finished/archived does this seed a fresh incident — which gets a
+   * clean timeline, so the dual-connection gate (FR-009) starts unconfirmed
+   * again rather than replaying stale `demo.localstack.confirmed`/presence state.
+   */
+  async startDemo(slug: string, tenantId: string, actorUserId: string): Promise<{ incidentId: string }> {
+    if (!this.config.firstRunDemoEnabled) {
+      throw new BadRequestException('The guided demo is not enabled in this environment');
+    }
+    const existingId = await this.findDemoIncidentId(tenantId);
+    if (existingId) {
+      const { state } = await this.incidents.getState(slug, existingId);
+      if (state?.status !== 'archived') {
+        return { incidentId: existingId };
+      }
+    }
+    const incident = await this.seedDemoIncident(slug, actorUserId);
+    this.logger.log(`demo manually started for ${slug}: incident ${incident.id}`);
+    return { incidentId: incident.id };
+  }
+
+  /**
+   * Feature 046 (FR-013): the demo is the ORDINARY AWS integration, pointed at
+   * the sandbox. Seeded BEFORE the incident so the demo incident's very first
+   * read already resolves — and seeded through the same code path an
+   * administrator uses, so there is no demo-specific provider, no demo marker in
+   * the read path, and no separate code path anywhere.
+   */
+  private async seedDemoIncident(slug: string, actorUserId: string): Promise<{ id: string }> {
+    await this.seedSandboxConnection(slug);
+    const incident = await this.incidents.create(slug, actorUserId);
+    await this.incidents.appendEvent(
+      slug,
+      incident.id,
+      {
+        type: 'demo.marked',
+        expectedSeq: 0,
+        payload: { synthetic: true, scenario: DEMO_SCENARIO },
+      },
+      actorUserId,
+    );
+    await plantCtfFlags(this.config.demoSandbox, Date.now());
+    return incident;
   }
 
   /**
@@ -104,16 +139,25 @@ export class DemoSeedService {
   }
 
   /**
-   * The tenant's demo incident id, if it has been seeded; `null` otherwise.
-   * Explicitly filters on `tenantId` rather than relying on RLS alone — RLS is
-   * only enforced when the app connects as the non-superuser `landfall_app`
-   * role (migration 0006); until every environment's DATABASE_URL is switched
-   * over, a superuser connection bypasses it entirely and an unfiltered query
-   * here would leak another tenant's demo incident id.
+   * The tenant's current demo incident id, if one has been seeded; `null`
+   * otherwise. Explicitly filters on `tenantId` rather than relying on RLS
+   * alone — RLS is only enforced when the app connects as the non-superuser
+   * `landfall_app` role (migration 0006); until every environment's
+   * DATABASE_URL is switched over, a superuser connection bypasses it entirely
+   * and an unfiltered query here would leak another tenant's demo incident id.
+   *
+   * Ordered by `occurredAt` descending: {@link startDemo} can seed more than one
+   * `demo.marked` event over a tenant's lifetime (one per manual replay), so
+   * "the" demo incident means the most recently seeded one, not an arbitrary
+   * one.
    */
   async findDemoIncidentId(tenantId: string): Promise<string | null> {
     const event = await withTenant(this.prisma, tenantId, (tx) =>
-      tx.timelineEvent.findFirst({ where: { type: 'demo.marked', tenantId }, select: { incidentId: true } }),
+      tx.timelineEvent.findFirst({
+        where: { type: 'demo.marked', tenantId },
+        orderBy: { occurredAt: 'desc' },
+        select: { incidentId: true },
+      }),
     );
     return event?.incidentId ?? null;
   }

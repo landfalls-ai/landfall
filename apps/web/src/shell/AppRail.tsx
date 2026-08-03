@@ -25,16 +25,22 @@
 // incident-scoped (severity, elapsed, Share, Start investigation) belongs in
 // the war room's own header and must never be added to this component.
 //
-// 56px, icon-first, collapses to nothing on narrow viewports (where it becomes
-// a bottom bar — see shell.css). Deliberately not resizable and not
-// collapsible: a chrome element that can be hidden is a chrome element that
-// stops being a reliable exit.
+// Icon-first, collapses to nothing on narrow viewports (where it becomes a
+// bottom bar — see shell.css). Not resizable — but IS collapsible between a
+// 56px icon-only rail and a ~196px icon+label one, toggled by the user and
+// persisted (`shell/railWidth.ts`). That is a deliberately narrower power than
+// 031's original side menu had: every destination stays reachable and visible
+// in BOTH states (only the label's visibility changes), and the default is
+// always expanded — a chrome element that can be hidden is fine; one that can
+// default to hidden is the regression feature 048 fixed.
 import React from 'react';
 import { UserIcon } from '../ds';
 import { href } from '../app/routes';
+import { handleLinkClick } from '../app/navigate';
 import { useCurrentUser } from '../app/useCurrentUser';
 import { ProfileSettings } from '../features/settings/ProfileSettings';
 import { OrgSwitcher } from './OrgSwitcher';
+import { isRailExpanded, setRailExpanded } from './railWidth';
 import './shell.css';
 
 /** Which rail destination is currently open. Pages pass their own. */
@@ -69,6 +75,7 @@ function RailLink({ href: to, label, glyph, active }: RailLinkProps): React.Reac
     <a
       className={`rail-link${active ? ' rail-link--active' : ''}`}
       href={to}
+      onClick={(e) => handleLinkClick(e, to)}
       aria-current={active ? 'page' : undefined}
       title={label}
     >
@@ -84,10 +91,30 @@ export function AppRail({ slug, orgName, section = null }: AppRailProps): React.
   const me = useCurrentUser();
   const [profileOpen, setProfileOpen] = React.useState(false);
   const [switcherOpen, setSwitcherOpen] = React.useState(false);
+  const [expanded, setExpanded] = React.useState(isRailExpanded);
   const name = orgName?.trim() || slug;
 
+  const toggleExpanded = (): void => {
+    setExpanded((prev) => {
+      const next = !prev;
+      setRailExpanded(next);
+      return next;
+    });
+  };
+
   return (
-    <nav className="rail" aria-label="Landfall">
+    <nav className={`rail${expanded ? ' rail--expanded' : ' rail--collapsed'}`} aria-label="Landfall">
+      <button
+        type="button"
+        className="rail-toggle"
+        onClick={toggleExpanded}
+        aria-pressed={expanded}
+        title={expanded ? 'Collapse sidebar' : 'Expand sidebar'}
+      >
+        <span aria-hidden="true">{expanded ? '‹' : '›'}</span>
+        <span className="ds-sr-only">{expanded ? 'Collapse sidebar' : 'Expand sidebar'}</span>
+      </button>
+
       <button
         type="button"
         className="rail-org"
@@ -100,11 +127,11 @@ export function AppRail({ slug, orgName, section = null }: AppRailProps): React.
       </button>
 
       <div className="rail-nav">
-        <RailLink href={href.org(slug)} label="Home" glyph="◈" active={section === 'home'} />
+        <RailLink href={href.org(slug)} label="Home" glyph="⌂" active={section === 'home'} />
         <RailLink
           href={`${href.org(slug)}&tab=incidents`}
           label="Incidents"
-          glyph="◉"
+          glyph="⚠"
           active={section === 'incidents'}
         />
         <RailLink

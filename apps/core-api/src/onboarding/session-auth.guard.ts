@@ -6,7 +6,7 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import { AppConfigService } from '@landfall/config';
-import { PrismaService } from '@landfall/persistence';
+import { Prisma, PrismaService } from '@landfall/persistence';
 import {
   verifyLandfallToken,
   keycloakVerifyInput,
@@ -186,29 +186,19 @@ export class SessionAuthGuard implements CanActivate {
   private async assertPin(principal: Principal, request: SessionRequest): Promise<void> {
     if (!principal.tid) return;
 
-    const slug = request.params?.['slug'];
-    let routeTenantId: string | undefined;
-    let currentSessionGeneration: number | undefined;
-
-    if (slug) {
-      const org = await this.prisma.organization.findUnique({
-        where: { slug },
-        select: { id: true, sessionGeneration: true },
-      });
-      routeTenantId = org?.id;
-      currentSessionGeneration = org?.sessionGeneration;
-    } else {
-      // A route with no `:slug` is not tenant-scoped by path. The pinned
-      // session is still bound to its own organization, so the generation
-      // check still applies — and a pinned session may act on non-tenant
-      // routes (e.g. `/me`) as itself.
-      const org = await this.prisma.organization.findUnique({
-        where: { id: principal.tid },
-        select: { id: true, sessionGeneration: true },
-      });
-      routeTenantId = org?.id;
-      currentSessionGeneration = org?.sessionGeneration;
-    }
+    // Resolved through the `SECURITY DEFINER` resolver (migration 0026), not a
+    // direct read: pin validation happens BEFORE the request has any tenant
+    // scope — deciding the tenant is its purpose — so under `landfall_app` a
+    // direct `organizations` read is RLS default-denied and resolves nothing,
+    // which refuses every pinned session. The resolver prefers the route's
+    // `:slug`; with no slug the route is not tenant-scoped by path (e.g.
+    // `/me`), and the pinned session is validated against its own organization
+    // so the generation check still applies.
+    const slug = request.params?.['slug'] ?? null;
+    const { routeTenantId, currentSessionGeneration } = await this.resolveOrgPin(
+      slug,
+      principal.tid,
+    );
 
     assertOrgPin({
       pinnedTenantId: principal.tid,
@@ -216,6 +206,45 @@ export class SessionAuthGuard implements CanActivate {
       routeTenantId,
       currentSessionGeneration,
     });
+  }
+
+  /**
+   * `organizations.{id, session_generation}` by route slug (preferred) or by
+   * the session's pinned tenant id, from outside any tenant scope.
+   *
+   * Falls back to the direct read only when the resolver has not been migrated
+   * in (`42883`) — local dev and CI provision with `prisma db push`, which
+   * applies no raw-SQL migration and connects as a superuser, so RLS is not in
+   * force there and the direct read is both correct and the only option. Any
+   * other error propagates: swallowing one would silently refuse every session.
+   */
+  private async resolveOrgPin(
+    slug: string | null,
+    pinnedTenantId: string,
+  ): Promise<{ routeTenantId?: string; currentSessionGeneration?: number }> {
+    try {
+      const rows = await this.prisma.$queryRaw<
+        Array<{ id: string; session_generation: number }>
+      >`SELECT id, session_generation FROM landfall_resolve_org_pin(${slug}::citext, ${pinnedTenantId}::uuid)`;
+      const row = rows[0];
+      return {
+        routeTenantId: row?.id,
+        currentSessionGeneration: row?.session_generation,
+      };
+    } catch (error) {
+      const undefinedFunction =
+        error instanceof Prisma.PrismaClientKnownRequestError &&
+        (error.meta as { code?: string } | undefined)?.code === '42883';
+      if (!undefinedFunction) throw error;
+      const org = await this.prisma.organization.findUnique({
+        where: slug ? { slug } : { id: pinnedTenantId },
+        select: { id: true, sessionGeneration: true },
+      });
+      return {
+        routeTenantId: org?.id,
+        currentSessionGeneration: org?.sessionGeneration,
+      };
+    }
   }
 
   private personnelGate(): KeycloakPersonnelGate {

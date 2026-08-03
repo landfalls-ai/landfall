@@ -7,6 +7,7 @@ import {
 import {
   Prisma,
   PrismaService,
+  resolveTenantIdBySlug,
   withTenant,
   type DbClient,
   type TimelineEvent as TimelineRow,
@@ -736,16 +737,25 @@ export class IncidentsService {
     return (await this.resolveOrg(slug)).id;
   }
 
-  /** Resolves the org id (= tenant id) and current name for a slug (404 if unknown). */
+  /**
+   * Resolves the org id (= tenant id) and current name for a slug (404 if
+   * unknown).
+   *
+   * Two steps on purpose. The slug -> id hop is genuinely pre-tenant — it is
+   * what decides the tenant — so it goes through the `SECURITY DEFINER`
+   * resolver, which is the only thing that can see past RLS before a tenant is
+   * set. The NAME is ordinary tenant row data, so it is read normally, inside
+   * `withTenant`, once the tenant is known.
+   */
   private async resolveOrg(slug: string): Promise<{ id: string; name: string }> {
-    const org = await this.prisma.organization.findUnique({
-      where: { slug },
-      select: { id: true, name: true },
-    });
-    if (!org) {
+    const id = await resolveTenantIdBySlug(this.prisma, slug);
+    if (!id) {
       throw new NotFoundException(`Organization not found: ${slug}`);
     }
-    return org;
+    const org = await withTenant(this.prisma, id, (tx) =>
+      tx.organization.findUnique({ where: { id }, select: { name: true } }),
+    );
+    return { id, name: org?.name ?? slug };
   }
 
   private toIncidentView(

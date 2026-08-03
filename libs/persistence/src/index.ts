@@ -10,6 +10,7 @@ export {
   assertTenantId,
   type DbClient,
 } from './tenant/with-tenant';
+export { resolveTenantIdBySlug } from './tenant/resolve-tenant';
 export {
   seedDefaultRoles,
   DEFAULT_SYSTEM_ROLE_KEYS,
