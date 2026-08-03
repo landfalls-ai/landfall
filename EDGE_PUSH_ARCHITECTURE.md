@@ -273,6 +273,209 @@ about monitoring posture, which is not an agent's call to make.
 
 ---
 
+# Part II — beyond MCP: owning the session, and the vetting loop
+
+> Added 2026-08-03. Two follow-up questions: (a) are there **non-MCP** channels — an "edge plugin"
+> holding a live stream — that can push context into an *ongoing* agent session? (b) what is the
+> status of the voting/confidence mechanism, and can a live stream tell investigators **in real time
+> that their vote is needed before something enters the main context**?
+
+## 10. Non-MCP delivery channels, ranked
+
+The instinct behind the question is right: MCP is a *tool* protocol, and §3 showed it is being
+deliberately narrowed away from push. But "not MCP" spans four very different architectures, and
+they differ mainly in **who owns the session loop**.
+
+### 10.1 The "edge plugin" literally exists — Claude Code plugins (distribution, not transport)
+
+Since October 2025, Claude Code has a first-class **plugin** system: one installable, versioned unit
+bundling **hooks + MCP server config + skills + agents + slash commands**, distributed through
+marketplaces — including **private marketplace repos** for internal tooling. Codex and Cursor have
+equivalent config-file surfaces reachable by the same installer.
+
+So the right reading of "install an edge plugin which is not MCP" is: **a `landfall` plugin is the
+delivery vehicle; it is not itself the transport.** One `landfall plugin install` (or a fleet-managed
+marketplace entry) ships, atomically and updatably:
+
+- the bridge daemon (which holds the Socket.IO live stream — the stream already exists, §2),
+- the hooks from §5 (`Stop`, `FileChanged` spool, `PreToolUse`),
+- the MCP server registration for the §4 tool surface.
+
+This dissolves **G1** (install) from "ask each SRE nicely" into ordinary config management, and it
+version-locks the hooks to the bridge so the two cannot drift. **This should be how slices 1–3 ship,
+regardless of everything below.** Within a stock interactive session, however, the injection
+primitives remain the ones already analyzed (tool results + hooks) — a plugin adds no new physics.
+
+### 10.2 Own the harness — an Agent SDK wrapper with streaming input (true push, Claude-only)
+
+The Claude **Agent SDK's streaming-input mode** is the real answer to "open a live stream and push
+it with context." In this mode the agent is a **long-lived process consuming an async iterable of
+user messages**: the embedding program can yield a new user message at any moment, and can
+`interrupt()` a turn in flight. Nothing waits for a tool call, a hook edge, or a human keystroke —
+this is genuine server→session push, with none of §3's protocol prohibitions, because the session
+loop is *ours*.
+
+Concretely: **`landfall investigate <incident>`** — a thin TUI over the SDK. The bridge daemon holds
+the room socket; every meaningful room event is yielded straight into the live session as a user-role
+message ("Dana quarantined the DNS hypothesis — re-check anything you built on it"). The session is
+room-connected *by construction*, presence-narrated by construction, and push-fed by construction.
+
+Honest costs, stated plainly:
+
+- **It is a different front door.** The engineer runs `landfall investigate`, not `claude`. That is
+  an adoption ask — but a much smaller one than it first appears, because it is scoped to *incident
+  time*: nobody is asked to change their daily driver, only to open the incident in the incident
+  tool. That framing matches how people already treat `kubectl`/runbooks.
+- **Claude-only.** The SDK embeds Claude Code. Codex/Cursor sessions cannot be wrapped this way.
+- **You own the UX surface** (permissions, rendering, interrupts). The SDK carries most of it, but
+  it is a real product surface to maintain, not thirty lines.
+
+### 10.3 Invert the topology — Landfall as an **ACP client** (true push, vendor-neutral)
+
+The **Agent Client Protocol** (Zed's LSP-for-agents, JSON-RPC 2.0) inverts the relationship that
+makes push hard: the **client owns the session** and the agent runs as its subprocess. The client
+creates sessions and sends prompts; the agent streams `session/update`s back. Adoption is no longer
+speculative: ACP was the headline of Zed 1.0 (April 2026), **JetBrains adopted it across its entire
+IDE suite**, a joint agent registry launched January 2026, and **60+ agents speak it — Claude Code,
+Gemini CLI, Codex CLI, OpenCode, Copilot, Cline, Goose, OpenHands**.
+
+For Landfall this is the strategically interesting move: **the war room becomes the client.** The
+bridge daemon (or the web war room itself, via the daemon) spawns the engineer's *preferred* agent as
+an ACP subprocess. Then:
+
+- Pushing room context into the live session is just `session/prompt` — a first-class,
+  client-initiated verb. No hooks, no piggybacking, no protocol bet.
+- It is **one integration for every ACP agent**, where §5's hook matrix is per-vendor.
+- The agent's streamed `session/update`s give Landfall the investigation narration *for free* —
+  richer than the `narrated()` heartbeats, with no reliance on the model calling tools.
+- The room can render the engineer's session in the war-room UI (the same trick Zed/JetBrains do),
+  which collapses "join the room" and "start investigating" into one action — the strongest G2
+  answer found in either part of this research.
+
+Cost: Landfall must *be* a good ACP client (session lifecycle, permission brokering, rendering), and
+engineers must launch the agent through it — the same front-door ask as 10.2, but vendor-neutral.
+
+### 10.4 PTY/keystroke injection — rejected
+
+Wrapping the stock CLI in a pseudo-terminal and injecting keystrokes works with zero cooperation
+from anyone, which is why orchestration hacks do it. It is also unstructured, unacknowledged, breaks
+on every TUI redraw, and can corrupt a half-typed human prompt. Fine for a demo; not a product
+mechanism. Recorded so nobody re-proposes it.
+
+### 10.5 Revised tiering
+
+The four tiers compose rather than compete; each is a strict upgrade where available.
+
+| Tier | Mechanism | Hosts | Push latency | Adoption ask |
+|---|---|---|---|---|
+| 0 | M1 tool-result piggyback (§4) | every MCP host | next tool call | none beyond bridge |
+| 1 | Hooks via **plugin** (§5, §10.1) | Claude Code, Codex, (Cursor) | next model request | plugin install |
+| 2 | **ACP client** (§10.3) | 60+ ACP agents | immediate (`session/prompt`) | launch via Landfall |
+| 3 | **SDK streaming wrapper** (§10.2) | Claude Code only | immediate + `interrupt()` | `landfall investigate` |
+
+Tier 0 stays mandatory (it is the floor that works everywhere). Tier 2 is the recommended strategic
+investment over tier 3 unless a Claude-only richest-experience lane is wanted as well — and tier 3
+can be built *as* an ACP client later, since Claude Code speaks ACP.
+
+## 11. The vetting & confidence mechanism — status and review
+
+### 11.1 What exists (and it is better than the question assumes)
+
+Two complementary layers, both event-sourced, both already merged:
+
+- **Feature 029 — quarantine (the way OUT).** Any participant flags a chat message or finding;
+  humans + agents vote; a corroborated down-vote appends `context.quarantined`. Always on.
+- **Feature 034 — admission (the way IN).** Exactly the mechanism asked about: an assertion enters
+  **staging, not the shared context** (`claim.staged`); distinct participants corroborate or contest;
+  the platform can re-verify data-backed claims itself (`claim.verified`, and the verification
+  service is the actor — an agent's say-so never stands in for re-resolution); only when the bar
+  crosses does `claim.admitted` let it into agent context.
+
+The safety engineering is genuinely good: one shared quorum primitive (`libs/vetting/src/quorum.ts`)
+so the two gates cannot drift; distinctness by actor (a flooder is one voter); **a human required
+among supporters, structurally** — a quorum of agents can never admit or quarantine anything alone;
+self-corroboration counts for nothing; human override always wins; hide-not-delete; per-kind policy
+with a non-overridable product floor clamped *inside* `decideAdmission`. Enforcement composes at one
+chokepoint: `admittedOnly(excludeQuarantined(timeline))` (`context-filter.ts`).
+
+### 11.2 Status: the gate the question wants is shipped and **switched off**
+
+`ADMISSION_GATE_ENABLED` defaults to `false` (`config.schema.ts:139`) and is off in every
+environment. With the gate off, `projectClaims` marks **every claim admitted** — the pre-admission
+vote exists as dead code paths and a dormant API. (Feature 042's brief already handles this
+honestly: with the gate off, nothing claim-shaped is "established.")
+
+### 11.3 Findings — four gaps between the mechanism and the live stream
+
+**F1 — The edge read path bypasses the filter entirely (the serious one).**
+`excludeQuarantined`/`admittedOnly` are applied at exactly two boundaries: `diagnosis.service.ts:144`
+and `chat-reaction.service.ts:150` — the *central* agents. But the edge bridge's `get_brief` /
+`get_updates` / `read_timeline` read `GET /:id/events`, which returns the timeline **raw**
+(`incidents.controller.ts:72-81` — no filter). A quarantined, voted-wrong item therefore flows
+unfiltered into every edge Claude Code session, and with the gate on, staged-unadmitted claims
+would too. The "exactly ONE place a row can be dropped" property in `context-filter.ts` is true
+only for the agents Landfall itself runs. 029's SC-001 does not currently hold at the edge.
+(Note the web UI must keep the raw view — it *renders* quarantine badges — so the fix is a filtered
+agent view keyed on the edge token scope, not a blanket filter on the endpoint.)
+
+**F2 — Edge agents cannot vote.** Quorum counts agent votes, 029 says "any participant" — but
+`tools.mjs` exposes **no** flag/vote/corroborate/contest/stage tool. An edge investigator (the
+participant most likely to hold disconfirming local evidence: a failing repro, a bisect result)
+has no way to contest a claim or corroborate one, except by asking their human to open the web
+panel. The staging API (`POST /o/:slug/incidents/:id/claims`) similarly has no edge surface, so
+edge findings can never enter as claims at all.
+
+**F3 — Nobody is told a vote is needed.** There is no notification of a pending vote anywhere:
+the web `VettingPanel` **polls on a 1-second interval** (`useVetting.ts:49-56`) — despite the
+realtime bus already fanning out every `context.flagged`/`claim.staged` the moment it is appended
+(`incidents.service.ts:211`) — and shows pending items only if the panel is open. The bridge's
+socket *receives* vetting events but the stderr formatter extracts `text/description/doing/summary`
+while vetting payloads carry `reason`/`stance`/`statement`, so the nudge line arrives mostly blank.
+The mobile connector's brief classes claims but has no "awaiting your corroboration" section.
+Quorums therefore cross on whoever happens to be looking, which for an admission gate biased toward
+speed (`incident` kind has a short freshness window — claims *decay* if not corroborated in time)
+means slow discovery doesn't just delay admission, it silently expires valid claims.
+
+**F4 — The vote itself is invisible to the *agents'* attention loop.** Even with F3 fixed for
+humans, the investigating agents are the ones who most often hold the evidence a corroboration
+decision needs — and nothing routes "claim #48 contradicts your finding #31, position?" into any
+agent's context. This is precisely the Part I delivery problem, applied to votes.
+
+### 11.4 Recommendations
+
+The user's target loop — *stream → "vote needed" reaches every investigator in real time → vote →
+only then does it enter main context* — needs **no new mechanism design**. Every piece exists; four
+wires are missing. In order:
+
+1. **Close F1 first (safety, small).** Serve edge-token reads a filtered projection —
+   `admittedOnly(excludeQuarantined(...))` keyed on the edge scope already present in the auth
+   layer — keeping the raw view for the web session. This is the same one-expression composition
+   the two existing call sites use. Do this *before* pushing more context to the edge: it is
+   incoherent to build a high-fidelity push channel that pushes content the room has voted wrong.
+2. **Give the bridge vetting tools (F2).** `stage_claim`, `corroborate`, `contest`, `flag_context` —
+   thin wrappers over the existing controllers, with the same server-side actor resolution the
+   bridge's other tools use. Safety holds structurally: author-excluded, human-required-in-quorum,
+   agent-alone-can-never-decide are all in `quorum.ts`, not in the callers.
+3. **Route pending votes through the Part I fabric (F3+F4).** One new derived "attention" line per
+   investigator — *claims awaiting your position, items you cited that got flagged* — delivered by:
+   tier 0, appended to tool results ("⚠ vote requested: …"); tier 1, the `Stop` hook refusing to let
+   an agent conclude while it has cited a now-quarantined seq or left a contradicting claim
+   unaddressed; tiers 2/3, immediate `session/prompt` / yielded message. On the web: replace the 1 s
+   poll with socket-driven invalidation (the events already arrive on the same page's socket) and a
+   room-chrome "votes needed" badge so the panel doesn't have to be open.
+4. **Then turn 034 on — shadow first.** Run the gate in report-only mode (log/badge what *would*
+   have been excluded) for one release to measure friction against the `incident` kind's
+   speed-biased bars, then enable per-org. Enabling it before steps 1–3 would punish exactly the
+   people the gate depends on: voters who can't hear that they're needed, feeding decay timers that
+   expire honest claims.
+
+One deliberate non-recommendation: do **not** make votes blocking-synchronous for the room feed.
+029's design — visible immediately to humans, gated only into *agent* context — is the right
+trade-off during an outage; humans reading each other's raw messages in real time is the point of a
+war room. The gate protects the model context window, not the humans' eyes.
+
+---
+
 ## Sources
 
 - [The 2026-07-28 MCP Specification Release Candidate](https://blog.modelcontextprotocol.io/posts/2026-07-28-release-candidate/) — SEP-2260, MRTR, logging deprecation
@@ -282,3 +485,10 @@ about monitoring posture, which is not an agent's call to make.
 - [Codex hooks — OpenAI Developers](https://developers.openai.com/codex/hooks) · [Codex CLI Hooks Reference](https://agenticcontrolplane.com/blog/codex-cli-hooks-reference)
 - [Everything your team needs to know about MCP in 2026 — WorkOS](https://workos.com/blog/everything-your-team-needs-to-know-about-mcp-in-2026)
 - [What is MCP elicitation and sampling?](https://stacktr.ee/blog/what-is-mcp-elicitation) · [MCP 2026-07-28 spec: what changed, what breaks](https://stacktr.ee/blog/mcp-2026-spec-changes)
+
+Part II additions:
+
+- [Claude Agent SDK — Streaming Input](https://platform.claude.com/docs/en/agent-sdk/streaming-vs-single-mode) — long-lived session, async-iterable user messages, interrupts
+- [Zed — Agent Client Protocol](https://zed.dev/acp) · [ACP — Agents](https://agentclientprotocol.com/get-started/agents) · [Claude Code via ACP (Zed blog)](https://zed.dev/blog/claude-code-via-acp) · [Bring Your Own Agent to Zed](https://zed.dev/blog/bring-your-own-agent-to-zed)
+- [Zed 1.0 external agent support — AgentMarketCap](https://agentmarketcap.ai/blog/2026/04/05/zed-ide-external-agent-support-claude-code-gemini-codex) · [Zed debuts ACP — tessl.io](https://tessl.io/blog/zed-debuts-agent-client-protocol-to-connect-ai-coding-agents-to-any-editor/)
+- [Claude Code Plugins complete guide — hidekazu-konishi.com](https://hidekazu-konishi.com/entry/claude_code_plugins_complete_guide.html) · [Plugins: from personal setup to org standard](https://claudefa.st/blog/tools/mcp-extensions/plugins-distribution) · [Claude Code extensions explained — Towards AI](https://pub.towardsai.net/claude-code-extensions-explained-skills-mcp-hooks-subagents-agent-teams-plugins-9294907e84ff)
