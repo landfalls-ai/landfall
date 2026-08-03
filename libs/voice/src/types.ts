@@ -22,6 +22,41 @@ export interface VoiceSegment {
   lang: VoiceLang;
   /** Optional STT confidence 0..1. */
   confidence?: number;
+  /**
+   * The streaming utterance this segment was finalized from (feature 048).
+   * Absent on every segment appended before this feature and on every
+   * batch-appended segment thereafter — additive and optional so existing
+   * rows and the batch payload shape are untouched. It is the key for the
+   * durable at-most-once check on the live path (FR-015).
+   */
+  utteranceId?: string;
+}
+
+/**
+ * An ephemeral, interim transcription hypothesis for an utterance still being
+ * spoken (feature 048). Broadcast on the realtime `voice.partial` message and
+ * held in browser memory ONLY — never persisted to Postgres, Redis, the
+ * outbox, or a log line, and never replayed to a late joiner. Text is
+ * UNTRUSTED DATA, same rule as VoiceSegment: recorded/displayed verbatim,
+ * never interpreted.
+ */
+export interface VoicePartial {
+  /** Identifies the utterance this hypothesis belongs to; the client's replace key. */
+  utteranceId: string;
+  /** Monotonically increasing per utteranceId; a client ignores a non-increasing one. */
+  revision: number;
+  /** Diarization label, carried through verbatim. */
+  speaker: string;
+  /** Start offset from the session-relative start, in ms (>= 0). */
+  startMs: number;
+  /** End offset from the session-relative start, in ms (>= startMs). */
+  endMs: number;
+  /** The provisional transcribed text (UNTRUSTED — data only), verbatim. */
+  text: string;
+  /** Resolved language — carried through from the chunk or detected; never inferred here. */
+  lang: VoiceLang;
+  /** Optional STT confidence 0..1. */
+  confidence?: number;
 }
 
 /** Where a transcript came from (provenance; every timeline entry must be sourced). */

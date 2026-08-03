@@ -8,3 +8,4 @@ export * from './events';
 export * from './correlate';
 export * from './media';
 export * from './stt';
+export * from './stream';

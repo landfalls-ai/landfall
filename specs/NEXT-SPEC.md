@@ -39,6 +39,26 @@ shared artifacts in feature 025), but the items below are still open unless note
 
 5. **Live streaming transcription.** 020c implements batch (utterances → segments); add the incremental
    live-diarization path (partial results, streaming appends) behind the STT port.
+   **BACKEND DELIVERED — feature 048** (GitHub issue #123), `specs/048-live-streaming-transcription/`: the
+   pure streaming core (`libs/voice/src/stream.ts` — `StreamingSttAdapter`/`MockStreamingSttAdapter`/
+   `StreamingTranscriptAssembler`), the ephemeral `voice.partial` realtime channel, and the
+   `VoiceController`/`VoiceService` session lifecycle (`stream/open` · `stream/:sessionId/chunk` ·
+   `stream/:sessionId/close`) are implemented and covered by unit + Testcontainers integration tests
+   (`apps/core-api/test/integration/voice-streaming.integration-spec.ts`). The load-bearing decision:
+   **partials are broadcast ephemerally and never persisted; only finals become `voice.segment` events** —
+   so no migration, no new timeline event type, and every downstream consumer (scribe, postmortem, vetting,
+   MCP brief) is unchanged. Durable at-most-once is checked against the incident's own timeline rather than
+   in-process session state, so it survives a replica switch (verified in the integration spec by replaying
+   an already-appended final against a second app replica with no memory of the session).
+   **NOT YET IMPLEMENTED: the P3 web panel slice** (US3 — provisional lines in `VoicePanel`/`useVoice`/
+   `useLiveRoom`) — the backend is independently demonstrable over the API/websocket and the panel is a
+   `apps/web`-only, last-and-smallest addition (`tasks.md` Phase 6, T035–T038). What the spec deliberately
+   leaves open regardless: (a) the batch endpoints still have **no** consent precondition, unlike the
+   streaming ones — kept that way so "batch path unchanged" holds; (b) ephemeral revision-ordering is
+   per-replica (a stale provisional line may flicker; nothing durable is affected); (c) live transcript is
+   **not** wired to any agent — putting untrusted, revisable text on an agent's input path needs its own
+   spec; (d) live appends make feature 047's open O(n)-refold follow-up more frequent during a call; (e) a
+   real streaming STT/media adapter behind the same ports remains human-gated (folds into follow-up #2).
 
 6. **Scale hardening.** ~~Org metrics (`getOrgMetrics`) and incident listing do full-tenant scans; add
    rolled-up projections + pagination (`?limit`/`?cursor`) before large tenants.~~ Done: feature 047
