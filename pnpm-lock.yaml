@@ -122,6 +122,9 @@ importers:
       '@landfall/diagnosis-agent':
         specifier: workspace:*
         version: link:../../libs/diagnosis-agent
+      '@landfall/email-templates':
+        specifier: workspace:*
+        version: link:../../libs/email-templates
       '@landfall/entitlements':
         specifier: workspace:*
         version: link:../../libs/entitlements
