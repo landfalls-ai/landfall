@@ -7,7 +7,7 @@
 // — no real production writes here. Every transition is event-sourced.
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
-import { PrismaService } from '@landfall/persistence';
+import { PrismaService, resolveTenantIdBySlug } from '@landfall/persistence';
 import {
   approvedEvent,
   canExecute,
@@ -176,7 +176,9 @@ export class RemediationService {
   }
 
   private async resolveTenantId(slug: string): Promise<string> {
-    const org = await this.prisma.organization.findUnique({ where: { slug }, select: { id: true } });
+    const org = await resolveTenantIdBySlug(this.prisma, slug).then((id) =>
+      id ? { id } : null,
+    );
     if (!org) throw new NotFoundException(`Organization not found: ${slug}`);
     return org.id;
   }

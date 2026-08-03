@@ -1,5 +1,5 @@
 import { Injectable, Logger, NestMiddleware } from '@nestjs/common';
-import { PrismaService } from '@landfall/persistence';
+import { PrismaService, resolveTenantIdBySlug } from '@landfall/persistence';
 import { TenantContext } from './tenant-context';
 import type { AuthenticatedRequest } from './types';
 
@@ -56,14 +56,18 @@ export class TenantContextMiddleware implements NestMiddleware {
     return match?.[1] ? decodeURIComponent(match[1]) : undefined;
   }
 
-  /** Looks up the organization id by slug. Returns `undefined` on miss/error. */
+  /**
+   * Looks up the organization id by slug. Returns `undefined` on miss/error.
+   *
+   * Goes through {@link resolveTenantIdBySlug} (the `SECURITY DEFINER`
+   * resolver) rather than a direct `organizations` read: this runs BEFORE any
+   * tenant is established, so under the least-privilege `landfall_app` role a
+   * direct query is default-denied by RLS and resolves nothing — which is what
+   * made every org-scoped route 403 on `dev`.
+   */
   private async resolveTenantId(slug: string): Promise<string | undefined> {
     try {
-      const org = await this.prisma.organization.findUnique({
-        where: { slug },
-        select: { id: true },
-      });
-      return org?.id;
+      return await resolveTenantIdBySlug(this.prisma, slug);
     } catch (error) {
       this.logger.warn(
         `Tenant lookup failed for slug "${slug}": ${

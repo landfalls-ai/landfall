@@ -5,7 +5,7 @@
 // endpoint, so it is automatically recorded by the global AuditInterceptor —
 // no bespoke audit/event code is needed (see spec.md Clarifications).
 import { Injectable, NotFoundException } from '@nestjs/common';
-import { Prisma, PrismaService, withTenant } from '@landfall/persistence';
+import { Prisma, PrismaService, withTenant, resolveTenantIdBySlug } from '@landfall/persistence';
 import type { CreateSloDefinition, SloDefinitionView } from '@landfall/contracts';
 import { TenantPluginRegistry } from '../signals/tenant-plugin-registry';
 
@@ -113,7 +113,9 @@ export class SloDefinitionsService {
    * read path can key the shared cache by tenant. Never returned to a caller —
    * `SloDefinitionView` deliberately omits tenantId. */
   async resolveTenantId(slug: string): Promise<string> {
-    const org = await this.prisma.organization.findUnique({ where: { slug }, select: { id: true } });
+    const org = await resolveTenantIdBySlug(this.prisma, slug).then((id) =>
+      id ? { id } : null,
+    );
     if (!org) throw new NotFoundException(`Organization not found: ${slug}`);
     return org.id;
   }

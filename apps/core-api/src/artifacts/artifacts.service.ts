@@ -30,7 +30,7 @@ import {
   type SharerIdentity,
 } from '@landfall/artifacts';
 import { initialsOf, sanitizeDisplayName, type ParticipantKind } from '@landfall/edge-consolidation';
-import { PrismaService } from '@landfall/persistence';
+import { PrismaService, resolveTenantIdBySlug } from '@landfall/persistence';
 import { AppConfigService } from '@landfall/config';
 import { IncidentsService } from '../incidents/incidents.service';
 import { ObjectStore } from './object-store.port';
@@ -238,7 +238,9 @@ export class ArtifactsService {
   }
 
   private async resolveTenantId(slug: string): Promise<string> {
-    const org = await this.prisma.organization.findUnique({ where: { slug }, select: { id: true } });
+    const org = await resolveTenantIdBySlug(this.prisma, slug).then((id) =>
+      id ? { id } : null,
+    );
     if (!org) throw new NotFoundException(`Organization not found: ${slug}`);
     return org.id;
   }

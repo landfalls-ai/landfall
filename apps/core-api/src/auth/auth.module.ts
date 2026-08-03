@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { AuditModule } from '@landfall/observability';
 import { OnboardingModule } from '../onboarding/onboarding.module';
+import { OrganizationsModule } from '../organizations/organizations.module';
 import { OrgSignInService } from '../tenant-idp/org-signin.service';
 import { AuthController } from './auth.controller';
 import { AuthService } from './auth.service';
@@ -19,7 +20,10 @@ import { PasswordResetService } from './password-reset.service';
   // `AuditModule` is imported for feature 045's `OrgSignInService`, which
   // records `auth.branch_unavailable` when an organization has no usable
   // authentication branch at all.
-  imports: [OnboardingModule, AuditModule],
+  // `OrganizationsModule` gives `AuthService` the membership lookup that lets a
+  // sign-in pin itself to the caller's organization when they belong to exactly
+  // one — which is what removes the "which organization?" step.
+  imports: [OnboardingModule, AuditModule, OrganizationsModule],
   controllers: [AuthController, PasswordResetController],
   providers: [
     AuthService,

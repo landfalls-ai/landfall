@@ -27,7 +27,7 @@ import {
   type IntegrationConfigValues,
   type StoredIntegration,
 } from '@landfall/integrations';
-import { PrismaService, withTenant } from '@landfall/persistence';
+import { PrismaService, withTenant, resolveTenantIdBySlug } from '@landfall/persistence';
 import { AppConfigService } from '@landfall/config';
 import { integrationStaleEmail } from '@landfall/email-templates';
 import { MailerService } from '../onboarding/mailer.service';
@@ -140,7 +140,9 @@ export class IntegrationsService {
    * id (FR-014). The prior `org?.id ?? slug` fallback could not survive contact
    * with a tenant-isolated table (`withTenant` rejects non-UUID tenant ids). */
   private async tenantId(slug: string): Promise<string> {
-    const org = await this.prisma.organization.findUnique({ where: { slug }, select: { id: true } });
+    const org = await resolveTenantIdBySlug(this.prisma, slug).then((id) =>
+      id ? { id } : null,
+    );
     if (!org) throw new NotFoundException(`Organization not found: ${slug}`);
     return org.id;
   }
