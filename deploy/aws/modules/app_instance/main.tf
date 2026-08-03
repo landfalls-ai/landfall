@@ -273,6 +273,13 @@ locals {
     [
       "docker compose up -d --remove-orphans",
       "docker compose run --rm openfga migrate || true",
+      # Every redeploy pulls a new image without removing the old one — dangling layers pile up on
+      # the instance's own disk (not ECR, which the lifecycle policy in images.tf already covers)
+      # until `docker compose pull` itself fails with "no space left on device". Observed for real:
+      # this t4g.small's 30GB root volume reached 97% used / 16.79GB reclaimable across one day's
+      # worth of redeploys during this pipeline's own rollout. `-f` (unattended, no confirmation
+      # prompt) only ever removes images with no container referencing them.
+      "docker image prune -af || true",
     ],
   )
 
