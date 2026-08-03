@@ -66,7 +66,7 @@ export async function createIncident(slug: string): Promise<Incident> {
   return fetchJson(`${orgPath(slug)}/incidents`, { method: 'POST' });
 }
 
-/** A bounded page of incidents plus an opaque cursor for the next one (feature 047). */
+/** A bounded page of incidents plus an opaque cursor for the next one (feature 048). */
 export interface IncidentPage {
   items: Incident[];
   nextCursor: string | null;

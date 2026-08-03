@@ -1,0 +1,83 @@
+// The organization switcher, as reached from the persistent rail's monogram.
+//
+// This is the modal form of what `features/auth/SwitchOrgMenu` did as two
+// buttons in the org dashboard's top bar. The behaviour is deliberately
+// IDENTICAL — only the surface changed, because the rail is now the one place
+// account chrome lives and the dashboard's top bar no longer exists.
+//
+// The two actions stay separate for the reason 045 recorded: switching keeps
+// you signed in but re-mints a differently-pinned session (and where that would
+// widen privilege, the server hands back a `startUrl` and the browser
+// authenticates through that organization's own branch instead). Signing out
+// destroys the session. Conflating them is how people end up in the wrong
+// organization believing they switched.
+import React from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { clearAccessToken, getMyOrganizations, setAccessToken, switchOrganization } from '../api';
+import { Button, Modal } from '../ds';
+import { href } from '../app/routes';
+
+interface OrgSwitcherProps {
+  /** The organization currently open — excluded from the list. */
+  currentSlug: string;
+  onClose: () => void;
+}
+
+export function OrgSwitcher({ currentSlug, onClose }: OrgSwitcherProps): React.ReactElement {
+  const [error, setError] = React.useState<string | null>(null);
+
+  const orgsQuery = useQuery({ queryKey: ['my-organizations'], queryFn: getMyOrganizations });
+
+  async function choose(slug: string): Promise<void> {
+    setError(null);
+    try {
+      const result = await switchOrganization(slug);
+      if (result.accessToken) {
+        setAccessToken(result.accessToken);
+        window.location.href = href.org(result.orgSlug);
+        return;
+      }
+      if (result.startUrl) {
+        window.location.assign(result.startUrl);
+        return;
+      }
+      setError(`Sign-in is unavailable for ${slug}. Please contact support.`);
+    } catch {
+      setError('Could not switch organization. Please try again.');
+    }
+  }
+
+  function signOut(): void {
+    clearAccessToken();
+    window.location.href = '/';
+  }
+
+  const others = (orgsQuery.data ?? []).filter((o) => o.slug !== currentSlug);
+
+  return (
+    <Modal title="Switch organization" onClose={onClose} width={380}>
+      <div className="rail-switch">
+        {orgsQuery.isLoading && <p className="muted">Loading…</p>}
+        {!orgsQuery.isLoading && others.length === 0 && (
+          <p className="muted">You only belong to this organization.</p>
+        )}
+        {others.map((o) => (
+          <button
+            key={o.slug}
+            type="button"
+            className="rail-switch-row"
+            onClick={() => void choose(o.slug)}
+          >
+            {o.name}
+          </button>
+        ))}
+        {error && <p className="error">{error}</p>}
+        <div className="rail-switch-foot">
+          <Button variant="outline" onClick={signOut}>
+            Sign out
+          </Button>
+        </div>
+      </div>
+    </Modal>
+  );
+}

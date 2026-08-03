@@ -10,6 +10,7 @@ import { DocShell } from '../features/shared/DocShell';
 import { useIncidentMeta } from '../features/warroom/hooks/useIncidentMeta';
 import { participantName } from '../lib/format';
 import { formatIncidentDisplayId } from '../lib/incidentDisplayId';
+import { useOrgName } from '../features/org/useOrgName';
 
 export function PostmortemPage({
   slug,
@@ -19,6 +20,7 @@ export function PostmortemPage({
   incident: string;
 }): React.ReactElement {
   const meta = useIncidentMeta(slug, incident);
+  const orgName = useOrgName(slug);
   const queryClient = useQueryClient();
   const { data: post } = useQuery({
     queryKey: ['postmortem', slug, incident],
@@ -29,8 +31,11 @@ export function PostmortemPage({
     onSettled: () => queryClient.invalidateQueries({ queryKey: ['postmortem', slug, incident] }),
   });
 
-  // Feature 031: human-readable id, never the raw uuid.
-  const displayId = meta.displayId ?? formatIncidentDisplayId(null, meta.number);
+  // Feature 031: human-readable id, never the raw uuid. Feature 048: fall back
+  // through the REAL org name — this passed `null` unconditionally, so a failed
+  // or slow meta fetch rendered the literal placeholder "Incident" as if it
+  // were the incident's name.
+  const displayId = meta.displayId ?? formatIncidentDisplayId(orgName, meta.number);
   const title = meta.title ?? displayId;
 
   return (

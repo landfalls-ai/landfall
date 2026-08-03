@@ -14,6 +14,7 @@ import { AgentMark, Badge, Button, Card, SectionLabel, Well, severityTone } from
 import { DocShell } from '../features/shared/DocShell';
 import { useIncidentMeta } from '../features/warroom/hooks/useIncidentMeta';
 import { formatIncidentDisplayId } from '../lib/incidentDisplayId';
+import { useOrgName } from '../features/org/useOrgName';
 
 export function CommsPage({
   slug,
@@ -23,8 +24,12 @@ export function CommsPage({
   incident: string;
 }): React.ReactElement {
   const meta = useIncidentMeta(slug, incident);
-  // Feature 031: human-readable id, never the raw uuid.
-  const displayId = meta.displayId ?? formatIncidentDisplayId(null, meta.number);
+  const orgName = useOrgName(slug);
+  // Feature 031: human-readable id, never the raw uuid. Feature 048: fall back
+  // through the REAL org name — this passed `null` unconditionally, so a failed
+  // or slow meta fetch rendered the literal placeholder "Incident" as if it
+  // were the incident's name.
+  const displayId = meta.displayId ?? formatIncidentDisplayId(orgName, meta.number);
   const queryClient = useQueryClient();
   const [result, setResult] = useState<string>('');
 

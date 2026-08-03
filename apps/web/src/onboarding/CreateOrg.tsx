@@ -84,20 +84,36 @@ export function CreateOrg({ onCreated }: CreateOrgProps = {}): React.ReactElemen
         />
 
         <label htmlFor="org-slug">Workspace URL</label>
-        <div className="slug-row">
-          <span className="slug-prefix">landfall.app/</span>
-          <input
-            id="org-slug"
-            type="text"
-            required
-            placeholder="acme"
-            value={slug}
-            onChange={(e) => {
-              setSlugEdited(true);
-              setSlug(e.target.value.toLowerCase());
-            }}
-          />
-        </div>
+        {slugEdited ? (
+          <div className="slug-row">
+            <span className="slug-prefix">landfall.app/</span>
+            <input
+              id="org-slug"
+              type="text"
+              required
+              autoFocus
+              placeholder="acme"
+              value={slug}
+              onChange={(e) => setSlug(e.target.value.toLowerCase())}
+            />
+          </div>
+        ) : (
+          // Derived live from the name above, so this is a preview, not a
+          // second field asking the same question — "Edit" is the one way in
+          // to the raw input, and clicking it is what marks the slug dirty
+          // (`slugEdited`) and stops the live derivation from overwriting it.
+          <div className="slug-row slug-row--preview">
+            <span className="slug-prefix">landfall.app/</span>
+            <span className="slug-preview-value">{slug}</span>
+            <button
+              type="button"
+              className="link slug-edit"
+              onClick={() => setSlugEdited(true)}
+            >
+              Edit
+            </button>
+          </div>
+        )}
         {slug !== '' && !slugValid && (
           <p className="error">
             Use 2–63 characters: lowercase letters, numbers, and hyphens.

@@ -43,7 +43,8 @@ export function RegisterForm({
 
   return (
     <div className="card">
-      <h1>Create your Landfall account</h1>
+      <h1>Create your account</h1>
+      <p className="muted">Next, you&apos;ll name your organization.</p>
       <form onSubmit={onSubmit}>
         <label htmlFor="register-email">Email</label>
         <input
@@ -61,10 +62,17 @@ export function RegisterForm({
           type="password"
           required
           minLength={MIN_PASSWORD_LENGTH}
-          placeholder={`At least ${MIN_PASSWORD_LENGTH} characters`}
+          aria-describedby="register-password-hint"
           value={password}
           onChange={(e) => setPassword(e.target.value)}
         />
+        {/* Promoted out of the placeholder (feature 048): a placeholder
+            vanishes the moment someone starts typing, which is exactly when
+            the rule matters most — while they're deciding whether what
+            they've typed so far will pass. */}
+        <p id="register-password-hint" className="field-hint">
+          At least {MIN_PASSWORD_LENGTH} characters.
+        </p>
         {error && <p className="error">{error}</p>}
         <button
           type="submit"

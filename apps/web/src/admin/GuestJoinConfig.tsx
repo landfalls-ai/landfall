@@ -5,6 +5,9 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { getGuestJoin, setGuestJoin } from '../api';
 import { Toggle } from '../ds';
+// Feature 048 (task 8): no raw API error code (e.g. `authentication_failed`)
+// ever reaches this screen.
+import { humanizeApiError } from '../features/org/apiErrors';
 
 interface GuestJoinConfigProps {
   slug: string;
@@ -23,7 +26,7 @@ export function GuestJoinConfig({ slug }: GuestJoinConfigProps): React.ReactElem
       const r = await getGuestJoin(slug);
       setEnabled(r.guestJoinEnabled);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not load the guest-join setting');
+      setError(humanizeApiError(err, 'Could not load the guest-join setting.'));
     } finally {
       setLoading(false);
     }
@@ -43,7 +46,7 @@ export function GuestJoinConfig({ slug }: GuestJoinConfigProps): React.ReactElem
       setEnabled(r.guestJoinEnabled);
     } catch (err) {
       setEnabled(prev ?? false); // revert on failure
-      setError(err instanceof Error ? err.message : 'Could not change the guest-join setting');
+      setError(humanizeApiError(err, 'Could not change the guest-join setting.'));
     } finally {
       setSaving(false);
     }

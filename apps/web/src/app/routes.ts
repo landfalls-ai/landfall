@@ -14,6 +14,15 @@
 //   /auth/sso/complete?token=…       landing after a tenant-OIDC sign-in (043)
 // Precedence mirrors the historical App.tsx switch so no existing link
 // changes meaning.
+//
+// Feature 048 (Problem A): every authenticated `kind` above is now wrapped by
+// `App.tsx`'s `RequireSession` guard. A signed-out visitor is sent to `/`
+// (the onboarding entry) carrying `?returnTo=<the page they asked for>` via
+// `href.signIn` below — read directly off `window.location`, the same way
+// `OnboardingFlow` already reads its own one-off query flags
+// (`signInNotice`/`startIntent`), so this file's `Route` type does not need a
+// new kind just to shuttle one string through a page that already parses raw
+// query params for exactly this reason.
 
 export type Route =
   | { kind: 'warroom' | 'postmortem' | 'comms' | 'status'; slug: string; incident: string }
@@ -72,4 +81,10 @@ export const href = {
   comms: (slug: string, incident: string) => q({ comms: '1', slug, incident }),
   status: (slug: string, incident: string) => q({ status: '1', slug, incident }),
   connectAssistant: (slug: string, req: string) => q({ connectAssistant: '1', slug, req }),
+  /**
+   * Where a signed-out visitor is sent, carrying the destination they asked
+   * for. `returnTo` is a same-origin `pathname + search` string — never a
+   * full URL — so there is nothing here for an open redirect to exploit.
+   */
+  signIn: (returnTo: string) => q({ returnTo }),
 };

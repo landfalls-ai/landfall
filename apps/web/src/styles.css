@@ -589,3 +589,151 @@ select:focus {
   gap: 0.35rem;
   align-items: flex-start;
 }
+
+/* ── Feature 048: OrgPicker rewritten as the returning member's screen ────
+   The recall list now leads with full-width tappable rows (replacing the
+   048-superseded bare-text-link version above, `.org-recall`/`.org-recall
+   li` — left in place, unused, rather than edited: this file is append-only
+   for the duration of the concurrent UX-journey work). */
+
+.org-recall-list {
+  list-style: none;
+  margin: 0 0 1rem;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.org-recall-row {
+  position: relative;
+  display: flex;
+}
+
+.org-recall-item {
+  flex: 1;
+  width: 100%;
+  padding: 0.8rem 2.5rem 0.8rem 0.9rem;
+  background: var(--wl);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--text);
+  font-size: 1rem;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+
+.org-recall-item:hover,
+.org-recall-item:focus {
+  border-color: var(--accent);
+}
+
+/* Demoted to a small × in the corner, revealed on hover/focus rather than
+   competing with the row itself for attention. Opacity (not `display` or
+   `visibility`) so it stays in the tab order and a keyboard user tabbing
+   through the list still finds it. */
+.org-recall-remove {
+  position: absolute;
+  top: 50%;
+  right: 0.5rem;
+  transform: translateY(-50%);
+  width: 1.75rem;
+  height: 1.75rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  background: none;
+  border: none;
+  border-radius: 999px;
+  color: var(--muted);
+  font-size: 1.15rem;
+  line-height: 1;
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 120ms ease, background 120ms ease, color 120ms ease;
+}
+
+.org-recall-row:hover .org-recall-remove,
+.org-recall-remove:focus {
+  opacity: 1;
+}
+
+.org-recall-remove:hover {
+  background: var(--surface);
+  color: var(--error);
+}
+
+.org-recall-divider {
+  border: none;
+  border-top: 1px solid var(--border);
+  margin: 0.25rem 0 1rem;
+}
+
+/* The slug field's inline `.landfalls.ai` suffix — same boxed-row treatment
+   as `.slug-row`/`.slug-prefix` (CreateOrg's URL-prefix field) but mirrored,
+   since the suffix trails the input instead of leading it, so the input
+   keeps its normal padding rather than the prefix variant's compressed one. */
+.org-slug-row {
+  display: flex;
+  align-items: center;
+  background: var(--wl);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+.org-slug-row:focus-within {
+  border-color: var(--accent);
+}
+
+.org-slug-row input {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  border-radius: 0;
+}
+
+.org-slug-suffix {
+  padding: 0.7rem 0.8rem 0.7rem 0;
+  color: var(--muted);
+  font-size: 0.95rem;
+  white-space: nowrap;
+}
+
+/* Persistent helper text directly under a field — e.g. RegisterForm's
+   password rule (feature 048), promoted out of the placeholder because a
+   placeholder disappears the moment someone starts typing. Deliberately NOT
+   `.muted.small` (margin-top: 1rem): that spacing is tuned for text set apart
+   from a form — e.g. the workspace URL under a "Create" button — not for a
+   hint that belongs snug against the field above it. */
+.field-hint {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.8rem;
+  line-height: 1.4;
+}
+
+/* CreateOrg's collapsed workspace-URL preview (feature 048) — the derived
+   slug shown as read-only text plus a small "Edit" affordance, reusing the
+   `.slug-row` box the live input sits in below (task 4). */
+.slug-row--preview {
+  padding-right: 0.5rem;
+}
+
+.slug-preview-value {
+  flex: 1;
+  min-width: 0;
+  padding: 0.7rem 0 0.7rem 0.15rem;
+  color: var(--text);
+  font-size: 1rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.slug-edit {
+  flex-shrink: 0;
+  font-size: 0.85rem;
+}

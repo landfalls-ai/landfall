@@ -1,47 +1,232 @@
-// Feature 031: the CLEAN, minimal war-room top bar. Its only informational
-// content is the human-readable incident id ("{org name} {number}", e.g.
-// "Acme 42") — the raw incident UUID is NEVER shown (identity guardrail,
-// feature 024). Everything that used to crowd this bar (nav links, Share/Voice/
-// Start actions, elapsed, severity/status) has moved into the right-edge
-// SideMenu. The bar keeps only chrome affordances: brand, a LIVE marker, and the
-// connected-user icon (passed in as `userSlot`).
+// Feature 048 — the incident header. This REVERSES feature 031's decision to
+// empty the top bar down to a wordmark + id and file everything else in a
+// left-edge drawer. 031's reasoning ("one clean bar, everything else in the
+// side menu") produced a real regression once the menu shipped collapsed by
+// default (its own documented FR-010): the single action the product exists
+// to perform — Start investigation — sat behind a click on an unlabelled
+// rail, and severity/status/elapsed were invisible on arrival.
+//
+// The rule this file now implements: account chrome and org navigation moved
+// OUT of the war room entirely into the persistent `AppRail` (mounted by
+// `WarRoomPage`), which is why this header no longer carries a brand mark or a
+// user icon — that would be a second copy of chrome the rail already owns.
+// Everything that is left is INCIDENT-scoped, and all of it is visible without
+// a click: severity, status, elapsed, presence, and the three ways to bring
+// someone else in, ending in the one primary action.
+//
+// The side menu (`SideMenu.tsx`) that used to hold this content is deleted —
+// once its contents have a home, the drawer that existed only to hold them is
+// redundant, not replaced.
 import React from 'react';
-import { Badge, Brand } from '../../ds';
+import {
+  AgentMark,
+  Badge,
+  Button,
+  LinkButton,
+  StatusDot,
+  severityTone,
+  statusTone,
+} from '../../ds';
+import { href } from '../../app/routes';
+import { fmtClock, initials, participantName } from '../../lib/format';
+import { useElapsed } from '../../lib/useElapsed';
+import { agentColor } from './agentColor';
+import type { Presence } from '../../api';
 
 interface WarRoomHeaderProps {
-  /** Human-readable incident id — the ONLY informational text on the bar. */
-  displayId: string;
+  /** The organization this incident belongs to — for the "← Incidents" link. */
+  slug: string;
+  /**
+   * Human-readable incident id — the only informational title text (never a
+   * raw uuid, identity guardrail feature 024). `null` while the incident-state
+   * query genuinely has not resolved yet: the header renders a skeleton in
+   * that case rather than a fallback string a user could mistake for a real
+   * title (feature 048, see `WarRoomPage`'s `displayId` derivation).
+   */
+  displayId: string | null;
   /** Show the LIVE marker (an incident is being worked). */
   live?: boolean;
+  severity?: string | null;
+  status?: string | null;
+  /** occurredAt of the first timeline event (detection time); elapsed is
+   * computed from it with the same `useElapsed` hook the side menu used to
+   * own. */
+  openedAt?: string | null;
+  investigation: 'idle' | 'running' | 'concluded';
+  onStart: () => void;
+  onVoice: () => void;
+  onShareAgent: () => void;
+  onShareIncident: () => void;
+  /** Feature 042 — hand this incident's connector URL to a phone assistant. */
+  onConnectAssistant: () => void;
+  /** Everyone currently in the room, for the compact avatar stack. */
+  presence?: Presence[];
   /**
    * Feature 040 (FR-015): this incident is about Landfall's own infrastructure,
    * not a customer's — badged right next to the id so it's distinguishable at
-   * a glance, without reintroducing the operational detail (severity/status)
-   * that 031 deliberately moved into the side menu.
+   * a glance.
    */
   selfMonitoring?: boolean;
-  /** The connected-user icon (wired at the page level). */
-  userSlot?: React.ReactNode;
+}
+
+/** Up to 4 initials discs for who's currently present, "+N" beyond that.
+ * Read-only glance — the interactive per-member sub-tab picker stays where it
+ * already lived (`CrewFilter`, inside the room panel); this is not a second
+ * copy of that control, just a presence indicator visible without opening chat. */
+function PresenceAvatars({ presence }: { presence: Presence[] }): React.ReactElement | null {
+  const active = presence.filter((p) => p.status === 'present');
+  if (active.length === 0) return null;
+  const shown = active.slice(0, 4);
+  const overflow = active.length - shown.length;
+  return (
+    <div className="wr-header-presence" title={`${active.length} in the room`}>
+      {shown.map((p) => {
+        const color = agentColor(p.humanActorId);
+        return (
+          <span
+            key={p.humanActorId}
+            className="wr-header-avatar"
+            style={{ background: `${color}22`, borderColor: color, color }}
+            title={participantName(p)}
+          >
+            {initials(participantName(p))}
+          </span>
+        );
+      })}
+      {overflow > 0 && (
+        <span className="wr-header-avatar wr-header-avatar--more" title={`${overflow} more`}>
+          +{overflow}
+        </span>
+      )}
+    </div>
+  );
+}
+
+interface ShareMenuProps {
+  onShareIncident: () => void;
+  onShareAgent: () => void;
+  onConnectAssistant: () => void;
+}
+
+/** `↗ Share`, `›_ Share with agent` and `⌁ Connect an assistant` collapsed into
+ * one menu — three destinations for the same verb. Every existing handler
+ * stays wired to the same dialogs; only the trigger changed. */
+function ShareMenu({ onShareIncident, onShareAgent, onConnectAssistant }: ShareMenuProps): React.ReactElement {
+  const [open, setOpen] = React.useState(false);
+  const rootRef = React.useRef<HTMLDivElement>(null);
+
+  React.useEffect(() => {
+    if (!open) return undefined;
+    const onKeyDown = (e: KeyboardEvent): void => {
+      if (e.key === 'Escape') setOpen(false);
+    };
+    const onPointerDown = (e: MouseEvent): void => {
+      if (rootRef.current && !rootRef.current.contains(e.target as Node)) setOpen(false);
+    };
+    document.addEventListener('keydown', onKeyDown);
+    document.addEventListener('mousedown', onPointerDown);
+    return () => {
+      document.removeEventListener('keydown', onKeyDown);
+      document.removeEventListener('mousedown', onPointerDown);
+    };
+  }, [open]);
+
+  const choose = (action: () => void): void => {
+    setOpen(false);
+    action();
+  };
+
+  return (
+    <div className="wr-sharemenu" ref={rootRef}>
+      <Button
+        variant="outline"
+        small
+        aria-haspopup="menu"
+        aria-expanded={open}
+        onClick={() => setOpen((v) => !v)}
+      >
+        Share ▾
+      </Button>
+      {open && (
+        <div className="wr-sharemenu-list" role="menu" aria-label="Share this incident">
+          <button
+            type="button"
+            role="menuitem"
+            className="wr-sharemenu-item"
+            onClick={() => choose(onShareIncident)}
+          >
+            ↗ Share
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            className="wr-sharemenu-item"
+            onClick={() => choose(onShareAgent)}
+          >
+            ›_ Share with agent
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            className="wr-sharemenu-item"
+            onClick={() => choose(onConnectAssistant)}
+          >
+            ⌁ Connect an assistant
+          </button>
+        </div>
+      )}
+    </div>
+  );
 }
 
 export function WarRoomHeader({
+  slug,
   displayId,
   live = true,
+  severity,
+  status,
+  openedAt,
+  investigation,
+  onStart,
+  onVoice,
+  onShareAgent,
+  onShareIncident,
+  onConnectAssistant,
+  presence = [],
   selfMonitoring = false,
-  userSlot,
 }: WarRoomHeaderProps): React.ReactElement {
+  const elapsed = useElapsed(openedAt);
+
   return (
     <header className="wr-header">
-      <Brand />
+      <LinkButton href={href.org(slug)} variant="ghost" small>
+        ← Incidents
+      </LinkButton>
+      <span className="ds-divider-v" />
       {live && (
         <span className="wr-live">
           <span className="wr-live-dot" /> LIVE
         </span>
       )}
-      <span className="ds-divider-v" />
-      <div className="wr-title" title={displayId}>
-        {displayId}
+      <div className="wr-title" title={displayId ?? undefined} aria-busy={displayId === null}>
+        {displayId === null ? (
+          <span className="wr-title-skeleton" role="status" aria-label="Loading incident" />
+        ) : (
+          displayId
+        )}
       </div>
+      {severity && <Badge tone={severityTone(severity)}>{severity.toUpperCase()}</Badge>}
+      {status && (
+        <span className="wr-status-pill">
+          <StatusDot tone={statusTone(status)} /> {status}
+        </span>
+      )}
+      {elapsed !== null && (
+        <div className="wr-stat">
+          <div className="wr-stat-label">Elapsed</div>
+          <div className="wr-stat-value">{fmtClock(elapsed)}</div>
+        </div>
+      )}
       {selfMonitoring && (
         <Badge
           small
@@ -51,7 +236,26 @@ export function WarRoomHeader({
           Self-monitoring
         </Badge>
       )}
-      <div className="wr-header-right">{userSlot}</div>
+      <div className="wr-header-right">
+        <PresenceAvatars presence={presence} />
+        <Button variant="outline" small onClick={onVoice} aria-label="Toggle voice">
+          🎙
+        </Button>
+        <ShareMenu
+          onShareIncident={onShareIncident}
+          onShareAgent={onShareAgent}
+          onConnectAssistant={onConnectAssistant}
+        />
+        <Button variant="primary" onClick={onStart} disabled={investigation !== 'idle'}>
+          {investigation === 'idle' && '▶ Start investigation'}
+          {investigation === 'running' && (
+            <>
+              <AgentMark /> Agent investigating…
+            </>
+          )}
+          {investigation === 'concluded' && '✓ Investigation complete'}
+        </Button>
+      </div>
     </header>
   );
 }

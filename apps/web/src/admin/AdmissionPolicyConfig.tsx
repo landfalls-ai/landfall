@@ -15,6 +15,8 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { getAdmissionPolicy, setAdmissionPolicy, type AdmissionPolicyView, type ClaimClass, type EngagementKind } from '../api';
 import { Toggle } from '../ds';
+// Feature 048 (task 8): no raw API error code ever reaches this screen.
+import { humanizeApiError } from '../features/org/apiErrors';
 
 const CLASSES: ClaimClass[] = ['observation', 'correlation', 'causal', 'directive'];
 const KIND: EngagementKind = 'incident'; // the only kind reachable in 034
@@ -31,7 +33,7 @@ export function AdmissionPolicyConfig({ slug }: { slug: string }): React.ReactEl
     try {
       setView(await getAdmissionPolicy(slug));
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not load the admission policy');
+      setError(humanizeApiError(err, 'Could not load the admission policy.'));
     } finally {
       setLoading(false);
     }
@@ -51,7 +53,7 @@ export function AdmissionPolicyConfig({ slug }: { slug: string }): React.ReactEl
         : view.kinds;
       setView(await setAdmissionPolicy(slug, { ...(patch.enabled !== undefined ? { enabled: patch.enabled } : {}), kinds: kinds as never }));
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not change the admission policy');
+      setError(humanizeApiError(err, 'Could not change the admission policy.'));
       await load(); // resync — the server is the authority on what was stored
     } finally {
       setSaving(false);

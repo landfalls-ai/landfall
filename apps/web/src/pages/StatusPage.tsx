@@ -10,6 +10,7 @@ import { useIncidentMeta } from '../features/warroom/hooks/useIncidentMeta';
 import { useElapsed } from '../lib/useElapsed';
 import { fmtDuration, fmtTime, participantName } from '../lib/format';
 import { formatIncidentDisplayId } from '../lib/incidentDisplayId';
+import { useOrgName } from '../features/org/useOrgName';
 
 export function StatusPage({
   slug,
@@ -19,6 +20,9 @@ export function StatusPage({
   incident: string;
 }): React.ReactElement {
   const meta = useIncidentMeta(slug, incident);
+  // 048: the org name, so a slow/failed meta fetch cannot render the literal
+  // placeholder "Incident" as though it were the incident's name.
+  const orgName = useOrgName(slug);
   const { data: events } = useQuery({
     queryKey: ['incident-events', slug, incident],
     queryFn: () => getIncidentEvents(slug, incident),
@@ -87,7 +91,7 @@ export function StatusPage({
         <div className="sp-banner-head">
           <StatusDot tone={resolved ? 'success' : 'warning'} pulse={!resolved} />
           <span className="sp-banner-title">
-            {meta.title ?? meta.displayId ?? formatIncidentDisplayId(null, meta.number)}
+            {meta.title ?? meta.displayId ?? formatIncidentDisplayId(orgName, meta.number)}
           </span>
           {meta.severity && (
             <Badge tone={severityTone(meta.severity)}>{meta.severity.toUpperCase()}</Badge>

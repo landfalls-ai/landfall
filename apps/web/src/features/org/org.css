@@ -1,34 +1,31 @@
 /* Org dashboard — the one-stop-shop org home on global tokens. */
 
+/* Feature 048: mounted inside `.shell-main` (AppRail owns the left/bottom
+ * 56px offset now) instead of covering the full viewport itself — the old
+ * `position: fixed; inset: 0` would have sat OVER the rail. */
 .od-root {
-  position: fixed;
-  inset: 0;
-  overflow-y: auto;
+  min-height: 100vh;
   background: var(--bg);
   color: var(--t1);
 }
-.od-header {
+/* Feature 048: replaces the old `.od-header` (Brand wordmark, raw slug,
+ * SwitchOrgMenu, theme button — all now owned by `AppRail`). Holds the tab
+ * nav and the persistent "Declare incident" action side by side. */
+.od-topbar {
   display: flex;
   align-items: center;
-  gap: 14px;
-  padding: 12px 22px;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 22px;
   border-bottom: 1px solid var(--hair);
   background: var(--sf);
   position: sticky;
   top: 0;
   z-index: 2;
 }
-.od-slug {
-  font-family: var(--font-display);
-  font-weight: 600;
-  color: var(--t3);
-}
 .od-tabs {
   display: flex;
   gap: 4px;
-  padding: 0 22px;
-  border-bottom: 1px solid var(--hair);
-  background: var(--sf);
   overflow-x: auto;
 }
 .od-tab {
@@ -172,4 +169,18 @@ a.od-row:hover {
   font-size: 13px;
   color: var(--t2);
   margin-bottom: 14px;
+}
+
+/* The demo gate on Settings → Members (048). The invite form is withheld until
+   the guided demo is finished or skipped; both exits live HERE, at the point of
+   blocking, rather than the control simply vanishing with the explanation
+   somewhere else. */
+.od-gate {
+  max-width: 460px;
+}
+.od-gate-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 12px;
+  flex-wrap: wrap;
 }

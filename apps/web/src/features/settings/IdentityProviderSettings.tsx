@@ -24,6 +24,10 @@ import {
   startProviderTest,
   type TenantIdpView,
 } from '../../api';
+// Feature 048 (task 8): no raw API error code ever reaches this screen —
+// specific server validation messages (e.g. an issuer mismatch) still pass
+// through unchanged, since only bare enum-shaped codes get mapped.
+import { humanizeApiError } from '../org/apiErrors';
 
 interface Props {
   slug: string;
@@ -81,7 +85,7 @@ export function IdentityProviderSettings({ slug }: Props): React.ReactElement {
       // is an authenticated organization administrator, and telling them
       // "your provider's discovery document declares a different issuer" helps
       // them far more than it helps anyone else (contract §PUT, step 2-5).
-      setError(err instanceof Error ? err.message : 'Something went wrong');
+      setError(humanizeApiError(err, 'Something went wrong.'));
     } finally {
       setBusy(false);
     }
