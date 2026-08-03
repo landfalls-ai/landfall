@@ -12,8 +12,26 @@
 //   ?connectAssistant=1&slug=…&req=… hosted-connector consent screen (042)
 //   /cli-auth?port=…&nonce=…         the CLI browser handoff (043)
 //   /auth/sso/complete?token=…       landing after a tenant-OIDC sign-in (043)
+//   /o/:slug                          org dashboard (path form — see below)
+//   /o/:slug/incidents/:id/share/redeem?ticket=…  incident share/invite landing
 // Precedence mirrors the historical App.tsx switch so no existing link
-// changes meaning.
+// changes meaning. The two `/o/…` PATH routes exist because the backend has
+// been minting them all along — `Organization.workspaceUrl` and every
+// incident-share/invite email link use `${base}/o/…` — while the SPA only
+// parsed query params, so those links landed on the sign-in screen and the
+// ticket was silently dropped. CloudFront's SPA fallback serves index.html
+// for any path, so parsing them is all that was missing. Query params keep
+// precedence: internal `href.*` links are query-shaped and must not change
+// meaning when the address bar happens to carry an `/o/…` path.
+//
+// Feature 048 (Problem A): every authenticated `kind` above is now wrapped by
+// `App.tsx`'s `RequireSession` guard. A signed-out visitor is sent to `/`
+// (the onboarding entry) carrying `?returnTo=<the page they asked for>` via
+// `href.signIn` below — read directly off `window.location`, the same way
+// `OnboardingFlow` already reads its own one-off query flags
+// (`signInNotice`/`startIntent`), so this file's `Route` type does not need a
+// new kind just to shuttle one string through a page that already parses raw
+// query params for exactly this reason.
 
 export type Route =
   | { kind: 'warroom' | 'postmortem' | 'comms' | 'status'; slug: string; incident: string }
@@ -28,6 +46,10 @@ export type Route =
   // Feature 042 — the hosted connector's consent screen. `GET /mcp/authorize`
   // 302s here with a signed envelope; the app's normal sign-in runs first.
   | { kind: 'connect-assistant'; slug: string; req: string | null }
+  // The landing page for an emailed incident invite / pasted share link. The
+  // single-use ticket rides in `?ticket=`; the page (`RedeemSharePage`) is the
+  // ONLY unauthenticated incident surface, because the ticket IS the credential.
+  | { kind: 'redeem-share'; slug: string; incident: string }
   | { kind: 'onboarding' };
 
 export function parseRoute(): Route {
@@ -54,12 +76,25 @@ export function parseRoute(): Route {
     };
   }
   if (path === '/invitations/accept' || p.has('invite')) return { kind: 'accept-invite' };
+  // `/o/:slug/incidents/:id/share/redeem` — the exact shape
+  // `IncidentShareService.mint` has always emitted into emails and the Share
+  // dialog's copied link.
+  const redeem = path.match(/^\/o\/([a-z0-9][a-z0-9-]*)\/incidents\/([^/]+)\/share\/redeem$/);
+  if (redeem) return { kind: 'redeem-share', slug: redeem[1], incident: redeem[2] };
+  // `/o/:slug` — the org dashboard's path form (`Organization.workspaceUrl`,
+  // email dashboard links). `?tab=` still selects the dashboard tab.
+  const orgPath = path.match(/^\/o\/([a-z0-9][a-z0-9-]*)$/);
+  if (orgPath) return { kind: 'org', slug: orgPath[1] };
   return { kind: 'onboarding' };
 }
 
 function q(params: Record<string, string>): string {
   const usp = new URLSearchParams(params);
-  return `?${usp.toString()}`;
+  // Root-anchored (`/?…`, not `?…`): a bare `?…` href resolves against the
+  // CURRENT pathname, so a link followed from one of the `/o/…` path routes
+  // above would drag that stale path along forever. Anchoring at `/` makes
+  // every internal link mean the same thing from every page.
+  return `/?${usp.toString()}`;
 }
 
 /** Internal link builders — the only place app URLs are assembled. */
@@ -72,4 +107,10 @@ export const href = {
   comms: (slug: string, incident: string) => q({ comms: '1', slug, incident }),
   status: (slug: string, incident: string) => q({ status: '1', slug, incident }),
   connectAssistant: (slug: string, req: string) => q({ connectAssistant: '1', slug, req }),
+  /**
+   * Where a signed-out visitor is sent, carrying the destination they asked
+   * for. `returnTo` is a same-origin `pathname + search` string — never a
+   * full URL — so there is nothing here for an open redirect to exploit.
+   */
+  signIn: (returnTo: string) => q({ returnTo }),
 };

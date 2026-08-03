@@ -12,6 +12,32 @@ import iconSun from './assets/sprites/icon-sun.svg';
  * tracks (data-model.md §5) — each must carry a matching `id` in the JSX below. */
 const SECTION_IDS: LandingSection[] = ['hero', 'voyage', 'features', 'cta'];
 
+/**
+ * `APP_URL?start=create` — carries the visitor's intent across the CTA so
+ * `OnboardingFlow` can skip straight past the "which organization?" picker
+ * into account creation, the way Slack's `/get-started` never asks a new
+ * visitor for a workspace they don't have yet. Every "Create your
+ * organization" CTA uses this; "Sign in" keeps linking to bare `APP_URL`.
+ *
+ * Built with the URL API rather than string concatenation so it composes
+ * correctly with `decorateCtaHref`'s own `?lf_v=` regardless of which is
+ * appended first, and so it does the right thing even if `APP_URL` is ever
+ * configured with a path or query string of its own (no risk of a
+ * malformed double `?`).
+ */
+const CREATE_ORG_URL = ((): string => {
+  try {
+    const url = new URL(APP_URL);
+    url.searchParams.set('start', 'create');
+    return url.toString();
+  } catch {
+    // APP_URL failed to parse as an absolute URL (shouldn't happen in any
+    // configured environment) — fall back to naive concatenation rather than
+    // dropping the intent signal entirely.
+    return `${APP_URL}${APP_URL.includes('?') ? '&' : '?'}start=create`;
+  }
+})();
+
 const STAGES = [
   {
     n: '01',
@@ -149,7 +175,7 @@ export function App(): React.ReactElement {
               Sign in
             </LinkButton>
             <LinkButton
-              href={decorateCtaHref(APP_URL)}
+              href={decorateCtaHref(CREATE_ORG_URL)}
               variant="primary"
               small
               onClick={() => onCtaClick('nav_signup')}
@@ -177,7 +203,7 @@ export function App(): React.ReactElement {
               </p>
               <div className="lf-hero-cta">
                 <LinkButton
-                  href={decorateCtaHref(APP_URL)}
+                  href={decorateCtaHref(CREATE_ORG_URL)}
                   variant="primary"
                   onDark
                   onClick={() => onCtaClick('hero_primary')}
@@ -354,7 +380,7 @@ export function App(): React.ReactElement {
               Create your organization and invite your crew — the first war room is minutes away.
             </p>
             <LinkButton
-              href={decorateCtaHref(APP_URL)}
+              href={decorateCtaHref(CREATE_ORG_URL)}
               variant="primary"
               onDark
               onClick={() => onCtaClick('footer_cta')}

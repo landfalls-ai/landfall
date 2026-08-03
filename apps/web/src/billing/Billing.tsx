@@ -7,6 +7,10 @@ import {
   type Plan,
   type Subscription,
 } from '../api';
+// Feature 048 (task 8): no raw API error code ever reaches this screen —
+// `billingError`'s own 403 copy (api/billing.ts) already reads as a sentence
+// and passes through unchanged; this only catches what that mapper doesn't.
+import { humanizeApiError } from '../features/org/apiErrors';
 
 interface BillingProps {
   slug: string;
@@ -40,9 +44,7 @@ export function Billing({ slug }: BillingProps): React.ReactElement {
       setPlans(planList);
       setSubscription(sub);
     } catch (err) {
-      setLoadError(
-        err instanceof Error ? err.message : 'Could not load billing details',
-      );
+      setLoadError(humanizeApiError(err, 'Could not load billing details.'));
     } finally {
       setLoading(false);
     }
@@ -61,9 +63,7 @@ export function Billing({ slug }: BillingProps): React.ReactElement {
       setSubscription(updated);
       setChanged(true);
     } catch (err) {
-      setChangeError(
-        err instanceof Error ? err.message : 'Could not change plan',
-      );
+      setChangeError(humanizeApiError(err, 'Could not change plan.'));
     } finally {
       setChangingKey(null);
     }
@@ -80,9 +80,7 @@ export function Billing({ slug }: BillingProps): React.ReactElement {
         setPortalError('No billing portal URL was returned.');
       }
     } catch (err) {
-      setPortalError(
-        err instanceof Error ? err.message : 'Could not open billing portal',
-      );
+      setPortalError(humanizeApiError(err, 'Could not open billing portal.'));
     } finally {
       setPortalLoading(false);
     }
@@ -92,7 +90,7 @@ export function Billing({ slug }: BillingProps): React.ReactElement {
     <div className="card">
       <h1>Billing &amp; plan</h1>
       <p className="muted">
-        Review your subscription and switch plans for this workspace.
+        Review your subscription and switch plans for this organization.
       </p>
 
       {loading ? (

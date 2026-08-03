@@ -22,12 +22,16 @@ import type {
 import { randomUUID } from 'node:crypto';
 import {
   computeIncidentMetrics,
+  DEFAULT_RESOLVED_STATUSES,
   isExcludedFromMetrics,
   rollupOrgMetrics,
   type IncidentMetrics,
   type MetricEvent,
   type OrgMetrics,
 } from '@landfall/org-metrics';
+import { AppConfigService } from '@landfall/config';
+import { incidentResolvedEmail } from '@landfall/email-templates';
+import { MailerService } from '../onboarding/mailer.service';
 import { buildDemoIncidents } from '@landfall/simulation';
 import { projectState, type ProjectableEvent } from './incident-events';
 import { formatIncidentDisplayId } from './incident-display-id';
@@ -42,6 +46,39 @@ import { RealtimePublisher } from '../realtime/realtime.publisher';
 
 /** Bounded batch size for the one-time lazy backfill of pre-047 incidents (FR-013). */
 const METRICS_BACKFILL_BATCH_SIZE = 50;
+
+/** The SAME resolved-status vocabulary the metrics fold uses — the email must
+ * fire exactly when the product's own read models call an incident resolved. */
+const RESOLVED_STATUSES = new Set(DEFAULT_RESOLVED_STATUSES.map((s) => s.toLowerCase()));
+function isResolvedStatus(status: string | null | undefined): boolean {
+  return !!status && RESOLVED_STATUSES.has(status.toLowerCase());
+}
+
+/** Human-actor ids are user uuids; guests ('guest:…') and agent labels are not. */
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** "1h 22m" — the shape the resolved email's hero promises. */
+function fmtDurationMs(ms: number): string {
+  const totalMinutes = Math.max(1, Math.round(ms / 60_000));
+  const days = Math.floor(totalMinutes / 1440);
+  const hours = Math.floor((totalMinutes % 1440) / 60);
+  const minutes = totalMinutes % 60;
+  if (days > 0) return `${days}d ${hours}h`;
+  if (hours > 0) return `${hours}h ${minutes}m`;
+  return `${minutes}m`;
+}
+
+/** What the resolved-notification needs, captured INSIDE the append
+ * transaction (where the freshly-folded timeline is at hand) and consumed
+ * after commit — the email must never be able to fail the append. */
+interface ResolvedNotice {
+  number: number;
+  title: string | null;
+  severity: string | null;
+  durationMs: number | null;
+  participantCount: number;
+  humanActorIds: string[];
+}
 
 /** The projected incident record returned by create / reads. */
 export interface IncidentView {
@@ -77,6 +114,8 @@ export class IncidentsService {
     private readonly outbox: OutboxService,
     private readonly openfga: OpenFgaService,
     private readonly realtime: RealtimePublisher,
+    private readonly mailer: MailerService,
+    private readonly config: AppConfigService,
   ) {}
 
   /**
@@ -175,14 +214,21 @@ export class IncidentsService {
     actorType: ActorType,
     actorId: string,
   ): Promise<TimelineEventDto> {
-    const tenantId = await this.resolveTenantId(slug);
+    const org = await this.resolveOrg(slug);
+    const tenantId = org.id;
+
+    // Set inside the transaction when THIS append is the one that moved the
+    // incident from unresolved to resolved (the fold's own vocabulary);
+    // consumed after commit. Detected on the transition — a second resolved
+    // append changes nothing and sends nothing.
+    let resolvedNotice: ResolvedNotice | null = null;
 
     let appended: TimelineEventDto;
     try {
       appended = await withTenant(this.prisma, tenantId, async (tx) => {
         const existing = await tx.incident.findUnique({
           where: { id: incidentId },
-          select: { id: true, number: true },
+          select: { id: true, number: true, status: true },
         });
         if (!existing) {
           throw new NotFoundException(`Incident not found: ${incidentId}`);
@@ -210,7 +256,37 @@ export class IncidentsService {
 
         // Refresh both derived projections by refolding the full stream
         // (including the event just appended) — authoritative from the stream.
-        await this.refreshProjections(tx, incidentId, tenantId);
+        const { state, rows } = await this.refreshProjections(tx, incidentId, tenantId);
+
+        // A HUMAN decided this incident is resolved (Principle V — status
+        // changes only ever arrive as explicit `status.changed` appends); the
+        // email is a notification of that decision, on the open→resolved
+        // TRANSITION only. `existing.status` is the fold as of BEFORE this
+        // event (the previous refresh wrote it), so a repeat resolved append
+        // is not a transition and sends nothing.
+        if (
+          dto.type === 'status.changed' &&
+          !isResolvedStatus(existing.status) &&
+          isResolvedStatus(state.status)
+        ) {
+          const participants = new Set<string>();
+          const humanActorIds = new Set<string>();
+          for (const row of rows) {
+            if (row.actorType === 'system') continue;
+            participants.add(`${row.actorType}:${row.actorId}`);
+            if (row.actorType === 'human') humanActorIds.add(row.actorId);
+          }
+          const first = rows[0]?.occurredAt ?? null;
+          const last = rows[rows.length - 1]?.occurredAt ?? null;
+          resolvedNotice = {
+            number: existing.number,
+            title: state.title ?? null,
+            severity: state.severity ?? null,
+            durationMs: first && last ? last.getTime() - first.getTime() : null,
+            participantCount: participants.size,
+            humanActorIds: [...humanActorIds],
+          };
+        }
 
         const event: DomainEvent = {
           id: randomUUID(),
@@ -242,7 +318,59 @@ export class IncidentsService {
     // never fails the append that already committed.
     this.realtime.publishIncidentEvent(tenantId, incidentId, appended);
 
+    // After commit, best-effort: the notification can never fail (or roll
+    // back) the append that already happened.
+    if (resolvedNotice) {
+      await this.sendIncidentResolvedEmails(org.name, slug, incidentId, resolvedNotice);
+    }
+
     return appended;
+  }
+
+  /**
+   * "Land in sight" (feature 048 follow-up) — the resolved wrap-up email, to
+   * every human who took part in the incident's timeline (the creator's
+   * `incident.opened` makes them a participant by construction). The template
+   * shipped with feature a283fcf but nothing ever sent it. Best-effort twice
+   * over: this method swallows its own lookup failures, and MailerService
+   * swallows delivery failures.
+   */
+  private async sendIncidentResolvedEmails(
+    orgName: string,
+    slug: string,
+    incidentId: string,
+    notice: ResolvedNotice,
+  ): Promise<void> {
+    try {
+      // Guests ('guest:…') and any non-uuid actor ids have no account/email.
+      const ids = notice.humanActorIds.filter((id) => UUID_RE.test(id)).slice(0, 20);
+      if (ids.length === 0) return;
+      // Users are not tenant-scoped (same read the invitations accept path does).
+      const users = await this.prisma.user.findMany({
+        where: { id: { in: ids } },
+        select: { email: true },
+      });
+      if (users.length === 0) return;
+
+      const base = this.config.publicBaseUrl.replace(/\/$/, '');
+      const email = incidentResolvedEmail({
+        postmortemUrl: `${base}/?postmortem=1&slug=${encodeURIComponent(slug)}&incident=${encodeURIComponent(incidentId)}`,
+        displayId: formatIncidentDisplayId(orgName, notice.number),
+        title: notice.title,
+        severity: notice.severity,
+        duration: notice.durationMs !== null ? fmtDurationMs(notice.durationMs) : null,
+        participantCount: notice.participantCount,
+      });
+      for (const user of users) {
+        await this.mailer.send(user.email, email);
+      }
+    } catch (error) {
+      this.logger.warn(
+        `Could not send incident-resolved email for ${incidentId}: ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+      );
+    }
   }
 
   /**
@@ -545,7 +673,7 @@ export class IncidentsService {
     tx: DbClient,
     incidentId: string,
     tenantId: string,
-  ): Promise<void> {
+  ): Promise<{ state: ReturnType<typeof projectState>; rows: TimelineRow[] }> {
     const rows = await this.loadTimeline(tx, incidentId);
     const state = projectState(rows.map(toProjectable));
     await tx.incident.update({
@@ -557,6 +685,9 @@ export class IncidentsService {
       },
     });
     await writeRollup(tx, this.computeRollup(incidentId, tenantId, rows));
+    // Returned so the append path can observe the freshly-folded state (the
+    // resolved-transition detection) without a second timeline load.
+    return { state, rows };
   }
 
   /**

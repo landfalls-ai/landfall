@@ -12,11 +12,30 @@ footer.
 
 ## The emails
 
+**Credential-bearing.** The link *is* the credential, so each states its own
+lifetime and is single use.
+
 | Template | Sent from | Trigger |
 | --- | --- | --- |
 | `organizationInvitationEmail` | `InvitationsService` | An owner/admin invites a teammate (7-day link) |
 | `incidentInviteEmail` | `IncidentShareController` | A member invites someone into a live incident (15-minute link) |
 | `passwordResetEmail` | `PasswordResetService` | Self-serve password reset (15-minute link) |
+
+**Lifecycle.** Each links to an ordinary page behind the reader's own session,
+so none of them states a link lifetime — a printed expiry beside a link that has
+none is false, and it teaches readers to ignore the one place the clock really
+is running. `test/templates.spec.ts` asserts that split in both directions.
+
+| Template | Trigger | Why it exists |
+| --- | --- | --- |
+| `incidentResolvedEmail` | Incident status → resolved | The highest-open-rate email in the product: it arrives when the room's value is felt, and it is what makes the postmortem discoverable at all |
+| `welcomeEmail` | Organization created | Three steps that turn an empty workspace into a working one, in the order they unblock each other. Not a feature tour |
+| `invitationAcceptedEmail` | Invitation redeemed | Closes a loop that otherwise goes quiet — the inviter never learns whether it worked |
+| `integrationStaleEmail` | Health check connected → failed | Credentials expire silently; without this the first anyone learns of it is mid-incident, when the agent cannot read the one dashboard that mattered |
+
+> **Not yet wired.** The four lifecycle templates render and are tested, but
+> nothing in `core-api` sends them yet — they need a reactor on the events they
+> name above. The three credential-bearing emails are wired and live.
 
 Each is a pure function `(input) => { subject, text, html }`. Nothing here reads
 config, touches a transport, or does I/O, so an email can be rendered and

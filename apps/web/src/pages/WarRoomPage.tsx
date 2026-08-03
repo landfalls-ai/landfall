@@ -1,13 +1,19 @@
 // WarRoomPage — the conversation-first incident view. Chat + presence on the
 // left, the agent-built canvas on the right (per the Landfall design). All
 // data flows through TanStack Query at the app's historical cadences.
+//
+// Feature 048: mounts the persistent `AppRail` — before this, entering an
+// incident deleted the account/org chrome outright (switch-organization,
+// sign-out, theme, profile, any route home) because the war room ran its own
+// unrelated navigation system (031's left-edge `SideMenu`). The rail now owns
+// that job everywhere, so the incident-scoped controls the side menu used to
+// hold (severity/status/elapsed/Share/Voice/Start investigation) moved into
+// `WarRoomHeader` instead, and the drawer that used to contain them is deleted.
 import React from 'react';
-import { useMutation } from '@tanstack/react-query';
-import { startDiagnosis } from '../api';
+import { useMutation, useQuery } from '@tanstack/react-query';
+import { getMe, getAccessToken, startDiagnosis } from '../api';
 import { projectArtifacts, projectEdgeWidgets, projectWidgets } from '../widgets';
 import { WarRoomHeader } from '../features/warroom/WarRoomHeader';
-import { SideMenu } from '../features/warroom/SideMenu';
-import { UserMenu } from '../features/settings/UserMenu';
 import { formatIncidentDisplayId } from '../lib/incidentDisplayId';
 import { RoomPanel } from '../features/warroom/RoomPanel';
 import { CanvasPanel, type SubInvestigation } from '../features/warroom/CanvasPanel';
@@ -27,6 +33,7 @@ import { useRemediation } from '../features/warroom/hooks/useRemediation';
 import { useVetting } from '../features/warroom/hooks/useVetting';
 import { useComposer } from '../features/warroom/hooks/useComposer';
 import { useWarroomStore } from '../features/warroom/state/warroomStore';
+import { AppRail } from '../shell/AppRail';
 import '../features/warroom/warroom.css';
 
 export function WarRoomPage({
@@ -60,6 +67,20 @@ export function WarRoomPage({
   const [shareOpen, setShareOpen] = React.useState(false);
   const [shareIncidentOpen, setShareIncidentOpen] = React.useState(false);
   const [connectAssistantOpen, setConnectAssistantOpen] = React.useState(false);
+
+  // Feature 048 (T7): the org name for both the rail's monogram and the
+  // display-id fallback below. Shares the ['me'] cache key with every other
+  // `useCurrentUser()` call in the app (the rail's own included), so this is
+  // not an extra network round trip in the common case. Session-pinned
+  // (feature 045) — this IS the organization the war room belongs to.
+  const meQuery = useQuery({
+    queryKey: ['me'],
+    queryFn: getMe,
+    retry: false,
+    staleTime: 60_000,
+    enabled: Boolean(getAccessToken()),
+  });
+  const orgName = meQuery.data?.sessionOrganization?.name ?? null;
 
   const agentEvents = events.filter((e) => e.type.startsWith('agent.'));
   const projected = projectWidgets(agentEvents);
@@ -101,84 +122,100 @@ export function WarRoomPage({
     (e) => e.type === 'agent.run.concluded' || e.type === 'agent.run.gaveup',
   );
   const investigation = concluded ? 'concluded' : started ? 'running' : 'idle';
+  const onStart = (): void => startMutation.mutate();
 
   const openedAt = events[0]?.occurredAt ?? null;
 
-  // Feature 031: the top bar shows ONLY the human-readable incident id (never a
-  // raw uuid). Prefer the server-computed displayId; fall back to the number.
-  const displayId = meta.displayId ?? formatIncidentDisplayId(null, meta.number);
+  // The human-readable incident id (never a raw uuid — identity guardrail,
+  // feature 024). `resolvedDisplayId` is for surfaces that need a string right
+  // now (the Connect-assistant dialog); it prefers the server-computed
+  // `displayId`, then falls back through the REAL org name (fixed in 048 — this
+  // used to pass `null` unconditionally, so a failed/slow meta fetch rendered
+  // the literal fallback string "Incident" as if it were the incident's name).
+  //
+  // `headerDisplayId` is what the header actually renders, and is stricter: while
+  // `meta.loading` is true there is no fallback at all — the header shows a
+  // skeleton instead, because a fallback string here is indistinguishable from
+  // a real (if incomplete) title.
+  const resolvedDisplayId = meta.displayId ?? formatIncidentDisplayId(orgName, meta.number);
+  const headerDisplayId = meta.loading ? null : resolvedDisplayId;
 
   return (
-    <div className="wr-root">
-      <WarRoomHeader
-        displayId={displayId}
-        selfMonitoring={meta.selfMonitoring}
-        userSlot={<UserMenu />}
-      />
-      <div className="wr-body">
-        {/* Feature 031: LEFT-edge side menu. `.wr-body` is row-reverse; the menu
-            carries `order:1` (see warroom.css) so it paints leftmost — outboard
-            of the canvas + the right-docked chat, never occluding it (FR-011).
-            Closed by default. */}
-        <SideMenu
-          slug={slug}
-          incident={incident}
-          meta={meta}
-          openedAt={openedAt}
-          investigation={investigation}
-          onStart={() => startMutation.mutate()}
-          onVoice={() => setVoiceOpen(true)}
-          onShareAgent={() => setShareOpen(true)}
-          onShareIncident={() => setShareIncidentOpen(true)}
-          onConnectAssistant={() => setConnectAssistantOpen(true)}
-        />
-        <RoomPanel
-          events={events}
-          presence={presence}
-          summary={summary}
-          investigation={investigation}
-          onApproveAndExecute={approveAndExecute}
-          approvePendingId={pendingId}
-          onSend={composer.send}
-          sending={composer.sending}
-          onVoice={() => setVoiceOpen(true)}
-          quarantinedSeqs={vetting.quarantinedSeqs}
-          onFlag={onFlag}
-          admittedClaimSeqs={admission.admittedSeqs}
-        />
-        <CanvasPanel
-          widgets={widgets}
-          events={events}
-          artifacts={artifacts}
-          sub={sub}
-          onExitSub={() => setSubTab('all')}
-          extra={
-            <>
-              <StagingPanel slug={slug} incident={incident} />
-              <VettingPanel slug={slug} incident={incident} />
-            </>
-          }
-        />
+    <div className="shell">
+      {/* An incident lives under Incidents — the rail says where you are even
+          here, so digging into a war room never changes how the chrome reads. */}
+      <AppRail slug={slug} orgName={orgName} section="incidents" />
+      <div className="shell-main">
+        <div className="wr-root">
+          <WarRoomHeader
+            slug={slug}
+            displayId={headerDisplayId}
+            severity={meta.severity}
+            status={meta.status}
+            openedAt={openedAt}
+            investigation={investigation}
+            onStart={onStart}
+            onVoice={() => setVoiceOpen(true)}
+            onShareAgent={() => setShareOpen(true)}
+            onShareIncident={() => setShareIncidentOpen(true)}
+            onConnectAssistant={() => setConnectAssistantOpen(true)}
+            presence={presence}
+            selfMonitoring={meta.selfMonitoring}
+          />
+          <div className="wr-body">
+            <RoomPanel
+              events={events}
+              presence={presence}
+              summary={summary}
+              investigation={investigation}
+              onApproveAndExecute={approveAndExecute}
+              approvePendingId={pendingId}
+              onSend={composer.send}
+              sending={composer.sending}
+              onVoice={() => setVoiceOpen(true)}
+              quarantinedSeqs={vetting.quarantinedSeqs}
+              onFlag={onFlag}
+              admittedClaimSeqs={admission.admittedSeqs}
+            />
+            <CanvasPanel
+              slug={slug}
+              incident={incident}
+              widgets={widgets}
+              events={events}
+              artifacts={artifacts}
+              sub={sub}
+              onExitSub={() => setSubTab('all')}
+              investigation={investigation}
+              onStart={onStart}
+              extra={
+                <>
+                  <StagingPanel slug={slug} incident={incident} />
+                  <VettingPanel slug={slug} incident={incident} />
+                </>
+              }
+            />
+          </div>
+          {voiceOpen && <VoicePanel slug={slug} incident={incident} onClose={() => setVoiceOpen(false)} />}
+          {shareOpen && (
+            <AgentShareDialog slug={slug} incident={incident} onClose={() => setShareOpen(false)} />
+          )}
+          {shareIncidentOpen && (
+            <ShareIncidentDialog
+              slug={slug}
+              incident={incident}
+              onClose={() => setShareIncidentOpen(false)}
+            />
+          )}
+          {connectAssistantOpen && (
+            <ConnectAssistantAction
+              slug={slug}
+              incidentNumber={meta.number ?? null}
+              displayId={resolvedDisplayId}
+              onClose={() => setConnectAssistantOpen(false)}
+            />
+          )}
+        </div>
       </div>
-      {voiceOpen && <VoicePanel slug={slug} incident={incident} onClose={() => setVoiceOpen(false)} />}
-      {shareOpen && (
-        <AgentShareDialog slug={slug} incident={incident} onClose={() => setShareOpen(false)} />
-      )}
-      {shareIncidentOpen && (
-        <ShareIncidentDialog
-          slug={slug}
-          incident={incident}
-          onClose={() => setShareIncidentOpen(false)}
-        />
-      )}
-      {connectAssistantOpen && (
-        <ConnectAssistantAction
-          slug={slug}
-          incidentNumber={meta.number ?? null}
-          displayId={displayId}
-          onClose={() => setConnectAssistantOpen(false)}
-        />
-      )}
     </div>
   );
 }

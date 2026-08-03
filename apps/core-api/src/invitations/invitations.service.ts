@@ -21,7 +21,7 @@ import type {
   User,
   VerifyResult,
 } from '@landfall/contracts';
-import { organizationInvitationEmail } from '@landfall/email-templates';
+import { invitationAcceptedEmail, organizationInvitationEmail } from '@landfall/email-templates';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { SignJWT } from 'jose';
 import { MailerService } from '../onboarding/mailer.service';
@@ -353,6 +353,40 @@ export class InvitationsService {
       targetId: invitation.id,
       outcome: 'allowed',
     });
+
+    // Close the inviter's loop ("did my invitation land?") — the template
+    // shipped unsent. Best-effort twice over: lookups are caught here, and
+    // MailerService swallows delivery failures — accept never fails on mail.
+    try {
+      const [inviter, org] = await Promise.all([
+        this.prisma.user.findUnique({
+          where: { id: invitation.invitedBy },
+          select: { email: true },
+        }),
+        this.prisma.organization.findUnique({
+          where: { id: tenantId },
+          select: { slug: true, name: true },
+        }),
+      ]);
+      if (inviter?.email && org) {
+        await this.mailer.send(
+          inviter.email,
+          invitationAcceptedEmail({
+            membersUrl: `${this.config.webBaseUrl}/o/${org.slug}?tab=settings`,
+            // The joiner's chosen display name only — never their email
+            // (the template's own contract).
+            memberName: user.displayName,
+            organizationName: org.name,
+          }),
+        );
+      }
+    } catch (error) {
+      this.logger.warn(
+        `Could not send invitation-accepted email: ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+      );
+    }
 
     const memberships = await this.prisma.membership.findMany({
       where: { userId: user.id },

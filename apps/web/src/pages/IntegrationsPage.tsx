@@ -1,103 +1,36 @@
-// IntegrationsPage — the provider catalog (master) + a config detail aside,
-// per the design's Integrations mockup. Providers come from the framework
-// (GET /o/:slug/integrations); the form is rendered from each provider's
-// declared configSchema.
-import React, { useState } from 'react';
-import { Brand, StatusDot } from '../ds';
-import type { Provider } from '../api';
-import { useIntegrations } from '../features/integrations/useIntegrations';
-import { ProviderDetail, capabilityLabel } from '../features/integrations/ProviderDetail';
-import '../features/integrations/integrations.css';
-
-function CatalogCard({
-  provider,
-  selected,
-  onSelect,
-}: {
-  provider: Provider;
-  selected: boolean;
-  onSelect: () => void;
-}): React.ReactElement {
-  const connected = !!provider.configured;
-  return (
-    <button
-      type="button"
-      className={`integ-card${selected ? ' integ-card--selected' : ''}`}
-      onClick={onSelect}
-    >
-      <div className="integ-card-top">
-        <span className="integ-logo">{provider.name.charAt(0)}</span>
-        <div style={{ minWidth: 0 }}>
-          <div className="integ-name">{provider.name}</div>
-          <div className="integ-kind">{provider.capabilities.map(capabilityLabel).join(' · ')}</div>
-        </div>
-      </div>
-      <div className="integ-card-bottom">
-        <span className={`integ-status${connected ? ' integ-status--on' : ''}`}>
-          <StatusDot tone={connected ? 'success' : 'neutral'} />
-          {connected ? 'Configured' : 'Not configured'}
-        </span>
-        {provider.lastHealthStatus && (
-          <span style={{ marginLeft: 'auto' }}>
-            {provider.lastHealthStatus === 'connected' ? '✓ healthy' : '✗ failing'}
-          </span>
-        )}
-      </div>
-    </button>
-  );
-}
+// IntegrationsPage — feature 048 (task 6). This used to be the whole
+// Integrations surface; it is now a thin backward-compatibility redirect.
+//
+// The real catalog + config-detail body moved to
+// `features/integrations/IntegrationsPanel.tsx`, mounted directly inside the
+// org dashboard's own Integrations tab — before this change there were two
+// surfaces for one concept (a partial list on the dashboard tab, and this
+// full page one click away). `?integrations=1` links still exist in emails
+// and in-app deep links, so the URL must keep resolving; it just hands off to
+// the dashboard's tab instead of rendering a second copy of the catalog.
+import React, { useEffect } from 'react';
+import { href } from '../app/routes';
+import { AppRail } from '../shell/AppRail';
+import { useOrgName } from '../features/org/useOrgName';
+import '../shell/shell.css';
 
 export function IntegrationsPage({ slug }: { slug: string }): React.ReactElement {
-  const { providers, test, save, saving } = useIntegrations(slug);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
-  const selected = providers.find((p) => p.id === selectedId) ?? providers[0] ?? null;
-  const configured = providers.filter((p) => p.configured).length;
+  const orgName = useOrgName(slug);
 
+  useEffect(() => {
+    window.location.replace(`${href.org(slug)}&tab=integrations`);
+  }, [slug]);
+
+  // This renders for the brief moment before the redirect above takes effect
+  // (or if the browser is slow to act on it) — the rail so the chrome doesn't
+  // flash empty, and a plain sentence rather than the catalog itself, since
+  // rendering it here would recreate the exact duplication this fix removes.
   return (
-    <div className="integ-root">
-      <header className="integ-header">
-        <Brand />
-        <span className="ds-divider-v" />
-        <span style={{ fontFamily: 'var(--font-display)', fontWeight: 600, fontSize: 14 }}>
-          Integrations
-        </span>
-        <span className="integ-counter">
-          <b>{configured} configured</b> · {providers.length} available · {slug}
-        </span>
-      </header>
-      <div className="integ-body">
-        <div className="integ-catalog">
-          <div className="integ-catalog-inner">
-            <div className="integ-title">Integrations</div>
-            <p className="integ-desc">
-              Connect the systems your agents investigate with. Reads are credential-walled;
-              writes stay approval-gated.
-            </p>
-            {providers.length === 0 ? (
-              <div className="integ-placeholder">No integrations available.</div>
-            ) : (
-              <div className="integ-grid">
-                {providers.map((p) => (
-                  <CatalogCard
-                    key={p.id}
-                    provider={p}
-                    selected={selected?.id === p.id}
-                    onSelect={() => setSelectedId(p.id)}
-                  />
-                ))}
-              </div>
-            )}
-          </div>
-        </div>
-        {selected && (
-          <ProviderDetail
-            provider={selected}
-            onTest={(config) => test(selected.id, config)}
-            onSave={(config) => save(selected.id, config)}
-            saving={saving}
-          />
-        )}
-      </div>
+    <div className="shell">
+      <AppRail slug={slug} orgName={orgName} section="integrations" />
+      <main className="shell-main" style={{ padding: 40 }}>
+        <p className="muted">Taking you to Integrations…</p>
+      </main>
     </div>
   );
 }

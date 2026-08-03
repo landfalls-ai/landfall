@@ -6,6 +6,10 @@ import {
   type Invitation,
 } from '../api';
 import { track } from '../analytics/client';
+// Feature 048 (task 8): no raw API error code reaches this screen — an
+// expired session gets the uniform notice + a way back in, everything else a
+// humanized sentence.
+import { ApiErrorNotice } from '../features/org/apiErrors';
 
 interface InvitationsProps {
   slug: string;
@@ -17,12 +21,14 @@ type Role = (typeof ROLES)[number];
 export function Invitations({ slug }: InvitationsProps): React.ReactElement {
   const [invitations, setInvitations] = useState<Invitation[]>([]);
   const [loading, setLoading] = useState(true);
-  const [listError, setListError] = useState<string | null>(null);
+  // Feature 048 (task 8): the raw caught error, not a pre-stringified message —
+  // rendering needs to tell "session expired" apart from everything else.
+  const [listError, setListError] = useState<unknown>(null);
 
   const [email, setEmail] = useState('');
   const [role, setRole] = useState<Role>('responder');
   const [sending, setSending] = useState(false);
-  const [sendError, setSendError] = useState<string | null>(null);
+  const [sendError, setSendError] = useState<unknown>(null);
 
   const [revokingId, setRevokingId] = useState<string | null>(null);
 
@@ -33,7 +39,7 @@ export function Invitations({ slug }: InvitationsProps): React.ReactElement {
       const result = await listInvitations(slug);
       setInvitations(result);
     } catch (err) {
-      setListError(err instanceof Error ? err.message : 'Could not load invitations');
+      setListError(err);
     } finally {
       setLoading(false);
     }
@@ -53,7 +59,7 @@ export function Invitations({ slug }: InvitationsProps): React.ReactElement {
       setInvitations((prev) => [created, ...prev.filter((i) => i.id !== created.id)]);
       setEmail('');
     } catch (err) {
-      setSendError(err instanceof Error ? err.message : 'Could not send invitation');
+      setSendError(err);
     } finally {
       setSending(false);
     }
@@ -66,7 +72,7 @@ export function Invitations({ slug }: InvitationsProps): React.ReactElement {
       await revokeInvitation(slug, id);
       setInvitations((prev) => prev.filter((i) => i.id !== id));
     } catch (err) {
-      setListError(err instanceof Error ? err.message : 'Could not revoke invitation');
+      setListError(err);
     } finally {
       setRevokingId(null);
     }
@@ -75,7 +81,7 @@ export function Invitations({ slug }: InvitationsProps): React.ReactElement {
   return (
     <div className="card">
       <h1>Invite your team</h1>
-      <p className="muted">Send an invitation to add people to this workspace.</p>
+      <p className="muted">Send an invitation to add people to this organization.</p>
 
       <form onSubmit={onSend}>
         <label htmlFor="invite-email">Email</label>
@@ -101,7 +107,7 @@ export function Invitations({ slug }: InvitationsProps): React.ReactElement {
           ))}
         </select>
 
-        {sendError && <p className="error">{sendError}</p>}
+        {sendError ? <ApiErrorNotice error={sendError} fallback="Could not send invitation." /> : null}
         <button type="submit" disabled={sending || email.trim() === ''}>
           {sending ? 'Sending…' : 'Send invitation'}
         </button>
@@ -112,7 +118,7 @@ export function Invitations({ slug }: InvitationsProps): React.ReactElement {
         {loading ? (
           <p className="muted small">Loading invitations…</p>
         ) : listError ? (
-          <p className="error">{listError}</p>
+          <ApiErrorNotice error={listError} fallback="Could not load invitations." what="your invitations" />
         ) : invitations.length === 0 ? (
           <p className="muted small">No invitations yet.</p>
         ) : (

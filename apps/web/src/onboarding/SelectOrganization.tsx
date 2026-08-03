@@ -20,7 +20,7 @@ export function SelectOrganization({
   return (
     <div className="card">
       <h1>Choose an organization</h1>
-      <p className="muted">Pick a workspace to continue, or create a new one.</p>
+      <p className="muted">Pick an organization to continue, or create a new one.</p>
       <ul className="org-select-list">
         {organizations.map((org) => (
           <li key={org.slug}>

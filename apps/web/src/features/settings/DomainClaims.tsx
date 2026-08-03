@@ -22,6 +22,8 @@ import {
   verifyDomain,
   type DomainClaimView,
 } from '../../api';
+// Feature 048 (task 8): no raw API error code ever reaches this screen.
+import { humanizeApiError } from '../org/apiErrors';
 
 interface Props {
   slug: string;
@@ -62,7 +64,7 @@ export function DomainClaims({ slug }: Props): React.ReactElement {
       await refresh();
       setNotice(label);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Something went wrong');
+      setError(humanizeApiError(err, 'Something went wrong.'));
     } finally {
       setBusy(false);
     }

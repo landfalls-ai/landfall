@@ -22,6 +22,8 @@ import {
   type ConnectedAssistant,
 } from '../../api/assistants';
 import { Button, Card, SectionLabel } from '../../ds';
+// Feature 048 (task 8): no raw API error code ever reaches this screen.
+import { humanizeApiError } from '../org/apiErrors';
 
 interface Props {
   slug: string;
@@ -36,7 +38,7 @@ export function ConnectedAssistants({ slug }: Props): React.ReactElement {
     try {
       setRows(await listAssistants());
     } catch (e) {
-      setError((e as Error).message);
+      setError(humanizeApiError(e, 'Something went wrong.'));
     }
   }, []);
 
@@ -50,7 +52,7 @@ export function ConnectedAssistants({ slug }: Props): React.ReactElement {
       await revokeAssistant(id);
       await load();
     } catch (e) {
-      setError((e as Error).message);
+      setError(humanizeApiError(e, 'Something went wrong.'));
     }
   }
 

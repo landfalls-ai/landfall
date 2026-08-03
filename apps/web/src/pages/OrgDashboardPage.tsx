@@ -1,34 +1,102 @@
-// OrgDashboardPage — the org one-stop-shop home (feature 019a): operational
-// metrics up top, tab nav to incidents/integrations. Data via TanStack Query
-// (lazy per tab), styling on the global design tokens.
+// OrgDashboardPage — the org one-stop-shop home (feature 019a), reworked by
+// feature 048. Operational metrics up top, tab nav to incidents/integrations/
+// settings. Data via TanStack Query (lazy per tab), styling on the global
+// design tokens.
+//
+// ── FEATURE 048 CHANGES, IN ONE PLACE ─────────────────────────────────────
+//
+// - The old top bar (Brand wordmark, raw lowercase slug, `SwitchOrgMenu`,
+//   theme toggle button) is GONE. `AppRail` (`shell/AppRail.tsx`) is now
+//   mounted here instead and owns all of that: the org monogram + switcher,
+//   Home/Incidents/Settings nav, and the user avatar + profile (which is
+//   where the theme toggle now lives — see `features/settings/ProfileSettings`).
+//   `SwitchOrgMenu` itself is untouched and still used elsewhere; this page
+//   just stopped rendering it.
+// - The chrome shows the organization's DISPLAY NAME (`useOrgName`, sourced
+//   from the existing `GET /me` → `sessionOrganization`), never the raw slug —
+//   the slug still lives in the URL, which is where it belongs.
+// - "Postmortems" is GONE. It used to be a nav tab that rendered nothing but
+//   an apology sentence redirecting elsewhere — worse than no tab at all. The
+//   API has no per-postmortem status (draft/in review/published; see
+//   `api/warroom.ts`'s `Postmortem` type — there is no such field, and no
+//   event that would produce one), so a real list of exactly what this tab
+//   was supposed to show cannot be built without new backend work. Deleted
+//   rather than shipped as another redirect.
+// - "Integrations" is now the ONE real surface for that concept
+//   (`IntegrationsPanel`, folded in directly) instead of a lede + a button
+//   out to a second copy of the same catalog.
+// - "Settings" gained real sub-sections (General/Members/Security & SSO/
+//   Integrations/Billing) wiring in components that were previously built but
+//   reachable from nowhere in the navigation.
+// - "Declare incident" is a persistent, primary, top-right action — the
+//   product's entire purpose is spinning up a war room, and until this there
+//   was nothing on this screen that started one.
+// - The active tab is readable from `?tab=`, so `AppRail`'s Home/Incidents/
+//   Settings links (which point at exactly that query shape) work; in-page
+//   tab clicks stay snappy by using `history.replaceState` instead of a full
+//   navigation.
 import React, { useState } from 'react';
-import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
+import { useInfiniteQuery, useMutation, useQuery } from '@tanstack/react-query';
 import {
   getOrgMetrics,
   getIncidentState,
   getSelfMonitoringCoverage,
   listIncidents,
-  listProviders,
   getDemoStatus,
+  finishDemo,
   type Incident,
 } from '../api';
-import { Badge, Brand, Button, LinkButton, severityTone } from '../ds';
+import { Badge, Button, LinkButton, severityTone } from '../ds';
 import { href } from '../app/routes';
 import { fmtDuration } from '../lib/format';
-import { effectiveTheme, toggleTheme } from '../theme/theme';
 import { DemoWizard } from '../features/demo-wizard/DemoWizard';
 import { Invitations } from '../members/Invitations';
 import { SloPanel } from '../features/org/SloPanel';
-import { SwitchOrgMenu } from '../features/auth/SwitchOrgMenu';
+import { DeclareIncidentButton } from '../features/org/DeclareIncidentButton';
+import { useOrgName } from '../features/org/useOrgName';
+import { ApiErrorNotice, SkeletonLines } from '../features/org/apiErrors';
+import { IntegrationsPanel } from '../features/integrations/IntegrationsPanel';
+import { SecurityPanel } from '../features/settings/SecurityPanel';
+import { GuestJoinConfig } from '../admin/GuestJoinConfig';
+import { AdmissionPolicyConfig } from '../admin/AdmissionPolicyConfig';
+import { Billing } from '../billing/Billing';
+import { AppRail, type RailSection } from '../shell/AppRail';
+import '../shell/shell.css';
 import '../features/org/org.css';
 
-type Tab = 'overview' | 'incidents' | 'postmortems' | 'integrations' | 'settings';
-const TABS: Array<{ id: Tab; label: string }> = [
-  { id: 'overview', label: 'Overview' },
-  { id: 'incidents', label: 'Incidents & War Rooms' },
-  { id: 'postmortems', label: 'Postmortems' },
-  { id: 'integrations', label: 'Integrations' },
-  { id: 'settings', label: 'Settings' },
+type Tab = 'overview' | 'incidents' | 'integrations' | 'settings';
+const TAB_IDS: Tab[] = ['overview', 'incidents', 'integrations', 'settings'];
+
+/** The top bar's section title. The rail is the ONE navigation (feature 048
+ * follow-up): this page no longer renders its own duplicate tab row, so the
+ * top bar's job narrows to naming where you are + holding the primary action. */
+const TAB_TITLE: Record<Tab, string> = {
+  overview: 'Overview',
+  incidents: 'Incidents',
+  integrations: 'Integrations',
+  settings: 'Settings',
+};
+
+/** `AppRail`'s nav links point at exactly `?tab=…` — this is the other half
+ * of that contract. */
+const RAIL_SECTION: Record<Tab, RailSection> = {
+  overview: 'home',
+  incidents: 'incidents',
+  integrations: 'integrations',
+  settings: 'settings',
+};
+
+function readTabFromUrl(): Tab {
+  const requested = new URLSearchParams(window.location.search).get('tab');
+  return TAB_IDS.some((t) => t === requested) ? (requested as Tab) : 'overview';
+}
+
+type SettingsSection = 'general' | 'members' | 'security' | 'billing';
+const SETTINGS_SECTIONS: Array<{ id: SettingsSection; label: string }> = [
+  { id: 'general', label: 'General' },
+  { id: 'members', label: 'Members' },
+  { id: 'security', label: 'Security & SSO' },
+  { id: 'billing', label: 'Billing' },
 ];
 
 function Stat({
@@ -172,16 +240,20 @@ function CoverageBanner({ slug }: { slug: string }): React.ReactElement | null {
 }
 
 export function OrgDashboardPage({ slug }: { slug: string }): React.ReactElement {
-  const [tab, setTab] = useState<Tab>('overview');
-  const [theme, setThemeState] = useState<'light' | 'dark'>(effectiveTheme());
+  // The rail owns tab navigation (its links are full navigations carrying
+  // `?tab=…`), so the tab is read once from the URL — there is no in-page
+  // tab switcher to keep in sync anymore.
+  const [tab] = useState<Tab>(readTabFromUrl);
+  const [settingsSection, setSettingsSection] = useState<SettingsSection>('general');
+  const orgName = useOrgName(slug);
 
   const metricsQuery = useQuery({
     queryKey: ['org-metrics', slug],
     queryFn: () => getOrgMetrics(slug),
   });
-  // Feature 047 (#122): keyset-paginated via useInfiniteQuery — the listing no
-  // longer returns the whole tenant in one response, so reaching every page
-  // is part of the feature (FR-023/SC-009), not a follow-up.
+  // Keyset-paginated (scale hardening, #122): the listing no longer returns the
+  // whole tenant in one response, so reaching every page is part of the feature
+  // (FR-023/SC-009), not a follow-up.
   const incidentsQuery = useInfiniteQuery({
     queryKey: ['org-incidents', slug],
     queryFn: ({ pageParam }: { pageParam: string | undefined }) =>
@@ -191,186 +263,172 @@ export function OrgDashboardPage({ slug }: { slug: string }): React.ReactElement
     enabled: tab === 'incidents',
   });
   const incidentRows = incidentsQuery.data?.pages.flatMap((p) => p.items) ?? [];
-  const providersQuery = useQuery({
-    queryKey: ['integrations', slug],
-    queryFn: () => listProviders(slug),
-    enabled: tab === 'integrations',
-  });
   // Feature 036 FR-006: "invite your team" stays hidden until the first-run
   // guided demo completes (or is skipped) — orgs with no demo at all (disabled,
   // or already long finished) are unaffected, since `demo` is simply null/archived.
   const demoQuery = useQuery({
     queryKey: ['demo-status', slug],
     queryFn: () => getDemoStatus(slug),
-    enabled: tab === 'settings',
+    enabled: tab === 'settings' && settingsSection === 'members',
   });
   const inviteGated = demoQuery.data ? demoQuery.data.status !== 'archived' : false;
+  // The same call the demo wizard's own skip button makes — so "Skip" here and
+  // "Skip" there mean exactly one thing, rather than two paths that could drift.
+  const skipDemo = useMutation({
+    mutationFn: () => finishDemo(slug, demoQuery.data!.incidentId, 'skipped'),
+    onSuccess: () => demoQuery.refetch(),
+  });
 
   const metrics = metricsQuery.data;
 
   return (
-    <div className="od-root">
-      <DemoWizard slug={slug} />
-      <header className="od-header">
-        <Brand size={18} />
-        <span className="od-slug">{slug}</span>
-        {/* Feature 045 (FR-024/FR-025): switching organization and signing
-            out are DIFFERENT actions and are no longer the same button.
-            Clearing a localStorage cache and hoping the next visit lands
-            elsewhere is not switching — the session itself is pinned, so
-            switching means obtaining a differently-pinned session. */}
-        <SwitchOrgMenu currentSlug={slug} />
-        <Button
-          variant="outline"
-          aria-label="Toggle light/dark theme"
-          onClick={() => setThemeState(toggleTheme())}
-        >
-          {theme === 'dark' ? '☀︎ Light' : '☾ Dark'}
-        </Button>
-      </header>
+    <div className="shell">
+      <AppRail slug={slug} orgName={orgName} section={RAIL_SECTION[tab]} />
+      <main className="shell-main">
+        <div className="od-root">
+          <DemoWizard slug={slug} />
 
-      <nav className="od-tabs">
-        {TABS.map((t) => (
-          <button
-            key={t.id}
-            type="button"
-            className={`od-tab${tab === t.id ? ' od-tab--active' : ''}`}
-            onClick={() => setTab(t.id)}
-          >
-            {t.label}
-          </button>
-        ))}
-      </nav>
+          <div className="od-topbar">
+            {/* Where you are (the rail is how you move) + the primary action.
+                The duplicate tab row that used to sit here is gone — it
+                repeated the rail's destinations with different labels. */}
+            <h1 className="od-h1 od-h1--bar">{TAB_TITLE[tab]}</h1>
+            {/* Feature 048 (Problem B): the product's entire purpose is
+                spinning up a war room, and this used to be nowhere on the
+                dashboard at all. Persistent across every tab. */}
+            <DeclareIncidentButton slug={slug} />
+          </div>
 
-      <main className="od-main">
-        {tab === 'overview' && (
-          <>
-            <h1 className="od-h1">Operational overview</h1>
-            {metricsQuery.isLoading && <div className="od-muted">Loading metrics…</div>}
-            {metricsQuery.isError && (
-              <div className="ds-error">{(metricsQuery.error as Error).message}</div>
-            )}
-            {metrics && (
+          {/* A `<div>`, not a second `<main>` — `.shell-main` above is already
+              the page's one `<main>` landmark. */}
+          <div className="od-main">
+            {tab === 'overview' && (
               <>
-                <div className="od-cards">
-                  <Stat label="MTTR" value={fmtDuration(metrics.mttrMs)} />
-                  <Stat label="MTTA" value={fmtDuration(metrics.mttaMs)} />
-                  <Stat
-                    label="Open"
-                    value={String(metrics.openIncidents)}
-                    tone={metrics.openIncidents > 0 ? 'warn' : undefined}
+                {metricsQuery.isLoading && <SkeletonLines count={3} />}
+                {metricsQuery.isError && (
+                  <ApiErrorNotice
+                    error={metricsQuery.error}
+                    fallback="Could not load your metrics."
+                    what="your metrics"
                   />
-                  <Stat label="Resolved" value={String(metrics.resolvedIncidents)} tone="good" />
-                  <Stat label="Total" value={String(metrics.totalIncidents)} />
-                </div>
-                <div className="od-cards" style={{ marginTop: 16 }}>
-                  <Breakdown title="By severity" entries={metrics.bySeverity} />
-                  <Breakdown title="By status" entries={metrics.byStatus} />
-                </div>
+                )}
+                {metrics && (
+                  <>
+                    <div className="od-cards">
+                      <Stat label="MTTR" value={fmtDuration(metrics.mttrMs)} />
+                      <Stat label="MTTA" value={fmtDuration(metrics.mttaMs)} />
+                      <Stat
+                        label="Open"
+                        value={String(metrics.openIncidents)}
+                        tone={metrics.openIncidents > 0 ? 'warn' : undefined}
+                      />
+                      <Stat label="Resolved" value={String(metrics.resolvedIncidents)} tone="good" />
+                      <Stat label="Total" value={String(metrics.totalIncidents)} />
+                    </div>
+                    <div className="od-cards" style={{ marginTop: 16 }}>
+                      <Breakdown title="By severity" entries={metrics.bySeverity} />
+                      <Breakdown title="By status" entries={metrics.byStatus} />
+                    </div>
+                  </>
+                )}
+                {/* Feature 032 US3: SLOs & error budgets — renders nothing if none defined. */}
+                <SloPanel slug={slug} />
               </>
             )}
-            {/* Feature 032 US3: SLOs & error budgets — renders nothing if none defined. */}
-            <SloPanel slug={slug} />
-          </>
-        )}
 
-        {tab === 'incidents' && (
-          <>
-            <h1 className="od-h1">Incidents &amp; war rooms</h1>
-            <CoverageBanner slug={slug} />
-            {incidentsQuery.isLoading && <div className="od-muted">Loading…</div>}
-            {incidentsQuery.isSuccess && incidentRows.length === 0 && (
-              <div className="od-muted">No incidents yet.</div>
+            {tab === 'incidents' && (
+              <>
+                <CoverageBanner slug={slug} />
+                {incidentsQuery.isLoading && <SkeletonLines count={3} />}
+                {incidentsQuery.isError && (
+                  <ApiErrorNotice
+                    error={incidentsQuery.error}
+                    fallback="Could not load your incidents."
+                    what="your incidents"
+                  />
+                )}
+                {incidentsQuery.isSuccess && incidentRows.length === 0 && (
+                  <div className="od-muted">No incidents yet.</div>
+                )}
+                {incidentRows.map((inc) => (
+                  <IncidentRow key={inc.id} slug={slug} incident={inc} />
+                ))}
+                {incidentsQuery.hasNextPage && (
+                  <Button
+                    variant="outline"
+                    onClick={() => incidentsQuery.fetchNextPage()}
+                    disabled={incidentsQuery.isFetchingNextPage}
+                  >
+                    {incidentsQuery.isFetchingNextPage ? 'Loading…' : 'Load more'}
+                  </Button>
+                )}
+              </>
             )}
-            {incidentRows.map((inc) => (
-              <IncidentRow key={inc.id} slug={slug} incident={inc} />
-            ))}
-            {incidentsQuery.hasNextPage && (
-              <Button
-                variant="outline"
-                onClick={() => incidentsQuery.fetchNextPage()}
-                disabled={incidentsQuery.isFetchingNextPage}
-              >
-                {incidentsQuery.isFetchingNextPage ? 'Loading…' : 'Load more'}
-              </Button>
-            )}
-          </>
-        )}
 
-        {tab === 'integrations' && (
-          <>
-            <h1 className="od-h1">Integrations</h1>
-            <p className="od-lede">
-              Configure and health-check your third-party integrations. Credentials can expire —
-              re-check stale ones.
-            </p>
-            <LinkButton
-              variant="primary"
-              href={href.integrations(slug)}
-              style={{ marginBottom: 16 }}
-            >
-              Open Integrations
-            </LinkButton>
-            {providersQuery.isLoading && <div className="od-muted">Loading…</div>}
-            {(() => {
-              const configured = (providersQuery.data ?? []).filter((p) => p.configured);
-              if (providersQuery.data && configured.length === 0) {
-                return <div className="od-muted">No integrations configured yet.</div>;
-              }
-              return configured.map((p) => {
-                const toneCls =
-                  p.lastHealthStatus === 'connected'
-                    ? 'od-health--good'
-                    : p.lastHealthStatus === 'failed'
-                      ? 'od-health--crit'
-                      : 'od-health--muted';
-                const label =
-                  p.healthFreshness === 'never'
-                    ? 'never checked'
-                    : p.healthFreshness === 'stale'
-                      ? 'stale — re-check'
-                      : p.lastHealthStatus === 'connected'
-                        ? 'healthy'
-                        : 'failed';
-                return (
-                  <div key={p.id} className="od-row">
-                    <span className="od-row-title">{p.name}</span>
-                    {p.healthFreshness === 'stale' && (
-                      <Badge small tone="warning">
-                        ⚠ stale
-                      </Badge>
-                    )}
-                    <span className={toneCls}>{label}</span>
-                    <a
-                      href={href.integrations(slug)}
-                      style={{ fontSize: 12, fontWeight: 600 }}
+            {tab === 'integrations' && <IntegrationsPanel slug={slug} />}
+
+            {tab === 'settings' && (
+              <>
+                <nav className="od-tabs" style={{ marginBottom: 16 }}>
+                  {SETTINGS_SECTIONS.map((s) => (
+                    <button
+                      key={s.id}
+                      type="button"
+                      className={`od-tab${settingsSection === s.id ? ' od-tab--active' : ''}`}
+                      onClick={() => setSettingsSection(s.id)}
                     >
-                      Re-check →
-                    </a>
-                  </div>
-                );
-              });
-            })()}
-          </>
-        )}
+                      {s.label}
+                    </button>
+                  ))}
+                </nav>
 
-        {tab === 'postmortems' && (
-          <p className="od-muted">
-            Postmortems live inside each incident — open a war room and use its Postmortem page.
-          </p>
-        )}
-        {tab === 'settings' && (
-          <>
-            <h1 className="od-h1">Settings</h1>
-            {inviteGated ? (
-              <p className="od-muted">
-                Finish (or skip) the guided demo to invite your team.
-              </p>
-            ) : (
-              <Invitations slug={slug} />
+                {settingsSection === 'general' && (
+                  <>
+                    <GuestJoinConfig slug={slug} />
+                    <AdmissionPolicyConfig slug={slug} />
+                  </>
+                )}
+                {settingsSection === 'members' &&
+                  (inviteGated ? (
+                    /* 048: this used to read "Finish (or skip) the guided demo
+                       to invite your team." — a control hidden, with the
+                       explanation for the hiding living somewhere else and no
+                       way to act on it from here. Give the reason, and put both
+                       exits at the point of blocking. `finishDemo(…,'skipped')`
+                       is the same call the wizard's own skip button makes. */
+                    <div className="od-gate">
+                      <p className="od-muted">
+                        Take the 2-minute tour first — then you’ll know what you’re inviting
+                        people to.
+                      </p>
+                      <div className="od-gate-actions">
+                        {/* `DemoWizard` is a fixed overlay whose "dismissed"
+                            state is local to the component, so this gate is
+                            only ever reachable once it HAS been dismissed.
+                            Re-entering the page remounts it undismissed —
+                            which is why this navigates rather than setting a
+                            tab. */}
+                        <LinkButton variant="primary" href={href.org(slug)}>
+                          Start the tour
+                        </LinkButton>
+                        <Button
+                          variant="outline"
+                          disabled={skipDemo.isPending || !demoQuery.data?.incidentId}
+                          onClick={() => skipDemo.mutate()}
+                        >
+                          {skipDemo.isPending ? 'Skipping…' : 'Skip'}
+                        </Button>
+                      </div>
+                    </div>
+                  ) : (
+                    <Invitations slug={slug} />
+                  ))}
+                {settingsSection === 'security' && <SecurityPanel slug={slug} />}
+                {settingsSection === 'billing' && <Billing slug={slug} />}
+              </>
             )}
-          </>
-        )}
+          </div>
+        </div>
       </main>
     </div>
   );

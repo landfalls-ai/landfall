@@ -4,6 +4,8 @@ import {
   setSsoConfig,
   type SsoConfig as SsoConfigData,
 } from '../api';
+// Feature 048 (task 8): no raw API error code ever reaches this screen.
+import { humanizeApiError } from '../features/org/apiErrors';
 
 interface SsoConfigProps {
   slug: string;
@@ -30,9 +32,7 @@ export function SsoConfig({ slug }: SsoConfigProps): React.ReactElement {
       setIssuer(result.issuer ?? '');
       setClientId(result.clientId ?? '');
     } catch (err) {
-      setLoadError(
-        err instanceof Error ? err.message : 'Could not load SSO configuration',
-      );
+      setLoadError(humanizeApiError(err, 'Could not load SSO configuration.'));
     } finally {
       setLoading(false);
     }
@@ -59,9 +59,7 @@ export function SsoConfig({ slug }: SsoConfigProps): React.ReactElement {
       setClientSecret('');
       setSaved(true);
     } catch (err) {
-      setSaveError(
-        err instanceof Error ? err.message : 'Could not save SSO configuration',
-      );
+      setSaveError(humanizeApiError(err, 'Could not save SSO configuration.'));
     } finally {
       setSaving(false);
     }
@@ -74,7 +72,7 @@ export function SsoConfig({ slug }: SsoConfigProps): React.ReactElement {
     <div className="card">
       <h1>Enterprise SSO</h1>
       <p className="muted">
-        Configure single sign-on for everyone in this workspace.
+        Configure single sign-on for everyone in this organization.
       </p>
 
       <div className="sso-status">

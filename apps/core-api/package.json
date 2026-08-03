@@ -12,6 +12,7 @@
     "@landfall/config": "workspace:*",
     "@landfall/contracts": "workspace:*",
     "@landfall/diagnosis-agent": "workspace:*",
+    "@landfall/email-templates": "workspace:*",
     "@landfall/entitlements": "workspace:*",
     "@landfall/events": "workspace:*",
     "@landfall/integrations": "workspace:*",

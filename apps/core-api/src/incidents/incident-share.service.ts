@@ -52,20 +52,34 @@ export class IncidentShareService {
   }
 
   /**
-   * Mint an incident-scoped ticket for `audience`. Caller is trusted (either
-   * an internal auto-mint on incident creation, or a guarded, member-
-   * authorized controller route) — this method itself does no authz check.
+   * Mint an incident-scoped ticket for `audience`, BOUND TO `boundEmail` —
+   * the address the link is *for*, which is the caller's own for a self-mint
+   * (the Share dialog, "email myself and open it on my phone") and the
+   * recipient's for an emailed invite. Caller is trusted (a guarded,
+   * member-authorized controller route) — this method itself does no authz
+   * check.
+   *
+   * The bound email is the ticket's identity claim. It used to be the
+   * MINTER's identity unconditionally, which made an invite emailed to a
+   * teammate a credential for the sharer's own account — see `redeem()`'s
+   * member path for the other half of that fix. The JWT `sub` is set to the
+   * bound account's id when one exists (informational — redeem re-resolves
+   * by email and never trusts it), and the literal `unregistered` otherwise.
    */
   async mint(
     slug: string,
     incidentId: string,
-    minter: { sub: string; email: string },
+    boundEmail: string,
     audience: TicketAudience,
   ): Promise<MintedShare> {
+    const bound = await this.prisma.user.findUnique({
+      where: { email: boundEmail },
+      select: { id: true, email: true },
+    });
     const jti = randomUUID();
-    const ticket = await new SignJWT({ email: minter.email, slug, incidentId })
+    const ticket = await new SignJWT({ email: bound?.email ?? boundEmail, slug, incidentId })
       .setProtectedHeader({ alg: 'HS256' })
-      .setSubject(minter.sub)
+      .setSubject(bound?.id ?? 'unregistered')
       .setIssuer(LANDFALL_SESSION_ISSUER)
       .setAudience(audience)
       .setJti(jti)
@@ -85,7 +99,6 @@ export class IncidentShareService {
    * the credential — this runs on an unguarded route.
    */
   async redeem(slug: string, incidentId: string, ticket: string, guestDisplayName?: string) {
-    let sub: string;
     let email: string;
     let jti: string;
     try {
@@ -102,7 +115,6 @@ export class IncidentShareService {
       ) {
         throw new Error('ticket claims do not match this incident');
       }
-      sub = payload.sub;
       email = payload['email'];
       jti = payload.jti;
     } catch {
@@ -143,12 +155,33 @@ export class IncidentShareService {
       };
     }
 
-    await this.consume(slug, incidentId, sub, jti);
+    // ── Member path ─────────────────────────────────────────────────────
+    // The identity is resolved FRESH from the ticket's bound EMAIL, at
+    // redeem time, against the user table — never taken from the ticket's
+    // `sub`. The session minted here is for the account that OWNS that
+    // email. (The original implementation signed a session for the embedded
+    // `sub` — the MINTER — so an invite emailed to a teammate, or a share
+    // link pasted into Slack, was a working credential for the sharer's own
+    // account. Whoever holds the link now gets at most the account the link
+    // was minted FOR, which for a self-mint is the minter re-admitting
+    // themselves — the magic-link job — and for an emailed invite is the
+    // recipient.)
+    const account = await this.prisma.user.findUnique({
+      where: { email },
+      select: { id: true, email: true },
+    });
+    if (!account) {
+      // No account owns the bound email. Deliberately NOT consumed: the same
+      // single-use link must still be redeemable as a named guest, which is
+      // exactly what the caller should offer next.
+      throw new ForbiddenException('account_required');
+    }
+    await this.consume(slug, incidentId, account.id, jti);
 
     // An existing-account redeemer lands with a normal Landfall session,
     // authorized the ordinary way (their own org membership governs what
     // they can see) — the ticket only proved *which incident* to land in.
-    const accessToken = await this.sessionIssuer.signSession(sub, email);
+    const accessToken = await this.sessionIssuer.signSession(account.id, account.email);
     return { accessToken, kind: 'member' as const, slug, incidentId };
   }
 

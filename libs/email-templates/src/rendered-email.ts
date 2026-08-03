@@ -23,7 +23,14 @@ export function renderText(parts: {
   lines: string[];
   url: string;
   urlLabel: string;
-  validity: string;
+  /**
+   * "Valid for 15 minutes · single use". Omitted for the lifecycle emails,
+   * whose links are ordinary pages behind a session rather than single-use
+   * credentials — printing a lifetime beside a link that has none would be a
+   * lie, and the credential-bearing emails are exactly the ones where the
+   * reader needs to know the clock is running.
+   */
+  validity?: string;
   footerNote: string;
 }): string {
   return [
@@ -37,8 +44,7 @@ export function renderText(parts: {
     `${parts.urlLabel}:`,
     parts.url,
     '',
-    parts.validity,
-    '',
+    ...(parts.validity ? [parts.validity, ''] : []),
     '--',
     'Landfall is the moment a storm hits the coast — and the moment a sailor',
     'first sights land after a long crossing. Impact and arrival. The product',

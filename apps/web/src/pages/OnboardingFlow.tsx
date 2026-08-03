@@ -1,7 +1,8 @@
-// The onboarding state machine: signin → select-org|create-org → workspace.
-// Extracted from App.tsx so the route switch stays hookless. The former
-// 'verify' step (magic-link) was retired with feature 037 — native
-// register/login is now the only sign-in path handled here.
+// The onboarding state machine: signin → select-org|create-org → (org
+// dashboard, outside this app). Extracted from App.tsx so the route switch
+// stays hookless. The former 'verify' step (magic-link) was retired with
+// feature 037 — native register/login is now the only sign-in path handled
+// here. The former 'workspace' step was retired with feature 048 (below).
 //
 // ── FEATURE 045 CHANGED THE ENTRY, AND THE PRECEDENCE ─────────────────────
 //
@@ -27,43 +28,50 @@
 // An UNPINNED legacy session (issued before this feature, or by a sign-in that
 // named no organization) still has no organization of its own, so the old
 // membership-based resolution is kept for exactly that case.
-import React, { useEffect, useRef, useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
-import {
-  getAccessToken,
-  clearAccessToken,
-  getMe,
-  getMyOrganizations,
-  getDemoStatus,
-  type MyOrganization,
-  type Organization,
-} from '../api';
+//
+// ── FEATURE 048 ADDED ONE MORE ENTRY, AHEAD OF ALL OF THE ABOVE ───────────
+//
+// The marketing site's "Create your organization" CTAs and its "Sign in" CTA
+// used to both land here on the bare org-first picker — a first-time visitor
+// who clicked "create" was asked to name an organization they don't have.
+// The CTA now appends `?start=create`, and a signed-OUT visitor who arrives
+// with it skips the picker entirely and opens `RegisterForm` directly
+// (`authMode` initialises to `'register'` instead of `'login'`). This is
+// read once, on mount, exactly like `signInNotice()` below — never written
+// back to the URL or storage, so it decides nothing about a SIGNED-IN
+// person's destination (step 2 above still owns that entirely).
+//
+// FEATURE 048 ALSO REMOVED THE 'workspace' STEP. Creating an organization used
+// to land on an intermediate "Your workspace is ready" screen with an "Open
+// org dashboard" button — a second click to reach the place the person was
+// already headed — stacked with SSO/billing/guest-join admin cards that have
+// no business in front of someone ninety seconds into the product with no
+// team yet. Those settings surfaces live in Settings now; org creation
+// navigates straight to `href.org(slug)` instead.
+import React, { useEffect, useState } from 'react';
+import { getAccessToken, clearAccessToken, getMe, getMyOrganizations, type MyOrganization } from '../api';
 import { href } from '../app/routes';
 import { Brand } from '../ds';
 import { OrgPicker } from '../features/auth/OrgPicker';
 import { OrgAuthGate } from '../features/auth/OrgAuthGate';
 import { rememberOrg } from '../features/auth/orgRecall';
+import { safeReturnTo } from './returnTo';
 import { RegisterForm } from '../features/auth/RegisterForm';
 import { ResetPasswordForm } from '../features/auth/ResetPasswordForm';
 import { CreateOrg } from '../onboarding/CreateOrg';
 import { SelectOrganization } from '../onboarding/SelectOrganization';
-import { Invitations } from '../members/Invitations';
-import { SsoConfig } from '../admin/SsoConfig';
-import { GuestJoinConfig } from '../admin/GuestJoinConfig';
-import { AdmissionPolicyConfig } from '../admin/AdmissionPolicyConfig';
-import { Billing } from '../billing/Billing';
-import { LiveIncident } from '../incidents/LiveIncident';
 import { track } from '../analytics/client';
 
-type Step = 'loading' | 'signin' | 'select-org' | 'create-org' | 'workspace';
+type Step = 'loading' | 'signin' | 'select-org' | 'create-org';
 
 // Feature 038's `onboarding.*` funnel steps map onto THIS state machine's own
-// steps (there is no separate multi-step "wizard" UI here — 'create-org' and
-// 'workspace' ARE the onboarding sequence a freshly-registered caller walks
-// through). 'select-org' is a branch, not a step of the sequence, so it is
-// deliberately excluded from `STEP_INDEX`.
-const STEP_INDEX: Partial<Record<Step, number>> = { 'create-org': 1, workspace: 2 };
-const TOTAL_ONBOARDING_STEPS = 2;
+// steps (there is no separate multi-step "wizard" UI here — 'create-org' IS
+// the onboarding sequence a freshly-registered caller walks through; it ends
+// by leaving the app entirely for the org dashboard, not by rendering a
+// second local step). 'select-org' is a branch, not a step of the sequence,
+// so it is deliberately excluded from `STEP_INDEX`.
+const STEP_INDEX: Partial<Record<Step, number>> = { 'create-org': 1 };
+const TOTAL_ONBOARDING_STEPS = 1;
 
 /** A sign-in round trip that came back unhappy lands with `?signin=unavailable`. */
 function signInNotice(): string | null {
@@ -76,11 +84,28 @@ function signInNotice(): string | null {
   }
 }
 
+/**
+ * The marketing site's "Create your organization" CTAs append `?start=create`
+ * (feature 048) so a first-time visitor skips the org-first picker and lands
+ * directly on account creation, instead of being asked to name an
+ * organization they don't have yet. Read the same way `signInNotice` reads
+ * its own query param — directly off `window.location.search`, never through
+ * the router (this file must not depend on `app/routes.ts`).
+ */
+function startIntent(): 'register' | null {
+  try {
+    return new URLSearchParams(window.location.search).get('start') === 'create' ? 'register' : null;
+  } catch {
+    return null;
+  }
+}
+
 export function OnboardingFlow(): React.ReactElement {
   const [step, setStep] = useState<Step>(() => (getAccessToken() ? 'loading' : 'signin'));
   const [organizations, setOrganizations] = useState<MyOrganization[]>([]);
-  const [org, setOrg] = useState<Organization | null>(null);
-  const [authMode, setAuthMode] = useState<'login' | 'register' | 'reset'>('login');
+  const [authMode, setAuthMode] = useState<'login' | 'register' | 'reset'>(
+    () => startIntent() ?? 'login',
+  );
   /**
    * The organization chosen on the picker, but not yet authenticated into
    * (spec, Key Entities: "Pending sign-in"). `null` ⇒ show the picker. It lives
@@ -89,9 +114,6 @@ export function OnboardingFlow(): React.ReactElement {
    */
   const [pendingOrg, setPendingOrg] = useState<string | null>(null);
   const [notice] = useState<string | null>(() => signInNotice());
-  // Guards `onboarding.completed` to fire exactly once per mount, even though
-  // `step === 'workspace' && org` can re-render multiple times.
-  const completedRef = useRef(false);
 
   useEffect(() => {
     const index = STEP_INDEX[step];
@@ -100,26 +122,6 @@ export function OnboardingFlow(): React.ReactElement {
     }
   }, [step]);
 
-  useEffect(() => {
-    if (step === 'workspace' && org && !completedRef.current) {
-      completedRef.current = true;
-      track('onboarding.completed', { steps_completed: TOTAL_ONBOARDING_STEPS });
-    }
-  }, [step, org]);
-
-  // Feature 036 FR-006: "invite your team" stays hidden until the first-run
-  // guided demo completes (or is skipped) — this workspace screen is reached
-  // right after org creation, the same moment the demo wizard first appears
-  // on the dashboard, so it needs the same gate. Orgs with no demo at all
-  // (disabled, or already long finished) are unaffected — `demo` is simply
-  // null/archived.
-  const demoQuery = useQuery({
-    queryKey: ['demo-status', org?.slug],
-    queryFn: () => getDemoStatus(org!.slug),
-    enabled: step === 'workspace' && !!org,
-  });
-  const inviteGated = demoQuery.data ? demoQuery.data.status !== 'archived' : false;
-
   /** Enter that org's dashboard. */
   function enterOrganization(slug: string, displayName?: string): void {
     // Recorded ONLY here, on an authenticated entry, and only ever with a name
@@ -127,7 +129,10 @@ export function OnboardingFlow(): React.ReactElement {
     // (FR-008/FR-012). This list is offered to signed-OUT people on the picker
     // and is consulted for nothing else.
     if (displayName) rememberOrg(slug, displayName);
-    window.location.href = href.org(slug);
+    // Honour the deep link they originally asked for, when it belongs to the
+    // organization they just entered; otherwise the dashboard.
+    window.location.href =
+      safeReturnTo(slug, window.location.search, window.location.origin) ?? href.org(slug);
   }
 
   /**
@@ -195,7 +200,7 @@ export function OnboardingFlow(): React.ReactElement {
       case 'loading':
         return (
           <div className="card">
-            <p className="muted">Loading your workspaces…</p>
+            <p className="muted">Loading your organizations…</p>
           </div>
         );
       case 'select-org':
@@ -212,44 +217,13 @@ export function OnboardingFlow(): React.ReactElement {
         return (
           <CreateOrg
             onCreated={(created) => {
+              // Recorded on creation, same as before 048 — there is no longer
+              // a separate "workspace ready" step to land on afterwards, so
+              // this is also where the sequence completes.
               if (created.slug) rememberOrg(created.slug, created.name);
               track('onboarding.step_completed', { step: 'create-org', index: 1 });
-              setOrg(created);
-              setStep('workspace');
-            }}
-          />
-        );
-      case 'workspace':
-        return org ? (
-          <>
-            <div className="card">
-              <h1>Welcome to {org.name}</h1>
-              <p className="muted">Your workspace is ready.</p>
-              <a className="button" href={href.org(org.slug)}>
-                Open org dashboard
-              </a>
-              <p className="muted small">{org.workspaceUrl}</p>
-            </div>
-            {inviteGated ? (
-              <div className="card">
-                <p className="muted">Finish (or skip) the guided demo to invite your team.</p>
-              </div>
-            ) : (
-              <Invitations slug={org.slug} />
-            )}
-            <LiveIncident slug={org.slug} />
-            <GuestJoinConfig slug={org.slug} />
-            <AdmissionPolicyConfig slug={org.slug} />
-            <SsoConfig slug={org.slug} />
-            <Billing slug={org.slug} />
-          </>
-        ) : (
-          <CreateOrg
-            onCreated={(created) => {
-              if (created.slug) rememberOrg(created.slug, created.name);
-              track('onboarding.step_completed', { step: 'create-org', index: 1 });
-              setOrg(created);
-              setStep('workspace');
+              track('onboarding.completed', { steps_completed: TOTAL_ONBOARDING_STEPS });
+              window.location.href = href.org(created.slug);
             }}
           />
         );

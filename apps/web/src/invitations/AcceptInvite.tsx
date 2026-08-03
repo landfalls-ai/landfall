@@ -73,14 +73,12 @@ export function AcceptInvite(): React.ReactElement {
     <div className="card">
       <h1>You&apos;re in!</h1>
       <p className="muted">
-        {orgCount === 1
-          ? "You've joined the workspace. Welcome aboard."
-          : orgCount > 1
-            ? `You've joined ${orgCount} workspaces. Welcome aboard.`
-            : "You've accepted the invitation. Welcome aboard."}
+        {orgCount > 1
+          ? `You've joined the organization — you now belong to ${orgCount}. Welcome aboard.`
+          : "You've joined the organization. Welcome aboard."}
       </p>
       <a className="button" href="/">
-        Go to workspace
+        Open your organization
       </a>
     </div>
   );

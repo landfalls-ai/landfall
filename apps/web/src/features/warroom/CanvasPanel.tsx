@@ -1,12 +1,41 @@
 // The right canvas column: the agent-built widget wall plus the hypothesis
 // card and the live agent-activity lane, all folded from real timeline events.
 import React, { useEffect } from 'react';
-import { Card, Chip, SectionLabel, BackButton } from '../../ds';
+import { AgentMark, Button, Card, Chip, SectionLabel, BackButton } from '../../ds';
 import { WidgetCard, type WidgetVM, type ArtifactVM } from '../../widgets';
 import type { IncidentEvent } from '../../api';
 import { fmtTime, participantName } from '../../lib/format';
+import { href } from '../../app/routes';
 import { ArtifactList } from './ArtifactList';
 import { useWarroomStore } from './state/warroomStore';
+
+/**
+ * Feature 048 — `Status page` / `Postmortem` / `Comms` used to be nav links
+ * inside the now-deleted side menu, which framed them as places you LEAVE the
+ * incident to reach. They are views OF this incident, so they render as
+ * ordinary sub-tabs beside the canvas instead. `Integrations` is dropped
+ * entirely here — it is org-scoped and now lives under the persistent rail's
+ * Settings destination, not on any one incident. No `Timeline` tab: there is
+ * no timeline surface yet to link to (a dead tab is worse than no tab).
+ */
+function CanvasSubTabs({ slug, incident }: { slug: string; incident: string }): React.ReactElement {
+  return (
+    <nav className="wr-subtabs" aria-label="Incident views">
+      <span className="wr-subtab wr-subtab--active" aria-current="page">
+        Canvas
+      </span>
+      <a className="wr-subtab" href={href.postmortem(slug, incident)}>
+        Postmortem
+      </a>
+      <a className="wr-subtab" href={href.comms(slug, incident)}>
+        Comms
+      </a>
+      <a className="wr-subtab" href={href.status(slug, incident)}>
+        Status
+      </a>
+    </nav>
+  );
+}
 
 function HypothesisCard({ events }: { events: IncidentEvent[] }): React.ReactElement | null {
   const latest = [...events].reverse().find((e) => e.type === 'agent.hypothesis.raised');
@@ -112,6 +141,9 @@ function SubInvestigationTrail({ sub }: { sub: SubInvestigation }): React.ReactE
 }
 
 interface CanvasPanelProps {
+  /** For the sub-tab strip's links + the empty-state CTA's org context. */
+  slug: string;
+  incident: string;
   widgets: WidgetVM[];
   events: IncidentEvent[];
   /** Artifacts shared into the room (feature 025), shown on the shared canvas. */
@@ -121,9 +153,24 @@ interface CanvasPanelProps {
   onExitSub?: () => void;
   /** Feature 029: an extra panel (context vetting) shown atop the shared canvas. */
   extra?: React.ReactNode;
+  /** Feature 048 — the empty canvas becomes the primary "Start investigation"
+   * call to action, wired to the SAME handler/state as the header's button. */
+  investigation: 'idle' | 'running' | 'concluded';
+  onStart: () => void;
 }
 
-export function CanvasPanel({ widgets, events, artifacts = [], sub, onExitSub, extra }: CanvasPanelProps): React.ReactElement {
+export function CanvasPanel({
+  slug,
+  incident,
+  widgets,
+  events,
+  artifacts = [],
+  sub,
+  onExitSub,
+  extra,
+  investigation,
+  onStart,
+}: CanvasPanelProps): React.ReactElement {
   const flashWidgetId = useWarroomStore((s) => s.flashWidgetId);
   const clearFlash = useWarroomStore((s) => s.clearFlash);
 
@@ -142,6 +189,7 @@ export function CanvasPanel({ widgets, events, artifacts = [], sub, onExitSub, e
     const who = `${participantName(sub)}${sub.kind === 'guest' ? ' (guest)' : ''}${sub.edgeAgentLabel ? ` · ${sub.edgeAgentLabel}` : ''}`;
     return (
       <main className="wr-canvas">
+        <CanvasSubTabs slug={slug} incident={incident} />
         <div className="wr-canvas-head">
           <SectionLabel>Sub-investigation · {who}</SectionLabel>
           <span className="wr-canvas-sub">▦ dashboard + trail published by this investigator</span>
@@ -174,6 +222,7 @@ export function CanvasPanel({ widgets, events, artifacts = [], sub, onExitSub, e
   const hasContent = widgets.length > 0 || artifacts.length > 0 || building;
   return (
     <main className="wr-canvas">
+      <CanvasSubTabs slug={slug} incident={incident} />
       <div className="wr-canvas-head">
         <span className="wr-canvas-sub">
           ✦ built by the agent from this conversation · reshape it by prompt
@@ -188,9 +237,31 @@ export function CanvasPanel({ widgets, events, artifacts = [], sub, onExitSub, e
         {extra}
         {!hasContent && (
           <div className="wr-wall-empty">
+            {/* Feature 048 — the empty canvas IS the onboarding surface: it used
+                to just describe what would eventually happen while the one
+                action that makes it happen sat in a collapsed drawer on the
+                other side of the screen. Same handler as the header's button;
+                once an investigation starts this becomes a status line instead
+                of disappearing outright, so the empty wall still explains
+                itself. */}
             <div>
-              Canvas is empty.
-              <small>The agent builds this from what it finds.</small>
+              <div className="wr-wall-empty-title">Nothing here yet.</div>
+              <small>Start the investigation and the agent builds this as it works.</small>
+              {investigation === 'idle' && (
+                <div className="wr-wall-empty-cta">
+                  <Button variant="primary" onClick={onStart}>
+                    ▶ Start investigation
+                  </Button>
+                </div>
+              )}
+              {investigation === 'running' && (
+                <div className="wr-wall-empty-status">
+                  <AgentMark /> Agent investigating…
+                </div>
+              )}
+              {investigation === 'concluded' && (
+                <div className="wr-wall-empty-status">✓ Investigation complete</div>
+              )}
             </div>
           </div>
         )}
