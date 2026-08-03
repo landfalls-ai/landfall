@@ -284,10 +284,17 @@ export class OrganizationsService {
 
   /** Read the org-wide guest-join setting (feature 024). */
   async getGuestJoin(slug: string): Promise<{ guestJoinEnabled: boolean }> {
-    const org = await this.prisma.organization.findUnique({
-      where: { slug },
-      select: { guestJoinEnabled: true },
-    });
+    // slug -> id pre-tenant, then the SETTING inside the tenant: it is ordinary
+    // tenant row data, so a bare read is RLS default-denied under
+    // `landfall_app` and surfaced as "Organization not found" on Settings.
+    const tenantId = await resolveTenantIdBySlug(this.prisma, slug);
+    if (!tenantId) throw new NotFoundException(`Organization not found: ${slug}`);
+    const org = await withTenant(this.prisma, tenantId, (tx) =>
+      tx.organization.findUnique({
+        where: { id: tenantId },
+        select: { guestJoinEnabled: true },
+      }),
+    );
     if (!org) throw new NotFoundException(`Organization not found: ${slug}`);
     return { guestJoinEnabled: org.guestJoinEnabled };
   }

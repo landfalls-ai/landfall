@@ -96,10 +96,9 @@ export class BillingService {
       throw new NotFoundException(`Unknown plan: ${planKey}`);
     }
 
-    const org = await this.prisma.organization.findUnique({
-      where: { id: tenantId },
-      select: { name: true },
-    });
+    const org = await withTenant(this.prisma, tenantId, (tx) =>
+      tx.organization.findUnique({ where: { id: tenantId }, select: { name: true } }),
+    );
 
     const view = await withTenant(this.prisma, tenantId, async (tx) => {
       const current = await tx.subscription.findUnique({
@@ -173,10 +172,9 @@ export class BillingService {
       'billing.portal_opened',
     );
 
-    const org = await this.prisma.organization.findUnique({
-      where: { id: tenantId },
-      select: { name: true },
-    });
+    const org = await withTenant(this.prisma, tenantId, (tx) =>
+      tx.organization.findUnique({ where: { id: tenantId }, select: { name: true } }),
+    );
     const sub = await withTenant(this.prisma, tenantId, (tx) =>
       tx.subscription.findUnique({ where: { tenantId } }),
     );
