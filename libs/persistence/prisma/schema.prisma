@@ -113,6 +113,11 @@ model Organization {
   /// Bumped by the org-wide "revoke all sessions" action (FR-044). A session whose
   /// `sgen` claim is below this is refused on its next request. Stateless revocation.
   sessionGeneration      Int     @default(0) @map("session_generation")
+  /// feature 051: per-organization override of the war-room audio retention
+  /// window, in days. NULL ⇒ the platform default (VOICE_RETENTION_DAYS_DEFAULT).
+  /// Administrator-settable within [1, VOICE_RETENTION_DAYS_MAX]; clearing it
+  /// restores the default. Deliberately NO "unlimited" sentinel exists (SC-008).
+  voiceRetentionDays     Int?    @map("voice_retention_days")
   createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
   archivedAt    DateTime? @map("archived_at") @db.Timestamptz(6)
 
@@ -138,6 +143,8 @@ model Organization {
   userIdentities   UserIdentity[]
   /// feature 042: hosted-connector connections consented into this organization.
   mcpGrants        McpGrant[]
+  /// feature 051: the audio recording ledger — one row per consent-gated capture span.
+  voiceRecordings  VoiceRecording[]
 
   @@map("organizations")
 }
@@ -661,6 +668,56 @@ model IntegrationConfig {
   @@unique([tenantId, integrationId, connectionId])
   @@index([tenantId])
   @@map("integration_configs")
+}
+
+/// The audio recording ledger (feature 051, GitHub issue #124): one row per
+/// consent-gated capture span within one incident, created BEFORE any audio
+/// byte is written — `expiresAt` is NOT NULL so no row (and therefore no
+/// recording) can ever exist without an expiry (the storage-layer half of
+/// SC-004/SC-008). Tenant-scoped, FORCE ROW LEVEL SECURITY, identical in
+/// shape to `SloDefinition`/`IntegrationConfig`. `id` IS the `recordingId`.
+/// The timeline (`voice.recording_started`/`_stopped`/`_expired`) remains the
+/// record of what happened and under what terms; this ledger is authoritative
+/// only for the narrow question the timeline cannot answer: do these bytes
+/// still exist.
+model VoiceRecording {
+  id         String    @id @default(uuid(7)) @db.Uuid
+  tenantId   String    @map("tenant_id") @db.Uuid
+  incidentId String    @map("incident_id") @db.Uuid
+
+  /// Consent time — the expiry anchor (research §7).
+  startedAt DateTime  @map("started_at") @db.Timestamptz(6)
+  /// NULL until `recording/stop`; stays NULL for an abandoned recording (FR-021).
+  stoppedAt DateTime? @map("stopped_at") @db.Timestamptz(6)
+
+  /// The window consented to. The EFFECTIVE ceiling is the platform maximum,
+  /// applied in code (FR-022); the DB CHECK is only an absolute sanity bound.
+  retentionDays Int @map("retention_days")
+  /// The EFFECTIVE expiry. Only ever moved earlier (FR-024). NOT NULL — see model doc.
+  expiresAt     DateTime @map("expires_at") @db.Timestamptz(6)
+
+  /// NULL until the first chunk; fixed thereafter (FR-007).
+  contentType String? @map("content_type")
+  /// Doubles as the ATOMIC sequence allocator (research §6): the next `seq`
+  /// is the value returned by the incrementing UPDATE, minus one.
+  chunkCount Int    @default(0) @map("chunk_count")
+  /// Advisory (spec §Accepted limitations 3): over-counts if an object write fails.
+  totalBytes BigInt @default(0) @map("total_bytes")
+
+  /// 'active' | 'stopped' | 'deleted'. `deleted` is terminal.
+  state     String    @default("active")
+  /// Set by the sweep AFTER the bytes are gone.
+  deletedAt DateTime? @map("deleted_at") @db.Timestamptz(6)
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  organization Organization @relation(fields: [tenantId], references: [id])
+
+  @@index([tenantId])
+  @@index([tenantId, incidentId])
+  @@index([expiresAt])
+  @@map("voice_recordings")
 }
 
 // ---------------------------------------------------------------------------

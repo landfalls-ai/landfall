@@ -1,4 +1,4 @@
-# Data Model: Audio Recording Egress + Retention for Voice (feature 049)
+# Data Model: Audio Recording Egress + Retention for Voice (feature 051)
 
 Everything this feature adds. One new table, one additive column on `organizations`, one new
 `SECURITY DEFINER` routine, additive fields on two existing timeline payloads, one new timeline event type,

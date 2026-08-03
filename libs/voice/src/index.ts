@@ -9,3 +9,4 @@ export * from './correlate';
 export * from './media';
 export * from './stt';
 export * from './stream';
+export * from './recording';

@@ -1,4 +1,4 @@
-# Contract: voice retention administration (feature 049, US3)
+# Contract: voice retention administration (feature 051, US3)
 
 Two routes, both **administrator-gated** — `@RequirePermission('admin', { objectType: 'organization',
 param: 'slug' })`, matching `guest-join.controller.ts`, `sso-policy.controller.ts` and the SCIM admin

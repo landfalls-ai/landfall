@@ -1,0 +1,113 @@
+// recording-guardrails.spec.ts — feature 051, SC-007/SC-011, GR-001/GR-003/
+// GR-004. STATIC assertions over the source tree: a behavioural test can only
+// show the wrong thing did not happen on the path it exercised; these show
+// there is no path — no presigned-URL API, no public-object/bucket-policy
+// call, no audio bytes on a logger, exactly one ObjectStore binding, no real
+// media/STT adapter, and no audio buffer reaching an STT adapter or an agent
+// service (auto-transcription would fail here rather than pass review).
+import { readFileSync, readdirSync, statSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+
+const REPO_ROOT = resolve(__dirname, '../../..');
+
+function sourceFiles(dir: string): string[] {
+  const out: string[] = [];
+  for (const entry of readdirSync(dir)) {
+    if (entry === 'node_modules' || entry === 'dist' || entry.startsWith('.')) continue;
+    const full = join(dir, entry);
+    if (statSync(full).isDirectory()) out.push(...sourceFiles(full));
+    else if (entry.endsWith('.ts') && !entry.endsWith('.spec.ts')) out.push(full);
+  }
+  return out;
+}
+
+function grep(dirs: string[], pattern: RegExp): Array<{ file: string; line: string }> {
+  const hits: Array<{ file: string; line: string }> = [];
+  for (const dir of dirs) {
+    for (const file of sourceFiles(join(REPO_ROOT, dir))) {
+      const text = readFileSync(file, 'utf8');
+      for (const line of text.split('\n')) {
+        const trimmed = line.trim();
+        if (trimmed.startsWith('//') || trimmed.startsWith('*') || trimmed.startsWith('/*')) continue;
+        if (pattern.test(line)) hits.push({ file: file.slice(REPO_ROOT.length + 1), line: trimmed });
+      }
+    }
+  }
+  return hits;
+}
+
+/** Every source file feature 051 added or touches — the whole audio surface. */
+const RECORDING_DIRS = ['libs/voice/src', 'apps/core-api/src/voice', 'apps/core-api/src/object-store'];
+const APP_DIRS = ['apps/core-api/src', 'libs/voice/src'];
+
+describe('SC-007 — no presigned URL, public object, or bucket-policy call anywhere in the feature', () => {
+  it('references no S3 presigning API', () => {
+    const hits = grep(RECORDING_DIRS, /getSignedUrl|S3RequestPresigner|createPresignedPost|@aws-sdk\/s3-request-presigner/);
+    expect(hits).toEqual([]);
+  });
+
+  it('sets no object ACL and touches no bucket policy or lifecycle configuration', () => {
+    const hits = grep(RECORDING_DIRS, /PutBucketPolicyCommand|PutBucketLifecycleConfigurationCommand|PutBucketAclCommand|ACL\s*:/);
+    expect(hits).toEqual([]);
+  });
+
+  it('grep for the presigning entry points returns nothing repo-wide (T048)', () => {
+    const hits = grep(['apps', 'libs'], /getSignedUrl|createPresignedPost/);
+    expect(hits).toEqual([]);
+  });
+});
+
+describe('GR-004 — no audio bytes on a logger, response, or timeline payload (structural)', () => {
+  it('no logger call in the recording/retention services is passed a Buffer, dataBase64, or raw bytes variable', () => {
+    const hits = grep(
+      ['apps/core-api/src/voice'],
+      /logger\.(log|warn|error|debug|verbose)\([^)]*\b(bytes|dataBase64|body\.dataBase64)\b/,
+    );
+    expect(hits).toEqual([]);
+  });
+
+  it('the recording_expired payload builder emits no raw-byte or storage-key field — only counts and ids', () => {
+    const eventsSource = readFileSync(resolve(REPO_ROOT, 'libs/voice/src/events.ts'), 'utf8');
+    const start = eventsSource.indexOf('export function recordingExpiredPayload');
+    const end = eventsSource.indexOf('\n}', start);
+    const body = eventsSource.slice(start, end);
+    expect(body).not.toMatch(/\bstorageKey\b|\bdataBase64\b|\bBuffer\b/);
+  });
+});
+
+describe('SC-011 — exactly one ObjectStore binding exists across the application', () => {
+  it('only ObjectStoreModule provides `{ provide: ObjectStore, ... }`', () => {
+    const hits = grep(['apps/core-api/src'], /provide:\s*ObjectStore\b/);
+    expect(hits).toHaveLength(1);
+    expect(hits[0].file).toBe('apps/core-api/src/object-store/object-store.module.ts');
+  });
+
+  it('no real media/STT credential env var is read anywhere in the recording path', () => {
+    const hits = grep(RECORDING_DIRS, /process\.env\.(DEEPGRAM_|ASSEMBLYAI_|AWS_TRANSCRIBE_|GOOGLE_SPEECH_|OPENAI_API_KEY|LIVEKIT_)/);
+    expect(hits).toEqual([]);
+  });
+
+  it('imports no real STT/media provider SDK anywhere in the app or the voice lib', () => {
+    const hits = grep(APP_DIRS, /from\s+['"](@aws-sdk\/client-transcribe|@deepgram\/sdk|assemblyai|@google-cloud\/speech|openai|livekit-server-sdk)['"]/);
+    expect(hits).toEqual([]);
+  });
+});
+
+describe('GR-001 — audio bytes are DATA: never interpreted, transcribed, or reaching an agent/STT path', () => {
+  it('recording.ts performs no interpretation of chunk bytes beyond size/type/key derivation', () => {
+    const source = readFileSync(resolve(REPO_ROOT, 'libs/voice/src/recording.ts'), 'utf8');
+    expect(source).not.toMatch(/anthropic|Anthropic|from\s+['"](@anthropic-ai|axios|node-fetch|undici)/);
+    expect(source).not.toMatch(/\bfetch\s*\(/);
+  });
+
+  it('no decoded audio buffer/chunk variable is passed to an SttAdapter, StreamingSttAdapter, or an agent service', () => {
+    const hits = grep(RECORDING_DIRS, /\b(SttAdapter|StreamingSttAdapter|DiagnosisAgent|ChatReaction)\b[^\n]*\b(bytes|dataBase64)\b/);
+    expect(hits).toEqual([]);
+  });
+
+  it('the new capture/retention services never assign a value to VoiceProvenance.recordingKey (the hook stays unpopulated by this feature)', () => {
+    const newFiles = new Set(['voice-recording.service.ts', 'voice-retention.service.ts', 'recording.ts']);
+    const hits = grep(RECORDING_DIRS, /recordingKey\s*:/).filter((h) => newFiles.has(h.file.split('/').pop() ?? ''));
+    expect(hits).toEqual([]);
+  });
+});

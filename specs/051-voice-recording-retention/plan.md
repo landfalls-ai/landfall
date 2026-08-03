@@ -1,7 +1,7 @@
-# Implementation Plan: Audio Recording Egress + Retention for Voice (feature 049)
+# Implementation Plan: Audio Recording Egress + Retention for Voice (feature 051)
 
 **Branch**: spec authored on `autopilot/slot-1` (implementation branch to be cut from it) | **Date**: 2026-08-03 | **Spec**: [spec.md](./spec.md)
-**Input**: Feature specification from `/specs/049-voice-recording-retention/spec.md` (GitHub issue #124)
+**Input**: Feature specification from `/specs/051-voice-recording-retention/spec.md` (GitHub issue #124)
 
 ## Summary
 
@@ -150,7 +150,7 @@ presigned URL anywhere (SC-007); no representable "keep forever" value (SC-008).
 ### Documentation (this feature)
 
 ```
-specs/049-voice-recording-retention/
+specs/051-voice-recording-retention/
 ├── spec.md              # feature specification (issue #124)
 ├── plan.md              # this file
 ├── research.md          # decisions + rejected alternatives + Principle I evidence
