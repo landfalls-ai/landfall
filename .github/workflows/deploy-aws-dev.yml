@@ -158,4 +158,17 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Health check
-        run: curl --fail --silent --show-error https://api-dev.landfalls.ai/health/live
+        # `redeploy` reporting the SSM command as Success means `docker compose up -d` returned —
+        # not that core-api has finished Nest bootstrap + Prisma connect yet (a few seconds, per
+        # its own boot logs). A single immediate curl caught exactly that window once. Retry
+        # instead of widening a fixed sleep: this exits the instant it's actually healthy, on any
+        # normal deploy, and still fails a genuinely broken one after the ceiling.
+        run: |
+          for i in $(seq 1 10); do
+            if curl --fail --silent --show-error https://api-dev.landfalls.ai/health/live; then
+              exit 0
+            fi
+            sleep 3
+          done
+          echo "::error::api-dev.landfalls.ai/health/live did not become healthy"
+          exit 1
