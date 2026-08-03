@@ -1,11 +1,12 @@
 {
   "name": "landfall",
   "owner": { "name": "Landfall" },
+  "description": "Landfall's own Claude Code plugins — join a live war room and investigate over MCP.",
   "plugins": [
     {
       "name": "landfall-edge-bridge",
       "source": "./libs/edge-bridge",
-      "description": "Landfall Edge Bridge — join a war room and expose its MCP tools locally over stdio (no manual MCP config, no global npm install)."
+      "description": "Landfall Edge Bridge — join a war room and expose its MCP tools locally over stdio (no manual MCP config, no global npm install). Ships an agent that recognizes a war-room join prompt and maintains the investigation dashboard."
     }
   ]
 }

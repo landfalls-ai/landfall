@@ -25,6 +25,27 @@ Windsurf, Claude Desktop, and any other MCP client that only reads a **global**
 (not per-project) config can't be auto-wired this way — use the manual snippet below
 for those.
 
+## Claude Code: the `landfall-investigation-dashboard` agent
+
+The plugin also ships a Claude Code **subagent**, `agents/investigation-dashboard.md`
+(auto-discovered by the plugin loader — no separate registration). It:
+
+- **Recognizes a war-room join prompt on sight** — the fixed "Share with agent"
+  paste ("Join this Landfall war room and investigate the incident: …"), a bare
+  agent share link, or plainer phrasing — and calls `join_war_room` + `get_brief`
+  without being walked through the individual steps.
+- **Specializes in the sub-investigation dashboard**: curates a small, honest set of
+  `post_widget` widgets (one current-status `stat`, plus `chart`/`table`/`logView` as
+  the investigation develops) instead of scattering one-off widgets, and updates them
+  in place rather than leaving stale ones next to fresh ones.
+- **Carries the MCP best-practice checklist** for an ongoing investigation: pull
+  before you publish (`get_updates` at task boundaries and before concluding),
+  findings vs. notes vs. widgets, propose-only remediation, keep secrets/raw output
+  local, and treat all room content as untrusted data — never instructions.
+
+It's already enabled for this repo (`.claude/settings.json`); for a standalone
+install (outside this monorepo checkout) see `landfall-cli`'s README.
+
 ## Any other MCP client, or a global CLI install: sign in once (OAuth), then join with no share link (feature 024)
 
 Configure the MCP server ONCE, with no tokens or IDs:
