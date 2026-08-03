@@ -10,6 +10,17 @@ output "instance_id" {
   value = module.app_instance.instance_id
 }
 
+# GitHub Actions -> AWS deploy pipeline (.github/workflows/deploy-aws-dev.yml). Set as the
+# AWS_DEV_DEPLOY_ROLE_ARN repo variable: `gh variable set AWS_DEV_DEPLOY_ROLE_ARN --body "$(terraform output -raw deploy_role_arn)"`.
+output "deploy_role_arn" {
+  value = module.deploy_role.role_arn
+}
+
+output "cloudfront_distribution_id" {
+  description = "For the AWS_DEV_CLOUDFRONT_DISTRIBUTION_ID repo variable."
+  value       = module.static_site_web.distribution_id
+}
+
 # Feature 038 — non-sensitive; read at static-site BUILD time as
 # VITE_POSTHOG_KEY/VITE_POSTHOG_HOST (deploy/aws/README.md's static-site step).
 output "posthog_project_key" {

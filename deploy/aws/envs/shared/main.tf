@@ -54,6 +54,13 @@ module "iam_logs_reader" {
   source = "../../modules/iam_logs_reader"
 }
 
+# GitHub Actions OIDC federation — account-wide singleton (IAM allows only one OIDC provider per
+# unique issuer URL per account). envs/dev's (and later envs/prod's) deploy_role module trusts
+# this provider's ARN via the existing terraform_remote_state read.
+module "github_oidc" {
+  source = "../../modules/github_oidc"
+}
+
 # DNS/MX follow-up (PR #138): route landfalls.ai's mail to Google Workspace (the domain had zero
 # MX records — jhonny@landfalls.ai wasn't actually receivable anywhere — so the
 # cost-report email above had nowhere to land). Single simplified MX record per
