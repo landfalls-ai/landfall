@@ -88,6 +88,31 @@ export async function createIncidentShareLink(
   return fetchJson(`${incidentPath(slug, incident)}/share`, { method: 'POST', body: {} });
 }
 
+/** What redeeming a share/invite ticket yields: a session scoped either to
+ * the link minter's own account (`member`) or to a named guest (`guest`). */
+export interface RedeemedShare {
+  accessToken: string;
+  kind: 'member' | 'guest';
+  displayName?: string;
+  slug: string;
+  incidentId: string;
+}
+
+/** Redeem an emailed invite / pasted share link's single-use ticket
+ * (feature 037, US3/US4 — the endpoint existed all along; the web page that
+ * calls it is feature 048's). Unauthenticated: the ticket is the credential. */
+export async function redeemIncidentShare(
+  slug: string,
+  incident: string,
+  ticket: string,
+  guestDisplayName?: string,
+): Promise<RedeemedShare> {
+  return fetchJson(`${incidentPath(slug, incident)}/share/redeem`, {
+    method: 'POST',
+    body: guestDisplayName ? { ticket, guestDisplayName } : { ticket },
+  });
+}
+
 export async function getPresence(slug: string, incident: string): Promise<Presence[]> {
   const r = await fetchJson<{ participants?: Presence[] }>(
     `${incidentPath(slug, incident)}/edge/presence`,

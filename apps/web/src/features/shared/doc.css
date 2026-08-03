@@ -1,12 +1,24 @@
 /* Document-style pages: Postmortem, Comms, Status. */
 
+/* Sits inside `.shell-main` (the AppRail owns the 56px left offset) — the
+ * same pattern as `.wr-root`. On narrow viewports the rail becomes a bottom
+ * bar, so the offset moves there (see shell.css's breakpoint). */
 .doc-root {
   position: fixed;
-  inset: 0;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 56px;
   display: flex;
   flex-direction: column;
   background: var(--bg);
   color: var(--t1);
+}
+@media (max-width: 720px) {
+  .doc-root {
+    left: 0;
+    bottom: 56px;
+  }
 }
 .doc-header {
   display: flex;

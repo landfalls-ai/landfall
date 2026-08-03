@@ -200,7 +200,7 @@ export function OnboardingFlow(): React.ReactElement {
       case 'loading':
         return (
           <div className="card">
-            <p className="muted">Loading your workspaces…</p>
+            <p className="muted">Loading your organizations…</p>
           </div>
         );
       case 'select-org':

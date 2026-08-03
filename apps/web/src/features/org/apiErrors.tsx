@@ -66,7 +66,7 @@ export function humanizeApiError(error: unknown, fallback: string): string {
  * authenticating returns the reader exactly here. */
 function signInAgain(): void {
   const destination = window.location.pathname + window.location.search;
-  window.location.href = `/${href.signIn(destination)}`;
+  window.location.href = href.signIn(destination);
 }
 
 /** The uniform "your session expired" notice + the control that fixes it. */

@@ -79,6 +79,13 @@ input {
   outline: none;
 }
 
+/* The 100% width above is for text fields; a checkbox stretched to fill its
+   container overlaps whatever sits beside it (the admission-gate table's
+   "locked" labels were painted over by exactly this). */
+input[type='checkbox'] {
+  width: auto;
+}
+
 input:focus {
   border-color: var(--accent);
 }
@@ -671,10 +678,9 @@ select:focus {
   margin: 0.25rem 0 1rem;
 }
 
-/* The slug field's inline `.landfalls.ai` suffix — same boxed-row treatment
-   as `.slug-row`/`.slug-prefix` (CreateOrg's URL-prefix field) but mirrored,
-   since the suffix trails the input instead of leading it, so the input
-   keeps its normal padding rather than the prefix variant's compressed one. */
+/* The sign-in slug field's inline `{host}/o/` address prefix — the same
+   boxed-row treatment as `.slug-row`/`.slug-prefix` (CreateOrg's field), so
+   the two screens present the one real address the same way. */
 .org-slug-row {
   display: flex;
   align-items: center;
@@ -695,11 +701,14 @@ select:focus {
   border-radius: 0;
 }
 
-.org-slug-suffix {
-  padding: 0.7rem 0.8rem 0.7rem 0;
+.org-slug-prefix {
+  padding: 0.7rem 0 0.7rem 0.8rem;
   color: var(--muted);
   font-size: 0.95rem;
   white-space: nowrap;
+}
+.org-slug-row input {
+  padding-left: 0.15rem;
 }
 
 /* Persistent helper text directly under a field — e.g. RegisterForm's

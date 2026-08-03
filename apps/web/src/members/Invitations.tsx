@@ -81,7 +81,7 @@ export function Invitations({ slug }: InvitationsProps): React.ReactElement {
   return (
     <div className="card">
       <h1>Invite your team</h1>
-      <p className="muted">Send an invitation to add people to this workspace.</p>
+      <p className="muted">Send an invitation to add people to this organization.</p>
 
       <form onSubmit={onSend}>
         <label htmlFor="invite-email">Email</label>

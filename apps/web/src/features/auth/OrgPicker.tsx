@@ -5,8 +5,8 @@
 // site's "Create your organization" CTA carries `?start=create`, which
 // `OnboardingFlow` reads to skip straight to `RegisterForm` — see that
 // file's header). So it reads as a sign-in screen, not a fork between two
-// unrelated jobs: "Sign in to your team" / "Enter your team's Landfall
-// address", with the returning member's own recalled organizations leading
+// unrelated jobs: "Sign in to your organization" / "Enter your
+// organization's Landfall address", with the returning member's own recalled organizations leading
 // the screen the moment there are any, and the slug field demoted to a
 // "Use a different team" link beneath them. No credential is asked for here,
 // because which credential to ask for is not yet known.
@@ -29,17 +29,22 @@ import { Button } from '../../ds';
 import { forgetOrg, listRecalledOrgs, type RecalledOrg } from './orgRecall';
 
 /**
- * The host suffix shown after the slug field, so it reads as a URL
- * (`acme` + `.landfalls.ai`) rather than a bare form field. No existing
- * `apps/web` constant carries this value — `API_BASE` (`api/client.ts`) is
- * the API's own host on a different subdomain, not the app's — so this stays
- * a module constant. It deliberately does NOT read `import.meta.env` the way
- * `api/client.ts` does: the web unit suite compiles files under CommonJS
- * (`tsconfig.spec.json`), where `import.meta` is invalid syntax, and this is
- * a plain presentational component a test may want to render directly rather
- * than mock wholesale (see `orgRecall.ts`'s header for the same reasoning).
+ * The address prefix shown before the slug field, so it reads as the URL it
+ * genuinely is: `{host}/o/acme` IS this organization's dashboard address
+ * (`parseRoute` serves it, `Organization.workspaceUrl` mints it). The
+ * previous copy showed `acme` + `.landfalls.ai` — a subdomain that has never
+ * resolved — and CreateOrg showed a third, equally fictional scheme
+ * (`landfall.app/acme`); a sign-in screen must not promise an address the
+ * product doesn't answer at. Derived from `window.location.host` so it is
+ * correct on every deployment (dev, prod, local) by construction.
  */
-const ORG_HOST_SUFFIX = '.landfalls.ai';
+function orgAddressPrefix(): string {
+  try {
+    return `${window.location.host}/o/`;
+  } catch {
+    return 'app.landfalls.ai/o/';
+  }
+}
 
 interface OrgPickerProps {
   /** Called with the chosen slug. The branch is resolved AFTER this, fresh. */
@@ -83,8 +88,8 @@ export function OrgPicker({
   return (
     <>
       <div className="card">
-        <h1>Sign in to your team</h1>
-        <p className="muted">Enter your team&apos;s Landfall address.</p>
+        <h1>Sign in to your organization</h1>
+        <p className="muted">Enter your organization&apos;s Landfall address.</p>
         {notice && <p className="error">{notice}</p>}
 
         {recalled.length > 0 && (
@@ -121,6 +126,7 @@ export function OrgPicker({
           <form onSubmit={submit}>
             <label htmlFor="org-slug">Organization</label>
             <div className="org-slug-row">
+              <span className="org-slug-prefix">{orgAddressPrefix()}</span>
               <input
                 id="org-slug"
                 type="text"
@@ -133,7 +139,6 @@ export function OrgPicker({
                 value={slug}
                 onChange={(e) => setSlug(e.target.value)}
               />
-              <span className="org-slug-suffix">{ORG_HOST_SUFFIX}</span>
             </div>
             <button type="submit" disabled={!slug.trim()}>
               Continue
@@ -141,7 +146,7 @@ export function OrgPicker({
           </form>
         ) : (
           <button type="button" className="link" onClick={() => setFieldRevealed(true)}>
-            Use a different team
+            Use a different organization
           </button>
         )}
       </div>
@@ -158,7 +163,7 @@ export function OrgPicker({
           Create an organization
         </Button>
         <p className="muted small">
-          Invited to a team? Your invitation email has a join link — that&apos;s the only way in.
+          Invited to an organization? Use the join link in your invitation email.
         </p>
       </div>
     </>

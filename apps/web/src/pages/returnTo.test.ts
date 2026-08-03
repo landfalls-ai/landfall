@@ -51,4 +51,16 @@ describe('safeReturnTo', () => {
   it('refuses a same-origin destination that names no organization', () => {
     expect(check('/somewhere')).toBeNull();
   });
+
+  // ── the `/o/:slug` path routes (048 follow-up) ───────────────────────────
+  it('accepts the org dashboard path form when the slug matches', () => {
+    expect(check('/o/acme')).toBe('/o/acme');
+    expect(check('/o/acme/incidents/abc/share/redeem?ticket=t')).toBe(
+      '/o/acme/incidents/abc/share/redeem?ticket=t',
+    );
+  });
+
+  it('refuses the path form for a different organization', () => {
+    expect(check('/o/other')).toBeNull();
+  });
 });

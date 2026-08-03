@@ -27,7 +27,7 @@ export function IntegrationsPage({ slug }: { slug: string }): React.ReactElement
   // rendering it here would recreate the exact duplication this fix removes.
   return (
     <div className="shell">
-      <AppRail slug={slug} orgName={orgName} section="settings" />
+      <AppRail slug={slug} orgName={orgName} section="integrations" />
       <main className="shell-main" style={{ padding: 40 }}>
         <p className="muted">Taking you to Integrations…</p>
       </main>

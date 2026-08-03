@@ -36,7 +36,7 @@ export function DeclareIncidentButton({ slug }: { slug: string }): React.ReactEl
         // The guard in App.tsx normally catches this before the dashboard
         // ever mounts; this covers the token expiring mid-visit.
         const destination = window.location.pathname + window.location.search;
-        window.location.href = `/${href.signIn(destination)}`;
+        window.location.href = href.signIn(destination);
         return;
       }
       setError(humanizeApiError(err, 'Could not start a new incident.'));

@@ -23,6 +23,7 @@ const config: Config = {
     '^@landfall/config$': '<rootDir>/../../libs/config/src/index.ts',
     '^@landfall/contracts$': '<rootDir>/../../libs/contracts/src/index.ts',
     '^@landfall/dashboard-engine$': '<rootDir>/../../libs/dashboard-engine/src/index.ts',
+    '^@landfall/email-templates$': '<rootDir>/../../libs/email-templates/src/index.ts',
     '^@landfall/entitlements$': '<rootDir>/../../libs/entitlements/src/index.ts',
     '^@landfall/events$': '<rootDir>/../../libs/events/src/index.ts',
     '^@landfall/observability$': '<rootDir>/../../libs/observability/src/index.ts',

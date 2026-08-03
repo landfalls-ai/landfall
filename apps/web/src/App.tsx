@@ -10,6 +10,8 @@ import { getAccessToken, clearAccessToken } from './api';
 import { useCurrentUser } from './app/useCurrentUser';
 import { OnboardingFlow } from './pages/OnboardingFlow';
 import { AcceptInvite } from './invitations/AcceptInvite';
+import { RedeemSharePage } from './pages/RedeemSharePage';
+import { decodeEdgeScope } from './lib/edgeSession';
 import { WarRoomPage } from './pages/WarRoomPage';
 import { PostmortemPage } from './pages/PostmortemPage';
 import { CommsPage } from './pages/CommsPage';
@@ -46,23 +48,45 @@ import './styles.css';
  * a redirect has just been issued, this renders a skeleton — never the
  * guarded page, and never a raw error string in its place.
  */
-function RequireSession({ children }: { children: React.ReactElement }): React.ReactElement {
-  const hasToken = Boolean(getAccessToken());
+function RequireSession({
+  children,
+  edgeIncident,
+}: {
+  children: React.ReactElement;
+  /**
+   * When set (the incident-scoped routes pass their own incident id), a
+   * guest/edge session pinned to exactly this incident is admitted WITHOUT
+   * the `/me` round trip — `/me` rejects guest sessions by design, so
+   * checking it would bounce every invited guest back to sign-in. The token
+   * is still verified by the server on every actual read; a bad one renders
+   * a shell whose requests are all refused, same as any expired session.
+   */
+  edgeIncident?: { slug: string; incident: string };
+}): React.ReactElement {
+  const token = getAccessToken();
+  const hasToken = Boolean(token);
+  const edgeScope = React.useMemo(() => decodeEdgeScope(token), [token]);
+  const guestAdmitted = Boolean(
+    edgeIncident &&
+      edgeScope &&
+      edgeScope.slug === edgeIncident.slug &&
+      edgeScope.incidentId === edgeIncident.incident,
+  );
   const me = useCurrentUser();
   const redirected = React.useRef(false);
 
   // `useCurrentUser` gates its own query on a token being present, so `loading`
   // stays false (and `available` false) when there was never a token to check —
   // that case is decided by `hasToken` alone, with no network round trip.
-  const denied = !hasToken || (!me.loading && !me.available);
-  const authenticated = hasToken && me.available;
+  const denied = !guestAdmitted && (!hasToken || (!me.loading && !me.available));
+  const authenticated = guestAdmitted || (hasToken && me.available);
 
   React.useEffect(() => {
     if (!denied || redirected.current) return;
     redirected.current = true;
     if (hasToken) clearAccessToken(); // a token that no longer resolves is dead weight
     const destination = window.location.pathname + window.location.search;
-    window.location.href = `/${href.signIn(destination)}`;
+    window.location.href = href.signIn(destination);
   }, [denied, hasToken]);
 
   if (authenticated) return children;
@@ -98,7 +122,7 @@ export function App(): React.ReactElement {
   switch (route.kind) {
     case 'warroom':
       return (
-        <RequireSession>
+        <RequireSession edgeIncident={{ slug: route.slug, incident: route.incident }}>
           <WarRoomPage slug={route.slug} incident={route.incident} />
         </RequireSession>
       );
@@ -122,22 +146,26 @@ export function App(): React.ReactElement {
       );
     case 'postmortem':
       return (
-        <RequireSession>
+        <RequireSession edgeIncident={{ slug: route.slug, incident: route.incident }}>
           <PostmortemPage slug={route.slug} incident={route.incident} />
         </RequireSession>
       );
     case 'comms':
       return (
-        <RequireSession>
+        <RequireSession edgeIncident={{ slug: route.slug, incident: route.incident }}>
           <CommsPage slug={route.slug} incident={route.incident} />
         </RequireSession>
       );
     case 'status':
       return (
-        <RequireSession>
+        <RequireSession edgeIncident={{ slug: route.slug, incident: route.incident }}>
           <StatusPage slug={route.slug} incident={route.incident} />
         </RequireSession>
       );
+    // Unguarded by design: the single-use ticket in the URL is the credential,
+    // and the page's whole job is to turn it into a session.
+    case 'redeem-share':
+      return <RedeemSharePage slug={route.slug} incident={route.incident} />;
     case 'accept-invite':
       return (
         <main className="app">

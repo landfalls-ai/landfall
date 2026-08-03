@@ -65,26 +65,30 @@ import '../shell/shell.css';
 import '../features/org/org.css';
 
 type Tab = 'overview' | 'incidents' | 'integrations' | 'settings';
-const TABS: Array<{ id: Tab; label: string }> = [
-  { id: 'overview', label: 'Overview' },
-  { id: 'incidents', label: 'Incidents & War Rooms' },
-  { id: 'integrations', label: 'Integrations' },
-  { id: 'settings', label: 'Settings' },
-];
+const TAB_IDS: Tab[] = ['overview', 'incidents', 'integrations', 'settings'];
 
-/** `AppRail`'s Home/Incidents/Settings nav links at exactly `?tab=…` — this
- * is the other half of that contract. Any tab AppRail has no matching
- * destination for (Integrations) highlights nothing in the rail. */
+/** The top bar's section title. The rail is the ONE navigation (feature 048
+ * follow-up): this page no longer renders its own duplicate tab row, so the
+ * top bar's job narrows to naming where you are + holding the primary action. */
+const TAB_TITLE: Record<Tab, string> = {
+  overview: 'Overview',
+  incidents: 'Incidents',
+  integrations: 'Integrations',
+  settings: 'Settings',
+};
+
+/** `AppRail`'s nav links point at exactly `?tab=…` — this is the other half
+ * of that contract. */
 const RAIL_SECTION: Record<Tab, RailSection> = {
   overview: 'home',
   incidents: 'incidents',
-  integrations: null,
+  integrations: 'integrations',
   settings: 'settings',
 };
 
 function readTabFromUrl(): Tab {
   const requested = new URLSearchParams(window.location.search).get('tab');
-  return TABS.some((t) => t.id === requested) ? (requested as Tab) : 'overview';
+  return TAB_IDS.some((t) => t === requested) ? (requested as Tab) : 'overview';
 }
 
 type SettingsSection = 'general' | 'members' | 'security' | 'billing';
@@ -236,20 +240,12 @@ function CoverageBanner({ slug }: { slug: string }): React.ReactElement | null {
 }
 
 export function OrgDashboardPage({ slug }: { slug: string }): React.ReactElement {
-  const [tab, setTabState] = useState<Tab>(readTabFromUrl);
+  // The rail owns tab navigation (its links are full navigations carrying
+  // `?tab=…`), so the tab is read once from the URL — there is no in-page
+  // tab switcher to keep in sync anymore.
+  const [tab] = useState<Tab>(readTabFromUrl);
   const [settingsSection, setSettingsSection] = useState<SettingsSection>('general');
   const orgName = useOrgName(slug);
-
-  // In-page tab clicks stay snappy: update local state immediately and record
-  // it in the URL with `replaceState` (no navigation, no remount) so the tab
-  // survives a reload or a copied link — the same shape `AppRail`'s own
-  // Home/Incidents/Settings links already point at.
-  function goTab(next: Tab): void {
-    setTabState(next);
-    const usp = new URLSearchParams(window.location.search);
-    usp.set('tab', next);
-    window.history.replaceState(null, '', `${window.location.pathname}?${usp.toString()}`);
-  }
 
   const metricsQuery = useQuery({
     queryKey: ['org-metrics', slug],
@@ -293,18 +289,10 @@ export function OrgDashboardPage({ slug }: { slug: string }): React.ReactElement
           <DemoWizard slug={slug} />
 
           <div className="od-topbar">
-            <nav className="od-tabs">
-              {TABS.map((t) => (
-                <button
-                  key={t.id}
-                  type="button"
-                  className={`od-tab${tab === t.id ? ' od-tab--active' : ''}`}
-                  onClick={() => goTab(t.id)}
-                >
-                  {t.label}
-                </button>
-              ))}
-            </nav>
+            {/* Where you are (the rail is how you move) + the primary action.
+                The duplicate tab row that used to sit here is gone — it
+                repeated the rail's destinations with different labels. */}
+            <h1 className="od-h1 od-h1--bar">{TAB_TITLE[tab]}</h1>
             {/* Feature 048 (Problem B): the product's entire purpose is
                 spinning up a war room, and this used to be nowhere on the
                 dashboard at all. Persistent across every tab. */}
@@ -316,7 +304,6 @@ export function OrgDashboardPage({ slug }: { slug: string }): React.ReactElement
           <div className="od-main">
             {tab === 'overview' && (
               <>
-                <h1 className="od-h1">Operational overview</h1>
                 {metricsQuery.isLoading && <SkeletonLines count={3} />}
                 {metricsQuery.isError && (
                   <ApiErrorNotice
@@ -351,7 +338,6 @@ export function OrgDashboardPage({ slug }: { slug: string }): React.ReactElement
 
             {tab === 'incidents' && (
               <>
-                <h1 className="od-h1">Incidents &amp; war rooms</h1>
                 <CoverageBanner slug={slug} />
                 {incidentsQuery.isLoading && <SkeletonLines count={3} />}
                 {incidentsQuery.isError && (
@@ -379,16 +365,10 @@ export function OrgDashboardPage({ slug }: { slug: string }): React.ReactElement
               </>
             )}
 
-            {tab === 'integrations' && (
-              <>
-                <h1 className="od-h1">Integrations</h1>
-                <IntegrationsPanel slug={slug} />
-              </>
-            )}
+            {tab === 'integrations' && <IntegrationsPanel slug={slug} />}
 
             {tab === 'settings' && (
               <>
-                <h1 className="od-h1">Settings</h1>
                 <nav className="od-tabs" style={{ marginBottom: 16 }}>
                   {SETTINGS_SECTIONS.map((s) => (
                     <button
@@ -400,12 +380,6 @@ export function OrgDashboardPage({ slug }: { slug: string }): React.ReactElement
                       {s.label}
                     </button>
                   ))}
-                  {/* Not a sub-section of its own — Integrations already has its
-                      one real surface (the top-level tab above). This just gives
-                      Settings an entrance to it rather than a second copy. */}
-                  <a className="od-tab" href={`${href.org(slug)}&tab=integrations`}>
-                    Integrations
-                  </a>
                 </nav>
 
                 {settingsSection === 'general' && (

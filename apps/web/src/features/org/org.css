@@ -53,6 +53,18 @@
   margin: 0 auto;
   padding: 22px;
 }
+/* In the top bar the title sits inline with the primary action. */
+.od-h1--bar {
+  margin: 0;
+  font-size: 16px;
+  padding: 8px 0;
+}
+/* The settings/admin cards were sized for the 400px auth column
+   (`styles.css`'s `.card`); inside the 980px dashboard body that starved
+   their tables into wrapping mid-word ("mi/n 1"). */
+.od-main .card {
+  max-width: 640px;
+}
 .od-h1 {
   font-family: var(--font-display);
   font-weight: 700;

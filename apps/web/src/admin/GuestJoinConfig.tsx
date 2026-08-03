@@ -69,7 +69,11 @@ export function GuestJoinConfig({ slug }: GuestJoinConfigProps): React.ReactElem
             disabled={saving}
             label="Guest join"
           />
-          <span className="muted small">{enabled ? 'Guests can join' : 'Members only'}</span>
+          <span className="muted small">
+            {enabled
+              ? 'On — guests can join via share links'
+              : 'Off — only signed-in members can join'}
+          </span>
         </div>
       )}
       {error && <p className="error">{error}</p>}

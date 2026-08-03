@@ -42,7 +42,11 @@ export function safeReturnTo(enteringSlug: string, search: string, origin: strin
     if (!raw.startsWith('/') || raw.startsWith('//') || raw.includes('\\')) return null;
     const target = new URL(raw, origin);
     if (target.origin !== origin) return null;
-    return target.searchParams.get('slug') === enteringSlug ? raw : null;
+    // The destination names its organization either as `?slug=…` (the query
+    // routes) or as an `/o/:slug/…` path (workspaceUrl + share links).
+    const pathSlug = target.pathname.match(/^\/o\/([a-z0-9][a-z0-9-]*)(?:\/|$)/)?.[1] ?? null;
+    const targetSlug = target.searchParams.get('slug') ?? pathSlug;
+    return targetSlug === enteringSlug ? raw : null;
   } catch {
     return null;
   }

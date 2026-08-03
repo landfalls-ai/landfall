@@ -199,7 +199,9 @@ export function WarRoomHeader({
 
   return (
     <header className="wr-header">
-      <LinkButton href={href.org(slug)} variant="ghost" small>
+      {/* Says "Incidents", goes to Incidents — this used to point at the bare
+          org URL, which lands on the Overview tab. */}
+      <LinkButton href={`${href.org(slug)}&tab=incidents`} variant="ghost" small>
         ← Incidents
       </LinkButton>
       <span className="ds-divider-v" />

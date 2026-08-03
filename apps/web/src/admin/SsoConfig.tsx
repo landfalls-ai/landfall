@@ -72,7 +72,7 @@ export function SsoConfig({ slug }: SsoConfigProps): React.ReactElement {
     <div className="card">
       <h1>Enterprise SSO</h1>
       <p className="muted">
-        Configure single sign-on for everyone in this workspace.
+        Configure single sign-on for everyone in this organization.
       </p>
 
       <div className="sso-status">

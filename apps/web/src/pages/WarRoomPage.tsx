@@ -142,7 +142,9 @@ export function WarRoomPage({
 
   return (
     <div className="shell">
-      <AppRail slug={slug} orgName={orgName} section={null} />
+      {/* An incident lives under Incidents — the rail says where you are even
+          here, so digging into a war room never changes how the chrome reads. */}
+      <AppRail slug={slug} orgName={orgName} section="incidents" />
       <div className="shell-main">
         <div className="wr-root">
           <WarRoomHeader

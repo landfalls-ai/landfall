@@ -44,10 +44,10 @@ describe('WarRoomHeader (incident-scoped controls)', () => {
     expect(html).toContain('Start investigation');
   });
 
-  it('links back to the organization\'s incident list', () => {
+  it('links back to the organization\'s incident list — the Incidents tab, not Overview', () => {
     const html = renderToStaticMarkup(<WarRoomHeader {...baseProps} />);
     expect(html).toContain('Incidents');
-    expect(html).toContain('?org=1&amp;slug=acme');
+    expect(html).toContain('/?org=1&amp;slug=acme&amp;tab=incidents');
   });
 
   it('shows the agent-investigating state and disables the start button while running', () => {

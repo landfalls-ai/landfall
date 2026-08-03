@@ -90,7 +90,7 @@ export function Billing({ slug }: BillingProps): React.ReactElement {
     <div className="card">
       <h1>Billing &amp; plan</h1>
       <p className="muted">
-        Review your subscription and switch plans for this workspace.
+        Review your subscription and switch plans for this organization.
       </p>
 
       {loading ? (

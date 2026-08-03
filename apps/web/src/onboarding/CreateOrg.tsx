@@ -13,17 +13,29 @@ function slugify(value: string): string {
     .slice(0, 63);
 }
 
-interface CreateOrgProps {
-  onCreated?: (org: Organization) => void;
+/** The organization's real dashboard address prefix — `{host}/o/acme` is a
+ * URL this SPA actually serves (`parseRoute`), and the same shape the
+ * sign-in picker shows, so what someone is promised at creation is exactly
+ * what they type at sign-in. (The old copy showed `landfall.app/acme` — a
+ * domain that isn't even ours.) */
+function orgAddressPrefix(): string {
+  try {
+    return `${window.location.host}/o/`;
+  } catch {
+    return 'app.landfalls.ai/o/';
+  }
 }
 
-export function CreateOrg({ onCreated }: CreateOrgProps = {}): React.ReactElement {
+interface CreateOrgProps {
+  onCreated: (org: Organization) => void;
+}
+
+export function CreateOrg({ onCreated }: CreateOrgProps): React.ReactElement {
   const [name, setName] = useState('');
   const [slug, setSlug] = useState('');
   const [slugEdited, setSlugEdited] = useState(false);
   const [status, setStatus] = useState<'idle' | 'loading'>('idle');
   const [error, setError] = useState<string | null>(null);
-  const [org, setOrg] = useState<Organization | null>(null);
 
   function onNameChange(value: string): void {
     setName(value);
@@ -42,29 +54,12 @@ export function CreateOrg({ onCreated }: CreateOrgProps = {}): React.ReactElemen
       const created = await createOrganization(name.trim(), slug);
       // CreateOrg is only ever reached from the onboarding flow (OnboardingFlow.tsx) today.
       track('org.created', { source: 'onboarding' });
-      if (onCreated) {
-        onCreated(created);
-      } else {
-        setOrg(created);
-      }
+      onCreated(created);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not create organization');
     } finally {
       setStatus('idle');
     }
-  }
-
-  if (org) {
-    return (
-      <div className="card">
-        <h1>Welcome to {org.name}</h1>
-        <p className="muted">Your workspace is ready.</p>
-        <a className="button" href={org.workspaceUrl}>
-          Open workspace
-        </a>
-        <p className="muted small">{org.workspaceUrl}</p>
-      </div>
-    );
   }
 
   return (
@@ -83,10 +78,10 @@ export function CreateOrg({ onCreated }: CreateOrgProps = {}): React.ReactElemen
           onChange={(e) => onNameChange(e.target.value)}
         />
 
-        <label htmlFor="org-slug">Workspace URL</label>
+        <label htmlFor="org-slug">Your Landfall address</label>
         {slugEdited ? (
           <div className="slug-row">
-            <span className="slug-prefix">landfall.app/</span>
+            <span className="slug-prefix">{orgAddressPrefix()}</span>
             <input
               id="org-slug"
               type="text"
@@ -103,7 +98,7 @@ export function CreateOrg({ onCreated }: CreateOrgProps = {}): React.ReactElemen
           // to the raw input, and clicking it is what marks the slug dirty
           // (`slugEdited`) and stops the live derivation from overwriting it.
           <div className="slug-row slug-row--preview">
-            <span className="slug-prefix">landfall.app/</span>
+            <span className="slug-prefix">{orgAddressPrefix()}</span>
             <span className="slug-preview-value">{slug}</span>
             <button
               type="button"

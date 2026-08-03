@@ -19,7 +19,9 @@
 //   Account chrome is persistent. Org navigation is persistent.
 //   Incident controls live on the incident.
 //
-// So: anything org-scoped (Home, Incidents, Settings) belongs HERE. Anything
+// So: anything org-scoped (Home, Incidents, Integrations, Settings) belongs
+// HERE — and ONLY here: the rail is the one org navigation, the dashboard's
+// former duplicate tab row is gone. Anything
 // incident-scoped (severity, elapsed, Share, Start investigation) belongs in
 // the war room's own header and must never be added to this component.
 //
@@ -36,7 +38,7 @@ import { OrgSwitcher } from './OrgSwitcher';
 import './shell.css';
 
 /** Which rail destination is currently open. Pages pass their own. */
-export type RailSection = 'home' | 'incidents' | 'settings' | null;
+export type RailSection = 'home' | 'incidents' | 'integrations' | 'settings' | null;
 
 interface AppRailProps {
   /** The organization this screen belongs to. */
@@ -104,6 +106,12 @@ export function AppRail({ slug, orgName, section = null }: AppRailProps): React.
           label="Incidents"
           glyph="◉"
           active={section === 'incidents'}
+        />
+        <RailLink
+          href={`${href.org(slug)}&tab=integrations`}
+          label="Integrations"
+          glyph="⇄"
+          active={section === 'integrations'}
         />
         <RailLink
           href={`${href.org(slug)}&tab=settings`}

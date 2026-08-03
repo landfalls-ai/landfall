@@ -112,7 +112,7 @@ export function AdmissionPolicyConfig({ slug }: { slug: string }): React.ReactEl
             return (
               <tr key={cls}>
                 <td>{cls}</td>
-                <td>
+                <td style={{ whiteSpace: 'nowrap' }}>
                   <input
                     type="number"
                     className="ds-input"
@@ -128,13 +128,18 @@ export function AdmissionPolicyConfig({ slug }: { slug: string }): React.ReactEl
                       void save({ bars: { [cls]: { corroborators: n } } });
                     }}
                   />
-                  {min > 0 && <span className="muted small"> min {min}</span>}
+                  {min > 0 && (
+                    <span className="muted small" style={{ whiteSpace: 'nowrap' }}>
+                      {' '}
+                      min {min}
+                    </span>
+                  )}
                 </td>
-                <td>
+                <td style={{ whiteSpace: 'nowrap' }}>
                   <input type="checkbox" checked disabled title="Fixed by the product floor: agents alone can never admit a claim." />
                   <span className="muted small"> locked</span>
                 </td>
-                <td>
+                <td style={{ whiteSpace: 'nowrap' }}>
                   {floor.requireMemberCorroborator ? (
                     <>
                       <input type="checkbox" checked disabled title={`Fixed by the product floor for ${cls} claims.`} />

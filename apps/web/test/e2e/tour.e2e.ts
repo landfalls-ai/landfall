@@ -181,7 +181,7 @@ test.describe('feature 048 — visual tour', () => {
   // ── signed OUT: the conversion screens ──────────────────────────────────
   test('01 — org picker (signed out)', async ({ page }) => {
     await page.goto('/');
-    await expect(page.getByRole('heading', { name: /sign in to your team/i })).toBeVisible();
+    await expect(page.getByRole('heading', { name: /sign in to your organization/i })).toBeVisible();
     await page.screenshot({ path: `${SHOTS}/01-org-picker.png`, fullPage: true });
   });
 
@@ -244,7 +244,30 @@ test.describe('feature 048 — visual tour', () => {
   test('08 — signed out, deep link is guarded', async ({ page }) => {
     // No token: the 048 guard must refuse to render a war room for a stranger.
     await page.goto(`/?warroom=1&slug=${SLUG}&incident=${INCIDENT}`);
-    await expect(page.getByRole('heading', { name: /sign in to your team/i })).toBeVisible();
+    await expect(page.getByRole('heading', { name: /sign in to your organization/i })).toBeVisible();
     await page.screenshot({ path: `${SHOTS}/08-guarded.png`, fullPage: true });
+  });
+
+  test('09 — /o/:slug path serves the org dashboard', async ({ page }) => {
+    // `Organization.workspaceUrl` and the emails have minted this shape all
+    // along; the SPA now parses it instead of dumping it on the sign-in screen.
+    await signIn(page);
+    await page.goto(`/o/${SLUG}`);
+    await expect(page.getByRole('navigation', { name: 'Landfall' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Overview' })).toBeVisible();
+  });
+
+  test('10 — an emailed share link lands on the join page, not the picker', async ({ page }) => {
+    // The exact path `IncidentShareService.mint` emits. The ticket is a fake
+    // JWT whose payload decodes (display only) — the page must offer both the
+    // "continue as" path and the named-guest path while signed out.
+    const payload = Buffer.from(
+      JSON.stringify({ email: 'jonathan@acme.com', slug: SLUG, incidentId: INCIDENT }),
+    ).toString('base64url');
+    await page.goto(`/o/${SLUG}/incidents/${INCIDENT}/share/redeem?ticket=x.${payload}.y`);
+    await expect(page.getByRole('heading', { name: /join this incident/i })).toBeVisible();
+    await expect(page.getByRole('button', { name: /continue as jonathan@acme\.com/i })).toBeVisible();
+    await expect(page.getByLabel(/your name/i)).toBeVisible();
+    await page.screenshot({ path: `${SHOTS}/10-redeem-share.png`, fullPage: true });
   });
 });
