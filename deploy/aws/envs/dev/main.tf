@@ -391,9 +391,13 @@ module "dns_record_sandbox" {
 module "deploy_role" {
   source = "../../modules/deploy_role"
 
-  environment                = "dev"
-  github_oidc_provider_arn   = data.terraform_remote_state.shared.outputs.github_oidc_provider_arn
-  github_repo                = "pickjonathan/landfall"
+  environment              = "dev"
+  github_oidc_provider_arn = data.terraform_remote_state.shared.outputs.github_oidc_provider_arn
+  github_repo              = "pickjonathan/landfall"
+  # This account's GitHub OIDC subject-claim customization embeds these — see
+  # modules/deploy_role/variables.tf's github_owner_id/github_repository_id comment.
+  github_owner_id            = "6555558"
+  github_repository_id       = "1307951356"
   deploy_ref                 = "refs/tags/dev"
   aws_region                 = var.aws_region
   instance_id                = module.app_instance.instance_id
