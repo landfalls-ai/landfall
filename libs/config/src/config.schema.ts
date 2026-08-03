@@ -63,13 +63,26 @@ export const configSchema = z.object({
   // short-lived Landfall session token; distinct from Keycloak enterprise SSO.
   AUTH_SESSION_SECRET: z.string().default('dev-only-session-secret-change-me'),
 
-  // AWS (read-only telemetry adapters, feature 002). Endpoint-configurable so
-  // the SDK targets LocalStack locally/CI — never production AWS (SC-006). The
-  // dev credentials are LocalStack's dummy `test`/`test`.
-  AWS_ENDPOINT_URL: z.string().default('http://localhost:4566'),
+  // AWS — the PLATFORM's own identity (the secret manager, the artifact
+  // bucket). Never a telemetry credential for any organization; those are
+  // per-organization connections (feature 046).
+  //
+  // ⚠️ NO DEFAULTS, deliberately. These used to default to LocalStack
+  // (`http://localhost:4566` + dummy `test`/`test`), which is right on a laptop
+  // and silently WRONG everywhere else: a deployed environment that does not
+  // set them got an SDK pointed at a LocalStack inside its own container, with
+  // dummy credentials overriding the instance's IAM role. On `dev` that made
+  // the first-run demo fail to seed with `connect ECONNREFUSED 127.0.0.1:4566`,
+  // because dev's LocalStack runs only `s3,ecs,logs,sts` — no `secretsmanager`
+  // — so the secrets backend has to reach real AWS.
+  //
+  // Unset now means "real AWS via the default credential chain", which is the
+  // safe thing to be wrong about. Local dev and CI set all three explicitly
+  // (`.env.example`, the integration bootstrap), so nothing there changes.
+  AWS_ENDPOINT_URL: z.string().optional(),
   AWS_REGION: z.string().default('us-east-1'),
-  AWS_ACCESS_KEY_ID: z.string().default('test'),
-  AWS_SECRET_ACCESS_KEY: z.string().default('test'),
+  AWS_ACCESS_KEY_ID: z.string().optional(),
+  AWS_SECRET_ACCESS_KEY: z.string().optional(),
 
   // Feature 036 — the first-run guided demo's hosted LocalStack sandbox.
   //

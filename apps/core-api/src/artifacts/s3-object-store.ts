@@ -24,12 +24,11 @@ export class S3ObjectStore extends ObjectStore {
 
   constructor(config: AppConfigService) {
     super();
-    const aws = config.aws;
     this.bucket = config.artifacts.bucket;
     this.client = new S3Client({
-      endpoint: aws.endpoint,
-      region: aws.region,
-      credentials: { accessKeyId: aws.accessKeyId, secretAccessKey: aws.secretAccessKey },
+      // Endpoint + credentials omitted when unset, so a deployed environment
+      // reaches real S3 under the instance's IAM role.
+      ...config.awsClientConfig,
       // path-style addressing is required for LocalStack + MinIO (no vhost DNS).
       forcePathStyle: true,
     });
