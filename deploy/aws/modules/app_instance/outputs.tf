@@ -11,6 +11,11 @@ output "instance_role_arn" {
   value = aws_iam_role.instance.arn
 }
 
+output "ecr_repository_arns" {
+  description = "service name -> ECR repository ARN, for the deploy_role module's push permissions (avoids a second, drift-prone copy of the service list living outside images.tf's local.app_images)."
+  value       = { for k, r in aws_ecr_repository.app : k => r.arn }
+}
+
 output "private_ip" {
   description = <<-EOT
     The VPC-internal address. Feature 044: the Keycloak instance's database is

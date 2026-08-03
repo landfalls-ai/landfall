@@ -291,9 +291,9 @@ module "secrets" {
     MCP_TOKEN_SECRET = var.mcp_token_secret != "" ? var.mcp_token_secret : random_password.mcp_token_secret.result
     # Feature 046 — signs the short-lived tokens widgets present to /widget-data.
     WIDGET_TOKEN_SECRET = random_password.widget_token_secret.result
-    REDIS_URL         = "redis://redis:6379"
-    NATS_URL          = "nats://nats:4222"
-    OPENFGA_API_URL   = "http://openfga:8080"
+    REDIS_URL           = "redis://redis:6379"
+    NATS_URL            = "nats://nats:4222"
+    OPENFGA_API_URL     = "http://openfga:8080"
   }
 }
 
@@ -345,12 +345,12 @@ module "app_instance" {
   secrets_read_policy_json = module.secrets.read_only_policy_json
   # Names + versions of every SSM parameter, so a changed secret actually redeploys. See the
   # variable's own description for what silently broke without it.
-  env_config_version = sha256(jsonencode(module.secrets.parameter_versions))
-  api_domain               = "api-dev.landfalls.ai"
-  sandbox_domain           = "sandbox-dev.landfalls.ai" # feature 036 — first-run guided demo's hosted LocalStack
-  aws_region               = var.aws_region
-  log_group_prefix         = module.logging.log_group_prefix  # feature 039
-  logs_write_policy_json   = module.logging.write_policy_json # feature 039
+  env_config_version     = sha256(jsonencode(module.secrets.parameter_versions))
+  api_domain             = "api-dev.landfalls.ai"
+  sandbox_domain         = "sandbox-dev.landfalls.ai" # feature 036 — first-run guided demo's hosted LocalStack
+  aws_region             = var.aws_region
+  log_group_prefix       = module.logging.log_group_prefix  # feature 039
+  logs_write_policy_json = module.logging.write_policy_json # feature 039
 }
 
 # ---- Static site: web only (dev has no landing page — FR-003) ----
@@ -379,6 +379,27 @@ module "dns_record_sandbox" {
   zone_id      = data.terraform_remote_state.shared.outputs.zone_id
   name         = "sandbox-dev.landfalls.ai"
   ipv4_address = module.app_instance.public_ip
+}
+
+# ---- GitHub Actions -> AWS deploy role (OIDC) ----
+#
+# The lightweight redeploy pipeline (.github/workflows/deploy-aws-dev.yml): pushing/moving the
+# git tag "dev" lets that workflow assume this role and (a) build+push new images to ECR, (b) roll
+# them out to THIS instance over SSM, (c) sync apps/web's build to S3/CloudFront. It cannot run
+# `terraform apply` and cannot touch anything this policy doesn't name — see modules/deploy_role's
+# own header comment for why that split exists.
+module "deploy_role" {
+  source = "../../modules/deploy_role"
+
+  environment                = "dev"
+  github_oidc_provider_arn   = data.terraform_remote_state.shared.outputs.github_oidc_provider_arn
+  github_repo                = "pickjonathan/landfall"
+  deploy_ref                 = "refs/tags/dev"
+  aws_region                 = var.aws_region
+  instance_id                = module.app_instance.instance_id
+  cloudfront_distribution_id = module.static_site_web.distribution_id
+  ecr_repository_arns        = values(module.app_instance.ecr_repository_arns)
+  web_bucket_arn             = module.static_site_web.bucket_arn
 }
 
 # ---- Budget Action: stop dev's instance at 100% of the shared $200 budget ----
