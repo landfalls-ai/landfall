@@ -1,8 +1,0 @@
-{
-  "mcpServers": {
-    "landfall": {
-      "command": "node",
-      "args": ["libs/edge-bridge/bin/landfall.mjs", "serve"]
-    }
-  }
-}
