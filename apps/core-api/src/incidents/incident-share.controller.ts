@@ -46,12 +46,10 @@ export class IncidentShareController {
     @Param('incidentId') incidentId: string,
     @Req() req: SessionRequest,
   ) {
-    return this.shares.mint(
-      slug,
-      incidentId,
-      { sub: req.user!.sub, email: req.user!.email },
-      HUMAN_SHARE_TICKET_AUDIENCE,
-    );
+    // Bound to the CALLER's email: the copied link's member path re-admits
+    // the minter (open on another device); anyone else it's handed to joins
+    // as a named guest or signs in as themselves.
+    return this.shares.mint(slug, incidentId, req.user!.email, HUMAN_SHARE_TICKET_AUDIENCE);
   }
 
   /**
@@ -73,10 +71,14 @@ export class IncidentShareController {
     @Body() body: { email?: string },
   ) {
     const recipient = body?.email?.trim() || req.user!.email;
+    // Bound to the RECIPIENT, not the caller: redeeming this ticket yields at
+    // most the recipient's own account (or a guest join if they have none) —
+    // it is never a credential for the inviter. The self-invite case falls
+    // out naturally: recipient defaults to the caller's own email.
     const { shareUrl } = await this.shares.mint(
       slug,
       incidentId,
-      { sub: req.user!.sub, email: req.user!.email },
+      recipient,
       INCIDENT_INVITE_TICKET_AUDIENCE,
     );
     await this.mailer.send(

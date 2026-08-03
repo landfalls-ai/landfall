@@ -50,6 +50,11 @@ function humanizeRedeemError(message: string): string {
   if (message.includes('guest_join_disabled')) {
     return 'This organization does not allow guest access. Ask whoever shared the link to invite you as a member instead.';
   }
+  if (message.includes('account_required')) {
+    // The server refused the member path WITHOUT consuming the ticket, so
+    // the guest form below still works with this same link.
+    return 'No Landfall account exists for that email yet — join as a guest below, or ask for an organization invitation to get an account.';
+  }
   if (/gone|expired|already used|invalid/i.test(message)) {
     return 'This link has expired or was already used — share links are single-use. Ask for a fresh one.';
   }
