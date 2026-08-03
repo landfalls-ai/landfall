@@ -1,0 +1,7 @@
+# Project-scoped Codex CLI config (https://developers.openai.com/codex/mcp).
+# Codex only reads this file for a project you've marked as trusted — on first
+# run in this repo, Codex should prompt to trust it; if it doesn't, check
+# `codex --help` / your Codex version's trust workflow.
+[mcp_servers.landfall]
+command = "node"
+args = ["libs/edge-bridge/bin/landfall.mjs", "serve"]
