@@ -56,6 +56,13 @@ jobs:
         service: [core-api, gateway, billing, sandbox-worker]
     steps:
       - uses: actions/checkout@v4
+      # ubuntu-latest runners are amd64; every app instance in this deploy path is Graviton/arm64
+      # (research.md Decision 1). QEMU + buildx let the runner cross-compile — see
+      # build-push-image.sh's own comment for the "exec format error" this fixes.
+      - uses: docker/setup-qemu-action@v3
+        with:
+          platforms: arm64
+      - uses: docker/setup-buildx-action@v3
       - uses: aws-actions/configure-aws-credentials@v4
         with:
           role-to-assume: ${{ vars.AWS_DEV_DEPLOY_ROLE_ARN }}

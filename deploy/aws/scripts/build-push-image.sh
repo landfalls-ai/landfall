@@ -46,12 +46,25 @@ for attempt in 1 2 3; do
   sleep "$((attempt * 2))"
 done
 
-docker build -f "${repo_root}/${dockerfile}" -t "${ecr_repo_url}:latest" "$repo_root"
-docker push "${ecr_repo_url}:latest"
-
+# Every app instance in this deploy path is Graviton/ARM (t4g.small dev, t4g.medium prod —
+# research.md Decision 1; modules/app_instance/main.tf's AMI filter is hardcoded to arm64).
+# `docker build` targets the HOST's architecture by default, not the target instance's — on an
+# arm64 Mac that happens to match, on GitHub's amd64 `ubuntu-latest` runners it does not, and the
+# mismatch fails silently at push time (ECR accepts any architecture) and loudly only once the
+# instance tries to run it: "exec format error", every container crash-looping. `buildx build
+# --platform linux/arm64 --push` is explicit regardless of the host, and pushes directly (`--push`)
+# rather than `docker build` + a separate `docker push`, since a cross-arch image built via QEMU
+# emulation can't be `docker load`ed into the local engine to push from there. CI's caller sets up
+# QEMU emulation first (docker/setup-qemu-action); on a native arm64 host (e.g. this script's other
+# caller, an operator's Apple Silicon Mac) the same command runs with no emulation at all.
+tag_args=(-t "${ecr_repo_url}:latest")
 if [ -n "$extra_tag" ]; then
-  docker tag "${ecr_repo_url}:latest" "${ecr_repo_url}:${extra_tag}"
-  docker push "${ecr_repo_url}:${extra_tag}"
+  tag_args+=(-t "${ecr_repo_url}:${extra_tag}")
 fi
+
+docker buildx build --platform linux/arm64 --push \
+  "${tag_args[@]}" \
+  -f "${repo_root}/${dockerfile}" \
+  "$repo_root"
 
 echo "Pushed ${service} -> ${ecr_repo_url}:latest${extra_tag:+ (+:${extra_tag})}"
