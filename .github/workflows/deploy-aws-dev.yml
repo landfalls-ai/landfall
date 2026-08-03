@@ -106,12 +106,23 @@ jobs:
           # A routine code deploy changes no SSM parameter, so — unlike Terraform's own call to this
           # script — there is nothing to re-render: no .env, no docker-compose.yml/Caddyfile fetch.
           # Just refresh the images and recreate whatever changed.
+          #
+          # `docker image prune -af` runs BEFORE the pull: every redeploy on this small (t4g.small)
+          # instance layers in a fresh set of images on top of whatever the previous deploy left
+          # behind, and nothing ever removed the old, now-unreferenced ones — a handful of deploys
+          # is enough to fill the disk and fail mid-`docker compose pull` with "no space left on
+          # device" (found the hard way). `-a` also clears images with no container referencing
+          # them (not just dangling/untagged layers), which is safe here: this instance runs
+          # nothing but this one compose stack, so anything not currently in use is by definition
+          # a previous deploy's leftovers. Deliberately `image prune`, not `system prune` — this
+          # instance's Postgres data lives in a docker volume, which `image prune` never touches.
           COMMANDS_JSON=$(jq -n --arg login "$LOGIN_CMD" '{
             Parameters: {
               commands: [
                 "set -e",
                 "cd /opt/landfall",
                 $login,
+                "docker image prune -af",
                 "docker compose pull",
                 "docker compose up -d --remove-orphans",
                 "docker compose run --rm openfga migrate || true"

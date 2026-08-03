@@ -267,6 +267,13 @@ locals {
       "aws ssm get-parameter --name /landfall-compose/${var.environment}/docker-compose-yml --with-decryption --query Parameter.Value --output text --region ${var.aws_region} > docker-compose.yml",
       "aws ssm get-parameter --name /landfall-compose/${var.environment}/caddyfile --with-decryption --query Parameter.Value --output text --region ${var.aws_region} > Caddyfile",
       "aws ecr get-login-password --region ${var.aws_region} | docker login --username AWS --password-stdin ${split("/", aws_ecr_repository.caddy.repository_url)[0]}",
+      # Prune unreferenced images before pulling fresh ones — every redeploy on this
+      # small instance otherwise leaves the previous deploy's layers behind, and a
+      # handful of deploys is enough to fill the disk (found the hard way via
+      # deploy-aws-dev.yml's redeploy job; kept identical here per this file's own
+      # header comment). `image prune`, not `system prune` — never touches the
+      # docker volume this instance's Postgres data lives in.
+      "docker image prune -af",
       "docker compose pull",
     ],
     var.containerized_db ? [local.redeploy_postgres_bootstrap] : [],
