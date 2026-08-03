@@ -105,7 +105,10 @@ jobs:
           LOGIN_CMD="aws ecr get-login-password --region ${REGION} | docker login --username AWS --password-stdin ${ECR_REGISTRY}"
           # A routine code deploy changes no SSM parameter, so — unlike Terraform's own call to this
           # script — there is nothing to re-render: no .env, no docker-compose.yml/Caddyfile fetch.
-          # Just refresh the images and recreate whatever changed.
+          # Just refresh the images and recreate whatever changed. The trailing prune matters here
+          # more than anywhere: every deploy through this workflow pulls a new image without
+          # removing the old one, and the instance's disk hit 97% used after one day of this
+          # pipeline's own rollout testing.
           COMMANDS_JSON=$(jq -n --arg login "$LOGIN_CMD" '{
             Parameters: {
               commands: [
@@ -114,7 +117,8 @@ jobs:
                 $login,
                 "docker compose pull",
                 "docker compose up -d --remove-orphans",
-                "docker compose run --rm openfga migrate || true"
+                "docker compose run --rm openfga migrate || true",
+                "docker image prune -af || true"
               ]
             }
           }')
