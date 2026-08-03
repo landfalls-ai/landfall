@@ -1,0 +1,11 @@
+{
+  "name": "landfall",
+  "owner": { "name": "Landfall" },
+  "plugins": [
+    {
+      "name": "landfall-edge-bridge",
+      "source": "./libs/edge-bridge",
+      "description": "Landfall Edge Bridge — join a war room and expose its MCP tools locally over stdio (no manual MCP config, no global npm install)."
+    }
+  ]
+}

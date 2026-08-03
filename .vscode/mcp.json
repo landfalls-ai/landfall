@@ -1,0 +1,9 @@
+{
+  "servers": {
+    "landfall": {
+      "type": "stdio",
+      "command": "node",
+      "args": ["${workspaceFolder}/libs/edge-bridge/bin/landfall.mjs", "serve"]
+    }
+  }
+}
