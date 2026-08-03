@@ -53,10 +53,12 @@ done
 # mismatch fails silently at push time (ECR accepts any architecture) and loudly only once the
 # instance tries to run it: "exec format error", every container crash-looping. `buildx build
 # --platform linux/arm64 --push` is explicit regardless of the host, and pushes directly (`--push`)
-# rather than `docker build` + a separate `docker push`, since a cross-arch image built via QEMU
-# emulation can't be `docker load`ed into the local engine to push from there. CI's caller sets up
-# QEMU emulation first (docker/setup-qemu-action); on a native arm64 host (e.g. this script's other
-# caller, an operator's Apple Silicon Mac) the same command runs with no emulation at all.
+# rather than `docker build` + a separate `docker push`, since a cross-arch image built without a
+# matching native engine can't always be `docker load`ed to push from there. CI's caller runs on a
+# NATIVE arm64 GitHub-hosted runner (ubuntu-24.04-arm) — QEMU cross-compilation was tried first and
+# reverted: emulating core-api's build ran past 45 minutes and was cancelled. On a native arm64 host
+# (that runner, or this script's other caller — an operator's Apple Silicon Mac) this command needs
+# no emulation at all, which is also what keeps it fast.
 tag_args=(-t "${ecr_repo_url}:latest")
 if [ -n "$extra_tag" ]; then
   tag_args+=(-t "${ecr_repo_url}:${extra_tag}")
