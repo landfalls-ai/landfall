@@ -435,4 +435,70 @@ describe('live streaming transcription (feature 048) integration', () => {
       .expect(201);
     expect(secondClose.body).toMatchObject({ closed: true, flushed: 0 });
   });
+
+  it('close on a replica with no memory of the session still recovers the open utterance via pendingChunks', async () => {
+    const incidentId = await createIncident();
+    await startRecording(incidentId);
+    const sessionId = await openSession(incidentId); // opened + pushed on replica A only
+
+    await push(incidentId, sessionId, { utteranceId: 'u1', revision: 1, speaker: 'alice', startMs: 0, endMs: 500, text: 'Still talking', isFinal: false }).expect(201);
+    const lastPartial = await push(incidentId, sessionId, { utteranceId: 'u1', revision: 2, speaker: 'alice', startMs: 0, endMs: 900, text: 'Still talking when the call', isFinal: false }).expect(201);
+    expect(lastPartial.body).toMatchObject({ outcome: 'broadcast' });
+
+    // The close call lands on replica B, which has never seen this sessionId
+    // or any of its chunks — reproducing the cross-replica gap directly.
+    // Without pendingChunks, B has nothing local to flush; with it, the
+    // caller's own last-known state recovers the durable append (FR-017).
+    const closeRes = await request(serverB())
+      .post(`/o/${slug}/incidents/${incidentId}/voice/stream/${sessionId}/close`)
+      .set(auth())
+      .send({
+        pendingChunks: [
+          { utteranceId: 'u1', revision: 2, speaker: 'alice', startMs: 0, endMs: 900, text: 'Still talking when the call', isFinal: false },
+        ],
+      })
+      .expect(201);
+    expect(closeRes.body).toMatchObject({ closed: true, flushed: 1 });
+
+    const sumRes = await summary(incidentId).expect(200);
+    const s = sumRes.body as { segmentCount: number; digest: string[] };
+    expect(s.segmentCount).toBe(1);
+    expect(s.digest[0]).toContain('Still talking when the call');
+  });
+
+  it('close on a replica with no memory of the session, and no pendingChunks supplied, honestly reports flushed: 0 (nothing durable is fabricated)', async () => {
+    const incidentId = await createIncident();
+    await startRecording(incidentId);
+    const sessionId = await openSession(incidentId);
+    await push(incidentId, sessionId, { utteranceId: 'u1', revision: 1, speaker: 'alice', startMs: 0, endMs: 500, text: 'Nobody resends this', isFinal: false }).expect(201);
+
+    const closeRes = await request(serverB())
+      .post(`/o/${slug}/incidents/${incidentId}/voice/stream/${sessionId}/close`)
+      .set(auth())
+      .expect(201);
+    expect(closeRes.body).toMatchObject({ closed: true, flushed: 0 });
+
+    const sumRes = await summary(incidentId).expect(200);
+    expect((sumRes.body as { segmentCount: number }).segmentCount).toBe(0);
+  });
+
+  it('pendingChunks on close is refused once consent is no longer active, without failing the close itself', async () => {
+    const incidentId = await createIncident();
+    await startRecording(incidentId);
+    const sessionId = await openSession(incidentId);
+    await push(incidentId, sessionId, { utteranceId: 'u1', revision: 1, speaker: 'alice', startMs: 0, endMs: 500, text: 'Before stop', isFinal: false }).expect(201);
+    await stopRecording(incidentId);
+
+    const closeRes = await request(serverB())
+      .post(`/o/${slug}/incidents/${incidentId}/voice/stream/${sessionId}/close`)
+      .set(auth())
+      .send({
+        pendingChunks: [{ utteranceId: 'u1', revision: 1, speaker: 'alice', startMs: 0, endMs: 500, text: 'Before stop', isFinal: false }],
+      })
+      .expect(201);
+    expect(closeRes.body).toMatchObject({ closed: true, flushed: 0 });
+
+    const sumRes = await summary(incidentId).expect(200);
+    expect((sumRes.body as { segmentCount: number }).segmentCount).toBe(0);
+  });
 });

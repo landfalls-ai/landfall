@@ -22,6 +22,7 @@ interface StreamChunkBody {
   lang?: unknown;
   confidence?: unknown;
 }
+interface CloseStreamBody { pendingChunks?: StreamChunkBody[] }
 
 @Controller('o/:slug/incidents/:incidentId/voice')
 @UseGuards(SessionAuthGuard, PoliciesGuard)
@@ -98,15 +99,22 @@ export class VoiceController {
     return this.voice.pushChunk(slug, incidentId, sessionId, body, req.user!.sub);
   }
 
-  /** Closes a streaming session, flushing any still-open utterance into a final append. */
+  /**
+   * Closes a streaming session, flushing any still-open utterance into a
+   * final append. `pendingChunks` is an optional recovery path: the caller's
+   * own last-known chunk(s) for an utterance it never saw finalized, used
+   * when this request lands on a replica that never saw the session's
+   * earlier chunks (see `VoiceService.closeStream`).
+   */
   @Post('stream/:sessionId/close')
   @HttpCode(201)
   closeStream(
     @Param('slug') slug: string,
     @Param('incidentId') incidentId: string,
     @Param('sessionId') sessionId: string,
+    @Body() body: CloseStreamBody,
     @Req() req: SessionRequest,
   ) {
-    return this.voice.closeStream(slug, incidentId, sessionId, req.user!.sub);
+    return this.voice.closeStream(slug, incidentId, sessionId, body ?? {}, req.user!.sub);
   }
 }

@@ -113,6 +113,18 @@ stream, and a client must not treat them as failures or retry them.
 Closes the session, flushing every still-open utterance into a `voice.segment` append (using its last
 accepted partial), then marking the session terminal.
 
+**Request body** (optional):
+
+```jsonc
+{
+  "pendingChunks": [
+    // zero or more SttStreamChunk bodies (same shape as the chunk endpoint,
+    // §above) — the caller's own last-known state for any utterance it
+    // never saw finalized. Recovery path for the case below. Capped at 20.
+  ]
+}
+```
+
 **Response `201`**
 
 ```jsonc
@@ -126,8 +138,16 @@ accepted partial), then marking the session terminal.
 **Behaviour**
 
 - Idempotent: closing an already-closed session returns `closed: true, flushed: 0`.
-- Closing a session this replica has no memory of returns `closed: true, flushed: 0` — there is no open
-  utterance it could flush, and nothing durable is lost (research §5).
+- An open (not-yet-final) utterance's text lives ONLY in the in-process session of whichever replica
+  last accepted a chunk for it (FR-021). **Closing a session this replica has no memory of therefore has
+  nothing local to flush, by construction** — unless the request supplies `pendingChunks`. Each supplied
+  chunk is folded through the exact same path a live `chunk` push would use (consent gate, revision/
+  staleness checks, at-most-once append via the timeline), so a stale, duplicate, or already-finalized
+  entry is harmless and a malformed one is dropped rather than failing the close. A caller with nothing to
+  recover (or that never had a chunk to begin with) omits it and gets `flushed: 0`, same as before.
+- `pendingChunks` is refused (silently, without failing the close) if the incident's timeline no longer
+  shows an active consent-gated recording — it is a write path and MUST pass the same FR-012 gate as
+  `chunk`, not a way to inject content after recording stops.
 - A chunk pushed after close is refused with `409 session_closed`.
 - An **abandoned** session (never closed, swept on the 15-minute idle TTL) flushes **nothing**. An
   abandoned guess is not a record.

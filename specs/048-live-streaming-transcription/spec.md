@@ -218,6 +218,12 @@ and observe the panel show a muted interim line that is replaced by the committe
   ephemeral revision-ordering guard starts fresh. The only possible consequence is that one stale partial
   is displayed for a fraction of a second. This limitation is accepted and stated (see §Accepted
   limitations), not hidden.
+- **`close` lands on a replica that never saw any of the session's chunks.** Unlike a mid-stream chunk,
+  there is no local open-utterance content to fall back on — by construction, it never existed on this
+  replica. `close` accepts an optional `pendingChunks` body (contracts/voice-streaming-api.md) so the
+  caller can supply its own last-known state for recovery; each entry passes through the identical
+  consent + staleness + at-most-once checks a live chunk push would. Omitting it (or a caller that never
+  had a chunk itself, e.g. a genuinely dropped connection) still yields `flushed: 0` honestly.
 - **The realtime bus is down.** Partial broadcast is best-effort and swallowed (matching
   `RealtimePublisher.publishIncidentEvent`); a failure to *show* a guess must never fail the request that
   *records* a fact.
@@ -384,6 +390,9 @@ Stated explicitly so the boundary is not re-litigated during implementation:
    provisional line, for one revision interval, corrected by the next revision or the final. Durable
    correctness is unaffected (FR-015). Fixing it properly means shared session state in Redis, which buys
    a display nicety at the cost of putting live transcript text — PII — in the shared store; not worth it.
+   (This is a *display* limitation only — it is materially different from, and does not cover,
+   `close`-time content loss, which is FR-017's own concern and is addressed directly: see `close`'s
+   `pendingChunks` recovery path in contracts/voice-streaming-api.md and the Edge Cases entry above.)
 2. **The de-duplication check is a scan of the incident's timeline.** It rides the read the append path
    already performs, so it adds no I/O, but it inherits feature 047's open follow-up (a) — the append-side
    O(n) refold. This feature does not make that worse per append; it does make appends more frequent

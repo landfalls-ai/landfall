@@ -131,9 +131,21 @@ its ability to affect anything durable:
 
 So a chunk arriving at a replica with no session is processed correctly; the assembler is reconstituted
 empty, seeded from the timeline's already-finalized utterance ids. Redis-backed sessions were rejected
-because the only defect they remove is a sub-second display flicker, and the cost is placing live
-transcript text — PII from a private conversation — in the shared store. Feature 046 declined to put
-tenant credentials in Redis for the same class of reason.
+because the cost is placing live transcript text — PII from a private conversation — in the shared store.
+Feature 046 declined to put tenant credentials in Redis for the same class of reason.
+
+**Correction (post-review):** this section originally undersold that rejection's cost as "the only defect
+[Redis] removes is a sub-second display flicker." That was wrong — it missed that `close` (FR-017) also
+needs an OPEN utterance's content to flush it, and that content has the identical shared-in-process-only
+problem the ordering guard has. A close landing on a replica that never saw the session's chunks silently
+dropped the last open utterance — a genuine durable-content-loss bug, not a display nicety, caught in
+review (PR #183). The fix taken is a THIRD option this section didn't consider: rather than a
+server-side shared store, `close` accepts an optional `pendingChunks` body — the CALLER's own last-known
+chunk(s), folded through the identical push path. This satisfies FR-017 without persisting transcript PII
+anywhere shared, and without depending on load-balancer affinity (still forbidden by Principle III): the
+content was already going to travel from the client to the server over HTTP; it just now also travels on
+`close`, when the server needs it and no longer has it. See `contracts/voice-streaming-api.md` for the
+resulting `close` behaviour.
 
 ---
 

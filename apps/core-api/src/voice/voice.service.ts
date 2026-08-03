@@ -54,6 +54,16 @@ interface StreamChunkBody {
   confidence?: unknown;
 }
 
+/**
+ * One `.../voice/stream/:sessionId/close` request body. `pendingChunks` lets
+ * a caller recover an open utterance whose content this replica never saw
+ * (see {@link VoiceService.closeStream}) — each entry has the same shape as
+ * a chunk-endpoint body and is validated the same way.
+ */
+interface CloseStreamBody {
+  pendingChunks?: StreamChunkBody[];
+}
+
 /** Response shape for `POST .../voice/stream/:sessionId/chunk` (contracts/voice-streaming-api.md). */
 export interface ChunkResult {
   outcome: 'broadcast' | 'append' | 'drop';
@@ -97,6 +107,11 @@ export class VoiceService {
   private static readonly SESSION_IDLE_TTL_MS = 15 * 60 * 1000;
   private static readonly MAX_FINALS_PER_SESSION = 2000;
   private static readonly MAX_TEXT_CHARS = 4000;
+  // A session realistically has a handful of utterances open at once
+  // (overlapping speakers); this bounds a close request's own body so it
+  // cannot be used to smuggle a large batch of appends past the chunk
+  // endpoint's throttle (FR-020).
+  private static readonly MAX_PENDING_CHUNKS_ON_CLOSE = 20;
 
   constructor(
     private readonly incidents: IncidentsService,
@@ -233,26 +248,23 @@ export class VoiceService {
       throw this.recordingNotActive();
     }
 
-    let session = this.sessions.get(sessionId);
+    const session = this.sessions.get(sessionId);
     if (session?.closed) {
       throw new HttpException({ error: 'session_closed' }, HttpStatus.CONFLICT);
     }
-    if (!session) {
-      const alreadyFinalized = await this.finalizedUtteranceIds(slug, incidentId);
-      session = {
-        sessionId,
-        slug,
-        incidentId,
-        actor,
-        assembler: new StreamingTranscriptAssembler({ alreadyFinalized }),
-        finalsAppended: 0,
-        lastActivityAt: Date.now(),
-        closed: false,
-      };
-      this.sessions.set(sessionId, session);
-    }
-    session.lastActivityAt = Date.now();
+    const active = session ?? (await this.reconstituteSession(slug, incidentId, sessionId, actor));
+    return this.processChunk(slug, incidentId, active, chunk);
+  }
 
+  /**
+   * Folds one already-validated chunk through the session's assembler and
+   * carries out whatever the fold decided (broadcast / drop / append).
+   * Shared by {@link pushChunk} and {@link closeStream}'s pending-chunk
+   * recovery path (below) so both go through the exact same at-most-once,
+   * replica-independent append check (FR-015).
+   */
+  private async processChunk(slug: string, incidentId: string, session: StreamSession, chunk: SttStreamChunk): Promise<ChunkResult> {
+    session.lastActivityAt = Date.now();
     const [event] = this.streamStt.push(chunk);
     const outcome = session.assembler.apply(event);
 
@@ -281,23 +293,69 @@ export class VoiceService {
     return { outcome: 'drop', utteranceId: chunk.utteranceId, reason: 'duplicate-final', appended: 0, finalsAppended: session.finalsAppended };
   }
 
+  /** Builds a fresh, timeline-seeded session record (FR-008) — used both when `open` is called and when a chunk/close arrives at a replica with no memory of this sessionId. */
+  private async reconstituteSession(slug: string, incidentId: string, sessionId: string, actor: string): Promise<StreamSession> {
+    const alreadyFinalized = await this.finalizedUtteranceIds(slug, incidentId);
+    const session: StreamSession = {
+      sessionId,
+      slug,
+      incidentId,
+      actor,
+      assembler: new StreamingTranscriptAssembler({ alreadyFinalized }),
+      finalsAppended: 0,
+      lastActivityAt: Date.now(),
+      closed: false,
+    };
+    this.sessions.set(sessionId, session);
+    return session;
+  }
+
   /**
    * Closes a session: flushes every still-open utterance into an append
    * (through the same duplicate check as a normal final) and marks the
-   * session terminal. Idempotent — closing an already-closed or
-   * never-seen-by-this-replica session returns `flushed: 0` and appends
-   * nothing (there is no open utterance it could flush, and nothing durable
-   * is lost). A chunk pushed after close is refused with `session_closed`.
+   * session terminal. A chunk pushed after close is refused with
+   * `session_closed`. Idempotent — closing an already-closed session is a
+   * no-op (`flushed: 0`).
+   *
+   * An open (not-yet-final) utterance's text lives ONLY in the in-process
+   * assembler of whichever replica last accepted a chunk for it (FR-021) —
+   * closing against a DIFFERENT replica therefore has nothing local to
+   * flush, by construction. To still satisfy FR-017 without giving in-flight
+   * transcript text (PII) a shared, persisted home — the tradeoff research.md
+   * §5 explicitly rejected for a much smaller benefit — the CALLER may pass
+   * its own last-known chunk(s) for any utterance it never saw finalized
+   * (`pendingChunks`). Each is folded through the exact same path a live
+   * push would use (revision/staleness checks, at-most-once append), so a
+   * stale or already-finalized replay is harmless. A caller with nothing to
+   * recover (or one that never received a chunk to begin with) omits it and
+   * gets the prior, honestly-empty `flushed: 0`.
    */
   // `actor` is accepted for controller-signature symmetry with open/pushChunk
   // (the actor is always the verified session subject, FR-011) but is not
-  // used here: an append during flush is attributed to the SESSION's actor
-  // (whoever opened it), recorded once at open/reconstitution time.
-  async closeStream(slug: string, incidentId: string, sessionId: string, actor: string) {
-    const session = this.sessions.get(sessionId);
-    if (!session || session.closed) {
-      if (session) session.closed = true;
-      return { closed: true, flushed: 0, finalsAppended: session?.finalsAppended ?? 0 };
+  // used for attribution here: an append during flush is attributed to the
+  // SESSION's actor (whoever opened or reconstituted it), recorded once.
+  async closeStream(slug: string, incidentId: string, sessionId: string, body: CloseStreamBody, actor: string) {
+    this.sweepIdleSessions();
+    const existing = this.sessions.get(sessionId);
+    if (existing?.closed) {
+      return { closed: true, flushed: 0, finalsAppended: existing.finalsAppended };
+    }
+    const session = existing ?? (await this.reconstituteSession(slug, incidentId, sessionId, actor));
+
+    // pendingChunks is a NEW write path (unlike the flush below, which only
+    // finalizes state a push already accepted under consent) — it MUST pass
+    // through the same consent gate as `push`, or it would let a caller
+    // inject transcript content after recording stopped (FR-012, GR-002).
+    const pending = Array.isArray(body?.pendingChunks) ? body.pendingChunks.slice(0, VoiceService.MAX_PENDING_CHUNKS_ON_CLOSE) : [];
+    if (pending.length > 0 && (await this.isRecordingActive(slug, incidentId))) {
+      for (const raw of pending) {
+        try {
+          await this.processChunk(slug, incidentId, session, this.validateChunk(raw));
+        } catch {
+          // Best-effort recovery (mirrors FR-018's best-effort broadcast): a
+          // malformed or over-cap recovery chunk must never block closing.
+        }
+      }
     }
 
     const finals = session.assembler.flush();
