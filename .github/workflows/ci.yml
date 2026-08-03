@@ -15,6 +15,18 @@ on:
   push:
     branches: [main]
 
+# One run per branch at a time. Without this, every push to an open PR started
+# another full run and left its predecessors going — three concurrent runs of a
+# ~15-minute Testcontainers suite on one branch, all but the newest testing code
+# nobody was waiting on. Superseded runs are cancelled instead.
+#
+# `main` is deliberately EXEMPT (the ref is part of the group key, and the
+# fallback keeps each push distinct): a push to main is a merge, and cancelling
+# its run would leave that commit with no verdict of its own.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   verify:
     runs-on: ubuntu-latest
