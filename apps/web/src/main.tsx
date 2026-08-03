@@ -3,6 +3,7 @@ import ReactDOM from 'react-dom/client';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { App } from './App';
 import { initTheme } from './theme/theme';
+import { applyRailWidth } from './shell/railWidth';
 import { queryClient } from './app/queryClient';
 import { initAnalytics } from './analytics/client';
 import { useAnalytics } from './analytics/useAnalytics';
@@ -11,8 +12,9 @@ import './ds/fonts.css';
 import './ds/base.css';
 import './ds/ds.css';
 
-// Apply the stored/OS theme before first paint.
+// Apply the stored/OS theme and rail width before first paint.
 initTheme();
+applyRailWidth();
 
 // Feature 038 — analytics init, before the router mounts. `import.meta.env`
 // access is deliberately confined to this file (never imported by any test —

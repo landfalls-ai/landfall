@@ -196,3 +196,31 @@ a.od-row:hover {
   margin-top: 12px;
   flex-wrap: wrap;
 }
+
+/* A member-initiated replay of the guided demo (Overview tab) — join a fresh
+   simulated incident to show a teammate the dual-connection flow, outside the
+   org's one-time automatic first-run seed. */
+.od-demo-prompt {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  border: 1px solid var(--hair);
+  border-radius: 12px;
+  background: var(--sf);
+  padding: 14px 16px;
+  margin-bottom: 16px;
+}
+.od-demo-prompt-title {
+  font-weight: 700;
+  margin-bottom: 2px;
+}
+.od-demo-prompt p {
+  margin: 0;
+  font-size: 13px;
+  max-width: 52ch;
+}
+.od-demo-prompt-error {
+  color: var(--rd);
+  margin-top: 6px !important;
+}

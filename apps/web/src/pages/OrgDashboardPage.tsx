@@ -36,13 +36,14 @@
 //   tab clicks stay snappy by using `history.replaceState` instead of a full
 //   navigation.
 import React, { useState } from 'react';
-import { useInfiniteQuery, useMutation, useQuery } from '@tanstack/react-query';
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   getOrgMetrics,
   getIncidentState,
   getSelfMonitoringCoverage,
   listIncidents,
   getDemoStatus,
+  startDemo,
   finishDemo,
   type Incident,
 } from '../api';
@@ -61,6 +62,7 @@ import { GuestJoinConfig } from '../admin/GuestJoinConfig';
 import { AdmissionPolicyConfig } from '../admin/AdmissionPolicyConfig';
 import { Billing } from '../billing/Billing';
 import { AppRail, type RailSection } from '../shell/AppRail';
+import { handleLinkClick } from '../app/navigate';
 import '../shell/shell.css';
 import '../features/org/org.css';
 
@@ -158,8 +160,9 @@ function IncidentRow({ slug, incident }: { slug: string; incident: Incident }): 
     queryFn: () => getIncidentState(slug, incident.id),
   });
   const selfMonitoring = stateQuery.data?.state?.selfMonitoring === true;
+  const warroomHref = href.warroom(slug, incident.id);
   return (
-    <a className="od-row" href={href.warroom(slug, incident.id)}>
+    <a className="od-row" href={warroomHref} onClick={(e) => handleLinkClick(e, warroomHref)}>
       <span className="od-row-title">{incident.title ?? 'Untitled incident'}</span>
       {selfMonitoring && (
         <Badge
@@ -239,6 +242,53 @@ function CoverageBanner({ slug }: { slug: string }): React.ReactElement | null {
   );
 }
 
+/**
+ * A member-initiated replay of the guided demo (`DemoSeedService.startDemo`,
+ * `POST /o/:slug/demo/start`) — for showing a teammate the dual-connection
+ * join flow outside the org's one-time, automatic first-run seed. Renders
+ * only when there is no demo currently in progress; once one is (freshly
+ * started here, or still running from first-run), the always-mounted
+ * `DemoWizard` overlay is already the surface for it, so this stays out of
+ * its way rather than duplicating any of its UI.
+ */
+function GuidedDemoPrompt({ slug }: { slug: string }): React.ReactElement | null {
+  const queryClient = useQueryClient();
+  const demoQuery = useQuery({
+    queryKey: ['demo-status', slug],
+    queryFn: () => getDemoStatus(slug),
+  });
+  const startMutation = useMutation({
+    mutationFn: () => startDemo(slug),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['demo-status', slug] }),
+  });
+
+  if (demoQuery.isLoading) return null;
+  const demo = demoQuery.data;
+  if (demo && demo.status !== 'archived') return null; // already running — the wizard overlay owns it
+
+  return (
+    <div className="od-demo-prompt">
+      <div>
+        <div className="od-demo-prompt-title">Guided demo</div>
+        <p className="od-muted">
+          Spin up a safe, simulated incident and walk a teammate through connecting their CLI and
+          coding agent — the same tour new organizations get on day one.
+        </p>
+        {startMutation.isError && (
+          <p className="od-demo-prompt-error">{(startMutation.error as Error).message}</p>
+        )}
+      </div>
+      <Button
+        variant="outline"
+        onClick={() => startMutation.mutate()}
+        disabled={startMutation.isPending}
+      >
+        {startMutation.isPending ? 'Starting…' : 'Start the guided demo'}
+      </Button>
+    </div>
+  );
+}
+
 export function OrgDashboardPage({ slug }: { slug: string }): React.ReactElement {
   // The rail owns tab navigation (its links are full navigations carrying
   // `?tab=…`), so the tab is read once from the URL — there is no in-page
@@ -304,6 +354,7 @@ export function OrgDashboardPage({ slug }: { slug: string }): React.ReactElement
           <div className="od-main">
             {tab === 'overview' && (
               <>
+                <GuidedDemoPrompt slug={slug} />
                 {metricsQuery.isLoading && <SkeletonLines count={3} />}
                 {metricsQuery.isError && (
                   <ApiErrorNotice

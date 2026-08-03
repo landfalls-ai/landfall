@@ -3,6 +3,7 @@
 // across every sub-page (Postmortem / Comms / Status / canvas sub-investigation).
 // Pass exactly one of `href` (full-page nav) or `onBack` (in-page handler).
 import React from 'react';
+import { handleLinkClick } from '../app/navigate';
 
 interface BackButtonProps {
   href?: string;
@@ -19,7 +20,7 @@ export function BackButton({ href, onBack, label = 'Back' }: BackButtonProps): R
   );
   if (href !== undefined) {
     return (
-      <a className="ds-backbtn" href={href} aria-label={label}>
+      <a className="ds-backbtn" href={href} aria-label={label} onClick={(e) => handleLinkClick(e, href)}>
         {content}
       </a>
     );

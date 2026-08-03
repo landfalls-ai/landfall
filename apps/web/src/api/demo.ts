@@ -1,6 +1,6 @@
 // Demo API client (feature 036) — the first-run guided demo's wizard endpoints.
 // contracts/demo-api.md.
-import { authHeaders, fetchVoid, orgPath, parseError } from './client';
+import { authHeaders, fetchJson, fetchVoid, orgPath, parseError } from './client';
 
 export interface DemoConnectionStatus {
   localstackConfirmed: boolean;
@@ -20,6 +20,17 @@ export async function getDemoStatus(slug: string): Promise<DemoStatus | null> {
   if (res.status === 404) return null;
   if (!res.ok) throw new Error(await parseError(res));
   return (await res.json()) as DemoStatus;
+}
+
+/**
+ * POST /o/:slug/demo/start — a member-initiated replay of the guided demo, for
+ * showing a teammate the dual-connection join flow outside the org's one-time
+ * automatic first-run seed. Reuses the live demo incident if one is already in
+ * progress; the caller should just refetch `getDemoStatus` afterwards (the
+ * `DemoWizard` overlay picks it up from there).
+ */
+export async function startDemo(slug: string): Promise<{ incidentId: string }> {
+  return fetchJson(`${orgPath(slug)}/demo/start`, { method: 'POST', body: {} });
 }
 
 /** Reports the wizard's own client-side `/_localstack/health` success (FR-010). */
