@@ -13,8 +13,27 @@ variable "github_repo" {
   type        = string
 }
 
+# This account has GitHub's OIDC subject-claim customization enabled (an org/enterprise-level
+# opt-in, not something this Terraform controls), so the token's `sub` claim is NOT the commonly-
+# documented `repo:OWNER/REPO:ref:REF` — it's `repo:OWNER@OWNER_ID/REPO@REPO_ID:ref:REF`. Confirmed
+# by decoding a real token from a live workflow run (a trust policy built from the plain-name
+# format was silently refused: "Not authorized to perform sts:AssumeRoleWithWebIdentity", with no
+# indication of which claim didn't match). The IDs are stable identifiers GitHub assigns once, at
+# creation — unlike the name, they survive a repo rename or ownership transfer, which is the whole
+# reason this customization exists; get them with `gh api repos/OWNER/REPO --jq .id` and
+# `gh api users/OWNER --jq .id` (or from a decoded token, as here).
+variable "github_owner_id" {
+  description = "GitHub's numeric id for github_repo's owner (e.g. 6555558 for pickjonathan) — this account's OIDC subject customization embeds it as OWNER@OWNER_ID."
+  type        = string
+}
+
+variable "github_repository_id" {
+  description = "GitHub's numeric id for github_repo (e.g. 1307951356 for pickjonathan/landfall) — this account's OIDC subject customization embeds it as REPO@REPO_ID."
+  type        = string
+}
+
 variable "deploy_ref" {
-  description = "The exact GitHub ref that may assume this role, e.g. \"refs/tags/dev\" — matched against the OIDC token's `sub` claim (repo:OWNER/REPO:ref:REF). Only a push of this EXACT ref can trigger a deploy; no other branch, tag, or PR can."
+  description = "The exact GitHub ref that may assume this role, e.g. \"refs/tags/dev\" — matched against the OIDC token's `sub` claim. Only a push of this EXACT ref can trigger a deploy; no other branch, tag, or PR can."
   type        = string
 }
 

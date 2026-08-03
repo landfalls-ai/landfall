@@ -9,6 +9,13 @@
 
 data "aws_caller_identity" "current" {}
 
+locals {
+  # See variables.tf's github_owner_id/github_repository_id comment for why this isn't the
+  # commonly-documented "repo:OWNER/REPO:ref:REF" shape.
+  github_repo_parts = split("/", var.github_repo)
+  github_sub        = "repo:${local.github_repo_parts[0]}@${var.github_owner_id}/${local.github_repo_parts[1]}@${var.github_repository_id}:ref:${var.deploy_ref}"
+}
+
 data "aws_iam_policy_document" "trust" {
   statement {
     effect  = "Allow"
@@ -31,7 +38,7 @@ data "aws_iam_policy_document" "trust" {
     condition {
       test     = "StringLike"
       variable = "token.actions.githubusercontent.com:sub"
-      values   = ["repo:${var.github_repo}:ref:${var.deploy_ref}"]
+      values   = [local.github_sub]
     }
   }
 }
