@@ -49,25 +49,33 @@ jobs:
 
   build-push:
     needs: verify-ref
-    runs-on: ubuntu-latest
+    # Native arm64 runner, not QEMU-emulated amd64 (2026-08-03 cost/speed fix): every app instance
+    # in this deploy path is Graviton/arm64 (research.md Decision 1), and `docker/setup-qemu-action`
+    # cross-compilation on ubuntu-latest (amd64) was taking 6-30+ minutes PER SERVICE — QEMU
+    # emulation of anything doing real compilation (Prisma, native npm deps) is drastically slower
+    # than running natively. GitHub's arm64 Linux runners bill at the same 1x rate as amd64 Linux
+    # (unlike Windows 2x / macOS 10x), so this is a pure win, not a cost tradeoff.
+    runs-on: ubuntu-24.04-arm
     strategy:
       fail-fast: false
       matrix:
         service: [core-api, gateway, billing, sandbox-worker]
     steps:
       - uses: actions/checkout@v4
-      # ubuntu-latest runners are amd64; every app instance in this deploy path is Graviton/arm64
-      # (research.md Decision 1). QEMU + buildx let the runner cross-compile — see
-      # build-push-image.sh's own comment for the "exec format error" this fixes.
-      - uses: docker/setup-qemu-action@v3
-        with:
-          platforms: arm64
       - uses: docker/setup-buildx-action@v3
       - uses: aws-actions/configure-aws-credentials@v4
         with:
           role-to-assume: ${{ vars.AWS_DEV_DEPLOY_ROLE_ARN }}
           aws-region: ${{ vars.AWS_REGION }}
       - name: Build + push ${{ matrix.service }}
+        env:
+          # GitHub Actions cache backend for buildx — CI-only (the ACTIONS_CACHE_URL/
+          # ACTIONS_RUNTIME_TOKEN it needs only exist in a GitHub Actions job). Terraform's own
+          # call to this same script never sets this, so an operator's local run is unaffected —
+          # every OTHER behavior stays byte-for-byte identical, per this script's own header
+          # comment. Without this, every build reran `npm install`/Prisma-generate/etc. from
+          # scratch on every deploy; with it, only layers that actually changed rebuild.
+          BUILDX_CACHE: gha
         run: |
           ACCOUNT_ID="$(aws sts get-caller-identity --query Account --output text)"
           ECR_REPO_URL="${ACCOUNT_ID}.dkr.ecr.${{ vars.AWS_REGION }}.amazonaws.com/landfall-dev-${{ matrix.service }}"

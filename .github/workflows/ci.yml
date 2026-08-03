@@ -7,6 +7,17 @@
 # `integration` job runs the Testcontainers-backed core-api e2e suite (T033 /
 # T040 / T047) against ephemeral Postgres / NATS / OpenFGA / MailHog containers;
 # GitHub-hosted ubuntu runners ship with Docker so Testcontainers works.
+#
+# `integration` runs ONLY on push to main, not on every PR (2026-08-03 cost fix):
+# this suite alone is ~12 minutes, and against a private repo's 2000
+# GitHub-hosted-minutes/month free budget, running it on every push to an open
+# PR — rebases, force-pushes, WIP fixups — burned through that budget in a
+# single day of active development. `verify` (lint/typecheck/unit test/build)
+# still gates every PR for fast feedback; `integration` becomes the last gate
+# before/at merge instead of a per-push one. The accepted tradeoff: an
+# integration regression surfaces on push-to-main rather than pre-merge — a
+# human reviewing a PR no longer sees a green Testcontainers run before
+# approving, so treat `verify` passing as necessary but not sufficient.
 name: CI
 
 on:
@@ -69,6 +80,7 @@ jobs:
   integration:
     runs-on: ubuntu-latest
     needs: verify
+    if: github.event_name == 'push'
     steps:
       - name: Checkout
         uses: actions/checkout@v4

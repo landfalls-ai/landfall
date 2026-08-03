@@ -48,22 +48,32 @@ done
 
 # Every app instance in this deploy path is Graviton/ARM (t4g.small dev, t4g.medium prod —
 # research.md Decision 1; modules/app_instance/main.tf's AMI filter is hardcoded to arm64).
-# `docker build` targets the HOST's architecture by default, not the target instance's — on an
-# arm64 Mac that happens to match, on GitHub's amd64 `ubuntu-latest` runners it does not, and the
-# mismatch fails silently at push time (ECR accepts any architecture) and loudly only once the
-# instance tries to run it: "exec format error", every container crash-looping. `buildx build
-# --platform linux/arm64 --push` is explicit regardless of the host, and pushes directly (`--push`)
-# rather than `docker build` + a separate `docker push`, since a cross-arch image built via QEMU
-# emulation can't be `docker load`ed into the local engine to push from there. CI's caller sets up
-# QEMU emulation first (docker/setup-qemu-action); on a native arm64 host (e.g. this script's other
-# caller, an operator's Apple Silicon Mac) the same command runs with no emulation at all.
+# `docker build` targets the HOST's architecture by default, not the target instance's — explicit
+# `--platform linux/arm64` keeps that true regardless of the host's own architecture (CI's runner
+# is native arm64 as of 2026-08-03 — ubuntu-24.04-arm, no QEMU — but this script's other caller, an
+# operator's machine, might be amd64 or arm64 depending who's running `terraform apply`). `--push`
+# rather than a separate `docker build` + `docker push`: a cross-arch image built via QEMU
+# emulation (should this ever run on a non-matching host again) can't be `docker load`ed into the
+# local engine to push from there, so building directly-to-registry is the one command that works
+# in both the matching- and mismatched-architecture case alike.
 tag_args=(-t "${ecr_repo_url}:latest")
 if [ -n "$extra_tag" ]; then
   tag_args+=(-t "${ecr_repo_url}:${extra_tag}")
 fi
 
+# `BUILDX_CACHE=gha` (set only by deploy-aws-dev.yml, never by Terraform's call) turns on
+# buildx's GitHub Actions cache backend — ACTIONS_CACHE_URL/ACTIONS_RUNTIME_TOKEN, which it
+# needs, only exist inside a GitHub Actions job, so this is silently absent (byte-for-byte the
+# same command as before) for an operator's local `terraform apply`, per this script's own
+# header comment on staying identical between callers.
+cache_args=()
+if [ "${BUILDX_CACHE:-}" = "gha" ]; then
+  cache_args=(--cache-from "type=gha,scope=${service}" --cache-to "type=gha,scope=${service},mode=max")
+fi
+
 docker buildx build --platform linux/arm64 --push \
   "${tag_args[@]}" \
+  "${cache_args[@]}" \
   -f "${repo_root}/${dockerfile}" \
   "$repo_root"
 
