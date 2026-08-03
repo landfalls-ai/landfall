@@ -10,7 +10,15 @@
 
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { incidentInviteEmail, organizationInvitationEmail, passwordResetEmail } from '../src';
+import {
+  incidentInviteEmail,
+  incidentResolvedEmail,
+  integrationStaleEmail,
+  invitationAcceptedEmail,
+  organizationInvitationEmail,
+  passwordResetEmail,
+  welcomeEmail,
+} from '../src';
 import type { RenderedEmail } from '../src';
 
 const OUT_DIR = join(__dirname, '../../../dist/email-preview');
@@ -56,6 +64,62 @@ const SAMPLES: Array<{ file: string; email: RenderedEmail }> = [
     email: passwordResetEmail({
       resetUrl: `https://app.landfalls.ai/?resetPassword=1&token=${SAMPLE_TOKEN}`,
       expiresInMinutes: 15,
+    }),
+  },
+
+  // ---- Lifecycle. No single-use credential, no stated link lifetime.
+  {
+    file: 'incident-resolved.html',
+    email: incidentResolvedEmail({
+      postmortemUrl: 'https://app.landfalls.ai/?postmortem=1&slug=acme&incident=019fb74a',
+      displayId: 'Acme 42',
+      title: 'CloudFront 5xx spike on the checkout path',
+      severity: 'sev2',
+      duration: '1h 22m',
+      participantCount: 6,
+    }),
+  },
+  {
+    // A resolution with nothing recorded but the link — the shape a
+    // trigger-created incident that nobody titled actually produces.
+    file: 'incident-resolved-minimal.html',
+    email: incidentResolvedEmail({
+      postmortemUrl: 'https://app.landfalls.ai/?postmortem=1&slug=acme&incident=019fb74a',
+    }),
+  },
+  {
+    file: 'welcome.html',
+    email: welcomeEmail({
+      dashboardUrl: 'https://app.landfalls.ai/?org=1&slug=acme',
+      organizationName: 'Acme',
+    }),
+  },
+  {
+    file: 'welcome-minimal.html',
+    email: welcomeEmail({ dashboardUrl: 'https://app.landfalls.ai/?org=1&slug=acme' }),
+  },
+  {
+    file: 'invitation-accepted.html',
+    email: invitationAcceptedEmail({
+      membersUrl: 'https://app.landfalls.ai/?org=1&slug=acme&tab=settings',
+      memberName: 'Dana Okafor',
+      organizationName: 'Acme',
+    }),
+  },
+  {
+    file: 'integration-stale.html',
+    email: integrationStaleEmail({
+      integrationsUrl: 'https://app.landfalls.ai/?org=1&slug=acme&tab=integrations',
+      providerName: 'Datadog',
+      connectionName: 'eu-prod',
+      detail: '403 Forbidden — API key is not authorized for this endpoint',
+    }),
+  },
+  {
+    file: 'integration-stale-minimal.html',
+    email: integrationStaleEmail({
+      integrationsUrl: 'https://app.landfalls.ai/?org=1&slug=acme&tab=integrations',
+      providerName: 'CloudWatch',
     }),
   },
 ];

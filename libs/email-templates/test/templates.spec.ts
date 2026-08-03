@@ -5,8 +5,12 @@
 
 import {
   incidentInviteEmail,
+  incidentResolvedEmail,
+  integrationStaleEmail,
+  invitationAcceptedEmail,
   organizationInvitationEmail,
   passwordResetEmail,
+  welcomeEmail,
   type RenderedEmail,
 } from '../src';
 
@@ -14,7 +18,18 @@ const ACCEPT_URL = 'https://app.landfalls.ai/invitations/accept?token=abc123def4
 const SHARE_URL = 'https://app.landfalls.ai/o/acme/incidents/x/share/redeem?ticket=a.b.c';
 const RESET_URL = 'https://app.landfalls.ai/?resetPassword=1&token=abc123def456ghi789jkl';
 
-const ALL: Array<{ name: string; email: RenderedEmail; url: string }> = [
+const POSTMORTEM_URL = 'https://app.landfalls.ai/?postmortem=1&slug=acme&incident=019fb74a';
+const DASHBOARD_URL = 'https://app.landfalls.ai/?org=1&slug=acme';
+const MEMBERS_URL = 'https://app.landfalls.ai/?org=1&slug=acme&tab=settings';
+const INTEGRATIONS_URL = 'https://app.landfalls.ai/?org=1&slug=acme&tab=integrations';
+
+type Sample = { name: string; email: RenderedEmail; url: string };
+
+/**
+ * The three that carry a single-use credential in the URL. Only these state a
+ * link lifetime, because only these have one.
+ */
+const CREDENTIAL: Sample[] = [
   {
     name: 'organization invitation',
     email: organizationInvitationEmail({
@@ -42,6 +57,53 @@ const ALL: Array<{ name: string; email: RenderedEmail; url: string }> = [
     url: RESET_URL,
   },
 ];
+
+/**
+ * The lifecycle emails. Each links to an ordinary page behind the reader's own
+ * session, so none of them may claim an expiry — a lifetime printed next to a
+ * link that has none is simply false, and it teaches readers to ignore the one
+ * place the clock genuinely is running.
+ */
+const LIFECYCLE: Sample[] = [
+  {
+    name: 'incident resolved',
+    email: incidentResolvedEmail({
+      postmortemUrl: POSTMORTEM_URL,
+      displayId: 'Acme 42',
+      title: 'CloudFront 5xx spike',
+      severity: 'sev2',
+      duration: '1h 22m',
+      participantCount: 6,
+    }),
+    url: POSTMORTEM_URL,
+  },
+  {
+    name: 'welcome',
+    email: welcomeEmail({ dashboardUrl: DASHBOARD_URL, organizationName: 'Acme' }),
+    url: DASHBOARD_URL,
+  },
+  {
+    name: 'invitation accepted',
+    email: invitationAcceptedEmail({
+      membersUrl: MEMBERS_URL,
+      memberName: 'Dana Okafor',
+      organizationName: 'Acme',
+    }),
+    url: MEMBERS_URL,
+  },
+  {
+    name: 'integration stale',
+    email: integrationStaleEmail({
+      integrationsUrl: INTEGRATIONS_URL,
+      providerName: 'Datadog',
+      connectionName: 'eu-prod',
+      detail: '403 Forbidden',
+    }),
+    url: INTEGRATIONS_URL,
+  },
+];
+
+const ALL: Sample[] = [...CREDENTIAL, ...LIFECYCLE];
 
 describe.each(ALL)('$name', ({ email, url }) => {
   it('carries a subject, an HTML part, and a plain-text alternative', () => {
@@ -85,10 +147,21 @@ describe.each(ALL)('$name', ({ email, url }) => {
     expect(Buffer.byteLength(email.html, 'utf8')).toBeLessThan(60 * 1024);
   });
 
+});
+
+describe.each(CREDENTIAL)('$name (credential-bearing)', ({ email }) => {
   it('states how long the link is valid, in both parts', () => {
     expect(email.html.toLowerCase()).toContain('valid for');
     expect(email.text.toLowerCase()).toContain('valid for');
     expect(email.html.toLowerCase()).toContain('single use');
+  });
+});
+
+describe.each(LIFECYCLE)('$name (lifecycle)', ({ email }) => {
+  it('claims no link lifetime, because its link has none', () => {
+    expect(email.html.toLowerCase()).not.toContain('valid for');
+    expect(email.text.toLowerCase()).not.toContain('valid for');
+    expect(email.html.toLowerCase()).not.toContain('single use');
   });
 });
 
@@ -198,5 +271,130 @@ describe('optional context', () => {
     });
     expect(email.html).toContain('Acme 42');
     expect(email.html).not.toMatch(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i);
+  });
+});
+
+describe('lifecycle context', () => {
+  it('incident-resolved names the incident and its duration in the subject', () => {
+    expect(
+      incidentResolvedEmail({
+        postmortemUrl: POSTMORTEM_URL,
+        displayId: 'Acme 42',
+        duration: '1h 22m',
+      }).subject,
+    ).toBe('Acme 42 resolved after 1h 22m');
+  });
+
+  it('incident-resolved degrades to a generic subject when nothing is projected', () => {
+    // A trigger-created incident nobody titled is a real shape (feature 040
+    // fixed exactly that class of null), so the bare case has to read as a
+    // finished sentence rather than as a template with holes in it.
+    const bare = incidentResolvedEmail({ postmortemUrl: POSTMORTEM_URL });
+    expect(bare.subject).toBe('Your Landfall incident is resolved');
+    expect(bare.html).not.toContain('undefined');
+    expect(bare.text).not.toContain('undefined');
+    expect(bare.text).not.toContain('Title:');
+  });
+
+  it('incident-resolved never carries a raw incident UUID', () => {
+    // Identity guardrail (feature 024). Email is forwarded, archived and
+    // indexed well outside our control, so it is the worst place to leak one.
+    const email = incidentResolvedEmail({
+      postmortemUrl: 'https://app.landfalls.ai/?postmortem=1&slug=acme&incident=short',
+      displayId: 'Acme 42',
+      title: 'CloudFront 5xx spike',
+      duration: '1h 22m',
+    });
+    expect(email.html).toContain('Acme 42');
+    expect(email.html).not.toMatch(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i);
+  });
+
+  it('incident-resolved omits a participant count it does not have', () => {
+    // NB: "in the room" also appears in the footer note ("you were in the room
+    // for this incident"), so this asserts the ledger LINE, not the phrase.
+    const none = incidentResolvedEmail({ postmortemUrl: POSTMORTEM_URL, participantCount: 0 });
+    expect(none.html).not.toMatch(/\d+ in the room/);
+    expect(none.text).not.toContain('In the room:');
+
+    const some = incidentResolvedEmail({ postmortemUrl: POSTMORTEM_URL, participantCount: 6 });
+    expect(some.html).toMatch(/6 in the room/);
+    expect(some.text).toContain('In the room: 6');
+  });
+
+  it('welcome names the organization, and still reads without one', () => {
+    expect(welcomeEmail({ dashboardUrl: DASHBOARD_URL, organizationName: 'Acme' }).subject).toBe(
+      "Acme is ready. Here's the 2-minute version.",
+    );
+    const bare = welcomeEmail({ dashboardUrl: DASHBOARD_URL });
+    expect(bare.subject).toBe('Your Landfall organization is ready.');
+    expect(bare.html).not.toContain('undefined');
+  });
+
+  it('invitation-accepted degrades through both missing fields', () => {
+    expect(
+      invitationAcceptedEmail({
+        membersUrl: MEMBERS_URL,
+        memberName: 'Dana Okafor',
+        organizationName: 'Acme',
+      }).subject,
+    ).toBe('Dana Okafor joined Acme');
+    expect(
+      invitationAcceptedEmail({ membersUrl: MEMBERS_URL, memberName: 'Dana Okafor' }).subject,
+    ).toBe('Dana Okafor joined your organization');
+    const bare = invitationAcceptedEmail({ membersUrl: MEMBERS_URL });
+    expect(bare.subject).toBe('Your invitation was accepted');
+    expect(bare.html).not.toContain('undefined');
+  });
+
+  it('keeps a CRLF-bearing member name out of the subject header', () => {
+    // `memberName` is chosen by the person who just joined — the one value in
+    // this set an outsider controls directly, and it lands in a mail header.
+    const email = invitationAcceptedEmail({
+      membersUrl: MEMBERS_URL,
+      memberName: 'Dana\r\nBcc: victim@example.com',
+      organizationName: 'Acme',
+    });
+    expect(email.subject).not.toMatch(/[\r\n]/);
+    expect(email.subject).toBe('Dana Bcc: victim@example.com joined Acme');
+  });
+
+  it('integration-stale names the connection when there is more than one', () => {
+    const named = integrationStaleEmail({
+      integrationsUrl: INTEGRATIONS_URL,
+      providerName: 'Datadog',
+      connectionName: 'eu-prod',
+    });
+    expect(named.subject).toBe('Landfall lost access to Datadog');
+    expect(named.html).toContain('Datadog (eu-prod)');
+  });
+
+  it("integration-stale shows the provider's own error as a diagnostic, or not at all", () => {
+    const withDetail = integrationStaleEmail({
+      integrationsUrl: INTEGRATIONS_URL,
+      providerName: 'Datadog',
+      detail: '403 Forbidden',
+    });
+    expect(withDetail.html).toContain('Provider said: 403 Forbidden');
+    // Never the headline: it is written for an operator, not for whoever opens
+    // the email.
+    expect(withDetail.subject).not.toContain('403');
+
+    const without = integrationStaleEmail({
+      integrationsUrl: INTEGRATIONS_URL,
+      providerName: 'CloudWatch',
+    });
+    expect(without.html).not.toContain('Provider said');
+    expect(without.html).not.toContain('undefined');
+  });
+
+  it('integration-stale escapes a hostile provider error rather than emitting markup', () => {
+    // `detail` is relayed verbatim from a third-party API response.
+    const email = integrationStaleEmail({
+      integrationsUrl: INTEGRATIONS_URL,
+      providerName: 'Datadog',
+      detail: '<script>alert(1)</script>',
+    });
+    expect(email.html).not.toContain('<script>');
+    expect(email.html).toContain('&lt;script&gt;');
   });
 });

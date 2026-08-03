@@ -22,3 +22,16 @@ export {
 } from './templates/organization-invitation';
 export { incidentInviteEmail, type IncidentInviteInput } from './templates/incident-invite';
 export { passwordResetEmail, type PasswordResetInput } from './templates/password-reset';
+
+/**
+ * The lifecycle emails. Unlike the three above, none of these carries a
+ * single-use credential — each links to an ordinary page behind the reader's
+ * own session — so none of them states a link lifetime.
+ */
+export { incidentResolvedEmail, type IncidentResolvedInput } from './templates/incident-resolved';
+export { welcomeEmail, type WelcomeInput } from './templates/welcome';
+export {
+  invitationAcceptedEmail,
+  type InvitationAcceptedInput,
+} from './templates/invitation-accepted';
+export { integrationStaleEmail, type IntegrationStaleInput } from './templates/integration-stale';
