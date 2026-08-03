@@ -14,15 +14,20 @@
 // incident (any other incident → 401).
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { once } from 'node:events';
-import { resolve } from 'node:path';
+import { dirname, resolve } from 'node:path';
 import type { AddressInfo } from 'node:net';
 import request from 'supertest';
 import { io, type Socket } from 'socket.io-client';
 import { startRealtimeStack, type RealtimeStack } from './bootstrap';
 import { onboardUser } from './flows';
 
-const REPO_ROOT = resolve(__dirname, '..', '..', '..', '..');
-const LANDFALL_BIN = resolve(REPO_ROOT, 'libs', 'edge-bridge', 'bin', 'landfall.mjs');
+// Feature 050: `landfall-cli` (this test's real bridge binary) now lives in its own
+// public repo, installed here as a git-pinned devDependency rather than a
+// monorepo-relative path — see specs/050-extract-cli-homebrew/research.md R4 for why
+// (this test is the ONE real coupling extraction surfaced: it's a better regression
+// gate this way, proving the exact artifact customers install actually works, not an
+// internal copy that could silently diverge from it).
+const LANDFALL_BIN = resolve(dirname(require.resolve('landfall-cli/package.json')), 'bin', 'landfall.mjs');
 
 /** Drive a spawned `landfall serve` over newline-delimited JSON-RPC (stdio MCP). */
 class McpProcess {
@@ -58,7 +63,7 @@ class McpProcess {
 
   static async start(env: Record<string, string>): Promise<McpProcess> {
     const child = spawn(process.execPath, [LANDFALL_BIN, 'serve'], {
-      cwd: REPO_ROOT,
+      cwd: dirname(LANDFALL_BIN),
       env: { ...process.env, ...env },
       stdio: ['pipe', 'pipe', 'pipe'],
     });

@@ -90,8 +90,10 @@ docker compose -f deploy/docker/docker-compose.yml --profile observability up -d
 apps/       gateway (edge/BFF + tenant routing), core-api, billing, sandbox-worker, web (React)
 libs/       platform: config, observability, persistence, auth, events, entitlements, contracts, testing
             incident: diagnosis-agent, dashboard-engine, signals, simulation, triggers, remediation,
-                      dual-track, scribe, comms, oncall, vetting, voice, edge-consolidation, edge-bridge,
+                      dual-track, scribe, comms, oncall, vetting, voice, edge-consolidation,
                       artifacts, mcp-gateway, integrations, org-metrics
+            (the `landfall` CLI, formerly libs/edge-bridge, is now its own public repo —
+             github.com/landfalls-ai/landfall-cli, `brew install landfalls-ai/landfall/landfall`)
 tools/      workspace-plugin (Nx service generator)
 deploy/     docker (compose + Dockerfiles + Keycloak/OpenFGA bootstrap), helm + argocd (K8s),
             fly (Fly.io app configs) + DEPLOY.md (Vercel web + Fly services)

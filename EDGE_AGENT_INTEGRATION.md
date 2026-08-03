@@ -5,6 +5,13 @@
 > **Product:** Landfall
 > **Scope:** Let each war-room member investigate with a preferred local agent, publish useful
 > local work into the shared incident, and receive new context discovered by other participants.
+>
+> **Implementation note (feature 050, 2026-08-03):** the `landfall` CLI/Edge Bridge described
+> below shipped (features 012/021/024/025/049) as `libs/edge-bridge` in this monorepo, then moved
+> to its own public repo, [`landfalls-ai/landfall-cli`](https://github.com/landfalls-ai/landfall-cli)
+> — installable via `brew install landfalls-ai/landfall/landfall` — so it can be distributed to
+> people who were never going to have access to this private monorepo. See
+> `specs/050-extract-cli-homebrew/` for why and how.
 
 ## 1. Executive summary
 
@@ -1229,7 +1236,7 @@ report, a chart image, a PDF, a CSV/text write-up — into the war room so every
 participant can open it, attributed to the sharer **by name + initials** (feature
 024), never a raw id.
 
-- **MCP tool `upload_artifact`** (`libs/edge-bridge`): provide a local `path` OR
+- **MCP tool `upload_artifact`** (the `landfall` CLI — [`landfalls-ai/landfall-cli`](https://github.com/landfalls-ai/landfall-cli), a public repo since feature 050; formerly `libs/edge-bridge` in this monorepo): provide a local `path` OR
   inline `content` (+ optional `filename`/`contentType`). The tool reads the bytes,
   infers the type, runs a **client-side pre-check** (size cap + allowlist) for a
   fast local error, then base64-posts to core-api. Like every bridge tool it

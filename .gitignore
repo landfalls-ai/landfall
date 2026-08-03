@@ -34,7 +34,6 @@ pnpm-debug.log*
 Thumbs.db
 .idea/
 .vscode/*
-!.vscode/mcp.json
 *.swp
 
 # Playwright (feature: web e2e harness)
