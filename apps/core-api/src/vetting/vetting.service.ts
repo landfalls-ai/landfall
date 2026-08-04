@@ -18,6 +18,7 @@ import {
   flaggedEvent,
   overrideEvent,
   pathConfidenceEvent,
+  projectAttention,
   projectPathConfidence,
   projectVetting,
   quarantinedEvent,
@@ -35,6 +36,7 @@ import { sanitizeDisplayName } from '@landfall/edge-consolidation';
 import { AppConfigService } from '@landfall/config';
 import { PrismaService } from '@landfall/persistence';
 import { IncidentsService } from '../incidents/incidents.service';
+import { AdmissionGateService } from './admission-gate.service';
 
 /** Timeline event types that may be flagged (chat messages + findings only —
  * telemetry/metric query RESULTS are re-derivable data and are NOT flaggable). */
@@ -55,6 +57,7 @@ export class VettingService {
     private readonly incidents: IncidentsService,
     private readonly prisma: PrismaService,
     private readonly config: AppConfigService,
+    private readonly gate: AdmissionGateService,
   ) {}
 
   private policy(): QuarantinePolicy {
@@ -200,6 +203,36 @@ export class VettingService {
     const tl = await this.timeline(slug, incidentId);
     const projection = projectVetting(tl, { policy: this.policy() });
     return { items: projection.items, quarantinedSeqs: projection.quarantinedSeqs, incidentOpen: projection.incidentOpen };
+  }
+
+  /**
+   * READ this participant's outstanding attention (story #203 / task #250):
+   * staged claims awaiting their position, items they authored or cited that the
+   * room has since flagged, and claims of theirs nearing the decay deadline.
+   *
+   * The participant is ALWAYS the verified session subject — passed down from
+   * the controller, never taken from a query parameter, for the same reason
+   * every write here resolves its actor server-side: an attention feed keyed on
+   * a client-supplied identity is a read of somebody else's queue.
+   *
+   * It reads the tenant's REAL admission gate (`AdmissionGateService`) rather
+   * than the pure lib's permissive default, so a claim can never be reported as
+   * awaiting a vote it does not actually need — with the gate off everything is
+   * admitted and `votesAwaited` is correctly empty.
+   */
+  async getAttention(slug: string, incidentId: string, humanActorId: string) {
+    const tl = await this.timeline(slug, incidentId);
+    const gate = await this.gate.effectiveGate(slug);
+    const actor = await this.actorFor(humanActorId);
+    return projectAttention(tl, actor, {
+      policy: this.policy(),
+      admission: {
+        policy: gate.policy,
+        gateEnabled: gate.gateEnabled,
+        ...(gate.gateEnabledAt ? { gateEnabledAt: gate.gateEnabledAt } : {}),
+      },
+      now: new Date().toISOString(),
+    });
   }
 
   /** READ the per-path confidence tallies (US3). */

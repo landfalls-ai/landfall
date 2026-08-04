@@ -26,3 +26,9 @@ export * from './kinds';
 export * from './admission';
 export * from './claims';
 export * from './appendix';
+
+// Story #203 / task #250 — the PER-PARTICIPANT attention projection. It derives
+// entirely from `projectVetting` + `projectClaims` above and owns no quorum,
+// admission or decay rule of its own, so "does this still need my vote?" can
+// never disagree with the gate that decides it.
+export * from './attention';
