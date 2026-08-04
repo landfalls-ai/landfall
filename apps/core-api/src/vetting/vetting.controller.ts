@@ -81,6 +81,24 @@ export class VettingController {
     return this.vetting.getVetting(slug, incidentId);
   }
 
+  /**
+   * READ what is waiting on the CALLER (story #203 / task #250) — staged claims
+   * awaiting their position, their own context the room has since flagged, and
+   * their claims nearing the decay deadline.
+   *
+   * The participant is `req.user.sub`, the verified session subject, and there
+   * is deliberately no way to ask for anyone else's queue: the same rule the
+   * writes on this controller follow, for a stronger reason here, since this
+   * one is a READ of another participant's attention.
+   *
+   * Serves web and bridge from one route — an incident-scoped edge session
+   * reaches this handler exactly as a member's does.
+   */
+  @Get('attention')
+  attention(@Param('slug') slug: string, @Param('incidentId') incidentId: string, @Req() req: SessionRequest) {
+    return this.vetting.getAttention(slug, incidentId, req.user!.sub);
+  }
+
   @Get('paths')
   paths(@Param('slug') slug: string, @Param('incidentId') incidentId: string) {
     return this.vetting.getPaths(slug, incidentId);

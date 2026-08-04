@@ -308,6 +308,18 @@ export interface Claim {
   /** Ordered transitions (audit). */
   history: AdmissionDecision[];
   at: string;
+  /** DERIVED: the ACTIVE positions on this claim — one per distinct actor, the
+   * latest replacing the earlier (invariant 9). Surfaced additively so a reader
+   * asking "has this participant already taken a position?" reads the SAME map
+   * `decideAdmission` counts, rather than re-folding the positions itself. The
+   * author's own position is present here (it is excluded at decision time, not
+   * at fold time) — a caller that must not count it excludes `voterKey(author)`,
+   * exactly as `decideAdmission` does.
+   *
+   * `projectClaims` ALWAYS populates this; it is optional only so a hand-built
+   * `Claim` (the pure decision functions take one directly, and their suites
+   * construct literals) needs no change. Read it as `claim.positions ?? []`. */
+  positions?: Corroboration[];
   /** DERIVED: the outcome recomputed at projection time — the "why is this
    * here?" payload (FR-022) and the author-facing shortfall (FR-023). */
   outcome?: AdmissionOutcome;
