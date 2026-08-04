@@ -22,19 +22,15 @@ import {
   admittedEvent,
   buildConsideredNotAdmitted,
   CLAIM_EVENT_TYPES,
-  clampToFloor,
   demotedEvent,
   KIND_POLICIES,
-  policyForKind,
   policyTightenedEvent,
   positionEvent,
   projectClaims,
   stagedEvent,
-  tightenOnly,
   voterKey,
   withdrawnEvent,
   type ActorRef,
-  type AdmissionPolicy,
   type ClaimClass,
   type ClaimsProjection,
   type EngagementKind,
@@ -44,25 +40,19 @@ import {
   type VettingEvent,
 } from '@landfall/vetting';
 import { sanitizeDisplayName } from '@landfall/edge-consolidation';
-import { AppConfigService } from '@landfall/config';
 import { PrismaService } from '@landfall/persistence';
 import { IncidentsService } from '../incidents/incidents.service';
+import {
+  AdmissionGateService,
+  type EffectiveGate,
+  type StoredAdmissionPolicy,
+} from './admission-gate.service';
 
 const ADMISSION_ACTOR = 'admission-service';
 
-/** The tenant's stored settings shape (one nullable JSON column, FR-028). */
-export interface StoredAdmissionPolicy {
-  enabled?: boolean;
-  /** When an admin switched the gate on — drives grandfathering (FR-038). */
-  enabledAt?: string;
-  kinds?: Partial<Record<EngagementKind, Partial<AdmissionPolicy>>>;
-}
-
-export interface EffectiveGate {
-  policy: AdmissionPolicy;
-  gateEnabled: boolean;
-  gateEnabledAt?: string;
-}
+// The gate resolution itself moved to AdmissionGateService — see that file's
+// header for why. Re-exported here so existing importers are unaffected.
+export type { EffectiveGate, StoredAdmissionPolicy };
 
 @Injectable()
 export class AdmissionService {
@@ -71,31 +61,14 @@ export class AdmissionService {
   constructor(
     private readonly incidents: IncidentsService,
     private readonly prisma: PrismaService,
-    private readonly config: AppConfigService,
+    private readonly gate: AdmissionGateService,
   ) {}
 
   // ---- effective policy -------------------------------------------------
 
-  /**
-   * The EFFECTIVE gate for a tenant: the product-level kill switch AND the
-   * tenant's own flag. Either being false makes the whole feature a
-   * pass-through (SC-014). The resulting policy is floor-clamped here AND again
-   * inside `decideAdmission` — a stored value can never weaken the gate.
-   */
+  /** The EFFECTIVE gate for a tenant (delegated — see AdmissionGateService). */
   async effectiveGate(slug: string, kind: EngagementKind = 'incident'): Promise<EffectiveGate> {
-    const base = policyForKind(kind);
-    if (!this.config.admissionGateEnabled) return { policy: base, gateEnabled: false };
-
-    const org = await this.prisma.organization
-      .findUnique({ where: { slug }, select: { admissionPolicy: true } })
-      .catch(() => null);
-    const stored = (org?.admissionPolicy ?? null) as StoredAdmissionPolicy | null;
-    if (!stored?.enabled) return { policy: base, gateEnabled: false };
-
-    // A tenant override may only TIGHTEN the shipped default (FR-030), and the
-    // result is floor-clamped regardless (FR-029).
-    const policy = clampToFloor(tightenOnly(base, stored.kinds?.[kind] as Partial<AdmissionPolicy> | undefined));
-    return { policy, gateEnabled: true, ...(stored.enabledAt ? { gateEnabledAt: stored.enabledAt } : {}) };
+    return this.gate.effectiveGate(slug, kind);
   }
 
   // ---- writes -----------------------------------------------------------

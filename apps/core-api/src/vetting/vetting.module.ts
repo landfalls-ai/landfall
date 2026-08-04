@@ -17,6 +17,7 @@ import { VettingService } from './vetting.service';
 import { AdmissionController } from './admission.controller';
 import { AdmissionPolicyController } from './admission-policy.controller';
 import { AdmissionService } from './admission.service';
+import { AdmissionGateService } from './admission-gate.service';
 import { VerificationService } from './verification.service';
 
 @Module({
@@ -25,7 +26,7 @@ import { VerificationService } from './verification.service';
   // what keeps auto-admission out of an agent's hands.
   imports: [IncidentsModule, SignalsModule],
   controllers: [VettingController, AdmissionController, AdmissionPolicyController],
-  providers: [VettingService, AdmissionService, VerificationService, SessionAuthGuard],
+  providers: [VettingService, AdmissionService, AdmissionGateService, VerificationService, SessionAuthGuard],
   exports: [VettingService, AdmissionService],
 })
 export class VettingModule {}
