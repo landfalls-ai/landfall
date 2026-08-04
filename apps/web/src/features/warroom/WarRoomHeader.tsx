@@ -67,6 +67,54 @@ interface WarRoomHeaderProps {
    * a glance.
    */
   selfMonitoring?: boolean;
+  /**
+   * Task #251 — how many items in this room are waiting on THIS viewer
+   * (`AttentionProjection.counts.total`): staged claims awaiting their
+   * position, their own context the room has since flagged, and their claims
+   * about to decay.
+   *
+   * Lives in the header because the surface that answers it — the vetting and
+   * staging panels — is inside the canvas, which can be scrolled away or
+   * covered; a quorum that waits on someone who never scrolled down is exactly
+   * the failure story #203 exists to end. `0` renders nothing at all: a
+   * permanent "0 votes needed" chip is furniture, not a notification.
+   */
+  votesNeeded?: number;
+  /** Reveal the panel holding the pending item. Absent ⇒ the badge is inert
+   * (still informative, but not a lie about being clickable). */
+  onOpenAttention?: () => void;
+}
+
+/** The count, capped so a pathological number cannot reflow the header. */
+function votesLabel(n: number): string {
+  return n > 99 ? '99+' : String(n);
+}
+
+/**
+ * "⚠ votes needed (n)" — the one piece of room chrome that says something is
+ * waiting on YOU specifically. Rendered only when there is something to say.
+ */
+function VotesNeededBadge({
+  count,
+  onOpen,
+}: {
+  count: number;
+  onOpen?: () => void;
+}): React.ReactElement | null {
+  if (!Number.isFinite(count) || count <= 0) return null;
+  const label = `${votesLabel(count)} item${count === 1 ? '' : 's'} waiting on you`;
+  return (
+    <button
+      type="button"
+      className="wr-votes-needed"
+      onClick={onOpen}
+      disabled={!onOpen}
+      aria-label={label}
+      title={`${label} — open the vetting surface`}
+    >
+      <span aria-hidden="true">⚠</span> votes needed ({votesLabel(count)})
+    </button>
+  );
 }
 
 /** Up to 4 initials discs for who's currently present, "+N" beyond that.
@@ -194,6 +242,8 @@ export function WarRoomHeader({
   onConnectAssistant,
   presence = [],
   selfMonitoring = false,
+  votesNeeded = 0,
+  onOpenAttention,
 }: WarRoomHeaderProps): React.ReactElement {
   const elapsed = useElapsed(openedAt);
 
@@ -239,6 +289,7 @@ export function WarRoomHeader({
         </Badge>
       )}
       <div className="wr-header-right">
+        <VotesNeededBadge count={votesNeeded} onOpen={onOpenAttention} />
         <PresenceAvatars presence={presence} />
         <Button variant="outline" small onClick={onVoice} aria-label="Toggle voice">
           🎙

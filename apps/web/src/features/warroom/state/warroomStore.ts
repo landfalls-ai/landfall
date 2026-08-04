@@ -23,6 +23,22 @@ interface WarroomUiState {
   voiceOpen: boolean;
   /** Widget id to flash on the canvas (chat "widget added" chips). */
   flashWidgetId: string | null;
+  /**
+   * Task #251: is the `/realtime` socket currently connected?
+   *
+   * Owned by `useLiveRoom` (the only writer) and read by the vetting-family
+   * queries to decide whether they need to poll at all. Starts `false` so the
+   * very first render — before the socket has had a chance to connect —
+   * behaves exactly as the app always did rather than showing nothing.
+   */
+  realtimeConnected: boolean;
+  /**
+   * Task #251: a request from the "votes needed" badge to reveal the panel
+   * holding the pending item. The nonce is what makes a REPEAT click work:
+   * setting the same target twice is otherwise a no-op to React, and a badge
+   * that responds only to its first click is the bug this avoids.
+   */
+  attentionFocus: { target: 'staging' | 'vetting'; nonce: number } | null;
   toggleRoom: () => void;
   setChatWidth: (width: number | null) => void;
   toggleVideo: () => void;
@@ -30,6 +46,9 @@ interface WarroomUiState {
   setVoiceOpen: (open: boolean) => void;
   flashWidget: (id: string) => void;
   clearFlash: () => void;
+  setRealtimeConnected: (connected: boolean) => void;
+  focusAttention: (target: 'staging' | 'vetting') => void;
+  clearAttentionFocus: () => void;
 }
 
 export const useWarroomStore = create<WarroomUiState>((set) => ({
@@ -39,6 +58,8 @@ export const useWarroomStore = create<WarroomUiState>((set) => ({
   subTab: 'all',
   voiceOpen: false,
   flashWidgetId: null,
+  realtimeConnected: false,
+  attentionFocus: null,
   toggleRoom: () =>
     set((s) => {
       const roomCollapsed = !s.roomCollapsed;
@@ -55,4 +76,8 @@ export const useWarroomStore = create<WarroomUiState>((set) => ({
   setVoiceOpen: (voiceOpen) => set({ voiceOpen }),
   flashWidget: (flashWidgetId) => set({ flashWidgetId }),
   clearFlash: () => set({ flashWidgetId: null }),
+  setRealtimeConnected: (realtimeConnected) => set({ realtimeConnected }),
+  focusAttention: (target) =>
+    set((s) => ({ attentionFocus: { target, nonce: (s.attentionFocus?.nonce ?? 0) + 1 } })),
+  clearAttentionFocus: () => set({ attentionFocus: null }),
 }));

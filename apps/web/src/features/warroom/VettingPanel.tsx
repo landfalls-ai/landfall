@@ -9,6 +9,7 @@ import React from 'react';
 import { Badge, Button, Card, SectionLabel } from '../../ds';
 import type { ContextItemVetting, PathConfidence } from '../../api';
 import { useVetting } from './hooks/useVetting';
+import { useAttentionFocus } from './hooks/useAttentionFocus';
 
 function actorName(a: { displayName?: string; kind?: string }): string {
   const name = a.displayName || 'Participant';
@@ -76,6 +77,8 @@ function PathRow({
 
 export function VettingPanel({ slug, incident }: { slug: string; incident: string }): React.ReactElement | null {
   const { vetting, paths, vote, restore, override, votePathConfidence } = useVetting(slug, incident);
+  // Task #251: the header's "votes needed" badge scrolls this panel into view.
+  const focus = useAttentionFocus('vetting');
 
   const flagged = vetting.items.filter((i) => i.state === 'flagged');
   const quarantined = vetting.items.filter((i) => i.state === 'quarantined');
@@ -84,6 +87,7 @@ export function VettingPanel({ slug, incident }: { slug: string; incident: strin
   if (vetting.items.length === 0 && paths.length === 0) return null;
 
   return (
+    <div ref={focus.ref} className={focus.flash ? 'wr-attention-flash' : undefined}>
     <Card className="wr-vetting" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
       <SectionLabel>Context vetting</SectionLabel>
 
@@ -153,5 +157,6 @@ export function VettingPanel({ slug, incident }: { slug: string; incident: strin
         </div>
       )}
     </Card>
+    </div>
   );
 }

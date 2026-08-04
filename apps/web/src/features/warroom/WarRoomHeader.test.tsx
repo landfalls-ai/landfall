@@ -66,3 +66,57 @@ describe('WarRoomHeader (incident-scoped controls)', () => {
     expect(html).not.toContain('Self-monitoring');
   });
 });
+
+// Task #251 — "a pending vote is visible from anywhere in the war room". The
+// vetting and staging panels live inside the canvas column, which scrolls; the
+// header does not. This badge is what makes a pending vote reachable without
+// having found the panel first.
+describe('WarRoomHeader — "votes needed" badge', () => {
+  it('renders the count when something is waiting on this viewer', () => {
+    const html = renderToStaticMarkup(<WarRoomHeader {...baseProps} votesNeeded={3} onOpenAttention={() => undefined} />);
+    expect(html).toContain('votes needed (3)');
+    expect(html).toContain('wr-votes-needed');
+  });
+
+  it('renders nothing at all when nothing is waiting', () => {
+    // A permanent "0 votes needed" chip is furniture, not a notification.
+    const html = renderToStaticMarkup(<WarRoomHeader {...baseProps} votesNeeded={0} />);
+    expect(html).not.toContain('votes needed');
+    expect(html).not.toContain('wr-votes-needed');
+  });
+
+  it('is absent by default, so every existing caller is unchanged', () => {
+    const html = renderToStaticMarkup(<WarRoomHeader {...baseProps} />);
+    expect(html).not.toContain('wr-votes-needed');
+  });
+
+  it('never renders for a negative or non-finite count', () => {
+    for (const count of [-1, Number.NaN, Number.POSITIVE_INFINITY]) {
+      const html = renderToStaticMarkup(<WarRoomHeader {...baseProps} votesNeeded={count} />);
+      expect(html).not.toContain('wr-votes-needed');
+    }
+  });
+
+  it('caps the rendered count so the header cannot be reflowed by a big number', () => {
+    const html = renderToStaticMarkup(<WarRoomHeader {...baseProps} votesNeeded={1234} onOpenAttention={() => undefined} />);
+    expect(html).toContain('votes needed (99+)');
+    expect(html).not.toContain('1234');
+  });
+
+  it('carries an accessible label that says what is waiting, singular and plural', () => {
+    const one = renderToStaticMarkup(<WarRoomHeader {...baseProps} votesNeeded={1} onOpenAttention={() => undefined} />);
+    expect(one).toContain('1 item waiting on you');
+    const many = renderToStaticMarkup(<WarRoomHeader {...baseProps} votesNeeded={2} onOpenAttention={() => undefined} />);
+    expect(many).toContain('2 items waiting on you');
+  });
+
+  it('is disabled rather than falsely clickable when no handler is wired', () => {
+    const html = renderToStaticMarkup(<WarRoomHeader {...baseProps} votesNeeded={2} />);
+    expect(html).toMatch(/<button[^>]*class="wr-votes-needed"[^>]*disabled/);
+  });
+
+  it('renders no raw uuid, same guardrail as the rest of the header', () => {
+    const html = renderToStaticMarkup(<WarRoomHeader {...baseProps} votesNeeded={5} onOpenAttention={() => undefined} />);
+    expect(html).not.toMatch(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}/i);
+  });
+});

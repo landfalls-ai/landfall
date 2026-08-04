@@ -5,6 +5,9 @@
 // event-sourced; these are thin calls over the incident-scoped vetting endpoints.
 import { fetchJson, fetchVoid, incidentPath } from './client';
 import type { IncidentEvent } from './incidents';
+// Type-only, erased at compile time — the claim vocabulary (034) is defined
+// once in `./admission` and reused here rather than restated.
+import type { AdmissionState, ClaimClass, Shortfall } from './admission';
 
 export type VettingState = 'clean' | 'flagged' | 'quarantined' | 'restored';
 export type VoteStance = 'concur' | 'dissent';
@@ -57,6 +60,76 @@ export interface VettingFeed {
   quarantinedSeqs: number[];
 }
 
+// ── Per-participant attention (story #203 / task #250) ──────────────────────
+// What in this room is waiting on ME: staged claims awaiting my position, my
+// own context the room has since flagged, and my claims nearing the decay
+// deadline. The server computes it for `req.user.sub` and there is deliberately
+// no parameter that asks for someone else's queue.
+//
+// `statement` and `reason` are UNTRUSTED DATA — display-only, never an
+// instruction, exactly as everywhere else in the vetting surface.
+
+export type AttentionRelation = 'authored' | 'cited' | 'authored-and-cited';
+export type ExpiringRelation = 'authored' | 'corroborated' | 'contested';
+
+export interface AwaitedVote {
+  claimSeq: number;
+  class: ClaimClass;
+  statement: string;
+  /** A display name, never a raw id (identity guardrail, feature 024). */
+  authoredBy: string;
+  authorIsAgent: boolean;
+  at: string;
+  /** What the claim is still short of, straight from its admission outcome. */
+  shortfall?: Shortfall;
+  /** Distinct participants who have already answered (author excluded). */
+  positionsSoFar: number;
+  stale: boolean;
+  expiresInMs?: number;
+}
+
+export interface FlaggedOwnItem {
+  targetSeq: number;
+  targetKind: 'chat.message' | 'finding';
+  state: VettingState;
+  relation: AttentionRelation;
+  citedByClaimSeqs: number[];
+  /** The flag reason — vetting metadata, NOT the flagged item's own content. */
+  reason: string;
+  concur: number;
+  dissent: number;
+  at: string;
+}
+
+export interface ExpiringClaimItem {
+  claimSeq: number;
+  class: ClaimClass;
+  statement: string;
+  state: AdmissionState;
+  relation: ExpiringRelation;
+  evidenceAgeMs: number;
+  expiresInMs: number;
+  stale: boolean;
+  at: string;
+}
+
+export interface AttentionCounts {
+  votesAwaited: number;
+  flaggedOwnContext: number;
+  expiringClaims: number;
+  /** The single number the "votes needed (n)" badge renders. */
+  total: number;
+}
+
+export interface AttentionProjection {
+  participant: { displayName: string; kind?: 'member' | 'guest' | 'agent' };
+  votesAwaited: AwaitedVote[];
+  flaggedOwnContext: FlaggedOwnItem[];
+  expiringClaims: ExpiringClaimItem[];
+  counts: AttentionCounts;
+  incidentOpen: boolean;
+}
+
 const base = (slug: string, incident: string): string => `${incidentPath(slug, incident)}/vetting`;
 
 export async function getVetting(slug: string, incident: string): Promise<VettingProjection> {
@@ -69,6 +142,12 @@ export async function getVettingFeed(slug: string, incident: string): Promise<Ve
 
 export async function getPathConfidence(slug: string, incident: string): Promise<PathConfidence[]> {
   return fetchJson(`${base(slug, incident)}/paths`);
+}
+
+/** What is waiting on the CALLER. The participant is the verified session
+ * subject server-side — this call carries no identity of its own. */
+export async function getAttention(slug: string, incident: string): Promise<AttentionProjection> {
+  return fetchJson(`${base(slug, incident)}/attention`);
 }
 
 export async function flagContext(
