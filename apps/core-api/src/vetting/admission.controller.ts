@@ -15,8 +15,11 @@
 // but it is the distinct-actor counting in `quorum.ts` that makes a flood
 // structurally incapable of admitting anything.
 //
-// Override is human-gated by construction: there is no agent session, so only a
-// member reaches this handler at all.
+// ⚠️ Override is NOT human-gated "by construction". This header used to say
+// there is no agent session so only a member reaches the handler; an
+// incident-scoped edge session is exactly that, and passes both guards on these
+// routes. It is now gated by an explicit check on the resolved actor
+// (ParticipantActorService.assertHumanDecision) — see #249.
 import { Body, Controller, Get, HttpCode, Param, ParseIntPipe, Post, Req, UseGuards } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
 import { PoliciesGuard, RequirePermission } from '@landfall/auth';
@@ -25,16 +28,20 @@ import { SessionAuthGuard, type SessionRequest } from '../onboarding/session-aut
 import { AdmissionService } from './admission.service';
 import { VerificationService } from './verification.service';
 
+// `agentInstanceId` (#249): see the note in vetting.controller.ts — it is
+// verified against this incident's edge grant, never trusted as an assertion.
 interface StageBody {
   claimClass?: string;
   statement?: string;
   provenance?: ProvenanceRef[];
   descriptorRef?: string;
   contradicts?: number[];
+  agentInstanceId?: string;
 }
-interface PositionBody { position?: string; reason?: string }
-interface OverrideBody { decision?: string; reason?: string }
-interface TightenBody { bars?: Record<string, unknown>; reason?: string }
+interface PositionBody { position?: string; reason?: string; agentInstanceId?: string }
+interface WithdrawBody { agentInstanceId?: string }
+interface OverrideBody { decision?: string; reason?: string; agentInstanceId?: string }
+interface TightenBody { bars?: Record<string, unknown>; reason?: string; agentInstanceId?: string }
 
 @Controller('o/:slug/incidents/:incidentId/claims')
 @UseGuards(SessionAuthGuard, PoliciesGuard)
@@ -81,8 +88,14 @@ export class AdmissionController {
   @Post(':seq/withdraw')
   @HttpCode(202)
   @Throttle({ default: { limit: 30, ttl: 60_000 } })
-  withdraw(@Param('slug') slug: string, @Param('incidentId') incidentId: string, @Param('seq', ParseIntPipe) seq: number, @Req() req: SessionRequest) {
-    return this.admission.withdraw(slug, incidentId, req.user!.sub, seq);
+  withdraw(
+    @Param('slug') slug: string,
+    @Param('incidentId') incidentId: string,
+    @Param('seq', ParseIntPipe) seq: number,
+    @Body() body: WithdrawBody,
+    @Req() req: SessionRequest,
+  ) {
+    return this.admission.withdraw(slug, incidentId, req.user!.sub, seq, body?.agentInstanceId);
   }
 
   /** HUMAN OVERRIDE in either direction — beats the computed decision (FR-009). */

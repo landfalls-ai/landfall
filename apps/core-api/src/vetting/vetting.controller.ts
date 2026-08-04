@@ -2,8 +2,17 @@
 // (feature 029). Same /o/:slug guard pattern as the incidents/edge/diagnosis
 // controllers: SessionAuthGuard + PoliciesGuard, member-scoped, audited by the
 // global AuditInterceptor. humanActorId is ALWAYS the verified session subject
-// (req.user.sub) — never taken from the body. Restore/override are human-gated by
-// construction (there is no agent session; only a member reaches these handlers).
+// (req.user.sub) — never taken from the body.
+//
+// ⚠️ This header used to end "Restore/override are human-gated by construction
+// (there is no agent session; only a member reaches these handlers)." That was
+// false, and had been since feature 021: an incident-scoped EDGE session passes
+// both guards on these routes (SessionAuthGuard pins it to its one incident, and
+// PoliciesGuard honours an incident-scoped session as a participant grant), so an
+// edge agent could already reach restore and override — and have the reversal
+// recorded as its owner's human decision. The gate is now an actual check on the
+// resolved actor (ParticipantActorService), not an assumption about who can
+// arrive here.
 // Writes are additionally rate-limited (@nestjs/throttler) on top of the
 // one-active-vote-per-voter rule, so a flood can never unilaterally quarantine.
 import { Body, Controller, Get, HttpCode, Param, Post, Req, UseGuards } from '@nestjs/common';
@@ -12,11 +21,19 @@ import { PoliciesGuard, RequirePermission } from '@landfall/auth';
 import { SessionAuthGuard, type SessionRequest } from '../onboarding/session-auth.guard';
 import { VettingService } from './vetting.service';
 
-interface FlagBody { targetSeq: number; targetKind?: string; reason?: string }
-interface VoteBody { targetSeq: number; stance?: string }
-interface RestoreBody { targetSeq: number; reason?: string }
-interface OverrideBody { targetSeq: number; decision?: string; reason?: string }
-interface PathVoteBody { pathId?: string; label?: string; confidence?: number }
+/**
+ * `agentInstanceId` (#249) is the ONE field on these bodies that says anything
+ * about who is acting, and it is not an identity claim: the service checks it
+ * against this incident's `edge.participant.joined` grant, so an id that was
+ * never issued — or was issued to another human, or on another incident — is
+ * refused rather than believed. Everything else about the actor (the human, the
+ * display name, the kind) is still derived server-side and is still unspoofable.
+ */
+interface FlagBody { targetSeq: number; targetKind?: string; reason?: string; agentInstanceId?: string }
+interface VoteBody { targetSeq: number; stance?: string; agentInstanceId?: string }
+interface RestoreBody { targetSeq: number; reason?: string; agentInstanceId?: string }
+interface OverrideBody { targetSeq: number; decision?: string; reason?: string; agentInstanceId?: string }
+interface PathVoteBody { pathId?: string; label?: string; confidence?: number; agentInstanceId?: string }
 
 @Controller('o/:slug/incidents/:incidentId/vetting')
 @UseGuards(SessionAuthGuard, PoliciesGuard)
