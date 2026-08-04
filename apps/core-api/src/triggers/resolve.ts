@@ -134,6 +134,24 @@ function resolveSeverity(trigger: NormalizedTrigger): {
     return { severity: 'sev3', basis: 'manual default' };
   }
 
+  // Story #192, task #235. A declared local investigation is the weakest signal
+  // that reaches this function: nobody has said anything is broken, only that a
+  // person reached for production. `sev4` is the honest floor, and it is also
+  // the SAFE one — a provisional incident that opened itself at `sev3` would sit
+  // in the incident list looking exactly like a real one that a human triaged.
+  //
+  // This branch exists mainly so the fallthrough cannot claim otherwise: before
+  // it, an `edge-investigation` trigger fell into the cloudwatch arm below and
+  // was stamped `basis: "cloudwatch state=ALARM"` — a provenance string that is
+  // simply false, on a timeline whose whole contract is that nothing is
+  // unsourced (constitution IV).
+  if (trigger.source === 'edge-investigation') {
+    return {
+      severity: 'sev4',
+      basis: `edge-investigation declared (provisional, unconfirmed)`,
+    };
+  }
+
   if (trigger.source === 'datadog') {
     const fromPriority = severityFromDatadogPriority(priority);
     if (fromPriority) {

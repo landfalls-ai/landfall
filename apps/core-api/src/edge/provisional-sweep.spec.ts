@@ -1,0 +1,273 @@
+// provisional-sweep.spec.ts — story #192, task #235.
+//
+// The sweep's one job is to close a room nobody confirmed. Everything that can
+// go wrong with it is a question of ORDER and RE-READS — a corroborating event
+// landing between the query and the append, a second replica getting there
+// first, a malformed deadline — and none of that is observable over HTTP. It is
+// observable here, so it is tested here; the integration suite proves the
+// end-to-end path instead.
+import { ConflictException } from '@nestjs/common';
+import { ProvisionalSweepService } from './provisional-sweep.service';
+import {
+  EDGE_PROVISIONAL_EVENT,
+  PROVISIONAL_EXPIRED_REASON,
+  PROVISIONAL_SWEEP_ACTOR,
+  hasSecondSignal,
+  provisionalPayload,
+  provisionalTitle,
+  PROVISIONAL_GRACE_MS,
+} from './provisional';
+
+const NOW = new Date('2026-08-04T12:00:00.000Z');
+const EXPIRED = new Date(NOW.getTime() - PROVISIONAL_GRACE_MS - 1).toISOString();
+const FUTURE = new Date(NOW.getTime() + 60_000).toISOString();
+
+/** The three events every provisional incident is seeded with. */
+const SEEDED = [
+  { seq: 0, type: 'incident.triggered', actorId: 'user-1', payload: {} },
+  { seq: 1, type: 'severity.proposed', actorId: 'user-1', payload: {} },
+  { seq: 2, type: EDGE_PROVISIONAL_EVENT, actorId: 'user-1', payload: {} },
+];
+
+function harness(opts: {
+  orgs?: Array<{ id: string; slug: string }>;
+  markers?: Array<{ incidentId: string; seq: number; payload: unknown }>;
+  timelines: Record<string, Array<Record<string, unknown>>>;
+  appendImpl?: jest.Mock;
+}) {
+  const appended: Array<{ incidentId: string; event: Record<string, unknown>; actor: string }> = [];
+  const append =
+    opts.appendImpl ??
+    jest.fn(async (_slug: string, incidentId: string, event: Record<string, unknown>, actor: string) => {
+      appended.push({ incidentId, event, actor });
+    });
+
+  const prisma = {
+    organization: {
+      findMany: jest.fn(async () => opts.orgs ?? [{ id: 'tenant-1', slug: 'acme' }]),
+    },
+    // withTenant is stubbed by the mock below; the callback receives this.
+    timelineEvent: { findMany: jest.fn(async () => opts.markers ?? []) },
+    $transaction: undefined,
+  };
+
+  const incidents = {
+    getTimeline: jest.fn(async (_slug: string, id: string) => opts.timelines[id] ?? []),
+    appendEvent: append,
+  };
+
+  const svc = new ProvisionalSweepService(
+    prisma as never,
+    incidents as never,
+  );
+  return { svc, prisma, incidents, appended, append };
+}
+
+// `withTenant` opens a real transaction; here it just hands the callback the
+// stub client, which is exactly the contract the sweep depends on.
+jest.mock('@landfall/persistence', () => ({
+  ...jest.requireActual('@landfall/persistence'),
+  withTenant: jest.fn(async (prisma: unknown, _tenantId: string, fn: (tx: unknown) => unknown) =>
+    fn(prisma),
+  ),
+}));
+
+describe('hasSecondSignal (pure)', () => {
+  it('the three seeding events can never self-corroborate', () => {
+    expect(hasSecondSignal(SEEDED, 2)).toBe(false);
+  });
+
+  it('any later event by anyone else is a second signal', () => {
+    expect(
+      hasSecondSignal([...SEEDED, { seq: 3, type: 'edge.participant.joined', actorId: 'user-2' }], 2),
+    ).toBe(true);
+  });
+
+  it('does not count the sweep’s own writes — otherwise one archive would look like corroboration for the next', () => {
+    expect(
+      hasSecondSignal(
+        [...SEEDED, { seq: 3, type: 'status.changed', actorId: PROVISIONAL_SWEEP_ACTOR }],
+        2,
+      ),
+    ).toBe(false);
+  });
+
+  it('counts an event of a type nobody has invented yet — the rule is blunt on purpose', () => {
+    expect(hasSecondSignal([...SEEDED, { seq: 3, type: 'some.future.event', actorId: 'x' }], 2)).toBe(
+      true,
+    );
+  });
+});
+
+describe('provisional payload + title', () => {
+  it('stamps the deadline into the event so every replica agrees without a shared clock', () => {
+    const p = provisionalPayload(
+      { category: 'database', entityHints: ['orders-db'], startedAt: NOW.toISOString() },
+      'user-1',
+      NOW,
+    );
+    expect(p.provisionalUntil).toBe(new Date(NOW.getTime() + PROVISIONAL_GRACE_MS).toISOString());
+    expect(p).toMatchObject({ provisional: true, category: 'database', declaredBy: 'user-1' });
+  });
+
+  it('says "Provisional" in the title, where a human scanning the incident list will see it', () => {
+    const t = provisionalTitle({
+      category: 'kubernetes',
+      entityHints: ['payments-api'],
+      startedAt: NOW.toISOString(),
+    });
+    expect(t).toContain('Provisional');
+    expect(t).toContain('payments-api');
+  });
+
+  it('is still readable when the intent named nothing', () => {
+    expect(
+      provisionalTitle({ category: 'logs', entityHints: [], startedAt: NOW.toISOString() }),
+    ).toBe('Provisional: logs investigation (unspecified target)');
+  });
+});
+
+describe('ProvisionalSweepService', () => {
+  it('archives an expired, uncorroborated incident with the generic status.changed event', async () => {
+    const { svc, appended } = harness({
+      markers: [{ incidentId: 'inc-1', seq: 2, payload: { provisionalUntil: EXPIRED } }],
+      timelines: { 'inc-1': SEEDED },
+    });
+
+    await svc.sweep(NOW);
+
+    expect(appended).toHaveLength(1);
+    expect(appended[0]).toMatchObject({
+      incidentId: 'inc-1',
+      actor: PROVISIONAL_SWEEP_ACTOR,
+      event: {
+        type: 'status.changed',
+        expectedSeq: 3,
+        payload: { status: 'archived', reason: PROVISIONAL_EXPIRED_REASON },
+      },
+    });
+  });
+
+  it('leaves a CORROBORATED incident open — the criterion the whole feature turns on', async () => {
+    const { svc, appended } = harness({
+      markers: [{ incidentId: 'inc-1', seq: 2, payload: { provisionalUntil: EXPIRED } }],
+      timelines: {
+        'inc-1': [...SEEDED, { seq: 3, type: 'edge.participant.joined', actorId: 'user-2' }],
+      },
+    });
+
+    await svc.sweep(NOW);
+    expect(appended).toHaveLength(0);
+  });
+
+  it('leaves an incident still inside its grace window alone', async () => {
+    const { svc, appended } = harness({
+      markers: [{ incidentId: 'inc-1', seq: 2, payload: { provisionalUntil: FUTURE } }],
+      timelines: { 'inc-1': SEEDED },
+    });
+
+    await svc.sweep(NOW);
+    expect(appended).toHaveLength(0);
+  });
+
+  it('is idempotent: an already-archived incident is not archived twice', async () => {
+    const { svc, appended } = harness({
+      markers: [{ incidentId: 'inc-1', seq: 2, payload: { provisionalUntil: EXPIRED } }],
+      timelines: {
+        'inc-1': [
+          ...SEEDED,
+          { seq: 3, type: 'status.changed', actorId: PROVISIONAL_SWEEP_ACTOR, payload: { status: 'archived' } },
+        ],
+      },
+    });
+
+    await svc.sweep(NOW);
+    expect(appended).toHaveLength(0);
+  });
+
+  it('re-reads after a lost concurrency race, and does NOT archive if the winner’s event corroborates', async () => {
+    // Replica B appended a real event at seq 3 while this sweep was deciding.
+    // The ConflictException sends us back through the re-read, which must now
+    // see corroboration and stand down — not retry the archive at seq 4.
+    let timeline = [...SEEDED];
+    const append = jest.fn(async () => {
+      timeline = [...SEEDED, { seq: 3, type: 'chat.message', actorId: 'user-2', payload: {} }];
+      throw new ConflictException('seq taken');
+    });
+    const incidents = {
+      getTimeline: jest.fn(async () => timeline),
+      appendEvent: append,
+    };
+    const prisma = {
+      organization: { findMany: jest.fn(async () => [{ id: 't', slug: 'acme' }]) },
+      timelineEvent: {
+        findMany: jest.fn(async () => [
+          { incidentId: 'inc-1', seq: 2, payload: { provisionalUntil: EXPIRED } },
+        ]),
+      },
+    };
+    const svc = new ProvisionalSweepService(prisma as never, incidents as never);
+
+    await svc.sweep(NOW);
+
+    expect(append).toHaveBeenCalledTimes(1); // tried once, then stood down
+    expect(incidents.getTimeline).toHaveBeenCalledTimes(2); // re-read after the conflict
+  });
+
+  it('never archives on an unparseable or missing deadline', async () => {
+    const { svc, appended } = harness({
+      markers: [
+        { incidentId: 'inc-bad', seq: 2, payload: { provisionalUntil: 'not-a-date' } },
+        { incidentId: 'inc-missing', seq: 2, payload: {} },
+      ],
+      timelines: { 'inc-bad': SEEDED, 'inc-missing': SEEDED },
+    });
+
+    await svc.sweep(NOW);
+    expect(appended).toHaveLength(0);
+  });
+
+  it('only visits organizations that opted in', async () => {
+    const { svc, prisma } = harness({ markers: [], timelines: {} });
+    await svc.sweep(NOW);
+    expect(prisma.organization.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { edgeAutoAttachEnabled: true } }),
+    );
+  });
+
+  it('one organization’s failure does not abort the rest of the sweep', async () => {
+    const timelines: Record<string, Array<Record<string, unknown>>> = { 'inc-2': SEEDED };
+    const incidents = {
+      getTimeline: jest.fn(async (_s: string, id: string) => {
+        if (id === 'inc-1') throw new Error('tenant 1 is having a bad day');
+        return timelines[id] ?? [];
+      }),
+      appendEvent: jest.fn(async () => undefined),
+    };
+    const prisma = {
+      organization: {
+        findMany: jest.fn(async () => [
+          { id: 't1', slug: 'one' },
+          { id: 't2', slug: 'two' },
+        ]),
+      },
+      timelineEvent: {
+        findMany: jest
+          .fn()
+          .mockResolvedValueOnce([{ incidentId: 'inc-1', seq: 2, payload: { provisionalUntil: EXPIRED } }])
+          .mockResolvedValueOnce([{ incidentId: 'inc-2', seq: 2, payload: { provisionalUntil: EXPIRED } }]),
+      },
+    };
+    const svc = new ProvisionalSweepService(prisma as never, incidents as never);
+
+    await expect(svc.sweep(NOW)).resolves.toBeUndefined();
+    expect(incidents.appendEvent).toHaveBeenCalledTimes(1); // org two still swept
+  });
+
+  it('does nothing at all when no organization has enabled the feature (the shipped default)', async () => {
+    const { svc, prisma, appended } = harness({ orgs: [], markers: [], timelines: {} });
+    await svc.sweep(NOW);
+    expect(appended).toHaveLength(0);
+    expect(prisma.timelineEvent.findMany).not.toHaveBeenCalled();
+  });
+});

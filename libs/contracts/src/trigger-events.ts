@@ -21,8 +21,24 @@ export const TRIGGER_EVENT_TYPES = {
 export type TriggerEventType =
   (typeof TRIGGER_EVENT_TYPES)[keyof typeof TRIGGER_EVENT_TYPES];
 
-/** The trigger sources an incident can originate from. */
-export const TriggerSourceSchema = z.enum(['datadog', 'cloudwatch', 'manual']);
+/**
+ * The trigger sources an incident can originate from.
+ *
+ * `edge-investigation` (story #192, task #235) is the odd one out and is meant
+ * to be: the other three are a monitoring system saying "something is wrong",
+ * while this one is a *person* saying "I am looking at production". It is
+ * therefore a weaker signal by construction, and the incidents it opens are
+ * PROVISIONAL — marked `edge.provisional` on the timeline and archived by the
+ * sweep unless a second, independent signal lands. Keeping it in this enum
+ * rather than inventing a parallel vocabulary is what lets it ride the existing
+ * `TriggersService.ingest()` path unchanged.
+ */
+export const TriggerSourceSchema = z.enum([
+  'datadog',
+  'cloudwatch',
+  'manual',
+  'edge-investigation',
+]);
 export type TriggerSource = z.infer<typeof TriggerSourceSchema>;
 
 /** A resolved entity reference as embedded in a timeline payload. */

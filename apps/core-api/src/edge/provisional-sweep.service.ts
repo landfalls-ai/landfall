@@ -1,0 +1,184 @@
+// provisional-sweep.service.ts — the "self-cleaning" half of story #192's
+// provisional incident (task #235).
+//
+// A room that opened itself because someone ran `kubectl` has to be able to
+// close itself, or the feature's own safety valve becomes its worst symptom: an
+// incident list slowly filling with rooms nobody declared, nobody joined, and
+// nobody can tell apart from real ones.
+//
+// It archives with the SAME generic `status.changed` event feature 036 uses for
+// the guided demo, and appends nothing new — zero schema change, and an archived
+// provisional incident is an ordinary archived incident to every reader.
+//
+// WHY A TIMER AND NOT AN EVENT. The other auto-archive in this codebase
+// (`DemoAutoArchiveService`) reacts to `remediation.executed` on the bus,
+// because there is an event that means "done". Here the trigger is the ABSENCE
+// of events, and nothing publishes absence. A timer is the honest mechanism.
+//
+// MULTI-REPLICA (Principle III): with N replicas, N sweeps run. That is safe
+// rather than merely tolerable — `appendEvent` is optimistically concurrent on
+// `expectedSeq`, so a second replica writing the same archive either loses on
+// seq or, on its retry, re-reads the timeline and finds the incident already
+// archived. Same documented posture as `selfmon-reconcile.service.ts` and
+// `slo-evaluator.service.ts`.
+import { ConflictException, Injectable, Logger } from '@nestjs/common';
+import { Cron, CronExpression } from '@nestjs/schedule';
+import { PrismaService, withTenant } from '@landfall/persistence';
+import { IncidentsService } from '../incidents/incidents.service';
+import {
+  EDGE_PROVISIONAL_EVENT,
+  PROVISIONAL_EXPIRED_REASON,
+  PROVISIONAL_SWEEP_ACTOR,
+  hasSecondSignal,
+} from './provisional';
+
+/** Provisional incidents examined per organization per sweep. */
+const SWEEP_LIMIT = 200;
+
+/** Attempts to win the optimistic-concurrency race before giving up. */
+const APPEND_ATTEMPTS = 5;
+
+@Injectable()
+export class ProvisionalSweepService {
+  private readonly logger = new Logger(ProvisionalSweepService.name);
+
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly incidents: IncidentsService,
+  ) {}
+
+  /**
+   * Runs every 10 minutes against every organization that has the feature
+   * enabled — which, by #231's default, is none of them until an admin says
+   * otherwise. The sweep therefore costs one indexed query against the
+   * `organizations` table on an installation nobody has opted into.
+   */
+  @Cron(CronExpression.EVERY_10_MINUTES)
+  async sweep(now: Date = new Date()): Promise<void> {
+    let orgs: Array<{ id: string; slug: string }>;
+    try {
+      // Organization-first discovery, deliberately: `timeline_events` is
+      // tenant-scoped and RLS-protected, so there is no correct way to scan it
+      // across tenants from application code. Reading the org table (which is
+      // not tenant data) and then descending into each tenant through
+      // `withTenant` keeps every incident read inside the tenant boundary it
+      // belongs to, and needs no `SECURITY DEFINER` routine to do it.
+      orgs = await this.prisma.organization.findMany({
+        where: { edgeAutoAttachEnabled: true },
+        select: { id: true, slug: true },
+      });
+    } catch (err) {
+      this.logger.warn(`provisional sweep discovery failed: ${(err as Error).message}`);
+      return;
+    }
+
+    for (const org of orgs) {
+      try {
+        await this.sweepOrg(org.id, org.slug, now);
+      } catch (err) {
+        // One organization's failure must not stop the others': a sweep that
+        // aborts halfway leaves the remaining orgs' rooms open until the next
+        // tick, and does so silently.
+        this.logger.warn(
+          `provisional sweep failed for ${org.slug}: ${(err as Error).message}`,
+        );
+      }
+    }
+  }
+
+  private async sweepOrg(tenantId: string, slug: string, now: Date): Promise<void> {
+    const markers = await withTenant(this.prisma, tenantId, (tx) =>
+      tx.timelineEvent.findMany({
+        where: { tenantId, type: EDGE_PROVISIONAL_EVENT },
+        select: { incidentId: true, seq: true, payload: true },
+        orderBy: { occurredAt: 'desc' },
+        take: SWEEP_LIMIT,
+      }),
+    );
+
+    for (const marker of markers) {
+      const payload = (marker.payload ?? {}) as Record<string, unknown>;
+      const until = payload['provisionalUntil'];
+      if (typeof until !== 'string') continue;
+      const deadline = Date.parse(until);
+      // An unparseable deadline is left alone rather than archived on a
+      // fallback: guessing here would close a room on the strength of a
+      // malformed field, which is the one outcome worse than leaving it open.
+      if (Number.isNaN(deadline) || deadline > now.getTime()) continue;
+
+      await this.archiveIfUncorroborated(
+        slug,
+        marker.incidentId,
+        Number(marker.seq),
+      );
+    }
+  }
+
+  /**
+   * Re-read the timeline and archive only if it still shows nothing since the
+   * marker.
+   *
+   * The check is re-done here, immediately before the append, rather than being
+   * carried over from the query above — between the two, a second signal may
+   * have landed, and the whole contract of this sweep is that it never closes a
+   * room somebody is in.
+   */
+  private async archiveIfUncorroborated(
+    slug: string,
+    incidentId: string,
+    markerSeq: number,
+  ): Promise<void> {
+    for (let attempt = 0; attempt < APPEND_ATTEMPTS; attempt++) {
+      const timeline = await this.incidents.getTimeline(slug, incidentId);
+
+      if (
+        timeline.some(
+          (e) =>
+            e.type === 'status.changed' &&
+            (e.payload as Record<string, unknown> | undefined)?.['status'] ===
+              'archived',
+        )
+      ) {
+        return; // already archived — by an earlier sweep, a replica, or a human
+      }
+      if (hasSecondSignal(timeline, markerSeq)) {
+        this.logger.debug(
+          `provisional incident ${incidentId} corroborated — left open`,
+        );
+        return;
+      }
+
+      const expectedSeq = timeline.length
+        ? Math.max(...timeline.map((e) => e.seq ?? 0)) + 1
+        : 0;
+      try {
+        await this.incidents.appendEvent(
+          slug,
+          incidentId,
+          {
+            type: 'status.changed',
+            expectedSeq,
+            payload: {
+              status: 'archived',
+              reason: PROVISIONAL_EXPIRED_REASON,
+            },
+          },
+          PROVISIONAL_SWEEP_ACTOR,
+        );
+        this.logger.log(
+          `provisional incident ${incidentId} archived (uncorroborated)`,
+        );
+        return;
+      } catch (e) {
+        // A conflict means somebody else appended first. Loop: the re-read at
+        // the top will now see whatever they wrote, and if that was a real
+        // event this incident is corroborated and must NOT be archived.
+        if (e instanceof ConflictException) continue;
+        throw e;
+      }
+    }
+    this.logger.warn(
+      `provisional incident ${incidentId} not archived after ${APPEND_ATTEMPTS} attempts`,
+    );
+  }
+}
