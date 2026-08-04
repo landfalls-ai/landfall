@@ -88,6 +88,60 @@
   gap: 12px;
   flex-wrap: wrap;
 }
+/* "⚠ votes needed (n)" — task #251. The one piece of header chrome that says
+   something is waiting on YOU. Warning-toned rather than danger-toned on
+   purpose: it is a request for a position, not an alarm, and a war-room header
+   that cries wolf about pending votes stops being read. Rendered only when the
+   count is non-zero, so it never sits in the bar as furniture. */
+.wr-votes-needed {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--warn, #b7791f);
+  background: color-mix(in srgb, var(--warn, #b7791f) 14%, transparent);
+  color: var(--warn, #b7791f);
+  font-family: var(--font-display);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.wr-votes-needed:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--warn, #b7791f) 24%, transparent);
+}
+.wr-votes-needed:disabled {
+  cursor: default;
+}
+.wr-votes-needed:focus-visible {
+  outline: 2px solid var(--ac);
+  outline-offset: 2px;
+}
+
+/* The receiving end of a badge click: a brief ring on the panel that was
+   scrolled into view, so the eye lands on the right card after the scroll.
+   Honours reduced-motion by dropping the animation, not the highlight. */
+.wr-attention-flash {
+  border-radius: 16px;
+  animation: wr-attention-pulse 1.6s ease-out 1;
+}
+@keyframes wr-attention-pulse {
+  0% {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--warn, #b7791f) 70%, transparent);
+  }
+  100% {
+    box-shadow: 0 0 0 10px transparent;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .wr-attention-flash {
+    animation: none;
+    box-shadow: 0 0 0 2px var(--warn, #b7791f);
+  }
+}
+
 .wr-stat {
   text-align: right;
 }

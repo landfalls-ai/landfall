@@ -1,8 +1,14 @@
 // useAdmission (feature 034) — the room's claims projection + mutations.
 //
-// Polls at the app's 1s cadence, the same as `useVetting`, so an admission or a
-// demotion reaches every viewer well inside the 5s realtime window (SC-002), and
-// the pending-staged count updates just as fast (SC-013). Mutations invalidate
+// Task #251 replaced this query's unconditional 1s poll with socket-driven
+// invalidation, the same way and for the same reason as `useVetting`: every
+// `claim.*` event is already fanned out over the socket the room subscribes to,
+// so an admission or a demotion now reaches every viewer within ONE event of
+// the append — well inside the 5s realtime window (SC-002), and so does the
+// pending-staged count (SC-013). The interval survives only as a fallback for
+// when the gateway is unreachable. Leaving this hook polling while `useVetting`
+// stopped would have been incoherent: `claim.*` is precisely the half of the
+// ticket's `context.*`/`claim.*` push that this cache holds. Mutations invalidate
 // the claims cache AND the incident-events cache, because `claim.admitted`
 // moving an item into the feed is a re-projection of the event stream, not a
 // separate list.
@@ -20,6 +26,8 @@ import {
   type Position,
 } from '../../../api';
 import { eventsKey } from './useIncidentEvents';
+import { vettingRefetchInterval } from '../vettingRealtime';
+import { useWarroomStore } from '../state/warroomStore';
 
 export const claimsKey = (slug: string, incident: string): [string, string, string] => ['claims', slug, incident];
 
@@ -63,6 +71,7 @@ const EMPTY: ClaimsView = {
 
 export function useAdmission(slug: string, incident: string): UseAdmission {
   const qc = useQueryClient();
+  const realtimeConnected = useWarroomStore((s) => s.realtimeConnected);
   const invalidate = (): void => {
     void qc.invalidateQueries({ queryKey: claimsKey(slug, incident) });
     void qc.invalidateQueries({ queryKey: eventsKey(slug, incident) });
@@ -71,7 +80,7 @@ export function useAdmission(slug: string, incident: string): UseAdmission {
   const { data } = useQuery({
     queryKey: claimsKey(slug, incident),
     queryFn: () => getClaims(slug, incident),
-    refetchInterval: 1000,
+    refetchInterval: vettingRefetchInterval(realtimeConnected),
     refetchIntervalInBackground: true,
   });
 
