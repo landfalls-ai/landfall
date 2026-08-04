@@ -10,6 +10,7 @@
 // two modules is exactly the drift the brief warned about.
 import { Module } from '@nestjs/common';
 import { IncidentsModule } from '../incidents/incidents.module';
+import { EdgeModule } from '../edge/edge.module';
 import { SignalsModule } from '../signals/signals.module';
 import { SessionAuthGuard } from '../onboarding/session-auth.guard';
 import { VettingController } from './vetting.controller';
@@ -19,14 +20,19 @@ import { AdmissionPolicyController } from './admission-policy.controller';
 import { AdmissionService } from './admission.service';
 import { AdmissionGateService } from './admission-gate.service';
 import { VerificationService } from './verification.service';
+import { ParticipantActorService } from './participant-actor.service';
 
 @Module({
   // SignalsModule supplies the credential-proxied read the verification service
   // uses to re-resolve a claim's descriptor — the platform's own check, which is
   // what keeps auto-admission out of an agent's hands.
-  imports: [IncidentsModule, SignalsModule],
+  // EdgeModule supplies the grant check that proves an AGENT — not the human
+  // whose edge session it holds — is the one voting (#249). Safe to import: it
+  // imports only IncidentsModule and nothing imports VettingModule back from
+  // there, so this adds no cycle (unlike the AdmissionGateService case).
+  imports: [IncidentsModule, SignalsModule, EdgeModule],
   controllers: [VettingController, AdmissionController, AdmissionPolicyController],
-  providers: [VettingService, AdmissionService, AdmissionGateService, VerificationService, SessionAuthGuard],
+  providers: [VettingService, AdmissionService, AdmissionGateService, VerificationService, ParticipantActorService, SessionAuthGuard],
   exports: [VettingService, AdmissionService],
 })
 export class VettingModule {}
