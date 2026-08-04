@@ -7,6 +7,7 @@ import {
 import {
   Prisma,
   PrismaService,
+  resolveTenantIdBySlug,
   withTenant,
   type DbClient,
   type TimelineEvent as TimelineRow,
@@ -20,11 +21,65 @@ import type {
   TimelineEvent as TimelineEventDto,
 } from '@landfall/contracts';
 import { randomUUID } from 'node:crypto';
-import { computeOrgMetrics, type IncidentTimeline, type OrgMetrics } from '@landfall/org-metrics';
+import {
+  computeIncidentMetrics,
+  DEFAULT_RESOLVED_STATUSES,
+  isExcludedFromMetrics,
+  rollupOrgMetrics,
+  type IncidentMetrics,
+  type MetricEvent,
+  type OrgMetrics,
+} from '@landfall/org-metrics';
+import { AppConfigService } from '@landfall/config';
+import { incidentResolvedEmail } from '@landfall/email-templates';
+import { MailerService } from '../onboarding/mailer.service';
 import { buildDemoIncidents } from '@landfall/simulation';
 import { projectState, type ProjectableEvent } from './incident-events';
 import { formatIncidentDisplayId } from './incident-display-id';
+import { encodeCursor } from './incident-cursor';
+import {
+  rebuildRollupRow,
+  toLibraryMetrics,
+  writeRollup,
+  type RollupInput,
+} from './incident-metrics.store';
 import { RealtimePublisher } from '../realtime/realtime.publisher';
+
+/** Bounded batch size for the one-time lazy backfill of pre-047 incidents (FR-013). */
+const METRICS_BACKFILL_BATCH_SIZE = 50;
+
+/** The SAME resolved-status vocabulary the metrics fold uses — the email must
+ * fire exactly when the product's own read models call an incident resolved. */
+const RESOLVED_STATUSES = new Set(DEFAULT_RESOLVED_STATUSES.map((s) => s.toLowerCase()));
+function isResolvedStatus(status: string | null | undefined): boolean {
+  return !!status && RESOLVED_STATUSES.has(status.toLowerCase());
+}
+
+/** Human-actor ids are user uuids; guests ('guest:…') and agent labels are not. */
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** "1h 22m" — the shape the resolved email's hero promises. */
+function fmtDurationMs(ms: number): string {
+  const totalMinutes = Math.max(1, Math.round(ms / 60_000));
+  const days = Math.floor(totalMinutes / 1440);
+  const hours = Math.floor((totalMinutes % 1440) / 60);
+  const minutes = totalMinutes % 60;
+  if (days > 0) return `${days}d ${hours}h`;
+  if (hours > 0) return `${hours}h ${minutes}m`;
+  return `${minutes}m`;
+}
+
+/** What the resolved-notification needs, captured INSIDE the append
+ * transaction (where the freshly-folded timeline is at hand) and consumed
+ * after commit — the email must never be able to fail the append. */
+interface ResolvedNotice {
+  number: number;
+  title: string | null;
+  severity: string | null;
+  durationMs: number | null;
+  participantCount: number;
+  humanActorIds: string[];
+}
 
 /** The projected incident record returned by create / reads. */
 export interface IncidentView {
@@ -60,6 +115,8 @@ export class IncidentsService {
     private readonly outbox: OutboxService,
     private readonly openfga: OpenFgaService,
     private readonly realtime: RealtimePublisher,
+    private readonly mailer: MailerService,
+    private readonly config: AppConfigService,
   ) {}
 
   /**
@@ -81,9 +138,24 @@ export class IncidentsService {
         data: { incidentCounter: { increment: 1 } },
         select: { incidentCounter: true },
       });
-      return tx.incident.create({
+      const created = await tx.incident.create({
         data: { tenantId, number: bumped.incidentCounter },
       });
+
+      // Feature 047 (FR-003): seed the metrics rollup for this incident, in
+      // the SAME transaction, so an incident with no events is still counted
+      // in totalIncidents — the fold of an empty timeline (lastSeq = -1).
+      await tx.incidentMetrics.create({
+        data: {
+          incidentId: created.id,
+          tenantId,
+          lastSeq: -1n,
+          open: true,
+          excludedFromMetrics: false,
+        },
+      });
+
+      return created;
     });
 
     // Best-effort: a down FGA never breaks incident creation (mirrors org
@@ -143,14 +215,21 @@ export class IncidentsService {
     actorType: ActorType,
     actorId: string,
   ): Promise<TimelineEventDto> {
-    const tenantId = await this.resolveTenantId(slug);
+    const org = await this.resolveOrg(slug);
+    const tenantId = org.id;
+
+    // Set inside the transaction when THIS append is the one that moved the
+    // incident from unresolved to resolved (the fold's own vocabulary);
+    // consumed after commit. Detected on the transition — a second resolved
+    // append changes nothing and sends nothing.
+    let resolvedNotice: ResolvedNotice | null = null;
 
     let appended: TimelineEventDto;
     try {
       appended = await withTenant(this.prisma, tenantId, async (tx) => {
         const existing = await tx.incident.findUnique({
           where: { id: incidentId },
-          select: { id: true, number: true },
+          select: { id: true, number: true, status: true },
         });
         if (!existing) {
           throw new NotFoundException(`Incident not found: ${incidentId}`);
@@ -176,9 +255,39 @@ export class IncidentsService {
           },
         });
 
-        // Refresh the denormalized read-model by refolding the full stream
+        // Refresh both derived projections by refolding the full stream
         // (including the event just appended) — authoritative from the stream.
-        await this.refreshReadModel(tx, incidentId);
+        const { state, rows } = await this.refreshProjections(tx, incidentId, tenantId);
+
+        // A HUMAN decided this incident is resolved (Principle V — status
+        // changes only ever arrive as explicit `status.changed` appends); the
+        // email is a notification of that decision, on the open→resolved
+        // TRANSITION only. `existing.status` is the fold as of BEFORE this
+        // event (the previous refresh wrote it), so a repeat resolved append
+        // is not a transition and sends nothing.
+        if (
+          dto.type === 'status.changed' &&
+          !isResolvedStatus(existing.status) &&
+          isResolvedStatus(state.status)
+        ) {
+          const participants = new Set<string>();
+          const humanActorIds = new Set<string>();
+          for (const row of rows) {
+            if (row.actorType === 'system') continue;
+            participants.add(`${row.actorType}:${row.actorId}`);
+            if (row.actorType === 'human') humanActorIds.add(row.actorId);
+          }
+          const first = rows[0]?.occurredAt ?? null;
+          const last = rows[rows.length - 1]?.occurredAt ?? null;
+          resolvedNotice = {
+            number: existing.number,
+            title: state.title ?? null,
+            severity: state.severity ?? null,
+            durationMs: first && last ? last.getTime() - first.getTime() : null,
+            participantCount: participants.size,
+            humanActorIds: [...humanActorIds],
+          };
+        }
 
         const event: DomainEvent = {
           id: randomUUID(),
@@ -210,7 +319,59 @@ export class IncidentsService {
     // never fails the append that already committed.
     this.realtime.publishIncidentEvent(tenantId, incidentId, appended);
 
+    // After commit, best-effort: the notification can never fail (or roll
+    // back) the append that already happened.
+    if (resolvedNotice) {
+      await this.sendIncidentResolvedEmails(org.name, slug, incidentId, resolvedNotice);
+    }
+
     return appended;
+  }
+
+  /**
+   * "Land in sight" (feature 048 follow-up) — the resolved wrap-up email, to
+   * every human who took part in the incident's timeline (the creator's
+   * `incident.opened` makes them a participant by construction). The template
+   * shipped with feature a283fcf but nothing ever sent it. Best-effort twice
+   * over: this method swallows its own lookup failures, and MailerService
+   * swallows delivery failures.
+   */
+  private async sendIncidentResolvedEmails(
+    orgName: string,
+    slug: string,
+    incidentId: string,
+    notice: ResolvedNotice,
+  ): Promise<void> {
+    try {
+      // Guests ('guest:…') and any non-uuid actor ids have no account/email.
+      const ids = notice.humanActorIds.filter((id) => UUID_RE.test(id)).slice(0, 20);
+      if (ids.length === 0) return;
+      // Users are not tenant-scoped (same read the invitations accept path does).
+      const users = await this.prisma.user.findMany({
+        where: { id: { in: ids } },
+        select: { email: true },
+      });
+      if (users.length === 0) return;
+
+      const base = this.config.publicBaseUrl.replace(/\/$/, '');
+      const email = incidentResolvedEmail({
+        postmortemUrl: `${base}/?postmortem=1&slug=${encodeURIComponent(slug)}&incident=${encodeURIComponent(incidentId)}`,
+        displayId: formatIncidentDisplayId(orgName, notice.number),
+        title: notice.title,
+        severity: notice.severity,
+        duration: notice.durationMs !== null ? fmtDurationMs(notice.durationMs) : null,
+        participantCount: notice.participantCount,
+      });
+      for (const user of users) {
+        await this.mailer.send(user.email, email);
+      }
+    } catch (error) {
+      this.logger.warn(
+        `Could not send incident-resolved email for ${incidentId}: ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+      );
+    }
   }
 
   /**
@@ -300,14 +461,33 @@ export class IncidentsService {
   }
 
   /**
-   * Lists the tenant's incidents (feature 019c) as projected views, newest first.
-   * Read-only over the denormalized read-model columns (kept in sync from the fold
-   * on every append); no timeline replay needed for a listing.
+   * Lists the tenant's incidents (feature 019c), keyset-paginated (feature
+   * 047/#122) by `Incident.number` descending — a TOTAL order within the
+   * tenant (`@@unique([tenantId, number])`, feature 031), unlike the previous
+   * `createdAt desc` ordering, which ties on same-millisecond creation and so
+   * cannot back a stable cursor. Read-only over the denormalized read-model
+   * columns; no timeline replay needed for a listing.
+   *
+   * Fetches `limit + 1` rows as an "is there a next page?" probe, then slices
+   * it off — `nextCursor` is emitted only when the probe row came back, so
+   * its absence is an exact end-of-list signal (FR-018), not a heuristic.
    */
-  async listIncidents(slug: string): Promise<IncidentView[]> {
+  async listIncidents(
+    slug: string,
+    opts: { limit: number; cursorNumber?: number },
+  ): Promise<{ items: IncidentView[]; nextCursor: string | null }> {
     const org = await this.resolveOrg(slug);
     const rows = await withTenant(this.prisma, org.id, (tx) =>
       tx.incident.findMany({
+        // The explicit tenantId predicate is not redundant with RLS: dev's
+        // DATABASE_URL is a Postgres superuser, exempt from RLS, so on the
+        // only environment this is verified against, this filter IS the
+        // isolation boundary (specs/OPEN-WORK.md; same posture as feature
+        // 042's incident-reader.ts).
+        where: {
+          tenantId: org.id,
+          ...(opts.cursorNumber !== undefined ? { number: { lt: opts.cursorNumber } } : {}),
+        },
         select: {
           id: true,
           createdAt: true,
@@ -316,69 +496,150 @@ export class IncidentsService {
           status: true,
           severity: true,
         },
-        orderBy: { createdAt: 'desc' },
+        orderBy: { number: 'desc' },
+        take: opts.limit + 1,
       }),
     );
-    return rows.map((r) => this.toIncidentView(r, org.name));
+
+    const hasMore = rows.length > opts.limit;
+    const page = hasMore ? rows.slice(0, opts.limit) : rows;
+    const nextCursor = hasMore ? encodeCursor(page[page.length - 1]!.number) : null;
+
+    return {
+      items: page.map((r) => this.toIncidentView(r, org.name)),
+      nextCursor,
+    };
   }
 
   /**
-   * Org operational-metrics rollup (feature 019b): MTTR/MTTA + incident counts,
-   * a READ-ONLY fold over every incident's timeline for the tenant. No new store
-   * and no mutation — the event stream stays the source of truth (constitution IV).
-   * Events are passed to the pure calculator in per-incident seq order.
+   * Org operational-metrics rollup (feature 019b; feature 047/#122 changed
+   * where the numbers come from, never what they are): MTTR/MTTA + incident
+   * counts, read from the derived per-incident `incident_metrics` projection
+   * rather than by folding every incident's full timeline on every call. The
+   * projection is refreshed synchronously inside the append transaction
+   * (see {@link refreshProjections}), so there is no eventual-consistency
+   * window here. Incidents that predate the projection (no row yet) are
+   * folded and persisted transparently, once, on this read (FR-013).
+   *
+   * Feature 036 FR-013 / feature 040 FR-015: the guided-demo incident and
+   * self-monitoring incidents are excluded from every org-level metric —
+   * recorded on the rollup as `excludedFromMetrics` by {@link
+   * isExcludedFromMetrics} — for different reasons (the demo incident never
+   * happened; a self-monitoring incident happened to Landfall's own
+   * infrastructure, not the customer's). Both stay in the incident LISTING;
+   * only the metrics exclude them.
    */
   async getOrgMetrics(slug: string): Promise<OrgMetrics> {
     const tenantId = await this.resolveTenantId(slug);
-    const { incidents, events } = await withTenant(this.prisma, tenantId, async (tx) => {
-      const incidents = await tx.incident.findMany({ select: { id: true } });
-      const events = await tx.timelineEvent.findMany({
-        select: { incidentId: true, type: true, payload: true, occurredAt: true },
-        orderBy: [{ incidentId: 'asc' }, { seq: 'asc' }],
+
+    const entries = await withTenant(this.prisma, tenantId, async (tx) => {
+      const incidents = await tx.incident.findMany({
+        where: { tenantId },
+        select: { id: true },
       });
-      return { incidents, events };
+      const rows = await tx.incidentMetrics.findMany({ where: { tenantId } });
+
+      const byId = new Map<string, { metrics: IncidentMetrics; excludedFromMetrics: boolean }>(
+        rows.map((row) => [
+          row.incidentId,
+          { metrics: toLibraryMetrics(row), excludedFromMetrics: row.excludedFromMetrics },
+        ]),
+      );
+
+      // One-time lazy backfill (FR-013): incidents created before this
+      // projection existed have no row yet. This is the ONLY path on which a
+      // metrics read touches timeline_events, and only for an incident that
+      // has never been folded — once per incident, ever.
+      const missing = incidents.map((i) => i.id).filter((id) => !byId.has(id));
+      if (missing.length > 0) {
+        let backfilled = 0;
+        for (let i = 0; i < missing.length; i += METRICS_BACKFILL_BATCH_SIZE) {
+          const batch = missing.slice(i, i + METRICS_BACKFILL_BATCH_SIZE);
+          for (const incidentId of batch) {
+            const timelineRows = await this.loadTimeline(tx, incidentId);
+            const input = this.computeRollup(incidentId, tenantId, timelineRows);
+            await writeRollup(tx, input);
+            byId.set(incidentId, {
+              metrics: input.metrics,
+              excludedFromMetrics: input.excludedFromMetrics,
+            });
+            backfilled += 1;
+          }
+        }
+        this.logger.debug(
+          `incident-metrics: lazily backfilled ${backfilled} row(s) for tenant ${tenantId}`,
+        );
+      }
+
+      return [...byId.values()];
     });
 
-    // Build a seq-ordered timeline per incident (include incidents with no events
-    // so totalIncidents reflects every incident, not only those with lifecycle events).
-    const byIncident = new Map<string, IncidentTimeline>();
-    for (const inc of incidents) byIncident.set(inc.id, { incidentId: inc.id, events: [] });
-    for (const ev of events) {
-      const t = byIncident.get(ev.incidentId) ?? { incidentId: ev.incidentId, events: [] };
-      t.events.push({
-        type: ev.type,
-        occurredAt: ev.occurredAt.toISOString(),
-        payload: (ev.payload as Record<string, unknown>) ?? {},
+    const included = entries.filter((e) => !e.excludedFromMetrics).map((e) => e.metrics);
+    return rollupOrgMetrics(included);
+  }
+
+  /**
+   * Drops and rebuilds the metrics rollup for one incident, or every incident
+   * in the tenant (feature 047 US3). Unconditional write — a rebuild is
+   * authoritative by definition, unlike {@link refreshProjections}'s
+   * monotonic-guarded write. Never on a request path.
+   */
+  async rebuildIncidentMetrics(slug: string, opts?: { incidentId?: string }): Promise<number> {
+    const tenantId = await this.resolveTenantId(slug);
+    return withTenant(this.prisma, tenantId, async (tx) => {
+      const incidents = await tx.incident.findMany({
+        where: { tenantId, ...(opts?.incidentId ? { id: opts.incidentId } : {}) },
+        select: { id: true },
       });
-      byIncident.set(ev.incidentId, t);
-    }
-    // Feature 036 FR-013: the ONE first-run guided demo incident is excluded from
-    // every org-level metric, unconditionally — no "unless explicitly included"
-    // exception. Detected the same way any other reader distinguishes it: a
-    // `demo.marked` event with `synthetic: true` on its timeline.
-    //
-    // Feature 040 FR-015: self-monitoring incidents (`selfmon.marked`) are
-    // excluded from the SAME metrics, for a DIFFERENT reason. The demo incident
-    // is excluded because it never happened; a self-monitoring incident really
-    // happened — just to Landfall's own infrastructure, not to the customer's.
-    // Counting our own alarms as the customer's incident volume would distort
-    // exactly the numbers (MTTR, incident count) the org dashboard exists to
-    // report.
-    //
-    // Crucially they are excluded from METRICS ONLY. Unlike the demo incident, a
-    // self-monitoring incident STAYS in the incident list and in postmortems
-    // (data-model.md §3's table) — hiding a real incident because it is
-    // inconvenient to count would be worse than counting it.
-    const excluded = (t: IncidentTimeline): boolean =>
-      t.events.some(
-        (e) =>
-          (e.type === 'demo.marked' &&
-            (e.payload as Record<string, unknown>)?.['synthetic'] === true) ||
-          (e.type === 'selfmon.marked' &&
-            (e.payload as Record<string, unknown>)?.['selfMonitoring'] === true),
-      );
-    const real = [...byIncident.values()].filter((t) => !excluded(t));
-    return computeOrgMetrics(real);
+      let rebuilt = 0;
+      for (let i = 0; i < incidents.length; i += METRICS_BACKFILL_BATCH_SIZE) {
+        const batch = incidents.slice(i, i + METRICS_BACKFILL_BATCH_SIZE);
+        for (const { id: incidentId } of batch) {
+          const rows = await this.loadTimeline(tx, incidentId);
+          const input = this.computeRollup(incidentId, tenantId, rows);
+          await rebuildRollupRow(tx, input);
+          rebuilt += 1;
+        }
+      }
+      return rebuilt;
+    });
+  }
+
+  /**
+   * Reports every incident whose rollup has fallen behind its timeline
+   * (feature 047 US3, FR-012): compares the row's `lastSeq` against
+   * `MAX(seq)` from `timeline_events`, plus incidents with no row at all.
+   * This is the feature's ONLY deliberate full scan — an operator/test
+   * entrypoint, never called from a request path.
+   */
+  async checkIncidentMetrics(
+    slug: string,
+  ): Promise<Array<{ incidentId: string; rowLastSeq: number | null; timelineMaxSeq: number }>> {
+    const tenantId = await this.resolveTenantId(slug);
+    return withTenant(this.prisma, tenantId, async (tx) => {
+      const incidents = await tx.incident.findMany({ where: { tenantId }, select: { id: true } });
+      const rows = await tx.incidentMetrics.findMany({ where: { tenantId } });
+      const rowByIncident = new Map(rows.map((r) => [r.incidentId, r.lastSeq]));
+
+      const disagreements: Array<{
+        incidentId: string;
+        rowLastSeq: number | null;
+        timelineMaxSeq: number;
+      }> = [];
+      for (const { id: incidentId } of incidents) {
+        const maxSeqRow = await tx.timelineEvent.aggregate({
+          where: { incidentId },
+          _max: { seq: true },
+        });
+        const timelineMaxSeq = maxSeqRow._max.seq === null ? -1 : Number(maxSeqRow._max.seq);
+        const rowLastSeqBig = rowByIncident.get(incidentId);
+        const rowLastSeq = rowLastSeqBig === undefined ? null : Number(rowLastSeqBig);
+        if (rowLastSeq !== timelineMaxSeq) {
+          disagreements.push({ incidentId, rowLastSeq, timelineMaxSeq });
+        }
+      }
+      return disagreements;
+    });
   }
 
   /** Loads timeline rows ordered by seq, optionally truncated at throughSeq. */
@@ -398,11 +659,22 @@ export class IncidentsService {
     });
   }
 
-  /** Refolds the full timeline and writes the read-model columns back. */
-  private async refreshReadModel(
+  /**
+   * Refolds the full timeline and writes back BOTH derived projections: the
+   * denormalized `incidents.title/status/severity` read-model columns
+   * (unchanged), and the metrics rollup (feature 047) — computed from the
+   * SAME loaded rows, at no extra read cost. The rollup is refreshed
+   * synchronously, in this transaction, rather than off an async projection:
+   * this append path already refolds the full timeline to maintain the first
+   * projection, so the second piggybacks on a read that already happened
+   * (research §2), and a human resolving an incident sees the change on the
+   * dashboard immediately, with no eventual-consistency window.
+   */
+  private async refreshProjections(
     tx: DbClient,
     incidentId: string,
-  ): Promise<void> {
+    tenantId: string,
+  ): Promise<{ state: ReturnType<typeof projectState>; rows: TimelineRow[] }> {
     const rows = await this.loadTimeline(tx, incidentId);
     const state = projectState(rows.map(toProjectable));
     await tx.incident.update({
@@ -413,6 +685,37 @@ export class IncidentsService {
         severity: state.severity,
       },
     });
+    await writeRollup(tx, this.computeRollup(incidentId, tenantId, rows));
+    // Returned so the append path can observe the freshly-folded state (the
+    // resolved-transition detection) without a second timeline load.
+    return { state, rows };
+  }
+
+  /**
+   * Folds a loaded, seq-ascending timeline into a full rollup input (feature
+   * 047). Pure given the rows — callers own loading them, so a caller that
+   * already has the rows (e.g. {@link refreshProjections}) pays no extra
+   * query.
+   */
+  private computeRollup(
+    incidentId: string,
+    tenantId: string,
+    rows: TimelineRow[],
+  ): RollupInput {
+    const events: MetricEvent[] = rows.map((row) => ({
+      type: row.type,
+      occurredAt: row.occurredAt.toISOString(),
+      payload: (row.payload as Record<string, unknown>) ?? {},
+    }));
+    const metrics = computeIncidentMetrics({ incidentId, events });
+    const lastSeq = rows.length === 0 ? -1n : rows[rows.length - 1].seq;
+    return {
+      incidentId,
+      tenantId,
+      metrics,
+      excludedFromMetrics: isExcludedFromMetrics(events),
+      lastSeq,
+    };
   }
 
   /** Throws 404 when no incident with `incidentId` exists in the tenant. */
@@ -434,16 +737,25 @@ export class IncidentsService {
     return (await this.resolveOrg(slug)).id;
   }
 
-  /** Resolves the org id (= tenant id) and current name for a slug (404 if unknown). */
+  /**
+   * Resolves the org id (= tenant id) and current name for a slug (404 if
+   * unknown).
+   *
+   * Two steps on purpose. The slug -> id hop is genuinely pre-tenant — it is
+   * what decides the tenant — so it goes through the `SECURITY DEFINER`
+   * resolver, which is the only thing that can see past RLS before a tenant is
+   * set. The NAME is ordinary tenant row data, so it is read normally, inside
+   * `withTenant`, once the tenant is known.
+   */
   private async resolveOrg(slug: string): Promise<{ id: string; name: string }> {
-    const org = await this.prisma.organization.findUnique({
-      where: { slug },
-      select: { id: true, name: true },
-    });
-    if (!org) {
+    const id = await resolveTenantIdBySlug(this.prisma, slug);
+    if (!id) {
       throw new NotFoundException(`Organization not found: ${slug}`);
     }
-    return org;
+    const org = await withTenant(this.prisma, id, (tx) =>
+      tx.organization.findUnique({ where: { id }, select: { name: true } }),
+    );
+    return { id, name: org?.name ?? slug };
   }
 
   private toIncidentView(

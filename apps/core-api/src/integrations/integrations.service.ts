@@ -27,9 +27,16 @@ import {
   type IntegrationConfigValues,
   type StoredIntegration,
 } from '@landfall/integrations';
-import { PrismaService } from '@landfall/persistence';
+import { PrismaService, withTenant, resolveTenantIdBySlug } from '@landfall/persistence';
+import { AppConfigService } from '@landfall/config';
+import { integrationStaleEmail } from '@landfall/email-templates';
+import { MailerService } from '../onboarding/mailer.service';
 import { CONFIG_STORE } from './config-store.token';
 import { DEFAULT_CONNECTION_ID, assertConnectionId } from './secrets-backend.port';
+
+/** A failing connection re-notifies at most once per 24h (feature 048
+ * follow-up): flapping or frequent re-checks must not spam the admins. */
+const STALE_NOTIFY_COOLDOWN_MS = 24 * 60 * 60 * 1000;
 
 /** Per-tenant egress posture derived from the config store (feature 028). Real
  * egress is DEFAULT-OFF: it is only `true` when a tenant admin has configured the
@@ -118,6 +125,8 @@ export class IntegrationsService {
   constructor(
     private readonly prisma: PrismaService,
     @Inject(CONFIG_STORE) private readonly store: ConfigStore,
+    private readonly mailer: MailerService,
+    private readonly config: AppConfigService,
     // Feature 046 (FR-006): AWS/CloudWatch becomes the 11th provider. Injected
     // rather than `new`ed because the signals credential resolver needs the SAME
     // adapter — both must agree on what a valid AWS connection is, and on how a
@@ -131,7 +140,9 @@ export class IntegrationsService {
    * id (FR-014). The prior `org?.id ?? slug` fallback could not survive contact
    * with a tenant-isolated table (`withTenant` rejects non-UUID tenant ids). */
   private async tenantId(slug: string): Promise<string> {
-    const org = await this.prisma.organization.findUnique({ where: { slug }, select: { id: true } });
+    const org = await resolveTenantIdBySlug(this.prisma, slug).then((id) =>
+      id ? { id } : null,
+    );
     if (!org) throw new NotFoundException(`Organization not found: ${slug}`);
     return org.id;
   }
@@ -268,10 +279,83 @@ export class IntegrationsService {
   ) {
     const tenantId = await this.tenantId(slug);
     const result = await this.registry.runHealthCheck(id, config ?? {}, { tenantId });
+    const failed = result.status !== 'connected';
+    // Read the row BEFORE recording the outcome: it says both whether this
+    // connection is configured at all (a pre-save "Test connection" must not
+    // email anyone) and what the PREVIOUS outcome/time were — which is the
+    // notification throttle state, derived rather than stored (no migration).
+    const prior = failed ? await this.store.get(tenantId, id, connectionId) : undefined;
     // Record the outcome on a configured connection so the dashboard can flag staleness (019d).
     // No-op for an unconfigured provider (a pre-save "Test connection").
-    await this.store.recordHealth(tenantId, id, connectionId, result.status === 'connected' ? 'connected' : 'failed', new Date().toISOString());
+    await this.store.recordHealth(tenantId, id, connectionId, failed ? 'failed' : 'connected', new Date().toISOString());
+    if (failed && prior?.configured) {
+      await this.notifyStaleIntegration(slug, tenantId, id, connectionId, prior, result.detail ?? null);
+    }
     return result;
+  }
+
+  /**
+   * "An integration went quiet" (feature 048 follow-up) — email the org's
+   * owners/admins when a CONFIGURED connection's health check fails. The
+   * template shipped unsent; this is its one sender.
+   *
+   * Throttled without any stored marker: a send happens on the
+   * healthy→failing TRANSITION, or when the connection is still failing and
+   * the previous failure was recorded ≥24h ago. A flapping integration
+   * re-checked every few minutes therefore emails at most once per day,
+   * because every intermediate check refreshes `lastHealthCheckAt` with
+   * another 'failed' — the derived state IS the cooldown.
+   *
+   * Best-effort twice over: lookups are caught here, and MailerService
+   * swallows delivery failures — a health check never fails on mail.
+   */
+  private async notifyStaleIntegration(
+    slug: string,
+    tenantId: string,
+    integrationId: string,
+    connectionId: string,
+    prior: StoredIntegration,
+    detail: string | null,
+  ): Promise<void> {
+    try {
+      const stillFailingWithinCooldown =
+        prior.lastHealthStatus === 'failed' &&
+        prior.lastHealthCheckAt !== undefined &&
+        Date.now() - Date.parse(prior.lastHealthCheckAt) < STALE_NOTIFY_COOLDOWN_MS;
+      if (stillFailingWithinCooldown) return;
+
+      const admins = await withTenant(this.prisma, tenantId, (tx) =>
+        tx.membership.findMany({
+          where: {
+            tenantId,
+            status: 'active',
+            role: { key: { in: ['owner', 'admin'] } },
+          },
+          select: { user: { select: { email: true } } },
+        }),
+      );
+      const emails = [...new Set(admins.map((m) => m.user.email).filter(Boolean))];
+      if (emails.length === 0) return;
+
+      const base = this.config.publicBaseUrl.replace(/\/$/, '');
+      const email = integrationStaleEmail({
+        integrationsUrl: `${base}/?org=1&slug=${encodeURIComponent(slug)}&tab=integrations`,
+        providerName: this.registry.get(integrationId)?.name ?? integrationId,
+        // Name the connection only when it is a named one — "default" is noise.
+        connectionName:
+          prior.label ?? (connectionId !== DEFAULT_CONNECTION_ID ? connectionId : null),
+        detail,
+      });
+      for (const to of emails) {
+        await this.mailer.send(to, email);
+      }
+    } catch (error) {
+      this.logger.warn(
+        `Could not send integration-stale email for ${integrationId}/${connectionId}: ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+      );
+    }
   }
 
   // ---- feature 028: egress posture + real provider operations (all server-side;

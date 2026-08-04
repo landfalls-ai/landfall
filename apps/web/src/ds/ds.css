@@ -397,3 +397,55 @@ button.ds-chip:hover {
 .ds-toggle--on .ds-toggle-knob {
   transform: translateX(16px);
 }
+
+/* ── Connected-user icon ───────────────────────────────────────────────────
+   A small initials disc (never a raw id — identity guardrail, feature 024).
+   Moved here from `features/warroom/warroom.css` in 048: it used to be styled
+   only in the war room's stylesheet, which was harmless while `UserIcon`
+   rendered exclusively inside the war-room header. The persistent `AppRail`
+   now renders it on EVERY page, so leaving the rule in a feature stylesheet
+   meant the icon was unstyled on any page that never imported warroom.css. */
+.ds-usericon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 999px;
+  border: 1px solid var(--hair);
+  background: var(--wl);
+  color: var(--t1);
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 11px;
+  letter-spacing: 0.02em;
+  cursor: pointer;
+}
+.ds-usericon:hover {
+  border-color: var(--ac);
+}
+
+/* The ONE shared back control (feature 031 US4). Always top-right: in a flex
+   header its right placement comes from the header's layout; in the canvas head
+   `margin-left:auto` pushes it to the right. Consistent shape everywhere.
+   Relocated from warroom.css in 048 for the same reason as `.ds-usericon`. */
+.ds-backbtn {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--hair);
+  background: var(--wl);
+  color: var(--t2);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  text-decoration: none;
+  white-space: nowrap;
+}
+.ds-backbtn:hover {
+  color: var(--t1);
+  border-color: var(--ac);
+}

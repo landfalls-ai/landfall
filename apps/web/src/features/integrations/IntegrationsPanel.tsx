@@ -1,0 +1,111 @@
+// IntegrationsPanel — feature 048 (task 6): the catalog + config-detail body
+// that used to be `pages/IntegrationsPage.tsx`'s whole page, extracted so it
+// can be mounted directly inside the org dashboard's own Integrations tab.
+//
+// Before this there were two surfaces for one concept: the dashboard tab
+// showed a lede, a button out to `?integrations=1`, and a partial
+// (configured-only) provider list, while the real catalog + config form lived
+// on that separate page. Now the dashboard tab IS the real surface — this
+// component — and `pages/IntegrationsPage.tsx` (`?integrations=1`) redirects
+// into it rather than rendering a second copy, so an email or in-app deep
+// link that predates this change still resolves.
+import React, { useState } from 'react';
+import { StatusDot } from '../../ds';
+import type { Provider } from '../../api';
+import { useIntegrations } from './useIntegrations';
+import { ProviderDetail, capabilityLabel } from './ProviderDetail';
+import { ApiErrorNotice, SkeletonLines } from '../org/apiErrors';
+import './integrations.css';
+
+function CatalogCard({
+  provider,
+  selected,
+  onSelect,
+}: {
+  provider: Provider;
+  selected: boolean;
+  onSelect: () => void;
+}): React.ReactElement {
+  const connected = !!provider.configured;
+  return (
+    <button
+      type="button"
+      className={`integ-card${selected ? ' integ-card--selected' : ''}`}
+      onClick={onSelect}
+    >
+      <div className="integ-card-top">
+        <span className="integ-logo">{provider.name.charAt(0)}</span>
+        <div style={{ minWidth: 0 }}>
+          <div className="integ-name">{provider.name}</div>
+          <div className="integ-kind">{provider.capabilities.map(capabilityLabel).join(' · ')}</div>
+        </div>
+      </div>
+      <div className="integ-card-bottom">
+        <span className={`integ-status${connected ? ' integ-status--on' : ''}`}>
+          <StatusDot tone={connected ? 'success' : 'neutral'} />
+          {connected ? 'Configured' : 'Not configured'}
+        </span>
+        {provider.lastHealthStatus && (
+          <span style={{ marginLeft: 'auto' }}>
+            {provider.lastHealthStatus === 'connected' ? '✓ healthy' : '✗ failing'}
+          </span>
+        )}
+      </div>
+    </button>
+  );
+}
+
+export function IntegrationsPanel({ slug }: { slug: string }): React.ReactElement {
+  const { providers, isLoading, error, test, save, saving } = useIntegrations(slug);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const selected = providers.find((p) => p.id === selectedId) ?? providers[0] ?? null;
+  const configured = providers.filter((p) => p.configured).length;
+
+  if (error) {
+    return <ApiErrorNotice error={error} fallback="Could not load your integrations." what="your integrations" />;
+  }
+
+  return (
+    <div className="integ-root integ-root--embedded">
+      {!isLoading && (
+        <p className="integ-counter" style={{ marginBottom: 12 }}>
+          <b>{configured} configured</b> · {providers.length} available
+        </p>
+      )}
+      <div className="integ-body">
+        <div className="integ-catalog">
+          <div className="integ-catalog-inner">
+            <p className="integ-desc">
+              Connect the systems your agents investigate with. Reads are credential-walled;
+              writes stay approval-gated.
+            </p>
+            {isLoading ? (
+              <SkeletonLines count={4} />
+            ) : providers.length === 0 ? (
+              <div className="integ-placeholder">No integrations available.</div>
+            ) : (
+              <div className="integ-grid">
+                {providers.map((p) => (
+                  <CatalogCard
+                    key={p.id}
+                    provider={p}
+                    selected={selected?.id === p.id}
+                    onSelect={() => setSelectedId(p.id)}
+                  />
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+        {selected && (
+          <ProviderDetail
+            provider={selected}
+            onTest={(config) => test(selected.id, config)}
+            onSave={(config) => save(selected.id, config)}
+            saving={saving}
+          />
+        )}
+      </div>
+    </div>
+  );
+}

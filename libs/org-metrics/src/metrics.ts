@@ -105,29 +105,41 @@ function mean(values: number[]): number | null {
   return Math.round(values.reduce((a, b) => a + b, 0) / values.length);
 }
 
-/** Roll a set of incident timelines up into org-level MTTR/MTTA + counts. */
-export function computeOrgMetrics(
-  timelines: IncidentTimeline[],
-  classification: StatusClassification = { resolvedStatuses: DEFAULT_RESOLVED_STATUSES },
-): OrgMetrics {
-  const per = timelines.map((t) => computeIncidentMetrics(t, classification));
-  const ttas = per.map((p) => p.timeToAcknowledgeMs).filter((n): n is number => n !== null);
-  const ttrs = per.map((p) => p.timeToResolveMs).filter((n): n is number => n !== null);
+/**
+ * Aggregate a set of already-derived per-incident metrics into the org-level
+ * MTTR/MTTA + count rollup. Pure aggregation only — no timeline folding — so it
+ * is equally valid whether `metrics` came from folding timelines just now
+ * (fold-on-read) or from a derived per-incident projection row (feature 047,
+ * GitHub issue #122). Extracted out of {@link computeOrgMetrics} so the
+ * projection path and the fold path share exactly one implementation of the
+ * arithmetic and cannot disagree (FR-005).
+ */
+export function rollupOrgMetrics(metrics: IncidentMetrics[]): OrgMetrics {
+  const ttas = metrics.map((p) => p.timeToAcknowledgeMs).filter((n): n is number => n !== null);
+  const ttrs = metrics.map((p) => p.timeToResolveMs).filter((n): n is number => n !== null);
 
   const bySeverity: Record<string, number> = {};
   const byStatus: Record<string, number> = {};
-  for (const p of per) {
+  for (const p of metrics) {
     if (p.severity) bySeverity[p.severity] = (bySeverity[p.severity] ?? 0) + 1;
     if (p.status) byStatus[p.status] = (byStatus[p.status] ?? 0) + 1;
   }
 
   return {
-    totalIncidents: per.length,
-    openIncidents: per.filter((p) => p.open).length,
-    resolvedIncidents: per.filter((p) => !p.open).length,
+    totalIncidents: metrics.length,
+    openIncidents: metrics.filter((p) => p.open).length,
+    resolvedIncidents: metrics.filter((p) => !p.open).length,
     mttaMs: mean(ttas),
     mttrMs: mean(ttrs),
     bySeverity,
     byStatus,
   };
+}
+
+/** Roll a set of incident timelines up into org-level MTTR/MTTA + counts. */
+export function computeOrgMetrics(
+  timelines: IncidentTimeline[],
+  classification: StatusClassification = { resolvedStatuses: DEFAULT_RESOLVED_STATUSES },
+): OrgMetrics {
+  return rollupOrgMetrics(timelines.map((t) => computeIncidentMetrics(t, classification)));
 }

@@ -379,6 +379,8 @@ function toClaim(acc: Acc, state: Claim['state']): Claim {
     state,
     contradicts: acc.contradicts,
     history: acc.history,
+    // The active-position map itself, not a recount of it — see `Claim.positions`.
+    positions: [...acc.positions.values()],
     at: acc.at,
   };
 }

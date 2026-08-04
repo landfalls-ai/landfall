@@ -3,3 +3,4 @@
 // no mutation, no telemetry normalization (status/severity values pass through raw).
 export * from './types';
 export * from './metrics';
+export * from './exclusion';

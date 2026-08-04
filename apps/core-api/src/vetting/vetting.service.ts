@@ -18,6 +18,7 @@ import {
   flaggedEvent,
   overrideEvent,
   pathConfidenceEvent,
+  projectAttention,
   projectPathConfidence,
   projectVetting,
   quarantinedEvent,
@@ -26,15 +27,15 @@ import {
   type ActorRef,
   type ContextItemKind,
   type OverrideDecision,
-  type ParticipantKind,
   type QuarantinePolicy,
   type VettingEvent,
   type VoteStance,
 } from '@landfall/vetting';
 import { sanitizeDisplayName } from '@landfall/edge-consolidation';
 import { AppConfigService } from '@landfall/config';
-import { PrismaService } from '@landfall/persistence';
 import { IncidentsService } from '../incidents/incidents.service';
+import { AdmissionGateService } from './admission-gate.service';
+import { ParticipantActorService } from './participant-actor.service';
 
 /** Timeline event types that may be flagged (chat messages + findings only —
  * telemetry/metric query RESULTS are re-derivable data and are NOT flaggable). */
@@ -53,8 +54,11 @@ export class VettingService {
 
   constructor(
     private readonly incidents: IncidentsService,
-    private readonly prisma: PrismaService,
     private readonly config: AppConfigService,
+    private readonly participants: ParticipantActorService,
+    // #250's attention read resolves the tenant's REAL admission gate, so a
+    // claim is never reported as awaiting a vote it does not actually need.
+    private readonly gate: AdmissionGateService,
   ) {}
 
   private policy(): QuarantinePolicy {
@@ -65,25 +69,14 @@ export class VettingService {
   }
 
   /**
-   * Resolve a human name + kind for the acting participant at write time
-   * (feature 024) so the payload — and every downstream reader — carries a name,
-   * never a raw id. Mirrors EdgeService.resolveIdentity.
+   * Resolve the acting participant at write time (feature 024 + #249): a name
+   * and a trustworthy kind, never a raw id and never the client's claim about
+   * itself. An `agentInstanceId` proven against this incident's edge grant
+   * resolves to `kind: 'agent'`, which is what keeps an agent's vote keyed
+   * separately from its owner's and out of the human side of the quorum.
    */
-  private async resolveIdentity(humanActorId: string): Promise<{ displayName: string; kind: ParticipantKind }> {
-    if (humanActorId.startsWith('guest:')) {
-      return { displayName: 'Guest', kind: 'guest' };
-    }
-    const user = await this.prisma.user.findUnique({ where: { id: humanActorId } }).catch(() => null);
-    if (user) {
-      const name = sanitizeDisplayName(user.displayName) || user.email.split('@')[0] || 'Member';
-      return { displayName: name, kind: 'member' };
-    }
-    return { displayName: 'Member', kind: 'member' };
-  }
-
-  private async actorFor(humanActorId: string): Promise<ActorRef> {
-    const { displayName, kind } = await this.resolveIdentity(humanActorId);
-    return { humanActorId, agentInstanceId: '', displayName, kind };
+  private actorFor(slug: string, incidentId: string, humanActorId: string, agentInstanceId?: string): Promise<ActorRef> {
+    return this.participants.resolve(slug, incidentId, humanActorId, agentInstanceId);
   }
 
   private async timeline(slug: string, incidentId: string): Promise<VettingEvent[]> {
@@ -103,7 +96,7 @@ export class VettingService {
     slug: string,
     incidentId: string,
     humanActorId: string,
-    body: { targetSeq: number; targetKind?: string; reason?: string },
+    body: { targetSeq: number; targetKind?: string; reason?: string; agentInstanceId?: string },
   ): Promise<{ ok: true; state: string }> {
     this.assertOpen(await this.timeline(slug, incidentId));
     const targetSeq = Number(body.targetSeq);
@@ -115,7 +108,7 @@ export class VettingService {
       throw new BadRequestException(`only chat messages and findings can be flagged (not "${target.type}")`);
     }
     const targetKind: ContextItemKind = target.type === 'chat.message' || target.type === 'agent.message' ? 'chat.message' : 'finding';
-    const actor = await this.actorFor(humanActorId);
+    const actor = await this.actorFor(slug, incidentId, humanActorId, body.agentInstanceId);
     // self-retraction (FR-014): the flagger IS the original poster of the target.
     const posterId = String((target.payload['humanActorId'] as string) ?? (target.actorType === 'human' ? target.actorId ?? '' : '') ?? '');
     const selfRetraction = !!posterId && posterId === humanActorId;
@@ -131,13 +124,13 @@ export class VettingService {
     slug: string,
     incidentId: string,
     humanActorId: string,
-    body: { targetSeq: number; stance?: string },
+    body: { targetSeq: number; stance?: string; agentInstanceId?: string },
   ): Promise<{ ok: true; state: string }> {
     this.assertOpen(await this.timeline(slug, incidentId));
     const targetSeq = Number(body.targetSeq);
     if (!Number.isFinite(targetSeq)) throw new BadRequestException('targetSeq required');
     const stance: VoteStance = body.stance === 'dissent' ? 'dissent' : 'concur';
-    const actor = await this.actorFor(humanActorId);
+    const actor = await this.actorFor(slug, incidentId, humanActorId, body.agentInstanceId);
     const ev = votedEvent({ targetSeq, stance, actor }, new Date().toISOString());
     await this.append(slug, incidentId, ev.type, ev.payload, humanActorId);
     const state = await this.reconcileQuarantine(slug, incidentId);
@@ -149,11 +142,15 @@ export class VettingService {
     slug: string,
     incidentId: string,
     humanActorId: string,
-    body: { targetSeq: number; reason?: string },
+    body: { targetSeq: number; reason?: string; agentInstanceId?: string },
   ): Promise<{ ok: true; state: string }> {
     const targetSeq = Number(body.targetSeq);
     if (!Number.isFinite(targetSeq)) throw new BadRequestException('targetSeq required');
-    const actor = await this.actorFor(humanActorId);
+    const actor = await this.actorFor(slug, incidentId, humanActorId, body.agentInstanceId);
+    // FR-008: an appeal RE-ADMITS quarantined context. An agent that could do it
+    // could undo the room's decision alone, which is the mirror image of the
+    // agent-alone quarantine the quorum forbids.
+    this.participants.assertHumanDecision(actor, 'restoring quarantined context');
     const ev = restoredEvent({ targetSeq, reason: sanitizeReason(body.reason), actor }, new Date().toISOString());
     await this.append(slug, incidentId, ev.type, ev.payload, humanActorId);
     return { ok: true, state: 'restored' };
@@ -164,14 +161,18 @@ export class VettingService {
     slug: string,
     incidentId: string,
     humanActorId: string,
-    body: { targetSeq: number; decision?: string; reason?: string },
+    body: { targetSeq: number; decision?: string; reason?: string; agentInstanceId?: string },
   ): Promise<{ ok: true; state: string }> {
     const targetSeq = Number(body.targetSeq);
     if (!Number.isFinite(targetSeq)) throw new BadRequestException('targetSeq required');
     const decision: OverrideDecision = body.decision === 'restore' ? 'restore' : body.decision === 'quarantine' ? 'quarantine' : (() => {
       throw new BadRequestException('decision must be "quarantine" or "restore"');
     })();
-    const actor = await this.actorFor(humanActorId);
+    const actor = await this.actorFor(slug, incidentId, humanActorId, body.agentInstanceId);
+    // FR-009: an override BEATS the tally in either direction. The controller
+    // header used to claim this was human-gated "by construction, because there
+    // is no agent session" — untrue the moment edge sessions were admitted here.
+    this.participants.assertHumanDecision(actor, 'overriding a vetting decision');
     const ev = overrideEvent({ targetSeq, decision, reason: sanitizeReason(body.reason), actor }, new Date().toISOString());
     await this.append(slug, incidentId, ev.type, ev.payload, humanActorId);
     return { ok: true, state: decision === 'restore' ? 'restored' : 'quarantined' };
@@ -183,13 +184,13 @@ export class VettingService {
     slug: string,
     incidentId: string,
     humanActorId: string,
-    body: { pathId?: string; label?: string; confidence?: number },
+    body: { pathId?: string; label?: string; confidence?: number; agentInstanceId?: string },
   ): Promise<{ ok: true }> {
     this.assertOpen(await this.timeline(slug, incidentId));
     const pathId = sanitizeDisplayName(body.pathId, 120);
     if (!pathId) throw new BadRequestException('pathId required');
     const confidence = typeof body.confidence === 'number' ? body.confidence : 0;
-    const actor = await this.actorFor(humanActorId);
+    const actor = await this.actorFor(slug, incidentId, humanActorId, body.agentInstanceId);
     const ev = pathConfidenceEvent({ pathId, label: sanitizeDisplayName(body.label, 200) || pathId, confidence, actor }, new Date().toISOString());
     await this.append(slug, incidentId, ev.type, ev.payload, humanActorId);
     return { ok: true };
@@ -200,6 +201,44 @@ export class VettingService {
     const tl = await this.timeline(slug, incidentId);
     const projection = projectVetting(tl, { policy: this.policy() });
     return { items: projection.items, quarantinedSeqs: projection.quarantinedSeqs, incidentOpen: projection.incidentOpen };
+  }
+
+  /**
+   * READ this participant's outstanding attention (story #203 / task #250):
+   * staged claims awaiting their position, items they authored or cited that the
+   * room has since flagged, and claims of theirs nearing the decay deadline.
+   *
+   * The participant is ALWAYS the verified session subject — passed down from
+   * the controller, never taken from a query parameter, for the same reason
+   * every write here resolves its actor server-side: an attention feed keyed on
+   * a client-supplied identity is a read of somebody else's queue.
+   *
+   * It reads the tenant's REAL admission gate (`AdmissionGateService`) rather
+   * than the pure lib's permissive default, so a claim can never be reported as
+   * awaiting a vote it does not actually need — with the gate off everything is
+   * admitted and `votesAwaited` is correctly empty.
+   */
+  async getAttention(slug: string, incidentId: string, humanActorId: string) {
+    const tl = await this.timeline(slug, incidentId);
+    const gate = await this.gate.effectiveGate(slug);
+    // Resolved WITHOUT an agentInstanceId, so an edge agent reading this gets
+    // its owning human's queue. That is deliberate for now, not an oversight:
+    // #249 made the WRITES agent-aware by taking a proven `agentInstanceId`
+    // from the body, and the GET analogue (a query parameter carrying the same
+    // grant-checked id, so `votesAwaited` keys on the agent's own voterKey
+    // rather than its human's) belongs with #252, the ticket that actually
+    // delivers this projection to the edge. Adding it here would ship a second
+    // identity surface with no consumer.
+    const actor = await this.actorFor(slug, incidentId, humanActorId);
+    return projectAttention(tl, actor, {
+      policy: this.policy(),
+      admission: {
+        policy: gate.policy,
+        gateEnabled: gate.gateEnabled,
+        ...(gate.gateEnabledAt ? { gateEnabledAt: gate.gateEnabledAt } : {}),
+      },
+      now: new Date().toISOString(),
+    });
   }
 
   /** READ the per-path confidence tallies (US3). */

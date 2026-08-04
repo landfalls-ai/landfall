@@ -6,6 +6,7 @@ import { randomUUID } from 'node:crypto';
 import { SessionIssuer } from '../onboarding/session-issuer.service';
 import { NATIVE_ISSUER, recordUserIdentity } from '../tenant-idp/identity-dual-write';
 import { OrgSignInService } from '../tenant-idp/org-signin.service';
+import { OrganizationsService } from '../organizations/organizations.service';
 import { allowsPassword } from '@landfall/auth';
 
 /**
@@ -30,6 +31,7 @@ export class AuthService {
     private readonly prisma: PrismaService,
     private readonly sessionIssuer: SessionIssuer,
     private readonly branches: OrgSignInService,
+    private readonly organizations: OrganizationsService,
   ) {}
 
   /**
@@ -118,9 +120,47 @@ export class AuthService {
       throw new UnauthorizedException('Invalid email or password');
     }
 
-    // `pin` is narrowed to `{ tid, sgen } | undefined` here: the guard above
-    // threw for `'refused'`.
-    return this.sessionResult(user.id, user.email, user.emailVerified, pin);
+    // No organization was named — the ordinary case now that sign-in asks for
+    // a credential rather than "which organization?" first. If this person
+    // belongs to exactly one organization, pin the session to it here, so they
+    // land in it directly instead of being handed a picker with one row on it.
+    //
+    // Deliberately only for exactly one: with several, the session stays
+    // unpinned and spanning (the pre-existing behaviour) and the caller picks.
+    // With none, it also stays unpinned — that person is on their way to
+    // creating their first organization.
+    //
+    // This resolves AFTER the credential check, unlike `resolvePin` above,
+    // because it is keyed on the authenticated user rather than on
+    // caller-supplied input: there is no unauthenticated observer whose timing
+    // it could inform.
+    const effectivePin = pin ?? (await this.soleMembershipPin(user.id));
+
+    return this.sessionResult(user.id, user.email, user.emailVerified, effectivePin);
+  }
+
+  /**
+   * The organization to pin to when the caller named none and belongs to
+   * exactly one; `undefined` for zero or several.
+   *
+   * Best-effort: a failure here costs the pin, not the sign-in — an unpinned
+   * session still works, it just cannot answer "which organization" from the
+   * token alone.
+   */
+  private async soleMembershipPin(
+    userId: string,
+  ): Promise<{ tid: string; sgen: number } | undefined> {
+    try {
+      const organizations = await this.organizations.listForUser(userId);
+      if (organizations.length !== 1) return undefined;
+      const { resolution: _resolution, organization } = await this.branches.resolveBranch(
+        organizations[0].slug,
+      );
+      if (!organization) return undefined;
+      return { tid: organization.id, sgen: organization.sessionGeneration };
+    } catch {
+      return undefined;
+    }
   }
 
   /**

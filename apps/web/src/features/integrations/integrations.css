@@ -218,3 +218,32 @@
     min-width: 300px;
   }
 }
+
+/* Feature 048 (task 6) — mounted inline inside the org dashboard's Integrations
+ * tab rather than as its own full-viewport page: drop the fixed positioning
+ * and let it size to its parent's normal-flow layout instead. `IntegrationsPage`
+ * (`?integrations=1`) no longer renders this markup at all (it redirects), so
+ * the original fixed-viewport rules above stay dead code only long enough to
+ * be deleted in a follow-up — not worth the churn here. */
+.integ-root--embedded {
+  position: static;
+  inset: auto;
+  background: transparent;
+  min-height: 60vh;
+}
+.integ-root--embedded .integ-body {
+  min-height: 60vh;
+}
+.integ-root--embedded .integ-catalog {
+  padding: 0 0 24px;
+  overflow-y: visible;
+}
+.integ-root--embedded .integ-catalog-inner {
+  max-width: none;
+  margin: 0;
+}
+.integ-root--embedded .integ-detail {
+  border-radius: 14px;
+  border: 1px solid var(--hair);
+  margin-left: 16px;
+}

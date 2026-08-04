@@ -33,7 +33,7 @@ pnpm-debug.log*
 .DS_Store
 Thumbs.db
 .idea/
-.vscode/
+.vscode/*
 *.swp
 
 # Playwright (feature: web e2e harness)
@@ -52,3 +52,6 @@ tfplan*
 *.tfstate.*
 # Lambda deployment packages built by null_resource/archive_file at apply time
 deploy/aws/modules/*/lambda.zip
+
+# Playwright visual-tour output — regenerate with `playwright test tour`
+apps/web/test/e2e/__screenshots__/

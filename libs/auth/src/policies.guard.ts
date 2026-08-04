@@ -6,7 +6,7 @@ import {
   Logger,
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
-import { PrismaService } from '@landfall/persistence';
+import { PrismaService, resolveTenantIdBySlug } from '@landfall/persistence';
 import {
   PERMISSION_METADATA_KEY,
   type PermissionRequirement,
@@ -135,11 +135,11 @@ export class PoliciesGuard implements CanActivate {
     }
 
     try {
-      const org = await this.prisma.organization.findUnique({
-        where: { slug },
-        select: { id: true },
-      });
-      return org?.id;
+      // Pre-tenant by construction (we are resolving WHICH tenant this request
+      // is for), so this must use the `SECURITY DEFINER` resolver — a direct
+      // read is RLS default-denied under `landfall_app`. See
+      // `resolveTenantIdBySlug`.
+      return await resolveTenantIdBySlug(this.prisma, slug);
     } catch (error) {
       this.logger.warn(
         `Tenant lookup failed for slug "${slug}": ${

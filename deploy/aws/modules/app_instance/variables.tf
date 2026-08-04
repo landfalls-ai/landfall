@@ -185,3 +185,13 @@ variable "env_config_version" {
   type        = string
   default     = ""
 }
+
+# Name prefix for per-tenant integration secrets (feature 041,
+# `INTEGRATION_SECRETS_PREFIX`). The instance role's Secrets Manager grant is
+# scoped to it, so this MUST match what core-api is configured with — a
+# mismatch produces an authorization failure on every credential save.
+variable "integration_secrets_prefix" {
+  description = "Name prefix for per-tenant integration secrets in AWS Secrets Manager."
+  type        = string
+  default     = "landfall/tenants"
+}

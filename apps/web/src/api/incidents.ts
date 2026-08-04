@@ -66,8 +66,21 @@ export async function createIncident(slug: string): Promise<Incident> {
   return fetchJson(`${orgPath(slug)}/incidents`, { method: 'POST' });
 }
 
-export async function listIncidents(slug: string): Promise<Incident[]> {
-  return fetchJson(`${orgPath(slug)}/incidents`);
+/** A bounded page of incidents plus an opaque cursor for the next one (feature 048). */
+export interface IncidentPage {
+  items: Incident[];
+  nextCursor: string | null;
+}
+
+export async function listIncidents(
+  slug: string,
+  opts?: { limit?: number; cursor?: string },
+): Promise<IncidentPage> {
+  const params = new URLSearchParams();
+  if (opts?.limit !== undefined) params.set('limit', String(opts.limit));
+  if (opts?.cursor !== undefined) params.set('cursor', opts.cursor);
+  const qs = params.toString();
+  return fetchJson(`${orgPath(slug)}/incidents${qs ? `?${qs}` : ''}`);
 }
 
 export async function getIncidentEvents(slug: string, id: string): Promise<IncidentEvent[]> {

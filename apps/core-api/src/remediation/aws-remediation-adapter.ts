@@ -22,10 +22,15 @@ import {
 } from '@landfall/remediation';
 
 export interface AwsAdapterConfig {
-  endpoint: string;
+  /**
+   * Unset ⇒ real AWS (no endpoint override). Note this makes `local` FALSE, so
+   * feature 017's production-write guard engages — the fail-closed direction.
+   */
+  endpoint?: string;
   region: string;
-  accessKeyId: string;
-  secretAccessKey: string;
+  /** Unset ⇒ the SDK's default credential chain (e.g. the instance IAM role). */
+  accessKeyId?: string;
+  secretAccessKey?: string;
   /** Feature 017: allow writes to a non-local (production) endpoint. Default false. */
   allowProd?: boolean;
 }
@@ -44,16 +49,23 @@ export class AwsRemediationAdapter implements WriteAdapter {
   private readonly local: boolean;
 
   constructor(cfg: AwsAdapterConfig, injected?: { ecs?: AwsSender; cloudfront?: AwsSender; allowProd?: boolean }) {
+    // Endpoint + credentials are OMITTED when unset rather than defaulted to
+    // LocalStack's `test`/`test`: passing dummy credentials would override the
+    // instance's IAM role on a deployed environment.
     const clientConfig = {
-      endpoint: cfg.endpoint,
       region: cfg.region || 'us-east-1',
-      credentials: { accessKeyId: cfg.accessKeyId || 'test', secretAccessKey: cfg.secretAccessKey || 'test' },
+      ...(cfg.endpoint ? { endpoint: cfg.endpoint } : {}),
+      ...(cfg.accessKeyId && cfg.secretAccessKey
+        ? { credentials: { accessKeyId: cfg.accessKeyId, secretAccessKey: cfg.secretAccessKey } }
+        : {}),
     };
     this.ecs = injected?.ecs ?? (new ECSClient(clientConfig) as unknown as AwsSender);
     this.cloudfront = injected?.cloudfront ?? (new CloudFrontClient(clientConfig) as unknown as AwsSender);
-    this.endpoint = cfg.endpoint;
+    this.endpoint = cfg.endpoint ?? '';
     this.allowProd = cfg.allowProd ?? injected?.allowProd ?? false;
-    this.local = isLocalEndpoint(cfg.endpoint);
+    // No endpoint means real AWS, which is NOT local — so the production-write
+    // guard engages unless `allowProd` was explicitly set.
+    this.local = isLocalEndpoint(this.endpoint);
   }
 
   supports(actionType: string): boolean {

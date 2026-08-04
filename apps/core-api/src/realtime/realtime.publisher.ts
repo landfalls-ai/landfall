@@ -1,5 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import type { TimelineEvent } from '@landfall/contracts';
+import type { VoicePartial } from '@landfall/voice';
 import type { Namespace, Server } from 'socket.io';
 
 /** The room key for an incident: `tenant:<tenantId>:incident:<incidentId>`. */
@@ -50,6 +51,36 @@ export class RealtimePublisher {
     } catch (error) {
       this.logger.warn(
         `Failed to publish incident.event for ${incidentId}: ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+      );
+    }
+  }
+
+  /**
+   * Best-effort broadcast of an EPHEMERAL streaming-transcription partial
+   * (feature 048) into the incident's room — the SAME room key `publishIncidentEvent`
+   * uses, constructed no other way (GR-004). Persisted NOWHERE: not
+   * Postgres, not Redis, not the outbox, not a log line — a broadcast
+   * failure is swallowed exactly like `publishIncidentEvent`'s, and must
+   * never fail the request that produced the partial (FR-018).
+   *
+   * The failure log below deliberately logs only `utteranceId`/`revision` —
+   * NEVER `partial.text` — because the text is live, unpersisted speech (a
+   * PII surface) and a log line would be a durable copy of something this
+   * feature promises never to durably record.
+   */
+  publishVoicePartial(tenantId: string, incidentId: string, partial: VoicePartial & { engine: string }): void {
+    if (!this.server) {
+      return;
+    }
+    try {
+      this.server
+        .to(incidentRoom(tenantId, incidentId))
+        .emit('voice.partial', { incidentId, ...partial });
+    } catch (error) {
+      this.logger.warn(
+        `Failed to publish voice.partial for incident ${incidentId} utterance ${partial.utteranceId} rev ${partial.revision}: ${
           error instanceof Error ? error.message : String(error)
         }`,
       );

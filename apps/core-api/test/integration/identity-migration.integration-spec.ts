@@ -36,12 +36,30 @@ const REPO_ROOT = resolve(__dirname, '..', '..', '..', '..');
 const PERSISTENCE = join(REPO_ROOT, 'libs', 'persistence');
 const MIGRATIONS = join(PERSISTENCE, 'prisma', 'migrations');
 
-/** The migrations this feature adds — applied in a second pass, over data. */
-const FEATURE_MIGRATIONS = [
-  '0018_user_identities',
-  '0019_tenant_identity_providers',
-  '0020_org_sso_policy',
-];
+/**
+ * Pass 1 is "the world BEFORE this feature". That means everything up to and
+ * including `0017` — and nothing after it.
+ *
+ * This used to be a hard-coded list of exactly `0018`..`0020`, which only
+ * *looked* equivalent while those were the newest migrations. Every migration
+ * added since (`0021`+) was left in pass 1, so pass 1 was applying LATER
+ * migrations without the ones they were written on top of — an ordering that
+ * exists in no real deployment. It went unnoticed because `0021`..`0023`
+ * happen not to touch anything `0018`..`0020` adds; `0026` reads
+ * `organizations.session_generation` (added by `0020`) and pass 1 failed with
+ * `column o.session_generation does not exist`.
+ *
+ * Deriving the split from the directory listing instead means a migration
+ * added tomorrow lands in pass 2 automatically, where it belongs.
+ */
+const LAST_PRE_FEATURE_MIGRATION = '0017';
+
+/** Everything after `0017`, in application order — held back for pass 2. */
+function postFeatureMigrations(): string[] {
+  return readdirSync(MIGRATIONS)
+    .filter((name) => /^\d{4}_/.test(name) && name.slice(0, 4) > LAST_PRE_FEATURE_MIGRATION)
+    .sort();
+}
 
 describe('identity migration 0018 (feature 043, T012)', () => {
   let pg: StartedPostgres;
@@ -68,7 +86,8 @@ describe('identity migration 0018 (feature 043, T012)', () => {
     // which is precisely why that assertion is there.
     stagingDir = mkdtempSync(join(tmpdir(), 'lf043-migrations-'));
     cpSync(join(PERSISTENCE, 'prisma'), join(stagingDir, 'prisma'), { recursive: true });
-    for (const name of FEATURE_MIGRATIONS) {
+    const heldBack = postFeatureMigrations();
+    for (const name of heldBack) {
       rmSync(join(stagingDir, 'prisma', 'migrations', name), { recursive: true, force: true });
     }
 
@@ -90,7 +109,7 @@ describe('identity migration 0018 (feature 043, T012)', () => {
     `);
 
     // ── Pass 2: apply this feature's migrations OVER that data ────────────
-    for (const name of FEATURE_MIGRATIONS) {
+    for (const name of heldBack) {
       cpSync(join(MIGRATIONS, name), join(stagingDir, 'prisma', 'migrations', name), {
         recursive: true,
       });

@@ -8,7 +8,7 @@
 // the current dashboard + any past version is a projection (fold) of those events
 // — replayable. No separate mutable dashboard tables: the timeline is the store.
 import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
-import { PrismaService } from '@landfall/persistence';
+import { PrismaService, resolveTenantIdBySlug } from '@landfall/persistence';
 import type { WidgetIntent } from '@landfall/contracts';
 import type { WidgetType } from '@landfall/dashboard-engine';
 import { IncidentsService } from '../incidents/incidents.service';
@@ -164,7 +164,9 @@ export class DashboardsService {
   }
 
   private async resolveTenantId(slug: string): Promise<string> {
-    const org = await this.prisma.organization.findUnique({ where: { slug }, select: { id: true } });
+    const org = await resolveTenantIdBySlug(this.prisma, slug).then((id) =>
+      id ? { id } : null,
+    );
     if (!org) throw new NotFoundException(`Organization not found: ${slug}`);
     return org.id;
   }

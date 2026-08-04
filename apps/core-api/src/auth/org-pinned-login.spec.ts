@@ -136,7 +136,23 @@ async function harness(orgs: OrgSpec[], opts: { membershipIn?: string[] } = {}) 
     config as never,
     { record: () => Promise.resolve(undefined) } as never,
   );
-  const auth = new AuthService(prisma as never, sessions as never, branches);
+  // `AuthService` now asks which organizations the caller belongs to, so a
+  // sign-in that names none can still put them in theirs when there is exactly
+  // one. Mirrors `membershipIn` so each test's membership shape drives it.
+  const organizations = {
+    listForUser: () => {
+      const allowed = opts.membershipIn ?? orgs.map((o) => o.id);
+      return Promise.resolve(
+        orgs.filter((o) => allowed.includes(o.id)).map((o) => ({ slug: o.slug, name: o.slug, role: 'owner' })),
+      );
+    },
+  };
+  const auth = new AuthService(
+    prisma as never,
+    sessions as never,
+    branches,
+    organizations as never,
+  );
   const switcher = new SwitchOrganizationService(
     prisma as never,
     sessions as never,
@@ -146,18 +162,60 @@ async function harness(orgs: OrgSpec[], opts: { membershipIn?: string[] } = {}) 
   return { auth, switcher, signed };
 }
 
-describe('POST /auth/login — orgSlug ABSENT is unchanged (SC-010)', () => {
-  it('mints an UNPINNED session: no amr, no tid, no sgen', async () => {
-    const { auth, signed } = await harness([{ id: '33333333-3333-4333-8333-333333333333', slug: 'acme' }]);
+describe('POST /auth/login — orgSlug ABSENT resolves the caller\'s own organization', () => {
+  // ⚠️ SUPERSEDES 045's SC-010 ("the orgSlug-absent path mints EXACTLY what it
+  // minted before: an unpinned session"). Sign-in no longer asks which
+  // organization you are entering, so the absent case stopped being the rare
+  // fallback it was under org-first and became the NORMAL path. Leaving it
+  // unpinned would mean every ordinary sign-in produced a session that cannot
+  // answer "which organization am I in", which is the question the removed
+  // picker used to answer.
+  //
+  // The safety property SC-010 actually protects — that no session is pinned to
+  // an organization its owner does not belong to — is strictly preserved: the
+  // pin is derived from the caller's OWN active memberships, and only when
+  // there is exactly one candidate.
+  it('pins to the sole organization the caller belongs to', async () => {
+    const { auth, signed } = await harness([
+      { id: '33333333-3333-4333-8333-333333333333', slug: 'acme', sessionGeneration: 3 },
+    ]);
     await auth.login('a@b.test', PASSWORD);
     expect(signed).toHaveLength(1);
+    expect(signed[0].claims).toEqual({
+      amr: 'pwd',
+      tid: '33333333-3333-4333-8333-333333333333',
+      sgen: 3,
+    });
+  });
+
+  it('stays UNPINNED when the caller belongs to several organizations', async () => {
+    const { auth, signed } = await harness([
+      { id: '33333333-3333-4333-8333-333333333333', slug: 'acme' },
+      { id: '44444444-4444-4444-8444-444444444444', slug: 'globex' },
+    ]);
+    await auth.login('a@b.test', PASSWORD);
     expect(signed[0].claims).toEqual({});
   });
 
-  it('an unknown orgSlug behaves exactly like an absent one', async () => {
-    const { auth, signed } = await harness([{ id: '33333333-3333-4333-8333-333333333333', slug: 'acme' }]);
-    await auth.login('a@b.test', PASSWORD, 'no-such-org');
+  it('stays UNPINNED when the caller belongs to none (on their way to creating one)', async () => {
+    const { auth, signed } = await harness(
+      [{ id: '33333333-3333-4333-8333-333333333333', slug: 'acme' }],
+      { membershipIn: [] },
+    );
+    await auth.login('a@b.test', PASSWORD);
     expect(signed[0].claims).toEqual({});
+  });
+
+  it('an unknown orgSlug still behaves exactly like an absent one', async () => {
+    const { auth, signed } = await harness([
+      { id: '33333333-3333-4333-8333-333333333333', slug: 'acme', sessionGeneration: 3 },
+    ]);
+    await auth.login('a@b.test', PASSWORD, 'no-such-org');
+    expect(signed[0].claims).toEqual({
+      amr: 'pwd',
+      tid: '33333333-3333-4333-8333-333333333333',
+      sgen: 3,
+    });
   });
 });
 

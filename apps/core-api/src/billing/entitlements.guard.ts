@@ -36,7 +36,7 @@ import {
   SetMetadata,
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
-import { PrismaService } from '@landfall/persistence';
+import { PrismaService, resolveTenantIdBySlug } from '@landfall/persistence';
 import { hasFeature, resolveEntitlements } from '@landfall/entitlements';
 
 /** The entitlement keys this feature introduces. There are exactly two. */
@@ -79,10 +79,9 @@ export class EntitlementsGuard implements CanActivate {
     const slug = request.params?.['slug'];
     if (!slug) return true; // not an organization-scoped route
 
-    const org = await this.prisma.organization.findUnique({
-      where: { slug },
-      select: { id: true },
-    });
+    const org = await resolveTenantIdBySlug(this.prisma, slug).then((id) =>
+      id ? { id } : null,
+    );
     // An unknown organization is not this guard's problem: the policy guard
     // that runs alongside it already refuses. Returning true here keeps the
     // refusal shape owned by one guard rather than two.

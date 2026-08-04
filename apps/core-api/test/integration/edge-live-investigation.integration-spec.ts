@@ -12,108 +12,11 @@
 // Also gates the magic-link security contract: a join ticket is single-use
 // (second redeem → 410) and the redeemed edge session token is scoped to its ONE
 // incident (any other incident → 401).
-import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
-import { once } from 'node:events';
-import { resolve } from 'node:path';
-import type { AddressInfo } from 'node:net';
 import request from 'supertest';
 import { io, type Socket } from 'socket.io-client';
 import { startRealtimeStack, type RealtimeStack } from './bootstrap';
 import { onboardUser } from './flows';
-
-const REPO_ROOT = resolve(__dirname, '..', '..', '..', '..');
-const LANDFALL_BIN = resolve(REPO_ROOT, 'libs', 'edge-bridge', 'bin', 'landfall.mjs');
-
-/** Drive a spawned `landfall serve` over newline-delimited JSON-RPC (stdio MCP). */
-class McpProcess {
-  private nextId = 1;
-  private buffer = '';
-  private readonly pending = new Map<number, (msg: Record<string, unknown>) => void>();
-  readonly stderr: string[] = [];
-
-  constructor(private readonly child: ChildProcessWithoutNullStreams) {
-    child.stdout.on('data', (chunk: Buffer) => {
-      this.buffer += chunk.toString('utf8');
-      let nl: number;
-      while ((nl = this.buffer.indexOf('\n')) >= 0) {
-        const line = this.buffer.slice(0, nl).trim();
-        this.buffer = this.buffer.slice(nl + 1);
-        if (!line) continue;
-        try {
-          const msg = JSON.parse(line) as { id?: number };
-          if (typeof msg.id === 'number' && this.pending.has(msg.id)) {
-            const done = this.pending.get(msg.id)!;
-            this.pending.delete(msg.id);
-            done(msg as Record<string, unknown>);
-          }
-        } catch {
-          /* non-JSON stdout noise — ignore */
-        }
-      }
-    });
-    child.stderr.on('data', (chunk: Buffer) => {
-      this.stderr.push(chunk.toString('utf8'));
-    });
-  }
-
-  static async start(env: Record<string, string>): Promise<McpProcess> {
-    const child = spawn(process.execPath, [LANDFALL_BIN, 'serve'], {
-      cwd: REPO_ROOT,
-      env: { ...process.env, ...env },
-      stdio: ['pipe', 'pipe', 'pipe'],
-    });
-    const proc = new McpProcess(child);
-    // `serve` redeems the magic link + joins BEFORE answering MCP requests, so a
-    // successful initialize implies the bridge is a joined room participant.
-    const init = await proc.request('initialize', {}, 60_000);
-    expect((init['result'] as { serverInfo?: { name?: string } }).serverInfo?.name).toBe('landfall');
-    return proc;
-  }
-
-  request(
-    method: string,
-    params: Record<string, unknown>,
-    timeoutMs = 30_000,
-  ): Promise<Record<string, unknown>> {
-    const id = this.nextId++;
-    const payload = JSON.stringify({ jsonrpc: '2.0', id, method, params });
-    return new Promise((resolvePromise, rejectPromise) => {
-      const timer = setTimeout(() => {
-        this.pending.delete(id);
-        rejectPromise(
-          new Error(`MCP ${method} timed out after ${timeoutMs}ms; stderr:\n${this.stderr.join('')}`),
-        );
-      }, timeoutMs);
-      this.pending.set(id, (msg) => {
-        clearTimeout(timer);
-        resolvePromise(msg);
-      });
-      this.child.stdin.write(`${payload}\n`);
-    });
-  }
-
-  /** tools/call convenience — returns the tool's text content. */
-  async call(name: string, args: Record<string, unknown> = {}): Promise<string> {
-    const res = await this.request('tools/call', { name, arguments: args });
-    const result = res['result'] as { content?: Array<{ text?: string }>; isError?: boolean };
-    const text = result?.content?.[0]?.text ?? '';
-    if (result?.isError) throw new Error(`tool ${name} errored: ${text}`);
-    return text;
-  }
-
-  async stop(): Promise<void> {
-    if (this.child.exitCode === null) {
-      this.child.kill('SIGTERM');
-      await Promise.race([once(this.child, 'exit'), new Promise((r) => setTimeout(r, 3_000))]);
-      if (this.child.exitCode === null) this.child.kill('SIGKILL');
-    }
-  }
-}
-
-function baseUrlOf(app: RealtimeStack['appA']): string {
-  const address = app.getHttpServer().address() as AddressInfo;
-  return `http://127.0.0.1:${address.port}`;
-}
+import { baseUrlOf, McpProcess } from './mcp-bridge';
 
 describe('edge live investigation (feature 021) — two live warroom MCP instances', () => {
   jest.setTimeout(300_000);

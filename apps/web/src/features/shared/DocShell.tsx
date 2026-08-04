@@ -1,9 +1,18 @@
-// Shared chrome for the document-style pages (Postmortem, Comms, Status):
-// thin header with brand + back-to-war-room + a right-side note, and a
-// centered scrolling body.
+// Shared chrome for the document-style pages (Postmortem, Comms, Status).
+//
+// Feature 048 follow-up: these pages used to run a THIRD navigation system —
+// a brand wordmark + a right-side BackButton, and no rail — so drilling from
+// the war room into its postmortem changed how the chrome read and deleted
+// the org navigation again (the exact defect 048 fixed for the war room).
+// Now: the persistent `AppRail` is mounted here too, and the back control is
+// the same left-aligned "← …" link the war-room header uses, so the reading
+// order (rail → back link → context → actions) is identical on every
+// incident-scoped screen.
 import React from 'react';
-import { Brand, BackButton } from '../../ds';
+import { LinkButton } from '../../ds';
 import { href } from '../../app/routes';
+import { AppRail } from '../../shell/AppRail';
+import { useOrgName } from '../org/useOrgName';
 import './doc.css';
 
 interface DocShellProps {
@@ -25,20 +34,26 @@ export function DocShell({
   width = 780,
   children,
 }: DocShellProps): React.ReactElement {
+  const orgName = useOrgName(slug);
   return (
-    <div className="doc-root">
-      <header className="doc-header">
-        <Brand />
-        <div className="doc-header-right">
-          {note && <span className="doc-note">{note}</span>}
-          {actions}
-          {/* Feature 031 US4: the ONE shared back control, always top-right. */}
-          <BackButton href={href.warroom(slug, incident)} label="Back to War Room" />
-        </div>
-      </header>
-      <div className="doc-body">
-        <div className="doc-inner" style={{ maxWidth: width }}>
-          {children}
+    <div className="shell">
+      <AppRail slug={slug} orgName={orgName} section="incidents" />
+      <div className="shell-main">
+        <div className="doc-root">
+          <header className="doc-header">
+            <LinkButton href={href.warroom(slug, incident)} variant="ghost" small>
+              ← War room
+            </LinkButton>
+            <div className="doc-header-right">
+              {note && <span className="doc-note">{note}</span>}
+              {actions}
+            </div>
+          </header>
+          <div className="doc-body">
+            <div className="doc-inner" style={{ maxWidth: width }}>
+              {children}
+            </div>
+          </div>
         </div>
       </div>
     </div>

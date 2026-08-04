@@ -302,16 +302,39 @@ export class AppConfigService {
    * credentials are LocalStack's dummy `test`/`test` in dev.
    */
   get aws(): {
-    endpoint: string;
+    /** Unset ⇒ real AWS. Only set to target a compatible endpoint (LocalStack). */
+    endpoint?: string;
     region: string;
-    accessKeyId: string;
-    secretAccessKey: string;
+    /** Unset ⇒ the SDK's default credential chain (e.g. the instance IAM role). */
+    accessKeyId?: string;
+    secretAccessKey?: string;
   } {
     return {
       endpoint: this.get('AWS_ENDPOINT_URL'),
       region: this.get('AWS_REGION'),
       accessKeyId: this.get('AWS_ACCESS_KEY_ID'),
       secretAccessKey: this.get('AWS_SECRET_ACCESS_KEY'),
+    };
+  }
+
+  /**
+   * `config.aws` shaped for an AWS SDK v3 client constructor: the endpoint and
+   * credentials are OMITTED rather than passed as `undefined`, because passing
+   * an explicit `credentials: { accessKeyId: undefined }` defeats the default
+   * credential chain instead of deferring to it.
+   */
+  get awsClientConfig(): {
+    region: string;
+    endpoint?: string;
+    credentials?: { accessKeyId: string; secretAccessKey: string };
+  } {
+    const { endpoint, region, accessKeyId, secretAccessKey } = this.aws;
+    return {
+      region,
+      ...(endpoint ? { endpoint } : {}),
+      ...(accessKeyId && secretAccessKey
+        ? { credentials: { accessKeyId, secretAccessKey } }
+        : {}),
     };
   }
 

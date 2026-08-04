@@ -79,15 +79,50 @@ resource "null_resource" "build_push_app" {
     app_source_revision = local.app_source_revision
   }
 
+  # Delegates to a real, argument-taking script (deploy/aws/scripts/build-push-image.sh) rather
+  # than an inline heredoc — the SAME script the GitHub Actions deploy workflow calls, so there is
+  # exactly one place this logic is written down. Values pass through ordinary HCL string
+  # interpolation (not a shell heredoc), so nothing here needs the "escape every `$`" discipline
+  # the old inline version required.
   provisioner "local-exec" {
-    working_dir = var.repo_root
-    command     = <<-EOT
-      aws ecr get-login-password --region ${var.aws_region} \
-        | docker login --username AWS --password-stdin ${aws_ecr_repository.app[each.key].repository_url}
-      docker build -f ${each.value} -t ${aws_ecr_repository.app[each.key].repository_url}:latest .
-      docker push ${aws_ecr_repository.app[each.key].repository_url}:latest
-    EOT
+    command = "\"${var.repo_root}/deploy/aws/scripts/build-push-image.sh\" \"${each.key}\" \"${each.value}\" \"${aws_ecr_repository.app[each.key].repository_url}\" \"${var.aws_region}\" \"${var.repo_root}\""
   }
+}
+
+# Expire old images so CI's added `:<git-sha>` tag (build-push-image.sh's optional 6th arg,
+# passed only by the GitHub Actions workflow, not Terraform's own call above) doesn't accumulate
+# ECR storage cost indefinitely — this account already runs under a $200 combined budget guardrail
+# (envs/shared's budget module).
+resource "aws_ecr_lifecycle_policy" "app" {
+  for_each   = local.app_images
+  repository = aws_ecr_repository.app[each.key].name
+
+  policy = jsonencode({
+    rules = [
+      {
+        rulePriority = 1
+        description  = "Expire untagged images after 3 days"
+        selection = {
+          tagStatus   = "untagged"
+          countType   = "sinceImagePushed"
+          countUnit   = "days"
+          countNumber = 3
+        }
+        action = { type = "expire" }
+      },
+      {
+        rulePriority = 2
+        description  = "Keep only the most recent 15 tagged images"
+        selection = {
+          tagStatus      = "tagged"
+          tagPatternList = ["*"]
+          countType      = "imageCountMoreThan"
+          countNumber    = 15
+        }
+        action = { type = "expire" }
+      },
+    ]
+  })
 }
 
 resource "aws_ecr_repository" "keycloak" {

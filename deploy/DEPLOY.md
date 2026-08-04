@@ -168,5 +168,5 @@ Each job **skips gracefully** when its secret is absent, so merging this workflo
 
 ## Notes
 - **Actual deploy commands (`fly deploy`, `vercel`) require your accounts + are interactive** — run them yourself (e.g. `! fly deploy …` in this session) or let the GitHub Actions workflow above run them once secrets are set. This repo only contains the config.
-- The `landfall` MCP/CLI (`libs/edge-bridge`) is a client tool users install locally (`claude mcp add landfall …`); it is not a deployed service.
+- The `landfall` MCP/CLI ([`landfalls-ai/landfall-cli`](https://github.com/landfalls-ai/landfall-cli), public repo — `brew install landfalls-ai/landfall/landfall`) is a client tool users install locally; it is not a deployed service.
 - LocalStack / mock-datadog / MailHog / stripe-mock in `docker-compose.yml` are **dev-only** — replace with real providers (or managed equivalents) in production.

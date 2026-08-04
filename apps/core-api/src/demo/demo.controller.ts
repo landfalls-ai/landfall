@@ -44,6 +44,20 @@ export class DemoController {
   }
 
   /**
+   * POST /o/:slug/demo/start — a member-initiated replay of the guided demo,
+   * for showing a teammate the dual-connection join flow outside the org's
+   * one-time, automatic first-run seed. Reuses the live demo incident if one
+   * is already in progress; otherwise seeds a fresh one with a clean
+   * connection state (`DemoSeedService.startDemo`).
+   */
+  @Post('start')
+  @HttpCode(200)
+  async start(@Param('slug') slug: string, @Req() req: SessionRequest) {
+    const tenantId = await this.incidents.resolveTenantId(slug);
+    return this.demoSeed.startDemo(slug, tenantId, req.user!.sub);
+  }
+
+  /**
    * POST /o/:slug/demo/:incidentId/localstack-confirmed — the wizard reports its
    * own client-side `/_localstack/health` success (FR-010/research.md Decision 3).
    * Starts the investigator once this AND the agent-join gate are both true (FR-009).

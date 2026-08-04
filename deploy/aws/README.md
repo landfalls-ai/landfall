@@ -195,6 +195,56 @@ client's secret in that realm JSON.
 
 ---
 
+## GitHub Actions → dev (automated redeploy)
+
+`.github/workflows/deploy-aws-dev.yml` — the day-to-day way to ship a code change to `dev` without
+running anything by hand. Pushing/force-moving a git tag named `dev` to a commit deploys exactly
+that commit:
+
+```bash
+git tag -f dev main && git push origin dev --force
+```
+
+Authenticates via **GitHub OIDC**: GitHub mints a short-lived signed token per workflow run, and
+AWS trades it for temporary credentials scoped to one narrow IAM role
+(`deploy/aws/modules/deploy_role`, instantiated per-environment from `envs/dev/main.tf`) — no AWS
+access keys are stored anywhere in this repo's secrets, nothing long-lived to leak or rotate. The
+role's trust policy authorizes **only** a push of the exact `refs/tags/dev` ref from this repo; the
+workflow's own `verify-ref` job additionally checks that commit is an ancestor of `main` before
+touching AWS.
+
+This is a **lightweight redeploy** (`docker build`+`push` to ECR, then an SSM rollout —
+`deploy/aws/scripts/build-push-image.sh` / `redeploy-compose.sh`, the SAME scripts
+`null_resource.build_push_app` / `redeploy_compose` below call), **not** `terraform apply` — the
+role cannot create/modify/destroy any AWS resource, only push an image and roll it out. Actual
+infrastructure changes (a new resource, an IAM change, a database change) stay a human-run
+`terraform apply`, exactly as documented below.
+
+**One-time setup**, after applying the `github_oidc` (`envs/shared`) and `deploy_role`
+(`envs/dev`) modules:
+
+```bash
+gh variable set AWS_DEV_DEPLOY_ROLE_ARN --body "$(terraform -chdir=deploy/aws/envs/dev output -raw deploy_role_arn)"
+gh variable set AWS_REGION --body "us-east-1"
+gh variable set DEV_INSTANCE_ID --body "$(terraform -chdir=deploy/aws/envs/dev output -raw instance_id)"
+gh variable set DEV_CLOUDFRONT_DISTRIBUTION_ID --body "$(terraform -chdir=deploy/aws/envs/dev output -raw cloudfront_distribution_id)"
+gh variable set VITE_API_BASE --body "https://api-dev.landfalls.ai"
+gh variable set VITE_SANDBOX_BASE --body "https://sandbox-dev.landfalls.ai"
+gh variable set VITE_POSTHOG_KEY --body "$(terraform -chdir=deploy/aws/envs/dev output -raw posthog_project_key)"
+gh variable set VITE_POSTHOG_HOST --body "$(terraform -chdir=deploy/aws/envs/dev output -raw posthog_host)"
+```
+
+None of these are secret (a role ARN, an instance id, a distribution id, and four Vite build-time
+values baked into the public JS bundle regardless) — all set as GitHub Actions repo **variables**,
+never a secret.
+
+**Scope note:** `dev` only, for now. `prod` isn't applied yet (see "4. Prod" above); extending this
+there is a follow-up — instantiate `modules/deploy_role` again from `envs/prod/main.tf` with its
+own `environment`/`deploy_ref` (e.g. a `prod` tag), which gets its own IAM role with its own,
+separately-scoped trust condition and permissions.
+
+---
+
 ## Operational runbook
 
 Common day-to-day operations against a live environment. All of these go through **AWS Systems
@@ -314,7 +364,10 @@ Use `--force-recreate` (or plain `up -d`, which recreates whatever changed) — 
 restart` restarts the existing container process in place without re-reading `env_file`, so it
 silently keeps stale values.
 
-**Redeploy a new image build** (code change to `core-api`/`sandbox-worker`):
+**Redeploy a new image build** (code change to `core-api`/`sandbox-worker`) — for `dev`, prefer the
+"GitHub Actions → dev" section above (`git tag -f dev main && git push origin dev --force`); this
+manual path is the one it and `terraform apply` both still use underneath, and remains the only
+option for `prod` until that environment gets its own `deploy_role`:
 `terraform apply` re-runs the affected `null_resource.build_push_app` (triggered by a
 `filesha256()` hash of the app's Dockerfile — extend this trigger if you need it to also watch
 source changes, not just Dockerfile changes) and pushes a new `:latest` tag to ECR, but the

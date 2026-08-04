@@ -122,6 +122,8 @@ model Organization {
   outboxEvents    OutboxEvent[]
   sloDefinitions  SloDefinition[]
   integrationConfigs IntegrationConfig[]
+  /// Derived per-incident metrics rollup (feature 047). Droppable/rebuildable.
+  incidentMetrics IncidentMetrics[]
   /// The role granted by JIT provisioning (feature 043). Named relation so it
   /// does not collide with `Role.tenantId`'s own organization back-reference.
   defaultRole      Role?           @relation("OrgDefaultRole", fields: [defaultRoleId], references: [id])
@@ -462,12 +464,70 @@ model Incident {
   severity String?
   title    String?
 
-  organization   Organization    @relation(fields: [tenantId], references: [id])
+  organization   Organization      @relation(fields: [tenantId], references: [id])
   timelineEvents TimelineEvent[]
+  metrics        IncidentMetrics?
 
   @@unique([tenantId, number])
   @@index([tenantId])
   @@map("incidents")
+}
+
+/// DERIVED read model (feature 047, GitHub issue #122). One row per incident,
+/// holding the rolled-up result of folding that incident's timeline through
+/// `computeIncidentMetrics` (@landfall/org-metrics). This is NOT a source of
+/// truth: the timeline is (Principle IV). Nothing is stored here that cannot be
+/// recomputed from `timeline_events`, and the whole table may be dropped and
+/// rebuilt at any time.
+///
+/// Maintained INSIDE the same transaction as the timeline append that changes
+/// it (see IncidentsService.appendInternal), so it never disagrees with a
+/// committed timeline and there is no eventual-consistency window on the org
+/// dashboard. `lastSeq` records which prefix of the timeline the row reflects,
+/// which is what makes staleness detectable without recomputing (FR-011).
+model IncidentMetrics {
+  /// PK *and* FK: exactly one row per incident.
+  incidentId String @id @map("incident_id") @db.Uuid
+  tenantId   String @map("tenant_id") @db.Uuid
+
+  /// Highest timeline `seq` folded into this row. -1 for an incident with no
+  /// events (created, nothing appended). Monotonic: a refresh computed from an
+  /// earlier prefix must never overwrite one computed from a later prefix
+  /// (FR-008).
+  lastSeq BigInt @map("last_seq")
+
+  /// Lifecycle instants, as derived by computeIncidentMetrics. NULL means "not
+  /// yet / not derivable", never "zero".
+  openedAt       DateTime? @map("opened_at") @db.Timestamptz(6)
+  acknowledgedAt DateTime? @map("acknowledged_at") @db.Timestamptz(6)
+  resolvedAt     DateTime? @map("resolved_at") @db.Timestamptz(6)
+
+  /// Durations in milliseconds. BigInt, not Int: a 32-bit millisecond counter
+  /// overflows at ~24.8 days and incidents outlive that.
+  ttaMs BigInt? @map("tta_ms")
+  ttrMs BigInt? @map("ttr_ms")
+
+  /// Raw, UNNORMALIZED status/severity strings exactly as they appear on the
+  /// timeline — the org-metrics library deliberately never normalizes them
+  /// (019b owner directive); it only classifies "is this resolved-like?".
+  status   String?
+  severity String?
+
+  /// True until a resolved-like status is reached (the library's `open`).
+  open Boolean
+
+  /// Feature 036 (`demo.marked` + synthetic) or feature 040 (`selfmon.marked` +
+  /// selfMonitoring). Excluded from every ORG METRIC, and from metrics ONLY —
+  /// these incidents stay in the incident listing and in postmortems.
+  excludedFromMetrics Boolean @default(false) @map("excluded_from_metrics")
+
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  incident     Incident     @relation(fields: [incidentId], references: [id], onDelete: Cascade)
+  organization Organization @relation(fields: [tenantId], references: [id])
+
+  @@index([tenantId, excludedFromMetrics])
+  @@map("incident_metrics")
 }
 
 /// Append-only event store. Immutable, totally ordered per incident.

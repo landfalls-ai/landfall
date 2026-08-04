@@ -59,7 +59,10 @@ aws ecs describe-services --cluster landfall-demo --services checkout   # start 
 ```
 
 ## 5. Connect two Claude Code investigators (the killer feature)
-Register the bridge once (zero-config): `claude mcp add landfall -- node <repo>/libs/edge-bridge/bin/landfall.mjs serve`
+Install the CLI once (`brew tap landfalls-ai/landfall && brew install landfall`), then either run
+`landfall install` (auto-registers every coding agent it detects on your machine — see
+[`landfall-cli`'s README](https://github.com/landfalls-ai/landfall-cli)) or register just Claude
+Code directly: `claude mcp add landfall -- landfall serve`
 
 In the war room click **›_ Share with agent** → Copy instructions, and paste into a
 Claude Code session. It calls `join_war_room` and starts investigating. Do it again for

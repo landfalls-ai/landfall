@@ -19,6 +19,7 @@ import React from 'react';
 import { Badge, Button, Card, SectionLabel } from '../../ds';
 import type { Claim, Shortfall } from '../../api';
 import { useAdmission } from './hooks/useAdmission';
+import { useAttentionFocus } from './hooks/useAttentionFocus';
 
 function actorName(a: { displayName?: string; kind?: string }): string {
   const name = a.displayName || 'Participant';
@@ -153,14 +154,20 @@ export function StagingPanel({ slug, incident }: { slug: string; incident: strin
   const [open, setOpen] = React.useState(false);
   const [expanded, setExpanded] = React.useState<number | null>(null);
   const [draft, setDraft] = React.useState('');
+  // Task #251: the header's "votes needed" badge routes here when what is
+  // waiting is a staged claim. This panel has a real disclosure of its own, so
+  // "open the panel" is literal — `requested` expands the staging area.
+  const focus = useAttentionFocus('staging');
 
   // The gate is OFF for this tenant ⇒ this surface does not exist. Nothing is
   // staged, nothing is withheld, and the room looks exactly as it did pre-034.
   if (!claims.gateEnabled) return null;
 
   const toggle = (seq: number): void => setExpanded((cur) => (cur === seq ? null : seq));
+  const stagingOpen = open || focus.requested;
 
   return (
+    <div ref={focus.ref} className={focus.flash ? 'wr-attention-flash' : undefined}>
     <Card className="wr-staging" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
         <SectionLabel>Staging</SectionLabel>
@@ -169,12 +176,12 @@ export function StagingPanel({ slug, incident }: { slug: string; incident: strin
             ? 'nothing awaiting corroboration'
             : `${staged.length} claim${staged.length === 1 ? '' : 's'} awaiting corroboration`}
         </Badge>
-        <Button variant="ghost" onClick={() => setOpen((v) => !v)} style={{ marginLeft: 'auto' }}>
-          {open ? 'hide' : 'open staging area'}
+        <Button variant="ghost" onClick={() => setOpen(!stagingOpen)} style={{ marginLeft: 'auto' }}>
+          {stagingOpen ? 'hide' : 'open staging area'}
         </Button>
       </div>
 
-      {open && (
+      {stagingOpen && (
         <>
           <p className="ds-muted" style={{ fontSize: 12, margin: 0 }}>
             Claims here have <b>not</b> entered the shared context: they are absent from the room feed and from every
@@ -254,5 +261,6 @@ export function StagingPanel({ slug, incident }: { slug: string; incident: strin
         </>
       )}
     </Card>
+    </div>
   );
 }

@@ -48,6 +48,7 @@ const RLS_TABLES = [
   'user_identities',
   'tenant_identity_providers',
   'tenant_domain_claims',
+  'incident_metrics',
 ] as const;
 
 /**

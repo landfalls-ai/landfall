@@ -1,13 +1,15 @@
 # CI workflow for the Landfall pnpm + Nx monorepo.
 #
-# This workflow gates merges to main (FR-005 / SC-003): every pull request must
-# pass lint, typecheck, test and build before it can merge.
+# This workflow gates merges to main (FR-005 / SC-003): every pull request
+# must pass lint, typecheck, test and build before it can merge, and the
+# Testcontainers-backed integration suite gates the merged result on push.
 #
 # ── MINUTE BUDGET (this repo is PRIVATE, so Actions minutes are billed) ──────
 # The free tier is 2,000 minutes/month, and the repo was running out.
 #
-# MEASURED, not estimated — run #346 (id 30751993790), a representative run.
-# GitHub bills each job by wall clock rounded UP to the whole minute:
+# MEASURED, not estimated — run #346 (id 30751993790), a representative run
+# before this rewrite. GitHub bills each job by wall clock rounded UP to the
+# whole minute:
 #
 #     verify        4m35s  ->  5 billed min
 #     integration   9m55s  -> 10 billed min
@@ -15,17 +17,15 @@
 #     helm             7s  ->  1 billed min
 #     ------------------------------------
 #     one run                18 billed min
-#     x2 (see cause 1)       36 billed min PER CHANGE
 #
-# ~10 changes were pushed on 2026-08-02 alone: ~360 minutes, 18% of the monthly
-# budget, in one day.
+# ~10 changes were pushed on 2026-08-02 alone: ~360 minutes, 18% of the
+# monthly budget, in one day.
 #
 # WHERE THE 10 MINUTES OF `integration` WENT — the single biggest line item:
 # 53 of the 57 spec files call `startStack()`, which memoised nothing. Each one
 # booted five containers AND shelled out to `prisma db push`, serially
-# (maxWorkers: 1). ~9m22s of setup for ~20s of assertions.
-#
-# That is fixed in three places, not here:
+# (maxWorkers: 1). ~9m22s of setup for ~20s of assertions. Fixed in three
+# places, not here:
 #   * the five services are now GitHub service containers (below) started once
 #     per job, concurrently with checkout/install — see the `services:` block;
 #   * `libs/testing/src/containers.ts` connects to them instead of starting its
@@ -34,50 +34,50 @@
 #     truncates instead of re-pushing.
 # Locally, with no TEST_* set, all three fall back to the old behaviour exactly.
 #
-# TARGET after this rewrite, by the shape of the change:
-#
-#     docs only       0 min  (paths-ignore skips the workflow)   -100%
-#     frontend only  ~4 min  (verify + e2e)                       -89%
-#     backend        ~6 min  (verify + integration)               -83%
-#
-# ⚠️ The `integration` figure is a TARGET, not a measurement — it could not be
-# verified locally (the dev container has no Docker). Re-derive it from the job
-# timings on the first green run and correct this block if it is wrong. The
-# previous version of this comment carried an estimate presented as fact; that
-# is the mistake being avoided here.
-#
-# Four things were burning the minutes, in descending order:
+# Five things were burning the minutes, in descending order — the first four
+# fixed here, the fifth (`integration` on every PR push) already fixed and
+# DELIBERATELY KEPT from an earlier, narrower pass (2026-08-03, #266):
 #
 #   1. EVERY CHANGE RAN THE FULL SUITE TWICE. `pull_request` and `push: main`
-#      both fired, on the same tree. On 2026-08-02 runs #347 and #348 were
-#      observed in flight together with the identical tree_id — the second was
-#      pure waste. `push: main` is gone: the `pull_request` event already tests
-#      `refs/pull/N/merge`, i.e. the MERGED result, so a post-merge re-run of the
-#      same tree proves nothing new.
-#
-#      ⚠️ ACCEPTED TRADE-OFF, stated plainly: when two PRs merge in quick
-#      succession, the second was tested against main-as-it-was-before-the-first.
-#      A semantic conflict between them can reach main unvalidated. The fix if
-#      that ever bites is GitHub's merge queue (which re-tests the combined
-#      result once, not per-PR) — not restoring the blanket push trigger.
+#      both fired on the same tree pre-merge. Fixed by scoping what runs on
+#      each event rather than removing the push trigger outright (see below).
 #
 #   2. NO CONCURRENCY GROUP. Pushing three commits to a PR left three full runs
-#      racing to completion. `cancel-in-progress` now kills superseded runs.
+#      racing to completion. `cancel-in-progress` now kills superseded PR runs
+#      — `main` stays exempt, below.
 #
 #   3. THE EXPENSIVE JOBS RAN UNCONDITIONALLY. `integration` (Testcontainers:
-#      Postgres + NATS + OpenFGA + MailHog) and `e2e` (Playwright + a Chromium
-#      download) are the two big ones, and they ran even for a docs-only or
-#      frontend-only change. They are now gated on what the diff actually
-#      touched, computed once inside `verify` rather than in an extra job.
+#      Postgres + Redis + NATS + OpenFGA + MailHog) and `e2e` (Playwright + a
+#      Chromium download) ran even for a docs-only or frontend-only change.
+#      Now gated on what the diff actually touched, computed once inside
+#      `verify` rather than in an extra job.
 #
-#   4. NO TIMEOUTS. A hung job inherits GitHub's 360-minute default — 18% of the
-#      monthly budget in one stuck run. Every job now has an explicit ceiling.
+#   4. NO TIMEOUTS. A hung job inherits GitHub's 360-minute default — 18% of
+#      the monthly budget in one stuck run. Every job now has an explicit
+#      ceiling.
 #
-# Also: lint/typecheck/test/build run through `nx affected` against the PR base
-# instead of `run-many` across all 35 projects, and Nx's cache is persisted
-# between runs. Use the `workflow_dispatch` "full" input to force the complete
-# suite when you want it (before a release, or after touching tsconfig.base.json
-# or another shared input where `affected` is easy to under-trust).
+#   5. `integration` STAYS OFF EVERY PR PUSH, ON PURPOSE (#266, 2026-08-03,
+#      superseding this file's own earlier draft which had proposed re-adding
+#      it per-PR). This suite is the single most expensive job even with the
+#      service-container speedup below, and rebases/force-pushes/WIP fixups on
+#      an open PR burned through the monthly budget in a single day of active
+#      development. `verify` (lint/typecheck/unit test/build) still gates
+#      every PR for fast feedback; `integration` runs on `push` to `main` —
+#      the last gate at merge, and the run this repo's PR-shepherd routine
+#      waits on before moving the `dev` deploy tag. Accepted trade-off,
+#      unchanged from #266: an integration regression surfaces at merge
+#      rather than pre-merge, and when two PRs merge in quick succession the
+#      second's `push` run is what actually re-validates the combined tree —
+#      the fix if that ever lags is GitHub's merge queue, not a blanket
+#      per-PR trigger.
+#
+# Also: lint/typecheck/test/build run through `nx affected` on a PR (against
+# the PR base) and `run-many` on push/`workflow_dispatch` (the full set, since
+# there is no meaningful "base" for a merge commit and this is the one gate a
+# deploy actually waits on), and Nx's cache is persisted between runs. Use the
+# `workflow_dispatch` "full" input to force the complete suite on demand
+# (before a release, or after touching tsconfig.base.json or another shared
+# input where `affected` is easy to under-trust).
 name: CI
 
 on:
@@ -103,6 +103,8 @@ on:
       - 'Landfall demo build and fixes/**'
       - LICENSE
       - .gitignore
+  push:
+    branches: [main]
   workflow_dispatch:
     inputs:
       full:
@@ -110,11 +112,18 @@ on:
         type: boolean
         default: true
 
-# Supersede an in-flight run when new commits land on the same PR. This alone
-# would have prevented the duplicate observed on 2026-08-02.
+# One run per branch/PR at a time. Without this, every push to an open PR
+# started another full run and left its predecessors going — three concurrent
+# runs of the suite on one branch, all but the newest testing code nobody was
+# waiting on. Superseded PR runs are cancelled instead.
+#
+# `main` is deliberately EXEMPT (the ref is part of the group key, and the
+# fallback keeps each push distinct): a push to main is a merge, and
+# cancelling its run would leave that commit with no verdict of its own — the
+# exact run this repo's dev-deploy gate waits on.
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
@@ -125,8 +134,9 @@ jobs:
     # Draft PRs cost nothing. Push as often as you like while the work is in
     # progress; CI fires when you mark it ready for review. `integration` and
     # `e2e` inherit this for free — they `needs: verify`, so a skipped verify
-    # skips them too.
-    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.draft == false
+    # skips them too. Push/workflow_dispatch are never drafts, so this only
+    # ever skips a `pull_request` event.
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     timeout-minutes: 20
     outputs:
       backend: ${{ steps.filter.outputs.backend }}
@@ -143,13 +153,15 @@ jobs:
 
       # Which downstream jobs are worth running. Computed here rather than in a
       # separate job so it costs no extra runner: `verify` has already checked
-      # out, and both consumers already wait on it.
+      # out, and both consumers already wait on it. Push/workflow_dispatch run
+      # everything — a merge to main and a manual run are both "validate it
+      # all", not "validate what one diff touched".
       - name: Decide which suites this diff needs
         id: filter
         run: |
           set -euo pipefail
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            echo "manual dispatch — running everything"
+          if [ "${{ github.event_name }}" != "pull_request" ]; then
+            echo "push or manual dispatch — running everything"
             printf 'backend=true\nfrontend=true\ncharts=true\n' >> "$GITHUB_OUTPUT"
             exit 0
           fi
@@ -211,16 +223,17 @@ jobs:
         env:
           DATABASE_URL: postgresql://landfall:landfall@localhost:5432/landfall
 
-      # `nx affected` on a PR, `run-many` on a manual full run. `--base` is the
-      # PR's base sha so the affected set is exactly what this branch changed.
+      # `nx affected` on a PR, `run-many` on push (a merge to main — there is
+      # no meaningful diff base for "what does this commit affect" once other
+      # PRs may have landed in between) or a manual full run.
       - name: Lint, typecheck, test, build
         run: |
           set -euo pipefail
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            pnpm nx run-many -t lint typecheck test build
-          else
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
             pnpm nx affected -t lint typecheck test build \
               --base="${{ github.event.pull_request.base.sha }}" --head=HEAD
+          else
+            pnpm nx run-many -t lint typecheck test build
           fi
 
       # Feature 010: lint + render the umbrella Helm chart so chart regressions
@@ -240,6 +253,8 @@ jobs:
           helm template landfall deploy/helm/landfall > /tmp/rendered.yaml
           test -s /tmp/rendered.yaml
 
+      # apps/gateway and apps/billing no longer exist (#179) — both were
+      # Phase-1 scaffolds that were never anything but a dead health check.
       - name: Assert a Dockerfile exists for every deployable service
         if: steps.filter.outputs.charts == 'true'
         run: |
@@ -248,13 +263,14 @@ jobs:
           done
 
   # Testcontainers-backed core-api suite (T033 / T040 / T047) against ephemeral
-  # Postgres / NATS / OpenFGA / MailHog. GitHub-hosted ubuntu runners ship with
-  # Docker so Testcontainers works. This is the single most expensive job in the
-  # workflow, which is why it is gated.
+  # Postgres / Redis / NATS / OpenFGA / MailHog. GitHub-hosted ubuntu runners
+  # ship with Docker so Testcontainers works. This is the single most
+  # expensive job in the workflow — kept OFF every PR push (see the header
+  # comment) and run only on `push` to `main`, i.e. at/after merge.
   integration:
     runs-on: ubuntu-latest
     needs: verify
-    if: needs.verify.outputs.backend == 'true'
+    if: needs.verify.result == 'success' && github.event_name != 'pull_request'
     timeout-minutes: 30
 
     # ── SERVICE CONTAINERS, NOT TESTCONTAINERS ────────────────────────────────
@@ -378,11 +394,13 @@ jobs:
   # Headless-browser smoke for the web app. Kept as its OWN job rather than a
   # step in `verify`: it needs a browser download, and a failure here should be
   # attributable at a glance. Before this existed the web app was validated by
-  # typecheck alone, so nothing asserted that it rendered at all.
+  # typecheck alone, so nothing asserted that it rendered at all. Cheap enough
+  # (~2 billed min) to keep gated on frontend changes rather than event type,
+  # unlike `integration` above.
   e2e:
     runs-on: ubuntu-latest
     needs: verify
-    if: needs.verify.outputs.frontend == 'true'
+    if: needs.verify.result == 'success' && needs.verify.outputs.frontend == 'true'
     timeout-minutes: 20
     steps:
       - name: Checkout

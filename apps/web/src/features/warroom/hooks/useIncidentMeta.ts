@@ -15,11 +15,20 @@ export interface IncidentMeta {
    * room can badge it visibly distinct from a real customer incident.
    */
   selfMonitoring: boolean;
+  /**
+   * Feature 048: true until the incident-state query has resolved at least
+   * once. `displayId`/`number` are indistinguishable-from-null both while
+   * loading AND after a genuine failure, which is exactly the ambiguity that
+   * let the header show the literal string "Incident" as if it were the
+   * incident's real name. Callers that render a title must check this first
+   * and show a skeleton instead of falling back through `formatIncidentDisplayId`.
+   */
+  loading: boolean;
 }
 
 /** Projected incident state (title/status/severity + human id) for the header, 5s poll. */
 export function useIncidentMeta(slug: string, incident: string): IncidentMeta {
-  const { data } = useQuery({
+  const { data, isLoading } = useQuery({
     queryKey: ['incident-state', slug, incident],
     queryFn: () => getIncidentState(slug, incident),
     refetchInterval: 5000,
@@ -32,5 +41,6 @@ export function useIncidentMeta(slug: string, incident: string): IncidentMeta {
     number: (inner.number as number | null | undefined) ?? null,
     displayId: (inner.displayId as string | null | undefined) ?? null,
     selfMonitoring: inner.selfMonitoring === true,
+    loading: isLoading,
   };
 }

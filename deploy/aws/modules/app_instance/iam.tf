@@ -168,6 +168,49 @@ resource "aws_iam_role_policy" "cloudwatch_alarms_read" {
   policy = data.aws_iam_policy_document.cloudwatch_alarms_read.json
 }
 
+# ---- 7. Per-tenant integration secrets (feature 041) — SCOPED by name prefix ----
+#
+# Feature 041 moved integration credentials OUT of Postgres columns and behind a
+# `SecretsBackend` port whose shipped implementation is AWS Secrets Manager. The
+# instance role was never granted anything for it, so every write failed with
+# `not authorized to perform: secretsmanager:CreateSecret`. It stayed invisible
+# while `AWS_ENDPOINT_URL` defaulted to LocalStack — the SDK never reached AWS to
+# be refused — and surfaced the moment that default was removed. Nothing worked
+# through this path before: the first-run guided demo could not seed its own
+# sandbox connection, and no administrator could save a provider credential.
+#
+# Scoped to `${INTEGRATION_SECRETS_PREFIX}/*` (default `landfall/tenants`), so
+# this role can only touch secrets this application owns — never another
+# environment's, and nothing else in the account. Secrets Manager appends a
+# random 6-character suffix to every ARN, hence the trailing `-*`.
+#
+# `DeleteSecret` is included because feature 041 rotates a connection by
+# replacing its secret set wholesale, and removing the last secret deletes the
+# entry rather than orphaning it.
+data "aws_iam_policy_document" "integration_secrets" {
+  statement {
+    sid    = "ManageTenantIntegrationSecrets"
+    effect = "Allow"
+    actions = [
+      "secretsmanager:CreateSecret",
+      "secretsmanager:PutSecretValue",
+      "secretsmanager:GetSecretValue",
+      "secretsmanager:DescribeSecret",
+      "secretsmanager:DeleteSecret",
+      "secretsmanager:TagResource",
+    ]
+    resources = [
+      "arn:aws:secretsmanager:*:*:secret:${var.integration_secrets_prefix}/*",
+    ]
+  }
+}
+
+resource "aws_iam_role_policy" "integration_secrets" {
+  name   = "secretsmanager-tenant-integrations-scoped"
+  role   = aws_iam_role.instance.id
+  policy = data.aws_iam_policy_document.integration_secrets.json
+}
+
 resource "aws_iam_instance_profile" "instance" {
   name = "landfall-${var.environment}-app-instance"
   role = aws_iam_role.instance.name

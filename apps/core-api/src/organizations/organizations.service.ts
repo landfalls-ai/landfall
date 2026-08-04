@@ -11,8 +11,7 @@ import {
   Prisma,
   PrismaService,
   seedDefaultRoles,
-  withTenant,
-} from '@landfall/persistence';
+  withTenant, resolveTenantIdBySlug } from '@landfall/persistence';
 import { OpenFgaService } from '@landfall/auth';
 import { AuditService } from '@landfall/observability';
 import { OutboxService, type DomainEvent } from '@landfall/events';
@@ -197,7 +196,16 @@ export class OrganizationsService {
    * 404 if no such org; 403 if the caller is not a member.
    */
   async getBySlug(slug: string, userId: string): Promise<Organization> {
-    const org = await this.prisma.organization.findUnique({ where: { slug } });
+    // slug -> id is pre-tenant (it is what decides the tenant), so it goes
+    // through the SECURITY DEFINER resolver; the row itself is ordinary tenant
+    // data and is read inside `withTenant` once the tenant is known.
+    const tenantId = await resolveTenantIdBySlug(this.prisma, slug);
+    if (!tenantId) {
+      throw new NotFoundException(`Organization not found: ${slug}`);
+    }
+    const org = await withTenant(this.prisma, tenantId, (tx) =>
+      tx.organization.findUnique({ where: { id: tenantId } }),
+    );
     if (!org) {
       throw new NotFoundException(`Organization not found: ${slug}`);
     }
@@ -225,41 +233,77 @@ export class OrganizationsService {
    * registers with the same email an admin already invited, or a returning
    * user with 1+ orgs, previously had no way to land anywhere but Create).
    *
-   * Cross-tenant by nature (one user, many tenants) — this direct query
-   * bypasses per-tenant RLS the same way `getBySlug`'s initial org lookup and
-   * `TenantContextMiddleware`'s pre-tenant slug read already do today (see
-   * libs/persistence/README.md): the app currently runs as the bootstrap
-   * superuser, where RLS is bypassed. A single SQL statement can't set the
-   * per-transaction tenant GUC for many tenants at once, so when the app
-   * switches to the least-privilege `landfall_app` role this must move to a
-   * SECURITY DEFINER function (mirroring `landfall_resolve_tenant_by_slug`,
-   * migration 0006) rather than a plain Prisma query.
+   * Cross-tenant by nature (one user, many tenants), so it cannot be expressed
+   * as a single tenant-scoped query: one statement cannot set the
+   * per-transaction tenant GUC for many tenants at once. Under the
+   * least-privilege `landfall_app` role a bare cross-tenant read of
+   * `memberships` is RLS default-denied and returns ZERO rows — which made a
+   * signed-in person look like they belonged to no organization at all.
+   *
+   * So: discover the tenant ids through the `SECURITY DEFINER` resolver
+   * (migration 0025 — ids only, never row data), then re-enter RLS with
+   * `withTenant` per tenant to read anything real. That is the same shape
+   * 0012's SLO evaluator uses for the same reason.
    */
   async listForUser(userId: string): Promise<MyOrganization[]> {
-    const memberships = await this.prisma.membership.findMany({
-      where: { userId, status: 'active' },
-      include: { organization: true, role: true },
+    const rows = await this.prisma.$queryRaw<Array<{ tenant_id: string }>>`
+      SELECT tenant_id FROM landfall_list_user_tenant_ids(${userId}::uuid)
+    `.catch(async (error: unknown) => {
+      // Pre-0025 schema (db push / local / CI, always superuser): RLS is not in
+      // force, so the direct read is correct there. Any other error propagates.
+      if (
+        !(error instanceof Prisma.PrismaClientKnownRequestError) ||
+        (error.meta as { code?: string } | undefined)?.code !== '42883'
+      ) {
+        throw error;
+      }
+      const legacy = await this.prisma.membership.findMany({
+        where: { userId, status: 'active' },
+        select: { tenantId: true },
+      });
+      return legacy.map((m) => ({ tenant_id: m.tenantId }));
     });
-    return memberships.map((m) => ({
-      slug: m.organization.slug,
-      name: m.organization.name,
-      role: m.role?.key ?? null,
-    }));
+
+    const organizations: MyOrganization[] = [];
+    for (const { tenant_id: tenantId } of rows) {
+      const membership = await withTenant(this.prisma, tenantId, (tx) =>
+        tx.membership.findUnique({
+          where: { tenantId_userId: { tenantId, userId } },
+          include: { organization: true, role: true },
+        }),
+      );
+      if (!membership?.organization) continue;
+      organizations.push({
+        slug: membership.organization.slug,
+        name: membership.organization.name,
+        role: membership.role?.key ?? null,
+      });
+    }
+    return organizations;
   }
 
   /** Read the org-wide guest-join setting (feature 024). */
   async getGuestJoin(slug: string): Promise<{ guestJoinEnabled: boolean }> {
-    const org = await this.prisma.organization.findUnique({
-      where: { slug },
-      select: { guestJoinEnabled: true },
-    });
+    // slug -> id pre-tenant, then the SETTING inside the tenant: it is ordinary
+    // tenant row data, so a bare read is RLS default-denied under
+    // `landfall_app` and surfaced as "Organization not found" on Settings.
+    const tenantId = await resolveTenantIdBySlug(this.prisma, slug);
+    if (!tenantId) throw new NotFoundException(`Organization not found: ${slug}`);
+    const org = await withTenant(this.prisma, tenantId, (tx) =>
+      tx.organization.findUnique({
+        where: { id: tenantId },
+        select: { guestJoinEnabled: true },
+      }),
+    );
     if (!org) throw new NotFoundException(`Organization not found: ${slug}`);
     return { guestJoinEnabled: org.guestJoinEnabled };
   }
 
   /** Set the org-wide guest-join setting (admin-gated at the controller). */
   async setGuestJoin(slug: string, enabled: boolean): Promise<{ guestJoinEnabled: boolean }> {
-    const org = await this.prisma.organization.findUnique({ where: { slug }, select: { id: true } });
+    const org = await resolveTenantIdBySlug(this.prisma, slug).then((id) =>
+      id ? { id } : null,
+    );
     if (!org) throw new NotFoundException(`Organization not found: ${slug}`);
     await withTenant(this.prisma, org.id, (tx) =>
       tx.organization.update({ where: { id: org.id }, data: { guestJoinEnabled: enabled } }),

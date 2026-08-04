@@ -1,8 +1,17 @@
-// useVetting (feature 029) — the room's shared vetting state + mutations. Polls
-// the vetting projection + path confidence at the app's 1s cadence so a
-// quarantine/restore reaches every viewer within the realtime window (SC-002/007);
-// mutations invalidate both the vetting caches and the incident-events cache (so
+// useVetting (feature 029) — the room's shared vetting state + mutations.
+// Mutations invalidate both the vetting caches and the incident-events cache (so
 // the feed re-projects). A vote only changes visibility/ingestion — never trust.
+//
+// Task #251 removed the unconditional `refetchInterval: 1000` these two queries
+// used to carry. `context.*` and `path.confidence.*` were already fanned out
+// over the socket `useLiveRoom` subscribes to; that push now invalidates these
+// caches directly, so a quarantine/restore reaches every viewer within ONE
+// socket event of the append rather than within one poll tick — comfortably
+// inside SC-002/007, and without four requests a second per open room.
+//
+// The interval is retained, conditionally, for the case the socket is down (see
+// `vettingRefetchInterval`). That is the difference between a room that
+// degrades and a room that freezes without saying so.
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   flagContext,
@@ -18,6 +27,8 @@ import {
   type VoteStance,
 } from '../../../api';
 import { eventsKey } from './useIncidentEvents';
+import { vettingRefetchInterval } from '../vettingRealtime';
+import { useWarroomStore } from '../state/warroomStore';
 
 export const vettingKey = (slug: string, incident: string): [string, string, string] => ['vetting', slug, incident];
 export const pathsKey = (slug: string, incident: string): [string, string, string] => ['vetting-paths', slug, incident];
@@ -37,6 +48,7 @@ const EMPTY: VettingProjection = { items: [], quarantinedSeqs: [], incidentOpen:
 
 export function useVetting(slug: string, incident: string): UseVetting {
   const qc = useQueryClient();
+  const realtimeConnected = useWarroomStore((s) => s.realtimeConnected);
   const invalidate = (): void => {
     void qc.invalidateQueries({ queryKey: vettingKey(slug, incident) });
     void qc.invalidateQueries({ queryKey: pathsKey(slug, incident) });
@@ -46,13 +58,13 @@ export function useVetting(slug: string, incident: string): UseVetting {
   const { data: vetting } = useQuery({
     queryKey: vettingKey(slug, incident),
     queryFn: () => getVetting(slug, incident),
-    refetchInterval: 1000,
+    refetchInterval: vettingRefetchInterval(realtimeConnected),
     refetchIntervalInBackground: true,
   });
   const { data: paths } = useQuery({
     queryKey: pathsKey(slug, incident),
     queryFn: () => getPathConfidence(slug, incident),
-    refetchInterval: 1000,
+    refetchInterval: vettingRefetchInterval(realtimeConnected),
     refetchIntervalInBackground: true,
   });
 

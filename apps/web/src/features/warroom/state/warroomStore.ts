@@ -1,20 +1,20 @@
 // War-room UI state (client-only; server state lives in TanStack Query).
+//
+// Feature 048: the side menu (and its `menuCollapsed`/`menuWidth` layout state,
+// `state/menuLayout.ts`) is deleted — everything it held now lives in the
+// incident header or the persistent `AppRail`, so there is nothing left for a
+// menu to collapse. The chat panel's own collapse/resize state below is
+// untouched.
 import { create } from 'zustand';
 import { loadChatLayout, saveChatLayout } from './chatLayout';
-import { loadMenuLayout, saveMenuLayout } from './menuLayout';
 
 const initialLayout = loadChatLayout();
-const initialMenu = loadMenuLayout();
 
 interface WarroomUiState {
   /** Right room panel collapsed to the 56px rail (persisted). */
   roomCollapsed: boolean;
   /** Chat panel width in px when expanded (persisted; null = default flex). */
   chatWidth: number | null;
-  /** Feature 031: right-edge side menu collapsed to its rail (persisted; default closed). */
-  menuCollapsed: boolean;
-  /** Feature 031: side-menu width in px when open (persisted; null = default). */
-  menuWidth: number | null;
   /** Presence/video strip visible. */
   videoOpen: boolean;
   /** 'all' or a humanActorId — narrows the stream to one member's trail. */
@@ -23,26 +23,43 @@ interface WarroomUiState {
   voiceOpen: boolean;
   /** Widget id to flash on the canvas (chat "widget added" chips). */
   flashWidgetId: string | null;
+  /**
+   * Task #251: is the `/realtime` socket currently connected?
+   *
+   * Owned by `useLiveRoom` (the only writer) and read by the vetting-family
+   * queries to decide whether they need to poll at all. Starts `false` so the
+   * very first render — before the socket has had a chance to connect —
+   * behaves exactly as the app always did rather than showing nothing.
+   */
+  realtimeConnected: boolean;
+  /**
+   * Task #251: a request from the "votes needed" badge to reveal the panel
+   * holding the pending item. The nonce is what makes a REPEAT click work:
+   * setting the same target twice is otherwise a no-op to React, and a badge
+   * that responds only to its first click is the bug this avoids.
+   */
+  attentionFocus: { target: 'staging' | 'vetting'; nonce: number } | null;
   toggleRoom: () => void;
   setChatWidth: (width: number | null) => void;
-  toggleMenu: () => void;
-  setMenuWidth: (width: number | null) => void;
   toggleVideo: () => void;
   setSubTab: (subTab: string) => void;
   setVoiceOpen: (open: boolean) => void;
   flashWidget: (id: string) => void;
   clearFlash: () => void;
+  setRealtimeConnected: (connected: boolean) => void;
+  focusAttention: (target: 'staging' | 'vetting') => void;
+  clearAttentionFocus: () => void;
 }
 
 export const useWarroomStore = create<WarroomUiState>((set) => ({
   roomCollapsed: initialLayout.collapsed,
   chatWidth: initialLayout.width,
-  menuCollapsed: initialMenu.collapsed,
-  menuWidth: initialMenu.width,
   videoOpen: true,
   subTab: 'all',
   voiceOpen: false,
   flashWidgetId: null,
+  realtimeConnected: false,
+  attentionFocus: null,
   toggleRoom: () =>
     set((s) => {
       const roomCollapsed = !s.roomCollapsed;
@@ -54,20 +71,13 @@ export const useWarroomStore = create<WarroomUiState>((set) => ({
       saveChatLayout({ width: chatWidth, collapsed: s.roomCollapsed });
       return { chatWidth };
     }),
-  toggleMenu: () =>
-    set((s) => {
-      const menuCollapsed = !s.menuCollapsed;
-      saveMenuLayout({ width: s.menuWidth, collapsed: menuCollapsed });
-      return { menuCollapsed };
-    }),
-  setMenuWidth: (menuWidth) =>
-    set((s) => {
-      saveMenuLayout({ width: menuWidth, collapsed: s.menuCollapsed });
-      return { menuWidth };
-    }),
   toggleVideo: () => set((s) => ({ videoOpen: !s.videoOpen })),
   setSubTab: (subTab) => set({ subTab }),
   setVoiceOpen: (voiceOpen) => set({ voiceOpen }),
   flashWidget: (flashWidgetId) => set({ flashWidgetId }),
   clearFlash: () => set({ flashWidgetId: null }),
+  setRealtimeConnected: (realtimeConnected) => set({ realtimeConnected }),
+  focusAttention: (target) =>
+    set((s) => ({ attentionFocus: { target, nonce: (s.attentionFocus?.nonce ?? 0) + 1 } })),
+  clearAttentionFocus: () => set({ attentionFocus: null }),
 }));

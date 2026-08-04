@@ -1,0 +1,186 @@
+# Deploy the AWS `dev` environment (deploy/aws/envs/dev) — Path C, alongside deploy.yml's
+# Vercel+Fly.io path (Path A, separate and untouched). Authenticates via GitHub OIDC: no AWS
+# access keys are stored anywhere in this repo's secrets, only a short-lived token GitHub mints
+# per run, which AWS trades for temporary credentials scoped to one narrow IAM role
+# (deploy/aws/modules/deploy_role) — see deploy/aws/README.md's "GitHub Actions -> dev" section.
+#
+# Deliberately triggered by a TAG, not "every push to main": pushing/force-moving a git tag named
+# `dev` to a commit deploys exactly that commit — a deliberate, explicit action, not a side effect
+# of merging.
+#
+#   git tag -f dev main && git push origin dev --force
+#
+# This is a LIGHTWEIGHT redeploy (docker build/push + an SSM rollout), not `terraform apply` — see
+# deploy/aws/modules/deploy_role/main.tf's header comment for why that split exists. Infrastructure
+# changes stay a human-run `terraform apply`, unchanged from before this workflow existed.
+name: deploy-aws-dev
+
+on:
+  push:
+    tags: ['dev']
+
+permissions:
+  id-token: write
+  contents: read
+
+# Never two deploys in flight at once, and never cancel one mid-roll — an in-progress SSM command
+# on the instance shouldn't be abandoned by a newer run superseding it.
+concurrency:
+  group: deploy-aws-dev
+  cancel-in-progress: false
+
+jobs:
+  # The deploy role's trust policy authorizes ANY push of the `dev` tag, regardless of what commit
+  # it points at — this is the ancestry guard that keeps "which commit" honest. Every other job
+  # depends on this one.
+  verify-ref:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Confirm the 'dev' tag points at a commit on main
+        run: |
+          git fetch origin main --quiet
+          if ! git merge-base --is-ancestor "${{ github.sha }}" origin/main; then
+            echo "::error::the 'dev' tag (${{ github.sha }}) is not an ancestor of origin/main — refusing to deploy"
+            exit 1
+          fi
+
+  build-push:
+    needs: verify-ref
+    # Native arm64 runner, not QEMU-emulated amd64 (2026-08-03 cost/speed fix): every app instance
+    # in this deploy path is Graviton/arm64 (research.md Decision 1), and `docker/setup-qemu-action`
+    # cross-compilation on ubuntu-latest (amd64) was taking 6-30+ minutes PER SERVICE — QEMU
+    # emulation of anything doing real compilation (Prisma, native npm deps) is drastically slower
+    # than running natively. GitHub's arm64 Linux runners bill at the same 1x rate as amd64 Linux
+    # (unlike Windows 2x / macOS 10x), so this is a pure win, not a cost tradeoff.
+    runs-on: ubuntu-24.04-arm
+    strategy:
+      fail-fast: false
+      matrix:
+        service: [core-api, gateway, billing, sandbox-worker]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_DEV_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+      - name: Build + push ${{ matrix.service }}
+        env:
+          # GitHub Actions cache backend for buildx — CI-only (the ACTIONS_CACHE_URL/
+          # ACTIONS_RUNTIME_TOKEN it needs only exist in a GitHub Actions job). Terraform's own
+          # call to this same script never sets this, so an operator's local run is unaffected —
+          # every OTHER behavior stays byte-for-byte identical, per this script's own header
+          # comment. Without this, every build reran `npm install`/Prisma-generate/etc. from
+          # scratch on every deploy; with it, only layers that actually changed rebuild.
+          BUILDX_CACHE: gha
+        run: |
+          ACCOUNT_ID="$(aws sts get-caller-identity --query Account --output text)"
+          ECR_REPO_URL="${ACCOUNT_ID}.dkr.ecr.${{ vars.AWS_REGION }}.amazonaws.com/landfall-dev-${{ matrix.service }}"
+          # The git SHA as an extra tag — CI-only traceability (which commit is actually running);
+          # Terraform's own call to this same script omits it, so its behavior is unchanged.
+          deploy/aws/scripts/build-push-image.sh \
+            "${{ matrix.service }}" \
+            "deploy/docker/${{ matrix.service }}.Dockerfile" \
+            "$ECR_REPO_URL" \
+            "${{ vars.AWS_REGION }}" \
+            "$GITHUB_WORKSPACE" \
+            "${{ github.sha }}"
+
+  redeploy:
+    needs: build-push
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_DEV_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+      - name: Redeploy containers via SSM
+        env:
+          INSTANCE_ID: ${{ vars.DEV_INSTANCE_ID }}
+          REGION: ${{ vars.AWS_REGION }}
+          # Terraform's own call to redeploy-compose.sh leaves this false (a fresh instance racing
+          # user_data's first boot is expected there) — this is a redeploy of an ALREADY-RUNNING
+          # instance, so a transient SSM Agent hiccup must fail the run loudly, not report green
+          # while deploying nothing. See the script's own header comment.
+          STRICT: "true"
+        run: |
+          ACCOUNT_ID="$(aws sts get-caller-identity --query Account --output text)"
+          ECR_REGISTRY="${ACCOUNT_ID}.dkr.ecr.${REGION}.amazonaws.com"
+          LOGIN_CMD="aws ecr get-login-password --region ${REGION} | docker login --username AWS --password-stdin ${ECR_REGISTRY}"
+          # A routine code deploy changes no SSM parameter, so — unlike Terraform's own call to this
+          # script — there is nothing to re-render: no .env, no docker-compose.yml/Caddyfile fetch.
+          # Just refresh the images and recreate whatever changed. The trailing prune matters here
+          # more than anywhere: every deploy through this workflow pulls a new image without
+          # removing the old one, and the instance's disk hit 97% used after one day of this
+          # pipeline's own rollout testing.
+          COMMANDS_JSON=$(jq -n --arg login "$LOGIN_CMD" '{
+            Parameters: {
+              commands: [
+                "set -e",
+                "cd /opt/landfall",
+                $login,
+                "docker compose pull",
+                "docker compose up -d --remove-orphans",
+                "docker compose run --rm openfga migrate || true",
+                "docker image prune -af || true"
+              ]
+            }
+          }')
+          export COMMANDS_JSON
+          deploy/aws/scripts/redeploy-compose.sh
+
+  deploy-web:
+    needs: verify-ref
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: corepack enable
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_DEV_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+      - name: Build web
+        # These are Vite BUILD-TIME env vars, inlined into the JS bundle — not read at runtime.
+        # None are secret (VITE_POSTHOG_KEY is a client-side analytics key, already public in every
+        # visitor's browser once shipped), so they're plain repo variables, not GitHub secrets.
+        env:
+          VITE_API_BASE: ${{ vars.VITE_API_BASE }}
+          VITE_SANDBOX_BASE: ${{ vars.VITE_SANDBOX_BASE }}
+          VITE_POSTHOG_KEY: ${{ vars.VITE_POSTHOG_KEY }}
+          VITE_POSTHOG_HOST: ${{ vars.VITE_POSTHOG_HOST }}
+        run: pnpm nx build web --skip-nx-cache
+      - name: Sync to S3
+        run: aws s3 sync apps/web/dist/ "s3://landfall-dev-web/" --delete
+      - name: Invalidate CloudFront
+        run: aws cloudfront create-invalidation --distribution-id "${{ vars.DEV_CLOUDFRONT_DISTRIBUTION_ID }}" --paths "/*"
+
+  # A botched deploy fails the workflow visibly instead of silently leaving dev broken. v1,
+  # core-api only — extending this per-service is a documented future improvement, not blocking.
+  verify:
+    needs: [redeploy, deploy-web]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Health check
+        # `redeploy` reporting the SSM command as Success means `docker compose up -d` returned —
+        # not that core-api has finished Nest bootstrap + Prisma connect yet (a few seconds, per
+        # its own boot logs). A single immediate curl caught exactly that window once. Retry
+        # instead of widening a fixed sleep: this exits the instant it's actually healthy, on any
+        # normal deploy, and still fails a genuinely broken one after the ceiling.
+        run: |
+          for i in $(seq 1 10); do
+            if curl --fail --silent --show-error https://api-dev.landfalls.ai/health/live; then
+              exit 0
+            fi
+            sleep 3
+          done
+          echo "::error::api-dev.landfalls.ai/health/live did not become healthy"
+          exit 1

@@ -244,11 +244,62 @@ resource "aws_volume_attachment" "caddy_data" {
   force_detach = true # lets a replacement instance re-attach cleanly without a manual detach step
 }
 
+# The commands run ON THE INSTANCE, as a real HCL list rather than an interpolated shell heredoc.
+# This used to be built inside an UNQUOTED heredoc, which meant anything meant to run on the
+# instance (not the operator's machine) had to be hand-escaped (`\$(...)`, never `$(...)`) — get it
+# wrong and a command substitution resolves LOCALLY instead of on the box (a real incident: an
+# unescaped `PGC=$(docker compose ps -q postgres)` here once made the apply die with "no
+# configuration file provided", and an unescaped SSM-parameter substitution would have inlined a
+# plaintext secret into the SSM command history and CloudTrail). An ordinary HCL string only
+# interpolates `${...}` — a bare `$(...)` or `$VAR` is inert, literal text — so building this as a
+# `list(string)` needs no escaping discipline at all; the class of bug above cannot recur here.
+locals {
+  redeploy_postgres_bootstrap = "docker compose up -d postgres; PGC=$(docker compose ps -q postgres); until docker exec $PGC pg_isready -U landfall >/dev/null 2>&1; do sleep 2; done; APPPW=$(aws ssm get-parameter --name /landfall/${var.environment}/APP_DB_PASSWORD --with-decryption --query Parameter.Value --output text --region ${var.aws_region}); echo \"ALTER ROLE landfall_app LOGIN PASSWORD '$APPPW';\" | docker exec -i $PGC psql -U landfall -d landfall -v ON_ERROR_STOP=1 -q"
+
+  redeploy_commands = concat(
+    [
+      "set -e",
+      "cloud-init status --wait >/dev/null 2>&1 || true",
+      "mkdir -p /opt/landfall && cd /opt/landfall",
+      "echo ${local.render_env_b64} | base64 -d > render-env.sh && sh render-env.sh",
+      "aws ssm get-parameter --name /landfall-compose/${var.environment}/docker-compose-yml --with-decryption --query Parameter.Value --output text --region ${var.aws_region} > docker-compose.yml",
+      "aws ssm get-parameter --name /landfall-compose/${var.environment}/caddyfile --with-decryption --query Parameter.Value --output text --region ${var.aws_region} > Caddyfile",
+      "aws ecr get-login-password --region ${var.aws_region} | docker login --username AWS --password-stdin ${split("/", aws_ecr_repository.caddy.repository_url)[0]}",
+      "docker compose pull",
+    ],
+    var.containerized_db ? [local.redeploy_postgres_bootstrap] : [],
+    [
+      "docker compose up -d --remove-orphans",
+      "docker compose run --rm openfga migrate || true",
+      # Every redeploy pulls a new image without removing the old one — dangling layers pile up on
+      # the instance's own disk (not ECR, which the lifecycle policy in images.tf already covers)
+      # until `docker compose pull` itself fails with "no space left on device". Observed for real:
+      # this t4g.small's 30GB root volume reached 97% used / 16.79GB reclaimable across one day's
+      # worth of redeploys during this pipeline's own rollout. `-f` (unattended, no confirmation
+      # prompt) only ever removes images with no container referencing them.
+      "docker image prune -af || true",
+    ],
+  )
+
+  redeploy_commands_json = jsonencode({
+    Parameters = {
+      commands = local.redeploy_commands
+    }
+  })
+}
+
 # Rolls a container-set change out to the ALREADY-RUNNING instance via SSM Run Command — no
 # instance replacement. Triggered only when the rendered compose/Caddyfile content actually
 # changes. On first apply this races harmlessly with user_data's own first-boot `docker compose
 # up -d` (both are idempotent). Waits for the instance to be SSM-registered before sending the
 # command (a freshly-created instance's SSM agent takes a little time to check in).
+#
+# Delegates the actual SSM wait/send/poll mechanics to deploy/aws/scripts/redeploy-compose.sh — the
+# SAME script the GitHub Actions deploy workflow calls (with a SHORTER commands list: CI never
+# re-renders `.env`/docker-compose.yml/Caddyfile, since a routine code deploy changes no SSM
+# parameter — only `terraform apply` does, which is what runs THIS provisioner). Values are passed
+# via `environment`, Terraform's own mechanism for handing a subprocess a value without it passing
+# through a shell a second time — not string-interpolated into the command itself.
 resource "null_resource" "redeploy_compose" {
   triggers = {
     docker_compose_hash = sha256(local.docker_compose_rendered)
@@ -274,88 +325,14 @@ resource "null_resource" "redeploy_compose" {
   ]
 
   provisioner "local-exec" {
-    command = <<-EOT
-      set -euo pipefail
-      INSTANCE_ID="${aws_instance.app.id}"
-      REGION="${var.aws_region}"
-      ENVIRONMENT="${var.environment}"
-      ECR_REGISTRY="${split("/", aws_ecr_repository.caddy.repository_url)[0]}"
-
-      echo "Waiting for $INSTANCE_ID to register with SSM..."
-      for i in $(seq 1 30); do
-        STATE=$(aws ssm describe-instance-information \
-          --filters "Key=InstanceIds,Values=$INSTANCE_ID" \
-          --query "InstanceInformationList[0].PingStatus" --output text \
-          --region "$REGION" 2>/dev/null || echo "None")
-        if [ "$STATE" = "Online" ]; then break; fi
-        sleep 10
-      done
-      if [ "$STATE" != "Online" ]; then
-        echo "Instance never came Online in SSM — skipping redeploy (it will still boot correctly via user_data)."
-        exit 0
-      fi
-
-      PARAMS_FILE=$(mktemp)
-      trap 'rm -f "$PARAMS_FILE"' EXIT
-      # ⚠️ THIS HEREDOC IS UNQUOTED (<<JSON, not <<'JSON'), so the LOCAL shell expands it as
-      # it is written. That is deliberate — $ENVIRONMENT, $REGION and $ECR_REGISTRY above are
-      # meant to be baked in here. But it means anything intended to run ON THE INSTANCE must
-      # escape its dollar signs: \$(command) and \$VAR, never $(command) or $VAR.
-      #
-      # Get this wrong and the command substitution runs on the OPERATOR'S MACHINE instead. It
-      # is not a subtle failure once you know to look for it, but it is a confusing one: adding
-      # an unescaped `PGC=$(docker compose ps -q postgres)` here made the apply die with
-      # "no configuration file provided: not found" — docker-compose running in the Terraform
-      # directory, which of course has no compose file. Worse, an unescaped
-      # `$(aws ssm get-parameter ... --with-decryption ...)` would have resolved LOCALLY and
-      # inlined the plaintext secret into the send-command payload, putting it in the SSM
-      # command history and CloudTrail — the exact opposite of fetching it on the instance.
-      cat > "$PARAMS_FILE" <<JSON
-{
-"Parameters": {
-"commands": [
-"set -e",
-"cloud-init status --wait >/dev/null 2>&1 || true",
-"mkdir -p /opt/landfall && cd /opt/landfall",
-"echo ${local.render_env_b64} | base64 -d > render-env.sh && sh render-env.sh",
-"aws ssm get-parameter --name /landfall-compose/$ENVIRONMENT/docker-compose-yml --with-decryption --query Parameter.Value --output text --region $REGION > docker-compose.yml",
-"aws ssm get-parameter --name /landfall-compose/$ENVIRONMENT/caddyfile --with-decryption --query Parameter.Value --output text --region $REGION > Caddyfile",
-"aws ecr get-login-password --region $REGION | docker login --username AWS --password-stdin $ECR_REGISTRY",
-"docker compose pull",
-%{ if var.containerized_db ~}
-"docker compose up -d postgres; PGC=\$(docker compose ps -q postgres); until docker exec \$PGC pg_isready -U landfall >/dev/null 2>&1; do sleep 2; done; APPPW=\$(aws ssm get-parameter --name /landfall/$ENVIRONMENT/APP_DB_PASSWORD --with-decryption --query Parameter.Value --output text --region $REGION); echo \"ALTER ROLE landfall_app LOGIN PASSWORD '\$APPPW';\" | docker exec -i \$PGC psql -U landfall -d landfall -v ON_ERROR_STOP=1 -q",
-%{ endif ~}
-"docker compose up -d --remove-orphans",
-"docker compose run --rm openfga migrate || true"
-]
-}
-}
-JSON
-
-      CMD_ID=$(aws ssm send-command \
-        --instance-ids "$INSTANCE_ID" \
-        --document-name "AWS-RunShellScript" \
-        --region "$REGION" \
-        --cli-input-json "file://$PARAMS_FILE" \
-        --query "Command.CommandId" --output text)
-      echo "Sent SSM command $CMD_ID, waiting for completion..."
-      # A plain `aws ssm wait command-executed` gives up too early on a first boot (the command
-      # blocks on `cloud-init status --wait` for however long dnf/docker/image-pull takes, which
-      # can run well past the waiter's fixed default attempt budget) — poll manually instead, with
-      # a generous ceiling (~15 min).
-      STATUS="InProgress"
-      for i in $(seq 1 90); do
-        STATUS=$(aws ssm get-command-invocation --command-id "$CMD_ID" --instance-id "$INSTANCE_ID" --region "$REGION" --query Status --output text 2>/dev/null || echo "InProgress")
-        case "$STATUS" in
-          Pending|InProgress|Delayed) sleep 10 ;;
-          *) break ;;
-        esac
-      done
-      echo "SSM command status: $STATUS"
-      if [ "$STATUS" != "Success" ]; then
-        aws ssm get-command-invocation --command-id "$CMD_ID" --instance-id "$INSTANCE_ID" --region "$REGION" --query StandardErrorContent --output text
-        exit 1
-      fi
-    EOT
+    command = "\"${var.repo_root}/deploy/aws/scripts/redeploy-compose.sh\""
+    environment = {
+      INSTANCE_ID   = aws_instance.app.id
+      REGION        = var.aws_region
+      COMMANDS_JSON = local.redeploy_commands_json
+      # false (Terraform's default): a freshly-created instance racing user_data's first boot is
+      # expected here, not an error — see redeploy-compose.sh's own header comment.
+      STRICT = "false"
+    }
   }
 }

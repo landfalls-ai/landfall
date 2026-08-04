@@ -28,7 +28,8 @@ describe('demo incident seeding (feature 019c) integration', () => {
 
   it('a newly created org has explorable demo incidents (spanning lifecycle)', async () => {
     const res = await request(server).get(`/o/${slug}/incidents`).set({ Authorization: `Bearer ${token}` }).expect(200);
-    const list = res.body as Array<{ title: string | null; status: string | null; severity: string | null }>;
+    const body = res.body as { items: Array<{ title: string | null; status: string | null; severity: string | null }>; nextCursor: string | null };
+    const list = body.items;
     expect(list.length).toBeGreaterThanOrEqual(3);
     expect(list.some((i) => i.title === 'CloudFront 5xx spike (eu-west-1)')).toBe(true);
     // at least one resolved and at least one still-open, so the dashboard shows a lifecycle mix

@@ -8,6 +8,7 @@ import { Module } from '@nestjs/common';
 import { AppConfigService } from '@landfall/config';
 import { AwsIntegrationAdapter } from '@landfall/integrations';
 import { SessionAuthGuard } from '../onboarding/session-auth.guard';
+import { MailerService } from '../onboarding/mailer.service';
 import { IntegrationsController } from './integrations.controller';
 import { IntegrationsService } from './integrations.service';
 import { CONFIG_STORE } from './config-store.token';
@@ -33,6 +34,11 @@ function secretsBackendFactory(config: AppConfigService): SecretsBackend {
   providers: [
     IntegrationsService,
     SessionAuthGuard,
+    // MailerService provided directly rather than importing OnboardingModule:
+    // OnboardingModule → OrganizationsModule → DemoModule → THIS module is an
+    // existing chain, so that import would close a cycle. The service is a
+    // stateless transport over the global AppConfigService.
+    MailerService,
     { provide: SecretsBackend, useFactory: secretsBackendFactory, inject: [AppConfigService] },
     { provide: CONFIG_STORE, useClass: PrismaConfigStore },
     // Feature 046: AWS is now a configurable provider like any other. The adapter
