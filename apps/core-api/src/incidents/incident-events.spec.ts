@@ -191,6 +191,55 @@ describe('incident projection — incident.triggered fills title/status (T006a, 
       synthetic: false,
       selfMonitoring: false,
       alarmKey: null,
+      // Story #192, task #235. This is an exact-shape assertion, so a new
+      // projected field lands here by design — that is the point of writing it
+      // with `toEqual` rather than `toMatchObject`. The claim it defends is
+      // "strictly additive", and that claim still holds exactly: a stream with
+      // no `edge.provisional` event projects `false`/`null` here, so nothing
+      // that previously had a value has changed. Only the two defaults are new.
+      provisional: false,
+      provisionalUntil: null,
     });
+  });
+
+  // Story #192, task #235 — the marker itself, folded the same way feature 036
+  // folds `demo.marked`.
+  it('an edge.provisional event projects provisional=true with its event-sourced deadline', () => {
+    const state = projectState([
+      { type: 'incident.triggered', payload: { title: 'Provisional: database investigation' } },
+      {
+        type: 'edge.provisional',
+        payload: {
+          provisional: true,
+          category: 'database',
+          declaredBy: 'user-1',
+          provisionalUntil: '2026-08-04T12:30:00.000Z',
+        },
+      },
+    ]);
+    expect(state.provisional).toBe(true);
+    expect(state.provisionalUntil).toBe('2026-08-04T12:30:00.000Z');
+    // Still an ordinary open incident in every other respect — that sameness is
+    // what lets every downstream reader ignore this feature entirely.
+    expect(state.status).toBe('open');
+    expect(state.synthetic).toBe(false);
+    expect(state.selfMonitoring).toBe(false);
+  });
+
+  it('a malformed edge.provisional payload is ignored, not coerced', () => {
+    const state = projectState([
+      { type: 'edge.provisional', payload: { provisional: 'yes', provisionalUntil: 42 } },
+    ]);
+    expect(state.provisional).toBe(false);
+    expect(state.provisionalUntil).toBeNull();
+  });
+
+  it('archiving a provisional incident does not clear the marker — it records that it opened provisionally', () => {
+    const state = projectState([
+      { type: 'incident.triggered', payload: { title: 'Provisional: logs investigation' } },
+      { type: 'edge.provisional', payload: { provisional: true, provisionalUntil: '2026-08-04T12:30:00.000Z' } },
+      { type: 'status.changed', payload: { status: 'archived', reason: 'provisional-uncorroborated' } },
+    ]);
+    expect(state).toMatchObject({ provisional: true, status: 'archived' });
   });
 });

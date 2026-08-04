@@ -32,5 +32,9 @@ import {
     SimilarIncidentsController,
   ],
   providers: [TriggersService, MultiSourceTriggersService, IngestTokenGuard, SessionAuthGuard],
+  // Exported for EdgeModule's join-before-create resolver (story #192, task
+  // #235), which opens a provisional incident through the SAME ingest path
+  // rather than growing a second way to create one.
+  exports: [TriggersService],
 })
 export class TriggersModule {}
