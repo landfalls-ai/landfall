@@ -13,7 +13,7 @@
 # .github/workflows/deploy.yml, or manually with the commands printed at the end).
 set -euo pipefail
 
-APPS=(landfall-core-api landfall-gateway landfall-billing landfall-sandbox-worker)
+APPS=(landfall-core-api landfall-sandbox-worker)
 ENV_FILE="deploy/.env.deploy"
 
 # --- fly CLI present + authenticated -----------------------------------------

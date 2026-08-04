@@ -1,49 +1,197 @@
 # CI workflow for the Landfall pnpm + Nx monorepo.
 #
-# This workflow gates merges to main (FR-005 / SC-003): every pull request and
-# every push to main must pass lint, typecheck, test, and build.
+# This workflow gates merges to main (FR-005 / SC-003): every pull request
+# must pass lint, typecheck, test and build before it can merge, and the
+# Testcontainers-backed integration suite gates the merged result on push.
 #
-# The `verify` job gates every PR on lint/typecheck/test/build. The
-# `integration` job runs the Testcontainers-backed core-api e2e suite (T033 /
-# T040 / T047) against ephemeral Postgres / NATS / OpenFGA / MailHog containers;
-# GitHub-hosted ubuntu runners ship with Docker so Testcontainers works.
+# ── MINUTE BUDGET (this repo is PRIVATE, so Actions minutes are billed) ──────
+# The free tier is 2,000 minutes/month, and the repo was running out.
 #
-# `integration` runs ONLY on push to main, not on every PR (2026-08-03 cost fix):
-# this suite alone is ~12 minutes, and against a private repo's 2000
-# GitHub-hosted-minutes/month free budget, running it on every push to an open
-# PR — rebases, force-pushes, WIP fixups — burned through that budget in a
-# single day of active development. `verify` (lint/typecheck/unit test/build)
-# still gates every PR for fast feedback; `integration` becomes the last gate
-# before/at merge instead of a per-push one. The accepted tradeoff: an
-# integration regression surfaces on push-to-main rather than pre-merge — a
-# human reviewing a PR no longer sees a green Testcontainers run before
-# approving, so treat `verify` passing as necessary but not sufficient.
+# MEASURED, not estimated — run #346 (id 30751993790), a representative run
+# before this rewrite. GitHub bills each job by wall clock rounded UP to the
+# whole minute:
+#
+#     verify        4m35s  ->  5 billed min
+#     integration   9m55s  -> 10 billed min
+#     e2e           1m19s  ->  2 billed min
+#     helm             7s  ->  1 billed min
+#     ------------------------------------
+#     one run                18 billed min
+#
+# ~10 changes were pushed on 2026-08-02 alone: ~360 minutes, 18% of the
+# monthly budget, in one day.
+#
+# WHERE THE 10 MINUTES OF `integration` WENT — the single biggest line item:
+# 53 of the 57 spec files call `startStack()`, which memoised nothing. Each one
+# booted five containers AND shelled out to `prisma db push`, serially
+# (maxWorkers: 1). ~9m22s of setup for ~20s of assertions. Fixed in three
+# places, not here:
+#   * the five services are now GitHub service containers (below) started once
+#     per job, concurrently with checkout/install — see the `services:` block;
+#   * `libs/testing/src/containers.ts` connects to them instead of starting its
+#     own, when the TEST_* variables are present;
+#   * `test/integration/global-setup.ts` pushes the schema ONCE, and each spec
+#     truncates instead of re-pushing.
+# Locally, with no TEST_* set, all three fall back to the old behaviour exactly.
+#
+# Five things were burning the minutes, in descending order — the first four
+# fixed here, the fifth (`integration` on every PR push) already fixed and
+# DELIBERATELY KEPT from an earlier, narrower pass (2026-08-03, #266):
+#
+#   1. EVERY CHANGE RAN THE FULL SUITE TWICE. `pull_request` and `push: main`
+#      both fired on the same tree pre-merge. Fixed by scoping what runs on
+#      each event rather than removing the push trigger outright (see below).
+#
+#   2. NO CONCURRENCY GROUP. Pushing three commits to a PR left three full runs
+#      racing to completion. `cancel-in-progress` now kills superseded PR runs
+#      — `main` stays exempt, below.
+#
+#   3. THE EXPENSIVE JOBS RAN UNCONDITIONALLY. `integration` (Testcontainers:
+#      Postgres + Redis + NATS + OpenFGA + MailHog) and `e2e` (Playwright + a
+#      Chromium download) ran even for a docs-only or frontend-only change.
+#      Now gated on what the diff actually touched, computed once inside
+#      `verify` rather than in an extra job.
+#
+#   4. NO TIMEOUTS. A hung job inherits GitHub's 360-minute default — 18% of
+#      the monthly budget in one stuck run. Every job now has an explicit
+#      ceiling.
+#
+#   5. `integration` STAYS OFF EVERY PR PUSH, ON PURPOSE (#266, 2026-08-03,
+#      superseding this file's own earlier draft which had proposed re-adding
+#      it per-PR). This suite is the single most expensive job even with the
+#      service-container speedup below, and rebases/force-pushes/WIP fixups on
+#      an open PR burned through the monthly budget in a single day of active
+#      development. `verify` (lint/typecheck/unit test/build) still gates
+#      every PR for fast feedback; `integration` runs on `push` to `main` —
+#      the last gate at merge, and the run this repo's PR-shepherd routine
+#      waits on before moving the `dev` deploy tag. Accepted trade-off,
+#      unchanged from #266: an integration regression surfaces at merge
+#      rather than pre-merge, and when two PRs merge in quick succession the
+#      second's `push` run is what actually re-validates the combined tree —
+#      the fix if that ever lags is GitHub's merge queue, not a blanket
+#      per-PR trigger.
+#
+# Also: lint/typecheck/test/build run through `nx affected` on a PR (against
+# the PR base) and `run-many` on push/`workflow_dispatch` (the full set, since
+# there is no meaningful "base" for a merge commit and this is the one gate a
+# deploy actually waits on), and Nx's cache is persisted between runs. Use the
+# `workflow_dispatch` "full" input to force the complete suite on demand
+# (before a release, or after touching tsconfig.base.json or another shared
+# input where `affected` is easy to under-trust).
 name: CI
 
 on:
   pull_request:
     branches: [main]
+    # `ready_for_review` is NOT in the default type list
+    # (`[opened, synchronize, reopened]`), and it has to be here because the
+    # `verify` job below skips drafts. Without it, a PR opened as a draft and
+    # then marked ready with no further push would never be tested: every
+    # `synchronize` while it was a draft hit the skip guard, and the
+    # draft -> ready transition fires no event this workflow listens for.
+    types: [opened, synchronize, reopened, ready_for_review]
+    # A docs-only change cannot break lint, typecheck, tests or the build. It
+    # used to cost a full suite anyway, which in a repo this documentation-heavy
+    # (the whole of specs/ plus CLAUDE.md, PRODUCT_PLAN.md, README.md) was a
+    # large share of the bill. `.github/**` is deliberately NOT ignored — a
+    # workflow change must still be validated.
+    paths-ignore:
+      - '**/*.md'
+      - 'specs/**'
+      - 'docs/**'
+      - 'demos/**'
+      - 'Landfall demo build and fixes/**'
+      - LICENSE
+      - .gitignore
   push:
     branches: [main]
+  workflow_dispatch:
+    inputs:
+      full:
+        description: 'Run every project and every job, ignoring affected/path filters'
+        type: boolean
+        default: true
 
-# One run per branch at a time. Without this, every push to an open PR started
-# another full run and left its predecessors going — three concurrent runs of a
-# ~15-minute Testcontainers suite on one branch, all but the newest testing code
-# nobody was waiting on. Superseded runs are cancelled instead.
+# One run per branch/PR at a time. Without this, every push to an open PR
+# started another full run and left its predecessors going — three concurrent
+# runs of the suite on one branch, all but the newest testing code nobody was
+# waiting on. Superseded PR runs are cancelled instead.
 #
 # `main` is deliberately EXEMPT (the ref is part of the group key, and the
-# fallback keeps each push distinct): a push to main is a merge, and cancelling
-# its run would leave that commit with no verdict of its own.
+# fallback keeps each push distinct): a push to main is a merge, and
+# cancelling its run would leave that commit with no verdict of its own — the
+# exact run this repo's dev-deploy gate waits on.
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+permissions:
+  contents: read
+
 jobs:
   verify:
     runs-on: ubuntu-latest
+    # Draft PRs cost nothing. Push as often as you like while the work is in
+    # progress; CI fires when you mark it ready for review. `integration` and
+    # `e2e` inherit this for free — they `needs: verify`, so a skipped verify
+    # skips them too. Push/workflow_dispatch are never drafts, so this only
+    # ever skips a `pull_request` event.
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    timeout-minutes: 20
+    outputs:
+      backend: ${{ steps.filter.outputs.backend }}
+      frontend: ${{ steps.filter.outputs.frontend }}
+      charts: ${{ steps.filter.outputs.charts }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          # `nx affected` and the path filter below both diff against the PR
+          # base, so the full history is needed rather than a shallow clone.
+          # The repo is ~7 MB, so this costs seconds.
+          fetch-depth: 0
+
+      # Which downstream jobs are worth running. Computed here rather than in a
+      # separate job so it costs no extra runner: `verify` has already checked
+      # out, and both consumers already wait on it. Push/workflow_dispatch run
+      # everything — a merge to main and a manual run are both "validate it
+      # all", not "validate what one diff touched".
+      - name: Decide which suites this diff needs
+        id: filter
+        run: |
+          set -euo pipefail
+          if [ "${{ github.event_name }}" != "pull_request" ]; then
+            echo "push or manual dispatch — running everything"
+            printf 'backend=true\nfrontend=true\ncharts=true\n' >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          BASE="${{ github.event.pull_request.base.sha }}"
+          CHANGED="$(git diff --name-only "$BASE"...HEAD)"
+          echo "Changed files:"; echo "$CHANGED" | sed 's/^/  /'
+
+          match() { echo "$CHANGED" | grep -qE "$1"; }
+
+          # The Testcontainers suite only exercises core-api + the libs it uses.
+          # A change confined to a Vite SPA cannot affect it.
+          if match '^(apps/core-api|apps/sandbox-worker|libs/|prisma/|package\.json|pnpm-lock\.yaml|nx\.json|tsconfig\.base\.json)'; then
+            echo "backend=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "backend=false" >> "$GITHUB_OUTPUT"
+          fi
+
+          # Playwright downloads a browser; only worth it when an SPA changed.
+          if match '^(apps/web|apps/marketing|apps/landing|package\.json|pnpm-lock\.yaml)'; then
+            echo "frontend=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "frontend=false" >> "$GITHUB_OUTPUT"
+          fi
+
+          if match '^deploy/'; then
+            echo "charts=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "charts=false" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Enable corepack
         run: corepack enable
@@ -53,6 +201,16 @@ jobs:
         with:
           node-version: 22
           cache: pnpm
+
+      # Nx's computation cache, persisted across runs. Unchanged projects then
+      # replay from cache instead of re-running tsc / jest / webpack.
+      - name: Restore Nx cache
+        uses: actions/cache@v4
+        with:
+          path: .nx/cache
+          key: nx-${{ runner.os }}-${{ github.sha }}
+          restore-keys: |
+            nx-${{ runner.os }}-
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
@@ -65,25 +223,112 @@ jobs:
         env:
           DATABASE_URL: postgresql://landfall:landfall@localhost:5432/landfall
 
-      - name: Lint
-        run: pnpm lint
+      # `nx affected` on a PR, `run-many` on push (a merge to main — there is
+      # no meaningful diff base for "what does this commit affect" once other
+      # PRs may have landed in between) or a manual full run.
+      - name: Lint, typecheck, test, build
+        run: |
+          set -euo pipefail
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            pnpm nx affected -t lint typecheck test build \
+              --base="${{ github.event.pull_request.base.sha }}" --head=HEAD
+          else
+            pnpm nx run-many -t lint typecheck test build
+          fi
 
-      - name: Typecheck
-        run: pnpm typecheck
+      # Feature 010: lint + render the umbrella Helm chart so chart regressions
+      # are caught alongside code. No cluster needed — `helm template` renders
+      # offline. Folded into this job rather than kept as its own: it is three
+      # shell steps, and a separate job billed a whole extra runner minute.
+      - name: Set up Helm
+        if: steps.filter.outputs.charts == 'true'
+        uses: azure/setup-helm@v4
+        with:
+          version: v3.15.4
 
-      - name: Test
-        run: pnpm test
+      - name: Helm lint + template
+        if: steps.filter.outputs.charts == 'true'
+        run: |
+          helm lint deploy/helm/landfall
+          helm template landfall deploy/helm/landfall > /tmp/rendered.yaml
+          test -s /tmp/rendered.yaml
 
-      - name: Build
-        run: pnpm build
+      # apps/gateway and apps/billing no longer exist (#179) — both were
+      # Phase-1 scaffolds that were never anything but a dead health check.
+      - name: Assert a Dockerfile exists for every deployable service
+        if: steps.filter.outputs.charts == 'true'
+        run: |
+          for svc in core-api sandbox-worker web; do
+            test -f "deploy/docker/${svc}.Dockerfile" || { echo "missing Dockerfile for ${svc}"; exit 1; }
+          done
 
+  # Testcontainers-backed core-api suite (T033 / T040 / T047) against ephemeral
+  # Postgres / Redis / NATS / OpenFGA / MailHog. GitHub-hosted ubuntu runners
+  # ship with Docker so Testcontainers works. This is the single most
+  # expensive job in the workflow — kept OFF every PR push (see the header
+  # comment) and run only on `push` to `main`, i.e. at/after merge.
   integration:
     runs-on: ubuntu-latest
     needs: verify
-    if: github.event_name == 'push'
+    if: needs.verify.result == 'success' && github.event_name != 'pull_request'
+    timeout-minutes: 30
+
+    # ── SERVICE CONTAINERS, NOT TESTCONTAINERS ────────────────────────────────
+    # The runner starts these DURING job setup, concurrently with checkout and
+    # install, and reuses them for the whole job. That replaces 53 × 5 = 265
+    # container boots the test process used to perform itself, serially.
+    #
+    # Only the three that need no command override live here — a GitHub service
+    # container cannot be given a command, only an image, env and options. NATS
+    # needs `-js` and OpenFGA needs `run`, so those two are started in a step
+    # below instead.
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: landfall
+          POSTGRES_PASSWORD: landfall
+          POSTGRES_DB: landfall
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U landfall"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+      redis:
+        image: valkey/valkey:8-alpine
+        ports: ['6379:6379']
+        options: >-
+          --health-cmd "valkey-cli ping"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+      mailhog:
+        image: mailhog/mailhog:latest
+        ports: ['1025:1025', '8025:8025']
+
+    env:
+      # Consumed by libs/testing's fixtures. Their presence is what switches the
+      # suite from "start a container" to "connect to what is already running";
+      # absent (i.e. locally) the Testcontainers path is unchanged.
+      TEST_POSTGRES_URL: postgresql://landfall:landfall@localhost:5432/landfall
+      TEST_REDIS_URL: redis://localhost:6379
+      TEST_NATS_URL: nats://localhost:4222
+      TEST_OPENFGA_URL: http://localhost:8080
+      TEST_MAILHOG_SMTP_HOST: localhost
+      TEST_MAILHOG_SMTP_PORT: '1025'
+      TEST_MAILHOG_API_URL: http://localhost:8025
+
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+
+      # NATS and OpenFGA need a command (`-js`, `run`), which the `services:`
+      # block above cannot express. Started detached here instead — the images
+      # are small and this runs while dependencies install.
+      - name: Start NATS + OpenFGA
+        run: |
+          set -euo pipefail
+          docker run -d --name nats -p 4222:4222 nats:2.10-alpine -js
+          docker run -d --name openfga -p 8080:8080 \
+            -e OPENFGA_DATASTORE_ENGINE=memory \
+            openfga/openfga:latest run
 
       - name: Enable corepack
         run: corepack enable
@@ -97,15 +342,29 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      # The integration bootstrap runs `prisma db push` against the ephemeral
-      # container DB at runtime, but the app still imports the generated client,
-      # so it must exist before the app boots.
+      # The app imports the generated client, so it must exist before boot.
+      # The schema itself is pushed once by Jest's globalSetup, not here.
       - name: Generate Prisma client
         run: pnpm nx run persistence:db:generate
         env:
           DATABASE_URL: postgresql://landfall:landfall@localhost:5432/landfall
 
-      - name: Integration tests (Testcontainers)
+      - name: Wait for NATS + OpenFGA
+        run: |
+          set -euo pipefail
+          for i in $(seq 1 30); do
+            if curl -sf http://localhost:8080/healthz >/dev/null \
+               && (echo > /dev/tcp/localhost/4222) 2>/dev/null; then
+              echo "services ready"; exit 0
+            fi
+            sleep 1
+          done
+          echo "::error::NATS or OpenFGA did not become ready"
+          docker logs nats || true
+          docker logs openfga || true
+          exit 1
+
+      - name: Integration tests
         # `--output-style=stream` because Nx otherwise buffers a project's whole
         # output and flushes it at exit — and when the job then fails, GitHub
         # truncates that single burst mid-line. The result is a log that shows
@@ -115,55 +374,34 @@ jobs:
         # Streaming makes the log complete as it happens.
         run: pnpm nx run-many -t test:integration --output-style=stream
         env:
-          # The core-api integration suite runs 57 specs `--runInBand`, each
+          # The core-api integration suite runs its specs `--runInBand`, each
           # booting a full Nest application in the SAME node process. Heap use
           # therefore grows across the run, and it reached node's ~2 GB default
           # after 46 suites: V8 aborted with "Reached heap limit", jest was
           # killed with SIGABRT, and the last 11 suites never executed — no
-          # summary, no results, a red run with nothing to read.
+          # summary, no results, a red run with nothing to read. Moving the
+          # containers out of the process (above) does not change that: the
+          # growth is in the repeated application bootstraps, not the fixtures.
           #
           # This raises the ceiling rather than fixing the growth. The growth is
-          # worth a proper look (each suite's Nest app, Prisma client and
-          # Testcontainers handles should be fully released on teardown, and the
-          # `audit-persist-failed` errors after teardown suggest at least one
-          # listener outliving its test), but a suite that cannot finish cannot
-          # tell us anything about anything, so raise the ceiling first.
-          # GitHub's runners have 16 GB.
+          # worth a proper look (each suite's Nest app and Prisma client should
+          # be fully released on teardown, and the `audit-persist-failed` errors
+          # after teardown suggest at least one listener outliving its test),
+          # but a suite that cannot finish cannot tell us anything about
+          # anything, so raise the ceiling first. Runners have 16 GB.
           NODE_OPTIONS: --max-old-space-size=8192
 
-  # Feature 010: lint + render the umbrella Helm chart on every PR so chart
-  # regressions are caught alongside code. No cluster needed — `helm template`
-  # renders offline (supporting OSS is an Argo CD app-of-apps, not a subchart).
-  helm:
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Set up Helm
-        uses: azure/setup-helm@v4
-        with:
-          version: v3.15.4
-
-      - name: Helm lint
-        run: helm lint deploy/helm/landfall
-
-      - name: Helm template (renders all services)
-        run: helm template landfall deploy/helm/landfall > /tmp/rendered.yaml && test -s /tmp/rendered.yaml
-
-      - name: Assert a Dockerfile exists for every deployable service
-        run: |
-          for svc in gateway core-api billing sandbox-worker web; do
-            test -f "deploy/docker/${svc}.Dockerfile" || { echo "missing Dockerfile for ${svc}"; exit 1; }
-          done
-
-  # Headless-browser smoke for the web app. Kept as its OWN job rather than a step
-  # in `verify`: it needs a browser download, and a failure here should be
-  # attributable at a glance rather than hidden inside a longer job. Before this
-  # existed the web app was validated by typecheck alone, so nothing asserted that
-  # it rendered at all.
+  # Headless-browser smoke for the web app. Kept as its OWN job rather than a
+  # step in `verify`: it needs a browser download, and a failure here should be
+  # attributable at a glance. Before this existed the web app was validated by
+  # typecheck alone, so nothing asserted that it rendered at all. Cheap enough
+  # (~2 billed min) to keep gated on frontend changes rather than event type,
+  # unlike `integration` above.
   e2e:
     runs-on: ubuntu-latest
+    needs: verify
+    if: needs.verify.result == 'success' && needs.verify.outputs.frontend == 'true'
+    timeout-minutes: 20
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -180,8 +418,19 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      # The browser download was 25s of this job's 79s. Cached on the resolved
+      # Playwright version so a dependency bump busts it automatically.
+      - name: Cache Playwright browser
+        id: pw-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: pw-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+
       # Only chromium: the smoke asserts the app mounts and renders, which is not
       # engine-specific. Adding webkit/firefox triples the download for no signal.
+      # `--with-deps` still runs on a cache hit: it installs OS packages, which
+      # the cache does not carry.
       - name: Install Chromium for Playwright
         run: pnpm exec playwright install --with-deps chromium
 

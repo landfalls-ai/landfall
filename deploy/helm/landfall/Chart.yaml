@@ -2,7 +2,7 @@ apiVersion: v2
 name: landfall
 description: >-
   Umbrella Helm chart for the Landfall platform. Renders one Deployment + Service +
-  HPA per backend service (gateway, core-api, billing) plus the web SPA, all
+  HPA per backend service (core-api, sandbox-worker) plus the web SPA, all
   sharing a single ConfigMap of non-secret env and referencing secrets that are
   provisioned out-of-band by the External Secrets Operator (see deploy/external-secrets/).
 type: application

@@ -5,13 +5,33 @@
 # deployment. Required repo secrets:
 #   VERCEL_TOKEN, VERCEL_ORG_ID, VERCEL_PROJECT_ID   (web → Vercel)
 #   FLY_API_TOKEN                                     (services → Fly.io)
+#
+# ── MINUTE BUDGET ────────────────────────────────────────────────────────────
+# This repo is PRIVATE, so Actions minutes are billed against the 2,000/month
+# free tier. Two changes here keep this workflow near-free while it is unwired:
+#
+#   * `paths-ignore` — a docs-only merge does not need a deploy attempt. GitHub
+#     bills each job by wall-clock rounded UP to the minute, so even a job that
+#     guard-skips in 15 seconds costs a full minute.
+#   * `fly-services` is a single job that loops over the services rather than a
+#     matrix job per service. Same work, one runner instead of N.
 name: deploy
 
 on:
   push:
     branches: [main]
+    paths-ignore:
+      - '**/*.md'
+      - 'specs/**'
+      - 'docs/**'
+      - 'demos/**'
+      - 'Landfall demo build and fixes/**'
+      - LICENSE
+      - .gitignore
   workflow_dispatch:
 
+# Never cancel a deploy mid-flight — a half-applied rollout is worse than a
+# redundant one. (Deliberately unlike CI, which does cancel.)
 concurrency:
   group: deploy-${{ github.ref }}
   cancel-in-progress: false
@@ -19,6 +39,7 @@ concurrency:
 jobs:
   web-vercel:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     env:
       VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
       VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
@@ -48,12 +69,13 @@ jobs:
           vercel build --prod --token="$VERCEL_TOKEN"
           vercel deploy --prebuilt --prod --token="$VERCEL_TOKEN"
 
+  # One job looping the services, NOT a matrix job each. `--remote-only` means
+  # the actual build happens on Fly's builders, so this runner spends almost all
+  # of its wall clock waiting — parallelising it across runners bought nothing
+  # but extra billed minutes.
   fly-services:
     runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        service: [core-api, gateway, billing, sandbox-worker]
+    timeout-minutes: 30
     env:
       FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
     steps:
@@ -61,19 +83,27 @@ jobs:
         id: guard
         run: |
           if [ -z "$FLY_API_TOKEN" ]; then
-            echo "FLY_API_TOKEN not set — skipping ${{ matrix.service }} deploy."
+            echo "FLY_API_TOKEN not set — skipping Fly deploys."
             echo "skip=true" >> "$GITHUB_OUTPUT"
           fi
       - if: steps.guard.outputs.skip != 'true'
         uses: actions/checkout@v4
       - if: steps.guard.outputs.skip != 'true'
         uses: superfly/flyctl-actions/setup-flyctl@master
-      - name: Deploy ${{ matrix.service }} (Fly.io, remote build)
+      - name: Deploy services (Fly.io, remote build)
         if: steps.guard.outputs.skip != 'true'
         # --remote-only builds on Fly's builders (no Docker needed in CI); the
         # build context is the repo root so the Dockerfile's `COPY . .` works.
+        # `fail-fast` behaviour is preserved by `set -e`: the first failing
+        # service stops the loop, same as the matrix did with fail-fast: false
+        # inverted — here a broken core-api should stop us shipping the rest.
         run: |
-          flyctl deploy \
-            --config deploy/fly/${{ matrix.service }}.toml \
-            --dockerfile deploy/docker/${{ matrix.service }}.Dockerfile \
-            --remote-only .
+          set -euo pipefail
+          for svc in core-api sandbox-worker; do
+            echo "::group::deploy $svc"
+            flyctl deploy \
+              --config "deploy/fly/$svc.toml" \
+              --dockerfile "deploy/docker/$svc.Dockerfile" \
+              --remote-only .
+            echo "::endgroup::"
+          done

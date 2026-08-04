@@ -23,7 +23,7 @@ REGION="${FLY_REGION:-iad}"
 ORG="${FLY_ORG:-personal}"
 DB="landfall-db"
 REDIS="landfall-redis"
-APP_SVCS=(landfall-core-api landfall-gateway landfall-billing landfall-sandbox-worker)
+APP_SVCS=(landfall-core-api landfall-sandbox-worker)
 SECRETS_DIR="deploy/.secrets"
 
 FLY="$(command -v fly || command -v flyctl || true)"
@@ -51,8 +51,8 @@ else
 fi
 
 # Attach to every app that needs a database. Attach is a no-op-ish if the secret
-# already exists (it errors; we swallow that). core-api/gateway/billing get
-# DATABASE_URL; openfga/keycloak get purpose-named vars their images expect.
+# already exists (it errors; we swallow that). core-api gets DATABASE_URL;
+# openfga/keycloak get purpose-named vars their images expect.
 attach() {  # $1=app  $2=optional var name  $3=optional file to save the postgres:// URI
   echo "  attaching $DB -> $1 ${2:+(as $2)}"
   local out; out="$("$FLY" postgres attach "$DB" --app "$1" ${2:+--variable-name "$2"} --yes 2>&1 || true)"
@@ -64,8 +64,6 @@ attach() {  # $1=app  $2=optional var name  $3=optional file to save the postgre
 }
 # core-api's URL is saved so db-migrate.sh can run migrations through a tunnel.
 attach landfall-core-api "" "$SECRETS_DIR/database-url"
-attach landfall-gateway
-attach landfall-billing
 attach landfall-openfga  OPENFGA_DATASTORE_URI
 attach landfall-keycloak KC_DB_URL_RAW
 
@@ -103,8 +101,7 @@ echo
 echo "== OpenFGA =="
 "$FLY" deploy -c deploy/fly/openfga.toml --region "$REGION"
 printf 'OPENFGA_API_URL=http://landfall-openfga.internal:8080\n' | set_secrets landfall-core-api
-printf 'OPENFGA_API_URL=http://landfall-openfga.internal:8080\n' | set_secrets landfall-gateway
-echo "  ✓ OPENFGA_API_URL -> core-api, gateway"
+echo "  ✓ OPENFGA_API_URL -> core-api"
 
 # --- 5. Keycloak (public, postgres-backed) ------------------------------------
 echo

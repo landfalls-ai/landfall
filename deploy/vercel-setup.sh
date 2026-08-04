@@ -14,7 +14,7 @@
 set -euo pipefail
 
 REPO="pickjonathan/war-room"
-API_BASE="${API_BASE:-https://landfall-core-api.fly.dev}"   # override if you use the gateway
+API_BASE="${API_BASE:-https://landfall-core-api.fly.dev}"   # core-api serves REST + the Socket.IO /realtime namespace
 WS_BASE="${WS_BASE:-$API_BASE}"
 
 # --- vercel CLI + auth --------------------------------------------------------
