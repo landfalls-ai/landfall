@@ -1,0 +1,14 @@
+{
+  "name": "spike-agent-sdk-streaming",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Spike (GitHub issue #242): Claude Agent SDK streaming-input mode as a push channel into a live agent session.",
+  "scripts": {
+    "demo": "node src/demo.mjs"
+  },
+  "dependencies": {
+    "@anthropic-ai/claude-agent-sdk": "^0.3.221",
+    "zod": "^4.4.3"
+  }
+}
