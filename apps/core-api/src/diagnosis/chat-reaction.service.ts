@@ -19,7 +19,8 @@ import {
 } from './reaction-events';
 import { STATUS_WIDGET_ID, STATUS_WIDGET_TITLE, STATUS_WIDGET_TYPE, statusWidgetLines } from './status-widget';
 import { planRemediationRefresh } from './remediation-widget';
-import { admittedOnly, excludeQuarantined, type SeqRow, type ViewerRef } from '../vetting/context-filter';
+import { admittedOnly, excludeQuarantined, shadowExclusions, type SeqRow, type ViewerRef } from '../vetting/context-filter';
+import { logShadowExclusions } from '../vetting/shadow-report';
 import { AdmissionService } from '../vetting/admission.service';
 
 const AGENT_ACTOR = 'diagnosis-agent';
@@ -147,12 +148,18 @@ export class ChatReactionService implements OnModuleInit {
     // untrusted data (FR-007/SC-004, FR-017/SC-006).
     const gate = await this.admission.effectiveGate(slug).catch(() => ({ gateEnabled: false }) as { gateEnabled: boolean });
     const viewer: ViewerRef = { agentInstanceId: AGENT_ACTOR, kind: 'agent' };
-    const visible = admittedOnly(excludeQuarantined(tl as unknown as SeqRow[]), viewer, {
+    const filterOpts = {
       ...('policy' in gate ? { policy: gate.policy } : {}),
       gateEnabled: gate.gateEnabled,
       ...('gateEnabledAt' in gate && gate.gateEnabledAt ? { gateEnabledAt: gate.gateEnabledAt } : {}),
       now: new Date().toISOString(),
-    });
+    };
+    const quarantineFiltered = excludeQuarantined(tl as unknown as SeqRow[]);
+    const visible = admittedOnly(quarantineFiltered, viewer, filterOpts);
+    // #253 — shadow mode REPORTS what an enforcing gate would have taken out of
+    // this exact turn's context, and takes nothing out. `gate.mode` is 'shadow'
+    // only when the tenant asked for it; every other mode makes this a no-op.
+    logShadowExclusions(this.logger, { slug, incidentId, boundary: 'chat-reaction', viewerKind: 'agent' }, shadowExclusions(quarantineFiltered, viewer, { ...filterOpts, shadow: 'mode' in gate && gate.mode === 'shadow' }));
     const findings = visible.filter((e) => e.type === 'agent.finding' || e.type === 'edge.finding');
     const hyp = [...visible].reverse().find((e) => e.type === 'agent.hypothesis.raised');
     const prop = [...visible].reverse().find((e) => e.type === 'agent.remediation.proposed' || e.type === 'edge.action.proposed');

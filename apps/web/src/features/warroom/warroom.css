@@ -1177,6 +1177,22 @@
   color: var(--rd, #e5484d);
   border-color: var(--rd, #e5484d);
 }
+/* #253 shadow mode. Deliberately quiet and always visible (unlike the flag
+   button, which appears on hover): it is a standing annotation about how the
+   room WOULD behave, not an action anyone is being asked to take. It must not
+   read as a warning about this row's content — the row is admitted, and nothing
+   has been hidden from anyone. */
+.wr-shadow-badge {
+  display: inline-block;
+  margin: 2px 0 0 8px;
+  font-size: 11px;
+  padding: 1px 6px;
+  border-radius: 6px;
+  border: 1px dashed var(--bd, #3a3a3a);
+  background: transparent;
+  color: var(--t2, #aaa);
+  cursor: help;
+}
 .wr-vetting {
   margin-bottom: 10px;
 }

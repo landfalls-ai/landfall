@@ -189,6 +189,7 @@ export function WarRoomPage({
               quarantinedSeqs={vetting.quarantinedSeqs}
               onFlag={onFlag}
               admittedClaimSeqs={admission.admittedSeqs}
+              shadowExcludedSeqs={admission.shadowExcludedSeqs}
             />
             <CanvasPanel
               slug={slug}

@@ -264,8 +264,21 @@ describe('INVARIANT 6 — admission is NOT approval', () => {
     expect(p.admittedSeqs).toEqual([0]);
 
     // The projection's ENTIRE surface — nothing approval-shaped exists on it.
+    // `mode`/`wouldExcludeSeqs` are #253's report-only additions.
     expect(Object.keys(p).sort()).toEqual(
-      ['admittedSeqs', 'claims', 'engagementOpen', 'gateEnabled', 'pendingDemotions', 'policy', 'stagedSeqsByAuthorKey', 'staleSeqs', 'withdrawnCount'].sort(),
+      [
+        'admittedSeqs',
+        'claims',
+        'engagementOpen',
+        'gateEnabled',
+        'mode',
+        'pendingDemotions',
+        'policy',
+        'stagedSeqsByAuthorKey',
+        'staleSeqs',
+        'withdrawnCount',
+        'wouldExcludeSeqs',
+      ].sort(),
     );
     const serialized = JSON.stringify(p);
     for (const forbidden of ['approv', 'dryRun', 'dry-run', 'execut', 'remediation.']) {

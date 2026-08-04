@@ -6,6 +6,7 @@ import {
   HttpCode,
   Param,
   Post,
+  Logger,
   Query,
   Req,
   UseGuards,
@@ -29,9 +30,11 @@ import { IncidentsService, type IncidentView } from './incidents.service';
 import {
   admittedOnly,
   excludeQuarantined,
+  shadowExclusions,
   type SeqRow,
   type ViewerRef,
 } from '../vetting/context-filter';
+import { logShadowExclusions } from '../vetting/shadow-report';
 import { AdmissionGateService } from '../vetting/admission-gate.service';
 
 const DEFAULT_PAGE_SIZE = 50;
@@ -48,6 +51,8 @@ const DEFAULT_PAGE_SIZE = 50;
 @UseGuards(SessionAuthGuard, PoliciesGuard)
 @RequirePermission('member', { objectType: 'organization', param: 'slug' })
 export class IncidentsController {
+  private readonly logger = new Logger(IncidentsController.name);
+
   constructor(
     private readonly incidents: IncidentsService,
     private readonly gate: AdmissionGateService,
@@ -107,7 +112,7 @@ export class IncidentsController {
     @Query('sinceSeq') sinceSeq?: string,
   ): Promise<TimelineEvent[]> {
     const events = await this.incidents.getTimeline(slug, id, parseThroughSeq(throughSeq));
-    const visible = await this.visibleTo(req.user, slug, events);
+    const visible = await this.visibleTo(req.user, slug, events, id);
     const since = parseThroughSeq(sinceSeq);
     return since === undefined ? visible : visible.filter((e) => (e.seq ?? -1) > since);
   }
@@ -137,6 +142,7 @@ export class IncidentsController {
     user: SessionRequest['user'],
     slug: string,
     events: TimelineEvent[],
+    incidentId = '',
   ): Promise<TimelineEvent[]> {
     if (!user?.edge) return events;
 
@@ -144,14 +150,24 @@ export class IncidentsController {
       .effectiveGate(slug)
       .catch(() => ({ gateEnabled: false }) as { gateEnabled: boolean });
     const viewer: ViewerRef = { humanActorId: user.sub, kind: 'agent' };
-    const rows = admittedOnly(excludeQuarantined(events as unknown as SeqRow[]), viewer, {
+    const filterOpts = {
       ...('policy' in gate ? { policy: gate.policy } : {}),
       gateEnabled: gate.gateEnabled,
       ...('gateEnabledAt' in gate && gate.gateEnabledAt
         ? { gateEnabledAt: gate.gateEnabledAt }
         : {}),
       now: new Date().toISOString(),
-    });
+    };
+    const quarantineFiltered = excludeQuarantined(events as unknown as SeqRow[]);
+    const rows = admittedOnly(quarantineFiltered, viewer, filterOpts);
+    // #253 — shadow mode reports what an enforcing gate would have withheld from
+    // this edge agent's read, and withholds nothing. No-op unless the tenant is
+    // in shadow.
+    logShadowExclusions(
+      this.logger,
+      { slug, incidentId, boundary: 'edge-timeline', viewerKind: 'agent' },
+      shadowExclusions(quarantineFiltered, viewer, { ...filterOpts, shadow: 'mode' in gate && gate.mode === 'shadow' }),
+    );
     return rows as unknown as TimelineEvent[];
   }
 
