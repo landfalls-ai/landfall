@@ -1,8 +1,14 @@
 # CI workflow for the Landfall pnpm + Nx monorepo.
 #
 # This workflow gates merges to main (FR-005 / SC-003): every pull request
-# must pass lint, typecheck, test and build before it can merge, and the
-# Testcontainers-backed integration suite gates the merged result on push.
+# must pass lint, typecheck, test and build (`verify`) before it can merge.
+# The Testcontainers integration suite (`integration`) does NOT gate the
+# merge or even the push to `main` — see header item 5 below (2026-08-05) —
+# it runs only when the `dev` deploy tag moves, i.e. once per deploy rather
+# than once per merge. The Playwright e2e smoke does NOT run in CI at all as
+# of 2026-08-05 (repo owner instruction, header item 6) — it's a local-only
+# check, run by hand or against a real deployed environment; see that item
+# for the exact commands.
 #
 # ── MINUTE BUDGET (this repo is PRIVATE, so Actions minutes are billed) ──────
 # The free tier is 2,000 minutes/month, and the repo was running out.
@@ -34,9 +40,9 @@
 #     truncates instead of re-pushing.
 # Locally, with no TEST_* set, all three fall back to the old behaviour exactly.
 #
-# Five things were burning the minutes, in descending order — the first four
-# fixed here, the fifth (`integration` on every PR push) already fixed and
-# DELIBERATELY KEPT from an earlier, narrower pass (2026-08-03, #266):
+# Five things were burning the minutes, in descending order — all four fixed
+# here (the fifth, `integration` off every PR push, predates this rewrite —
+# #266, 2026-08-03 — and is superseded by an even wider cut below):
 #
 #   1. EVERY CHANGE RAN THE FULL SUITE TWICE. `pull_request` and `push: main`
 #      both fired on the same tree pre-merge. Fixed by scoping what runs on
@@ -49,35 +55,66 @@
 #   3. THE EXPENSIVE JOBS RAN UNCONDITIONALLY. `integration` (Testcontainers:
 #      Postgres + Redis + NATS + OpenFGA + MailHog) and `e2e` (Playwright + a
 #      Chromium download) ran even for a docs-only or frontend-only change.
-#      Now gated on what the diff actually touched, computed once inside
-#      `verify` rather than in an extra job.
+#      Superseded 2026-08-05: `integration` no longer runs on PR or
+#      push-to-main at all (item 5 below), and `e2e` doesn't run in CI at all
+#      any more (item 6). The diff filter's `frontend`/`backend` outputs are
+#      unused by either job now (kept for `charts`, still consumed by the
+#      Helm step, and as a documented hook if a job ever needs diff-scoping
+#      again).
 #
 #   4. NO TIMEOUTS. A hung job inherits GitHub's 360-minute default — 18% of
 #      the monthly budget in one stuck run. Every job now has an explicit
 #      ceiling.
 #
-#   5. `integration` STAYS OFF EVERY PR PUSH, ON PURPOSE (#266, 2026-08-03,
-#      superseding this file's own earlier draft which had proposed re-adding
-#      it per-PR). This suite is the single most expensive job even with the
-#      service-container speedup below, and rebases/force-pushes/WIP fixups on
-#      an open PR burned through the monthly budget in a single day of active
-#      development. `verify` (lint/typecheck/unit test/build) still gates
-#      every PR for fast feedback; `integration` runs on `push` to `main` —
-#      the last gate at merge, and the run this repo's PR-shepherd routine
-#      waits on before moving the `dev` deploy tag. Accepted trade-off,
-#      unchanged from #266: an integration regression surfaces at merge
-#      rather than pre-merge, and when two PRs merge in quick succession the
-#      second's `push` run is what actually re-validates the combined tree —
-#      the fix if that ever lags is GitHub's merge queue, not a blanket
-#      per-PR trigger.
+#   5. `integration` NOW RUNS ONLY ON THE `dev` DEPLOY TAG (2026-08-05, repo
+#      owner instruction, superseding the narrower "off every PR push, on
+#      push to main" rule from #266/this file's own first rewrite above). It's
+#      triggered by `push: tags: ['dev']` — the same event
+#      `deploy-aws-dev.yml` reacts to — rather than by every push to `main`.
+#      Rationale: even service-containerized and diff-filtered, this is still
+#      the single most expensive job in the workflow, and this repo's
+#      PR-shepherd routine merges (hence pushes to `main`) far more often than
+#      it actually moves the `dev` tag. Gating on the tag instead of the
+#      branch means it runs once per deploy, not once per merge.
+#      TRADE-OFF, explicit: `integration` no longer gates merges to `main` at
+#      all — `verify` (lint/typecheck/unit test/build, plus the Helm/chart
+#      check) is now the ONLY thing that runs pre-merge and on every push to
+#      `main`, so a regression only `integration` would catch surfaces when
+#      the `dev` tag next moves, not before. It also no longer gates the
+#      deploy itself: `deploy-aws-dev.yml` triggers on the same tag push
+#      independently and does not wait for this workflow's run to finish, so
+#      treat a tag-triggered `integration` failure as a same-day fire alarm on
+#      an already-shipped `dev`, not a blocked rollout. `verify` itself is
+#      SKIPPED on a tag push (see its `if:`) — it already ran, on the `main`
+#      push that produced the commit being tagged; re-running it on the tag
+#      would just re-validate the identical tree a second time for free
+#      minutes spent, not free confidence.
+#
+#   6. `e2e` (Playwright) DOES NOT RUN IN CI AT ALL as of 2026-08-05 (repo
+#      owner instruction — a step further than item 5's tag-gating, which is
+#      where this job lived until the same day). Every headless-browser run
+#      — including the cached-Chromium, diff-filtered, or tag-gated versions
+#      this file has carried at various points — still billed real minutes
+#      for a check that catches far less than `verify`'s lint/typecheck/test/
+#      build. It's now purely a LOCAL check:
+#        - Against a local build: `pnpm nx run web:test:e2e` (spins up its own
+#          `vite preview` server via `apps/web/playwright.config.ts`'s
+#          `webServer` block — no manual setup).
+#        - Against a real deployed environment instead of a local build:
+#          `E2E_BASE_URL=https://dev.landfalls.ai pnpm nx run web:test:e2e`
+#          (the config already reads this env var; no code change needed).
+#      The local autopilot loop (`.specify/autopilot/runbook.md`) already ran
+#      this as part of `autopilot.sh verify` before this change — that part
+#      is unaffected. What's gone is the CI copy that ran the identical
+#      check a second time on GitHub's clock.
 #
 # Also: lint/typecheck/test/build run through `nx affected` on a PR (against
 # the PR base) and `run-many` on push/`workflow_dispatch` (the full set, since
-# there is no meaningful "base" for a merge commit and this is the one gate a
-# deploy actually waits on), and Nx's cache is persisted between runs. Use the
-# `workflow_dispatch` "full" input to force the complete suite on demand
-# (before a release, or after touching tsconfig.base.json or another shared
-# input where `affected` is easy to under-trust).
+# there is no meaningful "base" for a merge commit), and Nx's cache is
+# persisted between runs. Use the `workflow_dispatch` "full" input to force
+# the complete suite — `verify` AND `integration` together — on demand (before
+# a release, or after touching tsconfig.base.json or another shared input
+# where `affected` is easy to under-trust).
 name: CI
 
 on:
@@ -105,6 +142,15 @@ on:
       - .gitignore
   push:
     branches: [main]
+    # The `dev` deploy tag — same ref `deploy-aws-dev.yml` reacts to. This is
+    # what actually fires `integration` now; see item 5 in the header comment
+    # (`e2e` doesn't run in CI at all any more — item 6). `paths-ignore` is
+    # deliberately NOT applied to this trigger:
+    # unlike a `main` push (always a real commit range worth diffing), a tag
+    # move can be a force-retag of the exact same tree pr-shepherd already
+    # validated, and "full" should mean full, not "full unless the diff
+    # filter guessed there was nothing to check."
+    tags: ['dev']
   workflow_dispatch:
     inputs:
       full:
@@ -117,10 +163,17 @@ on:
 # runs of the suite on one branch, all but the newest testing code nobody was
 # waiting on. Superseded PR runs are cancelled instead.
 #
-# `main` is deliberately EXEMPT (the ref is part of the group key, and the
-# fallback keeps each push distinct): a push to main is a merge, and
-# cancelling its run would leave that commit with no verdict of its own — the
-# exact run this repo's dev-deploy gate waits on.
+# `main` (and the `dev` tag) are deliberately EXEMPT (the ref is part of the
+# group key, and the fallback keeps each push distinct): a push to main is a
+# merge, and cancelling its run would leave that commit with no verdict of
+# its own — this repo's PR-shepherd routine reads that run's `verify` result
+# before deciding whether to move the `dev` tag (2026-08-05: `verify` only —
+# `integration` no longer runs on a `main` push at all, see header item 5;
+# `e2e` doesn't run in CI at all, item 6). Note the group key falls back to
+# `github.sha`: if the `dev` tag is moved to a commit that was JUST pushed to
+# `main`, both events share a sha and therefore a group, so the tag-triggered
+# run queues behind the branch-triggered one rather than racing it —
+# harmless, just a few seconds' delay before `integration` starts.
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -132,11 +185,17 @@ jobs:
   verify:
     runs-on: ubuntu-latest
     # Draft PRs cost nothing. Push as often as you like while the work is in
-    # progress; CI fires when you mark it ready for review. `integration` and
-    # `e2e` inherit this for free — they `needs: verify`, so a skipped verify
-    # skips them too. Push/workflow_dispatch are never drafts, so this only
-    # ever skips a `pull_request` event.
-    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    # progress; CI fires when you mark it ready for review. Also skipped on a
+    # `dev` tag push (2026-08-05): that commit already went through `verify`
+    # as a `main` push before pr-shepherd tagged it, so re-running it here
+    # would just re-validate the identical tree. `integration` does NOT
+    # `needs: verify` any more — it runs standalone, gated on the tag/
+    # workflow_dispatch trigger itself, not on this job's result (see its own
+    # `if:` and the header comment's item 5). `e2e` has no job in this
+    # workflow at all any more — item 6.
+    if: |
+      (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
+      && !startsWith(github.ref, 'refs/tags/')
     timeout-minutes: 20
     outputs:
       backend: ${{ steps.filter.outputs.backend }}
@@ -265,12 +324,13 @@ jobs:
   # Testcontainers-backed core-api suite (T033 / T040 / T047) against ephemeral
   # Postgres / Redis / NATS / OpenFGA / MailHog. GitHub-hosted ubuntu runners
   # ship with Docker so Testcontainers works. This is the single most
-  # expensive job in the workflow — kept OFF every PR push (see the header
-  # comment) and run only on `push` to `main`, i.e. at/after merge.
+  # expensive job in the workflow — runs ONLY on the `dev` deploy tag or a
+  # manual `workflow_dispatch`, not on every PR or every push to `main` (see
+  # header comment item 5). Deliberately not `needs: verify`: it runs
+  # standalone off the tag push, and `verify` is itself skipped on that event.
   integration:
     runs-on: ubuntu-latest
-    needs: verify
-    if: needs.verify.result == 'success' && github.event_name != 'pull_request'
+    if: github.ref == 'refs/tags/dev' || github.event_name == 'workflow_dispatch'
     timeout-minutes: 30
 
     # ── SERVICE CONTAINERS, NOT TESTCONTAINERS ────────────────────────────────
@@ -391,56 +451,6 @@ jobs:
           # anything, so raise the ceiling first. Runners have 16 GB.
           NODE_OPTIONS: --max-old-space-size=8192
 
-  # Headless-browser smoke for the web app. Kept as its OWN job rather than a
-  # step in `verify`: it needs a browser download, and a failure here should be
-  # attributable at a glance. Before this existed the web app was validated by
-  # typecheck alone, so nothing asserted that it rendered at all. Cheap enough
-  # (~2 billed min) to keep gated on frontend changes rather than event type,
-  # unlike `integration` above.
-  e2e:
-    runs-on: ubuntu-latest
-    needs: verify
-    if: needs.verify.result == 'success' && needs.verify.outputs.frontend == 'true'
-    timeout-minutes: 20
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Enable corepack
-        run: corepack enable
-
-      - name: Setup Node
-        uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: pnpm
-
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
-
-      # The browser download was 25s of this job's 79s. Cached on the resolved
-      # Playwright version so a dependency bump busts it automatically.
-      - name: Cache Playwright browser
-        id: pw-cache
-        uses: actions/cache@v4
-        with:
-          path: ~/.cache/ms-playwright
-          key: pw-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
-
-      # Only chromium: the smoke asserts the app mounts and renders, which is not
-      # engine-specific. Adding webkit/firefox triples the download for no signal.
-      # `--with-deps` still runs on a cache hit: it installs OS packages, which
-      # the cache does not carry.
-      - name: Install Chromium for Playwright
-        run: pnpm exec playwright install --with-deps chromium
-
-      - name: Web e2e (headless)
-        run: pnpm nx run web:test:e2e
-
-      - name: Upload report on failure
-        if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: playwright-report
-          path: apps/web/playwright-report/
-          retention-days: 7
+  # e2e (Playwright) intentionally has NO job here — see header comment item 6.
+  # Run it locally: `pnpm nx run web:test:e2e`, or against a real deployed
+  # environment: `E2E_BASE_URL=https://dev.landfalls.ai pnpm nx run web:test:e2e`.

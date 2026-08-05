@@ -20,6 +20,7 @@ import type {
 } from '../src/types';
 import type { ConfidenceInputs } from '../src/confidence';
 import type { BriefInput } from '../src/brief';
+import { NOTHING_AWAITS } from '../src/brief';
 
 export function scope(over: Partial<SessionScope> = {}): SessionScope {
   return {
@@ -187,6 +188,13 @@ export class SpyReader implements IncidentReader {
       pendingDecisions: [],
       workingTheories: [],
       unknowns: [],
+      awaitingYourCorroboration: {
+        claims: [],
+        flaggedYourContext: [],
+        omitted: 0,
+        note: NOTHING_AWAITS,
+        actionableIn: 'war-room',
+      },
       stakeholderUpdate: 'We are investigating.',
       confidenceNote: 'note',
       coverage: COVERAGE,

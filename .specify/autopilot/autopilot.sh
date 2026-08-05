@@ -48,8 +48,15 @@ verify() {
 
 # verify_full — everything `verify` runs PLUS the Testcontainers integration
 # suite. Kept separate because it needs Docker and takes ~7 minutes, which is too
-# slow for the per-iteration gate; CI runs it on every PR regardless. Use this
-# locally before pushing something that touches a request path.
+# slow for the per-iteration gate.
+#
+# CI does NOT run this on every PR (corrected 2026-08-05 — this comment used to
+# claim it did, which was already false as of #266, 2026-08-03, and is even
+# more false now): `integration` in ci.yml runs ONLY on the `dev` deploy tag or
+# a manual workflow_dispatch, never on a PR or a push to `main`. That makes
+# THIS the only pre-merge signal an integration-touching change gets at all —
+# use it locally before pushing something that touches a request path; CI will
+# not catch it for you until the next `dev` deploy.
 verify_full() {
   verify || return 1
   echo "[autopilot] verify: integration (Testcontainers — needs Docker)"

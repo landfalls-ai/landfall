@@ -58,8 +58,15 @@ jobs:
     runs-on: ubuntu-24.04-arm
     strategy:
       fail-fast: false
+      # `gateway` and `billing` were removed from the repo entirely (#179, and
+      # deploy/aws/modules/app_instance/images.tf's own `app_images` map
+      # dropped them the same day) — this matrix was never updated to match
+      # (2026-08-05 finding). Every deploy since then spent two arm64 runner
+      # jobs building `deploy/docker/gateway.Dockerfile` and
+      # `billing.Dockerfile`, which don't exist — guaranteed-failing builds,
+      # pure wasted minutes, on every single deploy.
       matrix:
-        service: [core-api, gateway, billing, sandbox-worker]
+        service: [core-api, sandbox-worker]
     steps:
       - uses: actions/checkout@v4
       - uses: docker/setup-buildx-action@v3

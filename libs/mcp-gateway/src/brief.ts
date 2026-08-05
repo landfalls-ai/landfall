@@ -25,9 +25,13 @@
 import { classifyClaims, confidenceNote, recordedFact, type ConfidenceInputs } from './confidence';
 import { PRESENTATION_RULES } from './tools';
 import type {
+  AttentionLike,
+  AwaitedCorroborationView,
+  AwaitingCorroborationView,
   BriefCoverage,
   ClaimLike,
   ClassifiedClaim,
+  FlaggedOwnContextView,
   IncidentLifecycle,
   IncidentRef,
   ManagerBriefView,
@@ -60,6 +64,14 @@ export interface BriefInput {
   };
   ownership: OwnershipView;
   pendingDecisions: readonly PendingDecisionView[];
+  /**
+   * What is waiting on THIS reader — `projectAttention` from `libs/vetting`,
+   * computed for the connector session's own subject. Absent is treated as
+   * "nothing awaits", never as an error: a brief that failed to load because
+   * its notification section could not be computed is a worse outcome than a
+   * brief that reports one fewer thing.
+   */
+  attention?: AttentionLike | null;
   coverage: BriefCoverage;
 }
 
@@ -97,6 +109,20 @@ function oneLine(s: string, max = 240): string {
   return flat.length <= max ? flat : `${flat.slice(0, max - 1)}…`;
 }
 
+/** `1h 47m`, `3d 4h`, `12m` — the same vocabulary as {@link formatElapsed},
+ * from a duration rather than two timestamps. `0m` at or past the deadline;
+ * never a negative, since `stale` is the field that says "already lapsed". */
+export function formatDurationMs(ms: number): string {
+  if (!Number.isFinite(ms) || ms <= 0) return '0m';
+  const totalMinutes = Math.floor(ms / 60_000);
+  const days = Math.floor(totalMinutes / 1440);
+  const hours = Math.floor((totalMinutes % 1440) / 60);
+  const minutes = totalMinutes % 60;
+  if (days > 0) return `${days}d ${hours}h`;
+  if (hours > 0) return `${hours}h ${minutes}m`;
+  return `${minutes}m`;
+}
+
 // ---------------------------------------------------------------------------
 // The projection
 // ---------------------------------------------------------------------------
@@ -107,6 +133,23 @@ export const UNKNOWN_IMPACT = 'customer impact has not been quantified';
 export const UNKNOWN_CONTAINMENT = 'it is not known whether the issue is contained';
 export const UNKNOWN_OWNER = 'no owner has joined the incident';
 export const UNKNOWN_ONCALL = 'no one is currently on call for this service';
+
+/** Items rendered per list before the rest becomes a count. A brief read on a
+ * phone is a prompt to go and look, not the staging area itself. */
+export const AWAITING_MAX = 5;
+
+/** Nothing is waiting — the ordinary case, said in one fixed sentence. */
+export const NOTHING_AWAITS = 'Nothing is waiting on your corroboration.';
+
+/**
+ * The gate is OFF — the shipped default. `projectClaims` then admits every
+ * claim, so `votesAwaited` is EMPTY for a structural reason rather than because
+ * everybody voted, and saying "nothing is waiting on you" alone would be true
+ * but misleading. This is the same honesty `confidenceNote` already applies to
+ * the established half of the brief.
+ */
+export const GATE_DISABLED_AWAITS =
+  'This organization does not require claims to be corroborated, so nothing is waiting on your vote.';
 
 /**
  * Build the manager brief. PURE and TOTAL — never throws, never reads a clock,
@@ -167,6 +210,10 @@ export function buildManagerBrief(input: BriefInput): ManagerBriefView {
     pendingDecisions: [...input.pendingDecisions],
     workingTheories,
     unknowns,
+    awaitingYourCorroboration: buildAwaitingCorroboration(
+      input.attention,
+      input.confidence.gateEnabled,
+    ),
     stakeholderUpdate: buildStakeholderUpdate({
       impact,
       severity: input.severity,
@@ -193,6 +240,92 @@ export function buildManagerBrief(input: BriefInput): ManagerBriefView {
   };
 
   return view;
+}
+
+/**
+ * "Awaiting your corroboration" (story #203 / task #252) — the one section of
+ * the brief addressed to the reader.
+ *
+ * ── Why this does not breach invariant 1 ────────────────────────────────────
+ *
+ * `workingTheories` is "the ONLY place a working theory may appear", and a
+ * staged claim is by definition not established. The distinction that keeps
+ * both true is that this section makes no assertion ABOUT THE INCIDENT: it is a
+ * list of open questions the room has put to this reader. Three things hold it
+ * to that, and each is tested rather than asserted here:
+ *
+ *   1. Nothing here reaches `impact`, `containment`, `unknowns` or
+ *      `stakeholderUpdate` — the forwardable paragraph never reads this
+ *      function's output, because it is not passed to it.
+ *   2. Every item carries `confidence: 'working-theory'` and
+ *      `basis: 'staged-claim'` explicitly, on every render, so an item cannot
+ *      be lifted out of context and read as a finding.
+ *   3. `actionableIn` is always `war-room`. This connector reports a request
+ *      for a vote; it has no tool that can cast one.
+ *
+ * ── What it carries, and what it does not ───────────────────────────────────
+ *
+ * A staged claim's STATEMENT is included, because you cannot take a position on
+ * a claim you cannot read — the same judgement `libs/vetting`'s attention
+ * projection already made for the same reason. A FLAGGED item's content is NOT,
+ * only the seq, state and flag reason: 029/034 hide flagged material from agent
+ * context, and echoing it back to the reader most likely to act on it would
+ * reopen exactly that hole.
+ */
+export function buildAwaitingCorroboration(
+  attention: AttentionLike | null | undefined,
+  gateEnabled: boolean,
+): AwaitingCorroborationView {
+  type FlaggedItem = AttentionLike['flaggedOwnContext'][number];
+  const votes = attention?.votesAwaited ?? [];
+  // A `restored` item is a settled outcome and awaits nothing — the projection
+  // already excludes it; narrowing here is what makes that a type guarantee.
+  const flagged = (attention?.flaggedOwnContext ?? []).filter(
+    (f): f is FlaggedItem & { state: 'flagged' | 'quarantined' } =>
+      f.state === 'flagged' || f.state === 'quarantined',
+  );
+
+  // Both lists arrive in the projection's own deterministic order — votes by
+  // soonest deadline, flags by seq — so taking the head keeps the most urgent
+  // and stays replay-stable.
+  const claims: AwaitedCorroborationView[] = votes.slice(0, AWAITING_MAX).map((v) => ({
+    claimSeq: v.claimSeq,
+    statement: oneLine(v.statement, 160),
+    claimClass: v.class,
+    authoredBy: v.authoredBy,
+    authorIsAgent: v.authorIsAgent,
+    confidence: 'working-theory',
+    basis: 'staged-claim',
+    ...(v.shortfall?.text ? { shortfall: oneLine(v.shortfall.text, 160) } : {}),
+    positionsSoFar: v.positionsSoFar,
+    ...(typeof v.expiresInMs === 'number' ? { expiresIn: formatDurationMs(v.expiresInMs) } : {}),
+    stale: v.stale === true,
+  }));
+
+  const flaggedYourContext: FlaggedOwnContextView[] = flagged.slice(0, AWAITING_MAX).map((f) => ({
+    targetSeq: f.targetSeq,
+    targetKind: f.targetKind,
+    state: f.state,
+    relation: f.relation,
+    reason: oneLine(f.reason, 160),
+    concur: f.concur,
+    dissent: f.dissent,
+  }));
+
+  const omitted =
+    Math.max(0, votes.length - claims.length) + Math.max(0, flagged.length - flaggedYourContext.length);
+
+  // The empty case is where the note earns its place: "nothing is waiting on
+  // you" and "this organization never asks anyone to vote" are different facts
+  // and a manager acts differently on each.
+  const note =
+    claims.length || flaggedYourContext.length
+      ? null
+      : gateEnabled
+        ? NOTHING_AWAITS
+        : GATE_DISABLED_AWAITS;
+
+  return { claims, flaggedYourContext, omitted, note, actionableIn: 'war-room' };
 }
 
 /**
