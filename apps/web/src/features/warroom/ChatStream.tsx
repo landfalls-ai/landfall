@@ -62,6 +62,10 @@ interface ChatStreamProps {
   /** Feature 034: claims that have EARNED admission. Staged claims are absent
    * from the main feed entirely — they are not "collapsed", they are not here. */
   admittedClaimSeqs?: Set<number>;
+  /** #253 shadow mode: claims an ENABLED gate would have held in staging. In
+   * shadow every claim is admitted, so these rows are all present in the feed —
+   * this only badges them. Empty in every mode but shadow. */
+  shadowExcludedSeqs?: Set<number>;
 }
 
 export function ChatStream({
@@ -72,6 +76,7 @@ export function ChatStream({
   quarantinedSeqs,
   onFlag,
   admittedClaimSeqs,
+  shadowExcludedSeqs,
 }: ChatStreamProps): React.ReactElement {
   const subTab = useWarroomStore((s) => s.subTab);
   const flashWidget = useWarroomStore((s) => s.flashWidget);
@@ -106,10 +111,27 @@ export function ChatStream({
           approvePendingId,
           onFlashWidget: flashWidget,
         });
-        if (!onFlag || !FLAGGABLE.has(e.type) || e.seq == null) return message;
+        // #253 shadow mode: the row is HERE, and stays here — the badge says
+        // what an enabled gate would have done, in the subjunctive, so an
+        // operator can see the friction before anyone lives with it.
+        const shadowBadge = shadowExcludedSeqs?.has(e.seq ?? -1) ? (
+          <span className="wr-shadow-badge" title="The admission gate is in report-only mode for this organization. Nothing has been hidden.">
+            would be held in staging
+          </span>
+        ) : null;
+        if (!onFlag || !FLAGGABLE.has(e.type) || e.seq == null) {
+          if (!shadowBadge) return message;
+          return (
+            <div key={`sh-${seq}`} className="wr-flaggable">
+              {message}
+              {shadowBadge}
+            </div>
+          );
+        }
         return (
           <div key={`fw-${seq}`} className="wr-flaggable">
             {message}
+            {shadowBadge}
             <button
               type="button"
               className="wr-flag-btn"

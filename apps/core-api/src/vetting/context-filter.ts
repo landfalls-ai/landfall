@@ -27,8 +27,11 @@ import {
   projectVetting,
   voterKey,
   type AdmissionPolicy,
+  type ClaimClass,
+  type EvidenceLevel,
   type ParticipantKind,
   type QuarantinePolicy,
+  type Shortfall,
   type VettingEvent,
 } from '@landfall/vetting';
 
@@ -74,7 +77,8 @@ export interface ViewerRef {
 export interface AdmittedOnlyOptions {
   policy?: AdmissionPolicy;
   /** The EFFECTIVE gate: product `ADMISSION_GATE_ENABLED` AND the tenant flag.
-   * `false` ⇒ pure pass-through, byte-identical to pre-034 behavior (SC-014). */
+   * `false` ⇒ pure pass-through, byte-identical to pre-034 behavior (SC-014).
+   * False in SHADOW too — shadow enforces nothing (#253). */
   gateEnabled?: boolean;
   gateEnabledAt?: string;
   now?: string;
@@ -146,6 +150,73 @@ export function admittedOnly<T extends SeqRow>(timeline: T[], viewer: ViewerRef 
       continue;
     }
     // staged (for anyone else) or withdrawn → excluded.
+  }
+  return out;
+}
+
+// ---- #253: the SHADOW report ---------------------------------------------
+
+/** One row `admittedOnly` would have dropped for this viewer, had the gate been
+ * enforcing. Deliberately carries no statement text: this is destined for the
+ * structured log, and an incident's claim text does not belong there. */
+export interface ShadowExclusion {
+  seq: number;
+  claimClass: ClaimClass;
+  /** The machine-checkable gap — what the claim would have needed. */
+  missing?: Shortfall['missing'];
+  /** The evidence level it actually reached, for measuring how far short. */
+  level?: EvidenceLevel;
+}
+
+/**
+ * What the admission gate WOULD have excluded from this viewer's context (#253).
+ *
+ * Answers the shadow-mode question at the same boundary the enforcement would
+ * have happened, and for the same viewer — so the friction it reports is the
+ * friction that viewer would actually have felt, not a room-level average. A
+ * claim the author's own agent would still have seen (FR-015) is NOT an
+ * exclusion for that viewer and is absent here.
+ *
+ * Pure and side-effect-free: it computes, the caller logs. Returns `[]` for
+ * every mode other than shadow, so a caller may call it unconditionally.
+ */
+export function shadowExclusions<T extends SeqRow>(timeline: T[], viewer: ViewerRef | undefined, opts?: AdmittedOnlyOptions & { shadow?: boolean }): ShadowExclusion[] {
+  if (!opts?.shadow) return [];
+
+  const events = timeline as unknown as VettingEvent[];
+  const projection = projectClaims(events, {
+    ...(opts.policy ? { policy: opts.policy } : {}),
+    shadow: true,
+    ...(opts.gateEnabledAt ? { gateEnabledAt: opts.gateEnabledAt } : {}),
+    ...(opts.now ? { now: opts.now } : {}),
+  });
+  if (projection.wouldExcludeSeqs.length === 0) return [];
+
+  // The author's own agent keeps the author's own staged claims even when the
+  // gate is enforcing, so those are not exclusions for this viewer.
+  const ownerKey = viewer?.humanActorId ? voterKey({ humanActorId: viewer.humanActorId, agentInstanceId: '', displayName: '', kind: 'member' }) : '';
+  const owned = new Set<number>();
+  if (ownerKey) {
+    const enforcing = projectClaims(events, {
+      ...(opts.policy ? { policy: opts.policy } : {}),
+      gateEnabled: true,
+      ...(opts.gateEnabledAt ? { gateEnabledAt: opts.gateEnabledAt } : {}),
+      ...(opts.now ? { now: opts.now } : {}),
+    });
+    for (const s of enforcing.stagedSeqsByAuthorKey[ownerKey] ?? []) owned.add(s);
+  }
+
+  const out: ShadowExclusion[] = [];
+  for (const seq of projection.wouldExcludeSeqs) {
+    if (owned.has(seq)) continue;
+    const claim = projection.claims.find((c) => c.seq === seq);
+    const outcome = claim?.wouldBeOutcome;
+    out.push({
+      seq,
+      claimClass: claim?.class ?? 'causal',
+      ...(outcome?.shortfall ? { missing: outcome.shortfall.missing } : {}),
+      ...(outcome?.level ? { level: outcome.level } : {}),
+    });
   }
   return out;
 }

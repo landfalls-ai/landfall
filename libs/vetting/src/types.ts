@@ -251,6 +251,25 @@ export function claimClassRank(c: ClaimClass | undefined): number {
 export type AdmissionState = 'staged' | 'admitted' | 'withdrawn';
 
 /**
+ * The three states of the admission gate for a tenant (#253).
+ *
+ *   off    — pass-through. Every claim is shared context; no bar is applied.
+ *   shadow — REPORT-ONLY. The bars are evaluated for real, but nothing is
+ *            excluded from anyone's context and no `claim.admitted` /
+ *            `claim.demoted` event is materialized. What the gate WOULD have
+ *            held is reported in `ClaimsProjection.wouldExcludeSeqs`.
+ *   on     — enforcing. A staged claim is absent from agent context and from
+ *            the room feed until it earns admission.
+ *
+ * Shadow sits BETWEEN the two so an organization can measure the friction the
+ * gate would impose before any investigator feels it. Its defining property is
+ * that its enforcement-facing output is byte-identical to `off` — not "almost
+ * identical", identical, which is why the shadow information rides in separate
+ * fields rather than in `admittedSeqs`/`state`.
+ */
+export type GateMode = 'off' | 'shadow' | 'on';
+
+/**
  * An ORDERED LATTICE, reported for EXPLANATION only.
  *
  * ⚠️ There is deliberately **NO 0..1 admission score** (research.md D3): a single
@@ -327,6 +346,15 @@ export interface Claim {
   stale?: boolean;
   /** DERIVED: the age in ms of the newest supporting evidence, at `now`. */
   evidenceAgeMs?: number;
+  /** SHADOW MODE ONLY (#253). `true` when this claim WOULD have been held in
+   * staging had the gate been enforcing. It is a report, never an enforcement
+   * input: in shadow `state` is `admitted` exactly as it is with the gate OFF,
+   * and this flag is read only by the structured log and the web badge. */
+  wouldBeStaged?: true;
+  /** SHADOW MODE ONLY (#253). The outcome computed against the REAL bars — the
+   * "what would it have needed?" half of the badge. `outcome` above keeps its
+   * gate-OFF shape so nothing that reads it changes behaviour in shadow. */
+  wouldBeOutcome?: AdmissionOutcome;
 }
 
 /** A distinct participant's corroboration/contest of a staged claim. */
@@ -465,8 +493,19 @@ export interface ClaimsProjection {
   pendingDemotions: PendingDemotion[];
   /** When false, admission is frozen. */
   engagementOpen: boolean;
-  /** When false, `admittedSeqs` contains EVERY claim (pass-through, FR-037). */
+  /** When false, `admittedSeqs` contains EVERY claim (pass-through, FR-037).
+   *
+   * ⚠️ This is ENFORCEMENT, not configuration: it is false in BOTH `off` and
+   * `shadow`, because shadow excludes nothing. Every existing consumer therefore
+   * behaves in shadow exactly as it does with the gate off, with no edit. Read
+   * `mode` when you need to tell the two apart. */
   gateEnabled: boolean;
+  /** Which of the three gate states produced this projection (#253). */
+  mode: GateMode;
+  /** SHADOW MODE ONLY (#253): the claims that WOULD have been held in staging
+   * had the gate been enforcing. Always empty in `off` and in `on` — in `on`
+   * they are simply absent from `admittedSeqs`. Report-only. */
+  wouldExcludeSeqs: number[];
   /** The effective policy after any per-engagement tightening. */
   policy: AdmissionPolicy;
 }

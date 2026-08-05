@@ -207,6 +207,11 @@ export class AdmissionService {
       pendingStagedCount: projection.claims.filter((c) => c.state === 'staged').length,
       engagementOpen: projection.engagementOpen,
       gateEnabled: projection.gateEnabled,
+      // #253 — in shadow the two above are exactly their gate-OFF values, so the
+      // staging area stays hidden and nothing moves; these two are what let the
+      // feed badge a row "would be held in staging" without changing where it is.
+      mode: projection.mode,
+      wouldExcludeSeqs: projection.wouldExcludeSeqs,
       policy: projection.policy,
     };
   }
@@ -241,6 +246,11 @@ export class AdmissionService {
     return projectClaims(tl, {
       policy: gate.policy,
       gateEnabled: gate.gateEnabled,
+      // #253 — shadow computes the real-bars decision alongside the pass-through
+      // one. `reconcile()` below still returns early on `!gateEnabled`, which is
+      // false in shadow, so a report-only run appends NO `claim.admitted` and no
+      // `claim.demoted`: it observes the timeline without writing to it.
+      shadow: gate.mode === 'shadow',
       ...(gate.gateEnabledAt ? { gateEnabledAt: gate.gateEnabledAt } : {}),
       now: new Date().toISOString(),
       ...(over ?? {}),

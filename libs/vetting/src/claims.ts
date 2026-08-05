@@ -54,6 +54,18 @@ export interface ProjectClaimsOptions {
    * grandfathered as admitted (FR-038), so flipping the switch mid-engagement
    * removes nothing. Injected, never derived from the wall clock. */
   gateEnabledAt?: string;
+  /** REPORT-ONLY mode (#253). When true the projection returned is the
+   * PASS-THROUGH one — byte-identical to `gateEnabled: false`, including
+   * `admittedSeqs`, `stagedSeqsByAuthorKey` and every claim's `state` — and the
+   * real-bars decision is computed alongside it purely to report, in
+   * `wouldExcludeSeqs` / `Claim.wouldBeStaged`, what the gate WOULD have held.
+   *
+   * Shadow deliberately does not thread a third value through the fold below.
+   * The fold decides who is in shared context, and the one thing shadow must
+   * guarantee is that it never changes that answer; running it twice and
+   * returning the pass-through half makes that true by construction rather than
+   * by every branch remembering to check a flag. */
+  shadow?: boolean;
   /** The injected clock used for decay. Absent ⇒ no claim is ever stale. */
   now?: string;
 }
@@ -124,6 +136,9 @@ interface Acc {
  * tests). Unknown/legacy events are ignored and NEVER throw.
  */
 export function projectClaims(events: VettingEvent[], opts?: ProjectClaimsOptions): ClaimsProjection {
+  // ---- shadow (#253): two projections, and the enforcing one is DISCARDED.
+  if (opts?.shadow) return shadowProjection(events, opts);
+
   const list = [...(events ?? [])].sort((a, b) => (a.seq ?? 0) - (b.seq ?? 0));
   const gateEnabled = opts?.gateEnabled ?? true;
   const now = opts?.now;
@@ -362,7 +377,46 @@ export function projectClaims(events: VettingEvent[], opts?: ProjectClaimsOption
     pendingDemotions,
     engagementOpen: opts?.engagementOpen ?? deriveEngagementOpen(list),
     gateEnabled,
+    mode: gateEnabled ? 'on' : 'off',
+    wouldExcludeSeqs: [],
     policy,
+  };
+}
+
+/**
+ * REPORT-ONLY admission (#253) — the shadow step between OFF and ON.
+ *
+ * Runs the fold twice over the same events: once with the gate OPEN (the
+ * pass-through result that is actually returned, so shared context is exactly
+ * what it would be with the gate off) and once CLOSED (thrown away except for
+ * the question "which claims would this have held?").
+ *
+ * The enforcing half is used for NOTHING else. In particular its
+ * `pendingDemotions` are dropped: a shadow run must not cause the service to
+ * materialize a `claim.demoted` event, or "report-only" would be writing to the
+ * timeline it claims only to observe.
+ */
+function shadowProjection(events: VettingEvent[], opts: ProjectClaimsOptions): ClaimsProjection {
+  const passThrough = projectClaims(events, { ...opts, shadow: false, gateEnabled: false });
+  const enforcing = projectClaims(events, { ...opts, shadow: false, gateEnabled: true });
+
+  const wouldBeStaged = new Map<number, Claim>();
+  for (const c of enforcing.claims) if (c.state === 'staged') wouldBeStaged.set(c.seq, c);
+
+  return {
+    ...passThrough,
+    mode: 'shadow',
+    // `gateEnabled` stays FALSE — shadow enforces nothing, and every consumer
+    // that branches on it (the 042 brief's "nothing is established" honesty, the
+    // context filter's pass-through, the web staging area) is right to treat
+    // shadow as off.
+    gateEnabled: false,
+    wouldExcludeSeqs: [...wouldBeStaged.keys()].sort((a, b) => a - b),
+    claims: passThrough.claims.map((c) => {
+      const shadowed = wouldBeStaged.get(c.seq);
+      if (!shadowed) return c;
+      return { ...c, wouldBeStaged: true as const, ...(shadowed.outcome ? { wouldBeOutcome: shadowed.outcome } : {}) };
+    }),
   };
 }
 

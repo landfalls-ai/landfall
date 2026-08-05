@@ -25,6 +25,8 @@ interface RoomPanelProps {
   /** feature 034: claims that have earned admission — the only ones the main
    * feed may render. Staged claims are absent from it entirely. */
   admittedClaimSeqs?: Set<number>;
+  /** #253: claims an enabled admission gate would have held. Badge only. */
+  shadowExcludedSeqs?: Set<number>;
 }
 
 export function RoomPanel({
@@ -40,6 +42,7 @@ export function RoomPanel({
   quarantinedSeqs,
   onFlag,
   admittedClaimSeqs,
+  shadowExcludedSeqs,
 }: RoomPanelProps): React.ReactElement {
   const collapsed = useWarroomStore((s) => s.roomCollapsed);
   const toggleRoom = useWarroomStore((s) => s.toggleRoom);
@@ -117,6 +120,7 @@ export function RoomPanel({
         quarantinedSeqs={quarantinedSeqs}
         onFlag={onFlag}
         admittedClaimSeqs={admittedClaimSeqs}
+        shadowExcludedSeqs={shadowExcludedSeqs}
       />
       <Composer onSend={onSend} sending={sending} />
     </section>

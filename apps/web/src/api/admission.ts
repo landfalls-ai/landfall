@@ -18,6 +18,9 @@ export type EvidenceLevel = 'unsupported' | 'asserted' | 'corroborated' | 'repro
 export type AdmissionTrigger = 'bar-met' | 'auto-verified' | 'human-override' | 'grandfathered';
 export type Position = 'corroborate' | 'contest';
 export type EngagementKind = 'incident' | 'feature' | 'security' | 'network-op' | 'change';
+/** The three states of the gate for an organization (#253). `shadow` is
+ * report-only: real bars evaluated, nothing excluded from anyone. */
+export type GateMode = 'off' | 'shadow' | 'on';
 
 export interface Contribution {
   signal: 'corroboration' | 'provenance-class' | 'reproducibility' | 'contradiction' | 'human-override' | 'grandfathered';
@@ -95,8 +98,18 @@ export interface ClaimsView {
   pendingStagedCount: number;
   engagementOpen: boolean;
   /** The EFFECTIVE gate (product switch AND tenant flag). When false the whole
-   * feature is a pass-through and the staging area should not be shown at all. */
+   * feature is a pass-through and the staging area should not be shown at all.
+   *
+   * False in SHADOW as well as OFF — shadow excludes nothing, so the staging
+   * area stays hidden there too. Read `mode` to tell them apart (#253). */
   gateEnabled: boolean;
+  /** #253. `shadow` = report-only: everything is in the feed exactly as it is
+   * with the gate off, and `wouldExcludeSeqs` says what an enabled gate would
+   * have held. Optional so a response from a server predating shadow mode still
+   * parses. */
+  mode?: GateMode;
+  /** #253. Feed rows to badge "would be held in staging". Empty unless shadow. */
+  wouldExcludeSeqs?: number[];
   policy: AdmissionPolicy;
 }
 
@@ -112,7 +125,9 @@ export interface ClaimExplanation {
 }
 
 export interface AdmissionPolicyView {
+  /** ENFORCING. Stays false in shadow — see `mode` (#253). */
   enabled: boolean;
+  mode?: GateMode;
   enabledAt?: string;
   kinds: Partial<Record<EngagementKind, Partial<AdmissionPolicy>>>;
   defaults: Record<EngagementKind, AdmissionPolicy>;
