@@ -1,3 +1,6 @@
+// git-flow smoke test (2026-08-05→06): confirms a PR into `dev` runs verify-only
+// and auto-deploys, and a dev->main PR runs verify+integration. No functional
+// effect — safe to close without merging once confirmed.
 import React from 'react';
 import ReactDOM from 'react-dom/client';
 import { QueryClientProvider } from '@tanstack/react-query';
