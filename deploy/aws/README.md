@@ -198,20 +198,25 @@ client's secret in that realm JSON.
 ## GitHub Actions → dev (automated redeploy)
 
 `.github/workflows/deploy-aws-dev.yml` — the day-to-day way to ship a code change to `dev` without
-running anything by hand. Pushing/force-moving a git tag named `dev` to a commit deploys exactly
-that commit:
+running anything by hand. **Git-flow branch model (2026-08-05)**: `dev` is a real branch, and
+merging a PR into it deploys exactly that merge commit — no separate step:
 
 ```bash
-git tag -f dev main && git push origin dev --force
+gh pr create --base dev --head my-feature-branch
+gh pr merge --merge   # (or however it gets merged — the push to dev is what deploys)
 ```
+
+(Before 2026-08-05 this was a TAG push — `git tag -f dev main && git push origin dev --force` —
+kept here only as history; there is no tag any more.)
 
 Authenticates via **GitHub OIDC**: GitHub mints a short-lived signed token per workflow run, and
 AWS trades it for temporary credentials scoped to one narrow IAM role
 (`deploy/aws/modules/deploy_role`, instantiated per-environment from `envs/dev/main.tf`) — no AWS
 access keys are stored anywhere in this repo's secrets, nothing long-lived to leak or rotate. The
-role's trust policy authorizes **only** a push of the exact `refs/tags/dev` ref from this repo; the
-workflow's own `verify-ref` job additionally checks that commit is an ancestor of `main` before
-touching AWS.
+role's trust policy authorizes **only** a push of the exact `refs/heads/dev` ref from this repo —
+no other branch, tag, or PR can assume it. (There is no separate ancestry-check job any more; a
+branch push already IS the authorization boundary, the same way it is for every other
+branch-triggered workflow in this repo.)
 
 This is a **lightweight redeploy** (`docker build`+`push` to ECR, then an SSM rollout —
 `deploy/aws/scripts/build-push-image.sh` / `redeploy-compose.sh`, the SAME scripts
@@ -365,8 +370,8 @@ restart` restarts the existing container process in place without re-reading `en
 silently keeps stale values.
 
 **Redeploy a new image build** (code change to `core-api`/`sandbox-worker`) — for `dev`, prefer the
-"GitHub Actions → dev" section above (`git tag -f dev main && git push origin dev --force`); this
-manual path is the one it and `terraform apply` both still use underneath, and remains the only
+"GitHub Actions → dev" section above (merge a PR into the `dev` branch); this manual path is the
+one it and `terraform apply` both still use underneath, and remains the only
 option for `prod` until that environment gets its own `deploy_role`:
 `terraform apply` re-runs the affected `null_resource.build_push_app` (triggered by a
 `filesha256()` hash of the app's Dockerfile — extend this trigger if you need it to also watch
