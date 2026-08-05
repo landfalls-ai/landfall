@@ -306,7 +306,7 @@ module "logging" {
 
   environment = "dev"
   services = [
-    "core-api", "gateway", "billing", "sandbox-worker", "openfga",
+    "core-api", "sandbox-worker", "openfga",
     "postgres", "caddy", "nats", "redis",
   ]
   retention_days = {

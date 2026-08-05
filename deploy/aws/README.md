@@ -44,7 +44,7 @@ EC2 instance for the API, and via CloudFront+ACM for the two static SPAs.
 
 ### The container build pipeline
 
-Each backend service's Dockerfile (`deploy/docker/{core-api,gateway,billing,sandbox-worker}.Dockerfile`)
+Each backend service's Dockerfile (`deploy/docker/{core-api,sandbox-worker}.Dockerfile`)
 does, per image:
 
 1. `pnpm nx build <app>` — a real Nx target (`@nx/webpack:webpack` + `NxAppWebpackPlugin`,
@@ -301,7 +301,7 @@ day-to-day summary.
 see `specs/039-budget-observability-logs/contracts/log-groups.md` for the full naming
 contract and the guaranteed-queryable field set (`level`, `message`, `context`, `timestamp`,
 `traceId`, `spanId` are individually filterable for anything using `libs/observability`'s
-`StructuredLogger` — today `core-api`/`gateway`/`sandbox-worker`; other containers are
+`StructuredLogger` — today `core-api`/`sandbox-worker`; other containers are
 full-text searchable via `@message` only).
 
 **Querying**: CloudWatch console → Logs Insights → select the `/landfall/{env}/` groups → paste
@@ -364,10 +364,10 @@ Use `--force-recreate` (or plain `up -d`, which recreates whatever changed) — 
 restart` restarts the existing container process in place without re-reading `env_file`, so it
 silently keeps stale values.
 
-**Redeploy a new image build** (code change to `core-api`/`gateway`/`billing`/`sandbox-worker`) —
-for `dev`, prefer the "GitHub Actions → dev" section above (`git tag -f dev main && git push origin
-dev --force`); this manual path is the one it and `terraform apply` both still use underneath, and
-remains the only option for `prod` until that environment gets its own `deploy_role`:
+**Redeploy a new image build** (code change to `core-api`/`sandbox-worker`) — for `dev`, prefer the
+"GitHub Actions → dev" section above (`git tag -f dev main && git push origin dev --force`); this
+manual path is the one it and `terraform apply` both still use underneath, and remains the only
+option for `prod` until that environment gets its own `deploy_role`:
 `terraform apply` re-runs the affected `null_resource.build_push_app` (triggered by a
 `filesha256()` hash of the app's Dockerfile — extend this trigger if you need it to also watch
 source changes, not just Dockerfile changes) and pushes a new `:latest` tag to ECR, but the
@@ -596,13 +596,21 @@ documentation URI) while this infrastructure uses the operator's actual domain,
 `landfalls.ai`. Reconciling those references is out of scope here — noted so it isn't
 silently lost, but it doesn't block standing up the infrastructure itself.
 
-**Known gap (feature 039):** `apps/billing` still does not use `libs/observability`'s shared
-`createLogger('billing')` — `NestFactory.create(AppModule)` is called with no `logger` option, so
-its lines ship to CloudWatch (`/landfall/{env}/billing`) as plain Nest-default text, full-text
-searchable via `@message` but with none of `level`/`context`/`traceId` as discrete fields. A
-one-line follow-up (adopt the shared logger, same as `core-api`/`gateway`/`sandbox-worker`) closes
-this with no collection-side change needed. See
-`specs/039-budget-observability-logs/research.md` Decision 1 and `contracts/log-groups.md` C3.
+**Closed (feature 039's `apps/billing` logging gap):** `apps/billing` never adopted
+`libs/observability`'s shared `createLogger('billing')`, so its lines shipped to CloudWatch as
+plain Nest-default text with none of `level`/`context`/`traceId` as discrete fields. The app has
+since been **deleted** — it was an empty `@Module({})` scaffold whose only real content lived in
+core-api's `BillingModule` all along — so the gap is closed by removal rather than by adopting the
+logger. `apps/gateway` was removed at the same time and for the same reason.
+
+Both log groups (`/landfall/{env}/billing`, `/landfall/{env}/gateway`) are dropped from the
+`logging` module's `services` list. Terraform will plan to **destroy** them on the next apply;
+existing log data is deleted with the group, so export anything worth keeping first. The same
+applies to their ECR repositories — see `modules/app_instance/images.tf`.
+
+The underlying packaging problem that made billing's logger hard to adopt (the
+`@landfall/observability` barrel pulling in Terminus → Prisma) is unresolved and still applies to
+any future lightweight service — tracked in issue #168.
 
 **Known gap (feature 039):** metrics collection remains explicitly out of scope (FR-010) — this
 feature is logs only. `specs/039-budget-observability-logs/research.md` Decision 9 records what a

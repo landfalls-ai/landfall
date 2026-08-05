@@ -58,16 +58,8 @@ export interface IntegrationStack {
  * `prisma db push` materialises every table. Push (not migrate) is used because
  * integration DBs are disposable and we only need the current shape.
  */
-async function applySchema(pg: StartedPostgres): Promise<void> {
-  await pg.container.exec([
-    'psql',
-    '-U',
-    'landfall',
-    '-d',
-    'landfall',
-    '-c',
-    'CREATE EXTENSION IF NOT EXISTS citext;',
-  ]);
+export async function applySchema(pg: StartedPostgres): Promise<void> {
+  await pg.execSql('CREATE EXTENSION IF NOT EXISTS citext;');
 
   execSync(
     'pnpm exec prisma db push --schema prisma/schema.prisma --skip-generate --accept-data-loss',
@@ -77,6 +69,49 @@ async function applySchema(pg: StartedPostgres): Promise<void> {
       stdio: 'inherit',
     },
   );
+}
+
+/**
+ * Reset a database whose schema is ALREADY current, without re-pushing it.
+ *
+ * `prisma db push` spawns a Node process, loads the Prisma engine, introspects
+ * and then emits DDL — several seconds, and it was running once per spec file
+ * (53 of them). When `globalSetup` has already pushed the schema, the only
+ * thing a spec actually needs is an empty set of tables, which is one round
+ * trip.
+ *
+ * The table list is read from `pg_tables` rather than hard-coded so a new model
+ * cannot silently start leaking rows between specs the day it is added.
+ * `RESTART IDENTITY` keeps sequence-derived values (e.g. per-org incident
+ * numbers, feature 031) starting from the same place each file, and `CASCADE`
+ * handles the foreign-key graph without needing a topological order.
+ *
+ * Row-level-security policies, extensions and sequences all survive truncation,
+ * so the database stays byte-identical in shape to one `db push` just produced.
+ * Seed data does NOT need restoring here: `PlansSeedService` re-seeds on every
+ * app boot, which is per spec file already.
+ */
+async function resetSchema(prisma: PrismaService): Promise<void> {
+  const rows: { tablename: string }[] = await prisma.$queryRaw`
+    SELECT tablename FROM pg_tables
+    WHERE schemaname = 'public' AND tablename NOT LIKE '\\_prisma%'
+  `;
+  if (rows.length === 0) return;
+  const list = rows.map((row) => `"public"."${row.tablename}"`).join(', ');
+  await prisma.$executeRawUnsafe(`TRUNCATE TABLE ${list} RESTART IDENTITY CASCADE;`);
+}
+
+/**
+ * True when `globalSetup` has already created and migrated the shared database.
+ *
+ * Set by `global-setup.ts`, never by a human. When absent — which is every local
+ * run without the CI service containers — `startStack()` falls back to the
+ * original per-file `prisma db push`, so behaviour is unchanged off CI. That
+ * fallback is also the revert path: unset the variable and the fast path is
+ * gone, with no code change.
+ */
+function sharedSchemaReady(): boolean {
+  return process.env.TEST_SHARED_SCHEMA === '1';
 }
 
 /**
@@ -139,9 +174,25 @@ export async function startStack(
     process.env.WEB_BASE_URL ??= 'http://localhost:5173';
     process.env.PUBLIC_BASE_URL ??= 'http://localhost:3001';
     process.env.AUTH_SESSION_SECRET = 'integration-test-session-secret';
-    // Feature 046: the widget capability-token signing key. Required, not
-    // optional — see WIDGET_TOKEN_TEST_SECRET above.
-    process.env.WIDGET_TOKEN_SECRET = WIDGET_TOKEN_TEST_SECRET;
+    // Feature 046's widget capability token. `WIDGET_TOKEN_SECRET` is in the zod
+    // schema but defaults to '', and `WidgetTokenService` deliberately THROWS on
+    // an empty secret rather than inventing one — a forgeable capability token is
+    // worse than no feature. That is right for production, and it also means the
+    // app cannot boot without it. Nothing here set it, so every spec calling
+    // startStack() died in DI with "WidgetTokenService requires a non-empty
+    // signing secret". `fix(deploy): provision WIDGET_TOKEN_SECRET` fixed the
+    // deployed environments and missed the test harness.
+    //
+    // Deliberately DISTINCT from AUTH_SESSION_SECRET above: these are separate
+    // credential families (the same separation `assertMcpGatewayConfig` enforces
+    // for the connector key), and a fixture that collapsed them would be a bad
+    // example for whoever copies it next.
+    //
+    // `??=` so a spec that must pin a specific key — to assert a token minted
+    // under a different one is rejected, say — can set it before calling. The
+    // value comes from the exported constant so a spec that needs to mint or
+    // forge a token signs with the same key rather than hard-coding a copy.
+    process.env.WIDGET_TOKEN_SECRET ??= WIDGET_TOKEN_TEST_SECRET;
     // Feature 041: default the durable ConfigStore's secrets backend to the
     // test-only in-memory adapter, so specs that don't care about secret
     // durability (most of them) don't need a LocalStack `secretsmanager`
@@ -165,7 +216,22 @@ export async function startStack(
     process.env.STRIPE_WEBHOOK_SECRET = STRIPE_TEST_WEBHOOK_SECRET;
     process.env.STRIPE_API_BASE = 'http://127.0.0.1:1';
 
-    await applySchema(pg);
+    if (sharedSchemaReady()) {
+      // globalSetup already pushed the schema into this database. Empty the
+      // tables and move on — seconds per file saved, 53 files.
+      // `PrismaService` reads DATABASE_URL, which the block above has already
+      // pointed at `pg.databaseUrl`. Using it avoids importing @prisma/client
+      // directly (core-api's tsconfig does not resolve it — the generated client
+      // reaches this app only via @landfall/persistence).
+      const resetClient = new PrismaService();
+      try {
+        await resetSchema(resetClient);
+      } finally {
+        await resetClient.$disconnect();
+      }
+    } else {
+      await applySchema(pg);
+    }
 
     // Load AppModule ONLY now: importing it evaluates
     // `AppConfigModule.forRoot()` → `ConfigModule.forRoot()`, which snapshots
@@ -307,7 +373,9 @@ export async function startRealtimeStack(): Promise<RealtimeStack> {
     process.env.WEB_BASE_URL ??= 'http://localhost:5173';
     process.env.PUBLIC_BASE_URL ??= 'http://localhost:3001';
     process.env.AUTH_SESSION_SECRET = 'integration-test-session-secret';
-    process.env.WIDGET_TOKEN_SECRET = WIDGET_TOKEN_TEST_SECRET;
+    // Same reason as in startStack() above — this path boots AppModule too, so
+    // WidgetTokenService is constructed here as well and throws without it.
+    process.env.WIDGET_TOKEN_SECRET ??= WIDGET_TOKEN_TEST_SECRET;
     process.env.INTEGRATION_SECRETS_BACKEND ??= 'memory';
     process.env.KEYCLOAK_URL = 'http://127.0.0.1:1';
 

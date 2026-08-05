@@ -369,6 +369,50 @@ landfall leave
 The bridge should not listen on a public network interface. Stdio is the default MCP transport;
 an optional loopback-only transport may be added for clients that require it.
 
+#### 6.1.1 Local IPC: the hook query socket
+
+**Status: decided 2026-08-04 (issue #225), not yet implemented.** Lifecycle hooks (`Stop`,
+`FileChanged`, `PreToolUse`) run as short-lived processes spawned by the agent harness. They
+cannot reach the serve process's in-memory `cursor` and `pending[]`, which is what blocked
+issues #225 and #227. The decision is a **Unix domain socket**, chosen over a shared state file
+because it is the only option that yields exact per-session cursors — under a state file,
+"what has this session consumed?" is a snapshot race between processes.
+
+The listener belongs to `landfall serve` itself. **No separate daemon process is introduced**,
+so §5.1's "no local daemon lifecycle" advantage is preserved: there is nothing to supervise,
+no PID file, and no start/stop command.
+
+```text
+$XDG_RUNTIME_DIR/landfall/<sha256(realpath(cwd))[0..16]>/<pid>.sock
+```
+
+- **Keyed on the workspace directory.** The harness runs hooks with `cwd` set to the workspace
+  and starts the MCP server there too, so cwd pairs them without threading a session id.
+  Fall back to `~/.local/state/landfall/run/` where `XDG_RUNTIME_DIR` is unset (macOS); Windows
+  uses a named pipe (`\\.\pipe\landfall-<hash>`) through the same API.
+- **One socket per serve process.** Two agent windows on one repository are two sessions with
+  two cursors. A hook queries every socket in the directory and unions the results, which
+  over-reports (a sibling session's context may be shown) and never under-reports.
+- **Three verbs, request/response, no subscriptions**: `status`, `peek` (non-destructive), and
+  `consume` (advances the cursor). A hook lives for milliseconds; a subscription would
+  reintroduce the lifecycle this design avoids.
+
+The verb set is the security boundary. There is deliberately **no verb that writes to the room,
+posts a finding, or returns the session token** — `peek` discloses incident context the caller
+already has through their own MCP session, and `consume` moves a cursor. The socket must never
+become a second way to act in the war room.
+
+Access control is the directory's `0700` mode (socket `0600`). It must be enforced on the
+**directory**, because some BSD-derived kernels — macOS included — historically ignore
+permission bits on the socket file itself. Note that Node exposes no `SO_PEERCRED`, so the
+connecting process's uid cannot be verified in-process; the filesystem mode is the whole
+enforcement story.
+
+This narrows, but does not break, the "stdio only" guarantee stated above and in the
+`landfall-cli` README: there is still **no network listener**, no port, and nothing routable
+from another host. The guarantee is restated in both places as a claim about network exposure
+rather than about listening in general, so that it stays true rather than technically true.
+
 ### 6.2 SaaS components
 
 Add an edge-agent module to `core-api` or a separately deployed edge gateway when scale requires

@@ -87,7 +87,7 @@ docker compose -f deploy/docker/docker-compose.yml --profile observability up -d
 ## Layout
 
 ```
-apps/       gateway (edge/BFF + tenant routing), core-api, billing, sandbox-worker, web (React)
+apps/       core-api (REST + Socket.IO realtime), sandbox-worker, web (React), marketing, landing
 libs/       platform: config, observability, persistence, auth, events, entitlements, contracts, testing
             incident: diagnosis-agent, dashboard-engine, signals, simulation, triggers, remediation,
                       dual-track, scribe, comms, oncall, vetting, voice, edge-consolidation,

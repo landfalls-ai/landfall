@@ -22,47 +22,35 @@ import {
   admittedEvent,
   buildConsideredNotAdmitted,
   CLAIM_EVENT_TYPES,
-  clampToFloor,
   demotedEvent,
   KIND_POLICIES,
-  policyForKind,
   policyTightenedEvent,
   positionEvent,
   projectClaims,
   stagedEvent,
-  tightenOnly,
   voterKey,
   withdrawnEvent,
   type ActorRef,
-  type AdmissionPolicy,
   type ClaimClass,
   type ClaimsProjection,
   type EngagementKind,
-  type ParticipantKind,
   type Position,
   type ProvenanceRef,
   type VettingEvent,
 } from '@landfall/vetting';
-import { sanitizeDisplayName } from '@landfall/edge-consolidation';
-import { AppConfigService } from '@landfall/config';
-import { PrismaService } from '@landfall/persistence';
 import { IncidentsService } from '../incidents/incidents.service';
+import {
+  AdmissionGateService,
+  type EffectiveGate,
+  type StoredAdmissionPolicy,
+} from './admission-gate.service';
+import { ParticipantActorService } from './participant-actor.service';
 
 const ADMISSION_ACTOR = 'admission-service';
 
-/** The tenant's stored settings shape (one nullable JSON column, FR-028). */
-export interface StoredAdmissionPolicy {
-  enabled?: boolean;
-  /** When an admin switched the gate on — drives grandfathering (FR-038). */
-  enabledAt?: string;
-  kinds?: Partial<Record<EngagementKind, Partial<AdmissionPolicy>>>;
-}
-
-export interface EffectiveGate {
-  policy: AdmissionPolicy;
-  gateEnabled: boolean;
-  gateEnabledAt?: string;
-}
+// The gate resolution itself moved to AdmissionGateService — see that file's
+// header for why. Re-exported here so existing importers are unaffected.
+export type { EffectiveGate, StoredAdmissionPolicy };
 
 @Injectable()
 export class AdmissionService {
@@ -70,32 +58,15 @@ export class AdmissionService {
 
   constructor(
     private readonly incidents: IncidentsService,
-    private readonly prisma: PrismaService,
-    private readonly config: AppConfigService,
+    private readonly gate: AdmissionGateService,
+    private readonly participants: ParticipantActorService,
   ) {}
 
   // ---- effective policy -------------------------------------------------
 
-  /**
-   * The EFFECTIVE gate for a tenant: the product-level kill switch AND the
-   * tenant's own flag. Either being false makes the whole feature a
-   * pass-through (SC-014). The resulting policy is floor-clamped here AND again
-   * inside `decideAdmission` — a stored value can never weaken the gate.
-   */
+  /** The EFFECTIVE gate for a tenant (delegated — see AdmissionGateService). */
   async effectiveGate(slug: string, kind: EngagementKind = 'incident'): Promise<EffectiveGate> {
-    const base = policyForKind(kind);
-    if (!this.config.admissionGateEnabled) return { policy: base, gateEnabled: false };
-
-    const org = await this.prisma.organization
-      .findUnique({ where: { slug }, select: { admissionPolicy: true } })
-      .catch(() => null);
-    const stored = (org?.admissionPolicy ?? null) as StoredAdmissionPolicy | null;
-    if (!stored?.enabled) return { policy: base, gateEnabled: false };
-
-    // A tenant override may only TIGHTEN the shipped default (FR-030), and the
-    // result is floor-clamped regardless (FR-029).
-    const policy = clampToFloor(tightenOnly(base, stored.kinds?.[kind] as Partial<AdmissionPolicy> | undefined));
-    return { policy, gateEnabled: true, ...(stored.enabledAt ? { gateEnabledAt: stored.enabledAt } : {}) };
+    return this.gate.effectiveGate(slug, kind);
   }
 
   // ---- writes -----------------------------------------------------------
@@ -106,14 +77,14 @@ export class AdmissionService {
     slug: string,
     incidentId: string,
     humanActorId: string,
-    body: { claimClass?: string; statement?: string; provenance?: ProvenanceRef[]; descriptorRef?: string; contradicts?: number[] },
+    body: { claimClass?: string; statement?: string; provenance?: ProvenanceRef[]; descriptorRef?: string; contradicts?: number[]; agentInstanceId?: string },
   ): Promise<{ ok: true; claimSeq: number; state: string }> {
     const tl = await this.timeline(slug, incidentId);
     this.assertOpen(tl, slug);
     const statement = sanitizeText(body.statement, 2000);
     if (!statement) throw new BadRequestException('statement required');
 
-    const actor = await this.actorFor(humanActorId);
+    const actor = await this.actorFor(slug, incidentId, humanActorId, body?.agentInstanceId);
     const ev = stagedEvent(
       {
         // FR-018 / research.md D11: an ABSENT class is inferred CONSERVATIVELY —
@@ -141,13 +112,13 @@ export class AdmissionService {
     incidentId: string,
     humanActorId: string,
     claimSeq: number,
-    body: { position?: string; reason?: string },
+    body: { position?: string; reason?: string; agentInstanceId?: string },
   ): Promise<{ ok: true; state: string }> {
     const tl = await this.timeline(slug, incidentId);
     this.assertOpen(tl, slug);
     this.assertClaim(tl, claimSeq);
     const position: Position = body.position === 'contest' ? 'contest' : 'corroborate';
-    const actor = await this.actorFor(humanActorId);
+    const actor = await this.actorFor(slug, incidentId, humanActorId, body?.agentInstanceId);
     const ev = positionEvent({ claimSeq, position, reason: sanitizeText(body.reason, 500), actor }, new Date().toISOString());
     await this.append(slug, incidentId, ev.type, ev.payload, humanActorId);
     const projection = await this.reconcile(slug, incidentId);
@@ -155,13 +126,17 @@ export class AdmissionService {
   }
 
   /** WITHDRAW a claim — author only. Hides content, never deletes the event. */
-  async withdraw(slug: string, incidentId: string, humanActorId: string, claimSeq: number): Promise<{ ok: true; state: string }> {
+  async withdraw(slug: string, incidentId: string, humanActorId: string, claimSeq: number, agentInstanceId?: string): Promise<{ ok: true; state: string }> {
     const tl = await this.timeline(slug, incidentId);
     this.assertOpen(tl, slug);
     const staged = this.assertClaim(tl, claimSeq);
     const authorId = String((staged.payload ?? {})['humanActorId'] ?? '');
     if (!authorId || authorId !== humanActorId) throw new ForbiddenException('only the claim’s author may withdraw it');
-    const actor = await this.actorFor(humanActorId);
+    // Deliberately NOT gated to humans: withdrawing is retracting your OWN
+    // claim, not deciding anyone else's, and an agent that staged something it
+    // has since disproved should be able to take it back. The author check
+    // above is the real constraint.
+    const actor = await this.actorFor(slug, incidentId, humanActorId, agentInstanceId);
     const ev = withdrawnEvent({ claimSeq, actor }, new Date().toISOString());
     await this.append(slug, incidentId, ev.type, ev.payload, humanActorId);
     await this.reconcile(slug, incidentId);
@@ -176,14 +151,19 @@ export class AdmissionService {
     incidentId: string,
     humanActorId: string,
     claimSeq: number,
-    body: { decision?: string; reason?: string },
+    body: { decision?: string; reason?: string; agentInstanceId?: string },
   ): Promise<{ ok: true; state: string }> {
     const tl = await this.timeline(slug, incidentId);
     this.assertClaim(tl, claimSeq);
     if (body.decision !== 'admit' && body.decision !== 'demote') {
       throw new BadRequestException('decision must be "admit" or "demote"');
     }
-    const actor = await this.actorFor(humanActorId);
+    const actor = await this.actorFor(slug, incidentId, humanActorId, body?.agentInstanceId);
+    // Invariant 2: an override BEATS the computed decision. The header above
+    // said "only a human reaches this path — there is no agent session on the
+    // controller"; an incident-scoped edge session is exactly that, so the
+    // assumption is now an assertion.
+    this.participants.assertHumanDecision(actor, 'overriding an admission decision');
     const at = new Date().toISOString();
     const ev =
       body.decision === 'admit'
@@ -200,11 +180,15 @@ export class AdmissionService {
     slug: string,
     incidentId: string,
     humanActorId: string,
-    body: { bars?: Record<string, unknown>; reason?: string },
+    body: { bars?: Record<string, unknown>; reason?: string; agentInstanceId?: string },
   ): Promise<{ ok: true }> {
     const tl = await this.timeline(slug, incidentId);
     this.assertOpen(tl, slug);
-    const actor = await this.actorFor(humanActorId);
+    const actor = await this.actorFor(slug, incidentId, humanActorId, body?.agentInstanceId);
+    // Tightening only ever raises the bar, so an agent doing it is not unsafe —
+    // but it is still a policy decision about the engagement rather than a
+    // position on a claim, and every other such decision here is a human's.
+    this.participants.assertHumanDecision(actor, 'tightening the admission policy');
     const ev = policyTightenedEvent({ bars: (body.bars ?? {}) as never, reason: sanitizeText(body.reason, 500), actor }, new Date().toISOString());
     await this.append(slug, incidentId, ev.type, ev.payload, humanActorId);
     return { ok: true };
@@ -318,24 +302,16 @@ export class AdmissionService {
   }
 
   /**
-   * Resolve a human name + kind for the acting participant at WRITE time
-   * (feature 024), so the payload — and every downstream reader and every
-   * admission decision — carries a name and a trustworthy kind, never a raw id
-   * and never a client's claim about itself. Mirrors VettingService.
+   * Resolve the acting participant at WRITE time (feature 024 + #249), so the
+   * payload — and every downstream reader and every admission decision —
+   * carries a name and a trustworthy kind, never a raw id and never a client's
+   * claim about itself. An `agentInstanceId` proven against this incident's
+   * edge grant resolves to `kind: 'agent'`; without that, an edge agent's
+   * corroboration would count as a human one and satisfy the bar's
+   * human-in-the-chain requirement on its own.
    */
-  private async resolveIdentity(humanActorId: string): Promise<{ displayName: string; kind: ParticipantKind }> {
-    if (humanActorId.startsWith('guest:')) return { displayName: 'Guest', kind: 'guest' };
-    const user = await this.prisma.user.findUnique({ where: { id: humanActorId } }).catch(() => null);
-    if (user) {
-      const name = sanitizeDisplayName(user.displayName) || user.email.split('@')[0] || 'Member';
-      return { displayName: name, kind: 'member' };
-    }
-    return { displayName: 'Member', kind: 'member' };
-  }
-
-  private async actorFor(humanActorId: string): Promise<ActorRef> {
-    const { displayName, kind } = await this.resolveIdentity(humanActorId);
-    return { humanActorId, agentInstanceId: '', displayName, kind };
+  private actorFor(slug: string, incidentId: string, humanActorId: string, agentInstanceId?: string): Promise<ActorRef> {
+    return this.participants.resolve(slug, incidentId, humanActorId, agentInstanceId);
   }
 
   private async timeline(slug: string, incidentId: string): Promise<VettingEvent[]> {

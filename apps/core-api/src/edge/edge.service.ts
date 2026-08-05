@@ -94,6 +94,38 @@ export class EdgeService {
     return { ok: true, type: ev.type };
   }
 
+  /**
+   * THE server-side proof that an AGENT — not the human whose session token it
+   * holds — is the one acting (feature 200/#249).
+   *
+   * Everything about the answer is derived here: the human comes from the
+   * verified session, the instance id is checked against a real
+   * `edge.participant.joined` for THIS incident, and the display name + label
+   * are read off that join event rather than off the request. The caller
+   * supplies one opaque id and gets back an attributed actor; it cannot assert
+   * a name, a human, or a kind.
+   *
+   * `kind` is forced to `'agent'`, overriding the kind recorded at join. That is
+   * not cosmetic and it is the whole point of this method. `join` resolves the
+   * kind of the PERSON who owns the agent — `'member'` for a member's Claude
+   * Code — which is right for presence ("Ada's agent is here") and catastrophic
+   * for a quorum: `voterKey()` would key the vote on the human, and
+   * `isAgentActor()` would report false, so an agent voting alone would satisfy
+   * `meetsCorroborationQuorum`'s human requirement and could quarantine or admit
+   * with no human anywhere in the chain. Forcing it here makes the vote key
+   * `agent:<instance>`, distinct from its owner's own vote and never counted as
+   * a human one.
+   */
+  async resolveAgentActor(
+    slug: string,
+    incidentId: string,
+    humanActorId: string,
+    agentInstanceId: string,
+  ): Promise<ActorRef> {
+    const granted = await this.grant(slug, incidentId, humanActorId, agentInstanceId);
+    return { ...granted, kind: 'agent' };
+  }
+
   async getPresence(slug: string, incidentId: string) {
     const tl = await this.timeline(slug, incidentId);
     return { participants: projectPresence(tl, Date.now()) };

@@ -59,16 +59,22 @@ export class JwtAuthGuard implements CanActivate {
         sessionSecret: new TextEncoder().encode(this.config.authSessionSecret),
         // Feature 043 slice 6 (FR-050): answering "may Keycloak speak for this
         // person's organization?" requires a database lookup, and this guard —
-        // which lives in `libs/auth` and is used from `apps/gateway` — has no
-        // Prisma handle. It therefore REFUSES the Keycloak branch outright,
-        // stated in code rather than left implicit.
+        // which lives in `libs/auth` — has no Prisma handle. It therefore
+        // REFUSES the Keycloak branch outright, stated in code rather than
+        // left implicit.
         //
-        // The practical effect is nil: this guard's single consumer is
-        // `apps/gateway/src/whoami.controller.ts`, and T063 already widened it
-        // to accept native Landfall sessions, which is how `dev` (no Keycloak
-        // at all) exercises that route. If a personnel Keycloak token ever
-        // genuinely needs to reach this surface, the fix is to give the guard
-        // the gate — not to relax this to "accept everyone".
+        // ⚠️ THIS GUARD CURRENTLY HAS NO CONSUMER. Its only one was
+        // `apps/gateway/src/whoami.controller.ts`, and that app was deleted in
+        // the NestJS review cleanup (it was an empty edge scaffold). core-api
+        // authenticates through `SessionAuthGuard`, which holds a Prisma handle
+        // and therefore CAN evaluate the Keycloak branch via
+        // `KeycloakPersonnelGate`.
+        //
+        // It is kept rather than deleted because `libs/auth` is the shared
+        // auth surface and issues #159/#173 propose mounting
+        // `TenantContextMiddleware` (and with it this guard's `@CurrentTenant`
+        // /`@CurrentUser` decorators) inside core-api. If that lands, give the
+        // guard the gate — do not relax this branch to "accept everyone".
         ...(kc
           ? {
               keycloak: {

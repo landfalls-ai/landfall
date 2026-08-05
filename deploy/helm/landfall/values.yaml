@@ -75,14 +75,8 @@ serviceDefaults:
 # Backend services opt into the shared ConfigMap + Secret; the web SPA is a
 # static bundle and needs neither.
 services:
-  gateway:
-    port: 3000
-    usesBackendEnv: true
   core-api:
     port: 3001
-    usesBackendEnv: true
-  billing:
-    port: 3002
     usesBackendEnv: true
   sandbox-worker:
     port: 3005
@@ -109,7 +103,9 @@ services:
       maxReplicas: 6
       targetCPUUtilizationPercentage: 70
 
-# Ingress (feature 010). Host-routed: the API host → gateway, the app host → web.
+# Ingress (feature 010). Host-routed: the API host → core-api, the app host → web.
+# core-api serves the REST surface AND the Socket.IO `/realtime` namespace, so the
+# API host is one upstream — there is no separate edge service to route through.
 # Toggled off by default so `helm template` is meaningful without a cluster
 # ingress controller; enable per environment (-f values-prod.yaml).
 ingress:
@@ -120,8 +116,8 @@ ingress:
     # alb.ingress.kubernetes.io/target-type: ip
   hosts:
     - host: api.landfall.example.com
-      service: gateway
-      port: 3000
+      service: core-api
+      port: 3001
     - host: app.landfall.example.com
       service: web
       port: 80

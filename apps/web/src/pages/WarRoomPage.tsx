@@ -31,6 +31,7 @@ import { usePresence } from '../features/warroom/hooks/usePresence';
 import { useLiveWidgets } from '../features/warroom/hooks/useLiveWidgets';
 import { useRemediation } from '../features/warroom/hooks/useRemediation';
 import { useVetting } from '../features/warroom/hooks/useVetting';
+import { useAttention } from '../features/warroom/hooks/useAttention';
 import { useComposer } from '../features/warroom/hooks/useComposer';
 import { useWarroomStore } from '../features/warroom/state/warroomStore';
 import { AppRail } from '../shell/AppRail';
@@ -53,6 +54,16 @@ export function WarRoomPage({
   // in the feed at all until it does; the StagingPanel is the only place it is
   // visible, and only to room members (agents never see another's staged claim).
   const admission = useAdmission(slug, incident);
+  // Task #251: what is waiting on THIS viewer, for the header's "votes needed"
+  // badge. Pushed by the socket like the rest of the vetting family.
+  const attention = useAttention(slug, incident);
+  const focusAttention = useWarroomStore((s) => s.focusAttention);
+  // Clicking the badge reveals whichever panel actually holds the pending item:
+  // votes awaited are STAGED claims (the staging panel); a flag on one's own
+  // context is the vetting panel. Sending every click to one of them would be
+  // wrong half the time.
+  const onOpenAttention = (): void =>
+    focusAttention(attention.counts.votesAwaited > 0 ? 'staging' : 'vetting');
   const composer = useComposer(slug, incident);
   // feature 029: flag a specific feed event as wrong/misleading context. A short
   // reason is prompted (untrusted display-only data — the server sanitizes it).
@@ -161,6 +172,8 @@ export function WarRoomPage({
             onConnectAssistant={() => setConnectAssistantOpen(true)}
             presence={presence}
             selfMonitoring={meta.selfMonitoring}
+            votesNeeded={attention.counts.total}
+            onOpenAttention={onOpenAttention}
           />
           <div className="wr-body">
             <RoomPanel
