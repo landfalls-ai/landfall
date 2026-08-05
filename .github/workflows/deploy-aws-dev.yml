@@ -4,11 +4,13 @@
 # per run, which AWS trades for temporary credentials scoped to one narrow IAM role
 # (deploy/aws/modules/deploy_role) — see deploy/aws/README.md's "GitHub Actions -> dev" section.
 #
-# Deliberately triggered by a TAG, not "every push to main": pushing/force-moving a git tag named
-# `dev` to a commit deploys exactly that commit — a deliberate, explicit action, not a side effect
-# of merging.
-#
-#   git tag -f dev main && git push origin dev --force
+# Triggered by a push to the `dev` BRANCH (2026-08-05, git-flow migration — was a TAG push before
+# this: pushing/force-moving a git tag named `dev` to a commit, a deliberate action separate from
+# merging). Under the new model `dev` is a real branch that PRs target, and merging into it IS
+# deploying — no separate deploy step, no tag to move. `deploy/aws/modules/deploy_role`'s OIDC
+# trust policy is pinned to this exact ref (`deploy_ref = "refs/heads/dev"`,
+# deploy/aws/envs/dev/main.tf) — that Terraform must be applied before this trigger goes live, or
+# the first real merge fails at AssumeRoleWithWebIdentity, not at the build step.
 #
 # This is a LIGHTWEIGHT redeploy (docker build/push + an SSM rollout), not `terraform apply` — see
 # deploy/aws/modules/deploy_role/main.tf's header comment for why that split exists. Infrastructure
@@ -17,38 +19,24 @@ name: deploy-aws-dev
 
 on:
   push:
-    tags: ['dev']
+    branches: ['dev']
 
 permissions:
   id-token: write
   contents: read
 
 # Never two deploys in flight at once, and never cancel one mid-roll — an in-progress SSM command
-# on the instance shouldn't be abandoned by a newer run superseding it.
+# on the instance shouldn't be abandoned by a newer run superseding it. Under the branch-push
+# model this means back-to-back merges to `dev` (e.g. pr-shepherd merging several ready PRs in one
+# cycle) queue and run SERIALLY rather than each getting cancelled down to just the last one — a
+# real, accepted cost (a few build-minutes per queued merge), not a bug. Revisit only if merge
+# volume into `dev` makes that queue back up in practice.
 concurrency:
   group: deploy-aws-dev
   cancel-in-progress: false
 
 jobs:
-  # The deploy role's trust policy authorizes ANY push of the `dev` tag, regardless of what commit
-  # it points at — this is the ancestry guard that keeps "which commit" honest. Every other job
-  # depends on this one.
-  verify-ref:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-      - name: Confirm the 'dev' tag points at a commit on main
-        run: |
-          git fetch origin main --quiet
-          if ! git merge-base --is-ancestor "${{ github.sha }}" origin/main; then
-            echo "::error::the 'dev' tag (${{ github.sha }}) is not an ancestor of origin/main — refusing to deploy"
-            exit 1
-          fi
-
   build-push:
-    needs: verify-ref
     # Native arm64 runner, not QEMU-emulated amd64 (2026-08-03 cost/speed fix): every app instance
     # in this deploy path is Graviton/arm64 (research.md Decision 1), and `docker/setup-qemu-action`
     # cross-compilation on ubuntu-latest (amd64) was taking 6-30+ minutes PER SERVICE — QEMU
@@ -141,7 +129,6 @@ jobs:
           deploy/aws/scripts/redeploy-compose.sh
 
   deploy-web:
-    needs: verify-ref
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
