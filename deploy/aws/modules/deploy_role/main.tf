@@ -32,9 +32,9 @@ data "aws_iam_policy_document" "trust" {
       values   = ["sts.amazonaws.com"]
     }
 
-    # Only a push of the EXACT ref (e.g. "refs/tags/dev") can assume this role — no PR branch, no
-    # fork, no other tag. StringLike (not StringEquals) only because that's the documented AWS
-    # condition operator for this claim; the value itself carries no wildcard.
+    # Only a push of the EXACT ref (e.g. "refs/heads/dev") can assume this role — no PR branch, no
+    # fork, no other branch or tag. StringLike (not StringEquals) only because that's the
+    # documented AWS condition operator for this claim; the value itself carries no wildcard.
     condition {
       test     = "StringLike"
       variable = "token.actions.githubusercontent.com:sub"

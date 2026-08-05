@@ -33,7 +33,7 @@ variable "github_repository_id" {
 }
 
 variable "deploy_ref" {
-  description = "The exact GitHub ref that may assume this role, e.g. \"refs/tags/dev\" — matched against the OIDC token's `sub` claim. Only a push of this EXACT ref can trigger a deploy; no other branch, tag, or PR can."
+  description = "The exact GitHub ref that may assume this role, e.g. \"refs/heads/dev\" (a branch push) or \"refs/tags/v1\" (a tag push) — matched against the OIDC token's `sub` claim. Only a push of this EXACT ref can trigger a deploy; no other branch, tag, or PR can."
   type        = string
 }
 

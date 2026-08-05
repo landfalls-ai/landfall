@@ -383,11 +383,19 @@ module "dns_record_sandbox" {
 
 # ---- GitHub Actions -> AWS deploy role (OIDC) ----
 #
-# The lightweight redeploy pipeline (.github/workflows/deploy-aws-dev.yml): pushing/moving the
-# git tag "dev" lets that workflow assume this role and (a) build+push new images to ECR, (b) roll
-# them out to THIS instance over SSM, (c) sync apps/web's build to S3/CloudFront. It cannot run
+# The lightweight redeploy pipeline (.github/workflows/deploy-aws-dev.yml): pushing to the `dev`
+# BRANCH lets that workflow assume this role and (a) build+push new images to ECR, (b) roll them
+# out to THIS instance over SSM, (c) sync apps/web's build to S3/CloudFront. It cannot run
 # `terraform apply` and cannot touch anything this policy doesn't name — see modules/deploy_role's
 # own header comment for why that split exists.
+#
+# CHANGED 2026-08-05 (git-flow migration): was `refs/tags/dev` — deploying meant force-moving a
+# tag, a deliberate action separate from merging. Landfall moved to a real `dev` branch instead
+# (PRs target `dev`; merging IS deploying). `deploy_ref` must match `deploy-aws-dev.yml`'s trigger
+# ref exactly — this apply must land BEFORE that workflow's `on.push.branches` is switched from
+# `tags: ['dev']` to `branches: ['dev']`, or the first real merge to `dev` fails at
+# AssumeRoleWithWebIdentity (access denied on a `ref:refs/heads/dev` token this trust policy
+# doesn't yet recognize) rather than at the build step.
 module "deploy_role" {
   source = "../../modules/deploy_role"
 
@@ -398,7 +406,7 @@ module "deploy_role" {
   # modules/deploy_role/variables.tf's github_owner_id/github_repository_id comment.
   github_owner_id            = "6555558"
   github_repository_id       = "1307951356"
-  deploy_ref                 = "refs/tags/dev"
+  deploy_ref                 = "refs/heads/dev"
   aws_region                 = var.aws_region
   instance_id                = module.app_instance.instance_id
   cloudfront_distribution_id = module.static_site_web.distribution_id
