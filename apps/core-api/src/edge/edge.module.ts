@@ -2,6 +2,7 @@
 // incident timeline (imports IncidentsModule for IncidentsService); presence +
 // activity-summary projections come from @landfall/edge-consolidation.
 import { Module } from '@nestjs/common';
+import { AuditModule } from '@landfall/observability';
 import { IncidentsModule } from '../incidents/incidents.module';
 import { SessionAuthGuard } from '../onboarding/session-auth.guard';
 import { EdgeController } from './edge.controller';
@@ -19,7 +20,7 @@ import {
 } from './declared-intent.resolver';
 
 @Module({
-  imports: [IncidentsModule],
+  imports: [IncidentsModule, AuditModule],
   controllers: [
     EdgeController,
     EdgeJoinController,
