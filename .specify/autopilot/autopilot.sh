@@ -50,13 +50,15 @@ verify() {
 # suite. Kept separate because it needs Docker and takes ~7 minutes, which is too
 # slow for the per-iteration gate.
 #
-# CI does NOT run this on every PR (corrected 2026-08-05 — this comment used to
-# claim it did, which was already false as of #266, 2026-08-03, and is even
-# more false now): `integration` in ci.yml runs ONLY on the `dev` deploy tag or
-# a manual workflow_dispatch, never on a PR or a push to `main`. That makes
-# THIS the only pre-merge signal an integration-touching change gets at all —
-# use it locally before pushing something that touches a request path; CI will
-# not catch it for you until the next `dev` deploy.
+# CI does NOT run this on every PR (corrected 2026-08-05, twice the same day —
+# first for the dev-TAG-gating, then again for the git-flow branch migration
+# that superseded it): `integration` in ci.yml now runs ONLY when the
+# destination is `main` — a `dev`→`main` promotion PR/push, or a manual
+# workflow_dispatch — never on a PR or push into `dev`, which is where this
+# script's own `ship` opens PRs. That makes THIS the only pre-merge signal an
+# integration-touching change gets before it ships to the dev environment —
+# use it locally before pushing something that touches a request path; CI
+# won't catch it until the next `dev`→`main` release promotion.
 verify_full() {
   verify || return 1
   echo "[autopilot] verify: integration (Testcontainers — needs Docker)"
@@ -73,7 +75,9 @@ ship() {
   local title="${1:-"chore: autopilot increment"}"
   local branch; branch="$(git rev-parse --abbrev-ref HEAD)"
   local gate; gate="$(jq_get mergeGate)"
-  [ "$branch" = "main" ] && { echo "[autopilot] refusing to ship from main"; return 1; }
+  # git-flow migration (2026-08-05): dev is a real branch now too, not just main — neither is a
+  # feature branch you can ship FROM, only ship INTO (via the PR base below).
+  { [ "$branch" = "main" ] || [ "$branch" = "dev" ]; } && { echo "[autopilot] refusing to ship from $branch"; return 1; }
   gh auth switch --user pickjonathan >/dev/null 2>&1 || true
 
   if ! git diff --quiet || ! git diff --cached --quiet; then
@@ -82,7 +86,10 @@ ship() {
   echo "[autopilot] push $branch"
   git -c credential.helper= -c credential.helper='!gh auth git-credential' push -u origin "$branch" 2>&1 | tail -2
 
-  gh pr create --base main --head "$branch" --title "$title" --body "Autopilot SDD increment. See specs/. Merge gate: $gate." 2>&1 | tail -1 || true
+  # --base dev, not main (2026-08-05 git-flow migration): dev is the integration branch now;
+  # merging into it auto-deploys via deploy-aws-dev.yml's branch-push trigger. Promoting dev to
+  # main is a separate, manual, human-initiated action — this script doesn't do that.
+  gh pr create --base dev --head "$branch" --title "$title" --body "Autopilot SDD increment. See specs/. Merge gate: $gate." 2>&1 | tail -1 || true
 
   if [ "$gate" = "manual" ]; then echo "[autopilot] mergeGate=manual → PR open, NOT merging (human merges)"; return 0; fi
   if [ "$gate" = "green-required" ]; then
@@ -90,7 +97,7 @@ ship() {
   fi
   echo "[autopilot] merging $branch (gate=$gate)"
   gh pr merge "$branch" --merge 2>&1 | tail -1
-  git checkout main >/dev/null 2>&1 && git -c credential.helper= -c credential.helper='!gh auth git-credential' pull --ff-only origin main 2>&1 | tail -1
+  git checkout dev >/dev/null 2>&1 && git -c credential.helper= -c credential.helper='!gh auth git-credential' pull --ff-only origin dev 2>&1 | tail -1
 }
 
 status() { echo "[autopilot] state:"; cat "$STATE"; }
@@ -110,7 +117,10 @@ status() { echo "[autopilot] state:"; cat "$STATE"; }
 # Merges with --admin because this repo has no branch protection (private repo on
 # the free plan returns 403 for the protection API). That means NOTHING on the
 # GitHub side enforces these gates — the checks below are the only thing standing
-# between a red PR and main. Do not weaken them.
+# between a red PR and its target branch (normally `dev`; a `dev`→`main` release
+# promotion is a manual PR a human opens, not something this script creates, but
+# if one happens to be open and review:passed it would be merged the same way).
+# Do not weaken them.
 merge_ready() {
   local gate reviewreq
   # Fail CLOSED: if state.json is unreadable we cannot know the merge policy, so

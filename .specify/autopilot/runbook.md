@@ -6,7 +6,9 @@ deterministic verify/PR/merge/advance steps are done by `autopilot.sh`; the crea
 done by Claude.
 
 ## Preconditions (each iteration)
-- On `main`, synced. Read `.specify/autopilot/state.json` → `currentFeature`, `mergeGate`,
+- On `dev`, synced (git-flow migration, 2026-08-05 — was `main`; `dev` is the integration branch
+  `ship` opens PRs against now, `main` is the separate, manually-promoted release branch). Read
+  `.specify/autopilot/state.json` → `currentFeature`, `mergeGate`,
   `maxFeatures`, `pauseBetween`. If `completed.length >= maxFeatures` or a stop flag is set → **STOP**
   (schedule no further wakeups).
 - **Check for a stalled PR before starting a new feature** (added 2026-08-05 — a real incident, not a
@@ -37,7 +39,8 @@ Every feature MUST have a real spec directory `specs/<id>/` containing at minimu
 Specify/Plan/Tasks steps below — either via `/speckit-specify → /speckit-plan → /speckit-tasks`, or by
 authoring the files directly from the roadmap seed/`BRIEF.md`. If a `BRIEF.md` seed exists (e.g.
 `specs/018-*/BRIEF.md`), promote it into a full `spec.md` as the first step. A feature is NOT complete —
-and MUST NOT be marked in `state.completed` — until its `specs/<id>/{spec,tasks}.md` exist on `main`.
+and MUST NOT be marked in `state.completed` — until its `specs/<id>/{spec,tasks}.md` exist on `dev`
+(the integration branch as of 2026-08-05 — was `main`).
 (Backfilled: 013, 014. Enforced going forward for 015–019.)
 
 ## The cycle
@@ -59,7 +62,8 @@ and MUST NOT be marked in `state.completed` — until its `specs/<id>/{spec,task
    (+ changed-project integration where feasible). MUST be green. On red → **do not merge**; write the
    failure to `state.json.blockedOn` and STOP for human review.
 8. **PR + merge** — `autopilot.sh ship "<title>"`: commit (exclude PITCH*/untracked-user files),
-   push (gh pickjonathan), `gh pr create`, then per `mergeGate`:
+   push (gh pickjonathan), `gh pr create --base dev` (merging into `dev` auto-deploys to the dev
+   AWS environment — see `deploy/aws/README.md`), then per `mergeGate`:
    - `green-required` (default): merge only if verify was green **and** any CI checks pass.
    - `always`: merge regardless (NOT recommended).
    - `manual`: open the PR, do **not** merge; STOP for the human to merge.
