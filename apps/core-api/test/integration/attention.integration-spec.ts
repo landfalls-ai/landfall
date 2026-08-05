@@ -227,4 +227,100 @@ describe('per-participant attention (task #250)', () => {
     expect(a.incidentOpen).toBe(false);
     expect(a.counts).toEqual({ votesAwaited: 0, flaggedOwnContext: 0, expiringClaims: 0, total: 0 });
   }, 90_000);
+
+  // -------------------------------------------------------------------------
+  // #252 — the agent's OWN queue
+  //
+  // #250 shipped this route resolving every caller to a human, and said so:
+  // an edge agent reading it got its OWNING HUMAN's queue. `quorum.ts` counts
+  // the two as distinct voters, so that answer was wrong in both directions —
+  // it hid a vote the agent still owed and showed it one it cannot cast. The
+  // bridge is the consumer that makes the distinction matter.
+  // -------------------------------------------------------------------------
+
+  async function joinAgent(id: string, label = 'Claude Code'): Promise<string> {
+    const r = await request(server)
+      .post(`/o/${slug}/incidents/${id}/edge/join`)
+      .set(auth())
+      .send({ edgeAgentLabel: label })
+      .expect(201);
+    return r.body.agentInstanceId as string;
+  }
+
+  it('answers as the AGENT when a proven agentInstanceId is supplied', async () => {
+    const id = await openIncident();
+    const instance = await joinAgent(id);
+
+    // The agent stages a claim of its own.
+    const own = await postEvent(id, 'claim.staged', {
+      claimClass: 'causal',
+      statement: 'the origin rollback caused the 5xx spike',
+      humanActorId: '',
+      agentInstanceId: instance,
+      displayName: 'Claude Code',
+      kind: 'agent',
+      at: new Date().toISOString(),
+    });
+
+    // The HUMAN is asked to weigh in on it — a distinct participant.
+    const human = await attention(id);
+    expect(human.votesAwaited.map((v) => v.claimSeq)).toContain(own);
+
+    // The AGENT is not: self-corroboration is worth nothing, and the whole
+    // point of the parameter is that the projection knows which of the two it
+    // is answering for.
+    const asAgent = (await request(server)
+      .get(`/o/${slug}/incidents/${id}/vetting/attention`)
+      .query({ agentInstanceId: instance })
+      .set(auth())
+      .expect(200)).body as AttentionBody;
+    expect(asAgent.votesAwaited.map((v) => v.claimSeq)).not.toContain(own);
+    // Named as an agent, so a consumer can tell whose queue it was handed —
+    // the display name stays the one resolved at join time (feature 024).
+    expect(asAgent.participant.kind).toBe('agent');
+  }, 120_000);
+
+  it('asks the agent about a claim its own human staged', async () => {
+    const id = await openIncident();
+    const instance = await joinAgent(id, 'Codex');
+    const r = await request(server)
+      .post(`/o/${slug}/incidents/${id}/claims`)
+      .set(auth())
+      .send({ claimClass: 'causal', statement: 'the human’s theory' })
+      .expect(202);
+    const humansClaim = r.body.claimSeq as number;
+
+    // The human authored it, so it awaits nothing from them...
+    expect((await attention(id)).votesAwaited.map((v) => v.claimSeq)).not.toContain(humansClaim);
+    // ...but their agent is a distinct voter and can genuinely corroborate it.
+    const asAgent = (await request(server)
+      .get(`/o/${slug}/incidents/${id}/vetting/attention`)
+      .query({ agentInstanceId: instance })
+      .set(auth())
+      .expect(200)).body as AttentionBody;
+    expect(asAgent.votesAwaited.map((v) => v.claimSeq)).toContain(humansClaim);
+  }, 120_000);
+
+  it('REFUSES an agentInstanceId that was never issued, rather than ignoring it', async () => {
+    const id = await openIncident();
+    // Silently falling back to the human would answer a question nobody asked,
+    // with somebody else's queue. Same grant check — and the same refusal —
+    // the #249 writes apply.
+    const res = await request(server)
+      .get(`/o/${slug}/incidents/${id}/vetting/attention`)
+      .query({ agentInstanceId: 'edge-never-issued' })
+      .set(auth());
+    expect(res.status).toBe(400);
+  }, 60_000);
+
+  it('refuses an instance issued on a DIFFERENT incident', async () => {
+    const a = await openIncident();
+    const b = await openIncident();
+    const instance = await joinAgent(a);
+    const res = await request(server)
+      .get(`/o/${slug}/incidents/${b}/vetting/attention`)
+      .query({ agentInstanceId: instance })
+      .set(auth());
+    expect(res.status).toBe(400);
+  }, 120_000);
 });

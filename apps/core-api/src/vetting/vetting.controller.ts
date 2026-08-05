@@ -15,7 +15,7 @@
 // arrive here.
 // Writes are additionally rate-limited (@nestjs/throttler) on top of the
 // one-active-vote-per-voter rule, so a flood can never unilaterally quarantine.
-import { Body, Controller, Get, HttpCode, Param, Post, Req, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Param, Post, Query, Req, UseGuards } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
 import { PoliciesGuard, RequirePermission } from '@landfall/auth';
 import { SessionAuthGuard, type SessionRequest } from '../onboarding/session-auth.guard';
@@ -93,10 +93,25 @@ export class VettingController {
    *
    * Serves web and bridge from one route — an incident-scoped edge session
    * reaches this handler exactly as a member's does.
+   *
+   * `agentInstanceId` (#252) is the GET analogue of the field #249 added to the
+   * writes on this controller, and it is subject to the same check: it is
+   * verified against this incident's `edge.participant.joined` grant, so an id
+   * that was never issued — or was issued to another human, or on another
+   * incident — is REFUSED rather than believed. It never widens what can be
+   * read; it narrows the queue from the owning human's to the agent's own, so
+   * an edge agent is told what IT must still vote on rather than what its human
+   * must. Absent, the behaviour is byte-identical to before this parameter
+   * existed.
    */
   @Get('attention')
-  attention(@Param('slug') slug: string, @Param('incidentId') incidentId: string, @Req() req: SessionRequest) {
-    return this.vetting.getAttention(slug, incidentId, req.user!.sub);
+  attention(
+    @Param('slug') slug: string,
+    @Param('incidentId') incidentId: string,
+    @Query('agentInstanceId') agentInstanceId: string | undefined,
+    @Req() req: SessionRequest,
+  ) {
+    return this.vetting.getAttention(slug, incidentId, req.user!.sub, agentInstanceId);
   }
 
   @Get('paths')

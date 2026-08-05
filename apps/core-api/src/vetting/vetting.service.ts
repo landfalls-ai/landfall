@@ -218,18 +218,20 @@ export class VettingService {
    * awaiting a vote it does not actually need — with the gate off everything is
    * admitted and `votesAwaited` is correctly empty.
    */
-  async getAttention(slug: string, incidentId: string, humanActorId: string) {
+  async getAttention(slug: string, incidentId: string, humanActorId: string, agentInstanceId?: string) {
     const tl = await this.timeline(slug, incidentId);
     const gate = await this.gate.effectiveGate(slug);
-    // Resolved WITHOUT an agentInstanceId, so an edge agent reading this gets
-    // its owning human's queue. That is deliberate for now, not an oversight:
-    // #249 made the WRITES agent-aware by taking a proven `agentInstanceId`
-    // from the body, and the GET analogue (a query parameter carrying the same
-    // grant-checked id, so `votesAwaited` keys on the agent's own voterKey
-    // rather than its human's) belongs with #252, the ticket that actually
-    // delivers this projection to the edge. Adding it here would ship a second
-    // identity surface with no consumer.
-    const actor = await this.actorFor(slug, incidentId, humanActorId);
+    // #252 gives the deferred `agentInstanceId` its consumer: the bridge reads
+    // this route for the piggyback and Stop-hook channels, and an agent asking
+    // "what still needs MY vote?" must not be answered with its human's queue —
+    // `quorum.ts` counts the two as distinct voters, so conflating them would
+    // both hide a vote the agent still owes and show it one it cannot cast.
+    //
+    // The id is checked against the timeline grant by `ParticipantActorService`
+    // exactly as the writes are (#249): an id that was never issued, or was
+    // issued to another human or on another incident, is refused. Omitted, this
+    // resolves to the human and behaves exactly as it did before.
+    const actor = await this.actorFor(slug, incidentId, humanActorId, agentInstanceId);
     return projectAttention(tl, actor, {
       policy: this.policy(),
       admission: {

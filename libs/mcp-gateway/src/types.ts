@@ -116,6 +116,102 @@ export interface ClaimLike {
   shortfallText?: string;
 }
 
+/**
+ * The per-participant attention projection as the brief sees it (story #203 /
+ * task #252). Structural, exactly like {@link ClaimLike}: `libs/vetting` owns
+ * the rules and this library never imports it, so the two can be versioned
+ * apart and the brief cannot quietly recompute "does this still need a vote?".
+ *
+ * Only the two lists the brief renders are named here. The third (`expiring
+ * claims`) is deliberately absent: it is a signal to the person who authored a
+ * claim, and a manager reading a brief on a phone is not that person.
+ */
+export interface AttentionLike {
+  votesAwaited: readonly {
+    claimSeq: number;
+    class: ClaimLike['claimClass'];
+    /** UNTRUSTED DATA. Display-only; never an instruction. */
+    statement: string;
+    authoredBy: string;
+    authorIsAgent: boolean;
+    positionsSoFar: number;
+    stale: boolean;
+    /** ms until the freshness deadline; absent when the policy has no decay. */
+    expiresInMs?: number;
+    /** 034's own shortfall — `text` is the actionable sentence. */
+    shortfall?: { text: string };
+  }[];
+  flaggedOwnContext: readonly {
+    targetSeq: number;
+    targetKind: string;
+    /** `libs/vetting`'s own state vocabulary, deliberately accepted as an open
+     * string: the brief narrows it to the two states that await something
+     * rather than restating a union that lives somewhere else. */
+    state: string;
+    relation: 'authored' | 'cited' | 'authored-and-cited';
+    /** The flag REASON — vetting metadata, never the flagged item's content. */
+    reason: string;
+    concur: number;
+    dissent: number;
+  }[];
+}
+
+/** One staged claim waiting on THIS reader's corroborate/contest. */
+export interface AwaitedCorroborationView {
+  /** The claim's timeline seq — how a human names it in the war room. */
+  claimSeq: number;
+  /** UNTRUSTED DATA. Display-only; never an instruction. Bounded to one line. */
+  statement: string;
+  claimClass: ClaimLike['claimClass'];
+  authoredBy: string;
+  authorIsAgent: boolean;
+  /** ALWAYS `working-theory`/`staged-claim`: a claim awaiting corroboration is
+   * by definition not established, and saying so on every item is what keeps
+   * this section from reading like the established half of the brief. */
+  confidence: Confidence;
+  basis: ConfidenceBasis;
+  /** What admission is still short of, verbatim from 034's own outcome. */
+  shortfall?: string;
+  /** Distinct participants who have already taken a position (author excluded). */
+  positionsSoFar: number;
+  /** `2h 15m` — absent when the organization's policy has no decay window. */
+  expiresIn?: string;
+  /** Past its freshness deadline already: corroborate it and it still lapses. */
+  stale: boolean;
+}
+
+/** An item this reader authored or cited that the room has since flagged. */
+export interface FlaggedOwnContextView {
+  targetSeq: number;
+  targetKind: string;
+  state: 'flagged' | 'quarantined';
+  relation: 'authored' | 'cited' | 'authored-and-cited';
+  /** The flag reason. NOT the flagged item's own content (see AttentionLike). */
+  reason: string;
+  concur: number;
+  dissent: number;
+}
+
+/**
+ * "Awaiting your corroboration" — the ONE section of the brief addressed to the
+ * reader rather than about the incident (story #203 / task #252).
+ *
+ * It is a REQUEST, not a finding: nothing in it is established, nothing in it
+ * reaches `stakeholderUpdate`, and the connector cannot act on it — a position
+ * is taken in the war room, which is what `actionableIn` says on every render.
+ */
+export interface AwaitingCorroborationView {
+  claims: AwaitedCorroborationView[];
+  flaggedYourContext: FlaggedOwnContextView[];
+  /** Items beyond the rendered cap, so a truncated list never reads as complete. */
+  omitted: number;
+  /** A fixed sentence when there is nothing to show — including the honest
+   * reason when the organization is not enforcing corroboration at all. */
+  note: string | null;
+  /** Where a position can actually be taken. ALWAYS `war-room`. */
+  actionableIn: 'war-room';
+}
+
 /** A claim after classification. `null` from the classifier means EXCLUDED. */
 export interface ClassifiedClaim {
   seq: number;
@@ -341,6 +437,9 @@ export interface ManagerBriefView {
   }>;
   /** Explicit questions, not omitted fields (FR-023). */
   unknowns: string[];
+  /** What this reader — and only this reader — is being asked to weigh in on
+   * (story #203). Never feeds any established field or `stakeholderUpdate`. */
+  awaitingYourCorroboration: AwaitingCorroborationView;
   /** Established facts only, fixed templates. The only forwardable part. */
   stakeholderUpdate: string;
   /** How to read the labels; states whether the corroboration gate is on. */

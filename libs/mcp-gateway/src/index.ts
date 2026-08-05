@@ -68,8 +68,13 @@ export {
 
 export {
   buildManagerBrief,
+  buildAwaitingCorroboration,
   formatElapsed,
+  formatDurationMs,
   pendingDecisionsNote,
+  AWAITING_MAX,
+  NOTHING_AWAITS,
+  GATE_DISABLED_AWAITS,
   UNKNOWN_CAUSE,
   UNKNOWN_IMPACT,
   UNKNOWN_CONTAINMENT,

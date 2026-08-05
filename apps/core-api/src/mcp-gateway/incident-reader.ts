@@ -33,7 +33,7 @@ import {
   projectPresence,
   type EdgeTimelineEvent,
 } from '@landfall/edge-consolidation';
-import { projectVetting, projectClaims, type VettingEvent } from '@landfall/vetting';
+import { projectAttention, projectVetting, projectClaims, type VettingEvent } from '@landfall/vetting';
 import { projectTracks } from '@landfall/dual-track';
 import { joinStates, projectRoster } from '@landfall/oncall';
 import type { TimelineEvent as TimelineEventDto } from '@landfall/contracts';
@@ -294,6 +294,27 @@ export class McpIncidentReader implements IncidentReader {
     const tracks = projectTracks(tl.events as never, incident.lifecycle === 'ongoing');
     const proposals = [tracks.fast, tracks.mitigation].filter((p) => p.kind !== 'none');
 
+    // What is waiting on THIS manager (story #203 / task #252). Folded over the
+    // one timeline read this request already made, with the SAME gate and
+    // policy the claims projection above used — so the brief can never report a
+    // vote as awaited that the tenant's real gate does not actually need.
+    //
+    // The participant is the connector session's own verified subject. There is
+    // no parameter for whose queue to read, for the same reason the REST
+    // attention route has none: it is a read of somebody else's attention.
+    const attention = projectAttention(
+      tl.events as unknown as VettingEvent[],
+      { humanActorId: scope.sub, agentInstanceId: '', displayName: scope.displayName, kind: scope.kind },
+      {
+        admission: {
+          policy: gate.policy,
+          gateEnabled: gate.gateEnabled,
+          ...(gate.gateEnabledAt ? { gateEnabledAt: gate.gateEnabledAt } : {}),
+        },
+        now: new Date().toISOString(),
+      },
+    );
+
     return buildManagerBrief({
       incident: incident.ref,
       lifecycle: incident.lifecycle,
@@ -316,6 +337,7 @@ export class McpIncidentReader implements IncidentReader {
       },
       ownership: this.ownershipOf(tl.events),
       pendingDecisions: this.pendingDecisionsOf(tl.events),
+      attention,
       coverage: tl.coverage,
     });
   }
