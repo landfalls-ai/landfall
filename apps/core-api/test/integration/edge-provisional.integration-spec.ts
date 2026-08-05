@@ -241,6 +241,33 @@ describe('provisional incidents + join-before-create (story #192, task #235) int
     });
   });
 
+  describe('two declarations arriving at once', () => {
+    it('open ONE room between them, not one each', async () => {
+      // The read-then-write race, against real Postgres. `loadCandidates` is a
+      // read and `openProvisional` an unconditional write in another
+      // transaction; without the advisory lock spanning both, a client retry or
+      // two edge hooks firing together each read "nothing matched" and each open
+      // a provisional incident for one investigation — the junk-incident
+      // duplication this whole feature exists to prevent.
+      const before = await countIncidents();
+      const body = {
+        category: 'cache',
+        entityHints: ['session-cache'],
+        startedAt: new Date().toISOString(),
+      };
+
+      const [a, b] = await Promise.all([declare(body), declare(body)]);
+
+      expect(a.status).toBe(200);
+      expect(b.status).toBe(200);
+      expect(await countIncidents()).toBe(before + 1);
+      // Same room, whichever of the two won the lock.
+      expect(a.body.incidentId).toBe(b.body.incidentId);
+      const decisions = [a.body.decision, b.body.decision].sort();
+      expect(decisions).toEqual(['attach', 'open']);
+    });
+  });
+
   describe('the org-level gate still governs everything', () => {
     it('turning the feature back off refuses declarations again — and creates nothing', async () => {
       const before = await countIncidents();
@@ -260,10 +287,43 @@ describe('provisional incidents + join-before-create (story #192, task #235) int
       expect(await countIncidents()).toBe(before);
     });
 
-    it('the sweep skips an organization that has opted back out', async () => {
-      // Not a safety property so much as an honest one: the sweep's discovery
-      // query is the only thing that decides which tenants it descends into.
-      await expect(sweep.sweep(afterGrace())).resolves.toBeUndefined();
+    it('still archives a room opened BEFORE the flag was turned off', async () => {
+      // The stranding bug, end to end. Discovery used to filter on
+      // `edgeAutoAttachEnabled: true`, so an admin turning the feature off
+      // during a live grace window removed the organization from every future
+      // sweep — and nothing else ever clears the marker, so the room stayed
+      // `provisional, open` forever. Cleanup of what the feature already
+      // created cannot depend on the feature still being enabled.
+      await request(server)
+        .put(`/o/${slug}/edge/auto-attach`)
+        .set('Authorization', `Bearer ${token}`)
+        .send({ edgeAutoAttachEnabled: true })
+        .expect(200);
+
+      const opened = await declare({
+        category: 'network',
+        entityHints: ['edge-router-7'],
+        startedAt: new Date().toISOString(),
+      }).expect(200);
+      const stranded = opened.body.incidentId as string;
+      expect(opened.body.decision).toBe('open');
+
+      // The admin changes their mind mid-window.
+      await request(server)
+        .put(`/o/${slug}/edge/auto-attach`)
+        .set('Authorization', `Bearer ${token}`)
+        .send({ edgeAutoAttachEnabled: false })
+        .expect(200);
+
+      await sweep.sweep(afterGrace());
+
+      expect(await state(stranded)).toMatchObject({ status: 'archived' });
+      const archived = (await timeline(stranded)).find(
+        (e) => e.type === 'status.changed',
+      );
+      expect(archived!.payload).toMatchObject({
+        reason: PROVISIONAL_EXPIRED_REASON,
+      });
     });
   });
 });

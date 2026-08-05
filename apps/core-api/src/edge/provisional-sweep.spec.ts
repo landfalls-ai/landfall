@@ -227,12 +227,73 @@ describe('ProvisionalSweepService', () => {
     expect(appended).toHaveLength(0);
   });
 
-  it('only visits organizations that opted in', async () => {
+  it('discovery is NOT filtered by edgeAutoAttachEnabled', async () => {
+    // Filtering on the flag stranded every provisional incident belonging to an
+    // organization that turned the feature off mid-grace-window; see the
+    // behavioural regression below for why that is unrecoverable.
     const { svc, prisma } = harness({ markers: [], timelines: {} });
     await svc.sweep(NOW);
-    expect(prisma.organization.findMany).toHaveBeenCalledWith(
-      expect.objectContaining({ where: { edgeAutoAttachEnabled: true } }),
-    );
+    const args = (
+      prisma.organization.findMany.mock.calls[0] as unknown as unknown[]
+    )?.[0] as Record<string, unknown> | undefined;
+    expect(args?.['where']).toBeUndefined();
+  });
+
+  it('archives a provisional incident whose org disabled the feature mid-window', async () => {
+    // The stranding bug, stated as a behaviour: the flag is off at sweep time
+    // (an admin flipped it after the room was opened) and the room is still
+    // expired, uncorroborated, and open. Nothing else ever clears the marker,
+    // so if this sweep skips the org the incident is open forever.
+    const { svc, appended } = harness({
+      orgs: [{ id: 'tenant-off', slug: 'opted-out' }],
+      markers: [
+        { incidentId: 'inc-stranded', seq: 2, payload: { provisionalUntil: EXPIRED } },
+      ],
+      timelines: { 'inc-stranded': SEEDED },
+    });
+
+    await svc.sweep(NOW);
+
+    expect(appended).toHaveLength(1);
+    expect(appended[0]).toMatchObject({
+      incidentId: 'inc-stranded',
+      event: expect.objectContaining({ type: 'status.changed' }),
+    });
+  });
+
+  it('skips markers whose incident is already archived', async () => {
+    const { svc, prisma } = harness({ markers: [], timelines: {} });
+    await svc.sweep(NOW);
+    const args = (
+      prisma.timelineEvent.findMany.mock.calls[0] as unknown as unknown[]
+    )?.[0] as Record<string, unknown> | undefined;
+    // Markers are never cleared, so an unfiltered window fills with archived
+    // rooms and starves the still-pending ones out of SWEEP_LIMIT.
+    expect(args?.['where']).toMatchObject({ incident: expect.anything() });
+    expect(args?.['orderBy']).toEqual({ occurredAt: 'asc' });
+  });
+
+  it('one incident’s failure does not abort the rest of its organization', async () => {
+    const incidents = {
+      getTimeline: jest.fn(async (_s: string, id: string) => {
+        if (id === 'inc-bad') throw new Error('this one is unreadable');
+        return SEEDED;
+      }),
+      appendEvent: jest.fn(async () => undefined),
+    };
+    const prisma = {
+      organization: { findMany: jest.fn(async () => [{ id: 't1', slug: 'one' }]) },
+      timelineEvent: {
+        findMany: jest.fn(async () => [
+          { incidentId: 'inc-bad', seq: 2, payload: { provisionalUntil: EXPIRED } },
+          { incidentId: 'inc-good', seq: 2, payload: { provisionalUntil: EXPIRED } },
+        ]),
+      },
+    };
+    const svc = new ProvisionalSweepService(prisma as never, incidents as never);
+
+    await expect(svc.sweep(NOW)).resolves.toBeUndefined();
+    expect(incidents.appendEvent).toHaveBeenCalledTimes(1); // inc-good still archived
   });
 
   it('one organization’s failure does not abort the rest of the sweep', async () => {
@@ -264,7 +325,7 @@ describe('ProvisionalSweepService', () => {
     expect(incidents.appendEvent).toHaveBeenCalledTimes(1); // org two still swept
   });
 
-  it('does nothing at all when no organization has enabled the feature (the shipped default)', async () => {
+  it('does nothing at all when there is no organization to sweep', async () => {
     const { svc, prisma, appended } = harness({ orgs: [], markers: [], timelines: {} });
     await svc.sweep(NOW);
     expect(appended).toHaveLength(0);

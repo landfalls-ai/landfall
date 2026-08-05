@@ -48,10 +48,22 @@ export class ProvisionalSweepService {
   ) {}
 
   /**
-   * Runs every 10 minutes against every organization that has the feature
-   * enabled — which, by #231's default, is none of them until an admin says
-   * otherwise. The sweep therefore costs one indexed query against the
-   * `organizations` table on an installation nobody has opted into.
+   * Runs every 10 minutes against EVERY organization.
+   *
+   * WHY NOT ONLY THE OPTED-IN ONES. Discovery used to filter on
+   * `edgeAutoAttachEnabled: true`, which reads as the obvious optimization and
+   * is a leak: the flag is mutable, and an admin who turns it off during a
+   * provisional incident's 30-minute grace window drops that organization out of
+   * every future sweep. Nothing else ever clears the marker, so the room stays
+   * `provisional, open` forever — the feature's own safety valve becoming its
+   * worst symptom, which is exactly what this service exists to prevent. Cleanup
+   * of state the feature already created cannot be gated on the feature still
+   * being enabled.
+   *
+   * The cost of the wider net is one indexed `(tenant_id, type)` lookup per
+   * organization per tick, against a table that is empty for any organization
+   * that never opted in — deliberately paid, because the alternative is
+   * unbounded stranded state that no other path reconciles.
    */
   @Cron(CronExpression.EVERY_10_MINUTES)
   async sweep(now: Date = new Date()): Promise<void> {
@@ -64,7 +76,6 @@ export class ProvisionalSweepService {
       // `withTenant` keeps every incident read inside the tenant boundary it
       // belongs to, and needs no `SECURITY DEFINER` routine to do it.
       orgs = await this.prisma.organization.findMany({
-        where: { edgeAutoAttachEnabled: true },
         select: { id: true, slug: true },
       });
     } catch (err) {
@@ -89,9 +100,21 @@ export class ProvisionalSweepService {
   private async sweepOrg(tenantId: string, slug: string, now: Date): Promise<void> {
     const markers = await withTenant(this.prisma, tenantId, (tx) =>
       tx.timelineEvent.findMany({
-        where: { tenantId, type: EDGE_PROVISIONAL_EVENT },
+        where: {
+          tenantId,
+          type: EDGE_PROVISIONAL_EVENT,
+          // The marker is never cleared, so without this the window fills with
+          // the markers of incidents this sweep already archived and an older
+          // still-pending one can be crowded out of `SWEEP_LIMIT` forever. A
+          // null `status` is a pre-feature-040 projection and counts as open —
+          // the same "err toward doing the work" reading the resolver uses, and
+          // `archiveIfUncorroborated` re-checks the timeline regardless.
+          incident: { OR: [{ status: null }, { status: { not: 'archived' } }] },
+        },
         select: { incidentId: true, seq: true, payload: true },
-        orderBy: { occurredAt: 'desc' },
+        // Oldest first: the most overdue rooms are the ones that must not be
+        // starved when there are more than `SWEEP_LIMIT` of them.
+        orderBy: { occurredAt: 'asc' },
         take: SWEEP_LIMIT,
       }),
     );
@@ -106,11 +129,20 @@ export class ProvisionalSweepService {
       // malformed field, which is the one outcome worse than leaving it open.
       if (Number.isNaN(deadline) || deadline > now.getTime()) continue;
 
-      await this.archiveIfUncorroborated(
-        slug,
-        marker.incidentId,
-        Number(marker.seq),
-      );
+      try {
+        await this.archiveIfUncorroborated(
+          slug,
+          marker.incidentId,
+          Number(marker.seq),
+        );
+      } catch (err) {
+        // Same reasoning as the per-organization catch above, one level down:
+        // one unarchivable incident must not strand every other expired room in
+        // the same organization until the next tick.
+        this.logger.warn(
+          `provisional sweep failed for incident ${marker.incidentId} in ${slug}: ${(err as Error).message}`,
+        );
+      }
     }
   }
 
