@@ -1,33 +1,31 @@
 # Deploy workflow — web → Vercel, services → Fly.io (see deploy/DEPLOY.md).
 #
-# Runs on push to main (after CI) or manually. Each job GRACEFULLY SKIPS when its
-# token secret is absent, so it never red-X's a push before you've configured
-# deployment. Required repo secrets:
+# Manual-only (2026-08-05 cost fix; was `push: branches: [main]`). This is
+# Path A of the two deploy paths documented in deploy/DEPLOY.md; Path C
+# (deploy-aws-dev.yml, Terraform/EC2) is the one actually live and serving
+# traffic (dev.landfalls.ai — see CLAUDE.md's 035 entry). With both paths
+# firing on every push to main, this workflow was running — and failing
+# almost instantly, since its Vercel/Fly tokens are unset for a path nothing
+# is reading — on every one of the autonomous pipeline's ~hourly merges.
+# A `paths-ignore` filter (this repo is PRIVATE, billed against the
+# 2,000-min/month free tier) was considered instead of removing the trigger
+# outright, but it doesn't fix the underlying waste: a code-touching merge
+# still books ~1-2 billed minutes for two jobs whose only possible outcome,
+# while unwired, is an instant failure. Manual-only is simpler and cheaper.
+# Trigger it by hand (`gh workflow run deploy.yml`) if Path A is ever revived
+# — and worth checking then why the guard step reports the job `failure`
+# rather than a graceful skip; that contradicts this file's own intent below
+# and wasn't run down as part of this fix.
+# Each job still GRACEFULLY SKIPS when its token secret is absent. Required
+# repo secrets if re-enabled:
 #   VERCEL_TOKEN, VERCEL_ORG_ID, VERCEL_PROJECT_ID   (web → Vercel)
 #   FLY_API_TOKEN                                     (services → Fly.io)
 #
-# ── MINUTE BUDGET ────────────────────────────────────────────────────────────
-# This repo is PRIVATE, so Actions minutes are billed against the 2,000/month
-# free tier. Two changes here keep this workflow near-free while it is unwired:
-#
-#   * `paths-ignore` — a docs-only merge does not need a deploy attempt. GitHub
-#     bills each job by wall-clock rounded UP to the minute, so even a job that
-#     guard-skips in 15 seconds costs a full minute.
-#   * `fly-services` is a single job that loops over the services rather than a
-#     matrix job per service. Same work, one runner instead of N.
+# `fly-services` is a single job that loops over the services rather than a
+# matrix job per service — same work, one runner instead of N.
 name: deploy
 
 on:
-  push:
-    branches: [main]
-    paths-ignore:
-      - '**/*.md'
-      - 'specs/**'
-      - 'docs/**'
-      - 'demos/**'
-      - 'Landfall demo build and fixes/**'
-      - LICENSE
-      - .gitignore
   workflow_dispatch:
 
 # Never cancel a deploy mid-flight — a half-applied rollout is worse than a
