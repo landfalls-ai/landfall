@@ -73,6 +73,12 @@ model Organization {
   scimEnabled   Boolean   @default(false) @map("scim_enabled")
   scimTokenHash String?   @map("scim_token_hash")
   guestJoinEnabled Boolean @default(false) @map("guest_join_enabled")
+  // Story #192 / task #231: may this org's members declare a local
+  // investigation intent from their machine at all? Default OFF, and OFF means
+  // the endpoint behaves as if it does not exist (404), not as if it refused —
+  // an org that never opted in should not be able to tell that the feature
+  // exists. Admin-settable; enforcement is server-side in DeclaredIntentService.
+  edgeAutoAttachEnabled Boolean @default(false) @map("edge_auto_attach_enabled")
   triggerIngestTokenHash String? @map("trigger_ingest_token_hash")
   // feature 031: per-org monotonic allocator for the human-readable incident
   // number. Atomically incremented (row-locked) inside the create transaction;
