@@ -9,6 +9,27 @@ done by Claude.
 - On `main`, synced. Read `.specify/autopilot/state.json` → `currentFeature`, `mergeGate`,
   `maxFeatures`, `pauseBetween`. If `completed.length >= maxFeatures` or a stop flag is set → **STOP**
   (schedule no further wakeups).
+- **Check for a stalled PR before starting a new feature** (added 2026-08-05 — a real incident, not a
+  hypothetical: PR #262, `autopilot/slot-1`, accumulated 17 consecutive near-identical
+  `review:changes-requested` comments from the stage-4 cloud reviewer against a completely unchanged
+  head commit, because this runbook's cycle was one-shot — build, ship, done — with no step that ever
+  revisited a PR after review. The cloud pipeline's `ticket-implementer` routine had the identical gap;
+  it now has a "clear your own changes-requested PRs first" step, and this precondition is that same
+  fix for the local loop):
+  1. `gh pr list --repo pickjonathan/landfall --state open --json number,headRefName,labels --jq '.[] | select(.headRefName | startswith("autopilot/")) | select([.labels[].name] | index("review:changes-requested"))'`.
+  2. If one exists: that PR's fix IS this iteration — do not start a new feature from `roadmap.md`.
+     Read the most recent `## Automated review — CHANGES REQUESTED` comment (`gh pr view <N>
+     --comments`), address every point under "Blocking" on the existing branch, `autopilot.sh verify`
+     (or `verify-full` if the fix touches a request path), commit, push. Do not remove the
+     `review:changes-requested` label yourself — the cloud reviewer flips it on its next pass.
+  3. **Circuit breaker**: if this exact PR already got a review-feedback fix from a *previous*
+     iteration (a commit addressing review comments already exists on it) and the most recent review
+     still requests changes on materially the same point, do not attempt a third fix. Post one PR
+     comment explaining what was already addressed and why the reviewer still isn't satisfied, add
+     `needs-human`, write it to `state.json.blockedOn`, and **STOP** — this is a design disagreement or
+     a fix that isn't landing, not something another retry solves.
+  4. Only proceed to "SPEC ARTIFACTS ARE MANDATORY" below once no `autopilot/*` PR carries
+     `review:changes-requested` (none found, or the one found was just fixed and is awaiting re-review).
 
 ## SPEC ARTIFACTS ARE MANDATORY (do not skip to code)
 Every feature MUST have a real spec directory `specs/<id>/` containing at minimum **`spec.md` + `tasks.md`**
