@@ -100,7 +100,7 @@ export class DeclaredIntentService {
         select: { edgeAutoAttachEnabled: true },
       }),
     );
-    if (!org) throw new NotFoundException(`Organization not found: ${slug}`);
+    if (!org) throw new NotFoundException('Organization not found');
     return { edgeAutoAttachEnabled: org.edgeAutoAttachEnabled };
   }
 
@@ -122,7 +122,7 @@ export class DeclaredIntentService {
   /** slug → tenant id, 404 when unknown. */
   private async requireTenant(slug: string): Promise<string> {
     const tenantId = await resolveTenantIdBySlug(this.prisma, slug);
-    if (!tenantId) throw new NotFoundException(`Organization not found: ${slug}`);
+    if (!tenantId) throw new NotFoundException('Organization not found');
     return tenantId;
   }
 
@@ -142,7 +142,7 @@ export class DeclaredIntentService {
       }),
     );
     if (!org?.edgeAutoAttachEnabled) {
-      throw new NotFoundException(`Organization not found: ${slug}`);
+      throw new NotFoundException('Organization not found');
     }
     return tenantId;
   }

@@ -30,7 +30,11 @@ import {
 
 @Controller('o/:slug/edge/declared-intent')
 @UseGuards(SessionAuthGuard, PoliciesGuard)
-@RequirePermission('member', { objectType: 'organization', param: 'slug' })
+// notFoundOnUnresolved: an unknown slug must look identical to a disabled
+// org (see DeclaredIntentService.requireEnabledTenant) — a 403 here instead
+// would tell the caller "this org exists and could turn the feature on",
+// which is exactly the leak this endpoint's design forbids.
+@RequirePermission('member', { objectType: 'organization', param: 'slug', notFoundOnUnresolved: true })
 export class DeclaredIntentController {
   constructor(private readonly intents: DeclaredIntentService) {}
 

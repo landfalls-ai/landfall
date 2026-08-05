@@ -290,6 +290,17 @@ export async function startOpenFga(): Promise<StartedOpenFga> {
 export async function startMailhog(): Promise<StartedMailhog> {
   const sharedApi = external('TEST_MAILHOG_API_URL');
   if (sharedApi) {
+    // This instance is shared across every spec file in the run (CI only —
+    // see the EXTERNAL-SERVICE MODE note above), so mail left over from the
+    // previous spec is still sitting in the inbox when this one starts.
+    // `resetSchema()` gives Postgres the same "start every spec from empty"
+    // guarantee via TRUNCATE; MailHog has no such reset built in, so specs
+    // that assert an exact captured-message count (e.g. "exactly one email
+    // was sent") were silently counting other specs' mail too. Clear it here,
+    // once per spec, mirroring resetSchema's cadence. Best-effort: a spec
+    // that doesn't care about mail count must not fail to boot because a
+    // DELETE to the mail sink hiccuped.
+    await fetch(`${sharedApi}/api/v1/messages`, { method: 'DELETE' }).catch(() => undefined);
     return {
       smtpHost: external('TEST_MAILHOG_SMTP_HOST') ?? '127.0.0.1',
       smtpPort: Number(external('TEST_MAILHOG_SMTP_PORT') ?? MAILHOG_SMTP_PORT),

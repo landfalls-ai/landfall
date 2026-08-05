@@ -74,6 +74,15 @@ export class PoliciesGuard implements CanActivate {
 
     const object = await this.resolveObject(requirement, request);
     if (!object) {
+      if (requirement.notFoundOnUnresolved) {
+        // No object exists to check a tuple against, so there is nothing left
+        // for this guard to enforce — let the handler's own logic answer
+        // (and, for `organization`, produce whatever response it gives an
+        // org that exists but the caller isn't entitled to use the feature
+        // for, so the two stay indistinguishable). See the option's doc
+        // comment for why this is opt-in rather than the default.
+        return true;
+      }
       throw new ForbiddenException('Authorization target could not be resolved');
     }
 
