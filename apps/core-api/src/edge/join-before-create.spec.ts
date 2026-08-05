@@ -30,10 +30,17 @@ function build(opts: {
   incidents?: Array<{ id: string; title: string | null; status: string | null }>;
   events?: Array<{ incidentId: string; type: string; payload: unknown }>;
 }) {
-  const prisma = {
+  // `$transaction` here is the LOCK-holding transaction `resolve()` wraps the
+  // whole decision in, not the candidate read (`withTenant` is mocked above).
+  // It runs the callback the way Postgres would once the advisory lock is held.
+  const prisma: Record<string, any> = {
     incident: { findMany: jest.fn(async () => opts.incidents ?? []) },
     timelineEvent: { findMany: jest.fn(async () => opts.events ?? []) },
+    $executeRaw: jest.fn(async () => 1),
   };
+  prisma.$transaction = jest.fn(
+    async (fn: (tx: unknown) => Promise<unknown>) => fn(prisma),
+  );
   const incidents = { appendSystemEvent: jest.fn(async () => undefined) };
   const edge = { join: jest.fn(async () => ({ agentInstanceId: 'a1' })) };
   const config = { webBaseUrl: 'https://app.example' };
@@ -185,6 +192,118 @@ describe('JoinBeforeCreateResolver — join before create', () => {
 
     const out = await svc.resolve(INPUT);
     expect(out).toMatchObject({ decision: 'none', reason: 'provisional-marker-failed' });
+  });
+
+  // --- the read-then-write race (review round 1, blocking #1) ---------------
+  //
+  // `loadCandidates` is a plain read and `openProvisional` an unconditional
+  // write in another transaction. Without a lock spanning both, two concurrent
+  // declarations for the same person and category each read "nothing matched"
+  // and each open a room for one investigation.
+
+  it('holds an advisory lock keyed on (tenant, declarer, category) across read AND write', async () => {
+    const { svc, prisma, triggers } = build({ incidents: [], events: [] });
+
+    await svc.resolve(INPUT);
+
+    expect(prisma.$executeRaw).toHaveBeenCalled();
+    const values = (prisma.$executeRaw as jest.Mock).mock.calls[0].slice(1);
+    expect(values).toContain('edge-intent:tenant-1:user-1:kubernetes');
+    // The write must happen INSIDE the lock-holding transaction, not after it.
+    const txCall = (prisma.$transaction as jest.Mock).mock.results[0]
+      .value as Promise<unknown>;
+    await txCall;
+    expect(triggers.ingestEdgeInvestigation).toHaveBeenCalled();
+  });
+
+  it('serializes two concurrent declarations into ONE provisional incident', async () => {
+    // The lock is modelled the way Postgres behaves: the second caller waits,
+    // and by the time it reads, the first caller's room exists.
+    const created: Array<{ id: string }> = [];
+    const { svc, prisma, triggers } = build({ incidents: [], events: [] });
+
+    prisma.incident.findMany.mockImplementation(async () =>
+      created.map((c) => ({
+        id: c.id,
+        title: 'Provisional',
+        status: 'open',
+        createdAt: new Date('2026-08-04T10:00:00.000Z'),
+      })),
+    );
+    prisma.timelineEvent.findMany.mockImplementation(async () =>
+      created.map((c) => ({
+        incidentId: c.id,
+        type: EDGE_PROVISIONAL_EVENT,
+        payload: { declaredBy: 'user-1', category: 'kubernetes' },
+      })),
+    );
+    triggers.ingestEdgeInvestigation.mockImplementation(async () => {
+      const id = `inc-${created.length + 1}`;
+      created.push({ id });
+      return { incidentId: id };
+    });
+
+    let queue: Promise<unknown> = Promise.resolve();
+    (prisma.$transaction as jest.Mock).mockImplementation(
+      (fn: (tx: unknown) => Promise<unknown>) => {
+        const next = queue.then(() => fn(prisma));
+        queue = next.then(
+          () => undefined,
+          () => undefined,
+        );
+        return next;
+      },
+    );
+
+    const [a, b] = await Promise.all([svc.resolve(INPUT), svc.resolve(INPUT)]);
+
+    expect(triggers.ingestEdgeInvestigation).toHaveBeenCalledTimes(1);
+    expect(a.incidentId).toBe('inc-1');
+    expect(b).toMatchObject({
+      decision: 'attach',
+      incidentId: 'inc-1',
+      reason: 'own-open-provisional',
+    });
+  });
+
+  it('resolves unserialized rather than refusing when the lock cannot be taken', async () => {
+    const { svc, triggers, prisma } = build({ incidents: [], events: [] });
+    (prisma.$transaction as jest.Mock).mockRejectedValueOnce(
+      new Error('Timed out fetching a new connection from the pool'),
+    );
+
+    const out = await svc.resolve(INPUT);
+
+    // A declaration is not worth failing over a lock we could not get; the
+    // pre-lock behaviour is the correct degradation.
+    expect(out.decision).toBe('open');
+    expect(triggers.ingestEdgeInvestigation).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not re-run the decision when the lock transaction fails AFTER it committed', async () => {
+    // The writes happen on other connections and are not rolled back by the
+    // lock transaction, so reporting a failure here would be a lie AND running
+    // the decision again would create the duplicate the lock just prevented.
+    const { svc, triggers, prisma } = build({ incidents: [], events: [] });
+    (prisma.$transaction as jest.Mock).mockImplementation(
+      async (fn: (tx: unknown) => Promise<unknown>) => {
+        await fn(prisma);
+        throw new Error('Transaction already closed');
+      },
+    );
+
+    const out = await svc.resolve(INPUT);
+
+    expect(out).toMatchObject({ decision: 'open', incidentId: 'inc-new' });
+    expect(triggers.ingestEdgeInvestigation).toHaveBeenCalledTimes(1);
+  });
+
+  it('propagates a genuine failure of the decision itself', async () => {
+    const { svc, triggers } = build({ incidents: [], events: [] });
+    triggers.ingestEdgeInvestigation.mockRejectedValueOnce(new Error('db down'));
+
+    await expect(svc.resolve(INPUT)).rejects.toThrow('db down');
+    expect(triggers.ingestEdgeInvestigation).toHaveBeenCalledTimes(1);
   });
 
   it('carries no raw text anywhere into the trigger payload', async () => {

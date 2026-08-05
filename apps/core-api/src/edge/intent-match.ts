@@ -55,6 +55,8 @@ export interface MatchCandidate extends IncidentSummary {
     /** The declared category it was opened for. */
     category: string;
   };
+  /** Epoch milliseconds the incident was created; used only to break ties. */
+  createdAtMs?: number;
 }
 
 /** What the matcher concluded. `attach` carries the incident to join. */
@@ -154,6 +156,16 @@ export function matchDeclaredIntent(
  * arguably the most interesting thing this feature can observe — and collapsing
  * them into one room would throw that away. One engineer poking six times is
  * one investigation.
+ *
+ * THE OLDEST ROOM WINS, not the newest. The resolver's advisory lock means two
+ * of these should not exist in the first place, but the lock degrades to
+ * unserialized when it cannot be acquired, so this has to pick a winner that
+ * every replica agrees on AND that does not move: converging on the FIRST room
+ * opened for this (declarer, category) means a stray duplicate is abandoned
+ * immediately and self-archives, whereas converging on the newest would let each
+ * successive duplicate steal the investigation from the one before it. Ties on
+ * timestamp — and candidates loaded without one — fall back to the smallest
+ * incident id, which is stable for the same reason.
  */
 export function findOwnOpenProvisional(
   intent: DeclaredIntent,
@@ -166,7 +178,11 @@ export function findOwnOpenProvisional(
         c.provisional?.declaredBy === humanActorId &&
         c.provisional.category === intent.category,
     )
-    .map((c) => c.incidentId)
-    .sort();
-  return own.length > 0 ? own[own.length - 1] : null;
+    .sort((a, b) => {
+      const at = a.createdAtMs ?? Number.POSITIVE_INFINITY;
+      const bt = b.createdAtMs ?? Number.POSITIVE_INFINITY;
+      if (at !== bt) return at - bt;
+      return a.incidentId < b.incidentId ? -1 : a.incidentId > b.incidentId ? 1 : 0;
+    });
+  return own.length > 0 ? own[0].incidentId : null;
 }

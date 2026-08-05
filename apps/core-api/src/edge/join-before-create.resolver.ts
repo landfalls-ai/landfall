@@ -22,7 +22,18 @@
 // Every path is idempotent-ish in the way that matters: nothing here creates an
 // incident unless steps 1 and 2 both found nothing, so a member declaring the
 // same intent repeatedly converges on ONE room rather than a room per call.
-import { Inject, Injectable, Logger, forwardRef } from '@nestjs/common';
+//
+// WHY THE WHOLE THING RUNS UNDER A LOCK. "Converges on ONE room" above is a
+// claim about SEQUENTIAL calls, and on its own it is not enough: the decision is
+// a read (`loadCandidates`) followed, on the no-match path, by an unconditional
+// write (`openProvisional`) in a DIFFERENT transaction. Two declarations for the
+// same person and category arriving at once — a client retry, two edge hooks
+// firing together — would both read "nothing matched" before either wrote, and
+// both open a provisional incident for one investigation. That is precisely the
+// junk-incident duplication this feature exists to prevent, so `resolve()` holds
+// a Postgres advisory lock keyed on (tenant, declarer, category) across BOTH the
+// read and the write. See {@link JoinBeforeCreateResolver.withDeclarationLock}.
+import { Injectable, Logger } from '@nestjs/common';
 import { AppConfigService } from '@landfall/config';
 import { PrismaService, withTenant } from '@landfall/persistence';
 import type { IntentOutcome } from '@landfall/contracts';
@@ -54,6 +65,20 @@ import {
  */
 const CANDIDATE_LIMIT = 100;
 
+/**
+ * How long the lock-holding transaction may live before Prisma aborts it.
+ *
+ * It has to cover the slowest honest resolve — a candidate read plus, on the
+ * no-match path, the trigger ingest and the marker append. 15s is far above the
+ * observed cost of all three and far below anything a caller would wait for:
+ * this transaction does no work of its own, so a long one means the database is
+ * already in trouble.
+ */
+const LOCK_TX_TIMEOUT_MS = 15_000;
+
+/** How long to wait for a connection before giving up on serializing at all. */
+const LOCK_MAX_WAIT_MS = 5_000;
+
 /** Statuses that mean "this room is finished"; never attach to one. */
 const CLOSED_STATUSES: ReadonlySet<string> = new Set([
   'archived',
@@ -70,11 +95,23 @@ export class JoinBeforeCreateResolver implements DeclaredIntentResolver {
     private readonly incidents: IncidentsService,
     private readonly edge: EdgeService,
     private readonly config: AppConfigService,
-    @Inject(forwardRef(() => TriggersService))
+    // No `forwardRef`: `TriggersModule` does not import `EdgeModule`, so there
+    // is no cycle to break and the indirection only hides the real dependency.
     private readonly triggers: TriggersService,
   ) {}
 
   async resolve(input: ResolvableIntent): Promise<IntentOutcome> {
+    const { tenantId, humanActorId, intent } = input;
+    // The lock spans the read AND the write. Serializing only the read would be
+    // decoration: the duplicate is created in the gap between them.
+    return this.withDeclarationLock(
+      `edge-intent:${tenantId}:${humanActorId}:${intent.category}`,
+      () => this.decide(input),
+    );
+  }
+
+  /** The three-step decision itself. Always runs under the declaration lock. */
+  private async decide(input: ResolvableIntent): Promise<IntentOutcome> {
     const { tenantId, slug, humanActorId, intent } = input;
     const candidates = await this.loadCandidates(tenantId);
 
@@ -100,6 +137,72 @@ export class JoinBeforeCreateResolver implements DeclaredIntentResolver {
 
     // 3. Nothing matched — open provisionally.
     return this.openProvisional(slug, humanActorId, intent);
+  }
+
+  /**
+   * Run `fn` while holding a transaction-scoped Postgres advisory lock, so that
+   * two concurrent declarations of the same (tenant, declarer, category) are
+   * serialized ACROSS REPLICAS rather than racing each other into two rooms.
+   *
+   * WHY A LOCK-ONLY TRANSACTION. `pg_advisory_xact_lock` releases on commit or
+   * rollback with no cleanup path — no table, no Redis, no leaked lock if the
+   * process dies mid-request — but it is only held for the life of ITS
+   * transaction. The write this has to cover happens in `IncidentsService`'s and
+   * `TriggersService`'s own transactions (feature 002's pipeline is reused
+   * verbatim, and Prisma will not nest `$transaction`), so taking the lock
+   * inside the candidate read — the shape `selfmon.service.ts` uses, where the
+   * decision reads are all that need covering — would release it before the
+   * incident is created and serialize nothing that matters. This transaction
+   * therefore does no work at all: it exists to hold the lock while the real
+   * work runs on other connections.
+   *
+   * The lock is keyed, so only declarations that could actually duplicate each
+   * other wait. `hashtext` is int4, so unrelated keys can collide and serialize
+   * needlessly; that costs latency on a rate-limited endpoint and nothing else.
+   *
+   * DEGRADES, NEVER REFUSES. Two failure modes are handled rather than
+   * propagated, because neither is the caller's fault and both have a correct
+   * answer that is not "your declaration failed":
+   *   * the lock could not be acquired (pool exhausted, `maxWait` elapsed) —
+   *     run unserialized, which is exactly the pre-lock behaviour;
+   *   * the transaction ended abnormally AFTER `fn` completed (e.g. the 15s
+   *     timeout elapsed while committing) — `fn`'s writes committed on their own
+   *     connections and are not rolled back by this, so return its result
+   *     instead of reporting a failure that did not happen.
+   * An error from `fn` itself is always propagated untouched.
+   */
+  private async withDeclarationLock<T>(
+    key: string,
+    fn: () => Promise<T>,
+  ): Promise<T> {
+    let started = false;
+    let completed = false;
+    let result!: T;
+
+    try {
+      await this.prisma.$transaction(
+        async (tx) => {
+          await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${key}))`;
+          started = true;
+          result = await fn();
+          completed = true;
+        },
+        { timeout: LOCK_TX_TIMEOUT_MS, maxWait: LOCK_MAX_WAIT_MS },
+      );
+      return result;
+    } catch (err) {
+      if (completed) {
+        this.logger.warn(
+          `declaration lock transaction ended abnormally after the work committed (${key}): ${(err as Error).message}`,
+        );
+        return result;
+      }
+      if (started) throw err; // the decision itself failed — report it
+      this.logger.warn(
+        `declaration lock unavailable, resolving unserialized (${key}): ${(err as Error).message}`,
+      );
+      return fn();
+    }
   }
 
   /**
@@ -236,7 +339,7 @@ export class JoinBeforeCreateResolver implements DeclaredIntentResolver {
     return withTenant(this.prisma, tenantId, async (tx) => {
       const open = await tx.incident.findMany({
         where: { tenantId },
-        select: { id: true, title: true, status: true },
+        select: { id: true, title: true, status: true, createdAt: true },
         orderBy: { createdAt: 'desc' },
         take: CANDIDATE_LIMIT,
       });
@@ -291,6 +394,7 @@ export class JoinBeforeCreateResolver implements DeclaredIntentResolver {
           // its signal. A monitoring-created incident keeps `''` so it can never
           // collect a free same-signal +3 on a coincidence of vocabulary.
           signal: provisional?.category ?? '',
+          ...(i.createdAt ? { createdAtMs: i.createdAt.getTime() } : {}),
           ...(provisional ? { provisional } : {}),
         };
       });
