@@ -1,3 +1,6 @@
+// CI smoke test (2026-08-05): confirms Actions gets a real runner post-budget-fix
+// and that a PR only triggers `verify`, never `integration`. Safe to revert/close
+// without merging once confirmed — this comment has no functional effect.
 import React from 'react';
 import ReactDOM from 'react-dom/client';
 import { QueryClientProvider } from '@tanstack/react-query';
