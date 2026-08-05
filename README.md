@@ -73,10 +73,19 @@ pnpm typecheck                  # nx run-many -t typecheck (all projects)
 pnpm test                       # unit tests
 pnpm build                      # build all
 pnpm nx run-many -t test:integration   # integration tests (Testcontainers: real Postgres/Redis/NATS/OpenFGA/MailHog)
+pnpm nx run web:test:e2e        # headless-browser smoke (Playwright) — LOCAL ONLY, not run in CI (2026-08-05)
 pnpm nx contracts:gen-client    # regenerate the typed API client from contracts/openapi.yaml
 ```
 
-CI (`.github/workflows/ci.yml`) has two jobs: **verify** (install → generate Prisma client → lint → typecheck → test → build) and **integration** (the Testcontainers suites). Both gate merges to `main`.
+`web:test:e2e` points at its own local `vite preview` build by default. To run it against a real deployed
+environment instead, override the base URL: `E2E_BASE_URL=https://dev.landfalls.ai pnpm nx run web:test:e2e`.
+
+CI (`.github/workflows/ci.yml`) has two jobs: **verify** (install → generate Prisma client → lint →
+typecheck → test → build, gates every PR and every push to `main`) and **integration** (the Testcontainers
+suites, gates only the `dev` deploy tag moving — not every merge; see the workflow's own header comment).
+**`e2e` does not run in CI** — it's local/manual only, per the command above; the repo is on GitHub's
+2,000-minute/month free-tier Actions budget and a headless-browser run doesn't buy enough signal over
+`verify` to justify its cost there.
 
 To run the local observability stack (OTel Collector + Tempo + Prometheus + Grafana on `:3300`):
 
