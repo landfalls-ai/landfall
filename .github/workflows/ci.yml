@@ -131,11 +131,19 @@ jobs:
           # GitHub's runners have 16 GB.
           NODE_OPTIONS: --max-old-space-size=8192
 
-  # Feature 010: lint + render the umbrella Helm chart on every PR so chart
-  # regressions are caught alongside code. No cluster needed — `helm template`
-  # renders offline (supporting OSS is an Argo CD app-of-apps, not a subchart).
+  # Feature 010: lint + render the umbrella Helm chart. No cluster needed —
+  # `helm template` renders offline (supporting OSS is an Argo CD app-of-apps,
+  # not a subchart).
+  #
+  # Restricted to push-to-main (2026-08-05 cost fix, same rationale as
+  # `integration` above): the autonomous delivery pipeline's ticket-implementer
+  # routine can have several `claude/issue-*` PRs open and pushing at once, and
+  # this job was re-running on every one of those pushes for a chart that
+  # changes rarely. `verify` still gates every PR for fast feedback; a chart
+  # regression now surfaces on push-to-main instead of pre-merge.
   helm:
     runs-on: ubuntu-latest
+    if: github.event_name == 'push'
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -162,8 +170,14 @@ jobs:
   # attributable at a glance rather than hidden inside a longer job. Before this
   # existed the web app was validated by typecheck alone, so nothing asserted that
   # it rendered at all.
+  #
+  # Restricted to push-to-main (2026-08-05 cost fix, same rationale as `helm`
+  # above): the Chromium download alone makes this one of the most expensive
+  # jobs in the workflow, and it was re-downloading + re-running on every push
+  # to every open `claude/issue-*` PR from the autonomous pipeline.
   e2e:
     runs-on: ubuntu-latest
+    if: github.event_name == 'push'
     steps:
       - name: Checkout
         uses: actions/checkout@v4

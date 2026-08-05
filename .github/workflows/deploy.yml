@@ -1,15 +1,20 @@
 # Deploy workflow — web → Vercel, services → Fly.io (see deploy/DEPLOY.md).
 #
-# Runs on push to main (after CI) or manually. Each job GRACEFULLY SKIPS when its
-# token secret is absent, so it never red-X's a push before you've configured
-# deployment. Required repo secrets:
+# Manual-only (2026-08-05 cost fix; was `push: branches: [main]`). This is
+# Path A of the two deploy paths documented in deploy/DEPLOY.md; Path C
+# (deploy-aws-dev.yml, Terraform/EC2) is the one actually live and serving
+# traffic (dev.landfalls.ai — see CLAUDE.md's 035 entry). With both paths
+# firing on every push to main, this workflow was running — and failing,
+# since its Vercel/Fly tokens were stale/absent — on every one of the
+# autonomous pipeline's ~hourly merges, for a path nothing was reading.
+# Trigger it by hand (`gh workflow run deploy.yml`) if Path A is ever revived.
+# Each job still GRACEFULLY SKIPS when its token secret is absent. Required
+# repo secrets if re-enabled:
 #   VERCEL_TOKEN, VERCEL_ORG_ID, VERCEL_PROJECT_ID   (web → Vercel)
 #   FLY_API_TOKEN                                     (services → Fly.io)
 name: deploy
 
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
 
 concurrency:
