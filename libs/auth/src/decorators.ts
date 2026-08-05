@@ -25,6 +25,18 @@ export interface RequirePermissionOptions {
    * (defaults to `slug`) when no {@link TenantContext.tenantId} is present.
    */
   param?: string;
+  /**
+   * When the target object cannot be resolved at all (most commonly: an
+   * `organization` slug that does not exist), let the request through instead
+   * of the default `ForbiddenException`. There is no tuple to check against a
+   * nonexistent object, so "not allowed" and "does not exist" collapse to the
+   * same answer anyway — this just lets the handler's own logic be the one to
+   * say so, which matters for a route whose design requires an unknown
+   * organization and a known-but-disabled one to be indistinguishable
+   * responses (declared-intent, story #192/#231). Default `false`: every
+   * other route keeps the guard's default-deny `ForbiddenException`.
+   */
+  notFoundOnUnresolved?: boolean;
 }
 
 /** The requirement stored by {@link RequirePermission} and read by the guard. */
@@ -58,6 +70,7 @@ export const RequirePermission = (
     relation,
     objectType: opts.objectType,
     param: opts.param,
+    notFoundOnUnresolved: opts.notFoundOnUnresolved,
   });
 
 /**
