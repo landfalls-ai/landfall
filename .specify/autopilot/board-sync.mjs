@@ -10,6 +10,7 @@
 // Mapping:
 //   priority:p0|p1|p2   -> board Priority field
 //   validated:accepted  -> board Status: Backlog -> Ready   (queued for build)
+//   needs-human         -> board Status: * -> Needs Human   (unconditional override)
 //
 // Idempotent: only issues an edit when the board value actually differs.
 // Usage: node board-sync.mjs [--dry-run]
@@ -68,6 +69,18 @@ const projectId = ghJson([
 let edits = 0;
 let skipped = 0;
 
+const setField = (issueNumber, itemId, f, optName, current, label) => {
+  if (current === optName) return false;
+  console.log(`#${issueNumber}: ${label} ${current ?? '(unset)'} -> ${optName}`);
+  if (!DRY) {
+    gh([
+      'project', 'item-edit', '--project-id', projectId, '--id', itemId,
+      '--field-id', f.id, '--single-select-option-id', optionId(f, optName),
+    ]);
+  }
+  return true;
+};
+
 for (const issue of issues) {
   const names = issue.labels.map((l) => l.name);
   const pri = ['p0', 'p1', 'p2']
@@ -83,29 +96,40 @@ for (const issue of issues) {
     continue;
   }
 
-  const setField = (f, optName, current, label) => {
-    if (current === optName) return false;
-    console.log(`#${issue.number}: ${label} ${current ?? '(unset)'} -> ${optName}`);
-    if (!DRY) {
-      gh([
-        'project', 'item-edit', '--project-id', projectId, '--id', item.id,
-        '--field-id', f.id, '--single-select-option-id', optionId(f, optName),
-      ]);
-    }
-    return true;
-  };
-
-  if (pri && setField(priorityField, pri, item.priority, 'Priority')) edits++;
+  if (pri && setField(issue.number, item.id, priorityField, pri, item.priority, 'Priority')) edits++;
 
   // Only promote Backlog -> Ready. Never drag an item backwards out of
   // 'In progress'/'In review' — the build loop owns those transitions, and
   // stomping them would re-queue work that is already being built.
   if (!item.status || item.status === 'Backlog') {
-    if (setField(statusField, 'Ready', item.status, 'Status')) edits++;
+    if (setField(issue.number, item.id, statusField, 'Ready', item.status, 'Status')) edits++;
   }
+}
+
+// --- needs-human: state:open label:"needs-human" -> Status: Needs Human -----
+// Unlike validated:accepted above, this DOES override any current status
+// (including 'In progress'/'In review') — the label only ever gets applied
+// after a circuit breaker gives up on autonomous progress (see
+// pipeline-review-stall in memory), so wherever the item was, a human now
+// owns it.
+const needsHumanIssues = ghJson([
+  'issue', 'list', '--repo', REPO, '--state', 'open',
+  '--label', 'needs-human', '--limit', '200',
+  '--json', 'number',
+]);
+
+for (const issue of needsHumanIssues) {
+  const item = byIssue.get(issue.number);
+  if (!item) {
+    console.log(`#${issue.number}: not on board yet — skipping`);
+    skipped++;
+    continue;
+  }
+  if (setField(issue.number, item.id, statusField, 'Needs Human', item.status, 'Status')) edits++;
 }
 
 console.log(
   `board-sync: ${edits} edit(s)${DRY ? ' (dry run)' : ''}, ` +
-  `${skipped} not-yet-on-board, ${issues.length} accepted issue(s) examined`,
+  `${skipped} not-yet-on-board, ${issues.length} accepted issue(s) + ` +
+  `${needsHumanIssues.length} needs-human issue(s) examined`,
 );
