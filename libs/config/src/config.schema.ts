@@ -258,6 +258,20 @@ export const configSchema = z.object({
    *  SELFMON_ENABLED so the safety net keeps running even when ingest is off. */
   SELFMON_RECONCILE_ENABLED: z.string().default('true'),
 
+  // Issue #306 — a dev-environment-only passwordless login for the automated
+  // onboarding/UX-audit routine, so it never has to handle a real password
+  // from an automated context. Same "doesn't exist unless flagged on"
+  // convention as SELFMON_ENABLED (040): `DevServiceLoginModule.register()`
+  // mounts no controller at all unless this is exactly 'true' AND
+  // NODE_ENV !== 'production' — belt-and-suspenders, never reachable in prod.
+  DEV_SERVICE_LOGIN_ENABLED: z.string().default('false'),
+  /** The shared secret the caller must present in `X-Service-Token`, compared
+   *  by constant-time equality. Empty ⇒ FAIL CLOSED — never treated as a match. */
+  DEV_SERVICE_LOGIN_TOKEN: z.string().default(''),
+  /** Comma-separated allow-list of the ONLY emails this endpoint may mint a
+   *  session for — cannot mint a session for an arbitrary account even in dev. */
+  DEV_SERVICE_LOGIN_ALLOWED_EMAILS: z.string().default(''),
+
   // Feature 041: where per-tenant integration secret VALUES are stored. `aws` =
   // the secret manager the External Secrets ClusterSecretStore already targets
   // (LocalStack `secretsmanager` in dev/CI via AWS_ENDPOINT_URL, real AWS

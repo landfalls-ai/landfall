@@ -289,6 +289,26 @@ export class AppConfigService {
   }
 
   /**
+   * Issue #306: the dev-only passwordless service-login used by the automated
+   * UX-audit routine. `enabled` mirrors `DEV_SERVICE_LOGIN_ENABLED` alone —
+   * the NODE_ENV!=='production' half of the gate lives in
+   * `DevServiceLoginModule.register()`, since that decides whether the module
+   * exists at all rather than something a request-time check can undo.
+   * `allowedEmails` is lower-cased so the guard's comparison is
+   * case-insensitive without depending on Postgres citext semantics.
+   */
+  get devServiceLogin(): { enabled: boolean; token: string; allowedEmails: string[] } {
+    return {
+      enabled: this.get('DEV_SERVICE_LOGIN_ENABLED') === 'true',
+      token: this.get('DEV_SERVICE_LOGIN_TOKEN'),
+      allowedEmails: this.get('DEV_SERVICE_LOGIN_ALLOWED_EMAILS')
+        .split(',')
+        .map((email) => email.trim().toLowerCase())
+        .filter((email) => email.length > 0),
+    };
+  }
+
+  /**
    * Secret used to sign/verify the short-lived native onboarding session JWT
    * (app-level magic-link path). Distinct from Keycloak enterprise SSO.
    */
