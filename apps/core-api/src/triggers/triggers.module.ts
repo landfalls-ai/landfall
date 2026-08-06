@@ -1,4 +1,4 @@
-import { Module } from '@nestjs/common';
+import { forwardRef, Module } from '@nestjs/common';
 import { AuditModule } from '@landfall/observability';
 import { IncidentsModule } from '../incidents/incidents.module';
 import { DiagnosisModule } from '../diagnosis/diagnosis.module';
@@ -24,7 +24,13 @@ import {
  * (OpenFgaService/PoliciesGuard).
  */
 @Module({
-  imports: [IncidentsModule, AuditModule, DiagnosisModule],
+  // `forwardRef` on DiagnosisModule: since task #235, EdgeModule imports this
+  // module, which closes the cycle
+  //   TriggersModule → DiagnosisModule → VettingModule → EdgeModule → TriggersModule
+  // and leaves whichever file loads first holding an `undefined` for the next.
+  // This is the exact position CI reported as "the module at index [2] ... is
+  // undefined", and deferring it here is what lets the graph resolve at all.
+  imports: [IncidentsModule, AuditModule, forwardRef(() => DiagnosisModule)],
   controllers: [
     TriggerIngestController,
     TriggersController,
@@ -32,5 +38,9 @@ import {
     SimilarIncidentsController,
   ],
   providers: [TriggersService, MultiSourceTriggersService, IngestTokenGuard, SessionAuthGuard],
+  // Exported for EdgeModule's join-before-create resolver (story #192, task
+  // #235), which opens a provisional incident through the SAME ingest path
+  // rather than growing a second way to create one.
+  exports: [TriggersService],
 })
 export class TriggersModule {}

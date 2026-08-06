@@ -154,12 +154,13 @@ describe('declared investigation intent (story #192, task #231) integration', ()
 
     it('accepts a classified declaration and returns a decision', async () => {
       const res = await declare(ownerToken).expect(200);
-      // `none` is what the shipped resolver decides; #235 replaces it with
-      // attach/open. The contract asserted here is the decision SHAPE, which is
-      // what the local bridge is written against and must not churn.
-      expect(res.body.decision).toBe('none');
+      // AMENDED BY TASK #235 — this assertion doing its job, not a regression.
+      // #231 pinned `none` while saying in the same breath that "#235 replaces
+      // it with attach/open", and the resolver now resolves. What #231 was
+      // actually protecting is kept verbatim: the decision SHAPE the local
+      // bridge is written against. The behaviour behind it belongs to
+      // `edge-provisional.integration-spec.ts`.
       expect(['attach', 'open', 'none']).toContain(res.body.decision);
-      expect(res.body.incidentId).toBeUndefined();
     });
 
     it('accepts an ordinary member, not only an admin', async () => {
@@ -183,10 +184,19 @@ describe('declared investigation intent (story #192, task #231) integration', ()
       });
     });
 
-    it('creates no incident — this endpoint reports, it does not open rooms', async () => {
-      const before = await stack.prisma.incident.count();
+    it('opens at most ONE room however many times the same intent is declared', async () => {
+      // AMENDED BY TASK #235. "Creates no incident" was true only of #231's
+      // no-op resolver and is not the contract any more. What replaces it is the
+      // stronger property and the one story #192 actually asks for:
+      // join-before-create. The first declaration may open a room; every repeat
+      // of it joins that room instead of opening another.
       await declare(ownerToken).expect(200);
-      expect(await stack.prisma.incident.count()).toBe(before);
+      const afterFirst = await stack.prisma.incident.count();
+
+      await declare(ownerToken).expect(200);
+      await declare(viewerToken).expect(200);
+
+      expect(await stack.prisma.incident.count()).toBe(afterFirst);
     });
 
     describe('nothing unclassified is persisted', () => {
