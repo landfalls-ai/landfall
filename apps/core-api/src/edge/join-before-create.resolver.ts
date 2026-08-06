@@ -130,8 +130,14 @@ export class JoinBeforeCreateResolver implements DeclaredIntentResolver {
     private readonly incidents: IncidentsService,
     private readonly edge: EdgeService,
     private readonly config: AppConfigService,
-    // No `forwardRef`: `TriggersModule` does not import `EdgeModule`, so there
-    // is no cycle to break and the indirection only hides the real dependency.
+    // No `forwardRef` on the INJECTION, and that is now a checked fact rather
+    // than an assumption. There IS a module cycle — an indirect one this
+    // comment previously denied, `EdgeModule → TriggersModule →
+    // DiagnosisModule → VettingModule → EdgeModule` — but it is broken at the
+    // two module imports (`edge.module.ts`, `triggers.module.ts`), which is
+    // enough for Nest to resolve this provider normally. `app-module-graph.spec.ts`
+    // compiles the real graph, so if that ever stops being true it fails in the
+    // cheap CI job rather than in a suite that only runs on a deploy.
     private readonly triggers: TriggersService,
   ) {}
 
