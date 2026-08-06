@@ -1542,7 +1542,10 @@ What it established, in one line each:
   gated a tool that then ran four times unbrokered. Settings-file allow rules
   shadow it the same way and are not surfaced in the SDK's warning. Any approval
   gate built on this lane (Principle V) must **assert the broker was consulted**
-  rather than assume it, and treat `disallowedTools` as the hard boundary.
+  rather than assume it, and make the hard boundary the **base tool set**
+  (`tools: []`, which disables every built-in and cannot go stale) rather than a
+  deny-list beside the broker — an enumerated `disallowedTools` in the first
+  version of this spike missed `Glob`/`Grep`, which read the filesystem.
 - **The whole UX surface is ours to build** — the SDK returns a message stream
   and a permission callback, nothing else — and the lane still owns an agent
   subprocess and its lifecycle, so it does **not** dodge the ownership question

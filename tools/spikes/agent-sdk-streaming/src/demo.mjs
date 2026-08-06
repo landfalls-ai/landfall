@@ -181,20 +181,19 @@ async function main() {
       // Leaving the telemetry tool unlisted is what routes it through the
       // broker. See FINDINGS.md, "Permission handling".
       //
-      // `disallowedTools` is defence in depth, not the gate: it blocks the
-      // built-ins outright so a bug in the broker cannot reach a shell or the
-      // filesystem from an unattended run.
-      disallowedTools: [
-        'Bash',
-        'Read',
-        'Write',
-        'Edit',
-        'NotebookEdit',
-        'WebFetch',
-        'WebSearch',
-        'Task',
-        'Agent',
-      ],
+      // Defence in depth, and deny-by-default rather than deny-by-list.
+      //
+      // `tools: []` disables *every* built-in outright, so a bug in the broker
+      // cannot reach a shell, the filesystem or the network from an unattended
+      // run. An enumerated `disallowedTools` was the first attempt and was
+      // wrong in the way enumerations always are: it missed `Glob` and `Grep`
+      // (both read the filesystem) and `BashOutput`/`KillShell`/`SlashCommand`,
+      // and it would go stale again the next time a built-in is added. The
+      // empty allow-list cannot rot.
+      //
+      // The in-process MCP server below is unaffected -- this option is the
+      // base set of *built-in* tools, and MCP tools are namespaced separately.
+      tools: [],
       mcpServers: {
         telemetry: createSdkMcpServer({
           name: 'telemetry',

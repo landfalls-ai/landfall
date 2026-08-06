@@ -163,16 +163,35 @@ For Landfall this is a direct threat to the approval gate: a config file
 somewhere on the responder's machine could silently disable brokering for a tool
 the war room believes is gated. **If the SDK lane is chosen, the harness must
 assert that `canUseTool` was actually consulted rather than assume it** — and
-`disallowedTools` should be treated as the hard boundary, since it blocks
-harness-internal use too, not just model `tool_use` blocks.
+the hard boundary should be the base tool set (`tools: []`, below), not a
+deny-list beside the broker, because a stray allow rule is precisely what
+switches the broker off.
 
-### Deferred tool loading costs a turn
+### Deny by default — `tools: []`, not a list of things to deny
 
-Both the built-in `ToolSearch` tool and an extra assistant turn appeared before
-the first `query_metrics` call — the SDK defers MCP tool schemas and the model
-has to search for them. Harmless here, but it is a real turn of latency at the
-start of every session, and worth knowing before measuring "time to first useful
-action" against the ACP lane.
+The first version of this spike enumerated the built-ins to block in
+`disallowedTools`. Review caught that the list was **incomplete**: it missed
+`Glob` and `Grep` (both read the filesystem) and `BashOutput` / `KillShell` /
+`SlashCommand`. It would also have gone stale the next time a built-in is added.
+
+The SDK has a deny-by-default switch instead — `tools: []` disables **every**
+built-in, and MCP servers are unaffected because they are namespaced separately.
+An empty allow-list cannot rot, so that is what the spike now uses.
+
+Worth stating as a general rule for whichever lane wins: on this SDK the safe
+boundary is the *base tool set*, not a deny-list bolted on beside it.
+
+### Deferred tool loading costs a turn — but only if built-ins are enabled
+
+With the built-ins on, the model spent an extra assistant turn calling
+`ToolSearch` before it could reach `query_metrics` — the SDK defers MCP tool
+schemas and the model has to look them up.
+
+**Switching to `tools: []` removed that turn entirely**: `ToolSearch` is itself a
+built-in, so with no built-ins the model goes straight to the MCP tool. The
+startup cost is therefore a consequence of the tool *surface*, not an inherent
+property of MCP tools — worth knowing before measuring "time to first useful
+action" against the ACP lane, and a free saving for any narrow-surface agent.
 
 ---
 

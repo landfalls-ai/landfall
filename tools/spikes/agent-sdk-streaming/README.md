@@ -46,9 +46,9 @@ the model (default `claude-opus-5`).
 Nothing real. The war room is simulated in-process (`src/room.mjs`) and the
 telemetry is a canned constant (`src/metrics.mjs`) — no incident, no database,
 no cloud credential, no realtime bus. The only reachable tool is the in-process
-MCP `query_metrics`; every built-in that could reach a shell, the filesystem or
-the network is in `disallowedTools`, and `canUseTool` denies anything not on the
-allow-list. An unattended run cannot act on the machine it runs on.
+MCP `query_metrics`; `tools: []` disables **every** built-in outright — no
+shell, no filesystem, no network — and `canUseTool` brokers what remains. An
+unattended run cannot act on the machine it runs on.
 
 The canned telemetry deliberately **does not explain the incident**: 5xx climbs
 while latency, CPU and request rate stay flat. The explanation — a rollback at
