@@ -10,6 +10,7 @@ import { AuditModule, HealthModule } from '@landfall/observability';
 import { AppController } from './app.controller';
 import { OnboardingModule } from './onboarding/onboarding.module';
 import { PasswordAuthModule } from './auth/auth.module';
+import { DevServiceLoginModule } from './auth/dev-service-login.module';
 import { OrganizationsModule } from './organizations/organizations.module';
 import { InvitationsModule } from './invitations/invitations.module';
 import { BillingModule } from './billing/billing.module';
@@ -58,6 +59,12 @@ import { TenantIdpModule } from './tenant-idp/tenant-idp.module';
     OnboardingModule,
     // Feature 037: native email+password registration/login (default sign-in).
     PasswordAuthModule,
+    // Issue #306 — dev-only passwordless service-login for the automated
+    // UX-audit routine. Config-gated and DEFAULT-OFF: adds an authentication-
+    // bypass endpoint, so when DEV_SERVICE_LOGIN_ENABLED is not 'true' (or
+    // NODE_ENV is 'production') no controller is mounted and the route does
+    // not exist at all.
+    DevServiceLoginModule.register(),
     // US3 teammate invitations (invite / list / revoke / accept).
     InvitationsModule,
     // US5 billing & entitlements (plans, subscription, Stripe webhooks).

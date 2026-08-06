@@ -37,5 +37,9 @@ import { PasswordResetService } from './password-reset.service';
     // CALL SITE, which is inside that service either way.
     OrgSignInService,
   ],
+  // `AuthService` is exported so `DevServiceLoginModule` (issue #306) can
+  // reuse its session-issuing path rather than a second, dev-only session
+  // format. The other providers here stay module-private.
+  exports: [AuthService],
 })
 export class PasswordAuthModule {}
