@@ -10,14 +10,23 @@
 // "creation is the exception", so this runs three steps and stops at the first
 // that answers:
 //
-//   1. Have I (this same person) already got an open provisional room for this
-//      same category? → attach to it. Cheapest, and the only step that catches
-//      the repeat-declaration case, which entity matching structurally cannot.
-//   2. Does an entity hint exactly match an OPEN incident? → attach to it.
+//   1. Does an entity hint exactly match an OPEN incident? → attach to it.
 //      Exact match only; see `intent-match.ts` for why the similarity floor is
 //      nowhere near enough on its own.
+//   2. Failing that, have I (this same person) already got an open provisional
+//      room for this same category? → attach to it. This is the only step that
+//      catches the repeat-declaration case, which entity matching structurally
+//      cannot: there is no entity to match on.
 //   3. Otherwise → open a provisional incident that archives itself unless
 //      something corroborates it.
+//
+// Step 1 is FIRST because it is the more specific answer, and putting it second
+// was a real defect rather than a preference: `findOwnOpenProvisional` never
+// reads `entityHints`, so a declaration naming `payments-api` was answered by
+// the declarer's own stale, unrelated room in the same category while the real
+// open `payments-api` incident went unjoined (#304 review). "Cheapest first" is
+// not a tie-breaker worth having when the two steps disagree about which room
+// the person belongs in.
 //
 // Every path is idempotent-ish in the way that matters: nothing here creates an
 // incident unless steps 1 and 2 both found nothing, so a member declaring the
@@ -63,6 +72,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { AppConfigService } from '@landfall/config';
 import { PrismaService, withTenant } from '@landfall/persistence';
 import type { IntentOutcome } from '@landfall/contracts';
+import { DEFAULT_RESOLVED_STATUSES } from '@landfall/org-metrics';
 import { IncidentsService } from '../incidents/incidents.service';
 import { TriggersService } from '../triggers/triggers.service';
 import type { NormalizedTrigger } from '../triggers/triggers.types';
@@ -114,12 +124,25 @@ const LOCK_TX_TIMEOUT_MS = 15_000;
 /** How long to wait for a connection before giving up on serializing at all. */
 const LOCK_MAX_WAIT_MS = 5_000;
 
-/** Statuses that mean "this room is finished"; never attach to one. */
-const CLOSED_STATUSES: ReadonlySet<string> = new Set([
-  'archived',
-  'resolved',
-  'closed',
-]);
+/**
+ * Statuses that mean "this room is finished"; never attach to one.
+ *
+ * Derived from `@landfall/org-metrics`'s `DEFAULT_RESOLVED_STATUSES` rather than
+ * hand-rolled, because a hand-rolled copy drifts and this one already had: it
+ * listed `resolved`/`closed` but not `mitigated`/`recovered`/`done`, all of
+ * which are reachable through the generic append endpoint and all of which the
+ * rest of the codebase (`incidents.service.ts`'s `isResolvedStatus`, the org
+ * metrics rollups) already treats as finished. A status this set does not know
+ * about reads as "still open", and an incident everyone believes is over gets a
+ * stranger's investigation attached to it (#304 review).
+ *
+ * `archived` is unioned on top: it is feature 036's/this feature's own sweep
+ * outcome, not a resolution anyone declared, so it is not in the metrics
+ * vocabulary. Compared lowercased, the same way `incidents.service.ts` does.
+ */
+const CLOSED_STATUSES: ReadonlySet<string> = new Set(
+  [...DEFAULT_RESOLVED_STATUSES, 'archived'].map((s) => s.toLowerCase()),
+);
 
 @Injectable()
 export class JoinBeforeCreateResolver implements DeclaredIntentResolver {
@@ -181,18 +204,35 @@ export class JoinBeforeCreateResolver implements DeclaredIntentResolver {
     return [...keys].sort();
   }
 
-  /** The three-step decision itself. Always runs under the declaration lock. */
+  /**
+   * The three-step decision itself. Always runs under the declaration lock.
+   *
+   * ENTITY MATCHING RUNS FIRST, and the order is the whole point rather than an
+   * implementation detail. It used to be the other way round, which meant a
+   * declaration that named a specific entity could still be routed into the
+   * declarer's own unrelated provisional room: `findOwnOpenProvisional` matches
+   * on (declarer, category) and never reads `entityHints` at all, so an engineer
+   * with any stale open `kubernetes` room who then ran a command against
+   * `payments-api` was attached to the stale room while the real, already-open
+   * `payments-api` incident never learned anyone was on it (#304 review). That
+   * is the feature failing at exactly the case it exists for.
+   *
+   * The named-entity answer is the more specific one, so it wins. Step 2 is then
+   * what its own doc says it is — the fallback for a declaration entity matching
+   * structurally cannot place — rather than a shortcut that pre-empts it.
+   *
+   * Gating step 2 on `entityHints.length === 0` instead was the narrower fix and
+   * was rejected: a declaration can carry hints that match nothing (only the
+   * FIRST hint becomes the new room's entity, so a later declaration naming only
+   * the second hint matches nothing), and under that version each such repeat
+   * would open a fresh room — reintroducing the junk-incident bug step 2 exists
+   * to prevent. Running the match first and falling back keeps both properties.
+   */
   private async decide(input: ResolvableIntent): Promise<IntentOutcome> {
     const { tenantId, slug, humanActorId, intent } = input;
     const candidates = await this.loadCandidates(tenantId);
 
-    // 1. This person's own open provisional room for this category.
-    const own = findOwnOpenProvisional(intent, humanActorId, candidates);
-    if (own) {
-      return this.attach(slug, own, humanActorId, 'own-open-provisional');
-    }
-
-    // 2. An exact entity match against any open incident.
+    // 1. An exact entity match against any open incident.
     const match = matchDeclaredIntent(intent, candidates);
     if (match.kind === 'attach') {
       this.logger.debug(
@@ -204,6 +244,14 @@ export class JoinBeforeCreateResolver implements DeclaredIntentResolver {
         humanActorId,
         'matched-open-incident',
       );
+    }
+
+    // 2. Nothing named a room — this person's own open provisional room for
+    //    this category, which is the repeat-declaration case entity matching
+    //    cannot see.
+    const own = findOwnOpenProvisional(intent, humanActorId, candidates);
+    if (own) {
+      return this.attach(slug, own, humanActorId, 'own-open-provisional');
     }
 
     // 3. Nothing matched — open provisionally.
@@ -426,7 +474,7 @@ export class JoinBeforeCreateResolver implements DeclaredIntentResolver {
       // nulls. An incident with an unknown status is treated as open, which errs
       // toward attaching to a real room rather than opening a duplicate.
       const live = open.filter(
-        (i) => !i.status || !CLOSED_STATUSES.has(i.status),
+        (i) => !i.status || !CLOSED_STATUSES.has(i.status.toLowerCase()),
       );
       if (live.length === 0) return [];
 

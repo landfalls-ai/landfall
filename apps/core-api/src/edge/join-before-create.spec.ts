@@ -87,9 +87,13 @@ describe('JoinBeforeCreateResolver — join before create', () => {
     expect(edge.join).toHaveBeenCalledWith('acme', 'inc-open', 'user-1', expect.any(String));
   });
 
-  it('checks the declarer’s own open provisional room BEFORE ranking anything', async () => {
-    // Both would answer; step 1 must win, or a repeat declaration could be
-    // pulled into a stranger's room instead of the declarer's own.
+  it('prefers the incident the declaration NAMES over the declarer’s own unrelated provisional room', async () => {
+    // Both would answer, and they disagree. The named entity is the more
+    // specific answer and must win: `findOwnOpenProvisional` matches only on
+    // (declarer, category) and never reads `entityHints`, so letting it go
+    // first routed an engineer who named `payments-api` into their own stale
+    // `kubernetes` room while the real `payments-api` incident — the room the
+    // whole feature exists to get them into — never learned anyone was on it.
     const { svc } = build({
       incidents: [
         { id: 'inc-mine', title: 'Provisional', status: 'open' },
@@ -110,7 +114,82 @@ describe('JoinBeforeCreateResolver — join before create', () => {
     });
 
     const out = await svc.resolve(INPUT);
-    expect(out).toMatchObject({ decision: 'attach', incidentId: 'inc-mine', reason: 'own-open-provisional' });
+    expect(out).toMatchObject({
+      decision: 'attach',
+      incidentId: 'inc-other',
+      reason: 'matched-open-incident',
+    });
+  });
+
+  it('falls back to the declarer’s own provisional room when nothing matches the entity', async () => {
+    // The repeat-declaration case, which is what step 2 is FOR: the same person
+    // declaring the same category again with nothing recognizable named. It
+    // must still converge on their one room rather than opening a second.
+    const { svc, triggers } = build({
+      incidents: [
+        { id: 'inc-mine', title: 'Provisional', status: 'open' },
+        { id: 'inc-unrelated', title: 'other', status: 'open' },
+      ],
+      events: [
+        {
+          incidentId: 'inc-mine',
+          type: EDGE_PROVISIONAL_EVENT,
+          payload: { declaredBy: 'user-1', category: 'kubernetes' },
+        },
+        {
+          incidentId: 'inc-unrelated',
+          type: 'incident.triggered',
+          payload: { entity: { kind: 'service', id: 'billing-api' } },
+        },
+      ],
+    });
+
+    const out = await svc.resolve({
+      ...INPUT,
+      intent: { ...INPUT.intent, entityHints: [] },
+    });
+
+    expect(out).toMatchObject({
+      decision: 'attach',
+      incidentId: 'inc-mine',
+      reason: 'own-open-provisional',
+    });
+    expect(triggers.ingestEdgeInvestigation).not.toHaveBeenCalled();
+  });
+
+  it('still converges on ONE room when a repeat declaration names a hint the room was never keyed on', async () => {
+    // Only the FIRST hint becomes the new room's entity (`entityHints.slice(0,1)`
+    // in `openProvisional`), so a later declaration naming only the second hint
+    // matches nothing. Step 2 has to catch it, which is why the fix reorders the
+    // steps rather than gating step 2 on "no hints at all" — under that narrower
+    // version this opens a fresh junk room every time.
+    const { svc, triggers } = build({
+      incidents: [{ id: 'inc-mine', title: 'Provisional', status: 'open' }],
+      events: [
+        {
+          incidentId: 'inc-mine',
+          type: EDGE_PROVISIONAL_EVENT,
+          payload: { declaredBy: 'user-1', category: 'kubernetes' },
+        },
+        {
+          incidentId: 'inc-mine',
+          type: 'incident.triggered',
+          payload: { entity: { kind: 'service', id: 'payments-api' } },
+        },
+      ],
+    });
+
+    const out = await svc.resolve({
+      ...INPUT,
+      intent: { ...INPUT.intent, entityHints: ['checkout-worker'] },
+    });
+
+    expect(out).toMatchObject({
+      decision: 'attach',
+      incidentId: 'inc-mine',
+      reason: 'own-open-provisional',
+    });
+    expect(triggers.ingestEdgeInvestigation).not.toHaveBeenCalled();
   });
 
   it('opens a provisional incident only when nothing matched, and marks it', async () => {
@@ -146,6 +225,32 @@ describe('JoinBeforeCreateResolver — join before create', () => {
     expect(out.decision).toBe('open');
     expect(triggers.ingestEdgeInvestigation).toHaveBeenCalled();
   });
+
+  // Every terminal status the rest of the product recognizes, not just the three
+  // this file used to hand-roll. `mitigated`/`recovered`/`done` are all settable
+  // through the generic append endpoint and all count as finished in
+  // `incidents.service.ts` and the org-metrics rollups — a room closed with one
+  // of them used to read as "still open" here, so an unrelated declaration got
+  // attached into an incident everyone believed was over.
+  it.each(['resolved', 'closed', 'mitigated', 'recovered', 'done', 'ARCHIVED'])(
+    'never attaches to an incident closed with status %s',
+    async (status) => {
+      const { svc, triggers } = build({
+        incidents: [{ id: 'inc-done', title: 'old', status }],
+        events: [
+          {
+            incidentId: 'inc-done',
+            type: 'incident.triggered',
+            payload: { entity: { kind: 'service', id: 'payments-api' } },
+          },
+        ],
+      });
+
+      const out = await svc.resolve(INPUT);
+      expect(out.decision).toBe('open');
+      expect(triggers.ingestEdgeInvestigation).toHaveBeenCalled();
+    },
+  );
 
   it('treats an incident with a NULL status as open rather than as a reason to duplicate', async () => {
     // `status` is a read-model column and predates feature 040's repair for
