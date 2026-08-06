@@ -13,7 +13,8 @@ import { buildLiveDataPorts } from './live-data';
 import { loadDiagnosisEngine } from './esm-loader';
 import { STATUS_WIDGET_ID, STATUS_WIDGET_TITLE, STATUS_WIDGET_TYPE, statusWidgetLines } from './status-widget';
 import { planRemediationRefresh } from './remediation-widget';
-import { admittedOnly, excludeQuarantined, type SeqRow, type ViewerRef } from '../vetting/context-filter';
+import { admittedOnly, excludeQuarantined, shadowExclusions, type SeqRow, type ViewerRef } from '../vetting/context-filter';
+import { logShadowExclusions } from '../vetting/shadow-report';
 import { AdmissionService } from '../vetting/admission.service';
 
 const AGENT_ACTOR = 'diagnosis-agent';
@@ -141,12 +142,22 @@ export class DiagnosisService {
               // (FR-007/SC-004, FR-017/SC-006).
               const viewer = this.viewerFor(AGENT_ACTOR);
               const gate = await this.admission.effectiveGate(slug).catch(() => ({ gateEnabled: false }) as { gateEnabled: boolean });
-              const rows = admittedOnly(excludeQuarantined(tl as unknown as SeqRow[]), viewer, {
+              const filterOpts = {
                 ...('policy' in gate ? { policy: gate.policy } : {}),
                 gateEnabled: gate.gateEnabled,
                 ...('gateEnabledAt' in gate && gate.gateEnabledAt ? { gateEnabledAt: gate.gateEnabledAt } : {}),
                 now: new Date().toISOString(),
-              });
+              };
+              const quarantineFiltered = excludeQuarantined(tl as unknown as SeqRow[]);
+              const rows = admittedOnly(quarantineFiltered, viewer, filterOpts);
+              // #253 — in shadow, report what an enforcing gate would have taken
+              // out of THIS turn's context, and take nothing out. No-op in every
+              // other mode.
+              logShadowExclusions(
+                this.logger,
+                { slug, incidentId, boundary: 'diagnosis', viewerKind: 'agent' },
+                shadowExclusions(quarantineFiltered, viewer, { ...filterOpts, shadow: 'mode' in gate && gate.mode === 'shadow' }),
+              );
               return rows
                 .filter((e) => (e.seq ?? -1) > sinceSeq && ROOM_ACTIVITY_TYPES.has(e.type ?? ''))
                 .slice(-50)

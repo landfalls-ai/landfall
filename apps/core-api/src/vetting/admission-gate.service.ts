@@ -21,6 +21,7 @@ import {
   tightenOnly,
   type AdmissionPolicy,
   type EngagementKind,
+  type GateMode,
 } from '@landfall/vetting';
 import { AppConfigService } from '@landfall/config';
 import { PrismaService } from '@landfall/persistence';
@@ -28,6 +29,9 @@ import { PrismaService } from '@landfall/persistence';
 /** The tenant's stored settings shape (one nullable JSON column, FR-028). */
 export interface StoredAdmissionPolicy {
   enabled?: boolean;
+  /** The three-state gate (#253). Absent on every row written before shadow mode
+   * existed, which is why `enabled` is still read as the fallback below. */
+  mode?: GateMode;
   /** When an admin switched the gate on — drives grandfathering (FR-038). */
   enabledAt?: string;
   kinds?: Partial<Record<EngagementKind, Partial<AdmissionPolicy>>>;
@@ -35,8 +39,25 @@ export interface StoredAdmissionPolicy {
 
 export interface EffectiveGate {
   policy: AdmissionPolicy;
+  /** ENFORCING. False in `off` AND in `shadow` — see `GateMode`. */
   gateEnabled: boolean;
+  mode: GateMode;
   gateEnabledAt?: string;
+}
+
+/**
+ * The stored settings → the three-state mode (#253).
+ *
+ * `mode` wins when present and valid; otherwise the legacy boolean is read as
+ * `on`/`off`, so every row written before shadow mode existed resolves to
+ * exactly what it resolved to before. An unrecognized string is `off`, not a
+ * guess — the conservative direction for a setting that decides whether content
+ * reaches an agent.
+ */
+export function resolveGateMode(stored: StoredAdmissionPolicy | null | undefined): GateMode {
+  const mode = stored?.mode;
+  if (mode === 'on' || mode === 'shadow' || mode === 'off') return mode;
+  return stored?.enabled ? 'on' : 'off';
 }
 
 @Injectable()
@@ -54,17 +75,27 @@ export class AdmissionGateService {
    */
   async effectiveGate(slug: string, kind: EngagementKind = 'incident'): Promise<EffectiveGate> {
     const base = policyForKind(kind);
-    if (!this.config.admissionGateEnabled) return { policy: base, gateEnabled: false };
+    const off: EffectiveGate = { policy: base, gateEnabled: false, mode: 'off' };
+    // The product-level kill switch stays authoritative over all three modes
+    // (SC-014): turning it off must turn the whole feature off, and "off except
+    // for the shadow logging" would not be off.
+    if (!this.config.admissionGateEnabled) return off;
 
     const org = await this.prisma.organization
       .findUnique({ where: { slug }, select: { admissionPolicy: true } })
       .catch(() => null);
     const stored = (org?.admissionPolicy ?? null) as StoredAdmissionPolicy | null;
-    if (!stored?.enabled) return { policy: base, gateEnabled: false };
+    const mode = resolveGateMode(stored);
+    if (mode === 'off') return off;
 
     // A tenant override may only TIGHTEN the shipped default (FR-030), and the
-    // result is floor-clamped regardless (FR-029).
-    const policy = clampToFloor(tightenOnly(base, stored.kinds?.[kind] as Partial<AdmissionPolicy> | undefined));
-    return { policy, gateEnabled: true, ...(stored.enabledAt ? { gateEnabledAt: stored.enabledAt } : {}) };
+    // result is floor-clamped regardless (FR-029). Shadow evaluates the SAME
+    // bars an enabled gate would — measuring friction against a weaker policy
+    // than the one that would ship would make the dogfooding data worthless.
+    const policy = clampToFloor(tightenOnly(base, stored?.kinds?.[kind] as Partial<AdmissionPolicy> | undefined));
+    const enabledAt = stored?.enabledAt ? { gateEnabledAt: stored.enabledAt } : {};
+    // `gateEnabled` is ENFORCEMENT, so shadow reports false — every caller that
+    // already branches on it then treats shadow as off with no edit at all.
+    return { policy, gateEnabled: mode === 'on', mode, ...enabledAt };
   }
 }

@@ -28,6 +28,7 @@ import {
 import { eventsKey } from './useIncidentEvents';
 import { vettingRefetchInterval } from '../vettingRealtime';
 import { useWarroomStore } from '../state/warroomStore';
+import { shadowExcludedFrom } from '../shadowBadge';
 
 export const claimsKey = (slug: string, incident: string): [string, string, string] => ['claims', slug, incident];
 
@@ -39,6 +40,9 @@ export interface UseAdmission {
   staged: Claim[];
   admittedSeqs: Set<number>;
   staleSeqs: Set<number>;
+  /** #253: feed rows an ENABLED gate would have held. Empty unless the
+   * organization is in shadow mode — in which case nothing is actually held. */
+  shadowExcludedSeqs: Set<number>;
   stage: (input: { claimClass?: ClaimClass; statement: string; descriptorRef?: string }) => void;
   position: (seq: number, position: Position, reason?: string) => void;
   verify: (seq: number) => void;
@@ -55,6 +59,8 @@ const EMPTY: ClaimsView = {
   // Default OFF: until the server says the gate is on for this tenant, the UI
   // must behave exactly as it did before this feature existed (SC-014).
   gateEnabled: false,
+  mode: 'off',
+  wouldExcludeSeqs: [],
   policy: {
     kind: 'incident',
     bars: {
@@ -106,6 +112,7 @@ export function useAdmission(slug: string, incident: string): UseAdmission {
     staged: claims.claims.filter((c) => c.state === 'staged'),
     admittedSeqs: new Set(claims.admittedSeqs),
     staleSeqs: new Set(claims.staleSeqs),
+    shadowExcludedSeqs: shadowExcludedFrom(claims),
     stage: (input) => stageM.mutate(input),
     position: (seq, position, reason) => positionM.mutate({ seq, position, reason }),
     verify: (seq) => verifyM.mutate(seq),

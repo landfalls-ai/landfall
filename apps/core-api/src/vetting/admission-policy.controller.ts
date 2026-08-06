@@ -15,15 +15,20 @@
 import { BadRequestException, Body, Controller, Get, Param, Patch, UnprocessableEntityException, UseGuards } from '@nestjs/common';
 import { PoliciesGuard, RequirePermission } from '@landfall/auth';
 import { PrismaService, resolveTenantIdBySlug, withTenant } from '@landfall/persistence';
-import { CLAIM_CLASSES, floorViolations, KIND_POLICIES, PRODUCT_FLOOR, type AdmissionPolicy, type EngagementKind } from '@landfall/vetting';
+import { CLAIM_CLASSES, floorViolations, KIND_POLICIES, PRODUCT_FLOOR, type AdmissionPolicy, type EngagementKind, type GateMode } from '@landfall/vetting';
 import { AppConfigService } from '@landfall/config';
 import { SessionAuthGuard } from '../onboarding/session-auth.guard';
+import { resolveGateMode } from './admission-gate.service';
 import type { StoredAdmissionPolicy } from './admission.service';
 
 const KINDS: EngagementKind[] = ['incident', 'feature', 'security', 'network-op', 'change'];
 
+const MODES: GateMode[] = ['off', 'shadow', 'on'];
+
 interface PatchBody {
   enabled?: boolean;
+  /** The three-state gate (#253). Supersedes `enabled` when both are sent. */
+  mode?: GateMode;
   kinds?: Partial<Record<EngagementKind, Partial<AdmissionPolicy>>>;
 }
 
@@ -52,7 +57,11 @@ export class AdmissionPolicyController {
     if (!org) throw new BadRequestException(`Organization not found: ${slug}`);
     const stored = (org.admissionPolicy ?? null) as StoredAdmissionPolicy | null;
     return {
-      enabled: Boolean(stored?.enabled),
+      // `enabled` is kept, and keeps meaning ENFORCING, so a client written
+      // before shadow mode existed reads shadow as "not enforcing" — which is
+      // exactly what shadow is — rather than as a value it cannot interpret.
+      enabled: resolveGateMode(stored) === 'on',
+      mode: resolveGateMode(stored),
       enabledAt: stored?.enabledAt,
       kinds: stored?.kinds ?? {},
       defaults: KIND_POLICIES,
@@ -66,6 +75,9 @@ export class AdmissionPolicyController {
   /** Enable/disable the gate for this tenant and tune the per-kind bars. */
   @Patch()
   async patch(@Param('slug') slug: string, @Body() body: PatchBody) {
+    if (body.mode !== undefined && !MODES.includes(body.mode)) {
+      throw new BadRequestException(`unknown gate mode: ${String(body.mode)} (expected one of ${MODES.join(', ')})`);
+    }
     const violations: string[] = [];
     for (const [kind, policy] of Object.entries(body.kinds ?? {})) {
       if (!KINDS.includes(kind as EngagementKind)) {
@@ -98,13 +110,25 @@ export class AdmissionPolicyController {
     if (!org) throw new BadRequestException(`Organization not found: ${slug}`);
     const current = (org.admissionPolicy ?? {}) as StoredAdmissionPolicy;
 
-    const enabled = body.enabled ?? Boolean(current.enabled);
+    // `mode` wins when sent; otherwise the legacy boolean still works unchanged,
+    // and otherwise the stored value is preserved. An admin who sends neither is
+    // editing the bars, not the gate.
+    const mode: GateMode = body.mode ?? (body.enabled === undefined ? resolveGateMode(current) : body.enabled ? 'on' : 'off');
     const next: StoredAdmissionPolicy = {
-      enabled,
+      // Written for the benefit of anything still reading the boolean — it must
+      // never read `true` in shadow, because shadow excludes nothing.
+      enabled: mode === 'on',
+      mode,
       // The moment the gate was switched ON is what grandfathers pre-existing
       // claims (FR-038), so enabling it mid-engagement removes nothing. It is
       // stamped once and preserved across later edits.
-      ...(enabled ? { enabledAt: current.enabledAt ?? new Date().toISOString() } : {}),
+      //
+      // SHADOW STAMPS IT TOO, and that is the point: the stamp is what makes
+      // shadow's measurement honest. Grandfathering means the gate would only
+      // ever have held claims staged AFTER it was switched on, so a shadow run
+      // that ignored the stamp would report a first-day cliff of "would-be
+      // exclusions" that enabling the gate for real would never have caused.
+      ...(mode === 'off' ? {} : { enabledAt: current.enabledAt ?? new Date().toISOString() }),
       kinds: body.kinds ?? current.kinds ?? {},
     };
 
