@@ -91,28 +91,46 @@ export function provisionalTitle(intent: DeclaredIntent): string {
  * Does this timeline show a second, independent signal since the incident was
  * opened provisionally?
  *
- * The rule is deliberately blunt: ANY event after the `edge.provisional` marker
- * that the sweep did not itself write counts. Not a curated list of "real"
- * event types — a curated list is a list that goes stale the next time someone
- * adds an event type, and it goes stale in the direction of archiving rooms
- * that had activity in them.
+ * The rule is deliberately blunt about event TYPES: any event after the
+ * `edge.provisional` marker counts, whatever it is. Not a curated list of
+ * "real" event types — a curated list is a list that goes stale the next time
+ * someone adds an event type, and it goes stale in the direction of archiving
+ * rooms that had activity in them.
  *
- * The three seeding events (`incident.triggered`, `severity.proposed`, the
- * marker itself) are all at or before the marker, so they can never
- * self-corroborate. Everything else — another engineer's `edge.participant.joined`
- * from a matched intent, a monitoring trigger landing on the same entity, a
- * chat message, a diagnosis run, a widget — is somebody or something other than
- * the original declaration taking an interest, which is exactly what "second
- * signal" was meant to mean.
+ * It is NOT blunt about actors. Two are excluded, and for the same reason:
+ *
+ *   * the sweep itself, which would otherwise read its own writes as activity;
+ *   * THE ORIGINAL DECLARER. Operator decision, 2026-08-06 (#304 review): a
+ *     second signal must be a genuinely independent one. `attach()` calls
+ *     `EdgeService.join()` on every attach INCLUDING the `own-open-provisional`
+ *     path, and that append is authored by the declarer — so without this, an
+ *     engineer who re-declares the same category simply re-joins their own room
+ *     and permanently corroborates it. The room then never self-archives even
+ *     though nobody but its author ever looked at it, which is the exact
+ *     failure this function exists to prevent.
+ *
+ * Everything else — another engineer's `edge.participant.joined` from a matched
+ * intent, a monitoring trigger landing on the same entity, a chat message, a
+ * diagnosis run, a widget — is somebody or something other than the original
+ * declaration taking an interest, which is what "second signal" was meant to
+ * mean.
+ *
+ * @param declaredBy the marker payload's `declaredBy`. Omitted (or absent from
+ *   a pre-#304 marker) means only the sweep is excluded — the previous, laxer
+ *   behaviour, which errs toward LEAVING a room open. That is the safe
+ *   direction for a missing field: it never closes a room on the strength of
+ *   something the payload did not actually say.
  */
 export function hasSecondSignal(
   timeline: Array<{ seq?: number; actorId?: string | null } & Record<string, unknown>>,
   markerSeq: number,
+  declaredBy?: string,
 ): boolean {
   return timeline.some(
     (e) =>
       typeof e.seq === 'number' &&
       e.seq > markerSeq &&
-      e.actorId !== PROVISIONAL_SWEEP_ACTOR,
+      e.actorId !== PROVISIONAL_SWEEP_ACTOR &&
+      !(declaredBy !== undefined && e.actorId === declaredBy),
   );
 }

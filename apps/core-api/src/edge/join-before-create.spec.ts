@@ -201,19 +201,52 @@ describe('JoinBeforeCreateResolver — join before create', () => {
   // declarations for the same person and category each read "nothing matched"
   // and each open a room for one investigation.
 
-  it('holds an advisory lock keyed on (tenant, declarer, category) across read AND write', async () => {
+  it('holds advisory locks on the entity AND on (declarer, category) across read AND write', async () => {
     const { svc, prisma, triggers } = build({ incidents: [], events: [] });
 
     await svc.resolve(INPUT);
 
     expect(prisma.$executeRaw).toHaveBeenCalled();
-    const values = (prisma.$executeRaw as jest.Mock).mock.calls[0].slice(1);
-    expect(values).toContain('edge-intent:tenant-1:user-1:kubernetes');
+    const keys = (prisma.$executeRaw as jest.Mock).mock.calls.flatMap(
+      (call: unknown[]) => call.slice(1),
+    );
+    // The ENTITY key is the one that serializes two different people; the
+    // declarer key only covers the hint-less repeat case (review round 2).
+    expect(keys).toContain('edge-intent:tenant-1:e:payments-api');
+    expect(keys).toContain('edge-intent:tenant-1:d:user-1:kubernetes');
     // The write must happen INSIDE the lock-holding transaction, not after it.
     const txCall = (prisma.$transaction as jest.Mock).mock.results[0]
       .value as Promise<unknown>;
     await txCall;
     expect(triggers.ingestEdgeInvestigation).toHaveBeenCalled();
+  });
+
+  it('takes its locks in sorted order, so two overlapping declarations cannot deadlock', async () => {
+    const { svc, prisma } = build({ incidents: [], events: [] });
+
+    await svc.resolve({
+      ...INPUT,
+      intent: { ...INPUT.intent, entityHints: ['zeta-svc', 'alpha-svc'] },
+    });
+
+    const keys = (prisma.$executeRaw as jest.Mock).mock.calls.flatMap(
+      (call: unknown[]) => call.slice(1),
+    ) as string[];
+    expect(keys).toEqual([...keys].sort());
+  });
+
+  it('normalizes hints, so PAYMENTS-API and payments-api take the SAME lock', async () => {
+    const { svc, prisma } = build({ incidents: [], events: [] });
+
+    await svc.resolve({
+      ...INPUT,
+      intent: { ...INPUT.intent, entityHints: ['  PAYMENTS-API  '] },
+    });
+
+    const keys = (prisma.$executeRaw as jest.Mock).mock.calls.flatMap(
+      (call: unknown[]) => call.slice(1),
+    );
+    expect(keys).toContain('edge-intent:tenant-1:e:payments-api');
   });
 
   it('serializes two concurrent declarations into ONE provisional incident', async () => {
@@ -263,6 +296,75 @@ describe('JoinBeforeCreateResolver — join before create', () => {
       decision: 'attach',
       incidentId: 'inc-1',
       reason: 'own-open-provisional',
+    });
+  });
+
+  // --- the CROSS-DECLARER race (review round 2, blocking #1) ----------------
+  //
+  // The round-1 lock was keyed on the declarer, so it serialized a person
+  // against themselves and nobody else. Two engineers converging on one real
+  // outage — the single most realistic trigger for this whole feature — took
+  // two different keys, both missed, and both opened a room. The test below is
+  // the one the previous rounds did not have: two DISTINCT `humanActorId`s.
+
+  it('serializes two DIFFERENT engineers on the same entity into ONE incident', async () => {
+    const created: Array<{ id: string }> = [];
+    const { svc, prisma, triggers } = build({ incidents: [], events: [] });
+
+    prisma.incident.findMany.mockImplementation(async () =>
+      created.map((c) => ({
+        id: c.id,
+        title: 'Provisional: kubernetes investigation (payments-api)',
+        status: 'open',
+        createdAt: new Date('2026-08-04T10:00:00.000Z'),
+      })),
+    );
+    // Both events, because the second engineer can only reach this room through
+    // the ENTITY match — `findOwnOpenProvisional` is declarer-scoped and will
+    // (correctly) not fire for them.
+    prisma.timelineEvent.findMany.mockImplementation(async () =>
+      created.flatMap((c) => [
+        {
+          incidentId: c.id,
+          type: 'incident.triggered',
+          payload: { entity: { id: 'payments-api' } },
+        },
+        {
+          incidentId: c.id,
+          type: EDGE_PROVISIONAL_EVENT,
+          payload: { declaredBy: 'user-1', category: 'kubernetes' },
+        },
+      ]),
+    );
+    triggers.ingestEdgeInvestigation.mockImplementation(async () => {
+      const id = `inc-${created.length + 1}`;
+      created.push({ id });
+      return { incidentId: id };
+    });
+
+    let queue: Promise<unknown> = Promise.resolve();
+    (prisma.$transaction as jest.Mock).mockImplementation(
+      (fn: (tx: unknown) => Promise<unknown>) => {
+        const next = queue.then(() => fn(prisma));
+        queue = next.then(
+          () => undefined,
+          () => undefined,
+        );
+        return next;
+      },
+    );
+
+    const [a, b] = await Promise.all([
+      svc.resolve(INPUT),
+      svc.resolve({ ...INPUT, humanActorId: 'user-2' }),
+    ]);
+
+    expect(triggers.ingestEdgeInvestigation).toHaveBeenCalledTimes(1);
+    expect(a.incidentId).toBe('inc-1');
+    expect(b).toMatchObject({
+      decision: 'attach',
+      incidentId: 'inc-1',
+      reason: 'matched-open-incident',
     });
   });
 

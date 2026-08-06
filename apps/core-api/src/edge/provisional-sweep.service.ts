@@ -129,11 +129,18 @@ export class ProvisionalSweepService {
       // malformed field, which is the one outcome worse than leaving it open.
       if (Number.isNaN(deadline) || deadline > now.getTime()) continue;
 
+      // Who opened this room. Excluded from corroboration below, so an engineer
+      // re-joining their own provisional room never counts as a second signal
+      // (#304 review). A marker written before that field existed yields
+      // `undefined`, which degrades to the old sweep-actor-only rule.
+      const declaredBy = payload['declaredBy'];
+
       try {
         await this.archiveIfUncorroborated(
           slug,
           marker.incidentId,
           Number(marker.seq),
+          typeof declaredBy === 'string' ? declaredBy : undefined,
         );
       } catch (err) {
         // Same reasoning as the per-organization catch above, one level down:
@@ -159,6 +166,7 @@ export class ProvisionalSweepService {
     slug: string,
     incidentId: string,
     markerSeq: number,
+    declaredBy?: string,
   ): Promise<void> {
     for (let attempt = 0; attempt < APPEND_ATTEMPTS; attempt++) {
       const timeline = await this.incidents.getTimeline(slug, incidentId);
@@ -173,7 +181,7 @@ export class ProvisionalSweepService {
       ) {
         return; // already archived — by an earlier sweep, a replica, or a human
       }
-      if (hasSecondSignal(timeline, markerSeq)) {
+      if (hasSecondSignal(timeline, markerSeq, declaredBy)) {
         this.logger.debug(
           `provisional incident ${incidentId} corroborated — left open`,
         );

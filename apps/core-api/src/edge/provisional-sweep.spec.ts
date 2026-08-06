@@ -97,6 +97,60 @@ describe('hasSecondSignal (pure)', () => {
       true,
     );
   });
+
+  // --- self-corroboration (review round 2, blocking #2) ---------------------
+  //
+  // `attach()` calls `EdgeService.join()` on EVERY attach, including the
+  // own-open-provisional path, and that append is authored by the declarer. So
+  // without excluding them, an engineer who re-declares the same category
+  // re-joins their own room and corroborates it permanently — the room never
+  // self-archives even though nobody else ever looked at it.
+
+  it('does not count the declarer’s own re-join — that is one person, not two', () => {
+    expect(
+      hasSecondSignal(
+        [...SEEDED, { seq: 3, type: 'edge.participant.joined', actorId: 'user-1' }],
+        2,
+        'user-1',
+      ),
+    ).toBe(false);
+  });
+
+  it('still counts a DIFFERENT engineer joining the same room', () => {
+    expect(
+      hasSecondSignal(
+        [...SEEDED, { seq: 3, type: 'edge.participant.joined', actorId: 'user-2' }],
+        2,
+        'user-1',
+      ),
+    ).toBe(true);
+  });
+
+  it('counts a later event by someone else even when the declarer also re-joined', () => {
+    expect(
+      hasSecondSignal(
+        [
+          ...SEEDED,
+          { seq: 3, type: 'edge.participant.joined', actorId: 'user-1' },
+          { seq: 4, type: 'chat.message', actorId: 'user-9' },
+        ],
+        2,
+        'user-1',
+      ),
+    ).toBe(true);
+  });
+
+  it('falls back to the laxer sweep-actor-only rule when the marker predates `declaredBy`', () => {
+    // Erring toward LEAVING a room open is the safe direction for a missing
+    // field: it never closes a room on the strength of something the payload
+    // did not actually say.
+    expect(
+      hasSecondSignal(
+        [...SEEDED, { seq: 3, type: 'edge.participant.joined', actorId: 'user-1' }],
+        2,
+      ),
+    ).toBe(true);
+  });
 });
 
 describe('provisional payload + title', () => {

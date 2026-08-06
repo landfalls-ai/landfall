@@ -26,13 +26,39 @@
 // WHY THE WHOLE THING RUNS UNDER A LOCK. "Converges on ONE room" above is a
 // claim about SEQUENTIAL calls, and on its own it is not enough: the decision is
 // a read (`loadCandidates`) followed, on the no-match path, by an unconditional
-// write (`openProvisional`) in a DIFFERENT transaction. Two declarations for the
-// same person and category arriving at once — a client retry, two edge hooks
-// firing together — would both read "nothing matched" before either wrote, and
-// both open a provisional incident for one investigation. That is precisely the
-// junk-incident duplication this feature exists to prevent, so `resolve()` holds
-// a Postgres advisory lock keyed on (tenant, declarer, category) across BOTH the
-// read and the write. See {@link JoinBeforeCreateResolver.withDeclarationLock}.
+// write (`openProvisional`) in a DIFFERENT transaction. Two declarations
+// arriving at once — a client retry, two edge hooks firing together, or two
+// engineers converging on one real outage — would both read "nothing matched"
+// before either wrote, and both open a provisional incident for one
+// investigation. That is precisely the junk-incident duplication this feature
+// exists to prevent, so `resolve()` holds Postgres advisory locks across BOTH
+// the read and the write. See {@link JoinBeforeCreateResolver.lockKeysFor}.
+//
+// WHAT THE LOCKS ARE KEYED ON, AND WHY IT IS NOT THE DECLARER. The first cut
+// keyed one lock on (tenant, declarer, category), which serialized a person
+// against THEMSELVES and nobody else — so two different engineers running
+// `kubectl` against `payments-api` in the same tick took two different keys,
+// both missed, and both opened a room for the same investigation. That is the
+// single most realistic trigger for this whole feature, and it was the one case
+// the lock did not cover (#304 review; operator decision 2026-08-06: "a new
+// incident request should be checked if related to an existing one, and if so
+// join the existing one and not open a new one").
+//
+// The keys are therefore derived from the ENTITY HINTS, which is what matching
+// actually decides on, giving one clean invariant:
+//
+//   two intents can only attach to each other if they share an exact entity
+//   hint — and sharing a hint means sharing a lock, so they are serialized.
+//
+// A declaration takes one lock per distinct normalized hint, plus one on
+// (declarer, category) for the no-hint repeat case that `findOwnOpenProvisional`
+// handles and entity matching structurally cannot. Locks are taken in sorted
+// order, which is what makes a multi-lock transaction deadlock-free: every
+// caller in the system requests overlapping keys in the same sequence.
+//
+// Note what this deliberately does NOT serialize: `payments-api` against
+// `payments`. Those never match each other either (matching is exact), so two
+// rooms is the correct answer there, not a duplicate.
 import { Injectable, Logger } from '@nestjs/common';
 import { AppConfigService } from '@landfall/config';
 import { PrismaService, withTenant } from '@landfall/persistence';
@@ -73,6 +99,15 @@ const CANDIDATE_LIMIT = 100;
  * observed cost of all three and far below anything a caller would wait for:
  * this transaction does no work of its own, so a long one means the database is
  * already in trouble.
+ *
+ * ACCEPTED TRADEOFF (operator decision, 2026-08-06; #304 review). If this
+ * timeout elapses while `fn` is still awaiting writes on its own connections,
+ * the caller gets an error even though the incident may go on to commit — an
+ * orphaned room nobody was handed a link to. It is left unhandled deliberately:
+ * reaching it needs sustained >15s database slowness, the sweep archives the
+ * orphan on its own within the grace window, and the alternatives (a
+ * compensating delete, or a longer timeout) each trade a rare, self-healing
+ * inconsistency for a permanent one.
  */
 const LOCK_TX_TIMEOUT_MS = 15_000;
 
@@ -101,13 +136,43 @@ export class JoinBeforeCreateResolver implements DeclaredIntentResolver {
   ) {}
 
   async resolve(input: ResolvableIntent): Promise<IntentOutcome> {
-    const { tenantId, humanActorId, intent } = input;
-    // The lock spans the read AND the write. Serializing only the read would be
+    // The locks span the read AND the write. Serializing only the read would be
     // decoration: the duplicate is created in the gap between them.
-    return this.withDeclarationLock(
-      `edge-intent:${tenantId}:${humanActorId}:${intent.category}`,
-      () => this.decide(input),
+    return this.withDeclarationLocks(this.lockKeysFor(input), () =>
+      this.decide(input),
     );
+  }
+
+  /**
+   * The advisory-lock keys one declaration must hold, in the order they must be
+   * taken.
+   *
+   * One per distinct entity hint, so that any two declarations that COULD match
+   * each other are serialized against each other (see the file header for why
+   * this is not keyed on the declarer), plus one on (declarer, category) for the
+   * hint-less repeat case only `findOwnOpenProvisional` can catch.
+   *
+   * Hints are normalized the same way matching compares them — trimmed and
+   * lowercased — because a lock on `Payments-API` that does not exclude a
+   * concurrent `payments-api` is not a lock at all. Blank hints are dropped
+   * rather than collapsed into one shared empty key, which would serialize every
+   * unrelated declaration in the organization behind a single lock.
+   *
+   * SORTED, and that is load-bearing rather than tidiness: taking more than one
+   * lock in a transaction deadlocks the moment two callers request the same two
+   * keys in opposite orders. A total order over the key strings means every
+   * caller in the system walks any overlapping subset the same way.
+   */
+  private lockKeysFor(input: ResolvableIntent): string[] {
+    const { tenantId, humanActorId, intent } = input;
+    const keys = new Set<string>([
+      `edge-intent:${tenantId}:d:${humanActorId}:${intent.category}`,
+    ]);
+    for (const hint of intent.entityHints) {
+      const normalized = hint.trim().toLowerCase();
+      if (normalized) keys.add(`edge-intent:${tenantId}:e:${normalized}`);
+    }
+    return [...keys].sort();
   }
 
   /** The three-step decision itself. Always runs under the declaration lock. */
@@ -140,8 +205,8 @@ export class JoinBeforeCreateResolver implements DeclaredIntentResolver {
   }
 
   /**
-   * Run `fn` while holding a transaction-scoped Postgres advisory lock, so that
-   * two concurrent declarations of the same (tenant, declarer, category) are
+   * Run `fn` while holding transaction-scoped Postgres advisory locks, so that
+   * two concurrent declarations that could resolve to the same room are
    * serialized ACROSS REPLICAS rather than racing each other into two rooms.
    *
    * WHY A LOCK-ONLY TRANSACTION. `pg_advisory_xact_lock` releases on commit or
@@ -171,8 +236,8 @@ export class JoinBeforeCreateResolver implements DeclaredIntentResolver {
    *     instead of reporting a failure that did not happen.
    * An error from `fn` itself is always propagated untouched.
    */
-  private async withDeclarationLock<T>(
-    key: string,
+  private async withDeclarationLocks<T>(
+    keys: string[],
     fn: () => Promise<T>,
   ): Promise<T> {
     let started = false;
@@ -182,7 +247,13 @@ export class JoinBeforeCreateResolver implements DeclaredIntentResolver {
     try {
       await this.prisma.$transaction(
         async (tx) => {
-          await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${key}))`;
+          // Sequential, in the caller's sorted order — see `lockKeysFor`. This
+          // must not become a `Promise.all`: concurrent acquisition throws the
+          // ordering away, which is the only thing preventing a deadlock
+          // between two declarations sharing two hints.
+          for (const key of keys) {
+            await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${key}))`;
+          }
           started = true;
           result = await fn();
           completed = true;
@@ -193,13 +264,13 @@ export class JoinBeforeCreateResolver implements DeclaredIntentResolver {
     } catch (err) {
       if (completed) {
         this.logger.warn(
-          `declaration lock transaction ended abnormally after the work committed (${key}): ${(err as Error).message}`,
+          `declaration lock transaction ended abnormally after the work committed (${keys.join(' ')}): ${(err as Error).message}`,
         );
         return result;
       }
       if (started) throw err; // the decision itself failed — report it
       this.logger.warn(
-        `declaration lock unavailable, resolving unserialized (${key}): ${(err as Error).message}`,
+        `declaration lock unavailable, resolving unserialized (${keys.join(' ')}): ${(err as Error).message}`,
       );
       return fn();
     }

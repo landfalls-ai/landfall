@@ -16,6 +16,7 @@ import request from 'supertest';
 import type { Server } from 'node:http';
 import { startStack, type IntegrationStack } from './bootstrap';
 import { onboardUser } from './flows';
+import { readTokenFromEmail } from './mailhog';
 import { ProvisionalSweepService } from '../../src/edge/provisional-sweep.service';
 import {
   EDGE_PROVISIONAL_EVENT,
@@ -30,6 +31,17 @@ describe('provisional incidents + join-before-create (story #192, task #235) int
   let stack: IntegrationStack;
   let server: Server;
   let token: string;
+  /**
+   * A SECOND real member of the same organization.
+   *
+   * Not a convenience: every "second signal" assertion below is meaningless
+   * without one. The first version of this suite reused `token` throughout, so
+   * what it actually exercised was the declarer re-joining their own room —
+   * and it passed while asserting that this corroborates, which is the defect
+   * the #304 review caught. Corroboration is about a DIFFERENT person turning
+   * up, so proving it needs a different person.
+   */
+  let otherToken: string;
   let sweep: ProvisionalSweepService;
   const slug = 'provisional-org';
 
@@ -52,17 +64,35 @@ describe('provisional incidents + join-before-create (story #192, task #235) int
       .set('Authorization', `Bearer ${token}`)
       .send({ edgeAutoAttachEnabled: true })
       .expect(200);
+
+    // Invite + accept a second member, so "somebody else turned up" is real.
+    await request(server)
+      .post(`/o/${slug}/invitations`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({ email: 'provisional-second@example.com', role: 'responder' })
+      .expect(201);
+    const inviteToken = await readTokenFromEmail(
+      stack.mailhogApiUrl,
+      'provisional-second@example.com',
+    );
+    const accept = await request(server)
+      .post('/invitations/accept')
+      .send({ token: inviteToken })
+      .expect(200);
+    otherToken = accept.body.accessToken as string;
   }, 180_000);
 
   afterAll(async () => {
     await stack?.stop();
   }, 60_000);
 
-  const declare = (body: object) =>
+  const declareAs = (asToken: string, body: object) =>
     request(server)
       .post(`/o/${slug}/edge/declared-intent`)
-      .set('Authorization', `Bearer ${token}`)
+      .set('Authorization', `Bearer ${asToken}`)
       .send(body);
+
+  const declare = (body: object) => declareAs(token, body);
 
   const timeline = async (incidentId: string) => {
     const res = await request(server)
@@ -201,11 +231,51 @@ describe('provisional incidents + join-before-create (story #192, task #235) int
       expect(events.some((e) => e.type === 'edge.participant.joined')).toBe(true);
     });
 
-    it('and that join is itself a second signal — the sweep now leaves the room OPEN', async () => {
-      // The most important interaction in this feature: corroboration and
-      // self-cleaning are the same mechanism seen from two sides.
+    it('but the declarer’s OWN re-join is not corroboration — the sweep still archives', async () => {
+      // The corrected half of this feature's most important interaction
+      // (operator decision 2026-08-06, #304 review round 2). Everything on this
+      // room's timeline so far — the declaration, the attach, the join — is one
+      // person. A room nobody else ever looked at must still self-clean, or an
+      // engineer who re-runs a command every few minutes pins a junk room open
+      // forever, which is the #192 failure this feature exists to prevent.
       await sweep.sweep(afterGrace());
-      expect(await state(firstId)).toMatchObject({ status: 'open' });
+      expect(await state(firstId)).toMatchObject({
+        status: 'archived',
+        provisional: true,
+      });
+    });
+
+    it('a DIFFERENT engineer on the same entity attaches AND corroborates — that room stays open', async () => {
+      // The other side of the same rule: two people is a second signal, and it
+      // is the most interesting thing this feature can observe. Also the
+      // cross-declarer path itself — `findOwnOpenProvisional` is declarer-scoped
+      // and cannot fire here, so this can only resolve through the entity match.
+      const mine = await declare({
+        category: 'storage',
+        entityHints: ['shared-volume'],
+        startedAt: new Date().toISOString(),
+      }).expect(200);
+      expect(mine.body.decision).toBe('open');
+      const roomId = mine.body.incidentId as string;
+
+      const before = await countIncidents();
+      const theirs = await declareAs(otherToken, {
+        category: 'storage',
+        entityHints: ['shared-volume'],
+        startedAt: new Date().toISOString(),
+      }).expect(200);
+
+      // Joined the existing room rather than opening a second one for the same
+      // investigation — the whole point of join-before-create.
+      expect(theirs.body).toMatchObject({
+        decision: 'attach',
+        incidentId: roomId,
+        reason: 'matched-open-incident',
+      });
+      expect(await countIncidents()).toBe(before);
+
+      await sweep.sweep(afterGrace());
+      expect(await state(roomId)).toMatchObject({ status: 'open' });
     });
 
     it('a repeat declaration naming NOTHING still converges on the declarer’s own room', async () => {
