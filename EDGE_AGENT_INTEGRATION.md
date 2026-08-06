@@ -1508,3 +1508,147 @@ Persona lenses, the `Engagement` root aggregate, and the kind-agnostic UI are
 **out of scope** and belong to follow-on features. "Engagement" is adopted as
 vocabulary only — nothing is renamed. The per-kind policy table is keyed by
 engagement kind so that later abstraction is a data change, not a rewrite.
+
+## Monitoring posture for auto-attach (story #192, task #236)
+
+Story #192 lets an engineer's own machine tell Landfall that they have started
+poking at production, so the war room does not depend on their remembering to
+join it. That makes the local shell the most sensitive telemetry source the
+platform has ever read from, and the settings governing it are a
+**workplace-monitoring boundary** — a human call, not an implementation detail.
+
+This section is the record of that call. It is the authority; the code is
+downstream of it, and where the two disagree today the code is what changes.
+
+**Provenance.** Four questions were put to the operator on
+[2026-08-04](https://github.com/pickjonathan/landfall/issues/236#issuecomment-5178764376),
+each naming the behaviour already shipped by the sibling tasks so the operator
+was ratifying or overriding something concrete rather than answering in the
+abstract. The operator answered on
+[2026-08-06](https://github.com/pickjonathan/landfall/issues/236#issuecomment-5202972060).
+An automated comment posted later that same day summarised the outcome as
+*"ratifying the four shipped defaults: (1) always-armed …"* — **that summary is
+wrong on point 1 and is superseded by this record.** The operator overrode
+point 1; they did not ratify it.
+
+### 1. Default posture — incident-scoped, NOT always-armed
+
+**Decided (operator, 2026-08-06), overriding what is shipped.** Verbatim:
+
+> Only during a declared incident.
+>
+> Lets assume that the incident was opened by a human action or by monitoring
+> system that sent an incident alert. then the edge should be armed and user
+> should join if recognized he is investigating the issue ( potentially )
+
+So the sequence is **incident first, arming second**. A declared incident — one
+a human opened, or one a monitoring signal raised through the existing trigger
+pipeline — is what arms an organization's edges. Absent one, nothing on a
+member's machine is examined, prompted about, or reported, and the local
+matcher is inert rather than merely quiet.
+
+**What is shipped today does not match this.** The posture in code is
+always-armed-but-inert: a declaration is possible whenever the org admin has set
+`edgeAutoAttachEnabled` (#231), the engineer has written a policy file (#233 —
+absent by default, and absent means no command is ever examined), and the
+engineer has pressed `y` at the prompt. There is no incident-scoping anywhere.
+Three independent conditions is a real brake, but none of them is *"something is
+actually wrong right now"*, which is the condition the operator asked for.
+
+**Why the shipped version went the other way, and why that objection does not
+survive contact with this epic.** The reason recorded on #236 for not scoping to
+an incident was that nothing on the machine knows whether an incident is open
+without asking the server, and a round trip per shell command is exactly what
+the zero-overhead criterion in #233's Done-when rules out. That reasoning
+assumes the edge must **pull** the answer. This epic (#185) is push-based
+delivery, and #225 settled that `landfall serve` binds a per-workspace socket
+and answers from state it already holds. Armed-state is therefore one more thing
+the server pushes and the local process holds: the hook reads a local flag, and
+a non-matching command still costs no network at all. The constraint and the
+posture are compatible; they were only in tension under a pull design.
+
+**Consequence, recorded rather than glossed.** Story #192's second acceptance
+criterion — an unmatched declared intent opens a *provisional* incident that
+auto-archives without a second signal — narrows sharply. Under incident-scoped
+arming the edge is disarmed precisely when the organization has no open
+incident, so `JoinBeforeCreateResolver`'s step 3 can only fire when some *other*
+incident is open and this intent matched none of them. Provisional rooms remain
+reachable and the sweep still earns its keep, but "auto-open a war room from a
+local investigation when there is no incident at all" is no longer a behaviour
+this feature has. That is a narrowing of the story, not a defect in it, and it
+follows directly from the decision above — but #192's AC should be amended to
+say so rather than left reading as though both were true.
+
+### 2. What the classification policy may contain — as shipped
+
+**No override recorded; the shipped behaviour stands.** A rule may send exactly
+`{category, entityHints, startedAt}`: `category` from the closed seven-value
+enum in `libs/contracts/src/dto/edge-intent.ts`, and `entityHints` literal
+strings the engineer typed into their own policy file, capped at ten and
+shape-checked so they cannot hold whitespace or a shell metacharacter. Nothing
+is extracted or inferred from the command line; no parser exists that could.
+`DeclaredIntentSchema` is `.strict()`, so a client that bolted a raw command
+onto the body gets a 400 rather than a silent strip.
+
+The open question put to the operator was **who authors that file** — today it
+is per-machine and per-person, the version an engineer can fully audit
+(`landfall hooks policy` prints the exact payload per rule) and the version an
+organization cannot standardise. No org-pinned or org-shipped policy file is
+built, and none should be added on inference; if a customer needs one it is its
+own ticket with its own consent story.
+
+### 3. Retention of declared intents — STILL OPEN, and a rollout blocker
+
+**Undecided. Nothing here may be inferred from silence, because there is no
+shipped default to ratify.** #231 writes one audit entry per declaration
+(`edge.intent.declared`, carrying category, entity hints and start time) and it
+inherits whatever the global audit retention is. That is not a decision anybody
+made about *this* data.
+
+Declared intents are a durable record of when named individuals touched
+production. That is a different sensitivity class from ordinary audit rows —
+it is the raw material for exactly the performance-surveillance use this
+feature's design otherwise refuses — so "inherits the default" is a placeholder,
+not an answer.
+
+**This is the gate.** The posture in §1 may be implemented and tested, but the
+feature must not be enabled for any organization, including Landfall's own,
+until a retention period for `edge.intent.declared` is decided and recorded
+here.
+
+### 4. Who can enable it per org — as shipped
+
+**No override recorded; the shipped behaviour stands.** The org-wide switch is
+`PUT /o/:slug/edge/auto-attach`, admin-gated by `@RequirePermission('admin')`,
+default `false`, and every change is recorded by the global audit interceptor.
+
+The asymmetry in the refusals is deliberate and is confirmed by this record: a
+**non-admin member** gets a **403** on the toggle, because the setting's
+existence is ordinary org administration; a **disabled org** gets a **404** on
+declaring — byte-identical to an unknown org — so nobody can discover that their
+employer *could* switch this on. The second is the one that matters to the
+person being monitored rather than to an attacker.
+
+### What the sibling tasks must now change
+
+Only §1 requires code. §2 and §4 describe what already exists.
+
+- **#233 (`landfall-cli`, hook-side matcher)** — the local matcher must consult
+  locally-held armed state before examining a command, and must not prompt when
+  the organization has no open incident. Armed-state arrives by push and is held
+  by `landfall serve`; a non-matching command must still make no network call.
+  Fail **closed**: unknown or stale armed-state means disarmed.
+- **#231 (`declared-intent.service.ts`)** — enforce the same posture
+  server-side, since the hook is not a trust boundary. A declaration arriving
+  while the organization has no open incident must be refused, and refused in
+  the way this surface already refuses everything else: the same reason-free
+  `NotFoundException` that a disabled or unknown org gets, so the response
+  cannot be used to probe whether an organization currently has an incident open.
+- **#235 (`join-before-create.resolver.ts`)** — no change to the three-step
+  decision, which is already correct under the new posture. Its step-3 provisional
+  path simply becomes reachable in fewer situations; see the consequence noted
+  in §1.
+- **#192 (story)** — amend acceptance criterion 2 to match the narrowing in §1.
+
+Until every one of these is true, the shipped posture is *not* the recorded
+posture, and §3's rollout gate applies regardless.
