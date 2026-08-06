@@ -23,13 +23,35 @@ const ALB_DIMS = [
 /** How far back a live read looks (covers the seeded baseline + fault windows). */
 const LOOKBACK_MS = 3 * 60 * 60 * 1000;
 
+/**
+ * The one source these canonical resource keys belong to. Named rather than
+ * repeated so the `query` port can route by a resource's OWN recorded provider
+ * (feature 051 T009) instead of assuming CloudWatch for everything that reaches
+ * it — which is what made a configured Datadog connection unreachable.
+ */
+const CLOUDWATCH = 'cloudwatch';
+
 interface LiveRead {
+  /**
+   * The provider this read belongs to. Recorded per entry rather than assumed
+   * at the call site: the `query` port used to hardcode `'cloudwatch'`, so a
+   * resource from any other source could not be read at all no matter what the
+   * caller asked for. Every entry below is CloudWatch today — the point is that
+   * the routing now asks rather than presumes.
+   */
+  source: string;
   operation: string;
   params: () => Record<string, unknown>;
 }
 
+/**
+ * A CloudWatch metric read. `getMetricStatistics` and the `Namespace`/
+ * `Dimensions` params are CloudWatch's own API shape, so this helper — and
+ * every entry built from it — is CloudWatch by construction, not by default.
+ */
 function metric(namespace: string, metricName: string, dims: Array<{ Name: string; Value: string }>): LiveRead {
   return {
+    source: CLOUDWATCH,
     operation: 'getMetricStatistics',
     params: () => ({
       Namespace: namespace,
@@ -43,14 +65,23 @@ function metric(namespace: string, metricName: string, dims: Array<{ Name: strin
   };
 }
 
+/** A CloudWatch Logs read — `filterLogEvents` is likewise CloudWatch's own API. */
 function logs(logGroupName: string): LiveRead {
   return {
+    source: CLOUDWATCH,
     operation: 'filterLogEvents',
     params: () => ({ logGroupName, startTime: Date.now() - LOOKBACK_MS, limit: 50 }),
   };
 }
 
-/** scope-resource key → the one concrete, read-only provider call it stands for. */
+/**
+ * scope-resource key → the one concrete, read-only provider call it stands for.
+ *
+ * All six entries are `source: 'cloudwatch'` (stamped by `metric`/`logs` above,
+ * both of which speak CloudWatch's API by construction). That is the current
+ * fact, not an invariant: the field exists so a resource's provider is read off
+ * the entry rather than presumed by whoever routes it.
+ */
 const LIVE_RESOURCES: Record<string, LiveRead> = {
   'cloudfront/5xxErrorRate': metric('AWS/CloudFront', '5xxErrorRate', CF_DIMS),
   'cloudfront/CacheHitRate': metric('AWS/CloudFront', 'CacheHitRate', CF_DIMS),
