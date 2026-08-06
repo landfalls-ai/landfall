@@ -1,11 +1,16 @@
 // live-data.ts — the OPTIONAL live data port for the Diagnosis Agent (022).
 // When DIAGNOSIS_DATA_SOURCE=live, the agent's reads route through the
 // credential-proxied @landfall/signals registry (CloudWatch plugin → LocalStack
-// in dev/CTF) instead of the recorded scenario fixture. The agent's scope
-// vocabulary stays the canonical cloudfront-5xx resource keys; THIS map — not
-// the model — decides the concrete provider operation + params, so a live run
-// cannot be steered to arbitrary queries. Read-only by construction (the
-// signals plugins expose no writes).
+// in dev/CTF) instead of the recorded scenario fixture. For a canonical
+// cloudfront-5xx resource key, THIS map — not the model — decides the concrete
+// provider operation + params. For any other resource the model names, the read
+// is routed generically (feature 051 T009) to whichever configured source it
+// asks for. A live run still cannot be steered to arbitrary queries — that is
+// now enforced one layer up instead of by this map's shape: `guards.mjs`
+// `inScope` denies any (source, operation, resource) triple outside `ctx.scope`
+// before the port is ever called, and this port independently refuses a source
+// the organization has not connected. Read-only by construction (the signals
+// plugins expose no writes).
 import type { TenantContext } from '@landfall/signals';
 import type { SignalsService } from '../signals/signals.service';
 
@@ -117,13 +122,52 @@ export function buildLiveDataPorts(signals: SignalsService, tenant: TenantContex
     (await signals.listPlugins(tenant.tenantId)).some((p) => p.source === source);
 
   return {
-    query: async (_ctx: unknown, i: { resource: string }): Promise<unknown> => {
+    query: async (
+      _ctx: unknown,
+      i: {
+        resource: string;
+        source?: string;
+        operation?: string;
+        params?: Record<string, unknown>;
+      },
+    ): Promise<unknown> => {
       const read = LIVE_RESOURCES[i.resource];
-      if (!read) return { error: `no such resource: ${i.resource}` };
-      if (!(await offers('cloudwatch'))) {
-        return { error: 'not-configured: this organization has no AWS connection' };
+
+      // A canonical scenario resource resolves off its OWN recorded provider
+      // (T002) — `i.source` is not consulted at all. That is what keeps the two
+      // non-agent callers working untouched: `chat-reaction.service.ts` and
+      // `verification.service.ts` both call this port as `query(null, {
+      // resource })` with no `source` field, and only ever name canonical keys
+      // (research.md R3). Validating `i.source` here instead would have turned
+      // their existing, correct calls into a required edit.
+      if (read) {
+        if (!(await offers(read.source))) {
+          return { error: `not-configured: this organization has no "${read.source}" connection` };
+        }
+        return signals.invoke(read.source, read.operation, read.params(), tenant, incidentId);
       }
-      return signals.invoke('cloudwatch', read.operation, read.params(), tenant, incidentId);
+
+      // No `source` to route by — the caller is one of the canonical-key callers
+      // above naming a key that does not exist. Answer exactly as before rather
+      // than reporting a connection problem for a source nobody named.
+      if (!i.source) return { error: `no such resource: ${i.resource}` };
+
+      // Refused BEFORE the registry, for the same reason the discover port
+      // refuses there (FR-004): an unconfigured source must be a read that is
+      // never attempted, not a read that fails.
+      if (!(await offers(i.source))) {
+        return { error: `not-configured: this organization has no "${i.source}" connection` };
+      }
+      if (!i.operation) return { error: `no operation supplied for resource: ${i.resource}` };
+
+      // The generic route (FR-004/FR-006). Any configured source is reachable
+      // through the operation + params the caller already supplies, so a
+      // provider added later (Coralogix via #277, Azure, GCP) is queryable with
+      // no change here — deliberately NOT a second per-source resource map
+      // alongside LIVE_RESOURCES, which would carry the same drift risk the
+      // hardcoded `'cloudwatch'` route just cost us. Failures degrade through
+      // the registry's own partial/error envelope rather than throwing.
+      return signals.invoke(i.source, i.operation, i.params ?? {}, tenant, incidentId);
     },
     discover: async (
       _ctx: unknown,
