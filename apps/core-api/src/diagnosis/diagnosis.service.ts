@@ -9,7 +9,7 @@ import { IncidentsService } from '../incidents/incidents.service';
 import { DashboardsEngine } from '../dashboards/dashboards.engine';
 import { SignalsService } from '../signals/signals.service';
 import { mapWidgetRequest, type AgentWidgetSpec } from '../dashboards/widget-request';
-import { buildLiveDataPorts } from './live-data';
+import { buildLiveDataPorts, buildLiveScope } from './live-data';
 import { loadDiagnosisEngine } from './esm-loader';
 import { STATUS_WIDGET_ID, STATUS_WIDGET_TITLE, STATUS_WIDGET_TYPE, statusWidgetLines } from './status-widget';
 import { planRemediationRefresh } from './remediation-widget';
@@ -98,7 +98,6 @@ export class DiagnosisService {
         const tenantId = await this.resolveTenantId(slug);
         const engine = await loadDiagnosisEngine();
         const { buildModel, runInvestigation, SCENARIO } = engine;
-        const ctx = { tenantId, incidentId, entityHint: SCENARIO.ctx.entityHint, scope: SCENARIO.ctx.scope };
         // Data port (022): 'live' routes reads through the credential-proxied
         // signals plugins (CloudWatch → LocalStack in dev/CTF); default stays
         // the deterministic recorded fixture.
@@ -111,6 +110,26 @@ export class DiagnosisService {
           this.config.diagnosisDataSource === 'live'
             ? buildLiveDataPorts(this.signals, { tenantId, actorId: AGENT_ACTOR }, incidentId)
             : null;
+        // Feature 051 (FR-001): on the LIVE path the run's permitted scope is
+        // derived from what this organization has actually connected, so a
+        // configured Datadog is reachable and an unconfigured source is refused
+        // by guards.mjs BEFORE any provider call. `resources` stays the canonical
+        // CloudFront-5xx allow-list at this call site — buildLiveScope
+        // deliberately does not compute it (research.md R2): this feature widens
+        // WHICH sources and operations a run may address, not how the guards
+        // check resource names.
+        //
+        // The fixture path is untouched and still reads SCENARIO.ctx.scope
+        // verbatim (research.md R1) — it never contacts a real provider, so there
+        // is no organization-connection question to answer there, and the
+        // recorded demo/eval cassette stays byte-reproducible.
+        const scope = live
+          ? {
+              ...(await buildLiveScope(this.signals, { tenantId, actorId: AGENT_ACTOR })),
+              resources: SCENARIO.ctx.scope.resources,
+            }
+          : SCENARIO.ctx.scope;
+        const ctx = { tenantId, incidentId, entityHint: SCENARIO.ctx.entityHint, scope };
         const ports = {
           data: {
             query: live
