@@ -1509,6 +1509,55 @@ Persona lenses, the `Engagement` root aggregate, and the kind-agnostic UI are
 vocabulary only — nothing is renamed. The per-kind policy table is keyed by
 engagement kind so that later abstraction is a data change, not a rewrite.
 
+## Spike: Agent SDK streaming-input as a push channel (issue #242)
+
+Story #196 asks whether `landfall investigate` should ship as a standalone
+wrapper over the **Claude Agent SDK's streaming-input mode**. A runnable
+prototype lives at `tools/spikes/agent-sdk-streaming/`; the write-up is
+`tools/spikes/agent-sdk-streaming/FINDINGS.md`. It is a **spike, deliberately
+outside the pnpm workspace** — it adds no dependency to the platform, is
+invisible to Nx and `pnpm test`, and makes real model calls, so it never runs in
+CI. Measured against `@anthropic-ai/claude-agent-sdk` 0.3.221 on 2026-08-04.
+
+What it established, in one line each:
+
+- **Push is immediate and the transport is free.** The SDK holds an outstanding
+  `next()` on the input generator for the whole session, so a room event enters
+  the session **0–1 ms** after publish — no turn boundary to wait for, no
+  batching or debounce needed on the Landfall side.
+- **Delivery is not attention.** The model finishes the work it already had in
+  flight before folding an event in — **68 s** in the measured run. Push latency
+  is not response latency; a surface that shows "delivered" is honest, one that
+  implies the agent has acted is not.
+- **`interrupt()` is the only hard stop**, resolving in ~2 ms. It must be driven
+  from a **separate channel** holding the `Query` handle, not from the input
+  generator, which cannot pre-empt anything. Its receipt's `still_queued` lists
+  messages that survive and **will still run**, so "interrupted" ≠ "stopped"
+  without `cancel_queued: true`.
+- **An interrupted session is indistinguishable from a crashed one** in the
+  result (`subtype: error_during_execution`; there is no `interrupted` subtype).
+  The caller must remember it interrupted, or report phantom failures.
+- **`allowedTools` silently shadows `canUseTool`.** A bare tool name there
+  auto-approves *before* the callback is consulted — the first run of this spike
+  gated a tool that then ran four times unbrokered. Settings-file allow rules
+  shadow it the same way and are not surfaced in the SDK's warning. Any approval
+  gate built on this lane (Principle V) must **assert the broker was consulted**
+  rather than assume it, and make the hard boundary the **base tool set**
+  (`tools: []`, which disables every built-in and cannot go stale) rather than a
+  deny-list beside the broker — an enumerated `disallowedTools` in the first
+  version of this spike missed `Glob`/`Grep`, which read the filesystem.
+- **The whole UX surface is ours to build** — the SDK returns a message stream
+  and a permission callback, nothing else — and the lane still owns an agent
+  subprocess and its lifecycle, so it does **not** dodge the ownership question
+  raised on #239.
+
+**Bearing on the #245 decision:** push is a *tie* between this lane and the ACP
+client, and the biggest practical constraint found (discretionary incorporation)
+is a property of the agent loop, so it would be identical either way. Nothing
+here disqualifies the SDK lane, but nothing here distinguishes it — the case for
+it must rest on being a Claude-only richest-experience lane, which cannot be
+weighed until #239 runs. No comparison against ACP was performed.
+
 ## Monitoring posture for auto-attach (story #192, task #236)
 
 Story #192 lets an engineer's own machine tell Landfall that they have started
@@ -1652,3 +1701,4 @@ Only §1 requires code. §2 and §4 describe what already exists.
 
 Until every one of these is true, the shipped posture is *not* the recorded
 posture, and §3's rollout gate applies regardless.
+
