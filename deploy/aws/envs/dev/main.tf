@@ -325,9 +325,20 @@ module "logging" {
 module "app_instance" {
   source = "../../modules/app_instance"
 
-  environment       = "dev"
-  repo_root         = local.repo_root
-  instance_type     = "t4g.small"
+  environment   = "dev"
+  repo_root     = local.repo_root
+  instance_type = "t4g.small"
+  # Pinned 2026-08-07 — modules/app_instance/variables.tf's ami_id comment has the refresh command.
+  # CORRECTED same day: the first pin (ami-09bbc4bc7a0b3faaf) was al2023-ami-**minimal**-...,
+  # which does NOT ship the SSM Agent preinstalled (unlike the standard AL2023 AMI) — the naive
+  # `sort_by(&CreationDate)[-1]` picked whichever variant happened to publish most recently, and
+  # this time that was minimal. Consequence, observed live: the replaced instance never
+  # registered with SSM, so the redeploy_compose provisioner's DB-password-sync step (which runs
+  # over SSM, see main.tf's random_password.app_db comment) never ran, and core-api crash-looped
+  # on "Authentication failed... for landfall_app" — its DATABASE_URL held the real generated
+  # password while the role itself still had whatever the migration set at creation. Re-pinned to
+  # the STANDARD variant (name matches `al2023-ami-2023*-arm64`, no `-minimal-` segment).
+  ami_id            = "ami-09317ccfac89b432d"
   containerized_db  = true
   subnet_id         = module.network.public_subnet_id
   security_group_id = module.network.app_instance_security_group_id

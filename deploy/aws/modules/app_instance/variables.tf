@@ -12,6 +12,32 @@ variable "instance_type" {
   type        = string
 }
 
+# CHANGED 2026-08-07: was `data "aws_ami" "amazon_linux" { most_recent = true, ... }`, resolved
+# fresh on every plan. AWS publishes new al2023-arm64 builds multiple times a week, so
+# `most_recent` made the AMI a moving target — a `terraform plan` run for an unrelated reason
+# (e.g. an IAM trust-policy fix) would also show `aws_instance.app must be replaced` purely from
+# AMI drift, with `user_data_replace_on_change = true` meaning that replacement would ALSO wipe
+# this environment's Postgres (a docker named volume on the instance's root disk with no separate
+# EBS volume — see render-env.sh.tftpl's header comment for the same landmine from a different
+# angle). Pinned explicitly instead: a fixed AMI id, bumped deliberately by a human, the same way
+# the Homebrew-tap release process (specs/050) is a documented manual runbook rather than
+# automation. To refresh: `aws ec2 describe-images --owners amazon --region <region> --filters
+# "Name=name,Values=al2023-ami-2023*-arm64" "Name=architecture,Values=arm64"
+# "Name=virtualization-type,Values=hvm" --query "sort_by(Images,&CreationDate)[-1].ImageId"
+# --output text`, review the changelog, then bump the value passed in from envs/<env>/main.tf.
+#
+# ⚠️ The name filter is `al2023-ami-2023*-arm64`, NOT `al2023-ami-*-arm64` — the wildcard form
+# also matches the **Minimal** variant (`al2023-ami-minimal-2023....-arm64`), which does NOT ship
+# the SSM Agent preinstalled (the standard AMI does). Learned live, 2026-08-07: the first pin used
+# the loose filter, happened to resolve to a minimal build, and the replaced instance never
+# registered with SSM — which meant the SSM-driven DB-password-sync step never ran and core-api
+# crash-looped on a Postgres auth failure. Whatever filter you use, sanity-check the result: `aws
+# ec2 describe-images --image-ids <id> --query 'Images[0].Name'` must NOT contain `-minimal-`.
+variable "ami_id" {
+  description = "Pinned AL2023 arm64 AMI id (Graviton/ARM, matching t4g.* — research.md Decision 1). No default: every environment must pin one explicitly. See the comment above for how to find a current value."
+  type        = string
+}
+
 variable "deploy_keycloak" {
   description = "false for dev, true for prod — research.md Decision 0."
   type        = bool
