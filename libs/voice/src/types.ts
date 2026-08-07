@@ -76,6 +76,50 @@ export interface VoiceTranscript {
   provenance: VoiceProvenance;
 }
 
+// ---------------------------------------------------------------------------
+// Audio recording ledger (feature 051) — additive payload shapes only.
+// ---------------------------------------------------------------------------
+
+/** The consent-time terms stamped onto `voice.recording_started` when audio capture is enabled. */
+export interface VoiceRecordingStartedMeta {
+  recordingId: string;
+  retentionDays: number;
+  /** The CONSENTED expiry, immutable. The ledger's effective expiry may later move earlier (FR-024). */
+  expiresAt: string;
+}
+
+/** The final counts stamped onto `voice.recording_stopped` when a ledger row exists. */
+export interface VoiceRecordingStoppedMeta {
+  recordingId: string;
+  chunkCount: number;
+  totalBytes: number;
+  contentType: string | null;
+}
+
+/** The `voice.recording_expired` payload (data-model §5) — counts and ids only, never bytes or a key. */
+export interface VoiceRecordingExpiredPayload {
+  recordingId: string;
+  chunkCount: number;
+  totalBytes: number;
+  expiresAt: string;
+  deletedAt: string;
+  reason: 'retention' | 'admin-expire';
+}
+
+/** One recording ledger row, as projected for the playback list (contracts/voice-recording-api.md). */
+export interface VoiceRecordingView {
+  recordingId: string;
+  startedAt: string;
+  stoppedAt: string | null;
+  chunkCount: number;
+  totalBytes: number;
+  contentType: string | null;
+  retentionDays: number;
+  expiresAt: string;
+  state: 'active' | 'stopped' | 'deleted';
+  playbackAvailable: boolean;
+}
+
 /** Per-speaker rollup for the voice summary. */
 export interface SpeakerStat {
   speaker: string;

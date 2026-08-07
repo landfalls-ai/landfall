@@ -33,7 +33,7 @@ import { initialsOf, sanitizeDisplayName, type ParticipantKind } from '@landfall
 import { PrismaService, resolveTenantIdBySlug } from '@landfall/persistence';
 import { AppConfigService } from '@landfall/config';
 import { IncidentsService } from '../incidents/incidents.service';
-import { ObjectStore } from './object-store.port';
+import { ObjectStore } from '../object-store/object-store.port';
 
 /** The body a participant/agent uploads (bytes are base64; see contracts). */
 export interface UploadArtifactInput {

@@ -1,5 +1,6 @@
-// s3-object-store.ts — the S3 adapter behind the ObjectStore port (feature 025,
-// D2). Uses @aws-sdk/client-s3 with `forcePathStyle` + an endpoint from
+// s3-object-store.ts — the S3 adapter behind the ObjectStore port (feature
+// 025, D2; extracted to a shared module + given `delete` by feature 051).
+// Uses @aws-sdk/client-s3 with `forcePathStyle` + an endpoint from
 // AppConfigService.aws, so it targets LocalStack `s3` in dev/CI and real
 // S3/MinIO in prod via the SAME env — never production AWS by accident (the AWS
 // endpoint is always explicit, mirroring the feature-002 telemetry adapters).
@@ -8,6 +9,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import {
   S3Client,
   CreateBucketCommand,
+  DeleteObjectCommand,
   GetObjectCommand,
   HeadObjectCommand,
   PutObjectCommand,
@@ -78,6 +80,18 @@ export class S3ObjectStore extends ObjectStore {
       return true;
     } catch {
       return false;
+    }
+  }
+
+  /** Idempotent: a NoSuchKey/NotFound on delete is success, not an error (feature 051). */
+  async delete(key: string): Promise<void> {
+    await this.ensureBucket();
+    try {
+      await this.client.send(new DeleteObjectCommand({ Bucket: this.bucket, Key: key }));
+    } catch (error) {
+      const name = (error as { name?: string })?.name ?? '';
+      if (name === 'NoSuchKey' || name === 'NotFound') return;
+      throw error;
     }
   }
 }

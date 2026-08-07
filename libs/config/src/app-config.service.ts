@@ -371,6 +371,31 @@ export class AppConfigService {
     };
   }
 
+  /**
+   * Audio recording egress + retention for voice (feature 051). `enabled`
+   * mirrors `SELFMON_ENABLED`'s posture: default OFF, and the module-level
+   * registration check reads `process.env.VOICE_AUDIO_ENABLED` directly
+   * (module metadata is computed before DI exists) — this getter is for
+   * ordinary injectable services (the sweep, the recording service) that run
+   * after the DI container is built. Audio bytes reuse `artifacts.bucket`
+   * under a distinct key prefix; there is no separate bucket setting.
+   */
+  get voiceAudio(): {
+    enabled: boolean;
+    retentionDaysDefault: number;
+    retentionDaysMax: number;
+    maxChunkBytes: number;
+    maxRecordingBytes: number;
+  } {
+    return {
+      enabled: this.get('VOICE_AUDIO_ENABLED') === 'true',
+      retentionDaysDefault: this.get('VOICE_RETENTION_DAYS_DEFAULT'),
+      retentionDaysMax: this.get('VOICE_RETENTION_DAYS_MAX'),
+      maxChunkBytes: this.get('VOICE_MAX_AUDIO_CHUNK_BYTES'),
+      maxRecordingBytes: this.get('VOICE_MAX_RECORDING_BYTES'),
+    };
+  }
+
   // Feature 046 (FR-009/FR-028) REMOVED the `datadog` getter. The Datadog signals
   // plugin now reads the same per-tenant connection the integrations wizard
   // writes — Landfall is multi-tenant SaaS, so a process-wide API key cannot be

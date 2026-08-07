@@ -15,6 +15,8 @@ import {
   MockStreamingSttAdapter,
   orderSegments,
   recordingProvenance,
+  recordingStartedPayload,
+  recordingStoppedPayload,
   segmentPayload,
   SimulatedMediaServerAdapter,
   StreamingTranscriptAssembler,
@@ -28,8 +30,11 @@ import {
   type VoiceSegment,
   type VoiceSummary,
 } from '@landfall/voice';
+import { AppConfigService } from '@landfall/config';
 import { IncidentsService } from '../incidents/incidents.service';
 import { RealtimePublisher } from '../realtime/realtime.publisher';
+import { isRecordingActive } from './recording-consent';
+import { VoiceRecordingService } from './voice-recording.service';
 
 /** A transcript segment as accepted from a client/STT adapter over the wire. */
 interface SegmentInput {
@@ -116,6 +121,8 @@ export class VoiceService {
   constructor(
     private readonly incidents: IncidentsService,
     private readonly realtime: RealtimePublisher,
+    private readonly recordings: VoiceRecordingService,
+    private readonly config: AppConfigService,
   ) {}
 
   /** Issue a (simulated) room-join token for the caller on this incident's voice room. */
@@ -123,19 +130,41 @@ export class VoiceService {
     return this.media.issueToken({ room: `${slug}:${incidentId}`, identity });
   }
 
-  /** Start a recording — REJECTED without explicit consent — and emit voice.recording_started. */
+  /**
+   * Start a recording — REJECTED without explicit consent (unchanged, GR-002)
+   * — and emit voice.recording_started. When audio capture is enabled
+   * (feature 051), also mints the ledger row and stamps the consented
+   * retention terms onto the payload; when disabled the payload is
+   * byte-identical to before this feature (FR-001/SC-013).
+   */
   async startRecording(slug: string, incidentId: string, consent: unknown, actor: string) {
     const gate = checkRecordingConsent(consent);
     if (!gate.ok) throw new BadRequestException(gate.reason);
     const provenance = recordingProvenance(this.media, 'live');
-    await this.append(slug, incidentId, VOICE_EVENT_TYPES.RECORDING_STARTED, { consent: true, startedBy: actor, provenance }, actor);
-    return { recording: true, provenance };
+
+    const recording = this.config.voiceAudio.enabled ? await this.recordings.startRecording(slug, incidentId) : undefined;
+    const payload = recordingStartedPayload({ consent: true, startedBy: actor, provenance }, recording);
+    await this.append(slug, incidentId, VOICE_EVENT_TYPES.RECORDING_STARTED, payload, actor);
+
+    return recording
+      ? { recording: true, provenance, recordingId: recording.recordingId, retentionDays: recording.retentionDays, expiresAt: recording.expiresAt }
+      : { recording: true, provenance };
   }
 
-  /** Stop a recording and emit voice.recording_stopped. */
+  /**
+   * Stop a recording and emit voice.recording_stopped. When audio capture is
+   * enabled and a ledger row exists for this incident, also closes it and
+   * stamps its final counts onto the payload (FR-010); otherwise the payload
+   * is byte-identical to before this feature.
+   */
   async stopRecording(slug: string, incidentId: string, actor: string) {
-    await this.append(slug, incidentId, VOICE_EVENT_TYPES.RECORDING_STOPPED, { stoppedBy: actor }, actor);
-    return { recording: false };
+    const closed = this.config.voiceAudio.enabled ? await this.recordings.stopRecording(slug, incidentId) : null;
+    const payload = recordingStoppedPayload({ stoppedBy: actor }, closed ?? undefined);
+    await this.append(slug, incidentId, VOICE_EVENT_TYPES.RECORDING_STOPPED, payload, actor);
+
+    return closed
+      ? { recording: false, recordingId: closed.recordingId, chunkCount: closed.chunkCount, totalBytes: closed.totalBytes, contentType: closed.contentType }
+      : { recording: false };
   }
 
   /**
@@ -381,15 +410,15 @@ export class VoiceService {
     return { closed: true, flushed, finalsAppended: session.finalsAppended };
   }
 
-  /** Derives whether the incident's timeline currently shows an active consent-gated recording (the existing 020b gate, unchanged). */
+  /**
+   * Derives whether the incident's timeline currently shows an active
+   * consent-gated recording (the existing 020b gate, unchanged). Delegates to
+   * the shared helper (feature 051) so this logic exists in exactly one
+   * place — {@link VoiceRecordingService}'s audio-chunk consent check
+   * (FR-004) reuses the SAME function rather than a duplicate.
+   */
   private async isRecordingActive(slug: string, incidentId: string): Promise<boolean> {
-    const tl = await this.incidents.getTimeline(slug, incidentId);
-    let active = false;
-    for (const e of tl) {
-      if (e.type === VOICE_EVENT_TYPES.RECORDING_STARTED) active = true;
-      else if (e.type === VOICE_EVENT_TYPES.RECORDING_STOPPED) active = false;
-    }
-    return active;
+    return isRecordingActive(this.incidents, slug, incidentId);
   }
 
   /** The `utteranceId`s already durably recorded as `voice.segment` events on this incident. */

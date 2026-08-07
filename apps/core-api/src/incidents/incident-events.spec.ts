@@ -243,3 +243,30 @@ describe('incident projection — incident.triggered fills title/status (T006a, 
     expect(state).toMatchObject({ provisional: true, status: 'archived' });
   });
 });
+
+// --- Feature 051 (T025) -------------------------------------------------------
+
+describe('incident projection — voice.recording_expired is inert (feature 051, data-model §5)', () => {
+  it('an incident carrying voice.recording_expired projects byte-identically to one without it', () => {
+    const withoutExpiry = projectState([
+      { type: 'incident.opened', payload: { title: 'War room with audio', severity: 'sev2', number: 5 } },
+      { type: 'status.changed', payload: { status: 'investigating' } },
+    ]);
+    const withExpiry = projectState([
+      { type: 'incident.opened', payload: { title: 'War room with audio', severity: 'sev2', number: 5 } },
+      {
+        type: 'voice.recording_expired',
+        payload: {
+          recordingId: 'r1',
+          chunkCount: 3,
+          totalBytes: 4096,
+          expiresAt: '2026-09-02T10:14:03.000Z',
+          deletedAt: '2026-09-02T11:00:00.000Z',
+          reason: 'retention',
+        },
+      },
+      { type: 'status.changed', payload: { status: 'investigating' } },
+    ]);
+    expect(withExpiry).toEqual(withoutExpiry);
+  });
+});
