@@ -15,9 +15,14 @@ import { BadRequestException, ConflictException, UnauthorizedException } from '@
 import { createHmac } from 'node:crypto';
 import { PD_SIGNATURE_HEADER } from '@landfall/triggers';
 import {
+  MAX_BODY_BYTES,
   PagerDutySignatureGuard,
   type PagerDutyIngestRequest,
 } from './pagerduty-signature.guard';
+import {
+  PD_WEBHOOK_BODY_LIMIT,
+  isPagerDutyWebhookRequest,
+} from './pagerduty-body-limit';
 import { PagerDutyWebhookSecrets } from './pagerduty-secrets';
 import { WebhookRejectionAudit } from './webhook-rejection-audit';
 import { normalizePagerDutyTrigger } from './normalize';
@@ -197,6 +202,53 @@ describe('PagerDutySignatureGuard — the trust boundary (task #237)', () => {
     expect(forTenant).not.toHaveBeenCalled();
   });
 
+  it('never reaches Postgres or the secret store for a MALFORMED signature header', async () => {
+    // A header that is present but could not match anything is as free to reject
+    // as a missing one. If this ever regresses, `X-PagerDuty-Signature: garbage`
+    // buys the sender a tenant lookup and a secret-store resolution per request.
+    const { raw } = signed(payload());
+
+    for (const junk of [
+      'garbage-not-a-signature',
+      'v1=',
+      `v1=${'z'.repeat(64)}`, // right length, not hex
+      `v1=${'a'.repeat(63)}`, // hex, wrong length
+      `v2=${'a'.repeat(64)}`, // a version this endpoint cannot check
+    ]) {
+      const { guard, findUnique, forTenant, record } = buildGuard({});
+      await expect(guard.canActivate(context(request(raw, junk)))).rejects.toBeInstanceOf(
+        UnauthorizedException,
+      );
+      expect(findUnique).not.toHaveBeenCalled();
+      expect(forTenant).not.toHaveBeenCalled();
+      expect(record).toHaveBeenCalledWith(
+        'pagerduty',
+        'malformed_signature',
+        expect.any(String),
+        expect.anything(),
+      );
+    }
+  });
+
+  it('refuses a malformed header IDENTICALLY to a forged one', async () => {
+    // Same anti-enumeration property as the unknown-org case: rejecting earlier
+    // must not make the rejection distinguishable from the wire.
+    const { raw } = signed(payload());
+    const malformed = await buildGuard({})
+      .guard.canActivate(context(request(raw, 'garbage')))
+      .catch((e) => e as UnauthorizedException);
+    const forged = await buildGuard({})
+      .guard.canActivate(context(request(raw, `v1=${'a'.repeat(64)}`)))
+      .catch((e) => e as UnauthorizedException);
+
+    expect((malformed as UnauthorizedException).getStatus()).toBe(
+      (forged as UnauthorizedException).getStatus(),
+    );
+    expect((malformed as UnauthorizedException).getResponse()).toEqual(
+      (forged as UnauthorizedException).getResponse(),
+    );
+  });
+
   it('never reaches Postgres or the secret store for a non-PagerDuty body', async () => {
     // The cost-ascending order in one assertion: junk is shed on string work.
     const raw = JSON.stringify({ hello: 'world' });
@@ -238,6 +290,56 @@ describe('PagerDutySignatureGuard — the trust boundary (task #237)', () => {
       guard.canActivate(context(request(raw, header, 'x'.repeat(500)))),
     ).rejects.toBeInstanceOf(UnauthorizedException);
     expect(findUnique).not.toHaveBeenCalled();
+  });
+});
+
+describe('the body cap that actually binds, ahead of the guard (task #237)', () => {
+  function req(overrides: Partial<{ method: string; url: string; contentType: string | undefined }> = {}) {
+    const contentType =
+      'contentType' in overrides ? overrides.contentType : 'application/json';
+    return {
+      method: overrides.method ?? 'POST',
+      url: overrides.url ?? `/triggers/pagerduty/${ORG.slug}`,
+      headers: contentType === undefined ? {} : { 'content-type': contentType },
+    } as unknown as Parameters<typeof isPagerDutyWebhookRequest>[0];
+  }
+
+  it('claims the PagerDuty webhook route, so it is capped before Express buffers', () => {
+    expect(isPagerDutyWebhookRequest(req())).toBe(true);
+    expect(isPagerDutyWebhookRequest(req({ url: `/triggers/pagerduty/${ORG.slug}?x=1` }))).toBe(true);
+    expect(isPagerDutyWebhookRequest(req({ url: `/triggers/pagerduty/${ORG.slug}/` }))).toBe(true);
+    expect(
+      isPagerDutyWebhookRequest(req({ contentType: 'application/json; charset=utf-8' })),
+    ).toBe(true);
+  });
+
+  it('CLAIMS NOTHING ELSE — no other route inherits a 512KB limit', () => {
+    // The failure this guards against is silent and severe in the other
+    // direction: feature 025 uploads a ~7MB base64 artifact body, which a
+    // wrongly-broad match here would start rejecting with a 413.
+    for (const url of [
+      '/incidents/abc/artifacts',
+      '/triggers/aws-sns',
+      '/triggers/pagerduty',
+      '/triggers/pagerduty/acme/extra',
+      '/x/triggers/pagerduty/acme',
+    ]) {
+      expect(isPagerDutyWebhookRequest(req({ url }))).toBe(false);
+    }
+    expect(isPagerDutyWebhookRequest(req({ method: 'GET' }))).toBe(false);
+  });
+
+  it('leaves a non-JSON delivery on exactly the path it took before', () => {
+    // Neither parser touches it, so the guard's own capped stream read handles
+    // it — adding a limit must change how much memory a refusal costs, never
+    // how the refusal itself is shaped.
+    expect(isPagerDutyWebhookRequest(req({ contentType: 'text/plain' }))).toBe(false);
+    expect(isPagerDutyWebhookRequest(req({ contentType: undefined }))).toBe(false);
+  });
+
+  it('caps at the same number the guard documents', () => {
+    // Two places state the bound; if they drift, one of them is a lie.
+    expect(PD_WEBHOOK_BODY_LIMIT).toBe(`${MAX_BODY_BYTES / 1024}kb`);
   });
 });
 
@@ -297,6 +399,46 @@ describe('PagerDutyWebhookSecrets — fails closed, and cheaply (task #237)', ()
     const s = store({ list: jest.fn().mockRejectedValue(new Error('secrets manager down')) });
     const secrets = new PagerDutyWebhookSecrets(s as never);
     await expect(secrets.forTenant('t1')).resolves.toEqual([]);
+  });
+
+  it('ONE BROKEN CONNECTION DOES NOT TAKE DOWN THE TENANT’S HEALTHY ONES', async () => {
+    // A stale `secretRef` on one connection makes `get()` throw for that one
+    // alone. If that emptied the whole set, every delivery signed with the OTHER
+    // connection's still-valid secret would be refused — and refused again on
+    // every cache miss for as long as the broken connection stayed broken, so
+    // PagerDuty would retry, back off, and eventually disable an authentic
+    // subscription. Order is asserted both ways so the fix cannot be "the
+    // healthy one happened to be read first".
+    for (const brokenFirst of [true, false]) {
+      const s = store({
+        list: jest.fn().mockResolvedValue([
+          { integrationId: 'pagerduty', connectionId: brokenFirst ? 'legacy' : 'primary', configured: true, secretKeys: ['webhookSecret'], nonSecrets: {}, configuredAt: '' },
+          { integrationId: 'pagerduty', connectionId: brokenFirst ? 'primary' : 'legacy', configured: true, secretKeys: ['webhookSecret'], nonSecrets: {}, configuredAt: '' },
+        ]),
+        get: jest.fn().mockImplementation(async (_tenant: string, _integration: string, connectionId: string) => {
+          if (connectionId === 'legacy') {
+            throw new Error('secretRef no longer resolves every declared key');
+          }
+          return { secrets: { webhookSecret: 'healthy' } };
+        }),
+      });
+      const secrets = new PagerDutyWebhookSecrets(s as never);
+      await expect(secrets.forTenant('t1')).resolves.toEqual(['healthy']);
+      // …and the broken one really was attempted, not skipped by luck.
+      expect(s.get).toHaveBeenCalledTimes(2);
+    }
+  });
+
+  it('still fails closed when NOTHING can be enumerated', async () => {
+    // The per-connection tolerance above must not soften the whole-store case:
+    // if `list()` itself fails we cannot know what exists, so nothing is trusted.
+    const s = store({
+      list: jest.fn().mockRejectedValue(new Error('down')),
+      get: jest.fn().mockResolvedValue({ secrets: { webhookSecret: 'never-read' } }),
+    });
+    const secrets = new PagerDutyWebhookSecrets(s as never);
+    await expect(secrets.forTenant('t1')).resolves.toEqual([]);
+    expect(s.get).not.toHaveBeenCalled();
   });
 
   it('caches so a flood cannot amplify into the secret store', async () => {

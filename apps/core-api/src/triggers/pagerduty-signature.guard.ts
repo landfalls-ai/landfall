@@ -42,6 +42,7 @@ import {
 import { PrismaService } from '@landfall/persistence';
 import {
   PD_SIGNATURE_HEADER,
+  parsePdSignatureHeader,
   parsePdWebhookEnvelope,
   verifyPdSignature,
   type PdRejectionReason,
@@ -57,6 +58,14 @@ export const PD_AUDIT_SOURCE = 'pagerduty';
  * Hard cap on the bytes this endpoint reads from an unauthenticated request.
  * PagerDuty v3 payloads are a few KB; 512 KB leaves generous headroom while
  * keeping the pre-authentication memory cost bounded.
+ *
+ * THIS CHECK IS THE BACKSTOP, NOT THE BOUND. By the time a guard runs, Express
+ * has already buffered whatever its body parser accepted — a check here can
+ * refuse bytes, it cannot un-allocate them. The bound that binds first is the
+ * route-scoped parser registered ahead of the global 12 MB one in `main.ts`;
+ * see `pagerduty-body-limit.ts`. What survives to reach this check is a body no
+ * parser handled at all (a non-JSON content type, read through `readStream`),
+ * which is exactly the case the cap below still has to cover.
  */
 export const MAX_BODY_BYTES = 512 * 1024;
 
@@ -90,10 +99,21 @@ export class PagerDutySignatureGuard implements CanActivate {
     const sourceIp = this.sourceIp(request);
 
     // --- Step 1: the signature header, before anything else ------------------
+    // PRESENT *AND PARSEABLE*, both here, because the whole point of step 1 is
+    // that a trivially-rejectable request costs nothing but string work. A
+    // header of literal garbage is as free to reject as a missing one, and
+    // deferring the shape check to `verifyPdSignature` (step 6) would buy the
+    // sender a Postgres read and a secret-store resolution first.
     const rawHeader = request.headers[PD_SIGNATURE_HEADER];
     const header = Array.isArray(rawHeader) ? rawHeader[0] : rawHeader;
     if (typeof header !== 'string' || header.length === 0) {
       await this.reject('missing_signature', sourceIp, 'unauthorized');
+      return false; // unreachable; keeps control flow explicit for readers
+    }
+    if (parsePdSignatureHeader(header).length === 0) {
+      // Zero syntactically-valid `v1=<64 hex>` candidates: nothing here could
+      // ever match, whoever sent it. Same uniform 401 as every other refusal.
+      await this.reject('malformed_signature', sourceIp, 'unauthorized');
       return false; // unreachable; keeps control flow explicit for readers
     }
 

@@ -55,6 +55,17 @@ export class PagerDutyWebhookSecrets {
    * "accept it, we could not check". That is the deliberate trade: during a
    * Secrets Manager outage Landfall drops pages rather than accepting forged
    * ones, and the rejection is audited so the cause is visible.
+   *
+   * FAILING CLOSED IS PER-CONNECTION, NOT PER-TENANT. One connection whose
+   * `secretRef` no longer resolves (a rotated or deleted Secrets Manager entry —
+   * a narrow, realistic failure, not an outage) must not take down a tenant's
+   * OTHER, healthy connections: that would reject correctly-signed deliveries
+   * for as long as the broken connection stayed broken, which is exactly the
+   * "PagerDuty retries and eventually disables the subscription" outcome this
+   * file exists to avoid. So each connection is read inside its OWN try/catch
+   * and a failing one contributes nothing while the rest still resolve. Only a
+   * failure of `list()` itself — where we cannot even enumerate what exists —
+   * empties the whole set.
    */
   async forTenant(tenantId: string): Promise<string[]> {
     const now = Date.now();
@@ -63,7 +74,7 @@ export class PagerDutyWebhookSecrets {
       return cached.secrets;
     }
 
-    let secrets: string[] = [];
+    const secrets: string[] = [];
     try {
       const rows = await this.store.list(tenantId);
       const connections = rows.filter(
@@ -75,22 +86,34 @@ export class PagerDutyWebhookSecrets {
           r.secretKeys.includes(SECRET_KEY),
       );
       for (const connection of connections) {
-        const full = await this.store.get(tenantId, INTEGRATION_ID, connection.connectionId);
-        const value = full?.secrets?.[SECRET_KEY];
-        if (typeof value === 'string' && value.length > 0) {
-          secrets.push(value);
+        try {
+          const full = await this.store.get(tenantId, INTEGRATION_ID, connection.connectionId);
+          const value = full?.secrets?.[SECRET_KEY];
+          if (typeof value === 'string' && value.length > 0) {
+            secrets.push(value);
+          }
+        } catch (error) {
+          // This ONE connection is unusable. Deliveries signed with its secret
+          // will be refused — correct, we cannot verify them — but every other
+          // connection this tenant configured keeps working.
+          this.logger.warn(
+            `could not resolve the PagerDuty webhook secret for tenant ${tenantId} connection ${
+              connection.connectionId
+            }: ${error instanceof Error ? error.message : String(error)}`,
+          );
         }
       }
     } catch (error) {
       this.logger.warn(
-        `could not resolve PagerDuty webhook secrets for tenant ${tenantId}: ${
+        `could not list PagerDuty connections for tenant ${tenantId}: ${
           error instanceof Error ? error.message : String(error)
         }`,
       );
-      secrets = [];
-      // A failed resolution is cached too, for the same TTL. Otherwise a store
-      // outage would remove the cache entirely and let a flood hammer the
-      // failing dependency once per request — the outage amplifying itself.
+      // Nothing could be enumerated, so nothing can be trusted. The empty result
+      // is cached too, for the same TTL: otherwise a store outage would remove
+      // the cache entirely and let a flood hammer the failing dependency once
+      // per request — the outage amplifying itself.
+      secrets.length = 0;
     }
 
     this.cache.set(tenantId, { secrets, expiresAt: now + SECRET_CACHE_TTL_MS });
