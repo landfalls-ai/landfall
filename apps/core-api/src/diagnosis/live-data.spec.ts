@@ -9,8 +9,9 @@
 // the port actually invoked — the mock's received `source` argument, not the
 // return shape, because the bug this feature fixes was a call that looked right
 // and went somewhere else.
-import type { ConnectedPlugin, RawResult, TenantContext } from '@landfall/signals';
+import { PluginRegistry, type ConnectedPlugin, type RawResult, type TenantContext } from '@landfall/signals';
 import type { SignalsService } from '../signals/signals.service';
+import { FakeSourcePlugin } from '../signals/test-fixtures/fake-plugin';
 import { buildLiveScope, buildLiveDataPorts } from './live-data';
 
 const TENANT: TenantContext = { tenantId: 'tenant-acme', actorId: 'diagnosis-agent' };
@@ -177,5 +178,123 @@ describe('discover port — a configured source answers with its OWN raw respons
     expect(result).toEqual({ error: 'not-configured: this organization has no "datadog" connection' });
     // Never attempted — a scope denial, not a provider failure.
     expect(signals.invoke).not.toHaveBeenCalled();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// T011 (US3 / SC-004) — a provider the tree has never heard of.
+// ---------------------------------------------------------------------------
+//
+// SC-004's claim is about a plugin registered AFTER this feature ships. Every
+// case above names `datadog`, which exists today — so however green they are,
+// they cannot distinguish "generic" from "happens to know about the two
+// providers we have". The only honest test of a future provider is one that
+// does not exist: `FakeSourcePlugin`'s `'fake-provider'` is not a directory
+// under `libs/signals/src/plugins/`, is named nowhere in `live-data.ts`, and is
+// registered here purely at test time.
+//
+// This block deliberately goes through a REAL `PluginRegistry` rather than the
+// hand-built double above. The double proves `live-data.ts` passes the right
+// source along; only the real registry proves the platform's own routing then
+// lands on the plugin object — which is the half of "reachable" that the
+// hardcoded `'cloudwatch'` route used to break. Assertions are therefore on
+// `fake.calls`, the plugin's own record of being invoked, not on a mock's
+// arguments or on a return shape.
+
+/**
+ * A `SignalsService` stand-in backed by a real registry: `listPlugins` is the
+ * registry's own listing and `invoke` is the registry's own routing. Nothing
+ * about which sources exist is stated here — it all follows from what was
+ * registered, which is the property under test.
+ */
+function registryBackedSignals(registry: PluginRegistry): SignalsService {
+  return {
+    listPlugins: async (_tenantId: string) => registry.list(),
+    invoke: async (
+      source: string,
+      operation: string,
+      params: Record<string, unknown>,
+      ctx: TenantContext,
+      _incidentId?: string,
+    ) => registry.invoke(source, operation, params, ctx),
+  } as unknown as SignalsService;
+}
+
+describe('a provider that does not ship yet is reachable with no diagnosis-agent code change (feature 051, US3 / SC-004)', () => {
+  let fake: FakeSourcePlugin;
+  let registry: PluginRegistry;
+  let signals: SignalsService;
+
+  beforeEach(() => {
+    fake = new FakeSourcePlugin({
+      responses: {
+        fetchWidgets: { widgets: ['widget-a'] },
+        searchEntries: { entries: [{ message: 'fake entry' }] },
+      },
+    });
+    registry = new PluginRegistry();
+    registry.register(fake);
+    signals = registryBackedSignals(registry);
+  });
+
+  it('buildLiveScope puts the invented source — and its own operation vocabulary — in scope', async () => {
+    const scope = await buildLiveScope(signals, TENANT);
+
+    expect(scope.sources).toEqual(['fake-provider']);
+    expect(scope.operations).toEqual(expect.arrayContaining(['fetchWidgets', 'searchEntries']));
+    // No CloudWatch bootstrap leaked in: this organization has no CloudWatch
+    // connection, so the canonical CloudFront-5xx vocabulary must stay out.
+    expect(scope.operations).not.toContain('getMetricStatistics');
+    expect(scope.operations).not.toContain('filterLogEvents');
+  });
+
+  it('the generic query route reaches the fake plugin itself', async () => {
+    const ports = buildLiveDataPorts(signals, TENANT, INCIDENT_ID);
+    const params = { q: 'service:checkout' };
+
+    const result = (await ports.query(null, {
+      // Not a key in LIVE_RESOURCES — so this takes the generic route (T009),
+      // routing by the source the caller named rather than assuming CloudWatch.
+      resource: 'fake/widgets',
+      source: 'fake-provider',
+      operation: 'fetchWidgets',
+      params,
+    })) as RawResult;
+
+    expect(fake.calls).toEqual([{ operation: 'fetchWidgets', params, ctx: TENANT }]);
+    expect(result.source).toBe('fake-provider');
+    expect(result.raw).toEqual({ widgets: ['widget-a'] });
+  });
+
+  it('the discover route reaches the fake plugin itself and returns its payload verbatim', async () => {
+    const ports = buildLiveDataPorts(signals, TENANT, INCIDENT_ID);
+
+    const result = (await ports.discover(null, {
+      source: 'fake-provider',
+      operation: 'searchEntries',
+      params: { limit: 10 },
+    })) as RawResult;
+
+    expect(fake.calls).toEqual([
+      { operation: 'searchEntries', params: { limit: 10 }, ctx: TENANT },
+    ]);
+    // Verbatim, un-normalized — the fixture's own payload, not a common shape.
+    expect(result.raw).toEqual({ entries: [{ message: 'fake entry' }] });
+  });
+
+  it('still refuses a second invented source that was never registered', async () => {
+    const ports = buildLiveDataPorts(signals, TENANT, INCIDENT_ID);
+
+    const result = await ports.discover(null, {
+      source: 'other-fake-provider',
+      operation: 'fetchWidgets',
+    });
+
+    // Genericity is not a bypass: being open to any CONFIGURED source is not the
+    // same as being open to any source the model can name (FR-004/FR-006).
+    expect(result).toEqual({
+      error: 'not-configured: this organization has no "other-fake-provider" connection',
+    });
+    expect(fake.calls).toEqual([]);
   });
 });
