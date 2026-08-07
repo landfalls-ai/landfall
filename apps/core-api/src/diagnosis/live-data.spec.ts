@@ -179,3 +179,182 @@ describe('discover port — a configured source answers with its OWN raw respons
     expect(signals.invoke).not.toHaveBeenCalled();
   });
 });
+
+// ---------------------------------------------------------------------------
+// T008 — the query port routes by source (feature 051, US2)
+// ---------------------------------------------------------------------------
+
+/**
+ * A Datadog resource key deliberately absent from `LIVE_RESOURCES`. The generic
+ * route exists precisely for keys nobody hand-maintained a map entry for — using
+ * a canonical key here would exercise the OTHER branch and prove nothing.
+ */
+const DATADOG_RESOURCE = 'checkout/latency.p99';
+
+describe('query port — a read goes to the source it names, not to a hardcoded one (feature 051, US2 / FR-004, FR-006)', () => {
+  it('(a) a canonical LIVE_RESOURCES key with NO source field still invokes cloudwatch', async () => {
+    // The exact call shape `chat-reaction.service.ts` and `verification.service.ts`
+    // pass today — `query(null, { resource })`, no `source` field anywhere
+    // (research.md R3). Both must keep working with zero edits, which is what
+    // FR-011 ("the CloudFront-5xx path stays byte-identical") means in practice.
+    const signals = signalsDouble([CLOUDWATCH]);
+    const ports = buildLiveDataPorts(signals.service, TENANT, INCIDENT_ID);
+
+    await ports.query(null, { resource: 'cloudfront/5xxErrorRate' });
+
+    expect(signals.invoke).toHaveBeenCalledWith(
+      'cloudwatch',
+      'getMetricStatistics',
+      expect.objectContaining({ Namespace: 'AWS/CloudFront', MetricName: '5xxErrorRate' }),
+      TENANT,
+      INCIDENT_ID,
+    );
+  });
+
+  it('(a.i) a canonical key resolves off its OWN recorded source even when a different source is named', async () => {
+    // A CloudFront-shaped key addressed at Datadog (spec Edge Cases). The key's
+    // own recorded provider wins — the read is never silently handed to whatever
+    // the model happened to type, and the refusal names cloudwatch, the provider
+    // actually required, rather than the one that was asked for.
+    const signals = signalsDouble([DATADOG]);
+    const ports = buildLiveDataPorts(signals.service, TENANT, INCIDENT_ID);
+
+    const result = await ports.query(null, { resource: 'cloudfront/5xxErrorRate', source: 'datadog' });
+
+    expect(result).toEqual({ error: 'not-configured: this organization has no "cloudwatch" connection' });
+    expect(signals.invoke).not.toHaveBeenCalled();
+  });
+
+  it('(b) a NON-canonical resource with source: datadog invokes the DATADOG plugin', async () => {
+    const signals = signalsDouble([DATADOG]);
+    const ports = buildLiveDataPorts(signals.service, TENANT, INCIDENT_ID);
+
+    const params = { query: 'avg:checkout.latency.p99{env:prod}' };
+    await ports.query(null, {
+      resource: DATADOG_RESOURCE,
+      source: 'datadog',
+      operation: 'queryMetrics',
+      params,
+    });
+
+    // The story's acceptance criterion is explicit that this is asserted on the
+    // ARGUMENTS the registry facade received — not on the return shape, which
+    // cannot tell you which provider produced it. This is the exact assertion
+    // the hardcoded `signals.invoke('cloudwatch', ...)` route used to fail.
+    expect(signals.invoke).toHaveBeenCalledTimes(1);
+    const [source, operation, sentParams, ctx, incidentId] = signals.invoke.mock.calls[0];
+    expect(source).toBe('datadog');
+    expect(source).not.toBe('cloudwatch');
+    expect(operation).toBe('queryMetrics');
+    expect(sentParams).toBe(params);
+    expect(ctx).toBe(TENANT);
+    expect(incidentId).toBe(INCIDENT_ID);
+  });
+
+  it('(b.i) returns the Datadog response verbatim, un-normalized (FR-008)', async () => {
+    const datadogRaw = { series: [{ metric: 'checkout.latency.p99', pointlist: [[1, 812]] }] };
+    const signals = signalsDouble([DATADOG], datadogRaw);
+    const ports = buildLiveDataPorts(signals.service, TENANT, INCIDENT_ID);
+
+    const result = (await ports.query(null, {
+      resource: DATADOG_RESOURCE,
+      source: 'datadog',
+      operation: 'queryMetrics',
+      params: {},
+    })) as RawResult;
+
+    expect(result.source).toBe('datadog');
+    expect(result.raw).toBe(datadogRaw);
+  });
+
+  it('(b.ii) defaults absent params to an empty object rather than passing undefined through', async () => {
+    const signals = signalsDouble([DATADOG]);
+    const ports = buildLiveDataPorts(signals.service, TENANT, INCIDENT_ID);
+
+    await ports.query(null, { resource: DATADOG_RESOURCE, source: 'datadog', operation: 'queryMetrics' });
+
+    expect(signals.invoke).toHaveBeenCalledWith('datadog', 'queryMetrics', {}, TENANT, INCIDENT_ID);
+  });
+
+  it('(c) a source listPlugins does not report is denied, and the provider is NEVER contacted (FR-006)', async () => {
+    const signals = signalsDouble([CLOUDWATCH]);
+    const ports = buildLiveDataPorts(signals.service, TENANT, INCIDENT_ID);
+
+    const result = await ports.query(null, {
+      resource: DATADOG_RESOURCE,
+      source: 'datadog',
+      operation: 'queryMetrics',
+      params: { query: 'avg:checkout.latency.p99{env:prod}' },
+    });
+
+    // Byte-identical to the discover port's refusal above: one scope-denial shape
+    // for both ports, so an unconfigured source reads the same way whichever port
+    // the model reached for — and is distinguishable from a provider failure,
+    // which arrives as a `partial` RawResult (case (d)), never as `{ error }` alone.
+    expect(result).toEqual({ error: 'not-configured: this organization has no "datadog" connection' });
+    expect(signals.invoke).not.toHaveBeenCalled();
+  });
+
+  it('(c.i) an organization with NO configured sources at all denies every query (spec Edge Cases)', async () => {
+    const signals = signalsDouble([]);
+    const ports = buildLiveDataPorts(signals.service, TENANT, INCIDENT_ID);
+
+    expect(await ports.query(null, { resource: 'cloudfront/5xxErrorRate' })).toEqual({
+      error: 'not-configured: this organization has no "cloudwatch" connection',
+    });
+    expect(
+      await ports.query(null, { resource: DATADOG_RESOURCE, source: 'datadog', operation: 'queryMetrics' }),
+    ).toEqual({ error: 'not-configured: this organization has no "datadog" connection' });
+    expect(signals.invoke).not.toHaveBeenCalled();
+  });
+
+  it('(d) a provider-side failure degrades through the registry envelope rather than throwing', async () => {
+    const signals = signalsDouble([DATADOG]);
+    // What the registry itself returns when a source fails (FR-010's graceful
+    // degradation): a `partial` RawResult carrying the reason — never a throw,
+    // and never a silent empty result the agent would read as a real answer.
+    signals.invoke.mockResolvedValue({
+      source: 'datadog',
+      operation: 'queryMetrics',
+      params: {},
+      fetchedAt: '2026-08-06T00:00:00.000Z',
+      raw: null,
+      partial: true,
+      error: 'datadog: 404 no such metric',
+    });
+    const ports = buildLiveDataPorts(signals.service, TENANT, INCIDENT_ID);
+
+    const result = (await ports.query(null, {
+      resource: 'checkout/does-not-exist',
+      source: 'datadog',
+      operation: 'queryMetrics',
+      params: {},
+    })) as RawResult;
+
+    expect(result.partial).toBe(true);
+    expect(result.error).toBe('datadog: 404 no such metric');
+  });
+
+  it('(d.i) a generic route with no operation is refused gracefully, not sent as an empty call', async () => {
+    const signals = signalsDouble([DATADOG]);
+    const ports = buildLiveDataPorts(signals.service, TENANT, INCIDENT_ID);
+
+    const result = await ports.query(null, { resource: DATADOG_RESOURCE, source: 'datadog' });
+
+    expect(result).toEqual({ error: `no operation supplied for resource: ${DATADOG_RESOURCE}` });
+    expect(signals.invoke).not.toHaveBeenCalled();
+  });
+
+  it('(d.ii) an unknown resource with NO source keeps the pre-existing "no such resource" answer', async () => {
+    // The canonical-key callers name no source, so a typo from one of them must
+    // still report the resource problem it actually has — not a connection
+    // problem for a provider nobody mentioned.
+    const signals = signalsDouble([CLOUDWATCH]);
+    const ports = buildLiveDataPorts(signals.service, TENANT, INCIDENT_ID);
+
+    const result = await ports.query(null, { resource: 'cloudfront/typo' });
+
+    expect(result).toEqual({ error: 'no such resource: cloudfront/typo' });
+    expect(signals.invoke).not.toHaveBeenCalled();
+  });
+});
