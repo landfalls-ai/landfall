@@ -18,7 +18,7 @@ done by Claude.
   revisited a PR after review. The cloud pipeline's `ticket-implementer` routine had the identical gap;
   it now has a "clear your own changes-requested PRs first" step, and this precondition is that same
   fix for the local loop):
-  1. `gh pr list --repo pickjonathan/landfall --state open --json number,headRefName,labels --jq '.[] | select(.headRefName | startswith("autopilot/")) | select([.labels[].name] | index("review:changes-requested"))'`.
+  1. `gh pr list --repo landfalls-ai/landfall --state open --json number,headRefName,labels --jq '.[] | select(.headRefName | startswith("autopilot/")) | select([.labels[].name] | index("review:changes-requested"))'`.
   2. If one exists: that PR's fix IS this iteration — do not start a new feature from `roadmap.md`.
      Read the most recent `## Automated review — CHANGES REQUESTED` comment (`gh pr view <N>
      --comments`), address every point under "Blocking" on the existing branch, `autopilot.sh verify`

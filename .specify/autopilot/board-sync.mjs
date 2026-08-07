@@ -22,7 +22,7 @@
 import { execFileSync } from 'node:child_process';
 
 const OWNER = 'pickjonathan';
-const REPO = 'pickjonathan/landfall';
+const REPO = 'landfalls-ai/landfall';
 const PROJECT = '2';
 const DRY = process.argv.includes('--dry-run');
 
