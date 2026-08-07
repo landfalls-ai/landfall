@@ -75,6 +75,19 @@ function logs(logGroupName: string): LiveRead {
 }
 
 /**
+ * The canonical CloudFront-5xx scenario's own source + operations (022). Kept as
+ * an ADDITIVE bootstrap in `buildLiveScope` below: whenever CloudWatch is among
+ * the organization's configured sources, these stay in scope so the recorded
+ * demo/eval scenario (`dashboard-live-demo.integration-spec.ts`,
+ * `libs/diagnosis-agent/eval.mjs`) keeps resolving even if the CloudWatch
+ * plugin's advertised operation list is narrower than the two reads it needs.
+ * This is the ONLY per-source literal in the scope builder — every other source
+ * arrives from the registry, never from a hand-maintained list (SC-004).
+ */
+const CLOUDWATCH_SOURCE = 'cloudwatch';
+const CLOUDWATCH_SCENARIO_OPERATIONS = ['getMetricStatistics', 'filterLogEvents'];
+
+/**
  * scope-resource key → the one concrete, read-only provider call it stands for.
  *
  * All six entries are `source: 'cloudwatch'` (stamped by `metric`/`logs` above,
@@ -90,6 +103,54 @@ const LIVE_RESOURCES: Record<string, LiveRead> = {
   'cloudfront/errorlogs': logs(`/landfall/cloudfront/${DIST}`),
   'deploy/changes': logs('/landfall/deployments/web-edge'),
 };
+
+/**
+ * The run scope for ONE live diagnosis run, derived from what the organization
+ * has actually connected — not from a fixed constant (feature 051, FR-001–FR-003).
+ *
+ * `SignalsService.listPlugins(tenantId)` is the same per-organization capability
+ * listing `offers()` below and the integrations page already read (feature 046,
+ * FR-033), so a source becomes reachable by the agent the moment it is
+ * configured, and a source the organization never connected is absent from
+ * `sources` — which is what makes `guards.mjs`'s `inScope`/`canDiscover` deny it
+ * BEFORE any provider call is attempted. That denial is the point: an agent told
+ * a source exists will spend a turn failing on it and then reason about an error
+ * that really means "this customer never connected that provider".
+ *
+ * Nothing here names a provider except the CloudWatch scenario bootstrap above:
+ * `operations` comes from each plugin's own `OperationDescriptor.operation`
+ * names, which the registry already reports. A plugin added later (Coralogix,
+ * Azure, GCP) is therefore reachable with no change to this function (SC-004).
+ *
+ * `resources` is deliberately NOT computed here — it keeps its existing shape and
+ * bootstrap value at the call site (research.md R2); this feature widens which
+ * sources and operations a run may address, not how the guards check them.
+ */
+export async function buildLiveScope(
+  signals: SignalsService,
+  tenant: TenantContext,
+): Promise<{ sources: string[]; operations: string[] }> {
+  const plugins = await signals.listPlugins(tenant.tenantId);
+
+  const sources = new Set<string>();
+  const operations = new Set<string>();
+  for (const plugin of plugins) {
+    sources.add(plugin.source);
+    for (const descriptor of plugin.operations ?? []) {
+      operations.add(descriptor.operation);
+    }
+  }
+
+  // Additive, never a replacement: only when the organization actually has the
+  // CloudWatch connection does the canonical scenario's vocabulary apply.
+  if (sources.has(CLOUDWATCH_SOURCE)) {
+    for (const operation of CLOUDWATCH_SCENARIO_OPERATIONS) {
+      operations.add(operation);
+    }
+  }
+
+  return { sources: [...sources], operations: [...operations] };
+}
 
 /**
  * The live ports.data/ports.discover pair bound to one tenant + incident.
