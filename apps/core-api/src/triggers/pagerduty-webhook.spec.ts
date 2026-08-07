@@ -11,7 +11,7 @@
 //   * the secret cache fails closed and does not become a DoS amplifier;
 //   * the trigger normalizer produces the shape feature 002's resolver expects.
 
-import { BadRequestException, UnauthorizedException } from '@nestjs/common';
+import { BadRequestException, ConflictException, UnauthorizedException } from '@nestjs/common';
 import { createHmac } from 'node:crypto';
 import { PD_SIGNATURE_HEADER } from '@landfall/triggers';
 import {
@@ -453,6 +453,118 @@ describe('PagerDutyWebhookService — open, attach, or neither (task #238)', () 
       service.ingest(ORG, event({ event_type: 'incident.resolved' })),
     ).resolves.toEqual({ status: 'ignored', httpStatus: 200 });
     expect(ingestPagerDuty).not.toHaveBeenCalled();
+  });
+
+  it('RETRIES A LOST SEQ RACE INSTEAD OF 409-ing AN AUTHENTIC DELIVERY', async () => {
+    // Two legitimate follow-ups for one incident (an escalation then a
+    // resolution seconds later) are NOT replays, so nothing dedupes them and
+    // both can compute the same next seq. The loser must recompute — a 409
+    // escaping here would make PagerDuty retry with backoff and eventually
+    // disable the subscription, which is what this file's header forbids.
+    const { service, appendSystemEvent } = build({
+      replay: false,
+      linkedIncidentId: 'inc-existing',
+    });
+    appendSystemEvent
+      .mockRejectedValueOnce(new ConflictException('expectedSeq stale, retry'))
+      .mockResolvedValueOnce({});
+
+    await expect(
+      service.ingest(ORG, event({ event_type: 'incident.resolved', id: 'EV-9' })),
+    ).resolves.toMatchObject({ status: 'appended', httpStatus: 200 });
+    expect(appendSystemEvent).toHaveBeenCalledTimes(2);
+  });
+
+  it('gives up after a bounded number of seq retries rather than looping', async () => {
+    const { service, appendSystemEvent } = build({
+      replay: false,
+      linkedIncidentId: 'inc-existing',
+    });
+    appendSystemEvent.mockRejectedValue(new ConflictException('expectedSeq stale, retry'));
+
+    await expect(
+      service.ingest(ORG, event({ event_type: 'incident.escalated', id: 'EV-10' })),
+    ).rejects.toBeInstanceOf(ConflictException);
+    expect(appendSystemEvent).toHaveBeenCalledTimes(3);
+  });
+
+  it('propagates a non-conflict append failure immediately, without retrying', async () => {
+    const { service, appendSystemEvent } = build({
+      replay: false,
+      linkedIncidentId: 'inc-existing',
+    });
+    appendSystemEvent.mockRejectedValue(new Error('database is on fire'));
+
+    await expect(
+      service.ingest(ORG, event({ event_type: 'incident.escalated', id: 'EV-11' })),
+    ).rejects.toThrow('database is on fire');
+    expect(appendSystemEvent).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('PagerDutyWebhookService.decide — the tenant boundary (task #238)', () => {
+  // These assert the SQL itself, not what it matches. That is deliberate: RLS
+  // is INERT on the only environment this is verified against (dev's
+  // DATABASE_URL is a Postgres superuser, exempt from it), so the explicit
+  // `tenant_id` predicate IS the isolation boundary here — the same reason
+  // `IncidentsService.listIncidents` carries a redundant-looking one. A test
+  // that only checked returned rows against a fake would pass just as happily
+  // with the predicate deleted.
+  function buildForDecide() {
+    const queries: Array<{ text: string; values: unknown[] }> = [];
+    const locks: unknown[][] = [];
+    const $queryRaw = jest.fn((sql: { text: string; values: unknown[] }) => {
+      queries.push({ text: sql.text, values: sql.values });
+      return Promise.resolve([]);
+    });
+    const $executeRaw = jest.fn((...args: unknown[]) => {
+      locks.push(args);
+      return Promise.resolve(1);
+    });
+    const tx = { $queryRaw, $executeRaw };
+    const prisma = { $transaction: (fn: (t: typeof tx) => unknown) => fn(tx) };
+    const service = new PagerDutyWebhookService(
+      prisma as never,
+      { appendSystemEvent: jest.fn() } as never,
+      { ingestPagerDuty: jest.fn() } as never,
+      { record: jest.fn().mockResolvedValue(undefined) } as never,
+      { webBaseUrl: 'https://app.test' } as never,
+    );
+    return { service, queries, locks };
+  }
+
+  function decideOn(service: PagerDutyWebhookService) {
+    const p = parsePdWebhookEnvelope(payload());
+    if (p === null || 'unsupported' in p) {
+      throw new Error('fixture must parse');
+    }
+    type Decider = { decide: (t: string, e: typeof p) => Promise<unknown> };
+    return (service as unknown as Decider).decide(ORG.id, p);
+  }
+
+  it('SCOPES BOTH LOOKUPS TO THE CALLING TENANT, NEVER THE WHOLE TABLE', async () => {
+    const { service, queries } = buildForDecide();
+    await decideOn(service);
+
+    // Concretely: without this, a tenant holding a valid secret for their own
+    // connection could send a correctly-signed follow-up naming ANOTHER
+    // tenant's PagerDuty incident id — not a secret, it is in the incident URL
+    // — and both write to that tenant's timeline and read its raw incident
+    // UUID back out of the response body.
+    expect(queries).toHaveLength(2);
+    for (const q of queries) {
+      expect(q.text).toMatch(/tenant_id\s*=\s*\$\d+/);
+      expect(q.values).toContain(ORG.id);
+    }
+  });
+
+  it('discriminates the advisory lock by tenant, so unrelated orgs never serialize', async () => {
+    const { service, locks } = buildForDecide();
+    await decideOn(service);
+
+    // The GUC set by `withTenant` is the first $executeRaw; the lock is ours.
+    const lockValues = locks.flatMap((args) => args.slice(1).flat());
+    expect(lockValues).toContain(`pd:${ORG.id}:PGR0VU2`);
   });
 });
 

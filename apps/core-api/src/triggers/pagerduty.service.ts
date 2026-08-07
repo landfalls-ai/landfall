@@ -146,13 +146,29 @@ export class PagerDutyWebhookService {
    */
   private async decide(tenantId: string, event: PdWebhookEvent): Promise<DecisionInput> {
     return withTenant(this.prisma, tenantId, async (tx) => {
-      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`pd:${event.data.id}`}))`;
+      // The lock key carries the tenant id for two reasons: two unrelated
+      // tenants whose PagerDuty incident ids collide must not serialize against
+      // each other, and the set this lock is meant to order is per-tenant by
+      // construction — nothing about tenant A's deliveries should ever be
+      // ordered against tenant B's.
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`pd:${tenantId}:${event.data.id}`}))`;
 
+      // The explicit `tenant_id` predicate on both queries below is NOT
+      // redundant with RLS: dev's DATABASE_URL is a Postgres superuser, exempt
+      // from RLS, so on the only environment this is verified against, this
+      // filter IS the isolation boundary (same posture as
+      // `IncidentsService.listIncidents` and feature 042's `incident-reader.ts`).
+      // Without it, a tenant holding a valid webhook secret for their OWN
+      // connection could send a correctly-signed follow-up naming ANOTHER
+      // tenant's PagerDuty incident id — ids that are not secret, being visible
+      // in PagerDuty incident URLs — and both attach to that tenant's room and
+      // read its raw incident UUID back out of the response body.
       const replayRows = await tx.$queryRaw<Array<{ one: number }>>(
         Prisma.sql`
           SELECT 1 AS one
           FROM timeline_events
-          WHERE payload->'externalRef'->>'system' = 'pagerduty'
+          WHERE tenant_id = ${tenantId}::uuid
+            AND payload->'externalRef'->>'system' = 'pagerduty'
             AND payload->'externalRef'->>'deliveryId' = ${event.id}
             AND occurred_at > now() - make_interval(hours => ${REPLAY_WINDOW_HOURS})
           LIMIT 1
@@ -168,7 +184,8 @@ export class PagerDutyWebhookService {
         Prisma.sql`
           SELECT e.incident_id
           FROM timeline_events e
-          WHERE e.type = 'incident.triggered'
+          WHERE e.tenant_id = ${tenantId}::uuid
+            AND e.type = 'incident.triggered'
             AND e.payload->'externalRef'->>'system' = 'pagerduty'
             AND e.payload->'externalRef'->>'id' = ${event.data.id}
           ORDER BY e.occurred_at DESC
@@ -216,22 +233,13 @@ export class PagerDutyWebhookService {
         ? PAGERDUTY_EVENT_TYPES.ESCALATED
         : PAGERDUTY_EVENT_TYPES.RESOLVED;
 
-    await this.incidents.appendSystemEvent(
-      org.slug,
-      incidentId,
-      {
-        type,
-        expectedSeq: await this.nextSeq(org.id, incidentId),
-        payload: {
-          externalRef: { ...pdExternalRef(event) },
-          occurredAt: event.occurredAt,
-          pdStatus: event.data.status ?? null,
-          pdUrgency: event.data.urgency ?? null,
-          escalationPolicy: event.data.escalationPolicySummary ?? null,
-        },
-      },
-      'pagerduty',
-    );
+    await this.appendAtNextSeq(org, incidentId, type, {
+      externalRef: { ...pdExternalRef(event) },
+      occurredAt: event.occurredAt,
+      pdStatus: event.data.status ?? null,
+      pdUrgency: event.data.urgency ?? null,
+      escalationPolicy: event.data.escalationPolicySummary ?? null,
+    });
 
     await this.record(org, 'pagerduty.incident.appended', 'allowed', {
       incidentId,
@@ -244,6 +252,47 @@ export class PagerDutyWebhookService {
     // append `status.changed`. PagerDuty resolving its own incident is a fact
     // about PagerDuty; closing the war room is a human's decision (Principle V).
     return { status: 'appended', incidentId, httpStatus: 200 };
+  }
+
+  /**
+   * Appends at the next free seq, retrying the optimistic-concurrency 409 that
+   * `IncidentsService.appendSystemEvent` raises when another writer took it.
+   *
+   * The retry is not optional here. `nextSeq()` reads `MAX(seq)` in its own
+   * transaction and the append happens in an unrelated one — the advisory lock
+   * taken in `decide()` released on commit and only ever covered the decision.
+   * PagerDuty legitimately delivers two follow-ups for one incident seconds
+   * apart (an `escalated` then a `resolved`), which the replay check does not
+   * and must not dedupe, so two requests can compute the same next seq. Letting
+   * the loser's `ConflictException` escape would return a 409 for an authentic
+   * delivery — exactly the non-2xx this file's header forbids, because
+   * PagerDuty retries it with backoff and eventually disables the subscription.
+   *
+   * Same shape and same bound as feature 040's `SelfMonService.appendAtNextSeq`.
+   */
+  private async appendAtNextSeq(
+    org: TriggerOrg,
+    incidentId: string,
+    type: string,
+    payload: Record<string, unknown>,
+  ): Promise<void> {
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      try {
+        await this.incidents.appendSystemEvent(
+          org.slug,
+          incidentId,
+          { type, expectedSeq: await this.nextSeq(org.id, incidentId), payload },
+          'pagerduty',
+        );
+        return;
+      } catch (error) {
+        const conflict =
+          error instanceof Error && /expectedSeq stale/i.test(error.message);
+        if (!conflict || attempt === 2) {
+          throw error;
+        }
+      }
+    }
   }
 
   /** The next timeline sequence number for an incident (optimistic concurrency). */

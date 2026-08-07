@@ -94,6 +94,7 @@ export class PagerDutySignatureGuard implements CanActivate {
     const header = Array.isArray(rawHeader) ? rawHeader[0] : rawHeader;
     if (typeof header !== 'string' || header.length === 0) {
       await this.reject('missing_signature', sourceIp, 'unauthorized');
+      return false; // unreachable; keeps control flow explicit for readers
     }
 
     // --- Step 2: the raw body, under a hard cap ------------------------------
