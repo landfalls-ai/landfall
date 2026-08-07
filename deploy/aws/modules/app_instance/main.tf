@@ -6,25 +6,8 @@ data "aws_subnet" "app" {
   id = var.subnet_id
 }
 
-data "aws_ami" "amazon_linux" {
-  most_recent = true
-  owners      = ["amazon"]
-
-  filter {
-    name   = "name"
-    values = ["al2023-ami-*-arm64"] # Graviton/ARM, matching t4g.* — research.md Decision 1
-  }
-
-  filter {
-    name   = "architecture"
-    values = ["arm64"]
-  }
-
-  filter {
-    name   = "virtualization-type"
-    values = ["hvm"]
-  }
-}
+# The AMI is PINNED (var.ami_id) as of 2026-08-07, not resolved live — see variables.tf's
+# ami_id comment for why and how to bump it.
 
 locals {
   deploy_sandbox = var.sandbox_domain != ""
@@ -154,7 +137,7 @@ resource "aws_ssm_parameter" "caddyfile" {
 }
 
 resource "aws_instance" "app" {
-  ami           = data.aws_ami.amazon_linux.id
+  ami           = var.ami_id
   instance_type = var.instance_type
   subnet_id     = var.subnet_id
   # Feature 044: `extra_security_group_ids` is empty by default, so this is byte-identical to the

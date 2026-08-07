@@ -71,9 +71,18 @@ if [ "${BUILDX_CACHE:-}" = "gha" ]; then
   cache_args=(--cache-from "type=gha,scope=${service}" --cache-to "type=gha,scope=${service},mode=max")
 fi
 
+# `"${cache_args[@]}"` on a genuinely empty array throws "unbound variable" under `set -u` on
+# bash < 4.4 — which is what an operator's Mac actually has (`/bin/bash` ships 3.2, Apple having
+# stayed on the last GPLv2 release; confirmed live, 2026-08-07, mid-incident: this exact line
+# took down `terraform apply`'s app-instance replacement after the OLD instance was already
+# destroyed, so `dev` had no instance running at all until this was fixed and re-applied). Bash
+# 4.4+ (every GitHub Actions runner) handles a bare empty-array expansion fine, which is why CI
+# never hit this. `${arr[@]+"${arr[@]}"}` is the portable idiom: the parameter-expansion `+` only
+# substitutes when the array is SET (has at least the empty declaration), so an empty array
+# expands to nothing instead of tripping nounset, on any bash version.
 docker buildx build --platform linux/arm64 --push \
   "${tag_args[@]}" \
-  "${cache_args[@]}" \
+  ${cache_args[@]+"${cache_args[@]}"} \
   -f "${repo_root}/${dockerfile}" \
   "$repo_root"
 

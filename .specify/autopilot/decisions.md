@@ -1506,3 +1506,45 @@ producing real bytes with no home, no access rule, and no expiry.
   HTTP byte-range requests within a chunk; sweeping leftover object keys on organization deletion (the same
   open item feature 041 recorded for tenant secrets — should be specced together); per-participant consent
   withdrawal mid-recording.
+
+## Spec 035 (secured AWS infra) — closed out via live re-verification, not re-reading — 2026-08-07
+
+`tasks.md` showed 54/54 boxes unticked, which made it look like the single biggest pile of untouched
+work in `specs/` and the next thing the local loop's spec-fallback claim logic would reach for once the
+board and the 049–051 queue ran dry. It wasn't — it was checkbox debt the file's own banner already
+warned about. Re-verified against real AWS (account `692539599137`, `us-east-1`) rather than trusting
+either the checkboxes or the banner's prose:
+
+- **US1 (dev) + Foundational + US3 (budget) + US4-for-dev all confirmed live and correct.** Dev EC2
+  (`i-059b386e4a9911406`) running, no key pair, security group allows only 80/443 (T041/T046); root EBS
+  `Encrypted: true` (T047); valid TLS on `dev.landfalls.ai` (CloudFront/ACM) and `api-dev.landfalls.ai`
+  (Caddy/ZeroSSL, T045); CloudTrail logging events minutes old (T048); the app instance-profile IAM
+  policy is tightly scoped — Bedrock pinned to one model ARN, no `Resource: "*"` except the two actions
+  AWS gives no ARN for (T040); both SNS topics show confirmed subscriptions, re-verified past T036's
+  original check; the $200 budget shows $5.59 spent with all three notification thresholds configured
+  and a `STANDBY`-armed 100%-threshold Budget Action targeting the dev instance (T038/T039). A separate
+  Keycloak EC2 instance also runs in dev (internal-only security group, source-restricted to the app
+  instance's Caddy, no public exposure) — not in 035's original plan, added since for feature 043's
+  Landfall-personnel IdP; noted, not a defect.
+- **One real, previously-unchecked finding: T043 ("no secret in Terraform state plaintext") actually
+  fails.** `terraform show -json` on `envs/dev` state contains plaintext values for `aws_ssm_parameter`
+  SecureString / `random_password` resources. This is standard, well-known Terraform behavior, not a bug
+  introduced by this feature — and it's contained: the state bucket
+  (`landfall-terraform-state-692539599137`) has full `PublicAccessBlock` and default `AES256` SSE, so
+  the actual guarantee is backend access control, not absence-of-plaintext-in-the-file. Recorded as an
+  accepted risk in `specs/OPEN-WORK.md` §5 item 8 rather than left silently unchecked.
+- **`envs/prod` genuinely was never applied — this part of the original claim holds.** No prod EC2
+  instance, no RDS instance, no `app.landfalls.ai`/`api.landfalls.ai` DNS response. The only prod-tagged
+  resource live is the public marketing landing page (`landfalls.ai` CloudFront + `landfall-prod-marketing`
+  S3, responding 200) — the rest of US2 (T026–T035) is real, substantive, not-yet-started work, already
+  tracked as a human-owned gap at `specs/OPEN-WORK.md` §5.1 item 1 (standing up a second real environment
+  is a money decision, not something to auto-apply).
+- **Action taken**: added `035-secured-aws-infra` to `.specify/autopilot/state.json`'s `completed` array
+  so the spec-fallback claim path in `worker.sh` stops selecting it — deliberately *not* because every
+  task is done (T026–T035/T042/prod-T047/T050 aren't), but because the one substantive remainder needs a
+  human funding decision, not an autonomous `terraform apply`, and leaving the directory "open" was only
+  ever going to trigger the wrong kind of automated attention. Low-stakes polish (T037, T044, T049, T051,
+  T052, T053–T055) stays genuinely open and is fair game for a future pass.
+- Also flagged in the same pass, not acted on: `specs/OPEN-WORK.md` is dated 2026-07-31 and several of
+  its §4 time-gated items (040 T009/T010's 24h clean-log window, 039 T031's 48h collection window) have
+  since cleared — worth a real re-check, separate from this closure.

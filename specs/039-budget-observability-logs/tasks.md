@@ -132,7 +132,9 @@ email now reports month-to-date log volume against the 5 GB ceiling.
 - [ ] T030 [P] [US2] **SC-003** — invoke the cost-report Lambda manually (`aws lambda invoke --function-name landfall-cost-report`) and confirm the delivered email contains the log-volume section with plausible numbers and a percentage of the 5 GB ceiling — **BLOCKED: same as T029.**
       - ⛔ NOT RUN — manual Lambda invoke not yet performed.
 - [ ] T031 [US2] **SC-002 / FR-004** — after ≥ 48h of collection, read actual `IncomingBytes` and `storedBytes` for `dev` and extrapolate to a month. Confirm it tracks research.md Decision 3's estimate within ~3× (the tolerance the retention sizing was built for). Record the measured figures — **BLOCKED: needs ≥48h of real collection after apply. Human must run once that window has passed.**
-      - ⛔ TIME-GATED — needs ≥48h of collection. Collection started 2026-07-31.
+      - ⛔ TIME-GATED — needs ≥48h of collection. Collection started 2026-07-31. **The wait cleared
+        2026-08-02 — as of 2026-08-07 there is a full week of real data sitting unread.** Not yet
+        read; still an open action, just no longer blocked on time.
 - [ ] T032 [US2] **Re-tune from real data.** Once ~2 weeks of `dev` data exist, replace research.md Decision 3's *estimated* volume table with measured numbers, re-derive Decision 4's retention and Decision 6's alarm thresholds, and adjust `envs/dev/main.tf`'s maps if the estimate was materially wrong. Explicitly re-check whether `prod`'s 100 MB/day threshold will be noisy (plan.md's "Decisions needing review" #3 flags this as the most likely mis-set number in the feature) — **BLOCKED: needs ~2 weeks of real data after apply. Human must run once that window has passed.**
       - ⛔ TIME-GATED — needs ~2 weeks of dev data before the Decision 3 estimates can be replaced with measurements.
 
