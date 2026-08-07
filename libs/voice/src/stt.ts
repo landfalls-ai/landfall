@@ -31,6 +31,37 @@ export interface SttAdapter {
   transcribe(req: SttRequest): VoiceTranscript;
 }
 
+/** Input to the NEW audio-taking STT port (feature 051). */
+export interface AudioSttRequest {
+  incidentId: string;
+  /** The decoded audio bytes. Never stored — transcribed in-request and discarded. */
+  audio: Uint8Array;
+  /** From the caller's content-type allow-list; passed through as the multipart part type. */
+  contentType: string;
+  /** Derived from contentType — some engines key off the file extension. */
+  filename: string;
+  /** The uploader's VERIFIED session subject — never body-supplied (FR-013). Whisper
+   * does not diarize, so every segment of one upload carries this one speaker. */
+  speaker: string;
+  /** Optional language hint. The engine's own reported language still wins. */
+  lang?: VoiceLang;
+}
+
+/**
+ * A NEW STT port (feature 051) — DISTINCT FROM, and does NOT replace, `SttAdapter`
+ * (text, sync, feature 020c) or `StreamingSttAdapter` (text chunks, sync, feature
+ * 048), both of which remain byte-identical in behaviour. A real transcription
+ * engine takes audio bytes, not text, and is inherently async, so it cannot
+ * implement either existing port — exactly the situation feature 048 was in when it
+ * added `StreamingSttAdapter` beside `SttAdapter` rather than widening it. This is
+ * the batch, non-streaming path; a duplex streaming-audio transport is explicitly
+ * out of scope (spec "Out of scope" #1).
+ */
+export interface AudioSttAdapter {
+  readonly id: string;
+  transcribe(req: AudioSttRequest): Promise<VoiceTranscript>;
+}
+
 /**
  * Naive language detector — Hebrew vs English to start. Any character in the Hebrew
  * Unicode block (U+0590–U+05FF) ⇒ 'he'; otherwise 'en'. Deterministic + pure. A real

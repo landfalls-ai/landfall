@@ -1,9 +1,9 @@
 // media.ts — the media-server port + a SIMULATED adapter + the recording consent
 // guard (feature 020b). Landfall issues room tokens and orchestrates recording; it
-// does NOT hand-roll media. A real adapter (e.g. LiveKit) is a human-gated follow-up
-// that needs SFU credentials via the feature-018 wizard. The ONLY adapter wired in
-// dev/tests is the simulation one — it mints a clearly-fake, non-cryptographic token
-// and never touches a real SFU, so the autopilot wires no real media credentials.
+// does NOT hand-roll media. A real adapter (LiveKit, feature 051 — livekit.ts) needs
+// SFU credentials supplied by a human via the feature-018 wizard; the ONLY adapter
+// wired when nothing is configured is this simulation one — it mints a clearly-fake,
+// non-cryptographic token and never touches a real SFU.
 import type { VoiceProvenance } from './types';
 
 /** A room-join token handed to a client to connect to the media server. */
@@ -28,11 +28,16 @@ export interface IssueTokenOptions {
   nowMs?: number;
 }
 
-/** The media-server port. verify()-style: implementations orchestrate, never embed media. */
+/**
+ * The media-server port. verify()-style: implementations orchestrate, never embed
+ * media. `issueToken` MAY be async (feature 051): a real SFU's token signer is
+ * asynchronous, while `SimulatedMediaServerAdapter` stays synchronous — this
+ * widening is purely additive (FR-002).
+ */
 export interface MediaServerAdapter {
   readonly id: string;
   readonly simulated: boolean;
-  issueToken(opts: IssueTokenOptions): VoiceRoomToken;
+  issueToken(opts: IssueTokenOptions): VoiceRoomToken | Promise<VoiceRoomToken>;
 }
 
 /**

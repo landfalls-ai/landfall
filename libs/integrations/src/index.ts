@@ -19,6 +19,11 @@ export * from './gcp-adapter';
 // Feature 046: AWS/CloudWatch, the 11th provider — and the first telemetry source
 // an organization can express as its own rather than as process-wide env config.
 export * from './aws-adapter';
+// Feature 051: the two voice-provider wizard/verify adapters — LiveKit (media)
+// and Whisper/OpenAI-compatible (transcription). Real media/transcription logic
+// lives in @landfall/voice; these own schema + verify() only.
+export * from './livekit-adapter';
+export * from './whisper-adapter';
 export * from './config-store';
 // Feature 046 (FR-023): deterministic, fail-closed connection resolution.
 export * from './connection-resolver';

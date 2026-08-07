@@ -1438,3 +1438,64 @@ without moving a single number the dashboard shows.
    be disabled. Actually filling in the informational table needs a standalone benchmark harness (the
    integration bootstrap alone brings up five containers and is not a profiling rig); left for a
    follow-up rather than approximated.
+
+## 051 — Real SFU + STT adapters for voice (issue #125)
+
+- **`livekit-server-sdk` v2 WAS adoptable under this repo's CommonJS `ts-jest`/webpack toolchain** —
+  research.md's R1 risk (ESM-only, might not load) did not materialize: `pnpm add -w livekit-server-sdk`
+  + a trivial `AccessToken`/`TokenVerifier` import passed `voice:typecheck` and `voice:test` on the
+  first attempt. The pre-decided `node:crypto` HS256 fallback was therefore NOT taken — the SDK mints
+  every token (`libs/voice/src/livekit.ts`), used ONLY for the pure, I/O-free sign/verify step, exactly
+  as research.md D2 scoped it. `verify()`'s one network call still goes through the integrations
+  framework's injected `ctx.fetchImpl`, never the SDK's own HTTP client.
+- **`AccessToken`'s constructor falls back to `process.env.LIVEKIT_API_KEY`/`LIVEKIT_API_SECRET`** when
+  given a falsy key/secret — a real risk to GR-001 that research.md did not flag. Closed structurally:
+  `assertCredentials()` in `livekit.ts` throws before every mint call if either is empty, so the SDK's
+  own env-var fallback can never trigger from this codebase's call sites (asserted behaviourally in
+  `livekit.spec.ts` and structurally in `no-voice-credentials.spec.ts`).
+- **The new-port-beside-the-old decision (D4) held exactly as planned**: `AudioSttAdapter` added beside
+  `SttAdapter`/`StreamingSttAdapter` in `libs/voice/src/stt.ts`; both existing ports, `MockSttAdapter`,
+  and `streaming-mock-only.spec.ts` are byte-identical/unmodified (SC-008 holds).
+- **The asymmetric not-configured behaviour (D5) as implemented**: `VoiceService.issueToken` resolves
+  `livekit` and degrades to the existing `SimulatedMediaServerAdapter` on `not-configured` (unchanged
+  output, SC-001); `VoiceService.transcribeAudio` resolves `whisper` and REFUSES (409
+  `transcription_not_configured`) on the same status — never a mock, because inventing transcript text
+  would falsify the timeline. `ambiguous`/`unknown-connection` refuse on both surfaces via the same
+  four-outcome `resolveIntegrationConfig` (new public method on `IntegrationsService`, `apps/core-api`).
+- **`configWithSecrets` became a thin wrapper over `resolveIntegrationConfigForTenant`** exactly per
+  contracts §4 — verified by the FULL existing `core-api` unit suite (359 tests, 40 suites) passing
+  unmodified, plus a new `integrations.service.spec.ts` (T006) covering all four outcomes and proving a
+  secrets-backend error still propagates rather than collapsing to `not-configured`.
+- **No credential cache added (D7)** — every token/transcribe request re-resolves via `ConfigStore` +
+  `SecretsBackend` per call, as planned.
+- **Verification technique (D10) as implemented**: `voice-providers.spec.ts` runs REAL local
+  `node:http` servers (port 0) for both LiveKit (Twirp `ListRooms`, verifying the admin token's
+  signature with `TokenVerifier`) and Whisper (OpenAI-compatible `POST /audio/transcriptions`), driven
+  through a REAL `IntegrationsService` (`InMemoryConfigStore`, faked Prisma/mailer/config) so
+  `configure()`'s verify-before-save genuinely exercises both wizard adapters' `verify()` — no
+  `ctx.fetchImpl` injection was needed since the "simulated provider" IS a real (loopback-only) server.
+  `IncidentsService` is faked with an in-memory timeline (same technique as
+  `apps/core-api/src/edge/declared-intent.spec.ts`) since 051 is about credential resolution and
+  adapter selection, not the (separately, Testcontainers-tested) append path.
+- **Carried risks, unchanged from research.md**: Whisper has no diarization (every upload segment is
+  attributed to the uploader); no real LiveKit server verification exists yet (only the in-process
+  simulated one — a Testcontainers follow-up against `livekit/livekit-server --dev` remains open);
+  offsets are per-upload, not per-recording.
+
+**BLOCKED — not shipped this iteration.** All of feature 051's own code is implemented and green:
+`pnpm nx run-many -t typecheck` (34/34 projects) and `pnpm nx run-many -t test` (34/34 projects, incl.
+359 passing `core-api` tests and every new voice/integrations spec) are both fully green. The
+autopilot's broader `.specify/autopilot/autopilot.sh verify` gate ALSO runs `pnpm nx run web:test:e2e`,
+which is RED on two tests in `apps/web/test/e2e/tour.e2e.ts` ("06 — war room", "07 — war room, narrow
+viewport"). This is a **pre-existing, unrelated failure**, rigorously confirmed:
+`apps/web` has ZERO diff in this feature (voice has no web slice per spec's "Out of scope" #4), and
+`git stash`-ing every 051 change and re-running `web:test:e2e` against the untouched base commit
+reproduces the identical 2 failures. Root cause (captured via a temporary `pageerror` listener, then
+reverted — no diff left behind): a runtime `TypeError: Cannot read properties of undefined (reading
+'total')` while rendering the war-room page under the e2e test's mocked API routes — most likely a
+widget/panel added after feature 048 that reads a shape the test's stub map doesn't provide (falls
+through to the stub's generic `json({})`), unrelated to voice/integrations/SFU/STT in any way. Recorded
+in `state.json.blockedOn` per the run's instructions ("if RED and you cannot fix it: write the failure
+to blockedOn ... and STOP without opening a PR") rather than silently overridden. All 051 code, tests,
+and spec updates are committed on `autopilot/slot-1` so a human (or a future iteration once the
+unrelated `apps/web` regression is triaged/fixed) can open the PR with zero rework.

@@ -5,7 +5,9 @@
 // verify(); the framework itself holds none. This module is pure — no real API
 // calls; provider adapters implement `verify` against their real API in later waves.
 
-export type Capability = 'paging' | 'chat' | 'telemetry' | 'cloud' | 'oncall-read';
+// Feature 051: 'media' (a real SFU, e.g. LiveKit) and 'transcription' (a real STT
+// engine, e.g. Whisper) — purely additive; existing capability filtering is unchanged.
+export type Capability = 'paging' | 'chat' | 'telemetry' | 'cloud' | 'oncall-read' | 'media' | 'transcription';
 
 /** A single wizard field. `secret` values are stored via the vault path, never echoed. */
 export interface ConfigField {

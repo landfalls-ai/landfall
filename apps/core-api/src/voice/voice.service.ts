@@ -1,16 +1,20 @@
 // voice.service.ts — war-room voice orchestration (feature 020b, streaming
-// session lifecycle added by feature 048). Issues (simulated) room tokens,
-// runs the consent-gated recording lifecycle, ingests transcript segments as
-// voice.* timeline events (batch, live), and projects a voice summary.
-// Appends go through IncidentsService (the one audited, event-sourced append
-// path); the media server is the SIMULATED adapter only and the STT adapters
-// (batch + streaming) are both the deterministic mocks only — no real SFU or
-// STT credentials are wired here (GR-003).
+// session lifecycle added by feature 048, REAL adapter credential resolution
+// added by feature 051). Issues room tokens (simulated by default; a real
+// LiveKit token when an organization configures one), runs the consent-gated
+// recording lifecycle, ingests transcript segments as voice.* timeline events
+// (batch, live, and — feature 051 — real-audio batch), and projects a voice
+// summary. Appends go through IncidentsService (the one audited, event-sourced
+// append path). Nothing here EVER reads a credential from the environment
+// (GR-001/FR-017): a real adapter is built per-request from the organization's
+// own resolved integrations connection; the streaming STT adapter remains the
+// deterministic mock ONLY (GR-003 — real-time streaming audio is out of scope).
 import { BadRequestException, ConflictException, HttpException, HttpStatus, Injectable } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import {
   buildVoiceSummary,
   checkRecordingConsent,
+  LiveKitMediaServerAdapter,
   MockSttAdapter,
   MockStreamingSttAdapter,
   orderSegments,
@@ -19,6 +23,7 @@ import {
   SimulatedMediaServerAdapter,
   StreamingTranscriptAssembler,
   VOICE_EVENT_TYPES,
+  WhisperAudioSttAdapter,
   type MediaServerAdapter,
   type SttAdapter,
   type SttStreamChunk,
@@ -29,7 +34,30 @@ import {
   type VoiceSummary,
 } from '@landfall/voice';
 import { IncidentsService } from '../incidents/incidents.service';
+import { IntegrationsService } from '../integrations/integrations.service';
 import { RealtimePublisher } from '../realtime/realtime.publisher';
+
+/** Base64-encoded body for `POST .../voice/transcribe-audio` (contracts/voice-provider-api.md §2). */
+interface TranscribeAudioBody {
+  audio?: unknown;
+  contentType?: unknown;
+  lang?: unknown;
+}
+
+/** contract §2's content-type allow-list, mapped to a filename extension (some
+ * engines key off it) — refused, never guessed, for anything else. */
+const AUDIO_CONTENT_TYPES: Record<string, string> = {
+  'audio/wav': 'wav',
+  'audio/webm': 'webm',
+  'audio/ogg': 'ogg',
+  'audio/mpeg': 'mp3',
+  'audio/mp4': 'm4a',
+  'audio/flac': 'flac',
+};
+
+/** Decoded size cap — the same number feature 025 enforces on artifact bytes
+ * (research.md D9); refused, never truncated (FR-021). */
+const MAX_AUDIO_BYTES = 5 * 1024 * 1024;
 
 /** A transcript segment as accepted from a client/STT adapter over the wire. */
 interface SegmentInput {
@@ -116,11 +144,33 @@ export class VoiceService {
   constructor(
     private readonly incidents: IncidentsService,
     private readonly realtime: RealtimePublisher,
+    private readonly integrations: IntegrationsService,
   ) {}
 
-  /** Issue a (simulated) room-join token for the caller on this incident's voice room. */
-  issueToken(slug: string, incidentId: string, identity: string) {
-    return this.media.issueToken({ room: `${slug}:${incidentId}`, identity });
+  /**
+   * Issue a room-join token for the caller on this incident's voice room
+   * (feature 051, FR-010/contracts §1). Resolves the organization's `livekit`
+   * connection: `ok` -> a real LiveKit token; `not-configured` -> the existing
+   * simulated token, BYTE-IDENTICAL to today (SC-001); `ambiguous` /
+   * `unknown-connection` -> refused (409) with the reason — never a guess and
+   * never a silent downgrade to the simulated adapter (GR-002/D5).
+   */
+  async issueToken(slug: string, incidentId: string, identity: string, connectionId?: string) {
+    const room = `${slug}:${incidentId}`;
+    const resolution = await this.integrations.resolveIntegrationConfig(slug, 'livekit', connectionId);
+    if (resolution.status === 'not-configured') {
+      return this.media.issueToken({ room, identity });
+    }
+    if (resolution.status !== 'ok') {
+      throw new HttpException({ error: resolution.status, detail: resolution.reason }, HttpStatus.CONFLICT);
+    }
+    const config = resolution.config as { url?: unknown; apiKey?: unknown; apiSecret?: unknown };
+    const adapter = new LiveKitMediaServerAdapter({
+      url: String(config.url ?? ''),
+      apiKey: String(config.apiKey ?? ''),
+      apiSecret: String(config.apiSecret ?? ''),
+    });
+    return adapter.issueToken({ room, identity });
   }
 
   /** Start a recording — REJECTED without explicit consent — and emit voice.recording_started. */
@@ -167,6 +217,85 @@ export class VoiceService {
       await this.append(slug, incidentId, VOICE_EVENT_TYPES.SEGMENT, segmentPayload(seg, transcript.provenance), actor);
     }
     return { engine: this.stt.id, appended: transcript.segments.length };
+  }
+
+  /**
+   * Transcribe an UPLOADED AUDIO CLIP through the organization's own configured
+   * Whisper connection -> voice.segment events (feature 051, FR-011/contracts
+   * §2). In this order:
+   *
+   *  1. validate the body (base64, allow-listed contentType, decoded <= 5 MiB —
+   *     refused, never truncated);
+   *  2. re-derive the consent gate from the timeline, BEFORE any byte leaves the
+   *     process (the contract's ordering guarantee — a refused upload must
+   *     never reach the organization's provider);
+   *  3. resolve the `whisper` connection (`not-configured` -> 409, NEVER a mock
+   *     — there is no mock that can transcribe audio, and inventing text would
+   *     falsify the timeline, D5);
+   *  4. transcribe (a provider failure surfaces as 502 and appends ZERO events,
+   *     SC-006);
+   *  5. append each segment through the existing audited path, `speaker` = the
+   *     verified session subject (FR-013, NEVER body-supplied) and provenance
+   *     `{ engine, mode: 'batch' }` (FR-016).
+   *
+   * Audio bytes are never written to Postgres, the object store, or a log line,
+   * and no `recordingKey` is produced (FR-014) — `bytes` goes out of scope when
+   * this method returns.
+   */
+  async transcribeAudio(slug: string, incidentId: string, body: TranscribeAudioBody, actor: string, connectionId?: string) {
+    const { bytes, contentType, lang } = this.validateAudioUpload(body);
+
+    if (!(await this.isRecordingActive(slug, incidentId))) {
+      throw this.recordingNotActive();
+    }
+
+    const resolution = await this.integrations.resolveIntegrationConfig(slug, 'whisper', connectionId);
+    if (resolution.status === 'not-configured') {
+      throw new HttpException({ error: 'transcription_not_configured' }, HttpStatus.CONFLICT);
+    }
+    if (resolution.status !== 'ok') {
+      throw new HttpException({ error: resolution.status, detail: resolution.reason }, HttpStatus.CONFLICT);
+    }
+
+    const config = resolution.config as { baseUrl?: unknown; apiKey?: unknown; model?: unknown };
+    const adapter = new WhisperAudioSttAdapter({
+      baseUrl: String(config.baseUrl ?? ''),
+      apiKey: typeof config.apiKey === 'string' && config.apiKey ? config.apiKey : undefined,
+      model: typeof config.model === 'string' && config.model ? config.model : undefined,
+    });
+
+    const filename = `audio.${AUDIO_CONTENT_TYPES[contentType]}`;
+    let transcript;
+    try {
+      transcript = await adapter.transcribe({ incidentId, audio: bytes, contentType, filename, speaker: actor, lang: lang as VoiceLang | undefined });
+    } catch (e) {
+      // A partial or fabricated transcript never reaches the timeline (SC-006).
+      throw new HttpException({ error: 'transcription_failed', detail: (e as Error).message }, HttpStatus.BAD_GATEWAY);
+    }
+
+    const provenance = { engine: adapter.id, mode: 'batch' as const };
+    for (const seg of transcript.segments) {
+      await this.append(slug, incidentId, VOICE_EVENT_TYPES.SEGMENT, segmentPayload(seg, provenance), actor);
+    }
+    return { engine: adapter.id, appended: transcript.segments.length, lang: transcript.segments[0]?.lang ?? 'en' };
+  }
+
+  /** contract §2's request validation — refused, never truncated/guessed (FR-021). */
+  private validateAudioUpload(body: TranscribeAudioBody): { bytes: Buffer; contentType: string; lang?: string } {
+    const contentType = typeof body.contentType === 'string' ? body.contentType : '';
+    const audio = typeof body.audio === 'string' ? body.audio : '';
+    if (!contentType || !(contentType in AUDIO_CONTENT_TYPES) || !audio || !/^[A-Za-z0-9+/]+={0,2}$/.test(audio)) {
+      throw new HttpException({ error: 'invalid_audio' }, HttpStatus.BAD_REQUEST);
+    }
+    const bytes = Buffer.from(audio, 'base64');
+    if (bytes.length === 0) {
+      throw new HttpException({ error: 'invalid_audio' }, HttpStatus.BAD_REQUEST);
+    }
+    if (bytes.length > MAX_AUDIO_BYTES) {
+      throw new HttpException({ error: 'audio_too_large' }, HttpStatus.BAD_REQUEST);
+    }
+    const lang = typeof body.lang === 'string' && body.lang ? body.lang : undefined;
+    return { bytes, contentType, lang };
   }
 
   /**

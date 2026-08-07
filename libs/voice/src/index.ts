@@ -9,3 +9,7 @@ export * from './correlate';
 export * from './media';
 export * from './stt';
 export * from './stream';
+// Feature 051: real adapters behind the existing/new ports, wired only when an
+// organization configures a connection (apps/core-api/src/voice/voice.service.ts).
+export * from './livekit';
+export * from './whisper';

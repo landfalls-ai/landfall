@@ -229,12 +229,17 @@ T032–T034 last
 
 Every checkbox in issue #125 is satisfied, and:
 
-- [ ] SFU adapter implements the existing `MediaServerAdapter` port, verified against a simulated
+- [x] SFU adapter implements the existing `MediaServerAdapter` port, verified against a simulated
       LiveKit server that **checks our signature** (T010, T017)
-- [ ] STT adapter implements the (new, beside-the-old) audio port, verified against a simulated
+- [x] STT adapter implements the (new, beside-the-old) audio port, verified against a simulated
       OpenAI-compatible server (T023, T028)
-- [ ] Credentials flow through the 018/046 wizard and **nothing else** — asserted statically (T029)
-- [ ] Simulated/mock paths remain the default in dev, with no new required setting (T017, SC-001)
-- [ ] `streaming-mock-only.spec.ts` passes unmodified (T030)
-- [ ] Zero migrations, zero new timeline event types (T033)
-- [ ] `typecheck` + `test` green (T032)
+- [x] Credentials flow through the 018/046 wizard and **nothing else** — asserted statically (T029)
+- [x] Simulated/mock paths remain the default in dev, with no new required setting (T017, SC-001)
+- [x] `streaming-mock-only.spec.ts` passes unmodified (T030)
+- [x] Zero migrations, zero new timeline event types (T033)
+- [x] `typecheck` + `test` green (T032) — `pnpm nx run-many -t typecheck` and `-t test` both green
+      across all 34 projects. NOTE: the autopilot's broader `verify` gate additionally runs
+      `web:test:e2e`, which is RED — confirmed PRE-EXISTING and unrelated (two `apps/web` visual-tour
+      assertions fail on a runtime `TypeError` when rendering the war room page; reproduced
+      byte-for-byte on the base commit with this feature's changes stashed out; `apps/web` has zero
+      diff in this feature). See `.specify/autopilot/decisions.md` and `state.json.blockedOn`.

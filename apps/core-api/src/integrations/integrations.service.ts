@@ -21,6 +21,9 @@ import {
   AzureIntegrationAdapter,
   GcpIntegrationAdapter,
   SlackIntegrationAdapter,
+  // Feature 051: the two voice-provider wizard adapters.
+  LiveKitIntegrationAdapter,
+  WhisperIntegrationAdapter,
   partitionSecrets,
   validateConfig,
   type ConfigStore,
@@ -63,8 +66,11 @@ const EGRESS_FLAG_ID = 'oncall-egress';
  * config correctly"), and silently changing the semantics of six adapters would
  * be a larger blast radius than the requirement asked for. Recorded as a
  * deliberate narrowing in research.md D7.
+ *
+ * Feature 051 (FR-008) adds `livekit` and `whisper`: a credential either provider
+ * refuses must never be persisted and never look healthy until an incident touches it.
  */
-const VERIFY_BEFORE_SAVE = new Set(['aws', 'datadog', 'coralogix', 'azure', 'gcp']);
+const VERIFY_BEFORE_SAVE = new Set(['aws', 'datadog', 'coralogix', 'azure', 'gcp', 'livekit', 'whisper']);
 
 /**
  * FR-009, resolved by the operator: "for now let's start with one integration of
@@ -120,7 +126,12 @@ export class IntegrationsService {
     .register(new DatadogIntegrationAdapter())
     .register(new CoralogixIntegrationAdapter())
     .register(new AzureIntegrationAdapter())
-    .register(new GcpIntegrationAdapter());
+    .register(new GcpIntegrationAdapter())
+    // Feature 051 (FR-005/FR-006): the two voice-provider adapters. Registered
+    // like every other provider — VoiceService resolves a connection through
+    // resolveIntegrationConfig below, never through this registry directly.
+    .register(new LiveKitIntegrationAdapter())
+    .register(new WhisperIntegrationAdapter());
 
   constructor(
     private readonly prisma: PrismaService,
@@ -362,6 +373,57 @@ export class IntegrationsService {
   // secrets never returned by any read API; real egress is default-OFF) ----
 
   /**
+   * FR-009 / contracts §4: resolve ONE connection for a provider by organization
+   * SLUG, reusing `resolveConnection` (feature 046) unchanged. Four outcomes —
+   * `ok` carries the merged (non-secret + secret) config; every other status
+   * carries a human-readable reason and NO config, so a caller (e.g. the voice
+   * token/transcribe-audio endpoints) can turn `ambiguous`/`unknown-connection`
+   * into an honest 409 rather than guessing. Server-side only: `config` must
+   * never be returned by a controller.
+   *
+   * Fails closed exactly like `configWithSecrets` below (which is now a thin
+   * wrapper over this): a secrets-backend error is not caught here and
+   * propagates to the caller.
+   */
+  async resolveIntegrationConfig(
+    slug: string,
+    id: string,
+    connectionId?: string,
+  ): Promise<
+    | { status: 'ok'; connectionId: string; config: IntegrationConfigValues }
+    | { status: 'not-configured' | 'ambiguous' | 'unknown-connection'; reason: string }
+  > {
+    const tenantId = await this.tenantId(slug);
+    return this.resolveIntegrationConfigForTenant(tenantId, id, connectionId);
+  }
+
+  private async resolveIntegrationConfigForTenant(
+    tenantId: string,
+    id: string,
+    connectionId?: string,
+  ): Promise<
+    | { status: 'ok'; connectionId: string; config: IntegrationConfigValues }
+    | { status: 'not-configured' | 'ambiguous' | 'unknown-connection'; reason: string }
+  > {
+    // Feature 046 (FR-023): with several connections possible, "which one" is now
+    // a real question and it is answered deterministically or refused — guessing
+    // between two LiveKit deployments is the same mistake as guessing between two
+    // AWS accounts.
+    const resolution = resolveConnection(id, await this.store.list(tenantId), connectionId);
+    if (resolution.status !== 'ok') {
+      if (resolution.status !== 'not-configured') {
+        this.logger.warn(`integration "${id}" not resolved for tenant ${tenantId}: ${describeResolution(resolution)}`);
+      }
+      return { status: resolution.status, reason: describeResolution(resolution) };
+    }
+    const entry = await this.store.get(tenantId, id, resolution.connectionId);
+    if (!entry?.configured) {
+      return { status: 'not-configured', reason: describeResolution({ status: 'not-configured', integrationId: id }) };
+    }
+    return { status: 'ok', connectionId: resolution.connectionId, config: { ...entry.nonSecrets, ...entry.secrets } };
+  }
+
+  /**
    * Merge a stored integration's non-secret + secret config into the flat map the
    * adapter operations expect. SERVER-SIDE ONLY — never returned by a controller.
    *
@@ -382,29 +444,19 @@ export class IntegrationsService {
    *
    * There is intentionally no `catch` and no `?? {}` anywhere on this path — a
    * swallowed error is precisely the fail-OPEN bug FR-015 exists to prevent.
+   *
+   * A thin wrapper over {@link resolveIntegrationConfigForTenant} (feature 051,
+   * contracts §4): the three non-`ok` statuses collapse to `undefined` — the
+   * port's documented "the provider is genuinely NOT configured for this
+   * tenant" — exactly as before. NO BEHAVIOUR CHANGE for any existing caller.
    */
   private async configWithSecrets(
     tenantId: string,
     id: string,
     connectionId?: string,
   ): Promise<IntegrationConfigValues | undefined> {
-    // Feature 046 (FR-023): with several connections possible, "which one" is now
-    // a real question and it is answered deterministically or refused. The three
-    // non-`ok` outcomes all collapse to `undefined` here — the port's documented
-    // "the provider is genuinely NOT configured for this tenant" — because that
-    // is what every caller of this method already handles safely (an honest
-    // lookup-failed, a simulated channel), and because guessing between two Slack
-    // workspaces is the same mistake as guessing between two AWS accounts.
-    const resolution = resolveConnection(id, await this.store.list(tenantId), connectionId);
-    if (resolution.status !== 'ok') {
-      if (resolution.status !== 'not-configured') {
-        this.logger.warn(`integration "${id}" not resolved for tenant ${tenantId}: ${describeResolution(resolution)}`);
-      }
-      return undefined;
-    }
-    const entry = await this.store.get(tenantId, id, resolution.connectionId);
-    if (!entry?.configured) return undefined;
-    return { ...entry.nonSecrets, ...entry.secrets };
+    const resolution = await this.resolveIntegrationConfigForTenant(tenantId, id, connectionId);
+    return resolution.status === 'ok' ? resolution.config : undefined;
   }
 
   /** The tenant's egress posture. `realEgressEnabled` is true only when the admin

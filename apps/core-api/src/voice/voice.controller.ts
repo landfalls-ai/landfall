@@ -1,8 +1,9 @@
 // voice.controller.ts — war-room voice REST surface (feature 020b; streaming
-// session endpoints added by feature 048). Same /o/:slug member-gated pattern
-// as the incidents/edge/comms controllers; identity/actor is ALWAYS the
-// verified session subject, never the body. Recording is consent-gated.
-import { Body, Controller, Get, HttpCode, Param, Post, Req, UseGuards } from '@nestjs/common';
+// session endpoints added by feature 048; transcribe-audio added by feature 051).
+// Same /o/:slug member-gated pattern as the incidents/edge/comms controllers;
+// identity/actor is ALWAYS the verified session subject, never the body.
+// Recording is consent-gated.
+import { Body, Controller, Get, HttpCode, Param, Post, Query, Req, UseGuards } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
 import { PoliciesGuard, RequirePermission } from '@landfall/auth';
 import { SessionAuthGuard, type SessionRequest } from '../onboarding/session-auth.guard';
@@ -11,6 +12,10 @@ import { VoiceService } from './voice.service';
 interface RecordingBody { consent?: unknown }
 interface SegmentsBody { engine?: string; segments?: Array<{ speaker: string; startMs: number; endMs: number; text: string; lang: string; confidence?: number }> }
 interface TranscribeBody { mode?: 'live' | 'batch'; utterances?: Array<{ speaker: string; text: string; durationMs: number; lang?: string }> }
+interface TokenBody { connectionId?: string }
+/** contracts/voice-provider-api.md §2. There is deliberately NO `speaker` field —
+ * the speaker is always the verified session subject (FR-013). */
+interface TranscribeAudioBody { audio?: unknown; contentType?: unknown; lang?: unknown; connectionId?: string }
 interface StreamChunkBody {
   utteranceId?: unknown;
   revision?: unknown;
@@ -30,11 +35,23 @@ interface CloseStreamBody { pendingChunks?: StreamChunkBody[] }
 export class VoiceController {
   constructor(private readonly voice: VoiceService) {}
 
-  /** Join the incident's voice room — returns a (simulated) media token. */
+  /**
+   * Join the incident's voice room. Returns a real LiveKit token when the
+   * organization has configured exactly one `livekit` connection, else the
+   * existing simulated token (feature 051, contracts §1). An optional
+   * `connectionId` (query or body) names which connection when several exist —
+   * naming none with two or more configured is a 409 `ambiguous` refusal.
+   */
   @Post('token')
   @HttpCode(201)
-  token(@Param('slug') slug: string, @Param('incidentId') incidentId: string, @Req() req: SessionRequest) {
-    return this.voice.issueToken(slug, incidentId, req.user!.sub);
+  async token(
+    @Param('slug') slug: string,
+    @Param('incidentId') incidentId: string,
+    @Query('connectionId') connectionIdQuery: string | undefined,
+    @Body() body: TokenBody | undefined,
+    @Req() req: SessionRequest,
+  ) {
+    return this.voice.issueToken(slug, incidentId, req.user!.sub, connectionIdQuery ?? body?.connectionId);
   }
 
   /** Start recording — 400 without explicit consent. */
@@ -63,6 +80,25 @@ export class VoiceController {
   @HttpCode(201)
   transcribe(@Param('slug') slug: string, @Param('incidentId') incidentId: string, @Body() body: TranscribeBody, @Req() req: SessionRequest) {
     return this.voice.transcribe(slug, incidentId, body.utterances ?? [], body.mode ?? 'batch', req.user!.sub);
+  }
+
+  /**
+   * Transcribe an UPLOADED AUDIO CLIP through the organization's own configured
+   * Whisper connection -> voice.segment timeline events (feature 051, contracts
+   * §2). Human-frequency, egress-and-compute-bearing — throttled well below the
+   * 600/60s streaming chunk route. There is NO `speaker` field: the speaker is
+   * always the verified session subject (FR-013).
+   */
+  @Post('transcribe-audio')
+  @HttpCode(201)
+  @Throttle({ default: { limit: 30, ttl: 60_000 } })
+  transcribeAudio(
+    @Param('slug') slug: string,
+    @Param('incidentId') incidentId: string,
+    @Body() body: TranscribeAudioBody,
+    @Req() req: SessionRequest,
+  ) {
+    return this.voice.transcribeAudio(slug, incidentId, body, req.user!.sub, body?.connectionId);
   }
 
   /** Read-only voice summary projected from the incident's voice.segment events. */
