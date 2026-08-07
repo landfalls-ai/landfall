@@ -13,13 +13,13 @@
 #   - `verify` (lint/typecheck/test/build, plus the Helm/chart check) gates
 #     EVERY PR and EVERY push, to either branch. Cheap, `nx affected`-scoped
 #     on PRs.
-#   - `integration` (Testcontainers, the single most expensive job) gates
-#     ONLY the `dev` -> `main` promotion — a PR into `main`, or the push to
-#     `main` that results from merging one, or a manual `workflow_dispatch`.
-#     It does NOT run on every dev merge, which is exactly the "full suite
-#     on every merge" cost pattern #295 (2026-08-05, same day) eliminated —
-#     mirrors that tag-push's old role (last heavy gate before something
-#     real happens) at the new, actually-meaningful promotion point.
+#   - `integration` (Testcontainers, the single most expensive job) does NOT
+#     auto-run on ANY branch as of 2026-08-07 (repo owner instruction) — not
+#     on a PR/push to `dev`, and no longer on a PR/push to `main` either. It
+#     is `workflow_dispatch`-only now: triggered by hand from the Actions tab
+#     (or `gh workflow run ci.yml`) before a release, or whenever someone
+#     wants the Testcontainers suite to run in CI. Nothing merging into
+#     either branch waits on it any more.
 # The Playwright e2e smoke does NOT run in CI at all, on either branch (repo
 # owner instruction, header item 6) — it's a local-only check, run by hand or
 # against a real deployed environment; see that item for the exact commands.
@@ -80,28 +80,21 @@
 #      the monthly budget in one stuck run. Every job now has an explicit
 #      ceiling.
 #
-#   5. `integration` NOW GATES THE `dev` -> `main` PROMOTION, NOT EVERY MERGE
-#      (2026-08-05, git-flow migration — supersedes both the original
-#      "push-to-main" rule and the interim "dev-tag-push" rule this item used
-#      to describe). It runs when the DESTINATION is `main`: a PR whose base
-#      is `main`, the push to `main` that results from merging one, or a
-#      manual `workflow_dispatch`. It does NOT run when the destination is
-#      `dev` — merging into `dev` only costs `verify`, no matter how often
-#      that happens, which is the whole point of making `dev` a fast lane.
-#      Rationale: even service-containerized and diff-filtered, this is still
-#      the single most expensive job in the workflow, and `dev` is meant to
-#      merge often (every ready PR, auto-deploying each time) while `main`
-#      only advances on a deliberate release decision — gating the expensive
-#      suite on the rare event, not the frequent one, is the same principle
-#      that made the old dev-TAG-push gate (superseded the same day this
-#      comment was rewritten) cheaper than gating every push to `main`.
-#      TRADE-OFF, explicit: `integration` does not gate a `dev` merge at all
-#      — a regression only it would catch ships to the dev environment and
-#      surfaces at the next `dev` -> `main` promotion, not before. It also
-#      doesn't gate `deploy-aws-dev.yml`, which triggers on the `dev` push
-#      independently and doesn't wait for this workflow. Treat an `integration`
-#      failure on a `dev`->`main` PR as exactly what a release gate should be:
-#      a blocked promotion, not a same-day surprise on something already live.
+#   5. `integration` NO LONGER AUTO-RUNS ON ANY BRANCH (2026-08-07, repo owner
+#      instruction — supersedes the 2026-08-05 git-flow-migration rule this
+#      item used to describe, where it gated the `dev` -> `main` promotion:
+#      a PR whose base was `main`, or the push to `main` that resulted from
+#      merging one). It is `workflow_dispatch`-only now — see the `on:` block.
+#      Neither a `dev` merge nor a `main` promotion waits on it.
+#      TRADE-OFF, explicit: NOTHING in CI now catches an integration-level
+#      regression automatically, on either branch. `verify` (lint/typecheck/
+#      unit test/build) is the only thing that gates a merge to `dev` or
+#      `main`. Run `integration` by hand (`gh workflow run ci.yml -f
+#      full=true`, or the Actions tab) before a release, or rely on
+#      `pnpm nx run-many -t test:integration` locally — same convention as
+#      `e2e` below (item 6), which already ran this way. It also doesn't gate
+#      `deploy-aws-dev.yml`, which triggers on the `dev` push independently
+#      and never waited on this workflow anyway.
 #
 #   6. `e2e` (Playwright) DOES NOT RUN IN CI AT ALL as of 2026-08-05 (repo
 #      owner instruction — a step further than item 5's tag-gating, which is
@@ -177,8 +170,9 @@ on:
 # commit with no verdict of its own. `dev`'s `verify` run backs the
 # auto-deploy (deploy-aws-dev.yml doesn't wait on it, but a human reading the
 # dev environment's health wants to know the merge that produced it actually
-# passed); `main`'s run is the release-promotion gate (`verify` + `integration`,
-# header item 5) — no push to either branch should ever be silently dropped.
+# passed); `main`'s run is the release-promotion gate (`verify` alone as of
+# 2026-08-07 — `integration` is workflow_dispatch-only, header item 5) — no
+# push to either branch should ever be silently dropped.
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -192,9 +186,9 @@ jobs:
     # Draft PRs cost nothing. Push as often as you like while the work is in
     # progress; CI fires when you mark it ready for review. Runs on a PR/push
     # to EITHER `dev` or `main` — this is the one gate both branches share.
-    # `integration` does NOT `needs: verify` — it runs standalone, gated on
-    # its own destination-is-main condition (header item 5), not on this
-    # job's result. `e2e` has no job in this workflow at all — item 6.
+    # `integration` does NOT `needs: verify` — it is workflow_dispatch-only
+    # (header item 5) and runs standalone when someone triggers it, not on
+    # this job's result. `e2e` has no job in this workflow at all — item 6.
     if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     timeout-minutes: 20
     outputs:
@@ -324,17 +318,13 @@ jobs:
   # Testcontainers-backed core-api suite (T033 / T040 / T047) against ephemeral
   # Postgres / Redis / NATS / OpenFGA / MailHog. GitHub-hosted ubuntu runners
   # ship with Docker so Testcontainers works. This is the single most
-  # expensive job in the workflow — runs ONLY when the destination is `main`
-  # (a PR based on `main`, a push to `main`, or a manual `workflow_dispatch`),
-  # never on a PR/push whose destination is `dev` (see header comment item 5).
-  # Deliberately not `needs: verify`: it runs standalone off its own
-  # destination check.
+  # expensive job in the workflow — WORKFLOW_DISPATCH-ONLY as of 2026-08-07
+  # (repo owner instruction): it does not auto-run on a PR or push to `dev`
+  # OR `main` any more (see header comment item 5). Deliberately not
+  # `needs: verify`: when it does run, it runs standalone.
   integration:
     runs-on: ubuntu-latest
-    if: |
-      (github.event_name == 'pull_request' && github.event.pull_request.base.ref == 'main')
-      || (github.event_name == 'push' && github.ref == 'refs/heads/main')
-      || github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'workflow_dispatch'
     timeout-minutes: 30
 
     # ── SERVICE CONTAINERS, NOT TESTCONTAINERS ────────────────────────────────
