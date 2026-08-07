@@ -6,6 +6,7 @@
 // backing service (best-effort from the payload hints). Severity is derived from
 // the source's priority/state/threshold. Pure + deterministic — no I/O.
 
+import { pdSeverity } from '@landfall/triggers';
 import type {
   NormalizedTrigger,
   ResolvedEntity,
@@ -149,6 +150,22 @@ function resolveSeverity(trigger: NormalizedTrigger): {
     return {
       severity: 'sev4',
       basis: `edge-investigation declared (provisional, unconfirmed)`,
+    };
+  }
+
+  // Story #206 / task #238. The mapping itself lives in `@landfall/triggers`
+  // (`pdSeverity`) so the pure fixture tests and this resolution path can never
+  // disagree about what a `P2` means; only the vocabulary differs — the canonical
+  // trigger says `SEV-2`, the timeline says `sev2`.
+  if (trigger.source === 'pagerduty') {
+    const mapped = pdSeverity({
+      id: '',
+      ...(priority ? { priority } : {}),
+      ...(state ? { urgency: state } : {}),
+    });
+    return {
+      severity: mapped.severity.toLowerCase().replace('-', ''),
+      basis: mapped.basis,
     };
   }
 

@@ -4,5 +4,6 @@
 // draft sent only through feature-009's approval-gated dry-run egress.
 export * from './types';
 export * from './normalize';
+export * from './pagerduty';
 export * from './similarity';
 export * from './page';
