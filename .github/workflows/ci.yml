@@ -9,9 +9,10 @@
 # yet; that's separate, later infra work).
 #
 # The two branches get DIFFERENT gates, by design:
-#   - `verify` (lint/typecheck/test/build, plus the Helm/chart check) gates
-#     EVERY PR and EVERY push, to either branch. Cheap, `nx affected`-scoped
-#     on PRs.
+#   - `verify` (lint/typecheck/test, plus the Helm/chart check) gates EVERY
+#     PR and EVERY push, to either branch. Cheap, `nx affected`-scoped on
+#     PRs. `build` deliberately does NOT run here — see item 7 below; it
+#     runs only at actual deploy time, in deploy-aws-dev.yml.
 #   - `integration` (Testcontainers, the single most expensive job) does NOT
 #     auto-run on ANY branch as of 2026-08-07 (repo owner instruction —
 #     supersedes both the original dev->main-promotion gate and the
@@ -100,16 +101,16 @@
 #      TRADE-OFF, explicit: NOTHING in CI now catches an integration-level
 #      regression automatically, on either branch — including a bad `dev`
 #      merge going live via `deploy-aws-dev.yml`, which still doesn't wait on
-#      this workflow and never did. `verify` (lint/typecheck/unit test/build)
-#      is the only automatic gate left on `dev` or `main`.
+#      this workflow and never did. `verify` (lint/typecheck/unit test) is
+#      the only automatic gate left on `dev` or `main`.
 #
 #   6. `e2e` (Playwright) DOES NOT RUN IN CI AT ALL as of 2026-08-05 (repo
 #      owner instruction — a step further than item 5's tag-gating, which is
 #      where this job lived until the same day). Every headless-browser run
 #      — including the cached-Chromium, diff-filtered, or tag-gated versions
 #      this file has carried at various points — still billed real minutes
-#      for a check that catches far less than `verify`'s lint/typecheck/test/
-#      build. It's now purely a LOCAL check:
+#      for a check that catches far less than `verify`'s lint/typecheck/test.
+#      It's now purely a LOCAL check:
 #        - Against a local build: `pnpm nx run web:test:e2e` (spins up its own
 #          `vite preview` server via `apps/web/playwright.config.ts`'s
 #          `webServer` block — no manual setup).
@@ -121,13 +122,29 @@
 #      is unaffected. What's gone is the CI copy that ran the identical
 #      check a second time on GitHub's clock.
 #
-# Also: lint/typecheck/test/build run through `nx affected` on a PR (against
-# the PR base) and `run-many` on push/`workflow_dispatch` (the full set, since
-# there is no meaningful "base" for a merge commit), and Nx's cache is
-# persisted between runs. Use the `workflow_dispatch` "full" input to force
-# the complete suite — `verify` AND `integration` together — on demand (before
-# a release, or after touching tsconfig.base.json or another shared input
-# where `affected` is easy to under-trust).
+#   7. `build` DROPPED FROM `verify` ENTIRELY as of 2026-08-07 (repo owner
+#      instruction, prompted by run 31170152439 — a 5m26s push run whose
+#      single verify step spent ~60-90s of that running `nx build` for
+#      web/marketing/landing/sandbox-worker/core-api). `verify` now runs only
+#      lint/typecheck/test. Justification: the one live deploy path,
+#      deploy-aws-dev.yml, already builds independently at actual deploy time
+#      — `docker build` per service, plus its own `pnpm nx build web` for the
+#      SPA — on the same push this workflow reacts to. Nx's `build` here was
+#      a second build, with a different toolchain, whose output nothing
+#      shipped. `nx.json`'s `targetDefaults` confirmed `lint`/`typecheck`/
+#      `test` don't `dependsOn: build`, so nothing pulls it back in
+#      transitively. Explicit trade-off: a build-only break (e.g. bundling
+#      fails though `tsc --noEmit` passed) is now caught by the deploy
+#      workflow failing, on `dev`, instead of by a PR check.
+#
+# Also: lint/typecheck/test (build is item 7 above — not part of this list any
+# more) run through `nx affected` on a PR (against the PR base) and
+# `run-many` on push/`workflow_dispatch` (the full set, since there is no
+# meaningful "base" for a merge commit), and Nx's cache is persisted between
+# runs. Use the `workflow_dispatch` "full" input to force the complete suite
+# — `verify` AND `integration` together — on demand (before a release, or
+# after touching tsconfig.base.json or another shared input where `affected`
+# is easy to under-trust).
 name: CI
 
 on:
@@ -286,14 +303,31 @@ jobs:
       # `nx affected` on a PR, `run-many` on push (a merge to main — there is
       # no meaningful diff base for "what does this commit affect" once other
       # PRs may have landed in between) or a manual full run.
-      - name: Lint, typecheck, test, build
+      #
+      # `build` deliberately NOT included (2026-08-07, repo owner instruction):
+      # it was costing ~60-90s of this step (web/marketing/landing/sandbox-
+      # worker/core-api `nx build`, serially interleaved with the other
+      # targets) to validate a build nothing ships. The only live deploy path,
+      # deploy-aws-dev.yml (Path C), already does its OWN independent build on
+      # this exact push — `docker build` per service via
+      # deploy/aws/scripts/build-push-image.sh, and its own `pnpm nx build
+      # web` for the SPA — so `nx run-many -t build` here was a second,
+      # redundant build with a different toolchain (esbuild/webpack/vite
+      # locally vs. Docker) whose result is thrown away. Checked
+      # `nx.json`'s `targetDefaults`: `lint`/`typecheck`/`test` do not
+      # `dependsOn: build`, so dropping it here doesn't pull it back in
+      # transitively. TRADE-OFF, explicit: a build-only break (e.g. a type
+      # that passes `tsc --noEmit` but fails bundling) is no longer caught
+      # until the deploy workflow tries to build it — visible there via that
+      # workflow's own failure, just later and on `dev` instead of on the PR.
+      - name: Lint, typecheck, test
         run: |
           set -euo pipefail
           if [ "${{ github.event_name }}" = "pull_request" ]; then
-            pnpm nx affected -t lint typecheck test build \
+            pnpm nx affected -t lint typecheck test \
               --base="${{ github.event.pull_request.base.sha }}" --head=HEAD
           else
-            pnpm nx run-many -t lint typecheck test build
+            pnpm nx run-many -t lint typecheck test
           fi
 
       # Feature 010: lint + render the umbrella Helm chart so chart regressions
