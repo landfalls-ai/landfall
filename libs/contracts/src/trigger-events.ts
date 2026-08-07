@@ -38,6 +38,9 @@ export const TriggerSourceSchema = z.enum([
   'cloudwatch',
   'manual',
   'edge-investigation',
+  // Story #206 / task #238. A PagerDuty page is the strongest of the automated
+  // signals in one specific respect: a HUMAN is already being woken up for it.
+  'pagerduty',
 ]);
 export type TriggerSource = z.infer<typeof TriggerSourceSchema>;
 
@@ -47,6 +50,23 @@ export const EventEntityRefSchema = z.object({
   id: z.string(),
 });
 export type EventEntityRef = z.infer<typeof EventEntityRefSchema>;
+
+/**
+ * A reference back to the record in the external system that produced a trigger
+ * (story #206). Deliberately generic rather than PagerDuty-shaped: Opsgenie and
+ * the other pagers in epic #189 mirror the same two identities.
+ */
+export const ExternalTriggerRefSchema = z.object({
+  /** Which external system, e.g. `pagerduty`. */
+  system: z.string(),
+  /** That system's stable id for the incident — the ATTACH identity. */
+  id: z.string(),
+  /** That system's id for this one delivery — the REPLAY identity. */
+  deliveryId: z.string(),
+  /** A link a responder can open, when the system provides one. */
+  url: z.string().optional(),
+});
+export type ExternalTriggerRef = z.infer<typeof ExternalTriggerRefSchema>;
 
 /** `incident.triggered` payload. */
 export const IncidentTriggeredPayloadSchema = z.object({
@@ -64,7 +84,19 @@ export const IncidentTriggeredPayloadSchema = z.object({
    *             KIND OF PROOF from the other two: it authenticates that AWS SNS
    *             published this on our topic, not that a caller knows a secret.
    */
-  ingest: z.enum(['token', 'session', 'sns']),
+  ingest: z.enum(['token', 'session', 'sns', 'pagerduty']),
+  /**
+   * Story #206 / task #238 — WHICH external record this incident mirrors.
+   *
+   * Additive and optional, so every pre-existing `incident.triggered` payload
+   * stays valid unchanged. This is what a follow-up delivery ATTACHES by: the
+   * PagerDuty webhook handler looks for an incident whose `externalRef.id`
+   * matches the paging tool's incident id rather than opening a second room.
+   * `deliveryId` is the separate, per-delivery identity used for replay
+   * rejection — see `libs/triggers/src/pagerduty.ts` for why the two must not be
+   * the same field.
+   */
+  externalRef: ExternalTriggerRefSchema.optional(),
 });
 export type IncidentTriggeredPayload = z.infer<
   typeof IncidentTriggeredPayloadSchema

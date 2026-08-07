@@ -4,6 +4,7 @@ import { PrismaService, withTenant } from '@landfall/persistence';
 import { AuditService } from '@landfall/observability';
 import {
   TRIGGER_EVENT_TYPES,
+  type ExternalTriggerRef,
   type IncidentTriggeredPayload,
   type SeverityProposedPayload,
   type TriggerResult,
@@ -25,7 +26,7 @@ import type { TriggerOrg } from './ingest-token.guard';
  * in `apps/core-api/src/selfmon/`. See contracts/sns-ingest.md §10 for why
  * merging the two guards would weaken both.
  */
-export type IngestPath = 'token' | 'session' | 'sns';
+export type IngestPath = 'token' | 'session' | 'sns' | 'pagerduty';
 
 /**
  * The trigger gateway (feature 002, US1).
@@ -122,6 +123,25 @@ export class TriggersService {
     return this.ingest(normalized, org, actorUserId, 'session', false);
   }
 
+  /**
+   * Seed an incident from a signature-verified PagerDuty Webhooks v3 delivery
+   * (story #206, task #238).
+   *
+   * Goes through the SAME {@link ingest} core as every other trigger — same
+   * incident creation, same two seed events with provenance, same audit entry —
+   * with one addition: the `externalRef` stamped onto `incident.triggered` is
+   * what a later PagerDuty delivery finds the room by, so a follow-up never
+   * opens a second one. `PagerDutyWebhookService` owns that lookup; this method
+   * only writes the reference it reads.
+   */
+  async ingestPagerDuty(
+    normalized: NormalizedTrigger,
+    org: TriggerOrg,
+    externalRef: ExternalTriggerRef,
+  ): Promise<TriggerResult> {
+    return this.ingest(normalized, org, 'pagerduty', 'pagerduty', true, externalRef);
+  }
+
   /** Ingest a manual (session) trigger and seed an incident. */
   async ingestManual(
     body: Parameters<typeof normalizeManual>[0],
@@ -144,6 +164,7 @@ export class TriggersService {
     actorId: string,
     ingest: IngestPath,
     startDiagnosis = true,
+    externalRef?: ExternalTriggerRef,
   ): Promise<TriggerResult> {
     const { entity, proposedSeverity, severityBasis } =
       resolveTrigger(normalized);
@@ -157,6 +178,7 @@ export class TriggersService {
       entity: { kind: entity.kind, id: entity.id },
       rawSummary: normalized.rawSummary,
       ingest,
+      ...(externalRef ? { externalRef } : {}),
     };
     await this.incidents.appendSystemEvent(
       org.slug,
