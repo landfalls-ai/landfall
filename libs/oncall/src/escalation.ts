@@ -1,0 +1,151 @@
+// escalation.ts — PURE resolution of WHO GETS PAGED NEXT when a page goes
+// unanswered (task #243, story #210). No I/O, no clock, no randomness: the same
+// chain and the same timeline always yield the same step, which is what lets the
+// sweep in #244 run on any replica and reach the same answer.
+//
+// TWO SOURCES, IN A FIXED ORDER, NEVER BLENDED:
+//
+//   * A tenant with PagerDuty configured escalates along ITS OWN escalation
+//     policy levels (fetched by #212's `GET /escalation_policies` and handed in
+//     here already resolved to named responders — this lib never fetches).
+//   * A tenant without one escalates along a per-org ordered fallback responder
+//     list, each entry its own level.
+//
+// They are never merged. Appending an org fallback onto the tail of a real
+// PagerDuty policy would page someone their own escalation policy deliberately
+// leaves out, which is a promise the tenant never made — so a configured policy
+// is the WHOLE chain, and `chainSource` records which one was used so a human
+// reading the timeline can tell why a given person was reached.
+//
+// THE HONESTY GUARANTEE (story #210 AC4, FR-002's posture for this lib): running
+// off the end of the chain is a RESULT, not a return of nothing. `chain-exhausted`
+// is a first-class outcome carrying the levels already attempted, so the caller
+// has something loud to put in the room. A silent stop is the one failure mode
+// this function must never have — an unanswered page that quietly stops
+// escalating is indistinguishable, to the person waiting, from no incident at all.
+
+import { ONCALL_EVENT_TYPES } from './events';
+import type {
+  EscalationChain,
+  EscalationChainSource,
+  EscalationLevel,
+  EscalationStep,
+  OnCallEvent,
+  OnCallResponder,
+} from './types';
+
+/** A level with no reachable responder cannot be paged, so it is not a level. */
+function usableLevels(levels: EscalationLevel[] | undefined): EscalationLevel[] {
+  return (levels ?? [])
+    .filter((l) => l && Array.isArray(l.responders) && l.responders.length > 0)
+    .map((l) => ({ level: l.level, responders: l.responders }))
+    .sort((a, b) => a.level - b.level);
+}
+
+/**
+ * The chain to escalate along, chosen from whichever source the tenant actually
+ * has. Levels are renumbered 1..N so a caller never has to care whether the
+ * numbers came from PagerDuty or from the position in a fallback list.
+ *
+ * An org fallback list is used ONLY when there is no usable PagerDuty policy —
+ * "configured" here means "has at least one level with someone in it", not
+ * merely "a policy object came back". A policy that exists but resolved to
+ * nobody is not a chain, and falling back is better than escalating to no one.
+ */
+export function buildEscalationChain(input: {
+  policyRef?: string;
+  policyLevels?: EscalationLevel[];
+  orgFallback?: OnCallResponder[];
+}): EscalationChain {
+  const fromPolicy = usableLevels(input.policyLevels);
+  if (fromPolicy.length > 0) {
+    return {
+      source: 'pagerduty-policy',
+      policyRef: input.policyRef ?? '',
+      levels: fromPolicy.map((l, i) => ({ level: i + 1, responders: l.responders })),
+    };
+  }
+
+  const fallback = (input.orgFallback ?? []).filter((r) => r && r.responderId);
+  if (fallback.length > 0) {
+    return {
+      source: 'org-fallback',
+      policyRef: '',
+      levels: fallback.map((r, i) => ({ level: i + 1, responders: [r] })),
+    };
+  }
+
+  return { source: 'none', policyRef: '', levels: [] };
+}
+
+/**
+ * Which chain levels have already been escalated to, folded from the timeline
+ * (story #210 AC1: the timer derives from the timeline on every sweep, so it
+ * survives a restart and cannot drift between replicas — there is no in-memory
+ * escalation state anywhere).
+ *
+ * Total and order-independent: unknown event types are ignored, a level recorded
+ * twice counts once, and a malformed payload is skipped rather than throwing.
+ */
+export function attemptedEscalationLevels(events: OnCallEvent[]): number[] {
+  const seen = new Set<number>();
+  for (const e of events ?? []) {
+    if (e?.type !== ONCALL_EVENT_TYPES.escalationPaged) continue;
+    const level = e.payload?.level;
+    if (typeof level === 'number' && Number.isInteger(level) && level > 0) {
+      seen.add(level);
+    }
+  }
+  return [...seen].sort((a, b) => a - b);
+}
+
+/**
+ * The next escalation step: who to page, or an honest reason there is nobody.
+ *
+ * The next level is the lowest one NOT yet attempted, not "the one after the
+ * highest attempted". That difference matters on a real timeline: if level 2 was
+ * paged and level 1's page is only recorded afterwards (two sweeps racing, or an
+ * out-of-order append), advancing from the maximum would silently skip level 1
+ * forever. Taking the lowest gap re-offers it instead, and the caller's own
+ * at-most-once key stops a genuine double-page.
+ */
+export function resolveNextEscalation(
+  chain: EscalationChain,
+  events: OnCallEvent[] = [],
+): EscalationStep {
+  const attempted = attemptedEscalationLevels(events);
+  const attemptedSet = new Set(attempted);
+  const base = {
+    chainSource: chain?.source ?? ('none' as EscalationChainSource),
+    policyRef: chain?.policyRef ?? '',
+    attemptedLevels: attempted,
+    totalLevels: chain?.levels?.length ?? 0,
+  };
+
+  if (!chain || chain.levels.length === 0) {
+    // Distinct from `chain-exhausted` on purpose. Exhausted means "we escalated
+    // as far as this tenant told us to"; no-chain means "this tenant never told
+    // us anything", which a human fixes in configuration, not in the room.
+    return {
+      ...base,
+      outcome: 'no-chain',
+      level: null,
+      responders: [],
+      detail:
+        'No PagerDuty escalation policy and no organization fallback responders are configured.',
+    };
+  }
+
+  const next = chain.levels.find((l) => !attemptedSet.has(l.level));
+  if (!next) {
+    return {
+      ...base,
+      outcome: 'chain-exhausted',
+      level: null,
+      responders: [],
+      detail: `Escalation chain exhausted after ${chain.levels.length} level(s); every level has been paged with no acknowledgement.`,
+    };
+  }
+
+  return { ...base, outcome: 'next-level', level: next.level, responders: next.responders };
+}
