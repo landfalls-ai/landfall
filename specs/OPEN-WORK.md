@@ -3,6 +3,11 @@
 **Generated 2026-07-31.** Every spec that is not blocked upstream is **implemented and merged**.
 Nothing below is unwritten code waiting to be written, with two small exceptions noted as such.
 
+> ⚠️ **This file is dated 2026-07-31 and has not been refreshed since** (aside from the 033 removal
+> below). §4's time-gates were written against that date — several have since cleared: 040 T009/T010
+> (24h clean logs, started 07-31) and 039 T031 (48h collection, started 07-31) are both now well past
+> their wait window as of 2026-08-07 and worth a real re-check; only 039 T032 (~2 weeks) is still short.
+
 The purpose of this file is to separate three things that get conflated in a task list:
 
 - **Process** — someone must talk to a person or click a console. No code involved.
@@ -22,6 +27,7 @@ Read `tasks.md` in each spec for the authoritative per-task detail; this is the 
 | **038** usage analytics | ✅ implemented, merged; **deployed to dev's live web app** | 6 / 64 |
 | **039** log collection | ✅ implemented, **applied and verified on live dev** | 5 / 38 |
 | **040** self-monitoring | ✅ implemented, merged, **default-OFF** (`SELFMON_ENABLED=false`) | 12 / 68 |
+| **035** secured AWS infra | ✅ `dev` + shared (DNS/budget/audit) + US4-for-dev **re-verified live 2026-08-07** against real AWS, not just re-read; marked `completed` in autopilot state so it stops looking like open work. 🟡 `envs/prod` genuinely **never applied** — see §5.1 | dev/shared: done; prod: not started |
 
 ~~**033** buzz integration~~ — removed 2026-08-07. Never had a spec, only a
 `BRIEF.md` seed (`specs/033-buzz-integration/`), blocked upstream on ACP
@@ -72,13 +78,15 @@ list and are not.
 
 | Task | What | Blocker |
 |---|---|---|
-| **040 T054** | `terraform apply envs/shared` — signature_version 2, `prevent_destroy`, feedback role, gap topic + alarm | none — **ready now** |
-| **040 T056** | Set `SELFMON_ENABLED=true` + topic ARN + org slug in dev SSM; redeploy | after T054 |
+| ~~**040 T054**~~ | ~~`terraform apply envs/shared`~~ | **DONE — completed 2026-07-31, verified live** (`tasks.md` has the evidence note). This row was stale; corrected 2026-08-07. |
+| **040 T009/T010** | Read dev's real 24h clean CloudWatch ingest, re-tune the alarm threshold | **T008 landed 2026-07-31 — the wait cleared 2026-08-01 and still hasn't been read.** This is what's actually gating T055/T056 below, not T054. |
+| **040 T056** | Set `SELFMON_ENABLED=true` + topic ARN + org slug in dev SSM; redeploy | after T055 (i.e. after T009/T010) |
 | **040 T057** | Run the rejection battery against the **live** endpoint while no subscription exists | after T056 |
 | **040 T058** | `terraform apply` creating the SNS subscription | **must follow T057** — see ordering trap below |
 | **040 T059/T060** | Live alarm→incident verification; stop/restart the instance to exercise the gap sweep | after T058 |
 | **039 T022** | Trace correlation — needs an **authenticated** request against dev. Unauthenticated ones are rejected by the auth guard before anything is logged, so no `traceId` line ever reaches CloudWatch | needs a dev account |
 | **039 T030** | Invoke the cost-report Lambda manually — **sends an email** | none |
+| **039 T031** | Read dev's real `IncomingBytes`/`storedBytes`, extrapolate to a month | **collection started 2026-07-31 — the 48h wait cleared 2026-08-02 and still hasn't been read.** |
 
 > 🪤 **Ordering trap, T057 before T058.** SNS's *first* delivery to a new subscription is the
 > `SubscriptionConfirmation`. `signature_version = 2` must already be applied or that confirmation is
@@ -167,6 +175,13 @@ Found during implementation; each is real and none has an owner.
 7. **033 is blocked upstream, not by us.** ACP is stdio/subprocess with no network transport, so a
    hosted, horizontally-scaled Landfall cannot be invoked through it. Worth re-checking periodically;
    nothing to build until that changes.
+
+8. **035's T043 (no secret in Terraform state plaintext) fails, and always will under the current
+   design.** `terraform show -json` on `envs/dev` state contains plaintext values for `aws_ssm_parameter`
+   SecureString / `random_password` resources — normal Terraform behavior, not a regression. Mitigated
+   at the backend: the state bucket (`landfall-terraform-state-692539599137`) has full
+   `PublicAccessBlock` and default `AES256` SSE, so access control (not absence-of-plaintext) is the
+   actual guarantee. Accepted, not fixed — verified 2026-08-07.
 
 
 ---
