@@ -185,7 +185,7 @@ if [ "$WORK_KIND" = "spec" ]; then
   PLAN_SUBJECT="the existing seed at specs/$SPEC_ID/BRIEF.md. Promote it into a full
 spec.md + tasks.md in that SAME directory (do not create a new numbered directory)."
 else
-  PLAN_SUBJECT="GitHub issue #$ISSUE in pickjonathan/landfall.
+  PLAN_SUBJECT="GitHub issue #$ISSUE in landfalls-ai/landfall.
 Read it with: gh issue view $ISSUE --json title,body,labels"
 fi
 

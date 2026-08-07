@@ -52,9 +52,9 @@ below. Only the two labels are an actual `gh`/repo action.
 
 ```bash
 # Labels — a real, one-time repo action.
-gh label create analytics-regression --repo pickjonathan/landfall \
+gh label create analytics-regression --repo landfalls-ai/landfall \
   --description "Filed automatically by the 038 funnel watcher" --color D93F0B
-gh label create automated --repo pickjonathan/landfall \
+gh label create automated --repo landfalls-ai/landfall \
   --description "Opened by automation, not a human" --color BFD4F2
 
 # POSTHOG_READ_API_KEY / POSTHOG_PROJECT_ID are NOT repo secrets — export them
