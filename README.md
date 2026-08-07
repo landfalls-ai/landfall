@@ -81,11 +81,13 @@ pnpm nx contracts:gen-client    # regenerate the typed API client from contracts
 environment instead, override the base URL: `E2E_BASE_URL=https://dev.landfalls.ai pnpm nx run web:test:e2e`.
 
 CI (`.github/workflows/ci.yml`) has two jobs: **verify** (install → generate Prisma client → lint →
-typecheck → test → build, gates every PR and every push to `main`) and **integration** (the Testcontainers
-suites, gates only the `dev` deploy tag moving — not every merge; see the workflow's own header comment).
-**`e2e` does not run in CI** — it's local/manual only, per the command above; the repo is on GitHub's
-2,000-minute/month free-tier Actions budget and a headless-browser run doesn't buy enough signal over
-`verify` to justify its cost there.
+typecheck → test → build) gates every PR and every push to either `dev` or `main` — the only automatic
+gate either branch has. **`integration`** (the Testcontainers suites) is `workflow_dispatch`-only as of
+2026-08-07 — it does not auto-run on a PR or push to `dev` or `main` any more; trigger it by hand
+(`gh workflow run ci.yml -f full=true`, or the Actions tab) before a release, or run it locally via the
+command above. **`e2e` does not run in CI** — it's local/manual only, per the command above; the repo is
+on GitHub's 2,000-minute/month free-tier Actions budget and a headless-browser run doesn't buy enough
+signal over `verify` to justify its cost there.
 
 To run the local observability stack (OTel Collector + Tempo + Prometheus + Grafana on `:3300`):
 
