@@ -22,7 +22,14 @@ Read `tasks.md` in each spec for the authoritative per-task detail; this is the 
 | **038** usage analytics | ✅ implemented, merged; **deployed to dev's live web app** | 6 / 64 |
 | **039** log collection | ✅ implemented, **applied and verified on live dev** | 5 / 38 |
 | **040** self-monitoring | ✅ implemented, merged, **default-OFF** (`SELFMON_ENABLED=false`) | 12 / 68 |
-| **033** buzz integration | 🔴 **BLOCKED upstream** — brief only, no spec | — |
+
+~~**033** buzz integration~~ — removed 2026-08-07. Never had a spec, only a
+`BRIEF.md` seed (`specs/033-buzz-integration/`), blocked upstream on ACP
+having no remote/HTTP transport a hosted multi-tenant service could call
+into. The seed file was deleted rather than left dangling; historical specs
+that reference `033-buzz-integration` by name (e.g. `041`'s secrets-backend
+work, which was written to unblock it) are left as written per repo
+convention — they're point-in-time records, not live pointers.
 
 ---
 

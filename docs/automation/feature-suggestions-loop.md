@@ -13,7 +13,7 @@ Landfall and files each as a GitHub issue — labeled, assigned to the maintaine
 3. Picks the 3 strongest, most distinct **net-new** gaps that build on shipped features,
    trace to the product vision + constitution principles, and decompose into shippable
    slices.
-4. Files one GitHub issue per idea in `pickjonathan/landfall` with:
+4. Files one GitHub issue per idea in `landfalls-ai/landfall` with:
    - labels `feature-suggestion`, `ai-generated`, `roadmap`, `enhancement`;
    - assignee `pickjonathan` + a `cc @pickjonathan` line;
    - a deep body: **TL;DR · Why this should be built · Proposed solution · Builds on ·
@@ -45,9 +45,9 @@ The first batch was filed manually to seed the loop:
 
 | # | Feature | One-liner |
 | --- | --- | --- |
-| [#106](https://github.com/pickjonathan/landfall/issues/106) | Cross-incident learning / knowledge base | pgvector-backed postmortem memory + live "have we seen this before?" retrieval in the war room |
-| [#107](https://github.com/pickjonathan/landfall/issues/107) | SLO & error-budget auto-triage | burn-rate-driven incident opening + automatic severity classification |
-| [#108](https://github.com/pickjonathan/landfall/issues/108) | Mobile responder approvals | push paging + step-up-authed on-the-go approval of the remediation gate |
+| [#106](https://github.com/landfalls-ai/landfall/issues/106) | Cross-incident learning / knowledge base | pgvector-backed postmortem memory + live "have we seen this before?" retrieval in the war room |
+| [#107](https://github.com/landfalls-ai/landfall/issues/107) | SLO & error-budget auto-triage | burn-rate-driven incident opening + automatic severity classification |
+| [#108](https://github.com/landfalls-ai/landfall/issues/108) | Mobile responder approvals | push paging + step-up-authed on-the-go approval of the remediation gate |
 
 ## Design notes
 

@@ -9,7 +9,7 @@ You are the Landfall feature-ideation loop. Your job on each firing is to propos
 highest-value NEW features for the Landfall incident-response platform and file them as
 GitHub issues. Work autonomously and end your turn when the issues are filed.
 
-Repository: pickjonathan/landfall (the only repo in scope). GitHub user to assign and
+Repository: landfalls-ai/landfall (the only repo in scope). GitHub user to assign and
 @-mention: pickjonathan (Jonathan Pick).
 
 Steps:
@@ -23,7 +23,7 @@ Steps:
 3. Choose the strongest, most distinct net-new features. Favor ideas that (a) build on
    shipped features without duplicating them, (b) trace to PRODUCT_PLAN vision + the
    constitution's principles, and (c) decompose into shippable slices.
-4. For EACH feature, file a GitHub issue in pickjonathan/landfall with:
+4. For EACH feature, file a GitHub issue in landfalls-ai/landfall with:
    - a clear, specific title;
    - assignee `pickjonathan` and a `cc @pickjonathan` line at the top of the body;
    - labels: `feature-suggestion`, `ai-generated`, `roadmap`, `enhancement`;
