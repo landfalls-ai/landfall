@@ -145,6 +145,9 @@ model Organization {
   mcpGrants        McpGrant[]
   /// feature 051: the audio recording ledger — one row per consent-gated capture span.
   voiceRecordings  VoiceRecording[]
+  /// feature 054: Org Memory — the append-only source of truth + its projection.
+  orgMemoryEvents  OrgMemoryEvent[]
+  orgMemoryEntries OrgMemoryEntry[]
 
   @@map("organizations")
 }
@@ -718,6 +721,96 @@ model VoiceRecording {
   @@index([tenantId, incidentId])
   @@index([expiresAt])
   @@map("voice_recordings")
+}
+
+/// Feature 054 (Org Memory): the append-only SOURCE OF TRUTH for an
+/// organization's institutional memory (data-model.md). Never updated or
+/// deleted — a "deletion" of a memory entry is itself a row here
+/// (`memory.entry.deleted`), per event sourcing (Constitution Principle IV).
+/// `org_memory_entries` below is the current-state PROJECTION over this log —
+/// the same log-then-projection relationship `timeline_events`/`Incident` has,
+/// applied one level up from "an incident's state" to "an organization's state".
+model OrgMemoryEvent {
+  id       String @id @default(uuid(7)) @db.Uuid
+  tenantId String @map("tenant_id") @db.Uuid
+
+  /// The OrgMemoryEntry this event applies to. Generated client-side and reused
+  /// across created→revised→… so it exists before the first insert (R4).
+  entryId String @map("entry_id") @db.Uuid
+
+  /// Monotonic per entryId, starting at 1.
+  seq Int
+
+  /// One of memory.entry.{created,revised,conflict_flagged,downgraded,corrected,deleted}.
+  eventType String @map("event_type")
+
+  /// 'system:extraction' | 'system:downgrade-detector' | 'user:<userId>'.
+  actor String
+
+  /// The incident this event was derived from. Null only for a manual admin
+  /// correction with no incident basis.
+  sourceIncidentId String? @map("source_incident_id") @db.Uuid
+
+  /// { incidentId, seq } — the exact source-incident claim this content rested
+  /// on, recorded at write time so downgrade detection (R5) can later ask "is
+  /// THIS claim still admitted?" precisely instead of re-scanning.
+  sourceClaimRef Json? @map("source_claim_ref")
+
+  /// Event-specific: new content for created/revised; both versions for
+  /// conflict_flagged; correction diff for corrected.
+  payload Json
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  organization Organization @relation(fields: [tenantId], references: [id])
+
+  @@unique([entryId, seq])
+  @@index([tenantId])
+  @@index([tenantId, sourceIncidentId])
+  @@map("org_memory_events")
+}
+
+/// Feature 054: the current-state PROJECTION over `OrgMemoryEvent`, rebuilt
+/// inline by the same service that appends to it — never independently
+/// mutated (Constitution Principle IV). One row per entryId.
+model OrgMemoryEntry {
+  /// Same value as the OrgMemoryEvent rows' entryId.
+  id       String @id @db.Uuid
+  tenantId String @map("tenant_id") @db.Uuid
+
+  /// 'service' | 'dependency' | 'alert_pattern' | 'vendor' | 'runbook' | 'other'.
+  subjectType String @map("subject_type")
+  /// Normalized identifier used for matching (e.g. a service name).
+  subjectKey  String @map("subject_key")
+  /// Keyword/tag set used by the structured-matching retrieval (R7).
+  tags        String[]
+
+  title   String
+  summary String
+
+  /// 'established' | 'unconfirmed' — same vocabulary as @landfall/mcp-gateway's
+  /// Confidence type, reused rather than reinvented (R1).
+  confidence String
+
+  /// 'active' | 'conflicted' | 'downgraded' | 'deleted' (data-model.md state machine).
+  status String @default("active")
+
+  /// Mirrors the latest seq applied from OrgMemoryEvent for this entry.
+  revision Int @default(1)
+
+  /// Denormalized for fast "which incidents contributed to this" reads; the
+  /// authoritative list is still the event log.
+  sourceIncidentIds String[] @map("source_incident_ids")
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  organization Organization @relation(fields: [tenantId], references: [id])
+
+  @@index([tenantId])
+  @@index([tenantId, subjectType, subjectKey])
+  @@index([tenantId, status])
+  @@map("org_memory_entries")
 }
 
 // ---------------------------------------------------------------------------

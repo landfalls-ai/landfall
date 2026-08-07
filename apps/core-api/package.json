@@ -18,6 +18,7 @@
     "@landfall/integrations": "workspace:*",
     "@landfall/mcp-gateway": "workspace:*",
     "@landfall/observability": "workspace:*",
+    "@landfall/org-memory": "workspace:*",
     "@landfall/persistence": "workspace:*",
     "@landfall/self-monitoring": "workspace:*",
     "@landfall/signals": "workspace:*",

@@ -32,6 +32,7 @@
       "@landfall/mcp-gateway": ["libs/mcp-gateway/src/index.ts"],
       "@landfall/observability": ["libs/observability/src/index.ts"],
       "@landfall/oncall": ["libs/oncall/src/index.ts"],
+      "@landfall/org-memory": ["libs/org-memory/src/index.ts"],
       "@landfall/org-metrics": ["libs/org-metrics/src/index.ts"],
       "@landfall/persistence": ["libs/persistence/src/index.ts"],
       "@landfall/product-analytics": ["libs/product-analytics/src/index.ts"],

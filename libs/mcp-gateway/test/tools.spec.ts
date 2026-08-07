@@ -19,10 +19,13 @@ const READ_NAMES = [
   'read_shared_context',
   'get_manager_brief',
   'list_open_decisions',
+  // Feature 054 (Story 4): relevant org memory, read-only, deliberately added
+  // to this exhaustive list rather than left to slip in unnoticed.
+  'get_org_history',
 ];
 
 describe('the advertised catalog', () => {
-  it('contains exactly the six reads — no more, ever (invariant 1)', () => {
+  it('contains exactly the seven reads — no more, ever (invariant 1)', () => {
     expect(READ_TOOLS.map((t) => t.name)).toEqual(READ_NAMES);
   });
 
@@ -84,7 +87,7 @@ describe('THE WRITE GATE (SC-007)', () => {
 });
 
 describe('catalogFor — what one session is shown', () => {
-  it('shows the six reads to a read-only grant, and NOT the write (FR-036)', () => {
+  it('shows the seven reads to a read-only grant, and NOT the write (FR-036)', () => {
     const names = catalogFor(['mcp:read']).map((t) => t.name);
     expect(names).toEqual(READ_NAMES);
     expect(names).not.toContain('acknowledge_incident');

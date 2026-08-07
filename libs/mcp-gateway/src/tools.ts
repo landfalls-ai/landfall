@@ -116,6 +116,19 @@ export const READ_TOOLS: readonly ToolDescriptor[] = [
       additionalProperties: false,
     },
   },
+  {
+    name: 'get_org_history',
+    description:
+      "Relevant organizational memory for this incident's subject(s), if any is on record — " +
+      'whether this organization has seen something like this before, and in which past incident.',
+    requiredScope: 'mcp:read',
+    readOnly: true,
+    inputSchema: {
+      type: 'object',
+      properties: { ...INCIDENT_ARG },
+      additionalProperties: false,
+    },
+  },
 ] as const;
 
 /** THE ONE WRITE. Advertised only when the grant carries `mcp:ack` (FR-036). */

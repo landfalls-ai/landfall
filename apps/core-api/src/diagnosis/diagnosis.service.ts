@@ -16,8 +16,15 @@ import { planRemediationRefresh } from './remediation-widget';
 import { admittedOnly, excludeQuarantined, shadowExclusions, type SeqRow, type ViewerRef } from '../vetting/context-filter';
 import { logShadowExclusions } from '../vetting/shadow-report';
 import { AdmissionService } from '../vetting/admission.service';
+import { OrgMemoryReadService } from '../org-memory/org-memory-read.service';
 
 const AGENT_ACTOR = 'diagnosis-agent';
+
+/** Feature 054, FR-008: a failed/slow org-memory lookup MUST look identical to
+ * "nothing on record" — never an investigation-blocking error. */
+async function withTimeout<T>(p: Promise<T>, ms: number, fallback: T): Promise<T> {
+  return Promise.race([p, new Promise<T>((resolve) => setTimeout(() => resolve(fallback), ms))]).catch(() => fallback);
+}
 
 /** Room events the agent may read back via read_room_activity (022) — what other
  * investigators published. Presence plumbing/heartbeats are noise and excluded. */
@@ -40,6 +47,7 @@ export class DiagnosisService {
     private readonly signals: SignalsService,
     private readonly config: AppConfigService,
     private readonly admission: AdmissionService,
+    private readonly orgMemory: OrgMemoryReadService,
   ) {}
 
   /**
@@ -195,6 +203,28 @@ export class DiagnosisService {
                   };
                 });
             },
+          },
+          // Feature 054 (Story 2, FR-007/FR-008): an ON-DEMAND, best-effort
+          // lookup into this organization's own institutional memory — never a
+          // mandatory step the investigation is built on top of. ANY failure
+          // (timeout, missing table on a brand-new deployment, transient DB
+          // error) looks identical to a genuine empty result; the agent decides
+          // whether and how to use what it gets back.
+          orgMemory: {
+            query: async (_c: unknown, topic: string) =>
+              withTimeout(
+                this.orgMemory.findRelevant(tenantId, topic).then((entries) => ({
+                  entries: entries.map((e) => ({
+                    subjectKey: e.subjectKey,
+                    title: e.title,
+                    summary: e.summary,
+                    confidence: e.confidence,
+                    sourceIncidentIds: e.sourceIncidentIds,
+                  })),
+                })),
+                this.config.orgMemoryQueryTimeoutMs,
+                { entries: [] as Array<{ subjectKey: string; title: string; summary: string; confidence: string; sourceIncidentIds: string[] }> },
+              ),
           },
           narrate: (e: { kind: string; source?: string; operation?: string; resource?: string }) => {
             if (e.kind === 'query') enqueue('agent.query', { source: e.source, operation: e.operation, resource: e.resource });

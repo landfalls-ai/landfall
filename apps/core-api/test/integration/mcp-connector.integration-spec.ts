@@ -382,13 +382,14 @@ describe('hosted manager connector (feature 042) — end to end', () => {
       expect(connected.provider.tokensValue?.access_token).not.toBe(sessionA);
     });
 
-    it('advertises exactly the six reads, and NO capability that changes state (SC-007)', async () => {
+    it('advertises exactly the seven reads (feature 054 adds get_org_history), and NO capability that changes state (SC-007)', async () => {
       const { tools } = await client.listTools();
       expect(tools.map((t) => t.name).sort()).toEqual(
         [
           'get_incident_status',
           'get_investigation_summary',
           'get_manager_brief',
+          'get_org_history',
           'list_incidents',
           'list_open_decisions',
           'read_shared_context',
@@ -424,6 +425,16 @@ describe('hosted manager connector (feature 042) — end to end', () => {
       expect(brief).toHaveProperty('unknowns');
       expect(brief).toHaveProperty('stakeholderUpdate');
       expect(brief.presentationRules).toBeTruthy();
+      // Feature 054 (FR-010): no org memory exists for this incident yet, so the
+      // brief is byte-identical to before this feature — no `orgHistory` key at all.
+      expect(brief).not.toHaveProperty('orgHistory');
+    });
+
+    it('feature 054: get_org_history returns nothing on record, never an error, for a fresh incident (FR-008 posture applied to this surface)', async () => {
+      const result = await client.callTool({ name: 'get_org_history', arguments: { incident: 'Acme 1' } });
+      expect((result as { isError?: boolean }).isError).not.toBe(true);
+      const body = toolBody(result);
+      expect(body.entries).toEqual([]);
     });
 
     it('is byte-identical across repeated calls modulo the clock (SC-006)', async () => {

@@ -1,0 +1,521 @@
+// org-memory.integration-spec.ts — feature 054 GATE (Testcontainers: real
+// Postgres + NATS). Boots the whole app so the OutboxRelayWorker relays
+// incident events to NATS and OrgMemoryExtractionService/OrgMemoryDowngradeService
+// consume them, then drives the extraction/downgrade/admin/read loop end to end.
+//
+// What it covers, in order (tasks.md T018/T022/T024/T031/T036/T040):
+//   US1 — an established claim produces an attributed, created entry; a
+//     working-theory claim never becomes established; a quarantined claim
+//     never appears under any label; a second incident updating the same
+//     subject revises in place; an incident with nothing corroborated writes
+//     nothing; redelivery is idempotent; cross-tenant isolation holds.
+//   US2 — OrgMemoryReadService.findRelevant (the diagnosis port's backing
+//     call) returns a cited result for a relevant topic and an honest empty
+//     result for an unrelated one. Exercised directly via the DI container
+//     (the same `stack.app.get(...)` pattern already used throughout this
+//     suite, e.g. edge-provisional's `ProvisionalSweepService`) rather than
+//     through the full ESM Strands diagnosis engine — a deliberate scoping
+//     choice: this is the real, DB-backed method the port calls, without the
+//     unrelated cost/flakiness of running an actual model-driven agent turn.
+//   US5 — a conflicting established claim on the same subject flags the entry
+//     `conflicted`, never auto-resolved.
+//   US6 — admin view/correct/delete; a non-admin is refused; correcting a
+//     conflicted entry resolves it; a deleted entry disappears from reads; a
+//     post-close quarantine vote downgrades (never deletes) the entry.
+//   US7 — the Edge-Bridge-reachable, member-gated incident-history and
+//     org-wide-summary routes.
+import request from 'supertest';
+import { startStack, type IntegrationStack } from './bootstrap';
+import { onboardUser } from './flows';
+import { readTokenFromEmail } from './mailhog';
+import type { TimelineEvent } from '@landfall/contracts';
+import { OrgMemoryReadService } from '../../src/org-memory/org-memory-read.service';
+
+const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
+
+describe('Org Memory (feature 054)', () => {
+  let stack: IntegrationStack;
+  let server: ReturnType<IntegrationStack['app']['getHttpServer']>;
+  let ownerToken: string;
+  let viewerToken: string;
+  let tenantId: string;
+  const slug = 'org-memory-org';
+
+  let otherOwnerToken: string;
+  const otherSlug = 'org-memory-other-org';
+
+  beforeAll(async () => {
+    process.env.ADMISSION_GATE_ENABLED = 'true';
+    process.env.CHAT_REACTION_ENABLED = 'true';
+    stack = await startStack();
+    server = stack.app.getHttpServer();
+
+    ownerToken = await onboardUser(stack.app, 'org-memory-owner@example.com');
+    await request(server)
+      .post('/onboarding/organizations')
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({ name: 'Org Memory Org', slug })
+      .expect(201);
+
+    const viewerEmail = 'org-memory-viewer@example.com';
+    await request(server)
+      .post(`/o/${slug}/invitations`)
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({ email: viewerEmail, role: 'viewer' })
+      .expect(201);
+    const inviteToken = await readTokenFromEmail(stack.mailhogApiUrl, viewerEmail);
+    const accept = await request(server).post('/invitations/accept').send({ token: inviteToken }).expect(200);
+    viewerToken = accept.body.accessToken as string;
+
+    const org = await stack.prisma.organization.findUnique({ where: { slug } });
+    tenantId = org!.id;
+
+    otherOwnerToken = await onboardUser(stack.app, 'org-memory-other-owner@example.com');
+    await request(server)
+      .post('/onboarding/organizations')
+      .set('Authorization', `Bearer ${otherOwnerToken}`)
+      .send({ name: 'Org Memory Other Org', slug: otherSlug })
+      .expect(201);
+
+    // The PRODUCT-level switch (ADMISSION_GATE_ENABLED, set above) is only half
+    // the gate — each tenant's own admission-policy flag defaults to 'off'
+    // (admission.integration-spec.ts's own first test enables it the same way).
+    // Without this, every staged claim classifies as working-theory regardless
+    // of any override, and nothing in this suite could ever become established.
+    await request(server).patch(`/o/${slug}/admission-policy`).set('Authorization', `Bearer ${ownerToken}`).send({ enabled: true }).expect(200);
+    await request(server)
+      .patch(`/o/${otherSlug}/admission-policy`)
+      .set('Authorization', `Bearer ${otherOwnerToken}`)
+      .send({ enabled: true })
+      .expect(200);
+  }, 180_000);
+
+  afterAll(async () => {
+    await stack?.app?.close();
+    delete process.env.ADMISSION_GATE_ENABLED;
+    delete process.env.CHAT_REACTION_ENABLED;
+  });
+
+  // ---- helpers --------------------------------------------------------------
+
+  const auth = (token = ownerToken): { Authorization: string } => ({ Authorization: `Bearer ${token}` });
+
+  async function openIncident(org = slug, token = ownerToken): Promise<string> {
+    const t = await request(server)
+      .post(`/o/${org}/triggers`)
+      .set(auth(token))
+      .send({ title: 'Org memory test incident', entityHint: 'service:test', severity: 'sev3' })
+      .expect(201);
+    return t.body.incidentId as string;
+  }
+  async function timeline(id: string, org = slug, token = ownerToken): Promise<TimelineEvent[]> {
+    return (await request(server).get(`/o/${org}/incidents/${id}/events`).set(auth(token)).expect(200)).body as TimelineEvent[];
+  }
+  async function nextSeq(id: string, org = slug, token = ownerToken): Promise<number> {
+    const tl = await timeline(id, org, token);
+    return tl.length ? Math.max(...tl.map((e) => e.seq ?? 0)) + 1 : 0;
+  }
+  async function postEvent(id: string, type: string, payload: Record<string, unknown>, org = slug, token = ownerToken): Promise<number> {
+    for (let attempt = 0; attempt < 8; attempt++) {
+      const seq = await nextSeq(id, org, token);
+      const res = await request(server)
+        .post(`/o/${org}/incidents/${id}/events`)
+        .set(auth(token))
+        .send({ type, expectedSeq: seq, payload });
+      if (res.status === 201) return seq;
+      if (res.status !== 409) throw new Error(`postEvent(${type}): got ${res.status} — ${JSON.stringify(res.body)}`);
+    }
+    throw new Error(`postEvent(${type}): still conflicting`);
+  }
+  async function stageClaim(id: string, statement: string, org = slug, token = ownerToken): Promise<number> {
+    const r = await request(server)
+      .post(`/o/${org}/incidents/${id}/claims`)
+      .set(auth(token))
+      .send({ claimClass: 'causal', statement })
+      .expect(202);
+    return r.body.claimSeq as number;
+  }
+  async function admitClaim(id: string, seq: number, org = slug, token = ownerToken): Promise<void> {
+    await request(server)
+      .post(`/o/${org}/incidents/${id}/claims/${seq}/override`)
+      .set(auth(token))
+      .send({ decision: 'admit', reason: 'test override' })
+      .expect(202);
+  }
+  async function quarantineClaim(id: string, seq: number, org = slug, token = ownerToken): Promise<void> {
+    await request(server)
+      .post(`/o/${org}/incidents/${id}/vetting/override`)
+      .set(auth(token))
+      .send({ targetSeq: seq, decision: 'quarantine', reason: 'test quarantine' })
+      .expect(202);
+  }
+  async function closeIncident(id: string, org = slug, token = ownerToken): Promise<void> {
+    await postEvent(id, 'status.changed', { status: 'resolved' }, org, token);
+  }
+  async function adminList(org = slug, token = ownerToken): Promise<Array<Record<string, unknown>>> {
+    const r = await request(server).get(`/o/${org}/memory`).set(auth(token)).expect(200);
+    return r.body.entries as Array<Record<string, unknown>>;
+  }
+  async function postChat(id: string, text: string, org = slug, token = ownerToken): Promise<void> {
+    await postEvent(id, 'chat.message', { text }, org, token);
+  }
+  async function waitForTimeline(
+    id: string,
+    pred: (tl: TimelineEvent[]) => boolean,
+    org = slug,
+    token = ownerToken,
+    ms = 20_000,
+  ): Promise<TimelineEvent[]> {
+    const t0 = Date.now();
+    let tl = await timeline(id, org, token);
+    while (Date.now() - t0 < ms && !pred(tl)) {
+      await sleep(300);
+      tl = await timeline(id, org, token);
+    }
+    return tl;
+  }
+  async function waitForEntries(
+    pred: (entries: Array<Record<string, unknown>>) => boolean,
+    org = slug,
+    token = ownerToken,
+    ms = 20_000,
+  ): Promise<Array<Record<string, unknown>>> {
+    const t0 = Date.now();
+    let entries = await adminList(org, token);
+    while (Date.now() - t0 < ms && !pred(entries)) {
+      await sleep(300);
+      entries = await adminList(org, token);
+    }
+    return entries;
+  }
+
+  // ---------------------------------------------------------------------------
+  // US1 — extraction write path
+  // ---------------------------------------------------------------------------
+
+  describe('US1 — memory is written from closed incidents', () => {
+    it('an established claim produces an entry attributed to its incident (FR-002/FR-004)', async () => {
+      const id = await openIncident();
+      const seq = await stageClaim(id, 'checkout-api returns 5xx errors under heavy concurrent load');
+      await admitClaim(id, seq);
+      await closeIncident(id);
+
+      const entries = await waitForEntries((e) => e.some((x) => (x.sourceIncidentIds as string[]).includes(id)));
+      const entry = entries.find((x) => (x.sourceIncidentIds as string[]).includes(id))!;
+      expect(entry).toBeTruthy();
+      expect(entry.confidence).toBe('established');
+      expect(entry.status).toBe('active');
+      expect(String(entry.summary)).toContain('checkout-api');
+    }, 60_000);
+
+    it('a working-theory claim (staged, never admitted) is never established (FR-002)', async () => {
+      const id = await openIncident();
+      await stageClaim(id, 'search-service latency spike is possibly caused by index rebuild');
+      await closeIncident(id);
+
+      // Give extraction a moment to run (it has nothing established to write,
+      // so there is no positive event to poll for — this is the "give it a
+      // chance, then assert the negative" shape).
+      await sleep(3_000);
+      const entries = await adminList();
+      const forThisIncident = entries.filter((x) => (x.sourceIncidentIds as string[]).includes(id));
+      for (const e of forThisIncident) expect(e.confidence).not.toBe('established');
+    }, 60_000);
+
+    it('quarantined content never appears in memory under any label (FR-003, SC-003)', async () => {
+      const id = await openIncident();
+      const seq = await stageClaim(id, 'payments-gateway outage was caused by a rogue deploy script');
+      await admitClaim(id, seq);
+      await quarantineClaim(id, seq);
+      await closeIncident(id);
+
+      await sleep(3_000);
+      const entries = await adminList();
+      const serialized = JSON.stringify(entries);
+      expect(serialized).not.toContain('rogue deploy script');
+    }, 60_000);
+
+    it('an incident with nothing corroborated writes zero entries, with no error (edge case)', async () => {
+      const id = await openIncident();
+      await closeIncident(id);
+      await sleep(3_000);
+      const entries = await adminList();
+      expect(entries.some((x) => (x.sourceIncidentIds as string[]).includes(id))).toBe(false);
+    }, 60_000);
+
+    it('a second incident updating the same subject revises in place, preserving attribution to both incidents (FR-006)', async () => {
+      const id1 = await openIncident();
+      const seq1 = await stageClaim(id1, 'payments-service checkout failure caused by connection exhaustion');
+      await admitClaim(id1, seq1);
+      await closeIncident(id1);
+      await waitForEntries((e) => e.some((x) => (x.sourceIncidentIds as string[]).includes(id1)));
+
+      const id2 = await openIncident();
+      const seq2 = await stageClaim(
+        id2,
+        'payments-service checkout failure caused by connection exhaustion. Root cause: pool size misconfigured after the last deploy.',
+      );
+      await admitClaim(id2, seq2);
+      await closeIncident(id2);
+
+      const entries = await waitForEntries((e) => e.some((x) => (x.sourceIncidentIds as string[]).includes(id2)));
+      const revised = entries.find((x) => (x.sourceIncidentIds as string[]).includes(id2))!;
+      expect(revised.sourceIncidentIds).toEqual(expect.arrayContaining([id1, id2]));
+      expect(String(revised.summary)).toContain('pool size misconfigured');
+      expect((revised.revision as number)).toBeGreaterThan(1);
+    }, 60_000);
+
+    it('is idempotent — redelivering a second "resolved" transition never duplicates the entry', async () => {
+      const id = await openIncident();
+      const seq = await stageClaim(id, 'cdn-edge intermittent 502s traced to a stale certificate');
+      await admitClaim(id, seq);
+      await closeIncident(id);
+      await waitForEntries((e) => e.some((x) => (x.sourceIncidentIds as string[]).includes(id)));
+      const revisionAfterFirstClose = (await adminList()).find((x) => (x.sourceIncidentIds as string[]).includes(id))!
+        .revision as number;
+
+      // A second resolved-status append on the same incident — must not
+      // re-run extraction (the memory.extraction.completed marker already exists).
+      await postEvent(id, 'status.changed', { status: 'resolved' });
+      await sleep(3_000);
+
+      const after = (await adminList()).filter((x) => (x.sourceIncidentIds as string[]).includes(id));
+      expect(after).toHaveLength(1);
+      expect(after[0].revision).toBe(revisionAfterFirstClose);
+    }, 60_000);
+
+    it('never leaks across organizations (FR-005, SC-002) — adversarial', async () => {
+      const id = await openIncident(otherSlug, otherOwnerToken);
+      const seq = await stageClaim(id, 'unique-marker-otherorg-checkout-anomaly', otherSlug, otherOwnerToken);
+      await admitClaim(id, seq, otherSlug, otherOwnerToken);
+      await closeIncident(id, otherSlug, otherOwnerToken);
+      await waitForEntries((e) => e.length > 0, otherSlug, otherOwnerToken);
+
+      const mine = await adminList(slug, ownerToken);
+      expect(JSON.stringify(mine)).not.toContain('unique-marker-otherorg-checkout-anomaly');
+    }, 60_000);
+  });
+
+  // ---------------------------------------------------------------------------
+  // US2 — on-demand read, exercised directly against the real DB-backed service
+  // ---------------------------------------------------------------------------
+
+  describe('US2 — investigating agent can fetch history (via OrgMemoryReadService, the port’s backing call)', () => {
+    it('returns a cited, tenant-scoped result for a relevant topic (FR-007, SC-001)', async () => {
+      const id = await openIncident();
+      const seq = await stageClaim(id, 'auth-service token refresh storm overwhelmed the identity provider');
+      await admitClaim(id, seq);
+      await closeIncident(id);
+      await waitForEntries((e) => e.some((x) => (x.sourceIncidentIds as string[]).includes(id)));
+
+      const read = stack.app.get(OrgMemoryReadService);
+      const relevant = await read.findRelevant(tenantId, 'auth-service token refresh storm identity provider');
+      expect(relevant.length).toBeGreaterThan(0);
+      expect(relevant[0].sourceIncidentIds).toContain(id);
+    }, 60_000);
+
+    it('returns an honest empty result for an organization with no relevant memory (FR-008, SC-005)', async () => {
+      const read = stack.app.get(OrgMemoryReadService);
+      const relevant = await read.findRelevant(tenantId, 'a topic sharing no keywords with anything on record whatsoever');
+      expect(relevant).toEqual([]);
+    });
+  });
+
+  // ---------------------------------------------------------------------------
+  // US3 — a human can ask the room directly
+  // ---------------------------------------------------------------------------
+
+  describe('US3 — chat can be asked "has this happened before?" (FR-009)', () => {
+    it('answers with a citation to the source incident when relevant memory exists (SC-004)', async () => {
+      const id1 = await openIncident();
+      const seq = await stageClaim(id1, 'video-transcode-worker crashed due to a corrupt input file format');
+      await admitClaim(id1, seq);
+      await closeIncident(id1);
+      await waitForEntries((e) => e.some((x) => (x.sourceIncidentIds as string[]).includes(id1)));
+
+      const id2 = await openIncident();
+      await postChat(id2, 'has this happened before with video-transcode-worker?');
+      const tl = await waitForTimeline(id2, (t) => t.some((e) => e.type === 'agent.message'));
+      const reply = tl.find((e) => e.type === 'agent.message')!;
+      expect(String((reply.payload as Record<string, unknown>).text)).toContain('seen this before');
+      expect(String((reply.payload as Record<string, unknown>).text)).toContain(id1);
+    }, 60_000);
+
+    it('says plainly that nothing is on record, rather than inventing an answer (SC-004)', async () => {
+      const id = await openIncident();
+      await postChat(id, 'has this exact scenario ever occurred before in our history?');
+      const tl = await waitForTimeline(id, (t) => t.some((e) => e.type === 'agent.message'));
+      const reply = tl.find((e) => e.type === 'agent.message')!;
+      expect(String((reply.payload as Record<string, unknown>).text)).toContain('Nothing like this is on record');
+    }, 60_000);
+  });
+
+  // ---------------------------------------------------------------------------
+  // US5 — conflict detection
+  // ---------------------------------------------------------------------------
+
+  describe('US5 — conflicting established facts are flagged, never auto-resolved', () => {
+    it('a genuinely incompatible established claim on the same subject flags conflicted (FR-011, SC-007)', async () => {
+      const id1 = await openIncident();
+      const seq1 = await stageClaim(id1, 'inventory-service sync lag traced to database replication delay');
+      await admitClaim(id1, seq1);
+      await closeIncident(id1);
+      await waitForEntries((e) => e.some((x) => (x.sourceIncidentIds as string[]).includes(id1)));
+
+      const id2 = await openIncident();
+      const seq2 = await stageClaim(
+        id2,
+        'inventory-service sync lag traced to a completely unrelated bug in the batch scheduler, nothing to do with replication',
+      );
+      await admitClaim(id2, seq2);
+      await closeIncident(id2);
+
+      const entries = await waitForEntries(
+        (e) => e.some((x) => x.status === 'conflicted' && (x.sourceIncidentIds as string[]).includes(id1)),
+      );
+      const conflicted = entries.find((x) => x.status === 'conflicted' && (x.sourceIncidentIds as string[]).includes(id1))!;
+      expect(conflicted).toBeTruthy();
+      // Never silently resolved: the original content is still there, untouched.
+      expect(String(conflicted.summary)).toContain('replication delay');
+    }, 60_000);
+  });
+
+  // ---------------------------------------------------------------------------
+  // US6 — admin view/correct/delete + downgrade
+  // ---------------------------------------------------------------------------
+
+  describe('US6 — admin surface + downgrade', () => {
+    it('a non-admin member is refused view/correct/delete (FR-013)', async () => {
+      await request(server).get(`/o/${slug}/memory`).set(auth(viewerToken)).expect(403);
+      await request(server).patch(`/o/${slug}/memory/00000000-0000-0000-0000-000000000000`).set(auth(viewerToken)).send({}).expect(403);
+      await request(server).delete(`/o/${slug}/memory/00000000-0000-0000-0000-000000000000`).set(auth(viewerToken)).expect(403);
+    });
+
+    it('an admin corrects an entry, which is reflected immediately and attributed (FR-012/FR-014, SC-006)', async () => {
+      const id = await openIncident();
+      const seq = await stageClaim(id, 'billing-service double-charged customers after a retry-logic bug');
+      await admitClaim(id, seq);
+      await closeIncident(id);
+      const entries = await waitForEntries((e) => e.some((x) => (x.sourceIncidentIds as string[]).includes(id)));
+      const entry = entries.find((x) => (x.sourceIncidentIds as string[]).includes(id))!;
+
+      const res = await request(server)
+        .patch(`/o/${slug}/memory/${entry.id as string}`)
+        .set(auth(ownerToken))
+        .send({ title: 'billing-service double-charge (corrected)', summary: 'Corrected: root cause confirmed as idempotency-key bug.' })
+        .expect(200);
+      expect(res.body.title).toBe('billing-service double-charge (corrected)');
+
+      const after = await adminList();
+      expect(after.find((x) => x.id === entry.id)!.summary).toContain('idempotency-key bug');
+    }, 60_000);
+
+    it('an admin deletes an entry, which is excluded from every retrieval path from then on (FR-014)', async () => {
+      const id = await openIncident();
+      const seq = await stageClaim(id, 'notification-service dropped webhooks during a queue backlog');
+      await admitClaim(id, seq);
+      await closeIncident(id);
+      const entries = await waitForEntries((e) => e.some((x) => (x.sourceIncidentIds as string[]).includes(id)));
+      const entry = entries.find((x) => (x.sourceIncidentIds as string[]).includes(id))!;
+
+      await request(server).delete(`/o/${slug}/memory/${entry.id as string}`).set(auth(ownerToken)).expect(204);
+
+      const read = stack.app.get(OrgMemoryReadService);
+      const relevant = await read.findRelevant(tenantId, 'notification-service dropped webhooks queue backlog');
+      expect(relevant.find((r) => r.id === entry.id)).toBeUndefined();
+    }, 60_000);
+
+    it('a conflicting entry is resolved back to active by an admin correction (FR-011)', async () => {
+      const id1 = await openIncident();
+      const seq1 = await stageClaim(id1, 'reporting-service export job fails due to a memory leak in the aggregator');
+      await admitClaim(id1, seq1);
+      await closeIncident(id1);
+      await waitForEntries((e) => e.some((x) => (x.sourceIncidentIds as string[]).includes(id1)));
+
+      const id2 = await openIncident();
+      const seq2 = await stageClaim(
+        id2,
+        'reporting-service export job fails because of a totally different scheduling race condition, unrelated to memory',
+      );
+      await admitClaim(id2, seq2);
+      await closeIncident(id2);
+      const entries = await waitForEntries(
+        (e) => e.some((x) => x.status === 'conflicted' && (x.sourceIncidentIds as string[]).includes(id1)),
+      );
+      const conflicted = entries.find((x) => x.status === 'conflicted')!;
+
+      await request(server)
+        .patch(`/o/${slug}/memory/${conflicted.id as string}`)
+        .set(auth(ownerToken))
+        .send({ summary: 'Resolved by admin: both a memory leak and a scheduling race contributed.' })
+        .expect(200);
+
+      const after = await adminList();
+      expect(after.find((x) => x.id === conflicted.id)!.status).toBe('active');
+    }, 60_000);
+
+    it('a claim quarantined after its incident closed downgrades the entry — retained, never deleted (FR-015)', async () => {
+      const id = await openIncident();
+      const seq = await stageClaim(id, 'edge-cache stampede caused a self-inflicted outage during a flash sale');
+      await admitClaim(id, seq);
+      await closeIncident(id);
+      await waitForEntries((e) => e.some((x) => (x.sourceIncidentIds as string[]).includes(id)));
+
+      // The claim is quarantined only AFTER the incident closed and memory
+      // already recorded it (R5's scenario exactly).
+      await quarantineClaim(id, seq);
+
+      const entries = await waitForEntries(
+        (e) => e.some((x) => x.status === 'downgraded' && (x.sourceIncidentIds as string[]).includes(id)),
+      );
+      const downgraded = entries.find((x) => (x.sourceIncidentIds as string[]).includes(id))!;
+      expect(downgraded.status).toBe('downgraded');
+      // Retained, not deleted: full prior content still visible.
+      expect(String(downgraded.summary)).toContain('edge-cache stampede');
+    }, 60_000);
+  });
+
+  // ---------------------------------------------------------------------------
+  // US7 — Edge Bridge server-side endpoints
+  // ---------------------------------------------------------------------------
+
+  describe('US7 — Edge-Bridge-reachable history + org-wide summary', () => {
+    it('incident-scoped history and the org-wide summary are member-gated (no admin distinction, FR-018)', async () => {
+      const id = await openIncident();
+      const seq = await stageClaim(id, 'streaming-service buffer underrun traced to a codec regression');
+      await admitClaim(id, seq);
+      await closeIncident(id);
+      await waitForEntries((e) => e.some((x) => (x.sourceIncidentIds as string[]).includes(id)));
+
+      const history = await request(server)
+        .get(`/o/${slug}/incidents/${id}/memory`)
+        .set(auth(viewerToken)) // a REGULAR member, not the owner/admin
+        .expect(200);
+      expect(Array.isArray(history.body.entries)).toBe(true);
+
+      const summary = await request(server).get(`/o/${slug}/memory/summary`).set(auth(viewerToken)).expect(200);
+      expect(summary.body.totalEntries).toBeGreaterThan(0);
+    }, 60_000);
+
+    it('the summary reflects only this organization, never another (FR-005, SC-008)', async () => {
+      const mine = await request(server).get(`/o/${slug}/memory/summary`).set(auth(ownerToken)).expect(200);
+      const theirs = await request(server).get(`/o/${otherSlug}/memory/summary`).set(auth(otherOwnerToken)).expect(200);
+      expect(mine.body.totalEntries).not.toBe(undefined);
+      expect(theirs.body.totalEntries).not.toBe(undefined);
+      // Cross-check: the other org's owner cannot read my org's summary.
+      await request(server).get(`/o/${slug}/memory/summary`).set(auth(otherOwnerToken)).expect(403);
+    });
+
+    it('neither route accepts a write verb (FR-018 — read-only by omission)', async () => {
+      const id = await openIncident();
+      await request(server).post(`/o/${slug}/incidents/${id}/memory`).set(auth(ownerToken)).send({}).expect(404);
+      await request(server).post(`/o/${slug}/memory/summary`).set(auth(ownerToken)).send({}).expect(404);
+    });
+
+    it('refuses an unauthenticated caller', async () => {
+      const id = await openIncident();
+      await request(server).get(`/o/${slug}/incidents/${id}/memory`).expect(401);
+      await request(server).get(`/o/${slug}/memory/summary`).expect(401);
+    });
+  });
+});

@@ -35,6 +35,7 @@ import type {
   IncidentLifecycle,
   IncidentRef,
   ManagerBriefView,
+  OrgMemoryBriefEntry,
   OwnershipView,
   PendingDecisionView,
 } from './types';
@@ -73,6 +74,10 @@ export interface BriefInput {
    */
   attention?: AttentionLike | null;
   coverage: BriefCoverage;
+  /** Feature 054 (Story 4): relevant org memory, already scoped to `active`
+   * entries by the reader. Absent/empty renders a brief byte-identical to
+   * before this feature (FR-010). */
+  orgHistory?: readonly OrgMemoryBriefEntry[];
 }
 
 // ---------------------------------------------------------------------------
@@ -237,6 +242,7 @@ export function buildManagerBrief(input: BriefInput): ManagerBriefView {
       : {}),
     coverage: input.coverage,
     presentationRules: [...PRESENTATION_RULES],
+    ...(input.orgHistory && input.orgHistory.length > 0 ? { orgHistory: [...input.orgHistory] } : {}),
   };
 
   return view;

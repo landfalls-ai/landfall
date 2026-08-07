@@ -35,3 +35,4 @@ export * from './demo';
 export * from './slo';
 export * from './admission';
 export * from './selfMonitoring';
+export * from './org-memory';

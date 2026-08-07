@@ -122,6 +122,9 @@ importers:
       '@landfall/observability':
         specifier: workspace:*
         version: link:../../libs/observability
+      '@landfall/org-memory':
+        specifier: workspace:*
+        version: link:../../libs/org-memory
       '@landfall/persistence':
         specifier: workspace:*
         version: link:../../libs/persistence
@@ -497,6 +500,12 @@ importers:
         version: 2.10.0(@opentelemetry/api@1.9.1)
 
   libs/oncall: {}
+
+  libs/org-memory:
+    dependencies:
+      '@landfall/mcp-gateway':
+        specifier: workspace:*
+        version: link:../mcp-gateway
 
   libs/org-metrics: {}
 

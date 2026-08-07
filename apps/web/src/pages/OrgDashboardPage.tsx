@@ -59,6 +59,7 @@ import { ApiErrorNotice, SkeletonLines } from '../features/org/apiErrors';
 import { IntegrationsPanel } from '../features/integrations/IntegrationsPanel';
 import { SecurityPanel } from '../features/settings/SecurityPanel';
 import { GuestJoinConfig } from '../admin/GuestJoinConfig';
+import { OrgMemoryPanel } from '../features/org-memory/OrgMemoryPanel';
 import { AdmissionPolicyConfig } from '../admin/AdmissionPolicyConfig';
 import { Billing } from '../billing/Billing';
 import { AppRail, type RailSection } from '../shell/AppRail';
@@ -93,12 +94,15 @@ function readTabFromUrl(): Tab {
   return TAB_IDS.some((t) => t === requested) ? (requested as Tab) : 'overview';
 }
 
-type SettingsSection = 'general' | 'members' | 'security' | 'billing';
+type SettingsSection = 'general' | 'members' | 'security' | 'billing' | 'memory';
 const SETTINGS_SECTIONS: Array<{ id: SettingsSection; label: string }> = [
   { id: 'general', label: 'General' },
   { id: 'members', label: 'Members' },
   { id: 'security', label: 'Security & SSO' },
   { id: 'billing', label: 'Billing' },
+  // Feature 054 (Story 6): admin-only view/correct/delete of org memory. No
+  // client-side admin check — renders for any member, server 403s (R12).
+  { id: 'memory', label: 'Org Memory' },
 ];
 
 function Stat({
@@ -476,6 +480,7 @@ export function OrgDashboardPage({ slug }: { slug: string }): React.ReactElement
                   ))}
                 {settingsSection === 'security' && <SecurityPanel slug={slug} />}
                 {settingsSection === 'billing' && <Billing slug={slug} />}
+                {settingsSection === 'memory' && <OrgMemoryPanel slug={slug} />}
               </>
             )}
           </div>
