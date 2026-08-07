@@ -50,15 +50,18 @@ verify() {
 # suite. Kept separate because it needs Docker and takes ~7 minutes, which is too
 # slow for the per-iteration gate.
 #
-# CI does NOT run this on every PR (corrected 2026-08-05, twice the same day —
-# first for the dev-TAG-gating, then again for the git-flow branch migration
-# that superseded it): `integration` in ci.yml now runs ONLY when the
-# destination is `main` — a `dev`→`main` promotion PR/push, or a manual
-# workflow_dispatch — never on a PR or push into `dev`, which is where this
-# script's own `ship` opens PRs. That makes THIS the only pre-merge signal an
-# integration-touching change gets before it ships to the dev environment —
-# use it locally before pushing something that touches a request path; CI
-# won't catch it until the next `dev`→`main` release promotion.
+# UPDATED 2026-08-07 (supersedes the 2026-08-05 note this used to say): CI does
+# NOT run `integration` automatically AT ALL any more, on any PR, any push to
+# `dev`, any push to `main`, or a `dev`→`main` promotion — PRs #364/#365 made it
+# `workflow_dispatch`-only on both branches. (History: 2026-08-05 gated it three
+# times the same day — dev-TAG-gating, then destination-is-main, then push-to-
+# dev — before landing on "every dev push" as the answer; that answer is the
+# one now reversed.) That makes THIS the ONLY integration signal that exists
+# anywhere, pre- or post-merge — not just a pre-merge convenience. A regression
+# only `integration` would catch now ships to the live dev environment and
+# stays undetected indefinitely unless someone runs this locally or triggers
+# `workflow_dispatch` by hand. Use this before pushing anything that touches a
+# request path — there is no CI safety net behind it any more.
 verify_full() {
   verify || return 1
   echo "[autopilot] verify: integration (Testcontainers — needs Docker)"

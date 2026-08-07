@@ -8,15 +8,16 @@
 # is the deliberate "ship it" action (no production deploy pipeline exists
 # yet; that's separate, later infra work).
 #
-# The two branches get DIFFERENT gates, by design, to keep merging into `dev`
-# as cheap as merging into `main` used to be:
-#   - `verify` (lint/typecheck/test/build, plus the Helm/chart check) gates
-#     EVERY PR and EVERY push, to either branch. Cheap, `nx affected`-scoped
-#     on PRs.
+# The two branches get DIFFERENT gates, by design:
+#   - `verify` (lint/typecheck/test, plus the Helm/chart check) gates EVERY
+#     PR and EVERY push, to either branch. Cheap, `nx affected`-scoped on
+#     PRs. `build` deliberately does NOT run here — see item 7 below; it
+#     runs only at actual deploy time, in deploy-aws-dev.yml.
 #   - `integration` (Testcontainers, the single most expensive job) does NOT
-#     auto-run on ANY branch as of 2026-08-07 (repo owner instruction) — not
-#     on a PR/push to `dev`, and no longer on a PR/push to `main` either. It
-#     is `workflow_dispatch`-only now: triggered by hand from the Actions tab
+#     auto-run on ANY branch as of 2026-08-07 (repo owner instruction —
+#     supersedes both the original dev->main-promotion gate and the
+#     same-day push-to-dev correction described below in item 5). It is
+#     `workflow_dispatch`-only now: triggered by hand from the Actions tab
 #     (or `gh workflow run ci.yml`) before a release, or whenever someone
 #     wants the Testcontainers suite to run in CI. Nothing merging into
 #     either branch waits on it any more.
@@ -81,28 +82,35 @@
 #      ceiling.
 #
 #   5. `integration` NO LONGER AUTO-RUNS ON ANY BRANCH (2026-08-07, repo owner
-#      instruction — supersedes the 2026-08-05 git-flow-migration rule this
-#      item used to describe, where it gated the `dev` -> `main` promotion:
-#      a PR whose base was `main`, or the push to `main` that resulted from
-#      merging one). It is `workflow_dispatch`-only now — see the `on:` block.
-#      Neither a `dev` merge nor a `main` promotion waits on it.
+#      instruction). History: the original git-flow migration (2026-08-05)
+#      gated `integration` on the `dev` -> `main` promotion, but `main` has NO
+#      real deploy behind it (no production environment is applied yet), so
+#      that checked nothing that ships — the FIRST promotion PR under that
+#      design turned up 10+ failing integration suites, all traced to one real
+#      bug that had been shipping to the actually-live `dev` environment
+#      undetected. Corrected the same day to `push: branches: ['dev']` (the
+#      exact event `deploy-aws-dev.yml` reacts to) plus `workflow_dispatch` —
+#      which meant every `dev` merge cost `verify` AND `integration`, an
+#      explicitly-accepted trade-off at the time in exchange for catching a
+#      regression against the one live environment before it went unnoticed.
+#      That trade-off is now REVERSED: `integration` is `workflow_dispatch`-
+#      only. It does not run on any PR or push, to either branch. Run it by
+#      hand (`gh workflow run ci.yml -f full=true`, or the Actions tab) before
+#      a release, or rely on `pnpm nx run-many -t test:integration` locally —
+#      same convention item 6 below already uses for `e2e`.
 #      TRADE-OFF, explicit: NOTHING in CI now catches an integration-level
-#      regression automatically, on either branch. `verify` (lint/typecheck/
-#      unit test/build) is the only thing that gates a merge to `dev` or
-#      `main`. Run `integration` by hand (`gh workflow run ci.yml -f
-#      full=true`, or the Actions tab) before a release, or rely on
-#      `pnpm nx run-many -t test:integration` locally — same convention as
-#      `e2e` below (item 6), which already ran this way. It also doesn't gate
-#      `deploy-aws-dev.yml`, which triggers on the `dev` push independently
-#      and never waited on this workflow anyway.
+#      regression automatically, on either branch — including a bad `dev`
+#      merge going live via `deploy-aws-dev.yml`, which still doesn't wait on
+#      this workflow and never did. `verify` (lint/typecheck/unit test) is
+#      the only automatic gate left on `dev` or `main`.
 #
 #   6. `e2e` (Playwright) DOES NOT RUN IN CI AT ALL as of 2026-08-05 (repo
 #      owner instruction — a step further than item 5's tag-gating, which is
 #      where this job lived until the same day). Every headless-browser run
 #      — including the cached-Chromium, diff-filtered, or tag-gated versions
 #      this file has carried at various points — still billed real minutes
-#      for a check that catches far less than `verify`'s lint/typecheck/test/
-#      build. It's now purely a LOCAL check:
+#      for a check that catches far less than `verify`'s lint/typecheck/test.
+#      It's now purely a LOCAL check:
 #        - Against a local build: `pnpm nx run web:test:e2e` (spins up its own
 #          `vite preview` server via `apps/web/playwright.config.ts`'s
 #          `webServer` block — no manual setup).
@@ -114,13 +122,29 @@
 #      is unaffected. What's gone is the CI copy that ran the identical
 #      check a second time on GitHub's clock.
 #
-# Also: lint/typecheck/test/build run through `nx affected` on a PR (against
-# the PR base) and `run-many` on push/`workflow_dispatch` (the full set, since
-# there is no meaningful "base" for a merge commit), and Nx's cache is
-# persisted between runs. Use the `workflow_dispatch` "full" input to force
-# the complete suite — `verify` AND `integration` together — on demand (before
-# a release, or after touching tsconfig.base.json or another shared input
-# where `affected` is easy to under-trust).
+#   7. `build` DROPPED FROM `verify` ENTIRELY as of 2026-08-07 (repo owner
+#      instruction, prompted by run 31170152439 — a 5m26s push run whose
+#      single verify step spent ~60-90s of that running `nx build` for
+#      web/marketing/landing/sandbox-worker/core-api). `verify` now runs only
+#      lint/typecheck/test. Justification: the one live deploy path,
+#      deploy-aws-dev.yml, already builds independently at actual deploy time
+#      — `docker build` per service, plus its own `pnpm nx build web` for the
+#      SPA — on the same push this workflow reacts to. Nx's `build` here was
+#      a second build, with a different toolchain, whose output nothing
+#      shipped. `nx.json`'s `targetDefaults` confirmed `lint`/`typecheck`/
+#      `test` don't `dependsOn: build`, so nothing pulls it back in
+#      transitively. Explicit trade-off: a build-only break (e.g. bundling
+#      fails though `tsc --noEmit` passed) is now caught by the deploy
+#      workflow failing, on `dev`, instead of by a PR check.
+#
+# Also: lint/typecheck/test (build is item 7 above — not part of this list any
+# more) run through `nx affected` on a PR (against the PR base) and
+# `run-many` on push/`workflow_dispatch` (the full set, since there is no
+# meaningful "base" for a merge commit), and Nx's cache is persisted between
+# runs. Use the `workflow_dispatch` "full" input to force the complete suite
+# — `verify` AND `integration` together — on demand (before a release, or
+# after touching tsconfig.base.json or another shared input where `affected`
+# is easy to under-trust).
 name: CI
 
 on:
@@ -167,12 +191,12 @@ on:
 # Both `dev` and `main` pushes are deliberately EXEMPT from cancellation (the
 # ref is part of the group key, and the fallback keeps each push distinct):
 # a push to either branch is a merge, and cancelling its run would leave that
-# commit with no verdict of its own. `dev`'s `verify` run backs the
-# auto-deploy (deploy-aws-dev.yml doesn't wait on it, but a human reading the
-# dev environment's health wants to know the merge that produced it actually
-# passed); `main`'s run is the release-promotion gate (`verify` alone as of
-# 2026-08-07 — `integration` is workflow_dispatch-only, header item 5) — no
-# push to either branch should ever be silently dropped.
+# commit with no verdict of its own. `dev`'s `verify` run (`integration` is
+# workflow_dispatch-only as of 2026-08-07, header item 5) backs the
+# auto-deploy — deploy-aws-dev.yml doesn't wait on it, but it's the only
+# thing that actually validates what just shipped; `main`'s `verify` run is
+# the release-promotion record — no push to either branch should ever be
+# silently dropped.
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -279,14 +303,31 @@ jobs:
       # `nx affected` on a PR, `run-many` on push (a merge to main — there is
       # no meaningful diff base for "what does this commit affect" once other
       # PRs may have landed in between) or a manual full run.
-      - name: Lint, typecheck, test, build
+      #
+      # `build` deliberately NOT included (2026-08-07, repo owner instruction):
+      # it was costing ~60-90s of this step (web/marketing/landing/sandbox-
+      # worker/core-api `nx build`, serially interleaved with the other
+      # targets) to validate a build nothing ships. The only live deploy path,
+      # deploy-aws-dev.yml (Path C), already does its OWN independent build on
+      # this exact push — `docker build` per service via
+      # deploy/aws/scripts/build-push-image.sh, and its own `pnpm nx build
+      # web` for the SPA — so `nx run-many -t build` here was a second,
+      # redundant build with a different toolchain (esbuild/webpack/vite
+      # locally vs. Docker) whose result is thrown away. Checked
+      # `nx.json`'s `targetDefaults`: `lint`/`typecheck`/`test` do not
+      # `dependsOn: build`, so dropping it here doesn't pull it back in
+      # transitively. TRADE-OFF, explicit: a build-only break (e.g. a type
+      # that passes `tsc --noEmit` but fails bundling) is no longer caught
+      # until the deploy workflow tries to build it — visible there via that
+      # workflow's own failure, just later and on `dev` instead of on the PR.
+      - name: Lint, typecheck, test
         run: |
           set -euo pipefail
           if [ "${{ github.event_name }}" = "pull_request" ]; then
-            pnpm nx affected -t lint typecheck test build \
+            pnpm nx affected -t lint typecheck test \
               --base="${{ github.event.pull_request.base.sha }}" --head=HEAD
           else
-            pnpm nx run-many -t lint typecheck test build
+            pnpm nx run-many -t lint typecheck test
           fi
 
       # Feature 010: lint + render the umbrella Helm chart so chart regressions

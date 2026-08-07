@@ -1438,3 +1438,71 @@ without moving a single number the dashboard shows.
    be disabled. Actually filling in the informational table needs a standalone benchmark harness (the
    integration bootstrap alone brings up five containers and is not a profiling rig); left for a
    follow-up rather than approximated.
+
+## Feature 051 — audio recording egress + retention for voice (GitHub issue #124)
+
+Closes `specs/NEXT-SPEC.md` follow-up #3. Feature 020b shipped the consent-gated recording *lifecycle*
+(`voice.recording_started`/`_stopped`) and stored no audio — a claim the product made ("yes, record this")
+but did not honour. This makes the storage contract true before the human-gated real media adapter starts
+producing real bytes with no home, no access rule, and no expiry.
+
+- **A ledger row exists before any byte does; the ledger is advanced atomically before the object write,
+  never the reverse.** `voice_recordings` (migration `0027`, `FORCE ROW LEVEL SECURITY`) gets a non-null
+  `expires_at` at creation — the storage-layer half of "no input produces an unbounded or absent expiry."
+  Chunk upload allocates its sequence number via one `UPDATE ... SET chunk_count = chunk_count + 1,
+  total_bytes = total_bytes + $n WHERE state = 'active' AND total_bytes + $n <= $cap RETURNING chunk_count`
+  — zero rows means "not active" or "over cap," with no check-then-increment race — and only writes the
+  object after that commits. An object-store `put` failure therefore leaves the ledger reporting a chunk
+  that isn't actually stored (over-count), never fewer than the store holds — the accepted safe direction,
+  verified by injecting a failing `ObjectStore.put` via `jest.spyOn` on the resolved DI instance inside the
+  same running Testcontainers stack, rather than booting a second stack just for one failure case.
+- **The `ObjectStore` port is extracted from `ArtifactsModule` into a shared `ObjectStoreModule`, gaining
+  exactly one method — idempotent `delete`.** 025's own port doc said "no delete — retention/lifecycle is a
+  deploy-time concern per the spec's scope boundary"; this feature is the change of that boundary. Rejected:
+  a second S3 client for audio (the issue's own guardrail forbids it) and a separate audio bucket (adds no
+  authorization boundary since the same IAM principal reads both — recorded as a documented deploy-time
+  option, not a code one).
+- **Rejected: S3 Object Lifecycle rules as the retention ENFORCEMENT mechanism** (kept only as a documented
+  deploy-time backstop at the platform ceiling). Three reasons, heaviest first: a per-organization window
+  cannot be expressed as a small fixed set of prefix rules; LocalStack's lifecycle expiration is not
+  dependable in dev/CI, so the guarantee would be untestable in exactly the environment every other
+  guarantee here is tested in; and a lifecycle rule cannot let the API answer "expired" instead of "missing"
+  at read time. Likely to be revisited once a real deploy target's lifecycle behavior is trusted.
+- **The cross-tenant retention sweep needed its own `SECURITY DEFINER` tenant-id discovery routine
+  (`landfall_list_expiring_voice_recording_tenant_ids`, migration `0027`) mirroring `landfall_list_slo_tenant_ids`
+  (migration `0012`) — and, less obviously, its own copy of `resolveTenantIdBySlug`'s `42883
+  undefined_function` fallback.** `prisma db push` (what the integration suite and every laptop use) never
+  applies raw-SQL migrations, so the routine is genuinely absent there and the sweep must fall back to a
+  direct cross-tenant `voiceRecording.findMany` — safe under the test harness's superuser connection, wrong
+  (silently zero-row) under production's least-privilege `landfall_app` role without the routine. Missing
+  this fallback was caught immediately: the first sweep test run threw `PrismaClientKnownRequestError
+  42883` rather than silently reporting zero expiring recordings, which is exactly the loud-failure property
+  the pattern is for.
+- **A real Postgres bug surfaced by writing the retention-shortening `UPDATE`:** `make_interval(days =>
+  $n)` rejects a `bigint` parameter — Prisma's tagged-template raw query sends a plain JS `number` as
+  `bigint` by default, and Postgres's `make_interval` only accepts `int`. Fixed with an explicit `::int`
+  cast at both call sites (`WHERE` and `SET`). Recorded because it is exactly the kind of driver-inference
+  surprise that passes typecheck and fails only against a real database — never introduce a
+  `make_interval`/similar polymorphic-numeric-arg raw SQL call without an explicit cast.
+- **`voice.recording_expired` is a deliberate, argued exception to feature 048's "zero new event types"
+  claim** (which that feature's own structural test asserted with "exactly three members"). Reconciled by
+  editing that assertion (not one of SC-010's *pinned-unmodified* specs — `voice.integration-spec.ts`,
+  `voice-streaming.integration-spec.ts`, and every `libs/voice` *unit* spec are unmodified; the guardrail
+  spec lives under `apps/core-api/src/voice/` and encodes a claim this feature knowingly changes) to expect
+  four members and updating its event-name list. "The audio for this incident no longer exists" is a fact
+  about the incident with no other home; a postmortem reader deserves to see it rather than infer it from
+  silence.
+- **Two independent `startStack()` boots cannot share one spec FILE.** `VoiceModule` reads
+  `process.env.VOICE_AUDIO_ENABLED` at import time inside a *static* `@Module` decorator (deliberately not
+  a `DynamicModule`, so `VoiceModule`'s own registration in `app.module.ts` stays untouched and the
+  transcript routes are unaffected by the flag). Putting the "flag on" and "flag off" scenarios in two
+  `describe` blocks of the same file meant the second `startStack()`'s `require('../../src/app.module')`
+  reused the FIRST evaluation's module metadata (Jest's per-FILE module registry, not per-`describe`) and
+  the disabled-flag assertions failed with `NatsError: CONNECTION_REFUSED` from a stale container reference,
+  not a real product bug. Fixed by moving the disabled-flag suite to its own file
+  (`voice-recording-disabled.integration-spec.ts`), which gets a fresh module registry.
+- **Not done in this increment**, all named follow-ups in `specs/NEXT-SPEC.md`: the `apps/web` capture +
+  playback UI; the real SFU/STT adapters (follow-up #2, still human-gated); transcribing stored audio;
+  HTTP byte-range requests within a chunk; sweeping leftover object keys on organization deletion (the same
+  open item feature 041 recorded for tenant secrets — should be specced together); per-participant consent
+  withdrawal mid-recording.

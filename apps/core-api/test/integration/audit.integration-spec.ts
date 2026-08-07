@@ -171,12 +171,24 @@ describe('audit (US9) tamper-evidence + query integration', () => {
     expect(target).not.toBeNull();
     const tamperedId = target!.id;
 
-    await withTenant(stack.prisma, tenantId, (tx) =>
-      tx.auditLogEntry.update({
+    // `audit_log_entries` carries a `BEFORE UPDATE OR DELETE` trigger
+    // (migration 0001) that rejects any UPDATE outright — append-only holds
+    // even for a superuser connection, since Postgres triggers, unlike RLS,
+    // are not bypassed by role. That is correct and load-bearing in
+    // production; this test needs to get past it on purpose to simulate
+    // tampering that happened OUTSIDE the app (e.g. a direct DB session),
+    // which is exactly the scenario the trigger cannot see coming from — a
+    // party with that kind of access could disable the trigger too. `SET
+    // LOCAL` scopes the bypass to this transaction only; it reverts
+    // automatically at COMMIT, so no other statement in the suite is
+    // affected.
+    await withTenant(stack.prisma, tenantId, async (tx) => {
+      await tx.$executeRawUnsafe('SET LOCAL session_replication_role = replica;');
+      await tx.auditLogEntry.update({
         where: { id: tamperedId },
         data: { action: 'org.created.TAMPERED', metadata: { tampered: true } },
-      }),
-    );
+      });
+    });
 
     const after = await verifyAuditChain(stack.prisma, tenantId);
     expect(after.ok).toBe(false);

@@ -106,6 +106,22 @@ export const configSchema = z.object({
   ARTIFACTS_BUCKET: z.string().default('landfall-artifacts'),
   MAX_ARTIFACT_BYTES: z.coerce.number().int().default(5 * 1024 * 1024),
 
+  // Audio recording egress + retention for voice (feature 051, GitHub issue
+  // #124). Ships DEFAULT-OFF: when false the audio upload/list/playback/
+  // retention-admin/expire routes are NOT REGISTERED at all and the retention
+  // sweep does not run (FR-001/FR-002) — the documented emergency stop.
+  // Audio reuses ARTIFACTS_BUCKET above under a distinct key prefix; there is
+  // deliberately no separate bucket setting.
+  VOICE_AUDIO_ENABLED: z.string().default('false'),
+  // Platform default / ceiling retention window, in days (FR-022/FR-023). No
+  // tenant setting may exceed the max — there is no representable "keep
+  // forever" value anywhere in this feature (SC-008).
+  VOICE_RETENTION_DAYS_DEFAULT: z.coerce.number().int().default(30),
+  VOICE_RETENTION_DAYS_MAX: z.coerce.number().int().default(90),
+  // Per-chunk / per-recording byte caps (FR-008) — refused, never truncated.
+  VOICE_MAX_AUDIO_CHUNK_BYTES: z.coerce.number().int().default(8 * 1024 * 1024),
+  VOICE_MAX_RECORDING_BYTES: z.coerce.number().int().default(512 * 1024 * 1024),
+
   // Feature 046 (FR-009/FR-028) REMOVED `DATADOG_API_BASE`, `DATADOG_API_KEY` and
   // `DATADOG_APP_KEY`. Datadog's signals plugin now reads the SAME per-tenant
   // connection the integrations wizard writes; a process-wide API key cannot be
@@ -257,6 +273,20 @@ export const configSchema = z.object({
   /** US3's 15-minute reconciliation sweep. Deliberately SEPARATE from
    *  SELFMON_ENABLED so the safety net keeps running even when ingest is off. */
   SELFMON_RECONCILE_ENABLED: z.string().default('true'),
+
+  // Issue #306 — a dev-environment-only passwordless login for the automated
+  // onboarding/UX-audit routine, so it never has to handle a real password
+  // from an automated context. Same "doesn't exist unless flagged on"
+  // convention as SELFMON_ENABLED (040): `DevServiceLoginModule.register()`
+  // mounts no controller at all unless this is exactly 'true' AND
+  // NODE_ENV !== 'production' — belt-and-suspenders, never reachable in prod.
+  DEV_SERVICE_LOGIN_ENABLED: z.string().default('false'),
+  /** The shared secret the caller must present in `X-Service-Token`, compared
+   *  by constant-time equality. Empty ⇒ FAIL CLOSED — never treated as a match. */
+  DEV_SERVICE_LOGIN_TOKEN: z.string().default(''),
+  /** Comma-separated allow-list of the ONLY emails this endpoint may mint a
+   *  session for — cannot mint a session for an arbitrary account even in dev. */
+  DEV_SERVICE_LOGIN_ALLOWED_EMAILS: z.string().default(''),
 
   // Feature 041: where per-tenant integration secret VALUES are stored. `aws` =
   // the secret manager the External Secrets ClusterSecretStore already targets

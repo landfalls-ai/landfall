@@ -30,9 +30,29 @@ shared artifacts in feature 025), but the items below are still open unless note
    adapter, credentials via the 018 integrations wizard + consent. Human-gated (real external creds) — the
    autopilot deliberately shipped only the simulated media + mock STT.
 
-3. **Audio recording egress + retention for voice.** 020b emits `voice.recording_started/stopped` but does
-   not yet store raw audio. Wire recording to object storage (S3/LocalStack in dev), tenant-scoped, with a
-   retention policy + access control — the remaining voice privacy surface.
+3. ~~**Audio recording egress + retention for voice.**~~ **DELIVERED — feature 051** (GitHub issue #124),
+   `specs/051-voice-recording-retention/`: a tenant-scoped `voice_recordings` ledger row (migration `0027`,
+   non-null `expires_at` from creation) exists BEFORE any byte is written; audio chunks go through the
+   existing 025 `ObjectStore` port (now extracted to a shared `ObjectStoreModule`, which gained one method —
+   idempotent `delete`); playback proxies bytes through the API (never a presigned URL); an hourly, idempotent
+   sweep deletes expired bytes, marks the ledger, then appends the new `voice.recording_expired` timeline
+   event; retention is resolved per-organization inside a platform ceiling and only ever moves earlier.
+   Ships **default-OFF** (`VOICE_AUDIO_ENABLED=false`) — the audio routes are not registered when off.
+   Still open, deliberately out of scope for 051:
+   - **Browser microphone capture + a playback UI in `apps/web`.** The backend is independently
+     demonstrable over the API; capture also cannot be meaningfully exercised without the real media
+     adapter (follow-up #2 below), so `apps/web` is bounded out entirely.
+   - **The real SFU/STT adapters (follow-up #2).** Unchanged — still human-gated, still needs external
+     credentials. 051 works only against the simulated media adapter and audio pushed over the API.
+   - **Transcribing stored audio.** Needs the real STT adapter and would put a second, differently-consented
+     producer on the transcript. `VoiceProvenance.recordingKey` remains the unpopulated hook for it.
+   - **HTTP byte-range requests / seeking within a chunk.** Chunks are individually addressable (coarse
+     seeking); range support is additive behind the same route.
+   - **Sweeping leftover object keys when an organization is deleted.** The ledger row goes away with the
+     tenant (FK), but the objects under its key prefix are not swept — the same open item feature 041
+     recorded for tenant secrets. Should be specced as one deletion hook covering both.
+   - **Per-participant consent withdrawal mid-recording** (one person revoking while others continue). A
+     genuine product + legal question, not an inferred default.
 
 4. **Web test harness (Playwright / visual-regression).** The 019 dashboard + 020 voice UI are validated by
    typecheck only. Add component/E2E + visual-regression coverage before further UI investment.

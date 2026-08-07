@@ -401,10 +401,18 @@ module "deploy_role" {
 
   environment              = "dev"
   github_oidc_provider_arn = data.terraform_remote_state.shared.outputs.github_oidc_provider_arn
-  github_repo              = "pickjonathan/landfall"
+  github_repo              = "landfalls-ai/landfall"
   # This account's GitHub OIDC subject-claim customization embeds these — see
   # modules/deploy_role/variables.tf's github_owner_id/github_repository_id comment.
-  github_owner_id            = "6555558"
+  #
+  # CHANGED 2026-08-07 (repo transfer pickjonathan/landfall -> landfalls-ai/landfall): the repo's
+  # own numeric id is stable across a transfer (confirmed: `gh api repos/landfalls-ai/landfall
+  # --jq .id` still returns 1307951356) but the OWNER id necessarily changes — ownership moved from
+  # a user account (pickjonathan, 6555558) to a distinct organization account (landfalls-ai,
+  # confirmed via `gh api orgs/landfalls-ai --jq .id`). Every push to `dev` since the transfer had
+  # been failing at AssumeRoleWithWebIdentity for exactly this reason — the trust policy still named
+  # the old owner id, so no token minted for the new repo location matched it.
+  github_owner_id            = "312629358"
   github_repository_id       = "1307951356"
   deploy_ref                 = "refs/heads/dev"
   aws_region                 = var.aws_region

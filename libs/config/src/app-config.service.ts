@@ -289,6 +289,26 @@ export class AppConfigService {
   }
 
   /**
+   * Issue #306: the dev-only passwordless service-login used by the automated
+   * UX-audit routine. `enabled` mirrors `DEV_SERVICE_LOGIN_ENABLED` alone —
+   * the NODE_ENV!=='production' half of the gate lives in
+   * `DevServiceLoginModule.register()`, since that decides whether the module
+   * exists at all rather than something a request-time check can undo.
+   * `allowedEmails` is lower-cased so the guard's comparison is
+   * case-insensitive without depending on Postgres citext semantics.
+   */
+  get devServiceLogin(): { enabled: boolean; token: string; allowedEmails: string[] } {
+    return {
+      enabled: this.get('DEV_SERVICE_LOGIN_ENABLED') === 'true',
+      token: this.get('DEV_SERVICE_LOGIN_TOKEN'),
+      allowedEmails: this.get('DEV_SERVICE_LOGIN_ALLOWED_EMAILS')
+        .split(',')
+        .map((email) => email.trim().toLowerCase())
+        .filter((email) => email.length > 0),
+    };
+  }
+
+  /**
    * Secret used to sign/verify the short-lived native onboarding session JWT
    * (app-level magic-link path). Distinct from Keycloak enterprise SSO.
    */
@@ -348,6 +368,31 @@ export class AppConfigService {
     return {
       bucket: this.get('ARTIFACTS_BUCKET'),
       maxBytes: this.get('MAX_ARTIFACT_BYTES'),
+    };
+  }
+
+  /**
+   * Audio recording egress + retention for voice (feature 051). `enabled`
+   * mirrors `SELFMON_ENABLED`'s posture: default OFF, and the module-level
+   * registration check reads `process.env.VOICE_AUDIO_ENABLED` directly
+   * (module metadata is computed before DI exists) — this getter is for
+   * ordinary injectable services (the sweep, the recording service) that run
+   * after the DI container is built. Audio bytes reuse `artifacts.bucket`
+   * under a distinct key prefix; there is no separate bucket setting.
+   */
+  get voiceAudio(): {
+    enabled: boolean;
+    retentionDaysDefault: number;
+    retentionDaysMax: number;
+    maxChunkBytes: number;
+    maxRecordingBytes: number;
+  } {
+    return {
+      enabled: this.get('VOICE_AUDIO_ENABLED') === 'true',
+      retentionDaysDefault: this.get('VOICE_RETENTION_DAYS_DEFAULT'),
+      retentionDaysMax: this.get('VOICE_RETENTION_DAYS_MAX'),
+      maxChunkBytes: this.get('VOICE_MAX_AUDIO_CHUNK_BYTES'),
+      maxRecordingBytes: this.get('VOICE_MAX_RECORDING_BYTES'),
     };
   }
 

@@ -47,6 +47,46 @@ test('013 discovery: allowed by source+operation only — it enumerates resource
   assert.equal(canDiscover(ctx, 'cloudwatch', 'listMetrics'), false);        // op not enabled for this run
 });
 
+// A live run's scope is derived from the ORGANIZATION's configured connections
+// (feature 051), so an org that has connected Datadog as well as CloudWatch gets
+// a wider `sources`/`operations` — the same shape, more members. This fixture is
+// what such a run's ctx looks like. `guards.mjs` is deliberately NOT modified:
+// this feature widens what populates the scope, never how the scope is checked.
+const multiSourceCtx = {
+  ...ctx,
+  scope: {
+    sources: ['cloudwatch', 'datadog'],
+    operations: [...ctx.scope.operations, 'queryMetrics', 'listLogs'],
+    resources: [...ctx.scope.resources, 'datadog/trace.http.request.errors'],
+  },
+};
+
+test('051 multi-source scope: a member of the wider scope is allowed; each field out of scope is still denied', () => {
+  // A datadog triple every field of which is a member of the wider scope.
+  assert.equal(inScope(multiSourceCtx, 'datadog', 'queryMetrics', 'datadog/trace.http.request.errors'), true);
+  // One field out of scope is enough to deny, for the second source exactly as for the first.
+  assert.equal(inScope(multiSourceCtx, 'coralogix', 'queryMetrics', 'datadog/trace.http.request.errors'), false); // source
+  assert.equal(inScope(multiSourceCtx, 'datadog', 'deleteMonitor', 'datadog/trace.http.request.errors'), false);  // operation
+  assert.equal(inScope(multiSourceCtx, 'datadog', 'queryMetrics', 'billing/EstimatedCharges'), false);            // resource
+  // And the single-source answers are identical under the wider scope: widening
+  // the run's sources does not weaken the injection defense (see T012 above).
+  assert.equal(inScope(multiSourceCtx, 'cloudwatch', 'getMetricData', 'cloudfront/5xxErrorRate'), true);
+  assert.equal(inScope(multiSourceCtx, 'cloudwatch', 'getMetricData', 'billing/EstimatedCharges'), false);
+  assert.equal(inScope(multiSourceCtx, 'cloudwatch', 'deleteAlarm', 'cloudfront/5xxErrorRate'), false);
+});
+
+test('051 multi-source discovery + provenance: same checks, wider membership', () => {
+  assert.equal(canDiscover(multiSourceCtx, 'datadog', 'queryMetrics'), true);
+  assert.equal(canDiscover(multiSourceCtx, 'datadog', 'listMetrics'), false);   // op not enabled for this run
+  assert.equal(canDiscover(multiSourceCtx, 'coralogix', 'queryMetrics'), false); // source not configured
+  assert.equal(canDiscover(multiSourceCtx, 'cloudwatch', 'getMetricStatistics'), true);
+  // isScopedResource never consults the source, so the wider scope changes only
+  // which resources are members — and the narrow fixture is unaffected by it.
+  assert.equal(isScopedResource(multiSourceCtx, 'datadog/trace.http.request.errors'), true);
+  assert.equal(isScopedResource(multiSourceCtx, 'billing/EstimatedCharges'), false);
+  assert.equal(isScopedResource(ctx, 'datadog/trace.http.request.errors'), false);
+});
+
 test('scope is read from the context, never widened by the arguments', () => {
   // Even if a caller passes a resource, it must already be in ctx.scope.resources.
   const narrowCtx = { ...ctx, scope: { ...ctx.scope, resources: ['cloudfront/5xxErrorRate'] } };

@@ -15,6 +15,7 @@ export const INCIDENT_EVENT_TYPES = [
   'severity.changed',
   'demo.marked',
   'selfmon.marked',
+  'edge.provisional',
 ] as const;
 
 /** Union of the recognized incident timeline event types. */
@@ -62,6 +63,29 @@ export interface IncidentState {
    * of opening a second room (FR-003/FR-013).
    */
   alarmKey: string | null;
+  /**
+   * Story #192, task #235: true once an `edge.provisional` event has been
+   * folded — this incident was opened by a member's DECLARED LOCAL
+   * INVESTIGATION, not by anything reporting a fault, and is awaiting a second
+   * signal. The sweep archives it if none arrives before {@link provisionalUntil}.
+   *
+   * Deliberately NOT the same axis as {@link synthetic} or {@link selfMonitoring}.
+   * Those two say what an incident is ABOUT (nothing / us). This says how
+   * strongly it is BELIEVED, and it is the only one of the three that a later
+   * event is expected to settle: a corroborated provisional incident is an
+   * ordinary incident with a marker in its history, which is why the sweep
+   * clears nothing and this flag stays true forever once set. Read it as "opened
+   * provisionally", never as "is currently provisional" — the latter is
+   * `provisional && status !== 'archived'`.
+   */
+  provisional: boolean;
+  /**
+   * When the provisional grace window ends (ISO-8601), or `null`. Stamped into
+   * the event payload at append time rather than computed by the sweep, so the
+   * deadline is event-sourced and every replica agrees on it without a shared
+   * clock (Principle III/IV).
+   */
+  provisionalUntil: string | null;
 }
 
 /** Minimal shape the fold needs from a timeline event (order by `seq`). */
@@ -80,6 +104,8 @@ export function emptyState(): IncidentState {
     synthetic: false,
     selfMonitoring: false,
     alarmKey: null,
+    provisional: false,
+    provisionalUntil: null,
   };
 }
 
@@ -177,6 +203,18 @@ export function applyEvent(
         selfMonitoring:
           readBoolean(event.payload, 'selfMonitoring') ?? state.selfMonitoring,
         alarmKey: readString(event.payload, 'alarmKey') ?? state.alarmKey,
+      };
+    // Story #192, task #235 — same shape as the two markers above, appended
+    // once right after the incident is seeded, by the join-before-create
+    // resolver. Never appended anywhere else: the trigger gateway does not know
+    // this feature exists, exactly as it does not know about the guided demo.
+    case 'edge.provisional':
+      return {
+        ...state,
+        provisional:
+          readBoolean(event.payload, 'provisional') ?? state.provisional,
+        provisionalUntil:
+          readString(event.payload, 'provisionalUntil') ?? state.provisionalUntil,
       };
     default:
       return state;

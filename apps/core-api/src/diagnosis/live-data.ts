@@ -1,11 +1,16 @@
 // live-data.ts — the OPTIONAL live data port for the Diagnosis Agent (022).
 // When DIAGNOSIS_DATA_SOURCE=live, the agent's reads route through the
 // credential-proxied @landfall/signals registry (CloudWatch plugin → LocalStack
-// in dev/CTF) instead of the recorded scenario fixture. The agent's scope
-// vocabulary stays the canonical cloudfront-5xx resource keys; THIS map — not
-// the model — decides the concrete provider operation + params, so a live run
-// cannot be steered to arbitrary queries. Read-only by construction (the
-// signals plugins expose no writes).
+// in dev/CTF) instead of the recorded scenario fixture. For a canonical
+// cloudfront-5xx resource key, THIS map — not the model — decides the concrete
+// provider operation + params. For any other resource the model names, the read
+// is routed generically (feature 051 T009) to whichever configured source it
+// asks for. A live run still cannot be steered to arbitrary queries — that is
+// now enforced one layer up instead of by this map's shape: `guards.mjs`
+// `inScope` denies any (source, operation, resource) triple outside `ctx.scope`
+// before the port is ever called, and this port independently refuses a source
+// the organization has not connected. Read-only by construction (the signals
+// plugins expose no writes).
 import type { TenantContext } from '@landfall/signals';
 import type { SignalsService } from '../signals/signals.service';
 
@@ -23,13 +28,35 @@ const ALB_DIMS = [
 /** How far back a live read looks (covers the seeded baseline + fault windows). */
 const LOOKBACK_MS = 3 * 60 * 60 * 1000;
 
+/**
+ * The one source these canonical resource keys belong to. Named rather than
+ * repeated so the `query` port can route by a resource's OWN recorded provider
+ * (feature 051 T009) instead of assuming CloudWatch for everything that reaches
+ * it — which is what made a configured Datadog connection unreachable.
+ */
+const CLOUDWATCH = 'cloudwatch';
+
 interface LiveRead {
+  /**
+   * The provider this read belongs to. Recorded per entry rather than assumed
+   * at the call site: the `query` port used to hardcode `'cloudwatch'`, so a
+   * resource from any other source could not be read at all no matter what the
+   * caller asked for. Every entry below is CloudWatch today — the point is that
+   * the routing now asks rather than presumes.
+   */
+  source: string;
   operation: string;
   params: () => Record<string, unknown>;
 }
 
+/**
+ * A CloudWatch metric read. `getMetricStatistics` and the `Namespace`/
+ * `Dimensions` params are CloudWatch's own API shape, so this helper — and
+ * every entry built from it — is CloudWatch by construction, not by default.
+ */
 function metric(namespace: string, metricName: string, dims: Array<{ Name: string; Value: string }>): LiveRead {
   return {
+    source: CLOUDWATCH,
     operation: 'getMetricStatistics',
     params: () => ({
       Namespace: namespace,
@@ -43,14 +70,36 @@ function metric(namespace: string, metricName: string, dims: Array<{ Name: strin
   };
 }
 
+/** A CloudWatch Logs read — `filterLogEvents` is likewise CloudWatch's own API. */
 function logs(logGroupName: string): LiveRead {
   return {
+    source: CLOUDWATCH,
     operation: 'filterLogEvents',
     params: () => ({ logGroupName, startTime: Date.now() - LOOKBACK_MS, limit: 50 }),
   };
 }
 
-/** scope-resource key → the one concrete, read-only provider call it stands for. */
+/**
+ * The canonical CloudFront-5xx scenario's own source + operations (022). Kept as
+ * an ADDITIVE bootstrap in `buildLiveScope` below: whenever CloudWatch is among
+ * the organization's configured sources, these stay in scope so the recorded
+ * demo/eval scenario (`dashboard-live-demo.integration-spec.ts`,
+ * `libs/diagnosis-agent/eval.mjs`) keeps resolving even if the CloudWatch
+ * plugin's advertised operation list is narrower than the two reads it needs.
+ * This is the ONLY per-source literal in the scope builder — every other source
+ * arrives from the registry, never from a hand-maintained list (SC-004).
+ */
+const CLOUDWATCH_SOURCE = 'cloudwatch';
+const CLOUDWATCH_SCENARIO_OPERATIONS = ['getMetricStatistics', 'filterLogEvents'];
+
+/**
+ * scope-resource key → the one concrete, read-only provider call it stands for.
+ *
+ * All six entries are `source: 'cloudwatch'` (stamped by `metric`/`logs` above,
+ * both of which speak CloudWatch's API by construction). That is the current
+ * fact, not an invariant: the field exists so a resource's provider is read off
+ * the entry rather than presumed by whoever routes it.
+ */
 const LIVE_RESOURCES: Record<string, LiveRead> = {
   'cloudfront/5xxErrorRate': metric('AWS/CloudFront', '5xxErrorRate', CF_DIMS),
   'cloudfront/CacheHitRate': metric('AWS/CloudFront', 'CacheHitRate', CF_DIMS),
@@ -59,6 +108,54 @@ const LIVE_RESOURCES: Record<string, LiveRead> = {
   'cloudfront/errorlogs': logs(`/landfall/cloudfront/${DIST}`),
   'deploy/changes': logs('/landfall/deployments/web-edge'),
 };
+
+/**
+ * The run scope for ONE live diagnosis run, derived from what the organization
+ * has actually connected — not from a fixed constant (feature 051, FR-001–FR-003).
+ *
+ * `SignalsService.listPlugins(tenantId)` is the same per-organization capability
+ * listing `offers()` below and the integrations page already read (feature 046,
+ * FR-033), so a source becomes reachable by the agent the moment it is
+ * configured, and a source the organization never connected is absent from
+ * `sources` — which is what makes `guards.mjs`'s `inScope`/`canDiscover` deny it
+ * BEFORE any provider call is attempted. That denial is the point: an agent told
+ * a source exists will spend a turn failing on it and then reason about an error
+ * that really means "this customer never connected that provider".
+ *
+ * Nothing here names a provider except the CloudWatch scenario bootstrap above:
+ * `operations` comes from each plugin's own `OperationDescriptor.operation`
+ * names, which the registry already reports. A plugin added later (Coralogix,
+ * Azure, GCP) is therefore reachable with no change to this function (SC-004).
+ *
+ * `resources` is deliberately NOT computed here — it keeps its existing shape and
+ * bootstrap value at the call site (research.md R2); this feature widens which
+ * sources and operations a run may address, not how the guards check them.
+ */
+export async function buildLiveScope(
+  signals: SignalsService,
+  tenant: TenantContext,
+): Promise<{ sources: string[]; operations: string[] }> {
+  const plugins = await signals.listPlugins(tenant.tenantId);
+
+  const sources = new Set<string>();
+  const operations = new Set<string>();
+  for (const plugin of plugins) {
+    sources.add(plugin.source);
+    for (const descriptor of plugin.operations ?? []) {
+      operations.add(descriptor.operation);
+    }
+  }
+
+  // Additive, never a replacement: only when the organization actually has the
+  // CloudWatch connection does the canonical scenario's vocabulary apply.
+  if (sources.has(CLOUDWATCH_SOURCE)) {
+    for (const operation of CLOUDWATCH_SCENARIO_OPERATIONS) {
+      operations.add(operation);
+    }
+  }
+
+  return { sources: [...sources], operations: [...operations] };
+}
 
 /**
  * The live ports.data/ports.discover pair bound to one tenant + incident.
@@ -86,13 +183,52 @@ export function buildLiveDataPorts(signals: SignalsService, tenant: TenantContex
     (await signals.listPlugins(tenant.tenantId)).some((p) => p.source === source);
 
   return {
-    query: async (_ctx: unknown, i: { resource: string }): Promise<unknown> => {
+    query: async (
+      _ctx: unknown,
+      i: {
+        resource: string;
+        source?: string;
+        operation?: string;
+        params?: Record<string, unknown>;
+      },
+    ): Promise<unknown> => {
       const read = LIVE_RESOURCES[i.resource];
-      if (!read) return { error: `no such resource: ${i.resource}` };
-      if (!(await offers('cloudwatch'))) {
-        return { error: 'not-configured: this organization has no AWS connection' };
+
+      // A canonical scenario resource resolves off its OWN recorded provider
+      // (T002) — `i.source` is not consulted at all. That is what keeps the two
+      // non-agent callers working untouched: `chat-reaction.service.ts` and
+      // `verification.service.ts` both call this port as `query(null, {
+      // resource })` with no `source` field, and only ever name canonical keys
+      // (research.md R3). Validating `i.source` here instead would have turned
+      // their existing, correct calls into a required edit.
+      if (read) {
+        if (!(await offers(read.source))) {
+          return { error: `not-configured: this organization has no "${read.source}" connection` };
+        }
+        return signals.invoke(read.source, read.operation, read.params(), tenant, incidentId);
       }
-      return signals.invoke('cloudwatch', read.operation, read.params(), tenant, incidentId);
+
+      // No `source` to route by — the caller is one of the canonical-key callers
+      // above naming a key that does not exist. Answer exactly as before rather
+      // than reporting a connection problem for a source nobody named.
+      if (!i.source) return { error: `no such resource: ${i.resource}` };
+
+      // Refused BEFORE the registry, for the same reason the discover port
+      // refuses there (FR-004): an unconfigured source must be a read that is
+      // never attempted, not a read that fails.
+      if (!(await offers(i.source))) {
+        return { error: `not-configured: this organization has no "${i.source}" connection` };
+      }
+      if (!i.operation) return { error: `no operation supplied for resource: ${i.resource}` };
+
+      // The generic route (FR-004/FR-006). Any configured source is reachable
+      // through the operation + params the caller already supplies, so a
+      // provider added later (Coralogix via #277, Azure, GCP) is queryable with
+      // no change here — deliberately NOT a second per-source resource map
+      // alongside LIVE_RESOURCES, which would carry the same drift risk the
+      // hardcoded `'cloudwatch'` route just cost us. Failures degrade through
+      // the registry's own partial/error envelope rather than throwing.
+      return signals.invoke(i.source, i.operation, i.params ?? {}, tenant, incidentId);
     },
     discover: async (
       _ctx: unknown,

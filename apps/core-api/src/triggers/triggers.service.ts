@@ -91,6 +91,37 @@ export class TriggersService {
     return this.ingest(normalized, org, normalized.source, 'token');
   }
 
+  /**
+   * Seed a PROVISIONAL incident from a member's declared local investigation
+   * (story #192, task #235). Called only by the edge resolver, only after
+   * join-before-create has failed to find a match.
+   *
+   * It goes through the same {@link ingest} core as every other trigger — same
+   * incident creation, same two seed events with provenance, same audit entry —
+   * so a provisional incident is an ordinary incident in every respect except
+   * the marker its caller appends next and the severity floor `resolveTrigger`
+   * gives an `edge-investigation` source. That sameness is the point: nothing
+   * downstream (the war room, the timeline, the postmortem, the connector) has
+   * to learn a second kind of incident.
+   *
+   * `startDiagnosis: false` is the one deliberate difference, and it is not a
+   * detail. `DIAGNOSIS_AUTOSTART` firing here would mean every `kubectl` an
+   * engineer runs against production launches an investigator agent against a
+   * room nobody has confirmed is about anything — the compute cost of the
+   * feature's weakest signal, paid on its most common path, and a stream of
+   * agent events that would then corroborate the very incident the sweep is
+   * waiting to archive. A provisional incident earns an agent when a human
+   * confirms it is real, not before.
+   */
+  async ingestEdgeInvestigation(
+    normalized: NormalizedTrigger,
+    slug: string,
+    actorUserId: string,
+  ): Promise<TriggerResult> {
+    const org = await this.resolveOrgBySlug(slug);
+    return this.ingest(normalized, org, actorUserId, 'session', false);
+  }
+
   /** Ingest a manual (session) trigger and seed an incident. */
   async ingestManual(
     body: Parameters<typeof normalizeManual>[0],
@@ -112,6 +143,7 @@ export class TriggersService {
     org: TriggerOrg,
     actorId: string,
     ingest: IngestPath,
+    startDiagnosis = true,
   ): Promise<TriggerResult> {
     const { entity, proposedSeverity, severityBasis } =
       resolveTrigger(normalized);
@@ -176,7 +208,7 @@ export class TriggersService {
     // Feature 014/015: auto-start the propose-only Diagnosis Agent on incident-open,
     // gated by DIAGNOSIS_AUTOSTART (default off). Fire-and-forget: the agent run
     // streams onto the timeline and must never block or fail the trigger response.
-    if (this.config.diagnosisAutostart) {
+    if (startDiagnosis && this.config.diagnosisAutostart) {
       void this.diagnosis
         .startRun(org.slug, incident.id, actorId)
         .catch((e) => this.logger.warn(`auto-start diagnosis failed: ${(e as Error).message}`));

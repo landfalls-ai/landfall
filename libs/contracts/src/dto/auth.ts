@@ -70,3 +70,14 @@ export const PasswordResetConfirmSchema = z.object({
   password: z.string().min(12).max(256),
 });
 export type PasswordResetConfirm = z.infer<typeof PasswordResetConfirmSchema>;
+
+/**
+ * Dev-only, flag-gated passwordless login for the automated UX-audit routine
+ * (issue #306). No password field exists anywhere in this contract — the
+ * caller authenticates via the `X-Service-Token` header instead, checked by
+ * `DevServiceLoginGuard` before this body is ever read.
+ */
+export const DevServiceSessionSchema = z.object({
+  email: z.string().email(),
+});
+export type DevServiceSession = z.infer<typeof DevServiceSessionSchema>;

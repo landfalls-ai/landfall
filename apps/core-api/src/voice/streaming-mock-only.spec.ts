@@ -54,11 +54,19 @@ describe('SC-006 / GR-003 — the only streaming STT adapter constructed anywher
   });
 });
 
-describe('SC-010 — zero new timeline event types, zero migrations', () => {
-  it('VOICE_EVENT_TYPES still has exactly three members', () => {
-    expect(Object.keys(VOICE_EVENT_TYPES)).toHaveLength(3);
+describe('SC-010 — zero new timeline event types, zero migrations (feature 048; reconciled for feature 051)', () => {
+  // Feature 051 (audio recording egress + retention) deliberately adds ONE new
+  // timeline event type, `voice.recording_expired` — a considered exception to
+  // 048's "zero new event types" claim, argued in
+  // specs/051-voice-recording-retention/plan.md's Complexity Tracking table:
+  // "the audio for this incident no longer exists" is a fact about the
+  // incident with no other home. This assertion is updated to match rather
+  // than left stale (051 tasks.md T001/T002 called for exactly this
+  // reconciliation before writing new code).
+  it('VOICE_EVENT_TYPES has exactly four members', () => {
+    expect(Object.keys(VOICE_EVENT_TYPES)).toHaveLength(4);
     expect(Object.values(VOICE_EVENT_TYPES).sort()).toEqual(
-      ['voice.recording_started', 'voice.recording_stopped', 'voice.segment'].sort(),
+      ['voice.recording_started', 'voice.recording_stopped', 'voice.segment', 'voice.recording_expired'].sort(),
     );
   });
 

@@ -177,6 +177,27 @@ export class AuthService {
     return { tid: organization.id, sgen: organization.sessionGeneration };
   }
 
+  /**
+   * Issue #306 — mints a session for an EXISTING user by email with no
+   * password check of any kind, for the dev-only automated UX-audit routine.
+   * Callable only from `DevServiceLoginController`, which is itself mounted
+   * only when `DEV_SERVICE_LOGIN_ENABLED=true` and never in production — this
+   * method has no gate of its own, deliberately, because it reuses the exact
+   * session-issuing path `login()` and `register()` already use so a
+   * service-minted session is byte-identical in shape to a password-minted
+   * one (no second session format).
+   *
+   * Returns `null` for an unknown email rather than throwing, so the caller
+   * can fold it into the same generic rejection every other failure mode in
+   * that guard/controller produces (unknown email is not distinguishable from
+   * a bad token or a non-allow-listed email).
+   */
+  async devServiceSession(email: string): Promise<VerifyResult | null> {
+    const user = await this.prisma.user.findUnique({ where: { email } });
+    if (!user) return null;
+    return this.sessionResult(user.id, user.email, user.emailVerified);
+  }
+
   private async sessionResult(
     userId: string,
     email: string,
