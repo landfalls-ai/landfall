@@ -135,15 +135,15 @@ second run makes zero modifications and reports every item already satisfied.
 - [ ] T033 [P] [US2] Test `upgrade-cli` in `landfall-cli/test/onboard/upgrade.test.mjs` — resolved whenever `cliVersion < minCliVersion`, ahead of every other action
 - [ ] T034 [P] [US2] Test the expired-session path in `landfall-cli/test/onboard/session.test.mjs` — resolves to `login` with no silent re-authentication
 - [ ] T035 [P] [US2] Test `conflict` in `landfall-cli/test/onboard/conflict.test.mjs` — reported, never overwritten, and does **not** block `next` reaching `null`
-- [ ] T036 [P] [US2] Test the non-admin path in `landfall-cli/test/onboard/integrations.test.mjs` — a 403 yields `integrations: null` (never `[]`), exit code stays 0, and `next` still reaches `null` (SC-010)
+- [ ] T036 [P] [US2] Test the integrations path in `landfall-cli/test/onboard/integrations.test.mjs` — a 403 yields `integrations: null` (never `[]`), exit code stays 0, and `next` still reaches `null` (SC-010); a **readable** integrations list gives every entry a `configureUrl` pointing at the existing browser settings surface (FR-023), a `null` list carries **no** URL anywhere, and **no** integration ever appears in `next` (FR-018)
 - [ ] T037 [P] [US2] Test multi-organization handling in `landfall-cli/test/onboard/multi-org.test.mjs` — all listed, none selected, integrations `null` (FR-020)
 - [ ] T038 [P] [US2] Test the no-install-route case in `landfall-cli/test/onboard/no-route.test.mjs` — the terminal stop is surfaced verbatim and nothing is mutated (SC-006)
 
 ### Implementation for User Story 2
 
 - [ ] T039 [US2] Implement semver comparison and the `upgrade-cli` action in `landfall-cli/src/onboard/status.mjs`, reading `minCliVersion` from `/onboard.json` (no semver dependency — a small comparison helper, consistent with the repo's zero-dependency posture)
-- [ ] T040 [US2] Implement the integrations read in `landfall-cli/src/onboard/status.mjs` — attempted only with exactly one organization; **403 and any failure map to `null`**, never to `[]` (research.md D4)
-- [ ] T041 [US2] Implement the human-readable report in `landfall-cli/src/onboard/report.mjs`, reusing `formatOutcomeLine`'s established line style
+- [ ] T040 [US2] Implement the integrations read and the `IntegrationStatus` shape in `landfall-cli/src/onboard/status.mjs` — attempted only with exactly one organization; **403 and any failure map to `null`**, never to `[]` (research.md D4). Each visible entry carries `{ id, displayName, configured, configureUrl }`, where `configureUrl` is **composed locally** from the existing web base URL and the existing settings path (FR-023) — **no new endpoint**, and no URL at all when the field is `null`
+- [ ] T041 [US2] Implement the human-readable report in `landfall-cli/src/onboard/report.mjs`, reusing `formatOutcomeLine`'s established line style, and include one line per visible integration naming where to configure it — phrased as an offer, never as an outstanding step (FR-018)
 - [ ] T042 [US2] Wire bare `landfall onboard` (no `--status`) to the report in `landfall-cli/bin/landfall.mjs`. It **acts on nothing** — no `--fix` flag (contracts/cli-onboard.md)
 
 **Checkpoint**: US1 and US2 both work. Onboarding is safe to run at any moment, including mid-incident.

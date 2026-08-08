@@ -85,6 +85,30 @@ a cached answer about a machine's configuration is a plausible-looking wrong ans
 | `configured` | Detected, entry matches exactly what landfall would write. |
 | `conflict` | Detected, an entry exists and **differs**. Reported, never overwritten (FR-019, inherited from 049). Does **not** block completion — someone who deliberately hand-configured their harness has not failed onboarding. |
 
+### IntegrationStatus
+
+`{ id, displayName, configured: boolean, configureUrl }` — one per integration the person can
+actually see.
+
+| Field | Notes |
+|---|---|
+| `id` / `displayName` | The provider, as the existing integrations surface already names it. |
+| `configured` | Whether this organization has a working connection. |
+| `configureUrl` | Where the **person** configures it, in their browser (FR-023). |
+
+`configureUrl` is **composed by the CLI**, not returned by a new endpoint: the existing web base
+URL plus the existing settings path for the person's one organization. Nothing server-side is
+added to produce it.
+
+Two consequences worth stating, because both are easy to get wrong:
+
+- **It is an address, never a credential path.** It is the only thing this feature offers towards
+  integration setup, and the agent's only permitted action with it is to open it. That is what
+  makes FR-023's "in the browser" mechanical rather than an instruction to be trusted.
+- **When the whole field is `null`, there is no URL either.** The settings surface is admin-gated
+  exactly as the read is, so handing a non-admin a link would send them to the same 403 the `null`
+  exists to avoid.
+
 ### NextAction
 
 A closed set. Anything not in it is a bug in the resolver, not a hint for the agent to improvise.
@@ -98,7 +122,13 @@ A closed set. Anything not in it is a bug in the resolver, not a hint for the ag
 | `null` | session + ≥1 org + ≥1 `configured` harness | Report and stop (FR-017). |
 
 **Resolution order is the table order**, and it is total: every reachable combination of inputs
-maps to exactly one value. Integrations never appear here — that is D4, expressed in the type.
+maps to exactly one value.
+
+**Integrations never appear here** — that is D4, expressed in the type. They are not absent from
+the checklist, though: they ride in the `integrations` array with their `configureUrl`, so the
+agent can *offer* integration setup without it ever becoming a step that must be completed. The
+distinction is the whole of how FR-018 and FR-023 coexist — visible and actionable, never
+blocking.
 
 ---
 

@@ -29,10 +29,14 @@ $ landfall onboard --status
     { "id": "cursor",      "displayName": "Cursor",      "detected": true,  "state": "not-configured" },
     { "id": "codex",       "displayName": "Codex CLI",   "detected": false, "state": "not-detected" }
   ],
-  "integrations": null,
+  "integrations": [
+    { "id": "datadog", "displayName": "Datadog", "configured": false, "configureUrl": "https://landfalls.ai/o/acme/settings/integrations?provider=datadog" }
+  ],
   "next": "install-harness"
 }
 ```
+
+`integrations` is `null` — not `[]` — whenever it cannot be read. See below.
 
 ### Where each field comes from
 
@@ -51,6 +55,16 @@ $ landfall onboard --status
 out, no organization, more than one organization (nothing here picks one, FR-020), or a **403**
 because the person is not an administrator. A 403 is an expected outcome, not an error, and does
 not affect the exit code (research.md D4).
+
+When it **can** be read, each entry carries a `configureUrl`: the address where the **person**
+configures that integration in their browser (FR-023). The CLI composes it from the existing web
+base URL and the existing settings path — **no new endpoint produces it**. Opening it is the
+agent's only permitted action towards integration setup; it is an address, never a credential
+path.
+
+Integrations deliberately never appear in `next` (FR-018). They are visible and actionable without
+ever becoming a step that must be completed, which is what lets a non-administrator finish
+onboarding (SC-010).
 
 ### `harnesses[].state`
 
