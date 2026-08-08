@@ -147,7 +147,7 @@ pure (research.md D2).
 | FR-014–FR-020, SC-007 | CLI unit tests over `status.mjs` with injected fakes for every state combination |
 | FR-021, SC-003 | T017 — unit: the rendered text contains the prohibition block (the *asked-for* half) |
 | FR-022, FR-024, FR-025, SC-003 | **T032** — structural: no flag, argument, environment variable or prompt under `src/onboard/` accepts a credential (the *enforced* half) |
-| FR-023 | T036/T040: every visible integration carries a `configureUrl` into the existing browser surface, a `null` list carries no URL, and no integration ever appears in `next` |
+| FR-023 | T037 (test) / T041 (implementation): every visible integration carries a `configureUrl` into the existing browser surface, a `null` list carries no URL, and no integration ever appears in `next` |
 | FR-026, FR-027 | Route table review + integration spec: no `:slug` param exists on any route this feature adds |
 | FR-028 | Unit: the `create-org` action's URL is the existing `?start=create` screen |
 | FR-029, SC-007 | **Structural**: `libs/onboarding-kit` and the core-api module contain no harness detection; the CLI's `inspect()` is the only implementation |
