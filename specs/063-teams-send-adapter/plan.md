@@ -56,7 +56,6 @@ per-tenant flag `isRealEgress`/`getEgressStatus` already gating Slack).
   `IntegrationsService.configWithSecrets()` — the single fail-closed funnel every other provider
   (Slack, PagerDuty) already goes through; a missing/partial Teams config resolves to
   `undefined`, never a cross-tenant fallback. No new secret storage path.
-  gate-checked before, applies unchanged.
 - **III. Built for Scale & Statelessness**: PASS. `TeamsCommsAdapter` is stateless (constructed
   per-request in `CommsService.adaptersFor()`, exactly like `SlackCommsAdapter` today); no new
   durable state, no new singleton.
@@ -92,8 +91,9 @@ specs/063-teams-send-adapter/
 
 ```text
 libs/integrations/src/
-├── teams-adapter.ts          # MODIFIED — add sendMessage() alongside existing verify()
-└── types.ts                  # (if a new shared send-result type is needed; else reuse existing)
+└── teams-adapter.ts          # MODIFIED — add sendMessage() + a local TeamsSendResult type,
+                                 alongside existing verify() (mirrors SlackSendResult, which is
+                                 likewise defined in slack-adapter.ts, not in types.ts)
 
 libs/integrations/test/
 └── teams-adapter.spec.ts     # MODIFIED — add sendMessage unit tests

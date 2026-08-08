@@ -38,7 +38,7 @@ reference for a later update (research.md R5), so there is nothing to carry forw
 
 ### `TeamsCardInput` (`libs/comms/src/teams-render.ts`)
 
-The pre-render shape `buildTeamsCard()` (or equivalent) consumes to produce the final webhook
+The pre-render shape `buildTeamsText()` (`libs/comms/src/teams-render.ts`, tasks.md T003) consumes to produce the final webhook
 body. Not stored — constructed fresh per send from the already-composed `OutboundMessage.body`
 plus, where the caller is on the paging path, the same three logical fields
 `buildPagingNotification()` already assembles for Slack (`libs/oncall/src/paging.ts:52-80`):

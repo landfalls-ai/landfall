@@ -70,6 +70,11 @@ configured webhook carrying the expected content, recorded as non-simulated.
   `undefined`) returns `{ ok: false, simulated: false, error: 'teams not configured for tenant' }`
   and never calls `TeamsSendPort.sendMessage()` (spec.md FR-009/FR-010 groundwork for US2, asserted
   here since it's the same code path).
+- [ ] T008a [P] [US1] Unit test in the same file: `send()` with a resolved config but a *failing*
+  `TeamsSendPort.sendMessage()` result (`{ ok: false, error: '...' }`, simulating a non-2xx webhook
+  response) returns `{ ok: false, simulated: false, error: '...' }` — never a false `ok: true` and
+  never thrown (spec.md FR-008; the one adapter-reported-failure path T007/T008 don't otherwise
+  cover, since T007 is the success case and T008 is the not-configured case).
 - [ ] T009 [US1] Integration test extending `apps/core-api/test/integration/comms.integration-spec.ts`
   (or a new focused `comms-teams.integration-spec.ts` alongside it): configure a tenant's Teams
   webhook + enable real egress against a fake HTTP server, draft/approve/send a `channel: 'teams'`
@@ -217,7 +222,7 @@ control characters through the real Teams path against a test webhook; confirm t
 
 - T002 and T004 (Foundational tests) can run in parallel with each other, and with T001/T003 once
   each's own implementation task is in progress (write tests first, per the checklist note).
-- T006, T007, T008 (US1 unit tests) are independent files/cases and can run in parallel.
+- T006, T007, T008, T008a (US1 unit tests) are independent files/cases and can run in parallel.
 - T015 and T016 (US2 tests) are independent and can run in parallel; both can be written before
   US1's T013 lands (they should fail meaningfully — "no gate exists yet" — until T013 is done).
 - T020 and T021 (US3 tests) can run in parallel with each other and with US2's tasks.
