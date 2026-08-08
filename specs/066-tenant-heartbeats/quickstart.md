@@ -32,6 +32,9 @@ Must demonstrate, against a real Postgres:
    (FR-010, Edge Cases).
 7. RLS actually enforced: a raw cross-tenant query (bypassing the app layer, mirroring the
    adversarial pattern used in migration 0012/0027's own tests) returns zero rows.
+8. Rate-limit isolation (SC-004's testable proxy): tenant A's pings exceeding its throttle window
+   are rejected while tenant B's pings, run concurrently in the same test, continue to succeed —
+   this verifies per-tenant keying rather than attempting a full load/throughput measurement.
 
 ## 3. What "done" looks like
 

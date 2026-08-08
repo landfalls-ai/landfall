@@ -127,15 +127,17 @@ existing.
       token, unknown heartbeat name) produce asserteditable byte-identical response
       shapes/statuses against a fake Prisma client; a successful ping calls exactly one
       `UPDATE`.
-- [ ] T013 [P] [US2] Integration test scenarios (new file, see T014) 4–7: valid ping updates
+- [ ] T013 [P] [US2] Integration test scenarios (new file, see T014) 4–8: valid ping updates
       `lastSeenAt`, visible on next list/read (SC-002); the three failure modes produce
       byte-identical HTTP responses, diffed directly (SC-003); rapid repeated pings for the same
       heartbeat still yield exactly one row with an advancing `lastSeenAt`, no accumulation
       (FR-010, Edge Cases); a raw cross-tenant query against the `heartbeats` table (bypassing
       the app layer, mirroring the adversarial RLS test pattern from migration 0012/0027) returns
-      zero rows.
+      zero rows; the rate limiter is keyed per-tenant — tenant A's pings exceeding its throttle
+      window are rejected while tenant B's pings, run concurrently in the same test, continue to
+      succeed (SC-004's testable proxy: isolation, not a raw-throughput load test).
 - [ ] T014 [US2] Create `apps/core-api/test/integration/heartbeats.integration-spec.ts` combining
-      T009's and T013's scenarios into one Testcontainers suite against real Postgres (7
+      T009's and T013's scenarios into one Testcontainers suite against real Postgres (8
       scenarios total per quickstart.md §2).
 
 **Checkpoint**: User Story 2 fully functional and independently testable — a valid ping updates
