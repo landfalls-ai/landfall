@@ -117,7 +117,7 @@ A closed set. Anything not in it is a bug in the resolver, not a hint for the ag
 |---|---|---|
 | `upgrade-cli` | `cliVersion < minCliVersion` | Re-run the install route. |
 | `login` | `!signedIn` | `landfall login` — opens the browser, then **waits**. |
-| `create-org` | signed in, `organizations` empty | Open the existing `?start=create` screen (FR-028), then wait. |
+| `create-org` | signed in, `organizations` empty | Open the **web app root**, then wait (FR-028). No special URL is needed: `OnboardingFlow.resolveDestination()` already sends a signed-in caller with zero organizations straight to org creation, and this action only ever fires when `signedIn` is true. (`?start=create` is a *signed-out* affordance — it opens the register form for a first-time visitor — so naming it here would be wrong.) |
 | `install-harness` | ≥1 harness `not-configured` | `landfall install`. |
 | `null` | session + ≥1 org + ≥1 `configured` harness | Report and stop (FR-017). |
 

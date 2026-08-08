@@ -144,12 +144,14 @@ pure (research.md D2).
 | FR-006, SC-005 | Unit: rendered markdown line count < 100 |
 | FR-007, SC-009 | **Structural spec**: the module's transitive imports contain no Prisma client, no `withTenant`, no tenant context |
 | FR-009–FR-013 | Contract review of the rendered procedure + unit assertions on required literal steps |
-| FR-014–FR-020, SC-007 | CLI unit tests over `status.mjs` with injected fakes for every state combination |
-| FR-021, SC-003 | T017 — unit: the rendered text contains the prohibition block (the *asked-for* half) |
-| FR-022, FR-024, FR-025, SC-003 | **T032** — structural: no flag, argument, environment variable or prompt under `src/onboard/` accepts a credential (the *enforced* half) |
+| FR-014–FR-020 | CLI unit tests over `status.mjs` with injected fakes for every state combination |
+| FR-021 | T017 — unit: the rendered text contains the prohibition block (the *asked-for* half) |
+| FR-022, FR-024, FR-025 | **T032** — structural: no flag, argument, environment variable or prompt under `src/onboard/` accepts a credential (the *enforced* half) |
+| SC-003 | **T055** — the real-run transcript is scanned for credential patterns (quickstart.md §6). This is a property of an actual agent session, not of the bootstrap text, so T017 cannot cover it; T032 backs it structurally, but only T055 observes a real run |
 | FR-023 | T037 (test) / T041 (implementation): every visible integration carries a `configureUrl` into the existing browser surface, a `null` list carries no URL, and no integration ever appears in `next` |
-| FR-026, FR-027 | Route table review + integration spec: no `:slug` param exists on any route this feature adds |
-| FR-028 | Unit: the `create-org` action's URL is the existing `?start=create` screen |
+| FR-026 | Route table review + integration spec: no `:slug` param exists on any route this feature adds |
+| FR-027 | Holds **by construction**: this feature adds no organization-scoped endpoint at all, and the org-scoped reads it consumes (`GET /me/organizations`, the integrations read) are already session-guarded. Nothing new to test |
+| FR-028 | T020 — unit: the `create-org` action resolves to the web app root, which already routes a signed-in caller with zero organizations straight to org creation (verified in `OnboardingFlow.resolveDestination()`) |
 | FR-029, SC-007 | **Structural**: `libs/onboarding-kit` and the core-api module contain no harness detection; the CLI's `inspect()` is the only implementation |
 | FR-030–FR-033, SC-008 | Unit: every artifact renders from the same manifest and contains the same prohibition set |
 | FR-034 | Integration spec: with the flag off, every route 404s (no handler registered) |
