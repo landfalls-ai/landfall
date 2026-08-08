@@ -10,13 +10,13 @@ How to drive extraction → retrieval → downgrade → admin correction locally
 pnpm install
 pnpm dev:up                                  # Postgres (pgvector image), Redis, NATS
 pnpm nx run persistence:db:generate
-pnpm nx run persistence:db:migrate           # applies 0029_org_memory
+pnpm nx run persistence:db:migrate           # applies 0030_org_memory
 pnpm nx serve core-api
 ```
 
 No feature flag gates this on/off — unlike 040/051, Org Memory has no external-egress or sensitive-media
 posture that warrants a kill switch; it reads only Landfall's own already-corroborated incident data and
-writes to its own tenant-scoped tables. It is present the moment `0029_org_memory` is applied.
+writes to its own tenant-scoped tables. It is present the moment `0030_org_memory` is applied.
 
 ## 2. Produce a memory entry
 

@@ -60,7 +60,7 @@ deterministic quarantine path.
       `apps/core-api/src/diagnosis/diagnosis.service.ts` still assembles its `ports` object around
       lines 133–217; `apps/core-api/src/diagnosis/chat-reaction.service.ts` still has its `claim()`
       idempotency method (~104–125) and its quarantine/admission composition (~158); the latest applied
-      migration is still `0028_edge_auto_attach` (so `0029_org_memory` is free); `libs/org-metrics/src/metrics.ts`
+      migration is still `0028_edge_auto_attach` (so `0030_org_memory` is free); `libs/org-metrics/src/metrics.ts`
       still exports `computeOrgMetrics`/`rollupOrgMetrics`; `apps/marketing/src/App.tsx` still defines
       `VETTING_STEPS`/`STAGES` and a `SECTION_IDS` constant. If any of these has drifted, reconcile the plan
       before proceeding.
@@ -112,7 +112,7 @@ below may start until this phase is green.
       FR-003), `relevance.spec.ts`, `downgrade.spec.ts`, `summary.spec.ts`, plus a state-machine test walking
       every transition in `data-model.md`'s diagram (`active→conflicted→active`, `active→downgraded`,
       `*→deleted`) and asserting no other transition is reachable.
-- [x] **T011** Migration `libs/persistence/prisma/migrations/0029_org_memory/migration.sql`: create
+- [x] **T011** Migration `libs/persistence/prisma/migrations/0030_org_memory/migration.sql`: create
       `org_memory_events` and `org_memory_entries` exactly per `data-model.md`'s column tables, both
       `ENABLE ROW LEVEL SECURITY` + `FORCE ROW LEVEL SECURITY` with the identical `tenant_isolation` policy
       shape as migration `0027`'s `voice_recordings`; unique index on `(tenant_id, entry_id, seq)`; indexes

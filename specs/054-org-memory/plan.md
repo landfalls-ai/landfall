@@ -15,7 +15,7 @@ chat-reactive agent, and the hosted MCP brief, and is fully visible/correctable 
 wrong turn is itself the point.
 
 Technical approach: two new tenant-scoped, RLS-protected tables (`org_memory_events` as the append-only
-source of truth, `org_memory_entries` as its current-state projection — migration `0029_org_memory`); a new
+source of truth, `org_memory_entries` as its current-state projection — migration `0030_org_memory`); a new
 `libs/org-memory` (pure classification/relevance-matching logic, no I/O) + `apps/core-api/src/org-memory/`
 (the extraction/downgrade listener, the read service, the admin controller); integration points into
 existing modules (`diagnosis.service.ts`'s `ports` object, `chat-reaction.service.ts`'s post-filter
@@ -157,7 +157,7 @@ apps/core-api/src/mcp-gateway/
 └── incident-reader.ts                    # MODIFIED — new getOrgHistory method
 
 libs/persistence/prisma/migrations/
-└── 0029_org_memory/migration.sql         # NEW — org_memory_events, org_memory_entries, RLS policies
+└── 0030_org_memory/migration.sql         # NEW — org_memory_events, org_memory_entries, RLS policies
 
 apps/core-api/test/integration/
 └── org-memory.integration-spec.ts        # NEW — Testcontainers suite (quickstart.md is its narrative form)
@@ -201,7 +201,7 @@ apps/marketing/src/
 **Structure Decision**: Standard monorepo library-plus-module addition (no new deployable app), plus one
 cross-repo addition and one marketing-site addition, both scoped tightly:
 
-- All new persistent state lives in two migration-`0029` tables (`libs/persistence`); every core-api touched
+- All new persistent state lives in two migration-`0030` tables (`libs/persistence`); every core-api touched
   file is a small, additive change to an existing seam (R1/R8/R9) rather than a new subsystem.
 - The `apps/web` addition (Story 6) follows the newest existing convention in that app (feature 048's
   React-Query-based integrations panel, R12), needing one genuinely new shared component (a

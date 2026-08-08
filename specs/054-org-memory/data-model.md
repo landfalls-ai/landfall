@@ -1,6 +1,6 @@
 # Data Model: Org Memory
 
-Two new tenant-scoped tables (migration `0029_org_memory`), both `ENABLE ROW LEVEL SECURITY` +
+Two new tenant-scoped tables (migration `0030_org_memory`), both `ENABLE ROW LEVEL SECURITY` +
 `FORCE ROW LEVEL SECURITY` with the same `tenant_isolation` policy shape as `voice_recordings` (migration
 `0027`) — `tenant_id = current_setting('app.tenant_id', true)::uuid` on both `USING` and `WITH CHECK` — and
 read/written exclusively through `withTenant()` (`libs/persistence/src/tenant/with-tenant.ts`), never a raw

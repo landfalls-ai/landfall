@@ -189,7 +189,7 @@ problem; neither requires new plumbing.
 
 **Finding**: Latest applied migration is `0028_edge_auto_attach`
 (`libs/persistence/prisma/migrations/0028_edge_auto_attach/`). This feature's migration is
-**`0029_org_memory`**.
+**`0030_org_memory`**.
 
 ## R11 — Admin surface (Story 6) permission model
 
