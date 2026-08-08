@@ -69,6 +69,186 @@ describe('normalizeOpsgenie', () => {
     });
   });
 
+  describe('the three lifecycle fixtures (Create / Acknowledge / Close)', () => {
+    // Task #384: the fixture battery. #383 asserted the full canonical shape for
+    // a well-formed `Create` only. The interesting thing about the other two is
+    // that Opsgenie does NOT resend the whole alert on them — an `Acknowledge`
+    // or `Close` delivery carries a slimmer `alert` object (notably: no
+    // `priority`) plus the `username` of whoever acted. Both are asserted here
+    // as full shapes, because the field this feature actually keys on
+    // (`opsgenieAlertId`) has to survive that slimming or the controller cannot
+    // find the link the `Create` established.
+    const ALERT_ID = 'f47ac10b-58cc-4372-a567-0e02b2c3d479';
+
+    it('maps a Create delivery to the full canonical shape', () => {
+      const payload = {
+        action: 'Create',
+        integrationId: '0e5b2f3c-1111-4222-8333-444455556666',
+        integrationName: 'Landfall',
+        alert: {
+          alertId: ALERT_ID,
+          message: 'High latency on checkout-service',
+          priority: 'P1',
+          source: 'Datadog',
+          tags: ['service:checkout-service', 'prod'],
+          alias: 'checkout-latency',
+          entity: 'checkout-api',
+        },
+      };
+
+      expect(normalizeOpsgenie(payload, RECEIVED_AT)).toEqual({
+        action: 'Create',
+        opsgenieAlertId: ALERT_ID,
+        title: 'High latency on checkout-service',
+        entity: 'service:checkout-service',
+        severity: 'SEV-1',
+        signal: 'Datadog',
+        receivedAt: RECEIVED_AT,
+        raw: payload,
+      });
+    });
+
+    it('maps an Acknowledge delivery to the full canonical shape', () => {
+      // No `priority` — Opsgenie omits it on an action delivery. The severity
+      // therefore floors to SEV-3, which is harmless and correct: the incident
+      // already carries the severity its `Create` proposed, and an Ack only
+      // appends an event rather than re-deciding anything.
+      const payload = {
+        action: 'Acknowledge',
+        integrationName: 'Landfall',
+        alert: {
+          alertId: ALERT_ID,
+          message: 'High latency on checkout-service',
+          source: 'Datadog',
+          tags: ['service:checkout-service', 'prod'],
+          alias: 'checkout-latency',
+          username: 'oncall@example.com',
+        },
+      };
+
+      expect(normalizeOpsgenie(payload, RECEIVED_AT)).toEqual({
+        action: 'Acknowledge',
+        opsgenieAlertId: ALERT_ID,
+        title: 'High latency on checkout-service',
+        entity: 'service:checkout-service',
+        severity: 'SEV-3',
+        signal: 'Datadog',
+        receivedAt: RECEIVED_AT,
+        raw: payload,
+      });
+    });
+
+    it('maps a Close delivery to the full canonical shape', () => {
+      const payload = {
+        action: 'Close',
+        integrationName: 'Landfall',
+        alert: {
+          alertId: ALERT_ID,
+          message: 'High latency on checkout-service',
+          source: 'Datadog',
+          tags: ['service:checkout-service', 'prod'],
+          alias: 'checkout-latency',
+          username: 'oncall@example.com',
+        },
+      };
+
+      expect(normalizeOpsgenie(payload, RECEIVED_AT)).toEqual({
+        action: 'Close',
+        opsgenieAlertId: ALERT_ID,
+        title: 'High latency on checkout-service',
+        entity: 'service:checkout-service',
+        severity: 'SEV-3',
+        signal: 'Datadog',
+        receivedAt: RECEIVED_AT,
+        raw: payload,
+      });
+    });
+
+    it('extracts the same alert id from all three, so the link is findable', () => {
+      // The whole open-or-attach story rests on this: three deliveries about ONE
+      // Opsgenie alert must produce ONE key, whatever else differs between them.
+      const ids = (['Create', 'Acknowledge', 'Close'] as const).map(
+        (action) =>
+          normalizeOpsgenie(
+            { action, alert: { alertId: ALERT_ID } },
+            RECEIVED_AT,
+          ).opsgenieAlertId,
+      );
+
+      expect(ids).toEqual([ALERT_ID, ALERT_ID, ALERT_ID]);
+    });
+  });
+
+  describe('absent optional fields degrade, never throw', () => {
+    // `tags` and `source` are the two optional inputs, and they feed two
+    // different outputs (`entity` from either, `signal` from `source` alone), so
+    // the absence of each is exercised independently rather than only together.
+    const required = {
+      alertId: 'ba5eba11-0000-4000-8000-000000000000',
+      message: 'Disk pressure on node-7',
+      priority: 'P2',
+    };
+
+    it('falls back to alert.source when tags is absent', () => {
+      const run = () =>
+        normalizeOpsgenie(
+          { action: 'Create', alert: { ...required, source: 'Prometheus' } },
+          RECEIVED_AT,
+        );
+      expect(run).not.toThrow();
+
+      const result = run();
+      expect(result.entity).toBe('Prometheus');
+      expect(result.signal).toBe('Prometheus');
+      // The fields that were present are still mapped.
+      expect(result.title).toBe('Disk pressure on node-7');
+      expect(result.severity).toBe('SEV-2');
+    });
+
+    it('still names an entity from tags when source is absent', () => {
+      const run = () =>
+        normalizeOpsgenie(
+          { action: 'Create', alert: { ...required, tags: ['service:nodes'] } },
+          RECEIVED_AT,
+        );
+      expect(run).not.toThrow();
+
+      const result = run();
+      expect(result.entity).toBe('service:nodes');
+      // Nothing said what raised it, so the placeholder — never `undefined`.
+      expect(result.signal).toBe('opsgenie-alert');
+      expect(result.severity).toBe('SEV-2');
+    });
+
+    it('uses both placeholders when tags and source are both absent', () => {
+      const run = () =>
+        normalizeOpsgenie({ action: 'Create', alert: required }, RECEIVED_AT);
+      expect(run).not.toThrow();
+
+      const result = run();
+      expect(result.entity).toBe('unknown');
+      expect(result.signal).toBe('opsgenie-alert');
+      // The alert is still identifiable and still attributable — which is what
+      // makes degrading here preferable to rejecting the delivery.
+      expect(result.opsgenieAlertId).toBe(required.alertId);
+      expect(result.title).toBe('Disk pressure on node-7');
+    });
+
+    it('degrades an absent optional field on a non-Create action too', () => {
+      const result = normalizeOpsgenie(
+        { action: 'Close', alert: { alertId: required.alertId } },
+        RECEIVED_AT,
+      );
+
+      expect(result.action).toBe('Close');
+      expect(result.opsgenieAlertId).toBe(required.alertId);
+      expect(result.title).toBe('Opsgenie alert');
+      expect(result.entity).toBe('unknown');
+      expect(result.signal).toBe('opsgenie-alert');
+      expect(result.severity).toBe('SEV-3');
+    });
+  });
+
   describe('priority bucketing (P1–P5 → SEV-1..3)', () => {
     it.each([
       ['P1', 'SEV-1'],
