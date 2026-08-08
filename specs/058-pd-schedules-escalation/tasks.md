@@ -161,14 +161,19 @@ T004, which is already in place from Phase 2).
       on `PagerDutyIntegrationAdapter` in `libs/integrations/src/pagerduty-adapter.ts` — guards on
       missing `apiToken` (same convention), calls
       `this.clientFactory(token).get('/escalation_policies/${q.policyId}')`, throws on
-      `res.ok === false`, then for each rule in
+      `res.ok === false`, then for each rule (0-based index `i`) in
       `res.data.escalation_policy.escalation_rules` (ordered): resolves `user_reference` targets
-      directly (`responderId/displayName/email:undefined/role via a level-position roleForLevel()
-      call/escalationPolicyRef: q.policyId`); resolves `schedule_reference` targets by calling
-      `this.currentAndNextForSchedule()` (T004, using `nowMs` as both `since` and a 1-instant
-      `until` window — or reusing `.current` only) and taking its `.current.responders`; skips any
-      other target `type`. Drops rules that resolve to zero responders (contributes no level) and
-      renumbers the remaining levels `1..N` in original order (per
+      directly (`responderId/displayName/email:undefined/role: roleForLevel(i + 1)/
+      escalationPolicyRef: q.policyId`); resolves `schedule_reference` targets by calling
+      `this.currentAndNextForSchedule()` (T004) with a **fixed ±1 hour window around `nowMs`**
+      (`sinceIso = new Date(nowMs - 3600_000).toISOString()`, `untilIso = new Date(nowMs + 3600_000).toISOString()`
+      — resolved during `/speckit.analyze`/task creation, see finding F2), taking only
+      `.current.responders` (`.next` is irrelevant — an escalation rule fires now, not at a future
+      shift boundary) and **overriding** each resulting responder's `role` to `roleForLevel(i + 1)`
+      rather than the helper's default `'other'`, so role stays consistent with `user_reference`-
+      resolved responders at the same position (resolved during task creation, see finding F1);
+      skips any other target `type`. Drops rules that resolve to zero responders (contributes no
+      level) and renumbers the remaining levels `1..N` in original order (per
       `contracts/pagerduty-adapter-reads.md` step 5–6). Returns
       `{ policyRef: q.policyId, levels }` — empty `levels` array, never a throw, when no rule
       resolves to a responder (depends on T004, T003). Makes T011–T016 pass.
