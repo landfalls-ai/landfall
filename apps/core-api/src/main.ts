@@ -6,6 +6,10 @@ import helmet from 'helmet';
 import { createLogger, initTelemetry } from '@landfall/observability';
 import { AppModule } from './app.module';
 import { RedisIoAdapter } from './realtime/redis-io.adapter';
+import {
+  PD_WEBHOOK_BODY_LIMIT,
+  isPagerDutyWebhookRequest,
+} from './triggers/pagerduty-body-limit';
 
 async function bootstrap() {
   initTelemetry('core-api');
@@ -17,10 +21,25 @@ async function bootstrap() {
     rawBody: true,
   });
 
-  // Raise the JSON body limit so a shared artifact near the 5 MiB cap (feature
-  // 025) fits as a base64 body (~1.37× overhead). The ArtifactsService still
-  // enforces the real 5 MiB cap on the DECODED bytes, so this only lets a valid
-  // near-cap upload reach the policy; it never weakens the size guarantee.
+  // ORDER MATTERS HERE. Express runs body parsers in registration order and the
+  // first one to claim a request marks it parsed, so the narrow parser must be
+  // registered BEFORE the permissive one.
+  //
+  // The public, unauthenticated PagerDuty webhook route (task #237) gets the
+  // 512 KB cap its guard documents. Without this it would inherit the 12 MB
+  // limit below — and a Nest guard cannot un-buffer bytes Express already read,
+  // so the guard's own check could only ever refuse memory it had already spent.
+  // See `triggers/pagerduty-body-limit.ts` for why this endpoint and not others.
+  app.useBodyParser('json', {
+    limit: PD_WEBHOOK_BODY_LIMIT,
+    type: isPagerDutyWebhookRequest,
+  });
+
+  // Every other route: raise the JSON body limit so a shared artifact near the
+  // 5 MiB cap (feature 025) fits as a base64 body (~1.37× overhead). The
+  // ArtifactsService still enforces the real 5 MiB cap on the DECODED bytes, so
+  // this only lets a valid near-cap upload reach the policy; it never weakens
+  // the size guarantee.
   app.useBodyParser('json', { limit: '12mb' });
 
   // Security headers (T094). core-api serves a cross-origin SPA and a

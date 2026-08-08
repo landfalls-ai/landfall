@@ -7,6 +7,7 @@
 
 import { UnprocessableEntityException } from '@nestjs/common';
 import type { ManualTrigger } from '@landfall/contracts';
+import { normalizePagerDuty, type PdWebhookEvent } from '@landfall/triggers';
 import type { NormalizedTrigger } from './triggers.types';
 
 /** Reads a string field from an unknown record, or `undefined`. */
@@ -38,6 +39,41 @@ export function normalizeAutomated(payload: unknown): NormalizedTrigger {
   throw new UnprocessableEntityException(
     'Unrecognized trigger payload: expected a Datadog webhook or CloudWatch alarm',
   );
+}
+
+/**
+ * A verified PagerDuty Webhooks v3 event → the gateway's {@link
+ * NormalizedTrigger} (story #206, task #238).
+ *
+ * This is the SECOND hop of the mapping and it is deliberately dumb: everything
+ * judgemental (which field means severity, what the entity is called) already
+ * happened in the pure `@landfall/triggers` normalizer, which is the one that is
+ * fixture-tested. All this does is re-express the canonical trigger in the shape
+ * `resolveTrigger`/`TriggersService.ingest` already consume, so a PagerDuty page
+ * seeds an incident through the SAME path as every other trigger rather than
+ * growing a second way to open a room.
+ *
+ * Note the `entityHints` form: `service:<name>` is exactly what `resolveEntity`
+ * already looks for, so no resolution rule had to learn about PagerDuty.
+ */
+export function normalizePagerDutyTrigger(event: PdWebhookEvent): NormalizedTrigger {
+  const canonical = normalizePagerDuty(event, new Date().toISOString());
+  const { data } = event;
+  const service = data.serviceSummary ?? data.serviceId;
+  return {
+    source: 'pagerduty',
+    title: canonical.title,
+    occurredAt: event.occurredAt || new Date().toISOString(),
+    entityHints: service ? [`service:${service}`] : [],
+    severityHints: {
+      ...(data.priority ? { priority: data.priority } : {}),
+      ...(data.urgency ? { state: data.urgency } : {}),
+    },
+    rawSummary: data.escalationPolicySummary
+      ? `${canonical.title} (escalation policy: ${data.escalationPolicySummary})`
+      : canonical.title,
+    rawPayload: canonical.raw,
+  };
 }
 
 /** Normalize a manual (session-originated) trigger. */

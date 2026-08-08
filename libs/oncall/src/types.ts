@@ -121,6 +121,46 @@ export interface OutboundDraftInput {
   onboardingSnippet: string;
 }
 
+/** Where an escalation chain came from. `none` is honest, never an empty policy. */
+export type EscalationChainSource = 'pagerduty-policy' | 'org-fallback' | 'none';
+
+/** Outcome of resolving the next escalation step (task #243). `chain-exhausted` and
+ * `no-chain` are both LOUD results — this lib never signals "nobody" by returning
+ * nothing (story #210 AC4). */
+export type EscalationOutcome = 'next-level' | 'chain-exhausted' | 'no-chain';
+
+/** One rung of an escalation chain: everyone paged together at that level. */
+export interface EscalationLevel {
+  /** 1-based, ascending. Renumbered by `buildEscalationChain` so the caller never
+   * has to know whether these came from PagerDuty or from a fallback list. */
+  level: number;
+  responders: OnCallResponder[];
+}
+
+/** The ordered chain to escalate along, from exactly one source (never blended). */
+export interface EscalationChain {
+  source: EscalationChainSource;
+  /** The PagerDuty escalation policy this came from; empty for a fallback chain. */
+  policyRef: string;
+  levels: EscalationLevel[];
+}
+
+/** The next escalation step, or an honest account of why there is not one. */
+export interface EscalationStep {
+  outcome: EscalationOutcome;
+  chainSource: EscalationChainSource;
+  policyRef: string;
+  /** The level to page now; `null` for every non-`next-level` outcome. */
+  level: number | null;
+  /** Empty for every non-`next-level` outcome — never a fabricated responder. */
+  responders: OnCallResponder[];
+  /** Levels already paged, folded from the timeline (ascending). */
+  attemptedLevels: number[];
+  totalLevels: number;
+  /** Human-readable reason, present on every non-`next-level` outcome. */
+  detail?: string;
+}
+
 /** A minimal timeline event shape the projections read (subset of TimelineEventDto). */
 export interface OnCallEvent {
   seq?: number;

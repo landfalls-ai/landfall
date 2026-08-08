@@ -59,6 +59,14 @@ export class PagerDutyIntegrationAdapter implements IntegrationAdapter {
   readonly configSchema = {
     fields: [
       { key: 'apiToken', label: 'REST API token', type: 'secret' as const, required: true, help: 'PagerDuty REST API token (read access)' },
+      // Story #206 / task #237. The shared secret PagerDuty issues per webhook
+      // SUBSCRIPTION — a different credential from the REST API token above, and
+      // deliberately OPTIONAL: inbound webhooks are opt-in, and until a tenant
+      // sets this every delivery for that tenant is refused. Configuring it is
+      // what turns `POST /triggers/pagerduty/:slug` on; there is no separate
+      // feature flag, because a flag that can be on while the secret is unset
+      // would only mean "the route exists and rejects everything".
+      { key: 'webhookSecret', label: 'Webhook v3 signing secret', type: 'secret' as const, required: false, help: 'Shown once when you create the PagerDuty webhook subscription; used to verify inbound X-PagerDuty-Signature' },
     ],
   };
 

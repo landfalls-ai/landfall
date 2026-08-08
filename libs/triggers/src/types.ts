@@ -2,9 +2,14 @@
 // normalized into ONE canonical trigger so the incident pipeline stays
 // source-agnostic; similarity + paging are projections/drafts over that.
 
-export type TriggerSource = 'datadog' | 'coralogix' | 'grafana';
+export type TriggerSource = 'datadog' | 'coralogix' | 'grafana' | 'pagerduty';
 
-export const TRIGGER_SOURCES: readonly TriggerSource[] = ['datadog', 'coralogix', 'grafana'];
+export const TRIGGER_SOURCES: readonly TriggerSource[] = [
+  'datadog',
+  'coralogix',
+  'grafana',
+  'pagerduty',
+];
 
 export interface CanonicalTrigger {
   source: TriggerSource;

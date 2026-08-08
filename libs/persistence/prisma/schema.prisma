@@ -80,6 +80,12 @@ model Organization {
   // exists. Admin-settable; enforcement is server-side in DeclaredIntentService.
   edgeAutoAttachEnabled Boolean @default(false) @map("edge_auto_attach_enabled")
   triggerIngestTokenHash String? @map("trigger_ingest_token_hash")
+  /// Story #207: SHA-256 hash of the shared secret this organization's Opsgenie
+  /// webhook integration presents on every call (custom header), mirroring
+  /// `triggerIngestTokenHash`'s hash-at-rest shape. NULL until an admin
+  /// (re)issues one. A NULL value must reject every request the same way a
+  /// non-matching hash does (fail closed, no distinguishing oracle).
+  opsgenieWebhookSecretHash String? @map("opsgenie_webhook_secret_hash")
   // feature 031: per-org monotonic allocator for the human-readable incident
   // number. Atomically incremented (row-locked) inside the create transaction;
   // the last-issued value. Tenant-isolated by RLS (the org row IS the tenant).
@@ -148,6 +154,8 @@ model Organization {
   /// feature 054: Org Memory — the append-only source of truth + its projection.
   orgMemoryEvents  OrgMemoryEvent[]
   orgMemoryEntries OrgMemoryEntry[]
+  /// story #207: derived Opsgenie alert → incident index. Droppable/rebuildable.
+  opsgenieAlertLinks OpsgenieAlertLink[]
 
   @@map("organizations")
 }
@@ -483,10 +491,34 @@ model Incident {
   organization   Organization      @relation(fields: [tenantId], references: [id])
   timelineEvents TimelineEvent[]
   metrics        IncidentMetrics?
+  opsgenieAlertLinks OpsgenieAlertLink[]
 
   @@unique([tenantId, number])
   @@index([tenantId])
   @@map("incidents")
+}
+
+/// Derived index (NOT a source of truth — same status as `IncidentMetrics`):
+/// which Landfall incident, if any, a given Opsgenie alert id is currently
+/// linked to. Reconstructable from the timeline's own `incident.triggered`
+/// payloads if ever lost. One row per (tenant, Opsgenie alert), created on the
+/// first `Create` action for that alert; never updated, only read — a
+/// re-opened alert under the SAME Opsgenie alert id after this incident closes
+/// is out of scope for this story (see spec.md edge cases: repeat/re-fire
+/// de-dup at the trigger-source level is story #229's job, not this one's).
+model OpsgenieAlertLink {
+  id             String   @id @default(uuid(7)) @db.Uuid
+  tenantId       String   @map("tenant_id") @db.Uuid
+  opsgenieAlertId String  @map("opsgenie_alert_id")
+  incidentId     String   @map("incident_id") @db.Uuid
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  organization Organization @relation(fields: [tenantId], references: [id])
+  incident     Incident     @relation(fields: [incidentId], references: [id])
+
+  @@unique([tenantId, opsgenieAlertId])
+  @@index([tenantId])
+  @@map("opsgenie_alert_links")
 }
 
 /// DERIVED read model (feature 047, GitHub issue #122). One row per incident,

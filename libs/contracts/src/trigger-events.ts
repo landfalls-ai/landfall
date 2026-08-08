@@ -15,6 +15,18 @@ export const TRIGGER_EVENT_TYPES = {
   SIGNAL_THRESHOLD_CROSSED: 'signal.threshold_crossed',
   /** A correlated deploy/config/infra change surfaced for the entity (FR-020). */
   CHANGE_DETECTED: 'change.detected',
+  /**
+   * Opsgenie says the linked alert was acknowledged (story #207, FR-008).
+   *
+   * Deliberately NOT folded into the generic `status.changed`: "Opsgenie
+   * acknowledged this alert" is a fact about Opsgenie, and must stay
+   * distinguishable from a human changing the incident's status inside
+   * Landfall. Appended as a system actor, mirroring `selfmon.alert.raised` /
+   * `selfmon.alert.recovered`.
+   */
+  OPSGENIE_ALERT_ACKNOWLEDGED: 'opsgenie.alert.acknowledged',
+  /** Opsgenie says the linked alert was closed (story #207, FR-008). */
+  OPSGENIE_ALERT_CLOSED: 'opsgenie.alert.closed',
 } as const;
 
 /** Union of the feature-002 timeline event type strings. */
@@ -32,12 +44,23 @@ export type TriggerEventType =
  * sweep unless a second, independent signal lands. Keeping it in this enum
  * rather than inventing a parallel vocabulary is what lets it ride the existing
  * `TriggersService.ingest()` path unchanged.
+ *
+ * `opsgenie` (story #207) is the source stamped on an incident opened or
+ * attached by the Opsgenie action webhook. NOTE: this is NOT the same enum as
+ * the `TriggerSource` type in `libs/triggers/src/types.ts` (`datadog |
+ * coralogix | grafana`), which serves feature 011's session-authenticated
+ * `normalizeTrigger()` preview dispatcher. The two vocabularies genuinely
+ * disagree; reconciling them is story #320's job, not this one's.
  */
 export const TriggerSourceSchema = z.enum([
   'datadog',
   'cloudwatch',
   'manual',
   'edge-investigation',
+  // Story #206 / task #238. A PagerDuty page is the strongest of the automated
+  // signals in one specific respect: a HUMAN is already being woken up for it.
+  'pagerduty',
+  'opsgenie',
 ]);
 export type TriggerSource = z.infer<typeof TriggerSourceSchema>;
 
@@ -47,6 +70,23 @@ export const EventEntityRefSchema = z.object({
   id: z.string(),
 });
 export type EventEntityRef = z.infer<typeof EventEntityRefSchema>;
+
+/**
+ * A reference back to the record in the external system that produced a trigger
+ * (story #206). Deliberately generic rather than PagerDuty-shaped: Opsgenie and
+ * the other pagers in epic #189 mirror the same two identities.
+ */
+export const ExternalTriggerRefSchema = z.object({
+  /** Which external system, e.g. `pagerduty`. */
+  system: z.string(),
+  /** That system's stable id for the incident — the ATTACH identity. */
+  id: z.string(),
+  /** That system's id for this one delivery — the REPLAY identity. */
+  deliveryId: z.string(),
+  /** A link a responder can open, when the system provides one. */
+  url: z.string().optional(),
+});
+export type ExternalTriggerRef = z.infer<typeof ExternalTriggerRefSchema>;
 
 /** `incident.triggered` payload. */
 export const IncidentTriggeredPayloadSchema = z.object({
@@ -63,8 +103,28 @@ export const IncidentTriggeredPayloadSchema = z.object({
    *             SNS message signature plus an exact topic-ARN pin. A DIFFERENT
    *             KIND OF PROOF from the other two: it authenticates that AWS SNS
    *             published this on our topic, not that a caller knows a secret.
+   * `pagerduty` — story #206's `POST /triggers/pagerduty/:slug`, admitted by an
+   *             HMAC-SHA256 signature over the body, keyed by the tenant's own
+   *             PagerDuty webhook signing secret.
+   * `opsgenie` — story #207's `POST /triggers/opsgenie`, admitted by a per-org
+   *             shared secret the tenant's Opsgenie webhook presents on every
+   *             call. Kept distinct from `token` because it is a DIFFERENT
+   *             credential with a different blast radius: it admits Opsgenie
+   *             action payloads only, never the general ingest surface.
    */
-  ingest: z.enum(['token', 'session', 'sns']),
+  ingest: z.enum(['token', 'session', 'sns', 'pagerduty', 'opsgenie']),
+  /**
+   * Story #206 / task #238 — WHICH external record this incident mirrors.
+   *
+   * Additive and optional, so every pre-existing `incident.triggered` payload
+   * stays valid unchanged. This is what a follow-up delivery ATTACHES by: the
+   * PagerDuty webhook handler looks for an incident whose `externalRef.id`
+   * matches the paging tool's incident id rather than opening a second room.
+   * `deliveryId` is the separate, per-delivery identity used for replay
+   * rejection — see `libs/triggers/src/pagerduty.ts` for why the two must not be
+   * the same field.
+   */
+  externalRef: ExternalTriggerRefSchema.optional(),
 });
 export type IncidentTriggeredPayload = z.infer<
   typeof IncidentTriggeredPayloadSchema
@@ -124,3 +184,27 @@ export const ChangeDetectedPayloadSchema = z.object({
   provenance: z.object({ source: z.string() }),
 });
 export type ChangeDetectedPayload = z.infer<typeof ChangeDetectedPayloadSchema>;
+
+/**
+ * Shared payload for BOTH `opsgenie.alert.acknowledged` and
+ * `opsgenie.alert.closed` (story #207).
+ *
+ * One shape for two event types on purpose: the two facts differ only in which
+ * thing happened, which the event `type` already carries — putting an `action`
+ * discriminator in the payload as well would give downstream readers two places
+ * to look for the same answer.
+ */
+export const OpsgenieAlertActionPayloadSchema = z.object({
+  /** The Opsgenie alert id the action applies to (matches `OpsgenieAlertLink.opsgenieAlertId`). */
+  opsgenieAlertId: z.string(),
+  /**
+   * When Opsgenie says the action occurred — Opsgenie's own timestamp, NOT our
+   * receipt time. A redelivery of the same action therefore carries the same
+   * `actionAt`, which is what lets a reader tell "acknowledged twice" from
+   * "one acknowledgement delivered twice".
+   */
+  actionAt: z.string(),
+});
+export type OpsgenieAlertActionPayload = z.infer<
+  typeof OpsgenieAlertActionPayloadSchema
+>;
