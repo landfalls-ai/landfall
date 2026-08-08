@@ -84,6 +84,57 @@ export class TriggersService {
     return { token: rawToken };
   }
 
+  /**
+   * (Re)issue the per-tenant Opsgenie webhook shared secret for `slug` (story
+   * #207, task #382). Audited as `trigger.opsgenie_webhook_secret.issued`.
+   *
+   * Deliberately a SEPARATE credential from the ingest token above, not a
+   * second use of it (research.md Decision 1): the two have different blast
+   * radii — this one admits Opsgenie action payloads only, never the general
+   * ingest surface — so rotating either must never silently revoke the other.
+   * Everything else is the ingest-token shape, verbatim: 32 random bytes, only
+   * the SHA-256 hash persisted, the raw value returned exactly once and
+   * unrecoverable afterwards.
+   *
+   * Re-issuing OVERWRITES the stored hash, so the previous secret stops working
+   * the moment this returns. There is deliberately no dual-valid window: the
+   * ingest-token precedent sets that expectation, and a second live secret is a
+   * second thing that can be leaked while nobody is watching it. The cost —
+   * deliveries fail between issuing and pasting the new value into Opsgenie —
+   * is bounded and visible, which is the safer direction for a credential that
+   * can open an incident.
+   */
+  async issueOpsgenieWebhookSecret(
+    actorUserId: string,
+    slug: string,
+  ): Promise<{ secret: string }> {
+    const org = await this.resolveOrgBySlug(slug);
+    const rawSecret = randomBytes(32).toString('hex');
+    const secretHash = createHash('sha256').update(rawSecret).digest('hex');
+
+    await withTenant(this.prisma, org.id, (tx) =>
+      tx.organization.update({
+        where: { id: org.id },
+        data: { opsgenieWebhookSecretHash: secretHash },
+      }),
+    );
+
+    await this.audit.record({
+      tenantId: org.id,
+      actorType: 'human',
+      actorId: actorUserId,
+      action: 'trigger.opsgenie_webhook_secret.issued',
+      targetType: 'organization',
+      targetId: org.id,
+      outcome: 'allowed',
+    });
+
+    // The ONLY time the raw secret exists outside the caller's response. Note
+    // what is absent: it is never logged, never audited (the audit entry above
+    // records that a secret was issued, never which one), and never read back.
+    return { secret: rawSecret };
+  }
+
   /** Ingest an automated (ingest-token) trigger and seed an incident. */
   async ingestAutomated(
     normalized: NormalizedTrigger,
