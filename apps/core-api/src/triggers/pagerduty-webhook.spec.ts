@@ -12,7 +12,9 @@
 //   * the trigger normalizer produces the shape feature 002's resolver expects.
 
 import { BadRequestException, ConflictException, UnauthorizedException } from '@nestjs/common';
+import { Test } from '@nestjs/testing';
 import { createHmac } from 'node:crypto';
+import { PrismaService } from '@landfall/persistence';
 import { PD_SIGNATURE_HEADER } from '@landfall/triggers';
 import {
   MAX_BODY_BYTES,
@@ -754,5 +756,222 @@ describe('normalizePagerDutyTrigger → feature 002 resolution (task #238)', () 
     expect(normalizePagerDutyTrigger(parsed(payload())).rawSummary).toContain(
       'Checkout on-call',
     );
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Task #428 (story #208, `specs/054-ingest-hardening/` tasks.md T012).
+//
+// The block above already proves the cheap checks run before the expensive ones
+// — but it does so against a guard NEWED UP BY HAND with three hand-picked
+// spies. Two things that leaves open, and this block closes:
+//
+//   * A hand-built guard cannot fail the way the real one does. If a provider
+//     token goes missing or an injected dependency changes shape, the direct
+//     construction above keeps compiling and keeps passing while the route it
+//     is meant to protect refuses to boot. Here the guard is resolved out of a
+//     real Nest injector, which is how it is resolved in production.
+//   * `expect(findUnique).not.toHaveBeenCalled()` only proves the ONE query the
+//     test thought to spy on did not run. The Prisma double below records EVERY
+//     model access and every `$`-prefixed client call, so a NEW database read
+//     added ahead of the signature check fails this test without anyone
+//     remembering to spy on it — which is the whole point of FR-006's "zero",
+//     as opposed to "not that one query".
+// ---------------------------------------------------------------------------
+
+/**
+ * A `PrismaService` stand-in that records every call made through it.
+ *
+ * Nest inspects a provider for lifecycle hooks and calls whatever it finds, so
+ * those names — and every symbol — resolve to `undefined` rather than to a
+ * recording function; otherwise the container's own bookkeeping would show up
+ * as database traffic.
+ */
+const NOT_A_QUERY = new Set([
+  'onModuleInit',
+  'onApplicationBootstrap',
+  'onModuleDestroy',
+  'beforeApplicationShutdown',
+  'onApplicationShutdown',
+  'enableShutdownHooks',
+  'then',
+  'catch',
+  'finally',
+  'constructor',
+]);
+
+function recordingPrisma(): { prisma: PrismaService; calls: string[] } {
+  const calls: string[] = [];
+
+  const model = (name: string) =>
+    new Proxy(
+      {},
+      {
+        get: (_target, method) => {
+          if (typeof method !== 'string' || NOT_A_QUERY.has(method)) return undefined;
+          return (..._args: unknown[]) => {
+            calls.push(`${name}.${method}`);
+            return Promise.resolve(null);
+          };
+        },
+      },
+    );
+
+  const prisma = new Proxy(
+    {},
+    {
+      get: (_target, prop) => {
+        if (typeof prop !== 'string' || NOT_A_QUERY.has(prop)) return undefined;
+        if (prop.startsWith('$')) {
+          return (..._args: unknown[]) => {
+            calls.push(prop);
+            return Promise.resolve(undefined);
+          };
+        }
+        return model(prop);
+      },
+    },
+  );
+
+  return { prisma: prisma as unknown as PrismaService, calls };
+}
+
+async function guardFromInjector() {
+  const { prisma, calls } = recordingPrisma();
+  const secretCalls: string[] = [];
+  const secrets = {
+    forTenant: jest.fn(async () => {
+      secretCalls.push('forTenant');
+      return [SECRET];
+    }),
+    invalidate: jest.fn(),
+  };
+  const record = jest.fn().mockResolvedValue(undefined);
+
+  const moduleRef = await Test.createTestingModule({
+    providers: [
+      PagerDutySignatureGuard,
+      { provide: PrismaService, useValue: prisma },
+      { provide: PagerDutyWebhookSecrets, useValue: secrets },
+      { provide: WebhookRejectionAudit, useValue: { record } },
+    ],
+  }).compile();
+
+  return {
+    guard: moduleRef.get(PagerDutySignatureGuard),
+    dbCalls: calls,
+    secretCalls,
+    record,
+    close: () => moduleRef.close(),
+  };
+}
+
+describe('PagerDutySignatureGuard, as Nest resolves it — zero I/O on a structural reject (task #428)', () => {
+  it('is constructible from the container with its real provider tokens', async () => {
+    const h = await guardFromInjector();
+    expect(h.guard).toBeInstanceOf(PagerDutySignatureGuard);
+    await h.close();
+  });
+
+  it('rejects a delivery with NO signature header, having issued no query at all', async () => {
+    // Step 1 of the check-ordering contract: a required header is absent, so
+    // nothing downstream may be consulted — not the organization lookup, not
+    // the secret store.
+    const { raw } = signed(payload());
+    const h = await guardFromInjector();
+
+    await expect(
+      h.guard.canActivate(context(request(raw, undefined))),
+    ).rejects.toBeInstanceOf(UnauthorizedException);
+
+    expect(h.dbCalls).toEqual([]);
+    expect(h.secretCalls).toEqual([]);
+    await h.close();
+  });
+
+  it('rejects every malformed signature header the same way, still with no query', async () => {
+    const { raw } = signed(payload());
+
+    for (const junk of [
+      'garbage-not-a-signature',
+      'v1=',
+      `v1=${'z'.repeat(64)}`,
+      `v2=${'a'.repeat(64)}`,
+    ]) {
+      const h = await guardFromInjector();
+      await expect(
+        h.guard.canActivate(context(request(raw, junk))),
+      ).rejects.toBeInstanceOf(UnauthorizedException);
+      expect(h.dbCalls).toEqual([]);
+      expect(h.secretCalls).toEqual([]);
+      await h.close();
+    }
+  });
+
+  it('rejects a body that is not a PagerDuty envelope, having issued no query', async () => {
+    // Step 2: the header is well-formed, so the guard gets as far as parsing —
+    // but parsing is pure work over an already-buffered, size-capped body, and a
+    // body that is not this provider's shape must cost nothing more than that.
+    const raw = JSON.stringify({ hello: 'world' });
+    const h = await guardFromInjector();
+
+    await expect(
+      h.guard.canActivate(context(request(raw, `v1=${'c'.repeat(64)}`))),
+    ).rejects.toBeInstanceOf(BadRequestException);
+
+    expect(h.dbCalls).toEqual([]);
+    expect(h.secretCalls).toEqual([]);
+    await h.close();
+  });
+
+  it('rejects an over-cap body before touching anything', async () => {
+    const h = await guardFromInjector();
+    const req: PagerDutyIngestRequest = {
+      headers: { [PD_SIGNATURE_HEADER]: `v1=${'d'.repeat(64)}` },
+      params: { slug: ORG.slug },
+      rawBody: Buffer.from('x'.repeat(600 * 1024), 'utf8'),
+    };
+
+    await expect(h.guard.canActivate(context(req))).rejects.toBeInstanceOf(
+      BadRequestException,
+    );
+
+    expect(h.dbCalls).toEqual([]);
+    expect(h.secretCalls).toEqual([]);
+    await h.close();
+  });
+
+  it('RECORDS A QUERY WHEN ONE IS ACTUALLY ISSUED — the control for every "zero" above', async () => {
+    // Without this, a double that silently recorded nothing would make all five
+    // assertions above pass while proving nothing whatsoever. A correctly signed
+    // delivery gets past steps 1-2 and reaches the organization lookup, and the
+    // lookup has to show up in the recording.
+    const { raw, header } = signed(payload());
+    const h = await guardFromInjector();
+
+    await h.guard.canActivate(context(request(raw, header))).catch(() => undefined);
+
+    expect(h.dbCalls).toContain('organization.findUnique');
+    await h.close();
+  });
+
+  it('still records the rejection where it is safe to record it', async () => {
+    // Zero database calls is not zero observability: the reason a delivery was
+    // refused belongs in the audit log, which is the one place it cannot become
+    // an enumeration oracle for whoever sent it.
+    const { raw } = signed(payload());
+    const h = await guardFromInjector();
+
+    await expect(
+      h.guard.canActivate(context(request(raw, undefined))),
+    ).rejects.toBeInstanceOf(UnauthorizedException);
+
+    expect(h.record).toHaveBeenCalledWith(
+      'pagerduty',
+      expect.any(String),
+      expect.any(String),
+      expect.anything(),
+    );
+    await h.close();
   });
 });
