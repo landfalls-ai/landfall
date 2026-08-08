@@ -84,4 +84,26 @@ export class TriggersController {
   ): Promise<{ token: string }> {
     return this.triggers.issueIngestToken(req.user!.sub, slug);
   }
+
+  /**
+   * (Re)issue this org's Opsgenie webhook shared secret (owner/admin only —
+   * story #207, task #382).
+   *
+   * Same guard/permission shape as `ingest-token` above, and for the same
+   * reason: issuing this hands out a credential that can open an incident in
+   * this tenant, so it sits at the same trust level as issuing the ingest
+   * token, never at member level.
+   *
+   * The response body is the ONE delivery of the raw secret — it is not stored
+   * in recoverable form, so a lost value is re-issued, never retrieved.
+   */
+  @Post('opsgenie-secret')
+  @HttpCode(200)
+  @RequirePermission('admin', { objectType: 'organization', param: 'slug' })
+  async issueOpsgenieWebhookSecret(
+    @Param('slug') slug: string,
+    @Req() req: SessionRequest,
+  ): Promise<{ secret: string }> {
+    return this.triggers.issueOpsgenieWebhookSecret(req.user!.sub, slug);
+  }
 }
