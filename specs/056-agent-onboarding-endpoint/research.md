@@ -185,7 +185,15 @@ accepted posture rather than introducing new automation.
 2. **The Caddy route for `landfalls.ai/onboard`** is an infrastructure change in `deploy/aws`, not
    application code. The feature is fully functional on the raw API host without it; the pretty
    address is polish. Sequenced last so it cannot block anything.
-3. **`inspect()`'s conflict semantics for Codex** inherit feature 049's recorded uncertainty
+3. **The drift check (D7) has no stated read mechanism.** `libs/onboarding-kit/test/drift.spec.ts`
+   lives in this monorepo and must compare against files committed in the separate `landfall-cli`
+   repo — but nothing yet says *how* it reads them. Three options, none chosen: the git-pinned
+   devDependency feature 050 already installs (simplest — the files are on disk under
+   `node_modules/`), a fetch from the public repo over HTTPS (needs network in CI), or checking a
+   generated copy into this repo and diffing locally (no cross-repo read at all). This lands with
+   the P3 artifacts (T052) and blocks nothing before then, but the decision must be made rather
+   than discovered.
+4. **`inspect()`'s conflict semantics for Codex** inherit feature 049's recorded uncertainty
    (research.md R3 there): the TOML match is deliberately literal, not a parse, so an unexpected
    rendering reports `conflict` rather than guessing. That is the right failure direction for a
    status read too, and needs no change — but the checklist's copy should say "differs from what

@@ -112,6 +112,7 @@ harness — with the operator having touched only the browser.
 - [ ] T029 [US1] Implement the next-action resolver in `landfall-cli/src/onboard/status.mjs` as a pure function over the assembled checklist, returning exactly one of the closed set (FR-015)
 - [ ] T030 [US1] Implement the command body in `landfall-cli/src/onboard/commands.mjs` — `--status` emits JSON on stdout, returns `{ outcomes, exitCode }`, never calls `process.exit` (feature 049's convention)
 - [ ] T031 [US1] Wire the `onboard` command branch in `landfall-cli/bin/landfall.mjs` and add it to `HELP_TEXT`
+- [ ] T032 [US1] Structurally assert that **no `landfall onboard` code path accepts a credential**, in `landfall-cli/test/onboard/no-credential.test.mjs` — no flag, positional argument, environment variable, or prompt anywhere under `landfall-cli/src/onboard/` reads a password, API key, or token (FR-022 / FR-024 / FR-025, SC-003). Placed alongside the implementation for the same reason T027 is: it asserts a property of the source, not of a behavior. **This is the enforced half of the credential guarantee — T017 covers only the prose prohibition the agent is *asked* to follow.** Without it the spec's central security claim rests entirely on instruction-following
 
 **Checkpoint**: US1 is fully functional. The real-journey walkthrough (quickstart.md §6) can run.
 
@@ -131,20 +132,20 @@ second run makes zero modifications and reports every item already satisfied.
 
 ### Tests for User Story 2
 
-- [ ] T032 [P] [US2] Test idempotency in `landfall-cli/test/onboard/idempotent.test.mjs` — over an already-complete state, `next` is `null` and **zero** write calls occur on any injected effect (SC-004)
-- [ ] T033 [P] [US2] Test `upgrade-cli` in `landfall-cli/test/onboard/upgrade.test.mjs` — resolved whenever `cliVersion < minCliVersion`, ahead of every other action
-- [ ] T034 [P] [US2] Test the expired-session path in `landfall-cli/test/onboard/session.test.mjs` — resolves to `login` with no silent re-authentication
-- [ ] T035 [P] [US2] Test `conflict` in `landfall-cli/test/onboard/conflict.test.mjs` — reported, never overwritten, and does **not** block `next` reaching `null`
-- [ ] T036 [P] [US2] Test the integrations path in `landfall-cli/test/onboard/integrations.test.mjs` — a 403 yields `integrations: null` (never `[]`), exit code stays 0, and `next` still reaches `null` (SC-010); a **readable** integrations list gives every entry a `configureUrl` pointing at the existing browser settings surface (FR-023), a `null` list carries **no** URL anywhere, and **no** integration ever appears in `next` (FR-018)
-- [ ] T037 [P] [US2] Test multi-organization handling in `landfall-cli/test/onboard/multi-org.test.mjs` — all listed, none selected, integrations `null` (FR-020)
-- [ ] T038 [P] [US2] Test the no-install-route case in `landfall-cli/test/onboard/no-route.test.mjs` — the terminal stop is surfaced verbatim and nothing is mutated (SC-006)
+- [ ] T033 [P] [US2] Test idempotency in `landfall-cli/test/onboard/idempotent.test.mjs` — over an already-complete state, `next` is `null` and **zero** write calls occur on any injected effect (SC-004)
+- [ ] T034 [P] [US2] Test `upgrade-cli` in `landfall-cli/test/onboard/upgrade.test.mjs` — resolved whenever `cliVersion < minCliVersion`, ahead of every other action
+- [ ] T035 [P] [US2] Test the expired-session path in `landfall-cli/test/onboard/session.test.mjs` — resolves to `login` with no silent re-authentication
+- [ ] T036 [P] [US2] Test `conflict` in `landfall-cli/test/onboard/conflict.test.mjs` — reported, never overwritten, and does **not** block `next` reaching `null`
+- [ ] T037 [P] [US2] Test the integrations path in `landfall-cli/test/onboard/integrations.test.mjs` — a 403 yields `integrations: null` (never `[]`), exit code stays 0, and `next` still reaches `null` (SC-010); a **readable** integrations list gives every entry a `configureUrl` pointing at the existing browser settings surface (FR-023), a `null` list carries **no** URL anywhere, and **no** integration ever appears in `next` (FR-018)
+- [ ] T038 [P] [US2] Test multi-organization handling in `landfall-cli/test/onboard/multi-org.test.mjs` — all listed, none selected, integrations `null` (FR-020)
+- [ ] T039 [P] [US2] Test the no-install-route case in `landfall-cli/test/onboard/no-route.test.mjs` — the terminal stop is surfaced verbatim and nothing is mutated (SC-006)
 
 ### Implementation for User Story 2
 
-- [ ] T039 [US2] Implement semver comparison and the `upgrade-cli` action in `landfall-cli/src/onboard/status.mjs`, reading `minCliVersion` from `/onboard.json` (no semver dependency — a small comparison helper, consistent with the repo's zero-dependency posture)
-- [ ] T040 [US2] Implement the integrations read and the `IntegrationStatus` shape in `landfall-cli/src/onboard/status.mjs` — attempted only with exactly one organization; **403 and any failure map to `null`**, never to `[]` (research.md D4). Each visible entry carries `{ id, displayName, configured, configureUrl }`, where `configureUrl` is **composed locally** from the existing web base URL and the existing settings path (FR-023) — **no new endpoint**, and no URL at all when the field is `null`
-- [ ] T041 [US2] Implement the human-readable report in `landfall-cli/src/onboard/report.mjs`, reusing `formatOutcomeLine`'s established line style, and include one line per visible integration naming where to configure it — phrased as an offer, never as an outstanding step (FR-018)
-- [ ] T042 [US2] Wire bare `landfall onboard` (no `--status`) to the report in `landfall-cli/bin/landfall.mjs`. It **acts on nothing** — no `--fix` flag (contracts/cli-onboard.md)
+- [ ] T040 [US2] Implement semver comparison and the `upgrade-cli` action in `landfall-cli/src/onboard/status.mjs`, reading `minCliVersion` from `/onboard.json` (no semver dependency — a small comparison helper, consistent with the repo's zero-dependency posture)
+- [ ] T041 [US2] Implement the integrations read and the `IntegrationStatus` shape in `landfall-cli/src/onboard/status.mjs` — attempted only with exactly one organization; **403 and any failure map to `null`**, never to `[]` (research.md D4). Each visible entry carries `{ id, displayName, configured, configureUrl }`, where `configureUrl` is **composed locally** from the existing web base URL and the existing settings path (FR-023) — **no new endpoint**, and no URL at all when the field is `null`
+- [ ] T042 [US2] Implement the human-readable report in `landfall-cli/src/onboard/report.mjs`, reusing `formatOutcomeLine`'s established line style, and include one line per visible integration naming where to configure it — phrased as an offer, never as an outstanding step (FR-018)
+- [ ] T043 [US2] Wire bare `landfall onboard` (no `--status`) to the report in `landfall-cli/bin/landfall.mjs`. It **acts on nothing** — no `--fix` flag (contracts/cli-onboard.md)
 
 **Checkpoint**: US1 and US2 both work. Onboarding is safe to run at any moment, including mid-incident.
 
@@ -160,19 +161,19 @@ ask the agent to set up Landfall without providing any URL. Done when the flow r
 
 ### Tests for User Story 3
 
-- [ ] T043 [P] [US3] Test artifact equivalence in `libs/onboarding-kit/test/artifacts.spec.ts` — every artifact renders from the same manifest and contains the identical `prohibitions` set, so no format is more permissive than another (SC-008 / FR-031)
-- [ ] T044 [P] [US3] Extend `apps/core-api/test/integration/onboarding-kit.integration-spec.ts` for `GET /onboard/skill/:harnessId` — known-with-artifact 200; known-without-artifact and unknown both 404 with **byte-identical** bodies
+- [ ] T044 [P] [US3] Test artifact equivalence in `libs/onboarding-kit/test/artifacts.spec.ts` — every artifact renders from the same manifest and contains the identical `prohibitions` set, so no format is more permissive than another (SC-008 / FR-031)
+- [ ] T045 [P] [US3] Extend `apps/core-api/test/integration/onboarding-kit.integration-spec.ts` for `GET /onboard/skill/:harnessId` — known-with-artifact 200; known-without-artifact and unknown both 404 with **byte-identical** bodies
 
 ### Implementation for User Story 3
 
-- [ ] T045 [US3] Implement the artifact renderer in `libs/onboarding-kit/src/render.ts` — one function, per-harness output, same manifest source
-- [ ] T046 [US3] Add `GET /onboard/skill/:harnessId` to `apps/core-api/src/onboarding-kit/onboarding-kit.controller.ts`, matching `:harnessId` against the manifest's own list and never using it as a path fragment
-- [ ] T047 [P] [US3] Author the Claude Code onboarding skill at `landfall-cli/agents/onboarding.md`, with frontmatter that triggers on onboarding intent. **It must not depend on the CLI it installs** (FR-032)
-- [ ] T048 [US3] Add the onboarding agent to `landfall-cli/.claude-plugin/plugin.json` so the existing plugin ships both it and `investigation-dashboard` — complementary, not a replacement (FR-033)
-- [ ] T049 [P] [US3] Generate and commit the Codex artifact to `landfall-cli/` in `AGENTS.md` form
-- [ ] T050 [P] [US3] Generate and commit the Cursor artifact to `landfall-cli/.cursor/rules/landfall-onboarding.mdc`
-- [ ] T051 [US3] Add the two-repo drift check as a test in `libs/onboarding-kit/test/drift.spec.ts` — fail if the artifacts committed in the CLI repo no longer match what the manifest renders (research.md D7). **The check is the deliverable; the discipline is not**
-- [ ] T052 [US3] Add the artifact-generation step to `landfall-cli/RELEASING.md`, which is deliberately the whole process rather than a summary
+- [ ] T046 [US3] Implement the artifact renderer in `libs/onboarding-kit/src/render.ts` — one function, per-harness output, same manifest source
+- [ ] T047 [US3] Add `GET /onboard/skill/:harnessId` to `apps/core-api/src/onboarding-kit/onboarding-kit.controller.ts`, matching `:harnessId` against the manifest's own list and never using it as a path fragment
+- [ ] T048 [P] [US3] Author the Claude Code onboarding skill at `landfall-cli/agents/onboarding.md`, with frontmatter that triggers on onboarding intent. **It must not depend on the CLI it installs** (FR-032)
+- [ ] T049 [US3] Add the onboarding agent to `landfall-cli/.claude-plugin/plugin.json` so the existing plugin ships both it and `investigation-dashboard` — complementary, not a replacement (FR-033)
+- [ ] T050 [P] [US3] Generate and commit the Codex artifact to `landfall-cli/` in `AGENTS.md` form
+- [ ] T051 [P] [US3] Generate and commit the Cursor artifact to `landfall-cli/.cursor/rules/landfall-onboarding.mdc`
+- [ ] T052 [US3] Add the two-repo drift check as a test in `libs/onboarding-kit/test/drift.spec.ts` — fail if the artifacts committed in the CLI repo no longer match what the manifest renders (research.md D7). **The check is the deliverable; the discipline is not**
+- [ ] T053 [US3] Add the artifact-generation step to `landfall-cli/RELEASING.md`, which is deliberately the whole process rather than a summary
 
 **Checkpoint**: All three stories independently functional.
 
@@ -180,9 +181,9 @@ ask the agent to set up Landfall without providing any URL. Done when the flow r
 
 ## Phase 6: Polish & Cross-Cutting
 
-- [ ] T053 [P] Document `landfall onboard` in `landfall-cli/README.md`, alongside the existing `install`/`hooks` sections
-- [ ] T054 Run the real-journey walkthrough in `specs/056-agent-onboarding-endpoint/quickstart.md` §6 and record measured results for SC-001 (under 5 min), SC-002 (one instruction, ≤2 browser interactions, zero pasted commands), SC-003 (transcript scanned, zero credentials) and SC-004 (second run changes nothing)
-- [ ] T055 [P] Add the `landfalls.ai/onboard` Caddy route in `deploy/aws/` so the public address is not the raw API host. Sequenced last deliberately — the feature is fully functional without it
+- [ ] T054 [P] Document `landfall onboard` in `landfall-cli/README.md`, alongside the existing `install`/`hooks` sections
+- [ ] T055 Run the real-journey walkthrough in `specs/056-agent-onboarding-endpoint/quickstart.md` §6 and record measured results for SC-001 (under 5 min), SC-002 (one instruction, ≤2 browser interactions, zero pasted commands), SC-003 (transcript scanned, zero credentials) and SC-004 (second run changes nothing)
+- [ ] T056 [P] Add the `landfalls.ai/onboard` Caddy route in `deploy/aws/` so the public address is not the raw API host. Sequenced last deliberately — the feature is fully functional without it
 
 ---
 
@@ -195,13 +196,13 @@ ask the agent to set up Landfall without providing any URL. Done when the flow r
 > instructions that install a CLI which cannot follow them (FR-035).
 >
 > Everything in Phases 1–6 may be completed and merged with this phase still open.
-> `ONBOARDING_KIT_ENABLED` **must remain `false` in every environment** until T060 passes.
+> `ONBOARDING_KIT_ENABLED` **must remain `false` in every environment** until T061 passes.
 
-- [ ] T056 Cut the `landfall-cli` release following `landfall-cli/RELEASING.md` in full — bump `package.json`, tag, push the tag
-- [ ] T057 Compute the release tarball's sha256 and update `url` + `sha256` in `homebrew-landfall/Formula/landfall.rb`
-- [ ] T058 Verify from a clean environment: `brew update && brew install landfall && landfall onboard --status`
-- [ ] T059 Confirm the installed version is at or above the manifest's `minCliVersion` in `libs/onboarding-kit/src/manifest.ts`
-- [ ] T060 Only then set `ONBOARDING_KIT_ENABLED=true` for `dev` and re-run quickstart.md §3 against the deployed environment
+- [ ] T057 Cut the `landfall-cli` release following `landfall-cli/RELEASING.md` in full — bump `package.json`, tag, push the tag
+- [ ] T058 Compute the release tarball's sha256 and update `url` + `sha256` in `homebrew-landfall/Formula/landfall.rb`
+- [ ] T059 Verify from a clean environment: `brew update && brew install landfall && landfall onboard --status`
+- [ ] T060 Confirm the installed version is at or above the manifest's `minCliVersion` in `libs/onboarding-kit/src/manifest.ts`
+- [ ] T061 Only then set `ONBOARDING_KIT_ENABLED=true` for `dev` and re-run quickstart.md §3 against the deployed environment
 
 ---
 
@@ -221,8 +222,8 @@ ask the agent to set up Landfall without providing any URL. Done when the flow r
 
 - Tests are listed before implementation in each story and should be written first.
 - T015 is a **gate, not a step**: if the existing install/uninstall tests needed editing, the T009–T014 extraction changed behavior and must be redone.
-- T029 depends on T028 (same file). T039/T040 depend on T029. T041 depends on T040.
-- T023 depends on T022 (same file). T045 also touches `render.ts` — sequence it after T023 or accept a merge.
+- T029 depends on T028 (same file). T040/T041 depend on T029. T042 depends on T041.
+- T023 depends on T022 (same file). T046 also touches `render.ts` — sequence it after T023 or accept a merge.
 
 ### Parallel opportunities
 

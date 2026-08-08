@@ -55,7 +55,7 @@ special case is what stops the renderer from ever emitting a procedure that just
 |---|---|---|
 | `id` | string | Stable; matches the CLI registry. |
 | `displayName` | string | |
-| `artifactPath` | string \| null | Where this harness's native artifact is served. `null` for the four with no native format — they use the plain markdown. |
+| `artifactPath` | string \| null | Where this harness's native artifact is served. Non-null for the three with a native format (`claude-code`, `codex`, `cursor`); `null` for the other three (`vscode`, `claude-desktop`, `windsurf`), which use the plain markdown. |
 | `mechanism` | string | How registration happens, for the human reading the matrix. Descriptive only; **the CLI, not this field, performs registration** (FR-029). |
 
 ---
