@@ -101,12 +101,20 @@ itself is self-describing and needs no additional state.
 
 **Decision**: Start from a conservative, incident-lifecycle-focused subset
 distinct from feature 028's Slack-oriented `MATERIAL_TYPES` — specifically
-the same underlying event *categories* (`status.changed`,
-`incident.resolved`, `incident.closed`) plus `oncall.resolved`, but
-deliberately excluding investigation-detail events (`agent.finding`,
-`agent.hypothesis.raised`, `edge.finding`) that make sense as Slack chatter
-but would be noise on a PagerDuty incident's notes (which anyone still
-watching PD is reading for status, not for the investigation's blow-by-blow).
+the incident-status event categories (`status.changed`, `incident.resolved`,
+`incident.closed`), deliberately excluding investigation-detail events
+(`agent.finding`, `agent.hypothesis.raised`, `edge.finding`) that make sense
+as Slack chatter but would be noise on a PagerDuty incident's notes (which
+anyone still watching PD is reading for status, not for the investigation's
+blow-by-blow). Also deliberately excludes `oncall.resolved` — despite
+appearing in feature 028's own `MATERIAL_TYPES`, that event records the
+outcome of an on-call **roster lookup** (`libs/oncall/src/events.ts:10,27`:
+"the roster (possibly empty) or an honest failed/no-oncall [outcome]"), not
+an incident-status change; mirroring it as a PD note would put "we looked up
+who's on call" noise into a field meant for incident state. Caught during
+`/speckit-analyze` (this feature's own analysis pass) and corrected here,
+in `data-model.md`, and in `tasks.md`'s T003 before finalizing this spec
+set.
 
 **Rationale**: Directly implements spec FR-003/FR-004's "curated subset,
 not a firehose" requirement, and Story 2 Scenario 4 ("a status-update event

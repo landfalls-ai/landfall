@@ -26,9 +26,10 @@ Relevant existing shape (unchanged):
 ### Allow-listed status-affecting events (existing, unchanged)
 
 A fixed subset of already-existing timeline event types (see research.md
-R4) — `status.changed`, `incident.resolved`, `incident.closed`,
-`oncall.resolved`. This feature subscribes to them; it does not modify
-their shape or emitters.
+R4) — `status.changed`, `incident.resolved`, `incident.closed`. This
+feature subscribes to them; it does not modify their shape or emitters.
+(`oncall.resolved` is deliberately excluded — it records an on-call roster
+lookup outcome, not an incident-status change; see research.md R4.)
 
 ### `writeApiToken` (story #214, `060-pd-write-actions`)
 

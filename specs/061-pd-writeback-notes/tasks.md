@@ -30,8 +30,9 @@ immediately.
       the existing `channelMirroredEvent` shape (per data-model.md)
 - [ ] T003 [P] Add the `PD_NOTE_MATERIAL_TYPES` allow-list constant to
       `libs/oncall/src/pd-note-mirror.ts` per research.md R4
-      (`status.changed`, `incident.resolved`, `incident.closed`,
-      `oncall.resolved`)
+      (`status.changed`, `incident.resolved`, `incident.closed` —
+      deliberately excludes `oncall.resolved`, which is an on-call roster
+      lookup outcome, not an incident-status change)
 - [ ] T004 [P] Add pure note-content builders `buildRoomLinkNote(roomUrl,
       marker)` and `buildStatusMirrorNote(event, marker)` to
       `libs/oncall/src/pd-note-mirror.ts`, each embedding the loop-safety
@@ -100,10 +101,15 @@ the note is sent exactly once.
       `apps/core-api/test/integration/pd-note-mirror.integration-spec.ts`:
       link event with real egress off → exactly one simulated
       `pagerduty.note.mirrored` event, zero PagerDuty calls (spec SC-001,
-      SC-002)
+      SC-002); also assert the underlying `pagerduty.incident.linked` write
+      itself succeeds even when the note-mirror build path is forced to
+      throw (spec FR-008 — the mirror is best-effort and never blocks the
+      Landfall-side action that triggered it)
 - [ ] T016 [US1] [BLOCKED: #214] Integration test: link event with real
       egress on + credential configured → approval-pending draft → approve
-      → sent exactly once (spec SC-001)
+      → sent exactly once (spec SC-001); also assert a forced PagerDuty
+      API error on send is recorded as an honest `failed` outcome without
+      affecting the Landfall incident's own state (spec FR-008)
 - [ ] T017 [US1] Integration test: redelivered/retried link event → no
       second draft (idempotency, spec SC-002)
 - [ ] T018 [US1] [BLOCKED: #214] Integration test: real egress on + no
