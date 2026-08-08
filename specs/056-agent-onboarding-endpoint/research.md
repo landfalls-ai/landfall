@@ -182,6 +182,16 @@ accepted posture rather than introducing new automation.
 
 1. **The Homebrew formula lag is real and unresolved** (FR-035). Latest tag `v0.1.1`,
    `package.json` `0.2.0` — **verified** against the repo's tag list. Not a task; a release gate.
+
+   **Resolved by the operator (2026-08-08): this feature ships in `v0.3.0`, and that single
+   release also clears the lag.** There is deliberately **no separate `v0.2.0` tag** — the
+   unreleased `landfall hooks` work currently sitting at `package.json` `0.2.0` rides along in
+   `v0.3.0` rather than getting a tag of its own. `minCliVersion` is therefore `0.3.0`, exactly
+   once, in `libs/onboarding-kit/src/manifest.ts`, and every other mention derives from it.
+
+   The ordering is not negotiable: `v0.3.0` is cut **after** `landfall onboard` exists. Tagging it
+   earlier would publish a release that fails its own `minCliVersion` contract — an agent would be
+   told to upgrade to a version that still lacks the subcommand it was upgrading for.
 2. **The Caddy route for `landfalls.ai/onboard`** is an infrastructure change in `deploy/aws`, not
    application code. The feature is fully functional on the raw API host without it; the pretty
    address is polish. Sequenced last so it cannot block anything.

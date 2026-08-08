@@ -170,14 +170,21 @@ pure (research.md D2).
 
 ## Dependencies and sequencing
 
-- **Release gate (FR-035), unchanged from the spec and still open**: `landfall-cli`'s newest tag is
+- **Release gate (FR-035) — the version is now decided: `v0.3.0`.** `landfall-cli`'s newest tag is
   `v0.1.1` while `package.json` is `0.2.0`, so `brew install landfall` currently delivers a build
-  without `landfall hooks` — and, once this ships, without `landfall onboard`. **Implementation may
-  proceed in parallel; enablement may not.** Concretely: `ONBOARDING_KIT_ENABLED` must stay `false`
-  in every environment until a tag ≥ the manifest's `minCliVersion` exists and
-  `homebrew-landfall`'s formula points at it. The manifest's `minCliVersion` is what makes this
-  self-enforcing at runtime — an agent on an older CLI is told to upgrade rather than failing
-  mysteriously.
+  without `landfall hooks` — and, once this ships, without `landfall onboard`. **One `v0.3.0`
+  release carries this feature and clears that lag; there is deliberately no separate `v0.2.0`
+  tag.** `minCliVersion` is therefore `0.3.0`, declared exactly once in
+  `libs/onboarding-kit/src/manifest.ts`, with every other mention deriving from it.
+
+  **Implementation may proceed in parallel; enablement may not.** `ONBOARDING_KIT_ENABLED` stays
+  `false` in every environment until `v0.3.0` is tagged and `homebrew-landfall`'s formula points at
+  it. `minCliVersion` makes this self-enforcing at runtime — an agent on an older CLI is told to
+  upgrade rather than failing mysteriously.
+
+  **`v0.3.0` is cut *after* `landfall onboard` exists**, not before. Tagging it earlier would
+  publish a release that fails its own `minCliVersion` contract: an agent would be told to upgrade
+  to a version that still lacks the subcommand it was upgrading for.
 - Slice order follows the spec's priorities: **P1** (`/onboard` + `--status`, together — neither is
   useful alone) → **P2** (idempotent resume, which is mostly tests over P1's logic) → **P3**
   (harness-native artifacts).

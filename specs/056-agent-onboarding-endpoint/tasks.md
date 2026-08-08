@@ -53,7 +53,7 @@ reads. Both are needed by more than one story.
 ### The manifest (monorepo)
 
 - [ ] T005 [P] Define the manifest types in `libs/onboarding-kit/src/types.ts` — `OnboardingManifest`, `InstallRoute` (including the terminal `stopReason` variant), `HarnessMatrixEntry`, per data-model.md
-- [ ] T006 Author the manifest constant in `libs/onboarding-kit/src/manifest.ts` — `minCliVersion`, ordered `installRoutes` (package manager → tagged package → terminal stop), `steps`, `prohibitions`, and the six-entry harness matrix. **Content only; no logic, no imports outside this lib** (FR-005)
+- [ ] T006 Author the manifest constant in `libs/onboarding-kit/src/manifest.ts` — `minCliVersion` = **`0.3.0`** (the decided release; this is the single place it is declared, and every other mention derives from it), ordered `installRoutes` (package manager → tagged package at `#v0.3.0` → terminal stop), `steps`, `prohibitions`, and the six-entry harness matrix. **Content only; no logic, no imports outside this lib** (FR-005)
 - [ ] T007 [P] Unit-test the manifest's own invariants in `libs/onboarding-kit/test/manifest.spec.ts` — `minCliVersion` parses as semver, `prohibitions` is non-empty, `installRoutes` ends in a terminal stop, harness ids are unique
 - [ ] T008 Export the public surface from `libs/onboarding-kit/src/index.ts`
 
@@ -195,13 +195,22 @@ ask the agent to set up Landfall without providing any URL. Done when the flow r
 > without `landfall onboard`. Enabling the endpoint before this is discharged publishes
 > instructions that install a CLI which cannot follow them (FR-035).
 >
+> **The release is `v0.3.0`** (operator decision, 2026-08-08). One release carries this feature and
+> clears the lag — the unreleased `hooks` work at `0.2.0` rides along, so there is **no separate
+> `v0.2.0` tag**. `minCliVersion` is `0.3.0`.
+>
+> **This phase runs LAST, after Phases 1–6.** Unlike the rest of the file it is not merely
+> "sequenced late" — cutting `v0.3.0` before `landfall onboard` exists would publish a release that
+> fails its own `minCliVersion` contract, telling an agent to upgrade to a version still missing the
+> subcommand it was upgrading for.
+>
 > Everything in Phases 1–6 may be completed and merged with this phase still open.
 > `ONBOARDING_KIT_ENABLED` **must remain `false` in every environment** until T061 passes.
 
-- [ ] T057 Cut the `landfall-cli` release following `landfall-cli/RELEASING.md` in full — bump `package.json`, tag, push the tag
-- [ ] T058 Compute the release tarball's sha256 and update `url` + `sha256` in `homebrew-landfall/Formula/landfall.rb`
+- [ ] T057 Cut **`v0.3.0`** of `landfall-cli` following `landfall-cli/RELEASING.md` in full — bump `package.json` to `0.3.0`, tag `v0.3.0`, push the tag. Only after `landfall onboard` is implemented and merged
+- [ ] T058 Compute the `v0.3.0` tarball's sha256 and update `url` + `sha256` in `homebrew-landfall/Formula/landfall.rb`
 - [ ] T059 Verify from a clean environment: `brew update && brew install landfall && landfall onboard --status`
-- [ ] T060 Confirm the installed version is at or above the manifest's `minCliVersion` in `libs/onboarding-kit/src/manifest.ts`
+- [ ] T060 Confirm the installed version is at or above `minCliVersion` (`0.3.0`) in `libs/onboarding-kit/src/manifest.ts`
 - [ ] T061 Only then set `ONBOARDING_KIT_ENABLED=true` for `dev` and re-run quickstart.md §3 against the deployed environment
 
 ---

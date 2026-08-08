@@ -145,12 +145,21 @@ landfall` therefore delivers a build without `landfall hooks` — and, once this
 `landfall onboard`. Enabling the endpoint in that state publishes instructions that install a CLI
 which cannot follow them.
 
-In order:
+**The release is `v0.3.0`** (operator decision, 2026-08-08). One release carries this feature and
+clears the existing lag — the unreleased `hooks` work sitting at `0.2.0` rides along rather than
+getting a tag of its own, so **there is no separate `v0.2.0`**.
 
-1. Cut the `landfall-cli` release (`RELEASING.md` is the whole process, not a summary).
+**Do not cut it before `landfall onboard` exists.** A `v0.3.0` tagged early would fail its own
+`minCliVersion` contract: an agent would be told to upgrade to a version still missing the
+subcommand it was upgrading for.
+
+In order, once Phases 1–6 are done:
+
+1. Cut `v0.3.0` following `RELEASING.md` in full — it is the whole process, not a summary. Bump
+   `package.json` to `0.3.0`, tag, push.
 2. Update `homebrew-landfall`'s formula `url` + `sha256` to that tag.
 3. Verify from a clean environment: `brew update && brew install landfall && landfall onboard --status`.
-4. Confirm the installed version is ≥ the manifest's `minCliVersion`.
+4. Confirm the installed version is ≥ `minCliVersion` (`0.3.0`) in `libs/onboarding-kit/src/manifest.ts`.
 5. Only then set `ONBOARDING_KIT_ENABLED=true` in `dev`.
 
 Step 4 is also enforced at runtime — an older CLI resolves `next` to `upgrade-cli` rather than
