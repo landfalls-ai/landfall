@@ -337,8 +337,12 @@ describe('Org Memory (feature 054)', () => {
       await postChat(id2, 'has this happened before with video-transcode-worker?');
       const tl = await waitForTimeline(id2, (t) => t.some((e) => e.type === 'agent.message'));
       const reply = tl.find((e) => e.type === 'agent.message')!;
-      expect(String((reply.payload as Record<string, unknown>).text)).toContain('seen this before');
-      expect(String((reply.payload as Record<string, unknown>).text)).toContain(id1);
+      const text = String((reply.payload as Record<string, unknown>).text);
+      expect(text).toContain('seen this before');
+      // Cited by its human-readable display id ("Org Memory Org N"), never
+      // the raw UUID — feature 031/024's guardrail (PR #464 review finding).
+      expect(text).toContain('Org Memory Org');
+      expect(text).not.toMatch(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i);
     }, 60_000);
 
     it('says plainly that nothing is on record, rather than inventing an answer (SC-004)', async () => {

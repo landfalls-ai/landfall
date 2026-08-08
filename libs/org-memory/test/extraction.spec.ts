@@ -51,6 +51,35 @@ describe('contentDiffers — the conservative, deterministic conflict test', () 
   it('is true for genuinely incompatible content', () => {
     expect(contentDiffers('checkout-api flakes due to connection pool exhaustion.', 'checkout-api flakes due to a bad deploy of the payments service.')).toBe(true);
   });
+
+  // PR #464 review — needs-human, resolved: a superset that reads as a
+  // correction of the original must conflict, not silently revise.
+  it('is true for a superset that reads as a correction of the original ("actually... not")', () => {
+    expect(
+      contentDiffers(
+        'checkout-api fails due to connection pool exhaustion.',
+        'checkout-api fails due to connection pool exhaustion. Actually, the root cause was a bad deploy, not the pool.',
+      ),
+    ).toBe(true);
+  });
+
+  it('still treats a plain elaborating superset (no correction language) as a revision', () => {
+    expect(
+      contentDiffers(
+        'checkout-api fails due to connection pool exhaustion.',
+        'checkout-api fails due to connection pool exhaustion. This also affects the retry queue.',
+      ),
+    ).toBe(false);
+  });
+
+  it('catches a correction phrased as the shorter side (existing text is the one appended after)', () => {
+    expect(
+      contentDiffers(
+        'checkout-api fails due to connection pool exhaustion. Actually, it was a bad deploy, not the pool.',
+        'checkout-api fails due to connection pool exhaustion.',
+      ),
+    ).toBe(true);
+  });
 });
 
 describe('buildMemoryWrites — no existing entry', () => {

@@ -10,11 +10,19 @@ import { resolveTenantIdBySlug, PrismaService } from '@landfall/persistence';
 import { SessionAuthGuard } from '../onboarding/session-auth.guard';
 import { IncidentsService } from '../incidents/incidents.service';
 import { OrgMemoryReadService } from './org-memory-read.service';
+import { toIncidentDisplayIds } from './display-ids';
 
 async function requireTenantId(prisma: PrismaService, slug: string): Promise<string> {
   const id = await resolveTenantIdBySlug(prisma, slug);
   if (!id) throw new NotFoundException(`Organization not found: ${slug}`);
   return id;
+}
+
+/** Same lookup, plus the org name `toIncidentDisplayIds` needs. */
+async function requireTenant(prisma: PrismaService, slug: string): Promise<{ id: string; name: string }> {
+  const id = await requireTenantId(prisma, slug);
+  const org = await prisma.organization.findUnique({ where: { id }, select: { name: true } });
+  return { id, name: org?.name ?? '' };
 }
 
 /** History relevant to the CURRENTLY JOINED incident — same data/confidence
@@ -31,12 +39,19 @@ export class OrgMemoryIncidentHistoryController {
 
   @Get()
   async history(@Param('slug') slug: string, @Param('incidentId') incidentId: string) {
-    const tenantId = await requireTenantId(this.prisma, slug);
+    const { id: tenantId, name: orgName } = await requireTenant(this.prisma, slug);
     // 404s on an unknown incident, same as every other incident-scoped route.
     const raw = (await this.incidents.getState(slug, incidentId)) as { state?: { title?: string | null; severity?: string | null } };
     const topic = [raw.state?.title, raw.state?.severity].filter(Boolean).join(' ') || incidentId;
     const entries = await this.read.findRelevant(tenantId, topic);
-    return { entries };
+    // PR #464 review finding: never leave a raw incident id in a response this
+    // surface (Edge Bridge) hands back to a caller — display ids only.
+    const rawIds = [...new Set(entries.flatMap((e) => e.sourceIncidentIds))];
+    const displayIds = await toIncidentDisplayIds(this.prisma, tenantId, orgName, rawIds).catch(() => rawIds);
+    const displayIdOf = new Map(rawIds.map((id, i) => [id, displayIds[i] ?? id]));
+    return {
+      entries: entries.map((e) => ({ ...e, sourceIncidentIds: e.sourceIncidentIds.map((id) => displayIdOf.get(id) ?? id) })),
+    };
   }
 }
 

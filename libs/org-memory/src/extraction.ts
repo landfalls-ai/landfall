@@ -29,19 +29,58 @@ function normalize(s: string): string {
 }
 
 /**
+ * Cheap, deterministic signal that an appended portion of text is a
+ * CORRECTION of what it was appended to, not just more detail about it (PR
+ * #464 review — needs-human, resolved: tighten before merge). Still a
+ * keyword heuristic, not real negation detection — no model call belongs in
+ * this write path (FR-011) — but it closes the concrete case a plain
+ * substring/superset test misses: "checkout-api fails due to A. Actually,
+ * root cause was B, not A." contains the original claim verbatim, yet
+ * substantively negates it.
+ */
+const CORRECTION_MARKERS = [
+  'actually',
+  'in fact',
+  'turns out',
+  'correction:',
+  'not ',
+  "wasn't",
+  'was not',
+  "isn't",
+  'is not',
+  'instead',
+  'rather than',
+  'incorrect',
+  'was wrong',
+  'is wrong',
+  'no longer',
+] as const;
+
+function readsAsCorrection(addedText: string): boolean {
+  return CORRECTION_MARKERS.some((m) => addedText.includes(m));
+}
+
+/**
  * True when `proposed` is NOT a straightforward continuation of `existing` —
- * i.e. neither equal nor a superset/append of it. This is the conservative,
- * deterministic conflict test T034 requires: a genuine natural-language
- * contradiction detector would be an LLM judgment call in the write path,
- * which FR-011 deliberately keeps out of an unattended process. Equal or
- * superset content is a normal revision; anything else that both sides are
+ * i.e. neither equal nor a superset/append of it, OR a superset/append whose
+ * added portion reads as a correction of the original (see
+ * {@link readsAsCorrection}). This is the conservative, deterministic
+ * conflict test T034 requires: a genuine natural-language contradiction
+ * detector would be an LLM judgment call in the write path, which FR-011
+ * deliberately keeps out of an unattended process. Equal or plain-superset
+ * content is a normal revision; anything else that both sides are
  * `established` about is a conflict for a human to resolve.
  */
 export function contentDiffers(existingSummary: string, proposedSummary: string): boolean {
   const a = normalize(existingSummary);
   const b = normalize(proposedSummary);
   if (a === b) return false;
-  if (b.includes(a) || a.includes(b)) return false;
+  if (b.includes(a) || a.includes(b)) {
+    const longer = b.length >= a.length ? b : a;
+    const shorter = b.length >= a.length ? a : b;
+    const added = longer.replace(shorter, '');
+    return readsAsCorrection(added);
+  }
   return true;
 }
 

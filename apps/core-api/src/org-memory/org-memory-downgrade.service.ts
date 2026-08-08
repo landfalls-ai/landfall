@@ -16,6 +16,7 @@ import { IncidentsService } from '../incidents/incidents.service';
 import { PrismaService, withTenant } from '@landfall/persistence';
 import { AdmissionService } from '../vetting/admission.service';
 import { OrgMemoryRepository } from './org-memory.repository';
+import { verifiedSeqsOf } from './claim-mapping';
 
 const INCIDENT_SUBJECT = 'landfall.events.*.incident.*';
 /** Only these can invalidate a claim already admitted into memory.
@@ -91,6 +92,11 @@ export class OrgMemoryDowngradeService implements OnModuleInit {
       now: new Date().toISOString(),
     });
     const admittedSeqs = new Set(claimsProjection.admittedSeqs);
+    // PR #464 review finding: a claim admitted purely via `claim.verified`
+    // (never in `admittedSeqs`) was being wrongly downgraded the moment any
+    // OTHER claim on the same incident triggered a recheck, because this
+    // fourth argument was never supplied and silently defaulted to empty.
+    const verifiedSeqs = verifiedSeqsOf(events);
 
     const checked = new Set<string>();
     for (const row of candidateEntryIds) {
@@ -98,7 +104,7 @@ export class OrgMemoryDowngradeService implements OnModuleInit {
       checked.add(row.entryId);
       const ref = row.sourceClaimRef as SourceClaimRef | null;
       if (!ref || typeof ref.seq !== 'number') continue;
-      if (isSourceClaimStillAdmitted(ref, quarantinedSeqs, admittedSeqs)) continue;
+      if (isSourceClaimStillAdmitted(ref, quarantinedSeqs, admittedSeqs, verifiedSeqs)) continue;
       await this.repo.downgrade(tenantId, row.entryId);
     }
   }

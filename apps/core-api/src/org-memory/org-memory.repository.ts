@@ -9,7 +9,7 @@
 // one, and rely on the DB's `UNIQUE(entry_id, seq)` constraint to catch a
 // concurrent writer — retrying with a freshly-read seq rather than losing or
 // corrupting either update (the concurrent-writer Edge Case, tasks.md T017/G1).
-import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import { Prisma, PrismaService, withTenant } from '@landfall/persistence';
 import {
@@ -55,6 +55,8 @@ function toMemoryEntry(row: {
 
 @Injectable()
 export class OrgMemoryRepository {
+  private readonly logger = new Logger(OrgMemoryRepository.name);
+
   constructor(private readonly prisma: PrismaService) {}
 
   /** Every entry the extraction fold needs to see, in the narrow shape it wants. */
@@ -221,14 +223,32 @@ export class OrgMemoryRepository {
     }
   }
 
-  /** Downgrade (R5, FR-015) — retained forever, never deleted. */
+  /** Downgrade (R5, FR-015) — retained forever, never deleted.
+   *
+   * PR #464 review (non-blocking): the projection write is now a CONDITIONAL
+   * update guarded on the status this call actually read (mirroring feature
+   * 051's `deleted_at IS NULL` pattern) rather than a blind `update()`. Two
+   * downgrade-trigger events racing on the same entry can still both append a
+   * `memory.entry.downgraded` audit event — that remains log noise, not a
+   * wrong-state bug — but only the writer whose read is still current moves
+   * the projection; a loser's update is a no-op rather than an overwrite of
+   * whatever the winner already wrote. */
   async downgrade(tenantId: string, entryId: string): Promise<void> {
     const current = await this.getById(tenantId, entryId);
     if (!current) return;
     const status = nextStatus(current.status, 'memory.entry.downgraded');
     if (!status) return; // already downgraded, or not in a downgradeable status
     const seq = await this.appendEventWithRetry(tenantId, entryId, 'memory.entry.downgraded', 'system:downgrade-detector', null, null, {});
-    await withTenant(this.prisma, tenantId, (tx) => tx.orgMemoryEntry.update({ where: { id: entryId }, data: { status, revision: seq } }));
+    const result = await withTenant(this.prisma, tenantId, (tx) =>
+      tx.orgMemoryEntry.updateMany({ where: { id: entryId, tenantId, status: current.status }, data: { status, revision: seq } }),
+    );
+    if (result.count === 0) {
+      // Another writer already moved this entry past the status we read —
+      // our event is still a truthful audit record (the claim WAS found
+      // unadmitted at this moment), just not the one that changed the
+      // projection. Nothing to reconcile.
+      this.logger.warn(`org-memory downgrade: entry ${entryId} status changed concurrently, projection update skipped`);
+    }
   }
 
   /** Admin correction (Story 6, FR-012/FR-014) — resolves a conflict back to `active`. */

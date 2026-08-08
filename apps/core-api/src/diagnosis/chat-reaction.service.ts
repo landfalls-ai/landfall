@@ -23,6 +23,7 @@ import { admittedOnly, excludeQuarantined, shadowExclusions, type SeqRow, type V
 import { logShadowExclusions } from '../vetting/shadow-report';
 import { AdmissionService } from '../vetting/admission.service';
 import { OrgMemoryReadService } from '../org-memory/org-memory-read.service';
+import { toIncidentDisplayIds } from '../org-memory/display-ids';
 
 const AGENT_ACTOR = 'diagnosis-agent';
 
@@ -214,9 +215,17 @@ export class ChatReactionService implements OnModuleInit {
     let orgHistoryLine = '';
     if (HISTORY_QUESTION_RE.test(question)) {
       const relevant = await withTimeout(this.orgMemory.findRelevant(tenantId, question), 1500, []);
-      orgHistoryLine = relevant.length
-        ? `We've seen this before: ${relevant.map((e) => e.title).join('; ')} (see ${[...new Set(relevant.flatMap((e) => e.sourceIncidentIds))].join(', ')}).`
-        : "Nothing like this is on record for this organization yet.";
+      if (relevant.length) {
+        // PR #464 review finding: raw incident UUIDs must never render into
+        // human-facing chat text (feature 031/024) — `formatIncidentDisplayId`
+        // via this shared helper, same as incident-reader.ts.
+        const rawIds = [...new Set(relevant.flatMap((e) => e.sourceIncidentIds))];
+        const orgName = await this.orgNameForTenant(tenantId);
+        const displayIds = await toIncidentDisplayIds(this.prisma, tenantId, orgName, rawIds).catch(() => rawIds);
+        orgHistoryLine = `We've seen this before: ${relevant.map((e) => e.title).join('; ')} (see ${displayIds.join(', ')}).`;
+      } else {
+        orgHistoryLine = 'Nothing like this is on record for this organization yet.';
+      }
     }
 
     const q = question.trim().replace(/\s+/g, ' ').slice(0, 120);
@@ -286,6 +295,13 @@ export class ChatReactionService implements OnModuleInit {
   private async slugForTenant(tenantId: string): Promise<string | null> {
     const org = await this.prisma.organization.findUnique({ where: { id: tenantId }, select: { slug: true } }).catch(() => null);
     return org?.slug ?? null;
+  }
+
+  /** Feature 054: org name for `formatIncidentDisplayId` — falls back to an
+   * empty string (which that function itself renders as "Incident N"). */
+  private async orgNameForTenant(tenantId: string): Promise<string> {
+    const org = await this.prisma.organization.findUnique({ where: { id: tenantId }, select: { name: true } }).catch(() => null);
+    return org?.name ?? '';
   }
 
   private async incidentStatus(slug: string, incidentId: string): Promise<string | null> {

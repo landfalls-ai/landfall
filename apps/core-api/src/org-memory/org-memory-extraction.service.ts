@@ -5,9 +5,21 @@
 // `landfall.events.*.incident.*` wildcard `ChatReactionService` already uses,
 // and reacts to a `status.changed` transition into a resolved-like status
 // (R2 — there is no separate "postmortem finalized" signal in this codebase).
-// At-most-once via a `memory.extraction.completed` marker appended to the
-// SOURCE INCIDENT's own timeline (R3), mirroring `ChatReactionService.claim()`
-// exactly rather than a new tracking table.
+//
+// TWO-PHASE MARKER (PR #464 review finding, fixed): a single
+// `memory.extraction.completed` marker appended *before* the actual writes
+// meant a crash or a thrown error partway through `extract()` left the
+// incident permanently unretriable — the marker's mere presence was read as
+// "done", forever, with no sweep and no compensating action. This is now
+// `memory.extraction.started` (claimed via the same OCC-append-and-retry race
+// `ChatReactionService.claim()` uses, which is what keeps concurrent
+// replicas from duplicating routine work) followed by `memory.extraction.
+// completed`, appended only after `extract()` returns without throwing. A
+// `started` marker older than `ABANDON_AFTER_MS` with no matching `completed`
+// is treated as abandoned (the claimer crashed or errored) and is eligible to
+// be re-claimed — self-healing, no sweep, no new infrastructure: eligibility
+// is only re-checked when a future event arrives on that same incident, which
+// is a real, accepted, bounded limitation, not a claimed guarantee.
 //
 // Admission reuses the platform's existing chokepoint verbatim (R1): the same
 // `projectVetting`/`projectClaims`/`classifyClaims` composition
@@ -15,55 +27,27 @@
 // and `ConfidenceInputs` — no second, competing admission judgment.
 import { ConflictException, Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { NatsEventBus, type DomainEvent } from '@landfall/events';
-import { classifyClaims, type ClaimLike, type ConfidenceInputs } from '@landfall/mcp-gateway';
+import { classifyClaims, type ConfidenceInputs } from '@landfall/mcp-gateway';
 import { projectClaims, projectVetting, type VettingEvent } from '@landfall/vetting';
 import { computeTags, buildMemoryWrites, type CandidateMemoryFact } from '@landfall/org-memory';
+import type { TimelineEvent } from '@landfall/contracts';
 import { IncidentsService } from '../incidents/incidents.service';
 import { PrismaService } from '@landfall/persistence';
 import { AdmissionService } from '../vetting/admission.service';
 import { OrgMemoryRepository } from './org-memory.repository';
+import { toClaimLikes, verifiedSeqsOf } from './claim-mapping';
 
 const AGENT_ACTOR = 'system:extraction';
 const INCIDENT_SUBJECT = 'landfall.events.*.incident.*';
-const EXTRACTION_MARKER_EVENT = 'memory.extraction.completed';
+const STARTED_EVENT = 'memory.extraction.started';
+const COMPLETED_EVENT = 'memory.extraction.completed';
+/** How long a `started`-with-no-`completed` marker is trusted before it's
+ * treated as abandoned. Extraction normally completes in well under a
+ * second; this is a generous, conservative bound against false retries on
+ * ordinary slowness, not a tuned SLA. */
+const ABANDON_AFTER_MS = 5 * 60_000;
 /** Same vocabulary org-metrics already uses for "is this status resolved-like?" (R2). */
 const RESOLVED_STATUSES = new Set(['resolved', 'closed', 'mitigated', 'recovered', 'done']);
-
-function payloadOf(e: { payload?: unknown }): Record<string, unknown> {
-  return (e.payload ?? {}) as Record<string, unknown>;
-}
-
-/** Mirrors `incident-reader.ts`'s own `toClaimLikes` mapping exactly (R1) — the
- * same transform from libs/vetting's internal claim shape to the public
- * `ClaimLike` the classifier consumes. */
-function toClaimLikes(
-  claims: Array<{
-    seq: number;
-    statement: string;
-    class: string;
-    author?: { kind?: string };
-    outcome?: { shortfall?: { text?: string } };
-  }>,
-): ClaimLike[] {
-  const classes = ['observation', 'correlation', 'causal', 'directive'] as const;
-  return claims.map((c) => ({
-    seq: c.seq,
-    statement: c.statement,
-    claimClass: (classes as readonly string[]).includes(c.class) ? (c.class as ClaimLike['claimClass']) : 'causal',
-    humanInChain: c.author?.kind !== 'agent',
-    ...(c.outcome?.shortfall?.text ? { shortfallText: c.outcome.shortfall.text } : {}),
-  }));
-}
-
-function verifiedSeqsOf(events: Array<{ type?: string; payload?: unknown }>): Set<number> {
-  const out = new Set<number>();
-  for (const e of events) {
-    if (e.type !== 'claim.verified') continue;
-    const p = payloadOf(e);
-    if (p['outcome'] === 'succeeded' && Number.isFinite(Number(p['claimSeq']))) out.add(Number(p['claimSeq']));
-  }
-  return out;
-}
 
 @Injectable()
 export class OrgMemoryExtractionService implements OnModuleInit {
@@ -104,40 +88,85 @@ export class OrgMemoryExtractionService implements OnModuleInit {
 
       this.inFlight.add(incidentId);
       try {
-        const claimed = await this.claim(slug, incidentId);
-        if (!claimed) return; // another replica/delivery already extracted this incident
+        const claimed = await this.claimStart(slug, incidentId);
+        if (!claimed) return; // already completed, or another replica is actively on it
         await this.extract(slug, incidentId, event.tenantId);
+        await this.markCompleted(slug, incidentId);
       } finally {
         this.inFlight.delete(incidentId);
       }
     } catch (err) {
+      // extract() threw: `started` is on the timeline but `completed` never
+      // will be — exactly the state a LATER attempt (this incident's next
+      // event, or a redelivery) recognizes as abandoned once ABANDON_AFTER_MS
+      // has passed, per claimStart() below.
       this.logger.warn(`org-memory extraction error: ${(err as Error).message}`);
     }
   }
 
-  /** At-most-once claim (R3) — appended to the SOURCE INCIDENT's own
-   * timeline, exactly like `ChatReactionService.claim()`. False if this
-   * incident was already extracted (by this replica or another). */
-  private async claim(slug: string, incidentId: string): Promise<boolean> {
+  /** True if `completed` is on the timeline (real success, never re-run). */
+  private isCompleted(tl: TimelineEvent[]): boolean {
+    return tl.some((e) => e.type === COMPLETED_EVENT);
+  }
+
+  /** The most recent `started` marker with no matching `completed`, or null. */
+  private openStart(tl: TimelineEvent[]): TimelineEvent | null {
+    if (this.isCompleted(tl)) return null;
+    const starts = tl.filter((e) => e.type === STARTED_EVENT);
+    return starts.length ? starts[starts.length - 1] : null;
+  }
+
+  /**
+   * Attempt to claim extraction for this incident. False when it's already
+   * completed, or when another replica's claim is still fresh (within
+   * `ABANDON_AFTER_MS`) — genuinely in flight, not our turn. Races the same
+   * way `ChatReactionService.claim()` does: whoever wins the OCC append on
+   * the next seq proceeds; everyone else backs off.
+   */
+  private async claimStart(slug: string, incidentId: string): Promise<boolean> {
     for (let attempt = 0; attempt < 6; attempt++) {
       const tl = await this.incidents.getTimeline(slug, incidentId);
-      const already = tl.some((e) => e.type === EXTRACTION_MARKER_EVENT);
-      if (already) return false;
+      if (this.isCompleted(tl)) return false;
+      const open = this.openStart(tl);
+      if (open && Date.now() - Date.parse(open.occurredAt ?? '') < ABANDON_AFTER_MS) return false;
+
       const expectedSeq = tl.length ? Math.max(...tl.map((e) => e.seq ?? 0)) + 1 : 0;
       try {
         await this.incidents.appendSystemEvent(
           slug,
           incidentId,
-          { type: EXTRACTION_MARKER_EVENT, expectedSeq, payload: { at: new Date().toISOString() } },
+          { type: STARTED_EVENT, expectedSeq, payload: { at: new Date().toISOString() } },
           AGENT_ACTOR,
         );
         return true;
+      } catch (e) {
+        if (e instanceof ConflictException) continue; // someone else just appended — re-read and reassess
+        throw e;
+      }
+    }
+    return false;
+  }
+
+  /** Appended only once `extract()` has returned without throwing. */
+  private async markCompleted(slug: string, incidentId: string): Promise<void> {
+    for (let attempt = 0; attempt < 6; attempt++) {
+      const tl = await this.incidents.getTimeline(slug, incidentId);
+      if (this.isCompleted(tl)) return;
+      const expectedSeq = tl.length ? Math.max(...tl.map((e) => e.seq ?? 0)) + 1 : 0;
+      try {
+        await this.incidents.appendSystemEvent(
+          slug,
+          incidentId,
+          { type: COMPLETED_EVENT, expectedSeq, payload: { at: new Date().toISOString() } },
+          AGENT_ACTOR,
+        );
+        return;
       } catch (e) {
         if (e instanceof ConflictException) continue;
         throw e;
       }
     }
-    return false;
+    this.logger.warn(`org-memory: could not append completion marker for incident ${incidentId} after retries`);
   }
 
   private async extract(slug: string, incidentId: string, tenantId: string): Promise<void> {
@@ -182,6 +211,9 @@ export class OrgMemoryExtractionService implements OnModuleInit {
       };
     });
 
+    // Re-fetched fresh on every call (including a post-crash retry), so a
+    // partially-completed prior attempt is reflected here as `existing`
+    // entries — a retry converges via `revise`, it does not duplicate.
     const existing = await this.repo.listExistingForExtraction(tenantId);
     const writes = buildMemoryWrites(candidates, existing);
     for (const write of writes) await this.repo.applyWrite(tenantId, write, AGENT_ACTOR);

@@ -67,6 +67,7 @@ import { IncidentsService } from '../incidents/incidents.service';
 import { AdmissionService } from '../vetting/admission.service';
 import { formatIncidentDisplayId } from '../incidents/incident-display-id';
 import { OrgMemoryReadService } from '../org-memory/org-memory-read.service';
+import { toIncidentDisplayIds } from '../org-memory/display-ids';
 
 /** The bounded timeline window one request may consider (FR-026). */
 export const TIMELINE_WINDOW = 500;
@@ -352,6 +353,13 @@ export class McpIncidentReader implements IncidentReader {
   async getOrgHistory(scope: SessionScope, incident: ResolvedIncident): Promise<{ entries: OrgMemoryBriefEntry[] }> {
     const topic = incident.ref.title || incident.ref.displayId;
     const entries = await this.orgMemory.findRelevant(scope.tenantId, topic).catch(() => []);
+    // PR #464 review finding: "NO RAW IDENTIFIER LEAVES THIS FILE" (this
+    // file's own header) applies to org-memory's `sourceIncidentIds` too —
+    // they were leaking straight into `ManagerBriefView.orgHistory` and this
+    // tool's own result unconverted.
+    const rawIds = [...new Set(entries.flatMap((e) => e.sourceIncidentIds))];
+    const displayIds = await toIncidentDisplayIds(this.prisma, scope.tenantId, scope.orgName, rawIds).catch(() => rawIds);
+    const displayIdOf = new Map(rawIds.map((id, i) => [id, displayIds[i] ?? id]));
     return {
       entries: entries.map((e) => ({
         subjectKey: e.subjectKey,
@@ -362,7 +370,7 @@ export class McpIncidentReader implements IncidentReader {
         // 'working-theory') — 'unconfirmed' reads as a working theory here,
         // the same posture every other non-established element already has.
         confidence: e.confidence === 'established' ? 'established' : 'working-theory',
-        sourceIncidentIds: e.sourceIncidentIds,
+        sourceIncidentIds: e.sourceIncidentIds.map((id) => displayIdOf.get(id) ?? id),
       })),
     };
   }
