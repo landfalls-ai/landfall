@@ -33,10 +33,16 @@ The manager brief gets two new optional `BriefInput` fields threaded through
 available library interface, not re-specified), `@landfall/dashboard-engine`'s
 widget-plan pattern, `@landfall/mcp-gateway`'s brief allow-list, and the
 existing `apps/core-api` incident timeline append path.
-**Storage**: N/A — no new Prisma model, no migration. Everything rides two
-new event-sourced timeline event types (`oncall.schedule.resolved`,
-`oncall.handoff.occurred`) appended through the existing OCC-retry append
-path (`IncidentsService.appendSystemEvent`), exactly like `oncall.resolved`
+**Storage**: One new nullable `Organization.onCallHandoffWarningMinutes Int?`
+column (migration, mirrors the existing per-org settings columns —
+`guestJoinEnabled`, `edgeAutoAttachEnabled` — rather than a new table);
+`null` means "use the platform default" (spec FR-010/Assumptions). No admin
+UI to set it ships in this feature (a named follow-up — see Assumptions);
+the column exists so the setting is genuinely per-org and future-settable
+without a further migration. Everything else rides two new event-sourced
+timeline event types (`oncall.schedule.resolved`, `oncall.handoff.occurred`)
+appended through the existing OCC-retry append path
+(`IncidentsService.appendSystemEvent`), exactly like `oncall.resolved`
 today.
 **Testing**: Jest unit tests for the pure folds/composers (`libs/oncall`,
 `libs/dashboard-engine`, `libs/mcp-gateway`) with recorded/injected fixtures
@@ -151,13 +157,22 @@ libs/oncall/
 apps/core-api/src/oncall/
 ├── oncall.service.ts      # EXTEND — resolveSchedule() (mirrors resolveOnCall()),
 │                          #   getScheduleResolution() (mirrors getRoster()),
-│                          #   sweepHandoffs() (OCC-append, called by the sweep provider)
+│                          #   sweepHandoffs() (OCC-append, called by the sweep provider);
+│                          #   also appends `agent.widget.executed`/`.requested` for
+│                          #   `w-oncall` via OnCallService's OWN existing `appendOcc()`
+│                          #   helper — mirrors DiagnosisService's identical STATUS_WIDGET_ID
+│                          #   pattern, but wired locally (no cross-module call into
+│                          #   DiagnosisService; the two modules stay independent)
 ├── oncall.controller.ts    # EXTEND — GET .../oncall/schedule,
 │                          #   POST .../oncall/schedule/resolve
 ├── oncall-handoff-sweep.provider.ts  # NEW — periodic tick (NestJS interval provider,
 │                          #   mirrors sibling #210's sweep shape) calling
 │                          #   sweepHandoffs() per open incident with a linked schedule
 └── oncall.module.ts        # EXTEND — register the sweep provider
+
+libs/persistence/prisma/
+├── schema.prisma           # EXTEND — Organization.onCallHandoffWarningMinutes Int?
+└── migrations/NNNN_oncall_handoff_warning_window/  # NEW — the above column only
 
 libs/dashboard-engine/src/widget-plan/
 ├── oncall-widget.ts        # NEW — planOnCallWidget(): pure composer, ScheduleResolution
@@ -174,11 +189,17 @@ apps/web/src/
                               #   the existing per-type routing for stat/table/etc.)
 
 libs/mcp-gateway/src/
-├── brief.ts                # EXTEND — two new optional BriefInput fields
-│                            #   (onCallNow/onCallNext) → recordedFact() outputs on
+├── brief.ts                # EXTEND — one new optional BriefInput field
+│                            #   (onCallSchedule) → recordedFact() output on
 │                            #   ManagerBriefView when present; UNKNOWN_ONCALL logic
 │                            #   unchanged when absent
-└── types.ts                 # EXTEND (if needed) — ManagerBriefView on-call fields
+└── types.ts                 # EXTEND — BriefInput/ManagerBriefView onCallSchedule field
+
+apps/core-api/src/mcp-gateway/
+└── incident-reader.ts       # EXTEND — the concrete BriefInput-construction call site
+                              #   (confirmed: already builds `ownership` here the same
+                              #   way); populate `onCallSchedule` from
+                              #   OnCallService.getScheduleResolution()
 ```
 
 **Structure Decision**: Web application structure already exists

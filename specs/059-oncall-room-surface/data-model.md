@@ -5,6 +5,24 @@ below is either a new timeline event payload (persisted, immutable,
 event-sourced per Principle IV) or a pure in-memory projection/composition
 type derived from the timeline plus story #212's `readSchedules()` result.
 
+## New persisted field (`libs/persistence/prisma/schema.prisma`)
+
+### `Organization.onCallHandoffWarningMinutes`
+
+The one genuinely persisted addition this feature needs (spec FR-010: the
+warning window "MUST be configurable per organization"). Mirrors the
+established pattern of a dedicated, nullable/defaulted column per org
+setting (`guestJoinEnabled`, `edgeAutoAttachEnabled`) rather than a new
+table — this is org **configuration**, not incident timeline truth, so it
+does not fall under Principle IV's event-sourcing requirement (that
+principle governs the incident record, not tenant settings, and every
+existing org-setting column in this schema is a plain mutable column for
+the same reason).
+
+| Field | Type | Notes |
+|---|---|---|
+| `onCallHandoffWarningMinutes` | `Int?` | `NULL` = use the platform default (30, spec Assumptions). No admin endpoint to set it ships in this feature (Assumptions/follow-up) — the column exists so a future admin surface needs no further migration, and so the sweep/warning logic already reads a genuinely per-org value today. |
+
 ## New types (`libs/oncall/src/types.ts`)
 
 ### `ScheduleShift` (mirrors #212's `ScheduleShift` — REUSED shape, not
@@ -121,10 +139,16 @@ via `recordedFact()` exactly like `severity`/`lifecycle` are today, only
 when `input.onCallSchedule` is present (spec FR-007). No existing
 `BriefInput`/`ManagerBriefView` field changes shape.
 
-## Why no new persisted entity beyond the two event types
+## Why no new persisted *incident* entity beyond the two event types
 
 Both `ScheduleResolution` and `HandoffRecord` are event-sourced timeline
 facts, not independently-mutated rows — exactly the shape every other
 `oncall.*` fact already takes (Principle IV). The widget-plan and brief
 types are pure, unpersisted projections computed on demand, following
 `libs/dashboard-engine`'s and `libs/mcp-gateway`'s existing conventions.
+The one persisted addition in this feature (`Organization.onCallHandoffWarningMinutes`,
+above) is deliberately NOT an exception to this — it is tenant
+**configuration**, the same category as `guestJoinEnabled`/
+`edgeAutoAttachEnabled`, not incident timeline truth, so it sits outside
+Principle IV's scope by the same reasoning every other org-setting column
+in this schema already does.

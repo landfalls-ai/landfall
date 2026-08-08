@@ -43,6 +43,7 @@ on. Nothing in Phase 3+ can start until this phase is complete.
 - [ ] T003 [P] Add `ONCALL_EVENT_TYPES.scheduleResolved` (`'oncall.schedule.resolved'`) and `.handoffOccurred` (`'oncall.handoff.occurred'`) plus `scheduleResolvedEvent()`/`handoffOccurredEvent()` builder functions to `libs/oncall/src/events.ts`, mirroring `resolvedEvent()`'s shape (contracts/oncall-schedule-events.md)
 - [ ] T004 [P] Unit tests for the two new event builders in `libs/oncall/test/events.spec.ts` — assert payload shape matches contracts/oncall-schedule-events.md exactly, including the `outcome`-conditional `detail`/`current`/`next` fields
 - [ ] T005 Export the new types, event constants, and builders from `libs/oncall/src/index.ts` (depends on T002, T003)
+- [ ] T005a [P] Add nullable `Organization.onCallHandoffWarningMinutes Int?` column to `libs/persistence/prisma/schema.prisma` + a new migration under `libs/persistence/prisma/migrations/` (data-model.md — `NULL` = platform default of 30 minutes; no admin endpoint in this feature, see spec Assumptions)
 
 **Checkpoint**: Shared types/events exist — user story implementation can begin.
 
@@ -73,7 +74,7 @@ states instead of a blank section.
 - [ ] T012 [US1] Add `POST .../oncall/schedule/resolve` and `GET .../oncall/schedule` endpoints to `apps/core-api/src/oncall/oncall.controller.ts` per contracts/oncall-room-api.md (same guard stack as existing `/oncall` routes) — depends on T010, T011
 - [ ] T013 [US1] Implement `planOnCallWidget()` pure composer in `libs/dashboard-engine/src/widget-plan/oncall-widget.ts`, mirroring `error-budget-widget.ts`'s header/style (depends on T002)
 - [ ] T014 [US1] Export `planOnCallWidget` (and its result type) from `libs/dashboard-engine/src/index.ts` (depends on T013)
-- [ ] T015 [US1] Wire the `w-oncall` widget upsert (fixed `widgetId`, one card per incident) into the existing widget-append pathway used by `w-status`/`w-remediation`, triggered from `OnCallService.getScheduleResolution()`'s call sites — depends on T011, T013
+- [ ] T015 [US1] In `apps/core-api/src/oncall/oncall.service.ts`, append `agent.widget.executed` (`widgetId: 'w-oncall'`, `type: 'oncall'`, `data` from `planOnCallWidget()`) using `OnCallService`'s own existing `appendOcc()` helper whenever a schedule is (re)resolved — mirrors `DiagnosisService`'s identical `STATUS_WIDGET_ID`/`agent.widget.executed` pattern (`apps/core-api/src/diagnosis/diagnosis.service.ts:80`) but wired locally, with no cross-module call into `DiagnosisService` — depends on T011, T013
 - [ ] T016 [US1] Add `OnCallBody` render component to `apps/web/src/widgets/bodies.tsx` — current/next name+initials, and the three honest states (`resolved`/`no-coverage`/`lookup-failed` → "unavailable") per data-model.md's `OnCallWidget` shape
 - [ ] T017 [US1] Route widget `type: 'oncall'` to `OnCallBody` in `apps/web/src/widgets/WidgetCard.tsx`, mirroring the existing per-type routing (depends on T016)
 - [ ] T018 [US1] Add `getOnCallSchedule()` client function to `apps/web/src/api/oncall.ts`, mirroring `getOnCallJoinStates()`'s style (depends on T012)
@@ -104,13 +105,13 @@ sweep ticks.
 
 ### Implementation for User Story 2
 
-- [ ] T021 [US2] Implement `dueHandoffWarning()` pure, clockless decision function in `libs/oncall/src/handoff.ts` (depends on T002)
-- [ ] T022 [US2] Add `GET .../oncall/handoff-warning` endpoint + `OnCallService.getHandoffWarning()` to `apps/core-api/src/oncall/oncall.controller.ts`/`oncall.service.ts` per contracts/oncall-room-api.md (reads server `now` at the HTTP boundary, per research.md R2) — depends on T011, T021
-- [ ] T023 [US2] Implement `OnCallService.sweepHandoffs()` in `apps/core-api/src/oncall/oncall.service.ts` — for each open incident with a linked schedule, compute the deterministic `idempotencyKey`, check the timeline for an existing `oncall.handoff.occurred` with that key, and OCC-append if absent (mirrors `pageResponders()`'s `existingKeys` pattern) — depends on T003, T021
+- [ ] T021 [US2] Implement `dueHandoffWarning()` pure, clockless decision function in `libs/oncall/src/handoff.ts` — takes the warning-window minutes as an explicit parameter (no default baked in; the caller resolves `org.onCallHandoffWarningMinutes ?? 30`) (depends on T002)
+- [ ] T022 [US2] Add `GET .../oncall/handoff-warning` endpoint + `OnCallService.getHandoffWarning()` to `apps/core-api/src/oncall/oncall.controller.ts`/`oncall.service.ts` per contracts/oncall-room-api.md — reads server `now` at the HTTP boundary (research.md R2) and the org's `onCallHandoffWarningMinutes` (falling back to 30) via the existing `OrganizationsService`/org lookup already available to `OnCallService`'s constructor scope — depends on T005a, T011, T021
+- [ ] T023 [US2] Implement `OnCallService.sweepHandoffs()` in `apps/core-api/src/oncall/oncall.service.ts` — for each open incident with a linked schedule, resolve the org's warning window the same way as T022, compute the deterministic `idempotencyKey`, check the timeline for an existing `oncall.handoff.occurred` with that key, and OCC-append if absent (mirrors `pageResponders()`'s `existingKeys` pattern) — depends on T003, T005a, T021
 - [ ] T024 [US2] Create `OncallHandoffSweepProvider` (NestJS interval provider, mirrors sibling #210's sweep shape) in `apps/core-api/src/oncall/oncall-handoff-sweep.provider.ts`, calling `sweepHandoffs()` per open incident with a resolved schedule; register it in `apps/core-api/src/oncall/oncall.module.ts` — depends on T023
 - [ ] T025 [US2] Extend `OnCallBody` (`apps/web/src/widgets/bodies.tsx`) with the handoff-warning banner (outgoing/incoming names, minutes-until, live client-side countdown per research.md R2) — depends on T016
 - [ ] T026 [US2] Extend `planOnCallWidget()` (`libs/dashboard-engine/src/widget-plan/oncall-widget.ts`) to include the optional `handoffWarning` field — depends on T013, T021
-- [ ] T027 [US2] Integration test in `apps/core-api/test/integration/oncall-handoff-sweep.integration-spec.ts` — simulate concurrent sweep ticks (multi-replica race) crossing the same boundary and assert exactly one `oncall.handoff.occurred` event; assert zero events for a closed incident's crossed boundary (spec FR-005) — depends on T023, T024
+- [ ] T027 [US2] Integration test in `apps/core-api/test/integration/oncall-handoff-sweep.integration-spec.ts` — simulate concurrent sweep ticks (multi-replica race) crossing the same boundary and assert exactly one `oncall.handoff.occurred` event, with its `sourceLookupSeq`/`scheduleRef` traceable back to the resolving `oncall.schedule.resolved` event (FR-009 provenance); assert zero events for a closed incident's crossed boundary (spec FR-005) — depends on T023, T024
 
 **Checkpoint**: User Stories 1 AND 2 both work independently; the sweep's
 idempotency guarantee is proven under concurrency.
@@ -135,7 +136,7 @@ fallback respectively.
 
 - [ ] T029 [US3] Add optional `onCallSchedule` field to `BriefInput` and `ManagerBriefView` in `libs/mcp-gateway/src/types.ts` per data-model.md
 - [ ] T030 [US3] Populate `ManagerBriefView.onCallSchedule` via `recordedFact()` in `libs/mcp-gateway/src/brief.ts` when `input.onCallSchedule` is present, leaving all existing fields/branches untouched — depends on T029
-- [ ] T031 [US3] Wire the manager-brief assembly call site (the existing feature-042 `BriefInput` construction site) to read the latest `oncall.schedule.resolved` via `OnCallService.getScheduleResolution()` and populate `onCallSchedule` when `outcome === 'resolved'` — depends on T011, T030
+- [ ] T031 [US3] In `apps/core-api/src/mcp-gateway/incident-reader.ts` (the confirmed `BriefInput`-construction site — already builds `ownership` there the same way), read the latest `oncall.schedule.resolved` via `OnCallService.getScheduleResolution()` and populate `onCallSchedule` when `outcome === 'resolved'` — depends on T011, T030
 
 **Checkpoint**: All three user stories are independently functional.
 
