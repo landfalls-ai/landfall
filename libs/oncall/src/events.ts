@@ -4,12 +4,17 @@
 // `comms.message.*` events (with extra fields), so paging stays inside the existing
 // approval gate rather than inventing a parallel egress path.
 
-import type { EgressMode, OnCallResolution } from './types';
+import type { EgressMode, EscalationChainSource, OnCallResolution } from './types';
 
 export const ONCALL_EVENT_TYPES = {
   resolved: 'oncall.resolved',
   channelBound: 'oncall.channel.bound',
   channelMirrored: 'oncall.channel.mirrored',
+  /** One escalation level was paged (task #243, story #210). This is what the
+   * escalation fold reads to know where in the chain an incident already is —
+   * there is no in-memory timer state, so a restart or a different replica
+   * recomputes the same answer from the timeline. */
+  escalationPaged: 'oncall.escalation.paged',
 } as const;
 
 export type OnCallEventType = (typeof ONCALL_EVENT_TYPES)[keyof typeof ONCALL_EVENT_TYPES];
@@ -55,11 +60,29 @@ export function channelMirroredEvent(
   };
 }
 
+/** `oncall.escalation.paged` — records that one chain level was paged, so the
+ * escalation fold can tell where the incident already is (task #243). Carries the
+ * chain source + policy reference so the timeline says WHY this person was
+ * reached, not merely that they were (Principle IV). */
+export function escalationPagedEvent(
+  level: number,
+  responderIds: string[],
+  chainSource: EscalationChainSource,
+  policyRef: string,
+  at: string,
+): BuiltEvent {
+  return {
+    type: ONCALL_EVENT_TYPES.escalationPaged,
+    payload: { level, responderIds, chainSource, policyRef, at },
+  };
+}
+
 /** Type guard: is this an `oncall.*` event this lib owns? */
 export function isOnCallEvent(type: string): type is OnCallEventType {
   return (
     type === ONCALL_EVENT_TYPES.resolved ||
     type === ONCALL_EVENT_TYPES.channelBound ||
-    type === ONCALL_EVENT_TYPES.channelMirrored
+    type === ONCALL_EVENT_TYPES.channelMirrored ||
+    type === ONCALL_EVENT_TYPES.escalationPaged
   );
 }
