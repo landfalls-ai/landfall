@@ -20,6 +20,9 @@ import { PagerDutyWebhookService } from './pagerduty.service';
 import { PagerDutySignatureGuard } from './pagerduty-signature.guard';
 import { PagerDutyWebhookSecrets } from './pagerduty-secrets';
 import { WebhookRejectionAudit } from './webhook-rejection-audit';
+import { OpsgenieWebhookController } from './opsgenie-webhook.controller';
+import { OpsgenieWebhookGuard } from './opsgenie-webhook.guard';
+import { OpsgenieLinkService } from './opsgenie-link.service';
 
 /**
  * Trigger gateway module (feature 002, US1). Turns automated (ingest-token) and
@@ -52,6 +55,13 @@ import { WebhookRejectionAudit } from './webhook-rejection-audit';
     MultiSourceTriggerController,
     SimilarIncidentsController,
     PagerDutyWebhookController,
+    // Story #207 / task #391. Registering the controller is what makes
+    // `POST /triggers/opsgenie` exist; its guard and link service are providers
+    // below. Nothing here is feature-flagged: unlike feature 040's SNS endpoint,
+    // this route is inert until an organization issues itself a webhook secret,
+    // because the guard's only way to resolve a tenant is a stored secret hash
+    // and no organization has one by default.
+    OpsgenieWebhookController,
   ],
   providers: [
     TriggersService,
@@ -62,6 +72,8 @@ import { WebhookRejectionAudit } from './webhook-rejection-audit';
     PagerDutySignatureGuard,
     PagerDutyWebhookSecrets,
     WebhookRejectionAudit,
+    OpsgenieWebhookGuard,
+    OpsgenieLinkService,
   ],
   // Exported for EdgeModule's join-before-create resolver (story #192, task
   // #235), which opens a provisional incident through the SAME ingest path

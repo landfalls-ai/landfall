@@ -24,10 +24,11 @@ model Organization {
 /// which Landfall incident, if any, a given Opsgenie alert id is currently
 /// linked to. Reconstructable from the timeline's own `incident.triggered`
 /// payloads if ever lost. One row per (tenant, Opsgenie alert), created on the
-/// first `Create` action for that alert; never updated, only read — a
-/// re-opened alert under the SAME Opsgenie alert id after this incident closes
-/// is out of scope for this story (see spec.md edge cases: repeat/re-fire
-/// de-dup at the trigger-source level is story #229's job, not this one's).
+/// first `Create` action for that alert and RE-POINTED when that alert fires
+/// again after its incident is no longer open (T012 requires the re-fire to
+/// open a fresh incident, and `@@unique([tenantId, opsgenieAlertId])` permits
+/// only one row to point at it). Repeat/re-fire de-dup at the trigger-source
+/// level remains story #229's job, not this one's.
 model OpsgenieAlertLink {
   id             String   @id @default(uuid(7)) @db.Uuid
   tenantId       String   @map("tenant_id") @db.Uuid

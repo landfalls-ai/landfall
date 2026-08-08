@@ -24,19 +24,17 @@
 // genuine Landfall-side failure, which is the one case where "please send it
 // again" is the honest answer.
 //
-// ─── SCOPE OF THIS TASK (T013) ──────────────────────────────────────────────
-// This is the dispatch skeleton. `Create` routes to {@link
-// OpsgenieWebhookController.openOrAttach}, which task T014 (#390) implements
-// against `OpsgenieLinkService` + `TriggersService.ingestOpsgenie`; until then
-// it fails LOUDLY with the contract's 503 rather than quietly returning
-// `ignored`, because a silently-swallowed Create is an alert that paged a human
-// and opened no war room — the exact failure this feature exists to prevent.
-// Acknowledge/Close are `ignored` here and become `recorded` in US2 (T017-T022).
+// ─── SCOPE ──────────────────────────────────────────────────────────────────
+// `Create` routes to {@link OpsgenieWebhookController.openOrAttach}, which
+// opens or attaches a war room against `OpsgenieLinkService` +
+// `TriggersService.ingestOpsgenie` (T014/#390). Acknowledge/Close are `ignored`
+// here and become `recorded` in US2 (T017-T022).
 //
-// CONSEQUENCE FOR SEQUENCING, worth stating plainly: T015 (#391) registers this
-// controller on `TriggersModule` and so makes the route reachable. Landing T015
-// before T014 would put a 503-on-Create endpoint in front of a customer's
-// Opsgenie integration. Merge T014 first, or the two together.
+// This controller, its guard and `OpsgenieLinkService` are registered on
+// `TriggersModule` (T015/#391), which is what makes the route reachable at all.
+// T014 and T015 landed together on purpose: registering the route while
+// open-or-attach was still the 503 stub would have put a permanently-failing
+// endpoint in front of a customer's Opsgenie integration.
 
 import {
   Body,
@@ -57,6 +55,8 @@ import {
 } from './opsgenie-webhook.guard';
 import { normalizeOpsgenie } from './normalize';
 import type { NormalizedOpsgenieAction } from './triggers.types';
+import { OpsgenieLinkService } from './opsgenie-link.service';
+import { TriggersService } from './triggers.service';
 
 /** The Opsgenie action values this story dispatches on. Everything else no-ops. */
 export const OPSGENIE_CREATE_ACTION = 'Create';
@@ -80,6 +80,11 @@ const IGNORED: OpsgenieIngestResponse = { outcome: 'ignored' };
 @Controller()
 export class OpsgenieWebhookController {
   private readonly logger = new Logger(OpsgenieWebhookController.name);
+
+  constructor(
+    private readonly links: OpsgenieLinkService,
+    private readonly triggers: TriggersService,
+  ) {}
 
   /**
    * `POST /triggers/opsgenie` — contracts/opsgenie-webhook.md.
@@ -143,33 +148,61 @@ export class OpsgenieWebhookController {
   }
 
   /**
-   * The `Create` open-or-attach path — **the T014 (#390) seam**.
+   * The `Create` open-or-attach path (task T014/#390).
    *
-   * When implemented it: looks the alert id up via `OpsgenieLinkService.findLink`;
-   * returns `{outcome:"attached", incidentId}` with no further writes when the
-   * linked incident is still open; otherwise opens a fresh incident through
-   * `TriggersService.ingestOpsgenie` and writes the link row in the SAME
-   * transaction, returning `{outcome:"opened", incidentId}`.
+   * Exactly three outcomes, and the order matters:
    *
-   * Until then it raises the contract's Landfall-side-failure 503. That is the
-   * deliberate choice over returning `ignored`: 503 tells Opsgenie to retry the
-   * delivery, so a Create that arrives during the window between this task and
-   * T014 is deferred rather than lost, and it is impossible to mistake a
-   * half-built dispatch for a working one in any environment.
+   * 1. A link whose incident is STILL OPEN → `attached`, and **nothing is
+   *    written**. This is the common case in production: Opsgenie re-fires
+   *    `Create` for an alert that is still alive, and a second war room for one
+   *    ongoing condition is the duplicate-incident bug epic #189 names.
+   * 2. A link whose incident is no longer open → open a FRESH incident. The
+   *    alert fired again after the last one was resolved, which is a new
+   *    occurrence and deserves its own room.
+   * 3. No link at all → open a fresh incident.
+   *
+   * "Open" is read through the timeline fold every other status read uses
+   * (`OpsgenieLinkService.isIncidentOpen`), not a second notion invented here.
+   *
+   * A LANDFALL-SIDE FAILURE STILL SURFACES AS THE CONTRACT'S 503, and that is
+   * load-bearing rather than incidental: it is what makes Opsgenie retry a
+   * delivery whose incident was never opened. Nothing in this method converts a
+   * failure into a 202 — a `Create` answered "handled" when no room exists is
+   * an alert that woke a human into a war room that isn't there.
    */
   protected async openOrAttach(
     org: OpsgenieOrg,
     normalized: NormalizedOpsgenieAction,
   ): Promise<OpsgenieIngestResponse> {
-    // Names the deferred delivery in the log so that a 503 seen in an
-    // environment where T015 landed first is self-explaining rather than a
-    // mystery 5xx on a public endpoint. The alert id is the caller's own and the
-    // slug identifies the organization that authenticated — no payload content
-    // and nothing secret goes to the log line.
-    this.logger.warn(
-      `Opsgenie Create deferred: open-or-attach unimplemented (T014/#390) — org=${org.slug} alert=${normalized.opsgenieAlertId}`,
-    );
-    throw new ServiceUnavailableException({ error: 'unavailable' });
+    try {
+      const link = await this.links.findLink(
+        org.id,
+        normalized.opsgenieAlertId,
+      );
+
+      if (link && (await this.links.isIncidentOpen(org.id, link.incidentId))) {
+        return { outcome: 'attached', incidentId: link.incidentId };
+      }
+
+      // Cases 2 and 3 open a room the same way and differ only in what happens
+      // to the link row: case 2 re-points the one that already exists (the
+      // unique constraint refuses a second), case 3 inserts it. Passing that
+      // distinction down keeps the decision here, where the lookup that
+      // established it happened, rather than re-deriving it inside a write.
+      const result = await this.triggers.ingestOpsgenie(
+        normalized,
+        org,
+        link !== null,
+      );
+      return { outcome: 'opened', incidentId: result.incidentId };
+    } catch (error) {
+      // The alert id is the caller's own and the slug names the organization
+      // that authenticated — no payload content and nothing secret is logged.
+      this.logger.error(
+        `Opsgenie Create failed — org=${org.slug} alert=${normalized.opsgenieAlertId}: ${(error as Error).message}`,
+      );
+      throw new ServiceUnavailableException({ error: 'unavailable' });
+    }
   }
 }
 

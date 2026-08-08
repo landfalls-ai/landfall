@@ -106,6 +106,34 @@ function fakeTx(seed: {
           return row;
         },
       ),
+      update: jest.fn(
+        async ({
+          where,
+          data,
+        }: {
+          where: {
+            tenantId_opsgenieAlertId: {
+              tenantId: string;
+              opsgenieAlertId: string;
+            };
+          };
+          data: { incidentId: string };
+        }) => {
+          const key = where.tenantId_opsgenieAlertId;
+          const row = links.find(
+            (l) =>
+              l.tenantId === key.tenantId &&
+              l.opsgenieAlertId === key.opsgenieAlertId,
+          );
+          if (!row) {
+            // Stands in for Prisma's P2025 "record to update not found" — which
+            // is also how another tenant naming this alert id fails.
+            throw new Error('Record to update not found');
+          }
+          row.incidentId = data.incidentId;
+          return row;
+        },
+      ),
     },
     incident: {
       findFirst: jest.fn(
@@ -238,6 +266,54 @@ describe('OpsgenieLinkService.createLink', () => {
       service.createLink(TENANT, ALERT, INCIDENT),
     ).rejects.toThrow(/Unique constraint/);
     expect(tx.links).toHaveLength(1);
+  });
+});
+
+describe('OpsgenieLinkService.relinkAlert', () => {
+  const REOPENED = '44444444-4444-4444-8444-444444444444';
+
+  it('re-points an existing link at the newly opened incident', async () => {
+    // The alert fired again after its room was resolved. Without this, the id
+    // stays pinned to a closed incident and EVERY later Create opens another
+    // room — an incident storm on a re-firing alert.
+    const tx = fakeTx({ links: [link()] });
+    const { service } = serviceOver(tx);
+
+    await service.relinkAlert(TENANT, ALERT, REOPENED);
+
+    await expect(service.findLink(TENANT, ALERT)).resolves.toMatchObject({
+      incidentId: REOPENED,
+    });
+    // Re-pointed, not duplicated: `@@unique([tenantId, opsgenieAlertId])`
+    // permits exactly one row per alert.
+    expect(tx.links).toHaveLength(1);
+  });
+
+  it("composes into the caller's transaction, opening none of its own", async () => {
+    // Same reason `createLink` must: the re-point has to commit with the new
+    // incident or not at all, or the link outlives a rolled-back room.
+    const tx = fakeTx({ links: [link()] });
+    const { service, prisma } = serviceOver(tx);
+
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    await service.relinkAlert(TENANT, ALERT, REOPENED, tx as any);
+
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+    expect(tx.opsgenieAlertLink.update).toHaveBeenCalledTimes(1);
+  });
+
+  it("addresses no row in another tenant's namespace", async () => {
+    const tx = fakeTx({ links: [link()] });
+    const { service } = serviceOver(tx);
+
+    await expect(
+      service.relinkAlert(OTHER_TENANT, ALERT, REOPENED),
+    ).rejects.toThrow();
+    // The victim's link is untouched — the compound key carries the tenant, so
+    // another tenant naming this alert id addresses nothing at all.
+    await expect(service.findLink(TENANT, ALERT)).resolves.toMatchObject({
+      incidentId: INCIDENT,
+    });
   });
 });
 

@@ -71,6 +71,7 @@ function build(org: typeof ORG | null = ORG) {
     audit as never,
     {} as never, // config — unreached on this path
     {} as never, // diagnosis — unreached on this path
+    {} as never, // opsgenieLinks — unreached on this path
   );
   return { service, prisma, audit };
 }

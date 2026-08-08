@@ -169,6 +169,31 @@ function resolveSeverity(trigger: NormalizedTrigger): {
     };
   }
 
+  // Story #207 / task #390. `normalizeOpsgenie` has ALREADY bucketed
+  // `alert.priority` (`P1`..`P5`) into `SEV-1`..`SEV-3`, and that function is
+  // the single home of that table — re-deriving it from the raw priority here
+  // would be a second copy free to drift from the first. So this arm only
+  // translates vocabularies (`SEV-2` → `sev2`), which is exactly what the
+  // `pagerduty` arm above does with `pdSeverity`'s output.
+  //
+  // Without this arm an Opsgenie trigger fell through to the `cloudwatch`
+  // default below and was stamped `basis: "cloudwatch state=ALARM"` — the same
+  // false-provenance bug the `edge-investigation` note above records.
+  if (trigger.source === 'opsgenie') {
+    const bucket = /^sev-([1-4])$/i.exec((priority ?? '').trim());
+    if (bucket) {
+      return {
+        severity: `sev${bucket[1]}`,
+        basis: `opsgenie priority=${priority}`,
+      };
+    }
+    // Unreachable while `normalizeOpsgenie` owns the mapping (it always returns
+    // one of the three buckets), and deliberately still here: an unmapped value
+    // must degrade to the same `sev3` floor the normalizer uses, never inherit
+    // another source's basis string.
+    return { severity: 'sev3', basis: 'opsgenie default (unmapped priority)' };
+  }
+
   if (trigger.source === 'datadog') {
     const fromPriority = severityFromDatadogPriority(priority);
     if (fromPriority) {

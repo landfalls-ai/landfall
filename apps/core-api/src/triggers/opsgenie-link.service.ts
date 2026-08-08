@@ -102,6 +102,51 @@ export class OpsgenieLinkService {
   }
 
   /**
+   * Re-point an EXISTING link at a newly opened incident (story #207, task
+   * #390) — the "the alert fired again after its incident was resolved" case.
+   *
+   * WHY THIS EXISTS AS A SECOND METHOD, and is not {@link createLink} made into
+   * an upsert. The two callers want opposite things from a collision:
+   *
+   *   * `createLink` (no link yet) must FAIL on a clash. Two concurrent first
+   *     `Create`s for one alert each open a room; letting the unique constraint
+   *     throw turns the loser into the contract's 503, Opsgenie retries, and the
+   *     retry attaches to the winner's room. An upsert there would quietly keep
+   *     both rooms and point the alert at whichever committed last.
+   *   * This method (link exists, its incident is closed) must SUCCEED, or the
+   *     alert id is stuck pointing at a closed incident forever and every later
+   *     `Create` opens yet another room — an incident storm on a re-firing
+   *     alert.
+   *
+   * RECORDED DIVERGENCE from data-model.md, which says the row is "never
+   * updated, only read". That clause cannot hold together with tasks.md T012
+   * (issue #388), which requires a `Create` for an alert whose incident is no
+   * longer open to open a genuinely NEW incident: the row would then have to
+   * point at an incident that is not the current one, and the same comment's
+   * own opening sentence already calls the row "which Landfall incident, if any,
+   * a given Opsgenie alert id is CURRENTLY linked to". Updating it is what makes
+   * that sentence true. Nothing is lost by the update: this table is a derived
+   * index, and the alert→room history it is not keeping lives on the timeline,
+   * which is the actual source of truth (Principle IV).
+   */
+  async relinkAlert(
+    tenantId: string,
+    opsgenieAlertId: string,
+    incidentId: string,
+    tx?: Tx,
+  ): Promise<OpsgenieLink> {
+    return this.run(tenantId, tx, async (db) => {
+      const row = await db.opsgenieAlertLink.update({
+        // Tenant-scoped by the compound key itself, exactly as `findLink` is:
+        // another tenant's alert id addresses no row here.
+        where: { tenantId_opsgenieAlertId: { tenantId, opsgenieAlertId } },
+        data: { incidentId },
+      });
+      return toLink(row);
+    });
+  }
+
+  /**
    * Is the linked incident still open — i.e. may a `Create` attach to it?
    *
    * The answer comes from the timeline fold every other read of incident status
