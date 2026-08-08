@@ -168,6 +168,12 @@ room-link note are both two-gated and independently deletable.
       pattern) — UI-only, no new route
 - [ ] T027 Run every scenario in `quickstart.md` locally end to end and
       confirm all pass, including the deletability check
+- [ ] T028 [P] Structural test asserting `OpsgenieWriteAdapter` never reads
+      any Opsgenie config key other than `writeApiKey` (in particular,
+      never a pre-existing or future Opsgenie read-only credential field)
+      — mirroring story #214's equivalent guard for `writeApiToken` (spec
+      FR-005, Constitution Principle II). Surfaced as a coverage gap during
+      this feature's own `/speckit.analyze` pass and closed here.
 
 ## Dependencies & Execution Order
 
