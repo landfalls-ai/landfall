@@ -214,6 +214,21 @@ completion from intent alone.
 - **FR-025**: No secret may be written to the agent's transcript, the terminal, shell history, or
   any file this feature creates.
 
+> **What FR-021 through FR-025 actually are, stated plainly.** FR-021 and FR-024 are **instructions
+> the agent is asked to follow**, not controls this system enforces. Nothing here can stop a
+> sufficiently determined or poorly-behaved agent from asking a person for a credential, and the
+> feature must not be described — internally or to customers — as though it can.
+>
+> What *is* structurally enforced is narrower and worth separating out: there is **no code path in
+> which a credential reaches the agent or the CLI**. Sign-in happens in the browser and returns a
+> short-lived session, never a password (FR-022). Integration credentials are entered in the
+> browser configuration surface and are never accepted by any interface this feature adds
+> (FR-023). So the failure mode a misbehaving agent can produce is "a person was asked for
+> something they should not have been asked for" — bad, and worth designing against — not "a
+> credential was captured by, or persisted through, Landfall."
+>
+> Planning must keep that line visible rather than collapsing the two into one claim.
+
 **Isolation and scope**
 
 - **FR-026**: The public surface MUST be organization-agnostic. It MUST NOT accept or reflect an

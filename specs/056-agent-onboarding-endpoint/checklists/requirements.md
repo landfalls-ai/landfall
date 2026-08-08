@@ -43,7 +43,16 @@ with the operator before the spec was written (create-your-own; the invitation l
 scope, recorded in Assumptions and Out of Scope). Everything else had a defensible default,
 and each default is recorded in Assumptions rather than deferred.
 
-**Two items to watch in planning, neither blocking:**
+**Iteration 2 — one addition from automated review (non-blocking finding, acted on).** The
+review noted that FR-021's credential prohibition is stated as a rule the agent is asked to
+follow rather than a mechanism the system enforces, and that the spec did not say so. A note
+after FR-025 now states it plainly, and separates the prompt-level part (an agent could still
+*ask* for a credential) from the structurally enforced part (no code path exists in which a
+credential reaches the agent or the CLI). This matters because a security requirement that
+reads as a guarantee but is best-effort is exactly the kind of thing that misleads a later
+reader.
+
+**Three items to watch in planning, none blocking:**
 
 1. **SC-009** ("answers without reading tenant data") is phrased as an observable property
    rather than a user outcome. It is kept because it is the verifiable form of FR-004's
@@ -53,3 +62,8 @@ and each default is recorded in Assumptions rather than deferred.
    missing capabilities this flow depends on. Implementation may proceed in parallel;
    enablement may not. Planning must not fold this into an ordinary task where it can be
    ticked off without the release actually happening.
+3. **FR-007 / SC-009 / FR-034 need concrete carriers in the plan.** "Reads no tenant data" and
+   "ships disabled by default" are the right instincts and match this repo's established
+   posture (feature 040's `SELFMON_ENABLED`, feature 051's `VOICE_AUDIO_ENABLED`), but a spec
+   cannot verify them. `plan.md` must name the flag and state explicitly that no tenant-scoped
+   query occurs on this route, so the structural test has something to assert against.
