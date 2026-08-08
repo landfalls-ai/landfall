@@ -15,8 +15,12 @@ export type OnCallRole = 'primary' | 'secondary' | 'other';
 /** Outcome of one PagerDuty on-call lookup — honest, never fabricated (FR-002). */
 export type ResolutionOutcome = 'resolved' | 'no-oncall' | 'lookup-failed';
 
-/** A responder's join state relative to the war-room conversation. */
-export type JoinStatus = 'not-joined' | 'joined-present' | 'joined-left';
+/** A responder's join state relative to the war-room conversation. `acknowledged`
+ * (feature 055) sits between `not-joined` and the presence-derived states: it is
+ * reported only for a responder who has acknowledged the CURRENT paging round and
+ * has no presence at all — presence is the stronger, more current signal, so
+ * `joined-present`/`joined-left` always take precedence over a mere click. */
+export type JoinStatus = 'not-joined' | 'acknowledged' | 'joined-present' | 'joined-left';
 
 /** Whether a responder maps to a reachable Slack account. `unmatched` is surfaced,
  * never silently dropped (FR-018). */
