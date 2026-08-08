@@ -286,6 +286,49 @@ describe('story #207 US1 — an Opsgenie alert opens (or attaches to) one war ro
       });
       expect(await incidentCount()).toBe(before);
     });
+
+    it('opens exactly ONE room when two re-fire deliveries race', async () => {
+      // The case the sequential tests above cannot reach, and the one a plain
+      // `UPDATE ... WHERE (tenant, alert)` gets wrong: both deliveries read the
+      // resolved incident, both open a room, and both re-point the link. Under
+      // READ COMMITTED the second simply waits for the first's row lock and
+      // then overwrites — no error — leaving two open incidents for one alert
+      // and an index naming only the last, so the first is orphaned past the
+      // reach of every future de-dup check.
+      //
+      // With the compare-and-swap, the loser matches zero rows, rolls back the
+      // incident it created along with everything else in its transaction, and
+      // answers the contract's 503 — which Opsgenie retries into an attach.
+      const ALERT_RACE = 'og-alert-t012-race';
+      const first = await deliver(payload('Create', ALERT_RACE));
+      const closedIncidentId = first.body.incidentId as string;
+      await resolve(closedIncidentId);
+
+      const before = await incidentCount();
+      const [a, b] = await Promise.all([
+        deliver(payload('Create', ALERT_RACE)),
+        deliver(payload('Create', ALERT_RACE)),
+      ]);
+
+      const opened = [a, b].filter((r) => r.body?.outcome === 'opened');
+      const refused = [a, b].filter((r) => r.status === 503);
+      // Either the two serialized cleanly (open, then attach to that new room)
+      // or they genuinely collided (open, and a 503 the sender retries). What
+      // must NOT happen is two rooms — that is the whole assertion.
+      expect(opened).toHaveLength(1);
+      expect(refused.length).toBeLessThanOrEqual(1);
+      expect(await incidentCount()).toBe(before + 1);
+
+      // And the index points at the room that actually opened, so the retry —
+      // and every later delivery — attaches instead of opening a third.
+      const openedId = opened[0].body.incidentId as string;
+      const retry = await deliver(payload('Create', ALERT_RACE));
+      expect(retry.body).toEqual({
+        outcome: 'attached',
+        incidentId: openedId,
+      });
+      expect(await incidentCount()).toBe(before + 1);
+    });
   });
 
   // ─── The contract's non-Create answers, on the real route ─────────────────

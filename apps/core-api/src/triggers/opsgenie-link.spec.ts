@@ -11,9 +11,15 @@
 //     must not be able to commit a link for an incident that rolled back;
 //   * "open" is the fold over the timeline that the rest of the platform already
 //     uses, not a second definition, and an incident this tenant cannot see is
-//     never open (attach-to-nothing is the safe direction).
+//     never open (attach-to-nothing is the safe direction);
+//   * `relinkAlert` is a COMPARE-AND-SWAP, so of two overlapping re-fire
+//     deliveries exactly one commits — the loser is refused rather than allowed
+//     to overwrite the winner's link and orphan the room it just opened.
 
-import { OpsgenieLinkService } from './opsgenie-link.service';
+import {
+  OpsgenieLinkConflictError,
+  OpsgenieLinkService,
+} from './opsgenie-link.service';
 
 // Real UUIDs: `withTenant` asserts the shape, which is part of the isolation
 // guard rail this service rides on.
@@ -106,32 +112,29 @@ function fakeTx(seed: {
           return row;
         },
       ),
-      update: jest.fn(
+      updateMany: jest.fn(
         async ({
           where,
           data,
         }: {
           where: {
-            tenantId_opsgenieAlertId: {
-              tenantId: string;
-              opsgenieAlertId: string;
-            };
+            tenantId: string;
+            opsgenieAlertId: string;
+            incidentId: string;
           };
           data: { incidentId: string };
         }) => {
-          const key = where.tenantId_opsgenieAlertId;
-          const row = links.find(
+          // The whole predicate, `incidentId` included — this stub answers
+          // `{count: 0}` for a stale expected value for the same reason Postgres
+          // does: the `WHERE` no longer matches the row.
+          const matched = links.filter(
             (l) =>
-              l.tenantId === key.tenantId &&
-              l.opsgenieAlertId === key.opsgenieAlertId,
+              l.tenantId === where.tenantId &&
+              l.opsgenieAlertId === where.opsgenieAlertId &&
+              l.incidentId === where.incidentId,
           );
-          if (!row) {
-            // Stands in for Prisma's P2025 "record to update not found" — which
-            // is also how another tenant naming this alert id fails.
-            throw new Error('Record to update not found');
-          }
-          row.incidentId = data.incidentId;
-          return row;
+          for (const row of matched) row.incidentId = data.incidentId;
+          return { count: matched.length };
         },
       ),
     },
@@ -271,6 +274,7 @@ describe('OpsgenieLinkService.createLink', () => {
 
 describe('OpsgenieLinkService.relinkAlert', () => {
   const REOPENED = '44444444-4444-4444-8444-444444444444';
+  const RACED = '55555555-5555-4555-8555-555555555555';
 
   it('re-points an existing link at the newly opened incident', async () => {
     // The alert fired again after its room was resolved. Without this, the id
@@ -279,7 +283,7 @@ describe('OpsgenieLinkService.relinkAlert', () => {
     const tx = fakeTx({ links: [link()] });
     const { service } = serviceOver(tx);
 
-    await service.relinkAlert(TENANT, ALERT, REOPENED);
+    await service.relinkAlert(TENANT, ALERT, REOPENED, INCIDENT);
 
     await expect(service.findLink(TENANT, ALERT)).resolves.toMatchObject({
       incidentId: REOPENED,
@@ -296,10 +300,10 @@ describe('OpsgenieLinkService.relinkAlert', () => {
     const { service, prisma } = serviceOver(tx);
 
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    await service.relinkAlert(TENANT, ALERT, REOPENED, tx as any);
+    await service.relinkAlert(TENANT, ALERT, REOPENED, INCIDENT, tx as any);
 
     expect(prisma.$transaction).not.toHaveBeenCalled();
-    expect(tx.opsgenieAlertLink.update).toHaveBeenCalledTimes(1);
+    expect(tx.opsgenieAlertLink.updateMany).toHaveBeenCalledTimes(1);
   });
 
   it("addresses no row in another tenant's namespace", async () => {
@@ -307,13 +311,49 @@ describe('OpsgenieLinkService.relinkAlert', () => {
     const { service } = serviceOver(tx);
 
     await expect(
-      service.relinkAlert(OTHER_TENANT, ALERT, REOPENED),
-    ).rejects.toThrow();
-    // The victim's link is untouched — the compound key carries the tenant, so
+      service.relinkAlert(OTHER_TENANT, ALERT, REOPENED, INCIDENT),
+    ).rejects.toBeInstanceOf(OpsgenieLinkConflictError);
+    // The victim's link is untouched — the predicate carries the tenant, so
     // another tenant naming this alert id addresses nothing at all.
     await expect(service.findLink(TENANT, ALERT)).resolves.toMatchObject({
       incidentId: INCIDENT,
     });
+  });
+
+  it('swaps ONLY while the link still points where the caller read it', async () => {
+    // The concurrent re-fire, as the losing request sees it. Delivery A has
+    // already re-pointed the row at its own new incident and committed; B is
+    // still holding the value it read a moment ago. An unconditional UPDATE
+    // here would match, overwrite, and answer 202 — leaving A's war room open,
+    // linked to nothing, and invisible to every later de-dup check, because all
+    // of them key off this one row.
+    const tx = fakeTx({ links: [link({ incidentId: RACED })] });
+    const { service } = serviceOver(tx);
+
+    await expect(
+      service.relinkAlert(TENANT, ALERT, REOPENED, INCIDENT),
+    ).rejects.toBeInstanceOf(OpsgenieLinkConflictError);
+
+    // The winner's link survives untouched. The loser's throw rolls its own
+    // transaction back — the incident it created included — and becomes the
+    // contract's 503, so Opsgenie retries and the retry attaches to the winner.
+    await expect(service.findLink(TENANT, ALERT)).resolves.toMatchObject({
+      incidentId: RACED,
+    });
+    expect(tx.links).toHaveLength(1);
+  });
+
+  it('refuses a link that vanished between the read and the write', async () => {
+    // Same failure direction as the race, from the other cause: nothing to
+    // re-point means the caller must not commit an incident this index will
+    // never name.
+    const tx = fakeTx();
+    const { service } = serviceOver(tx);
+
+    await expect(
+      service.relinkAlert(TENANT, ALERT, REOPENED, INCIDENT),
+    ).rejects.toBeInstanceOf(OpsgenieLinkConflictError);
+    expect(tx.links).toHaveLength(0);
   });
 });
 

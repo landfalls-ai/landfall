@@ -229,15 +229,20 @@ export class TriggersService {
     normalized: NormalizedOpsgenieAction,
     org: TriggerOrg,
     /**
-     * True when a link for this alert ALREADY exists and points at an incident
-     * that is no longer open — the alert has re-fired after its room was
-     * resolved. The existing row is re-pointed at the new incident instead of a
-     * second one being inserted, which the `@@unique([tenantId,
-     * opsgenieAlertId])` constraint would refuse. See
-     * `OpsgenieLinkService.relinkAlert` for why these are two methods and not
-     * one upsert.
+     * The incident this alert's link pointed at when the caller read it, when a
+     * link ALREADY exists and its incident is no longer open — the alert has
+     * re-fired after its room was resolved. `null` means the caller found no
+     * link at all.
+     *
+     * It is the incident id and not a boolean because the re-point is a
+     * compare-and-swap against exactly this value: two overlapping re-fire
+     * deliveries would otherwise both succeed and leave one of the two rooms
+     * they opened orphaned. The existing row is re-pointed rather than a second
+     * one inserted, which `@@unique([tenantId, opsgenieAlertId])` would refuse
+     * anyway. See `OpsgenieLinkService.relinkAlert` for why these are two
+     * methods and not one upsert.
      */
-    relink = false,
+    previousIncidentId: string | null = null,
   ): Promise<TriggerResult> {
     return this.ingest(
       toOpsgenieTrigger(normalized),
@@ -247,11 +252,12 @@ export class TriggersService {
       true,
       undefined,
       (incidentId, tx) =>
-        relink
+        previousIncidentId !== null
           ? this.opsgenieLinks.relinkAlert(
               org.id,
               normalized.opsgenieAlertId,
               incidentId,
+              previousIncidentId,
               tx,
             )
           : this.opsgenieLinks.createLink(

@@ -30,6 +30,24 @@ import {
   type ProjectableEvent,
 } from '../incidents/incident-events';
 
+/**
+ * A re-point lost its race (or addressed no row of this tenant's).
+ *
+ * A named class rather than a bare `Error` so the one caller that must not
+ * swallow it — `TriggersService.ingestOpsgenie`, running inside the incident's
+ * own transaction — cannot be mistaken for handling a generic failure, and so
+ * the 503 it becomes is traceable to a cause in the log.
+ */
+export class OpsgenieLinkConflictError extends Error {
+  constructor(opsgenieAlertId: string) {
+    super(
+      `Opsgenie alert ${opsgenieAlertId} was re-linked concurrently; ` +
+        'this delivery must be retried rather than open a second room.',
+    );
+    this.name = 'OpsgenieLinkConflictError';
+  }
+}
+
 /** The row shape callers need; a subset of the Prisma model, by design. */
 export interface OpsgenieLink {
   id: string;
@@ -128,21 +146,56 @@ export class OpsgenieLinkService {
    * that sentence true. Nothing is lost by the update: this table is a derived
    * index, and the alert→room history it is not keeping lives on the timeline,
    * which is the actual source of truth (Principle IV).
+   *
+   * WHY THIS IS A COMPARE-AND-SWAP AND NOT A PLAIN `update`. `expectedIncidentId`
+   * is the incident the CALLER read a moment ago and judged closed, and the
+   * update only applies while the row still says that. Without the predicate two
+   * overlapping re-fire deliveries for one alert both read the closed incident,
+   * both open a room, and both issue an unconditional write: under Postgres's
+   * default READ COMMITTED the second blocks on the first's row lock, re-reads
+   * the just-committed row, matches an unconditional `WHERE`, and overwrites —
+   * with NO error. Two open incidents exist for one alert, the index names only
+   * the last, and the first is orphaned beyond the reach of every future de-dup
+   * check, since all of them key off this row. That is exactly the
+   * duplicate-incident failure epic #189 names, reintroduced on the one path
+   * `createLink`'s unique constraint does not cover.
+   *
+   * With the predicate the loser matches zero rows and throws
+   * {@link OpsgenieLinkConflictError}, which rolls back its whole transaction —
+   * including the incident it had just created, since {@link createLink}'s
+   * caller runs both in one — and surfaces as the contract's 503. Opsgenie
+   * retries, the retry finds the link pointing at the winner's OPEN incident,
+   * and attaches. Identical shape to the collision `createLink` gets for free
+   * from `@@unique([tenantId, opsgenieAlertId])`: the loser is refused, never
+   * silently accepted.
+   *
+   * @param expectedIncidentId the incident this link pointed at when the caller
+   *   read it; the swap applies only if that is still true.
    */
   async relinkAlert(
     tenantId: string,
     opsgenieAlertId: string,
     incidentId: string,
+    expectedIncidentId: string,
     tx?: Tx,
-  ): Promise<OpsgenieLink> {
+  ): Promise<void> {
     return this.run(tenantId, tx, async (db) => {
-      const row = await db.opsgenieAlertLink.update({
-        // Tenant-scoped by the compound key itself, exactly as `findLink` is:
-        // another tenant's alert id addresses no row here.
-        where: { tenantId_opsgenieAlertId: { tenantId, opsgenieAlertId } },
+      // `updateMany` rather than `update` because only `updateMany` accepts a
+      // predicate beyond the unique key — and `@@unique([tenantId,
+      // opsgenieAlertId])` still bounds it to at most one row, so "many" is a
+      // Prisma spelling, not a wider blast radius. Tenant-scoped in the
+      // predicate itself, exactly as `findLink` is: another tenant's alert id
+      // addresses no row here.
+      const { count } = await db.opsgenieAlertLink.updateMany({
+        where: { tenantId, opsgenieAlertId, incidentId: expectedIncidentId },
         data: { incidentId },
       });
-      return toLink(row);
+      if (count === 0) {
+        // The row moved under us (a concurrent delivery won), was deleted, or
+        // never belonged to this tenant. All three mean the same thing to the
+        // caller: do not commit an incident this index will not point at.
+        throw new OpsgenieLinkConflictError(opsgenieAlertId);
+      }
     });
   }
 

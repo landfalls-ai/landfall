@@ -189,10 +189,17 @@ export class OpsgenieWebhookController {
       // unique constraint refuses a second), case 3 inserts it. Passing that
       // distinction down keeps the decision here, where the lookup that
       // established it happened, rather than re-deriving it inside a write.
+      //
+      // The incident id travels with it, not just "there was a link": the two
+      // reads above ran in their own short transactions, so between them and
+      // the write a concurrent delivery can re-point the row. `relinkAlert`
+      // swaps only while it still holds THIS value, and the loser rolls its
+      // just-created incident back and 503s into a retry rather than leaving a
+      // second open room nothing points at.
       const result = await this.triggers.ingestOpsgenie(
         normalized,
         org,
-        link !== null,
+        link?.incidentId ?? null,
       );
       return { outcome: 'opened', incidentId: result.incidentId };
     } catch (error) {

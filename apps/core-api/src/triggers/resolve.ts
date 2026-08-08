@@ -180,7 +180,10 @@ function resolveSeverity(trigger: NormalizedTrigger): {
   // default below and was stamped `basis: "cloudwatch state=ALARM"` — the same
   // false-provenance bug the `edge-investigation` note above records.
   if (trigger.source === 'opsgenie') {
-    const bucket = /^sev-([1-4])$/i.exec((priority ?? '').trim());
+    // `[1-3]`, not `[1-4]`: `normalizeOpsgenie` buckets P1..P5 into SEV-1..SEV-3
+    // and emits nothing else, so a fourth alternative would only ever be a dead
+    // branch pretending this arm knows a vocabulary the normalizer never speaks.
+    const bucket = /^sev-([1-3])$/i.exec((priority ?? '').trim());
     if (bucket) {
       return {
         severity: `sev${bucket[1]}`,

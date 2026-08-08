@@ -27,8 +27,16 @@ model Organization {
 /// first `Create` action for that alert and RE-POINTED when that alert fires
 /// again after its incident is no longer open (T012 requires the re-fire to
 /// open a fresh incident, and `@@unique([tenantId, opsgenieAlertId])` permits
-/// only one row to point at it). Repeat/re-fire de-dup at the trigger-source
-/// level remains story #229's job, not this one's.
+/// only one row to point at it). The re-point is a COMPARE-AND-SWAP against the
+/// incident id the caller read (`UPDATE ... WHERE incident_id = <expected>`, 0
+/// rows affected = conflict): the read and the write are two statements, so two
+/// overlapping re-fire deliveries would otherwise both open a room and the
+/// second would silently overwrite the first's link, leaving an orphaned open
+/// incident no de-dup check can reach — all of them key off this row. The loser
+/// rolls back (incident included) and answers 503, which the sender retries into
+/// an attach, mirroring what the unique constraint already does on the insert
+/// path. Repeat/re-fire de-dup at the trigger-source level remains story #229's
+/// job, not this one's.
 model OpsgenieAlertLink {
   id             String   @id @default(uuid(7)) @db.Uuid
   tenantId       String   @map("tenant_id") @db.Uuid

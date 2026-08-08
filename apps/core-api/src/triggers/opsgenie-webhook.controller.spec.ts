@@ -258,12 +258,12 @@ describe('OpsgenieWebhookController.openOrAttach — the Create path (T014)', ()
       outcome: 'opened',
       incidentId: 'incident-new',
     });
-    // `relink=false`: there is no row to re-point, so the open path INSERTS and
-    // lets the unique constraint settle a racing second Create.
+    // No previous incident: there is no row to re-point, so the open path
+    // INSERTS and lets the unique constraint settle a racing second Create.
     expect(triggers.ingestOpsgenie).toHaveBeenCalledWith(
       expect.objectContaining({ opsgenieAlertId: 'a1b2c3d4-0000-0000-0000-00000000abcd' }),
       expect.objectContaining({ id: ORG.id }),
-      false,
+      null,
     );
   });
 
@@ -292,14 +292,15 @@ describe('OpsgenieWebhookController.openOrAttach — the Create path (T014)', ()
       outcome: 'opened',
       incidentId: 'incident-new',
     });
-    // `relink=true`: a row already exists for this alert, so it is re-pointed
-    // rather than inserted — the unique constraint would refuse a second.
+    // A row already exists for this alert, so it is re-pointed rather than
+    // inserted — the unique constraint would refuse a second.
     expect(triggers.ingestOpsgenie).toHaveBeenCalledWith(
       expect.anything(),
       expect.anything(),
-      true,
+      'incident-closed',
     );
   });
+
 
   it('checks the linked incident is OPEN, never just that a link exists', async () => {
     const { controller, links } = build({
