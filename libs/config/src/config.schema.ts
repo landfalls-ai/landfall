@@ -9,6 +9,14 @@ import { z } from 'zod';
  */
 export const configSchema = z.object({
   NODE_ENV: z.string().default('development'),
+  /** Issue #943 — Terraform's own `dev`/`prod` deploy tier, threaded through by
+   *  `render-env.sh.tftpl`/`user_data.sh.tftpl`. Both AWS environments set
+   *  `NODE_ENV=production` (it's Node's runtime-optimization mode, not a tier
+   *  signal), so nothing before this could tell AWS `dev` apart from AWS
+   *  `prod`. Empty outside AWS (local dev, CI, unit tests) — a gate that wants
+   *  "never in a REAL production" must fall back to `NODE_ENV` in that case,
+   *  not treat an empty string as safe. */
+  DEPLOY_ENV: z.string().default(''),
 
   // PostgreSQL (event store + read models + audit)
   DATABASE_URL: z.string().default('postgresql://landfall:landfall@localhost:5432/landfall'),

@@ -8,8 +8,9 @@
 // that account's actual password.
 //
 // Only ever mounted by `DevServiceLoginModule.register()` when
-// `DEV_SERVICE_LOGIN_ENABLED=true` and `NODE_ENV !== 'production'` — see that
-// file. There is no code path here that runs in production.
+// `DEV_SERVICE_LOGIN_ENABLED=true` and not "real production" (see that
+// file's `DEPLOY_ENV`/`NODE_ENV` gate). There is no code path here that runs
+// in production.
 
 import { Body, Controller, HttpCode, Post, UnauthorizedException, UseGuards } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';

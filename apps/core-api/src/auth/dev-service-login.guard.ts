@@ -14,7 +14,7 @@
 //      never mean "accept any token".
 //
 // The bigger gate — this route not existing at all unless
-// `DEV_SERVICE_LOGIN_ENABLED=true` and `NODE_ENV !== 'production'` — lives in
+// `DEV_SERVICE_LOGIN_ENABLED=true` and not "real production" — lives in
 // `DevServiceLoginModule.register()`, not here. This guard is defense in
 // depth on top of that, not a substitute for it.
 
