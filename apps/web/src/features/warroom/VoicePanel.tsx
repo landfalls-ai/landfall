@@ -61,6 +61,17 @@ export function VoicePanel({ slug, incident, onClose }: VoicePanelProps): React.
         </div>
       )}
 
+      {voice.joined && voice.partial && (
+        <div style={{ marginTop: 14 }}>
+          <SectionLabel>Live · {voice.partial.speaker}</SectionLabel>
+          <Well className="wr-voice-transcript wr-voice-transcript--live">
+            <div className="wr-voice-line wr-voice-line--live">
+              <span className="wr-live-dot" aria-hidden="true" /> {voice.partial.text}
+            </div>
+          </Well>
+        </div>
+      )}
+
       {voice.summary && (
         <div style={{ marginTop: 14 }}>
           <SectionLabel>
