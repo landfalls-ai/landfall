@@ -8,6 +8,11 @@ export const API_BASE: string =
 export const SANDBOX_BASE: string =
   (import.meta.env.VITE_SANDBOX_BASE as string | undefined) ?? 'http://localhost:4566';
 
+/** The public docs site (apps/docs) — a different subdomain, never same-origin with this
+ * app, so every link built from this must stay an absolute URL. */
+export const DOCS_BASE: string =
+  (import.meta.env.VITE_DOCS_BASE as string | undefined) ?? 'http://localhost:4175';
+
 const TOKEN_KEY = 'landfall.accessToken';
 
 export function getAccessToken(): string | null {

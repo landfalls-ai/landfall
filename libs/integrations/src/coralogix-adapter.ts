@@ -17,6 +17,7 @@ export class CoralogixIntegrationAdapter implements IntegrationAdapter {
   readonly id = 'coralogix';
   readonly name = 'Coralogix';
   readonly capabilities = ['telemetry'] as const;
+  readonly docsPath = 'integrations/coralogix';
   readonly configSchema = {
     fields: [
       { key: 'apiKey', label: 'API key', type: 'secret' as const, required: true, help: 'Coralogix API key (sent as Authorization: Bearer)' },

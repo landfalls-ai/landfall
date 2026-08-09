@@ -396,6 +396,19 @@ module "static_site_web" {
   route53_zone_id = data.terraform_remote_state.shared.outputs.zone_id
 }
 
+# ---- Static site: public docs (apps/docs) ----
+#
+# Unlike marketing (prod-only, FR-003), the docs site is deployed here on dev because dev is
+# where real traffic actually lands today — prod's Terraform is written but not yet applied
+# (see envs/prod's own header). Same reusable static_site module as web/marketing.
+module "static_site_docs" {
+  source          = "../../modules/static_site"
+  environment     = "dev"
+  site_name       = "docs"
+  domain_name     = "docs-dev.landfalls.ai"
+  route53_zone_id = data.terraform_remote_state.shared.outputs.zone_id
+}
+
 # ---- DNS record for the API (points at the app instance's stable Elastic IP) ----
 
 module "dns_record_api" {
@@ -453,6 +466,9 @@ module "deploy_role" {
   cloudfront_distribution_id = module.static_site_web.distribution_id
   ecr_repository_arns        = values(module.app_instance.ecr_repository_arns)
   web_bucket_arn             = module.static_site_web.bucket_arn
+
+  docs_bucket_arn                 = module.static_site_docs.bucket_arn
+  docs_cloudfront_distribution_id = module.static_site_docs.distribution_id
 }
 
 # ---- Budget Action: stop dev's instance at 100% of the shared $200 budget ----

@@ -1,0 +1,89 @@
+/* Landfall Docs — design tokens.
+ * Palette is pulled straight from the existing product mark (apps/marketing/public/favicon.svg:
+ * navy #001141, ice-blue #eef4ff, mid-blues #78a9ff/#4589ff) rather than invented fresh, so the
+ * docs site reads as the same product, not a bolted-on help-desk skin. */
+
+:root {
+  --bg: #f5f8ff;
+  --surface: #ffffff;
+  --surface-2: #eef3fb;
+  --ink: #0b1230;
+  --ink-muted: #4b5573;
+  --ink-faint: #7c86a3;
+  --border: #dde4f3;
+  --border-strong: #c3cee6;
+
+  --accent: #2f6fed;
+  --accent-ink: #1c4fc0;
+  --accent-soft: #e7eefd;
+
+  --warn: #a5680f;
+  --warn-soft: #fbf0da;
+  --danger: #b03a2a;
+  --danger-soft: #fbe8e4;
+
+  --code-bg: #0b1230;
+  --code-ink: #dbe4ff;
+  --code-faint: #8391c2;
+  --code-accent: #7db1ff;
+
+  --shadow: 0 1px 2px rgba(11, 18, 48, 0.05), 0 8px 24px rgba(11, 18, 48, 0.06);
+  --radius: 10px;
+  --radius-lg: 14px;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) {
+    --bg: #0a0e22;
+    --surface: #10162e;
+    --surface-2: #151c39;
+    --ink: #eef2ff;
+    --ink-muted: #aab4d6;
+    --ink-faint: #7681a6;
+    --border: #232b4d;
+    --border-strong: #2e3760;
+
+    --accent: #78a9ff;
+    --accent-ink: #bcd4ff;
+    --accent-soft: rgba(120, 169, 255, 0.14);
+
+    --warn: #e3ac48;
+    --warn-soft: rgba(227, 172, 72, 0.12);
+    --danger: #e2725a;
+    --danger-soft: rgba(226, 114, 90, 0.12);
+
+    --code-bg: #060a1c;
+    --code-ink: #d7e0ff;
+    --code-faint: #6d7aad;
+    --code-accent: #7db1ff;
+
+    --shadow: 0 1px 2px rgba(0, 0, 0, 0.35), 0 10px 30px rgba(0, 0, 0, 0.4);
+  }
+}
+
+:root[data-theme='dark'] {
+  --bg: #0a0e22;
+  --surface: #10162e;
+  --surface-2: #151c39;
+  --ink: #eef2ff;
+  --ink-muted: #aab4d6;
+  --ink-faint: #7681a6;
+  --border: #232b4d;
+  --border-strong: #2e3760;
+
+  --accent: #78a9ff;
+  --accent-ink: #bcd4ff;
+  --accent-soft: rgba(120, 169, 255, 0.14);
+
+  --warn: #e3ac48;
+  --warn-soft: rgba(227, 172, 72, 0.12);
+  --danger: #e2725a;
+  --danger-soft: rgba(226, 114, 90, 0.12);
+
+  --code-bg: #060a1c;
+  --code-ink: #d7e0ff;
+  --code-faint: #6d7aad;
+  --code-accent: #7db1ff;
+
+  --shadow: 0 1px 2px rgba(0, 0, 0, 0.35), 0 10px 30px rgba(0, 0, 0, 0.4);
+}

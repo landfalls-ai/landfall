@@ -29,7 +29,7 @@ export class IntegrationRegistry {
   describe(capability?: Capability): IntegrationDescriptor[] {
     return [...this.adapters.values()]
       .filter((a) => !capability || a.capabilities.includes(capability))
-      .map((a) => ({ id: a.id, name: a.name, capabilities: a.capabilities, configSchema: a.configSchema }));
+      .map((a) => ({ id: a.id, name: a.name, capabilities: a.capabilities, configSchema: a.configSchema, docsPath: a.docsPath }));
   }
 
   /**

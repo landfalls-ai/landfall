@@ -2,6 +2,7 @@
 export {
   API_BASE,
   SANDBOX_BASE,
+  DOCS_BASE,
   getAccessToken,
   setAccessToken,
   clearAccessToken,
