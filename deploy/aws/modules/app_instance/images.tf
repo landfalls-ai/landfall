@@ -69,6 +69,60 @@ resource "aws_ecr_repository" "app" {
   }
 }
 
+# Issue #943 follow-up — closes the drift this repo's own CLAUDE.md warns operators to route
+# around by hand ("never build/push images locally... don't let that happen implicitly").
+#
+# deploy-aws-dev.yml's build-push job runs on EVERY push to `dev` (no path filter) and pushes
+# BOTH `:latest` and a `:<git-sha>` tag via THIS SAME build-push-image.sh script — see that
+# workflow's `github.sha` argument. Terraform's own `app_source_revision` trigger below has no
+# way to know that already happened: any apply landing after a dev-branch merge — even one
+# `-target`'d at something unrelated, like a redeploy_compose config change — sees the local
+# app_source_revision differ from whatever this resource last recorded in state, and reruns a
+# real LOCAL `docker build` to catch up. That build is redundant (CI already produced and
+# pushed the correct image) and exactly what CLAUDE.md tells operators to route around by hand
+# for every targeted apply — this makes the routing-around unnecessary instead of relying on
+# every future operator remembering to do it.
+#
+# The check: does this ECR repo already have an image tagged with the CURRENT
+# app_source_revision? CI tags by the exact push SHA on every run, including deploy/-only or
+# docs-only pushes that don't touch apps/libs — so the commit app_source_revision names (the
+# LAST commit that touched apps/libs, which may be older than dev's current HEAD) was itself a
+# push CI built and tagged at the time, and that tag survives independently of whatever `:latest`
+# points to now (verified live 2026-08-09: `landfall-dev-core-api` had a separate, still-tagged
+# image for an app_source_revision commit two pushes behind `:latest`). The ECR lifecycle policy
+# below keeps the most recent 15 tagged images, so this works as long as fewer than 15 pushes have
+# landed since — past that window the check safely reports "not found" and this falls back to the
+# original always-rebuild-on-change behavior, same as before this existed.
+locals {
+  app_already_built = {
+    for k, v in local.app_images :
+    k => local.app_source_revision != "unknown" && data.external.app_image_sha_tag[k].result.exists == "true"
+  }
+  # A STABLE constant when CI already has this build, not the (perpetually changing) commit SHA —
+  # so the trigger stops moving, and stops diffing, once CI has caught up. It only reverts to the
+  # real SHA (forcing Terraform's own rebuild) for a commit CI hasn't pushed yet.
+  app_build_trigger_revision = {
+    for k, v in local.app_images :
+    k => local.app_already_built[k] ? "ci-deployed" : local.app_source_revision
+  }
+}
+
+data "external" "app_image_sha_tag" {
+  for_each = local.app_images
+
+  program = ["sh", "-c", <<-EOT
+    if aws ecr describe-images \
+        --repository-name '${aws_ecr_repository.app[each.key].name}' \
+        --image-ids imageTag='${local.app_source_revision}' \
+        --region '${var.aws_region}' >/dev/null 2>&1; then
+      printf '{"exists":"true"}'
+    else
+      printf '{"exists":"false"}'
+    fi
+  EOT
+  ]
+}
+
 resource "null_resource" "build_push_app" {
   for_each = local.app_images
 
@@ -76,7 +130,8 @@ resource "null_resource" "build_push_app" {
     dockerfile_hash = filesha256("${var.repo_root}/${each.value}")
     repository_url  = aws_ecr_repository.app[each.key].repository_url
     # Without this, application code changes never reach the instance — see the header comment.
-    app_source_revision = local.app_source_revision
+    # See the comment above `app_build_trigger_revision` for why this isn't the raw SHA.
+    app_source_revision = local.app_build_trigger_revision[each.key]
   }
 
   # Delegates to a real, argument-taking script (deploy/aws/scripts/build-push-image.sh) rather
@@ -84,8 +139,13 @@ resource "null_resource" "build_push_app" {
   # exactly one place this logic is written down. Values pass through ordinary HCL string
   # interpolation (not a shell heredoc), so nothing here needs the "escape every `$`" discipline
   # the old inline version required.
+  #
+  # Skips the actual build+push (a fast echo instead) when CI already pushed this exact commit —
+  # see `app_already_built` above. This matters even on the ONE apply that reconciles the trigger
+  # value itself (moving state from a stale real SHA to the "ci-deployed" constant): without this,
+  # that reconciling apply would still run a real, redundant `docker build` once more.
   provisioner "local-exec" {
-    command = "\"${var.repo_root}/deploy/aws/scripts/build-push-image.sh\" \"${each.key}\" \"${each.value}\" \"${aws_ecr_repository.app[each.key].repository_url}\" \"${var.aws_region}\" \"${var.repo_root}\""
+    command = local.app_already_built[each.key] ? "echo 'landfall-${var.environment}-${each.key}: ECR already has an image tagged ${local.app_source_revision} (pushed by CI) -- skipping redundant local docker build.'" : "\"${var.repo_root}/deploy/aws/scripts/build-push-image.sh\" \"${each.key}\" \"${each.value}\" \"${aws_ecr_repository.app[each.key].repository_url}\" \"${var.aws_region}\" \"${var.repo_root}\""
   }
 }
 
