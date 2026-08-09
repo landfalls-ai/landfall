@@ -17,6 +17,15 @@
 // T012 is the one that fails a naive "does a link row exist?" implementation:
 // such an implementation attaches the re-fired alert to the incident someone
 // already resolved, and the responder is paged into a room marked done.
+//
+// The file grew past US1 as later tasks landed: the T021-T024 blocks below
+// cover US3's hardening. Which success criterion each of those blocks is
+// evidence FOR — and the two places spec.md's wording does not match what the
+// shipped design actually guarantees — is recorded once, in
+// `src/triggers/opsgenie-webhook.guard.ts`'s "SUCCESS-CRITERIA COVERAGE"
+// header (T030/#408), rather than restated per block here. Note in particular
+// that nothing in this file runs on a PR: `integration` is
+// `workflow_dispatch`-only on both `dev` and `main`.
 
 import request from 'supertest';
 import type { Server } from 'node:http';
