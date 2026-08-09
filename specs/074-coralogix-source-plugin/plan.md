@@ -33,10 +33,14 @@ with DataPrime query support, and the existing adapter already proved `fetch` is
 this provider's API shape.
 **Storage**: N/A — reuses the existing stored Coralogix connection (feature 018g/046); no schema
 change.
-**Testing**: Jest — unit tests for the plugin (discovery/query dispatch, graceful degradation),
-plus extension of the existing structural specs (`signals-readonly.integration-spec.ts`,
-`tenant-isolation.spec.ts`-style outbound-boundary interception, `sc010-no-bespoke-wiring.spec.ts`,
-`no-env-credentials.spec.ts`) to include `coralogix` in their already-parameterized checks.
+**Testing**: Jest via Testcontainers integration specs — `libs/signals` has no unit-test directory
+today (verified: `CloudWatchPlugin`/`DatadogPlugin` dispatch behavior is exercised entirely
+through `apps/core-api/test/integration/signals.integration-spec.ts`'s local mock-HTTP-server
+pattern, e.g. `startDatadogStub()`); this feature follows that exact convention with a new
+`startCoralogixStub()` rather than introducing a new unit-test location. Plus extension of the
+existing structural specs (`signals-readonly.integration-spec.ts`, `tenant-isolation.spec.ts`-style
+outbound-boundary interception, `sc010-no-bespoke-wiring.spec.ts`, `no-env-credentials.spec.ts`)
+to include `coralogix` in their already-parameterized checks.
 **Target Platform**: Linux server (`apps/core-api`), reached via `libs/signals`.
 **Project Type**: Backend library addition (existing monorepo lib + small core-api wiring).
 **Performance Goals**: No specific new target — matches the existing plugins' behavior (a single
@@ -100,9 +104,8 @@ libs/signals/src/
 │   ├── coralogix/
 │   │   └── coralogix.plugin.ts        # NEW — CoralogixPlugin implementing SourcePlugin
 │   └── index.ts                        # export CoralogixPlugin + its config type
-├── proxy/proxy.ts                      # SignalsProxyConfig gains `coralogix?: CoralogixPluginConfig`;
-│                                        #   createPluginRegistry() registers it when present
-└── (test) — new libs/signals/test/coralogix-plugin.spec.ts
+└── proxy/proxy.ts                      # SignalsProxyConfig gains `coralogix?: CoralogixPluginConfig`;
+                                         #   createPluginRegistry() registers it when present
 
 apps/core-api/src/signals/
 ├── tenant-credential-resolver.ts       # SOURCE_TO_INTEGRATION gains coralogix→coralogix;
@@ -111,6 +114,14 @@ apps/core-api/src/signals/
 └── tenant-isolation.spec.ts            # extended: a coralogix outbound-boundary isolation case
 
 apps/core-api/test/integration/
+├── signals.integration-spec.ts           # NOTE: `libs/signals` itself has NO unit-test directory
+│                                          #   today (verified) — CloudWatch/Datadog plugin dispatch
+│                                          #   behavior is exercised entirely here, via a local
+│                                          #   `startDatadogStub()`-style mock HTTP server. This
+│                                          #   feature adds a matching `startCoralogixStub()` and a
+│                                          #   new "Coralogix plugin (mock endpoint)" describe block,
+│                                          #   following the exact existing pattern — no new test
+│                                          #   directory/convention introduced.
 └── signals-readonly.integration-spec.ts   # buildRegistry() helper extended to include coralogix
                                             #   so its tree-wide checks cover the new plugin
 ```

@@ -33,10 +33,12 @@
 
 ## Automated verification
 
-- `pnpm nx test signals` (or the relevant unit test target) — new
-  `libs/signals/test/coralogix-plugin.spec.ts` covering `discover`/`query` dispatch, param
-  passthrough, and that a thrown error propagates for the registry to catch (mirrors
-  `DatadogPlugin`'s existing test shape).
+- `pnpm nx run-many -t test:integration --projects=core-api` — extended
+  `apps/core-api/test/integration/signals.integration-spec.ts` with a new "Coralogix plugin (mock
+  endpoint)" describe block (via a new `startCoralogixStub()` local mock server, mirroring the
+  existing `startDatadogStub()`) covering `discover`/`query` dispatch, raw-passthrough, and
+  graceful degradation against a dead/401-ing stub — `libs/signals` has no separate unit-test
+  directory today, so this is the correct, existing location for plugin-dispatch coverage.
 - `pnpm nx test core-api` — extended `apps/core-api/src/signals/tenant-isolation.spec.ts` (a
   `coralogix` two-organization outbound-boundary case) and the extended
   `signals-readonly.integration-spec.ts` (`coralogix` folded into its `buildRegistry()` fixture).
