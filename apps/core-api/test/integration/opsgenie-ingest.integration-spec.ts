@@ -331,6 +331,69 @@ describe('story #207 US1 — an Opsgenie alert opens (or attaches to) one war ro
     });
   });
 
+  // ─── T021 / #397 ──────────────────────────────────────────────────────────
+  describe('T021 — an action value outside {Create, Acknowledge, Close} no-ops', () => {
+    // Opsgenie sends more action types than this story handles (Escalate,
+    // AddNote, AddTags, …) and a single webhook integration CANNOT subscribe to
+    // a subset — so the unhandled ones are not an edge case, they are ordinary
+    // traffic arriving on every integration. The requirement is that they cost
+    // nothing: accepted, no write, no error.
+    //
+    // WHY THIS IS SEPARATE from the `it.each` below rather than folded into it.
+    // That case bundles Acknowledge/Close together with the genuinely
+    // unrecognized values, and Acknowledge/Close STOP being ignored when US2
+    // (#396/T020) lands. These assertions are about the values that no-op
+    // permanently, so they must not be written in a form that #396 has to
+    // rewrite — otherwise the permanent contract and the temporary one get
+    // edited together and the permanent one is where the mistake lands.
+    //
+    // It also asserts more than a response body: "no incident, no timeline
+    // event". A dispatch bug that answered `ignored` while still writing
+    // something would pass a status-only check.
+    const ALERT = 'og-alert-t021-0001';
+    const UNHANDLED = ['AddNote', 'Escalate', 'AddTags', 'AssignOwnership', ''];
+
+    let incidentId: string;
+    let seedTimeline: TimelineEvent[];
+
+    beforeAll(async () => {
+      // A LINKED alert, deliberately: an unhandled action for an alert with no
+      // link could no-op simply by finding nothing. Pointing it at a room that
+      // really exists is what proves the action value itself is what stopped
+      // it, and gives a concrete timeline to assert went untouched.
+      const res = await deliver(payload('Create', ALERT));
+      expect(res.status).toBe(202);
+      expect(res.body.outcome).toBe('opened');
+      incidentId = res.body.incidentId as string;
+      seedTimeline = await timeline(incidentId);
+    });
+
+    it.each(UNHANDLED)(
+      'answers 202 {outcome:"ignored"} for %p and opens no incident',
+      async (action) => {
+        const before = await incidentCount();
+
+        const res = await deliver(payload(action, ALERT));
+
+        expect(res.status).toBe(202);
+        expect(res.body).toEqual({ outcome: 'ignored' });
+        expect(await incidentCount()).toBe(before);
+      },
+    );
+
+    it("leaves the linked incident's timeline byte-for-byte unchanged", async () => {
+      // Runs after the deliveries above; the room they were aimed at must carry
+      // exactly the two seed events the Create wrote, and nothing they added.
+      const after = await timeline(incidentId);
+
+      expect(after).toEqual(seedTimeline);
+      expect(after.map((e) => e.type)).toEqual([
+        'incident.triggered',
+        'severity.proposed',
+      ]);
+    });
+  });
+
   // ─── The contract's non-Create answers, on the real route ─────────────────
   describe('authenticated deliveries this story does not act on', () => {
     it.each(['Acknowledge', 'Close', 'AddNote', ''])(
