@@ -148,7 +148,7 @@ variable "posthog_host" {
 variable "selfmon_org_slug" {
   description = "Slug of the operator's Landfall organization that OWNS every self-monitoring incident (feature 040). Empty ⇒ the ingest endpoint fails CLOSED with 503 rather than falling open. Not a secret; it rides in module.secrets only because that is 035's single delivery mechanism for container env."
   type        = string
-  default     = ""
+  default     = "landfall"
 }
 
 # ---- Issue #306 / PR #352: dev-only passwordless service-login for the onboarding-ux-auditor
