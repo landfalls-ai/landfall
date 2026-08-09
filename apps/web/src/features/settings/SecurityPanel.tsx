@@ -12,13 +12,15 @@
 // (`pages/OnboardingFlow.tsx`'s 'workspace' step), and nowhere again after
 // that. Both get a permanent home here.
 //
-// Order: `SsoConfig` (legacy Keycloak brokering, still live — see feature
-// 043's header note that Keycloak narrows but is not yet removed) is kept
-// separate from and above the 043 tenant-IdP panels, which is the order
-// `SecuritySettingsPage`'s own header comment already established for
-// provider-before-domain-claim (a provider is useless without a domain claim,
-// which is meaningless without a provider) — SsoConfig predates both and is
-// its own independent mechanism, not part of that sequence.
+// Order: the 043 tenant-IdP panels (`IdentityProviderSettings` then
+// `DomainClaims` — provider-before-domain-claim, since a provider is useless
+// without a domain claim and a domain claim is meaningless without a
+// provider) come FIRST, as the current, recommended path. `SsoConfig`
+// (legacy Keycloak brokering, still live — see feature 043's header note
+// that Keycloak narrows but is not yet removed) renders LAST and collapsed
+// (#987) — before this fix it sat first with a bold full-width CTA while the
+// actually-current panel below it had a barely-visible button, exactly
+// backwards from what a user should conclude is primary.
 import React from 'react';
 import { SsoConfig } from '../../admin/SsoConfig';
 import { IdentityProviderSettings } from './IdentityProviderSettings';
@@ -28,12 +30,12 @@ import { ConnectedAssistants } from './ConnectedAssistants';
 export function SecurityPanel({ slug }: { slug: string }): React.ReactElement {
   return (
     <>
-      <SsoConfig slug={slug} />
       <IdentityProviderSettings slug={slug} />
       <DomainClaims slug={slug} />
       {/* Feature 042 — the hosted connector: where to find its URL, and how to
           cut a connection without needing the assistant app. */}
       <ConnectedAssistants slug={slug} />
+      <SsoConfig slug={slug} />
       <section className="card">
         <h2>Break-glass access</h2>
         {/* FR-043, surfaced in the organization's security settings exactly as

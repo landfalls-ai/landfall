@@ -308,6 +308,36 @@ select:focus {
   margin: 0.25rem 0 0;
 }
 
+/* #987: the legacy Keycloak SSO card is a collapsed `<details>` disclosure,
+ * demoted below the current tenant-IdP flow — the summary carries its own
+ * heading/copy (a valid HTML5 pattern), so it needs its own spacing/cursor
+ * rather than inheriting `.card h1`'s block flow. */
+.sso-legacy > summary {
+  list-style: none;
+  cursor: pointer;
+}
+.sso-legacy > summary::-webkit-details-marker {
+  display: none;
+}
+.sso-legacy-summary h1 {
+  display: inline;
+  margin: 0;
+  font-size: 1.1rem;
+}
+.sso-legacy-summary h1::before {
+  content: '▸ ';
+  color: var(--muted);
+}
+details[open] > .sso-legacy-summary h1::before {
+  content: '▾ ';
+}
+.sso-legacy-summary p {
+  margin: 0.4rem 0 0;
+}
+.sso-legacy > *:not(summary) {
+  margin-top: 1.25rem;
+}
+
 .sso-status {
   margin: 0 0 1.25rem;
   padding: 0.9rem 1rem;
