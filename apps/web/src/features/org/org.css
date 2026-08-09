@@ -65,6 +65,14 @@
 .od-main .card {
   max-width: 640px;
 }
+/* #988: stacked Settings cards had 0px gaps between them — every card's own
+   border was the only thing separating one section from the next (e.g.
+   "Enterprise SSO" ending and "Single sign-on" starting at the exact same
+   pixel row). These are plain sibling blocks with no flex/grid gap anywhere
+   above them, so this is the one place to add breathing room. */
+.od-main .card + .card {
+  margin-top: 20px;
+}
 .od-h1 {
   font-family: var(--font-display);
   font-weight: 700;
