@@ -8,7 +8,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { AppConfigService } from '@landfall/config';
-import { PrismaService, withTenant } from '@landfall/persistence';
+import { PrismaService, resolveTenantIdBySlug, withTenant } from '@landfall/persistence';
 import { OpenFgaService } from '@landfall/auth';
 import { AuditService } from '@landfall/observability';
 import { OutboxService, type DomainEvent } from '@landfall/events';
@@ -409,16 +409,25 @@ export class InvitationsService {
     return { accessToken, user: userDto, memberships: membershipDtos };
   }
 
-  /** Resolves the tenant id for a workspace slug (404 if unknown). */
+  /**
+   * Resolves the tenant id for a workspace slug (404 if unknown).
+   *
+   * Issue #986: this used to be a bare `organization.findUnique({ where:
+   * { slug } })` — pre-tenant, so under the least-privilege `landfall_app`
+   * role (`FORCE ROW LEVEL SECURITY`, no tenant context set yet) it matched
+   * ZERO rows regardless of whether the org existed, and every caller (list/
+   * invite/revoke) surfaced that as a raw "Organization not found: <slug>" on
+   * the Members tab. `resolveTenantIdBySlug` is the `SECURITY DEFINER`
+   * resolver built for exactly this pre-tenant lookup (see its own header
+   * comment) — the same fix `OrganizationsService`/`AdmissionPolicyController`
+   * already apply.
+   */
   private async resolveTenantId(slug: string): Promise<string> {
-    const org = await this.prisma.organization.findUnique({
-      where: { slug },
-      select: { id: true },
-    });
-    if (!org) {
+    const tenantId = await resolveTenantIdBySlug(this.prisma, slug);
+    if (!tenantId) {
       throw new NotFoundException(`Organization not found: ${slug}`);
     }
-    return org.id;
+    return tenantId;
   }
 
   /**
