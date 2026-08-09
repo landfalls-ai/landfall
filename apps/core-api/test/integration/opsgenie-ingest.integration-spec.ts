@@ -496,6 +496,116 @@ describe('story #207 US1 — an Opsgenie alert opens (or attaches to) one war ro
     });
   });
 
+  // ─── T017 / #393 ──────────────────────────────────────────────────────────
+  describe('T017 (US2) — an Acknowledge for a LINKED alert is recorded on that room', () => {
+    // FR-006, the half of US2 that writes. The unlinked half (FR-007) is
+    // T019's, and the two are deliberately separate blocks: they are different
+    // permanent contracts that happen to share a route, and folding them
+    // together is how a change to one silently rewrites the other.
+    //
+    // The dispatch under test landed in #396/T020. This block was written to
+    // the contract rather than to that implementation, so it is the thing that
+    // would notice if the dispatch regressed to the `ignored` arm it replaced.
+    //
+    // WHY IT ASSERTS THE PAYLOAD AND NOT ONLY THE EVENT TYPE. `actionAt` is
+    // OPSGENIE's timestamp, not our receipt time, and that distinction is the
+    // whole basis of #398's redelivery de-dup: a redelivered Acknowledge
+    // carries the same `actionAt`, which is what lets a later reader tell
+    // "acknowledged twice" from "one acknowledgement delivered twice". An
+    // implementation that stamped `Date.now()` here would look correct in every
+    // type-only assertion and would quietly destroy that distinction — so the
+    // delivery below carries an explicit `updatedAt` and the test insists it
+    // comes back out.
+    const ALERT = 'og-alert-t017-0001';
+    /** Opsgenie's own action timestamp, deliberately not "now". */
+    const ACTION_AT = '2026-08-07T10:15:00.000Z';
+
+    let incidentId: string;
+    let seedTimeline: TimelineEvent[];
+
+    beforeAll(async () => {
+      const created = await deliver(payload('Create', ALERT));
+      expect(created.status).toBe(202);
+      expect(created.body.outcome).toBe('opened');
+      incidentId = created.body.incidentId as string;
+      seedTimeline = await timeline(incidentId);
+    });
+
+    it('answers 202 {outcome:"recorded", incidentId} for the Create\'d room', async () => {
+      const before = await incidentCount();
+
+      const res = await deliver(
+        payload('Acknowledge', ALERT, { updatedAt: ACTION_AT }),
+      );
+
+      expect(res.status).toBe(202);
+      // Exact equality: `recorded` names the room the alert was already linked
+      // to. A second incident id here would mean the Acknowledge went somewhere
+      // of its own, which is the FR-006 failure this whole story exists to
+      // prevent on the Create path and must not reappear on this one.
+      expect(res.body).toEqual({ outcome: 'recorded', incidentId });
+      // "MUST NOT create a new incident" — asserted on the same delivery that
+      // produced the answer above, not on a separate one.
+      expect(await incidentCount()).toBe(before);
+    });
+
+    it('appends exactly one `opsgenie.alert.acknowledged`, carrying Opsgenie\'s own timestamp', async () => {
+      const after = await timeline(incidentId);
+
+      const acknowledged = after.filter(
+        (e) => e.type === 'opsgenie.alert.acknowledged',
+      );
+      expect(acknowledged).toHaveLength(1);
+      // The frozen `OpsgenieAlertActionPayloadSchema` shape, exactly — no more
+      // fields and no fewer. `toEqual` rather than `toMatchObject` because a
+      // payload that quietly grew a field is a contract change that should have
+      // to announce itself in this diff.
+      expect(acknowledged[0].payload).toEqual({
+        opsgenieAlertId: ALERT,
+        actionAt: ACTION_AT,
+      });
+
+      // It APPENDED — the seed events are still there, in order, untouched.
+      // A "record" implemented as a rewrite would pass a count-of-one check.
+      expect(after.slice(0, seedTimeline.length)).toEqual(seedTimeline);
+      expect(after.map((e) => e.type)).toEqual([
+        'incident.triggered',
+        'severity.proposed',
+        'opsgenie.alert.acknowledged',
+      ]);
+    });
+
+    it('records against the linked room only — no OTHER room is touched', async () => {
+      // The bug this catches is a link lookup that resolves to "an" incident
+      // rather than "the" one. By now the suite has opened several rooms in
+      // this organization, so a wrong answer has somewhere to land, and a test
+      // that only ever read the room it expected would never see it.
+      //
+      // Its own pair of alerts, so it neither depends on nor disturbs the two
+      // cases above — which matters more than usual here, because there is no
+      // de-duplication yet (#398/FR-011) and a stray second Acknowledge for
+      // `ALERT` would append a second event and break the count above.
+      const target = await deliver(payload('Create', 'og-alert-t017-target'));
+      const bystander = await deliver(
+        payload('Create', 'og-alert-t017-bystander'),
+      );
+      const targetId = target.body.incidentId as string;
+      const bystanderId = bystander.body.incidentId as string;
+      expect(targetId).not.toBe(bystanderId);
+
+      const targetBefore = await timeline(targetId);
+      const bystanderBefore = await timeline(bystanderId);
+
+      const res = await deliver(
+        payload('Acknowledge', 'og-alert-t017-target', { updatedAt: ACTION_AT }),
+      );
+
+      expect(res.body).toEqual({ outcome: 'recorded', incidentId: targetId });
+      expect(await timeline(targetId)).toHaveLength(targetBefore.length + 1);
+      expect(await timeline(bystanderId)).toEqual(bystanderBefore);
+    });
+  });
+
   // ─── T016 / #392 ──────────────────────────────────────────────────────────
   describe('T016 — a successful Create is audited through the SHARED action', () => {
     // The claim under test is REUSE, not the existence of an audit row. Routing
