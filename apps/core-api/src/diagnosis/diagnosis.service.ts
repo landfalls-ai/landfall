@@ -5,6 +5,7 @@
 import { ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { AppConfigService } from '@landfall/config';
 import { PrismaService, resolveTenantIdBySlug } from '@landfall/persistence';
+import type { TimelineEvent as TimelineEventDto } from '@landfall/contracts';
 import { IncidentsService } from '../incidents/incidents.service';
 import { DashboardsEngine } from '../dashboards/dashboards.engine';
 import { SignalsService } from '../signals/signals.service';
@@ -15,7 +16,8 @@ import { STATUS_WIDGET_ID, STATUS_WIDGET_TITLE, STATUS_WIDGET_TYPE, statusWidget
 import { planRemediationRefresh } from './remediation-widget';
 import { admittedOnly, excludeQuarantined, shadowExclusions, type SeqRow, type ViewerRef } from '../vetting/context-filter';
 import { sanitizeHypothesisEvidence } from './hypothesis-evidence';
-import { logShadowExclusions } from '../vetting/shadow-report';
+import { deriveOpeningNarrative, deriveLiveResources, type OpeningNarrative } from './opening-context';
+import { logShadowExclusions, type ShadowBoundary } from '../vetting/shadow-report';
 import { AdmissionService } from '../vetting/admission.service';
 import { OrgMemoryReadService } from '../org-memory/org-memory-read.service';
 import { withDeadline } from './run-deadline';
@@ -62,6 +64,63 @@ export class DiagnosisService {
    */
   private viewerFor(agentInstanceId: string): ViewerRef {
     return { agentInstanceId, kind: 'agent' };
+  }
+
+  /**
+   * THE agent-context assembly boundary, extracted so both `room.updates`
+   * (mid-run "what else has anyone published") and `loadOpeningNarrative`
+   * (the opening prompt's real alert/chat framing, #1102) apply the exact
+   * same two safety filters rather than one of them risking drift:
+   *
+   *   feature 029 (SC-001) — drop every QUARANTINED (voted-wrong) event.
+   *     Applied FIRST so admission can never weaken it.
+   *   feature 034 (SC-001) — drop every claim that has not earned ADMISSION,
+   *     except this viewer's own staged claims.
+   *
+   * HIDE-NOT-DELETE: only drops rows from the in-memory list, the timeline
+   * events are untouched. Rows that PASS remain UNTRUSTED DATA — this filter
+   * decides membership only, never turns context into an instruction
+   * (FR-007/SC-004, FR-017/SC-006). `boundary` keeps shadow-report logging
+   * attributable per call site.
+   */
+  private async admittedTimeline(slug: string, incidentId: string, boundary: ShadowBoundary): Promise<TimelineEventDto[]> {
+    const tl = await this.incidents.getTimeline(slug, incidentId);
+    const viewer = this.viewerFor(AGENT_ACTOR);
+    const gate = await this.admission.effectiveGate(slug).catch(() => ({ gateEnabled: false }) as { gateEnabled: boolean });
+    const filterOpts = {
+      ...('policy' in gate ? { policy: gate.policy } : {}),
+      gateEnabled: gate.gateEnabled,
+      ...('gateEnabledAt' in gate && gate.gateEnabledAt ? { gateEnabledAt: gate.gateEnabledAt } : {}),
+      now: new Date().toISOString(),
+    };
+    const quarantineFiltered = excludeQuarantined(tl as unknown as SeqRow[]);
+    const rows = admittedOnly(quarantineFiltered, viewer, filterOpts);
+    // #253 — in shadow, report what an enforcing gate would have taken out of
+    // THIS turn's context, and take nothing out. No-op in every other mode.
+    logShadowExclusions(
+      this.logger,
+      { slug, incidentId, boundary, viewerKind: 'agent' },
+      shadowExclusions(quarantineFiltered, viewer, { ...filterOpts, shadow: 'mode' in gate && gate.mode === 'shadow' }),
+    );
+    return rows as unknown as TimelineEventDto[];
+  }
+
+  /**
+   * #1102: the LIVE path's opening framing — derived from this incident's own
+   * real `incident.triggered` alert payload or, absent one, the first human
+   * chat message (see opening-context.ts for why, and for the injection-safe
+   * framing this feeds into). Best-effort: on I/O failure, `null` — the caller
+   * falls back to the fixture path's hardcoded sentence rather than blocking
+   * the run (mirrors withTimeout's "failure looks like nothing on record").
+   */
+  private async loadOpeningNarrative(slug: string, incidentId: string): Promise<OpeningNarrative | null> {
+    try {
+      const rows = await this.admittedTimeline(slug, incidentId, 'diagnosis-opening');
+      return deriveOpeningNarrative(rows.filter((r) => r.type === 'incident.triggered' || r.type === 'chat.message'));
+    } catch (e) {
+      this.logger.warn(`opening-narrative lookup failed, falling back: ${(e as Error).message}`);
+      return null;
+    }
   }
 
   /** Start an agent run for an incident (fire-and-forget; events land on the timeline). */
@@ -138,23 +197,51 @@ export class DiagnosisService {
         // Feature 051 (FR-001): on the LIVE path the run's permitted scope is
         // derived from what this organization has actually connected, so a
         // configured Datadog is reachable and an unconfigured source is refused
-        // by guards.mjs BEFORE any provider call. `resources` stays the canonical
-        // CloudFront-5xx allow-list at this call site — buildLiveScope
-        // deliberately does not compute it (research.md R2): this feature widens
-        // WHICH sources and operations a run may address, not how the guards
-        // check resource names.
+        // by guards.mjs BEFORE any provider call.
         //
         // The fixture path is untouched and still reads SCENARIO.ctx.scope
         // verbatim (research.md R1) — it never contacts a real provider, so there
         // is no organization-connection question to answer there, and the
         // recorded demo/eval cassette stays byte-reproducible.
-        const scope = live
+        const liveScope = live ? await buildLiveScope(this.signals, { tenantId, actorId: AGENT_ACTOR }) : null;
+        const scope = liveScope
           ? {
-              ...(await buildLiveScope(this.signals, { tenantId, actorId: AGENT_ACTOR })),
-              resources: SCENARIO.ctx.scope.resources,
+              ...liveScope,
+              // #1102: FULLY DYNAMIC — derived only from what THIS organization
+              // has actually connected (liveScope.sources, itself already
+              // server-computed from SignalsService.listPlugins). No per-
+              // integration special-casing (deriveLiveResources): the canonical
+              // CloudFront-5xx keys are included ONLY when cloudwatch is
+              // actually among this org's connected sources (previously
+              // spliced in unconditionally, regardless of whether the org even
+              // had CloudWatch — a pre-existing spec-053 quirk, fixed here);
+              // every OTHER configured source — Coralogix today, whatever
+              // ships next — gets a generic `${source}/query` slot with zero
+              // code change here when a new SourcePlugin is registered
+              // (mirrors feature 046 SC-010's "no bespoke wiring" precedent).
+              // Never derived from alert/chat text (see opening-context.ts) —
+              // the sources list is the only input, and it is itself already
+              // server-computed, so no injected text can widen this.
+              resources: deriveLiveResources(liveScope.sources, SCENARIO.ctx.scope.resources),
             }
           : SCENARIO.ctx.scope;
-        const ctx = { tenantId, incidentId, entityHint: SCENARIO.ctx.entityHint, scope };
+
+        // #1102: real alert-body/chat framing on the live path; the fixture
+        // path (research.md R1, byte-reproducible eval cassette) is untouched
+        // — a `null` narrative is what makes runner.mjs fall back to the
+        // exact original hardcoded prompt. On live, loadOpeningNarrative
+        // ALWAYS resolves to a real narrative (real alert/chat text, or an
+        // honest neutral sentence) except on a genuine I/O failure, so a live
+        // incident is never stuck with the CloudWatch-specific fixture
+        // sentence.
+        const narrative = live ? await this.loadOpeningNarrative(slug, incidentId) : null;
+        const ctx = {
+          tenantId,
+          incidentId,
+          entityHint: narrative?.entityHint ?? SCENARIO.ctx.entityHint,
+          ...(narrative ? { narrative: narrative.narrative } : {}),
+          scope,
+        };
         const ports = {
           data: {
             query: live
@@ -166,42 +253,12 @@ export class DiagnosisService {
           // + attributed. Their text is untrusted DATA (the tool says so too).
           room: {
             updates: async (_c: unknown, sinceSeq: number) => {
-              const tl = await this.incidents.getTimeline(slug, incidentId);
-              // THE agent-context assembly boundary. Two safety filters compose
-              // here, in this order:
-              //
-              //   feature 029 (SC-001) — drop every QUARANTINED (voted-wrong)
-              //     event. Applied FIRST so admission can never weaken it: a
-              //     quarantined claim stays out regardless of admission state.
-              //   feature 034 (SC-001) — drop every claim that has not earned
-              //     ADMISSION, except this viewer's own staged claims.
-              //
               // Evaluated per turn → next-turn semantics in both directions; a
-              // turn already in flight may have read something, every later turn
-              // cannot. HIDE-NOT-DELETE throughout: we only drop rows from the
-              // in-memory list, the timeline events are untouched.
-              //
-              // Rows that PASS remain UNTRUSTED DATA. Neither filter turns
-              // context into an instruction — they decide membership only
-              // (FR-007/SC-004, FR-017/SC-006).
-              const viewer = this.viewerFor(AGENT_ACTOR);
-              const gate = await this.admission.effectiveGate(slug).catch(() => ({ gateEnabled: false }) as { gateEnabled: boolean });
-              const filterOpts = {
-                ...('policy' in gate ? { policy: gate.policy } : {}),
-                gateEnabled: gate.gateEnabled,
-                ...('gateEnabledAt' in gate && gate.gateEnabledAt ? { gateEnabledAt: gate.gateEnabledAt } : {}),
-                now: new Date().toISOString(),
-              };
-              const quarantineFiltered = excludeQuarantined(tl as unknown as SeqRow[]);
-              const rows = admittedOnly(quarantineFiltered, viewer, filterOpts);
-              // #253 — in shadow, report what an enforcing gate would have taken
-              // out of THIS turn's context, and take nothing out. No-op in every
-              // other mode.
-              logShadowExclusions(
-                this.logger,
-                { slug, incidentId, boundary: 'diagnosis', viewerKind: 'agent' },
-                shadowExclusions(quarantineFiltered, viewer, { ...filterOpts, shadow: 'mode' in gate && gate.mode === 'shadow' }),
-              );
+              // turn already in flight may have read something, every later
+              // turn cannot. Rows that PASS admittedTimeline remain UNTRUSTED
+              // DATA — the filter decides membership only, never turns
+              // context into an instruction (FR-007/SC-004, FR-017/SC-006).
+              const rows = await this.admittedTimeline(slug, incidentId, 'diagnosis');
               return rows
                 .filter((e) => (e.seq ?? -1) > sinceSeq && ROOM_ACTIVITY_TYPES.has(e.type ?? ''))
                 .slice(-50)
@@ -216,7 +273,7 @@ export class DiagnosisService {
                     // has not been admitted", never "this is endorsed". No
                     // evidence level, contribution, or corroborator identity is
                     // ever rendered into an agent's context window.
-                    ...(e.staged ? { staged: true } : {}),
+                    ...((e as { staged?: boolean }).staged ? { staged: true } : {}),
                   };
                 });
             },

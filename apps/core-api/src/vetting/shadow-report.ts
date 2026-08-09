@@ -16,8 +16,13 @@
 import { Logger } from '@nestjs/common';
 import type { ShadowExclusion } from './context-filter';
 
-/** Where the exclusion would have happened. One value per enforcement point. */
-export type ShadowBoundary = 'diagnosis' | 'chat-reaction' | 'edge-timeline';
+/** Where the exclusion would have happened. One value per enforcement point.
+ * #1102: 'diagnosis-opening' is a fourth boundary — the diagnosis agent's
+ * OPENING narrative derivation (opening-context.ts), distinct from
+ * 'diagnosis' (the mid-run read_room_activity boundary) even though both
+ * live in diagnosis.service.ts's shared `admittedTimeline`, so a Logs
+ * Insights query can still tell which turn of which run an exclusion applied to. */
+export type ShadowBoundary = 'diagnosis' | 'diagnosis-opening' | 'chat-reaction' | 'edge-timeline';
 
 export interface ShadowReportContext {
   slug: string;

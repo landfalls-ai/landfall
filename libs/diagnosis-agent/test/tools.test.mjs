@@ -174,3 +174,64 @@ test('#1103: a genuinely successful query still narrates plain kind:query (no re
   assert.equal(narrated[0].kind, 'query');
   assert.equal(narrated[0].error, undefined);
 });
+
+// ---------------------------------------------------------------------------
+// #1102: query_metric gains an optional generic `params` field, so a
+// non-canonical configured source (e.g. `coralogix/query`) is actually
+// queryable — the model has somewhere to put a free-form request (a DataPrime
+// query string, a time range, ...) instead of only ever naming a fixed
+// resource key. `params` is passed straight through to `ports.data.query`,
+// which live-data.ts's ALREADY-BUILT generic route consumes; nothing here
+// changes what counts as in-scope.
+// ---------------------------------------------------------------------------
+
+function ctxWithGenericResource(resource, source = 'coralogix') {
+  return { scope: { sources: [source], operations: ['query'], resources: [resource] } };
+}
+
+test('#1102: query_metric accepts a request with no params (schema is backward compatible)', async () => {
+  let received;
+  const ports = {
+    data: { query: async (_ctx, i) => { received = i; return { source: 'cloudwatch', operation: 'getMetricStatistics', params: {}, fetchedAt: 'now', raw: {} }; } },
+    narrate: () => {}, finding: () => {}, hypothesis: () => {}, widget: () => {}, proposal: () => {},
+  };
+  const [, , queryMetric] = buildTools(ctxWithScope('cloudfront/5xxErrorRate'), ports);
+  await queryMetric.invoke({ source: 'cloudwatch', operation: 'getMetricStatistics', resource: 'cloudfront/5xxErrorRate' });
+
+  assert.equal(received.params, undefined);
+});
+
+test('#1102: query_metric passes a supplied `params` object through to ports.data.query verbatim', async () => {
+  let received;
+  const ports = {
+    data: { query: async (_ctx, i) => { received = i; return { source: 'coralogix', operation: 'query', params: {}, fetchedAt: 'now', raw: {} }; } },
+    narrate: () => {}, finding: () => {}, hypothesis: () => {}, widget: () => {}, proposal: () => {},
+  };
+  const [, , queryMetric] = buildTools(ctxWithGenericResource('coralogix/query'), ports);
+  await queryMetric.invoke({
+    source: 'coralogix',
+    operation: 'query',
+    resource: 'coralogix/query',
+    params: { query: 'source logs | limit 5', syntax: 'dataprime' },
+  });
+
+  assert.deepEqual(received.params, { query: 'source logs | limit 5', syntax: 'dataprime' });
+});
+
+test('#1102 (security): supplying `params` cannot bypass the scope check — an out-of-scope resource is still DENIED and ports.data.query is never called', async () => {
+  let queried = false;
+  const ports = {
+    data: { query: async () => { queried = true; return {}; } },
+    narrate: () => {}, finding: () => {}, hypothesis: () => {}, widget: () => {}, proposal: () => {},
+  };
+  const [, , queryMetric] = buildTools(ctxWithGenericResource('coralogix/query'), ports);
+  const result = await queryMetric.invoke({
+    source: 'datadog', // not the scoped 'coralogix' source
+    operation: 'query',
+    resource: 'datadog/query',
+    params: { query: 'avg:x{*}' },
+  });
+
+  assert.match(result, /^DENIED:/);
+  assert.equal(queried, false);
+});
