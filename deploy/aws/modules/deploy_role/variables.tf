@@ -60,3 +60,13 @@ variable "web_bucket_arn" {
   description = "module.static_site_web.bucket_arn — scopes the S3 sync permissions."
   type        = string
 }
+
+variable "docs_bucket_arn" {
+  description = "module.static_site_docs.bucket_arn — scopes the S3 sync permissions for the public docs site."
+  type        = string
+}
+
+variable "docs_cloudfront_distribution_id" {
+  description = "module.static_site_docs.distribution_id — scopes cloudfront:CreateInvalidation for the public docs site."
+  type        = string
+}

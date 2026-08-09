@@ -237,6 +237,9 @@ gh variable set VITE_API_BASE --body "https://api-dev.landfalls.ai"
 gh variable set VITE_SANDBOX_BASE --body "https://sandbox-dev.landfalls.ai"
 gh variable set VITE_POSTHOG_KEY --body "$(terraform -chdir=deploy/aws/envs/dev output -raw posthog_project_key)"
 gh variable set VITE_POSTHOG_HOST --body "$(terraform -chdir=deploy/aws/envs/dev output -raw posthog_host)"
+# Public docs site (apps/docs) — same static_site module pattern as web, above.
+gh variable set DEV_DOCS_CLOUDFRONT_DISTRIBUTION_ID --body "$(terraform -chdir=deploy/aws/envs/dev output -raw docs_cloudfront_distribution_id)"
+gh variable set VITE_DOCS_BASE --body "https://docs-dev.landfalls.ai"
 ```
 
 None of these are secret (a role ARN, an instance id, a distribution id, and four Vite build-time

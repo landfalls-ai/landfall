@@ -21,6 +21,15 @@ output "cloudfront_distribution_id" {
   value       = module.static_site_web.distribution_id
 }
 
+output "docs_url" {
+  value = module.static_site_docs.url
+}
+
+output "docs_cloudfront_distribution_id" {
+  description = "For the DEV_DOCS_CLOUDFRONT_DISTRIBUTION_ID repo variable."
+  value       = module.static_site_docs.distribution_id
+}
+
 # Feature 038 — non-sensitive; read at static-site BUILD time as
 # VITE_POSTHOG_KEY/VITE_POSTHOG_HOST (deploy/aws/README.md's static-site step).
 output "posthog_project_key" {

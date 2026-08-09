@@ -46,6 +46,9 @@ export interface IntegrationAdapter {
   readonly name: string;
   readonly capabilities: readonly Capability[];
   readonly configSchema: IntegrationConfigSchema;
+  /** Path (no leading slash) into the public docs site, e.g. "integrations/coralogix".
+   * Absent when no setup guide has been written yet — the UI simply omits the link. */
+  readonly docsPath?: string;
   verify(config: IntegrationConfigValues, ctx: VerifyContext): Promise<HealthResult>;
 }
 
@@ -55,4 +58,5 @@ export interface IntegrationDescriptor {
   name: string;
   capabilities: readonly Capability[];
   configSchema: IntegrationConfigSchema;
+  docsPath?: string;
 }

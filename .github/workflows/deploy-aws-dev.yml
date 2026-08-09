@@ -151,16 +151,40 @@ jobs:
           VITE_SANDBOX_BASE: ${{ vars.VITE_SANDBOX_BASE }}
           VITE_POSTHOG_KEY: ${{ vars.VITE_POSTHOG_KEY }}
           VITE_POSTHOG_HOST: ${{ vars.VITE_POSTHOG_HOST }}
+          VITE_DOCS_BASE: ${{ vars.VITE_DOCS_BASE }}
         run: pnpm nx build web --skip-nx-cache
       - name: Sync to S3
         run: aws s3 sync apps/web/dist/ "s3://landfall-dev-web/" --delete
       - name: Invalidate CloudFront
         run: aws cloudfront create-invalidation --distribution-id "${{ vars.DEV_CLOUDFRONT_DISTRIBUTION_ID }}" --paths "/*"
 
+  # Public docs site (apps/docs) — same shape as deploy-web above, a separate S3 bucket +
+  # CloudFront distribution via the same static_site Terraform module.
+  deploy-docs:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: corepack enable
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_DEV_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+      - name: Build docs
+        run: pnpm nx build docs --skip-nx-cache
+      - name: Sync to S3
+        run: aws s3 sync apps/docs/dist/ "s3://landfall-dev-docs/" --delete
+      - name: Invalidate CloudFront
+        run: aws cloudfront create-invalidation --distribution-id "${{ vars.DEV_DOCS_CLOUDFRONT_DISTRIBUTION_ID }}" --paths "/*"
+
   # A botched deploy fails the workflow visibly instead of silently leaving dev broken. v1,
   # core-api only — extending this per-service is a documented future improvement, not blocking.
   verify:
-    needs: [redeploy, deploy-web]
+    needs: [redeploy, deploy-web, deploy-docs]
     runs-on: ubuntu-latest
     steps:
       - name: Health check
