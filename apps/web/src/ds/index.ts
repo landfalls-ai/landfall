@@ -10,3 +10,4 @@ export { AgentMark } from './AgentMark';
 export { Toggle } from './Toggle';
 export { UserIcon } from './UserIcon';
 export { BackButton } from './BackButton';
+export { SourceBadge } from './SourceBadge';
