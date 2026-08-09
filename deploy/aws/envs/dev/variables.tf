@@ -150,3 +150,21 @@ variable "selfmon_org_slug" {
   type        = string
   default     = ""
 }
+
+# ---- Issue #306 / PR #352: dev-only passwordless service-login for the onboarding-ux-auditor
+# routine. The code shipped default-off on purpose ("Deliberately not in this PR: Terraform/deploy
+# wiring... flipping it on a live environment is a separate, explicit, documented step") — this is
+# that step.
+
+variable "dev_service_login_token" {
+  description = "openssl rand -hex 32 — X-Service-Token the onboarding-ux-auditor routine presents to POST /auth/dev-service-session. Empty ⇒ generated (see random_password.dev_service_login_token in main.tf). Whatever value ends up live must also be set as the DEV_SERVICE_LOGIN_TOKEN env var on the routine's own claude.ai environment — Terraform has no reach into that side."
+  type        = string
+  sensitive   = true
+  default     = ""
+}
+
+variable "dev_service_login_allowed_emails" {
+  description = "Comma-separated allow-list for DEV_SERVICE_LOGIN_ALLOWED_EMAILS — the only accounts POST /auth/dev-service-session can mint a session for. Not a secret (mirrors magic_link_allowed_emails)."
+  type        = string
+  default     = "jhonny@landfalls.ai"
+}

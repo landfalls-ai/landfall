@@ -147,6 +147,17 @@ resource "random_password" "mcp_token_secret" {
   special = false
 }
 
+# Issue #306 / PR #352's dev-only service-login token, generated for the same reason as
+# mcp_token_secret above: `var.dev_service_login_token` defaults to "", and DevServiceLoginGuard
+# fails closed on an empty configured token (never "unconfigured = accept anything"), so leaving
+# this unset would silently make the endpoint permanently unusable rather than fail to boot. The
+# tfvar still wins if set, so an operator can pin a specific value (e.g. to match one already
+# handed to the routine's claude.ai environment).
+resource "random_password" "dev_service_login_token" {
+  length  = 32
+  special = false
+}
+
 locals {
   # ── Two roles, deliberately ────────────────────────────────────────────────────────
   # The application connects as `landfall_app`: NOSUPERUSER, NOBYPASSRLS, DML only.
@@ -277,6 +288,14 @@ module "secrets" {
     KEYCLOAK_REALM         = var.deploy_keycloak_instance ? var.keycloak_realm : ""
     KEYCLOAK_CLIENT_ID     = var.deploy_keycloak_instance ? var.keycloak_client_id : ""
     KEYCLOAK_CLIENT_SECRET = var.deploy_keycloak_instance ? var.keycloak_client_secret : ""
+
+    # Issue #306 / PR #352 — dev-only passwordless service-login for the onboarding-ux-auditor
+    # routine. `DevServiceLoginModule.register()` also requires NODE_ENV != production (belt and
+    # suspenders, unconditional here since `dev` never sets NODE_ENV=production).
+    # DEV_SERVICE_LOGIN_TOKEN is NOT here — same "generated value, unfiltered map" reasoning as
+    # MCP_TOKEN_SECRET above — see `generated_values` below.
+    DEV_SERVICE_LOGIN_ENABLED        = "true"
+    DEV_SERVICE_LOGIN_ALLOWED_EMAILS = var.dev_service_login_allowed_emails
   }
 
   generated_values = {
@@ -291,9 +310,12 @@ module "secrets" {
     MCP_TOKEN_SECRET = var.mcp_token_secret != "" ? var.mcp_token_secret : random_password.mcp_token_secret.result
     # Feature 046 — signs the short-lived tokens widgets present to /widget-data.
     WIDGET_TOKEN_SECRET = random_password.widget_token_secret.result
-    REDIS_URL           = "redis://redis:6379"
-    NATS_URL            = "nats://nats:4222"
-    OPENFGA_API_URL     = "http://openfga:8080"
+    # Issue #306 / PR #352's dev-only service-login token — see random_password.dev_service_login_token
+    # above for why this is generated rather than a plain tfvar.
+    DEV_SERVICE_LOGIN_TOKEN = var.dev_service_login_token != "" ? var.dev_service_login_token : random_password.dev_service_login_token.result
+    REDIS_URL               = "redis://redis:6379"
+    NATS_URL                = "nats://nats:4222"
+    OPENFGA_API_URL         = "http://openfga:8080"
   }
 }
 
