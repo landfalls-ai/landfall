@@ -3,8 +3,11 @@
 // `Authorization: Bearer <API_KEY>` against the region host `https://api.<domain>`;
 // the region domain is the one the team logs in with (eu1=coralogix.com, eu2, us1=
 // coralogix.us, us2, ap1, ap2=coralogixsg.com, …). Validation uses a read-only GET
-// `/actions/actions/v2` ("returns all actions for the team") — 200 = key valid,
-// 401/403 = invalid. Keys are user-supplied at runtime; injected fetch for tests.
+// `/mgmt/openapi/latest/v2/actions` ("List Actions" — returns all actions for the
+// team) — 200 = key valid, 401/403 = invalid. Corrected 2026-08-09: the originally
+// recorded path `/actions/actions/v2` 404s against the real API; verified against
+// a real Coralogix account before landing this fix. Keys are user-supplied at
+// runtime; injected fetch for tests.
 import type { HealthResult, IntegrationAdapter, IntegrationConfigValues, VerifyContext } from './types';
 
 // Region → api host domain. Values are the documented regional Coralogix domains.
@@ -28,7 +31,7 @@ export class CoralogixIntegrationAdapter implements IntegrationAdapter {
     if (!DOMAINS.includes(domain)) return { ok: false, status: 'failed', detail: 'domain required (select your Coralogix region)' };
     const f = ctx.fetchImpl ?? globalThis.fetch;
     try {
-      const r = await f(`https://api.${domain}/actions/actions/v2`, { headers: { Authorization: `Bearer ${apiKey}` } });
+      const r = await f(`https://api.${domain}/mgmt/openapi/latest/v2/actions`, { headers: { Authorization: `Bearer ${apiKey}` } });
       if (r.status === 401 || r.status === 403) return { ok: false, status: 'failed', detail: 'Coralogix: API key rejected (401/403)' };
       if (!r.ok) return { ok: false, status: 'failed', detail: `Coralogix HTTP ${r.status}` };
       return { ok: true, status: 'connected', detail: `Coralogix API key valid (${domain})` };
