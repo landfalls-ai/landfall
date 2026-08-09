@@ -27,8 +27,10 @@
 // ─── SCOPE ──────────────────────────────────────────────────────────────────
 // `Create` routes to {@link OpsgenieWebhookController.openOrAttach}, which
 // opens or attaches a war room against `OpsgenieLinkService` +
-// `TriggersService.ingestOpsgenie` (T014/#390). Acknowledge/Close are `ignored`
-// here and become `recorded` in US2 (T017-T022).
+// `TriggersService.ingestOpsgenie` (T014/#390). `Acknowledge`/`Close` route to
+// {@link OpsgenieWebhookController.recordAction}, which appends the matching
+// event to the room the alert is already linked to (T020/#396) — US2. Every
+// other action Opsgenie sends is `ignored`.
 //
 // This controller, its guard and `OpsgenieLinkService` are registered on
 // `TriggersModule` (T015/#391), which is what makes the route reachable at all.
@@ -52,25 +54,27 @@
 //                                  link whose incident is no longer open.
 //   202 {outcome:"attached"}     → `Create` with a link whose incident is still
 //                                  open. Writes nothing.
-//   202 {outcome:"recorded"}     → `Acknowledge`/`Close` on a linked alert.
-//                                  NOT PRODUCED YET — that is US2's dispatch
-//                                  (T020/#396), still open. Until it lands both
-//                                  actions take the `ignored` arm below, which
-//                                  is the correct answer for the unlinked half
-//                                  of the pair and a recorded, temporary
-//                                  divergence for the linked half.
+//   202 {outcome:"recorded"}     → `Acknowledge`/`Close` on a LINKED alert: the
+//                                  matching event is appended to that room
+//                                  (T020/#396). Never accompanied by a status
+//                                  change — FR-008.
 //   202 {outcome:"ignored"}      → four distinct conditions, all funnelled
 //                                  through the ONE `IGNORED` constant so they
 //                                  cannot drift apart in shape: a body the
 //                                  normalizer refused, a body with no usable
-//                                  `alert.alertId`, an action this story does
-//                                  not dispatch on, and (temporarily) the
-//                                  US2 actions above.
-//   503 {error:"unavailable"}    → a Landfall-side failure inside the `Create`
-//                                  path only. Deliberately the one non-2xx an
-//                                  authenticated caller can provoke: it is what
-//                                  makes Opsgenie retry a delivery whose room
-//                                  was never opened.
+//                                  `alert.alertId`, an action this route does
+//                                  not dispatch on, and an `Acknowledge`/`Close`
+//                                  for an alert with NO link (FR-007) — that
+//                                  last one produced inside `recordAction`
+//                                  rather than by the arm below, because only
+//                                  the link lookup can tell the two apart.
+//   503 {error:"unavailable"}    → a Landfall-side failure on EITHER write path
+//                                  (`Create`'s open-or-attach, or the
+//                                  Acknowledge/Close append). Deliberately the
+//                                  one non-2xx an authenticated caller can
+//                                  provoke: it is what makes Opsgenie retry a
+//                                  delivery whose room was never opened, or
+//                                  whose event never reached the timeline.
 //
 // RECORDED DIVERGENCE, carried over from #402's operator decision: the table's
 // "malformed body" row names *unparseable JSON* alongside a missing
@@ -118,13 +122,46 @@ import {
   type OpsgenieOrg,
   type OpsgenieWebhookRequest,
 } from './opsgenie-webhook.guard';
+import { TRIGGER_EVENT_TYPES } from '@landfall/contracts';
 import { normalizeOpsgenie } from './normalize';
 import type { NormalizedOpsgenieAction } from './triggers.types';
-import { OpsgenieLinkService } from './opsgenie-link.service';
+import {
+  OpsgenieLinkService,
+  type OpsgenieActionEventType,
+} from './opsgenie-link.service';
 import { TriggersService } from './triggers.service';
 
 /** The Opsgenie action values this story dispatches on. Everything else no-ops. */
 export const OPSGENIE_CREATE_ACTION = 'Create';
+
+/**
+ * The two Opsgenie actions that append to a room that already exists, mapped to
+ * the event each one becomes (T020/#396).
+ *
+ * A lookup table rather than a chain of `if`s because the mapping IS the
+ * requirement — `Acknowledge` appends `opsgenie.alert.acknowledged`, `Close`
+ * appends `opsgenie.alert.closed`, never the other type and never both — and a
+ * table makes a future third action a row rather than a branch.
+ *
+ * Keys are matched EXACTLY, like `OPSGENIE_CREATE_ACTION`: `acknowledge` in
+ * lower case is not this action, it is an unrecognized one, and it takes the
+ * ignored arm. Opsgenie's own casing is stable; guessing at variants would mean
+ * this endpoint deciding what counts as an Opsgenie action, which is the
+ * judgement the normalizer deliberately declines to make.
+ *
+ * A `Map` AND NOT AN OBJECT LITERAL, which matters more here than it reads. The
+ * key is `payload.action`, handed over verbatim from a fully attacker-controlled
+ * body — so a plain-object lookup answers for every `Object.prototype` member
+ * too: `OPSGENIE_ACTION_EVENTS['constructor']` is a truthy function, and an
+ * action of `"constructor"` or `"toString"` would take the dispatch arm carrying
+ * a value that is not an event type at all. A `Map` has no prototype chain to
+ * inherit through, so an unknown key is a miss and nothing else.
+ */
+const OPSGENIE_ACTION_EVENTS: ReadonlyMap<string, OpsgenieActionEventType> =
+  new Map<string, OpsgenieActionEventType>([
+    ['Acknowledge', TRIGGER_EVENT_TYPES.OPSGENIE_ALERT_ACKNOWLEDGED],
+    ['Close', TRIGGER_EVENT_TYPES.OPSGENIE_ALERT_CLOSED],
+  ]);
 
 /**
  * The body of every authenticated response, per
@@ -337,23 +374,78 @@ export class OpsgenieWebhookController {
       return IGNORED;
     }
 
-    if (normalized.action !== OPSGENIE_CREATE_ACTION) {
-      // Acknowledge/Close land here TODAY and become `recorded` in US2. Every
-      // other value Opsgenie sends — including ones it has not invented yet —
-      // stays here permanently, which is why the normalizer hands the action
-      // over verbatim instead of deciding what counts as recognized.
-      //
-      // `debug`, not `warn`: this is the designed outcome for the majority of
-      // an active Opsgenie account's traffic (AddNote, AddTag, AssignOwnership,
-      // …), so warning would bury the row above in noise on a healthy system.
-      this.logger.debug(
-        `Opsgenie action not dispatched — org=${org.slug} ` +
-          `action=${safeLabel(normalized.action)} alert=${safeLabel(normalized.opsgenieAlertId)}`,
-      );
-      return IGNORED;
+    if (normalized.action === OPSGENIE_CREATE_ACTION) {
+      return this.openOrAttach(org, normalized);
     }
 
-    return this.openOrAttach(org, normalized);
+    const actionEvent = OPSGENIE_ACTION_EVENTS.get(normalized.action);
+    if (actionEvent !== undefined) {
+      return this.recordAction(org, normalized, actionEvent);
+    }
+
+    // Every action value Opsgenie sends that is not one of the three above —
+    // including ones it has not invented yet — stays here permanently, which is
+    // why the normalizer hands the action over verbatim instead of deciding
+    // what counts as recognized.
+    //
+    // `debug`, not `warn`: this is the designed outcome for the majority of an
+    // active Opsgenie account's traffic (AddNote, AddTag, AssignOwnership, …),
+    // so warning would bury the row above in noise on a healthy system.
+    this.logger.debug(
+      `Opsgenie action not dispatched — org=${org.slug} ` +
+        `action=${safeLabel(normalized.action)} alert=${safeLabel(normalized.opsgenieAlertId)}`,
+    );
+    return IGNORED;
+  }
+
+  /**
+   * The `Acknowledge`/`Close` path (task T020/#396) — US2's half of this route.
+   *
+   * Two outcomes, and which one you get depends only on whether the alert is
+   * linked to a room:
+   *
+   * 1. Linked → the matching event is appended to THAT room and the answer is
+   *    `recorded`. Which event is decided by `OPSGENIE_ACTION_EVENTS` before
+   *    this method is entered, so it cannot append the wrong one.
+   * 2. Not linked → `ignored`, and nothing is written anywhere (FR-007). The
+   *    common case in a real account, not an error: alerts acknowledged before
+   *    anyone looked, and alerts that predate the integration, never opened a
+   *    Landfall room to append to.
+   *
+   * NEITHER OUTCOME EVER CHANGES THE INCIDENT'S OWN STATUS (FR-008). A `Close`
+   * says Opsgenie closed its alert; whether the war room is resolved stays a
+   * human's decision (Principle V), and this method reaches no code that could
+   * decide otherwise — `OpsgenieLinkService.recordAction` appends one of two
+   * event types and nothing else.
+   *
+   * A LANDFALL-SIDE FAILURE IS THE CONTRACT'S 503, exactly as on the `Create`
+   * path. `contracts/opsgenie-webhook.md` scopes that row to "Landfall-side
+   * failure (DB unavailable, etc.)" and not to one action, and the honest
+   * reason is the same in both directions: answering `recorded` for an append
+   * that did not happen tells Opsgenie the fact is on the timeline when it is
+   * not, and Opsgenie is the only party that can send it again.
+   */
+  protected async recordAction(
+    org: OpsgenieOrg,
+    normalized: NormalizedOpsgenieAction,
+    eventType: OpsgenieActionEventType,
+  ): Promise<OpsgenieIngestResponse> {
+    try {
+      return await this.links.recordAction(
+        org,
+        normalized.opsgenieAlertId,
+        eventType,
+        normalized.actionAt,
+      );
+    } catch (error) {
+      // The alert id is the caller's own and the slug names the organization
+      // that authenticated — no payload content and nothing secret is logged.
+      this.logger.error(
+        `Opsgenie ${eventType} failed — org=${org.slug} ` +
+          `alert=${safeLabel(normalized.opsgenieAlertId)}: ${(error as Error).message}`,
+      );
+      throw new ServiceUnavailableException({ error: 'unavailable' });
+    }
   }
 
   /**

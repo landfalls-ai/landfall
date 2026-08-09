@@ -7,6 +7,14 @@
 // an `Acknowledge`/`Close` for an alert with no link is accepted and ignored
 // (FR-007). That is the whole surface — the dispatch itself lands in T013/T014.
 //
+// SINCE T020 (#396) this service also WRITES, in exactly one place:
+// {@link OpsgenieLinkService.recordAction} appends an `opsgenie.alert.acknowledged`
+// or `opsgenie.alert.closed` event to the room an alert is already linked to.
+// That is the only method here that touches the timeline, and it reaches it
+// through `IncidentsService.appendSystemEvent` — the same append every other
+// system writer in this directory uses — rather than writing a `TimelineEvent`
+// row itself. The index above stays a pure read.
+//
 // WHAT THIS TABLE IS. `OpsgenieAlertLink` is a DERIVED index, the same status as
 // `IncidentMetrics`: droppable, rebuildable from the timeline's own
 // `incident.triggered` payloads. It is never a second source of truth about an
@@ -25,10 +33,15 @@
 import { Injectable } from '@nestjs/common';
 import { Prisma, PrismaService, withTenant } from '@landfall/persistence';
 import {
+  TRIGGER_EVENT_TYPES,
+  type OpsgenieAlertActionPayload,
+} from '@landfall/contracts';
+import {
   isOpenStatus,
   projectState,
   type ProjectableEvent,
 } from '../incidents/incident-events';
+import { IncidentsService } from '../incidents/incidents.service';
 
 /**
  * A re-point lost its race (or addressed no row of this tenant's).
@@ -68,9 +81,53 @@ export interface OpsgenieLink {
  */
 type Tx = Prisma.TransactionClient;
 
+/**
+ * The two timeline event types {@link OpsgenieLinkService.recordAction} may
+ * append, and no others.
+ *
+ * A union rather than a `string`, so "Acknowledge appends `acknowledged`, Close
+ * appends `closed`, never the other type and never both" is settled by the
+ * compiler at the call site instead of by a test hoping to catch a typo.
+ */
+export type OpsgenieActionEventType =
+  | typeof TRIGGER_EVENT_TYPES.OPSGENIE_ALERT_ACKNOWLEDGED
+  | typeof TRIGGER_EVENT_TYPES.OPSGENIE_ALERT_CLOSED;
+
+/**
+ * The organization an action is recorded against.
+ *
+ * RECORDED DIVERGENCE from the task's stated signature, which passes a bare
+ * `tenantId`. `IncidentsService.appendSystemEvent` is addressed by SLUG, not by
+ * tenant id, and the tenant id is still needed for the sequence read — so a
+ * `tenantId`-only parameter would force this service to look the organization
+ * back up by id to recover a slug the caller had all along. Both values come
+ * off the same object the guard already attached to the request (structurally
+ * `OpsgenieOrg`), so nothing new is resolved and nothing is read from the body.
+ * Declared locally rather than imported from the guard to keep this service
+ * free of a dependency on the HTTP layer.
+ */
+export interface OpsgenieActionOrg {
+  id: string;
+  slug: string;
+}
+
+/**
+ * What became of an Acknowledge/Close delivery.
+ *
+ * Structurally a subset of the controller's `OpsgenieIngestResponse`, so it
+ * assigns straight into the HTTP answer without this service importing the
+ * controller it is a collaborator of.
+ */
+export type OpsgenieActionRecord =
+  | { outcome: 'recorded'; incidentId: string }
+  | { outcome: 'ignored' };
+
 @Injectable()
 export class OpsgenieLinkService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly incidents: IncidentsService,
+  ) {}
 
   /**
    * The incident this Opsgenie alert id is linked to within this tenant, or
@@ -230,6 +287,118 @@ export class OpsgenieLinkService {
       });
       return isOpenStatus(projectState(rows.map(toProjectable)).status);
     });
+  }
+
+  /**
+   * Record that Opsgenie acknowledged or closed an alert, on the room that
+   * alert is linked to (story #207, US2, tasks.md T020 / issue #396).
+   *
+   * TWO OUTCOMES, AND THE MISS IS THE COMMON ONE. A link hit appends the event
+   * and answers `recorded`; a link MISS writes nothing at all — no timeline
+   * event, no audit row, no link row — and answers `ignored` (FR-007). That is
+   * not an error path: an Opsgenie account fires Acknowledge and Close on alerts
+   * that never opened a Landfall room (they were acknowledged before anyone
+   * looked, or they predate the integration), and refusing them would make
+   * Opsgenie retry a delivery there is nothing to do with.
+   *
+   * WHAT THIS METHOD MUST NEVER DO, and the reason it is spelled out rather
+   * than left to the diff: append `status.changed`, or otherwise move the
+   * incident's own status (FR-008). "Opsgenie closed its alert" is a fact about
+   * OPSGENIE. Whether the war room is resolved is a human's decision
+   * (Principle V), and a `Close` that quietly resolved the incident would close
+   * a room over people still working in it. The only writer reachable from here
+   * is {@link appendAtNextSeq}, which appends one of the two event types in
+   * {@link OpsgenieActionEventType} and nothing else.
+   *
+   * THE PAYLOAD IS THE FROZEN `OpsgenieAlertActionPayloadSchema` SHAPE, exactly
+   * — `{opsgenieAlertId, actionAt}`. Notably absent is `actionAtSource` (the
+   * marker PR #942 added to the NORMALIZED delivery saying whether `actionAt` is
+   * Opsgenie's own timestamp or a receipt-time fallback). It is deliberately not
+   * written here: widening a merged contract is not this task's, and the one
+   * consumer that needs it — #398's redelivery de-dup — reads it off the
+   * in-process delivery it is deciding about, not off the timeline.
+   *
+   * NO DE-DUPLICATION HAPPENS HERE. A redelivered Acknowledge appends a second
+   * event today. That is #398's scope (FR-011), and doing it here on a guess
+   * would put a half-built idempotency check in front of the tests written to
+   * pin the real one.
+   */
+  async recordAction(
+    org: OpsgenieActionOrg,
+    opsgenieAlertId: string,
+    eventType: OpsgenieActionEventType,
+    actionAt: string,
+  ): Promise<OpsgenieActionRecord> {
+    const link = await this.findLink(org.id, opsgenieAlertId);
+    if (!link) {
+      // FR-007. Note what is NOT consulted: whether the incident is still open.
+      // An Acknowledge on a room a human already resolved is still a true fact
+      // about that room's alert, and dropping it would lose the record of an
+      // alert that kept firing after someone declared it handled.
+      return { outcome: 'ignored' };
+    }
+
+    const payload: OpsgenieAlertActionPayload = {
+      opsgenieAlertId,
+      actionAt,
+    };
+    await this.appendAtNextSeq(org, link.incidentId, eventType, payload);
+
+    return { outcome: 'recorded', incidentId: link.incidentId };
+  }
+
+  /**
+   * Appends at the next free seq, retrying the optimistic-concurrency conflict
+   * `IncidentsService.appendSystemEvent` raises when another writer took it.
+   *
+   * Same shape and same bound as `PagerDutyWebhookService.appendAtNextSeq` and
+   * feature 040's `SelfMonService.appendAtNextSeq`, for the same reason:
+   * {@link nextSeq} reads `MAX(seq)` in its own transaction and the append
+   * happens in an unrelated one, so two deliveries seconds apart — which is
+   * precisely what an Acknowledge followed by a Close is — can compute the same
+   * next seq. Letting the loser's conflict escape would surface as this route's
+   * 503 for a delivery that was authentic and processable, and Opsgenie retries
+   * a non-2xx with backoff before disabling the integration outright.
+   */
+  private async appendAtNextSeq(
+    org: OpsgenieActionOrg,
+    incidentId: string,
+    type: OpsgenieActionEventType,
+    payload: OpsgenieAlertActionPayload,
+  ): Promise<void> {
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      try {
+        await this.incidents.appendSystemEvent(
+          org.slug,
+          incidentId,
+          {
+            type,
+            expectedSeq: await this.nextSeq(org.id, incidentId),
+            payload: { ...payload },
+          },
+          'opsgenie',
+        );
+        return;
+      } catch (error) {
+        const conflict =
+          error instanceof Error && /expectedSeq stale/i.test(error.message);
+        if (!conflict || attempt === 2) {
+          throw error;
+        }
+      }
+    }
+  }
+
+  /** The next timeline sequence number for an incident (optimistic concurrency). */
+  private async nextSeq(tenantId: string, incidentId: string): Promise<number> {
+    const rows = await withTenant(this.prisma, tenantId, (tx) =>
+      tx.timelineEvent.aggregate({
+        where: { incidentId, tenantId },
+        _max: { seq: true },
+      }),
+    );
+    const max = rows._max.seq;
+    return max === null || max === undefined ? 0 : Number(max) + 1;
   }
 
   /**
