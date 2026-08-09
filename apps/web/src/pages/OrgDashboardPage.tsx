@@ -167,7 +167,7 @@ function IncidentRow({ slug, incident }: { slug: string; incident: Incident }): 
   const warroomHref = href.warroom(slug, incident.id);
   return (
     <a className="od-row" href={warroomHref} onClick={(e) => handleLinkClick(e, warroomHref)}>
-      <span className="od-row-title">{incident.title ?? 'Untitled incident'}</span>
+      <span className="od-row-title">{incident.title ?? incident.displayId ?? 'Untitled incident'}</span>
       {selfMonitoring && (
         <Badge
           small
