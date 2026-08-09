@@ -36,11 +36,18 @@
 // branch's base, which is what this file imports the header name from rather
 // than restating it.
 //
-// NOT COVERED HERE, on purpose, because they are their own tickets: redelivery
-// of an IDENTICAL payload (the replay path — T005/#421, a different mechanism
-// from the attach below, which keys off the PagerDuty INCIDENT id rather than
-// the EVENT id), the 422 unrecognized-shape sweep across all four routes
-// (T009/#425), and the unknown-`incident_key` follow-up edge case (T010/#426).
+//   T005 (#421)  redelivery of an IDENTICAL payload appends nothing and opens
+//                nothing — the REPLAY path, keyed on the PagerDuty EVENT id,
+//                which is a different mechanism from T003's attach case above,
+//                keyed on the PagerDuty INCIDENT id. Both are asserted in this
+//                file precisely because a bug that collapsed the two identities
+//                would show up as one or the other: duplicated rooms if replay
+//                started keying on the incident, or swallowed follow-ups if
+//                attach started keying on the event.
+//
+// NOT COVERED HERE, on purpose, because they are their own tickets: the 422
+// unrecognized-shape sweep across all four routes (T009/#425), and the
+// unknown-`incident_key` follow-up edge case (T010/#426).
 
 import request from 'supertest';
 import type { Server } from 'node:http';
@@ -269,6 +276,99 @@ describe('story #208 US1 — PagerDuty ingest: it opens the room, and it refuses
       expect(first.body.status).toBe('created');
       expect(second.body.status).toBe('created');
       expect(first.body.incidentId).not.toBe(second.body.incidentId);
+    });
+  });
+
+  // ─── T005 / #421 ───────────────────────────────────────────────────────────
+  describe('T005 — redelivering the IDENTICAL payload changes nothing', () => {
+    // PagerDuty retries a delivery it did not see a 2xx for, and the retry is
+    // byte-identical: same event id, same body, same signature. Every such
+    // retry is a chance to open a second war room for one page, or to write a
+    // second copy of an event a human is reading as a count of what happened.
+    //
+    // DISTINCT FROM T003's attach case, and the distinction is the whole point.
+    // There, a genuinely NEW event about the same PagerDuty incident attaches
+    // and appends. Here, the SAME event arrives twice and must append nothing.
+    // The two are told apart by different identities — attach keys on the
+    // INCIDENT id, replay on the EVENT id — so a bug that collapsed them would
+    // either duplicate rooms or swallow real follow-ups, and only asserting
+    // both cases in the same suite catches it either way.
+    const PD_INCIDENT = 'PDHARD005';
+    const PD_EVENT = 'EV-HARD-005';
+
+    let incidentId: string;
+    let afterFirst: TimelineEvent[];
+    let countAfterFirst: number;
+
+    it('opens exactly one room on the first delivery', async () => {
+      const before = await incidentCount();
+      const { raw, header } = sign(envelope(PD_EVENT, PD_INCIDENT));
+
+      const res = await deliver(raw, header);
+
+      expect(res.status).toBe(201);
+      expect(res.body.status).toBe('created');
+      incidentId = res.body.incidentId as string;
+      countAfterFirst = await incidentCount();
+      expect(countAfterFirst).toBe(before + 1);
+
+      afterFirst = await timeline(incidentId);
+      // The seed pair every automated trigger source writes. Captured rather
+      // than assumed, so the comparison below is against what actually landed.
+      expect(afterFirst.map((e) => e.type)).toEqual([
+        'incident.triggered',
+        'severity.proposed',
+      ]);
+    });
+
+    it('accepts the redelivery as 2xx rather than refusing it', async () => {
+      // A 4xx here would be actively harmful: PagerDuty retries a non-2xx with
+      // backoff, so refusing a retry is asking for the same retry again. The
+      // honest answer to "I already have this" is "accepted, nothing to do".
+      const { raw, header } = sign(envelope(PD_EVENT, PD_INCIDENT));
+
+      const res = await deliver(raw, header);
+
+      expect(res.status).toBe(200);
+      expect(res.body.status).toBe('duplicate');
+      // Deliberately no `incidentId` on this outcome: nothing was created or
+      // linked by this delivery, and naming a room would imply it did work.
+      expect(res.body.incidentId).toBeUndefined();
+    });
+
+    it('leaves exactly one incident — the redelivery opened no second room', async () => {
+      expect(await incidentCount()).toBe(countAfterFirst);
+    });
+
+    it('appends ZERO events for the redelivered provider-side event', async () => {
+      // Byte-for-byte, not a length check: a length check passes if the
+      // redelivery both appended an event and something else removed one, and
+      // it says nothing about an event being rewritten in place.
+      expect(await timeline(incidentId)).toEqual(afterFirst);
+    });
+
+    it('still attaches a genuinely NEW event after a redelivery', async () => {
+      // The failure mode on the other side of this ticket: an over-eager
+      // idempotency check that keys on the incident rather than the event
+      // would make every follow-up look like a replay, and the room would go
+      // silent for the rest of the page. Asserted AFTER the replay above so it
+      // runs against a room that has already seen one.
+      const before = await incidentCount();
+      const { raw, header } = sign(
+        envelope('EV-HARD-005B', PD_INCIDENT, {
+          eventType: 'incident.escalated',
+        }),
+      );
+
+      const res = await deliver(raw, header);
+
+      expect(res.status).toBe(200);
+      expect(res.body).toMatchObject({ incidentId });
+      expect(res.body.status).not.toBe('duplicate');
+      expect(await incidentCount()).toBe(before);
+      expect((await timeline(incidentId)).length).toBeGreaterThan(
+        afterFirst.length,
+      );
     });
   });
 
