@@ -1,25 +1,46 @@
-/* DemoWizard — feature 036 first-run guided demo, on global tokens. */
-
-.demo-wizard-overlay {
-  position: fixed;
-  inset: 0;
-  z-index: 50;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 24px;
-  background: color-mix(in srgb, var(--bg) 70%, transparent);
-  backdrop-filter: blur(2px);
-}
+/* DemoWizard — feature 036 first-run guided demo, on global tokens.
+ *
+ * Issue #985: this used to be `.demo-wizard-overlay` — a `position: fixed;
+ * inset: 0` backdrop that covered (and pointer-event-blocked) the entire
+ * viewport, with `.demo-wizard-panel` centered inside it. There is no
+ * backdrop element anymore: `.demo-wizard-panel` IS the fixed element now,
+ * docked to one corner, so it only ever covers its own card — everything
+ * else on the page (nav included) stays clickable while it's open.
+ */
 .demo-wizard-panel {
-  width: 100%;
-  max-width: 640px;
+  position: fixed;
+  right: 24px;
+  bottom: 24px;
+  z-index: 50;
+  width: min(400px, calc(100vw - 48px));
   max-height: calc(100vh - 48px);
   overflow-y: auto;
   background: var(--sf);
   border: 1px solid var(--hair);
   border-radius: 10px;
-  padding: 28px;
+  padding: 24px;
+  box-shadow: 0 8px 32px color-mix(in srgb, var(--t1) 18%, transparent);
+}
+.demo-close-btn {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  width: 28px;
+  height: 28px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 18px;
+  line-height: 1;
+  background: transparent;
+  border: none;
+  border-radius: 6px;
+  color: var(--t3);
+  cursor: pointer;
+}
+.demo-close-btn:hover {
+  background: var(--bg);
+  color: var(--t1);
 }
 .demo-eyebrow {
   font-family: var(--font-display);
@@ -28,12 +49,12 @@
   letter-spacing: 0.06em;
   text-transform: uppercase;
   color: var(--am);
-  margin: 0 0 6px;
+  margin: 0 28px 6px 0;
 }
 .demo-h2 {
   font-family: var(--font-display);
-  font-size: 22px;
-  margin: 0 0 12px;
+  font-size: 20px;
+  margin: 0 28px 12px 0;
   color: var(--t1);
 }
 .demo-step {
@@ -77,6 +98,12 @@
 .demo-status--ok {
   color: var(--gn);
 }
+.demo-actions {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-top: 16px;
+}
 .demo-copy-btn,
 .demo-enter-btn,
 .demo-skip-btn {
@@ -86,7 +113,6 @@
   border-radius: 6px;
   padding: 8px 14px;
   cursor: pointer;
-  margin-top: 10px;
   display: inline-block;
   text-decoration: none;
 }
@@ -94,6 +120,7 @@
   background: var(--bg);
   border: 1px solid var(--hair);
   color: var(--t1);
+  margin-top: 10px;
 }
 .demo-enter-btn {
   background: var(--gn);
@@ -101,10 +128,13 @@
   color: var(--bg);
 }
 .demo-skip-btn {
-  display: block;
-  margin-top: 24px;
   background: transparent;
   border: none;
+  padding: 8px 0;
   color: var(--t3);
   text-decoration: underline;
+}
+.demo-skip-btn:disabled {
+  cursor: default;
+  opacity: 0.6;
 }
