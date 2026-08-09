@@ -5,6 +5,7 @@ import type { NestExpressApplication } from '@nestjs/platform-express';
 import helmet from 'helmet';
 import { createLogger, initTelemetry } from '@landfall/observability';
 import { AppModule } from './app.module';
+import { setupOpenApi } from './openapi';
 import { RedisIoAdapter } from './realtime/redis-io.adapter';
 import {
   PD_WEBHOOK_BODY_LIMIT,
@@ -56,6 +57,13 @@ async function bootstrap() {
 
   // Allow the SPA (served cross-origin in dev) to call the API.
   app.enableCors({ origin: true, credentials: true });
+
+  // The OpenAPI document, when `OPENAPI_DOCS_ENABLED=true` (task #407). Mounted
+  // after helmet and CORS so the UI inherits the same headers as everything
+  // else, and BEFORE listen so no request can arrive at a half-built document.
+  // When the flag is anything else this registers no route at all — see
+  // `openapi.ts` for why that is the default rather than a guard.
+  setupOpenApi(app);
 
   // Attach the Socket.IO Redis adapter so realtime room broadcasts fan out
   // across every replica (US8, FR-034). Must be wired before the app listens.
