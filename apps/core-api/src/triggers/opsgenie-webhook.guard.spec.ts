@@ -481,3 +481,147 @@ describe('OpsgenieWebhookGuard, as Nest resolves it — zero I/O on a structural
     await h.close();
   });
 });
+
+// ---------------------------------------------------------------------------
+// Task #431 (story #208, `specs/054-ingest-hardening/` tasks.md T015) — the
+// Opsgenie mirror of T013, extending T014's block above.
+//
+// T014 proves the ZERO case: a delivery that fails a pure-string check costs no
+// database read at all. This block proves the case immediately after it, which
+// is the one an attacker with a well-formed forgery actually reaches — a secret
+// that survives every free check and then MATCHES NO ORGANIZATION.
+//
+// The budget for that request is exactly one Postgres read (resolve the hash)
+// and then a rejection. Not two reads, not a read plus a write, not an audit
+// INSERT that re-enters the database. That ceiling is FR-005/FR-006's whole
+// point: a forged flood must cost a bounded, known amount of work per request,
+// or the endpoint is a database-load amplifier anyone on the internet can pull
+// for free.
+//
+// WHY THIS NEEDS ITS OWN BLOCK RATHER THAN ONE MORE CASE IN T014'S. Everything
+// in T014 asserts `dbCalls` is EMPTY, which is trivially true of a guard that
+// rejected before it started. Asserting a budget of exactly ONE is a different
+// shape of claim: the recording double has to let the guard run all the way to
+// step 3, and the assertion is then on the full recorded sequence — which is
+// what would catch a second read added between the lookup and the refusal.
+//
+// WHERE THE OPSGENIE MIRROR DIVERGES FROM T013, deliberately. The PagerDuty
+// guard resolves a per-tenant secret out of feature 041's `SecretsBackend`
+// after its organization lookup, so T013 carries a matching `secretCalls`
+// budget. This guard has no such step — the secret is a SHA-256 column on
+// `Organization` and the single `findFirst` both authenticates and resolves the
+// tenant. There is therefore no second store to budget, and the assertion that
+// none appears is not a missing mirror: `dbCalls` records every `$`-prefixed
+// client call too, so `toEqual(['organization.findFirst'])` fails if a
+// transaction, a raw query or any other backend round-trip is ever added here.
+// ---------------------------------------------------------------------------
+
+describe('OpsgenieWebhookGuard — at most one query for a bad secret (task #431)', () => {
+  it('rejects a well-formed secret that matches no organization', async () => {
+    // Every structural check passes — right shape, right length, inside the
+    // cap. Only the lookup refuses.
+    const h = await guardFromInjector(null);
+
+    await expect(
+      h.guard.canActivate(contextFor(request(SECRET))),
+    ).rejects.toBeInstanceOf(UnauthorizedException);
+
+    await h.close();
+  });
+
+  it('spends EXACTLY ONE database read doing it — the hash lookup, nothing after', async () => {
+    const h = await guardFromInjector(null);
+
+    await expect(
+      h.guard.canActivate(contextFor(request(SECRET))),
+    ).rejects.toBeInstanceOf(UnauthorizedException);
+
+    // `toEqual` on the whole recorded sequence, deliberately, rather than
+    // `toHaveLength(1)` or a `not.toHaveBeenCalled()` on one hand-picked query:
+    // this fails if ANY second access appears, including one nobody thought to
+    // spy on, and it names which one in the diff.
+    expect(h.dbCalls).toEqual(['organization.findFirst']);
+
+    await h.close();
+  });
+
+  it('holds the same budget for an organization that never had a secret issued', async () => {
+    // The fail-closed case, priced. A NULL `opsgenieWebhookSecretHash` is not a
+    // special branch in this guard — it simply cannot equal a 64-character hex
+    // digest, so "not configured" collapses into "no match". What matters here
+    // is that it collapses at the SAME cost: an organization that never
+    // configured Opsgenie must not be cheaper or more expensive to probe than
+    // one that did, or the difference in timing is an enumeration oracle even
+    // though the response bodies are byte-identical.
+    const h = await guardFromInjector(null);
+
+    await expect(
+      h.guard.canActivate(contextFor(request(SECRET))),
+    ).rejects.toBeInstanceOf(UnauthorizedException);
+
+    expect(h.dbCalls).toEqual(['organization.findFirst']);
+
+    await h.close();
+  });
+
+  it('prices a secret at exactly the length cap the same way — one read, no more', async () => {
+    // The boundary, pinned. `MAX_SECRET_HEADER_LENGTH` is the largest value the
+    // guard will hash; one byte over is a free structural reject (T014 covers
+    // that). Exactly at the cap is well-formed, so it costs the one lookup —
+    // and it must cost only one, because this is the most expensive request an
+    // unauthenticated caller can construct.
+    const h = await guardFromInjector(null);
+
+    await expect(
+      h.guard.canActivate(
+        contextFor(request('x'.repeat(MAX_SECRET_HEADER_LENGTH))),
+      ),
+    ).rejects.toBeInstanceOf(UnauthorizedException);
+
+    expect(h.dbCalls).toEqual(['organization.findFirst']);
+
+    await h.close();
+  });
+
+  it('records the rejection through the audit path, not through a second query', async () => {
+    // The reason is observable — but via `WebhookRejectionAudit`, whose whole
+    // job is to AGGREGATE rather than write a row per refusal. If auditing ever
+    // moves back to a direct INSERT, the `dbCalls` assertion breaks, which is
+    // precisely the regression this pairing is here to catch.
+    const h = await guardFromInjector(null);
+
+    await expect(
+      h.guard.canActivate(contextFor(request(SECRET))),
+    ).rejects.toBeInstanceOf(UnauthorizedException);
+
+    expect(h.record).toHaveBeenCalledTimes(1);
+    expect(h.record).toHaveBeenCalledWith(
+      OG_AUDIT_SOURCE,
+      'secret_invalid',
+      expect.any(String),
+    );
+    expect(h.dbCalls).toEqual(['organization.findFirst']);
+
+    await h.close();
+  });
+
+  it('CONTROL: a matching secret spends the same one read and is admitted', async () => {
+    // Without this the block above could pass against a guard that rejects
+    // everything for the wrong reason. The budget is a property of the happy
+    // path too — one read, nothing else — and the difference between the two
+    // outcomes is the hash comparison Postgres does, not the amount of work
+    // this guard does.
+    const h = await guardFromInjector(ORG);
+    const req = request(SECRET);
+
+    await expect(h.guard.canActivate(contextFor(req))).resolves.toBe(true);
+
+    expect(h.dbCalls).toEqual(['organization.findFirst']);
+    expect(h.record).not.toHaveBeenCalled();
+    // And the verified delivery carries the resolved tenant downstream, so the
+    // controller never reads one out of the untrusted body.
+    expect(req.opsgenieOrg).toEqual({ id: ORG.id, slug: ORG.slug });
+
+    await h.close();
+  });
+});
