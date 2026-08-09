@@ -157,6 +157,8 @@ interface CanvasPanelProps {
    * call to action, wired to the SAME handler/state as the header's button. */
   investigation: 'idle' | 'running' | 'concluded';
   onStart: () => void;
+  /** #1031: mirrors WarRoomHeader's startError — same handler, same refusal. */
+  startError?: string | null;
 }
 
 export function CanvasPanel({
@@ -170,6 +172,7 @@ export function CanvasPanel({
   extra,
   investigation,
   onStart,
+  startError = null,
 }: CanvasPanelProps): React.ReactElement {
   const flashWidgetId = useWarroomStore((s) => s.flashWidgetId);
   const clearFlash = useWarroomStore((s) => s.clearFlash);
@@ -252,6 +255,11 @@ export function CanvasPanel({
                   <Button variant="primary" onClick={onStart}>
                     ▶ Start investigation
                   </Button>
+                  {startError && (
+                    <div className="wr-start-error" role="alert">
+                      {startError}
+                    </div>
+                  )}
                 </div>
               )}
               {investigation === 'running' && (

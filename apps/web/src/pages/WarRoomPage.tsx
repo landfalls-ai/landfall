@@ -135,6 +135,9 @@ export function WarRoomPage({
   );
   const investigation = concluded ? 'concluded' : started ? 'running' : 'idle';
   const onStart = (): void => startMutation.mutate();
+  // #1031: the server refuses a manual start for a guided demo whose
+  // dual-connection gate isn't satisfied yet (already a human sentence).
+  const startError = startMutation.isError ? (startMutation.error as Error).message : null;
 
   const openedAt = events[0]?.occurredAt ?? null;
 
@@ -172,6 +175,7 @@ export function WarRoomPage({
             openedAt={openedAt}
             investigation={investigation}
             onStart={onStart}
+            startError={startError}
             onVoice={() => setVoiceOpen(true)}
             onShareAgent={() => setShareOpen(true)}
             onShareIncident={() => setShareIncidentOpen(true)}
@@ -206,6 +210,7 @@ export function WarRoomPage({
               onExitSub={() => setSubTab('all')}
               investigation={investigation}
               onStart={onStart}
+              startError={startError}
               extra={
                 <>
                   <StagingPanel slug={slug} incident={incident} />
