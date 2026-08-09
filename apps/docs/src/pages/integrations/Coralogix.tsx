@@ -32,10 +32,13 @@ export function CoralogixDoc(): React.ReactElement {
 
       <h2>1. Create a Coralogix API key</h2>
       <p className="lead">
-        Landfall only ever <em>reads</em> from Coralogix — it calls one lightweight endpoint to
-        confirm the key is alive, nothing that writes or deletes anything. Give it a key scoped to
-        match: a <strong>Team</strong> key with the <strong>Actions</strong> role preset, not a
-        broader admin key.
+        Landfall only ever <em>reads</em> from Coralogix — it verifies the key is alive and then
+        queries your logs when an incident is being investigated. Give it a key scoped to match: a{' '}
+        <strong>Team</strong> key with the <strong>Actions</strong> and <strong>DataQuerying</strong>{' '}
+        role presets, not a broader admin key. <span className="mono">Actions</span> alone is
+        enough for the connection test below to pass, but the investigator agent needs{' '}
+        <span className="mono">DataQuerying</span> too — without it, log queries fail with a
+        permissions error even though the integration shows as connected.
       </p>
       <ol className="steps">
         <li>
@@ -57,12 +60,13 @@ export function CoralogixDoc(): React.ReactElement {
           </figure>
         </li>
         <li>
-          <h3>Key type: Team · Role preset: Actions</h3>
+          <h3>Key type: Team · Role presets: Actions + DataQuerying</h3>
           <p>
             Name it something you'll recognize later (e.g. <span className="mono">landfall-integration</span>), set{' '}
             <span className="mono">Key type</span> to <strong>Team Key</strong>, and pick{' '}
-            <strong>Actions</strong> from Role Presets — the narrowest preset that still lets
-            Landfall's health check succeed.
+            <strong>both</strong> <strong>Actions</strong> <em>and</em> <strong>DataQuerying</strong> from
+            Role Presets — the narrowest combination that covers Landfall's connection check and its
+            actual log queries. Neither preset alone is sufficient.
           </p>
           <figure>
             <div className="browser-frame">
@@ -74,9 +78,10 @@ export function CoralogixDoc(): React.ReactElement {
               </div>
               <img
                 src="/images/coralogix/create-key-configured.jpg"
-                alt="Coralogix's Add key dialog with Team Key selected, a key name entered, and the Actions role preset chosen, ready to create."
+                alt="Coralogix's Add key dialog with Team Key selected and a key name entered. Role Presets is a multi-select — pick Actions and DataQuerying here, not just one."
               />
             </div>
+            <figcaption>Role Presets accepts more than one — select Actions, then add DataQuerying the same way.</figcaption>
           </figure>
         </li>
         <li>
@@ -156,6 +161,23 @@ export function CoralogixDoc(): React.ReactElement {
         </ul>
       </div>
 
+      <div className="callout warn">
+        <span className="callout-label">Integration connects, but the agent can't find any logs?</span>
+        <ul style={{ margin: 0, paddingLeft: 18 }}>
+          <li>
+            The connection test above only checks <span className="mono">Actions</span> — it doesn't
+            exercise a log query. If the key is missing <span className="mono">DataQuerying</span>,
+            Coralogix rejects every query with a permissions error even though the integration shows
+            <strong> Configured</strong>.
+          </li>
+          <li>
+            Edit the key in Coralogix (Settings → API Keys) and add the{' '}
+            <span className="mono">DataQuerying</span> role preset — no need to create a new key or
+            reconnect in Landfall, the existing key value keeps working.
+          </li>
+        </ul>
+      </div>
+
       <h2>Reference</h2>
       <div className="table-wrap">
         <table>
@@ -169,6 +191,10 @@ export function CoralogixDoc(): React.ReactElement {
             <tr>
               <td>API key</td>
               <td>A Coralogix API key, sent as <span className="mono">Authorization: Bearer</span></td>
+            </tr>
+            <tr>
+              <td>Required role presets</td>
+              <td><span className="mono">Actions</span> (connection check) + <span className="mono">DataQuerying</span> (log queries)</td>
             </tr>
             <tr>
               <td>Region domain</td>

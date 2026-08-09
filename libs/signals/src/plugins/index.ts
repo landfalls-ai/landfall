@@ -9,3 +9,7 @@ export {
   DatadogPlugin,
   type DatadogPluginConfig,
 } from './datadog/datadog.plugin';
+export {
+  CoralogixPlugin,
+  type CoralogixPluginConfig,
+} from './coralogix/coralogix.plugin';

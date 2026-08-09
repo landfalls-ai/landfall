@@ -46,6 +46,7 @@ export const CREDENTIAL_CACHE_TTL_MS = 60_000;
 export const SOURCE_TO_INTEGRATION: Readonly<Record<string, string>> = {
   cloudwatch: 'aws',
   datadog: 'datadog',
+  coralogix: 'coralogix',
 };
 
 /** The reverse of {@link SOURCE_TO_INTEGRATION}. */
@@ -71,6 +72,17 @@ export function datadogApiBase(config: Record<string, unknown>): string {
   if (override) return override;
   const site = typeof config.site === 'string' && config.site.trim() ? config.site.trim() : DATADOG_DEFAULT_SITE;
   return `https://api.${site}`;
+}
+
+/**
+ * Story #277: mirrors {@link datadogApiBase} exactly. The stored `domain`
+ * (already collected by `CoralogixIntegrationAdapter`'s configSchema) is the
+ * SAME value `coralogix-adapter.ts`'s own `verify()` derives its host from —
+ * this helper and that inline derivation agree by construction.
+ */
+export function coralogixApiBase(config: Record<string, unknown>): string {
+  const domain = typeof config.domain === 'string' ? config.domain.trim() : '';
+  return `https://api.${domain}`;
 }
 
 /** A successful resolution: one source, one connection, one credentialed registry. */
@@ -271,6 +283,19 @@ export class TenantCredentialResolver {
             apiBase: datadogApiBase(config),
             apiKey,
             appKey: typeof config.appKey === 'string' ? config.appKey : '',
+          },
+        }),
+      };
+    }
+
+    if (source === 'coralogix') {
+      const apiKey = typeof config.apiKey === 'string' ? config.apiKey.trim() : '';
+      if (!apiKey) return { reason: 'invalid-config: coralogix connection has no apiKey' };
+      return {
+        registry: createPluginRegistry({
+          coralogix: {
+            apiBase: coralogixApiBase(config),
+            apiKey,
           },
         }),
       };

@@ -17,6 +17,7 @@ import * as signals from '@landfall/signals';
 import {
   CloudWatchPlugin,
   DatadogPlugin,
+  CoralogixPlugin,
   PluginRegistry,
   createPluginRegistry,
   type TenantContext,
@@ -29,6 +30,7 @@ const ALLOWED_FACTORY = new Set(['createPluginRegistry']);
 
 const SENTINEL_SECRET = 'SENTINEL-aws-secret-key';
 const SENTINEL_DD_KEY = 'SENTINEL-datadog-api-key';
+const SENTINEL_CX_KEY = 'SENTINEL-coralogix-api-key';
 
 const ctx: TenantContext = { tenantId: 't', actorId: 'u' };
 
@@ -51,6 +53,10 @@ function buildRegistry(): PluginRegistry {
       apiKey: SENTINEL_DD_KEY,
       appKey: 'app',
     },
+    coralogix: {
+      apiBase: 'http://127.0.0.1:1',
+      apiKey: SENTINEL_CX_KEY,
+    },
   });
 }
 
@@ -63,7 +69,7 @@ describe('signals: read-only surface + credential proxy (feature 002 US2)', () =
   });
 
   it('exposes only read members on the registry + plugins', () => {
-    for (const ctor of [PluginRegistry, CloudWatchPlugin, DatadogPlugin]) {
+    for (const ctor of [PluginRegistry, CloudWatchPlugin, DatadogPlugin, CoralogixPlugin]) {
       const mutating = prototypeMemberNames(
         ctor as unknown as new (...args: never[]) => unknown,
       ).filter((n) => MUTATION_VERB.test(n));
@@ -130,15 +136,22 @@ describe('signals: read-only surface + credential proxy (feature 002 US2)', () =
       { from: 1, to: 2, query: 'avg:x{*}' },
       ctx,
     );
+    const cxResult = await registry.invoke(
+      'coralogix',
+      'query',
+      { query: 'source logs' },
+      ctx,
+    );
 
     // Dead endpoints → graceful degradation (no throw), and no secret in the
     // serialized envelope a caller receives.
-    for (const result of [cwResult, ddResult]) {
+    for (const result of [cwResult, ddResult, cxResult]) {
       expect(result.partial).toBe(true);
       expect(typeof result.error).toBe('string');
       const serialized = JSON.stringify(result);
       expect(serialized).not.toContain(SENTINEL_SECRET);
       expect(serialized).not.toContain(SENTINEL_DD_KEY);
+      expect(serialized).not.toContain(SENTINEL_CX_KEY);
     }
   });
 });

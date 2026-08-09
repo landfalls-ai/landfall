@@ -33,6 +33,7 @@ import { startLocalStack, type StartedLocalStack } from '@landfall/testing';
 import {
   CloudWatchPlugin,
   DatadogPlugin,
+  CoralogixPlugin,
   createPluginRegistry,
   type AwsPluginConfig,
   type TenantContext,
@@ -108,9 +109,47 @@ function startDatadogStub(): Promise<{ url: string; close: () => Promise<void> }
   });
 }
 
+/** Start a minimal Coralogix DataPrime query-endpoint stub (story #277).
+ * Responds 401 for the sentinel `Bearer unauthorized-key` (mirroring
+ * `coralogix-adapter.ts`'s own 401/403 handling), 200 with a canned DataPrime
+ * result otherwise — same shape for both `discover` and `query`, since both
+ * dispatch through the one endpoint. */
+function startCoralogixStub(): Promise<{ url: string; close: () => Promise<void> }> {
+  return new Promise((resolve) => {
+    const server = http.createServer((req, res) => {
+      let body = '';
+      req.on('data', (c) => (body += c));
+      req.on('end', () => {
+        if (req.headers.authorization === 'Bearer unauthorized-key') {
+          res.statusCode = 401;
+          res.end('{"message":"Unauthorized"}');
+          return;
+        }
+        res.setHeader('content-type', 'application/json');
+        res.end(
+          JSON.stringify({
+            result: [
+              { application: 'web-edge', subsystem: 'origin', count: 42 },
+              { application: 'web-edge', subsystem: 'api', count: 7 },
+            ],
+          }),
+        );
+      });
+    });
+    server.listen(0, () => {
+      const port = (server.address() as AddressInfo).port;
+      resolve({
+        url: `http://127.0.0.1:${port}`,
+        close: () => new Promise<void>((r) => server.close(() => r())),
+      });
+    });
+  });
+}
+
 describe('signals: read-only credential-proxied RAW plugins (feature 002 US2)', () => {
   let localstack: StartedLocalStack;
   let datadog: { url: string; close: () => Promise<void> };
+  let coralogix: { url: string; close: () => Promise<void> };
   let awsConfig: AwsPluginConfig;
   let stack: IntegrationStack;
   let server: Server;
@@ -128,6 +167,7 @@ describe('signals: read-only credential-proxied RAW plugins (feature 002 US2)', 
   beforeAll(async () => {
     localstack = await startLocalStack();
     datadog = await startDatadogStub();
+    coralogix = await startCoralogixStub();
     awsConfig = {
       endpoint: localstack.endpoint,
       region: localstack.region,
@@ -264,6 +304,7 @@ describe('signals: read-only credential-proxied RAW plugins (feature 002 US2)', 
   afterAll(async () => {
     await stack?.stop();
     await datadog?.close();
+    await coralogix?.close();
     await localstack?.stop();
     // Do not leak the LocalStack/stub endpoints into other suites' app boots.
     delete process.env.AWS_ENDPOINT_URL;
@@ -395,6 +436,92 @@ describe('signals: read-only credential-proxied RAW plugins (feature 002 US2)', 
     });
   });
 
+  describe('Coralogix plugin (mock endpoint) — RAW passthrough (story #277)', () => {
+    let plugin: CoralogixPlugin;
+    beforeAll(() => {
+      plugin = new CoralogixPlugin({ apiBase: coralogix.url, apiKey: 'dev-key' });
+    });
+
+    it('discover returns the RAW DataPrime result, unmodified', async () => {
+      const result = await plugin.invoke('discover', { lookbackMinutes: 30 }, ctx);
+
+      expect(result.source).toBe('coralogix');
+      expect(result.operation).toBe('discover');
+      expect(result.partial).toBeFalsy();
+
+      const raw = result.raw as { result?: Array<{ application?: string; subsystem?: string }> };
+      expect(Array.isArray(raw.result)).toBe(true);
+      expect(raw.result!.length).toBe(2);
+      expect(raw.result![0].application).toBe('web-edge');
+    });
+
+    it('query passes the caller\'s DataPrime string through and returns the RAW result', async () => {
+      const params = { query: 'source logs | filter $l.applicationname == "web-edge"' };
+      const result = await plugin.invoke('query', params, ctx);
+
+      expect(result.source).toBe('coralogix');
+      expect(result.operation).toBe('query');
+      expect(result.params).toEqual(params);
+      expect(result.partial).toBeFalsy();
+
+      const raw = result.raw as { result?: unknown[] };
+      expect(Array.isArray(raw.result)).toBe(true);
+    });
+
+    it('a 401-rejected key degrades to partial + error, never an empty healthy result', async () => {
+      const rejected = new CoralogixPlugin({ apiBase: coralogix.url, apiKey: 'unauthorized-key' });
+      // Direct plugin.invoke() throws (contracts.md's documented shape); the
+      // registry-level test below asserts the CATCH into `partial: true`.
+      await expect(rejected.invoke('query', { query: 'source logs' }, ctx)).rejects.toThrow('401');
+    });
+
+    it('an unreachable host degrades gracefully (partial + error) via the registry', async () => {
+      const registry = createPluginRegistry({
+        coralogix: { apiBase: 'http://127.0.0.1:1', apiKey: 'dev-key' },
+      });
+      const result = await registry.invoke('coralogix', 'query', { query: 'source logs' }, ctx);
+      expect(result.partial).toBe(true);
+      expect(typeof result.error).toBe('string');
+      expect(result.error!.length).toBeGreaterThan(0);
+    });
+
+    it('a 401-rejected key degrades gracefully (partial + error) via the registry', async () => {
+      const registry = createPluginRegistry({
+        coralogix: { apiBase: coralogix.url, apiKey: 'unauthorized-key' },
+      });
+      const result = await registry.invoke('coralogix', 'query', { query: 'source logs' }, ctx);
+      expect(result.partial).toBe(true);
+      expect(result.error).toContain('401');
+    });
+
+    it('a dead coralogix source does not block a healthy source in the same registry', async () => {
+      const registry = createPluginRegistry({
+        aws: awsConfig,
+        coralogix: { apiBase: 'http://127.0.0.1:1', apiKey: 'dev-key' },
+      });
+      const dead = await registry.invoke('coralogix', 'query', { query: 'source logs' }, ctx);
+      expect(dead.partial).toBe(true);
+
+      const live = await registry.invoke(
+        'cloudwatch',
+        'getMetricStatistics',
+        {
+          Namespace: NAMESPACE,
+          MetricName: METRIC_NAME,
+          StartTime: window.from,
+          EndTime: window.to,
+          Period: 60,
+          Statistics: ['Average'],
+          Dimensions: [{ Name: 'DistributionId', Value: DISTRIBUTION_ID }],
+        },
+        ctx,
+      );
+      expect(live.partial).toBeFalsy();
+      const raw = live.raw as { Datapoints?: unknown[] };
+      expect((raw.Datapoints ?? []).length).toBeGreaterThan(0);
+    });
+  });
+
   describe('registry list + graceful degradation (FR-010)', () => {
     it('lists both connected plugins with their operations', () => {
       const registry = createPluginRegistry({
@@ -406,6 +533,14 @@ describe('signals: read-only credential-proxied RAW plugins (feature 002 US2)', 
       expect(sources).toEqual(['cloudwatch', 'datadog']);
       const cw = listed.find((p) => p.source === 'cloudwatch')!;
       expect(cw.operations.length).toBeGreaterThan(0);
+    });
+
+    it('an organization with only coralogix configured gets coralogix and nothing else (FR-001/FR-002)', () => {
+      const registry = createPluginRegistry({
+        coralogix: { apiBase: coralogix.url, apiKey: 'k' },
+      });
+      const sources = registry.list().map((p) => p.source);
+      expect(sources).toEqual(['coralogix']);
     });
 
     it('a dead source degrades (partial + error) while another still returns', async () => {
