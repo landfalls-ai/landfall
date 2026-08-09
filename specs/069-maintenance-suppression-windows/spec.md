@@ -6,6 +6,12 @@
 **Input**: User description: "Maintenance/suppression windows per org — admin-gated, audited window config (recurrence + scope filter) so triggers inside a window are recorded as suppressed and open nothing, with an active-window indicator wherever incidents are listed."
 **Source**: GitHub issue [landfalls-ai/landfall#230](https://github.com/landfalls-ai/landfall/issues/230), part of Epic [#201](https://github.com/landfalls-ai/landfall/issues/201) ("Noise control — deterministic dedup + maintenance windows")
 
+## Clarifications
+
+### Session 2026-08-09
+
+- Q: FR-003 allows a scope filter to name a trigger source, a service/entity identifier, or both — when a window specifies BOTH, must a trigger match both to be suppressed (AND), or is matching either sufficient (OR)? → A: AND — a window with both fields set only suppresses triggers matching both; a window with just one field set is checked on that field alone. This is the least-surprising reading of "scope filter" as a narrowing predicate, and matches how the epic's own example ("ignore staging every night") names one specific service, not "staging or anything else."
+
 ## User Scenarios & Testing *(mandatory)*
 
 Epic #201 names the minimum noise control needed before always-on webhook ingest (feature 052/054's PagerDuty/Opsgenie/CloudWatch paths) can be trusted to stay enabled: a flapping alert should collapse into one incident (the fingerprint-dedup half, sibling story #229, already spec-planned as `specs/068-fingerprint-dedup/` and explicitly **out of scope here**), and known-noisy windows — a nightly staging deploy, a planned migration — should not open incidents at all. This spec covers only the second half: a per-organization, admin-configured maintenance/suppression window that silences automated trigger ingest for a defined recurrence and scope, while making that silence impossible to mistake for health.
@@ -78,7 +84,7 @@ As anyone looking at the organization's incident list, I want to see when a main
 
 - **FR-001**: The system MUST allow an organization administrator to create, view, edit, and delete maintenance windows scoped to that organization.
 - **FR-002**: A maintenance window MUST define a recurrence — either a single fixed time span, or a repeating schedule (e.g. specific days of the week within a daily time range) — and an active/inactive state derivable at any instant.
-- **FR-003**: A maintenance window MUST define a scope filter limiting which automated triggers it applies to (at minimum: matching a trigger source, e.g. PagerDuty/Opsgenie/CloudWatch/generic webhook, and/or a service/entity identifier carried by the trigger). A window with no scope filter is not permitted — an administrator must name what they intend to silence.
+- **FR-003**: A maintenance window MUST define a scope filter limiting which automated triggers it applies to: a trigger source (e.g. PagerDuty/Opsgenie/CloudWatch/generic webhook), a service/entity identifier carried by the trigger, or both. When both are set, a trigger MUST match both to be in scope (AND, not OR) — the filter narrows, it never widens. A window with neither field set is not permitted — an administrator must name what they intend to silence.
 - **FR-004**: Only organization administrators MUST be able to manage (create/edit/delete) maintenance windows; every management action MUST be attributed to the acting administrator.
 - **FR-005**: Every management action on a maintenance window (create, edit, delete) MUST be recorded in the organization's existing audit trail.
 - **FR-006**: When an **automated** trigger arrives and matches an organization's currently-active maintenance window (by scope and by time), the system MUST NOT open or attach an incident for it.
