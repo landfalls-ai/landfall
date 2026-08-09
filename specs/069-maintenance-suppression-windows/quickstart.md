@@ -15,7 +15,7 @@
 
 ## Automated verification
 
-- **Unit** (`apps/core-api/src/triggers/maintenance-windows.spec.ts`): table-driven tests for `isWindowActive`/`matchesScope` — one-off vs weekly recurrence, midnight-crossing, AND-scope matching (both fields, source-only, service-only), timezone default (UTC when unset).
+- **Unit** (`apps/core-api/src/triggers/maintenance-windows.spec.ts`): table-driven tests for `isWindowActive`/`matchesScope` — one-off vs weekly recurrence, midnight-crossing, AND-scope matching (both fields, source-only, service-only), UTC evaluation.
 - **Integration** (`apps/core-api/test/integration/maintenance-windows.integration-spec.ts`, Testcontainers per repo convention):
   - Admin-only CRUD (403 for a non-admin member).
   - Cross-tenant isolation (org A cannot see/edit/delete org B's windows; `GET .../active` for org A never reflects org B's windows).

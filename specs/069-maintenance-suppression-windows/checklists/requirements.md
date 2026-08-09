@@ -32,4 +32,4 @@
 ## Notes
 
 - All items pass on first validation pass. The spec deliberately draws a hard line at FR-008/SC-005 (automated ingest only, never a human-initiated trigger) because the epic's own scope note ("silence must never look like health") makes an over-broad suppression a correctness bug, not a style choice.
-- Timezone-of-evaluation is recorded as an explicit assumption (UTC default when an organization has none configured) rather than a [NEEDS CLARIFICATION] marker — it is a reasonable, reversible default consistent with how the rest of the platform treats unconfigured timezone today, not a scope-altering decision.
+- Timezone-of-evaluation is recorded as an explicit assumption (UTC, always — verified no per-organization timezone field exists anywhere in the schema, corrected during `/speckit.analyze`) rather than a [NEEDS CLARIFICATION] marker — a reasonable, reversible default that matches the rest of the platform having no timezone concept today, not a scope-altering decision.

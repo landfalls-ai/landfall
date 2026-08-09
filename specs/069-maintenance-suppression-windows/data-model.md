@@ -16,8 +16,8 @@ entity (FR-001–FR-003, FR-011).
 | `startsAt` | `DateTime?` | Set iff `recurrenceKind = 'once'`. |
 | `endsAt` | `DateTime?` | Set iff `recurrenceKind = 'once'`; must be `> startsAt` (FR-011). |
 | `recurDaysOfWeek` | `Int[]` | Set iff `recurrenceKind = 'weekly'`; values `0`–`6` (Sunday–Saturday), at least one entry. |
-| `recurStartTime` | `String?` | `HH:mm`, set iff `recurrenceKind = 'weekly'`. |
-| `recurEndTime` | `String?` | `HH:mm`, set iff `recurrenceKind = 'weekly'`; if `<= recurStartTime`, the window is interpreted as crossing midnight (spans into the next day) rather than rejected — matches the spec's own "02:00–03:00" example, which does not cross midnight, and generalizes to the case that does. |
+| `recurStartTime` | `String?` | `HH:mm` in **UTC** (no per-organization timezone exists in the schema — spec.md Assumptions), set iff `recurrenceKind = 'weekly'`. |
+| `recurEndTime` | `String?` | `HH:mm` in UTC, set iff `recurrenceKind = 'weekly'`; if `<= recurStartTime`, the window is interpreted as crossing midnight (spans into the next day) rather than rejected — matches the spec's own "02:00–03:00" example, which does not cross midnight, and generalizes to the case that does. |
 | `createdByUserId` | `String` | FK → `User.id`. The administrator who created it (FR-004). |
 | `createdAt` / `updatedAt` | `DateTime` | Standard. |
 | `deletedAt` | `DateTime?` | Soft delete — a deleted window's past suppressions remain explainable (a `SuppressedTrigger` keeps its `windowIds` even after the window is gone), matching Edge Cases' "nothing already suppressed is retroactively un-suppressed." |

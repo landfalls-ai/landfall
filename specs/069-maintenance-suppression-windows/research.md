@@ -83,9 +83,11 @@ to a simple indexed read.
 
 **Decision**: Two supported shapes on one table via nullable columns: a **one-off** window
 (`startsAt`/`endsAt`, both `DateTime`) or a **recurring** window (`recurDaysOfWeek: number[]`
-0–6, `recurStartTime`/`recurEndTime` as `HH:mm` strings, evaluated in the organization's
-configured timezone or UTC — per spec.md's Assumptions). Exactly one shape must be set; the other
-must be null (enforced at the application layer at create/edit time per FR-011).
+0–6, `recurStartTime`/`recurEndTime` as `HH:mm` strings, evaluated in **UTC** — per spec.md's
+Assumptions, since no per-organization timezone concept exists anywhere in the schema today;
+verified by grepping `libs/persistence/prisma/schema.prisma`'s `Organization` model, which has
+none). Exactly one shape must be set; the other must be null (enforced at the application layer
+at create/edit time per FR-011).
 
 **Rationale**: The spec's own example ("ignore staging every night 02:00–03:00") is the recurring
 case; a single planned migration window is the one-off case. Both are simple, bounded shapes with

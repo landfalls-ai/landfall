@@ -66,7 +66,7 @@ each is independently implementable and testable.
 
 ### Tests for User Story 2
 
-- [ ] T013 [P] [US2] Unit tests for the pure `isWindowActive`/`matchesScope` predicates — one-off span, weekly recurrence, midnight-crossing (`recurEndTime <= recurStartTime`), AND-scope matching (both fields / source-only / service-only), UTC default when the org has no timezone configured — in `apps/core-api/src/triggers/maintenance-windows.spec.ts`.
+- [ ] T013 [P] [US2] Unit tests for the pure `isWindowActive`/`matchesScope` predicates — one-off span, weekly recurrence, midnight-crossing (`recurEndTime <= recurStartTime`), AND-scope matching (both fields / source-only / service-only), UTC evaluation — in `apps/core-api/src/triggers/maintenance-windows.spec.ts`.
 
 ### Implementation for User Story 2
 
