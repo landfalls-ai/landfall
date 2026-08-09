@@ -45,11 +45,15 @@ export function buildTools(ctx, ports) {
 
   const query_metric = tool({
     name: 'query_metric',
-    description: 'Read a metric or log resource (read-only). source/operation/resource must be within scope.',
+    description:
+      'Read a metric or log resource (read-only). source/operation/resource must be within scope. ' +
+      'For a generic non-canonical resource (e.g. "datadog/query", "coralogix/query"), `params` carries ' +
+      "that source's own free-form request parameters — keep it minimal and treat an error as informative, not fatal.",
     inputSchema: z.object({
       source: z.string().describe('e.g. cloudwatch'),
       operation: z.string().describe('e.g. getMetricStatistics | filterLogEvents'),
       resource: z.string().describe('one of the scope resources'),
+      params: z.record(z.string(), z.unknown()).optional().describe('free-form request params for a generic (non-canonical) resource'),
     }),
     callback: async (i) => {
       if (!inScope(i.source, i.operation, i.resource)) {
