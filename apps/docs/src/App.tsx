@@ -1,14 +1,19 @@
 import React from 'react';
 import { Layout } from './Layout';
 import { DocsIndex } from './pages/DocsIndex';
+import { GettingStarted } from './pages/GettingStarted';
+import { CliReference } from './pages/CliReference';
 import { CoralogixDoc } from './pages/integrations/Coralogix';
 
 // No router dependency (apps/marketing has none either, by the same minimalist choice) — this
 // is a handful of static content pages, not an app with dynamic navigation state. CloudFront's
 // SPA fallback (404/403 -> /index.html, deploy/aws/modules/static_site) means any path below
-// resolves here client-side; a path not listed falls through to the index.
+// resolves here client-side; a path not listed falls through to the index. Paths must match
+// the page registry in nav.ts, which drives the sidebar and prev/next navigation.
 const ROUTES: Record<string, () => React.ReactElement> = {
   '/': () => <DocsIndex />,
+  '/getting-started': () => <GettingStarted />,
+  '/cli': () => <CliReference />,
   '/integrations/coralogix': () => <CoralogixDoc />,
 };
 
