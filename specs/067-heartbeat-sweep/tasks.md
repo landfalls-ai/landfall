@@ -101,6 +101,11 @@ the sweep again and verify no second incident appears.
 - [ ] T013 [P] [US1] Integration test: two different tenants' simultaneously-silent heartbeats
       each get their own incident, visible only in their own organization (Acceptance Scenario
       4), same file **[BLOCKED: #224]**.
+- [ ] T013a [P] [US1] Unit test: a sweep pass that throws partway through (simulate a Postgres
+      error mid-iteration) does not update `lastSweepAt` — the next call to `getLastSweepAt()`
+      still reflects the last successful pass, not the failed one (FR-010), in
+      `apps/core-api/src/heartbeat-sweep/heartbeat-sweep.service.spec.ts` (a new unit-test file;
+      does not need #224 — exercised against a mocked Prisma client that throws).
 
 ### Implementation for User Story 1
 
@@ -157,6 +162,11 @@ the incident's status is unchanged.
       exactly once and not again on a subsequent pass with no new silence in between (research.md
       R6), in `libs/heartbeat-sweep/src/decision.spec.ts` (depends on T006/T007 — extends T007's
       existing table coverage, not a new file).
+- [ ] T021a [P] [US2] Integration test: a heartbeat flaps through silent → recovered (via ping) →
+      silent again, multiple times, all before a human closes the incident — verify throughout
+      that exactly one incident exists for the whole flap sequence and each recovery/re-silence is
+      reflected on that same incident's timeline (SC-002, spec.md Edge Cases), in
+      `apps/core-api/test/integration/heartbeat-sweep.integration-spec.ts` **[BLOCKED: #224]**.
 
 ### Implementation for User Story 2
 
