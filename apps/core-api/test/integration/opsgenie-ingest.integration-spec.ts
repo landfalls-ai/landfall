@@ -20,6 +20,9 @@
 
 import request from 'supertest';
 import type { Server } from 'node:http';
+import type { INestApplication } from '@nestjs/common';
+import { SchedulerRegistry } from '@nestjs/schedule';
+import { Prisma, type PrismaService } from '@landfall/persistence';
 import { startStack, type IntegrationStack } from './bootstrap';
 import { onboardUser } from './flows';
 import { OPSGENIE_SECRET_HEADER } from '../../src/triggers/opsgenie-webhook.guard';
@@ -48,6 +51,159 @@ function payload(
       source: 'Datadog',
       ...alert,
     },
+  };
+}
+
+// ─── T023 / #401 support: measuring what a refused delivery costs ────────────
+//
+// Everything below exists so the block near the bottom of this file can make a
+// COUNTING claim about the real client rather than a stubbed one. It is defined
+// at module scope, away from the suite's own helpers, because it is machinery
+// rather than vocabulary — nothing else in this file should reach for it.
+
+/**
+ * Property names Jest, Nest and the promise machinery probe on any object they
+ * are handed. Resolving them to a recording wrapper would make the container's
+ * own bookkeeping look like database traffic and quietly inflate every count.
+ */
+const NOT_A_QUERY: ReadonlySet<string> = new Set([
+  'then',
+  'catch',
+  'finally',
+  'constructor',
+  'toJSON',
+  'toString',
+]);
+
+/** Client escapes that reach Postgres without passing through a model delegate. */
+const RAW_CLIENT_CALLS = [
+  '$queryRaw',
+  '$queryRawUnsafe',
+  '$executeRaw',
+  '$executeRawUnsafe',
+  '$transaction',
+] as const;
+
+/** A recording installed over a live client; `restore()` puts it back. */
+interface PrismaRecorder {
+  readonly calls: string[];
+  restore(): void;
+}
+
+/**
+ * Records every database access made through the app's OWN `PrismaService` for
+ * as long as it is installed.
+ *
+ * WHY IT WRAPS THE LIVE CLIENT INSTEAD OF INJECTING A DOUBLE. Tasks #430/#431
+ * already price this guard against a Prisma double resolved from a standalone
+ * injector (`opsgenie-webhook.guard.spec.ts`). A double can only report the
+ * calls the guard itself makes — it cannot see a query added by anything ELSE
+ * on the path from the socket to the guard (a global guard, a middleware, an
+ * interceptor, a lazily-resolved provider). This wraps the one client the whole
+ * application shares, so a query from any of them is recorded too.
+ *
+ * WHY IT ENUMERATES `Prisma.ModelName` RATHER THAN SPYING ON ONE METHOD.
+ * `expect(organization.findFirst).not.toHaveBeenCalled()` proves only that the
+ * one query the test author thought of did not run. FR-006's claim is "zero",
+ * so a NEW read added ahead of the secret check has to fail this without anyone
+ * remembering to spy on it — and has to NAME itself in the diff when it does.
+ *
+ * Model delegates are stable, configurable own properties of the client, so
+ * shadowing them with `defineProperty` and writing the originals back is a
+ * complete, reversible install — no reference held elsewhere can route around
+ * it, and nothing survives `restore()`.
+ */
+function recordPrismaCalls(prisma: PrismaService): PrismaRecorder {
+  const calls: string[] = [];
+  const client = prisma as unknown as Record<string, unknown>;
+  const undo: (() => void)[] = [];
+
+  const shadow = (key: string, replacement: unknown): void => {
+    const original = client[key];
+    const define = (value: unknown) =>
+      Object.defineProperty(client, key, {
+        value,
+        writable: true,
+        configurable: true,
+        enumerable: false,
+      });
+    define(replacement);
+    undo.push(() => define(original));
+  };
+
+  for (const modelName of Object.values(Prisma.ModelName)) {
+    const key = modelName.charAt(0).toLowerCase() + modelName.slice(1);
+    const delegate = client[key];
+    if (typeof delegate !== 'object' || delegate === null) continue;
+
+    shadow(
+      key,
+      new Proxy(delegate as Record<string, unknown>, {
+        get(target, property) {
+          const value: unknown = Reflect.get(target, property);
+          if (
+            typeof property !== 'string' ||
+            typeof value !== 'function' ||
+            NOT_A_QUERY.has(property)
+          ) {
+            return value;
+          }
+          return (...args: unknown[]) => {
+            calls.push(`${key}.${property}`);
+            return (value as (...a: unknown[]) => unknown).apply(target, args);
+          };
+        },
+      }),
+    );
+  }
+
+  for (const key of RAW_CLIENT_CALLS) {
+    const original = client[key];
+    if (typeof original !== 'function') continue;
+    const fn = original as (...a: unknown[]) => unknown;
+    shadow(key, (...args: unknown[]) => {
+      calls.push(key);
+      return fn.apply(prisma, args);
+    });
+  }
+
+  return {
+    calls,
+    restore: () => {
+      while (undo.length > 0) undo.pop()?.();
+    },
+  };
+}
+
+/**
+ * Stops every registered `@Cron` sweep and returns the function that restarts
+ * them.
+ *
+ * The application under test really does schedule background work (the edge
+ * provisional sweep every ten minutes, the SLO evaluator every five, the voice
+ * retention sweep hourly), and those sweeps talk to the same Postgres through
+ * the same client. A tick landing inside a recording window would add database
+ * calls that have nothing to do with the request being measured, and a "costs
+ * zero" assertion would fail perhaps one run in a hundred for a reason no one
+ * could reproduce. Quiescing them makes the measurement deterministic instead
+ * of merely probable — a flaky security assertion gets muted, and a muted
+ * assertion protects nothing.
+ */
+function pauseScheduledSweeps(app: INestApplication): () => void {
+  let registry: SchedulerRegistry;
+  try {
+    registry = app.get(SchedulerRegistry, { strict: false });
+  } catch {
+    // No scheduler in this composition — nothing to quiesce, and nothing to
+    // restore. Deliberately not a failure: this helper exists to remove noise,
+    // not to assert that the noise sources are present.
+    return () => undefined;
+  }
+
+  const jobs = [...registry.getCronJobs().values()];
+  for (const job of jobs) job.stop();
+  return () => {
+    for (const job of jobs) job.start();
   };
 }
 
@@ -408,6 +564,154 @@ describe('story #207 US1 — an Opsgenie alert opens (or attaches to) one war ro
       expect(
         incidentScoped.filter((e) => /opsgenie/i.test(e.action)),
       ).toEqual([]);
+    });
+  });
+
+  // ─── T023 / #401 ──────────────────────────────────────────────────────────
+  describe('T023 (US3) — a refused delivery is priced before Postgres (SC-004)', () => {
+    // SC-004: "Every one of a burst of unauthenticated requests is rejected
+    // before any database query executes." The word doing the work there is
+    // BURST, and getting it right is the whole reason this block is shaped the
+    // way it is.
+    //
+    // ── WHY "ZERO" IS A CLAIM ABOUT THE BURST, NOT ABOUT EVERY SINGLE REQUEST ─
+    // `WebhookRejectionAudit` aggregates: the FIRST refusal for a given
+    // (source, ip, reason) inside a one-minute window flushes one audit record,
+    // and every refusal after it only increments a counter in memory. That
+    // flush is a database write, on purpose — it is what keeps probing visible
+    // as a pattern. So "a rejection costs zero queries" is false of the first
+    // one and true of all the rest, and a test asserting a flat zero would be
+    // asserting the absence of the brake this endpoint is supposed to have.
+    //
+    // The two costs are therefore measured separately:
+    //
+    //   * the COLD delivery (bucket empty) — whatever it spends, it must never
+    //     be the guard's `organization` lookup;
+    //   * the WARM burst (bucket flushed) — literally zero database calls, which
+    //     is the steady state an actual flood runs in.
+    //
+    // ── HOW WARM AND COLD ARE CONTROLLED ─────────────────────────────────────
+    // The aggregation key includes the source IP, and the guard reads
+    // `x-forwarded-for` ahead of the socket address. Every test below therefore
+    // claims its own address, which makes its bucket state a property of the
+    // test rather than of the order the file happens to run in — and stops the
+    // unauthenticated deliveries in the block below from warming a bucket this
+    // block is relying on being cold.
+    //
+    // ── WHAT THIS ADDS OVER THE UNIT TESTS (#430/#431) ────────────────────────
+    // Those resolve the guard from a standalone injector against a Prisma
+    // double, which can only report the queries the guard itself makes. This
+    // runs the real HTTP pipeline — global throttler, route guard, aggregating
+    // audit, real client, real Postgres — and records every access through the
+    // client the whole application shares. It is the difference between "the
+    // guard asks for nothing" and "nothing on the path to the guard asks for
+    // anything either".
+    //
+    // ── ON BURST SIZE ─────────────────────────────────────────────────────────
+    // Three, deliberately. `POST /triggers/opsgenie` carries a 60/minute
+    // throttle that every delivery in this FILE shares, and a burst big enough
+    // to be impressive here would start failing its neighbours with 429s. Three
+    // is enough to distinguish "per-request cost" from "one-off cost", which is
+    // the only thing the size has to establish.
+    let resumeSweeps: () => void;
+
+    beforeAll(() => {
+      resumeSweeps = pauseScheduledSweeps(stack.app);
+    });
+
+    afterAll(() => {
+      resumeSweeps?.();
+    });
+
+    /** A 64-hex secret shaped exactly like an issued one, belonging to nobody. */
+    const UNKNOWN_SECRET = 'f'.repeat(64);
+
+    /** One unauthenticated delivery, attributed to a chosen source address. */
+    function probe(sourceIp: string, secret?: string) {
+      const pending = request(server)
+        .post('/triggers/opsgenie')
+        .set('X-Forwarded-For', sourceIp);
+      if (secret !== undefined) pending.set(OPSGENIE_SECRET_HEADER, secret);
+      return pending.send(payload('Create', 'og-alert-t023-0001'));
+    }
+
+    /** Runs `fn` with every access through the app's own client recorded. */
+    async function recording(fn: () => Promise<void>): Promise<string[]> {
+      const recorder = recordPrismaCalls(stack.prisma);
+      try {
+        await fn();
+      } finally {
+        // `finally`, so a failed expectation inside `fn` cannot leave a
+        // recording proxy installed on the client every later test shares.
+        recorder.restore();
+      }
+      return recorder.calls;
+    }
+
+    it('never performs the organization lookup for a missing secret header', async () => {
+      // A cold bucket: nothing has been refused from this address, so this
+      // delivery is the one that flushes an audit record. Even so, the guard's
+      // own database access — the hash→organization lookup — must not happen,
+      // because the header failed a pure-string check two steps earlier.
+      const calls = await recording(async () => {
+        const res = await probe('198.51.100.23');
+        expect(res.status).toBe(401);
+        expect(res.body).toEqual({ error: 'unauthorized' });
+      });
+
+      expect(calls.filter((call) => call.startsWith('organization.'))).toEqual(
+        [],
+      );
+    });
+
+    it('costs literally ZERO database calls for every delivery in a burst', async () => {
+      const ip = '198.51.100.24';
+      // Flush this bucket's one aggregated record first, so what the burst
+      // measures is the steady state, not the one-off write.
+      await probe(ip);
+
+      const calls = await recording(async () => {
+        const responses = await Promise.all([probe(ip), probe(ip), probe(ip)]);
+        for (const res of responses) {
+          // Asserted, not assumed: a 429 from the shared route throttle would
+          // otherwise pass this test for entirely the wrong reason — nothing
+          // reaches the database when nothing reaches the handler.
+          expect(res.status).toBe(401);
+          expect(res.body).toEqual({ error: 'unauthorized' });
+        }
+      });
+
+      // The claim in full: not "not that one query", but nothing at all.
+      expect(calls).toEqual([]);
+    });
+
+    it('spends EXACTLY ONE lookup on a well-formed secret matching no organization', async () => {
+      // This is also the CONTROL for the assertion above. `toEqual([])` is only
+      // evidence if the recorder can see a query when there is one to see; if
+      // this test ever stops recording `organization.findFirst`, the zero above
+      // means nothing and both fail together.
+      const ip = '198.51.100.25';
+      await probe(ip, UNKNOWN_SECRET);
+
+      const calls = await recording(async () => {
+        const res = await probe(ip, UNKNOWN_SECRET);
+        expect(res.status).toBe(401);
+        expect(res.body).toEqual({ error: 'unauthorized' });
+      });
+
+      // Every structural check passed, so the lookup is genuinely unavoidable:
+      // with a per-tenant secret nothing can know which organization is being
+      // addressed until the hash resolves it. One read is the honest floor —
+      // and `toEqual` on the whole sequence is what pins it as the CEILING too,
+      // failing on a second read, a retry, or an audit INSERT added after it.
+      expect(calls).toEqual(['organization.findFirst']);
+    });
+
+    it('opens nothing while being probed', async () => {
+      const before = await incidentCount();
+      await probe('198.51.100.26');
+      await probe('198.51.100.26', UNKNOWN_SECRET);
+      expect(await incidentCount()).toBe(before);
     });
   });
 
