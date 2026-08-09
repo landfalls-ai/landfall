@@ -75,6 +75,12 @@ The platform was rebranded Situ → **Landfall** and now has a real deployment p
 
 **Run/verify quickly:** `pnpm install && pnpm dev:up && pnpm nx run persistence:db:generate && pnpm nx serve core-api` (see `README.md`). Tests: `pnpm test` (unit) and `pnpm nx run-many -t test:integration` (Testcontainers).
 
+**AWS `dev`/`prod` Terraform applies — never build/push images locally.** `deploy/aws/modules/app_instance`'s `null_resource.build_push_app` will run a real local `docker build` + ECR push (network- and Docker-daemon-heavy) the moment any `terraform apply` sees `app_source_revision` (last commit touching `apps/`+`libs/`) drift from state — which happens on almost every apply once `origin/dev` has moved past the local checkout, even for an apply that only touches Terraform/SSM config. **Don't let that happen implicitly:**
+- If the only goal is to add/change SSM parameters (`module.secrets`) and roll them out to an already-running instance, run `terraform apply -target='module.app_instance.null_resource.redeploy_compose'` — it re-renders `.env` from SSM and restarts the compose stack entirely via AWS SSM Run Command on the box itself (no local Docker, no image build/push, minimal bandwidth). Confirm first with `terraform plan -target=...` that the plan is *only* that resource.
+- Real application code changes belong in a PR merged to `dev` — `deploy-aws-dev.yml` builds/pushes images and redeploys on that push. It is deliberately a *lightweight* redeploy: it does **not** re-render `.env` from SSM (a routine code deploy changes no SSM parameter), so a new/changed secret still needs the targeted `terraform apply` above to actually reach the running container.
+- Before running any `terraform apply` in `deploy/aws/envs/{dev,prod}`, `git fetch && git log --oneline HEAD..origin/dev` — if the local checkout is behind, `app_source_revision` will show stale and an untargeted apply will trigger the local build regardless of what you actually changed.
+- Also note: `render-env.sh.tftpl`/`user_data.sh.tftpl` hardcode `NODE_ENV=production` on **every** AWS environment including `dev` — that's Node's own runtime mode, unrelated to the Terraform `environment` var (`dev`/`prod`), and it means any gate written as `NODE_ENV !== 'production'` (e.g. `DevServiceLoginModule`) can never open on live AWS `dev` either. Nothing in the app currently reads a variable that actually distinguishes the two Terraform-level tiers.
+
 ## Source-of-truth documents
 
 Read these before doing product/design work. They are the current "code":
