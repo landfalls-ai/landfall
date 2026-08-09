@@ -110,18 +110,25 @@ Azure data untouched.
       which today asserts `sources).toEqual(['cloudwatch', 'datadog'])` for a registry built from
       both) with a case built from `{ azure: {...} }` alone, asserting the listed `sources` is
       exactly `['azure']` — the explicit proof of FR-001/FR-002.
-- [ ] T009 [P] [US1] Add a `describe('classifyRaw — Azure Monitor / Log Analytics shapes', ...)`
-      block (new file or alongside existing `widget-plan.spec.ts` coverage in
-      `libs/dashboard-engine/test/widget-plan.spec.ts`) asserting T007's two new branches: a
-      metrics-shaped fixture (`value: [{ timeseries: [...] }]`) classifies as `'metric-series'`,
-      a Log-Analytics-shaped fixture (`tables: [{ columns, rows }]`) classifies as `'log-events'`,
+- [ ] T009 [P] [US1] Extend `libs/dashboard-engine/test/widget-plan.spec.ts`'s existing
+      `describe('raw-shape widget planning (feature 013, no fixed structure)', ...)` block
+      (`:13-`, which already has one `it()` per provider shape — CloudWatch metrics/logs,
+      CloudTrail, metric-list) with two more cases for T007's new branches: a metrics-shaped
+      fixture (`value: [{ timeseries: [...] }]`) classifies as `'metric-series'`, a
+      Log-Analytics-shaped fixture (`tables: [{ columns, rows }]`) classifies as `'log-events'`,
       and neither is ever classified as the other (SC-005).
-- [ ] T010 [P] [US1] Extend `apps/core-api/src/signals/tenant-isolation.spec.ts` with an `azure`
-      case: two organizations, two different fixture service principals (distinct `clientSecret`
-      → distinct fixture bearer token from the stub), asserting (via an injected `fetchImpl`
-      capturing outbound requests, mirroring the existing `interceptOutbound()` helper at `:109-
-      113`) that each organization's `queryMetrics`/`queryLogs`/`discover` calls carry only that
-      organization's own token — never the other organization's.
+- [ ] T010 [P] [US1] Add an `azure` isolation case using T008's `startAzureStub()`: two
+      organizations, two different fixture service principals (distinct `clientSecret` →
+      distinct fixture bearer token minted by the stub's own token route), asserting from the
+      stub's own recorded requests (the same request-recording technique
+      `tenant-isolation.spec.ts` uses for AWS via `interceptOutbound()`, adapted here to a plain
+      HTTP stub since `AzureMonitorPlugin` talks to Azure via `fetch`, not an SDK client with a
+      swappable `requestHandler` — research.md R1) that each organization's
+      `queryMetrics`/`queryLogs`/`discover` calls arrive at the stub carrying only that
+      organization's own bearer token — never the other organization's. Place this in
+      `signals.integration-spec.ts` alongside T008 (same stub instance), not in
+      `tenant-isolation.spec.ts`, since that file's interception mechanism is AWS-SDK-specific
+      and does not apply to a `fetch`-based plugin.
 - [ ] T011 [P] [US1] Extend `apps/core-api/test/integration/signals-readonly.integration-spec.ts`'s
       `buildRegistry()` helper (`:41-51`) to also register an `azure` connection, so its existing
       tree-wide checks (no mutating operation, no credential accessor, RAW envelope leaks no
@@ -160,11 +167,14 @@ while a concurrent healthy source's read still succeeds.
       where the stub's ARM/Log Analytics route returns 401 or is unreachable, asserting the
       resulting `RawResult` has `partial: true` and a non-empty `error`, never an empty `raw`
       presented as healthy.
-- [ ] T015 [P] [US2] Extend `apps/core-api/src/signals/tenant-credential-resolver.spec.ts` (or the
-      nearest existing resolver unit-test file) with a case where the stub's *token* endpoint
-      itself returns non-2xx (revoked/expired client secret): asserts `resolve('azure', ...)`
-      returns an `invalid-config` refusal carrying a reason, mirroring how an unusable AWS
-      connection is refused today (T004/research.md R2).
+- [ ] T015 [P] [US2] Add a new `apps/core-api/src/signals/azure-credential-resolution.spec.ts`
+      (no existing file owns generic `TenantCredentialResolver.resolve()` unit coverage per
+      source — `tenant-plugin-registry.spec.ts` covers the cache/refusal *mechanism* generically
+      but only exercises it with AWS fixtures, and `datadog-migration.spec.ts` is Datadog-specific
+      by name; this follows that same one-file-per-provider-scenario convention) with a case where
+      a stubbed token endpoint returns non-2xx (revoked/expired client secret): asserts
+      `resolve('azure', ...)` returns an `invalid-config` refusal carrying a reason, mirroring how
+      an unusable AWS connection is refused today (T004/research.md R2).
 - [ ] T016 [US2] Extend the registry-level "a dead source degrades while another still returns"
       case (`signals.integration-spec.ts:411-`) to include `azure` as the dead source alongside a
       healthy `cloudwatch`/`datadog`, confirming the healthy source's data is still returned in
@@ -195,10 +205,9 @@ test; both must reflect Azure as genuinely readable.
 
 ### Tests for User Story 3 ⚠️
 
-- [ ] T018 [P] [US3] Add or extend a unit test asserting
-      `new AzureIntegrationAdapter().capabilities` includes both `'telemetry'` and `'cloud'`
-      (`libs/integrations/src/azure-adapter.spec.ts`, creating it if it doesn't yet exist —
-      confirm via a repo grep before assuming, mirroring research.md R7's discovery discipline).
+- [ ] T018 [P] [US3] Extend the existing `libs/integrations/test/azure-adapter.spec.ts` with a
+      unit test asserting `new AzureIntegrationAdapter().capabilities` includes both
+      `'telemetry'` and `'cloud'`.
 
 ### Implementation for User Story 3
 
