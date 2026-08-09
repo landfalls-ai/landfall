@@ -110,6 +110,11 @@ first incident is still open; verify exactly one incident exists with re-fire co
 - [ ] T014 [P] [US1] Integration test: a burst of re-fires for one fingerprint does not measurably
       degrade ingest latency for a concurrently-fired, unrelated fingerprint (FR-009/SC-005), same
       file (a lightweight timing-comparison assertion, not a full load-test harness).
+- [ ] T014a [P] [US1] Regression-guard integration test: a manual trigger and an edge-investigation
+      trigger (both of which carry no `fingerprint`, per contracts/fingerprint-dedup.md) continue
+      to always open a new incident exactly as before this feature — the attach-or-create step
+      (T016) must skip cleanly rather than error or accidentally dedup on an absent/empty
+      fingerprint value, same file.
 
 ### Implementation for User Story 1
 
@@ -162,6 +167,11 @@ again, and verify a second incident opens referencing the first.
 - [ ] T021 [P] [US2] Integration test: after the reopen-as-new-incident flow, the
       `alert_fingerprint_links` row for that fingerprint now points at the NEW incident — a
       subsequent re-fire attaches to the new one, not the old closed one, same file.
+- [ ] T021a [P] [US2] Integration test: a closed incident that a human manually REOPENS (via the
+      ordinary incident-reopen surface, status flips back to open) accepts the next re-fire for
+      its fingerprint as an ATTACH, not a new incident — `isIncidentOpen()` (T008) re-derives
+      status live and has no notion of "closed at the time the link was last written" (spec.md
+      Edge Cases, "manually reopened"), same file.
 
 ### Implementation for User Story 2
 
