@@ -398,4 +398,23 @@
   .lf-nav-links a:not(.lf-btn) {
     display: none;
   }
+  .lf-footer-row {
+    flex-wrap: wrap;
+    row-gap: 10px;
+  }
+  .lf-footer-links {
+    margin-left: 0;
+    flex-basis: 100%;
+  }
+}
+@media (max-width: 460px) {
+  /* One CTA fits an ~360px nav row; the outline "Sign in" yields to it.
+   * Sign-in stays reachable through the app URL itself (bare APP_URL). */
+  .lf-nav-links .lf-btn--outline {
+    display: none;
+  }
+  /* Icon-only brand so the remaining CTA never crowds the wordmark. */
+  .lf-nav-row .lf-brand .lf-wordmark {
+    display: none;
+  }
 }
