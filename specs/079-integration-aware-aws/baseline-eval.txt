@@ -1,0 +1,17 @@
+# T001 — pre-change baseline (2026-08-09, branch 079-integration-aware-aws @ e3588ee)
+
+node --test libs/diagnosis-agent/test/*.test.mjs
+  tests 23 | pass 23 | fail 0
+
+node eval.mjs replay
+  [eval] replay is WIP: model-level cassette does not yet satisfy Strands' streamed
+  message reconstruction on multi-turn tool use. (pre-existing state, recorded in the
+  harness's own output — replay has never been the gate)
+
+node eval.mjs live/record
+  NOT RUNNABLE in this environment (requires Ollama at 127.0.0.1:11434). The SC-006
+  invariance proof therefore rests on: (a) the guard-verdict unit suites above — every
+  pre-change verdict is re-asserted post-change; (b) the fixture scenario's reshaped
+  scope carrying the identical effective vocabulary (single-source CloudWatch), asserted
+  by test; (c) a live/record eval run wherever Ollama exists (operator note in
+  quickstart.md) before closing T042.

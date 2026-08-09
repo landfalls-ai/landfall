@@ -20,7 +20,7 @@ admin) and may remain unchecked at merge — the runbook tracks them (plan.md, q
 
 **Purpose**: record the pre-change baseline the invariance proofs compare against
 
-- [ ] T001 Record the pre-change baseline: run `node --test libs/diagnosis-agent/test/*.test.mjs` and `node libs/diagnosis-agent/eval.mjs` on a clean checkout; save the eval output digest to `specs/079-integration-aware-aws/baseline-eval.txt` (SC-006's "before" half)
+- [x] T001 Record the pre-change baseline: run `node --test libs/diagnosis-agent/test/*.test.mjs` and `node libs/diagnosis-agent/eval.mjs` on a clean checkout; save the eval output digest to `specs/079-integration-aware-aws/baseline-eval.txt` (SC-006's "before" half)
 
 ---
 
@@ -30,10 +30,10 @@ admin) and may remain unchecked at merge — the runbook tracks them (plan.md, q
 
 **⚠️ CRITICAL**: US1 and US2 both consume these; complete before story work
 
-- [ ] T002 [P] Add optional `accountId` to `TenantContext` in `libs/signals/src/model/raw.ts` (doc comment: member-account addressing under a management connection; absent ⇒ the connection's own account) — data-model.md §3
-- [ ] T003 [P] Add optional `connectionId`, `label`, `accountId` to `ConnectedPlugin` in `libs/signals/src/registry/registry.ts` (additive; `source`/`operations` semantics unchanged so `.some(p => p.source === s)` consumers compile untouched) — data-model.md §1
-- [ ] T004 [P] Fix pre-tenant slug resolution (research R9): replace the bare `organization.findUnique({where:{slug}})` in `apps/core-api/src/signals/signals.service.ts` (`resolveTenantId`, ~line 169) with `resolveTenantIdBySlug` from `@landfall/persistence`; keep the `NotFoundException` on miss
-- [ ] T005 [P] Unit spec for T004 in `apps/core-api/src/signals/signals.service.spec.ts` (or extend the existing signals unit spec): resolver function used, 404 on unknown slug preserved
+- [x] T002 [P] Add optional `accountId` to `TenantContext` in `libs/signals/src/model/raw.ts` (doc comment: member-account addressing under a management connection; absent ⇒ the connection's own account) — data-model.md §3
+- [x] T003 [P] Add optional `connectionId`, `label`, `accountId` to `ConnectedPlugin` in `libs/signals/src/registry/registry.ts` (additive; `source`/`operations` semantics unchanged so `.some(p => p.source === s)` consumers compile untouched) — data-model.md §1
+- [x] T004 [P] Fix pre-tenant slug resolution (research R9): replace the bare `organization.findUnique({where:{slug}})` in `apps/core-api/src/signals/signals.service.ts` (`resolveTenantId`, ~line 169) with `resolveTenantIdBySlug` from `@landfall/persistence`; keep the `NotFoundException` on miss
+- [x] T005 [P] Unit spec for T004 in `apps/core-api/src/signals/signals.service.spec.ts` (or extend the existing signals unit spec): resolver function used, 404 on unknown slug preserved
 
 **Checkpoint**: types + resolution fix in place — US1 and US2 can proceed in parallel
 
