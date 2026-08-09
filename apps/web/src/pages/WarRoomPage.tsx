@@ -31,6 +31,7 @@ import { usePresence } from '../features/warroom/hooks/usePresence';
 import { useLiveWidgets } from '../features/warroom/hooks/useLiveWidgets';
 import { useRemediation } from '../features/warroom/hooks/useRemediation';
 import { useVetting } from '../features/warroom/hooks/useVetting';
+import { useVoice } from '../features/warroom/hooks/useVoice';
 import { useAttention } from '../features/warroom/hooks/useAttention';
 import { useComposer } from '../features/warroom/hooks/useComposer';
 import { useWarroomStore } from '../features/warroom/state/warroomStore';
@@ -74,6 +75,9 @@ export function WarRoomPage({
   };
   const voiceOpen = useWarroomStore((s) => s.voiceOpen);
   const setVoiceOpen = useWarroomStore((s) => s.setVoiceOpen);
+  // #1050: lives at THIS level (not inside VoicePanel) so being joined
+  // survives the modal closing — see VoicePanel's header comment.
+  const voice = useVoice(slug, incident);
   const subTab = useWarroomStore((s) => s.subTab);
   const setSubTab = useWarroomStore((s) => s.setSubTab);
   const [shareOpen, setShareOpen] = React.useState(false);
@@ -177,6 +181,8 @@ export function WarRoomPage({
             onStart={onStart}
             startError={startError}
             onVoice={() => setVoiceOpen(true)}
+            voiceJoined={voice.joined}
+            voiceRecording={voice.recording}
             onShareAgent={() => setShareOpen(true)}
             onShareIncident={() => setShareIncidentOpen(true)}
             onConnectAssistant={() => setConnectAssistantOpen(true)}
@@ -221,7 +227,7 @@ export function WarRoomPage({
               }
             />
           </div>
-          {voiceOpen && <VoicePanel slug={slug} incident={incident} onClose={() => setVoiceOpen(false)} />}
+          {voiceOpen && <VoicePanel voice={voice} onClose={() => setVoiceOpen(false)} />}
           {shareOpen && (
             <AgentShareDialog slug={slug} incident={incident} onClose={() => setShareOpen(false)} />
           )}

@@ -59,6 +59,10 @@ interface WarRoomHeaderProps {
    * sentence (see apiErrors.tsx's raw-code convention); rendered verbatim. */
   startError?: string | null;
   onVoice: () => void;
+  /** #1050: persistent "you're still in the voice room" indicator — survives
+   * the modal being closed, since being joined no longer lives inside it. */
+  voiceJoined?: boolean;
+  voiceRecording?: boolean;
   onShareAgent: () => void;
   onShareIncident: () => void;
   /** Feature 042 — hand this incident's connector URL to a phone assistant. */
@@ -241,6 +245,8 @@ export function WarRoomHeader({
   investigation,
   onStart,
   onVoice,
+  voiceJoined = false,
+  voiceRecording = false,
   onShareAgent,
   onShareIncident,
   onConnectAssistant,
@@ -296,9 +302,27 @@ export function WarRoomHeader({
       <div className="wr-header-right">
         <VotesNeededBadge count={votesNeeded} onOpen={onOpenAttention} />
         <PresenceAvatars presence={presence} />
-        <Button variant="outline" small onClick={onVoice} aria-label="Toggle voice">
-          🎙
-        </Button>
+        <span className="wr-mic-wrap">
+          <Button
+            variant="outline"
+            small
+            onClick={onVoice}
+            aria-label={voiceJoined ? 'Toggle voice (currently in the voice room)' : 'Toggle voice'}
+          >
+            🎙
+          </Button>
+          {/* #1050: the only persistent trace that you're still in the voice
+              room once the modal is closed — otherwise reopening it is the
+              only way to find out. Amber while just joined, red while a
+              recording is actually active (a stronger, real state). */}
+          {voiceJoined && (
+            <span
+              className={`wr-mic-badge${voiceRecording ? ' wr-mic-badge--recording' : ''}`}
+              title={voiceRecording ? 'Recording in the voice room' : 'Joined the voice room'}
+              aria-hidden="true"
+            />
+          )}
+        </span>
         <ShareMenu
           onShareIncident={onShareIncident}
           onShareAgent={onShareAgent}

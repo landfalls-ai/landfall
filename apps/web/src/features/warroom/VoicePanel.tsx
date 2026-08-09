@@ -1,19 +1,24 @@
 // VoicePanel — war-room voice controls (feature 020d). Join the (simulated)
 // voice room, consent-gate recording, and see the live transcript summary.
 // Recording is explicit + visible; the transcript is read-only.
+//
+// #1050: `voice` is now a prop, not a hook called in here — this component
+// used to own `useVoice()` itself, so closing the dialog (the × button,
+// Escape, backdrop) unmounted it and silently discarded ALL join/recording
+// state with no leave of any kind. The controller now lives in WarRoomPage
+// (mounted for the incident's whole lifetime), so closing this modal is
+// JUST a visibility toggle — "still in the voice room" survives it, and the
+// only way to actually stop being in it is the explicit Leave button below.
 import React from 'react';
 import { Button, Modal, SectionLabel, Well } from '../../ds';
-import { useVoice } from './hooks/useVoice';
+import type { VoiceController } from './hooks/useVoice';
 
 interface VoicePanelProps {
-  slug: string;
-  incident: string;
+  voice: VoiceController;
   onClose: () => void;
 }
 
-export function VoicePanel({ slug, incident, onClose }: VoicePanelProps): React.ReactElement {
-  const voice = useVoice(slug, incident);
-
+export function VoicePanel({ voice, onClose }: VoicePanelProps): React.ReactElement {
   return (
     <Modal
       onClose={onClose}
@@ -25,7 +30,18 @@ export function VoicePanel({ slug, incident, onClose }: VoicePanelProps): React.
     >
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', marginTop: 8 }}>
         {!voice.joined && (
-          <Button variant="primary" onClick={() => void voice.join()}>
+          <Button
+            variant="primary"
+            onClick={() => {
+              void voice.join().then((joined) => {
+                // #1050: close automatically on a successful join — the
+                // thing this dialog exists to do is now done. A failed join
+                // leaves it open with the error message below, so the
+                // person can see what happened and retry.
+                if (joined) onClose();
+              });
+            }}
+          >
             Join voice
           </Button>
         )}
@@ -52,6 +68,16 @@ export function VoicePanel({ slug, incident, onClose }: VoicePanelProps): React.
         {voice.joined && (
           <Button variant="outline" onClick={() => void voice.refresh()}>
             Refresh transcript
+          </Button>
+        )}
+        {voice.joined && (
+          <Button
+            variant="outline"
+            onClick={() => {
+              void voice.leave().then(() => onClose());
+            }}
+          >
+            Leave voice room
           </Button>
         )}
       </div>
