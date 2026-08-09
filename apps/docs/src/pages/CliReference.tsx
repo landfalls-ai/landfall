@@ -76,13 +76,46 @@ export function CliReference(): React.ReactElement {
                 <span className="mono">landfall serve</span>
               </td>
               <td>
-                Run the MCP Edge Bridge on stdio. Harnesses invoke this themselves via the
-                registration — you rarely run it by hand.
+                Run the MCP Edge Bridge on stdio — join the incident and expose the ten war-room
+                tools to whatever agent started it. Harnesses invoke this themselves via the
+                registration; <span className="mono">--link &lt;shareURL&gt;</span> (or{' '}
+                <span className="mono">LANDFALL_LINK</span>) pre-joins from a share link.
               </td>
+            </tr>
+            <tr>
+              <td>
+                <span className="mono">landfall join</span>
+              </td>
+              <td>
+                Join an incident and keep presence alive without exposing MCP tools —{' '}
+                <span className="mono">Ctrl-C</span> to leave.
+              </td>
+            </tr>
+            <tr>
+              <td>
+                <span className="mono">landfall note &quot;…&quot;</span>
+              </td>
+              <td>Post a one-off finding to the room straight from your terminal.</td>
+            </tr>
+            <tr>
+              <td>
+                <span className="mono">landfall leave</span>
+              </td>
+              <td>Leave the incident.</td>
+            </tr>
+            <tr>
+              <td>
+                <span className="mono">landfall logout</span>
+              </td>
+              <td>Clear the cached session from this machine.</td>
             </tr>
           </tbody>
         </table>
       </div>
+      <p>
+        For what the bridge actually does inside a session — the tools, the realtime loop, the
+        Claude Code plugin — see <a href="/claude-code">Using Claude Code</a>.
+      </p>
 
       <h2 id="issues-contributions">Issues &amp; contributions</h2>
       <p>

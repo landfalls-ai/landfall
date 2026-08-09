@@ -46,6 +46,20 @@ site likewise never links to the docs.
 - No new analytics events or CTA ids.
 - No Terraform/deploy changes — `static_site_docs` already serves the site on dev.
 
+## Follow-up (same feature, second PR)
+
+**`/claude-code` — "Using Claude Code" deep-dive** (branch
+`080-docs-claude-code-elaboration`): what the Edge Bridge actually does inside a session —
+the user-scope MCP registration + `landfall-edge-bridge` plugin/subagent that
+`landfall install` sets up for Claude Code specifically, the two join paths (share link vs.
+member session), the bidirectional live loop (instant `post_finding` fan-out; in-band
+update blocks appended to the next tool result, durable cursor), the ten-tool table, the
+data-only sub-investigation dashboard, and the never-list (propose-only, no network
+listener, single-incident tokens, room content treated as data). `landfall hooks` remains
+undocumented except as a "coming in the next release" callout — it is in the repo HEAD but
+not in the released v0.1.1 tag. The CLI reference gains the day-to-day commands
+(`serve --link`, `join`, `note`, `leave`, `logout`), all present in v0.1.1.
+
 ## Success criteria
 
 - `pnpm nx build docs` and `pnpm nx build marketing` succeed; lint/typecheck green.

@@ -150,6 +150,13 @@ export function GettingStarted(): React.ReactElement {
 
         <h2 id="whats-next">What&apos;s next</h2>
         <div className="card-grid">
+          <a className="doc-card" href="/claude-code">
+            <div className="dc-cap">Deep dive</div>
+            <div className="dc-title">Using Claude Code</div>
+            <div className="dc-desc">
+              What the bridge actually does inside a session — tools, the live loop, the plugin.
+            </div>
+          </a>
           <a className="doc-card" href="/cli">
             <div className="dc-cap">Reference</div>
             <div className="dc-title">landfall CLI</div>
