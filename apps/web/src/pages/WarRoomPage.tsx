@@ -191,7 +191,6 @@ export function WarRoomPage({
               approvePendingId={pendingId}
               onSend={composer.send}
               sending={composer.sending}
-              onVoice={() => setVoiceOpen(true)}
               quarantinedSeqs={vetting.quarantinedSeqs}
               onFlag={onFlag}
               admittedClaimSeqs={admission.admittedSeqs}
