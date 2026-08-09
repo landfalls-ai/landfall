@@ -150,7 +150,7 @@ Terraform and CloudFormation variants produce identical roles.
 - [x] T039 [P] [US6] Update `deploy/aws/README.md` (new role + runbook pointer) and sweep repo living docs for superseded descriptions — flat operation scope, sandbox-only AWS, single-connection listing (`EDGE_AGENT_INTEGRATION.md`, `PRODUCT_PLAN.md` integration sections, `docs/`); historical `specs/NNN-*` left as written (FR-026, SC-009)
 - [x] T040 [P] [US6] Update `CLAUDE.md`'s SPECKIT block post-implementation: shipped posture (capability catalog, per-connection listing, management accounts, real-account onboarding), operator-step status, superseded 053-R4 note (FR-026)
 - [x] T041 [US6] Modest `apps/marketing` integration mention: AWS-account connection + agent investigation, existing design system and copy voice, no new visual language (FR-027)
-- [ ] T042 Full verification gate: `pnpm nx run-many -t lint,typecheck,test,build` (affected) green + `pnpm nx run core-api:test:integration` green + `node --test libs/diagnosis-agent/test/*.test.mjs` + eval digest still matches `baseline-eval.txt` (which stays checked in as the recorded SC-006 evidence); final walkthrough of quickstart.md's local section
+- [x] T042 Full verification gate: `pnpm nx run-many -t lint,typecheck,test,build` (affected) green + `pnpm nx run core-api:test:integration` green + `node --test libs/diagnosis-agent/test/*.test.mjs` + eval digest still matches `baseline-eval.txt` (which stays checked in as the recorded SC-006 evidence); final walkthrough of quickstart.md's local section
 
 ---
 
