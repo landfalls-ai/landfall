@@ -2,6 +2,7 @@ import React from 'react';
 import { Layout } from './Layout';
 import { DocsIndex } from './pages/DocsIndex';
 import { GettingStarted } from './pages/GettingStarted';
+import { ClaudeCode } from './pages/ClaudeCode';
 import { CliReference } from './pages/CliReference';
 import { CoralogixDoc } from './pages/integrations/Coralogix';
 
@@ -13,6 +14,7 @@ import { CoralogixDoc } from './pages/integrations/Coralogix';
 const ROUTES: Record<string, () => React.ReactElement> = {
   '/': () => <DocsIndex />,
   '/getting-started': () => <GettingStarted />,
+  '/claude-code': () => <ClaudeCode />,
   '/cli': () => <CliReference />,
   '/integrations/coralogix': () => <CoralogixDoc />,
 };
