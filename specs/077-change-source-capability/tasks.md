@@ -122,11 +122,12 @@ observably distinct from "no change found."
       `CloudWatchLogChangeSource.getChanges` (T008) through that resolution, and (d) produce a
       `ChangeReadOutcome` (T005) so `not-connected` and `degraded` are distinguishable — appending
       `change.detected` only for `answered` with a match, exactly as today — FR-006, FR-007, FR-008.
-- [ ] T011 [US2] Surface the `not-connected` outcome at the diagnosis agent's discovery port
-      (`apps/core-api/src/signals/tenant-credential-resolver.ts`'s `configuredSources` /
-      `apps/core-api/src/signals/tenant-plugin-registry.ts`'s `listFor`, or the closest existing
-      per-tenant capability listing) so an agent asking "what can I read?" sees `change` as
-      explicitly not connected rather than silently absent — FR-007.
+- [ ] T011 [US2] Surface the `not-connected` outcome at the diagnosis agent's discovery port: add a
+      `change`-capability check to `apps/core-api/src/signals/tenant-credential-resolver.ts`'s
+      `configuredSources` (`:150-165`, the same method `TenantPluginRegistry.listFor` in
+      `apps/core-api/src/signals/tenant-plugin-registry.ts:78-87` already consumes for telemetry)
+      so an agent asking "what can I read?" sees `change` as explicitly not connected rather than
+      silently absent — FR-007.
 - [ ] T012 [US2] Remove the hardcoded `'deploy/changes': { logGroupName: '/landfall/deployments/web-edge' }`
       entry in `apps/core-api/src/dashboards/live-resource-catalog.ts:41` — route the
       `deploy/changes` resource key through the same T009/T010 resolution instead of a literal —
@@ -145,7 +146,9 @@ observably distinct from "no change found."
 - [ ] T015 [P] [US2] Unit test in `apps/core-api/src/incidents/watcher/watcher.service.spec.ts` (or
       equivalent): register a `ChangeSourceQuery` for an entity of kind `service` (not
       `cloudfront_distribution`) with a stub `ChangeSourceRead`, and confirm `evaluateChange` is
-      actually invoked and can append a `change.detected` event for that entity — FR-005, SC-002.
+      actually invoked and can append a `change.detected` event for that entity whose payload
+      still validates against the existing, unchanged `ChangeDetectedPayloadSchema`
+      (`libs/contracts/src/trigger-events.ts`) — FR-005, FR-009, SC-002.
 - [ ] T016 [P] [US2] Structural test asserting the literal string `/landfall/deployments/` appears
       nowhere under `apps/` or `libs/` except `libs/simulation/` (e.g. a new
       `apps/core-api/src/incidents/watcher/no-hardcoded-change-source.spec.ts`, mirroring the
