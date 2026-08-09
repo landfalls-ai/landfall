@@ -194,7 +194,8 @@ completion from intent alone.
 - **FR-017**: The command MUST report no remaining action once a valid session, an organization,
   and at least one registered harness are present.
 - **FR-018**: Integration setup MUST be reported as available rather than required, and MUST NOT
-  block completion.
+  block completion. The report MUST include **where** each integration is configured, so that
+  "available" is actionable rather than merely informational.
 - **FR-019**: Every action the checklist names MUST map to an existing capability. The feature MUST
   NOT introduce a second way to do something the CLI already does.
 - **FR-020**: When the person belongs to more than one organization, the checklist MUST list them
@@ -206,9 +207,17 @@ completion from intent alone.
   never read, request, echo, paste, or persist a password, API key, or token.
 - **FR-022**: Sign-in MUST use the existing browser handoff. No credential may reach the agent or
   the CLI's input.
-- **FR-023**: Integration setup MUST be performed by deep-linking the person into the existing
-  browser configuration surface. The agent MUST NOT collect, relay, or store an integration
-  credential under any circumstance.
+- **FR-023**: Integration setup, **whenever it happens, MUST happen in the person's browser**. The
+  checklist MUST carry the address of the existing browser configuration surface for each
+  integration it can see, and opening that address MUST be the agent's only permitted action
+  towards configuring one. The agent MUST NOT collect, relay, or store an integration credential
+  under any circumstance, and MUST NOT treat integration setup as something it can complete
+  itself.
+  > This is a constraint on **how** integration setup happens, not a requirement that it happens
+  > during onboarding — FR-018 keeps it non-blocking, because the configuration surface is
+  > admin-gated and a non-admin cannot reach it. An earlier wording ("setup MUST be performed by
+  > deep-linking…") read as a mandate to perform it, which contradicted FR-018 and left the
+  > mechanism with nowhere to live in the design.
 - **FR-024**: If a person volunteers a credential to the agent, the agent MUST decline it and
   redirect to the browser.
 - **FR-025**: No secret may be written to the agent's transcript, the terminal, shell history, or
