@@ -1,3 +1,10 @@
 /** The product app's URL — where "Create your organization" and "Sign in" send people.
  * Set VITE_APP_URL at build time; defaults to the web app's local dev port. */
 export const APP_URL: string = import.meta.env.VITE_APP_URL ?? 'http://localhost:5173';
+
+/** The docs site (apps/docs) — a separate subdomain, so always an absolute URL.
+ * Set VITE_DOCS_URL at build time; defaults to the live docs deployment. */
+export const DOCS_URL: string = import.meta.env.VITE_DOCS_URL ?? 'https://docs-dev.landfalls.ai';
+
+/** The public, open-source `landfall` CLI repo (feature 050). */
+export const CLI_REPO_URL = 'https://github.com/landfalls-ai/landfall-cli';

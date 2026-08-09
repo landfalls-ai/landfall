@@ -280,6 +280,45 @@
   margin: 0;
 }
 
+/* ---- Bring your own agent ---- */
+.lf-byoa-grid {
+  display: grid;
+  grid-template-columns: 1.1fr 0.9fr;
+  gap: 48px;
+  align-items: center;
+}
+.lf-byoa-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+  margin-top: 26px;
+}
+.lf-code {
+  border: 2px solid rgba(238, 244, 255, 0.35);
+  background: rgba(4, 18, 46, 0.45);
+  padding: 20px 22px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  font-family: var(--font-mono);
+  font-size: 13.5px;
+  color: var(--paper);
+  overflow-x: auto;
+}
+.lf-code-line {
+  white-space: pre;
+}
+.lf-code-line::before {
+  content: '$ ';
+  color: var(--foam);
+}
+.lf-code-comment {
+  color: rgba(238, 244, 255, 0.55);
+}
+.lf-code-comment::before {
+  content: '';
+}
+
 /* ---- Final CTA ---- */
 .lf-cta {
   background: linear-gradient(180deg, var(--shore), var(--shallows));
@@ -314,11 +353,26 @@
   font-size: 12px;
   color: rgba(238, 244, 255, 0.7);
 }
+.lf-footer-links {
+  margin-left: auto;
+  display: flex;
+  gap: 18px;
+}
+.lf-footer-links a {
+  color: var(--paper);
+  text-decoration: none;
+  border-bottom: 1px solid rgba(238, 244, 255, 0.4);
+}
+.lf-footer-links a:hover {
+  border-bottom-color: var(--foam);
+  color: var(--foam);
+}
 
 /* ---- Responsive ---- */
 @media (max-width: 900px) {
   .lf-hero-grid,
-  .lf-beacon-grid {
+  .lf-beacon-grid,
+  .lf-byoa-grid {
     grid-template-columns: 1fr;
   }
   .lf-hero-mascot,
