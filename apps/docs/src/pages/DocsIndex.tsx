@@ -15,6 +15,11 @@ export function DocsIndex(): React.ReactElement {
 
       <h2>Guides</h2>
       <div className="card-grid">
+        <a className="doc-card" href="/integrations/aws">
+          <div className="dc-cap">Telemetry</div>
+          <div className="dc-title">AWS</div>
+          <div className="dc-desc">Create a read-only role with our module — no keys — and connect one or many AWS accounts.</div>
+        </a>
         <a className="doc-card" href="/integrations/coralogix">
           <div className="dc-cap">Telemetry</div>
           <div className="dc-title">Coralogix</div>

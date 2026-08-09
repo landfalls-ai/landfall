@@ -2,6 +2,7 @@ import React from 'react';
 import { Layout } from './Layout';
 import { DocsIndex } from './pages/DocsIndex';
 import { CoralogixDoc } from './pages/integrations/Coralogix';
+import { AwsDoc } from './pages/integrations/Aws';
 
 // No router dependency (apps/marketing has none either, by the same minimalist choice) — this
 // is a handful of static content pages, not an app with dynamic navigation state. CloudFront's
@@ -10,6 +11,7 @@ import { CoralogixDoc } from './pages/integrations/Coralogix';
 const ROUTES: Record<string, () => React.ReactElement> = {
   '/': () => <DocsIndex />,
   '/integrations/coralogix': () => <CoralogixDoc />,
+  '/integrations/aws': () => <AwsDoc />,
 };
 
 export function App(): React.ReactElement {

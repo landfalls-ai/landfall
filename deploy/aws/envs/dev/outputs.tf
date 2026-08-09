@@ -10,6 +10,12 @@ output "instance_id" {
   value = module.app_instance.instance_id
 }
 
+# Feature 079: paste into the landfall org's AWS connection (authMode 'role',
+# no keys) per docs/integrations/aws-landfall-org-onboarding.md.
+output "telemetry_readonly_role_arn" {
+  value = module.app_instance.telemetry_readonly_role_arn
+}
+
 # GitHub Actions -> AWS deploy pipeline (.github/workflows/deploy-aws-dev.yml). Set as the
 # AWS_DEV_DEPLOY_ROLE_ARN repo variable: `gh variable set AWS_DEV_DEPLOY_ROLE_ARN --body "$(terraform output -raw deploy_role_arn)"`.
 output "deploy_role_arn" {

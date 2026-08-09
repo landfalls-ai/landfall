@@ -215,3 +215,62 @@ resource "aws_iam_instance_profile" "instance" {
   name = "landfall-${var.environment}-app-instance"
   role = aws_iam_role.instance.name
 }
+
+# ---- 5. Telemetry read-only role (feature 079, FR-016/FR-017/FR-021) ----
+#
+# The role the landfall organization's own AWS integration assumes to read this
+# account's telemetry: managed ReadOnlyAccess (the operator's stated posture —
+# "read-only to all account resources", which deliberately includes data-plane
+# reads like log contents, exactly what the diagnosis agent needs), trust pinned
+# to THIS environment's instance role and nothing else. Each environment gets its
+# own role (this module is instantiated per env), and neither trusts the other —
+# dev compute cannot assume prod's role or vice versa (FR-017).
+#
+# ZERO stored keys (FR-018): core-api runs on the instance role; the AWS
+# connection is configured `authMode: 'role'` with this role's ARN and NO static
+# keys, so the SDK default chain (IMDS) supplies the instance identity and STS
+# yields short-lived credentials, re-assumed at most once per 60s credential-
+# cache window. No externalId: same-account assumption with a pinned principal
+# has no confused deputy (FR-021) — the external-id requirement applies to the
+# CUSTOMER cross-account module (landfalls-ai/landfall-aws-onboarding).
+
+data "aws_iam_policy_document" "telemetry_readonly_trust" {
+  statement {
+    effect  = "Allow"
+    actions = ["sts:AssumeRole"]
+    principals {
+      type        = "AWS"
+      identifiers = [aws_iam_role.instance.arn]
+    }
+  }
+}
+
+resource "aws_iam_role" "telemetry_readonly" {
+  name               = "landfall-${var.environment}-telemetry-readonly"
+  assume_role_policy = data.aws_iam_policy_document.telemetry_readonly_trust.json
+
+  tags = {
+    environment = var.environment
+    project     = "landfall"
+  }
+}
+
+resource "aws_iam_role_policy_attachment" "telemetry_readonly" {
+  role       = aws_iam_role.telemetry_readonly.name
+  policy_arn = "arn:aws:iam::aws:policy/ReadOnlyAccess"
+}
+
+# The instance role's ONLY STS grant: assume the telemetry role, nothing else.
+data "aws_iam_policy_document" "assume_telemetry_readonly" {
+  statement {
+    effect    = "Allow"
+    actions   = ["sts:AssumeRole"]
+    resources = [aws_iam_role.telemetry_readonly.arn]
+  }
+}
+
+resource "aws_iam_role_policy" "assume_telemetry_readonly" {
+  name   = "sts-assume-telemetry-readonly"
+  role   = aws_iam_role.instance.id
+  policy = data.aws_iam_policy_document.assume_telemetry_readonly.json
+}

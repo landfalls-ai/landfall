@@ -81,6 +81,11 @@ export function datadogApiBase(config: Record<string, unknown>): string {
  * this helper and that inline derivation agree by construction.
  */
 export function coralogixApiBase(config: Record<string, unknown>): string {
+  // 079: the same explicit-override escape hatch datadogApiBase has, for the
+  // same reason — it is how a test harness points the TENANT-resolved path at
+  // a mock Coralogix. A real customer connection stores only `domain`.
+  const override = typeof config.apiBase === 'string' ? config.apiBase.trim() : '';
+  if (override) return override;
   const domain = typeof config.domain === 'string' ? config.domain.trim() : '';
   return `https://api.${domain}`;
 }
