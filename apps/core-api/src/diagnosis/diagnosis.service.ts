@@ -14,6 +14,7 @@ import { loadDiagnosisEngine } from './esm-loader';
 import { STATUS_WIDGET_ID, STATUS_WIDGET_TITLE, STATUS_WIDGET_TYPE, statusWidgetLines } from './status-widget';
 import { planRemediationRefresh } from './remediation-widget';
 import { admittedOnly, excludeQuarantined, shadowExclusions, type SeqRow, type ViewerRef } from '../vetting/context-filter';
+import { sanitizeHypothesisEvidence } from './hypothesis-evidence';
 import { logShadowExclusions } from '../vetting/shadow-report';
 import { AdmissionService } from '../vetting/admission.service';
 import { OrgMemoryReadService } from '../org-memory/org-memory-read.service';
@@ -78,6 +79,9 @@ export class DiagnosisService {
     // widgetId is fixed ('w-status') so each executed event UPSERTS the same card;
     // no moduleId ⇒ it's a static summary (not polled by the live-data hook).
     const status = { phase: 'investigating', findings: 0, hypothesis: '', proposal: '' };
+    // #1032: resources this run was denied access to, so a hypothesis can
+    // never cite one of them as supporting evidence (see hypothesis-evidence.ts).
+    const deniedResources = new Set<string>();
     let statusRequested = false;
     const emitStatus = () => {
       if (!statusRequested) {
@@ -228,15 +232,21 @@ export class DiagnosisService {
           },
           narrate: (e: { kind: string; source?: string; operation?: string; resource?: string }) => {
             if (e.kind === 'query') enqueue('agent.query', { source: e.source, operation: e.operation, resource: e.resource });
-            if (e.kind === 'denied') enqueue('agent.query', { denied: true, resource: e.resource });
+            if (e.kind === 'denied') {
+              if (e.resource) deniedResources.add(e.resource);
+              enqueue('agent.query', { denied: true, resource: e.resource });
+            }
           },
           finding: (f: Record<string, unknown>) => { status.findings += 1; enqueue('agent.finding', f); emitStatus(); },
           // feature 005: realize the widget through the engine (codegen → validate →
           // sign → sandbox-execute against the credential-proxied data), event-sourced.
           widget: (w: AgentWidgetSpec) => enqueueTask(() => this.buildAndRenderWidget(slug, incidentId, tenantId, ctx.scope, w)),
           hypothesis: (h: Record<string, unknown>) => {
-            status.hypothesis = String(h.statement ?? h.text ?? '');
-            enqueue('agent.hypothesis.raised', h);
+            // #1032: never let a denied query stand as this hypothesis's
+            // supporting evidence, regardless of what the model cited.
+            const sanitized = sanitizeHypothesisEvidence(h, deniedResources);
+            status.hypothesis = String(sanitized.statement ?? sanitized.text ?? '');
+            enqueue('agent.hypothesis.raised', sanitized);
             emitStatus();
           },
           proposal: (p: Record<string, unknown>) => {
