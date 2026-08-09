@@ -92,11 +92,21 @@
 //   in doubt, the honest instrument is the existing OpenTelemetry span on the
 //   ingest path, not a threshold in a test.
 //
-// ONE CAVEAT ON "GREEN", which the criteria's wording invites getting wrong:
-// the unit evidence above runs on every PR through `verify`. The integration
-// evidence does NOT run automatically on any branch — `integration` is
-// `workflow_dispatch`-only on both `dev` and `main` (PRs #364/#365). Both are
-// automated; only one is continuously executed.
+// ONE CAVEAT ON "GREEN", which the criteria's wording invites getting wrong.
+// "Automated" and "executed" are not the same claim here, and the gap runs in
+// both directions:
+//
+//   * The UNIT evidence runs through `verify` — on every push to `dev`/`main`
+//     and on every PR that is READY FOR REVIEW. `ci.yml`'s `verify` job carries
+//     `if: … github.event.pull_request.draft == false`, so it is skipped while
+//     a PR is still a draft. A draft PR showing no red is showing nothing.
+//   * The INTEGRATION evidence does not run automatically on any branch at all
+//     — `integration` is `workflow_dispatch`-only on both `dev` and `main`
+//     (PRs #364/#365), so even a merge into `dev` does not execute it.
+//
+// Both bodies of evidence are automated; neither is continuously executed by
+// default. Anyone treating a green check as proof of SC-003/SC-004 should
+// confirm which of the two actually ran.
 
 import {
   CanActivate,
