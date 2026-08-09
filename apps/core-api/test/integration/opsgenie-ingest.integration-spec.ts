@@ -331,6 +331,86 @@ describe('story #207 US1 — an Opsgenie alert opens (or attaches to) one war ro
     });
   });
 
+  // ─── T016 / #392 ──────────────────────────────────────────────────────────
+  describe('T016 — a successful Create is audited through the SHARED action', () => {
+    // The claim under test is REUSE, not the existence of an audit row. Routing
+    // Opsgenie through `TriggersService.ingest` was supposed to buy its audit
+    // entry for free; this asserts it actually did, and — the half that would
+    // otherwise rot silently — that nothing added a second, Opsgenie-shaped
+    // action name alongside it. A parallel `opsgenie.*` audit action would not
+    // fail any other test in this file, and would quietly split one question
+    // ("what opened this room?") across two vocabularies for every consumer.
+    const ALERT = 'og-alert-t016-0001';
+    let incidentId: string;
+
+    beforeAll(async () => {
+      const res = await deliver(payload('Create', ALERT));
+      expect(res.status).toBe(202);
+      expect(res.body.outcome).toBe('opened');
+      incidentId = res.body.incidentId as string;
+    });
+
+    /** Every audit row written against the incident this Create opened. */
+    async function entriesForIncident() {
+      return stack.prisma.auditLogEntry.findMany({
+        where: { targetType: 'incident', targetId: incidentId },
+        orderBy: { occurredAt: 'asc' },
+      });
+    }
+
+    it('writes exactly one `trigger.ingested` entry for the opened incident', async () => {
+      const ingested = (await entriesForIncident()).filter(
+        (e) => e.action === 'trigger.ingested',
+      );
+      expect(ingested).toHaveLength(1);
+      expect(ingested[0].actorType).toBe('system');
+      expect(ingested[0].actorId).toBe('opsgenie');
+      expect(ingested[0].outcome).toBe('allowed');
+    });
+
+    it('carries the Opsgenie ingest path and the resolved trigger facts', async () => {
+      const [entry] = (await entriesForIncident()).filter(
+        (e) => e.action === 'trigger.ingested',
+      );
+
+      // `source` and `ingest` are both `opsgenie` and both meaningful: `source`
+      // is what the alert came from, `ingest` is which door it arrived through.
+      // They coincide here and deliberately do not on other paths (a manual
+      // trigger is `ingest: 'session'`), so asserting only one would not prove
+      // the metadata is the ingest core's rather than a coincidence.
+      expect(entry.metadata).toMatchObject({
+        source: 'opsgenie',
+        ingest: 'opsgenie',
+        entity: { kind: 'service', id: 'checkout-service' },
+        proposedSeverity: 'sev1',
+      });
+    });
+
+    it('introduces NO Opsgenie-specific audit action for the ingest', async () => {
+      // Scoped to this incident: `trigger.ingested` is the only action the
+      // Create is allowed to have produced.
+      const actions = new Set((await entriesForIncident()).map((e) => e.action));
+      expect([...actions]).toEqual(['trigger.ingested']);
+
+      // And across every incident this suite opened, in case a duplicate were
+      // written against a different room than the one just checked. The filter
+      // is `targetType: 'incident'` and not the whole log on purpose:
+      // `trigger.opsgenie_webhook_secret.issued` (the admin route that issued
+      // this suite's credential) legitimately names Opsgenie and is NOT what
+      // this criterion is about — it audits a human issuing a credential, not
+      // an alert opening a room. What would be duplication is a SECOND action
+      // describing the ingest itself.
+      const incidentScoped = await stack.prisma.auditLogEntry.findMany({
+        where: { targetType: 'incident' },
+        select: { action: true },
+      });
+      expect(incidentScoped.length).toBeGreaterThan(0);
+      expect(
+        incidentScoped.filter((e) => /opsgenie/i.test(e.action)),
+      ).toEqual([]);
+    });
+  });
+
   // ─── T021 / #397 ──────────────────────────────────────────────────────────
   describe('T021 — an action value outside {Create, Acknowledge, Close} no-ops', () => {
     // Opsgenie sends more action types than this story handles (Escalate,
