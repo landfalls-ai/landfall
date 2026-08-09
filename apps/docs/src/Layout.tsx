@@ -1,4 +1,5 @@
 import React from 'react';
+import mark from './assets/sprites/mark-onlight.svg';
 
 // The web app (app.landfalls.ai / dev.landfalls.ai) and marketing site
 // (landfalls.ai) are separate subdomains from this docs site — every
@@ -27,9 +28,10 @@ export function Layout({ path, children }: LayoutProps): React.ReactElement {
   return (
     <div className="shell">
       <header className="topbar">
-        <a className="topbar-brand" href="/">
-          <img src="/favicon.svg" alt="" />
-          Landfall <span className="tag">Docs</span>
+        <a className="brand" href="/">
+          <img src={mark} alt="" />
+          <span className="wordmark">Landfall</span>
+          <span className="tag">Docs</span>
         </a>
         <nav className="topbar-links">
           <a href={MARKETING_URL}>landfalls.ai</a>
