@@ -53,7 +53,7 @@
 
 ## R6 — `GcpIntegrationAdapter.capabilities` gains `telemetry` only in this feature, not before
 
-**Decision**: `libs/integrations/src/gcp-adapter.ts:39`'s `capabilities = ['cloud']` becomes `capabilities = ['telemetry', 'cloud']`, changed as part of this feature's own task set (not a separate story), landing together with the plugin so the two are never independently true/false of each other in the shipped code.
+**Decision**: `libs/integrations/src/gcp-adapter.ts:41`'s `capabilities = ['cloud']` becomes `capabilities = ['telemetry', 'cloud']`, changed as part of this feature's own task set (not a separate story), landing together with the plugin so the two are never independently true/false of each other in the shipped code.
 
 **Rationale**: Identical reasoning to sibling story #278's R6 — story #276's standing regression test asserts every provider claiming `telemetry` is genuinely readable. Landing both together is the only ordering that keeps that invariant true throughout.
 

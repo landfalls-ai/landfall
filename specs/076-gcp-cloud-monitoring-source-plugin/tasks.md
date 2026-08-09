@@ -72,7 +72,7 @@ user stories exercise it, so it must exist before any can be demonstrated end-to
       `GcpIntegrationAdapter.configSchema` already collects — `libs/integrations/src/gcp-
       adapter.ts:41-44`), sign an RS256 JWT-bearer assertion and exchange it for a bearer token
       — the exact flow `GcpIntegrationAdapter.verify()`/`signAssertion()` already implements at
-      `gcp-adapter.ts:24-31` — and on success construct `createPluginRegistry({ gcp: {
+      `gcp-adapter.ts:28-36` — and on success construct `createPluginRegistry({ gcp: {
       accessToken: tok.access_token, projectId: sa.project_id } })`. On a non-2xx token response,
       a thrown error, or malformed JSON, return `{ reason: 'invalid-config: ...' }` — the existing
       `resolve()` caller already turns this into an `invalid-config` refusal, no new refusal
@@ -81,7 +81,7 @@ user stories exercise it, so it must exist before any can be demonstrated end-to
       completing T004's wiring so `configuredSources()` and `resolve()` both recognize `gcp` as a
       real source.
 - [ ] T006 [P] Change `GcpIntegrationAdapter.capabilities` from `['cloud']` to
-      `['telemetry', 'cloud']` (`libs/integrations/src/gcp-adapter.ts:39`), landing in the same
+      `['telemetry', 'cloud']` (`libs/integrations/src/gcp-adapter.ts:41`), landing in the same
       change as the plugin (research.md R6) so GCP is never claimed-readable-but-not, nor
       readable-but-unclaimed, in any shipped commit.
 - [ ] T007 [P] Add two additive structural-detection branches to `classifyRaw`
