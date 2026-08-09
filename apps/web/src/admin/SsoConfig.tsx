@@ -15,6 +15,14 @@ export function SsoConfig({ slug }: SsoConfigProps): React.ReactElement {
   const [config, setConfig] = useState<SsoConfigData | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
+  // #987: this legacy Keycloak-brokering path used to sit ABOVE "Single sign-on"
+  // (feature 043's tenant-IdP flow, the actually-current mechanism) with a bold
+  // full-width CTA, while the current one had a barely-visible ghost button
+  // below it — exactly backwards from what a user should conclude is primary.
+  // Collapsed by default so it stops competing for attention; expands
+  // automatically once loaded if THIS org already has it enabled, so nobody
+  // who depends on it loses visibility into their own configuration.
+  const [expanded, setExpanded] = useState(false);
 
   const [issuer, setIssuer] = useState('');
   const [clientId, setClientId] = useState('');
@@ -31,6 +39,7 @@ export function SsoConfig({ slug }: SsoConfigProps): React.ReactElement {
       setConfig(result);
       setIssuer(result.issuer ?? '');
       setClientId(result.clientId ?? '');
+      if (result.ssoEnabled) setExpanded(true);
     } catch (err) {
       setLoadError(humanizeApiError(err, 'Could not load SSO configuration.'));
     } finally {
@@ -69,11 +78,23 @@ export function SsoConfig({ slug }: SsoConfigProps): React.ReactElement {
     issuer.trim() !== '' && clientId.trim() !== '' && clientSecret !== '';
 
   return (
-    <div className="card">
-      <h1>Enterprise SSO</h1>
-      <p className="muted">
-        Configure single sign-on for everyone in this organization.
-      </p>
+    <details
+      className="card sso-legacy"
+      open={expanded}
+      onToggle={(e) => setExpanded(e.currentTarget.open)}
+    >
+      {/* #987: labeled and demoted to a collapsed, opt-in disclosure — "Single
+          sign-on" below (feature 043) is the current, recommended path; this
+          stays reachable (and auto-expanded) only for orgs that already
+          depend on it, not presented as an equally-live alternative. */}
+      <summary className="sso-legacy-summary">
+        <h1>Enterprise SSO (legacy)</h1>
+        <p className="muted">
+          The older Keycloak-brokered method. New setups should use{' '}
+          <strong>Single sign-on</strong> below — this stays here only so
+          organizations already configured this way can still manage it.
+        </p>
+      </summary>
 
       <div className="sso-status">
         {loading ? (
@@ -157,6 +178,6 @@ export function SsoConfig({ slug }: SsoConfigProps): React.ReactElement {
       <p className="muted small">
         This configures enterprise OIDC brokering for the organization.
       </p>
-    </div>
+    </details>
   );
 }
