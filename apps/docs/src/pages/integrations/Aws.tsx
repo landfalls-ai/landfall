@@ -1,0 +1,168 @@
+import React from 'react';
+
+export function AwsDoc(): React.ReactElement {
+  return (
+    <div className="content-narrow">
+      <div className="eyebrow">Integrations · Telemetry</div>
+      <h1>Connecting AWS to Landfall</h1>
+      <p className="lead">
+        Landfall reads your AWS telemetry — CloudWatch metrics and logs, resource state — while
+        its investigation agent works an incident. The recommended path hands over{' '}
+        <strong>no key at all</strong>: you create a read-only IAM role in your account with our
+        ready-made module, Landfall assumes it at read time, and deleting the role revokes
+        everything instantly.
+      </p>
+
+      <div className="flow">
+        <div className="flow-node accent">
+          <div className="fl">Your AWS account</div>
+          <div className="fn">read-only role</div>
+        </div>
+        <div className="flow-arrow">→</div>
+        <div className="flow-node">
+          <div className="fl">Landfall</div>
+          <div className="fn">Settings → Integrations</div>
+        </div>
+      </div>
+
+      <h2>What you'll need</h2>
+      <ul>
+        <li>Permission to create an IAM role in your AWS account (Terraform or CloudFormation).</li>
+        <li>An admin on your Landfall organization, to save the connection under <span className="mono">Settings → Integrations</span>.</li>
+      </ul>
+
+      <h2>1. Create the read-only role (recommended: apply the module)</h2>
+      <p className="lead">
+        The role is deliberately auditable in one screen: the AWS-managed{' '}
+        <span className="mono">ReadOnlyAccess</span> policy, a trust statement pinned to
+        Landfall's platform principal, and a required <em>external id</em> so nobody else can ask
+        Landfall to assume your role on their behalf (confused-deputy protection). Both variants
+        of the published module produce the identical role.
+      </p>
+      <ol className="steps">
+        <li>
+          <h3>Get the two Landfall-side values</h3>
+          <p>
+            The module needs Landfall's <strong>platform principal ARN</strong> (the identity
+            that will assume your role — provided by Landfall; ask your Landfall contact or see
+            your deployment's documentation) and an <strong>external id</strong> you generate
+            yourself (any hard-to-guess string of 8+ characters, e.g.{' '}
+            <span className="mono">openssl rand -hex 16</span>). You will enter the same external
+            id on both sides.
+          </p>
+        </li>
+        <li>
+          <h3>Apply the module in your account</h3>
+          <p>
+            Terraform (pin the tagged release; see the{' '}
+            <a href="https://github.com/landfalls-ai/landfall-aws-onboarding">
+              landfalls-ai/landfall-aws-onboarding
+            </a>{' '}
+            repository for the CloudFormation quick-create variant):
+          </p>
+          <pre className="mono">{`module "landfall_onboarding" {
+  source                 = "github.com/landfalls-ai/landfall-aws-onboarding//terraform?ref=v0.1.0"
+  landfall_principal_arn = "<from the wizard>"
+  external_id            = "<from the wizard>"
+}`}</pre>
+          <p>
+            Prefer not to run third-party IaC? The repository's README shows the three-resource
+            manual equivalent — same policy, same trust shape.
+          </p>
+        </li>
+        <li>
+          <h3>Paste the role ARN back</h3>
+          <p>
+            Enter the module's <span className="mono">role_arn</span> output and your region in
+            the wizard and save. Landfall verifies the connection with a single{' '}
+            <span className="mono">GetCallerIdentity</span> call — success proves authentication
+            and shows you <em>which</em> account it reached, so a plausible-but-wrong account is
+            visible immediately.
+          </p>
+        </li>
+      </ol>
+
+      <h2>Alternative: access keys</h2>
+      <p className="lead">
+        Where role assumption isn't possible, the wizard also accepts an access key id + secret
+        for a read-only IAM user. Landfall stores the secret in its dedicated secret manager —
+        never in its database — but a long-lived key is still a long-lived key: prefer the role.
+      </p>
+
+      <h2>Multiple accounts</h2>
+      <p className="lead">
+        Connect as many AWS accounts as you like — each shows up as its own named connection, and
+        the investigation agent addresses reads to a specific one. Two shapes:
+      </p>
+      <ul>
+        <li>
+          <strong>One connection per account.</strong> Repeat the steps above in each account and
+          add each role as a named connection (e.g. <span className="mono">prod</span>,{' '}
+          <span className="mono">staging</span>).
+        </li>
+        <li>
+          <strong>A management account reaching member accounts.</strong> Create the role in your
+          management account, then create a role with the <em>same name</em> (e.g.{' '}
+          <span className="mono">landfall-readonly</span>) in each member account, trusting the
+          management role. Declare the members on the connection —{' '}
+          <span className="mono">memberRoleName</span> plus a{' '}
+          <span className="mono">memberAccounts</span> list of account ids and labels — and each
+          member becomes its own queryable target under the one connection. Members are always
+          declared explicitly; Landfall never enumerates your AWS organization.
+        </li>
+      </ul>
+
+      <h2>What the investigation agent does with the connection</h2>
+      <p className="lead">
+        When an incident opens, the agent's working context is built from{' '}
+        <em>everything your organization has connected</em> — every source, every connection,
+        each with its own operations. With AWS connected it can list and read CloudWatch metrics
+        and log groups from the specific account a read names, cite them as provenance in its
+        findings, and chart them on the incident canvas. It is read-only by construction: there
+        is no write tool, and every proposed remediation waits for a human approval.
+      </p>
+
+      <div className="callout warn">
+        <span className="callout-label">Connection verifies, but the agent finds no data?</span>
+        <p>
+          The verification call proves authentication, not that telemetry exists. Check that the
+          region on the connection matches where your CloudWatch data actually lives — metrics
+          and log groups are regional, and a connection pointed at the wrong region reads as
+          empty rather than failing.
+        </p>
+      </div>
+
+      <div className="table-wrap">
+        <table>
+          <tbody>
+            <tr>
+              <th>Access</th>
+              <td>
+                Read-only: AWS-managed <span className="mono">ReadOnlyAccess</span> — no write,
+                no admin
+              </td>
+            </tr>
+            <tr>
+              <th>Credential</th>
+              <td>
+                None stored (role mode): short-lived STS credentials at read time. Keys mode:
+                secret held in Landfall's secret manager, never its database
+              </td>
+            </tr>
+            <tr>
+              <th>Revocation</th>
+              <td>Delete the role (or CloudFormation stack) in your account — effective immediately</td>
+            </tr>
+            <tr>
+              <th>Multiple accounts</th>
+              <td>
+                Named connections per account, or a management connection with declared member
+                accounts
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}

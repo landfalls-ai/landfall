@@ -9,6 +9,13 @@ import { buildWidgetSpec } from '../src/codegen.mjs';
 /** Any tool name or description implying a state-changing / external write. */
 const FORBIDDEN = /write|execute|exec|delete|remove|put|create|update|mutate|apply|deploy|rollback|scale|restart/i;
 
+/** One capability-catalog entry (079 scope shape), descriptor docs included. */
+const cap = (source, ops, extra = {}) => ({
+  source,
+  operations: ops.map((operation) => ({ operation, description: `${operation} (test)`, params: {} })),
+  ...extra,
+});
+
 /**
  * The tools as the MODEL actually receives them. Ports are inert stubs — nothing
  * here calls a callback; the assertions below are about which tools exist at all.
@@ -16,8 +23,7 @@ const FORBIDDEN = /write|execute|exec|delete|remove|put|create|update|mutate|app
 function actualTools() {
   const ctx = {
     scope: {
-      sources: ['cloudwatch'],
-      operations: ['getMetricStatistics', 'filterLogEvents'],
+      capabilities: [cap('cloudwatch', ['getMetricStatistics', 'filterLogEvents'])],
       resources: ['cloudfront/5xxErrorRate'],
     },
   };
@@ -87,7 +93,7 @@ test('T013/FR-010: no tool reaching the model is write/execute-shaped, by name o
 });
 
 test('T019 codegen-adapter: buildWidgetSpec produces a valid engine-shaped widget request', () => {
-  const ctx = { scope: { sources: ['cloudwatch'], operations: ['getMetricData'], resources: ['cloudfront/5xxErrorRate'] } };
+  const ctx = { scope: { capabilities: [cap('cloudwatch', ['getMetricData'])], resources: ['cloudfront/5xxErrorRate'] } };
   const spec = buildWidgetSpec(ctx, { widgetType: 'chart', title: '5xx', resource: 'cloudfront/5xxErrorRate', transform: 'clamp-negative', rationale: 'spike' });
   assert.equal(spec.type, 'chart');
   assert.ok(spec.widgetId && typeof spec.widgetId === 'string');
@@ -99,7 +105,7 @@ test('T019 codegen-adapter: buildWidgetSpec produces a valid engine-shaped widge
 });
 
 test('022: a chart never uses last-value (which would collapse the trend to one point)', () => {
-  const ctx = { scope: { sources: ['cloudwatch'], operations: ['getMetricData'], resources: ['cloudfront/5xxErrorRate'] } };
+  const ctx = { scope: { capabilities: [cap('cloudwatch', ['getMetricData'])], resources: ['cloudfront/5xxErrorRate'] } };
   // the model asking for last-value on a chart is coerced to passthrough (keep the series)
   const chart = buildWidgetSpec(ctx, { widgetType: 'chart', title: '5xx', resource: 'cloudfront/5xxErrorRate', transform: 'last-value' });
   assert.equal(chart.request.transform, 'passthrough');
@@ -112,7 +118,7 @@ test('022: a chart never uses last-value (which would collapse the trend to one 
 });
 
 test('T019: log/timeline widgets map to filterLogEvents; transform defaults to passthrough', () => {
-  const ctx = { scope: { sources: ['cloudwatch'], operations: ['filterLogEvents'], resources: ['eu-west-1/logs'] } };
+  const ctx = { scope: { capabilities: [cap('cloudwatch', ['filterLogEvents'])], resources: ['eu-west-1/logs'] } };
   const spec = buildWidgetSpec(ctx, { widgetType: 'logView', title: 'logs', resource: 'eu-west-1/logs', rationale: 'errors' });
   assert.equal(spec.request.query.operation, 'filterLogEvents');
   assert.equal(spec.request.transform, 'passthrough');
@@ -128,7 +134,7 @@ test('T019: log/timeline widgets map to filterLogEvents; transform defaults to p
 // ---------------------------------------------------------------------------
 
 function ctxWithScope(resource) {
-  return { scope: { sources: ['cloudwatch'], operations: ['getMetricStatistics'], resources: [resource] } };
+  return { scope: { capabilities: [cap('cloudwatch', ['getMetricStatistics'])], resources: [resource] } };
 }
 
 test('#1103: a query returning RawResult.partial+error narrates kind:query-failed, not kind:query', async () => {
@@ -186,7 +192,7 @@ test('#1103: a genuinely successful query still narrates plain kind:query (no re
 // ---------------------------------------------------------------------------
 
 function ctxWithGenericResource(resource, source = 'coralogix') {
-  return { scope: { sources: [source], operations: ['query'], resources: [resource] } };
+  return { scope: { capabilities: [cap(source, ['query'])], resources: [resource] } };
 }
 
 test('#1102: query_metric accepts a request with no params (schema is backward compatible)', async () => {
@@ -234,4 +240,90 @@ test('#1102 (security): supplying `params` cannot bypass the scope check — an 
 
   assert.match(result, /^DENIED:/);
   assert.equal(queried, false);
+});
+
+// ---------------------------------------------------------------------------
+// 079 (T007, issue #1156) — connection/account addressing, full denial
+// narration, and provider-neutral tool guidance.
+// ---------------------------------------------------------------------------
+
+test('079: query_metric forwards optional connection/account to the data port (and omits them when absent)', async () => {
+  let received;
+  const ports = {
+    data: { query: async (_ctx, i) => { received = i; return { source: 'cloudwatch', operation: 'getMetricStatistics', params: {}, fetchedAt: 'now', raw: {} }; } },
+    narrate: () => {}, finding: () => {}, hypothesis: () => {}, widget: () => {}, proposal: () => {},
+  };
+  const [, , queryMetric] = buildTools(ctxWithScope('cloudfront/5xxErrorRate'), ports);
+
+  await queryMetric.invoke({
+    source: 'cloudwatch',
+    operation: 'getMetricStatistics',
+    resource: 'cloudfront/5xxErrorRate',
+    connection: 'landfall-aws',
+    account: '111122223333',
+  });
+  assert.equal(received.connection, 'landfall-aws');
+  assert.equal(received.account, '111122223333');
+
+  await queryMetric.invoke({ source: 'cloudwatch', operation: 'getMetricStatistics', resource: 'cloudfront/5xxErrorRate' });
+  assert.equal(received.connection, undefined);
+  assert.equal(received.account, undefined);
+});
+
+test('079 (#1156): a DENIED query narrates the FULL attempted triple — source, operation and resource', async () => {
+  const narrated = [];
+  const ports = {
+    data: { query: async () => ({}) },
+    narrate: (e) => narrated.push(e),
+    finding: () => {}, hypothesis: () => {}, widget: () => {}, proposal: () => {},
+  };
+  const [, , queryMetric] = buildTools(ctxWithGenericResource('coralogix/query'), ports);
+  await queryMetric.invoke({
+    source: 'coralogix',
+    operation: 'listMetrics', // another source's verb — the live #1156 false-allow shape
+    resource: 'coralogix/query',
+  });
+
+  assert.equal(narrated.length, 1);
+  assert.equal(narrated[0].kind, 'denied');
+  assert.equal(narrated[0].source, 'coralogix');
+  assert.equal(narrated[0].operation, 'listMetrics');
+  assert.equal(narrated[0].resource, 'coralogix/query');
+});
+
+test('079 pairing at the tool layer: one source\'s operation aimed at another source is DENIED and the port is never called', async () => {
+  let queried = false;
+  const ports = {
+    data: { query: async () => { queried = true; return {}; } },
+    narrate: () => {}, finding: () => {}, hypothesis: () => {}, widget: () => {}, proposal: () => {},
+  };
+  const ctx = {
+    scope: {
+      capabilities: [cap('cloudwatch', ['getMetricStatistics']), cap('coralogix', ['query'])],
+      resources: ['cloudfront/5xxErrorRate', 'coralogix/query'],
+    },
+  };
+  const [, , queryMetric] = buildTools(ctx, ports);
+
+  // Every FIELD is in the catalog somewhere — only the pairing is wrong. The old
+  // flat union allowed exactly this, and the plugin then threw unknown-operation.
+  const result = await queryMetric.invoke({
+    source: 'coralogix',
+    operation: 'getMetricStatistics',
+    resource: 'coralogix/query',
+  });
+  assert.match(result, /^DENIED:/);
+  assert.equal(queried, false);
+});
+
+test('079 (FR-004): query_metric\'s schema text names no concrete provider operation as the general example', () => {
+  const queryMetric = actualTools().find((t) => t.name === 'query_metric');
+  const text = JSON.stringify(queryMetric.toolSpec ?? queryMetric);
+  // The old description steered every model toward CloudWatch's vocabulary
+  // ('e.g. getMetricStatistics | filterLogEvents') — provider examples belong in
+  // each capability's own description in the opening prompt, never in the
+  // general tool schema.
+  assert.doesNotMatch(text, /getMetricStatistics/);
+  assert.doesNotMatch(text, /filterLogEvents/);
+  assert.doesNotMatch(text, /datadog|coralogix|cloudwatch/i);
 });

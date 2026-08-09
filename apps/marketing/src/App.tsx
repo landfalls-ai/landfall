@@ -134,6 +134,10 @@ const FEATURES = [
     body: 'The landfall CLI and MCP Edge Bridge let your own coding agent join the room with live, incident-scoped context.',
   },
   {
+    title: 'Your telemetry, your accounts',
+    body: 'Connect your own AWS accounts — one, many, or a whole organization — through a read-only role you can audit in one screen and revoke instantly. The crew investigates with every source you connect.',
+  },
+  {
     title: 'Auto postmortem',
     body: 'The full timeline compiles into a draft postmortem and a reusable runbook the moment the incident closes.',
   },

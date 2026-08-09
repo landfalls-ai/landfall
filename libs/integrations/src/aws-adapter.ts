@@ -34,6 +34,17 @@ export interface AwsStaticCredentials {
   sessionToken?: string;
 }
 
+/** One declared member account of a management-account connection (079). */
+export interface AwsMemberAccount {
+  accountId: string;
+  label?: string;
+}
+
+/** Declared members are CAPPED so the capability catalog handed to the agent
+ * stays bounded (spec 079 edge case: "the agent must not receive an unbounded
+ * list"). Raising this is a reviewed decision, not a config knob. */
+export const MAX_MEMBER_ACCOUNTS = 24;
+
 /** The resolved, validated shape of one AWS connection. Produced by
  * `readAwsConnection`; consumed by the adapter's verify() and by the signals
  * plugin factory. Secret fields are present here only in memory. */
@@ -46,6 +57,15 @@ export interface AwsConnectionConfig {
   credentials?: AwsStaticCredentials;
   roleArn?: string;
   externalId?: string;
+  /**
+   * 079 (FR-013): the management-account shape. When present (always together
+   * with `memberAccounts`), reads may be addressed to a declared member
+   * account: the connection's own `roleArn` is assumed first, then chained
+   * into `arn:aws:iam::<accountId>:role/<memberRoleName>`. Members are
+   * DECLARED at configuration time, never discovered (spec assumption).
+   */
+  memberRoleName?: string;
+  memberAccounts?: AwsMemberAccount[];
 }
 
 /** A factory for the STS client, so tests inject a fake without network access. */
@@ -97,11 +117,52 @@ export function readAwsConnection(
   const credentials: AwsStaticCredentials | undefined =
     accessKeyId && secretAccessKey ? { accessKeyId, secretAccessKey, ...(sessionToken ? { sessionToken } : {}) } : undefined;
 
+  // 079 (FR-013): the management-account fields — validated HERE, the single
+  // chokepoint verify() and the credential resolver share, so a bad member
+  // declaration is a configure-time error, never a read-time surprise. Valid
+  // under BOTH auth modes: static keys or an assumed role can each be the base
+  // identity that chains into a declared member's role.
+  const memberRoleName = str(config.memberRoleName) || undefined;
+  const rawMembers = config.memberAccounts;
+  let memberAccounts: AwsMemberAccount[] | undefined;
+  if (rawMembers !== undefined || memberRoleName) {
+    if (!Array.isArray(rawMembers) || rawMembers.length === 0) {
+      return { ok: false, detail: 'memberAccounts (a non-empty array) is required together with memberRoleName' };
+    }
+    if (!memberRoleName) {
+      return { ok: false, detail: 'memberRoleName is required together with memberAccounts' };
+    }
+    if (rawMembers.length > MAX_MEMBER_ACCOUNTS) {
+      return { ok: false, detail: `memberAccounts is capped at ${MAX_MEMBER_ACCOUNTS} declared accounts (got ${rawMembers.length})` };
+    }
+    memberAccounts = [];
+    const seen = new Set<string>();
+    for (const raw of rawMembers) {
+      const entry = raw as Record<string, unknown>;
+      const accountId = str(entry?.accountId);
+      if (!/^\d{12}$/.test(accountId)) {
+        return { ok: false, detail: `memberAccounts entries need a 12-digit accountId (got ${JSON.stringify(entry?.accountId)})` };
+      }
+      if (seen.has(accountId)) {
+        return { ok: false, detail: `memberAccounts declares account ${accountId} twice` };
+      }
+      seen.add(accountId);
+      const memberArn = memberRoleArn(accountId, memberRoleName);
+      if (!/^arn:aws[a-z-]*:iam::\d{12}:role\/.+/.test(memberArn)) {
+        return { ok: false, detail: `memberRoleName produces an invalid role ARN: ${memberArn}` };
+      }
+      const label = str(entry?.label) || undefined;
+      memberAccounts.push({ accountId, ...(label ? { label } : {}) });
+    }
+  }
+
+  const memberFields = memberRoleName && memberAccounts ? { memberRoleName, memberAccounts } : {};
+
   if (authMode === 'keys') {
     if (!credentials) {
       return { ok: false, detail: 'accessKeyId and secretAccessKey are required when authMode is "keys"' };
     }
-    return { ok: true, value: { authMode, region, endpoint, credentials } };
+    return { ok: true, value: { authMode, region, endpoint, credentials, ...memberFields } };
   }
 
   const roleArn = str(config.roleArn);
@@ -111,7 +172,15 @@ export function readAwsConnection(
   }
   return {
     ok: true,
-    value: { authMode, region, endpoint, roleArn, externalId: str(config.externalId) || undefined, credentials },
+    value: {
+      authMode,
+      region,
+      endpoint,
+      roleArn,
+      externalId: str(config.externalId) || undefined,
+      credentials,
+      ...memberFields,
+    },
   };
 }
 
@@ -124,6 +193,11 @@ export function accountIdFromArn(arn: string): string | undefined {
 /** Session name for an assumed role. Fixed and non-secret — it appears in the
  * customer's own CloudTrail, where "who is this" is the useful answer. */
 export const ASSUME_ROLE_SESSION_NAME = 'landfall-telemetry-read';
+
+/** The role ARN a management connection reaches a declared member through. */
+export function memberRoleArn(accountId: string, memberRoleName: string): string {
+  return `arn:aws:iam::${accountId}:role/${memberRoleName}`;
+}
 
 export class AwsIntegrationAdapter implements IntegrationAdapter {
   readonly id = 'aws';
@@ -195,20 +269,53 @@ export class AwsIntegrationAdapter implements IntegrationAdapter {
    * For `role`, short-lived credentials from STS AssumeRole — which is the point
    * of FR-026(b): the customer never hands over a long-lived key, and what
    * Landfall holds expires on its own.
+   *
+   * 079 (FR-013): with `memberAccountId`, the management connection's own role
+   * is assumed first, then CHAINED into the declared member account's role
+   * (`arn:…:<accountId>:role/<memberRoleName>`). The member must be declared —
+   * an undeclared account throws (fail closed; the resolver refuses it as
+   * `unknown-account` before ever reaching here, this is defense-in-depth).
    */
-  async resolveCredentials(conn: AwsConnectionConfig): Promise<AwsStaticCredentials | undefined> {
-    if (conn.authMode === 'keys') return conn.credentials;
+  async resolveCredentials(
+    conn: AwsConnectionConfig,
+    memberAccountId?: string,
+  ): Promise<AwsStaticCredentials | undefined> {
+    const base = await this.resolveConnectionCredentials(conn);
+    if (!memberAccountId) return base;
 
-    const assumer = this.stsFactory({
-      region: conn.region,
-      endpoint: conn.endpoint,
-      credentials: conn.credentials,
-    });
-    const res = await assumer.send(
+    if (!conn.memberRoleName || !conn.memberAccounts?.some((m) => m.accountId === memberAccountId)) {
+      throw new Error(`unknown-account: ${memberAccountId} is not a declared member of this connection`);
+    }
+    // Chain: the management role's short-lived credentials assume the member role.
+    return this.assume(
+      this.stsFactory({ region: conn.region, endpoint: conn.endpoint, credentials: base }),
+      memberRoleArn(memberAccountId, conn.memberRoleName),
+      undefined,
+    );
+  }
+
+  /** The connection's OWN credentials (pre-079 behavior, byte-identical). */
+  private async resolveConnectionCredentials(
+    conn: AwsConnectionConfig,
+  ): Promise<AwsStaticCredentials | undefined> {
+    if (conn.authMode === 'keys') return conn.credentials;
+    return this.assume(
+      this.stsFactory({ region: conn.region, endpoint: conn.endpoint, credentials: conn.credentials }),
+      conn.roleArn,
+      conn.externalId,
+    );
+  }
+
+  private async assume(
+    sts: Pick<STSClient, 'send'>,
+    roleArn: string | undefined,
+    externalId: string | undefined,
+  ): Promise<AwsStaticCredentials> {
+    const res = await sts.send(
       new AssumeRoleCommand({
-        RoleArn: conn.roleArn,
+        RoleArn: roleArn,
         RoleSessionName: ASSUME_ROLE_SESSION_NAME,
-        ...(conn.externalId ? { ExternalId: conn.externalId } : {}),
+        ...(externalId ? { ExternalId: externalId } : {}),
       }),
     );
     const c = res.Credentials;
@@ -216,7 +323,7 @@ export class AwsIntegrationAdapter implements IntegrationAdapter {
       // Fail closed rather than fall through to the SDK's default chain, which
       // would silently pick up the PLATFORM's own AWS identity — an env-sourced
       // credential serving a tenant read, which FR-028 forbids outright.
-      throw new Error(`AssumeRole ${conn.roleArn ?? ''} returned no usable credentials`);
+      throw new Error(`AssumeRole ${roleArn ?? ''} returned no usable credentials`);
     }
     return {
       accessKeyId: c.AccessKeyId,

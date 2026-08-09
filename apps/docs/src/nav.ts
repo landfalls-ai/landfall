@@ -14,6 +14,7 @@ export const PAGES: DocPage[] = [
   { path: '/', label: 'What is Landfall?', section: 'Get started' },
   { path: '/getting-started', label: 'Quickstart', section: 'Get started' },
   { path: '/claude-code', label: 'Using Claude Code', section: 'Get started' },
+  { path: '/integrations/aws', label: 'AWS', section: 'Integrations' },
   { path: '/integrations/coralogix', label: 'Coralogix', section: 'Integrations' },
   { path: '/cli', label: 'landfall CLI', section: 'Reference' },
 ];

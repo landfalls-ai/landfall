@@ -6,7 +6,24 @@ const nativeImport = new Function('s', 'return import(s)') as (s: string) => Pro
 export interface DiagnosisEngine {
   buildModel: () => unknown;
   runInvestigation: (ctx: unknown, ports: unknown, opts: { model: unknown }) => Promise<unknown>;
-  SCENARIO: { ctx: { entityHint: string; scope: { sources: string[]; operations: string[]; resources: string[] } }; data: Record<string, unknown> };
+  // 079: the scope is a per-source capability catalog (see live-data.ts's
+  // ScopeCapability) — the fixture scenario carries the same shape.
+  SCENARIO: {
+    ctx: {
+      entityHint: string;
+      scope: {
+        capabilities: Array<{
+          source: string;
+          connectionId?: string;
+          label?: string;
+          accountId?: string;
+          operations: Array<{ operation: string; description: string; params: Record<string, string> }>;
+        }>;
+        resources: string[];
+      };
+    };
+    data: Record<string, unknown>;
+  };
 }
 
 let cached: Promise<DiagnosisEngine> | null = null;

@@ -74,14 +74,38 @@ export class TenantPluginRegistry extends PluginRegistry {
    * told it exists — cheaper and more truthful than letting the call fail well.
    * Follows configuration changes within FR-010's cache bound, with no restart
    * (FR-034).
+   *
+   * 079 (FR-009/FR-010): enumeration is per (source, CONNECTION), resolved BY
+   * NAME. The previous shape resolved each source unnamed, so an organization's
+   * SECOND connection made `resolveConnection` return `ambiguous` and the whole
+   * source silently vanished from the listing — adding an account SUBTRACTED
+   * capability. Each connection now lists independently; one failing connection
+   * is skipped on its own and never hides a healthy one (FR-014); an org with
+   * one connection per source resolves exactly as before (FR-015). A
+   * management-account connection additionally fans out one entry per declared
+   * member account (FR-013).
    */
   async listFor(tenantId: string): Promise<ConnectedPlugin[]> {
-    const sources = await this.resolver.configuredSources(tenantId);
+    const connections = await this.resolver.configuredConnections(tenantId);
     const listed: ConnectedPlugin[] = [];
-    for (const source of sources) {
-      const resolved = await this.resolver.resolve(tenantId, source);
+    for (const connection of connections) {
+      const resolved = await this.resolver.resolve(tenantId, connection.source, connection.connectionId);
       if (resolved.status !== 'ok') continue;
-      listed.push(...resolved.registry.list());
+      for (const plugin of resolved.registry.list()) {
+        listed.push({
+          ...plugin,
+          connectionId: connection.connectionId,
+          ...(connection.label ? { label: connection.label } : {}),
+        });
+        for (const member of resolved.memberAccounts ?? []) {
+          listed.push({
+            ...plugin,
+            connectionId: connection.connectionId,
+            accountId: member.accountId,
+            ...(member.label ? { label: member.label } : connection.label ? { label: connection.label } : {}),
+          });
+        }
+      }
     }
     return listed;
   }
@@ -101,7 +125,7 @@ export class TenantPluginRegistry extends PluginRegistry {
     params: Record<string, unknown>,
     ctx: TenantContext,
   ): Promise<RawResult> {
-    const resolved = await this.resolver.resolve(ctx.tenantId, source, ctx.connectionId);
+    const resolved = await this.resolver.resolve(ctx.tenantId, source, ctx.connectionId, ctx.accountId);
     if (resolved.status !== 'ok') {
       // Not a warning-level event: an organization that has not connected AWS is
       // a normal state, not a fault. Logged at debug with no credential material

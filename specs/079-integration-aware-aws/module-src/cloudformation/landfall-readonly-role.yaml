@@ -1,0 +1,57 @@
+# landfall-aws-onboarding — CloudFormation variant. Produces the IDENTICAL role
+# the Terraform module produces: AWS-managed ReadOnlyAccess, trust pinned to the
+# Landfall platform principal, your external id required (confused-deputy
+# protection). For AWS organizations that prefer a console quick-create link
+# over third-party Terraform. Revocation is deleting the stack.
+AWSTemplateFormatVersion: '2010-09-09'
+Description: >-
+  Read-only IAM role Landfall assumes to investigate incidents with your
+  telemetry (https://docs.landfalls.ai/integrations/aws). Creates one role with
+  AWS-managed ReadOnlyAccess, assumable only by the Landfall principal you
+  specify and only with your external id.
+
+Parameters:
+  LandfallPrincipalArn:
+    Type: String
+    Description: >-
+      The Landfall platform principal allowed to assume this role. Shown in the
+      Landfall integrations wizard when you choose role-based access.
+    AllowedPattern: '^arn:aws[a-z-]*:iam::\d{12}:(role|root).*$'
+  ExternalId:
+    Type: String
+    Description: >-
+      The external id Landfall must present (confused-deputy protection).
+      Generate one in the Landfall integrations wizard and paste the same value
+      in both places.
+    MinLength: 8
+    NoEcho: true
+  RoleName:
+    Type: String
+    Default: landfall-readonly
+    Description: Name of the role to create in your account.
+
+Resources:
+  LandfallReadonlyRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Ref RoleName
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/ReadOnlyAccess
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Action: sts:AssumeRole
+            Principal:
+              AWS: !Ref LandfallPrincipalArn
+            Condition:
+              StringEquals:
+                sts:ExternalId: !Ref ExternalId
+      Tags:
+        - Key: managed-by
+          Value: landfall-aws-onboarding
+
+Outputs:
+  RoleArn:
+    Description: Paste this into the Landfall integrations wizard as the Role ARN.
+    Value: !GetAtt LandfallReadonlyRole.Arn

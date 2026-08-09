@@ -1,6 +1,6 @@
 import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { AuditService } from '@landfall/observability';
-import { PrismaService } from '@landfall/persistence';
+import { PrismaService, resolveTenantIdBySlug } from '@landfall/persistence';
 import { TRIGGER_EVENT_TYPES } from '@landfall/contracts';
 import {
   PluginRegistry,
@@ -166,14 +166,18 @@ export class SignalsService {
 
   /** Resolves the tenant id for a workspace slug (404 if unknown). */
   private async resolveTenantId(slug: string): Promise<string> {
-    const org = await this.prisma.organization.findUnique({
-      where: { slug },
-      select: { id: true },
-    });
-    if (!org) {
+    // Feature 079 (research R9, issue #1156): this was a bare
+    // `organization.findUnique({ where: { slug } })` — a PRE-TENANT read, which
+    // matches ZERO rows under the least-privilege `landfall_app` role (FORCE
+    // RLS, no tenant GUC set yet), so every signals route 404'd on live `dev`
+    // for organizations that plainly exist. `resolveTenantIdBySlug` goes
+    // through migration 0006's SECURITY DEFINER resolver (with the documented
+    // fallback for `db push` schemas where the function does not exist).
+    const id = await resolveTenantIdBySlug(this.prisma, slug);
+    if (!id) {
       throw new NotFoundException(`Organization not found: ${slug}`);
     }
-    return org.id;
+    return id;
   }
 }
 

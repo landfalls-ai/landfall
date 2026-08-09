@@ -91,6 +91,14 @@ export function DocsIndex(): React.ReactElement {
           <div className="dc-title">landfall CLI</div>
           <div className="dc-desc">Every command, and where the CLI lives on GitHub.</div>
         </a>
+        <a className="doc-card" href="/integrations/aws">
+          <div className="dc-cap">Integrations · Telemetry</div>
+          <div className="dc-title">AWS</div>
+          <div className="dc-desc">
+            Create a read-only role with our module — no keys — and connect one or many AWS
+            accounts.
+          </div>
+        </a>
         <a className="doc-card" href="/integrations/coralogix">
           <div className="dc-cap">Integrations · Telemetry</div>
           <div className="dc-title">Coralogix</div>

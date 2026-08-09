@@ -135,3 +135,150 @@ describe('accountIdFromArn (FR-042 inference evidence only)', () => {
     expect(accountIdFromArn('not-an-arn')).toBeUndefined();
   });
 });
+
+// ---------------------------------------------------------------------------
+// 079 (FR-013) — the management-account connection shape: declared members,
+// validated at the single chokepoint, chained STS assumption at read time.
+// ---------------------------------------------------------------------------
+
+const MEMBERS = {
+  memberRoleName: 'landfall-readonly',
+  memberAccounts: [
+    { accountId: '111122223333', label: 'prod-workloads' },
+    { accountId: '444455556666' },
+  ],
+};
+
+describe('readAwsConnection — member-account declaration (079 FR-013)', () => {
+  it('accepts declared members under BOTH auth modes and carries them through', () => {
+    for (const base of [KEYS, ROLE]) {
+      const parsed = readAwsConnection({ ...base, ...MEMBERS });
+      expect(parsed).toMatchObject({ ok: true });
+      if (parsed.ok) {
+        expect(parsed.value.memberRoleName).toBe('landfall-readonly');
+        expect(parsed.value.memberAccounts).toEqual(MEMBERS.memberAccounts);
+      }
+    }
+  });
+
+  it('a config WITHOUT member fields validates byte-identically to before (FR-015)', () => {
+    const parsed = readAwsConnection(KEYS);
+    expect(parsed).toMatchObject({ ok: true });
+    if (parsed.ok) {
+      expect(parsed.value.memberRoleName).toBeUndefined();
+      expect(parsed.value.memberAccounts).toBeUndefined();
+    }
+  });
+
+  it('memberAccounts requires memberRoleName, and vice versa (both-or-neither)', () => {
+    expect(readAwsConnection({ ...KEYS, memberAccounts: MEMBERS.memberAccounts })).toMatchObject({
+      ok: false,
+      detail: expect.stringContaining('memberRoleName'),
+    });
+    expect(readAwsConnection({ ...KEYS, memberRoleName: 'landfall-readonly' })).toMatchObject({
+      ok: false,
+      detail: expect.stringContaining('memberAccounts'),
+    });
+  });
+
+  it('rejects a non-12-digit accountId, a duplicate accountId, and an over-cap list', () => {
+    expect(
+      readAwsConnection({ ...KEYS, memberRoleName: 'r', memberAccounts: [{ accountId: '123' }] }),
+    ).toMatchObject({ ok: false, detail: expect.stringContaining('12-digit') });
+
+    expect(
+      readAwsConnection({
+        ...KEYS,
+        memberRoleName: 'r',
+        memberAccounts: [{ accountId: '111122223333' }, { accountId: '111122223333' }],
+      }),
+    ).toMatchObject({ ok: false, detail: expect.stringContaining('twice') });
+
+    const tooMany = Array.from({ length: 25 }, (_, i) => ({
+      accountId: String(100000000000 + i),
+    }));
+    expect(
+      readAwsConnection({ ...KEYS, memberRoleName: 'r', memberAccounts: tooMany }),
+    ).toMatchObject({ ok: false, detail: expect.stringContaining('capped') });
+  });
+});
+
+describe('resolveCredentials — chained member assumption (079 FR-013)', () => {
+  it('a member read chains: base credentials -> AssumeRole into the member ARN', async () => {
+    const { factory, log } = fakeSts({
+      AssumeRoleCommand: {
+        Credentials: { AccessKeyId: 'ASIA-member', SecretAccessKey: 'temp', SessionToken: 'tok' },
+      },
+    });
+    const parsed = readAwsConnection({ ...KEYS, ...MEMBERS });
+    if (!parsed.ok) throw new Error(parsed.detail);
+
+    const creds = await new AwsIntegrationAdapter(factory).resolveCredentials(
+      parsed.value,
+      '111122223333',
+    );
+
+    expect(creds).toMatchObject({ accessKeyId: 'ASIA-member' });
+    const assume = log.find((l) => l.name === 'AssumeRoleCommand');
+    expect(assume?.input).toMatchObject({
+      RoleArn: 'arn:aws:iam::111122223333:role/landfall-readonly',
+      RoleSessionName: ASSUME_ROLE_SESSION_NAME,
+    });
+  });
+
+  it('an UNDECLARED member account throws (fail closed) and no STS call is made', async () => {
+    const { factory, log } = fakeSts({});
+    const parsed = readAwsConnection({ ...KEYS, ...MEMBERS });
+    if (!parsed.ok) throw new Error(parsed.detail);
+
+    await expect(
+      new AwsIntegrationAdapter(factory).resolveCredentials(parsed.value, '999988887777'),
+    ).rejects.toThrow(/unknown-account/);
+    expect(log).toHaveLength(0);
+  });
+
+  it('a role-mode member read chains TWO assumptions: management role, then member role', async () => {
+    let call = 0;
+    const log: Array<{ name: string; input: unknown; init: unknown }> = [];
+    const factory: StsClientFactory = (init) => ({
+      send: ((command: { constructor: { name: string }; input: unknown }) => {
+        log.push({ name: command.constructor.name, input: command.input, init });
+        call += 1;
+        return Promise.resolve({
+          Credentials: {
+            AccessKeyId: `ASIA-hop-${call}`,
+            SecretAccessKey: `temp-${call}`,
+            SessionToken: `tok-${call}`,
+          },
+        });
+      }) as never,
+    });
+    const parsed = readAwsConnection({ ...ROLE, ...MEMBERS });
+    if (!parsed.ok) throw new Error(parsed.detail);
+
+    const creds = await new AwsIntegrationAdapter(factory).resolveCredentials(
+      parsed.value,
+      '444455556666',
+    );
+
+    expect(log.map((l) => (l.input as { RoleArn?: string }).RoleArn)).toEqual([
+      'arn:aws:iam::111122223333:role/LandfallRead',
+      'arn:aws:iam::444455556666:role/landfall-readonly',
+    ]);
+    // The SECOND hop's STS client was built with the FIRST hop's credentials.
+    expect((log[1].init as { credentials?: { accessKeyId?: string } }).credentials?.accessKeyId).toBe(
+      'ASIA-hop-1',
+    );
+    expect(creds).toMatchObject({ accessKeyId: 'ASIA-hop-2' });
+  });
+
+  it('a NON-member read on a management connection is byte-identical to before (FR-015)', async () => {
+    const { factory, log } = fakeSts({});
+    const parsed = readAwsConnection({ ...KEYS, ...MEMBERS });
+    if (!parsed.ok) throw new Error(parsed.detail);
+
+    const creds = await new AwsIntegrationAdapter(factory).resolveCredentials(parsed.value);
+    expect(creds).toEqual({ accessKeyId: 'AKIA', secretAccessKey: 'shh' });
+    expect(log).toHaveLength(0); // keys mode, no member: no STS at all
+  });
+});

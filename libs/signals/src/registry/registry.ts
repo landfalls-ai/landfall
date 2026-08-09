@@ -19,10 +19,24 @@ import type {
 } from '../model/raw';
 import type { SourcePlugin } from '../plugins/plugin';
 
-/** One entry in the registry listing: a connected plugin + its operations. */
+/** One entry in the registry listing: a connected plugin + its operations.
+ *
+ * Feature 079: the listing is per (source, connection [, member account]) — an
+ * organization with N configured connections for a source sees N entries, and a
+ * management-account connection contributes one entry per declared member
+ * account. The three new fields are ADDITIVE and optional: `source` and
+ * `operations` keep their exact meaning, so existing consumers that only ask
+ * "is this source connected?" (`.some((p) => p.source === s)`) are unaffected.
+ */
 export interface ConnectedPlugin {
   source: string;
   operations: OperationDescriptor[];
+  /** Which of the organization's connections this entry is (e.g. `default`, `landfall-aws`). */
+  connectionId?: string;
+  /** The connection's human label, when one was configured. */
+  label?: string;
+  /** For a management-account connection: the member account this entry reaches. */
+  accountId?: string;
 }
 
 /** Extract a human-readable message from an unknown thrown value. */

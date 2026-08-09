@@ -11,6 +11,11 @@ output "instance_role_arn" {
   value = aws_iam_role.instance.arn
 }
 
+output "telemetry_readonly_role_arn" {
+  description = "Feature 079: the read-only role the landfall org's AWS integration assumes (paste into the integrations wizard as roleArn, authMode 'role', no keys)."
+  value       = aws_iam_role.telemetry_readonly.arn
+}
+
 output "ecr_repository_arns" {
   description = "service name -> ECR repository ARN, for the deploy_role module's push permissions (avoids a second, drift-prone copy of the service list living outside images.tf's local.app_images)."
   value       = { for k, r in aws_ecr_repository.app : k => r.arn }
