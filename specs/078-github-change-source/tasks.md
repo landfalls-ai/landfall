@@ -106,7 +106,9 @@ marker; for an unmapped entity, confirm not-connected.
 ### Tests for User Story 2
 
 - [ ] T012 [P] [US2] Unit test: given both a deployment and a workflow run exist in `window`, the
-      deployment is returned and `answeredBy === 'deployment'` — spec Acceptance Scenario 1.
+      deployment is returned, `answeredBy === 'deployment'`, and the deployment's `environment` and
+      `created_at` fields in the returned `RawResult.raw` match the injected fixture byte-for-byte
+      (no reshaping) — spec Acceptance Scenario 1, FR-009, SC-002.
 - [ ] T013 [P] [US2] Unit test: given only a workflow run exists in `window`, it is returned with
       `answeredBy === 'workflow-run'` — spec Acceptance Scenario 2.
 - [ ] T014 [P] [US2] Unit test: an entity with no `entityRepoMap` entry yields the not-connected
