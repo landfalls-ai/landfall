@@ -36,6 +36,77 @@
 //      rather than resolving an organization first and then comparing: a NULL
 //      column can never equal a 64-character hex digest, so "not configured"
 //      collapses into "no match" with no special case to get wrong.
+//
+// ─── SUCCESS-CRITERIA COVERAGE (T030/#408) ──────────────────────────────────
+// Two of spec.md's success criteria are claims about THIS guard, and one is a
+// claim about the path behind it. Recorded here rather than in a closing
+// comment on an issue, so the evidence and the thing it is evidence for cannot
+// drift apart without both being in the same diff.
+//
+// SC-003 — every rejection is byte-identical.
+//   Unit:        `opsgenie-webhook.guard.spec.ts` → "the uniform refusal
+//                (FR-003 / T026)": one body compared across all three causes,
+//                plus a check that the reason reaches the audit log and never
+//                the wire.
+//   Integration: `test/integration/opsgenie-ingest.integration-spec.ts` → the
+//                T022 block, which additionally compares header NAMES and
+//                `content-length` between causes — the part "byte-identical"
+//                means that a deep-equal on a parsed body does not establish.
+//   DIVERGENCE: SC-003 enumerates its causes as "bad secret, malformed body,
+//   unknown org". A malformed BODY is not a rejection on this route at all — it
+//   is `202 {outcome:"ignored"}` by design (contracts/opsgenie-webhook.md,
+//   asserted by T024), because a 4xx would provoke Opsgenie's own retry storm.
+//   The three causes actually compared are the guard's own three:
+//   `missing_secret`, `malformed_secret`, `secret_invalid` — the last being
+//   SC-003's "unknown org", since with a per-tenant secret an unknown
+//   organization and a wrong secret are the same miss.
+//
+// SC-004 — a burst is rejected before any database query executes.
+//   Unit:        the same file's "cheap checks run before the database (T025)"
+//                block, plus the #430/#431 blocks that resolve the guard from a
+//                real Nest container over a recording Prisma double — including
+//                an explicit CONTROL asserting the recorder DOES see a query
+//                when one is issued, without which every "zero" proves nothing.
+//   Integration: the T023 block, which measures the same property through the
+//                whole real pipeline rather than the guard alone.
+//   DIVERGENCE: SC-004's literal wording — "asserting zero DB calls on the
+//   invalid-secret path" — is not true of the shipped design, and asserting it
+//   would be asserting a bug. Two costs are deliberate and are pinned as
+//   ceilings instead of driven to zero: (a) the FIRST refusal from a given
+//   (source, ip, reason) flushes one aggregated `WebhookRejectionAudit` record,
+//   which is the brake that keeps probing visible as a pattern; (b) a
+//   well-formed secret matching no organization spends EXACTLY ONE indexed
+//   read, unavoidably — see "step 3 is unavoidable" above. What is genuinely
+//   zero, and is asserted as `toEqual([])`, is the steady state of a burst: the
+//   structural rejection an actual flood runs in.
+//
+// SC-001 — under 5 seconds, webhook delivery to attributed incident.
+//   VERIFIED BY INHERITANCE, deliberately, with NO dedicated timing assertion —
+//   stated here so it is acknowledged rather than silently unverified. A
+//   `Create` reaches `TriggersService`/incident creation, the same path every
+//   other trigger source has used since feature 011 and already sub-second in
+//   production; this feature adds one indexed hash lookup and one link-row read
+//   in front of it. A new wall-clock assertion would measure CI's scheduler
+//   rather than Landfall — the class of test that fails on a busy runner and is
+//   then muted, leaving less signal than none. If this budget is ever genuinely
+//   in doubt, the honest instrument is the existing OpenTelemetry span on the
+//   ingest path, not a threshold in a test.
+//
+// ONE CAVEAT ON "GREEN", which the criteria's wording invites getting wrong.
+// "Automated" and "executed" are not the same claim here, and the gap runs in
+// both directions:
+//
+//   * The UNIT evidence runs through `verify` — on every push to `dev`/`main`
+//     and on every PR that is READY FOR REVIEW. `ci.yml`'s `verify` job carries
+//     `if: … github.event.pull_request.draft == false`, so it is skipped while
+//     a PR is still a draft. A draft PR showing no red is showing nothing.
+//   * The INTEGRATION evidence does not run automatically on any branch at all
+//     — `integration` is `workflow_dispatch`-only on both `dev` and `main`
+//     (PRs #364/#365), so even a merge into `dev` does not execute it.
+//
+// Both bodies of evidence are automated; neither is continuously executed by
+// default. Anyone treating a green check as proof of SC-003/SC-004 should
+// confirm which of the two actually ran.
 
 import {
   CanActivate,
