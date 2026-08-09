@@ -19,9 +19,29 @@ export const SCENARIO = {
     tenantId: 'tenant-acme',
     incidentId: 'inc-cf-5xx-001',
     entityHint: 'CloudFront distribution E123 (→ origin ALB web-edge-tg → service web-edge)',
+    // 079: the capability-catalog scope shape. Same effective vocabulary as the
+    // original flat `sources`/`operations` fixture — single-source CloudWatch
+    // with the same two operations — so every guard verdict this scenario can
+    // produce is unchanged (SC-006; the eval cassette matches call order and
+    // never inspects the prompt).
     scope: {
-      sources: ['cloudwatch'],
-      operations: ['getMetricStatistics', 'filterLogEvents'],
+      capabilities: [
+        {
+          source: 'cloudwatch',
+          operations: [
+            {
+              operation: 'getMetricStatistics',
+              description: 'Read a metric statistic series for one metric.',
+              params: { Namespace: 'metric namespace', MetricName: 'metric name' },
+            },
+            {
+              operation: 'filterLogEvents',
+              description: 'Read recent log events from one log group.',
+              params: { logGroupName: 'log group to read' },
+            },
+          ],
+        },
+      ],
       resources: ['cloudfront/5xxErrorRate', 'origin/p99', 'alb/HealthyHostCount', 'cloudfront/errorlogs', 'deploy/changes'],
     },
   },

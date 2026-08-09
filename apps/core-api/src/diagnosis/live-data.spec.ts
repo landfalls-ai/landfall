@@ -66,24 +66,47 @@ function signalsDouble(plugins: ConnectedPlugin[], raw: unknown = { ok: true }):
   return { service: { listPlugins, invoke } as unknown as SignalsService, listPlugins, invoke };
 }
 
-describe('buildLiveScope — the run scope is derived from configured connections (feature 051, US1)', () => {
-  it('(a) a Datadog-only organization gets datadog in scope and NOT cloudwatch', async () => {
+/** The operation names one capability advertises. */
+const opsOf = (scope: Awaited<ReturnType<typeof buildLiveScope>>, source: string) =>
+  scope.capabilities
+    .filter((c) => c.source === source)
+    .flatMap((c) => c.operations.map((o) => o.operation));
+
+const sourcesOf = (scope: Awaited<ReturnType<typeof buildLiveScope>>) =>
+  scope.capabilities.map((c) => c.source);
+
+describe('buildLiveScope — the run scope is a per-source capability catalog derived from configured connections (051 → 079)', () => {
+  it('(a) a Datadog-only organization gets a datadog capability and NOT a cloudwatch one', async () => {
     const signals = signalsDouble([DATADOG]);
 
     const scope = await buildLiveScope(signals.service, TENANT);
 
-    expect(scope.sources).toContain('datadog');
-    expect(scope.sources).not.toContain('cloudwatch');
+    expect(sourcesOf(scope)).toEqual(['datadog']);
     // The organization's own operations came along; CloudWatch's did not, because
     // the CloudFront-5xx bootstrap is additive ONLY when CloudWatch is connected.
-    expect(scope.operations).toEqual(expect.arrayContaining(['queryMetrics', 'listLogs']));
-    expect(scope.operations).not.toContain('getMetricStatistics');
-    expect(scope.operations).not.toContain('filterLogEvents');
+    expect(opsOf(scope, 'datadog')).toEqual(['queryMetrics', 'listLogs']);
+    expect(opsOf(scope, 'cloudwatch')).toEqual([]);
     // The lookup is per-organization, not process-wide (feature 046, FR-033).
     expect(signals.listPlugins).toHaveBeenCalledWith(TENANT.tenantId);
   });
 
-  it('(b) an organization with neither configured gets an EMPTY source list', async () => {
+  it('(a.i — 079 FR-002) descriptor docs ride the capability VERBATIM (description + params)', async () => {
+    const descriptor = {
+      operation: 'query',
+      description: 'Coralogix DataPrime/Lucene query — run a query against Coralogix log data.',
+      params: { query: 'DataPrime or Lucene query string', syntax: "optional: 'dataprime' | 'lucene'" },
+    };
+    const signals = signalsDouble([{ source: 'coralogix', operations: [descriptor] }]);
+
+    const scope = await buildLiveScope(signals.service, TENANT);
+
+    // Verbatim carriage is what lets the opening prompt teach the model each
+    // source's real vocabulary — the half of issue #1156 the old flat union
+    // threw away.
+    expect(scope.capabilities).toEqual([{ source: 'coralogix', operations: [descriptor] }]);
+  });
+
+  it('(b) an organization with nothing configured gets an EMPTY catalog (run still constructible)', async () => {
     const signals = signalsDouble([]);
 
     const scope = await buildLiveScope(signals.service, TENANT);
@@ -91,30 +114,37 @@ describe('buildLiveScope — the run scope is derived from configured connection
     // Empty, not defaulted. A scope that quietly falls back to CloudWatch is the
     // bug: the agent spends a turn failing on a connection this customer never
     // made, then reasons about the error (FR-002).
-    expect(scope.sources).toEqual([]);
-    expect(scope.operations).toEqual([]);
+    expect(scope.capabilities).toEqual([]);
   });
 
-  it('(c) an organization with BOTH configured gets both sources simultaneously', async () => {
-    const signals = signalsDouble([CLOUDWATCH, DATADOG]);
+  it('(c) an organization with BOTH configured gets both capabilities, each with its OWN operations', async () => {
+    const signals = signalsDouble([DATADOG, CLOUDWATCH]);
 
     const scope = await buildLiveScope(signals.service, TENANT);
 
-    expect(scope.sources).toEqual(expect.arrayContaining(['cloudwatch', 'datadog']));
-    expect(scope.operations).toEqual(
-      expect.arrayContaining(['getMetricStatistics', 'filterLogEvents', 'queryMetrics', 'listLogs']),
-    );
+    expect(sourcesOf(scope)).toEqual(expect.arrayContaining(['cloudwatch', 'datadog']));
+    expect(opsOf(scope, 'cloudwatch')).toEqual(expect.arrayContaining(['getMetricStatistics', 'filterLogEvents']));
+    expect(opsOf(scope, 'datadog')).toEqual(['queryMetrics', 'listLogs']);
+    // 079: NO cross-source union — datadog's capability must not absorb
+    // cloudwatch's verbs, which is the false-allow #1156 verified live.
+    expect(opsOf(scope, 'datadog')).not.toContain('getMetricStatistics');
   });
 
-  it('(d) an AWS-only organization keeps the canonical CloudFront-5xx source + operations (FR-003, no regression)', async () => {
+  it('(c.i — 079) the canonical source sorts FIRST (the codegen widget-source fallback depends on it)', async () => {
+    const signals = signalsDouble([DATADOG, CLOUDWATCH]);
+
+    const scope = await buildLiveScope(signals.service, TENANT);
+
+    expect(sourcesOf(scope)[0]).toBe('cloudwatch');
+  });
+
+  it('(d) an AWS-only organization keeps the canonical CloudFront-5xx operations (FR-003, no regression)', async () => {
     const signals = signalsDouble([CLOUDWATCH]);
 
     const scope = await buildLiveScope(signals.service, TENANT);
 
-    expect(scope.sources).toEqual(['cloudwatch']);
-    // The two reads the recorded demo/eval scenario needs, present whether or not
-    // the CloudWatch plugin's advertised list happens to name them.
-    expect(scope.operations).toEqual(expect.arrayContaining(['getMetricStatistics', 'filterLogEvents']));
+    expect(sourcesOf(scope)).toEqual(['cloudwatch']);
+    expect(opsOf(scope, 'cloudwatch')).toEqual(expect.arrayContaining(['getMetricStatistics', 'filterLogEvents']));
   });
 
   it('(d.i) the CloudFront-5xx operation bootstrap survives a NARROWER advertised operation list', async () => {
@@ -125,16 +155,32 @@ describe('buildLiveScope — the run scope is derived from configured connection
 
     const scope = await buildLiveScope(signals.service, TENANT);
 
-    expect(scope.operations).toEqual(expect.arrayContaining(['getMetricStatistics', 'filterLogEvents']));
+    expect(opsOf(scope, 'cloudwatch')).toEqual(expect.arrayContaining(['getMetricStatistics', 'filterLogEvents']));
   });
 
-  it('does not repeat a source or an operation reported by more than one plugin', async () => {
-    const signals = signalsDouble([CLOUDWATCH, { source: 'datadog', operations: [op('getMetricStatistics')] }]);
+  it('(e — 079 FR-009/FR-010) TWO connections for one source are TWO capabilities, neither absorbed', async () => {
+    const signals = signalsDouble([
+      { ...CLOUDWATCH, connectionId: 'landfall-aws', label: 'Landfall AWS (dev)' },
+      { ...CLOUDWATCH, connectionId: 'staging-aws' },
+    ]);
 
     const scope = await buildLiveScope(signals.service, TENANT);
 
-    expect(scope.sources).toEqual([...new Set(scope.sources)]);
-    expect(scope.operations).toEqual([...new Set(scope.operations)]);
+    expect(scope.capabilities).toHaveLength(2);
+    expect(scope.capabilities.map((c) => c.connectionId)).toEqual(['landfall-aws', 'staging-aws']);
+    expect(scope.capabilities[0].label).toBe('Landfall AWS (dev)');
+  });
+
+  it('(e.i — 079 FR-013) a management connection\'s member-account entry keeps its accountId', async () => {
+    const signals = signalsDouble([
+      { ...CLOUDWATCH, connectionId: 'mgmt' },
+      { ...CLOUDWATCH, connectionId: 'mgmt', accountId: '111122223333', label: 'prod-workloads' },
+    ]);
+
+    const scope = await buildLiveScope(signals.service, TENANT);
+
+    expect(scope.capabilities).toHaveLength(2);
+    expect(scope.capabilities[1]).toMatchObject({ connectionId: 'mgmt', accountId: '111122223333' });
   });
 });
 
@@ -237,15 +283,26 @@ describe('a provider that does not ship yet is reachable with no diagnosis-agent
     signals = registryBackedSignals(registry);
   });
 
-  it('buildLiveScope puts the invented source — and its own operation vocabulary — in scope', async () => {
+  it('buildLiveScope puts the invented source — and its own operation vocabulary, docs included — in scope (079 FR-008a)', async () => {
     const scope = await buildLiveScope(signals, TENANT);
 
-    expect(scope.sources).toEqual(['fake-provider']);
-    expect(scope.operations).toEqual(expect.arrayContaining(['fetchWidgets', 'searchEntries']));
+    expect(sourcesOf(scope)).toEqual(['fake-provider']);
+    expect(opsOf(scope, 'fake-provider')).toEqual(
+      expect.arrayContaining(['fetchWidgets', 'searchEntries']),
+    );
     // No CloudWatch bootstrap leaked in: this organization has no CloudWatch
     // connection, so the canonical CloudFront-5xx vocabulary must stay out.
-    expect(scope.operations).not.toContain('getMetricStatistics');
-    expect(scope.operations).not.toContain('filterLogEvents');
+    expect(opsOf(scope, 'fake-provider')).not.toContain('getMetricStatistics');
+    expect(opsOf(scope, 'cloudwatch')).toEqual([]);
+    // The invented plugin's own descriptor docs came through — a provider that
+    // does not exist today is fully described to the agent with zero code
+    // change here (spec FR-008a's structural proof).
+    for (const capability of scope.capabilities) {
+      for (const descriptor of capability.operations) {
+        expect(typeof descriptor.description).toBe('string');
+        expect(descriptor.description.length).toBeGreaterThan(0);
+      }
+    }
   });
 
   it('the generic query route reaches the fake plugin itself', async () => {
@@ -462,6 +519,48 @@ describe('query port — a read goes to the source it names, not to a hardcoded 
 
     expect(result).toEqual({ error: `no operation supplied for resource: ${DATADOG_RESOURCE}` });
     expect(signals.invoke).not.toHaveBeenCalled();
+  });
+
+  it('(079 FR-011) a read naming a connection/account carries BOTH on the TenantContext, never in params', async () => {
+    const signals = signalsDouble([DATADOG]);
+    const ports = buildLiveDataPorts(signals.service, TENANT, INCIDENT_ID);
+    const params = { query: 'avg:checkout.latency.p99{env:prod}' };
+
+    await ports.query(null, {
+      resource: DATADOG_RESOURCE,
+      source: 'datadog',
+      operation: 'queryMetrics',
+      params,
+      connection: 'dd-eu',
+      account: '111122223333',
+    });
+
+    const [, , sentParams, ctx] = signals.invoke.mock.calls[0];
+    expect(ctx).toEqual({ ...TENANT, connectionId: 'dd-eu', accountId: '111122223333' });
+    // Scoping decisions never travel in provider params (046 research D2).
+    expect(sentParams).toBe(params);
+    expect(sentParams).not.toHaveProperty('connection');
+    expect(sentParams).not.toHaveProperty('account');
+  });
+
+  it('(079 FR-015) a read naming NEITHER passes the tenant context through UNCHANGED — same object', async () => {
+    const signals = signalsDouble([DATADOG]);
+    const ports = buildLiveDataPorts(signals.service, TENANT, INCIDENT_ID);
+
+    await ports.query(null, { resource: DATADOG_RESOURCE, source: 'datadog', operation: 'queryMetrics' });
+
+    // Identity, not just equality: single-connection orgs and the canonical-key
+    // callers must be byte-identical to pre-079 behavior.
+    expect(signals.invoke.mock.calls[0][3]).toBe(TENANT);
+  });
+
+  it('(079) the discover port forwards connection/account the same way', async () => {
+    const signals = signalsDouble([DATADOG]);
+    const ports = buildLiveDataPorts(signals.service, TENANT, INCIDENT_ID);
+
+    await ports.discover(null, { source: 'datadog', operation: 'listMetrics', connection: 'dd-eu' });
+
+    expect(signals.invoke.mock.calls[0][3]).toEqual({ ...TENANT, connectionId: 'dd-eu' });
   });
 
   it('(d.ii) an unknown resource with NO source keeps the pre-existing "no such resource" answer', async () => {

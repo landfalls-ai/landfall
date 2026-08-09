@@ -23,21 +23,29 @@ export function buildTools(ctx, ports) {
     return JSON.stringify(raw);
   };
 
+  // 079 (FR-004): tool guidance is provider-NEUTRAL — no concrete provider or
+  // operation name appears as the general example. Each source's own operations,
+  // descriptions and params arrive in the opening prompt's capability list; the
+  // per-provider vocabulary lives there, attached to its own source, never here.
   const discover_metrics = tool({
     name: 'discover_metrics',
-    description: 'DISCOVER available metrics (raw ListMetrics). Map what exists before querying — do not assume metric names.',
+    description:
+      'DISCOVER available metrics for a scope source that advertises a metric-listing operation. ' +
+      'Map what exists before querying — do not assume metric names.',
     inputSchema: z.object({
-      source: z.string().describe('e.g. cloudwatch'),
-      namespace: z.string().optional().describe('optional filter, e.g. AWS/CloudFront'),
+      source: z.string().describe('one of your scope sources'),
+      namespace: z.string().optional().describe('optional provider-side namespace filter'),
     }),
     callback: (i) => discover(i.source, 'listMetrics', { Namespace: i.namespace }),
   });
 
   const discover_log_groups = tool({
     name: 'discover_log_groups',
-    description: 'DISCOVER available log groups (raw DescribeLogGroups). Find the right group before reading it.',
+    description:
+      'DISCOVER available log groups for a scope source that advertises a log-group listing operation. ' +
+      'Find the right group before reading it.',
     inputSchema: z.object({
-      source: z.string().describe('e.g. cloudwatch'),
+      source: z.string().describe('one of your scope sources'),
       prefix: z.string().optional().describe('optional log-group-name prefix filter'),
     }),
     callback: (i) => discover(i.source, 'describeLogGroups', { logGroupNamePrefix: i.prefix }),
@@ -46,17 +54,25 @@ export function buildTools(ctx, ports) {
   const query_metric = tool({
     name: 'query_metric',
     description:
-      'Read a metric or log resource (read-only). source/operation/resource must be within scope. ' +
-      'For a generic non-canonical resource (e.g. "datadog/query", "coralogix/query"), `params` carries ' +
-      "that source's own free-form request parameters — keep it minimal and treat an error as informative, not fatal.",
+      'Read a metric or log resource (read-only). source/operation/resource must be within scope, and the ' +
+      'operation must be one the NAMED source itself advertises (see the capability list in your opening ' +
+      "message — pairing a source with another source's operation is denied). For a generic query-surface " +
+      "resource, `params` carries that source's own free-form request parameters exactly as its capability " +
+      'entry documents them — keep it minimal and treat an error as informative, not fatal.',
     inputSchema: z.object({
-      source: z.string().describe('e.g. cloudwatch'),
-      operation: z.string().describe('e.g. getMetricStatistics | filterLogEvents'),
+      source: z.string().describe('one of your scope sources'),
+      operation: z.string().describe('an operation the named source advertises in your capability list'),
       resource: z.string().describe('one of the scope resources'),
-      params: z.record(z.string(), z.unknown()).optional().describe('free-form request params for a generic (non-canonical) resource'),
+      connection: z.string().optional().describe("which of the source's connections to read, when it has more than one"),
+      account: z.string().optional().describe('member account id, only under a management connection that declares it'),
+      params: z.record(z.string(), z.unknown()).optional().describe("free-form request params, shaped per the source's own capability docs"),
     }),
     callback: async (i) => {
       if (!inScope(i.source, i.operation, i.resource)) {
+        // 079 (#1156): narrate the FULL attempted triple — `...i` already
+        // carries source/operation/resource, and the app layer now persists
+        // all three, which is what makes a denial diagnosable from the
+        // timeline alone.
         ports.narrate({ kind: 'denied', ...i });
         return `DENIED: ${i.source}/${i.operation}/${i.resource} is outside this incident's scope.`;
       }

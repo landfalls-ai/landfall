@@ -10,7 +10,7 @@ import { IncidentsService } from '../incidents/incidents.service';
 import { DashboardsEngine } from '../dashboards/dashboards.engine';
 import { SignalsService } from '../signals/signals.service';
 import { mapWidgetRequest, type AgentWidgetSpec } from '../dashboards/widget-request';
-import { buildLiveDataPorts, buildLiveScope } from './live-data';
+import { buildLiveDataPorts, buildLiveScope, capabilitySources } from './live-data';
 import { loadDiagnosisEngine } from './esm-loader';
 import { STATUS_WIDGET_ID, STATUS_WIDGET_TITLE, STATUS_WIDGET_TYPE, statusWidgetLines, statusWidgetSourceSeqs, type InvestigationStatus } from './status-widget';
 import { planRemediationRefresh } from './remediation-widget';
@@ -206,23 +206,28 @@ export class DiagnosisService {
         const liveScope = live ? await buildLiveScope(this.signals, { tenantId, actorId: AGENT_ACTOR }) : null;
         const scope = liveScope
           ? {
-              ...liveScope,
+              // 079 (FR-001/FR-002): the per-source, per-connection capability
+              // catalog, descriptors verbatim — what guards.mjs now enforces
+              // the source↔operation pairing against, and what the opening
+              // prompt renders grouped by source (issue #1156).
+              capabilities: liveScope.capabilities,
               // #1102: FULLY DYNAMIC — derived only from what THIS organization
-              // has actually connected (liveScope.sources, itself already
-              // server-computed from SignalsService.listPlugins). No per-
-              // integration special-casing (deriveLiveResources): the canonical
-              // CloudFront-5xx keys are included ONLY when cloudwatch is
-              // actually among this org's connected sources (previously
-              // spliced in unconditionally, regardless of whether the org even
-              // had CloudWatch — a pre-existing spec-053 quirk, fixed here);
-              // every OTHER configured source — Coralogix today, whatever
-              // ships next — gets a generic `${source}/query` slot with zero
-              // code change here when a new SourcePlugin is registered
-              // (mirrors feature 046 SC-010's "no bespoke wiring" precedent).
-              // Never derived from alert/chat text (see opening-context.ts) —
-              // the sources list is the only input, and it is itself already
+              // has actually connected (the capability catalog's own sources,
+              // themselves server-computed from SignalsService.listPlugins).
+              // No per-integration special-casing (deriveLiveResources): the
+              // canonical CloudFront-5xx keys are included ONLY when cloudwatch
+              // is actually among this org's connected sources; every OTHER
+              // configured source — Coralogix today, whatever ships next —
+              // gets a generic `${source}/query` slot with zero code change
+              // here when a new SourcePlugin is registered (feature 046
+              // SC-010's "no bespoke wiring" precedent). Never derived from
+              // alert/chat text (see opening-context.ts) — the capability
+              // catalog is the only input, and it is itself already
               // server-computed, so no injected text can widen this.
-              resources: deriveLiveResources(liveScope.sources, SCENARIO.ctx.scope.resources),
+              resources: deriveLiveResources(
+                capabilitySources(liveScope.capabilities),
+                SCENARIO.ctx.scope.resources,
+              ),
             }
           : SCENARIO.ctx.scope;
 
@@ -313,7 +318,16 @@ export class DiagnosisService {
             }
             if (e.kind === 'denied') {
               if (e.resource) deniedResources.add(e.resource);
-              enqueue('agent.query', { denied: true, resource: e.resource });
+              // 079 (FR-005, issue #1156): persist the FULL attempted triple.
+              // The narration always carried source + operation; only resource
+              // was persisted, which left denials undiagnosable from the
+              // timeline — the exact gap that forced #1156's live-log hunt.
+              enqueue('agent.query', {
+                denied: true,
+                source: e.source,
+                operation: e.operation,
+                resource: e.resource,
+              });
             }
           },
           finding: (f: Record<string, unknown>) => {
