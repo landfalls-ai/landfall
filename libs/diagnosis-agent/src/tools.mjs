@@ -57,7 +57,15 @@ export function buildTools(ctx, ports) {
         return `DENIED: ${i.source}/${i.operation}/${i.resource} is outside this incident's scope.`;
       }
       const raw = await ports.data.query(ctx, i);
-      ports.narrate({ kind: 'query', ...i });
+      // #1103: a permitted query can still come back a failure — either the
+      // registry's own graceful-degradation envelope (`RawResult.partial` +
+      // `.error`) or the port's earlier bare `{ error }` refusal (not-
+      // configured / no-such-resource). Both shapes carry a truthy `error` and
+      // nothing else usable; narrate it distinctly so the app layer can track
+      // which resource's last read failed, the same way it already tracks
+      // denied resources (`hypothesis-evidence.ts`, `remediation-widget.ts`).
+      const failed = Boolean(raw && typeof raw === 'object' && raw.error);
+      ports.narrate({ kind: failed ? 'query-failed' : 'query', ...i, ...(failed ? { error: String(raw.error) } : {}) });
       return JSON.stringify(raw);
     },
   });

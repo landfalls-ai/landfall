@@ -117,3 +117,60 @@ test('T019: log/timeline widgets map to filterLogEvents; transform defaults to p
   assert.equal(spec.request.query.operation, 'filterLogEvents');
   assert.equal(spec.request.transform, 'passthrough');
 });
+
+// ---------------------------------------------------------------------------
+// #1103: a permitted query can still come back a failure — the registry's own
+// `RawResult.partial`+`.error` graceful-degradation envelope, or the live-data
+// port's earlier bare `{ error }` refusal (not-configured / no-such-resource).
+// `query_metric` must narrate that distinctly from a real read so the app
+// layer (diagnosis.service.ts) can track which resource's last read failed,
+// the same way it already tracks denied resources.
+// ---------------------------------------------------------------------------
+
+function ctxWithScope(resource) {
+  return { scope: { sources: ['cloudwatch'], operations: ['getMetricStatistics'], resources: [resource] } };
+}
+
+test('#1103: a query returning RawResult.partial+error narrates kind:query-failed, not kind:query', async () => {
+  const narrated = [];
+  const ports = {
+    data: { query: async () => ({ source: 'cloudwatch', operation: 'getMetricStatistics', params: {}, fetchedAt: 'now', raw: undefined, partial: true, error: 'deserialization error and non-existent log group' }) },
+    narrate: (e) => narrated.push(e),
+    finding: () => {}, hypothesis: () => {}, widget: () => {}, proposal: () => {},
+  };
+  const [, , queryMetric] = buildTools(ctxWithScope('cloudfront/errorlogs'), ports);
+  await queryMetric.invoke({ source: 'cloudwatch', operation: 'getMetricStatistics', resource: 'cloudfront/errorlogs' });
+
+  assert.equal(narrated.length, 1);
+  assert.equal(narrated[0].kind, 'query-failed');
+  assert.equal(narrated[0].resource, 'cloudfront/errorlogs');
+  assert.equal(narrated[0].error, 'deserialization error and non-existent log group');
+});
+
+test('#1103: a query returning the bare { error } refusal shape also narrates kind:query-failed', async () => {
+  const narrated = [];
+  const ports = {
+    data: { query: async () => ({ error: 'not-configured: this organization has no "cloudwatch" connection' }) },
+    narrate: (e) => narrated.push(e),
+    finding: () => {}, hypothesis: () => {}, widget: () => {}, proposal: () => {},
+  };
+  const [, , queryMetric] = buildTools(ctxWithScope('cloudfront/errorlogs'), ports);
+  await queryMetric.invoke({ source: 'cloudwatch', operation: 'getMetricStatistics', resource: 'cloudfront/errorlogs' });
+
+  assert.equal(narrated[0].kind, 'query-failed');
+});
+
+test('#1103: a genuinely successful query still narrates plain kind:query (no regression)', async () => {
+  const narrated = [];
+  const ports = {
+    data: { query: async () => ({ source: 'cloudwatch', operation: 'getMetricStatistics', params: {}, fetchedAt: 'now', raw: { Datapoints: [{ Average: 1 }] } }) },
+    narrate: (e) => narrated.push(e),
+    finding: () => {}, hypothesis: () => {}, widget: () => {}, proposal: () => {},
+  };
+  const [, , queryMetric] = buildTools(ctxWithScope('cloudfront/5xxErrorRate'), ports);
+  await queryMetric.invoke({ source: 'cloudwatch', operation: 'getMetricStatistics', resource: 'cloudfront/5xxErrorRate' });
+
+  assert.equal(narrated.length, 1);
+  assert.equal(narrated[0].kind, 'query');
+  assert.equal(narrated[0].error, undefined);
+});
