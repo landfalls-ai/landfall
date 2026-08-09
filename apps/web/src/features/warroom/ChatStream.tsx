@@ -44,8 +44,17 @@ export function filterChatEvents(events: IncidentEvent[], subTab: string, admitt
 }
 
 /** Feature 029: which feed events a participant can flag as wrong context
- * (chat messages + findings only — telemetry query results are re-derivable). */
-const FLAGGABLE = new Set(['chat.message', 'agent.message', 'agent.finding', 'edge.finding']);
+ * (chat messages, findings, and hypotheses — telemetry query results are
+ * re-derivable). #1033: without hypotheses here, a wrong root-cause guess had
+ * no way to ever be flagged, so the widgets echoing it (w-status,
+ * w-remediation) kept showing it as current forever. */
+const FLAGGABLE = new Set([
+  'chat.message',
+  'agent.message',
+  'agent.finding',
+  'edge.finding',
+  'agent.hypothesis.raised',
+]);
 function flagKindOf(type: string): 'chat.message' | 'finding' {
   return type === 'chat.message' || type === 'agent.message' ? 'chat.message' : 'finding';
 }

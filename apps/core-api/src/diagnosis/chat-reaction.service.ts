@@ -17,7 +17,7 @@ import {
   AGENT_REACTION_EVENT,
   resourceForQuestion,
 } from './reaction-events';
-import { STATUS_WIDGET_ID, STATUS_WIDGET_TITLE, STATUS_WIDGET_TYPE, statusWidgetLines } from './status-widget';
+import { STATUS_WIDGET_ID, STATUS_WIDGET_TITLE, STATUS_WIDGET_TYPE, statusWidgetLines, statusWidgetSourceSeqs, type InvestigationStatus } from './status-widget';
 import { planRemediationRefresh } from './remediation-widget';
 import { admittedOnly, excludeQuarantined, shadowExclusions, type SeqRow, type ViewerRef } from '../vetting/context-filter';
 import { logShadowExclusions } from '../vetting/shadow-report';
@@ -250,6 +250,8 @@ export class ChatReactionService implements OnModuleInit {
       phase: prop ? 'awaiting approval' : hypothesis ? 'hypothesis formed' : 'investigating',
       findings: (await this.incidents.getTimeline(slug, incidentId)).filter((e) => e.type === 'agent.finding' || e.type === 'edge.finding').length,
       hypothesis,
+      // #1033: same widget, same quarantine-awareness as the initial run.
+      hypothesisSeq: hyp?.seq,
       proposal,
     });
 
@@ -278,7 +280,7 @@ export class ChatReactionService implements OnModuleInit {
   private async upsertStatus(
     slug: string,
     incidentId: string,
-    s: { phase: string; findings: number; hypothesis: string; proposal: string },
+    s: InvestigationStatus,
   ): Promise<void> {
     const tl = await this.incidents.getTimeline(slug, incidentId);
     const hasWidget = tl.some(
@@ -287,7 +289,7 @@ export class ChatReactionService implements OnModuleInit {
     if (!hasWidget) {
       await this.appendOcc(slug, incidentId, 'agent.widget.requested', { widgetId: STATUS_WIDGET_ID, widgetType: STATUS_WIDGET_TYPE, title: STATUS_WIDGET_TITLE });
     }
-    await this.appendOcc(slug, incidentId, 'agent.widget.executed', { widgetId: STATUS_WIDGET_ID, type: STATUS_WIDGET_TYPE, status: 'rendered', data: { lines: statusWidgetLines(s) } });
+    await this.appendOcc(slug, incidentId, 'agent.widget.executed', { widgetId: STATUS_WIDGET_ID, type: STATUS_WIDGET_TYPE, status: 'rendered', data: { lines: statusWidgetLines(s) }, sourceSeqs: statusWidgetSourceSeqs(s) });
   }
 
   // ---- helpers ----

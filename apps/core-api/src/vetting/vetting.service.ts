@@ -37,13 +37,20 @@ import { IncidentsService } from '../incidents/incidents.service';
 import { AdmissionGateService } from './admission-gate.service';
 import { ParticipantActorService } from './participant-actor.service';
 
-/** Timeline event types that may be flagged (chat messages + findings only —
- * telemetry/metric query RESULTS are re-derivable data and are NOT flaggable). */
+/** Timeline event types that may be flagged (chat messages, findings, and
+ * hypotheses — telemetry/metric query RESULTS are re-derivable data and are
+ * NOT flaggable). #1033: a hypothesis used to be excluded here even though
+ * ProvenanceRef.sourceType already recognizes 'hypothesis' as a claim kind —
+ * so a wrong root-cause hypothesis had no way to ever BE quarantined, and any
+ * widget echoing it (w-status, w-remediation) kept rendering it as current
+ * indefinitely. Bucketed as the existing 'finding' ContextItemKind below,
+ * same as every other agent-produced claim — this does not need a new kind. */
 const FLAGGABLE_TYPES: ReadonlySet<string> = new Set([
   'chat.message',
   'agent.message',
   'agent.finding',
   'edge.finding',
+  'agent.hypothesis.raised',
 ]);
 
 const VETTING_ACTOR = 'vetting-service';

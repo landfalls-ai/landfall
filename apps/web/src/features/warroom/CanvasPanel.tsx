@@ -159,6 +159,10 @@ interface CanvasPanelProps {
   onStart: () => void;
   /** #1031: mirrors WarRoomHeader's startError — same handler, same refusal. */
   startError?: string | null;
+  /** #1033: seqs flagged wrong and quarantined (feature 029) — passed straight
+   * through to WidgetCard so a widget echoing a debunked hypothesis/finding
+   * stops claiming "signed ✓ · live". */
+  quarantinedSeqs?: Set<number>;
 }
 
 export function CanvasPanel({
@@ -173,6 +177,7 @@ export function CanvasPanel({
   investigation,
   onStart,
   startError = null,
+  quarantinedSeqs,
 }: CanvasPanelProps): React.ReactElement {
   const flashWidgetId = useWarroomStore((s) => s.flashWidgetId);
   const clearFlash = useWarroomStore((s) => s.clearFlash);
@@ -209,7 +214,7 @@ export function CanvasPanel({
             </div>
           )}
           {sub.widgets.map((w) => (
-            <WidgetCard key={w.id} widget={w} />
+            <WidgetCard key={w.id} widget={w} quarantinedSeqs={quarantinedSeqs} />
           ))}
           <ArtifactList artifacts={sub.artifacts} title="Artifacts shared by this investigator" />
           <SubInvestigationTrail sub={sub} />
@@ -274,7 +279,7 @@ export function CanvasPanel({
           </div>
         )}
         {widgets.map((w) => (
-          <WidgetCard key={w.id} widget={w} flash={flashWidgetId === w.id} />
+          <WidgetCard key={w.id} widget={w} flash={flashWidgetId === w.id} quarantinedSeqs={quarantinedSeqs} />
         ))}
         <ArtifactList artifacts={artifacts} />
         <HypothesisCard events={events} />

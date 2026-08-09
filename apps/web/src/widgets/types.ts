@@ -69,6 +69,11 @@ export interface WidgetVM {
   provenance?: Record<string, unknown>;
   error?: string;
   stale?: boolean;
+  /** #1033: timeline seqs this widget's content depends on (e.g. the
+   * hypothesis it echoes) — cross-referenced against quarantinedSeqs so a
+   * widget stops claiming "signed ✓ · live" for a claim that got flagged
+   * wrong and quarantined. Absent/empty means no such dependency is tracked. */
+  sourceSeqs?: number[];
 }
 
 /** Adapter: dashboard-stream widget → view-model. */

@@ -10,6 +10,11 @@ export interface InvestigationStatus {
   findings: number;
   hypothesis: string;
   proposal: string;
+  /** #1033: the timeline seq of the `agent.hypothesis.raised` event `hypothesis`
+   * was read from — carried onto the widget as `sourceSeqs` so a human flagging
+   * that exact hypothesis wrong (quarantining its seq) can be reflected here,
+   * instead of the widget claiming "signed ✓ · live" for text nobody trusts. */
+  hypothesisSeq?: number;
 }
 
 /** The logView `data.lines` for the current investigation state. */
@@ -21,4 +26,9 @@ export function statusWidgetLines(s: InvestigationStatus): Array<{ message: stri
     ...(s.proposal ? [{ message: `Proposed fix (needs approval): ${s.proposal}` }] : []),
     { message: `Updated ${new Date().toISOString().slice(11, 19)}Z` },
   ];
+}
+
+/** This widget's provenance seqs (#1033) — currently just the hypothesis, when one is set. */
+export function statusWidgetSourceSeqs(s: InvestigationStatus): number[] {
+  return typeof s.hypothesisSeq === 'number' ? [s.hypothesisSeq] : [];
 }
