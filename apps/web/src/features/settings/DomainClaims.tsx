@@ -89,8 +89,11 @@ export function DomainClaims({ slug }: Props): React.ReactElement {
       />
       {error && <p className="error">{error}</p>}
       {notice && <p className="notice">{notice}</p>}
+      {/* #988: was a bare, classless `<button type="button">` — unstyled
+          browser default, not a deliberate "quiet" treatment. */}
       <button
         type="button"
+        className="button"
         disabled={busy || !domain.trim()}
         onClick={() =>
           void run('Domain claimed — publish the DNS record below, then verify.', async () => {
@@ -117,6 +120,7 @@ export function DomainClaims({ slug }: Props): React.ReactElement {
             )}
             <button
               type="button"
+              className="button-secondary"
               disabled={busy}
               onClick={() => void run(`Checked ${claim.domain}.`, () => verifyDomain(slug, claim.domain))}
             >
@@ -124,7 +128,7 @@ export function DomainClaims({ slug }: Props): React.ReactElement {
             </button>
             <button
               type="button"
-              className="danger"
+              className="button-secondary danger"
               disabled={busy}
               title="Stops routing and auto-linking for this domain. Nobody is signed out."
               onClick={() =>

@@ -6,7 +6,7 @@
 // renders for any org member; the server 403s a non-admin, shown via the
 // existing ApiErrorNotice/humanizeApiError convention (R12).
 import React, { useState } from 'react';
-import { Badge, Button, Card, SectionLabel } from '../../ds';
+import { Badge, Button } from '../../ds';
 import { ApiErrorNotice, SkeletonLines } from '../org/apiErrors';
 import { useOrgMemory } from './useOrgMemory';
 import type { MemoryEntry, MemoryEntryStatus } from '../../api';
@@ -112,15 +112,22 @@ export function OrgMemoryPanel({ slug }: { slug: string }): React.ReactElement {
   if (error) return <ApiErrorNotice error={error} fallback="Could not load organization memory." what="org memory" />;
 
   return (
-    <Card>
-      <SectionLabel>Org memory</SectionLabel>
-      <p className="ds-muted">
+    // #988: was the design-system `Card`/`SectionLabel` (936px, all-caps
+    // label) — the one outlier that made Org Memory's column visibly wider
+    // than every other Settings tab. `Card` itself is untouched; it's the
+    // shared canvas/widget idiom used elsewhere in the app, not a
+    // Settings-specific one. The per-row `Button`s below are unchanged —
+    // they're a deliberate, internally-consistent mini design of their own,
+    // not part of this collision.
+    <div className="card">
+      <h1>Org memory</h1>
+      <p className="muted">
         What this organization has learned across past incidents — extracted only from corroborated
         findings, never raw chatter. A downgraded entry stays visible: knowing a wrong conclusion was
         later corrected is itself worth keeping.
       </p>
       {entries.length === 0 ? (
-        <p className="ds-muted">Nothing recorded yet — this fills in as incidents close.</p>
+        <p className="muted small">Nothing recorded yet — this fills in as incidents close.</p>
       ) : (
         entries.map((entry) => (
           <EntryRow
@@ -132,6 +139,6 @@ export function OrgMemoryPanel({ slug }: { slug: string }): React.ReactElement {
           />
         ))
       )}
-    </Card>
+    </div>
   );
 }

@@ -21,7 +21,6 @@ import {
   revokeAssistant,
   type ConnectedAssistant,
 } from '../../api/assistants';
-import { Button, Card, SectionLabel } from '../../ds';
 // Feature 048 (task 8): no raw API error code ever reaches this screen.
 import { humanizeApiError } from '../org/apiErrors';
 
@@ -59,8 +58,13 @@ export function ConnectedAssistants({ slug }: Props): React.ReactElement {
   const url = connectorUrlFor(slug);
 
   return (
-    <Card>
-      <SectionLabel>Connected assistants</SectionLabel>
+    // #988: was the design-system `Card`/`SectionLabel` (936px, all-caps
+    // label) — the one card in this tab that didn't match every sibling
+    // Settings card's `.card`/`<h1>` treatment (640px). `Card` itself is
+    // untouched; it's the shared canvas/widget idiom used elsewhere in the
+    // app, not a Settings-specific one.
+    <div className="card">
+      <h1>Connected assistants</h1>
 
       <p className="muted">
         Add this URL to Claude (mobile or desktop) or the ChatGPT app to get a read-only view of
@@ -69,8 +73,9 @@ export function ConnectedAssistants({ slug }: Props): React.ReactElement {
 
       <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
         <code style={{ flex: 1, overflowX: 'auto' }}>{url}</code>
-        <Button
-          variant="ghost"
+        <button
+          type="button"
+          className="link"
           onClick={() => {
             void navigator.clipboard?.writeText(url);
             setCopied(true);
@@ -78,15 +83,15 @@ export function ConnectedAssistants({ slug }: Props): React.ReactElement {
           }}
         >
           {copied ? 'Copied' : 'Copy'}
-        </Button>
+        </button>
       </div>
 
       {error && <p className="error">{error}</p>}
 
-      {rows === null && <p className="muted">Loading…</p>}
+      {rows === null && <p className="muted small">Loading…</p>}
 
       {rows !== null && rows.length === 0 && (
-        <p className="muted">No assistant is connected to your account.</p>
+        <p className="muted small">No assistant is connected to your account.</p>
       )}
 
       {rows !== null && rows.length > 0 && (
@@ -98,19 +103,19 @@ export function ConnectedAssistants({ slug }: Props): React.ReactElement {
                 <div>
                   An app calling itself <strong>{a.clientNameAsDeclared}</strong>
                 </div>
-                <div className="muted">
+                <div className="muted small">
                   {a.incident ? `${a.incident} only` : a.organization} ·{' '}
                   {a.scopes.includes('mcp:ack') ? 'read + acknowledge' : 'read only'} ·{' '}
                   {a.lastUsedAt ? `last used ${new Date(a.lastUsedAt).toLocaleString()}` : 'never used'}
                 </div>
               </div>
-              <Button variant="ghost" onClick={() => void revoke(a.id)}>
+              <button type="button" className="link danger" onClick={() => void revoke(a.id)}>
                 Revoke
-              </Button>
+              </button>
             </li>
           ))}
         </ul>
       )}
-    </Card>
+    </div>
   );
 }
