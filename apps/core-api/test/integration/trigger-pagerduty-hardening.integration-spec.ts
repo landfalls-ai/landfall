@@ -1,0 +1,376 @@
+// trigger-pagerduty-hardening.integration-spec.ts (T003/T004 — issues #419,
+// #420; story #208, `specs/054-ingest-hardening/`).
+//
+// `POST /triggers/pagerduty/:slug` is PUBLIC, carries no bearer token, and can
+// create an incident. Story #206 built it; this suite is the evidence that it
+// behaves the way its own contract claims, exercised end to end against a real
+// Postgres through the real guard — nothing here reaches around the HTTP
+// surface to seed state, and the signing secret is installed through the
+// product's own admin route, so the suite also proves the
+// configure→sign→verify loop actually closes.
+//
+// Two halves, deliberately in one file (tasks.md phrases T004 as "extend T003's
+// suite"):
+//
+//   T003 (#419)  a correctly-signed `incident.triggered` opens a war room, with
+//                the title/severity/entity the normalizer promises and an
+//                `externalRef` that makes the room findable again; a second,
+//                DIFFERENT event about the same PagerDuty incident attaches to
+//                that room instead of opening a second one.
+//   T004 (#420)  every distinct way authentication can fail produces a response
+//                a caller cannot tell apart from the others.
+//
+// WHY T004 IS NOT "expect(401) three times". That assertion passes just as
+// happily when the three bodies read "unknown organization", "bad signature"
+// and "no secret configured" — three different answers, all 401, and the
+// endpoint is a customer-enumeration oracle the whole time: probe slugs, read
+// off which organizations exist from the difference in the replies. So the
+// comparison is BETWEEN the responses, via `assertUniformRejection` (T002),
+// which compares raw body bytes and refuses to pass on a set that is uniformly
+// ACCEPTED. See `support/uniform-rejection.ts` for the full rationale.
+//
+// ON THE `[BLOCKED: #206]` MARKER in tasks.md: its stated basis — "verified
+// 2026-08-07 that `apps/core-api/src/triggers/` has no PagerDuty code yet" — is
+// discharged. `pagerduty.controller.ts`, `pagerduty.service.ts`,
+// `pagerduty-signature.guard.ts` and `pagerduty-secrets.ts` are all on this
+// branch's base, which is what this file imports the header name from rather
+// than restating it.
+//
+// NOT COVERED HERE, on purpose, because they are their own tickets: redelivery
+// of an IDENTICAL payload (the replay path — T005/#421, a different mechanism
+// from the attach below, which keys off the PagerDuty INCIDENT id rather than
+// the EVENT id), the 422 unrecognized-shape sweep across all four routes
+// (T009/#425), and the unknown-`incident_key` follow-up edge case (T010/#426).
+
+import request from 'supertest';
+import type { Server } from 'node:http';
+import { createHmac } from 'node:crypto';
+import { PD_SIGNATURE_HEADER } from '@landfall/triggers';
+import { startStack, type IntegrationStack } from './bootstrap';
+import { onboardUser } from './flows';
+import { assertUniformRejection } from './support/uniform-rejection';
+
+const SLUG = 'pd-hardening-org';
+/** A second organization that never configures a webhook secret (see US-004). */
+const UNCONFIGURED_SLUG = 'pd-hardening-unconfigured-org';
+
+/** The signing secret this organization's PagerDuty subscription was issued. */
+const WEBHOOK_SECRET = 'pd-hardening-signing-secret-0001';
+/** A secret nobody configured anywhere — stands in for "wrong secret". */
+const FOREIGN_SECRET = 'pd-hardening-not-this-orgs-secret';
+
+interface TimelineEvent {
+  seq: number;
+  type: string;
+  payload: Record<string, unknown>;
+}
+
+/**
+ * A realistic PagerDuty Webhooks v3 `incident.triggered` envelope.
+ *
+ * `eventId` and `incidentId` are separate parameters because conflating them is
+ * the bug `pagerduty.service.ts` is shaped around: the INCIDENT id is the attach
+ * identity (shared by every event about one PagerDuty incident) and the EVENT id
+ * is the replay identity (stable across PagerDuty's retries of one delivery).
+ */
+function envelope(
+  eventId: string,
+  incidentId: string,
+  overrides: { eventType?: string; data?: Record<string, unknown> } = {},
+): Record<string, unknown> {
+  return {
+    event: {
+      id: eventId,
+      event_type: overrides.eventType ?? 'incident.triggered',
+      occurred_at: '2026-08-08T10:15:00Z',
+      data: {
+        id: incidentId,
+        html_url: `https://acme.pagerduty.com/incidents/${incidentId}`,
+        title: 'Checkout 5xx rate above 2%',
+        status: 'triggered',
+        urgency: 'high',
+        priority: { summary: 'P2' },
+        service: { id: 'PF9KMXH', summary: 'checkout-api' },
+        escalation_policy: { summary: 'Checkout on-call' },
+        ...(overrides.data ?? {}),
+      },
+    },
+  };
+}
+
+/**
+ * The exact bytes to send, plus the header PagerDuty would sign them with.
+ *
+ * The body is serialized ONCE and sent as a string: the signature covers the
+ * bytes, so re-serializing a parsed object anywhere between here and the guard
+ * would change key order or whitespace and fail every signature for reasons
+ * that have nothing to do with what is under test.
+ */
+function sign(body: unknown, secret: string = WEBHOOK_SECRET) {
+  const raw = JSON.stringify(body);
+  return {
+    raw,
+    header: `v1=${createHmac('sha256', secret).update(raw, 'utf8').digest('hex')}`,
+  };
+}
+
+describe('story #208 US1 — PagerDuty ingest: it opens the room, and it refuses uniformly', () => {
+  let stack: IntegrationStack;
+  let server: Server;
+  let ownerToken: string;
+
+  beforeAll(async () => {
+    stack = await startStack();
+    server = stack.app.getHttpServer() as Server;
+
+    ownerToken = await onboardUser(stack.app, 'pd-hardening-owner@example.com');
+    await request(server)
+      .post('/onboarding/organizations')
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({ name: 'PD Hardening Org', slug: SLUG })
+      .expect(201);
+
+    // Through the ordinary admin surface, not a fixture written into a column:
+    // `webhookSecret` is an optional field on the existing PagerDuty integration
+    // (feature 046 connections + feature 041 secret storage), and configuring it
+    // is what turns the ingest route on for this tenant — there is no separate
+    // feature flag.
+    await request(server)
+      .post(`/o/${SLUG}/integrations/pagerduty/configure`)
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({
+        config: { apiToken: 'pd-hardening-api-token', webhookSecret: WEBHOOK_SECRET },
+      })
+      .expect(201);
+
+    // A second organization that exists and has NO webhook secret. It is the
+    // only way to exercise the fail-closed "configured?" branch as a rejection
+    // CAUSE rather than as a claim in a comment.
+    const otherToken = await onboardUser(stack.app, 'pd-hardening-other@example.com');
+    await request(server)
+      .post('/onboarding/organizations')
+      .set('Authorization', `Bearer ${otherToken}`)
+      .send({ name: 'PD Hardening Unconfigured Org', slug: UNCONFIGURED_SLUG })
+      .expect(201);
+  }, 240_000);
+
+  afterAll(async () => {
+    await stack?.stop();
+  });
+
+  /** One delivery, with whatever signature header the caller wants (or none). */
+  function deliver(raw: string, header: string | undefined, slug: string = SLUG) {
+    const call = request(server)
+      .post(`/triggers/pagerduty/${slug}`)
+      .set('content-type', 'application/json');
+    if (header !== undefined) {
+      call.set(PD_SIGNATURE_HEADER, header);
+    }
+    return call.send(raw);
+  }
+
+  async function timeline(incidentId: string): Promise<TimelineEvent[]> {
+    const res = await request(server)
+      .get(`/o/${SLUG}/incidents/${incidentId}/events`)
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .expect(200);
+    return res.body as TimelineEvent[];
+  }
+
+  async function incidentCount(): Promise<number> {
+    const res = await request(server)
+      .get(`/o/${SLUG}/incidents`)
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .expect(200);
+    return (res.body as { items: unknown[] }).items.length;
+  }
+
+  // ─── T003 / #419 ───────────────────────────────────────────────────────────
+  describe('T003 — a correctly-signed incident.triggered opens a war room', () => {
+    const PD_INCIDENT = 'PDHARD001';
+    let incidentId: string;
+
+    it('answers 201 {status:"created"} and creates exactly one incident', async () => {
+      const before = await incidentCount();
+      const { raw, header } = sign(envelope('EV-HARD-001', PD_INCIDENT));
+
+      const res = await deliver(raw, header);
+
+      expect(res.status).toBe(201);
+      expect(res.body.status).toBe('created');
+      expect(res.body.incidentId).toEqual(expect.any(String));
+      expect(res.body.workspaceUrl).toEqual(expect.any(String));
+      incidentId = res.body.incidentId as string;
+      expect(await incidentCount()).toBe(before + 1);
+    });
+
+    it('maps title, entity and severity the way the normalizer promises', async () => {
+      const events = await timeline(incidentId);
+
+      // The SAME seed pair every other automated trigger source writes — the
+      // point of routing PagerDuty through the shared ingest core instead of
+      // giving it an incident-creation path of its own.
+      expect(events[0].type).toBe('incident.triggered');
+      expect(events[0].payload['title']).toBe('Checkout 5xx rate above 2%');
+      expect(events[0].payload['source']).toBe('pagerduty');
+      // `service.summary` resolves the entity; the PagerDuty service is the
+      // thing the page is about.
+      expect(events[0].payload['entity']).toMatchObject({
+        kind: 'service',
+        id: 'checkout-api',
+      });
+
+      // `P2` → `SEV-2` (pdSeverity) → `sev2` (timeline vocabulary), with a basis
+      // that names PagerDuty rather than inheriting another source's provenance
+      // string — the timeline's contract is that nothing is unsourced.
+      expect(events[1].type).toBe('severity.proposed');
+      expect(events[1].payload['severity']).toBe('sev2');
+      expect(String(events[1].payload['basis'])).toContain('pagerduty');
+    });
+
+    it('stamps the externalRef that makes the room findable again', async () => {
+      // Without this the attach below has nothing to match on, and every
+      // follow-up delivery opens another war room for one page.
+      const events = await timeline(incidentId);
+      expect(events[0].payload['externalRef']).toMatchObject({
+        system: 'pagerduty',
+        id: 'PDHARD001',
+      });
+    });
+
+    it('leaves severity a PROPOSAL, and the incident open (Principle V)', async () => {
+      const res = await request(server)
+        .get(`/o/${SLUG}/incidents/${incidentId}/state`)
+        .set('Authorization', `Bearer ${ownerToken}`)
+        .expect(200);
+      expect(res.body.state.severity).toBeNull();
+      expect(res.body.state.status).toBe('open');
+    });
+
+    it('attaches a NEW event about the same PagerDuty incident to that room', async () => {
+      // Distinct from T005's replay case: this is a genuinely different
+      // delivery (its own event id), and it must still find the room the first
+      // one opened. Deduplicating on the EVENT id here would open a second war
+      // room for one page — the duplicate-incident failure epic #189 names.
+      const before = await incidentCount();
+      const { raw, header } = sign(envelope('EV-HARD-002', PD_INCIDENT));
+
+      const res = await deliver(raw, header);
+
+      expect(res.status).toBe(200);
+      expect(res.body).toMatchObject({ status: 'linked', incidentId });
+      expect(await incidentCount()).toBe(before);
+    });
+
+    it('keeps two DIFFERENT PagerDuty incidents in two different rooms', async () => {
+      const first = await deliver(...signedArgs('EV-HARD-003', 'PDHARD002'));
+      const second = await deliver(...signedArgs('EV-HARD-004', 'PDHARD003'));
+
+      expect(first.body.status).toBe('created');
+      expect(second.body.status).toBe('created');
+      expect(first.body.incidentId).not.toBe(second.body.incidentId);
+    });
+  });
+
+  // ─── T004 / #420 ───────────────────────────────────────────────────────────
+  describe('T004 — every authentication failure is the same answer', () => {
+    it('refuses wrong secret, tampered signature and missing header identically', async () => {
+      const before = await incidentCount();
+      const { raw, header } = sign(envelope('EV-AUTH-001', 'PDAUTH001'));
+
+      // (1) A well-formed signature computed with a secret this organization
+      //     never configured — the "someone else's webhook points at us" case.
+      const wrongSecret = await deliver(
+        raw,
+        sign(envelope('EV-AUTH-001', 'PDAUTH001'), FOREIGN_SECRET).header,
+      );
+
+      // (2) A signature of the right SHAPE (`v1=` + 64 hex) whose bytes were
+      //     altered — it survives the cheap structural check and is refused by
+      //     the HMAC comparison itself, so this is the one cause that reaches
+      //     the most expensive step. Flipping a hex digit rather than appending
+      //     junk is what keeps it there.
+      const tampered = await deliver(raw, tamper(header));
+
+      // (3) No header at all — refused on the first, zero-I/O check.
+      const missingHeader = await deliver(raw, undefined);
+
+      // (4) A slug that resolves to no organization. Same class, and the one
+      //     that turns a difference in the reply into a customer-enumeration
+      //     oracle: probe slugs, read off which organizations exist.
+      const unknownOrg = await deliver(raw, header, 'pd-hardening-no-such-org');
+
+      // (5) A real organization that has configured no webhook secret. The
+      //     fail-closed branch: "we could not check" must answer exactly like
+      //     "we checked and it was wrong", never like "verified".
+      const notConfigured = await deliver(raw, header, UNCONFIGURED_SLUG);
+
+      // The assertion: not that each is a 401, but that no two of them differ.
+      // `assertUniformRejection` compares raw body bytes and fails a set that is
+      // uniformly ACCEPTED, so this cannot pass by the guard letting all five in.
+      assertUniformRejection(
+        [wrongSecret, tampered, missingHeader, unknownOrg, notConfigured],
+        {
+          labels: [
+            'wrong secret',
+            'tampered signature',
+            'missing signature header',
+            'unknown organization slug',
+            'organization with no webhook secret configured',
+          ],
+          expectedStatus: 401,
+        },
+      );
+
+      // Stated separately because uniformity alone would be satisfied by five
+      // identical 401s that had each already written something.
+      expect(await incidentCount()).toBe(before);
+    });
+
+    it('says nothing in the body about WHICH check failed', async () => {
+      // The reason belongs in the audit log. A body that names the failure is
+      // the same oracle in a different place — and it is the regression the
+      // uniformity assertion above cannot catch on its own, because five
+      // identically-verbose bodies are still uniform.
+      const { raw, header } = sign(envelope('EV-AUTH-002', 'PDAUTH002'));
+      const res = await deliver(raw, tamper(header));
+
+      expect(res.status).toBe(401);
+      expect(res.body).toEqual({ error: 'unauthorized' });
+    });
+
+    it('creates nothing for a valid signature over a DIFFERENT body', async () => {
+      // The signature is over the bytes, so a captured header replayed against
+      // altered content must not authenticate the alteration. This is the check
+      // that a guard verifying a re-serialized parsed object would silently
+      // fail — it would compare a signature against bytes the caller never
+      // actually sent.
+      const before = await incidentCount();
+      const original = sign(envelope('EV-AUTH-003', 'PDAUTH003'));
+      const substituted = JSON.stringify(envelope('EV-AUTH-003', 'PDAUTH004'));
+
+      const res = await deliver(substituted, original.header);
+
+      expect(res.status).toBe(401);
+      expect(res.body).toEqual({ error: 'unauthorized' });
+      expect(await incidentCount()).toBe(before);
+    });
+  });
+
+  /** `deliver` arguments for a correctly-signed envelope, as a tuple. */
+  function signedArgs(eventId: string, incidentId: string): [string, string] {
+    const { raw, header } = sign(envelope(eventId, incidentId));
+    return [raw, header];
+  }
+});
+
+/**
+ * Alter one hex digit of a `v1=<64 hex>` signature, keeping the header's SHAPE
+ * valid so it is refused by the HMAC comparison rather than by the cheap
+ * structural pre-filter — otherwise "tampered signature" would silently become
+ * a second copy of "malformed header" and stop testing the step it names.
+ */
+function tamper(header: string): string {
+  const digit = header.slice(-1);
+  return `${header.slice(0, -1)}${digit === '0' ? '1' : '0'}`;
+}

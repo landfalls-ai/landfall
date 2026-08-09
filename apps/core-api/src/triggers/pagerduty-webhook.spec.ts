@@ -12,7 +12,9 @@
 //   * the trigger normalizer produces the shape feature 002's resolver expects.
 
 import { BadRequestException, ConflictException, UnauthorizedException } from '@nestjs/common';
+import { Test } from '@nestjs/testing';
 import { createHmac } from 'node:crypto';
+import { PrismaService } from '@landfall/persistence';
 import { PD_SIGNATURE_HEADER } from '@landfall/triggers';
 import {
   MAX_BODY_BYTES,
@@ -754,5 +756,380 @@ describe('normalizePagerDutyTrigger → feature 002 resolution (task #238)', () 
     expect(normalizePagerDutyTrigger(parsed(payload())).rawSummary).toContain(
       'Checkout on-call',
     );
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Task #428 (story #208, `specs/054-ingest-hardening/` tasks.md T012).
+//
+// The block above already proves the cheap checks run before the expensive ones
+// — but it does so against a guard NEWED UP BY HAND with three hand-picked
+// spies. Two things that leaves open, and this block closes:
+//
+//   * A hand-built guard cannot fail the way the real one does. If a provider
+//     token goes missing or an injected dependency changes shape, the direct
+//     construction above keeps compiling and keeps passing while the route it
+//     is meant to protect refuses to boot. Here the guard is resolved out of a
+//     real Nest injector, which is how it is resolved in production.
+//   * `expect(findUnique).not.toHaveBeenCalled()` only proves the ONE query the
+//     test thought to spy on did not run. The Prisma double below records EVERY
+//     model access and every `$`-prefixed client call, so a NEW database read
+//     added ahead of the signature check fails this test without anyone
+//     remembering to spy on it — which is the whole point of FR-006's "zero",
+//     as opposed to "not that one query".
+// ---------------------------------------------------------------------------
+
+/**
+ * A `PrismaService` stand-in that records every call made through it.
+ *
+ * Nest inspects a provider for lifecycle hooks and calls whatever it finds, so
+ * those names — and every symbol — resolve to `undefined` rather than to a
+ * recording function; otherwise the container's own bookkeeping would show up
+ * as database traffic.
+ */
+const NOT_A_QUERY = new Set([
+  'onModuleInit',
+  'onApplicationBootstrap',
+  'onModuleDestroy',
+  'beforeApplicationShutdown',
+  'onApplicationShutdown',
+  'enableShutdownHooks',
+  'then',
+  'catch',
+  'finally',
+  'constructor',
+]);
+
+/**
+ * @param results Optional `model.method` -> resolved value overrides. Anything
+ * not named here resolves to `null`, which is what task #428's block wants (a
+ * guard that never gets past its structural checks reads nothing anyway). Task
+ * #429 needs the organization lookup to actually SUCCEED, so that the guard runs
+ * on past step 4 and the count of what it does next is meaningful.
+ */
+function recordingPrisma(results: Record<string, unknown> = {}): {
+  prisma: PrismaService;
+  calls: string[];
+} {
+  const calls: string[] = [];
+
+  const model = (name: string) =>
+    new Proxy(
+      {},
+      {
+        get: (_target, method) => {
+          if (typeof method !== 'string' || NOT_A_QUERY.has(method)) return undefined;
+          // Arguments are deliberately not captured: what is asserted is WHICH
+          // accesses happened and how many, never what they were called with.
+          return () => {
+            const key = `${name}.${method}`;
+            calls.push(key);
+            return Promise.resolve(key in results ? results[key] : null);
+          };
+        },
+      },
+    );
+
+  const prisma = new Proxy(
+    {},
+    {
+      get: (_target, prop) => {
+        if (typeof prop !== 'string' || NOT_A_QUERY.has(prop)) return undefined;
+        if (prop.startsWith('$')) {
+          return () => {
+            calls.push(prop);
+            return Promise.resolve(undefined);
+          };
+        }
+        return model(prop);
+      },
+    },
+  );
+
+  return { prisma: prisma as unknown as PrismaService, calls };
+}
+
+async function guardFromInjector(
+  options: {
+    /** `model.method` -> resolved value, for reads the test needs to succeed. */
+    results?: Record<string, unknown>;
+    /** What the secret store hands back for the resolved tenant. */
+    storedSecrets?: string[];
+  } = {},
+) {
+  const { prisma, calls } = recordingPrisma(options.results);
+  const secretCalls: string[] = [];
+  const secrets = {
+    forTenant: jest.fn(async () => {
+      secretCalls.push('forTenant');
+      return options.storedSecrets ?? [SECRET];
+    }),
+    invalidate: jest.fn(),
+  };
+  const record = jest.fn().mockResolvedValue(undefined);
+
+  const moduleRef = await Test.createTestingModule({
+    providers: [
+      PagerDutySignatureGuard,
+      { provide: PrismaService, useValue: prisma },
+      { provide: PagerDutyWebhookSecrets, useValue: secrets },
+      { provide: WebhookRejectionAudit, useValue: { record } },
+    ],
+  }).compile();
+
+  return {
+    guard: moduleRef.get(PagerDutySignatureGuard),
+    dbCalls: calls,
+    secretCalls,
+    record,
+    close: () => moduleRef.close(),
+  };
+}
+
+describe('PagerDutySignatureGuard, as Nest resolves it — zero I/O on a structural reject (task #428)', () => {
+  it('is constructible from the container with its real provider tokens', async () => {
+    const h = await guardFromInjector();
+    expect(h.guard).toBeInstanceOf(PagerDutySignatureGuard);
+    await h.close();
+  });
+
+  it('rejects a delivery with NO signature header, having issued no query at all', async () => {
+    // Step 1 of the check-ordering contract: a required header is absent, so
+    // nothing downstream may be consulted — not the organization lookup, not
+    // the secret store.
+    const { raw } = signed(payload());
+    const h = await guardFromInjector();
+
+    await expect(
+      h.guard.canActivate(context(request(raw, undefined))),
+    ).rejects.toBeInstanceOf(UnauthorizedException);
+
+    expect(h.dbCalls).toEqual([]);
+    expect(h.secretCalls).toEqual([]);
+    await h.close();
+  });
+
+  it('rejects every malformed signature header the same way, still with no query', async () => {
+    const { raw } = signed(payload());
+
+    for (const junk of [
+      'garbage-not-a-signature',
+      'v1=',
+      `v1=${'z'.repeat(64)}`,
+      `v2=${'a'.repeat(64)}`,
+    ]) {
+      const h = await guardFromInjector();
+      await expect(
+        h.guard.canActivate(context(request(raw, junk))),
+      ).rejects.toBeInstanceOf(UnauthorizedException);
+      expect(h.dbCalls).toEqual([]);
+      expect(h.secretCalls).toEqual([]);
+      await h.close();
+    }
+  });
+
+  it('rejects a body that is not a PagerDuty envelope, having issued no query', async () => {
+    // Step 2: the header is well-formed, so the guard gets as far as parsing —
+    // but parsing is pure work over an already-buffered, size-capped body, and a
+    // body that is not this provider's shape must cost nothing more than that.
+    const raw = JSON.stringify({ hello: 'world' });
+    const h = await guardFromInjector();
+
+    await expect(
+      h.guard.canActivate(context(request(raw, `v1=${'c'.repeat(64)}`))),
+    ).rejects.toBeInstanceOf(BadRequestException);
+
+    expect(h.dbCalls).toEqual([]);
+    expect(h.secretCalls).toEqual([]);
+    await h.close();
+  });
+
+  it('rejects an over-cap body before touching anything', async () => {
+    const h = await guardFromInjector();
+    const req: PagerDutyIngestRequest = {
+      headers: { [PD_SIGNATURE_HEADER]: `v1=${'d'.repeat(64)}` },
+      params: { slug: ORG.slug },
+      rawBody: Buffer.from('x'.repeat(600 * 1024), 'utf8'),
+    };
+
+    await expect(h.guard.canActivate(context(req))).rejects.toBeInstanceOf(
+      BadRequestException,
+    );
+
+    expect(h.dbCalls).toEqual([]);
+    expect(h.secretCalls).toEqual([]);
+    await h.close();
+  });
+
+  it('RECORDS A QUERY WHEN ONE IS ACTUALLY ISSUED — the control for every "zero" above', async () => {
+    // Without this, a double that silently recorded nothing would make all five
+    // assertions above pass while proving nothing whatsoever. A correctly signed
+    // delivery gets past steps 1-2 and reaches the organization lookup, and the
+    // lookup has to show up in the recording.
+    const { raw, header } = signed(payload());
+    const h = await guardFromInjector();
+
+    await h.guard.canActivate(context(request(raw, header))).catch(() => undefined);
+
+    expect(h.dbCalls).toContain('organization.findUnique');
+    await h.close();
+  });
+
+  it('still records the rejection where it is safe to record it', async () => {
+    // Zero database calls is not zero observability: the reason a delivery was
+    // refused belongs in the audit log, which is the one place it cannot become
+    // an enumeration oracle for whoever sent it.
+    const { raw } = signed(payload());
+    const h = await guardFromInjector();
+
+    await expect(
+      h.guard.canActivate(context(request(raw, undefined))),
+    ).rejects.toBeInstanceOf(UnauthorizedException);
+
+    expect(h.record).toHaveBeenCalledWith(
+      'pagerduty',
+      expect.any(String),
+      expect.any(String),
+      expect.anything(),
+    );
+    await h.close();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Task #429 (story #208, `specs/054-ingest-hardening/` tasks.md T013).
+//
+// T012 above proves the ZERO case: a structurally-invalid delivery costs no
+// database read at all. This block proves the case immediately after it, which
+// is the one an attacker with a well-formed forgery actually reaches — a request
+// that survives every free check and then FAILS THE SIGNATURE.
+//
+// The budget for that request is exactly one Postgres read (resolve the
+// organization the URL slug names) plus one secret-store resolution, and then a
+// rejection. Not two reads, not a read plus a write, not an audit INSERT that
+// re-enters the database. That ceiling is FR-005/FR-006's whole point: a forged
+// flood must cost a bounded, known amount of work per request, or the endpoint
+// is a database-load amplifier that anyone on the internet can pull for free.
+//
+// WHY THIS NEEDS ITS OWN BLOCK RATHER THAN ONE MORE CASE IN T012'S. Everything
+// above asserts `dbCalls` is EMPTY, which is trivially true of a guard that
+// rejected before it started. Asserting a budget of exactly one is a different
+// shape of claim: the recording double has to let the organization lookup
+// SUCCEED so the guard runs on to steps 5-6, and the assertion is then on the
+// full sequence — which is what would catch a second read added between the
+// lookup and the signature check.
+// ---------------------------------------------------------------------------
+
+/** The organization lookup at step 4, resolving successfully. */
+const ORG_FOUND = { 'organization.findUnique': ORG };
+
+describe('PagerDutySignatureGuard — at most one query for a bad secret (task #429)', () => {
+  it('rejects a well-formed delivery whose signature does not verify', async () => {
+    // Signed with a key this organization does not hold. Every structural check
+    // passes; only the cryptography refuses.
+    const { raw, header } = signed(payload(), 'a-key-this-org-never-had');
+    const h = await guardFromInjector({ results: ORG_FOUND });
+
+    await expect(
+      h.guard.canActivate(context(request(raw, header))),
+    ).rejects.toBeInstanceOf(UnauthorizedException);
+
+    await h.close();
+  });
+
+  it('spends EXACTLY ONE database read doing it — the org lookup, nothing after', async () => {
+    const { raw, header } = signed(payload(), 'a-key-this-org-never-had');
+    const h = await guardFromInjector({ results: ORG_FOUND });
+
+    await expect(
+      h.guard.canActivate(context(request(raw, header))),
+    ).rejects.toBeInstanceOf(UnauthorizedException);
+
+    // `toEqual` on the whole recorded sequence, deliberately, rather than
+    // `toHaveLength(1)` or a `not.toHaveBeenCalled()` on one hand-picked query:
+    // this fails if ANY second access appears, including one nobody thought to
+    // spy on, and it names which one in the diff.
+    expect(h.dbCalls).toEqual(['organization.findUnique']);
+
+    await h.close();
+  });
+
+  it('resolves the tenant secret exactly once — no retry loop on a miss', async () => {
+    // A guard that re-resolved the secret on failure (to "check for a rotated
+    // one") would turn every forged request into repeated secret-store traffic.
+    // One resolution, one verification attempt against every secret it returned.
+    const { raw, header } = signed(payload(), 'a-key-this-org-never-had');
+    const h = await guardFromInjector({ results: ORG_FOUND });
+
+    await expect(
+      h.guard.canActivate(context(request(raw, header))),
+    ).rejects.toBeInstanceOf(UnauthorizedException);
+
+    expect(h.secretCalls).toEqual(['forTenant']);
+
+    await h.close();
+  });
+
+  it('holds the same budget when the organization has NO secret configured', async () => {
+    // Fails closed, and costs no more than the configured case: an organization
+    // that never set a webhook secret must not be cheaper OR more expensive to
+    // probe than one that did, or the difference is an enumeration oracle.
+    const { raw, header } = signed(payload());
+    const h = await guardFromInjector({ results: ORG_FOUND, storedSecrets: [] });
+
+    await expect(
+      h.guard.canActivate(context(request(raw, header))),
+    ).rejects.toBeInstanceOf(UnauthorizedException);
+
+    expect(h.dbCalls).toEqual(['organization.findUnique']);
+    expect(h.secretCalls).toEqual(['forTenant']);
+
+    await h.close();
+  });
+
+  it('records the rejection through the audit path, not through a second query', async () => {
+    // The reason is observable — but via `WebhookRejectionAudit`, whose whole
+    // job is to aggregate rather than write a row per refusal. If auditing ever
+    // moves back to a direct INSERT, the `dbCalls` assertion above breaks, which
+    // is precisely the regression this pairing is here to catch.
+    const { raw, header } = signed(payload(), 'a-key-this-org-never-had');
+    const h = await guardFromInjector({ results: ORG_FOUND });
+
+    await expect(
+      h.guard.canActivate(context(request(raw, header))),
+    ).rejects.toBeInstanceOf(UnauthorizedException);
+
+    expect(h.record).toHaveBeenCalledTimes(1);
+    expect(h.record).toHaveBeenCalledWith(
+      'pagerduty',
+      expect.any(String),
+      expect.any(String),
+      expect.objectContaining({ slug: ORG.slug }),
+    );
+    expect(h.dbCalls).toEqual(['organization.findUnique']);
+
+    await h.close();
+  });
+
+  it('CONTROL: a correctly signed delivery spends the same one read and is admitted', async () => {
+    // Without this the block above could pass against a guard that rejects
+    // everything for the wrong reason. The budget is a property of the happy
+    // path too — one read, one secret resolution — and the difference between
+    // the two outcomes is the cryptography, not the amount of work done.
+    const { raw, header } = signed(payload());
+    const h = await guardFromInjector({ results: ORG_FOUND });
+    const req = request(raw, header);
+
+    await expect(h.guard.canActivate(context(req))).resolves.toBe(true);
+
+    expect(h.dbCalls).toEqual(['organization.findUnique']);
+    expect(h.secretCalls).toEqual(['forTenant']);
+    expect(h.record).not.toHaveBeenCalled();
+    // And the verified delivery is handed downstream, so the controller never
+    // re-parses the body it did not verify.
+    expect(req.pdOrg).toEqual(ORG);
+    expect(req.pdEvent).toBeDefined();
+
+    await h.close();
   });
 });
