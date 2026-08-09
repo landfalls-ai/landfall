@@ -54,6 +54,10 @@ interface WarRoomHeaderProps {
   openedAt?: string | null;
   investigation: 'idle' | 'running' | 'concluded';
   onStart: () => void;
+  /** #1031: the server refused the manual start (e.g. a guided demo whose
+   * dual-connection gate — FR-009 — is not yet satisfied). Already a human
+   * sentence (see apiErrors.tsx's raw-code convention); rendered verbatim. */
+  startError?: string | null;
   onVoice: () => void;
   onShareAgent: () => void;
   onShareIncident: () => void;
@@ -244,6 +248,7 @@ export function WarRoomHeader({
   selfMonitoring = false,
   votesNeeded = 0,
   onOpenAttention,
+  startError = null,
 }: WarRoomHeaderProps): React.ReactElement {
   const elapsed = useElapsed(openedAt);
 
@@ -308,6 +313,11 @@ export function WarRoomHeader({
           )}
           {investigation === 'concluded' && '✓ Investigation complete'}
         </Button>
+        {startError && investigation === 'idle' && (
+          <span className="wr-start-error" role="alert">
+            {startError}
+          </span>
+        )}
       </div>
     </header>
   );
