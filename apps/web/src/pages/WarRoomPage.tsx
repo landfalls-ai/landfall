@@ -49,7 +49,7 @@ export function WarRoomPage({
   useLiveRoom(slug, incident); // realtime push into the query caches (021)
   const meta = useIncidentMeta(slug, incident);
   const { presence, summary } = usePresence(slug, incident);
-  const { approveAndExecute, pendingId } = useRemediation(slug, incident);
+  const { approve, execute, pendingId } = useRemediation(slug, incident);
   const vetting = useVetting(slug, incident);
   // feature 034: which claims have EARNED shared context. A staged claim is not
   // in the feed at all until it does; the StagingPanel is the only place it is
@@ -191,7 +191,8 @@ export function WarRoomPage({
               presence={presence}
               summary={summary}
               investigation={investigation}
-              onApproveAndExecute={approveAndExecute}
+              onApprove={approve}
+              onExecute={execute}
               approvePendingId={pendingId}
               onSend={composer.send}
               sending={composer.sending}

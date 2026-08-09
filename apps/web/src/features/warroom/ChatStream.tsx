@@ -1,9 +1,10 @@
 // The scrolling incident-channel stream: central agent chat + every member's
 // edge contributions + remediation lifecycle + human chat messages. The
 // sub-tab narrows it to one member's own trail (US3). Auto-scrolls on append.
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useMemo, useRef } from 'react';
 import type { IncidentEvent } from '../../api';
 import { renderMessage } from './messageRenderers';
+import { deriveRemediationStatus } from './remediationStatus';
 import { useWarroomStore } from './state/warroomStore';
 
 const EDGE_STREAM = ['edge.participant.joined', 'edge.finding', 'edge.query', 'edge.hypothesis', 'edge.action.proposed', 'edge.widget'];
@@ -62,7 +63,9 @@ function flagKindOf(type: string): 'chat.message' | 'finding' {
 interface ChatStreamProps {
   events: IncidentEvent[];
   investigation: 'idle' | 'running' | 'concluded';
-  onApproveAndExecute: (remediationId: string, version: string) => void;
+  /** #1034: two distinct steps, not one combined action. */
+  onApprove: (remediationId: string, version: string) => void;
+  onExecute: (remediationId: string) => void;
   approvePendingId: string | null;
   /** Feature 029: seqs quarantined (voted-wrong) — hidden from the main feed. */
   quarantinedSeqs?: Set<number>;
@@ -80,7 +83,8 @@ interface ChatStreamProps {
 export function ChatStream({
   events,
   investigation,
-  onApproveAndExecute,
+  onApprove,
+  onExecute,
   approvePendingId,
   quarantinedSeqs,
   onFlag,
@@ -90,6 +94,10 @@ export function ChatStream({
   const subTab = useWarroomStore((s) => s.subTab);
   const flashWidget = useWarroomStore((s) => s.flashWidget);
   const streamRef = useRef<HTMLDivElement>(null);
+  // #1034: over the FULL event list, not the subTab-filtered feed — approval
+  // is incident-wide, not per-member, so a proposal's status must resolve the
+  // same regardless of which sub-investigation trail is currently in view.
+  const remediationStatus = useMemo(() => deriveRemediationStatus(events), [events]);
   // feature 029: quarantined items leave the MAIN feed (hide-not-delete; they
   // live in the "under review" area of the VettingPanel) so wrong context can no
   // longer mislead the room.
@@ -116,8 +124,10 @@ export function ChatStream({
       {chatEvents.map((e, i) => {
         const seq = e.seq ?? i;
         const message = renderMessage(e, seq, {
-          onApproveAndExecute,
+          onApprove,
+          onExecute,
           approvePendingId,
+          remediationStatus,
           onFlashWidget: flashWidget,
         });
         // #253 shadow mode: the row is HERE, and stays here — the badge says

@@ -9,6 +9,7 @@ import { fmtTime, initials, participantName } from '../../lib/format';
 import type { IncidentEvent } from '../../api';
 import { agentColor } from './agentColor';
 import { track } from '../../analytics/client';
+import type { RemediationStatus } from './remediationStatus';
 
 /** Wraps agent-authored content: ✦ avatar, meta line, well bubble. */
 export function AgentBubble({
@@ -110,8 +111,12 @@ function SystemLine({
 }
 
 interface RenderContext {
-  onApproveAndExecute: (remediationId: string, version: string) => void;
+  /** #1034: two distinct steps, not one combined action. */
+  onApprove: (remediationId: string, version: string) => void;
+  onExecute: (remediationId: string) => void;
   approvePendingId: string | null;
+  /** Latest lifecycle stage per remediationId, folded from the timeline. */
+  remediationStatus: Map<string, RemediationStatus>;
   onFlashWidget: (widgetId: string) => void;
 }
 
@@ -262,6 +267,11 @@ export function renderMessage(
       const proposalTrack = (
         p.track === 'fast-stabilization' || p.track === 'production-mitigation' ? p.track : 'other'
       ) as 'fast-stabilization' | 'production-mitigation' | 'other';
+      // #1034: THIS bubble's own version decides what it shows — a
+      // re-proposal (new version, same remediationId) must show a fresh
+      // "Approve" again, never inherit an older version's status.
+      const current = ctx.remediationStatus.get(rid);
+      const mine = current && current.version === ver ? current.stage : null;
       return (
         <AgentBubble key={key} time={time}>
           <div className="wr-proposal-label">
@@ -269,28 +279,46 @@ export function renderMessage(
           </div>
           <div style={{ margin: '5px 0' }}>{String(p.description)}</div>
           <div className="wr-dryrun">$ dry-run · {String(p.dryRunPreview ?? '')}</div>
-          <div style={{ display: 'flex', gap: 8 }}>
-            <Button
-              variant="primary"
-              small
-              disabled={pending}
-              onClick={() => {
-                // Execution here is always dry-run/simulated — only the
-                // SimulationWriteAdapter is registered (Principle V) — hence
-                // dry_run: true unconditionally.
-                track('agent_action.approved', { track: proposalTrack, dry_run: true });
-                ctx.onApproveAndExecute(rid, ver);
-              }}
-            >
-              {pending ? 'Running…' : 'Approve & run (dry-run)'}
-            </Button>
-            <Button variant="outline" small>
-              Not yet
-            </Button>
-          </div>
-          <div className="wr-approval-note">
-            Nothing runs until a human approves — execution is dry-run/simulated. ✦
-          </div>
+          {mine === null && (
+            <>
+              <div style={{ display: 'flex', gap: 8 }}>
+                <Button
+                  variant="primary"
+                  small
+                  disabled={pending}
+                  onClick={() => {
+                    track('agent_action.approved', { track: proposalTrack, dry_run: true });
+                    ctx.onApprove(rid, ver);
+                  }}
+                >
+                  {pending ? 'Approving…' : 'Approve'}
+                </Button>
+                <Button variant="outline" small>
+                  Not yet
+                </Button>
+              </div>
+              <div className="wr-approval-note">Approving does not run it — that is a separate step. ✦</div>
+            </>
+          )}
+          {(mine === 'approved' || mine === 'executing') && (
+            <>
+              <div style={{ display: 'flex', gap: 8 }}>
+                <Button
+                  variant="primary"
+                  small
+                  disabled={pending || mine === 'executing'}
+                  onClick={() => ctx.onExecute(rid)}
+                >
+                  {pending || mine === 'executing' ? 'Running…' : 'Run now (dry-run)'}
+                </Button>
+              </div>
+              <div className="wr-approval-note">
+                Approved — nothing has run yet. Execution is dry-run/simulated. ✦
+              </div>
+            </>
+          )}
+          {mine === 'executed' && <div className="wr-approval-note">✓ Approved and executed — see below.</div>}
+          {mine === 'failed' && <div className="wr-approval-note">Approved, but execution failed — see below.</div>}
         </AgentBubble>
       );
     }
