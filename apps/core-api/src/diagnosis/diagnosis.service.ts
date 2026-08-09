@@ -11,7 +11,7 @@ import { SignalsService } from '../signals/signals.service';
 import { mapWidgetRequest, type AgentWidgetSpec } from '../dashboards/widget-request';
 import { buildLiveDataPorts, buildLiveScope } from './live-data';
 import { loadDiagnosisEngine } from './esm-loader';
-import { STATUS_WIDGET_ID, STATUS_WIDGET_TITLE, STATUS_WIDGET_TYPE, statusWidgetLines } from './status-widget';
+import { STATUS_WIDGET_ID, STATUS_WIDGET_TITLE, STATUS_WIDGET_TYPE, statusWidgetLines, statusWidgetSourceSeqs, type InvestigationStatus } from './status-widget';
 import { planRemediationRefresh } from './remediation-widget';
 import { admittedOnly, excludeQuarantined, shadowExclusions, type SeqRow, type ViewerRef } from '../vetting/context-filter';
 import { sanitizeHypothesisEvidence } from './hypothesis-evidence';
@@ -68,7 +68,11 @@ export class DiagnosisService {
     // serialized, ordered timeline-append queue (tool callbacks enqueue; never block the model)
     let queue: Promise<void> = Promise.resolve();
     const enqueue = (type: string, payload: Record<string, unknown>) => {
-      queue = queue.then(() => this.append(slug, incidentId, type, payload).catch((e) => this.logger.warn(`append ${type}: ${(e as Error).message}`)));
+      queue = queue.then(() =>
+        this.append(slug, incidentId, type, payload)
+          .then(() => undefined)
+          .catch((e) => this.logger.warn(`append ${type}: ${(e as Error).message}`)),
+      );
     };
     const enqueueTask = (fn: () => Promise<void>) => {
       queue = queue.then(() => fn().catch((e) => this.logger.warn(`widget task: ${(e as Error).message}`)));
@@ -78,7 +82,7 @@ export class DiagnosisService {
     // re-emitted as the agent learns more so the canvas reflects the current state.
     // widgetId is fixed ('w-status') so each executed event UPSERTS the same card;
     // no moduleId ⇒ it's a static summary (not polled by the live-data hook).
-    const status = { phase: 'investigating', findings: 0, hypothesis: '', proposal: '' };
+    const status: InvestigationStatus = { phase: 'investigating', findings: 0, hypothesis: '', proposal: '' };
     // #1032: resources this run was denied access to, so a hypothesis can
     // never cite one of them as supporting evidence (see hypothesis-evidence.ts).
     const deniedResources = new Set<string>();
@@ -89,7 +93,7 @@ export class DiagnosisService {
         enqueue('agent.widget.requested', { widgetId: STATUS_WIDGET_ID, widgetType: STATUS_WIDGET_TYPE, title: STATUS_WIDGET_TITLE });
       }
       // shared definition (feature 026 T003): same widget id/type/lines as the chat reactor.
-      enqueue('agent.widget.executed', { widgetId: STATUS_WIDGET_ID, type: STATUS_WIDGET_TYPE, status: 'rendered', data: { lines: statusWidgetLines(status) } });
+      enqueue('agent.widget.executed', { widgetId: STATUS_WIDGET_ID, type: STATUS_WIDGET_TYPE, status: 'rendered', data: { lines: statusWidgetLines(status) }, sourceSeqs: statusWidgetSourceSeqs(status) });
     };
 
     // Emit `agent.run.started` BEFORE loading the (ESM) engine, so the run is
@@ -246,7 +250,16 @@ export class DiagnosisService {
             // supporting evidence, regardless of what the model cited.
             const sanitized = sanitizeHypothesisEvidence(h, deniedResources);
             status.hypothesis = String(sanitized.statement ?? sanitized.text ?? '');
-            enqueue('agent.hypothesis.raised', sanitized);
+            // #1033: capture the seq this hypothesis actually lands at (chained
+            // onto the same serialized queue enqueue() uses) so the NEXT
+            // emitStatus() below tags w-status with it — a human flagging this
+            // exact hypothesis wrong later can be reflected on the widget.
+            queue = queue
+              .then(() => this.append(slug, incidentId, 'agent.hypothesis.raised', sanitized))
+              .then((seq) => {
+                status.hypothesisSeq = seq;
+              })
+              .catch((e) => this.logger.warn(`append agent.hypothesis.raised: ${(e as Error).message}`));
             emitStatus();
           },
           proposal: (p: Record<string, unknown>) => {
@@ -346,18 +359,22 @@ export class DiagnosisService {
     await this.append(slug, incidentId, plan.widgetExecuted.type, plan.widgetExecuted.payload);
   }
 
-  private async append(slug: string, incidentId: string, type: string, payload: Record<string, unknown>): Promise<void> {
+  /** Returns the seq the event landed at (#1033: the hypothesis callback needs
+   * it to tag the status widget's sourceSeqs — every other caller just awaits
+   * completion and discards it, same as before). */
+  private async append(slug: string, incidentId: string, type: string, payload: Record<string, unknown>): Promise<number> {
     for (let attempt = 0; attempt < 6; attempt++) {
       const tl = await this.incidents.getTimeline(slug, incidentId);
       const expectedSeq = tl.length ? Math.max(...tl.map((e) => e.seq ?? 0)) + 1 : 0;
       try {
         await this.incidents.appendSystemEvent(slug, incidentId, { type, expectedSeq, payload }, 'diagnosis-agent');
-        return;
+        return expectedSeq;
       } catch (e) {
         if (e instanceof ConflictException) continue;
         throw e;
       }
     }
+    throw new ConflictException(`could not append ${type} after retries`);
   }
 
   private async resolveTenantId(slug: string): Promise<string> {

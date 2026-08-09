@@ -21,6 +21,8 @@ export interface ProjWidget {
   data?: Record<string, unknown> | null;
   error?: string;
   provenance?: Record<string, unknown>;
+  /** #1033: see WidgetVM.sourceSeqs. */
+  sourceSeqs?: number[];
 }
 
 export function projectWidgets(events: WidgetEvent[]): ProjWidget[] {
@@ -50,6 +52,9 @@ export function projectWidgets(events: WidgetEvent[]): ProjWidget[] {
         w.provenance = p.provenance as Record<string, unknown>;
         w.status = p.status === 'no-data' ? 'no-data' : 'rendered';
         w.data = (p.data as Record<string, unknown> | null) ?? null;
+        w.sourceSeqs = Array.isArray(p.sourceSeqs)
+          ? (p.sourceSeqs as unknown[]).filter((s): s is number => typeof s === 'number')
+          : undefined;
         break;
       case 'agent.widget.failed':
         w.status = 'failed';
@@ -75,5 +80,6 @@ export function fromProjected(w: ProjWidget): WidgetVM {
     moduleId: w.moduleId,
     provenance: w.provenance,
     error: w.error,
+    sourceSeqs: w.sourceSeqs,
   };
 }

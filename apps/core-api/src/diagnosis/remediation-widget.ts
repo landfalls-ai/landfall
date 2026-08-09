@@ -174,6 +174,18 @@ export function planRemediationRefresh(
     (e) => e.type === 'agent.widget.requested' && (e.payload as Record<string, unknown> | null)?.['widgetId'] === W_REMEDIATION_ID,
   );
 
+  // #1033: this widget's "Root-cause mitigation" line literally echoes a
+  // hypothesis's statement (deriveTrackInputs, above) — if that hypothesis
+  // later gets flagged wrong and quarantined, the widget must stop claiming
+  // "signed ✓ · live" for text nobody trusts anymore. Carries every provenance
+  // seq (finding AND hypothesis) so WidgetCard can cross-reference against
+  // quarantinedSeqs client-side.
+  const sourceSeqs = [...new Set(
+    [...projected.fast.provenance, ...projected.mitigation.provenance]
+      .map((p) => p.sourceSeq)
+      .filter((seq): seq is number => typeof seq === 'number'),
+  )];
+
   return {
     proposals,
     widgetRequested: hasWidget
@@ -181,7 +193,7 @@ export function planRemediationRefresh(
       : { type: 'agent.widget.requested', payload: { widgetId: W_REMEDIATION_ID, widgetType: W_REMEDIATION_TYPE, title: W_REMEDIATION_TITLE } },
     widgetExecuted: {
       type: 'agent.widget.executed',
-      payload: { widgetId: W_REMEDIATION_ID, type: W_REMEDIATION_TYPE, status: 'rendered', data: { lines: widget.lines } },
+      payload: { widgetId: W_REMEDIATION_ID, type: W_REMEDIATION_TYPE, status: 'rendered', data: { lines: widget.lines }, sourceSeqs },
     },
   };
 }

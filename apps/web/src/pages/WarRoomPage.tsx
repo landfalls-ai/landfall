@@ -211,6 +211,7 @@ export function WarRoomPage({
               investigation={investigation}
               onStart={onStart}
               startError={startError}
+              quarantinedSeqs={vetting.quarantinedSeqs}
               extra={
                 <>
                   <StagingPanel slug={slug} incident={incident} />
