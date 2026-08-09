@@ -71,6 +71,38 @@ export interface NormalizedOpsgenieAction {
   signal: string;
   /** When Landfall received the delivery (caller-supplied; never read here). */
   receivedAt: string;
+  /**
+   * When the action occurred, as an ISO-8601 string — Opsgenie's own timestamp
+   * when the payload carries one, else {@link receivedAt}.
+   *
+   * This is the field `OpsgenieAlertActionPayload.actionAt` is built from, and
+   * the reason it matters is de-duplication: a REDELIVERY of one action carries
+   * the same Opsgenie timestamp, so `(opsgenieAlertId, actionAt)` distinguishes
+   * "acknowledged twice" from "one acknowledgement delivered twice". Receipt
+   * time cannot do that — it differs on every delivery.
+   *
+   * Always read this together with {@link actionAtSource}, which says whether
+   * the value has that property.
+   */
+  actionAt: string;
+  /**
+   * Where {@link actionAt} came from, and therefore whether it is stable across
+   * redeliveries.
+   *
+   * `'opsgenie'` — a timestamp was present in the payload. Stable: the same
+   * action redelivered produces the same value, so it is usable as a dedup key.
+   *
+   * `'receipt'` — the payload carried NO usable timestamp, so `actionAt` fell
+   * back to receipt time. NOT stable: every redelivery produces a different
+   * value, and any dedup keyed on it will admit duplicates.
+   *
+   * WHY THIS FIELD EXISTS AT ALL, rather than silently falling back. The
+   * fallback is unavoidable — `actionAt` is required and the payload may not
+   * carry one — but a silent fallback produces a value that LOOKS like a dedup
+   * key and is not one. A caller that must not admit duplicates can read this
+   * and choose; a caller that just wants a timestamp can ignore it.
+   */
+  actionAtSource: 'opsgenie' | 'receipt';
   /** The untrusted payload, byte-for-byte as received (constitution IV). */
   raw: Record<string, unknown>;
 }
