@@ -23,6 +23,7 @@
     "@landfall/self-monitoring": "workspace:*",
     "@landfall/signals": "workspace:*",
     "@landfall/slo": "workspace:*",
+    "@landfall/tenant-idp": "workspace:*",
     "@modelcontextprotocol/sdk": "1.29.0",
     "@nestjs/common": "^11.0.0",
     "@nestjs/config": "^4.0.0",
@@ -30,6 +31,7 @@
     "@nestjs/platform-express": "^11.0.0",
     "@nestjs/platform-socket.io": "^11.0.0",
     "@nestjs/schedule": "^5.0.0",
+    "@nestjs/swagger": "^11.0.0",
     "@nestjs/terminus": "^11.0.0",
     "@nestjs/throttler": "^6.2.0",
     "@nestjs/websockets": "^11.0.0",
@@ -45,8 +47,7 @@
     "reflect-metadata": "^0.2.2",
     "rxjs": "^7.8.1",
     "socket.io": "^4.8.0",
-    "stripe": "^17.0.0",
-    "@landfall/tenant-idp": "workspace:*"
+    "stripe": "^17.0.0"
   },
   "devDependencies": {
     "@aws-sdk/client-cloudwatch-logs": "^3.700.0",

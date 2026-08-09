@@ -49,6 +49,17 @@ import {
 } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
 import {
+  ApiBody,
+  ApiOperation,
+  ApiResponse,
+  ApiSecurity,
+  ApiTags,
+} from '@nestjs/swagger';
+import {
+  OPENAPI_OPSGENIE_SECRET_SCHEME,
+  OPENAPI_TAG_TRIGGERS,
+} from '../openapi';
+import {
   OpsgenieWebhookGuard,
   type OpsgenieOrg,
   type OpsgenieWebhookRequest,
@@ -77,6 +88,7 @@ export interface OpsgenieIngestResponse {
 /** The single shared no-op answer. Deliberately one object shape, one place. */
 const IGNORED: OpsgenieIngestResponse = { outcome: 'ignored' };
 
+@ApiTags(OPENAPI_TAG_TRIGGERS)
 @Controller()
 export class OpsgenieWebhookController {
   private readonly logger = new Logger(OpsgenieWebhookController.name);
@@ -103,6 +115,123 @@ export class OpsgenieWebhookController {
   @Throttle({ default: { limit: 60, ttl: 60_000 } })
   @UseGuards(OpsgenieWebhookGuard)
   @HttpCode(202)
+  @ApiSecurity(OPENAPI_OPSGENIE_SECRET_SCHEME)
+  @ApiOperation({
+    summary: 'Ingest an Opsgenie alert action webhook',
+    description:
+      'Opens or attaches a Landfall war room for an Opsgenie alert. The tenant ' +
+      'is resolved from the presented secret and NEVER from the request body, ' +
+      'which is fully attacker-controlled once anyone holds a valid secret for ' +
+      'their own organization.\n\n' +
+      'Every authenticated outcome is a 202, including ones this endpoint does ' +
+      'nothing with. That is deliberate: Opsgenie retries a non-2xx delivery ' +
+      'with backoff and eventually disables the webhook integration outright, ' +
+      'so answering 4xx to an odd-but-authenticated payload would be asking for ' +
+      'the same payload again, forever.',
+  })
+  @ApiBody({
+    description:
+      "An Opsgenie action webhook payload. The shape is Opsgenie's, not " +
+      "Landfall's; only the fields below are relied on, and unknown fields are " +
+      'ignored rather than rejected.',
+    required: true,
+    schema: {
+      type: 'object',
+      properties: {
+        action: {
+          type: 'string',
+          example: 'Create',
+          description:
+            'Create | Acknowledge | Close, or any other Opsgenie action ' +
+            '(accepted and ignored).',
+        },
+        alert: {
+          type: 'object',
+          properties: {
+            alertId: {
+              type: 'string',
+              example: 'abc-123',
+              description:
+                'The stable Opsgenie-side id this endpoint keys on. Without ' +
+                'it there is nothing to link an incident to, and the delivery ' +
+                'is ignored.',
+            },
+            message: {
+              type: 'string',
+              example: 'High latency on checkout-service',
+            },
+            priority: { type: 'string', example: 'P1' },
+            tags: {
+              type: 'array',
+              items: { type: 'string' },
+              example: ['service:checkout-service'],
+            },
+            source: { type: 'string', example: 'Datadog' },
+          },
+        },
+      },
+    },
+  })
+  @ApiResponse({
+    status: 202,
+    description:
+      'Accepted. `outcome` is `opened` (a new war room), `attached` (an ' +
+      'existing open room for this alert — nothing is written), `recorded` (an ' +
+      'Acknowledge/Close appended to a linked room), or `ignored` (nothing to ' +
+      'act on: an unrecognized action, an alert with no link, or a body that ' +
+      'parsed but is not shaped like an Opsgenie alert). `incidentId` is ' +
+      'present only for the outcomes that name a room, and is safe to return ' +
+      'because the caller already proved it holds this organization’s secret.',
+    schema: {
+      type: 'object',
+      required: ['outcome'],
+      properties: {
+        outcome: {
+          type: 'string',
+          enum: ['opened', 'attached', 'recorded', 'ignored'],
+        },
+        incidentId: { type: 'string', format: 'uuid' },
+      },
+    },
+  })
+  @ApiResponse({
+    status: 400,
+    description:
+      'The request body is not parseable JSON. This is the Express body ' +
+      'parser, which runs BEFORE the guard — so no secret was read and nothing ' +
+      'about the request was authenticated. Documented because the boundary is ' +
+      'deliberate (issue #402): it matches the sibling PagerDuty route, which ' +
+      'also refuses an over-large body pre-authentication.',
+  })
+  @ApiResponse({
+    status: 401,
+    description:
+      'Missing, malformed, or unmatched secret. The body is byte-identical for ' +
+      'every rejection cause (FR-003) — a differing response would be an ' +
+      'oracle for which organizations exist or have configured Opsgenie.',
+    schema: {
+      type: 'object',
+      properties: { error: { type: 'string', example: 'unauthorized' } },
+    },
+  })
+  @ApiResponse({
+    status: 429,
+    description:
+      'Rate limited. This endpoint allows 60 deliveries per minute, on top of ' +
+      'the global throttle and Caddy’s own per-IP limit.',
+  })
+  @ApiResponse({
+    status: 503,
+    description:
+      'A Landfall-side failure while opening a room. The one case where "send ' +
+      'it again" is the honest answer, so it is deliberately NOT laundered ' +
+      'into a 202 that would tell Opsgenie the alert was handled when no room ' +
+      'exists.',
+    schema: {
+      type: 'object',
+      properties: { error: { type: 'string', example: 'unavailable' } },
+    },
+  })
   async ingest(
     @Req() request: OpsgenieWebhookRequest,
     @Body() body: unknown,
