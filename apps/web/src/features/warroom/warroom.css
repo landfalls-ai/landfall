@@ -3,23 +3,28 @@
 /*
  * Feature 048: the war room sits inside the persistent shell (`AppRail` +
  * `.shell-main`, see shell.css) same as every other authenticated screen. On
- * a normal in-flow page `.shell-main`'s `margin-left: 56px` alone would do
- * it, but `.wr-root` is a fixed, viewport-filling flex layout (it owns its
- * own scroll regions for the chat/canvas panels), and a fixed-position
- * element ignores an ancestor's margin entirely. So the same 56px is applied
- * directly here, on the same 720px breakpoint shell.css uses to turn the
- * rail into a bottom bar — left offset above it, bottom offset below.
+ * a normal in-flow page `.shell-main`'s `margin-left: var(--rail-width)`
+ * alone would do it, but `.wr-root` is a fixed, viewport-filling flex layout
+ * (it owns its own scroll regions for the chat/canvas panels), and a
+ * fixed-position element ignores an ancestor's margin entirely. So the same
+ * `--rail-width` variable is read directly here (bug #995: this used to be
+ * hardcoded to the rail's COLLAPSED width, 56px, so expanding the rail to its
+ * 196px labeled state left `.wr-root` under-offset and the fixed-position,
+ * higher-z-index rail rendered on top of the war-room header — LIVE badge and
+ * tabs cut off), on the same 720px breakpoint shell.css uses to turn the rail
+ * into a bottom bar — left offset above it, bottom offset below.
  */
 .wr-root {
   position: fixed;
   top: 0;
   right: 0;
   bottom: 0;
-  left: 56px;
+  left: var(--rail-width, 56px);
   display: flex;
   flex-direction: column;
   background: var(--bg);
   color: var(--t1);
+  transition: left 160ms ease;
 }
 @media (max-width: 720px) {
   .wr-root {
