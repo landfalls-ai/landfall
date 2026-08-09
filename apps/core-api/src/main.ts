@@ -11,6 +11,10 @@ import {
   PD_WEBHOOK_BODY_LIMIT,
   isPagerDutyWebhookRequest,
 } from './triggers/pagerduty-body-limit';
+import {
+  OG_WEBHOOK_BODY_LIMIT,
+  isOpsgenieWebhookRequest,
+} from './triggers/opsgenie-body-limit';
 
 async function bootstrap() {
   initTelemetry('core-api');
@@ -34,6 +38,16 @@ async function bootstrap() {
   app.useBodyParser('json', {
     limit: PD_WEBHOOK_BODY_LIMIT,
     type: isPagerDutyWebhookRequest,
+  });
+
+  // The public, unauthenticated Opsgenie webhook route (story #207) gets the
+  // same treatment, for the same reason — it had no cap at all until issue #855
+  // and was buffering up to 12 MB per unauthenticated request. Registered as its
+  // own parser rather than folded into the one above so that each route's cap
+  // can move independently; see `triggers/opsgenie-body-limit.ts`.
+  app.useBodyParser('json', {
+    limit: OG_WEBHOOK_BODY_LIMIT,
+    type: isOpsgenieWebhookRequest,
   });
 
   // Every other route: raise the JSON body limit so a shared artifact near the

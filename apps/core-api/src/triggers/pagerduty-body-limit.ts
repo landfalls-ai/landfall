@@ -26,6 +26,7 @@
 // other route on the service is completely unaffected.
 
 import type { IncomingMessage } from 'node:http';
+import { jsonWebhookRequestMatcher } from './webhook-body-limit';
 
 /**
  * The cap, as `body-parser` spells it. MUST stay in step with
@@ -42,28 +43,14 @@ export const PD_WEBHOOK_BODY_LIMIT = '512kb';
  */
 const PD_WEBHOOK_PATH = /^\/triggers\/pagerduty\/[^/?#]+\/?$/;
 
-/** `application/json`, with or without parameters — what the global parser matches. */
-const JSON_CONTENT_TYPE = /^application\/json\s*(?:;|$)/i;
-
 /**
  * True when this request is a PagerDuty webhook delivery the strict parser
  * should handle.
  *
- * The content-type test is deliberate rather than incidental: a delivery that is
- * NOT `application/json` must fall through to exactly the path it took before
- * this file existed (no parser touches it, the guard's own capped stream read
- * handles it), so that adding a limit cannot change how any request is refused —
- * only how much memory refusing it costs.
+ * The matching itself (method, path, content-type) is
+ * {@link jsonWebhookRequestMatcher}'s, shared with the sibling Opsgenie route so
+ * the two cannot drift; the behaviour here is unchanged from when this file
+ * owned that logic outright.
  */
-export function isPagerDutyWebhookRequest(request: IncomingMessage): boolean {
-  if (request.method !== 'POST') {
-    return false;
-  }
-  const url = request.url ?? '';
-  const path = url.split('?')[0].split('#')[0];
-  if (!PD_WEBHOOK_PATH.test(path)) {
-    return false;
-  }
-  const contentType = request.headers?.['content-type'];
-  return typeof contentType === 'string' && JSON_CONTENT_TYPE.test(contentType);
-}
+export const isPagerDutyWebhookRequest: (request: IncomingMessage) => boolean =
+  jsonWebhookRequestMatcher(PD_WEBHOOK_PATH);
