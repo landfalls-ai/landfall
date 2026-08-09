@@ -65,13 +65,19 @@ provider (Slack) carries no `readable` key at all. Fully testable without touchi
 
 ### Tests for User Story 1 ⚠️
 
-- [ ] T002 [P] [US1] Add unit test cases to
-      `apps/core-api/src/integrations/integrations.service.spec.ts` asserting: a configured,
-      verified Coralogix entry from `listProviders()` has `readable: false` and a non-empty
-      `readableReason`; a configured Datadog entry has `readable: true` and no `readableReason`;
-      a configured Slack entry has no `readable` key at all (contracts/integrations-listing.md
-      examples). Run and confirm these FAIL against current `main` before T004 lands.
-- [ ] T003 [P] [US1] Add a unit test case to the same spec file proving FR-012: a Coralogix
+- [ ] T002 [P] [US1] Create `apps/core-api/src/integrations/integrations.service.spec.ts` (no
+      such file exists today — verified; this is a new co-located unit-test file, directly
+      instantiating `IntegrationsService` with stub `ConfigStore`/`PrismaService`/`MailerService`/
+      `AppConfigService` collaborators and a real `AwsIntegrationAdapter`, following the same
+      direct-instantiation-with-stubs convention already used by
+      `apps/core-api/src/signals/tenant-plugin-registry.spec.ts` and
+      `apps/core-api/src/widget-data/widget-token.service.spec.ts` — no Nest `TestingModule`
+      needed) asserting: a configured, verified Coralogix entry from `listProviders()` has
+      `readable: false` and a non-empty `readableReason`; a configured Datadog entry has
+      `readable: true` and no `readableReason`; a configured Slack entry has no `readable` key at
+      all (contracts/integrations-listing.md examples). Run and confirm these FAIL against
+      current `main` before T004 lands.
+- [ ] T003 [P] [US1] Add a unit test case to the same new spec file proving FR-012: a Coralogix
       connection with `lastHealthStatus: 'failed'` still reports `readable: false` +
       `readableReason` alongside the existing `lastHealthStatus: 'failed'` — the two facts must
       not collapse into one.
@@ -130,8 +136,16 @@ passes. No dependency on US1's web/API changes — this is a backend-only struct
       instead of the inline chain, passing its already-injected `awsAdapter` — zero behavior
       change (research.md R2).
 - [ ] T009 [US2] Run the full existing `integrations`/`signals` unit test suites
-      (`libs/integrations`, `apps/core-api/src/integrations`, `apps/core-api/src/signals`) to
-      confirm T008's extraction is a pure refactor — every pre-existing test passes unmodified.
+      (`libs/integrations` incl. `libs/integrations/test/coralogix-adapter.spec.ts`,
+      `apps/core-api/src/integrations`, `apps/core-api/src/signals`) to confirm T008's extraction
+      is a pure refactor — every pre-existing test passes unmodified. Also run the existing
+      Testcontainers `apps/core-api/test/integration/integrations.integration-spec.ts` — it
+      exercises the generic configure/health-check/persist code path `IntegrationsService` runs
+      for every provider (via the `mock` adapter) — and confirm it passes **unmodified**.
+      Together with `coralogix-adapter.spec.ts` (Coralogix's own `verify()` logic, untouched by
+      this feature), this is the concrete proof of FR-006/SC-004 ("configuring, verifying, and
+      persisting a telemetry provider's credentials is unaffected"), which otherwise had no task
+      explicitly citing it.
 
 **Checkpoint**: Both user stories now work together — the operator-visible fix from US1 is backed
 by a standing test from US2 that would have caught it before Coralogix ever shipped without a
