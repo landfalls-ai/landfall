@@ -14,7 +14,9 @@ interface RoomPanelProps {
   presence: Presence[];
   summary: Activity[];
   investigation: 'idle' | 'running' | 'concluded';
-  onApproveAndExecute: (remediationId: string, version: string) => void;
+  /** #1034: two distinct steps, not one combined action. */
+  onApprove: (remediationId: string, version: string) => void;
+  onExecute: (remediationId: string) => void;
   approvePendingId: string | null;
   onSend: (text: string) => void;
   sending: boolean;
@@ -33,7 +35,8 @@ export function RoomPanel({
   presence,
   summary,
   investigation,
-  onApproveAndExecute,
+  onApprove,
+  onExecute,
   approvePendingId,
   onSend,
   sending,
@@ -109,7 +112,8 @@ export function RoomPanel({
       <ChatStream
         events={events}
         investigation={investigation}
-        onApproveAndExecute={onApproveAndExecute}
+        onApprove={onApprove}
+        onExecute={onExecute}
         approvePendingId={approvePendingId}
         quarantinedSeqs={quarantinedSeqs}
         onFlag={onFlag}
