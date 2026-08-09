@@ -4,7 +4,7 @@
 // version and get the executing Approve button; `agent.remediation.proposed`
 // bubbles are informational (propose-only).
 import React from 'react';
-import { AgentMark, Button } from '../../ds';
+import { AgentMark, Button, SourceBadge } from '../../ds';
 import { fmtTime, initials, participantName } from '../../lib/format';
 import type { IncidentEvent } from '../../api';
 import { agentColor } from './agentColor';
@@ -147,11 +147,20 @@ export function renderMessage(
       );
 
     case 'agent.query':
+      // #1045: named as a DECISION ("investigating X"), not just a completed-
+      // action log — with the source badge so which integration it relies on
+      // is visible at a glance, same as a widget's own badge.
       return (
         <div key={key} className={`wr-queryline${p.denied ? ' wr-queryline--denied' : ''}`}>
-          {p.denied
-            ? `⛔ denied ${String(p.resource)}`
-            : `✓ ${String(p.source)}/${String(p.operation)} · ${String(p.resource)}`}
+          <SourceBadge sourceId={p.denied ? undefined : (p.source as string)} />
+          {p.denied ? (
+            <>⛔ denied · {String(p.resource)}</>
+          ) : (
+            <>
+              🔎 Investigating <b>{String(p.resource)}</b>{' '}
+              <span className="ds-muted">via {String(p.source)}/{String(p.operation)}</span>
+            </>
+          )}
         </div>
       );
 
@@ -207,8 +216,11 @@ export function renderMessage(
       // feature 024 (US5): narrate the build as it starts — a skeleton widget
       // appears on the canvas in parallel. Text is drawn only from real event
       // fields (title/resource), never fabricated code.
+      // #1045: source badge when this build names one (w-status/w-remediation
+      // are aggregate across the whole investigation and legitimately don't).
       return (
         <div key={key} className="wr-widget-building">
+          <SourceBadge sourceId={p.source as string | undefined} />
           <span className="wr-building-spinner" aria-hidden="true">✦</span> building{' '}
           <b>{String(p.title ?? p.widgetId ?? 'widget')}</b>
           {p.resource ? <> — running <span className="wr-mono">{String(p.resource)}</span>…</> : '…'}

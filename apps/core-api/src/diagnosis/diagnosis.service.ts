@@ -308,7 +308,10 @@ export class DiagnosisService {
   ): Promise<void> {
     const q = spec.request?.query ?? { source: '', operation: '', resource: '' };
     await this.append(slug, incidentId, 'agent.widget.requested', {
-      widgetId: spec.widgetId, widgetType: spec.type, title: spec.title, resource: q.resource, rationale: spec.rationale ?? '',
+      // #1045: source carried from the build's own request, not fabricated —
+      // lets the "building…" chat line show which data source the widget will
+      // depend on before the build even completes, same badge as the finished card.
+      widgetId: spec.widgetId, widgetType: spec.type, title: spec.title, source: q.source, resource: q.resource, rationale: spec.rationale ?? '',
     });
 
     const mapping = mapWidgetRequest(spec, tenantId, runScope);

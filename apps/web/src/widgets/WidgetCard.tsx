@@ -4,6 +4,18 @@
 import React from 'react';
 import type { WidgetVM } from './types';
 import { ChartBody, LogViewBody, StatBody, TableBody, TimelineBody } from './bodies';
+import { SourceBadge } from '../ds';
+
+/** #1045: the data source this widget's content came from — the diagnosis
+ * agent's real widget-build path (diagnosis.service.ts's buildAndRenderWidget)
+ * stamps a flat `{source, operation, resource, moduleId, sha256}` provenance
+ * onto agent.widget.executed, same source id agent.query already carries.
+ * Absent/unrecognized shape (e.g. an older dashboard-stream widget) ⇒
+ * undefined, and SourceBadge renders nothing rather than a placeholder. */
+export function widgetSource(w: WidgetVM): string | undefined {
+  const source = w.provenance?.source;
+  return typeof source === 'string' && source ? source : undefined;
+}
 
 /** #1033: does this widget's content depend on a seq that's been flagged
  * wrong and quarantined? Pure + exported so it is unit-testable without
@@ -108,6 +120,7 @@ export function WidgetCard({ widget, flash, quarantinedSeqs }: WidgetCardProps):
     >
       <div className="wg-head">
         <span className="wg-title">{widget.title}</span>
+        <SourceBadge sourceId={widgetSource(widget)} />
         {statusBadge(widget, quarantined)}
       </div>
       <div className="wg-body">{body(widget)}</div>
