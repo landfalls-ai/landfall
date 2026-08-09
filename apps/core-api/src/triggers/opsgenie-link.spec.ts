@@ -56,10 +56,16 @@ function fakeTx(seed: {
 } = {}) {
   const links = [...(seed.links ?? [])];
   const incidents = seed.incidents ?? [];
-  const events = seed.events ?? [];
+  const events = [...(seed.events ?? [])];
 
   return {
     links,
+    // Exposed so `serviceOver`'s `appendSystemEvent` can put what it appended
+    // BACK on the timeline this client reads. Without that the fake would let a
+    // redelivery pass every time — the second delivery would read a timeline
+    // that never learned about the first — and #398's whole guarantee would be
+    // untestable without a database.
+    events,
     executeRawCalls: 0,
     $executeRaw: jest.fn(async () => 1),
     opsgenieAlertLink: {
@@ -160,29 +166,20 @@ function fakeTx(seed: {
                 e.tenantId === where.tenantId,
             )
             .sort((a, b) => a.seq - b.seq)
-            .map((e) => ({ type: e.type, payload: e.payload })),
+            .map((e) => ({ seq: e.seq, type: e.type, payload: e.payload })),
       ),
-      // Backs `recordAction`'s optimistic-concurrency read. Tenant-scoped like
-      // every other read here, and `null` for an incident with no events, which
-      // is the case `nextSeq` has to turn into seq 0 rather than NaN.
-      aggregate: jest.fn(
-        async ({
-          where,
-        }: {
-          where: { incidentId: string; tenantId: string };
-        }) => {
-          const seqs = events
-            .filter(
-              (e) =>
-                e.incidentId === where.incidentId &&
-                e.tenantId === where.tenantId,
-            )
-            .map((e) => e.seq);
-          return {
-            _max: { seq: seqs.length === 0 ? null : Math.max(...seqs) },
-          };
-        },
-      ),
+      // REFUSES TO ANSWER, deliberately (task #398). `recordAction` used to
+      // read `MAX(seq)` through this aggregate and would now have to read the
+      // timeline a SECOND time to recognize a redelivery; both answers come out
+      // of the one `findMany` above instead. A stub that quietly worked would
+      // let that second round-trip back in without a test noticing, which is
+      // precisely what FR-011's "no additional round-trip" forbids.
+      aggregate: jest.fn(async () => {
+        throw new Error(
+          'timelineEvent.aggregate: the Opsgenie append path reads the ' +
+            'timeline once, via findMany — see task #398 (FR-011).',
+        );
+      }),
     },
   };
 }
@@ -206,14 +203,25 @@ function serviceOver(tx: ReturnType<typeof fakeTx>) {
   const appendSystemEvent = jest.fn(
     async (
       _slug: string,
-      _incidentId: string,
-      _dto: {
+      incidentId: string,
+      dto: {
         type: string;
         expectedSeq: number;
         payload: Record<string, unknown>;
       },
       _actorId: string,
-    ): Promise<unknown> => ({}),
+    ): Promise<unknown> => {
+      // A successful append lands on the timeline, exactly as the real one
+      // does — so the NEXT delivery reads a timeline that already carries it.
+      tx.events.push({
+        incidentId,
+        tenantId: TENANT,
+        seq: dto.expectedSeq,
+        type: dto.type,
+        payload: dto.payload,
+      });
+      return {};
+    },
   );
   const incidents = { appendSystemEvent };
   return {
@@ -545,9 +553,13 @@ describe('OpsgenieLinkService.recordAction', () => {
   });
 
   it('appends Opsgenie’s own actionAt, never a clock read of its own', async () => {
-    // The property #398's redelivery de-dup rests on: the same action delivered
-    // twice must carry the same `actionAt`. A `new Date()` here would differ on
-    // every delivery and quietly make that key useless.
+    // The property #398's redelivery de-dup rests on, seen from the other side:
+    // two DISTINCT acknowledgements of a flapping alert must each carry the
+    // stamp they were delivered with. A `new Date()` here would make both say
+    // "now", which is both a lie about when it happened and — since the de-dup
+    // key is `(alertId, actionAt)` — a coin toss over whether the second is
+    // kept at all.
+    const LATER = '2026-08-09T11:47:00.000Z';
     const tx = fakeTx({ links: [link()] });
     const { service, appendSystemEvent } = serviceOver(tx);
 
@@ -561,13 +573,13 @@ describe('OpsgenieLinkService.recordAction', () => {
       ORG,
       ALERT,
       'opsgenie.alert.acknowledged',
-      ACTION_AT,
+      LATER,
     );
 
     const stamps = appendSystemEvent.mock.calls.map(
       (c) => c[2].payload.actionAt,
     );
-    expect(stamps).toEqual([ACTION_AT, ACTION_AT]);
+    expect(stamps).toEqual([ACTION_AT, LATER]);
   });
 
   it('writes NOTHING for an alert with no link (FR-007)', async () => {
@@ -644,6 +656,160 @@ describe('OpsgenieLinkService.recordAction', () => {
       service.recordAction(ORG, ALERT, 'opsgenie.alert.closed', ACTION_AT),
     ).resolves.toEqual({ outcome: 'recorded', incidentId: INCIDENT });
     expect(appendSystemEvent).toHaveBeenCalledTimes(2);
+  });
+
+  // ─── T021a / #398: redelivery is idempotent (FR-011) ──────────────────────
+  //
+  // Opsgenie retries any delivery it did not see a 2xx for, so "the same
+  // Acknowledge arrives twice" is ordinary traffic rather than an edge case.
+  // What must NOT happen is a second event: a timeline saying an alert was
+  // acknowledged twice, at the same instant, by the same actor, is a false
+  // record of what Opsgenie did — and the postmortem reads that timeline.
+  describe('redelivery (task #398, FR-011)', () => {
+    it.each([
+      ['Acknowledge', 'opsgenie.alert.acknowledged'] as const,
+      ['Close', 'opsgenie.alert.closed'] as const,
+    ])(
+      'a redelivered %s appends nothing the second time, and still succeeds',
+      async (_action, eventType) => {
+        const tx = fakeTx({
+          links: [link()],
+          incidents: [{ id: INCIDENT, tenantId: TENANT }],
+          events: [event(0, 'incident.triggered')],
+        });
+        const { service, appendSystemEvent } = serviceOver(tx);
+
+        const first = await service.recordAction(
+          ORG,
+          ALERT,
+          eventType,
+          ACTION_AT,
+        );
+        const second = await service.recordAction(
+          ORG,
+          ALERT,
+          eventType,
+          ACTION_AT,
+        );
+
+        // Idempotent SUCCESS, not an error: an error would make Opsgenie retry
+        // a delivery there is nothing left to do with.
+        expect(first).toEqual({ outcome: 'recorded', incidentId: INCIDENT });
+        expect(second).toEqual(first);
+        expect(appendSystemEvent).toHaveBeenCalledTimes(1);
+      },
+    );
+
+    it('does not let an Acknowledge suppress the Close that follows it', async () => {
+      // Both actions can legitimately carry the same `actionAt` — an alert
+      // acknowledged and closed in one gesture. The de-dup key includes the
+      // event type precisely so the second is not read as a re-delivery of the
+      // first, which would lose the fact that the alert closed at all.
+      const tx = fakeTx({ links: [link()] });
+      const { service, appendSystemEvent } = serviceOver(tx);
+
+      await service.recordAction(
+        ORG,
+        ALERT,
+        'opsgenie.alert.acknowledged',
+        ACTION_AT,
+      );
+      await service.recordAction(ORG, ALERT, 'opsgenie.alert.closed', ACTION_AT);
+
+      expect(appendSystemEvent).toHaveBeenCalledTimes(2);
+      expect(appendSystemEvent.mock.calls.map((c) => c[2].type)).toEqual([
+        'opsgenie.alert.acknowledged',
+        'opsgenie.alert.closed',
+      ]);
+    });
+
+    it('keeps a genuinely later acknowledgement of the same alert', async () => {
+      // A flapping alert acknowledged twice is two facts, not one repeated —
+      // and `actionAt` is what tells them apart.
+      const tx = fakeTx({ links: [link()] });
+      const { service, appendSystemEvent } = serviceOver(tx);
+
+      await service.recordAction(
+        ORG,
+        ALERT,
+        'opsgenie.alert.acknowledged',
+        ACTION_AT,
+      );
+      await service.recordAction(
+        ORG,
+        ALERT,
+        'opsgenie.alert.acknowledged',
+        '2026-08-09T12:00:00.000Z',
+      );
+
+      expect(appendSystemEvent).toHaveBeenCalledTimes(2);
+    });
+
+    it('does not read a DIFFERENT alert’s action as a redelivery of this one', async () => {
+      // One room can carry two linked alerts' events over its life. Keying on
+      // `actionAt` alone would let a coincident timestamp swallow a real one.
+      const tx = fakeTx({
+        links: [link()],
+        events: [
+          event(0, 'incident.triggered'),
+          event(1, 'opsgenie.alert.acknowledged', {
+            opsgenieAlertId: 'some-other-alert',
+            actionAt: ACTION_AT,
+          }),
+        ],
+      });
+      const { service, appendSystemEvent } = serviceOver(tx);
+
+      await service.recordAction(
+        ORG,
+        ALERT,
+        'opsgenie.alert.acknowledged',
+        ACTION_AT,
+      );
+
+      expect(appendSystemEvent).toHaveBeenCalledTimes(1);
+    });
+
+    it('re-checks after losing the seq race, so the retry does not duplicate', async () => {
+      // The cross-replica case (Principle III), reduced to one process: two
+      // copies of one redelivery both read a timeline without the event, one
+      // wins the append, and the loser's retry must see the winner's event —
+      // which only works because the check lives INSIDE the retry loop.
+      const tx = fakeTx({ links: [link()] });
+      const { service, appendSystemEvent } = serviceOver(tx);
+      const real = appendSystemEvent.getMockImplementation()!;
+      appendSystemEvent.mockImplementationOnce(async (...args) => {
+        // The winner's write lands first, then this one is refused.
+        await real(...args);
+        throw new Error('expectedSeq stale (1)');
+      });
+
+      await expect(
+        service.recordAction(ORG, ALERT, 'opsgenie.alert.acknowledged', ACTION_AT),
+      ).resolves.toEqual({ outcome: 'recorded', incidentId: INCIDENT });
+
+      // One rejected attempt, and NO second attempt — the retry read the
+      // timeline, found the event already there, and skipped.
+      expect(appendSystemEvent).toHaveBeenCalledTimes(1);
+    });
+
+    it('reads the timeline ONCE per attempt — no extra round-trip for the check', async () => {
+      // FR-011's cost constraint, asserted rather than asserted-in-a-comment.
+      // `fakeTx.timelineEvent.aggregate` throws, so a `MAX(seq)` query would
+      // fail this outright; this counts the read that remains.
+      const tx = fakeTx({ links: [link()] });
+      const { service } = serviceOver(tx);
+
+      await service.recordAction(
+        ORG,
+        ALERT,
+        'opsgenie.alert.acknowledged',
+        ACTION_AT,
+      );
+
+      expect(tx.timelineEvent.findMany).toHaveBeenCalledTimes(1);
+      expect(tx.timelineEvent.aggregate).not.toHaveBeenCalled();
+    });
   });
 
   it('propagates a non-conflict failure rather than reporting a false success', async () => {

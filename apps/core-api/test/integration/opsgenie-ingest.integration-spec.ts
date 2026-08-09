@@ -22,6 +22,10 @@
 // cover US3's hardening, and T019 covers the half of US2 that needs no
 // dispatch — an Acknowledge/Close for an alert with no link (FR-007), which is
 // `ignored` today and stays `ignored` after US2's dispatch (#396/T020) lands.
+// T021b (#399) covers the other half of US2's redelivery story: a Create that
+// arrives twice is already safe by T011's attach-not-duplicate path, but an
+// Acknowledge/Close that arrives twice has a different mechanism entirely — an
+// idempotent append-skip keyed on the action itself (#398/T021a, FR-011).
 // Which success criterion each of those blocks is
 // evidence FOR — and the two places spec.md's wording does not match what the
 // shipped design actually guarantees — is recorded once, in
@@ -910,6 +914,156 @@ describe('story #207 US1 — an Opsgenie alert opens (or attaches to) one war ro
       expect(res.status).toBe(202);
       expect(res.body).toEqual({ outcome: 'ignored' });
       expect(await allTimelineEvents()).toBe(eventsBefore);
+    });
+  });
+
+  // ─── T021b / #399 ─────────────────────────────────────────────────────────
+  describe('T021b (US2) — a redelivered Acknowledge/Close appends exactly one event', () => {
+    // FR-011, on the real route. Opsgenie retries any delivery it did not see a
+    // 2xx for, so the SAME action arriving twice is ordinary traffic — a
+    // response lost on the way back is enough. What must not survive it is a
+    // second timeline event: "acknowledged twice, at the same instant, by the
+    // same actor" is a false record of what Opsgenie did, and the postmortem
+    // reads that timeline.
+    //
+    // WHY THE PAYLOADS CARRY AN EXPLICIT `updatedAt`. The de-duplication key is
+    // `(event type, opsgenieAlertId, actionAt)`, and `actionAt` is Opsgenie's
+    // OWN action timestamp — which the normalizer degrades to receipt time when
+    // the body has none. A fixture with no timestamp would therefore produce a
+    // different key per delivery and pass this test for the wrong reason (it
+    // would append twice and the assertion would have to be weakened to let
+    // it). Real Opsgenie action webhooks carry `alert.updatedAt`, so this is
+    // the realistic body, not a convenient one.
+    //
+    // WHY IT COUNTS EVENTS ON THE TIMELINE RATHER THAN TRUSTING TWO 202s. Both
+    // requests looking fine is exactly what a broken implementation also looks
+    // like from the outside — the duplicate is only visible in the room.
+    const ACTION_AT = '2026-08-09T10:15:00.000Z';
+
+    /** An action delivery that carries Opsgenie's own timestamp. */
+    const action = (name: string, alertId: string, at = ACTION_AT) =>
+      payload(name, alertId, { updatedAt: at });
+
+    /** Every event of one type on an incident's timeline. */
+    async function eventsOfType(
+      incidentId: string,
+      type: string,
+    ): Promise<TimelineEvent[]> {
+      return (await timeline(incidentId)).filter((e) => e.type === type);
+    }
+
+    /** Opens a room for a fresh alert and hands back its incident id. */
+    async function openRoomFor(alertId: string): Promise<string> {
+      const created = await deliver(payload('Create', alertId));
+      expect(created.status).toBe(202);
+      expect(created.body.outcome).toBe('opened');
+      return created.body.incidentId as string;
+    }
+
+    it.each([
+      ['Acknowledge', 'opsgenie.alert.acknowledged'] as const,
+      ['Close', 'opsgenie.alert.closed'] as const,
+    ])(
+      'appends ONE event for a %s delivered twice, and answers success both times',
+      async (name, eventType) => {
+        const alertId = `og-alert-t021b-${name.toLowerCase()}`;
+        const incidentId = await openRoomFor(alertId);
+
+        const first = await deliver(action(name, alertId));
+        const second = await deliver(action(name, alertId));
+
+        // Idempotent SUCCESS, not an error — an error would make Opsgenie
+        // retry a delivery there is nothing left to do with, and eventually
+        // disable the integration outright.
+        for (const res of [first, second]) {
+          expect(res.status).toBe(202);
+          expect(res.body).toEqual({ outcome: 'recorded', incidentId });
+        }
+
+        // The assertion this task exists for, read from the room itself.
+        const appended = await eventsOfType(incidentId, eventType);
+        expect(appended).toHaveLength(1);
+        expect(appended[0].payload).toEqual({
+          opsgenieAlertId: alertId,
+          actionAt: ACTION_AT,
+        });
+      },
+    );
+
+    it('holds across more than two deliveries of the same Acknowledge', async () => {
+      // Opsgenie's retry schedule is not "once"; an operator can also replay a
+      // delivery by hand. A check that only survives the second attempt is not
+      // idempotency.
+      const alertId = 'og-alert-t021b-repeat';
+      const incidentId = await openRoomFor(alertId);
+
+      for (let attempt = 0; attempt < 4; attempt += 1) {
+        const res = await deliver(action('Acknowledge', alertId));
+        expect(res.status).toBe(202);
+        expect(res.body).toEqual({ outcome: 'recorded', incidentId });
+      }
+
+      expect(
+        await eventsOfType(incidentId, 'opsgenie.alert.acknowledged'),
+      ).toHaveLength(1);
+    });
+
+    it('does not let a de-duplicated Acknowledge swallow the Close that follows', async () => {
+      // Both actions can legitimately carry the same `actionAt` — an alert
+      // acknowledged and closed in one gesture. The key includes the event
+      // type precisely so the Close is not read as a redelivery of the
+      // Acknowledge, which would lose the fact that the alert closed at all.
+      const alertId = 'og-alert-t021b-ack-then-close';
+      const incidentId = await openRoomFor(alertId);
+
+      await deliver(action('Acknowledge', alertId));
+      await deliver(action('Acknowledge', alertId)); // retry
+      await deliver(action('Close', alertId));
+      await deliver(action('Close', alertId)); // retry
+
+      expect(
+        await eventsOfType(incidentId, 'opsgenie.alert.acknowledged'),
+      ).toHaveLength(1);
+      expect(
+        await eventsOfType(incidentId, 'opsgenie.alert.closed'),
+      ).toHaveLength(1);
+    });
+
+    it('keeps a genuinely SECOND acknowledgement of a flapping alert', async () => {
+      // The other half of the guarantee, and the one a too-eager de-dup breaks:
+      // an alert acknowledged twice at two different times is two facts. If
+      // this ever collapses to one, the timeline silently under-reports how
+      // often an alert kept firing.
+      const alertId = 'og-alert-t021b-flapping';
+      const incidentId = await openRoomFor(alertId);
+
+      await deliver(action('Acknowledge', alertId));
+      await deliver(action('Acknowledge', alertId, '2026-08-09T12:30:00.000Z'));
+
+      expect(
+        await eventsOfType(incidentId, 'opsgenie.alert.acknowledged'),
+      ).toHaveLength(2);
+    });
+
+    it('never changes the incident’s own status, however many times it is redelivered', async () => {
+      // FR-008 restated against the de-dup path, because the change #398 makes
+      // is in the append path itself: a `Close` says OPSGENIE closed its alert,
+      // and whether the war room is resolved stays a human's decision
+      // (Principle V).
+      const alertId = 'og-alert-t021b-status';
+      const incidentId = await openRoomFor(alertId);
+      // Measured before and after rather than asserted to be zero: this claim
+      // is about what the DELIVERY does, and pinning an absolute count would
+      // make the case fail for anything else in the platform that ever appends
+      // a status event to a room it owns.
+      const before = await eventsOfType(incidentId, 'status.changed');
+
+      await deliver(action('Close', alertId));
+      await deliver(action('Close', alertId));
+
+      expect(await eventsOfType(incidentId, 'status.changed')).toHaveLength(
+        before.length,
+      );
     });
   });
 
