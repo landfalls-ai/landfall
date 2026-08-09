@@ -18,7 +18,6 @@ interface RoomPanelProps {
   approvePendingId: string | null;
   onSend: (text: string) => void;
   sending: boolean;
-  onVoice: () => void;
   /** Feature 029: quarantined seqs hidden from the feed + a flag handler. */
   quarantinedSeqs?: Set<number>;
   onFlag?: (targetSeq: number, kind: 'chat.message' | 'finding') => void;
@@ -38,7 +37,6 @@ export function RoomPanel({
   approvePendingId,
   onSend,
   sending,
-  onVoice,
   quarantinedSeqs,
   onFlag,
   admittedClaimSeqs,
@@ -106,11 +104,7 @@ export function RoomPanel({
         onPointerUp={endResize}
         onPointerCancel={endResize}
       />
-      <PresenceStrip
-        presence={presence}
-        agentActive={investigation === 'running'}
-        onVoice={onVoice}
-      />
+      <PresenceStrip presence={presence} agentActive={investigation === 'running'} />
       <CrewFilter presence={presence} summary={summary} />
       <ChatStream
         events={events}
