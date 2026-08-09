@@ -34,6 +34,19 @@ function isNetworkFailure(message: string): boolean {
   return /failed to fetch|networkerror|load failed/i.test(message);
 }
 
+/**
+ * Issue #986: `NotFoundException(\`Organization not found: ${slug}\`)` is an
+ * internal pre-tenant-resolution message thrown from ~20 places across
+ * `apps/core-api` — grammatically sentence-shaped (capitalized, punctuated),
+ * so it slipped past `looksLikeRawCode` and rendered verbatim, slug and all,
+ * on the Members and Security & SSO tabs. It was never meant for a screen —
+ * treat it the same as the generic `not_found` wire code rather than relying
+ * on every future call site to remember not to leak it.
+ */
+function isOrganizationNotFound(message: string): boolean {
+  return /^Organization not found:/i.test(message);
+}
+
 function rawMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
@@ -53,6 +66,11 @@ export function humanizeApiError(error: unknown, fallback: string): string {
   if (KNOWN_CODES[message]) return KNOWN_CODES[message];
   if (isNetworkFailure(message)) {
     return "Couldn't reach the server. Check your connection and try again.";
+  }
+  if (isOrganizationNotFound(message)) {
+    // eslint-disable-next-line no-console
+    console.error('Unrecognised organization-not-found leak:', message);
+    return "This organization's settings could not be loaded.";
   }
   if (looksLikeRawCode(message)) {
     // eslint-disable-next-line no-console
