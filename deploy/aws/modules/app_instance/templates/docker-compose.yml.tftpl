@@ -150,6 +150,17 @@ services:
       # Falls back to DATABASE_URL so an environment that has not split the roles (prod,
       # which is on RDS and sets only DATABASE_URL) keeps working unchanged.
       OPENFGA_DATASTORE_URI: $${MIGRATION_DATABASE_URL:-$${DATABASE_URL}}
+      # Issue #1099: OpenFGA logs a grpc_req_complete line at INFO for every single
+      # gRPC call — including the full raw_request/raw_response JSON — and every
+      # RBAC/CASL authorization check in the app is a Check call. That single log
+      # group was ~85% of dev's entire daily CloudWatch ingest (29.5 MB of ~35 MB on
+      # 2026-08-09, tripping landfall-dev-log-ingest-daily), not because call volume
+      # was unusual but because of this per-call verbosity. `warn` keeps everything
+      # OpenFGA considers an actual problem (e.g. the "authentication is disabled" /
+      # "gRPC TLS is disabled" warnings below) and drops only the routine access log.
+      # There is no separate request/response-payload toggle (openfga/.config-schema.json
+      # has just format/level/timestampFormat under `log`) — level is the only lever.
+      OPENFGA_LOG_LEVEL: warn
     env_file: [.env]
     restart: unless-stopped
     logging:
