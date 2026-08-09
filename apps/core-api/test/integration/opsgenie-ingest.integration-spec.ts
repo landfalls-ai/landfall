@@ -19,7 +19,10 @@
 // already resolved, and the responder is paged into a room marked done.
 //
 // The file grew past US1 as later tasks landed: the T021-T024 blocks below
-// cover US3's hardening. Which success criterion each of those blocks is
+// cover US3's hardening, and T019 covers the half of US2 that needs no
+// dispatch — an Acknowledge/Close for an alert with no link (FR-007), which is
+// `ignored` today and stays `ignored` after US2's dispatch (#396/T020) lands.
+// Which success criterion each of those blocks is
 // evidence FOR — and the two places spec.md's wording does not match what the
 // shipped design actually guarantees — is recorded once, in
 // `src/triggers/opsgenie-webhook.guard.ts`'s "SUCCESS-CRITERIA COVERAGE"
@@ -784,6 +787,129 @@ describe('story #207 US1 — an Opsgenie alert opens (or attaches to) one war ro
         'incident.triggered',
         'severity.proposed',
       ]);
+    });
+  });
+
+  // ─── T019 / #395 ──────────────────────────────────────────────────────────
+  describe('T019 (US2) — Ack/Close for an alert Landfall has no link for is accepted and ignored', () => {
+    // FR-007 and the spec's "out-of-order delivery" edge case, on the real
+    // route. Opsgenie does not promise ordering and a webhook integration can
+    // be wired up mid-flight, so an `Acknowledge` or `Close` arriving BEFORE —
+    // or entirely WITHOUT — a matching `Create` is ordinary traffic, not a
+    // fault. The required answer is `202 {outcome:"ignored"}`: accepted, so
+    // Opsgenie does not retry and eventually disable the integration, and
+    // recorded as nothing, because there is no room to record it against.
+    //
+    // WHY THIS BLOCK IS FORWARD-COMPATIBLE WITH #396/T020, and the `it.each`
+    // further down this file is not. That case bundles Acknowledge/Close in
+    // with the permanently-unhandled action values and asserts `ignored` for
+    // all of them — true only until US2's dispatch lands, at which point the
+    // LINKED half becomes `recorded` and that case has to be rewritten. This
+    // block asserts the half that never changes: FR-007 makes "no link" →
+    // `ignored` the permanent contract, and #396's dispatch is reached only
+    // once a link is found. Nothing here should need editing when it lands.
+    //
+    // WHY IT COUNTS ROWS RATHER THAN READING ONE INCIDENT'S TIMELINE. The
+    // acceptance criterion is "no timeline event is appended anywhere — not
+    // just 'not on the wrong incident', genuinely nowhere". A dispatch bug that
+    // fell back to *some* incident when the link lookup missed (the most recent
+    // one, the first one, one belonging to another organization) would pass
+    // every assertion scoped to a room the test already knows about, because
+    // the room it wrote to is precisely the one the test did not think to look
+    // at. Counting every row in the database before and after is the only shape
+    // that has nowhere to hide.
+    const UNLINKED_ACK = 'og-alert-t019-unlinked-ack';
+    const UNLINKED_CLOSE = 'og-alert-t019-unlinked-close';
+
+    let resumeSweeps: () => void;
+
+    beforeAll(() => {
+      // Same reason T023 quiesces them: a scheduled sweep firing mid-assertion
+      // appends events that have nothing to do with the delivery being
+      // measured, and a "zero new rows" claim would then fail occasionally for
+      // a reason nobody could reproduce. A flaky assertion gets muted, and a
+      // muted assertion protects nothing.
+      resumeSweeps = pauseScheduledSweeps(stack.app);
+    });
+
+    afterAll(() => {
+      resumeSweeps?.();
+    });
+
+    /** Every timeline event in the database, across every incident and tenant. */
+    const allTimelineEvents = () => stack.prisma.timelineEvent.count();
+
+    /** Every incident in the database, across every tenant. */
+    const allIncidents = () => stack.prisma.incident.count();
+
+    it.each([
+      ['Acknowledge', UNLINKED_ACK],
+      ['Close', UNLINKED_CLOSE],
+    ])('answers 202 {outcome:"ignored"} for an unlinked %s', async (action, alertId) => {
+      const res = await deliver(payload(action, alertId));
+
+      expect(res.status).toBe(202);
+      // Exact equality, not a property check: `incidentId` must NOT appear on
+      // an ignored answer. Leaking one would tell an Opsgenie-side caller that
+      // some room exists for an alert Landfall has no link for.
+      expect(res.body).toEqual({ outcome: 'ignored' });
+    });
+
+    it('creates no incident and appends no event ANYWHERE, for either action', async () => {
+      const incidentsBefore = await allIncidents();
+      const eventsBefore = await allTimelineEvents();
+      const orgIncidentsBefore = await incidentCount();
+
+      // Fresh alert ids, so this measurement stands on its own rather than
+      // depending on the deliveries the case above already made.
+      for (const action of ['Acknowledge', 'Close']) {
+        const res = await deliver(
+          payload(action, `og-alert-t019-count-${action.toLowerCase()}`),
+        );
+        expect(res.status).toBe(202);
+        expect(res.body).toEqual({ outcome: 'ignored' });
+      }
+
+      expect(await allIncidents()).toBe(incidentsBefore);
+      expect(await allTimelineEvents()).toBe(eventsBefore);
+      // Belt and braces through the product's own read surface too: a row
+      // count proves nothing was written, this proves nothing became visible.
+      expect(await incidentCount()).toBe(orgIncidentsBefore);
+    });
+
+    it('stays ignored when the same unlinked alert is delivered repeatedly', async () => {
+      // Opsgenie retries on its own schedule, and an operator can replay a
+      // delivery by hand. Redelivery of an action for an alert with no link
+      // must keep costing nothing — not accumulate rows, and not eventually
+      // open a room on the Nth attempt.
+      const incidentsBefore = await allIncidents();
+      const eventsBefore = await allTimelineEvents();
+
+      for (let attempt = 0; attempt < 3; attempt += 1) {
+        const res = await deliver(payload('Acknowledge', UNLINKED_ACK));
+        expect(res.status).toBe(202);
+        expect(res.body).toEqual({ outcome: 'ignored' });
+      }
+
+      expect(await allIncidents()).toBe(incidentsBefore);
+      expect(await allTimelineEvents()).toBe(eventsBefore);
+    });
+
+    it('ignores an unlinked alert even while OTHER alerts hold open rooms', async () => {
+      // The weak implementation this guards against is one that answers the
+      // unlinked case by reaching for "an" incident rather than "the" incident
+      // — indistinguishable from a correct one on an empty database. By this
+      // point the suite has opened several rooms in this organization, so the
+      // lookup genuinely has candidates to wrongly settle on.
+      expect(await incidentCount()).toBeGreaterThan(0);
+
+      const eventsBefore = await allTimelineEvents();
+
+      const res = await deliver(payload('Close', 'og-alert-t019-among-rooms'));
+
+      expect(res.status).toBe(202);
+      expect(res.body).toEqual({ outcome: 'ignored' });
+      expect(await allTimelineEvents()).toBe(eventsBefore);
     });
   });
 
