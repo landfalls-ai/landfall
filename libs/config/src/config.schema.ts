@@ -135,6 +135,13 @@ export const configSchema = z.object({
   // is what makes that enforceable rather than aspirational.
   ORG_MEMORY_QUERY_TIMEOUT_MS: z.coerce.number().int().default(1500),
 
+  // #1035: without a bound, a diagnosis run that never converges (the engine
+  // keeps repeating the same handful of queries without ever calling
+  // hypothesis()) left the incident stuck in "investigating" indefinitely —
+  // observed live. A real, working run concludes in ~15s; two minutes is
+  // generous headroom, not a tight deadline.
+  DIAGNOSIS_RUN_TIMEOUT_MS: z.coerce.number().int().default(120_000),
+
   // Feature 046 (FR-009/FR-028) REMOVED `DATADOG_API_BASE`, `DATADOG_API_KEY` and
   // `DATADOG_APP_KEY`. Datadog's signals plugin now reads the SAME per-tenant
   // connection the integrations wizard writes; a process-wide API key cannot be
