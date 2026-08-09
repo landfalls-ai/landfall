@@ -98,12 +98,12 @@ and a real incident with mapped title/severity; POST the same `alertId` again â†
 
 ### Tests for User Story 1
 
-- [ ] T010 [P] [US1] Integration test "Create opens a new incident, correctly titled/severity-mapped"
+- [X] T010 [P] [US1] Integration test "Create opens a new incident, correctly titled/severity-mapped"
       in `apps/core-api/test/integration/opsgenie-ingest.integration-spec.ts` (new file, mirrors
       `selfmon-ingest.integration-spec.ts`'s Testcontainers setup).
-- [ ] T011 [P] [US1] Integration test "second Create for the same alertId attaches, does not
+- [X] T011 [P] [US1] Integration test "second Create for the same alertId attaches, does not
       duplicate" in the same spec file.
-- [ ] T012 [P] [US1] Integration test "Create for an alertId whose prior incident is no longer
+- [X] T012 [P] [US1] Integration test "Create for an alertId whose prior incident is no longer
       OPEN opens a NEW incident rather than attaching to a closed one" in the same spec file
       (data-model.md's `isIncidentOpen` check).
 
@@ -114,7 +114,7 @@ and a real incident with mapped title/severity; POST the same `alertId` again â†
       `@Throttle({ default: { limit: 60, ttl: 60_000 } })` (research.md Decision 7), dispatch
       `action === 'Create'` to the open-or-attach path described in T014; every other action is a
       no-op at this stage (US2 fills that in) returning `{outcome: "ignored"}`.
-- [ ] T014 [US1] Implement the open-or-attach path: call `OpsgenieLinkService.findLink`; on a hit
+- [X] T014 [US1] Implement the open-or-attach path: call `OpsgenieLinkService.findLink`; on a hit
       with an OPEN incident, return `{outcome: "attached", incidentId}` with no further writes; on
       a miss (or a hit whose incident is no longer OPEN), call the existing
       `TriggersService.ingest`-equivalent core (extend `TriggersService` with an
@@ -122,7 +122,7 @@ and a real incident with mapped title/severity; POST the same `alertId` again â†
       `source: 'opsgenie'`, `ingest: 'opsgenie'`) to create the incident, then
       `OpsgenieLinkService.createLink` in the same transaction, then return
       `{outcome: "opened", incidentId}`.
-- [ ] T015 [US1] Register `OpsgenieWebhookGuard`, `OpsgenieWebhookController`, `OpsgenieLinkService`
+- [X] T015 [US1] Register `OpsgenieWebhookGuard`, `OpsgenieWebhookController`, `OpsgenieLinkService`
       as providers/controllers on `TriggersModule`
       (`apps/core-api/src/triggers/triggers.module.ts`).
 - [ ] T016 [US1] Wire audit logging for a successful Create (`trigger.ingested` with

@@ -1,6 +1,6 @@
 import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { AppConfigService } from '@landfall/config';
-import { PrismaService, withTenant } from '@landfall/persistence';
+import { Prisma, PrismaService, withTenant } from '@landfall/persistence';
 import { AuditService } from '@landfall/observability';
 import {
   TRIGGER_EVENT_TYPES,
@@ -14,8 +14,12 @@ import { IncidentsService } from '../incidents/incidents.service';
 import { DiagnosisService } from '../diagnosis/diagnosis.service';
 import { normalizeManual } from './normalize';
 import { resolveTrigger } from './resolve';
-import type { NormalizedTrigger } from './triggers.types';
+import type {
+  NormalizedOpsgenieAction,
+  NormalizedTrigger,
+} from './triggers.types';
 import type { TriggerOrg } from './ingest-token.guard';
+import { OpsgenieLinkService } from './opsgenie-link.service';
 
 /**
  * How the trigger was admitted — an ingest token, a user session, or (feature
@@ -26,7 +30,15 @@ import type { TriggerOrg } from './ingest-token.guard';
  * in `apps/core-api/src/selfmon/`. See contracts/sns-ingest.md §10 for why
  * merging the two guards would weaken both.
  */
-export type IngestPath = 'token' | 'session' | 'sns' | 'pagerduty';
+export type IngestPath =
+  | 'token'
+  | 'session'
+  | 'sns'
+  | 'pagerduty'
+  // Story #207. A per-organization shared secret presented by that org's own
+  // Opsgenie webhook — a third kind of proof again, distinct from `token` (the
+  // general ingest surface) and from `pagerduty` (an HMAC over the body).
+  | 'opsgenie';
 
 /**
  * The trigger gateway (feature 002, US1).
@@ -49,6 +61,7 @@ export class TriggersService {
     private readonly audit: AuditService,
     private readonly config: AppConfigService,
     private readonly diagnosis: DiagnosisService,
+    private readonly opsgenieLinks: OpsgenieLinkService,
   ) {}
 
   /**
@@ -193,6 +206,69 @@ export class TriggersService {
     return this.ingest(normalized, org, 'pagerduty', 'pagerduty', true, externalRef);
   }
 
+  /**
+   * Seed an incident from an authenticated Opsgenie `Create` action webhook
+   * (story #207, task #390), and link the Opsgenie alert to it.
+   *
+   * Goes through the SAME {@link ingest} core as every other trigger — same
+   * incident creation, same `incident.triggered` + `severity.proposed` seed
+   * pair with provenance, same audit entry — with `source`/`ingest` both
+   * `'opsgenie'`. The caller (`OpsgenieWebhookController`) has already decided
+   * this alert has no open room to attach to; this method only opens one.
+   *
+   * THE LINK ROW IS WRITTEN IN THE INCIDENT'S OWN TRANSACTION, via `ingest`'s
+   * `afterCreate` hook. Writing it afterwards would leave a window in which the
+   * incident exists and the link does not — and every Opsgenie redelivery
+   * landing in that window opens ANOTHER war room for the same alert, which is
+   * the precise duplicate-incident failure this story exists to prevent. Making
+   * it atomic costs one hook and removes the window entirely; the surviving
+   * failure mode is a rollback that leaves neither, which a redelivery simply
+   * retries.
+   */
+  async ingestOpsgenie(
+    normalized: NormalizedOpsgenieAction,
+    org: TriggerOrg,
+    /**
+     * The incident this alert's link pointed at when the caller read it, when a
+     * link ALREADY exists and its incident is no longer open — the alert has
+     * re-fired after its room was resolved. `null` means the caller found no
+     * link at all.
+     *
+     * It is the incident id and not a boolean because the re-point is a
+     * compare-and-swap against exactly this value: two overlapping re-fire
+     * deliveries would otherwise both succeed and leave one of the two rooms
+     * they opened orphaned. The existing row is re-pointed rather than a second
+     * one inserted, which `@@unique([tenantId, opsgenieAlertId])` would refuse
+     * anyway. See `OpsgenieLinkService.relinkAlert` for why these are two
+     * methods and not one upsert.
+     */
+    previousIncidentId: string | null = null,
+  ): Promise<TriggerResult> {
+    return this.ingest(
+      toOpsgenieTrigger(normalized),
+      org,
+      'opsgenie',
+      'opsgenie',
+      true,
+      undefined,
+      (incidentId, tx) =>
+        previousIncidentId !== null
+          ? this.opsgenieLinks.relinkAlert(
+              org.id,
+              normalized.opsgenieAlertId,
+              incidentId,
+              previousIncidentId,
+              tx,
+            )
+          : this.opsgenieLinks.createLink(
+              org.id,
+              normalized.opsgenieAlertId,
+              incidentId,
+              tx,
+            ),
+    );
+  }
+
   /** Ingest a manual (session) trigger and seed an incident. */
   async ingestManual(
     body: Parameters<typeof normalizeManual>[0],
@@ -216,11 +292,25 @@ export class TriggersService {
     ingest: IngestPath,
     startDiagnosis = true,
     externalRef?: ExternalTriggerRef,
+    afterCreate?: (
+      incidentId: string,
+      tx: Prisma.TransactionClient,
+    ) => Promise<unknown>,
   ): Promise<TriggerResult> {
     const { entity, proposedSeverity, severityBasis } =
       resolveTrigger(normalized);
 
-    const incident = await this.incidents.create(org.slug, actorId);
+    // `afterCreate` (story #207) runs INSIDE the incident-creation transaction,
+    // so a caller's own row commits with the incident or not at all. Without it
+    // the call is exactly what it has always been — one `incidents.create()`,
+    // owning its own transaction — so no existing trigger path changes.
+    const incident = afterCreate
+      ? await withTenant(this.prisma, org.id, async (tx) => {
+          const created = await this.incidents.create(org.slug, actorId, tx);
+          await afterCreate(created.id, tx);
+          return created;
+        })
+      : await this.incidents.create(org.slug, actorId);
 
     // `incident.triggered` is the incident's first timeline event (seq 0).
     const triggeredPayload: IncidentTriggeredPayload = {
@@ -307,4 +397,38 @@ export class TriggersService {
     }
     return org;
   }
+}
+
+/**
+ * `NormalizedOpsgenieAction` → the {@link NormalizedTrigger} the shared ingest
+ * core speaks (story #207, task #390).
+ *
+ * A deliberately thin, total mapping. Note what it does NOT do: it re-derives
+ * nothing. `normalizeOpsgenie` already decided what the title, entity hint and
+ * severity bucket are; re-reading `alert.priority` here would put the
+ * Opsgenie-priority→severity table in two places, and two copies of a mapping
+ * table drift. `resolveSeverity`'s `opsgenie` arm translates the bucket this
+ * carries into the timeline's own `sev1..sev4` vocabulary, exactly as the
+ * `pagerduty` arm translates `pdSeverity`'s.
+ *
+ * `occurredAt` is when LANDFALL received the delivery, not when the underlying
+ * condition started: Opsgenie's action payload does not carry the alert's
+ * `createdAt`, and inventing a more precise-looking timestamp than we have
+ * would be a false claim on a timeline whose whole contract is provenance.
+ */
+function toOpsgenieTrigger(
+  normalized: NormalizedOpsgenieAction,
+): NormalizedTrigger {
+  return {
+    source: 'opsgenie',
+    title: normalized.title,
+    occurredAt: normalized.receivedAt,
+    // One hint, verbatim: `service:checkout-service` resolves to that service,
+    // while a bare tag like `prod` deliberately does not resolve to anything —
+    // the honest outcome the normalizer's own header calls out.
+    entityHints: [normalized.entity],
+    severityHints: { priority: normalized.severity },
+    rawSummary: `Opsgenie alert (${normalized.signal}): ${normalized.title}`,
+    rawPayload: normalized.raw,
+  };
 }

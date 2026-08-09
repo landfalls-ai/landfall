@@ -11,8 +11,8 @@
 //     eventually a disabled integration, so "never throws for a body" is a
 //     contract, not a nicety.
 //   * IT NEVER LOSES A `Create`. The one delivery that must open a war room is
-//     routed to the open-or-attach seam, never folded into the no-op arm — and
-//     while that seam is unimplemented (T014/#390) it fails LOUDLY rather than
+//     routed to the open-or-attach path, never folded into the no-op arm — and
+//     when that path fails it fails LOUDLY with the contract's 503 rather than
 //     reporting success for a room that does not exist.
 //   * THE TENANT COMES FROM THE GUARD. No request body can name one, and a
 //     request that somehow arrives without one is refused rather than trusted.
@@ -66,10 +66,12 @@ function payload(overrides: Record<string, unknown> = {}) {
 }
 
 /**
- * The controller with its T014 seam stubbed, so the dispatch can be observed
- * without the open-or-attach path existing yet. Subclassing rather than mocking
- * keeps the seam's signature honest: if T014 changes its shape, this stops
- * compiling instead of silently passing.
+ * The controller with its open-or-attach path stubbed, so the DISPATCH can be
+ * observed on its own — which action reaches the Create path, and with which
+ * tenant. Subclassing rather than mocking keeps the override's signature
+ * honest: if that method changes shape, this stops compiling instead of
+ * silently passing. The real path is exercised further down, over stub
+ * collaborators.
  */
 class StubbedController extends OpsgenieWebhookController {
   readonly createCalls: Array<{ orgId: string; alertId: string }> = [];
@@ -135,7 +137,7 @@ describe('OpsgenieWebhookController.ingest — dispatch', () => {
   let controller: StubbedController;
 
   beforeEach(() => {
-    controller = new StubbedController();
+    controller = new StubbedController({} as never, {} as never);
   });
 
   it('routes a Create to the open-or-attach path', async () => {
@@ -221,34 +223,122 @@ describe('OpsgenieWebhookController.ingest — dispatch', () => {
   });
 });
 
-describe('OpsgenieWebhookController.openOrAttach — the T014 seam', () => {
-  it('is 503, not a false success, while the Create path is unimplemented', async () => {
-    // The deliberate choice recorded in the controller header: 503 tells
-    // Opsgenie to retry, so a Create arriving before #390 lands is DEFERRED
-    // rather than lost. Returning `ignored` here would report success for an
-    // alert that paged a human and opened no war room.
-    //
-    // T014 REPLACES THIS TEST with the real open/attach assertions.
-    const real = new OpsgenieWebhookController();
-    // The seam logs the deferral on purpose (so a 503 in an environment where
-    // T015 landed first explains itself); silence it here rather than printing a
-    // scary warning into every green run of the suite.
-    const warn = jest
-      .spyOn(Logger.prototype, 'warn')
-      .mockImplementation(() => undefined);
-
-    await expect(real.ingest(authed(), payload())).rejects.toBeInstanceOf(
-      ServiceUnavailableException,
+describe('OpsgenieWebhookController.openOrAttach — the Create path (T014)', () => {
+  /**
+   * The controller over stub collaborators. `findLink`/`isIncidentOpen` are the
+   * two reads the decision turns on, and `ingestOpsgenie` is the only write —
+   * so asserting on these three is asserting on the whole decision.
+   */
+  function build(
+    seed: {
+      link?: { incidentId: string } | null;
+      open?: boolean;
+    } = {},
+  ) {
+    const links = {
+      findLink: jest.fn(async () => seed.link ?? null),
+      isIncidentOpen: jest.fn(async () => seed.open ?? false),
+      relinkAlert: jest.fn(),
+      createLink: jest.fn(),
+    };
+    const triggers = {
+      ingestOpsgenie: jest.fn(async () => ({ incidentId: 'incident-new' })),
+    };
+    const controller = new OpsgenieWebhookController(
+      links as never,
+      triggers as never,
     );
-    expect(warn).toHaveBeenCalledTimes(1);
-    warn.mockRestore();
+    return { controller, links, triggers };
+  }
+
+  it('opens a new incident for an alert nobody has seen', async () => {
+    const { controller, triggers } = build({ link: null });
+
+    await expect(controller.ingest(authed(), payload())).resolves.toEqual({
+      outcome: 'opened',
+      incidentId: 'incident-new',
+    });
+    // No previous incident: there is no row to re-point, so the open path
+    // INSERTS and lets the unique constraint settle a racing second Create.
+    expect(triggers.ingestOpsgenie).toHaveBeenCalledWith(
+      expect.objectContaining({ opsgenieAlertId: 'a1b2c3d4-0000-0000-0000-00000000abcd' }),
+      expect.objectContaining({ id: ORG.id }),
+      null,
+    );
   });
 
-  it('does not reach the seam for anything but a Create', async () => {
-    const real = new OpsgenieWebhookController();
+  it('attaches to the open room a repeat Create already has, writing nothing', async () => {
+    const { controller, triggers } = build({
+      link: { incidentId: 'incident-existing' },
+      open: true,
+    });
+
+    await expect(controller.ingest(authed(), payload())).resolves.toEqual({
+      outcome: 'attached',
+      incidentId: 'incident-existing',
+    });
+    // The whole point of the attach branch: a second war room for one ongoing
+    // condition is the duplicate-incident bug this story exists to prevent.
+    expect(triggers.ingestOpsgenie).not.toHaveBeenCalled();
+  });
+
+  it('opens a FRESH incident when the linked room is no longer open', async () => {
+    const { controller, triggers } = build({
+      link: { incidentId: 'incident-closed' },
+      open: false,
+    });
+
+    await expect(controller.ingest(authed(), payload())).resolves.toEqual({
+      outcome: 'opened',
+      incidentId: 'incident-new',
+    });
+    // A row already exists for this alert, so it is re-pointed rather than
+    // inserted — the unique constraint would refuse a second.
+    expect(triggers.ingestOpsgenie).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.anything(),
+      'incident-closed',
+    );
+  });
+
+
+  it('checks the linked incident is OPEN, never just that a link exists', async () => {
+    const { controller, links } = build({
+      link: { incidentId: 'incident-closed' },
+      open: false,
+    });
+
+    await controller.ingest(authed(), payload());
+
+    // The assertion that would fail a naive "a link exists → attach"
+    // implementation, which is exactly the bug T012/#388 is written to catch.
+    expect(links.isIncidentOpen).toHaveBeenCalledWith(
+      ORG.id,
+      'incident-closed',
+    );
+  });
+
+  it('surfaces a Landfall-side failure as the contract 503, never a false 202', async () => {
+    // A Create answered "handled" when no room exists is an alert that woke a
+    // human into a war room that is not there. 503 makes Opsgenie retry.
+    const { controller, triggers } = build({ link: null });
+    triggers.ingestOpsgenie.mockRejectedValueOnce(new Error('db down'));
+    const error = jest
+      .spyOn(Logger.prototype, 'error')
+      .mockImplementation(() => undefined);
+
+    await expect(controller.ingest(authed(), payload())).rejects.toBeInstanceOf(
+      ServiceUnavailableException,
+    );
+    error.mockRestore();
+  });
+
+  it('does not reach the Create path for anything but a Create', async () => {
+    const { controller, links } = build();
 
     await expect(
-      real.ingest(authed(), payload({ action: 'Close' })),
+      controller.ingest(authed(), payload({ action: 'Close' })),
     ).resolves.toEqual({ outcome: 'ignored' });
+    expect(links.findLink).not.toHaveBeenCalled();
   });
 });

@@ -123,12 +123,29 @@ export class IncidentsService {
    * Creates an incident with an empty timeline under the org identified by
    * `slug`. Writes a best-effort OpenFGA tuple linking the incident to its
    * parent organization so incident-scoped policy checks can inherit org roles.
+   *
+   * `tx` (story #207, task #390) lets a caller that ALREADY holds a tenant-set
+   * transaction have the incident row created inside it, so a write of its own
+   * commits atomically with the incident or not at all. Opsgenie's open path is
+   * the first such caller: its `OpsgenieAlertLink` row must never survive a
+   * rolled-back incident, nor an incident exist without the link that stops the
+   * next delivery for the same alert opening a second room.
+   *
+   * Passing it is otherwise a no-op — the same statements run in the same order
+   * against the caller's transaction instead of one opened here — so every
+   * existing caller keeps byte-identical behavior. The caller owns setting the
+   * RLS GUC (i.e. its transaction came from `withTenant`); this method does not
+   * re-set it, exactly as it does not open a second transaction.
    */
-  async create(slug: string, actor: string): Promise<IncidentView> {
+  async create(
+    slug: string,
+    actor: string,
+    tx?: Prisma.TransactionClient,
+  ): Promise<IncidentView> {
     const org = await this.resolveOrg(slug);
     const tenantId = org.id;
 
-    const incident = await withTenant(this.prisma, tenantId, async (tx) => {
+    const createIncident = async (tx: Prisma.TransactionClient) => {
       // Feature 031: allocate the next per-org number atomically. The row-locked
       // increment on the org row serializes concurrent creations within the org
       // (distinct numbers, no read-then-write race — FR-002/FR-006); orgs are
@@ -156,7 +173,16 @@ export class IncidentsService {
       });
 
       return created;
-    });
+    };
+
+    // The ONLY difference the parameter makes: whose transaction the writes
+    // above land in. Everything after this point — the FGA tuple, the log line,
+    // the returned view — is identical either way, and deliberately stays
+    // OUTSIDE the transaction so a slow/down FGA cannot hold a row lock on the
+    // organization counter.
+    const incident = tx
+      ? await createIncident(tx)
+      : await withTenant(this.prisma, tenantId, createIncident);
 
     // Best-effort: a down FGA never breaks incident creation (mirrors org
     // creation). `incident:<id> parent organization:<tenantId>`.
