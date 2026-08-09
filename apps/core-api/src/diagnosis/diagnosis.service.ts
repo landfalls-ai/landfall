@@ -18,6 +18,7 @@ import { sanitizeHypothesisEvidence } from './hypothesis-evidence';
 import { logShadowExclusions } from '../vetting/shadow-report';
 import { AdmissionService } from '../vetting/admission.service';
 import { OrgMemoryReadService } from '../org-memory/org-memory-read.service';
+import { withDeadline } from './run-deadline';
 
 const AGENT_ACTOR = 'diagnosis-agent';
 
@@ -268,7 +269,12 @@ export class DiagnosisService {
             emitStatus();
           },
         };
-        await runInvestigation(ctx, ports, { model: buildModel() });
+        // #1035: bounded — an engine that keeps repeating the same queries
+        // without ever calling hypothesis() must not leave the incident
+        // stuck showing "investigating" indefinitely. Rejects (rather than
+        // degrading to a fallback, unlike withTimeout above) so it lands in
+        // the catch block below exactly like a genuine engine error would.
+        await withDeadline(runInvestigation(ctx, ports, { model: buildModel() }), this.config.diagnosisRunTimeoutMs);
         status.phase = 'concluded';
         enqueue('agent.run.concluded', { ok: true });
         emitStatus();
