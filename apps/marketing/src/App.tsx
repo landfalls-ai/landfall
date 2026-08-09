@@ -88,6 +88,30 @@ const VETTING_STEPS = [
   },
 ];
 
+// Feature 054 — Org Memory. Same {n, title, body} shape as VETTING_STEPS.
+const MEMORY_STEPS = [
+  {
+    n: '01',
+    title: 'Close',
+    body: 'When an incident closes, its corroborated facts are extracted automatically — nothing unconfirmed, nothing quarantined.',
+  },
+  {
+    n: '02',
+    title: 'Remember',
+    body: "The next similar incident's agent checks that history first — a citation to the prior incident, never a guess.",
+  },
+  {
+    n: '03',
+    title: 'Correct',
+    body: 'If something later turns out to have been wrong, the record is marked corrected — not erased. A wrong turn worth remembering.',
+  },
+  {
+    n: '04',
+    title: 'Carry forward',
+    body: "Available to your own coding agent, the room's chat, and the manager brief — the same memory, everywhere the crew looks.",
+  },
+];
+
 const FEATURES = [
   {
     title: 'Live war room',
@@ -281,6 +305,34 @@ export function App(): React.ReactElement {
             <p className="lf-intro lf-vet-note">
               So a stale reading from one dashboard, or a wrong guess from an agent, never quietly
               becomes &quot;the truth&quot; for the rest of the crew.
+            </p>
+          </div>
+        </section>
+
+        {/* ---- Org memory (feature 054) ---- */}
+        <section className="lf-section">
+          <div className="lf-container">
+            <div className="lf-eyebrow">Institutional memory</div>
+            <h2 className="lf-h2">The chart remembers every reef.</h2>
+            <p className="lf-intro">
+              A ship&apos;s chart marks the reefs it has already struck, so the next crew through
+              those waters doesn&apos;t hit them blind. Landfall keeps the same kind of chart for
+              your organization — what broke before, what actually fixed it, and what turned out to
+              be a wrong guess — corroborated, never raw chatter, and on hand for every incident
+              after it.
+            </p>
+            <div className="lf-grid lf-grid-4">
+              {MEMORY_STEPS.map((m) => (
+                <Card key={m.n} raised>
+                  <span className="lf-step-n">Step {m.n}</span>
+                  <h3 className="lf-card-title">{m.title}</h3>
+                  <p className="lf-card-body">{m.body}</p>
+                </Card>
+              ))}
+            </div>
+            <p className="lf-intro lf-vet-note">
+              So the tenth time a service flakes under load, the crew isn&apos;t starting from a
+              blank chart.
             </p>
           </div>
         </section>

@@ -193,6 +193,8 @@ export async function dispatchTool(
       return ok({ ...(await reader.managerBrief(scope, incident)), ...assumedNote });
     case 'list_open_decisions':
       return ok({ ...(await reader.openDecisions(scope, incident)), ...assumedNote });
+    case 'get_org_history':
+      return ok({ ...(await reader.getOrgHistory(scope, incident)), ...assumedNote });
     case 'acknowledge_incident': {
       // Members only — a guest or an incident-scoped link participant may not
       // speak for leadership (FR-036).

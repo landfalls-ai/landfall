@@ -13,6 +13,7 @@ import type {
   ManagerBriefView,
   OngoingIncidentView,
   OpenDecisionsView,
+  OrgMemoryBriefEntry,
   OwnershipView,
   ResolvedIncident,
   SessionScope,
@@ -210,6 +211,12 @@ export class SpyReader implements IncidentReader {
       ownership: OWNERSHIP_EMPTY,
       note: 'Nothing is currently waiting on a human decision.',
     };
+  }
+
+  /** Feature 054 — empty by default; nothing on record, never an error. */
+  async getOrgHistory(_s: SessionScope, _i: ResolvedIncident): Promise<{ entries: OrgMemoryBriefEntry[] }> {
+    this.calls.push('getOrgHistory');
+    return { entries: [] };
   }
 
   async acknowledge(

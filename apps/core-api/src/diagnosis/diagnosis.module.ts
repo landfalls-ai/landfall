@@ -8,12 +8,15 @@ import { SessionAuthGuard } from '../onboarding/session-auth.guard';
 // filter a turn's context. VettingModule exports AdmissionService for exactly
 // this — the same module that already owns the quarantine half of the filter.
 import { VettingModule } from '../vetting/vetting.module';
+// Feature 054: ports.orgMemory (diagnosis) and the chat lookup both call
+// OrgMemoryReadService — the one read seam every consumer shares (R14).
+import { OrgMemoryModule } from '../org-memory/org-memory.module';
 import { DiagnosisController } from './diagnosis.controller';
 import { DiagnosisService } from './diagnosis.service';
 import { ChatReactionService } from './chat-reaction.service';
 
 @Module({
-  imports: [IncidentsModule, DashboardsModule, SignalsModule, VettingModule],
+  imports: [IncidentsModule, DashboardsModule, SignalsModule, VettingModule, OrgMemoryModule],
   controllers: [DiagnosisController],
   // ChatReactionService (feature 026) subscribes to incident events on the global
   // NATS bus at init and reacts to human chat questions.

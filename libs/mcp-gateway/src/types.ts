@@ -268,7 +268,8 @@ export type ReadToolName =
   | 'get_investigation_summary'
   | 'read_shared_context'
   | 'get_manager_brief'
-  | 'list_open_decisions';
+  | 'list_open_decisions'
+  | 'get_org_history';
 
 export type WriteToolName = 'acknowledge_incident';
 
@@ -404,6 +405,16 @@ export interface OpenDecisionsView {
   presentationRules?: string[];
 }
 
+/** Feature 054 (Story 4/7): a relevant org-memory entry as this connector may
+ * see it — only ever `status: "active"` entries reach an external caller. */
+export interface OrgMemoryBriefEntry {
+  subjectKey: string;
+  title: string;
+  summary: string;
+  confidence: Confidence;
+  sourceIncidentIds: readonly string[];
+}
+
 /** The read window the brief actually used (FR-026). */
 export interface BriefCoverage {
   window: string;
@@ -448,6 +459,9 @@ export interface ManagerBriefView {
   resolution?: { at: string; duration: string; how: string };
   coverage: BriefCoverage;
   presentationRules: string[];
+  /** Feature 054 (Story 4) — a distinctly labeled, attributed, read-only
+   * addition. Absent when nothing is on record (FR-010). */
+  orgHistory?: readonly OrgMemoryBriefEntry[];
 }
 
 /** `acknowledge_incident` result — the one write (FR-036/FR-037). */
@@ -485,6 +499,9 @@ export interface IncidentReader {
   ): Promise<SharedContextView>;
   managerBrief(scope: SessionScope, incident: ResolvedIncident): Promise<ManagerBriefView>;
   openDecisions(scope: SessionScope, incident: ResolvedIncident): Promise<OpenDecisionsView>;
+  /** Feature 054 (Story 4): relevant org memory for this incident, read-only,
+   * `active` entries only. Empty, never an error, when nothing is on record. */
+  getOrgHistory(scope: SessionScope, incident: ResolvedIncident): Promise<{ entries: OrgMemoryBriefEntry[] }>;
   /** THE ONE WRITE. Appends one attributed event and changes nothing else. */
   acknowledge(
     scope: SessionScope,

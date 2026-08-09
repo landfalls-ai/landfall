@@ -53,6 +53,7 @@ import {
   type ManagerBriefView,
   type OngoingIncidentView,
   type OpenDecisionsView,
+  type OrgMemoryBriefEntry,
   type OwnershipView,
   type ParticipantKind,
   type PendingDecisionView,
@@ -65,6 +66,8 @@ import { classifyClaims, formatElapsed } from '@landfall/mcp-gateway';
 import { IncidentsService } from '../incidents/incidents.service';
 import { AdmissionService } from '../vetting/admission.service';
 import { formatIncidentDisplayId } from '../incidents/incident-display-id';
+import { OrgMemoryReadService } from '../org-memory/org-memory-read.service';
+import { toIncidentDisplayIds } from '../org-memory/display-ids';
 
 /** The bounded timeline window one request may consider (FR-026). */
 export const TIMELINE_WINDOW = 500;
@@ -85,6 +88,7 @@ export class McpIncidentReader implements IncidentReader {
     private readonly prisma: PrismaService,
     private readonly incidents: IncidentsService,
     private readonly admission: AdmissionService,
+    private readonly orgMemory: OrgMemoryReadService,
   ) {}
 
   // -------------------------------------------------------------------------
@@ -339,7 +343,36 @@ export class McpIncidentReader implements IncidentReader {
       pendingDecisions: this.pendingDecisionsOf(tl.events),
       attention,
       coverage: tl.coverage,
+      orgHistory: (await this.getOrgHistory(scope, incident)).entries,
     });
+  }
+
+  /** Feature 054 (Story 4): relevant org memory, read-only, `active` entries
+   * only — best-effort, same "empty beats an error" contract as every other
+   * org-memory consumer (FR-008's posture, applied here too). */
+  async getOrgHistory(scope: SessionScope, incident: ResolvedIncident): Promise<{ entries: OrgMemoryBriefEntry[] }> {
+    const topic = incident.ref.title || incident.ref.displayId;
+    const entries = await this.orgMemory.findRelevant(scope.tenantId, topic).catch(() => []);
+    // PR #464 review finding: "NO RAW IDENTIFIER LEAVES THIS FILE" (this
+    // file's own header) applies to org-memory's `sourceIncidentIds` too —
+    // they were leaking straight into `ManagerBriefView.orgHistory` and this
+    // tool's own result unconverted.
+    const rawIds = [...new Set(entries.flatMap((e) => e.sourceIncidentIds))];
+    const displayIds = await toIncidentDisplayIds(this.prisma, scope.tenantId, scope.orgName, rawIds).catch(() => rawIds);
+    const displayIdOf = new Map(rawIds.map((id, i) => [id, displayIds[i] ?? id]));
+    return {
+      entries: entries.map((e) => ({
+        subjectKey: e.subjectKey,
+        title: e.title,
+        summary: e.summary,
+        // org-memory's admission label ('established'|'unconfirmed') maps onto
+        // this connector's existing three-way vocabulary ('established'|
+        // 'working-theory') — 'unconfirmed' reads as a working theory here,
+        // the same posture every other non-established element already has.
+        confidence: e.confidence === 'established' ? 'established' : 'working-theory',
+        sourceIncidentIds: e.sourceIncidentIds.map((id) => displayIdOf.get(id) ?? id),
+      })),
+    };
   }
 
   async openDecisions(scope: SessionScope, incident: ResolvedIncident): Promise<OpenDecisionsView> {

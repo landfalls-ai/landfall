@@ -24,6 +24,7 @@ import { ScheduleModule } from '@nestjs/schedule';
 import { AuditModule } from '@landfall/observability';
 import { IncidentsModule } from '../incidents/incidents.module';
 import { VettingModule } from '../vetting/vetting.module';
+import { OrgMemoryModule } from '../org-memory/org-memory.module';
 import { McpGatewayController } from './mcp-gateway.controller';
 import { McpGatewayService } from './mcp-gateway.service';
 import { McpIncidentReader } from './incident-reader';
@@ -41,7 +42,7 @@ export class McpGatewayModule {
     return {
       module: McpGatewayModule,
       imports: enabled
-        ? [ScheduleModule.forRoot(), IncidentsModule, VettingModule, AuditModule]
+        ? [ScheduleModule.forRoot(), IncidentsModule, VettingModule, AuditModule, OrgMemoryModule]
         : [],
       controllers: enabled ? [McpGatewayController, McpAssistantsController] : [],
       providers: enabled

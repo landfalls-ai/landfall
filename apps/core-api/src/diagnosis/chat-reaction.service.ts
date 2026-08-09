@@ -22,8 +22,21 @@ import { planRemediationRefresh } from './remediation-widget';
 import { admittedOnly, excludeQuarantined, shadowExclusions, type SeqRow, type ViewerRef } from '../vetting/context-filter';
 import { logShadowExclusions } from '../vetting/shadow-report';
 import { AdmissionService } from '../vetting/admission.service';
+import { OrgMemoryReadService } from '../org-memory/org-memory-read.service';
+import { toIncidentDisplayIds } from '../org-memory/display-ids';
 
 const AGENT_ACTOR = 'diagnosis-agent';
+
+/** Feature 054, FR-008/FR-009: a failed/slow org-memory lookup degrades to
+ * "nothing on record" here too — same contract as the diagnosis agent's port. */
+async function withTimeout<T>(p: Promise<T>, ms: number, fallback: T): Promise<T> {
+  return Promise.race([p, new Promise<T>((resolve) => setTimeout(() => resolve(fallback), ms))]).catch(() => fallback);
+}
+
+/** A loose "has this happened before"-style question (FR-009) — deliberately
+ * generous rather than a narrow keyword match, since a missed match just means
+ * a normal reply with no memory reference, never a wrong answer. */
+const HISTORY_QUESTION_RE = /\b(happened|seen|occurred?)\b.*\b(before|previously|again|prior)\b|\bhistory\b/i;
 
 /** Defensive summary of a raw read-only signals result (metric or logs). */
 function summarizeSignal(resource: string, raw: unknown): string {
@@ -57,6 +70,7 @@ export class ChatReactionService implements OnModuleInit {
     private readonly config: AppConfigService,
     private readonly signals: SignalsService,
     private readonly admission: AdmissionService,
+    private readonly orgMemory: OrgMemoryReadService,
   ) {}
 
   async onModuleInit(): Promise<void> {
@@ -91,7 +105,7 @@ export class ChatReactionService implements OnModuleInit {
         const claimed = await this.claim(slug, incidentId, event.seq, String((event.payload as Record<string, unknown>)?.humanActorId ?? ''));
         if (!claimed) return; // another replica/delivery already handled it
         this.markReacted(incidentId);
-        await this.react(slug, incidentId, String((event.payload as Record<string, unknown>)?.text ?? ''), event.seq);
+        await this.react(slug, incidentId, String((event.payload as Record<string, unknown>)?.text ?? ''), event.seq, event.tenantId);
       } finally {
         this.inFlight.delete(incidentId);
       }
@@ -131,7 +145,7 @@ export class ChatReactionService implements OnModuleInit {
    * and refresh the w-status widget. (Running read-only tools on demand — US2 — is
    * a follow-up; this reply never fabricates and always cites provenance.)
    */
-  private async react(slug: string, incidentId: string, question: string, inReplyToSeq: number): Promise<void> {
+  private async react(slug: string, incidentId: string, question: string, inReplyToSeq: number, tenantId: string): Promise<void> {
     const tl = await this.incidents.getTimeline(slug, incidentId);
     const p = (e: { payload?: unknown }) => (e.payload ?? {}) as Record<string, unknown>;
     // The SECOND agent-context assembly boundary — same composition, same order,
@@ -193,10 +207,32 @@ export class ChatReactionService implements OnModuleInit {
       }
     }
 
+    // Feature 054 (Story 3, FR-009): "has this happened before?" grounded in
+    // this organization's own memory — a cited answer, or an honest "nothing
+    // on record", never a fabricated one. Best-effort, same as ports.orgMemory
+    // (FR-008's contract): a failure here degrades to "nothing on record"
+    // exactly like a genuine empty result, never a blocking error.
+    let orgHistoryLine = '';
+    if (HISTORY_QUESTION_RE.test(question)) {
+      const relevant = await withTimeout(this.orgMemory.findRelevant(tenantId, question), 1500, []);
+      if (relevant.length) {
+        // PR #464 review finding: raw incident UUIDs must never render into
+        // human-facing chat text (feature 031/024) — `formatIncidentDisplayId`
+        // via this shared helper, same as incident-reader.ts.
+        const rawIds = [...new Set(relevant.flatMap((e) => e.sourceIncidentIds))];
+        const orgName = await this.orgNameForTenant(tenantId);
+        const displayIds = await toIncidentDisplayIds(this.prisma, tenantId, orgName, rawIds).catch(() => rawIds);
+        orgHistoryLine = `We've seen this before: ${relevant.map((e) => e.title).join('; ')} (see ${displayIds.join(', ')}).`;
+      } else {
+        orgHistoryLine = 'Nothing like this is on record for this organization yet.';
+      }
+    }
+
     const q = question.trim().replace(/\s+/g, ' ').slice(0, 120);
     const parts = [
       `Re: "${q}" —`,
       freshLine,
+      orgHistoryLine,
       hypothesis ? `current hypothesis${confidence}: ${hypothesis}` : 'still gathering signal — no confirmed hypothesis yet',
       `${findings.length} finding(s) so far.`,
       proposal ? `Proposed fix (needs approval): ${proposal}` : '',
@@ -259,6 +295,13 @@ export class ChatReactionService implements OnModuleInit {
   private async slugForTenant(tenantId: string): Promise<string | null> {
     const org = await this.prisma.organization.findUnique({ where: { id: tenantId }, select: { slug: true } }).catch(() => null);
     return org?.slug ?? null;
+  }
+
+  /** Feature 054: org name for `formatIncidentDisplayId` — falls back to an
+   * empty string (which that function itself renders as "Incident N"). */
+  private async orgNameForTenant(tenantId: string): Promise<string> {
+    const org = await this.prisma.organization.findUnique({ where: { id: tenantId }, select: { name: true } }).catch(() => null);
+    return org?.name ?? '';
   }
 
   private async incidentStatus(slug: string, incidentId: string): Promise<string | null> {
