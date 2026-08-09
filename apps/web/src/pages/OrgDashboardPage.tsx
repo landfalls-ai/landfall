@@ -63,7 +63,7 @@ import { OrgMemoryPanel } from '../features/org-memory/OrgMemoryPanel';
 import { AdmissionPolicyConfig } from '../admin/AdmissionPolicyConfig';
 import { Billing } from '../billing/Billing';
 import { AppRail, type RailSection } from '../shell/AppRail';
-import { handleLinkClick } from '../app/navigate';
+import { handleLinkClick, navigate } from '../app/navigate';
 import '../shell/shell.css';
 import '../features/org/org.css';
 
@@ -263,7 +263,12 @@ function GuidedDemoPrompt({ slug }: { slug: string }): React.ReactElement | null
   });
   const startMutation = useMutation({
     mutationFn: () => startDemo(slug),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['demo-status', slug] }),
+    // #985: land in the actual war room, not back on this static dashboard
+    // with a blocking overlay now popped on top of it.
+    onSuccess: ({ incidentId }) => {
+      void queryClient.invalidateQueries({ queryKey: ['demo-status', slug] });
+      navigate(href.warroom(slug, incidentId));
+    },
   });
 
   if (demoQuery.isLoading) return null;

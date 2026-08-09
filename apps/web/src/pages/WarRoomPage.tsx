@@ -35,6 +35,7 @@ import { useAttention } from '../features/warroom/hooks/useAttention';
 import { useComposer } from '../features/warroom/hooks/useComposer';
 import { useWarroomStore } from '../features/warroom/state/warroomStore';
 import { AppRail } from '../shell/AppRail';
+import { DemoWizard } from '../features/demo-wizard/DemoWizard';
 import '../features/warroom/warroom.css';
 
 export function WarRoomPage({
@@ -153,6 +154,11 @@ export function WarRoomPage({
 
   return (
     <div className="shell">
+      {/* #985: the guided-demo panel is a small, non-blocking, dismissible
+          corner card (not a full-screen modal) — it's safe to keep mounted
+          here too so "start"/"skip" both land inside a real war room instead
+          of only ever showing on the static Home dashboard. */}
+      <DemoWizard slug={slug} />
       {/* An incident lives under Incidents — the rail says where you are even
           here, so digging into a war room never changes how the chrome reads. */}
       <AppRail slug={slug} orgName={orgName} section="incidents" />
