@@ -216,20 +216,26 @@ module "secrets" {
     # rotating it re-pseudonymizes every user and severs funnel continuity.
     ANALYTICS_ID_SALT = var.analytics_id_salt
 
-    # Feature 040 — Landfall monitors its OWN infrastructure. SHIPPED OFF.
+    # Feature 040 — Landfall monitors its OWN infrastructure.
+    #
+    # ENABLED 2026-08-09: the OTel exporter noise loop the deploy/aws/README.md
+    # runbook's step 3 named (~5 MB/day of export-failure stack traces) is
+    # resolved (OTEL_TRACES_EXPORTER/OTEL_METRICS_EXPORTER=none, already in
+    # docker-compose.yml.tftpl) and confirmed quiet on live dev core-api
+    # (zero OTLP-related log lines sampled). The OTHER, larger noise source
+    # found investigating landfall-dev-log-ingest-daily's 2026-08-09 firing —
+    # OpenFGA's per-Check access log, ~29.5 MB of that day's ~35 MB total —
+    # is fixed separately (issue #1099, OPENFGA_LOG_LEVEL=warn).
     #
     # SELFMON_ENABLED=false means SelfMonitoringModule registers no controller at
-    # all, so POST /triggers/aws-sns does not exist (404, not 403). Flipping this
-    # to "true" is step 4 of specs/040-self-monitoring-alerts/quickstart.md §1 —
-    # and it comes AFTER the OTel-noise prerequisite (T008-T010) and BEFORE the
-    # subscription, so the rejection battery can be run against a live endpoint
-    # that no real topic is pointed at yet. It is also the documented EMERGENCY
-    # STOP if the feature ever starts producing junk mid-incident.
+    # all, so POST /triggers/aws-sns does not exist (404, not 403) — this is also
+    # the documented EMERGENCY STOP if the feature ever starts producing junk
+    # mid-incident: flip back to "false" + redeploy core-api, no other change.
     #
     # SELFMON_SNS_TOPIC_ARN and SELFMON_ORG_SLUG are NOT secrets — they are plain
     # configuration. They ride in module.secrets purely because that is 035's one
     # delivery mechanism for container environment.
-    SELFMON_ENABLED       = "false"
+    SELFMON_ENABLED       = "true"
     SELFMON_SNS_TOPIC_ARN = data.terraform_remote_state.shared.outputs.sns_topic_arn
     SELFMON_ORG_SLUG      = var.selfmon_org_slug
     SELFMON_AWS_REGION    = var.aws_region
