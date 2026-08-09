@@ -75,13 +75,20 @@ same fail-closed, oracle-free way feature 040's SNS endpoint does (spec.md US1, 
 **Independent Test**: Run the two new Testcontainers integration suites below in isolation; all
 assertions pass against a real Postgres with no manual step.
 
-- [ ] T003 [P] [US1] [BLOCKED: #206] Write `apps/core-api/test/integration/trigger-pagerduty-hardening.integration-spec.ts`:
-      valid signed `incident.triggered` opens an incident (contracts/ingest-hardening.md,
+- [X] T003 [P] [US1] ~~[BLOCKED: #206]~~ **unblocked 2026-08-08** — the marker's stated basis
+      ("no PagerDuty code in `apps/core-api/src/triggers/`") is discharged: `pagerduty.controller.ts`,
+      `pagerduty.service.ts`, `pagerduty-signature.guard.ts` and `pagerduty-secrets.ts` are all on
+      `dev`. Wrote `apps/core-api/test/integration/trigger-pagerduty-hardening.integration-spec.ts`:
+      valid signed `incident.triggered` opens an incident, with the normalizer's title/entity/severity
+      and the `externalRef` a follow-up attaches by; a second, DIFFERENT event about the same
+      PagerDuty incident is `linked` rather than opening a second room (contracts/ingest-hardening.md,
       spec.md Scenario 1).
-- [ ] T004 [P] [US1] [BLOCKED: #206] Extend T003's suite: three distinct invalid-auth causes
-      (wrong secret, tampered signature, missing signature header) each rejected with a response
-      that `assertUniformRejection` (T002) confirms is byte-identical across all three
-      (spec.md Scenario 2, contracts.md rejection-response table).
+- [X] T004 [P] [US1] ~~[BLOCKED: #206]~~ Extended T003's suite: five distinct invalid-auth causes —
+      the three required (wrong secret, tampered signature, missing signature header) plus unknown
+      organization slug and an organization with no webhook secret configured, both of which sit in
+      the same rejection class in contracts.md and are the two that make the difference an
+      enumeration oracle — each rejected with a response `assertUniformRejection` (T002) confirms is
+      byte-identical across all five (spec.md Scenario 2, contracts.md rejection-response table).
 - [ ] T005 [P] [US1] [BLOCKED: #206] Extend T003's suite: redelivering the identical
       `incident.triggered` payload results in exactly one incident and exactly one timeline event
       — assert both counts explicitly (spec.md Scenario 3, FR-004, data-model.md's alert-link
