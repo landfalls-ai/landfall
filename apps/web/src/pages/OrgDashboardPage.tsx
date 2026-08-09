@@ -275,13 +275,26 @@ function GuidedDemoPrompt({ slug }: { slug: string }): React.ReactElement | null
   const demo = demoQuery.data;
   if (demo && demo.status !== 'archived') return null; // already running — the wizard overlay owns it
 
+  // #983: `demo === null` means this org has never seeded a guided demo at
+  // all; `demo.status === 'archived'` means one ran before (auto first-run,
+  // or an earlier replay) and was completed or skipped. Distinguishing these
+  // is the whole fix — the card used to show identical first-run copy either
+  // way, with no indication that clicking it mints ANOTHER archived incident.
+  const hasRunBefore = demo !== null;
+
   return (
     <div className="od-demo-prompt">
       <div>
-        <div className="od-demo-prompt-title">Guided demo</div>
+        <div className="od-demo-prompt-title">
+          {hasRunBefore ? 'Replay the guided demo' : 'Guided demo'}
+        </div>
         <p className="od-muted">
-          Spin up a safe, simulated incident and walk a teammate through connecting their CLI and
-          coding agent — the same tour new organizations get on day one.
+          {hasRunBefore
+            ? "You've already been through the guided demo. Replaying it spins up a new " +
+              'simulated incident (archived again once you finish or skip it) — handy for ' +
+              'showing a teammate the connect flow, not something to click just to look again.'
+            : 'Spin up a safe, simulated incident and walk a teammate through connecting their ' +
+              'CLI and coding agent — the same tour new organizations get on day one.'}
         </p>
         {startMutation.isError && (
           <p className="od-demo-prompt-error">{(startMutation.error as Error).message}</p>
@@ -292,7 +305,7 @@ function GuidedDemoPrompt({ slug }: { slug: string }): React.ReactElement | null
         onClick={() => startMutation.mutate()}
         disabled={startMutation.isPending}
       >
-        {startMutation.isPending ? 'Starting…' : 'Start the guided demo'}
+        {startMutation.isPending ? 'Starting…' : hasRunBefore ? 'Replay the guided demo' : 'Start the guided demo'}
       </Button>
     </div>
   );
