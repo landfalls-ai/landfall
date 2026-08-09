@@ -39,6 +39,10 @@ describe('normalizeOpsgenie', () => {
         severity: 'SEV-1',
         signal: 'datadog-monitor-4471',
         receivedAt: RECEIVED_AT,
+        // No timestamp in this fixture, so `actionAt` degrades to receipt
+        // time and says so (task #396).
+        actionAt: RECEIVED_AT,
+        actionAtSource: 'receipt',
         raw: delivery(),
       });
     });
@@ -104,6 +108,10 @@ describe('normalizeOpsgenie', () => {
         severity: 'SEV-1',
         signal: 'Datadog',
         receivedAt: RECEIVED_AT,
+        // No timestamp in this fixture, so `actionAt` degrades to receipt
+        // time and says so (task #396).
+        actionAt: RECEIVED_AT,
+        actionAtSource: 'receipt',
         raw: payload,
       });
     });
@@ -134,6 +142,10 @@ describe('normalizeOpsgenie', () => {
         severity: 'SEV-3',
         signal: 'Datadog',
         receivedAt: RECEIVED_AT,
+        // No timestamp in this fixture, so `actionAt` degrades to receipt
+        // time and says so (task #396).
+        actionAt: RECEIVED_AT,
+        actionAtSource: 'receipt',
         raw: payload,
       });
     });
@@ -160,6 +172,10 @@ describe('normalizeOpsgenie', () => {
         severity: 'SEV-3',
         signal: 'Datadog',
         receivedAt: RECEIVED_AT,
+        // No timestamp in this fixture, so `actionAt` degrades to receipt
+        // time and says so (task #396).
+        actionAt: RECEIVED_AT,
+        actionAtSource: 'receipt',
         raw: payload,
       });
     });
@@ -385,5 +401,126 @@ describe('normalizeOpsgenie', () => {
         RECEIVED_AT,
       );
     });
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Task #396 — `actionAt`: Opsgenie's own timestamp, and knowing when it isn't.
+//
+// `OpsgenieAlertActionPayloadSchema` requires `actionAt` and documents it as
+// Opsgenie's timestamp rather than our receipt time, because that is what makes
+// `(opsgenieAlertId, actionAt)` a de-duplication key: a redelivery of one
+// action repeats the value, a second genuine action does not.
+//
+// Nothing produced such a value before this. The risk in producing one is not
+// that it is hard to read — it is that Opsgenie's epoch unit varies by payload
+// version, and a hard-coded divisor would stamp every acknowledgement with a
+// date in 1970 or the year 49000 while still being a perfectly valid string
+// that nothing downstream would flag. So the unit is DETECTED by magnitude, and
+// these tests pin every encoding to the same instant.
+// ---------------------------------------------------------------------------
+
+describe('normalizeOpsgenie — actionAt (task #396)', () => {
+  const RECEIVED_AT = '2026-08-09T12:00:00.000Z';
+  // One instant, four encodings. 2026-08-09T09:09:37.974Z.
+  const INSTANT = '2026-08-09T09:09:37.974Z';
+  const SECONDS = 1786266577;      // truncates the .974 — asserted below
+  const MILLIS = 1786266577974;
+  const MICROS = 1786266577974000;
+  const NANOS = 1786266577974000000;
+
+  const withAlert = (alert: Record<string, unknown>) =>
+    normalizeOpsgenie({ action: 'Acknowledge', alert: { alertId: 'a-1', ...alert } }, RECEIVED_AT);
+
+  it.each([
+    ['epoch microseconds (Opsgenie’s documented shape)', MICROS, INSTANT],
+    ['epoch milliseconds', MILLIS, INSTANT],
+    ['epoch nanoseconds', NANOS, INSTANT],
+  ])('reads %s as the same instant', (_label, value, expected) => {
+    const result = withAlert({ updatedAt: value });
+    expect(result.actionAt).toBe(expected);
+    expect(result.actionAtSource).toBe('opsgenie');
+  });
+
+  it('reads epoch seconds, at second precision', () => {
+    // Second-granularity input cannot carry the milliseconds, and inventing
+    // them would be worse than losing them: the value must stay identical
+    // across redeliveries, which truncation preserves and rounding would not.
+    const result = withAlert({ updatedAt: SECONDS });
+    expect(result.actionAt).toBe('2026-08-09T09:09:37.000Z');
+    expect(result.actionAtSource).toBe('opsgenie');
+  });
+
+  it('reads an ISO-8601 string', () => {
+    const result = withAlert({ updatedAt: INSTANT });
+    expect(result.actionAt).toBe(INSTANT);
+    expect(result.actionAtSource).toBe('opsgenie');
+  });
+
+  it('reads an epoch value that arrived as a numeric STRING', () => {
+    // The case `Date.parse` gets catastrophically wrong on its own: it reads
+    // "1786619377974000" as a year, not an instant.
+    const result = withAlert({ updatedAt: String(MICROS) });
+    expect(result.actionAt).toBe(INSTANT);
+    expect(result.actionAtSource).toBe('opsgenie');
+  });
+
+  it('prefers alert.updatedAt over alert.createdAt', () => {
+    // THIS action is what last updated the alert; createdAt is when the alert
+    // first fired, which for an Acknowledge is a different (earlier) fact.
+    const result = withAlert({ updatedAt: MICROS, createdAt: 1499783377974000 });
+    expect(result.actionAt).toBe(INSTANT);
+  });
+
+  it('falls back to alert.createdAt, then to the top-level repeats', () => {
+    expect(withAlert({ createdAt: MICROS }).actionAt).toBe(INSTANT);
+
+    const topLevel = normalizeOpsgenie(
+      { action: 'Close', alert: { alertId: 'a-1' }, updatedAt: MICROS },
+      RECEIVED_AT,
+    );
+    expect(topLevel.actionAt).toBe(INSTANT);
+    expect(topLevel.actionAtSource).toBe('opsgenie');
+  });
+
+  it.each([
+    ['no timestamp field at all', {}],
+    ['null', { updatedAt: null }],
+    ['an empty string', { updatedAt: '   ' }],
+    ['unparseable text', { updatedAt: 'last tuesday' }],
+    ['zero', { updatedAt: 0 }],
+    ['a negative epoch', { updatedAt: -1 }],
+    ['NaN', { updatedAt: Number.NaN }],
+    ['Infinity', { updatedAt: Number.POSITIVE_INFINITY }],
+    ['a boolean', { updatedAt: true }],
+    ['an object', { updatedAt: { at: MICROS } }],
+  ])('falls back to receipt time and SAYS SO when the value is %s', (_label, alert) => {
+    const result = withAlert(alert);
+
+    expect(result.actionAt).toBe(RECEIVED_AT);
+    // The half that matters. The fallback is unavoidable — actionAt is
+    // required — but a silent one produces a value that LOOKS like a dedup key
+    // and is not one, because receipt time differs on every redelivery. A
+    // caller that must not admit duplicates reads this field and knows.
+    expect(result.actionAtSource).toBe('receipt');
+  });
+
+  it('skips an unusable candidate and keeps looking down the chain', () => {
+    // A present-but-junk updatedAt must not shadow a perfectly good createdAt.
+    const result = withAlert({ updatedAt: 'not-a-date', createdAt: MICROS });
+    expect(result.actionAt).toBe(INSTANT);
+    expect(result.actionAtSource).toBe('opsgenie');
+  });
+
+  it('is stable across redeliveries, which is the entire point', () => {
+    // The property #398's idempotency rests on, asserted directly: the same
+    // payload received at two different times yields the same actionAt.
+    const body = { action: 'Acknowledge', alert: { alertId: 'a-1', updatedAt: MICROS } };
+
+    const first = normalizeOpsgenie(body, '2026-08-09T12:00:00.000Z');
+    const second = normalizeOpsgenie(body, '2026-08-09T12:05:00.000Z');
+
+    expect(first.actionAt).toBe(second.actionAt);
+    expect(first.receivedAt).not.toBe(second.receivedAt);
   });
 });

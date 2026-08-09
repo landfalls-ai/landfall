@@ -108,6 +108,7 @@ export function normalizeOpsgenie(
   const p = payload ?? {};
   const alert = asRecord(p['alert']);
   const source = str(alert, 'source');
+  const opsgenieTime = opsgenieActionAt(alert, p);
 
   return {
     // Verbatim — see the field docs on NormalizedOpsgenieAction for why this
@@ -119,12 +120,111 @@ export function normalizeOpsgenie(
     severity: opsgenieSeverity(str(alert, 'priority')),
     signal: source ?? 'opsgenie-alert',
     receivedAt,
+    actionAt: opsgenieTime ?? receivedAt,
+    actionAtSource: opsgenieTime ? 'opsgenie' : 'receipt',
     // The SAME object, not a copy or a subset: a later reader (the timeline's
     // provenance, a postmortem, a human debugging a mis-mapping) must be able to
     // see exactly what Opsgenie sent, including the fields mapped above and the
     // many that are not.
     raw: p,
   };
+}
+
+/**
+ * Opsgenie's own timestamp for this action as an ISO-8601 string, or
+ * `undefined` when the payload carries nothing usable.
+ *
+ * ── WHY A CHAIN AND NOT ONE FIELD ────────────────────────────────────────────
+ * Opsgenie's action-webhook payload is Opsgenie's, and its shape has varied:
+ * the alert object commonly carries `updatedAt` (when this action changed the
+ * alert) and `createdAt` (when the alert first fired), and some payload
+ * versions repeat them at the top level. `updatedAt` is preferred because THIS
+ * action is what last updated the alert; `createdAt` is the honest second
+ * choice, since for a `Create` they coincide and for an Ack/Close it is at
+ * least a stable alert-scoped value rather than a moving one.
+ *
+ * ── WHY THE UNIT IS DETECTED AND NOT ASSUMED ─────────────────────────────────
+ * This is the part that was worth not guessing. Opsgenie's widely-documented
+ * payload uses epoch MICROSECONDS (e.g. 1499783377974000); other versions and
+ * other tools emit seconds, milliseconds, or ISO-8601 strings. Picking one and
+ * hard-coding a divisor would stamp every acknowledgement with a timestamp
+ * wrong by three or six orders of magnitude — 1970, or the year 49000 — and
+ * nothing downstream would notice, because a wrong timestamp is still a valid
+ * string.
+ *
+ * Magnitude decides instead, which needs no guess at all: for any instant
+ * between 1973 and 2286 the four encodings occupy four disjoint ranges, so the
+ * size of the number IS its unit. A 2026 date is ~1.8e9 seconds, ~1.8e12
+ * milliseconds, ~1.8e15 microseconds, ~1.8e18 nanoseconds. The thresholds below
+ * sit in the gaps.
+ *
+ * Anything that does not resolve to a finite, real date returns `undefined`
+ * rather than a placeholder — the caller's fallback is receipt time, and it
+ * marks that it fell back, so a bad value never masquerades as Opsgenie's.
+ */
+function opsgenieActionAt(
+  alert: Record<string, unknown>,
+  payload: Record<string, unknown>,
+): string | undefined {
+  // Preference order, most-specific first. `alert.*` before the top-level
+  // repeats, because the nested pair is the one every documented payload has.
+  const candidates = [
+    alert['updatedAt'],
+    alert['createdAt'],
+    payload['updatedAt'],
+    payload['createdAt'],
+  ];
+
+  for (const candidate of candidates) {
+    const iso = toIsoInstant(candidate);
+    if (iso !== undefined) return iso;
+  }
+  return undefined;
+}
+
+/** Epoch-unit boundaries. See {@link opsgenieActionAt} for why these work. */
+const EPOCH_SECONDS_MAX = 1e11;
+const EPOCH_MILLIS_MAX = 1e14;
+const EPOCH_MICROS_MAX = 1e17;
+
+/**
+ * One timestamp value — number, numeric string, or ISO string — as an ISO-8601
+ * instant, or `undefined` if it is not one.
+ */
+function toIsoInstant(value: unknown): string | undefined {
+  if (typeof value === 'number') return fromEpoch(value);
+
+  if (typeof value === 'string') {
+    const trimmed = value.trim();
+    if (trimmed.length === 0) return undefined;
+
+    // A numeric string is an epoch value that survived JSON as text — same
+    // magnitude rules apply. Checked before `Date.parse`, which would read
+    // "1499783377974000" as a year rather than an instant.
+    if (/^-?\d+$/.test(trimmed)) return fromEpoch(Number(trimmed));
+
+    const parsed = Date.parse(trimmed);
+    return Number.isNaN(parsed) ? undefined : new Date(parsed).toISOString();
+  }
+
+  return undefined;
+}
+
+/** An epoch number in whichever unit its magnitude implies. */
+function fromEpoch(value: number): string | undefined {
+  if (!Number.isFinite(value) || value <= 0) return undefined;
+
+  const millis =
+    value < EPOCH_SECONDS_MAX
+      ? value * 1000
+      : value < EPOCH_MILLIS_MAX
+        ? value
+        : value < EPOCH_MICROS_MAX
+          ? value / 1000
+          : value / 1_000_000;
+
+  const date = new Date(Math.round(millis));
+  return Number.isNaN(date.getTime()) ? undefined : date.toISOString();
 }
 
 /**
