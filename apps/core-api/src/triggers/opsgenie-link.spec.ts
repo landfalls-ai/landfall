@@ -162,6 +162,27 @@ function fakeTx(seed: {
             .sort((a, b) => a.seq - b.seq)
             .map((e) => ({ type: e.type, payload: e.payload })),
       ),
+      // Backs `recordAction`'s optimistic-concurrency read. Tenant-scoped like
+      // every other read here, and `null` for an incident with no events, which
+      // is the case `nextSeq` has to turn into seq 0 rather than NaN.
+      aggregate: jest.fn(
+        async ({
+          where,
+        }: {
+          where: { incidentId: string; tenantId: string };
+        }) => {
+          const seqs = events
+            .filter(
+              (e) =>
+                e.incidentId === where.incidentId &&
+                e.tenantId === where.tenantId,
+            )
+            .map((e) => e.seq);
+          return {
+            _max: { seq: seqs.length === 0 ? null : Math.max(...seqs) },
+          };
+        },
+      ),
     },
   };
 }
@@ -175,8 +196,32 @@ function fakePrisma(tx: ReturnType<typeof fakeTx>) {
 
 function serviceOver(tx: ReturnType<typeof fakeTx>) {
   const prisma = fakePrisma(tx);
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  return { service: new OpsgenieLinkService(prisma as any), prisma };
+  // The ONE write seam this service has. Stubbing it rather than a Prisma
+  // `create` is deliberate: it is what proves `recordAction` appends through
+  // `IncidentsService` — the shared, audited, projection-aware append — instead
+  // of inserting a timeline row of its own behind the platform's back.
+  // Typed to the real `appendSystemEvent` signature rather than `jest.fn()`, so
+  // the assertions below read the arguments as themselves instead of casting a
+  // structureless array — a cast would keep passing if the call shape changed.
+  const appendSystemEvent = jest.fn(
+    async (
+      _slug: string,
+      _incidentId: string,
+      _dto: {
+        type: string;
+        expectedSeq: number;
+        payload: Record<string, unknown>;
+      },
+      _actorId: string,
+    ): Promise<unknown> => ({}),
+  );
+  const incidents = { appendSystemEvent };
+  return {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    service: new OpsgenieLinkService(prisma as any, incidents as any),
+    prisma,
+    appendSystemEvent,
+  };
 }
 
 const link = (over: Partial<Row> = {}): Row => ({
@@ -438,5 +483,179 @@ describe('OpsgenieLinkService.isIncidentOpen', () => {
     const { service } = serviceOver(tx);
 
     await expect(service.isIncidentOpen(TENANT, INCIDENT)).resolves.toBe(false);
+  });
+});
+
+// ─── recordAction (T020 / issue #396) ────────────────────────────────────────
+//
+// US2's write. Four things are worth proving without a database, and they are
+// the four ways this specific method goes wrong:
+//
+//   * the RIGHT event for the action, never the other one and never both — the
+//     one requirement a reader of the timeline cannot recover from if it is
+//     wrong, since `opsgenie.alert.closed` on an acknowledged alert is a
+//     plausible-looking lie;
+//   * a link MISS writes NOTHING — not a timeline event, not a partial one
+//     (FR-007). A `recorded` answer for an append that did not happen would
+//     tell Opsgenie the fact is on the timeline when it is not;
+//   * it never touches the incident's own status (FR-008), which here means it
+//     appends exactly one event and that event is one of the two;
+//   * the tenant is part of the lookup, so another tenant's alert id is a miss
+//     rather than a cross-tenant write.
+describe('OpsgenieLinkService.recordAction', () => {
+  const ORG = { id: TENANT, slug: 'acme' };
+  const ACTION_AT = '2026-08-09T10:15:00.000Z';
+  const event = (seq: number, type: string, payload: unknown = {}) => ({
+    incidentId: INCIDENT,
+    tenantId: TENANT,
+    seq,
+    type,
+    payload,
+  });
+
+  it.each([
+    ['Acknowledge', 'opsgenie.alert.acknowledged'] as const,
+    ['Close', 'opsgenie.alert.closed'] as const,
+  ])('appends %s as %s on a linked alert', async (_action, eventType) => {
+    const tx = fakeTx({
+      links: [link()],
+      incidents: [{ id: INCIDENT, tenantId: TENANT }],
+      events: [event(0, 'incident.triggered')],
+    });
+    const { service, appendSystemEvent } = serviceOver(tx);
+
+    await expect(
+      service.recordAction(ORG, ALERT, eventType, ACTION_AT),
+    ).resolves.toEqual({ outcome: 'recorded', incidentId: INCIDENT });
+
+    // Exactly one append, of exactly this type. "Never both" is the assertion
+    // the call count carries; "never the other one" is the type.
+    expect(appendSystemEvent).toHaveBeenCalledTimes(1);
+    const [slug, incidentId, dto, actorId] = appendSystemEvent.mock.calls[0];
+    expect(slug).toBe('acme');
+    expect(incidentId).toBe(INCIDENT);
+    expect(dto.type).toBe(eventType);
+    expect(actorId).toBe('opsgenie');
+    // The frozen `OpsgenieAlertActionPayloadSchema` shape, exactly — no extra
+    // keys smuggled into a merged contract.
+    expect(dto.payload).toEqual({
+      opsgenieAlertId: ALERT,
+      actionAt: ACTION_AT,
+    });
+  });
+
+  it('appends Opsgenie’s own actionAt, never a clock read of its own', async () => {
+    // The property #398's redelivery de-dup rests on: the same action delivered
+    // twice must carry the same `actionAt`. A `new Date()` here would differ on
+    // every delivery and quietly make that key useless.
+    const tx = fakeTx({ links: [link()] });
+    const { service, appendSystemEvent } = serviceOver(tx);
+
+    await service.recordAction(
+      ORG,
+      ALERT,
+      'opsgenie.alert.acknowledged',
+      ACTION_AT,
+    );
+    await service.recordAction(
+      ORG,
+      ALERT,
+      'opsgenie.alert.acknowledged',
+      ACTION_AT,
+    );
+
+    const stamps = appendSystemEvent.mock.calls.map(
+      (c) => c[2].payload.actionAt,
+    );
+    expect(stamps).toEqual([ACTION_AT, ACTION_AT]);
+  });
+
+  it('writes NOTHING for an alert with no link (FR-007)', async () => {
+    const tx = fakeTx({ links: [] });
+    const { service, appendSystemEvent } = serviceOver(tx);
+
+    await expect(
+      service.recordAction(ORG, ALERT, 'opsgenie.alert.closed', ACTION_AT),
+    ).resolves.toEqual({ outcome: 'ignored' });
+    expect(appendSystemEvent).not.toHaveBeenCalled();
+  });
+
+  it('is a miss — not a cross-tenant write — for another tenant’s alert id', async () => {
+    // Opsgenie alert ids sit in alert URLs and are not secret, so this is the
+    // path an organization holding a valid secret for its OWN connection would
+    // take to append to someone else's room.
+    const tx = fakeTx({ links: [link({ tenantId: OTHER_TENANT })] });
+    const { service, appendSystemEvent } = serviceOver(tx);
+
+    await expect(
+      service.recordAction(ORG, ALERT, 'opsgenie.alert.acknowledged', ACTION_AT),
+    ).resolves.toEqual({ outcome: 'ignored' });
+    expect(appendSystemEvent).not.toHaveBeenCalled();
+  });
+
+  it('records on a linked room even after it was resolved', async () => {
+    // Deliberately NOT gated on `isIncidentOpen`, unlike the Create path: an
+    // Acknowledge arriving after a human resolved the room is still a true fact
+    // about that alert, and dropping it would lose the record of an alert that
+    // kept firing after someone declared it handled.
+    const tx = fakeTx({
+      links: [link()],
+      incidents: [{ id: INCIDENT, tenantId: TENANT }],
+      events: [event(0, 'incident.triggered'), event(1, 'status.changed')],
+    });
+    const { service, appendSystemEvent } = serviceOver(tx);
+
+    await expect(
+      service.recordAction(ORG, ALERT, 'opsgenie.alert.closed', ACTION_AT),
+    ).resolves.toEqual({ outcome: 'recorded', incidentId: INCIDENT });
+    expect(appendSystemEvent).toHaveBeenCalledTimes(1);
+  });
+
+  it('appends after the incident’s last event, not over it', async () => {
+    const tx = fakeTx({
+      links: [link()],
+      incidents: [{ id: INCIDENT, tenantId: TENANT }],
+      events: [event(0, 'incident.triggered'), event(1, 'severity.proposed')],
+    });
+    const { service, appendSystemEvent } = serviceOver(tx);
+
+    await service.recordAction(
+      ORG,
+      ALERT,
+      'opsgenie.alert.acknowledged',
+      ACTION_AT,
+    );
+
+    expect(appendSystemEvent.mock.calls[0][2].expectedSeq).toBe(2);
+  });
+
+  it('retries the optimistic-concurrency conflict a concurrent writer causes', async () => {
+    // An Acknowledge and a Close seconds apart legitimately compute the same
+    // next seq. Letting the loser's conflict escape would answer 503 for a
+    // delivery that was authentic and processable — and Opsgenie retries a
+    // non-2xx with backoff before disabling the integration outright.
+    const tx = fakeTx({ links: [link()] });
+    const { service, appendSystemEvent } = serviceOver(tx);
+    appendSystemEvent
+      .mockRejectedValueOnce(new Error('expectedSeq stale (7)'))
+      .mockResolvedValueOnce({});
+
+    await expect(
+      service.recordAction(ORG, ALERT, 'opsgenie.alert.closed', ACTION_AT),
+    ).resolves.toEqual({ outcome: 'recorded', incidentId: INCIDENT });
+    expect(appendSystemEvent).toHaveBeenCalledTimes(2);
+  });
+
+  it('propagates a non-conflict failure rather than reporting a false success', async () => {
+    // The caller turns this into the contract's 503. Swallowing it would tell
+    // Opsgenie the event is on the timeline when it is not, and Opsgenie is the
+    // only party that can send it again.
+    const tx = fakeTx({ links: [link()] });
+    const { service, appendSystemEvent } = serviceOver(tx);
+    appendSystemEvent.mockRejectedValue(new Error('database is down'));
+
+    await expect(
+      service.recordAction(ORG, ALERT, 'opsgenie.alert.closed', ACTION_AT),
+    ).rejects.toThrow('database is down');
   });
 });

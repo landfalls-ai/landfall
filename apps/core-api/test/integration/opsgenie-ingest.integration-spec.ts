@@ -789,8 +789,23 @@ describe('story #207 US1 — an Opsgenie alert opens (or attaches to) one war ro
 
   // ─── The contract's non-Create answers, on the real route ─────────────────
   describe('authenticated deliveries this story does not act on', () => {
-    it.each(['Acknowledge', 'Close', 'AddNote', ''])(
-      'accepts and ignores %s (US2 makes Ack/Close `recorded`)',
+    // `og-alert-noop-0001` is deliberately never `Create`d anywhere in this
+    // file, so every action below arrives for an alert with NO link. Since US2
+    // landed (#396/T020) the two halves of this list are ignored for two
+    // DIFFERENT and both-permanent reasons, which is worth keeping visible:
+    // Acknowledge/Close are dispatched and find nothing to attach to (FR-007),
+    // while AddNote and the empty action are never dispatched at all.
+    it.each(['Acknowledge', 'Close'])(
+      'accepts and ignores %s for an alert with no linked room (FR-007)',
+      async (action) => {
+        const res = await deliver(payload(action, 'og-alert-noop-0001'));
+        expect(res.status).toBe(202);
+        expect(res.body).toEqual({ outcome: 'ignored' });
+      },
+    );
+
+    it.each(['AddNote', ''])(
+      'accepts and ignores %p, an action this route never dispatches on',
       async (action) => {
         const res = await deliver(payload(action, 'og-alert-noop-0001'));
         expect(res.status).toBe(202);

@@ -28,10 +28,12 @@ import {
   ServiceUnavailableException,
   UnauthorizedException,
 } from '@nestjs/common';
+import { TRIGGER_EVENT_TYPES } from '@landfall/contracts';
 import {
   OpsgenieWebhookController,
   type OpsgenieIngestResponse,
 } from './opsgenie-webhook.controller';
+import type { OpsgenieActionEventType } from './opsgenie-link.service';
 import {
   OpsgenieWebhookGuard,
   type OpsgenieOrg,
@@ -82,6 +84,11 @@ function payload(overrides: Record<string, unknown> = {}) {
  */
 class StubbedController extends OpsgenieWebhookController {
   readonly createCalls: Array<{ orgId: string; alertId: string }> = [];
+  readonly actionCalls: Array<{
+    orgId: string;
+    alertId: string;
+    eventType: string;
+  }> = [];
 
   protected override async openOrAttach(
     org: OpsgenieOrg,
@@ -89,6 +96,19 @@ class StubbedController extends OpsgenieWebhookController {
   ): Promise<OpsgenieIngestResponse> {
     this.createCalls.push({ orgId: org.id, alertId: normalized.opsgenieAlertId });
     return { outcome: 'opened', incidentId: 'incident-1' };
+  }
+
+  protected override async recordAction(
+    org: OpsgenieOrg,
+    normalized: NormalizedOpsgenieAction,
+    eventType: OpsgenieActionEventType,
+  ): Promise<OpsgenieIngestResponse> {
+    this.actionCalls.push({
+      orgId: org.id,
+      alertId: normalized.opsgenieAlertId,
+      eventType,
+    });
+    return { outcome: 'recorded', incidentId: 'incident-linked' };
   }
 }
 
@@ -172,25 +192,45 @@ describe('OpsgenieWebhookController.ingest — dispatch', () => {
     expect(controller.createCalls[0].orgId).toBe(ORG.id);
   });
 
-  it.each(['Acknowledge', 'Close'])(
-    'accepts and ignores %s at this stage (US2 makes it `recorded`)',
-    async (action) => {
-      await expect(
-        controller.ingest(authed(), payload({ action })),
-      ).resolves.toEqual({ outcome: 'ignored' });
-      expect(controller.createCalls).toHaveLength(0);
-    },
-  );
+  it.each([
+    ['Acknowledge', TRIGGER_EVENT_TYPES.OPSGENIE_ALERT_ACKNOWLEDGED],
+    ['Close', TRIGGER_EVENT_TYPES.OPSGENIE_ALERT_CLOSED],
+  ])('routes %s to the record path as %s (T020)', async (action, eventType) => {
+    await expect(
+      controller.ingest(authed(), payload({ action })),
+    ).resolves.toEqual({ outcome: 'recorded', incidentId: 'incident-linked' });
+
+    // The mapping IS the requirement: each action becomes ITS event, never the
+    // other one and never both. Asserting the recorded call rather than only
+    // the response is what makes "never both" observable.
+    expect(controller.actionCalls).toEqual([
+      {
+        orgId: ORG.id,
+        alertId: 'a1b2c3d4-0000-0000-0000-00000000abcd',
+        eventType,
+      },
+    ]);
+    // An Acknowledge/Close must never be mistaken for a Create — that would
+    // open a second war room for an alert that already has one.
+    expect(controller.createCalls).toHaveLength(0);
+  });
 
   it.each([
     ['an action Opsgenie has not invented yet', 'AddNote'],
     ['a case-shifted Create — the dispatch is exact, not fuzzy', 'create'],
+    ['a case-shifted Acknowledge — same exactness on the US2 arm', 'acknowledge'],
+    ['a case-shifted Close', 'close'],
     ['an empty action', ''],
+    // `Object.prototype` members reach a bare object lookup; the action table
+    // must answer "not an Opsgenie action" for them like anything else.
+    ['a prototype key masquerading as an action', 'constructor'],
+    ['another prototype key', 'toString'],
   ])('ignores %s', async (_label, action) => {
     await expect(
       controller.ingest(authed(), payload({ action })),
     ).resolves.toEqual({ outcome: 'ignored' });
     expect(controller.createCalls).toHaveLength(0);
+    expect(controller.actionCalls).toHaveLength(0);
   });
 
   it('ignores a non-string action rather than throwing on it', async () => {
@@ -358,6 +398,7 @@ describe('OpsgenieWebhookController.openOrAttach — the Create path (T014)', ()
       isIncidentOpen: jest.fn(async () => seed.open ?? false),
       relinkAlert: jest.fn(),
       createLink: jest.fn(),
+      recordAction: jest.fn(async () => ({ outcome: 'ignored' })),
     };
     const triggers = {
       ingestOpsgenie: jest.fn(async () => ({ incidentId: 'incident-new' })),
@@ -452,11 +493,142 @@ describe('OpsgenieWebhookController.openOrAttach — the Create path (T014)', ()
   });
 
   it('does not reach the Create path for anything but a Create', async () => {
+    const { controller, links, triggers } = build();
+
+    await controller.ingest(authed(), payload({ action: 'AddNote' }));
+
+    expect(links.findLink).not.toHaveBeenCalled();
+    expect(triggers.ingestOpsgenie).not.toHaveBeenCalled();
+  });
+
+  it('never opens a room for an Acknowledge/Close, however it turns out', async () => {
+    // The failure this guards against is the expensive one: an Acknowledge
+    // taking the Create arm opens a SECOND war room for an alert that already
+    // has one, which is the duplicate-incident bug this story exists to stop.
+    const { controller, triggers } = build({
+      link: { incidentId: 'incident-existing' },
+      open: true,
+    });
+
+    await controller.ingest(authed(), payload({ action: 'Acknowledge' }));
+    await controller.ingest(authed(), payload({ action: 'Close' }));
+
+    expect(triggers.ingestOpsgenie).not.toHaveBeenCalled();
+  });
+});
+
+describe('OpsgenieWebhookController.recordAction — the US2 path (T020/#396)', () => {
+  /**
+   * The controller over a stub link service. `recordAction` is the only
+   * collaborator this path has, so asserting what it is CALLED WITH and what
+   * the controller does with each answer is asserting the whole path.
+   */
+  function build(
+    result: { outcome: 'recorded'; incidentId: string } | { outcome: 'ignored' } = {
+      outcome: 'recorded',
+      incidentId: 'incident-linked',
+    },
+  ) {
+    const links = {
+      findLink: jest.fn(),
+      isIncidentOpen: jest.fn(),
+      relinkAlert: jest.fn(),
+      createLink: jest.fn(),
+      // Typed to the real signature so the argument assertions below read the
+      // arguments as themselves rather than casting a structureless array.
+      recordAction: jest.fn(
+        async (
+          _org: OpsgenieOrg,
+          _alertId: string,
+          _eventType: OpsgenieActionEventType,
+          _actionAt: string,
+        ) => result,
+      ),
+    };
+    const triggers = { ingestOpsgenie: jest.fn() };
+    const controller = new OpsgenieWebhookController(
+      links as never,
+      triggers as never,
+    );
+    return { controller, links, triggers };
+  }
+
+  it.each([
+    ['Acknowledge', TRIGGER_EVENT_TYPES.OPSGENIE_ALERT_ACKNOWLEDGED],
+    ['Close', TRIGGER_EVENT_TYPES.OPSGENIE_ALERT_CLOSED],
+  ])('records %s as %s on a linked alert', async (action, eventType) => {
     const { controller, links } = build();
+
+    await expect(
+      controller.ingest(authed(), payload({ action })),
+    ).resolves.toEqual({ outcome: 'recorded', incidentId: 'incident-linked' });
+
+    expect(links.recordAction).toHaveBeenCalledTimes(1);
+    expect(links.recordAction).toHaveBeenCalledWith(
+      // The tenant the GUARD resolved — never one named in the body.
+      expect.objectContaining({ id: ORG.id, slug: ORG.slug }),
+      'a1b2c3d4-0000-0000-0000-00000000abcd',
+      eventType,
+      // Opsgenie's own timestamp, carried through from the normalizer. This is
+      // the value #398's redelivery de-dup keys on.
+      expect.any(String),
+    );
+  });
+
+  it('passes Opsgenie’s own actionAt through, not a receipt time, when the payload has one', async () => {
+    const { controller, links } = build();
+    // Epoch microseconds — the widely-documented Opsgenie shape PR #942 taught
+    // the normalizer to detect by magnitude.
+    const updatedAt = 1786_000_000_000_000;
+
+    await controller.ingest(
+      authed(),
+      payload({ action: 'Acknowledge', alert: { updatedAt } }),
+    );
+
+    expect(links.recordAction.mock.calls[0][3]).toBe(
+      new Date(updatedAt / 1000).toISOString(),
+    );
+  });
+
+  it('answers ignored when the alert has no linked room (FR-007)', async () => {
+    // Accepted and dropped, never a 4xx: an Opsgenie account fires Ack/Close on
+    // alerts that never opened a Landfall room, and refusing them would make
+    // Opsgenie retry a delivery there is nothing to do with.
+    const { controller } = build({ outcome: 'ignored' });
 
     await expect(
       controller.ingest(authed(), payload({ action: 'Close' })),
     ).resolves.toEqual({ outcome: 'ignored' });
+  });
+
+  it('surfaces a Landfall-side failure as the contract 503, never a false `recorded`', async () => {
+    // Answering `recorded` for an append that did not happen tells Opsgenie the
+    // fact is on the timeline when it is not — and Opsgenie is the only party
+    // that can send it again.
+    const { controller, links } = build();
+    links.recordAction.mockRejectedValueOnce(new Error('db down'));
+    const error = jest
+      .spyOn(Logger.prototype, 'error')
+      .mockImplementation(() => undefined);
+
+    await expect(
+      controller.ingest(authed(), payload({ action: 'Acknowledge' })),
+    ).rejects.toBeInstanceOf(ServiceUnavailableException);
+    error.mockRestore();
+  });
+
+  it('never routes an Acknowledge/Close through the Create path', async () => {
+    const { controller, links, triggers } = build();
+
+    await controller.ingest(authed(), payload({ action: 'Close' }));
+
+    // FR-008's structural half: the only write reachable from this arm is the
+    // append inside `recordAction`. The open path — the one thing that could
+    // create incident state — is not touched.
+    expect(triggers.ingestOpsgenie).not.toHaveBeenCalled();
     expect(links.findLink).not.toHaveBeenCalled();
+    expect(links.createLink).not.toHaveBeenCalled();
+    expect(links.relinkAlert).not.toHaveBeenCalled();
   });
 });
