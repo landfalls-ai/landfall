@@ -1,15 +1,15 @@
 variable "landfall_principal_arn" {
-  description = "The Landfall platform principal allowed to assume this role. Shown in the Landfall integrations wizard when you choose role-based access."
+  description = "The Landfall platform principal allowed to assume this role — provided by Landfall (ask your Landfall contact or see your deployment's documentation)."
   type        = string
 
   validation {
     condition     = can(regex("^arn:aws[a-z-]*:iam::\\d{12}:(role|root)", var.landfall_principal_arn))
-    error_message = "landfall_principal_arn must be an IAM role ARN (or account root ARN) — copy it from the Landfall integrations wizard."
+    error_message = "landfall_principal_arn must be an IAM role ARN (or account root ARN) provided by Landfall."
   }
 }
 
 variable "external_id" {
-  description = "The external id Landfall must present to assume this role (confused-deputy protection). Generate one in the Landfall integrations wizard and paste the same value in both places. Required — there is deliberately no default."
+  description = "The external id Landfall must present to assume this role (confused-deputy protection). Generate a hard-to-guess value yourself (e.g. `openssl rand -hex 16`) and enter the SAME value here and on the Landfall connection. Required — there is deliberately no default."
   type        = string
 
   validation {

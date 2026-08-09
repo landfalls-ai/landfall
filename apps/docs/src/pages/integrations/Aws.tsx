@@ -41,12 +41,14 @@ export function AwsDoc(): React.ReactElement {
       </p>
       <ol className="steps">
         <li>
-          <h3>Start the connection in Landfall</h3>
+          <h3>Get the two Landfall-side values</h3>
           <p>
-            In <span className="mono">Settings → Integrations → AWS</span>, choose{' '}
-            <strong>role-based access</strong>. The wizard shows the two values the module needs:
-            Landfall's <strong>platform principal ARN</strong> and a generated{' '}
-            <strong>external id</strong>. Keep the tab open.
+            The module needs Landfall's <strong>platform principal ARN</strong> (the identity
+            that will assume your role — provided by Landfall; ask your Landfall contact or see
+            your deployment's documentation) and an <strong>external id</strong> you generate
+            yourself (any hard-to-guess string of 8+ characters, e.g.{' '}
+            <span className="mono">openssl rand -hex 16</span>). You will enter the same external
+            id on both sides.
           </p>
         </li>
         <li>

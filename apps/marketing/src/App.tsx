@@ -1,6 +1,6 @@
 import React, { useEffect, useRef } from 'react';
 import { Brand, LinkButton, Card, Badge } from './ds';
-import { APP_URL } from './config';
+import { APP_URL, DOCS_URL, CLI_REPO_URL } from './config';
 import { track, decorateCtaHref, parseUtmParams, referrerHost, classifyDevice } from './analytics/client';
 import type { CtaId, LandingSection } from './analytics/events';
 import beaconMascot from './assets/sprites/beacon-mascot.svg';
@@ -194,6 +194,7 @@ export function App(): React.ReactElement {
           <nav className="lf-nav-links">
             <a href="#voyage">How it works</a>
             <a href="#features">Features</a>
+            <a href={DOCS_URL}>Docs</a>
             <LinkButton
               href={decorateCtaHref(APP_URL)}
               variant="outline"
@@ -252,6 +253,48 @@ export function App(): React.ReactElement {
             <div className="lf-hero-mascot">
               <img src={beaconMascot} alt="Beacon, Landfall's pixel lighthouse mascot" className="lf-bob" />
             </div>
+          </div>
+        </section>
+
+        {/* ---- The problem: incident context fragmentation ---- */}
+        <section className="lf-section">
+          <div className="lf-container">
+            <div className="lf-eyebrow">The problem</div>
+            <h2 className="lf-h2">Incidents scatter your context.</h2>
+            <p className="lf-intro">
+              When something breaks, every responder reaches for their own favorite agent — Claude
+              Code, Cursor, Codex, VS Code, Windsurf — and each one investigates in its own private
+              context. What they learn gets shared the only way it can be: pasted into Slack and
+              Teams as Markdown dumps, raw text, screenshots. The incident&apos;s real state lives
+              nowhere, and the crew navigates by rumor.
+            </p>
+            <div className="lf-grid lf-grid-3">
+              <Card raised>
+                <h3 className="lf-card-title">A crew of silos</h3>
+                <p className="lf-card-body">
+                  Every engineer — and every engineer&apos;s agent — holds a different fragment of
+                  the picture. Two people chase the same hypothesis without knowing it.
+                </p>
+              </Card>
+              <Card raised>
+                <h3 className="lf-card-title">Context pasted, not shared</h3>
+                <p className="lf-card-body">
+                  Findings travel as copy-paste across chat platforms — stale the moment they land,
+                  invisible to whoever wasn&apos;t in that thread.
+                </p>
+              </Card>
+              <Card raised>
+                <h3 className="lf-card-title">The postmortem is archaeology</h3>
+                <p className="lf-card-body">
+                  What actually happened has to be reconstructed afterward from scraps scattered
+                  over four tools.
+                </p>
+              </Card>
+            </div>
+            <p className="lf-intro lf-vet-note">
+              In the agent era, context sharing <em>is</em> the coordination problem. Landfall makes
+              it the product: one live war room every human and agent works from.
+            </p>
           </div>
         </section>
 
@@ -428,6 +471,38 @@ export function App(): React.ReactElement {
           </div>
         </section>
 
+        {/* ---- Bring your own agent (open-source CLI) ---- */}
+        <section className="lf-section lf-section--sea" id="byoa">
+          <div className="lf-container lf-byoa-grid">
+            <div>
+              <div className="lf-eyebrow lf-eyebrow--onDark">Bring your own agent</div>
+              <h2 className="lf-h2 lf-h2--onDark">Your agent joins the crew.</h2>
+              <p className="lf-lead lf-lead--onDark">
+                The open-source <span className="lf-data">landfall</span> CLI wires the coding
+                agent you already use into the war room over MCP. Its findings land on the shared
+                timeline in realtime — no more pasting its output into chat — and it pulls what
+                everyone else discovered between tasks.
+              </p>
+              <div className="lf-byoa-links">
+                <LinkButton href={`${DOCS_URL}/getting-started`} variant="primary" onDark>
+                  Read the quickstart →
+                </LinkButton>
+                <LinkButton href={CLI_REPO_URL} variant="outline" onDark>
+                  Star it on GitHub
+                </LinkButton>
+              </div>
+            </div>
+            <div className="lf-code" aria-label="Install the landfall CLI">
+              <span className="lf-code-line lf-code-comment"># macOS / Linux</span>
+              <span className="lf-code-line">brew tap landfalls-ai/landfall</span>
+              <span className="lf-code-line">brew install landfall</span>
+              <span className="lf-code-line lf-code-comment"># sign in, then wire up your agents</span>
+              <span className="lf-code-line">landfall login</span>
+              <span className="lf-code-line">landfall install</span>
+            </div>
+          </div>
+        </section>
+
         {/* ---- Final CTA ---- */}
         <section className="lf-section lf-cta lf-scan" id="cta">
           <div className="lf-container lf-cta-inner">
@@ -451,6 +526,10 @@ export function App(): React.ReactElement {
         <div className="lf-container lf-footer-row">
           <Brand surface="deep-sea" size={18} />
           <span className="lf-muted">Real-time incident management as a co-op voyage.</span>
+          <nav className="lf-footer-links">
+            <a href={DOCS_URL}>Docs</a>
+            <a href={CLI_REPO_URL}>GitHub</a>
+          </nav>
         </div>
       </footer>
     </>
