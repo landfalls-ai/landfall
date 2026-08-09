@@ -1025,4 +1025,115 @@ describe('story #207 US1 — an Opsgenie alert opens (or attaches to) one war ro
   async function incidentCountFor(slug: string, token: string): Promise<number> {
     return (await incidentIdsFor(slug, token)).length;
   }
+
+  // ─── T024 / #402 ────────────────────────────────────────────────────────────
+  describe('T024 (US3) — an authenticated odd body is accepted, never retried', () => {
+    // Opsgenie retries a non-2xx delivery with backoff and eventually disables
+    // the webhook integration outright. So a body that authenticated but does
+    // not describe anything actionable must be ACCEPTED and dropped — feature
+    // 040's SNS posture, applied here. A 4xx would be Landfall asking Opsgenie
+    // to send the same useless payload again, forever.
+    //
+    // ── WHERE "MALFORMED" STOPS, AND WHY (operator decision, 2026-08-09) ──────
+    // This task originally required an UNPARSEABLE body to answer 202 as well,
+    // "not a raw body-parser 400". That cannot hold, and the reason is
+    // structural rather than a matter of effort: `app.useBodyParser('json', …)`
+    // in `main.ts` is Express MIDDLEWARE, so a body that fails JSON parsing is
+    // refused before `OpsgenieWebhookGuard` has read the secret header at all.
+    // There is no such thing as an "authenticated request with an unparseable
+    // body" — nothing about it was ever authenticated.
+    //
+    // Answering 202 there would mean handing a 202 to any caller with no
+    // credential whatsoever, and would reverse the sibling precedent in
+    // `pagerduty-body-limit.ts`, which deliberately refuses an oversized
+    // PagerDuty body at 413 pre-authentication for exactly the same reason (a
+    // guard "could only ever refuse bytes it had already paid for").
+    //
+    // So the boundary is: a parse failure stays a 400, and the last test below
+    // ASSERTS that rather than leaving it undefined. "Malformed" for the
+    // retry-storm guarantee means parsed-but-not-alert-shaped, which is the
+    // only class of body the controller can actually see — and the only class
+    // Opsgenie itself could plausibly send, since it emits valid JSON.
+
+    /**
+     * Bodies that parse as JSON and authenticate, but describe no actionable
+     * alert. Each must be accepted and dropped.
+     *
+     * The first two are the missing-`alert.alertId` case the criteria name
+     * explicitly; the rest walk outward from it, because the controller keys
+     * the whole feature on that one field and every shape below is a different
+     * way of not having it.
+     */
+    const NOT_ACTIONABLE: [string, unknown][] = [
+      ['an alert with no alertId', { action: 'Create', alert: { message: 'x' } }],
+      ['an alertId that is present but empty', { action: 'Create', alert: { alertId: '' } }],
+      ['no alert object at all', { action: 'Create' }],
+      ['an alert of the wrong type entirely', { action: 'Create', alert: 'not-an-object' }],
+      ['a JSON body that is not an object', []],
+    ];
+
+    it.each(NOT_ACTIONABLE)(
+      'accepts %s as 202 {outcome:"ignored"}',
+      async (_label, body) => {
+        const res = await deliver(body as object);
+
+        // Asserted as the whole response, not just the status: an `ignored`
+        // that quietly grew an `incidentId` would mean something was opened.
+        expect(res.status).toBe(202);
+        expect(res.body).toEqual({ outcome: 'ignored' });
+      },
+    );
+
+    it('opens no incident for any of them', async () => {
+      // The count is the assertion for the timeline half of the criteria too.
+      // A body with no `alertId` cannot resolve a link, so there is no room it
+      // could have appended to — "created no incident" and "wrote no timeline
+      // event" are the same claim here, and this is the one that is checkable
+      // without an incident id to look up.
+      const before = await incidentCount();
+
+      await deliver({ action: 'Create', alert: { message: 'no id here' } });
+      await deliver([]);
+
+      expect(await incidentCount()).toBe(before);
+    });
+
+    it('refuses a body that fails JSON parsing with a 400, before the guard runs', async () => {
+      // The recorded boundary, pinned so it cannot drift silently in either
+      // direction. Two things are asserted, and the second is the load-bearing
+      // one:
+      //
+      //   * it is a 400, not a 202 — the parser refuses it;
+      //   * a VALID secret does not change that, which is what proves the
+      //     refusal happens BEFORE authentication rather than because of it.
+      //
+      // If someone later adds a body-parser error handler that answers 202,
+      // this test fails and sends them to the comment above — which is the
+      // point, because that change would also start answering 202 to callers
+      // holding no credential at all.
+      const before = await incidentCount();
+      const truncatedJson = '{"action":"Create","alert":{"alertId":';
+
+      const withSecret = await request(server)
+        .post('/triggers/opsgenie')
+        .set(OPSGENIE_SECRET_HEADER, secret)
+        .set('Content-Type', 'application/json')
+        .send(truncatedJson);
+
+      expect(withSecret.status).toBe(400);
+      expect(withSecret.status).not.toBe(202);
+
+      const withoutSecret = await request(server)
+        .post('/triggers/opsgenie')
+        .set('Content-Type', 'application/json')
+        .send(truncatedJson);
+
+      // Identical treatment with and without a credential — the parser never
+      // consulted one. Note this is NOT the uniform-401 surface (#400): that
+      // contract governs what the GUARD returns, and the guard never ran.
+      expect(withoutSecret.status).toBe(400);
+
+      expect(await incidentCount()).toBe(before);
+    });
+  });
 });
