@@ -52,9 +52,17 @@ export interface VoiceController {
   partial: VoicePartial | null;
   message: string | null;
   setConsent: (v: boolean) => void;
-  join: () => Promise<void>;
+  /** Resolves `true` on a successful join, `false` on failure — callers (the
+   * modal) use this to decide whether to close, rather than re-reading
+   * `joined` right after the await, which would still see the pre-click,
+   * stale render value (#1050). */
+  join: () => Promise<boolean>;
   startRec: () => Promise<void>;
   stopRec: () => Promise<void>;
+  /** #1050: a REAL leave, distinct from just closing the dialog — stops an
+   * active recording first (that IS server-persisted state, unlike joining
+   * itself; see the header comment below), then clears local join state. */
+  leave: () => Promise<void>;
   refresh: () => Promise<void>;
 }
 
@@ -70,6 +78,17 @@ export interface VoiceController {
  * live cache `useLiveRoom` pushes `voice.partial` revisions into — both ride
  * the SAME realtime connection the rest of the war room already uses, no
  * second socket.
+ *
+ * #1050: the CALLER now decides how long this hook lives (WarRoomPage, not
+ * VoicePanel) — it used to be called from inside the modal itself, so
+ * closing the dialog unmounted it and silently discarded `joined`/`recording`
+ * state with no leave of any kind, real or otherwise. `joined` itself has no
+ * server-side counterpart to leave from (POST .../voice/token is a stateless
+ * simulated-token mint, unlike recording start/stop which appends real
+ * voice.recording_started/_stopped timeline events) — so `leave()` is honest
+ * about what it actually does: stop a real, server-persisted recording if one
+ * is active, then clear the local join flag. Nothing here pretends to call a
+ * "leave" endpoint that doesn't exist for state that isn't persisted.
  */
 export function useVoice(slug: string, incident: string): VoiceController {
   const queryClient = useQueryClient();
@@ -77,6 +96,14 @@ export function useVoice(slug: string, incident: string): VoiceController {
   const [consent, setConsent] = useState(false);
   const [recording, setRecording] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
+
+  const doStopRecording = async (): Promise<void> => {
+    try {
+      await stopRecording(slug, incident);
+    } finally {
+      setRecording(false);
+    }
+  };
 
   const { data: summary } = useQuery({
     queryKey: voiceSummaryKey(slug, incident),
@@ -104,8 +131,10 @@ export function useVoice(slug: string, incident: string): VoiceController {
         const t = await joinVoice(slug, incident);
         setJoined(true);
         setMessage(t.simulated ? 'Joined (simulated media room)' : 'Joined');
+        return true;
       } catch (e) {
         setMessage(`Join failed: ${(e as Error).message}`);
+        return false;
       }
     },
     startRec: async () => {
@@ -118,12 +147,13 @@ export function useVoice(slug: string, incident: string): VoiceController {
       }
     },
     stopRec: async () => {
-      try {
-        await stopRecording(slug, incident);
-      } finally {
-        setRecording(false);
-        setMessage('Recording stopped');
-      }
+      await doStopRecording();
+      setMessage('Recording stopped');
+    },
+    leave: async () => {
+      if (recording) await doStopRecording();
+      setJoined(false);
+      setMessage('Left the voice room');
     },
     refresh: async () => {
       try {

@@ -67,6 +67,33 @@ describe('WarRoomHeader (incident-scoped controls)', () => {
   });
 });
 
+// #1050 — the mic button's persistent "still in the voice room" indicator,
+// the only trace of that state once the modal (which no longer owns it) is closed.
+describe('WarRoomHeader — voice presence badge', () => {
+  it('renders no badge when not joined', () => {
+    const html = renderToStaticMarkup(<WarRoomHeader {...baseProps} />);
+    expect(html).not.toContain('wr-mic-badge');
+  });
+
+  it('renders the joined badge, not the recording variant, when joined but not recording', () => {
+    const html = renderToStaticMarkup(<WarRoomHeader {...baseProps} voiceJoined />);
+    expect(html).toContain('wr-mic-badge');
+    expect(html).not.toContain('wr-mic-badge--recording');
+    expect(html).toContain('Joined the voice room');
+  });
+
+  it('escalates to the recording badge variant while actively recording', () => {
+    const html = renderToStaticMarkup(<WarRoomHeader {...baseProps} voiceJoined voiceRecording />);
+    expect(html).toContain('wr-mic-badge--recording');
+    expect(html).toContain('Recording in the voice room');
+  });
+
+  it('never shows the recording badge without being joined', () => {
+    const html = renderToStaticMarkup(<WarRoomHeader {...baseProps} voiceRecording />);
+    expect(html).not.toContain('wr-mic-badge');
+  });
+});
+
 // Task #251 — "a pending vote is visible from anywhere in the war room". The
 // vetting and staging panels live inside the canvas column, which scrolls; the
 // header does not. This badge is what makes a pending vote reachable without
