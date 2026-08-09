@@ -94,7 +94,12 @@ source, with discovery and query reads both returning Coralogix's raw data, isol
       responds on `/api/v1/dataprime/query`) and a new `describe('Coralogix plugin (mock
       endpoint) — RAW passthrough', ...)` block: asserts `discover` and `query` each return
       `result.source === 'coralogix'` and `result.raw` matching the stub's fixture response
-      byte-for-byte (no reshaping).
+      byte-for-byte (no reshaping). Also extend the existing "registry list + graceful
+      degradation" describe block (`:398-410`, which today asserts
+      `sources).toEqual(['cloudwatch', 'datadog'])` for a registry built from both) with a case
+      built from `{ coralogix: {...} }` alone, asserting the listed `sources` is exactly
+      `['coralogix']` — the explicit proof of FR-001/FR-002 ("offered iff configured, nothing
+      else alongside it"), which nothing else in this task list otherwise directly tests.
 - [ ] T008 [P] [US1] Extend `apps/core-api/src/signals/tenant-isolation.spec.ts` with a
       `coralogix` case: two organizations, two different stored API keys, asserting (via an
       injected `fetchImpl` capturing outbound requests, research.md R4) that each organization's
@@ -107,10 +112,10 @@ source, with discovery and query reads both returning Coralogix's raw data, isol
 
 ### Implementation for User Story 1
 
-- [ ] T010 [US1] Confirm (via T007's test) that an organization with only Coralogix configured
-      gets a registry serving `coralogix` and nothing else, and that `cloudwatch`/`datadog` are
-      not offered — this should already hold given T002/T006's additive-only design; this task is
-      the explicit verification, not new production code.
+- [ ] T010 [US1] Confirm (via T007's extended registry-list case) that an organization with only
+      Coralogix configured gets a registry serving `coralogix` and nothing else, and that
+      `cloudwatch`/`datadog` are not offered — this should already hold given T002/T006's
+      additive-only design; this task is the explicit verification, not new production code.
 - [ ] T011 [US1] Confirm story #276's standing check (`specs/073-telemetry-readable-check/`'s
       `telemetry-readable.spec.ts`, once that story's own T007/T008 land) now passes with
       `coralogix` on the readable side — run it against this branch's state and record the
