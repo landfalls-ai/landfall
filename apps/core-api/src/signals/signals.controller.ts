@@ -24,6 +24,10 @@ interface InvokeBody {
    * it is refused as `ambiguous` rather than guessed, and naming one that does
    * not exist is an error rather than a fallback. */
   connectionId?: string;
+  /** Feature 079 (FR-013): which declared member account of a management
+   * connection to read. An undeclared account is refused (`unknown-account`),
+   * never served from the management account instead. */
+  accountId?: string;
 }
 
 /**
@@ -70,10 +74,14 @@ export class SignalsController {
       source,
       body.operation,
       body.params ?? {},
-      // The connection rides on the CONTEXT, never in `params` — params are
-      // passed verbatim to the provider SDK, so a scoping decision must not
-      // travel in them (research D2).
-      { ...ctx, ...(body.connectionId ? { connectionId: body.connectionId } : {}) },
+      // The connection (and, 079, the member account) ride on the CONTEXT,
+      // never in `params` — params are passed verbatim to the provider SDK, so
+      // a scoping decision must not travel in them (research D2).
+      {
+        ...ctx,
+        ...(body.connectionId ? { connectionId: body.connectionId } : {}),
+        ...(body.accountId ? { accountId: body.accountId } : {}),
+      },
       id,
     );
   }

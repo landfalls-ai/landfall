@@ -130,11 +130,70 @@ describe('capability set follows configuration (FR-033/FR-034)', () => {
     expect(await registry.listFor(ORG_A)).toEqual([]);
   });
 
-  it('an AMBIGUOUS provider is not offered — "offered" and "usable" must not drift apart', async () => {
+  // 079 (FR-009/FR-010) CONSCIOUSLY SUPERSEDES 046's "an ambiguous provider is
+  // not offered" listing behavior: that shape resolved each source UNNAMED, so
+  // an organization's second AWS connection made the whole source vanish from
+  // the listing — adding an account subtracted capability. Enumeration is now
+  // per (source, connection), each entry resolved BY NAME, so every listed
+  // entry is individually usable (a read naming its connection succeeds) —
+  // "offered" and "usable" still cannot drift apart, connection by connection.
+  // UNNAMED reads keep refusing as ambiguous (asserted above), unchanged.
+  it('079: TWO connections are TWO listed capabilities with distinct connectionIds — the source never vanishes', async () => {
     const { store, registry } = build();
     await store.save(ORG_A, awsEntryWithKeyId('production'));
     await store.save(ORG_A, awsEntryWithKeyId('staging'));
-    expect(await registry.listFor(ORG_A)).toEqual([]);
+
+    const listed = await registry.listFor(ORG_A);
+    const cloudwatch = listed.filter((p) => p.source === 'cloudwatch');
+    expect(cloudwatch.map((p) => p.connectionId).sort()).toEqual(['production', 'staging']);
+    // Both entries carry the full operation vocabulary — neither absorbed the other.
+    for (const entry of cloudwatch) {
+      expect(entry.operations.length).toBeGreaterThan(0);
+    }
+  });
+
+  it('079 (FR-014): one INVALID connection is skipped individually — it never hides the healthy one', async () => {
+    const { store, registry } = build();
+    await store.save(ORG_A, awsEntryWithKeyId('healthy'));
+    // Configured but unusable: no credentials at all → invalid-config on resolve.
+    const broken = awsEntry('broken');
+    broken.secrets = {};
+    broken.secretKeys = [];
+    await store.save(ORG_A, broken);
+
+    const listed = await registry.listFor(ORG_A);
+    expect(listed.map((p) => p.connectionId)).toEqual(['healthy']);
+  });
+
+  it('079 (FR-013): a management connection fans out one entry per DECLARED member account', async () => {
+    const { store, registry } = build();
+    const mgmt = awsEntryWithKeyId('mgmt');
+    mgmt.nonSecrets = {
+      ...mgmt.nonSecrets,
+      authMode: 'keys', // keys-mode management for the unit (no STS in-process)
+      memberRoleName: 'landfall-readonly',
+      memberAccounts: [
+        { accountId: '111122223333', label: 'prod-workloads' },
+        { accountId: '444455556666' },
+      ],
+    };
+    await store.save(ORG_A, mgmt);
+
+    const listed = await registry.listFor(ORG_A);
+    // The connection itself + its two declared members, all under one stored row.
+    expect(listed).toHaveLength(3);
+    expect(listed[0]).toMatchObject({ source: 'cloudwatch', connectionId: 'mgmt' });
+    expect(listed[0].accountId).toBeUndefined();
+    expect(listed[1]).toMatchObject({ connectionId: 'mgmt', accountId: '111122223333', label: 'prod-workloads' });
+    expect(listed[2]).toMatchObject({ connectionId: 'mgmt', accountId: '444455556666' });
+  });
+
+  it('079 (FR-015): a single-connection organization lists exactly as before — one entry, same source', async () => {
+    const { store, registry } = build();
+    await store.save(ORG_A, awsEntryWithKeyId('default'));
+    const listed = await registry.listFor(ORG_A);
+    expect(listed.map((p) => p.source)).toEqual(['cloudwatch']);
+    expect(listed[0].connectionId).toBe('default');
   });
 
   it('adding a connection changes the capability set without a restart, bounded by FR-010\'s cache (FR-034)', async () => {
@@ -226,5 +285,70 @@ describe('the 60-second credential cache (FR-010/FR-011/FR-012)', () => {
     // Sharing an entry here would be FR-024's silent repointing, via the cache.
     expect(named.status).toBe('unknown-connection');
     expect(unnamed.status).toBe('ok');
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 079 (FR-013) — member-account resolution: the account dimension on the cache
+// key, and the `unknown-account` refusal family.
+// ---------------------------------------------------------------------------
+
+describe('member-account resolution (079 FR-013)', () => {
+  function mgmtEntry() {
+    const entry = awsEntryWithKeyId('mgmt');
+    entry.nonSecrets = {
+      ...entry.nonSecrets,
+      memberRoleName: 'landfall-readonly',
+      memberAccounts: [{ accountId: '111122223333', label: 'prod-workloads' }],
+    };
+    return entry;
+  }
+
+  it('an UNDECLARED accountId is refused as unknown-account — never served from the management account', async () => {
+    const { store, resolver } = build();
+    await store.save(ORG_A, mgmtEntry());
+
+    const refused = await resolver.resolve(ORG_A, 'cloudwatch', 'mgmt', '999988887777');
+    expect(refused.status).toBe('unknown-account');
+    expect((refused as { reason: string }).reason).toContain('999988887777');
+  });
+
+  it('an accountId on a source with no member concept is refused, not ignored', async () => {
+    const { store, resolver } = build();
+    await store.save(ORG_A, awsEntryWithKeyId('default'));
+
+    const refused = await resolver.resolve(ORG_A, 'cloudwatch', 'default', '111122223333');
+    // No members declared → the address is wrong, and refusing beats silently
+    // reading the connection's own account under a member-shaped request.
+    expect(refused.status).toBe('unknown-account');
+  });
+
+  it('the invoke surface lands unknown-account in the established partial envelope (FR-019)', async () => {
+    const { store, registry } = build();
+    await store.save(ORG_A, mgmtEntry());
+
+    const result = await registry.invoke('cloudwatch', 'describeLogGroups', {}, {
+      ...CTX(ORG_A, 'mgmt'),
+      accountId: '999988887777',
+    });
+    expect(result.partial).toBe(true);
+    expect(result.error).toContain('unknown-account');
+    expect(result.raw).toBeUndefined();
+  });
+
+  it('the connection read and a member read do NOT share a cache entry (the account rides the key)', async () => {
+    const { store, resolver } = build();
+    await store.save(ORG_A, mgmtEntry());
+
+    const connection = await resolver.resolve(ORG_A, 'cloudwatch', 'mgmt');
+    const member = await resolver.resolve(ORG_A, 'cloudwatch', 'mgmt', '999988887777');
+
+    // Different questions, different (cached) answers — a shared entry would
+    // serve the management account's credentials to a member-addressed read.
+    expect(connection.status).toBe('ok');
+    expect(member.status).toBe('unknown-account');
+    // And re-asking each returns its own cached verdict, unchanged.
+    expect((await resolver.resolve(ORG_A, 'cloudwatch', 'mgmt')).status).toBe('ok');
+    expect((await resolver.resolve(ORG_A, 'cloudwatch', 'mgmt', '999988887777')).status).toBe('unknown-account');
   });
 });
