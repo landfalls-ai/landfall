@@ -65,6 +65,10 @@ aws ssm get-parameters-by-path \
 # derive here.
 {
   echo "NODE_ENV=production"
+  # Terraform's own dev/prod deploy tier (issue #943) — distinct from
+  # NODE_ENV, which every AWS environment hardcodes to "production" above and
+  # which therefore can't tell AWS dev apart from AWS prod.
+  echo "DEPLOY_ENV=${environment}"
   echo "AWS_REGION=${aws_region}"
   echo "DIAGNOSIS_DATA_SOURCE=live"
   echo "LANDFALL_AGENT_PROVIDER=bedrock"
