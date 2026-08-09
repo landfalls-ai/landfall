@@ -54,9 +54,21 @@ function asRemediationEvents(events: TimelineLike[]): RemediationEvent[] {
 
 interface Signal { text: string; seq?: number; }
 
+/**
+ * #1103: a finding whose ONLY basis is a tool-call failure (diagnosis.service.ts
+ * / chat-reaction.service.ts flag these `toolError: true` when the finding
+ * cites a resource whose most recent query came back `RawResult.partial` /
+ * an error) must never feed a remediation proposal — a query that didn't work
+ * is not evidence, however alarming its error text reads ("deserialization
+ * error", "5xx", ...). Excluded here, at the ONE place both the fast-
+ * stabilization and production-mitigation lanes derive their signals from, so
+ * neither lane needs its own check (mirrors #1032's `deniedResources`: kept on
+ * the timeline for a human to see, just never treated as a signal).
+ */
 function findingSignals(events: TimelineLike[]): Signal[] {
   return events
     .filter((e) => e.type === 'agent.finding' || e.type === 'edge.finding')
+    .filter((e) => (e.payload as Record<string, unknown> | null)?.['toolError'] !== true)
     .map((e) => {
       const p = (e.payload ?? {}) as Record<string, unknown>;
       return { text: String(p.text ?? p.resource ?? p.statement ?? ''), seq: e.seq };

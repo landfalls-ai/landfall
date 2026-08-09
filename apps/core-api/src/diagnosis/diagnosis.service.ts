@@ -87,6 +87,14 @@ export class DiagnosisService {
     // #1032: resources this run was denied access to, so a hypothesis can
     // never cite one of them as supporting evidence (see hypothesis-evidence.ts).
     const deniedResources = new Set<string>();
+    // #1103: resources whose MOST RECENT query in this run came back a failure
+    // (RawResult.partial+.error, or the live-data port's earlier bare-refusal
+    // shape) — tracked as "most recent", not monotonic, so a resource that
+    // fails once and then succeeds on retry is not permanently tainted. A
+    // finding citing one of these gets flagged `toolError: true` on the
+    // timeline so `remediation-widget.ts` can never treat "the query didn't
+    // work" as evidence for an actionable remediation.
+    const erroredResources = new Set<string>();
     let statusRequested = false;
     const emitStatus = () => {
       if (!statusRequested) {
@@ -235,14 +243,35 @@ export class DiagnosisService {
                 { entries: [] as Array<{ subjectKey: string; title: string; summary: string; confidence: string; sourceIncidentIds: string[] }> },
               ),
           },
-          narrate: (e: { kind: string; source?: string; operation?: string; resource?: string }) => {
-            if (e.kind === 'query') enqueue('agent.query', { source: e.source, operation: e.operation, resource: e.resource });
+          narrate: (e: { kind: string; source?: string; operation?: string; resource?: string; error?: string }) => {
+            if (e.kind === 'query') {
+              // A resource that previously failed and now succeeds is no
+              // longer tainted (#1103) — "most recent", not monotonic.
+              if (e.resource) erroredResources.delete(e.resource);
+              enqueue('agent.query', { source: e.source, operation: e.operation, resource: e.resource });
+            }
+            if (e.kind === 'query-failed') {
+              if (e.resource) erroredResources.add(e.resource);
+              enqueue('agent.query', { source: e.source, operation: e.operation, resource: e.resource, failed: true, error: e.error });
+            }
             if (e.kind === 'denied') {
               if (e.resource) deniedResources.add(e.resource);
               enqueue('agent.query', { denied: true, resource: e.resource });
             }
           },
-          finding: (f: Record<string, unknown>) => { status.findings += 1; enqueue('agent.finding', f); emitStatus(); },
+          finding: (f: Record<string, unknown>) => {
+            status.findings += 1;
+            // #1103: a finding citing a resource whose last query failed is
+            // NOT thrown away (a human should still see what the model
+            // reported) — it is flagged so it can never stand in as evidence
+            // for a remediation proposal (remediation-widget.ts's
+            // findingSignals). Mirrors #1032's evidenceDenied: kept, not
+            // discarded, marked rather than silently dropped.
+            const resource = typeof f.resource === 'string' ? f.resource : undefined;
+            const payload = resource && erroredResources.has(resource) ? { ...f, toolError: true } : f;
+            enqueue('agent.finding', payload);
+            emitStatus();
+          },
           // feature 005: realize the widget through the engine (codegen → validate →
           // sign → sandbox-execute against the credential-proxied data), event-sourced.
           widget: (w: AgentWidgetSpec) => enqueueTask(() => this.buildAndRenderWidget(slug, incidentId, tenantId, ctx.scope, w)),

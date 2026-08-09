@@ -196,10 +196,16 @@ export class ChatReactionService implements OnModuleInit {
         const raw = await buildLiveDataPorts(this.signals, tenant, incidentId).query(null, { resource });
         const summary = summarizeSignal(resource, raw);
         freshLine = `Live check — ${summary}.`;
+        // #1103: a failed read (RawResult.partial+.error, or the port's bare
+        // `{ error }` refusal) still gets reported to the human — but flagged,
+        // so remediation-widget.ts's findingSignals() can never treat "the
+        // query didn't work" as evidence for an actionable remediation.
+        const toolError = Boolean(raw && typeof raw === 'object' && (raw as Record<string, unknown>).error);
         await this.appendOcc(slug, incidentId, 'agent.finding', {
           text: `Live read of ${resource}: ${summary}`,
           resource,
           provenance: { source: 'cloudwatch', resource },
+          ...(toolError ? { toolError: true } : {}),
         });
         if (!provenance.includes(resource)) provenance.push(resource);
       } catch (err) {
