@@ -515,4 +515,210 @@ describe('story #207 US1 — an Opsgenie alert opens (or attaches to) one war ro
       expect(await incidentCount()).toBe(before);
     });
   });
+
+  // ─── T022 / #400 ────────────────────────────────────────────────────────────
+  describe('T022 (US3) — every rejection cause is byte-identical (FR-003/SC-003)', () => {
+    // The requirement is NOT "all three are 401". It is that a prober who can
+    // send arbitrary requests learns nothing from the difference between them:
+    // no rejection may act as an oracle for which check failed, and therefore
+    // for which organizations exist or which have configured Opsgenie at all.
+    // So every assertion below is a comparison BETWEEN responses, not three
+    // independent "is it a 401?" checks — the latter passes happily on the day
+    // someone helpfully adds `{"error":"unauthorized","reason":"unknown_org"}`.
+    //
+    // ── RECORDED DIVERGENCE from this task's acceptance criteria ──────────────
+    // Issue #400 enumerates the third cause as "a secret valid for a DIFFERENT
+    // organization". On this route that is not a rejection at all, and asserting
+    // a 401 for it would be asserting a bug.
+    //
+    // `POST /triggers/opsgenie` carries no slug — unlike its PagerDuty sibling
+    // `POST /triggers/pagerduty/:slug`, which the criteria appear to generalize
+    // from. The guard resolves the tenant FROM the presented secret (one indexed
+    // lookup on `opsgenieWebhookSecretHash`), which is precisely what binds a
+    // secret to exactly one tenant and makes cross-tenant action impossible —
+    // `opsgenie-webhook.guard.ts`'s own header says so. Another organization's
+    // secret therefore authenticates AS that organization, correctly, and its
+    // alert opens a room over there.
+    //
+    // Both halves of the intent are still covered, and neither is weaker than
+    // what was asked for:
+    //
+    //   * The THREE genuine rejection causes are exercised together and compared
+    //     deep-equal. They are the guard's three rejection reasons and the
+    //     contract's own row ("missing/wrong/unmatched secret"): a missing
+    //     header (`missing_secret`), an over-long header (`malformed_secret`),
+    //     and a well-formed secret matching no organization (`secret_invalid`) —
+    //     which IS spec.md's "unknown org" case in SC-003, and the one the
+    //     original third cause was reaching for.
+    //   * The cross-tenant worry behind the original wording is tested directly
+    //     in the last case: org B's secret is proved to reach only org B.
+    const OTHER_SLUG = 'opsgenie-ingest-other-org';
+    let otherToken: string;
+    let otherSecret: string;
+
+    beforeAll(async () => {
+      // A second, fully real organization — its own owner, its own issued
+      // secret, through the same admin route. Nothing here writes a hash into
+      // the column directly, so this also proves two organizations can hold two
+      // Opsgenie secrets at once without either resolving to the other.
+      otherToken = await onboardUser(
+        stack.app,
+        'opsgenie-ingest-other-owner@example.com',
+      );
+      await request(server)
+        .post('/onboarding/organizations')
+        .set('Authorization', `Bearer ${otherToken}`)
+        .send({ name: 'Opsgenie Ingest Other Org', slug: OTHER_SLUG })
+        .expect(201);
+
+      const issued = await request(server)
+        .post(`/o/${OTHER_SLUG}/triggers/opsgenie-secret`)
+        .set('Authorization', `Bearer ${otherToken}`)
+        .expect(200);
+      otherSecret = issued.body.secret as string;
+      expect(otherSecret).toEqual(expect.any(String));
+      expect(otherSecret).not.toBe(secret);
+    }, 60_000);
+
+    /** One delivery per rejection cause, all aimed at the same route. */
+    function rejections() {
+      const body = payload('Create', 'og-alert-t022-0001');
+      return Promise.all([
+        // (a) no secret header at all — the guard's `missing_secret`.
+        request(server).post('/triggers/opsgenie').send(body),
+        // (b) a well-formed secret belonging to no organization — the guard's
+        // `secret_invalid`, i.e. spec.md SC-003's "unknown org". A 64-char hex
+        // string so it is shaped exactly like a real issued secret and is
+        // distinguishable from (c) only by what the lookup finds.
+        request(server)
+          .post('/triggers/opsgenie')
+          .set(OPSGENIE_SECRET_HEADER, 'f'.repeat(64))
+          .send(body),
+        // (c) a header past MAX_SECRET_HEADER_LENGTH — the guard's
+        // `malformed_secret`, refused before it is ever hashed. This is the
+        // cause most likely to leak: it is the one rejection that happens on a
+        // different code path, two steps earlier, and never touches Postgres.
+        request(server)
+          .post('/triggers/opsgenie')
+          .set(OPSGENIE_SECRET_HEADER, 'a'.repeat(5000))
+          .send(body),
+      ]);
+    }
+
+    it('returns the SAME status and the SAME body for all three causes', async () => {
+      const [missing, unmatched, malformed] = await rejections();
+
+      // Deep equality across the set, not three separate 401 assertions.
+      const statuses = new Set([
+        missing.status,
+        unmatched.status,
+        malformed.status,
+      ]);
+      expect(statuses).toEqual(new Set([401]));
+
+      expect(unmatched.body).toEqual(missing.body);
+      expect(malformed.body).toEqual(missing.body);
+      // …and the shared value is the contract's, so "all three identical" can
+      // never be satisfied by all three drifting together.
+      expect(missing.body).toEqual({ error: 'unauthorized' });
+    });
+
+    it('returns the same header shape and the same byte count for all three', async () => {
+      const [missing, unmatched, malformed] = await rejections();
+
+      // Header NAMES, sorted: a reason-revealing header (`x-rejection-reason`,
+      // `www-authenticate` varying by cause, …) shows up here even when the
+      // body is identical. Volatile per-response values are dropped by name —
+      // they carry no information about which check failed.
+      const VOLATILE = new Set(['date', 'etag', 'x-request-id', 'traceparent']);
+      const shape = (res: request.Response) =>
+        Object.keys(res.headers)
+          .map((h) => h.toLowerCase())
+          .filter((h) => !VOLATILE.has(h))
+          .sort();
+
+      expect(shape(unmatched)).toEqual(shape(missing));
+      expect(shape(malformed)).toEqual(shape(missing));
+
+      // `content-length` is the byte-identity claim itself: two bodies that
+      // deep-equal as JSON but serialize to different lengths are not
+      // byte-identical, and the difference is measurable from outside.
+      expect(unmatched.headers['content-length']).toBe(
+        missing.headers['content-length'],
+      );
+      expect(malformed.headers['content-length']).toBe(
+        missing.headers['content-length'],
+      );
+      expect(unmatched.headers['content-type']).toBe(
+        missing.headers['content-type'],
+      );
+      expect(malformed.headers['content-type']).toBe(
+        missing.headers['content-type'],
+      );
+    });
+
+    it('opens nothing in any organization', async () => {
+      const before = await incidentCount();
+      const otherBefore = await incidentCountFor(OTHER_SLUG, otherToken);
+
+      await rejections();
+
+      expect(await incidentCount()).toBe(before);
+      expect(await incidentCountFor(OTHER_SLUG, otherToken)).toBe(otherBefore);
+    });
+
+    it("binds a valid secret to ITS OWN organization — org B's alert never lands in org A", async () => {
+      // The divergence recorded in this block's header, tested rather than
+      // asserted in prose. Org B's secret is valid, so it authenticates — the
+      // question that matters is WHERE its incident goes.
+      const before = await incidentCount();
+      const otherBefore = await incidentCountFor(OTHER_SLUG, otherToken);
+
+      const res = await request(server)
+        .post('/triggers/opsgenie')
+        .set(OPSGENIE_SECRET_HEADER, otherSecret)
+        .send(payload('Create', 'og-alert-t022-cross-tenant'));
+
+      expect(res.status).toBe(202);
+      expect(res.body.outcome).toBe('opened');
+
+      // The room exists in org B and org A's own count is unchanged — the
+      // tenant came from the secret, never from the payload.
+      expect(await incidentCountFor(OTHER_SLUG, otherToken)).toBe(
+        otherBefore + 1,
+      );
+      expect(await incidentCount()).toBe(before);
+
+      // Named, not just counted: the new room is org B's and appears in no
+      // listing of org A's.
+      const incidentId = res.body.incidentId as string;
+      expect(await incidentIdsFor(OTHER_SLUG, otherToken)).toContain(incidentId);
+      expect(await incidentIdsFor(SLUG, ownerToken)).not.toContain(incidentId);
+
+      // DELIBERATELY NOT ASSERTED: that org A's owner gets a 404 fetching this
+      // incident by id through org A's slug. That refusal is RLS's, and this
+      // suite's Postgres connection is the SUPERUSER one — superusers are
+      // exempt from RLS, so the assertion would be testing the harness, not the
+      // product, and would pass or fail for reasons unrelated to this route.
+      // `libs/persistence/test/rls.integration-spec.ts` is where that boundary
+      // is proved, on a connection that deliberately drops to `landfall_app`.
+      // What IS provable here — and is what this task is about — is that the
+      // tenant was resolved from the secret and the write landed in exactly one
+      // organization.
+    });
+  });
+
+  /** Incident ids for an arbitrary org, as that org's own member sees them. */
+  async function incidentIdsFor(slug: string, token: string): Promise<string[]> {
+    const res = await request(server)
+      .get(`/o/${slug}/incidents`)
+      .set('Authorization', `Bearer ${token}`)
+      .expect(200);
+    return (res.body as { items: { id: string }[] }).items.map((i) => i.id);
+  }
+
+  /** Incident count for an arbitrary org, as that org's own member sees it. */
+  async function incidentCountFor(slug: string, token: string): Promise<number> {
+    return (await incidentIdsFor(slug, token)).length;
+  }
 });
