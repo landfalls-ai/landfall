@@ -35,6 +35,60 @@
 // T014 and T015 landed together on purpose: registering the route while
 // open-or-attach was still the 503 stub would have put a permanently-failing
 // endpoint in front of a customer's Opsgenie integration.
+//
+// ─── THE RESPONSE TABLE, ROW BY ROW (T027/#405) ─────────────────────────────
+// `contracts/opsgenie-webhook.md` is the authoritative list of every
+// status/body this route may produce. Each row is named here against the exact
+// condition that produces it, so a future edit that makes two rows reachable
+// from one condition — or leaves a row with no producer — is visible as a
+// mismatch against a list rather than something to re-derive by reading the
+// method:
+//
+//   401 {error:"unauthorized"}   → `OpsgenieWebhookGuard`, uniform for every
+//                                  rejection cause (T026/#404). Never produced
+//                                  here; the defensive re-throw below covers a
+//                                  mis-wired route, not a rejected credential.
+//   202 {outcome:"opened"}       → `Create`, and either no link at all or a
+//                                  link whose incident is no longer open.
+//   202 {outcome:"attached"}     → `Create` with a link whose incident is still
+//                                  open. Writes nothing.
+//   202 {outcome:"recorded"}     → `Acknowledge`/`Close` on a linked alert.
+//                                  NOT PRODUCED YET — that is US2's dispatch
+//                                  (T020/#396), still open. Until it lands both
+//                                  actions take the `ignored` arm below, which
+//                                  is the correct answer for the unlinked half
+//                                  of the pair and a recorded, temporary
+//                                  divergence for the linked half.
+//   202 {outcome:"ignored"}      → four distinct conditions, all funnelled
+//                                  through the ONE `IGNORED` constant so they
+//                                  cannot drift apart in shape: a body the
+//                                  normalizer refused, a body with no usable
+//                                  `alert.alertId`, an action this story does
+//                                  not dispatch on, and (temporarily) the
+//                                  US2 actions above.
+//   503 {error:"unavailable"}    → a Landfall-side failure inside the `Create`
+//                                  path only. Deliberately the one non-2xx an
+//                                  authenticated caller can provoke: it is what
+//                                  makes Opsgenie retry a delivery whose room
+//                                  was never opened.
+//
+// RECORDED DIVERGENCE, carried over from #402's operator decision: the table's
+// "malformed body" row names *unparseable JSON* alongside a missing
+// `alert.alertId`, but an unparseable body is refused by the Express JSON body
+// parser registered in `main.ts` — that is middleware, so it runs BEFORE
+// `OpsgenieWebhookGuard` reads the secret. There is no such thing as an
+// authenticated request with an unparseable body, and answering 202 there would
+// hand a 202 to a caller holding no credential at all. It stays a 400, matching
+// the sibling posture `pagerduty-body-limit.ts` documents for oversized bodies.
+//
+// WHY EVERY IGNORED PATH LOGS (T027/#405). "Accepted and dropped" is the right
+// answer to Opsgenie and a terrible one to the operator debugging why their
+// integration appears to do nothing: without a server-side record, a webhook
+// wired to the wrong Opsgenie action type or delivering a payload with no alert
+// id is indistinguishable from one that was never called. The levels differ by
+// how actionable each is — an unusable body is a `warn` (someone should look), a
+// merely-undispatched action is a `debug` (Opsgenie sends many, and this is the
+// designed outcome, not a fault).
 
 import {
   Body,
@@ -253,7 +307,17 @@ export class OpsgenieWebhookController {
     let normalized: NormalizedOpsgenieAction;
     try {
       normalized = normalizeOpsgenie(asRecord(body), new Date().toISOString());
-    } catch {
+    } catch (error) {
+      // Unreachable by construction — `normalizeOpsgenie` reads every field
+      // defensively and its header states it never throws. Kept because the
+      // failure direction matters more than the likelihood: if that contract is
+      // ever broken, this endpoint must degrade to the accepted no-op rather
+      // than to a 5xx that teaches Opsgenie to retry a body it can only send
+      // again unchanged. Logged at `error` precisely BECAUSE it should be
+      // impossible: a silent 202 here would hide a broken normalizer forever.
+      this.logger.error(
+        `Opsgenie normalizer threw — org=${org.slug}: ${(error as Error).message}`,
+      );
       return IGNORED;
     }
 
@@ -262,6 +326,14 @@ export class OpsgenieWebhookController {
     // nothing safe to do except accept and drop it (FR-007's posture, applied
     // to a malformed body rather than an unlinked alert).
     if (normalized.opsgenieAlertId.length === 0) {
+      // The reachable half of the contract's "malformed body" row, and the one
+      // an operator can actually act on: a webhook delivering payloads with no
+      // alert id will never open a room, and nothing else in the system would
+      // ever say so.
+      this.logger.warn(
+        `Opsgenie delivery ignored — no alert.alertId in body; ` +
+          `org=${org.slug} action=${safeLabel(normalized.action)}`,
+      );
       return IGNORED;
     }
 
@@ -270,6 +342,14 @@ export class OpsgenieWebhookController {
       // other value Opsgenie sends — including ones it has not invented yet —
       // stays here permanently, which is why the normalizer hands the action
       // over verbatim instead of deciding what counts as recognized.
+      //
+      // `debug`, not `warn`: this is the designed outcome for the majority of
+      // an active Opsgenie account's traffic (AddNote, AddTag, AssignOwnership,
+      // …), so warning would bury the row above in noise on a healthy system.
+      this.logger.debug(
+        `Opsgenie action not dispatched — org=${org.slug} ` +
+          `action=${safeLabel(normalized.action)} alert=${safeLabel(normalized.opsgenieAlertId)}`,
+      );
       return IGNORED;
     }
 
@@ -335,11 +415,39 @@ export class OpsgenieWebhookController {
       // The alert id is the caller's own and the slug names the organization
       // that authenticated — no payload content and nothing secret is logged.
       this.logger.error(
-        `Opsgenie Create failed — org=${org.slug} alert=${normalized.opsgenieAlertId}: ${(error as Error).message}`,
+        `Opsgenie Create failed — org=${org.slug} alert=${safeLabel(normalized.opsgenieAlertId)}: ${(error as Error).message}`,
       );
       throw new ServiceUnavailableException({ error: 'unavailable' });
     }
   }
+}
+
+/**
+ * A body-derived value, made safe to concatenate into a log line.
+ *
+ * Every value this is applied to comes out of a fully attacker-controlled
+ * payload — anyone holding a valid secret for their OWN organization chooses
+ * the `action` string and the alert id. Written verbatim into a line-oriented
+ * log, a value containing a newline forges a second log entry, and one carrying
+ * ANSI escapes can rewrite what an operator sees in a terminal tailing the
+ * stream. Neither is a Landfall-side compromise, but both make the log stop
+ * being evidence, which is the only reason these lines exist (T027/#405).
+ *
+ * So: control characters (which is what `\n`, `\r` and `\x1b` are) collapse to
+ * `.`, and the result is capped — an `action` of a megabyte of text would
+ * otherwise let a delivery Landfall deliberately ignores dominate the log
+ * volume, and log volume is itself an alarmed, budgeted resource here
+ * (feature 039's daily `IncomingBytes` alarm).
+ *
+ * An empty value renders as `<empty>` rather than as nothing, so
+ * `action=` followed by the next field cannot be misread as a truncated line.
+ */
+function safeLabel(value: string, max = 64): string {
+  if (value.length === 0) return '<empty>';
+  // Escape-sequence spelling rather than the literal characters, so the class
+  // stays readable in a diff and cannot be silently damaged in transit.
+  const cleaned = value.replace(/[\u0000-\u001f\u007f]/g, '.');
+  return cleaned.length > max ? `${cleaned.slice(0, max)}…` : cleaned;
 }
 
 /** Narrows an unknown request body to a plain object record. */

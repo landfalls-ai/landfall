@@ -38,6 +38,13 @@ import {
   type OpsgenieWebhookRequest,
 } from './opsgenie-webhook.guard';
 import type { NormalizedOpsgenieAction } from './triggers.types';
+// Imported as a namespace purely so the one "this is impossible" branch below
+// can be forced. The controller calls `normalizeOpsgenie` through this same
+// module object once TypeScript emits CommonJS, which is what makes the spy
+// take effect — there is no seam in the controller to inject a normalizer
+// through, and adding one to test an unreachable branch would be the tail
+// wagging the dog.
+import * as normalizeModule from './normalize';
 
 // A real UUID: `withTenant` refuses anything else, and the downstream seam this
 // controller hands off to runs inside one.
@@ -220,6 +227,117 @@ describe('OpsgenieWebhookController.ingest — dispatch', () => {
     await expect(
       controller.ingest({ headers: {} }, payload()),
     ).rejects.toBeInstanceOf(UnauthorizedException);
+  });
+});
+
+describe('OpsgenieWebhookController.ingest — ignored paths are observable (T027)', () => {
+  // "Accepted and dropped" is right for Opsgenie and wrong for the operator: an
+  // integration wired to the wrong action type, or delivering a body with no
+  // alert id, would otherwise be indistinguishable from one that was never
+  // called at all. These assertions are about that gap, not about the response
+  // — the response shape is already pinned by the dispatch block above.
+  let controller: StubbedController;
+  let warn: jest.SpyInstance;
+  let debug: jest.SpyInstance;
+  let error: jest.SpyInstance;
+
+  beforeEach(() => {
+    controller = new StubbedController({} as never, {} as never);
+    warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    debug = jest
+      .spyOn(Logger.prototype, 'debug')
+      .mockImplementation(() => undefined);
+    error = jest
+      .spyOn(Logger.prototype, 'error')
+      .mockImplementation(() => undefined);
+  });
+
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
+  it('warns — not debugs — when a body carries no usable alert id', async () => {
+    await controller.ingest(authed(), { action: 'Create', alert: {} });
+
+    expect(warn).toHaveBeenCalledTimes(1);
+    const line = String(warn.mock.calls[0][0]);
+    expect(line).toContain('no alert.alertId');
+    // The organization is the only thing that makes the line actionable.
+    expect(line).toContain(ORG.slug);
+    // A malformed body is worth a look; it is not an impossible-state alarm.
+    expect(error).not.toHaveBeenCalled();
+  });
+
+  it('debugs — not warns — an action it simply does not dispatch on', async () => {
+    // An active Opsgenie account sends far more AddNote/AddTag than Create, so
+    // warning here would bury the genuinely-actionable line above in noise.
+    await controller.ingest(authed(), payload({ action: 'AddNote' }));
+
+    expect(debug).toHaveBeenCalledTimes(1);
+    expect(String(debug.mock.calls[0][0])).toContain('AddNote');
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it('says nothing at all for a Create it dispatches', async () => {
+    // The happy path is the majority of what matters and the timeline already
+    // records it; a log line per delivery would be pure volume against
+    // feature 039's alarmed daily ingest budget.
+    await controller.ingest(authed(), payload());
+
+    expect(warn).not.toHaveBeenCalled();
+    expect(debug).not.toHaveBeenCalled();
+    expect(error).not.toHaveBeenCalled();
+  });
+
+  it('neutralizes control characters in body-derived values before logging', async () => {
+    // `action` is fully attacker-controlled. Written verbatim into a
+    // line-oriented log a newline forges a second entry, and an ANSI escape
+    // rewrites what an operator tailing the stream sees. Either way the log
+    // stops being evidence, which is the only reason these lines exist.
+    await controller.ingest(
+      authed(),
+      payload({ action: 'AddNote\n2026-01-01 ERROR forged entry\u001b[31m' }),
+    );
+
+    const line = String(debug.mock.calls[0][0]);
+    expect(line).not.toContain('\n');
+    expect(line).not.toContain('\u001b');
+    expect(line).toContain('forged entry');
+  });
+
+  it('caps a body-derived value so an ignored delivery cannot dominate the log', async () => {
+    await controller.ingest(authed(), payload({ action: 'A'.repeat(5_000) }));
+
+    // The whole line, not just the field: nothing else in it is unbounded.
+    expect(String(debug.mock.calls[0][0]).length).toBeLessThan(300);
+  });
+
+  it('renders an empty action as a marker, never as nothing', async () => {
+    // `action=` followed directly by the next field reads as a truncated line;
+    // the marker is what keeps "absent" distinguishable from "cut off".
+    await controller.ingest(authed(), payload({ action: '' }));
+
+    expect(String(debug.mock.calls[0][0])).toContain('action=<empty>');
+  });
+
+  it('logs at ERROR if the normalizer ever throws, and still answers 202', async () => {
+    // Unreachable by construction — `normalizeOpsgenie` is total. Asserted
+    // because a silent 202 here would hide a broken normalizer indefinitely,
+    // while the 202 itself is what stops a broken normalizer from also
+    // teaching Opsgenie to retry a body it can only resend unchanged.
+    const boom = jest
+      .spyOn(normalizeModule, 'normalizeOpsgenie')
+      .mockImplementation(() => {
+        throw new Error('normalizer contract broken');
+      });
+
+    await expect(controller.ingest(authed(), payload())).resolves.toEqual({
+      outcome: 'ignored',
+    });
+    expect(error).toHaveBeenCalledTimes(1);
+    expect(String(error.mock.calls[0][0])).toContain('normalizer threw');
+
+    boom.mockRestore();
   });
 });
 
