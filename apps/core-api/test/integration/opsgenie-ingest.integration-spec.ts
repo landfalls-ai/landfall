@@ -598,6 +598,146 @@ describe('story #207 US1 — an Opsgenie alert opens (or attaches to) one war ro
     });
   });
 
+  // ─── T018 / #394 ──────────────────────────────────────────────────────────
+  describe('T018 (US2) — a Close is recorded and NEVER moves the incident\'s status', () => {
+    // Two requirements in one block because they are one delivery: FR-006 says
+    // the Close appends to the linked room, FR-008 says it must not resolve it.
+    //
+    // FR-008 is the one worth being exact about. "Opsgenie closed its alert" is
+    // a fact about OPSGENIE. Whether the war room is resolved is a human's
+    // decision (Principle V), and a Close that quietly resolved the incident
+    // would close a room over people still working in it — the most damaging
+    // way this route could fail, and the least visible, because everything
+    // about it looks like success.
+    //
+    // WHY IT READS THE STATUS THROUGH TWO SURFACES AND ALSO CHECKS THE
+    // TIMELINE. They fail differently, and any one of them alone leaves a hole:
+    //
+    //   * the projected fold (`GET /:id/state`) is what a replay produces, so it
+    //     catches a `status.changed` appended to the timeline;
+    //   * the denormalized `incidents.status` column is what the room list and
+    //     every UI actually read, so it catches a direct write to the read model
+    //     that never went through an event — invisible to the fold;
+    //   * "no `status.changed` event exists on this timeline at all" is the
+    //     structural version of the same claim, and it is the one that still
+    //     fails if some future status vocabulary made `closed` and the incident's
+    //     prior status compare equal by accident.
+    const ALERT = 'og-alert-t018-0001';
+    /** Opsgenie's own action timestamp, deliberately not "now". */
+    const ACTION_AT = '2026-08-07T11:30:00.000Z';
+
+    let incidentId: string;
+    let seedTimeline: TimelineEvent[];
+    let statusBefore: string | null;
+    let columnBefore: string | null;
+
+    /** The incident's status as the event fold computes it. */
+    async function projectedStatus(id: string): Promise<string | null> {
+      const res = await request(server)
+        .get(`/o/${SLUG}/incidents/${id}/state`)
+        .set('Authorization', `Bearer ${ownerToken}`)
+        .expect(200);
+      return (res.body as { status: string | null }).status;
+    }
+
+    /** The denormalized read-model column the room list serves from. */
+    async function storedStatus(id: string): Promise<string | null> {
+      const row = await stack.prisma.incident.findUnique({
+        where: { id },
+        select: { status: true },
+      });
+      return row?.status ?? null;
+    }
+
+    beforeAll(async () => {
+      const created = await deliver(payload('Create', ALERT));
+      expect(created.status).toBe(202);
+      expect(created.body.outcome).toBe('opened');
+      incidentId = created.body.incidentId as string;
+
+      seedTimeline = await timeline(incidentId);
+      statusBefore = await projectedStatus(incidentId);
+      columnBefore = await storedStatus(incidentId);
+
+      // Guards the assertions below against passing vacuously. If a
+      // trigger-opened incident ever projected `null` again — the feature-002
+      // defect feature 040 repaired — "identical before and after" would be
+      // `null === null` and would hold no matter what the Close did.
+      expect(statusBefore).toBe('open');
+      expect(columnBefore).toBe('open');
+    });
+
+    it('answers 202 {outcome:"recorded", incidentId} and opens no second room', async () => {
+      const before = await incidentCount();
+
+      const res = await deliver(payload('Close', ALERT, { updatedAt: ACTION_AT }));
+
+      expect(res.status).toBe(202);
+      expect(res.body).toEqual({ outcome: 'recorded', incidentId });
+      expect(await incidentCount()).toBe(before);
+    });
+
+    it('appends exactly one `opsgenie.alert.closed`, carrying Opsgenie\'s own timestamp', async () => {
+      const after = await timeline(incidentId);
+
+      const closed = after.filter((e) => e.type === 'opsgenie.alert.closed');
+      expect(closed).toHaveLength(1);
+      // The frozen `OpsgenieAlertActionPayloadSchema` shape, exactly — and
+      // `actionAt` is what Opsgenie sent, not our receipt time. `toEqual`
+      // rather than `toMatchObject`, so a payload that quietly grew a field has
+      // to announce itself in the diff that grew it.
+      expect(closed[0].payload).toEqual({
+        opsgenieAlertId: ALERT,
+        actionAt: ACTION_AT,
+      });
+
+      expect(after.slice(0, seedTimeline.length)).toEqual(seedTimeline);
+      expect(after.map((e) => e.type)).toEqual([
+        'incident.triggered',
+        'severity.proposed',
+        'opsgenie.alert.closed',
+      ]);
+    });
+
+    it('leaves the incident\'s own status untouched — FR-008, the direct assertion', async () => {
+      expect(await projectedStatus(incidentId)).toBe(statusBefore);
+      expect(await storedStatus(incidentId)).toBe(columnBefore);
+
+      // And structurally: resolution arrives ONLY as an explicit
+      // `status.changed` append, so the absence of one is the absence of a
+      // resolution — however the status vocabulary later changes.
+      const after = await timeline(incidentId);
+      expect(after.filter((e) => e.type === 'status.changed')).toEqual([]);
+    });
+
+    it('records a Close for a room a human already resolved, and leaves it resolved', async () => {
+      // The other direction of the same requirement, and the one that says what
+      // `recordAction` deliberately does NOT consult: whether the room is still
+      // open. An Acknowledge or Close arriving after someone declared the
+      // incident handled is still a true fact about that alert — dropping it
+      // would lose the record of an alert that kept firing — but it must not
+      // reach for the status field on the way past either.
+      const ALERT_RESOLVED = 'og-alert-t018-resolved';
+      const created = await deliver(payload('Create', ALERT_RESOLVED));
+      const resolvedId = created.body.incidentId as string;
+      await resolve(resolvedId);
+      expect(await projectedStatus(resolvedId)).toBe('resolved');
+
+      const res = await deliver(
+        payload('Close', ALERT_RESOLVED, { updatedAt: ACTION_AT }),
+      );
+
+      expect(res.body).toEqual({ outcome: 'recorded', incidentId: resolvedId });
+      expect(await projectedStatus(resolvedId)).toBe('resolved');
+      expect(await storedStatus(resolvedId)).toBe('resolved');
+      expect(
+        (await timeline(resolvedId)).filter(
+          (e) => e.type === 'opsgenie.alert.closed',
+        ),
+      ).toHaveLength(1);
+    });
+  });
+
   // ─── T023 / #401 ──────────────────────────────────────────────────────────
   describe('T023 (US3) — a refused delivery is priced before Postgres (SC-004)', () => {
     // SC-004: "Every one of a burst of unauthenticated requests is rejected
