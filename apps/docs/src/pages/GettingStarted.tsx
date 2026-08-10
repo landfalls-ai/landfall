@@ -49,8 +49,20 @@ export function GettingStarted(): React.ReactElement {
           {'brew tap landfalls-ai/landfall\n'}
           {'brew install landfall'}
         </CodeBlock>
-        <p>Or, without Homebrew, straight from a tagged GitHub release:</p>
-        <CodeBlock>{'npm install -g "github:landfalls-ai/landfall-cli#v0.1.1"'}</CodeBlock>
+        <p>
+          Or, without Homebrew, straight from a tagged GitHub release. Replace{' '}
+          <span className="mono">&lt;tag&gt;</span> with the newest tag from{' '}
+          <a href={`${CLI_REPO_URL}/releases`} rel="noreferrer">
+            the releases page
+          </a>
+          :
+        </p>
+        {/* Deliberately a placeholder rather than a pinned version. This line
+            previously read `#v0.1.1` while the Homebrew tap shipped v0.2.0, so a
+            reader following the guide got an older CLI than the one documented
+            around it. A literal version here goes stale on every release and
+            nothing fails when it does; a placeholder plus a link cannot. */}
+        <CodeBlock>{'npm install -g "github:landfalls-ai/landfall-cli#<tag>"'}</CodeBlock>
         <div className="callout tip">
           <span className="callout-label">Staying current</span>
           <span className="mono">brew upgrade landfall</span> picks up new releases; the formula

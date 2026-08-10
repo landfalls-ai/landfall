@@ -76,3 +76,55 @@ describe('buildPagingNotification (SC-003 / FR-007 / FR-014)', () => {
     expect(escapeUntrusted('line1\nline2\tend')).toBe('line1 line2 end');
   });
 });
+
+describe('buildPagingNotification — acknowledgement link (feature 055, FR-002)', () => {
+  const ACK_URL = 'https://api.example/o/acme/incidents/inc123/oncall/ack/eyJhbGciOiJIUzI1NiJ9.e30.sig';
+
+  it('includes the ack link verbatim, alongside the dashboard link and the snippet', () => {
+    const d = buildPagingNotification(input({ ackUrl: ACK_URL }));
+
+    expect(d.body).toContain(ACK_URL);
+    // Still all three pre-055 elements — the ack link is an addition, not a swap.
+    expect(d.body).toContain('SEV-2');
+    expect(d.body).toContain('https://app.example/o/acme/incidents/inc123');
+    expect(d.body).toContain(SNIPPET);
+  });
+
+  it('offers acknowledgement before the dashboard — answering the page is the ask', () => {
+    const d = buildPagingNotification(input({ ackUrl: ACK_URL }));
+
+    expect(d.body.indexOf(ACK_URL)).toBeLessThan(d.body.indexOf('Dashboard:'));
+  });
+
+  it('does not escape the URL — a mangled link is a broken link, not a safer one', () => {
+    // The ack URL is Landfall-constructed (config base + path + minted token), the
+    // same class as dashboardUrl. Running it through escapeUntrusted would turn
+    // any `&` into `&amp;` and hand the responder a link that does not resolve.
+    const withQuery = 'https://api.example/o/acme/incidents/inc123/oncall/ack/tok?a=1&b=2';
+    const d = buildPagingNotification(input({ ackUrl: withQuery }));
+
+    expect(d.body).toContain(withQuery);
+    expect(d.body).not.toContain('&amp;b=2');
+  });
+
+  it('omits the ack line entirely when no link was minted, byte-identical to pre-055', () => {
+    // A page whose ack link could not be minted must still page: it degrades to
+    // the previous body rather than failing, and the room button remains a way
+    // to answer it.
+    const withAck = buildPagingNotification(input({ ackUrl: ACK_URL }));
+    const without = buildPagingNotification(input());
+
+    expect(without.body).not.toContain('Acknowledge');
+    expect(without.body).not.toContain(ACK_URL);
+    expect(without.body.split('\n').length).toBe(withAck.body.split('\n').length - 1);
+  });
+
+  it('keeps the ack link out of the draft metadata — the body is the only carrier', () => {
+    // The drafted event payload is readable by everyone in the room; the ticket in
+    // this URL acknowledges a page AS the named responder, so it is not copied
+    // into a second, separately-consumed field.
+    const d = buildPagingNotification(input({ ackUrl: ACK_URL }));
+
+    expect(Object.values(d).filter((v) => v === ACK_URL)).toHaveLength(0);
+  });
+});

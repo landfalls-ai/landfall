@@ -64,7 +64,10 @@ locals {
   caddyfile_rendered = replace(local.caddyfile_full, "/(?m)^[ \\t]*#.*\\n/", "")
 
   caddyfile_full = templatefile("${path.module}/templates/Caddyfile.tftpl", {
-    api_domain        = var.api_domain
+    # Feature 092: one site block, every API hostname. Comma-joined here rather than in the
+    # template so the template stays a straight substitution (it is size-constrained; see the
+    # comment-stripping regex above).
+    api_domains       = join(", ", concat([var.api_domain], var.api_domain_aliases))
     route_keycloak    = local.route_keycloak
     keycloak_upstream = local.keycloak_upstream
     keycloak_domain   = var.keycloak_hostname

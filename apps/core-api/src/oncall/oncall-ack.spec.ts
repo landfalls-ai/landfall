@@ -1,5 +1,6 @@
-// oncall-ack.spec.ts — the room acknowledgement path in isolation (feature 055,
-// T012). The Testcontainers suite (T014) proves it against a real Postgres; what
+// oncall-ack.spec.ts — both acknowledgement paths in isolation (feature 055:
+// the room button, T012, and the Slack link, T009). The Testcontainers suites
+// prove them against a real Postgres; what
 // belongs here is the part that is about ORDER and REFUSAL rather than storage:
 // that a non-paged caller gets nothing appended, that the responder written to
 // the timeline comes from the roster and never from the caller, that a second
@@ -7,12 +8,14 @@
 // discovers the winner's event instead of writing a duplicate. The last one
 // needs an append that fails on demand, which is awkward to arrange against a
 // real database and trivial here.
-import { ConflictException, ForbiddenException } from '@nestjs/common';
+import { ConflictException, ForbiddenException, UnauthorizedException } from '@nestjs/common';
 import { ONCALL_EVENT_TYPES } from '@landfall/oncall';
+import type { AppConfigService } from '@landfall/config';
 import type { CommsService } from '../comms/comms.service';
 import type { EdgeShareService } from '../edge/edge-share.service';
 import type { IncidentsService } from '../incidents/incidents.service';
 import type { IntegrationsService } from '../integrations/integrations.service';
+import { AckTicketService } from './ack-ticket.service';
 import { OnCallService } from './oncall.service';
 
 const SLUG = 'acme';
@@ -94,12 +97,23 @@ function fakeIncidents(initial: FakeEvent[]) {
   };
 }
 
+/** A real ack-ticket service — it needs nothing but a signing secret, so the
+ *  Slack-link path can be exercised with genuine tickets rather than a stub that
+ *  would prove only that a mock was called. */
+function ackTickets(): AckTicketService {
+  return new AckTicketService({
+    authSessionSecret: 'test-session-secret-please-ignore',
+    publicBaseUrl: 'https://api.example',
+  } as unknown as AppConfigService);
+}
+
 function serviceOver(fake: ReturnType<typeof fakeIncidents>): OnCallService {
   return new OnCallService(
     fake.service,
     undefined as unknown as IntegrationsService,
     undefined as unknown as CommsService,
     undefined as unknown as EdgeShareService,
+    ackTickets(),
   );
 }
 
@@ -305,5 +319,135 @@ describe('OnCallService.getJoinStates — acknowledgement (T015)', () => {
     const { items } = await serviceOver(fake).getJoinStates(SLUG, INCIDENT);
 
     expect(items[0]).toMatchObject({ join: 'not-joined' });
+  });
+});
+
+describe('OnCallService.ackFromTicket (Slack-link path)', () => {
+  /** A genuine ticket, minted the way the paging path mints it. */
+  function ticketFor(responderId: string, resolutionSeq: number, incidentId = INCIDENT): Promise<string> {
+    return ackTickets().mintAckTicket(incidentId, responderId, resolutionSeq);
+  }
+
+  it('appends exactly one acknowledgement, recorded as arriving via slack', async () => {
+    const fake = fakeIncidents([resolvedAt(4)]);
+
+    const res = await serviceOver(fake).ackFromTicket(SLUG, INCIDENT, await ticketFor(RESPONDER.responderId, 4));
+
+    expect(res).toEqual({
+      responderId: RESPONDER.responderId,
+      resolutionSeq: 4,
+      channel: 'slack',
+      alreadyAcknowledged: false,
+    });
+    expect(fake.appends).toHaveLength(1);
+    expect(fake.appends[0].payload).toMatchObject({
+      responderId: RESPONDER.responderId,
+      resolutionSeq: 4,
+      channel: 'slack',
+    });
+    // No session exists on this path, so the actor is the responder the ticket
+    // names — never a system actor, because a human really did click.
+    expect(fake.appends[0].actor).toBe(RESPONDER.responderId);
+  });
+
+  it('is a no-op on every later redemption of the same link (FR-004/FR-010)', async () => {
+    // A link in a DM gets followed more than once: a tap, a retry on a flaky
+    // connection, a client that prefetches the URL. None of those is a second
+    // acknowledgement.
+    const fake = fakeIncidents([resolvedAt(4)]);
+    const svc = serviceOver(fake);
+    const ticket = await ticketFor(RESPONDER.responderId, 4);
+
+    const first = await svc.ackFromTicket(SLUG, INCIDENT, ticket);
+    const second = await svc.ackFromTicket(SLUG, INCIDENT, ticket);
+    const third = await svc.ackFromTicket(SLUG, INCIDENT, ticket);
+
+    expect(first.alreadyAcknowledged).toBe(false);
+    expect(second.alreadyAcknowledged).toBe(true);
+    expect(third.alreadyAcknowledged).toBe(true);
+    expect(fake.appends).toHaveLength(1);
+  });
+
+  it('converges with the room path — a round already acked in the room is not acked again', async () => {
+    // FR-009/FR-010: both surfaces funnel through one append-if-absent, so the
+    // order they arrive in cannot change the outcome.
+    const fake = fakeIncidents([resolvedAt(4)]);
+    const svc = serviceOver(fake);
+
+    await svc.ack(SLUG, INCIDENT, DANA);
+    const viaLink = await svc.ackFromTicket(SLUG, INCIDENT, await ticketFor(RESPONDER.responderId, 4));
+
+    expect(viaLink.alreadyAcknowledged).toBe(true);
+    expect(fake.appends).toHaveLength(1);
+    expect(fake.appends[0].payload).toMatchObject({ channel: 'room' });
+  });
+
+  it('refuses a ticket minted for a DIFFERENT incident, appending nothing', async () => {
+    // The load-bearing check: a signed ticket proves Landfall minted it for SOME
+    // incident. Replayed against another incident's URL it must acknowledge
+    // nothing, or a page in this incident would show as answered by a responder
+    // who never saw it.
+    const fake = fakeIncidents([resolvedAt(4)]);
+    const other = '0199a0f0-0000-7000-8000-0000000000ff';
+
+    await expect(
+      serviceOver(fake).ackFromTicket(SLUG, INCIDENT, await ticketFor(RESPONDER.responderId, 4, other)),
+    ).rejects.toBeInstanceOf(UnauthorizedException);
+    expect(fake.appends).toHaveLength(0);
+  });
+
+  it('refuses a ticket for someone who was not paged in that round (FR-006)', async () => {
+    const fake = fakeIncidents([resolvedAt(4)]);
+
+    await expect(
+      serviceOver(fake).ackFromTicket(SLUG, INCIDENT, await ticketFor('PD-BYSTANDER', 4)),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    expect(fake.appends).toHaveLength(0);
+  });
+
+  it('refuses a ticket naming a round that never happened, appending nothing', async () => {
+    const fake = fakeIncidents([resolvedAt(4)]);
+
+    await expect(
+      serviceOver(fake).ackFromTicket(SLUG, INCIDENT, await ticketFor(RESPONDER.responderId, 99)),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    expect(fake.appends).toHaveLength(0);
+  });
+
+  it('refuses a garbage ticket without reading the timeline', async () => {
+    const fake = fakeIncidents([resolvedAt(4)]);
+
+    await expect(serviceOver(fake).ackFromTicket(SLUG, INCIDENT, 'not-a-jwt')).rejects.toBeInstanceOf(
+      UnauthorizedException,
+    );
+    expect(fake.appends).toHaveLength(0);
+  });
+
+  it('records a late acknowledgement against the round it was minted for, not the current one', async () => {
+    // Round 4 was paged, then round 9 re-paged. A responder who finally taps the
+    // FIRST DM answered round 4 — recording that against round 9 would silence
+    // the escalation the re-page exists to trigger (FR-005/SC-004).
+    const fake = fakeIncidents([resolvedAt(4), resolvedAt(9)]);
+
+    const res = await serviceOver(fake).ackFromTicket(SLUG, INCIDENT, await ticketFor(RESPONDER.responderId, 4));
+
+    expect(res).toMatchObject({ resolutionSeq: 4, alreadyAcknowledged: false });
+    expect(fake.appends[0].payload).toMatchObject({ resolutionSeq: 4 });
+    // ...and the current round is still unanswered.
+    const current = await serviceOver(fake).ack(SLUG, INCIDENT, DANA);
+    expect(current).toMatchObject({ resolutionSeq: 9, alreadyAcknowledged: false });
+  });
+
+  it('reports already-acknowledged when it loses a race to the room button', async () => {
+    const fake = fakeIncidents([resolvedAt(4)]);
+    fake.loseRace(1, () => {
+      fake.timeline.push(ackAt(5, RESPONDER.responderId, 4));
+    });
+
+    const res = await serviceOver(fake).ackFromTicket(SLUG, INCIDENT, await ticketFor(RESPONDER.responderId, 4));
+
+    expect(res.alreadyAcknowledged).toBe(true);
+    expect(fake.appends).toHaveLength(0);
+    expect(fake.timeline.filter((e) => e.type === ONCALL_EVENT_TYPES.pageAcknowledged)).toHaveLength(1);
   });
 });

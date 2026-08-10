@@ -67,7 +67,9 @@
 //                                  for an alert with NO link (FR-007) — that
 //                                  last one produced inside `recordAction`
 //                                  rather than by the arm below, because only
-//                                  the link lookup can tell the two apart.
+//                                  the link lookup can tell the two apart, and
+//                                  the only one of the four that also writes a
+//                                  durable audit row (see below).
 //   503 {error:"unavailable"}    → a Landfall-side failure on EITHER write path
 //                                  (`Create`'s open-or-attach, or the
 //                                  Acknowledge/Close append). Deliberately the
@@ -93,6 +95,33 @@
 // how actionable each is — an unusable body is a `warn` (someone should look), a
 // merely-undispatched action is a `debug` (Opsgenie sends many, and this is the
 // designed outcome, not a fault).
+//
+// WHY THE UNLINKED Acknowledge/Close ALSO WRITES AN AUDIT ROW (T011/#427), and
+// the other three ignored paths do not. Spec 054's edge case is explicit that an
+// authenticated update-shaped delivery for an id nobody has seen is "either
+// attached to a match or accepted as a no-op, never silently dropped without an
+// audit trail" — and the PagerDuty half of the same task already discharges it,
+// writing `pagerduty.event.ignored {reason:'no_linked_incident'}` for the
+// identical case. Opsgenie was the outlier: it answered `ignored` and wrote
+// nothing at all, so an operator whose webhook is delivering only Ack/Close (a
+// subscription configured without the `Create` action) had no server-side
+// evidence that anything arrived. A log line alone would not close that: logs
+// are level-gated and expire, and this is the one ignored path that carries a
+// fact about the ORGANIZATION's integration rather than about one malformed
+// request.
+//
+// WHAT KEEPS IT FROM BECOMING A WRITE AMPLIFIER, the concern `WebhookRejection‑
+// Audit` exists for: this row is only reachable by a caller that already proved
+// it holds this organization's own webhook secret. An unauthenticated flood is
+// refused by the guard and never reaches here, so the aggregation that class
+// applies to rejections would be buying nothing on this path.
+//
+// IT IS TARGETED AT THE ORGANIZATION, NOT AT AN INCIDENT. There is no incident —
+// that is the whole condition — so `targetType: 'incident', targetId: null`
+// would file a fact about an integration under a room that does not exist, and
+// would collide with T016's standing assertion that no incident-targeted audit
+// action names Opsgenie. That assertion guards against a SECOND vocabulary for
+// "what opened this room"; this row describes a delivery that opened nothing.
 
 import {
   Body,
@@ -130,6 +159,7 @@ import {
   type OpsgenieActionEventType,
 } from './opsgenie-link.service';
 import { TriggersService } from './triggers.service';
+import { AuditService } from '@landfall/observability';
 
 /** The Opsgenie action values this story dispatches on. Everything else no-ops. */
 export const OPSGENIE_CREATE_ACTION = 'Create';
@@ -179,6 +209,18 @@ export interface OpsgenieIngestResponse {
 /** The single shared no-op answer. Deliberately one object shape, one place. */
 const IGNORED: OpsgenieIngestResponse = { outcome: 'ignored' };
 
+/**
+ * The audit action for an `Acknowledge`/`Close` naming an alert with no link
+ * (task T011/#427). Named after the PagerDuty half of the same task,
+ * `pagerduty.event.ignored`, so the two providers answer one question in one
+ * vocabulary rather than two.
+ *
+ * Exported so the tests assert the string the controller actually writes: an
+ * audit action is read by name, from outside this file, by anyone querying the
+ * log — a typo silently produces rows nobody's filter finds.
+ */
+export const OPSGENIE_ACTION_IGNORED_AUDIT = 'opsgenie.action.ignored';
+
 @ApiTags(OPENAPI_TAG_TRIGGERS)
 @Controller()
 export class OpsgenieWebhookController {
@@ -187,6 +229,7 @@ export class OpsgenieWebhookController {
   constructor(
     private readonly links: OpsgenieLinkService,
     private readonly triggers: TriggersService,
+    private readonly audit: AuditService,
   ) {}
 
   /**
@@ -407,7 +450,9 @@ export class OpsgenieWebhookController {
    * 1. Linked → the matching event is appended to THAT room and the answer is
    *    `recorded`. Which event is decided by `OPSGENIE_ACTION_EVENTS` before
    *    this method is entered, so it cannot append the wrong one.
-   * 2. Not linked → `ignored`, and nothing is written anywhere (FR-007). The
+   * 2. Not linked → `ignored`, and no timeline event and no link row are
+   *    written (FR-007) — but the delivery IS recorded, as an audited no-op
+   *    (T011/#427; see the header for why this ignored path and no other). The
    *    common case in a real account, not an error: alerts acknowledged before
    *    anyone looked, and alerts that predate the integration, never opened a
    *    Landfall room to append to.
@@ -431,12 +476,21 @@ export class OpsgenieWebhookController {
     eventType: OpsgenieActionEventType,
   ): Promise<OpsgenieIngestResponse> {
     try {
-      return await this.links.recordAction(
+      const result = await this.links.recordAction(
         org,
         normalized.opsgenieAlertId,
         eventType,
         normalized.actionAt,
       );
+
+      if (result.outcome === 'ignored') {
+        // The link miss (FR-007) — the ONLY outcome `recordAction` reports as
+        // `ignored`, so this branch cannot be entered by a delivery that did
+        // reach a room.
+        await this.auditUnlinkedAction(org, normalized, eventType);
+      }
+
+      return result;
     } catch (error) {
       // The alert id is the caller's own and the slug names the organization
       // that authenticated — no payload content and nothing secret is logged.
@@ -445,6 +499,68 @@ export class OpsgenieWebhookController {
           `alert=${safeLabel(normalized.opsgenieAlertId)}: ${(error as Error).message}`,
       );
       throw new ServiceUnavailableException({ error: 'unavailable' });
+    }
+  }
+
+  /**
+   * Record an `Acknowledge`/`Close` for an alert with no link as an audited
+   * no-op (task T011/#427, spec 054's "never silently dropped without an audit
+   * trail" edge case). The header explains why this ignored path earns a
+   * durable row and the other three do not.
+   *
+   * NEVER THROWS, and that is load-bearing rather than defensive habit: the
+   * caller runs inside the try whose catch answers 503, and a 503 makes Opsgenie
+   * redeliver. A failed audit write would then turn an accepted no-op into an
+   * infinite retry of a delivery there was never anything to do with — the audit
+   * would have caused the outage it exists to make visible. The same trade
+   * `PagerDutyWebhookService.record` makes, for the same reason.
+   *
+   * The metadata carries the alert id through the SAME `safeLabel` bound the log
+   * lines use. It is the caller's own id and not secret, but it is also fully
+   * attacker-controlled free text once someone holds a valid secret for their
+   * own organization, and an audit row is a durable place to put an unbounded
+   * string.
+   */
+  private async auditUnlinkedAction(
+    org: OpsgenieOrg,
+    normalized: NormalizedOpsgenieAction,
+    eventType: OpsgenieActionEventType,
+  ): Promise<void> {
+    // `debug`, matching the undispatched-action line: an Opsgenie account
+    // legitimately fires Acknowledge and Close on alerts that predate the
+    // integration, so this is the designed outcome for ordinary traffic and
+    // would bury the actionable `warn` above if it were one. The durable
+    // record is the audit row; this line is for following one delivery.
+    this.logger.debug(
+      `Opsgenie ${eventType} ignored — no linked alert; org=${org.slug} ` +
+        `alert=${safeLabel(normalized.opsgenieAlertId)}`,
+    );
+
+    try {
+      await this.audit.record({
+        tenantId: org.id,
+        actorType: 'system',
+        actorId: 'opsgenie',
+        action: OPSGENIE_ACTION_IGNORED_AUDIT,
+        // The organization, never an incident — there is no incident, which is
+        // the whole condition being recorded.
+        targetType: 'organization',
+        targetId: org.id,
+        // `allowed`: the delivery authenticated and was accepted. A `denied`
+        // here would file ordinary, correct traffic alongside genuine refusals
+        // and make the log read as though something were being turned away.
+        outcome: 'allowed',
+        metadata: {
+          reason: 'no_linked_alert',
+          eventType,
+          opsgenieAlertId: safeLabel(normalized.opsgenieAlertId),
+        },
+      });
+    } catch (error) {
+      this.logger.warn(
+        `failed to audit ${OPSGENIE_ACTION_IGNORED_AUDIT} — org=${org.slug}: ` +
+          `${error instanceof Error ? error.message : String(error)}`,
+      );
     }
   }
 
