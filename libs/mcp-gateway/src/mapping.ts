@@ -22,6 +22,12 @@
 //      redacts and then ASSERTS that no raw identifier or credential escaped.
 
 import {
+  INCIDENT_SCOPED_MEMORY_REFUSAL,
+  NO_CLOSED_MESSAGE,
+  parseClosedListArgs,
+  parseTopicArg,
+} from './closed-list';
+import {
   AMBIGUOUS_MESSAGE,
   CHOOSE_MESSAGE,
   NOT_FOUND_MESSAGE,
@@ -151,20 +157,57 @@ export async function dispatchTool(
       : ok({ incidents });
   }
 
+  // Feature 081 (US1): incident-less, like list_incidents. The window is
+  // validated HERE, purely, so the reader never re-validates (data-model).
+  if (name === 'list_closed_incidents') {
+    const parsed = parseClosedListArgs(args, new Date().toISOString());
+    if (!parsed.ok) return err(parsed.error);
+    const view = await reader.listClosed(scope, parsed.request);
+    return view.incidents.length === 0 && !view.note
+      ? ok({ ...view, note: NO_CLOSED_MESSAGE })
+      : ok(view);
+  }
+
+  // Feature 081 (US2): org-wide reads. An incident-scoped grant is refused
+  // BEFORE the reader is touched — a filtered-empty result would be an
+  // existence oracle for other incidents (research D5); the pinned grant's
+  // memory view remains the incident-anchored get_org_history.
+  if (name === 'query_org_memory' || name === 'get_org_memory_summary') {
+    if (typeof scope.incidentScope === 'object') return err(INCIDENT_SCOPED_MEMORY_REFUSAL);
+    if (name === 'get_org_memory_summary') return ok(await reader.memoryOverview(scope));
+    const topic = parseTopicArg(args);
+    if (!topic.ok) return err(topic.error);
+    return ok(await reader.queryMemory(scope, topic.topic));
+  }
+
   if (name === 'search') {
-    // An alias over incident lookup — exposes nothing the named capabilities do
-    // not already expose (research D14).
-    const query = parseIncidentReference(readString(args, 'query'));
+    // An alias over incident lookup + the memory topic query — exposes nothing
+    // the named capabilities do not already expose (research D14/D7). Results
+    // are labeled by kind; the memory half exists only for org-wide grants,
+    // for the same non-oracle reason as the named memory capabilities.
+    const raw = readString(args, 'query');
+    const query = parseIncidentReference(raw);
     const rows = await reader.lookup(scope, query);
     const pinned = typeof scope.incidentScope === 'object' ? scope.incidentScope.incidentId : null;
     const visible = pinned ? rows.filter((c) => c.incidentId === pinned) : rows;
-    return ok({
-      results: visible.map((c) => ({
-        incident: c.ref.displayId,
-        title: c.ref.title,
-        lifecycle: c.lifecycle,
-      })),
-    });
+    const incidentResults = visible.map((c) => ({
+      kind: 'incident' as const,
+      incident: c.ref.displayId,
+      title: c.ref.title,
+      lifecycle: c.lifecycle,
+    }));
+    const memoryResults =
+      pinned === null && typeof raw === 'string' && raw.trim().length >= 2
+        ? (await reader.queryMemory(scope, raw.trim().slice(0, 200))).entries.map((e) => ({
+            kind: 'memory' as const,
+            subjectKey: e.subjectKey,
+            title: e.title,
+            summary: e.summary,
+            confidence: e.confidence,
+            sourceIncidents: e.sourceIncidents,
+          }))
+        : [];
+    return ok({ results: [...incidentResults, ...memoryResults] });
   }
 
   // (4)+(5) Everything else names one incident.

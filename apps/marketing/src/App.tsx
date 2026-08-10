@@ -134,6 +134,10 @@ const FEATURES = [
     body: 'The landfall CLI and MCP Edge Bridge let your own coding agent join the room with live, incident-scoped context.',
   },
   {
+    title: 'The brief, from your phone',
+    body: "Point Claude or ChatGPT at your organization and ask what a manager actually asks — what's burning, what happened last month, have we seen this before. Read-only, org-scoped, with a paragraph safe to forward.",
+  },
+  {
     title: 'Your telemetry, your accounts',
     body: 'Connect your own AWS accounts — one, many, or a whole organization — through a read-only role you can audit in one screen and revoke instantly. The crew investigates with every source you connect.',
   },
