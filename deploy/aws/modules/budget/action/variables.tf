@@ -34,3 +34,36 @@ variable "manage_rds" {
   type        = bool
   default     = false
 }
+
+variable "approval_model" {
+  description = <<-EOT
+    Feature 092, FR-016. "AUTOMATIC" stops compute the moment the threshold is
+    crossed, with no human involved. "MANUAL" still fires and still notifies,
+    but the stop does not execute until a human approves it in the Budgets
+    console.
+
+    Default stays AUTOMATIC, which is right for an environment nobody depends
+    on: an unattended evaluation box that quietly stops is exactly the intended
+    protection.
+
+    It is the WRONG default the moment an environment serves customers. Feature
+    092 put `app./api./docs.landfalls.ai` in front of this environment and the
+    operator promoted it to production (spec Q2), which turned this breaker from
+    a cost guard into an unattended production-outage mechanism: spend crosses a
+    line, compute stops, every customer's CLI and war room goes dark, and the
+    first anyone knows is the outage.
+
+    Raising the dollar ceiling was considered and rejected as a fix: it moves
+    the cliff without removing it, so the breaker could still silently stop
+    production, just later. FR-016 says it must not be ABLE to. MANUAL keeps the
+    whole cost guardrail (the alert, the threshold, the prepared action) and
+    removes only the part that acts without a human.
+  EOT
+  type        = string
+  default     = "AUTOMATIC"
+
+  validation {
+    condition     = contains(["AUTOMATIC", "MANUAL"], var.approval_model)
+    error_message = "approval_model must be AUTOMATIC or MANUAL."
+  }
+}
