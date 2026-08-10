@@ -116,10 +116,19 @@ resource "aws_cloudfront_distribution" "site" {
   }
 
   # SPA fallback: any 404 from S3 (client-side route) serves index.html instead.
+  #
+  # `error_caching_min_ttl` is pinned explicitly (300s, the provider's own default
+  # when the attribute is omitted) rather than left implicit. `custom_error_response`
+  # is a TypeSet block, and an Optional+Computed attribute left unset makes every
+  # `terraform plan` show a perpetual remove+recreate of both blocks — AWS always
+  # returns a concrete TTL, so the state-side hash never matches a config-side hash
+  # computed without one. Pinning the value AWS already defaults to is a no-op
+  # functionally and eliminates the non-actionable diff for good.
   custom_error_response {
-    error_code         = 404
-    response_code      = 200
-    response_page_path = "/index.html"
+    error_code            = 404
+    response_code         = 200
+    response_page_path    = "/index.html"
+    error_caching_min_ttl = 300
   }
 
   # A private S3 bucket without s3:ListBucket returns 403 (not 404) for a path that
@@ -128,10 +137,23 @@ resource "aws_cloudfront_distribution" "site" {
   # client-side SPA route (e.g. /onboarding/verify?token=...) hits exactly this case,
   # so the 404-only fallback above silently misses it, surfacing S3's raw "Access
   # Denied" XML to real users instead of the app.
+  #
+  # 2026-08-10 operator note: this block was declared here but never applied to the
+  # `prod`/marketing distribution (E2LSI569YJTAJO) — confirmed live via
+  # `aws cloudfront get-distribution-config`, which showed only the 404 entry.
+  # Every non-file path (including the `/favicon.ico` convention Google's crawler
+  # checks) was hitting S3's raw, unbranded "Access Denied" XML instead of the SPA,
+  # which is the most likely reason Google Search shows a generic fallback icon for
+  # landfalls.ai instead of the real Beacon favicon. Reconciled directly via
+  # `aws cloudfront update-distribution` (operator had no way to run `terraform
+  # apply` against prod at the time); this code change brings the checked-in config
+  # back to describing exactly what is now live, so the next real `terraform apply`
+  # is a genuine no-op here rather than a surprise.
   custom_error_response {
-    error_code         = 403
-    response_code      = 200
-    response_page_path = "/index.html"
+    error_code            = 403
+    response_code         = 200
+    response_page_path    = "/index.html"
+    error_caching_min_ttl = 300
   }
 
   restrictions {
