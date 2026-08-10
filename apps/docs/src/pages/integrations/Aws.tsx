@@ -115,22 +115,86 @@ aws cloudformation describe-stacks --stack-name landfall-onboarding \\
           </p>
         </li>
         <li>
-          <h3>Paste the role ARN back</h3>
+          <h3>Open Settings → Integrations → AWS (CloudWatch)</h3>
           <p>
-            Enter the module's <span className="mono">role_arn</span> output and your region in
-            the wizard and save. Landfall verifies the connection with a single{' '}
-            <span className="mono">GetCallerIdentity</span> call — success proves authentication
-            and shows you <em>which</em> account it reached, so a plausible-but-wrong account is
-            visible immediately.
+            Set <span className="mono">Authentication</span> to <strong>role</strong>, enter the
+            module's <span className="mono">role_arn</span> output, your region, and the same
+            external id you generated above.
           </p>
+          <figure>
+            <div className="browser-frame">
+              <div className="browser-chrome">
+                <div className="dot3" />
+                <div className="dot3" />
+                <div className="dot3" />
+                <div className="url">Settings → Integrations → AWS (CloudWatch)</div>
+              </div>
+              <img
+                src="/images/aws/integrations-panel-empty.jpg"
+                alt="Landfall's AWS (CloudWatch) integration panel with empty fields for Authentication, Region, Role ARN, Access key id, Secret access key, Session token, and External id."
+              />
+            </div>
+          </figure>
+        </li>
+        <li>
+          <h3>Fill in the role and save</h3>
+          <p>
+            The values below are examples — use your own role's ARN, your own region, and the
+            external id you generated, never anyone else's.
+          </p>
+          <figure>
+            <div className="browser-frame">
+              <div className="browser-chrome">
+                <div className="dot3" />
+                <div className="dot3" />
+                <div className="dot3" />
+                <div className="url">Settings → Integrations → AWS (CloudWatch)</div>
+              </div>
+              <img
+                src="/images/aws/integrations-panel-filled.jpg"
+                alt="The same panel filled in: Authentication set to role, an example Role ARN (arn:aws:iam::123456789012:role/landfall-readonly), a region, and a masked External id value."
+              />
+            </div>
+            <figcaption>
+              Landfall verifies the connection with a single{' '}
+              <span className="mono">GetCallerIdentity</span> call — success proves authentication
+              and shows you <em>which</em> account it reached, so a plausible-but-wrong account is
+              visible immediately. Secret and token fields are write-only: once saved, Landfall
+              never displays them back.
+            </figcaption>
+          </figure>
+        </li>
+        <li>
+          <h3>Confirm it's connected</h3>
+          <p>
+            Back on the Integrations list, AWS (CloudWatch) shows{' '}
+            <strong>Configured</strong> alongside a live{' '}
+            <span className="mono">healthy</span> check.
+          </p>
+          <figure>
+            <div className="browser-frame">
+              <div className="browser-chrome">
+                <div className="dot3" />
+                <div className="dot3" />
+                <div className="dot3" />
+                <div className="url">Settings → Integrations</div>
+              </div>
+              <img
+                src="/images/aws/integrations-list-configured.jpg"
+                alt="Landfall's Integrations list showing the AWS (CloudWatch) tile with a green Configured status and a healthy check, alongside Coralogix also showing Configured."
+              />
+            </div>
+          </figure>
         </li>
       </ol>
 
       <h2>Alternative: access keys</h2>
       <p className="lead">
-        Where role assumption isn't possible, the wizard also accepts an access key id + secret
-        for a read-only IAM user. Landfall stores the secret in its dedicated secret manager —
-        never in its database — but a long-lived key is still a long-lived key: prefer the role.
+        Where role assumption isn't possible, the same panel also accepts an access key id +
+        secret for a read-only IAM user — set <span className="mono">Authentication</span> to{' '}
+        <strong>keys</strong> instead of <strong>role</strong>, and the Role ARN and External id
+        fields go unused. Landfall stores the secret in its dedicated secret manager — never in
+        its database — but a long-lived key is still a long-lived key: prefer the role.
       </p>
 
       <h2>Multiple accounts</h2>
