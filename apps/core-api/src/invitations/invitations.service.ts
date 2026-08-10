@@ -437,10 +437,14 @@ export class InvitationsService {
    */
   private async organizationName(slug: string): Promise<string | null> {
     try {
-      const org = await this.prisma.organization.findUnique({
-        where: { slug },
-        select: { name: true },
-      });
+      // #1166: pre-tenant read — resolve through the SECURITY DEFINER helper,
+      // then read the row tenant-scoped; a bare by-slug read matches zero rows
+      // under the `landfall_app` FORCE-RLS role.
+      const tenantId = await resolveTenantIdBySlug(this.prisma, slug);
+      if (!tenantId) return null;
+      const org = await withTenant(this.prisma, tenantId, (tx) =>
+        tx.organization.findUnique({ where: { id: tenantId }, select: { name: true } }),
+      );
       return org?.name ?? null;
     } catch (error) {
       this.logger.warn(

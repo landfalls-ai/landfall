@@ -29,7 +29,7 @@
 import { Injectable, Logger, UnauthorizedException } from '@nestjs/common';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { AppConfigService } from '@landfall/config';
-import { Prisma, PrismaService, withTenant } from '@landfall/persistence';
+import { Prisma, PrismaService, resolveTenantIdBySlug, withTenant } from '@landfall/persistence';
 import { verifyMcpAccessToken } from '@landfall/auth';
 import { AuditService } from '@landfall/observability';
 import {
@@ -125,16 +125,20 @@ export class McpGatewayService {
     }
 
     // (4) The organization from the PATH must be the grant's tenant. Resolved
-    //     from the slug, never from a claim.
-    const org = await this.prisma.organization.findUnique({
-      where: { slug },
-      select: { id: true, name: true },
-    });
-    if (!org || org.id !== grant.tenantId || org.id !== principal.tenantId) {
+    //     from the slug, never from a claim. #1166: through the SECURITY
+    //     DEFINER resolver — a bare by-slug read matches zero rows under the
+    //     `landfall_app` FORCE-RLS role, which would turn EVERY connector
+    //     request into a refusal on live deployments.
+    const resolvedTenantId = await resolveTenantIdBySlug(this.prisma, slug);
+    if (!resolvedTenantId || resolvedTenantId !== grant.tenantId || resolvedTenantId !== principal.tenantId) {
       // An unknown organization and a credential for a different one are the
       // SAME refusal, deliberately (FR-011).
       throw connectorRefused();
     }
+    const org = await withTenant(this.prisma, resolvedTenantId, (tx) =>
+      tx.organization.findUnique({ where: { id: resolvedTenantId }, select: { id: true, name: true } }),
+    );
+    if (!org) throw connectorRefused();
 
     // (5) ACTIVE MEMBERSHIP, re-read from the authoritative record on every
     //     request, under RLS AND with an explicit tenant filter.

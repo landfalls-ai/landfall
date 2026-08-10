@@ -39,7 +39,7 @@ import {
 import { Throttle } from '@nestjs/throttler';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { AppConfigService } from '@landfall/config';
-import { PrismaService, withTenant } from '@landfall/persistence';
+import { PrismaService, resolveTenantIdBySlug, withTenant } from '@landfall/persistence';
 import { SAFE_DCR_POLICY } from '@landfall/mcp-gateway';
 import { authorizationHandler } from '@modelcontextprotocol/sdk/server/auth/handlers/authorize.js';
 import { tokenHandler } from '@modelcontextprotocol/sdk/server/auth/handlers/token.js';
@@ -214,15 +214,14 @@ export class McpGatewayController {
 
     const envelope = await this.provider.openEnvelope(String(body?.req ?? ''));
 
-    const org = await this.prisma.organization.findUnique({
-      where: { slug: envelope.slug },
-      select: { id: true },
-    });
-    if (!org) throw new UnauthorizedException({ error: 'authentication_failed' });
+    // #1166: pre-tenant resolution through the SECURITY DEFINER helper — a bare
+    // by-slug read matches zero rows under the `landfall_app` FORCE-RLS role.
+    const tenantId = await resolveTenantIdBySlug(this.prisma, envelope.slug);
+    if (!tenantId) throw new UnauthorizedException({ error: 'authentication_failed' });
 
-    const member = await withTenant(this.prisma, org.id, (tx) =>
+    const member = await withTenant(this.prisma, tenantId, (tx) =>
       tx.membership.findFirst({
-        where: { tenantId: org.id, userId: user.sub },
+        where: { tenantId, userId: user.sub },
         select: { status: true },
       }),
     );
@@ -246,9 +245,9 @@ export class McpGatewayController {
 
     let incidentId: string | null = null;
     if (envelope.incidentNumber !== undefined) {
-      const incident = await withTenant(this.prisma, org.id, (tx) =>
+      const incident = await withTenant(this.prisma, tenantId, (tx) =>
         tx.incident.findFirst({
-          where: { tenantId: org.id, number: envelope.incidentNumber },
+          where: { tenantId, number: envelope.incidentNumber },
           select: { id: true },
         }),
       );
@@ -258,7 +257,7 @@ export class McpGatewayController {
 
     const code = await this.provider.mintAuthorizationCode({
       envelope,
-      tenantId: org.id,
+      tenantId,
       userId: user.sub,
       approvedScopes: approved,
       incidentId,

@@ -39,7 +39,7 @@ import {
   Injectable,
   UnauthorizedException,
 } from '@nestjs/common';
-import { PrismaService } from '@landfall/persistence';
+import { PrismaService, resolveTenantIdBySlug } from '@landfall/persistence';
 import {
   PD_SIGNATURE_HEADER,
   parsePdSignatureHeader,
@@ -138,13 +138,14 @@ export class PagerDutySignatureGuard implements CanActivate {
     // The slug is ATTACKER-SUPPLIED TEXT and authenticates nothing. It selects
     // which secret the signature is checked against; the signature is the proof.
     const slug = request.params?.slug ?? '';
-    const org =
+    // #1166: pre-tenant resolution via the SECURITY DEFINER helper — a bare
+    // by-slug read matches zero rows under the landfall_app FORCE-RLS role,
+    // which would uniformly reject every correctly-signed delivery.
+    const resolvedId =
       slug.length > 0 && slug.length <= 100
-        ? await this.prisma.organization.findUnique({
-            where: { slug },
-            select: { id: true, slug: true },
-          })
-        : null;
+        ? await resolveTenantIdBySlug(this.prisma, slug)
+        : undefined;
+    const org = resolvedId ? { id: resolvedId, slug } : null;
     if (org === null) {
       // NOTE the reason recorded is `unknown_org` but the RESPONSE is the same
       // uniform 401 a wrong signature gets. That symmetry is the anti-enumeration

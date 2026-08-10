@@ -18,7 +18,7 @@
 
 import { BadGatewayException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { AppConfigService } from '@landfall/config';
-import { PrismaService } from '@landfall/persistence';
+import { PrismaService, resolveTenantIdBySlug } from '@landfall/persistence';
 import { AuditService } from '@landfall/observability';
 import { domainOfEmail, safeCliPort, safeReturnTo, type DiscoveredMetadata } from '@landfall/tenant-idp';
 import type { DiscoverIdpView } from '@landfall/contracts';
@@ -91,12 +91,12 @@ export class TenantAuthService {
     const mode: SignInMode =
       params.mode === 'test' ? 'test' : params.mode === 'cli' ? 'cli' : 'signin';
 
-    // 1. Resolve the organization. Unknown → a GENERIC 404.
-    const org = await this.prisma.organization.findUnique({
-      where: { slug: params.slug },
-      select: { id: true, slug: true },
-    });
-    if (!org) throw new NotFoundException({ error: 'not_found' });
+    // 1. Resolve the organization. Unknown → a GENERIC 404. #1166: through the
+    //    SECURITY DEFINER resolver — a bare by-slug read matches zero rows
+    //    under the landfall_app FORCE-RLS role.
+    const orgId = await resolveTenantIdBySlug(this.prisma, params.slug);
+    if (!orgId) throw new NotFoundException({ error: 'not_found' });
+    const org = { id: orgId, slug: params.slug };
 
     // 2. Load its provider. A `draft`, `disabled` or absent provider yields the
     //    SAME generic 404 as an unknown organization — the caller learns
@@ -353,11 +353,9 @@ export class TenantAuthService {
       // organization. The CLI credential stays unpinned, exactly as the
       // authorizing session is — narrowing it here would be a behaviour change
       // the caller did not ask for, and widening it is impossible.
-      const org = await this.prisma.organization.findUnique({
-        where: { slug: params.orgSlug },
-        select: { slug: true },
-      });
-      orgSlug = org?.slug ?? null;
+      // #1166: existence check via the SECURITY DEFINER resolver.
+      const exists = await resolveTenantIdBySlug(this.prisma, params.orgSlug);
+      orgSlug = exists ? params.orgSlug : null;
       tid = undefined;
     }
 

@@ -6,7 +6,7 @@ import {
   WebSocketGateway,
 } from '@nestjs/websockets';
 import { AppConfigService } from '@landfall/config';
-import { PrismaService, withTenant } from '@landfall/persistence';
+import { PrismaService, resolveTenantIdBySlug, withTenant } from '@landfall/persistence';
 import {
   verifyLandfallToken,
   keycloakVerifyInput,
@@ -114,10 +114,18 @@ export class RealtimeGateway implements OnGatewayInit, OnGatewayConnection {
       // organization B's workspace — and, like the REST guard, this is asserted
       // in the APPLICATION layer, because row-level security is inert on `dev`.
       if (identity.tid) {
-        const org = await this.prisma.organization.findUnique({
-          where: { slug },
-          select: { id: true, sessionGeneration: true },
-        });
+        // #1166: pre-tenant read via the SECURITY DEFINER resolver, then the
+        // row tenant-scoped — a bare by-slug read matches zero rows under the
+        // landfall_app FORCE-RLS role, which would refuse every socket.
+        const pinTenantId = await resolveTenantIdBySlug(this.prisma, slug);
+        const org = pinTenantId
+          ? await withTenant(this.prisma, pinTenantId, (tx) =>
+              tx.organization.findUnique({
+                where: { id: pinTenantId },
+                select: { id: true, sessionGeneration: true },
+              }),
+            )
+          : null;
         assertOrgPin({
           pinnedTenantId: identity.tid,
           sessionGeneration: identity.sgen,
@@ -302,11 +310,8 @@ export class RealtimeGateway implements OnGatewayInit, OnGatewayConnection {
 
   /** Resolves the tenant id for a workspace slug (org is not RLS-scoped). */
   private async resolveTenantId(slug: string): Promise<string | undefined> {
-    const org = await this.prisma.organization.findUnique({
-      where: { slug },
-      select: { id: true },
-    });
-    return org?.id;
+    // #1166: SECURITY DEFINER resolver — see the org-pin lookup above.
+    return resolveTenantIdBySlug(this.prisma, slug);
   }
 
   /**
