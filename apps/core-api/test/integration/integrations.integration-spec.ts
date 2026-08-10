@@ -54,6 +54,27 @@ describe('integrations framework (feature 018) integration', () => {
     await request(server).post(`/o/${slug}/integrations/mock/configure`).set(auth()).send({ config: {} }).expect(400);
   }, 60_000);
 
+  it('081: a health check naming a SAVED connection with NO config verifies the STORED config, not an empty one', async () => {
+    // Save a mock connection through the wizard path (its secret goes to the
+    // secrets backend, never back to a client)...
+    await request(server)
+      .post(`/o/${slug}/integrations/mock/configure`)
+      .set(auth())
+      .send({ config: { apiKey: 'sk-stored-123' } })
+      .expect(201);
+    // ...then health-check it BY ID ONLY — the exact call `landfall connect
+    // aws` and the 079 runbook make, which used to fail with "missing
+    // required: apiKey" because an empty object was verified instead.
+    const res = (
+      await request(server)
+        .post(`/o/${slug}/integrations/mock/health-check`)
+        .set(auth())
+        .send({ connectionId: 'default' })
+        .expect(200)
+    ).body as { ok: boolean; status: string };
+    expect(res).toMatchObject({ ok: true, status: 'connected' });
+  }, 60_000);
+
   // ── Feature 081 (issue #1168): GET aws/onboarding-info ────────────────────
   it('081: an admin gets the onboarding-info capability answer, and it never carries a secret', async () => {
     const res = await request(server).get(`/o/${slug}/integrations/aws/onboarding-info`).set(auth()).expect(200);
