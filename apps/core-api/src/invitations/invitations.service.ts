@@ -9,10 +9,12 @@ import {
 } from '@nestjs/common';
 import { AppConfigService } from '@landfall/config';
 import {
+  Prisma,
   PrismaService,
   resolveInvitationByTokenHash,
   resolveTenantIdBySlug,
   withTenant,
+  type Membership as MembershipRow,
 } from '@landfall/persistence';
 import { OpenFgaService } from '@landfall/auth';
 import { AuditService } from '@landfall/observability';
@@ -401,9 +403,7 @@ export class InvitationsService {
       );
     }
 
-    const memberships = await this.prisma.membership.findMany({
-      where: { userId: user.id },
-    });
+    const memberships = await this.listMemberships(user.id);
 
     const accessToken = await this.signSession(user.id, user.email, tenantId);
 
@@ -419,7 +419,58 @@ export class InvitationsService {
       source: m.source,
     }));
 
-    return { accessToken, user: userDto, memberships: membershipDtos };
+    return {
+      accessToken,
+      user: userDto,
+      memberships: membershipDtos,
+      // An invited account starts password-less; the accept page offers
+      // "create your password" when this is false, so the invitee is not left
+      // with only a 1-hour session and no way to sign back in.
+      passwordSet: user.passwordHash != null,
+    };
+  }
+
+  /**
+   * The user's memberships across all their tenants (issue #1308). Cross-tenant
+   * by nature, so a bare `membership.findMany({ where: { userId } })` is RLS
+   * default-denied under `landfall_app` and silently returned `[]` — the
+   * accepted membership existed but the response claimed none did. Same shape
+   * as `OrganizationsService.listForUser`: discover tenant ids through the
+   * `SECURITY DEFINER` resolver (migration 0025, ids only), then re-enter RLS
+   * per tenant for the actual rows. Active memberships only — the resolver's
+   * own filter, mirrored in the fallback so both paths agree.
+   */
+  private async listMemberships(
+    userId: string,
+  ): Promise<MembershipRow[]> {
+    const rows = await this.prisma.$queryRaw<Array<{ tenant_id: string }>>`
+      SELECT tenant_id FROM landfall_list_user_tenant_ids(${userId}::uuid)
+    `.catch(async (error: unknown) => {
+      // Pre-0025 schema (db push / local / CI, always superuser): RLS is not in
+      // force, so the direct read is correct there. Any other error propagates.
+      if (
+        !(error instanceof Prisma.PrismaClientKnownRequestError) ||
+        (error.meta as { code?: string } | undefined)?.code !== '42883'
+      ) {
+        throw error;
+      }
+      const legacy = await this.prisma.membership.findMany({
+        where: { userId, status: 'active' },
+        select: { tenantId: true },
+      });
+      return legacy.map((m) => ({ tenant_id: m.tenantId }));
+    });
+
+    const memberships: MembershipRow[] = [];
+    for (const { tenant_id: tenantId } of rows) {
+      const membership = await withTenant(this.prisma, tenantId, (tx) =>
+        tx.membership.findUnique({
+          where: { tenantId_userId: { tenantId, userId } },
+        }),
+      );
+      if (membership) memberships.push(membership);
+    }
+    return memberships;
   }
 
   /**

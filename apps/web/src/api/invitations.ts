@@ -16,6 +16,10 @@ export interface AcceptInvitationResponse {
   accessToken: string;
   user: User;
   memberships: Membership[];
+  /** False when the invited account has no native password yet — the accept
+   * page offers "create your password" so the invitee isn't left with only a
+   * 1-hour session and no way to sign back in. */
+  passwordSet?: boolean;
 }
 
 export async function listInvitations(slug: string): Promise<Invitation[]> {
