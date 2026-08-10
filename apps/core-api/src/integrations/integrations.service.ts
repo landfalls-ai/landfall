@@ -278,7 +278,19 @@ export class IntegrationsService {
     connectionId: string = DEFAULT_CONNECTION_ID,
   ) {
     const tenantId = await this.tenantId(slug);
-    const result = await this.registry.runHealthCheck(id, config ?? {}, { tenantId });
+    // Feature 081 (found live by `landfall connect aws`): a health check naming
+    // a SAVED connection with no config used to verify an empty object — the
+    // caller cannot re-send a stored config, because its secrets are never
+    // returned to any client. With no wizard config supplied, verify what is
+    // actually STORED (nonSecrets + secrets, the same merge the credential
+    // resolver performs). An unconfigured id keeps the old empty-config path,
+    // so a pre-save "Test connection" behaves exactly as before.
+    let effective = config ?? {};
+    if (Object.keys(effective).length === 0) {
+      const stored = await this.store.get(tenantId, id, connectionId);
+      if (stored?.configured) effective = { ...stored.nonSecrets, ...stored.secrets };
+    }
+    const result = await this.registry.runHealthCheck(id, effective, { tenantId });
     const failed = result.status !== 'connected';
     // Read the row BEFORE recording the outcome: it says both whether this
     // connection is configured at all (a pre-save "Test connection" must not
