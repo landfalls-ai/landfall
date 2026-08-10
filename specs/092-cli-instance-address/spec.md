@@ -180,6 +180,8 @@ every command and version reference is accurate.
 - **FR-013**: The change MUST reach customers through a published release of the installable artifact; an unreleased fix does not satisfy this specification.
 - **FR-014**: Existing users whose stored sign-in refers to an address that no longer applies MUST receive an actionable instruction rather than an unexplained failure.
 - **FR-015**: The hostnames the CLI defaults to MUST resolve and serve the live environment before the CLI release that depends on them is published, and the existing environment-specific hostnames MUST keep working afterwards. (Added by the Q1 resolution below.)
+- **FR-016**: Before the CLI release ships, the budget circuit breaker MUST NOT be able to silently take the customer-facing hostnames offline. (Added by Q2 below; applies under either answer.)
+- **FR-017**: The mismatch between customer-facing hostnames and unattended deploy-on-merge velocity MUST be an explicitly accepted and recorded risk rather than an undiscovered one. (Added by Q2 below; applies under either answer.)
 
 ### Key Entities
 
@@ -252,3 +254,51 @@ single environment, and the CLI defaults to those.
 - **FR-015**: The prod-shaped hostnames the CLI defaults to MUST resolve and serve the live
   environment before the CLI release that depends on them is published, and the existing
   environment-specific hostnames MUST keep working afterwards.
+
+---
+
+### Q2 (RAISED 2026-08-10, awaiting explicit confirmation): once these names are public, is today's environment **promoted** to production, or eventually **replaced** by one?
+
+**Why this surfaced**: choosing option A commits a hostname into every customer's installed
+copy. That is the intent. But it also means the day a separate production environment is
+built, `api.landfalls.ai` has to point at one of them, and flipping it moves every existing
+CLI user into a different deployment, with different data. Sessions, organizations and
+incidents all live in the environment those users originally signed in to. This is a
+consequence of Q1, not a separate feature, and it is cheapest to decide before the CLI
+release ships rather than after customers exist.
+
+**Verified context that makes this decidable now, rather than urgent later:**
+
+- There is almost nobody to strand today. Measured from the product analytics on
+  2026-08-10: 1 organization created, 3 sign-up starts, and most of the 20 recorded
+  sign-ins attributable to the twice-daily automated onboarding audit rather than to
+  people. The window to choose cheaply is open and will close as adoption grows.
+- The live environment is a single instance with a containerized database and no managed
+  database or redundancy (`use_managed_db = false`, `deploy/aws/envs/dev/main.tf`).
+- It carries a budget circuit breaker that **stops the instance** at 100% of the shared
+  budget (`module "budget_action"`, same file). A hostname customers depend on would go
+  dark if that fires.
+- Every merge to the `dev` branch redeploys it, including unattended merges from the
+  autonomous pipeline. That is development change velocity behind an address customers
+  would install into their tooling.
+
+| Option | Answer | Implications |
+|--------|--------|--------------|
+| Promote *(recommended)* | Today's environment **is** production; the `*-dev` names become its legacy aliases | Removes the future cutover entirely: no data migration, no moment where customers change deployments, and the naming becomes honest. Requires a separate sandbox for development, or accepting that customer traffic and unattended deploys share one box. |
+| Replace | Keep this as the development environment; build production later and repoint the names | Preserves a clean separation. Acceptable **only while there is nobody to strand**, which is true today and becomes less true every week. Needs an explicit plan for what happens to any real organization created in the meantime. |
+
+**Recommendation: Promote.** This environment already serves all live traffic, and naming
+it accurately removes a future migration rather than deferring it.
+
+**Consequent hardening**, required under either answer before the release step, because
+both put customers behind this environment:
+
+- **FR-016**: Before the CLI release ships, the budget circuit breaker MUST NOT be able to
+  silently take the customer-facing hostnames offline; either the ceiling is raised with
+  headroom or the automatic stop is reconsidered for the instance serving them.
+- **FR-017**: The mismatch between customer-facing hostnames and unattended
+  deploy-on-merge velocity MUST be an explicitly accepted risk, recorded with whatever
+  mitigation is chosen, rather than discovered during an incident.
+
+**Your choice**: _[awaiting explicit confirmation; does not block implementation, but gates
+the release step]_
