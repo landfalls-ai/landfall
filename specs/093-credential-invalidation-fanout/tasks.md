@@ -134,6 +134,10 @@ other replica; assert the silent replica refuses on its very next read, with no 
   triggering HTTP `configure()`/`removeConnection()` call succeeding AND `appA`'s own local
   invalidation taking effect immediately (FR-010) — only `appB` (which never received the signal)
   falls back to the pre-existing TTL (SC-005).
+- [ ] T014a [P] [US1] Unit test in `apps/core-api/src/signals/tenant-credential-resolver.spec.ts`
+  asserting `CREDENTIAL_CACHE_TTL_MS === 60_000` (FR-009: this story must not change the existing
+  expiry window) — a one-line regression lock so a future edit to this story's own files cannot
+  silently touch the constant story #308 already tuned and the operator already accepted.
 
 **Checkpoint**: User Story 1 is independently functional and testable — a revocation or rotation on
 one replica reaches every other replica, with the pre-existing local-only behavior (story #308)
@@ -238,10 +242,10 @@ credential-safe, and strictly scoped.
   `apps/core-api/test/integration/voice-streaming.integration-spec.ts` (the other `startRealtimeStack()`
   consumer, must remain untouched and green), and the full `apps/core-api` unit + integration
   suites.
-- [ ] T025 [P] Update `specs/091-credential-cache-invalidation/`'s own docs are NOT touched by this
-  story (confirm via `git diff` scope) — this task is a structural check, not an edit, mirroring
-  sibling stories' "prove independence" pattern: this story's PR must show changes only under
-  `apps/core-api/src/signals/`, `apps/core-api/src/integrations/secrets-backend.port.ts`,
+- [ ] T025 [P] Verify (do not edit) that `specs/091-credential-cache-invalidation/`'s own artifacts
+  are untouched by this story's PR (confirm via `git diff` scope) — this task is a structural
+  check, not an edit, mirroring sibling stories' "prove independence" pattern: this story's PR must
+  show changes only under `apps/core-api/src/signals/`, `apps/core-api/src/integrations/secrets-backend.port.ts`,
   `apps/core-api/src/app.module.ts`, `apps/core-api/test/integration/`, and `specs/093-*/`.
 
 ---
