@@ -18,6 +18,43 @@ Read `tasks.md` in each spec for the authoritative per-task detail; this is the 
 
 ---
 
+## ACCEPTED RISK 2026-08-10 (feature 092, FR-017): unattended merges deploy straight to production
+
+**This is a recorded, accepted risk, not an open task.** It is written down because FR-017
+requires it be chosen deliberately rather than discovered during an incident.
+
+**What is true.** Feature 092 put `app.landfalls.ai`, `api.landfalls.ai` and
+`docs.landfalls.ai` in front of the environment defined by `deploy/aws/envs/dev`, and the
+operator promoted that environment to production (spec 092, Q2). Every merge to the `dev`
+branch triggers `deploy-aws-dev.yml`, which rebuilds images and rolls them onto that same
+instance. Merges to `dev` include unattended ones from the autonomous pipeline
+(`pr-shepherd`, `consolidate.sh`). So an agent-authored PR that passes `verify` can reach
+production with no human in the loop at the moment of deployment.
+
+**Why it is accepted rather than fixed now.** Traffic is small and mostly the operator's own
+(measured 2026-08-10: 1 organization, 3 sign-up starts, most sign-ins from the twice-daily
+onboarding audit). Standing up a genuine non-production environment is real infrastructure
+work with real ongoing cost, against a $200 evaluation budget. Blocking the pipeline instead
+would stall the delivery loop this project runs on.
+
+**Mitigations actually in place**, not aspirational:
+
+- `verify` (lint, typecheck, unit tests) gates every PR into `dev`; nothing merges red.
+- Every autonomous PR is reviewed by a separate routine before `pr-shepherd` will move it,
+  with a 3-strike circuit breaker to `needs-human`.
+- `deploy-aws-dev.yml` ends in a health check against the API and fails the run loudly if
+  the deploy left the service broken.
+- The deploy is a container roll on one instance, so reverting is a revert commit plus the
+  next deploy, not a restore.
+
+**What would retire this risk.** A separate non-production environment for the pipeline to
+deploy to, leaving production behind a deliberate promotion. That is the structural fix;
+everything above is interim. Tracked alongside the other consequence of promotion: `envs/prod`
+now describes an environment that will never be applied as written and should be repurposed
+or deleted rather than left as a decoy.
+
+---
+
 ## Added 2026-08-10 (feature 086): the global connector address is live but never round-tripped through a real client
 
 `{base}/mcp` (feature 086's org-agnostic connector entry point, merged #1274) is deployed and its
