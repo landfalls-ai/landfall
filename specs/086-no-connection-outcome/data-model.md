@@ -44,6 +44,12 @@ A deliberate, minimal duplicate of `@landfall/integrations`' `ConnectionResoluti
 |---|---|---|
 | `connectionId` | `string?` | New, optional, additive — mirrors how `dryRunPreview`/`origin` already exist on this interface without every caller setting them. Threaded through `proposedEvent()`'s payload the same way `track`/`kind` were added in feature 027 (additive fields on the existing `remediation.proposed` event, not a new event). |
 
+## `remediation.proposed` event payload (existing event type, one additive field — `libs/remediation/src/events.ts`)
+
+| Field | Type | Notes |
+|---|---|---|
+| `connectionId` | `string?` | New. Threaded from `ProposalInput.connectionId` (feature 027 precedent: additive fields on this same event, e.g. `track`/`kind`). `reduceRemediation`'s existing `proposed` case MUST read this into `state.connectionId` — it is the only place `state.connectionId` is ever set, and `execute()`'s gating check (data-model.md "Remediation execution gating" step 2a) reads `state.connectionId`, not the payload directly. |
+
 ## `remediation.failed` event payload (existing event type, additive payload fields — `libs/remediation/src/events.ts`)
 
 | Field | Type | Notes |
