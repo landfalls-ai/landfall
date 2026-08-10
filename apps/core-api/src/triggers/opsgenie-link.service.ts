@@ -294,8 +294,11 @@ export class OpsgenieLinkService {
    * alert is linked to (story #207, US2, tasks.md T020 / issue #396).
    *
    * TWO OUTCOMES, AND THE MISS IS THE COMMON ONE. A link hit appends the event
-   * and answers `recorded`; a link MISS writes nothing at all — no timeline
-   * event, no audit row, no link row — and answers `ignored` (FR-007). That is
+   * and answers `recorded`; a link MISS writes nothing from HERE — no timeline
+   * event, no link row — and answers `ignored` (FR-007). Since T011/#427 the
+   * caller turns that `ignored` into an audit row of its own, so the delivery
+   * leaves a trail without this service growing a second kind of write; this
+   * method stays the index plus one append. That is
    * not an error path: an Opsgenie account fires Acknowledge and Close on alerts
    * that never opened a Landfall room (they were acknowledged before anyone
    * looked, or they predate the integration), and refusing them would make
