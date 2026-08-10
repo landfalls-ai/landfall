@@ -35,7 +35,7 @@ Proceed directly to Foundational.
 **Purpose**: The one shared primitive both US1 (happy path) and US2 (fail-closed refusals) call
 into — must exist before either story's `RemediationService` wiring can be written.
 
-**⚠️ CRITICAL**: T002 blocks T004–T009.
+**⚠️ CRITICAL**: T002 blocks T005–T009 and T011 (any task that calls `resolveAwsCredentials()`). T004 depends only on T001 + T006 (it constructs `AwsRemediationAdapter` directly with fake credentials and never calls the resolver).
 
 - [ ] T001 [P] Add `sessionToken?: string` to `AwsAdapterConfig` in `apps/core-api/src/remediation/aws-remediation-adapter.ts` (research.md R1) — additive field only, no other change to the interface yet.
 - [ ] T002 Add `resolveAwsCredentials(tenantId: string, connectionId?: string): Promise<AwsCredentialResolution>` to `TenantCredentialResolver` in `apps/core-api/src/signals/tenant-credential-resolver.ts` (research.md R1, data-model.md). Reuse the exact same private lookup path `resolve()`'s internal `build()` uses (`store.list` → `resolveConnection` → `store.get` → `readAwsConnection` → `this.aws.resolveCredentials(parsed.value)`), fixed to `integrationId = SOURCE_TO_INTEGRATION['cloudwatch']` (AWS). Cache the result under the resolver's existing `cache` map with key `TenantCredentialResolver.key(tenantId, integrationId, connectionId ?? '', '')` and the existing `CREDENTIAL_CACHE_TTL_MS`. Return `{status:'ok', connectionId, config:{region,endpoint}, credentials:{accessKeyId,secretAccessKey,sessionToken?}}` on success, or the same `RefusedSource` shape (`{status, source:'cloudwatch', reason}`) `resolve()` already returns on every non-ok path. Do **not** wrap the result in a `PluginRegistry` — this method returns raw credentials, unlike `resolve()`.

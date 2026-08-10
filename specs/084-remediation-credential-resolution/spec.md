@@ -65,7 +65,7 @@ Several comments in the remediation write path currently describe it as "dry-run
 ### Functional Requirements
 
 - **FR-001**: The system MUST resolve AWS credentials for a remediation action at the moment it executes, using the organization that approved it — never before, and never from a value fixed when the service started.
-- **FR-002**: The system MUST NOT retain any organization's AWS credentials, or any client/connection built from them, beyond the scope of the single execution they were resolved for.
+- **FR-002**: The write capability that actually performs an AWS action (the adapter instance and any SDK client/connection it builds) MUST NOT be constructed until an execution is underway, and MUST NOT be retained or reused beyond that single execution. This does not prohibit the organization's credential *resolution* itself from being short-lived-cached (see FR-003) — the constraint is on the write adapter/client, not on the existing, already-bounded resolution cache.
 - **FR-003**: The system MUST reuse the organization's already-connected AWS credential configuration and its existing resolution behavior (including how it handles a connection being absent, ambiguous, or explicitly but incorrectly named) rather than introducing a second, separate way to obtain an organization's AWS credentials.
 - **FR-004**: The system MUST NOT construct any credential-bearing write capability before an action is actually being executed (i.e., not at service startup).
 - **FR-005**: Two organizations with distinct AWS connections executing the same approved action type MUST each reach only their own AWS account, verified at the point the outbound request leaves the system.
@@ -88,7 +88,7 @@ Several comments in the remediation write path currently describe it as "dry-run
 - **SC-002**: No credential, connection, or client tied to one organization's AWS account is observable or reachable during another organization's execution, verified structurally rather than only by behavioral sampling.
 - **SC-003**: An organization with no AWS connection, or an unresolvable one, receives a distinguishing failure reason for every approved-execution attempt, with zero AWS requests made, 100% of trials.
 - **SC-004**: The human-approval requirement for remediation execution is unchanged: 100% of existing approval-gate test coverage continues to pass without modification.
-- **SC-005**: A newly added or changed AWS connection for an organization is used by the very next execution for that organization, with no service restart.
+- **SC-005**: A newly added or changed AWS connection for an organization is used by the next execution for that organization with no service restart, bounded by the same short (currently 60-second) credential-resolution cache window the organization's read-side connections already use today (per FR-003) — not immediate mid-window, but never requiring a restart to take effect.
 
 ## Assumptions
 
