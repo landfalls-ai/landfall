@@ -269,32 +269,32 @@ export function App(): React.ReactElement {
             <div className="lf-eyebrow">The problem</div>
             <h2 className="lf-h2">Incidents scatter your context.</h2>
             <p className="lf-intro">
-              When something breaks, every responder reaches for their own favorite agent (Claude
-              Code, Cursor, Codex, VS Code, Windsurf) and each one investigates in its own private
-              context. What they learn gets shared the only way it can be: pasted into Slack and
-              Teams as Markdown dumps, raw text, screenshots. The incident&apos;s real state lives
-              nowhere, and the crew navigates by rumor.
+              Incident response today is fragmented across many streams, with no shared context.
+              It used to fragment across people; now it fragments across their agents, too. Every
+              responder&apos;s coding agent investigates in its own private context, and what it
+              finds gets shared the only way it can: pasted into Slack as a Markdown dump, stale
+              the moment it lands.
             </p>
             <div className="lf-grid lf-grid-3">
               <Card raised>
                 <h3 className="lf-card-title">A crew of silos</h3>
                 <p className="lf-card-body">
-                  Every engineer, and every engineer&apos;s agent, holds a different fragment of
-                  the picture. Two people chase the same hypothesis without knowing it.
+                  Two engineers chase the same hypothesis without knowing it. An agent reasons from
+                  a graph someone pasted minutes ago.
                 </p>
               </Card>
               <Card raised>
                 <h3 className="lf-card-title">Context pasted, not shared</h3>
                 <p className="lf-card-body">
-                  Findings travel as copy-paste across chat platforms, stale the moment they land,
-                  invisible to whoever wasn&apos;t in that thread.
+                  A handoff loses everything that wasn&apos;t written down. What didn&apos;t make it
+                  into the thread doesn&apos;t exist to the next shift.
                 </p>
               </Card>
               <Card raised>
                 <h3 className="lf-card-title">The postmortem is archaeology</h3>
                 <p className="lf-card-body">
-                  What actually happened has to be reconstructed afterward from scraps scattered
-                  over four tools.
+                  What happened gets reconstructed afterward from scraps spread across four
+                  different chat platforms.
                 </p>
               </Card>
             </div>
