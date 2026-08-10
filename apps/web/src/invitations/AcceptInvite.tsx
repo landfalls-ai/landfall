@@ -1,9 +1,12 @@
 import React, { useEffect, useState } from 'react';
 import {
   acceptInvitation,
+  register,
   setAccessToken,
   type AcceptInvitationResponse,
 } from '../api';
+
+const MIN_PASSWORD_LENGTH = 12;
 
 function inviteTokenFromUrl(): string {
   const params = new URLSearchParams(window.location.search);
@@ -14,6 +17,12 @@ export function AcceptInvite(): React.ReactElement {
   const [status, setStatus] = useState<'loading' | 'done' | 'error'>('loading');
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<AcceptInvitationResponse | null>(null);
+  // 'offer' — the invited account has no password yet, show the form;
+  // 'done' — a password was set (or one already existed) or the step was
+  // skipped, show the welcome card.
+  const [passwordStep, setPasswordStep] = useState<'offer' | 'saving' | 'done'>('done');
+  const [password, setPassword] = useState('');
+  const [passwordError, setPasswordError] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -31,6 +40,10 @@ export function AcceptInvite(): React.ReactElement {
         }
         setAccessToken(res.accessToken);
         setResult(res);
+        // An invited account starts password-less; without one, the minted
+        // session is the only way in and it expires within the hour. Offer —
+        // never force — setting a password now.
+        setPasswordStep(res.passwordSet === false ? 'offer' : 'done');
         setStatus('done');
         // Drop the token from the URL so a refresh doesn't re-accept.
         window.history.replaceState(null, '', window.location.pathname);
@@ -46,6 +59,24 @@ export function AcceptInvite(): React.ReactElement {
       cancelled = true;
     };
   }, []);
+
+  async function onSetPassword(e: React.FormEvent): Promise<void> {
+    e.preventDefault();
+    if (!result) return;
+    setPasswordError(null);
+    setPasswordStep('saving');
+    try {
+      // Registering with the invited email sets the password on the existing
+      // password-less account (the register path allows exactly that case).
+      // The accept flow's own token stays in place: it is pinned to the
+      // inviting organization, which is where "Open your organization" lands.
+      await register(result.user.email, password);
+      setPasswordStep('done');
+    } catch (err) {
+      setPasswordError(err instanceof Error ? err.message : 'Could not set your password');
+      setPasswordStep('offer');
+    }
+  }
 
   if (status === 'loading') {
     return (
@@ -64,6 +95,44 @@ export function AcceptInvite(): React.ReactElement {
         <a className="link" href="/">
           Go to sign in
         </a>
+      </div>
+    );
+  }
+
+  if (passwordStep !== 'done') {
+    return (
+      <div className="card">
+        <h1>Welcome — set your password</h1>
+        <p className="muted">
+          You&apos;ve joined the organization. Create a password so you can sign
+          in again later with {result?.user.email}.
+        </p>
+        <form onSubmit={onSetPassword}>
+          <label htmlFor="invite-password">Password</label>
+          <input
+            id="invite-password"
+            type="password"
+            required
+            autoFocus
+            minLength={MIN_PASSWORD_LENGTH}
+            aria-describedby="invite-password-hint"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+          />
+          <p id="invite-password-hint" className="field-hint">
+            At least {MIN_PASSWORD_LENGTH} characters.
+          </p>
+          {passwordError && <p className="error">{passwordError}</p>}
+          <button
+            type="submit"
+            disabled={passwordStep === 'saving' || password.length < MIN_PASSWORD_LENGTH}
+          >
+            {passwordStep === 'saving' ? 'Saving…' : 'Set password'}
+          </button>
+        </form>
+        <button type="button" className="link" onClick={() => setPasswordStep('done')}>
+          Skip for now
+        </button>
       </div>
     );
   }

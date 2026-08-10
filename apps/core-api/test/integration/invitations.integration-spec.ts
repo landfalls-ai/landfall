@@ -50,6 +50,19 @@ describe('invitations (US3) integration', () => {
     const memberships = accept.body.memberships as Array<{ status: string }>;
     expect(memberships.some((m) => m.status === 'active')).toBe(true);
 
+    // An invited account starts password-less, and the response says so — the
+    // accept page uses this to offer "create your password" (issue #1308's
+    // sibling UX gap).
+    expect(accept.body.passwordSet).toBe(false);
+
+    // The guided step's backend contract: registering with the invited email
+    // sets a password on the existing password-less account rather than
+    // conflicting.
+    await request(server)
+      .post('/auth/register')
+      .send({ email, password: 'a-long-enough-password' })
+      .expect(201);
+
     // The invitation is now reflected as accepted for the tenant.
     const list = await request(server)
       .get(`/o/${slug}/invitations`)

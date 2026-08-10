@@ -13,6 +13,11 @@ export const VerifyResultSchema = z.object({
   accessToken: z.string().optional(),
   user: UserSchema.optional(),
   memberships: z.array(MembershipSchema).optional(),
+  /** Whether the account has a native password set. Populated by invitation
+   * accept (an invited account starts password-less: the accept page uses this
+   * to offer "create your password" — issue #1308's sibling UX gap — instead
+   * of leaving the invitee with only a 1-hour session and no way back in). */
+  passwordSet: z.boolean().optional(),
 });
 export type VerifyResult = z.infer<typeof VerifyResultSchema>;
 
