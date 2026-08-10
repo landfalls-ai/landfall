@@ -529,6 +529,15 @@ describe('hosted manager connector (feature 042) — end to end', () => {
       expect(tools.map((t) => t.name)).not.toContain('acknowledge_incident');
     });
 
+    it('every advertised tool carries MCP annotations — title + readOnlyHint (Connectors Directory submission requirement)', async () => {
+      const { tools } = await client.listTools();
+      for (const tool of tools) {
+        const annotations = tool.annotations as { title?: string; readOnlyHint?: boolean } | undefined;
+        expect(annotations?.title).toBeTruthy();
+        expect(annotations?.readOnlyHint).toBe(true);
+      }
+    });
+
     it('lists the ongoing incident by its human-readable id and no raw id (SC-013)', async () => {
       const result = await client.callTool({ name: 'list_incidents', arguments: {} });
       const body = toolBody(result);
@@ -745,6 +754,16 @@ describe('hosted manager connector (feature 042) — end to end', () => {
 
       const { tools } = await client.listTools();
       expect(tools.map((t) => t.name)).toContain('acknowledge_incident');
+      const ack = tools.find((t) => t.name === 'acknowledge_incident');
+      const ackAnnotations = ack?.annotations as
+        | { title?: string; readOnlyHint?: boolean; destructiveHint?: boolean }
+        | undefined;
+      // THE ONE non-read-only capability, and it is explicitly non-destructive
+      // (Connectors Directory submission requirement: title + the applicable
+      // readOnlyHint OR destructiveHint on every tool).
+      expect(ackAnnotations?.title).toBeTruthy();
+      expect(ackAnnotations?.readOnlyHint).toBe(false);
+      expect(ackAnnotations?.destructiveHint).toBe(false);
 
       const before = (
         await request(server).get(`/o/${slugA}/incidents`).set(authA).expect(200)

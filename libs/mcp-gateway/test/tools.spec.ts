@@ -68,6 +68,14 @@ describe('the advertised catalog', () => {
     }
   });
 
+  it('carries a non-empty title on every capability, distinct from name (Connectors Directory requirement)', () => {
+    for (const tool of [...READ_TOOLS, ACK_TOOL, ...ALIAS_TOOLS]) {
+      expect(typeof tool.title).toBe('string');
+      expect(tool.title.length).toBeGreaterThan(0);
+      expect(tool.title).not.toBe(tool.name);
+    }
+  });
+
   it('rejects additional properties on every input schema', () => {
     for (const tool of [...READ_TOOLS, ACK_TOOL, ...ALIAS_TOOLS]) {
       expect(tool.inputSchema.additionalProperties).toBe(false);

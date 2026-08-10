@@ -40,6 +40,7 @@ const INCIDENT_ARG = {
 export const READ_TOOLS: readonly ToolDescriptor[] = [
   {
     name: 'list_incidents',
+    title: 'List ongoing incidents',
     description:
       'List the currently-ongoing incidents you are authorized to see, by their human-readable ids.',
     requiredScope: 'mcp:read',
@@ -48,6 +49,7 @@ export const READ_TOOLS: readonly ToolDescriptor[] = [
   },
   {
     name: 'get_incident_status',
+    title: 'Get incident status',
     description: "Get one incident's current lifecycle, severity, phase, and elapsed time.",
     requiredScope: 'mcp:read',
     readOnly: true,
@@ -59,6 +61,7 @@ export const READ_TOOLS: readonly ToolDescriptor[] = [
   },
   {
     name: 'get_investigation_summary',
+    title: 'Get investigation summary',
     description:
       'ENGINEER-FACING. The current investigation: phase, findings count, the leading hypothesis, ' +
       'and who is doing what. Written for someone debugging the system. If the person asking is a ' +
@@ -73,6 +76,7 @@ export const READ_TOOLS: readonly ToolDescriptor[] = [
   },
   {
     name: 'read_shared_context',
+    title: 'Read shared investigation context',
     description:
       'ENGINEER-FACING. The shared investigation context: recent timeline, findings, the current ' +
       'hypothesis, and propose-only fixes. Content the room has judged wrong is excluded.',
@@ -92,6 +96,7 @@ export const READ_TOOLS: readonly ToolDescriptor[] = [
   },
   {
     name: 'get_manager_brief',
+    title: 'Get manager brief',
     description:
       'A short, plain-language brief written for a MANAGER or incident commander: what is affected, ' +
       'how bad, how long, whether it is contained, who is on it, what is waiting on a decision, ' +
@@ -107,6 +112,7 @@ export const READ_TOOLS: readonly ToolDescriptor[] = [
   },
   {
     name: 'list_open_decisions',
+    title: 'List open decisions',
     description:
       'What is currently waiting on a human decision, and who is engaged on the incident. ' +
       'Everything listed is actionable only in the Landfall war room, never from here.',
@@ -120,6 +126,7 @@ export const READ_TOOLS: readonly ToolDescriptor[] = [
   },
   {
     name: 'get_org_history',
+    title: 'Get related organizational memory',
     description:
       "Relevant organizational memory for this incident's subject(s), if any is on record — " +
       'whether this organization has seen something like this before, and in which past incident.',
@@ -133,6 +140,7 @@ export const READ_TOOLS: readonly ToolDescriptor[] = [
   },
   {
     name: 'list_closed_incidents',
+    title: 'List past incidents',
     description:
       "List this organization's PAST incidents — closed or resolved investigations — newest " +
       'first, optionally within a time window such as the last 30 days. For what is happening ' +
@@ -165,6 +173,7 @@ export const READ_TOOLS: readonly ToolDescriptor[] = [
   },
   {
     name: 'query_org_memory',
+    title: "Query organization's incident memory",
     description:
       "Ask the organization's accumulated incident memory about a topic — a service, dependency, " +
       "vendor, or recurring problem — with no incident needed. Answers 'have we seen this " +
@@ -187,6 +196,7 @@ export const READ_TOOLS: readonly ToolDescriptor[] = [
   },
   {
     name: 'get_org_memory_summary',
+    title: 'Get organizational memory summary',
     description:
       "A short overview of what this organization's incident memory contains — how much is on " +
       'record and about which kinds of subject. Not a dump of entries; ask query_org_memory ' +
@@ -200,6 +210,7 @@ export const READ_TOOLS: readonly ToolDescriptor[] = [
 /** THE ONE WRITE. Advertised only when the grant carries `mcp:ack` (FR-036). */
 export const ACK_TOOL: ToolDescriptor = {
   name: 'acknowledge_incident',
+  title: 'Acknowledge incident',
   description:
     'Record that you have seen this incident, optionally with a one-line note, so the war room ' +
     'knows leadership is aware. This changes nothing else: not severity, not lifecycle, not any ' +
@@ -225,6 +236,7 @@ export const ACK_TOOL: ToolDescriptor = {
 export const ALIAS_TOOLS: readonly ToolDescriptor[] = [
   {
     name: 'search',
+    title: 'Search incidents and memory',
     description:
       'Find incidents — ongoing or past — by human-readable id or a phrase from the title, and ' +
       "matching entries from the organization's incident memory. Results are labeled by kind.",
@@ -245,6 +257,7 @@ export const ALIAS_TOOLS: readonly ToolDescriptor[] = [
   },
   {
     name: 'fetch',
+    title: 'Fetch manager brief',
     description: 'Get the manager brief for one incident, by its human-readable id.',
     requiredScope: 'mcp:read',
     readOnly: true,
