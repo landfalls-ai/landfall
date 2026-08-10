@@ -52,6 +52,10 @@ interface WarRoomHeaderProps {
    * computed from it with the same `useElapsed` hook the side menu used to
    * own. */
   openedAt?: string | null;
+  /** occurredAt of the `status.changed` that ended the incident (see
+   * `lib/incidentEnd.ts`), or null while it is live. Freezes the elapsed
+   * counter — a resolved incident's clock shows how long it WAS open. */
+  endedAt?: string | null;
   investigation: 'idle' | 'running' | 'concluded';
   onStart: () => void;
   /** #1031: the server refused the manual start (e.g. a guided demo whose
@@ -242,6 +246,7 @@ export function WarRoomHeader({
   severity,
   status,
   openedAt,
+  endedAt = null,
   investigation,
   onStart,
   onVoice,
@@ -256,7 +261,7 @@ export function WarRoomHeader({
   onOpenAttention,
   startError = null,
 }: WarRoomHeaderProps): React.ReactElement {
-  const elapsed = useElapsed(openedAt);
+  const elapsed = useElapsed(openedAt, endedAt);
 
   return (
     <header className="wr-header">

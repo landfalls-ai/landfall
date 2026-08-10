@@ -66,6 +66,7 @@ export function CommsPage({
     <DocShell
       slug={slug}
       incident={incident}
+      tab="comms"
       width={720}
       note={
         <>

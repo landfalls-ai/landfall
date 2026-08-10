@@ -14,6 +14,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { getMe, getAccessToken } from '../api';
 import { initials as toInitials } from '../lib/format';
+import { isSessionExpired } from '../features/org/apiErrors';
 
 export interface CurrentUser {
   displayName: string | null;
@@ -25,16 +26,28 @@ export interface CurrentUser {
   loading: boolean;
   /** True once a profile has been resolved (the icon hides otherwise — FR-018). */
   available: boolean;
+  /**
+   * True ONLY when `/me` was refused with the API's uniform 401
+   * (`authentication_failed`) — the session is genuinely dead. A 429, a 5xx,
+   * or a network blip leaves this false: `RequireSession` used to treat every
+   * `/me` failure as an expired session, clear the stored token, and bounce a
+   * validly signed-in person to the sign-in screen (seen live as "clicking a
+   * tab logged me out").
+   */
+  sessionExpired: boolean;
   /** Feature 038 — read-only usage-analytics pseudonym (`lf_<16 hex>`), or
    * `null` when the server has no `ANALYTICS_ID_SALT` configured. Never a raw id. */
   analyticsId: string | null;
 }
 
 export function useCurrentUser(): CurrentUser {
-  const { data, isLoading, isError } = useQuery({
+  const { data, isLoading, isError, error } = useQuery({
     queryKey: ['me'],
     queryFn: getMe,
-    retry: false,
+    // A dead session (uniform 401) is final — retrying it is a wasted round
+    // trip. Anything else (429, 5xx, network) gets two retries so a transient
+    // hiccup doesn't read as "no profile".
+    retry: (failureCount, err) => !isSessionExpired(err) && failureCount < 2,
     staleTime: 60_000,
     enabled: Boolean(getAccessToken()),
   });
@@ -51,6 +64,7 @@ export function useCurrentUser(): CurrentUser {
     initials: name ? toInitials(name) : '',
     loading: isLoading,
     available: Boolean(data) && !isError,
+    sessionExpired: isError && isSessionExpired(error),
     analyticsId: data?.analyticsId ?? null,
   };
 }
