@@ -140,11 +140,11 @@ Caddy first burns Let's Encrypt rate limits on guaranteed failures.
 
 **Independent test**: follow the published guide verbatim on a clean machine; no command fails, no version mismatches (SC-007).
 
-- [ ] T041 [MONO] [US5] Fix the stale version reference in `apps/docs/src/pages/GettingStarted.tsx`: it instructs `npm install -g "github:landfalls-ai/landfall-cli#v0.1.1"` while the tap ships `v0.2.0`. Prefer a form that cannot drift again, or state the current tag explicitly
-- [ ] T042 [MONO] [US5] Document instance nomination in `apps/docs/src/pages/GettingStarted.tsx` (FR-012): the `--url` flag, the `landfall instance` command, and the per-endpoint variables for local development
-- [ ] T043 [P] [MONO] [US5] Move the docs canonical and social-card metadata in `apps/docs/index.html` from `docs-dev.landfalls.ai` onto `docs.landfalls.ai`, now that it resolves. The in-file comment recording *why* it pointed at the dev host must be updated, not silently deleted (research R8)
-- [ ] T044 [P] [MONO] [US5] Update `deploy/aws/README.md:183`, which already refers to `https://docs.landfalls.ai/integrations/aws` and becomes correct for free
-- [ ] T045 [MONO] [US5] Run `pnpm nx build docs` and follow the published guide verbatim on a clean machine (SC-007)
+- [x] T041 [MONO] [US5] Fix the stale version reference in `apps/docs/src/pages/GettingStarted.tsx`. **Done**: it instructed `#v0.1.1` while the tap shipped `v0.2.0`. Replaced with a `<tag>` placeholder plus a link to the releases page, which is drift-proof; a literal version goes stale on every release and nothing fails when it does
+- [ ] T042 [MONO] [US5] **BLOCKED ON THE RELEASE (T049), by FR-011.** Document instance nomination in `apps/docs/src/pages/GettingStarted.tsx` (FR-012): the `--url` flag, the `landfall instance` command, and the per-endpoint variables for local development. Cannot ship first: this docs site deploys on every merge to `dev`, so publishing it now would instruct readers to run commands their installed CLI does not have, which is precisely what FR-011 ("documentation MUST match the artifact the installer delivers") forbids. Land it with, or after, the release
+- [ ] T043 [MONO] [US5] **BLOCKED ON DNS (T007).** Move the docs canonical and social-card metadata in `apps/docs/index.html` from `docs-dev.landfalls.ai` onto `docs.landfalls.ai`. Cannot ship first: pointing a canonical and an `og:image` at a hostname that does not resolve is the exact defect fixed earlier today (a link preview could fetch no image at all). The in-file comment recording *why* it points at the dev host must be updated, not silently deleted (research R8)
+- [x] T044 [P] [MONO] [US5] `deploy/aws/README.md:183` already refers to `https://docs.landfalls.ai/integrations/aws`. **Verified: no change needed**; it becomes correct the moment T007 lands
+- [ ] T045 [MONO] [US5] Follow the published guide verbatim on a clean machine (SC-007). Partially done: `nx typecheck` and `nx build docs` are green and the stale version is confirmed absent from the built output. The clean-machine walkthrough belongs with the release
 
 ---
 
