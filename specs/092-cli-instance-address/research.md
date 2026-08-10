@@ -169,6 +169,26 @@ is a hard task dependency (T009 gates T010) rather than a note.
 `api-dev.landfalls.ai, api.landfalls.ai {`, which is Caddy's documented multi-name site
 address form, and the rest of the file is unchanged.
 
+**Found during the live apply, and not anticipated by this research**: updating the
+Caddyfile is not enough to change what Caddy serves. The SSM parameter updated and the
+compose redeploy wrote the new file to the instance (confirmed on the box:
+`api-dev.landfalls.ai, api.landfalls.ai {`), but Caddy itself reported `Up 3 days` and kept
+serving the previous configuration from memory, so `api.landfalls.ai` answered with a TLS
+`internal error` for ten minutes while the certificate was never requested.
+
+Two causes compounding:
+
+1. `docker compose up -d` does not recreate a service whose own definition is unchanged.
+   The Caddyfile changing on disk is invisible to compose.
+2. The usual escape hatch, `caddy reload`, is unavailable here: the Caddyfile's global
+   block sets `admin off`, which is the correct posture for a public box but removes the
+   API that a reload goes through.
+
+The fix is `docker compose up -d --force-recreate caddy`; the certificate issued within 15
+seconds. **Any future change to this Caddyfile needs the same force-recreate**, or it
+applies cleanly and changes nothing, which is the worst shape a deployment step can take.
+Recorded on T011 so the next person does not spend the same ten minutes.
+
 **Certificate note**: adding a SAN to an existing ACM certificate forces re-issue and
 re-validation, and the CloudFront distribution update takes roughly 5 to 15 minutes to
 propagate. Non-destructive, but not instant, and worth doing before anything depends on it.

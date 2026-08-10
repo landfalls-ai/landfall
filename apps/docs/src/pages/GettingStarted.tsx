@@ -75,6 +75,23 @@ export function GettingStarted(): React.ReactElement {
           the device, done. You only do this once per machine.
         </p>
         <CodeBlock>{'landfall login'}</CodeBlock>
+        <p>
+          That reaches the hosted Landfall by default, so there is nothing to configure. If your
+          organization runs its own deployment, point the CLI at it once and it stays pointed
+          there, across upgrades:
+        </p>
+        <CodeBlock>
+          {'landfall login --url https://landfall.your-company.com --save\n'}
+          {'landfall instance          # show the current one, and which setting chose it\n'}
+          {'landfall instance reset    # go back to the hosted default'}
+        </CodeBlock>
+        <div className="callout tip">
+          <span className="callout-label">Running Landfall locally</span>
+          Set <span className="mono">LANDFALL_WEB_URL</span> and{' '}
+          <span className="mono">LANDFALL_BASE_URL</span> to your local web and API addresses.
+          These take precedence over everything else, so a development machine keeps working
+          however the rest is configured.
+        </div>
 
         <h2 id="connect-your-agent">3. Connect your coding agents</h2>
         <p>
