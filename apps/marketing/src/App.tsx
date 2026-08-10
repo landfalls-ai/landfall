@@ -131,15 +131,15 @@ const FEATURES = [
   },
   {
     title: 'Bring your own agent',
-    body: 'The landfall CLI and MCP Edge Bridge let your own coding agent join the room with live, incident-scoped context.',
+    body: "The landfall CLI and MCP Edge Bridge give your own coding agent live, incident-scoped context. It's still your agent, just no longer investigating alone.",
   },
   {
     title: 'The brief, from your phone',
-    body: "Point Claude or ChatGPT at your organization and ask what a manager actually asks — what's burning, what happened last month, have we seen this before. Read-only, org-scoped, with a paragraph safe to forward.",
+    body: "Point Claude or ChatGPT at your organization and ask what a manager actually asks: what's burning, what happened last month, have we seen this before, what's waiting on a decision. It's read-only and org-scoped, so nothing it asks can approve, execute, page, or change anything, and every answer comes with a paragraph safe to forward.",
   },
   {
     title: 'Your telemetry, your accounts',
-    body: 'Connect your own AWS accounts — one, many, or a whole organization — through a read-only role you can audit in one screen and revoke instantly. The crew investigates with every source you connect.',
+    body: 'Connect your own AWS accounts (one, many, or a whole organization) through a read-only role your own AWS CLI creates. Zero ARNs to copy, zero keys handed over. Landfall never sees or stores a credential, and deleting the role revokes everything instantly.',
   },
   {
     title: 'Auto postmortem',
@@ -485,7 +485,8 @@ export function App(): React.ReactElement {
                 The open-source <span className="lf-data">landfall</span> CLI wires the coding
                 agent you already use into the war room over MCP. Its findings land on the shared
                 timeline in realtime — no more pasting its output into chat — and it pulls what
-                everyone else discovered between tasks.
+                everyone else discovered between tasks. Source code and secrets stay on your
+                machine; only what your agent deliberately posts reaches the room.
               </p>
               <div className="lf-byoa-links">
                 <LinkButton href={`${DOCS_URL}/getting-started`} variant="primary" onDark>

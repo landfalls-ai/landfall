@@ -1,16 +1,26 @@
 import React from 'react';
 import { CLI_REPO_URL } from '../nav';
+import beaconMascot from '../assets/sprites/beacon-mascot.svg';
 
 export function DocsIndex(): React.ReactElement {
   return (
     <div className="content-narrow">
-      <div className="eyebrow">Landfall Docs</div>
-      <h1>One shared context for every incident</h1>
-      <p className="lead">
-        Landfall is a real-time incident-response platform where humans and AI agents work the
-        same incident in one live war room — a shared, event-sourced context that every finding,
-        chart, and decision lands in, instead of being pasted between chat threads.
-      </p>
+      <div className="docs-hero">
+        <div className="docs-hero-text">
+          <div className="eyebrow">Landfall Docs</div>
+          <h1>One shared context for every incident</h1>
+          <p className="lead">
+            Landfall is a real-time incident-response platform where humans and AI agents work the
+            same incident in one live war room — a shared, event-sourced context that every
+            finding, chart, and decision lands in, instead of being pasted between chat threads.
+          </p>
+        </div>
+        <img
+          src={beaconMascot}
+          alt="Beacon, Landfall's pixel lighthouse mascot"
+          className="docs-hero-figure"
+        />
+      </div>
 
       <h2 id="the-problem">The problem: incident context fragmentation</h2>
       <p>
