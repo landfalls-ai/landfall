@@ -251,7 +251,7 @@ describe('provisional incidents + join-before-create (story #192, task #235) int
       // cross-declarer path itself — `findOwnOpenProvisional` is declarer-scoped
       // and cannot fire here, so this can only resolve through the entity match.
       const mine = await declare({
-        category: 'storage',
+        category: 'database',
         entityHints: ['shared-volume'],
         startedAt: new Date().toISOString(),
       }).expect(200);
@@ -260,7 +260,7 @@ describe('provisional incidents + join-before-create (story #192, task #235) int
 
       const before = await countIncidents();
       const theirs = await declareAs(otherToken, {
-        category: 'storage',
+        category: 'database',
         entityHints: ['shared-volume'],
         startedAt: new Date().toISOString(),
       }).expect(200);
@@ -321,7 +321,7 @@ describe('provisional incidents + join-before-create (story #192, task #235) int
       // duplication this whole feature exists to prevent.
       const before = await countIncidents();
       const body = {
-        category: 'cache',
+        category: 'logs',
         entityHints: ['session-cache'],
         startedAt: new Date().toISOString(),
       };
@@ -371,7 +371,7 @@ describe('provisional incidents + join-before-create (story #192, task #235) int
         .expect(200);
 
       const opened = await declare({
-        category: 'network',
+        category: 'other',
         entityHints: ['edge-router-7'],
         startedAt: new Date().toISOString(),
       }).expect(200);
