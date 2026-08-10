@@ -150,6 +150,13 @@ export function WarRoomPage({
   // arriving over the socket freezes (or, on re-open, resumes) it in place.
   const endedAt = incidentEndedAt(events);
 
+  // #1132: an archived incident (e.g. a skipped guided demo) must not present
+  // itself as live-and-actionable — a red "LIVE" dot beside an "archived" pill
+  // reads as contradictory, and an enabled "Start investigation" invites a
+  // click that the demo gate (#1048) now refuses anyway.
+  const archived = meta.status === 'archived';
+  const closedLike = archived || meta.status === 'resolved' || meta.status === 'closed';
+
   // The human-readable incident id (never a raw uuid — identity guardrail,
   // feature 024). `resolvedDisplayId` is for surfaces that need a string right
   // now (the Connect-assistant dialog); it prefers the server-computed
@@ -166,11 +173,6 @@ export function WarRoomPage({
 
   return (
     <div className="shell">
-      {/* #985: the guided-demo panel is a small, non-blocking, dismissible
-          corner card (not a full-screen modal) — it's safe to keep mounted
-          here too so "start"/"skip" both land inside a real war room instead
-          of only ever showing on the static Home dashboard. */}
-      <DemoWizard slug={slug} />
       {/* An incident lives under Incidents — the rail says where you are even
           here, so digging into a war room never changes how the chrome reads. */}
       <AppRail slug={slug} orgName={orgName} section="incidents" />
@@ -179,6 +181,8 @@ export function WarRoomPage({
           <WarRoomHeader
             slug={slug}
             displayId={headerDisplayId}
+            live={!closedLike}
+            archived={archived}
             severity={meta.severity}
             status={meta.status}
             openedAt={openedAt}
@@ -203,6 +207,7 @@ export function WarRoomPage({
               presence={presence}
               summary={summary}
               investigation={investigation}
+              archived={archived}
               onApprove={approve}
               onExecute={execute}
               approvePendingId={pendingId}
@@ -222,11 +227,16 @@ export function WarRoomPage({
               sub={sub}
               onExitSub={() => setSubTab('all')}
               investigation={investigation}
+              archived={archived}
               onStart={onStart}
               startError={startError}
               quarantinedSeqs={vetting.quarantinedSeqs}
               extra={
                 <>
+                  {/* #1241/#996: the guided-demo instructions are a canvas
+                      card scoped to the demo incident's own room — never a
+                      floating overlay, never mounted on org-level pages. */}
+                  <DemoWizard slug={slug} incidentId={incident} />
                   <StagingPanel slug={slug} incident={incident} />
                   <VettingPanel slug={slug} incident={incident} />
                 </>

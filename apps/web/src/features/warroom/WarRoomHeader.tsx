@@ -46,6 +46,9 @@ interface WarRoomHeaderProps {
   displayId: string | null;
   /** Show the LIVE marker (an incident is being worked). */
   live?: boolean;
+  /** #1132: the incident is archived — the primary CTA must not present
+   * "Start investigation" as the obvious next step on a room that is done. */
+  archived?: boolean;
   severity?: string | null;
   status?: string | null;
   /** occurredAt of the first timeline event (detection time); elapsed is
@@ -243,6 +246,7 @@ export function WarRoomHeader({
   slug,
   displayId,
   live = true,
+  archived = false,
   severity,
   status,
   openedAt,
@@ -333,16 +337,30 @@ export function WarRoomHeader({
           onShareAgent={onShareAgent}
           onConnectAssistant={onConnectAssistant}
         />
-        <Button variant="primary" onClick={onStart} disabled={investigation !== 'idle'}>
-          {investigation === 'idle' && '▶ Start investigation'}
-          {investigation === 'running' && (
-            <>
-              <AgentMark /> Agent investigating…
-            </>
-          )}
-          {investigation === 'concluded' && '✓ Investigation complete'}
-        </Button>
-        {startError && investigation === 'idle' && (
+        {/* #1132: on an archived room with no investigation to show, a primary
+            "Start investigation" reads as the obvious next step on an incident
+            that is already done — the archived status pill is the header's
+            signal, and the canvas empty state explains what to do instead. */}
+        {archived && investigation === 'idle' ? (
+          <Button
+            variant="outline"
+            disabled
+            title="This incident is archived — replay the guided demo or declare a new incident to investigate"
+          >
+            Archived
+          </Button>
+        ) : (
+          <Button variant="primary" onClick={onStart} disabled={investigation !== 'idle'}>
+            {investigation === 'idle' && '▶ Start investigation'}
+            {investigation === 'running' && (
+              <>
+                <AgentMark /> Agent investigating…
+              </>
+            )}
+            {investigation === 'concluded' && '✓ Investigation complete'}
+          </Button>
+        )}
+        {startError && investigation === 'idle' && !archived && (
           <span className="wr-start-error" role="alert">
             {startError}
           </span>

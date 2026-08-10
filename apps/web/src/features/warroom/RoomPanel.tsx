@@ -14,6 +14,8 @@ interface RoomPanelProps {
   presence: Presence[];
   summary: Activity[];
   investigation: 'idle' | 'running' | 'concluded';
+  /** #1132: archived room — passed through to the chat empty state. */
+  archived?: boolean;
   /** #1034: two distinct steps, not one combined action. */
   onApprove: (remediationId: string, version: string) => void;
   onExecute: (remediationId: string) => void;
@@ -35,6 +37,7 @@ export function RoomPanel({
   presence,
   summary,
   investigation,
+  archived = false,
   onApprove,
   onExecute,
   approvePendingId,
@@ -112,6 +115,7 @@ export function RoomPanel({
       <ChatStream
         events={events}
         investigation={investigation}
+        archived={archived}
         onApprove={onApprove}
         onExecute={onExecute}
         approvePendingId={approvePendingId}
