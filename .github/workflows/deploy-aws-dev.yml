@@ -218,8 +218,9 @@ jobs:
           role-to-assume: ${{ vars.AWS_DEV_DEPLOY_ROLE_ARN }}
           aws-region: ${{ vars.AWS_REGION }}
       - name: Build marketing
-        # Build-time Vite vars, none secret. The CTAs point at the dev app and dev docs —
-        # the only live environment today.
+        # Build-time Vite vars, none secret. The CTAs point at the real prod app/docs
+        # hostnames (feature 092) — VITE_APP_URL/VITE_DOCS_BASE are repo variables, not
+        # baked in here, so pointing them at dev instead needs no code change.
         env:
           VITE_APP_URL: ${{ vars.VITE_APP_URL }}
           VITE_DOCS_URL: ${{ vars.VITE_DOCS_BASE }}

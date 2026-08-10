@@ -1,6 +1,6 @@
 import React from 'react';
 
-const API_URL = (import.meta.env.VITE_API_URL as string | undefined) ?? 'https://api-dev.landfalls.ai';
+const API_URL = (import.meta.env.VITE_API_URL as string | undefined) ?? 'https://api.landfalls.ai';
 
 export function ManagerConnectorDoc(): React.ReactElement {
   return (
