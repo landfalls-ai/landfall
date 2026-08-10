@@ -7,6 +7,7 @@ import beaconMascot from './assets/sprites/beacon-mascot.svg';
 import iconStorm from './assets/sprites/icon-storm.svg';
 import iconShip from './assets/sprites/icon-ship.svg';
 import iconSun from './assets/sprites/icon-sun.svg';
+import voyageAnimation from './assets/voyage-storm-to-shore.gif';
 
 /** The four sections the golden-path `landing.section_viewed` funnel step
  * tracks (data-model.md §5) — each must carry a matching `id` in the JSX below. */
@@ -438,6 +439,16 @@ export function App(): React.ReactElement {
               The incident lifecycle is the game. Every stage moves from dark, choppy water toward
               calm shore, on the product, in the room, and in the report.
             </p>
+            <div className="lf-voyage-anim">
+              <img
+                src={voyageAnimation}
+                alt="Pixel-art loop of the four stages: a ship rides out a lightning storm, crosses open water as the sky clears, follows Beacon's lighthouse beam, and arrives at a calm island shore under a smiling sun."
+                width={640}
+                height={360}
+                loading="lazy"
+                decoding="async"
+              />
+            </div>
             <div className="lf-grid lf-grid-4 lf-stage-grid">
               {STAGES.map((s) => (
                 <div className="lf-stage" key={s.n}>
