@@ -314,14 +314,18 @@ export class OpsgenieLinkService {
    * — `{opsgenieAlertId, actionAt}`. Notably absent is `actionAtSource` (the
    * marker PR #942 added to the NORMALIZED delivery saying whether `actionAt` is
    * Opsgenie's own timestamp or a receipt-time fallback). It is deliberately not
-   * written here: widening a merged contract is not this task's, and the one
-   * consumer that needs it — #398's redelivery de-dup — reads it off the
-   * in-process delivery it is deciding about, not off the timeline.
+   * written here: widening a merged contract is not this task's, and the
+   * redelivery de-dup below does not need it — see
+   * {@link OpsgenieLinkService.appendActionState} for why the receipt-time case
+   * degrades correctly on the payload alone.
    *
-   * NO DE-DUPLICATION HAPPENS HERE. A redelivered Acknowledge appends a second
-   * event today. That is #398's scope (FR-011), and doing it here on a guess
-   * would put a half-built idempotency check in front of the tests written to
-   * pin the real one.
+   * REDELIVERY IS IDEMPOTENT, AND STILL A SUCCESS (FR-011, task #398). Opsgenie
+   * retries any delivery it did not see a 2xx for, so the same Acknowledge can
+   * arrive twice for reasons that have nothing to do with the alert changing.
+   * The second one appends NOTHING and still answers
+   * `{outcome:'recorded', incidentId}` — an error would make Opsgenie retry a
+   * delivery there is nothing left to do with, and eventually disable the
+   * integration outright.
    */
   async recordAction(
     org: OpsgenieActionOrg,
@@ -348,17 +352,26 @@ export class OpsgenieLinkService {
   }
 
   /**
-   * Appends at the next free seq, retrying the optimistic-concurrency conflict
+   * Appends at the next free seq — unless this exact action is already on the
+   * timeline — retrying the optimistic-concurrency conflict
    * `IncidentsService.appendSystemEvent` raises when another writer took it.
    *
    * Same shape and same bound as `PagerDutyWebhookService.appendAtNextSeq` and
    * feature 040's `SelfMonService.appendAtNextSeq`, for the same reason:
-   * {@link nextSeq} reads `MAX(seq)` in its own transaction and the append
-   * happens in an unrelated one, so two deliveries seconds apart — which is
-   * precisely what an Acknowledge followed by a Close is — can compute the same
-   * next seq. Letting the loser's conflict escape would surface as this route's
-   * 503 for a delivery that was authentic and processable, and Opsgenie retries
-   * a non-2xx with backoff before disabling the integration outright.
+   * {@link appendActionState} reads the timeline in its own transaction and the
+   * append happens in an unrelated one, so two deliveries seconds apart — which
+   * is precisely what an Acknowledge followed by a Close is — can compute the
+   * same next seq. Letting the loser's conflict escape would surface as this
+   * route's 503 for a delivery that was authentic and processable, and Opsgenie
+   * retries a non-2xx with backoff before disabling the integration outright.
+   *
+   * THE DE-DUP CHECK IS INSIDE THE RETRY LOOP, NOT AHEAD OF IT, and that is
+   * what makes it hold between replicas rather than only within one process.
+   * Two copies of one redelivery landing on two replicas both read a timeline
+   * without the event, both compute the same seq, and one loses the append; the
+   * loser then re-reads — and now sees the winner's event, and skips. The check
+   * a caller would have written once, before the loop, would let the loser
+   * append a second copy on its retry.
    */
   private async appendAtNextSeq(
     org: OpsgenieActionOrg,
@@ -367,15 +380,22 @@ export class OpsgenieLinkService {
     payload: OpsgenieAlertActionPayload,
   ): Promise<void> {
     for (let attempt = 0; attempt < 3; attempt += 1) {
+      const { nextSeq, alreadyRecorded } = await this.appendActionState(
+        org.id,
+        incidentId,
+        type,
+        payload,
+      );
+      if (alreadyRecorded) {
+        // FR-011. A re-delivery, not a new fact — so there is nothing to write,
+        // and the caller still answers `recorded`.
+        return;
+      }
       try {
         await this.incidents.appendSystemEvent(
           org.slug,
           incidentId,
-          {
-            type,
-            expectedSeq: await this.nextSeq(org.id, incidentId),
-            payload: { ...payload },
-          },
+          { type, expectedSeq: nextSeq, payload: { ...payload } },
           'opsgenie',
         );
         return;
@@ -389,16 +409,59 @@ export class OpsgenieLinkService {
     }
   }
 
-  /** The next timeline sequence number for an incident (optimistic concurrency). */
-  private async nextSeq(tenantId: string, incidentId: string): Promise<number> {
+  /**
+   * The two things the append path needs from the incident's own timeline, read
+   * in ONE query: the next free sequence number, and whether this exact action
+   * is already recorded there.
+   *
+   * WHY THIS REPLACED A `MAX(seq)` AGGREGATE RATHER THAN JOINING IT. The append
+   * path already had to read this incident's timeline to compute `expectedSeq`;
+   * widening that same read to carry `type` and `payload` answers the de-dup
+   * question for free (FR-011's "no additional round-trip"). A separate dedup
+   * table — or a second query against this one — would have cost a round-trip
+   * per delivery on the hot path and added state to keep consistent with the
+   * timeline, which is the actual source of truth (Principle IV). This mirrors
+   * feature 048's `voice.segment` at-most-once check, which rides its own
+   * append-path read exactly the same way, and `isIncidentOpen` above already
+   * reads this incident's timeline in this shape.
+   *
+   * THE IDENTITY IS `(type, opsgenieAlertId, actionAt)` — the event type plus
+   * the whole frozen payload. `actionAt` is Opsgenie's own action timestamp, so
+   * a redelivery of one action carries the same value while a genuinely second
+   * acknowledgement of a re-opened alert carries a later one, and the two are
+   * distinguishable. When Opsgenie sends no timestamp at all the normalizer
+   * degrades `actionAt` to receipt time (`actionAtSource: 'receipt'`), which
+   * differs per delivery — so a redelivery in that case appends twice, exactly
+   * as it does today. That is the honest outcome rather than a bug worked
+   * around here: without a timestamp from Opsgenie nothing in the delivery can
+   * tell a retry from a repeat, and collapsing them on the alert id alone would
+   * silently drop the second, real acknowledgement of a flapping alert.
+   */
+  private async appendActionState(
+    tenantId: string,
+    incidentId: string,
+    type: OpsgenieActionEventType,
+    payload: OpsgenieAlertActionPayload,
+  ): Promise<{ nextSeq: number; alreadyRecorded: boolean }> {
     const rows = await withTenant(this.prisma, tenantId, (tx) =>
-      tx.timelineEvent.aggregate({
+      tx.timelineEvent.findMany({
         where: { incidentId, tenantId },
-        _max: { seq: true },
+        select: { seq: true, type: true, payload: true },
       }),
     );
-    const max = rows._max.seq;
-    return max === null || max === undefined ? 0 : Number(max) + 1;
+
+    let maxSeq = -1;
+    let alreadyRecorded = false;
+    for (const row of rows) {
+      const seq = Number(row.seq);
+      if (Number.isFinite(seq) && seq > maxSeq) maxSeq = seq;
+      if (!alreadyRecorded && row.type === type && isSameAction(row.payload, payload)) {
+        alreadyRecorded = true;
+      }
+    }
+    // An incident with no events yet starts at 0, as the aggregate this
+    // replaced did — not at NaN and not at 1.
+    return { nextSeq: maxSeq + 1, alreadyRecorded };
   }
 
   /**
@@ -431,6 +494,33 @@ function toLink(row: {
     incidentId: row.incidentId,
     createdAt: row.createdAt,
   };
+}
+
+/**
+ * Is a timeline event's stored payload the SAME Opsgenie action as this
+ * delivery — i.e. is this delivery a re-delivery of it?
+ *
+ * Compares the two fields the frozen `OpsgenieAlertActionPayloadSchema` has and
+ * nothing else, field by field, rather than by serializing both sides: a JSON
+ * round-trip through Postgres does not promise key order, so a string compare
+ * would answer "different" for two byte-identical facts and let the duplicate
+ * through. A stored payload that is not an object at all (a hand-written row,
+ * an event from before the schema was frozen) is not a match — the safe
+ * direction, since the only cost is appending an event the timeline may already
+ * carry, versus silently dropping one it does not.
+ */
+function isSameAction(
+  stored: unknown,
+  delivery: OpsgenieAlertActionPayload,
+): boolean {
+  if (stored === null || typeof stored !== 'object' || Array.isArray(stored)) {
+    return false;
+  }
+  const p = stored as Record<string, unknown>;
+  return (
+    p.opsgenieAlertId === delivery.opsgenieAlertId &&
+    p.actionAt === delivery.actionAt
+  );
 }
 
 /** A timeline row as the pure fold wants it (mirrors `IncidentsService`'s own). */
