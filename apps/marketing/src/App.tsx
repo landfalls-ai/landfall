@@ -256,6 +256,16 @@ export function App(): React.ReactElement {
                 </LinkButton>
               </div>
               <p className="lf-hero-note">No credit card. Your first war room is minutes away.</p>
+              <p className="lf-hero-docs-note">
+                New here?{' '}
+                <a
+                  href={DOCS_URL}
+                  className="lf-hero-docs-link"
+                  onClick={() => onCtaClick('hero_docs')}
+                >
+                  Read what Landfall is →
+                </a>
+              </p>
             </div>
             <div className="lf-hero-mascot">
               <img src={beaconMascot} alt="Beacon, Landfall's pixel lighthouse mascot" className="lf-bob" />
