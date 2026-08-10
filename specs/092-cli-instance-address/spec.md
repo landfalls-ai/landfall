@@ -180,8 +180,8 @@ every command and version reference is accurate.
 - **FR-013**: The change MUST reach customers through a published release of the installable artifact; an unreleased fix does not satisfy this specification.
 - **FR-014**: Existing users whose stored sign-in refers to an address that no longer applies MUST receive an actionable instruction rather than an unexplained failure.
 - **FR-015**: The hostnames the CLI defaults to MUST resolve and serve the live environment before the CLI release that depends on them is published, and the existing environment-specific hostnames MUST keep working afterwards. (Added by the Q1 resolution below.)
-- **FR-016**: Before the CLI release ships, the budget circuit breaker MUST NOT be able to silently take the customer-facing hostnames offline. (Added by Q2 below; applies under either answer.)
-- **FR-017**: The mismatch between customer-facing hostnames and unattended deploy-on-merge velocity MUST be an explicitly accepted and recorded risk rather than an undiscovered one. (Added by Q2 below; applies under either answer.)
+- **FR-016**: Before the CLI release ships, the budget circuit breaker MUST NOT be able to silently take the customer-facing hostnames offline. (Added by Q2 below. Mandatory: Q2 resolved as PROMOTE, so this environment is production and the breaker is an outage mechanism.)
+- **FR-017**: The mismatch between customer-facing hostnames and unattended deploy-on-merge velocity MUST be an explicitly accepted and recorded risk rather than an undiscovered one. (Added by Q2 below. Mandatory under PROMOTE: unattended merges now deploy to production.)
 
 ### Key Entities
 
@@ -257,7 +257,7 @@ single environment, and the CLI defaults to those.
 
 ---
 
-### Q2 (RAISED 2026-08-10, awaiting explicit confirmation): once these names are public, is today's environment **promoted** to production, or eventually **replaced** by one?
+### Q2 (RESOLVED 2026-08-10, operator chose PROMOTE): once these names are public, is today's environment **promoted** to production, or eventually **replaced** by one?
 
 **Why this surfaced**: choosing option A commits a hostname into every customer's installed
 copy. That is the intent. But it also means the day a separate production environment is
@@ -287,11 +287,40 @@ release ships rather than after customers exist.
 | Promote *(recommended)* | Today's environment **is** production; the `*-dev` names become its legacy aliases | Removes the future cutover entirely: no data migration, no moment where customers change deployments, and the naming becomes honest. Requires a separate sandbox for development, or accepting that customer traffic and unattended deploys share one box. |
 | Replace | Keep this as the development environment; build production later and repoint the names | Preserves a clean separation. Acceptable **only while there is nobody to strand**, which is true today and becomes less true every week. Needs an explicit plan for what happens to any real organization created in the meantime. |
 
-**Recommendation: Promote.** This environment already serves all live traffic, and naming
-it accurately removes a future migration rather than deferring it.
+**Decision: PROMOTE.** Today's live environment **is** the production environment. The
+prod-shaped hostnames become its primary public address and the `*-dev` names are retained
+as legacy aliases. There is no future cutover to plan, because there is no second
+environment for customers to be moved to.
 
-**Consequent hardening**, required under either answer before the release step, because
-both put customers behind this environment:
+#### What promote does NOT mean
+
+Stated explicitly, because the word invites a much larger and entirely unnecessary change.
+
+- **No infrastructure is renamed.** The Terraform directory stays `deploy/aws/envs/dev`,
+  and the resources keep their `landfall-dev-*` names: the S3 buckets, the ECR
+  repositories, the EC2 instance, the CloudWatch log groups. Renaming them would be a
+  destructive, multi-hour migration (buckets and repositories cannot simply be renamed in
+  place) delivering **zero** user-visible benefit, since no customer ever sees a resource
+  name. The promotion is a decision about what the environment *is for* and what address
+  it answers on, not a rename.
+- **No new environment is created.** `envs/prod` remains unapplied. It is now redundant in
+  its current form; see the follow-up below rather than treating it as pending work.
+- **No change to the CLI work.** The default hostnames were already environment-neutral by
+  construction under Q1. This decision changes nothing in the shipped binary.
+
+#### What promote does mean, and what it costs
+
+- The two hardening requirements below stop being conditional and become **mandatory**.
+  This environment is production, so a budget circuit breaker that stops it is a
+  production outage mechanism, and unattended deploy-on-merge is production change
+  velocity.
+- The autonomous pipeline currently deploys to this environment on every merge to `dev`.
+  Under promote that is deploying to production unattended. This is now an accepted,
+  recorded risk (FR-017) rather than an ordinary development practice, and it is the
+  strongest argument for eventually standing up a genuine non-production environment for
+  the pipeline to target.
+
+**Consequent hardening**, now mandatory rather than conditional, and gating the release:
 
 - **FR-016**: Before the CLI release ships, the budget circuit breaker MUST NOT be able to
   silently take the customer-facing hostnames offline; either the ceiling is raised with
@@ -300,5 +329,15 @@ both put customers behind this environment:
   deploy-on-merge velocity MUST be an explicitly accepted risk, recorded with whatever
   mitigation is chosen, rather than discovered during an incident.
 
-**Your choice**: _[awaiting explicit confirmation; does not block implementation, but gates
-the release step]_
+#### Follow-up, deliberately not done here
+
+Promoting this environment leaves two loose ends that are real but are **not** this
+feature's work, and are recorded so they are not silently forgotten:
+
+1. **`envs/prod` is now misleading.** It describes a production environment that will
+   never be applied as written, because production is the environment that already exists.
+   It should be repurposed as the definition of a future non-production environment, or
+   deleted, rather than left as a decoy.
+2. **The autonomous pipeline needs somewhere that is not production to deploy to.** Not
+   urgent at today's traffic, and explicitly accepted under FR-017, but it is the
+   structural fix for which FR-017 is the interim mitigation.

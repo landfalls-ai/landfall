@@ -31,13 +31,25 @@
 
 ## Notes
 
-**All items pass. Q1 resolved 2026-08-10: the operator chose option A** (provision the
-prod-shaped hostnames as aliases onto the current environment; the CLI defaults to those
-and hardcodes no environment name). Recorded in the spec's Resolved Decision section, with
-the consequence folded in as FR-015.
+**All items pass. Both decisions are resolved.**
 
-The choice puts a DNS and certificate change in scope, ordered *before* the CLI release
-that depends on it. Ready for `/speckit-plan`.
+**Q1 (2026-08-10, option A)**: provision the prod-shaped hostnames as aliases onto the
+current environment; the CLI defaults to those and hardcodes no environment name.
+Consequence folded in as FR-015. Puts a DNS and certificate change in scope, ordered
+*before* the CLI release that depends on it.
+
+**Q2 (2026-08-10, PROMOTE)**: today's live environment **is** production; the `*-dev` names
+become legacy aliases. This removes the future cutover entirely rather than deferring it,
+and it renames no infrastructure (see the spec's "What promote does NOT mean", written
+because the word invites a large and unnecessary migration). It makes FR-016 and FR-017
+mandatory rather than conditional, since a budget breaker that stops this instance is now
+an outage mechanism and unattended deploy-on-merge is now production change velocity.
+
+Two follow-ups are recorded rather than silently absorbed: `envs/prod` now describes an
+environment that will never be applied as written, and the autonomous pipeline eventually
+needs a non-production target. Neither is this feature's work.
+
+Ready for `/speckit-implement`.
 
 **Deliberate wording choices, for the reviewer:**
 

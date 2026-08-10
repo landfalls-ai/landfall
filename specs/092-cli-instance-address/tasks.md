@@ -154,15 +154,22 @@ Caddy first burns Let's Encrypt rate limits on guaranteed failures.
 **Purpose**: deliver the fix to customers. A merged, unreleased fix satisfies nothing; every
 customer still installs the broken version (FR-013).
 
-**Gated on Q2**: both hardening tasks below apply under either answer to promote-vs-replace,
-because both put customers behind this environment.
+**Q2 is RESOLVED as PROMOTE** (2026-08-10): today's environment **is** production. The two
+hardening tasks below are therefore **mandatory, not conditional**: a budget breaker that
+stops this instance is now a production outage mechanism, and unattended deploy-on-merge is
+now production change velocity.
 
-- [ ] T046 [OPERATOR] Resolve spec Q2: is today's environment **promoted** to production, or eventually **replaced**? Recommendation is promote, which removes the future cutover rather than deferring it. Record the answer in `spec.md`
-- [ ] T047 [OPERATOR] FR-016: ensure the budget circuit breaker cannot silently take the customer-facing hostnames offline. `module "budget_action"` in `deploy/aws/envs/dev/main.tf` currently **stops the instance** at 100% of the shared budget. Raise the ceiling with headroom, or reconsider the automatic stop for the instance serving customers
-- [ ] T048 [OPERATOR] FR-017: record the accepted risk that every merge to `dev` redeploys the box now serving customer-facing hostnames, including unattended merges from the autonomous pipeline, together with whatever mitigation is chosen
+**Promote renames nothing.** The Terraform directory stays `envs/dev` and resources keep
+their `landfall-dev-*` names; renaming buckets and repositories is destructive and delivers
+nothing a customer can see. See spec.md's "What promote does NOT mean".
+
+- [x] T046 [OPERATOR] Resolve spec Q2. **Done 2026-08-10: PROMOTE.** Recorded in `spec.md` with its consequences and two named follow-ups (`envs/prod` is now a decoy and should be repurposed or deleted; the autonomous pipeline eventually needs a non-production target)
+- [ ] T047 [OPERATOR] FR-016 (**mandatory**): ensure the budget circuit breaker cannot silently take production offline. `module "budget_action"` in `deploy/aws/envs/dev/main.tf` currently **stops the instance** at 100% of the shared budget. Raise the ceiling with headroom, or reconsider the automatic stop now that this instance serves customers
+- [ ] T048 [OPERATOR] FR-017 (**mandatory**): record the accepted risk that every merge to `dev`, including unattended autonomous-pipeline merges, now deploys to production, together with whatever mitigation is chosen
 - [ ] T049 [CLI] [OPERATOR] Bump `version` in `package.json` and execute `RELEASING.md` in full: tag, push, compute the tarball checksum, update `url` and `sha256` in `landfalls-ai/homebrew-landfall`'s `Formula/landfall.rb`, push
 - [ ] T050 [OPERATOR] Verify delivery end to end: `brew update && brew upgrade landfall`, confirm the version, then run the **entire** quickstart on a genuinely clean machine. This is the only check that proves a customer is actually fixed
 - [ ] T051 [MONO] Record the outcome in `specs/OPEN-WORK.md` and update this feature's status, including anything the release surfaced that `RELEASING.md` did not cover; that file states it is the whole process, not a summary
+- [ ] T052 [MONO] Record Q2's two follow-ups in `specs/OPEN-WORK.md` so promoting this environment does not leave them silent: `envs/prod` now describes an environment that will never be applied as written and should be repurposed or deleted rather than left as a decoy, and the autonomous pipeline eventually needs a non-production environment to deploy to (FR-017 is the interim mitigation, not the fix)
 
 ---
 
