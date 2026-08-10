@@ -146,9 +146,28 @@ entry per site.
   site block, so this needs the template to accept more than one name.
 
 **Ordering constraint, and why it is load-bearing**: Caddy obtains certificates
-automatically from Let's Encrypt over HTTP-01, which requires the hostname to already
-resolve to that box. So DNS must exist *before* Caddy is asked to serve the name, and the
-CLI release must come after both. This is the ordering FR-015 encodes.
+automatically over ACME HTTP-01, which validates by the CA reaching the instance **at** the
+hostname, so the name must already resolve to that box. DNS must therefore exist *before*
+Caddy is asked to serve the name, and the CLI release must come after both. This is the
+ordering FR-015 encodes.
+
+**Corrected during implementation**: this environment does **not** use Let's Encrypt, as
+this section originally assumed. `Caddyfile.tftpl`'s global block pins
+`acme_ca https://acme.zerossl.com/v2/DV90`, and its in-file comment records why: repeated
+instance replacements, before the persistent cert-cache volume existed, tripped Let's
+Encrypt's production rate limit and left Caddy serving an untrusted *staging* certificate
+until the cooldown expired. ZeroSSL is a separate CA with its own rate-limit bucket.
+
+The ordering constraint is unchanged, because HTTP-01 validation works the same way at any
+CA. The consequence of getting it wrong is milder than first written: a failed issuance
+consumes ZeroSSL's budget rather than Let's Encrypt's, and this environment has already
+been burned once by exactly that class of mistake, which is why the DNS-before-Caddy step
+is a hard task dependency (T009 gates T010) rather than a note.
+
+**Verified, not assumed**: the template was rendered with both hostnames through
+`templatefile()` in a throwaway harness. The site block comes out as
+`api-dev.landfalls.ai, api.landfalls.ai {`, which is Caddy's documented multi-name site
+address form, and the rest of the file is unchanged.
 
 **Certificate note**: adding a SAN to an existing ACM certificate forces re-issue and
 re-validation, and the CloudFront distribution update takes roughly 5 to 15 minutes to

@@ -384,22 +384,54 @@ module "app_instance" {
   secrets_read_policy_json = module.secrets.read_only_policy_json
   # Names + versions of every SSM parameter, so a changed secret actually redeploys. See the
   # variable's own description for what silently broke without it.
-  env_config_version     = sha256(jsonencode(module.secrets.parameter_versions))
-  api_domain             = "api-dev.landfalls.ai"
+  env_config_version = sha256(jsonencode(module.secrets.parameter_versions))
+  api_domain         = "api-dev.landfalls.ai"
+  # Feature 092: the stable address the published CLI targets, served by the same site block.
+  # APPLY module.dns_record_api_stable FIRST and confirm `api.landfalls.ai` resolves; ACME
+  # HTTP-01 validation fails for the whole block if any name here does not resolve yet.
+  api_domain_aliases     = ["api.landfalls.ai"]
   sandbox_domain         = "sandbox-dev.landfalls.ai" # feature 036 — first-run guided demo's hosted LocalStack
   aws_region             = var.aws_region
   log_group_prefix       = module.logging.log_group_prefix  # feature 039
   logs_write_policy_json = module.logging.write_policy_json # feature 039
 }
 
+# ---- Feature 092: the stable, environment-neutral public addresses ----
+#
+# `app.` / `api.` / `docs.landfalls.ai` are the addresses the PUBLISHED CLI hardcodes, and
+# they deliberately name no environment. Two decisions, both recorded in
+# specs/092-cli-instance-address/spec.md:
+#
+#   Q1 (option A): the shipped CLI must not hardcode an environment's name, because the value
+#   ships inside every customer's installed copy and can only be changed by cutting a release
+#   AND having every user upgrade. Environment-neutral names make a future repoint a DNS
+#   change instead.
+#
+#   Q2 (PROMOTE): this environment IS production. The `*-dev` names below are retained as
+#   legacy aliases, not withdrawn (FR-015), so nothing already pointing at them breaks.
+#   NOTE the deliberate non-change: no resource is renamed. This directory stays `envs/dev`
+#   and every resource keeps its `landfall-dev-*` name. Renaming buckets and ECR repositories
+#   is a destructive migration delivering nothing a customer can see; promotion is about what
+#   this environment is FOR and what address it answers on. See the spec's "What promote does
+#   NOT mean".
+#
+# Ordering matters for `api.` specifically and is enforced by the task list: the A record must
+# resolve BEFORE Caddy is asked to serve the name, because Caddy obtains its certificate over
+# HTTP-01, which cannot validate a hostname that does not resolve.
+
 # ---- Static site: web only (dev has no landing page — FR-003) ----
 
 module "static_site_web" {
-  source          = "../../modules/static_site"
-  environment     = "dev"
-  site_name       = "web"
-  domain_name     = "dev.landfalls.ai"
-  route53_zone_id = data.terraform_remote_state.shared.outputs.zone_id
+  source      = "../../modules/static_site"
+  environment = "dev"
+  site_name   = "web"
+  domain_name = "dev.landfalls.ai"
+  # Feature 092: the stable address the CLI sends a browser to for sign-in. The module
+  # threads every alias through the ACM SANs, the CloudFront aliases AND one Route53 record
+  # per alias, so this single entry is the whole change (same mechanism already carrying
+  # `www.landfalls.ai` on marketing).
+  additional_aliases = ["app.landfalls.ai"]
+  route53_zone_id    = data.terraform_remote_state.shared.outputs.zone_id
 }
 
 # ---- Static site: public docs (apps/docs) ----
@@ -408,11 +440,14 @@ module "static_site_web" {
 # where real traffic actually lands today — prod's Terraform is written but not yet applied
 # (see envs/prod's own header). Same reusable static_site module as web/marketing.
 module "static_site_docs" {
-  source          = "../../modules/static_site"
-  environment     = "dev"
-  site_name       = "docs"
-  domain_name     = "docs-dev.landfalls.ai"
-  route53_zone_id = data.terraform_remote_state.shared.outputs.zone_id
+  source      = "../../modules/static_site"
+  environment = "dev"
+  site_name   = "docs"
+  domain_name = "docs-dev.landfalls.ai"
+  # Feature 092: the address the CLI prints in failure messages, and the one the docs site's
+  # own canonical/social-card metadata moves onto once this resolves.
+  additional_aliases = ["docs.landfalls.ai"]
+  route53_zone_id    = data.terraform_remote_state.shared.outputs.zone_id
 }
 
 # ---- DNS record for the API (points at the app instance's stable Elastic IP) ----
@@ -421,6 +456,19 @@ module "dns_record_api" {
   source       = "../../modules/dns/record"
   zone_id      = data.terraform_remote_state.shared.outputs.zone_id
   name         = "api-dev.landfalls.ai"
+  ipv4_address = module.app_instance.public_ip
+}
+
+# Feature 092: the stable, environment-neutral API address the published CLI targets.
+#
+# APPLY THIS BEFORE the Caddy change that serves the name (T009 gates T010). Caddy obtains
+# its TLS certificate from Let's Encrypt over HTTP-01, which validates by being reached AT
+# the hostname — so the name must already resolve to this instance, or every issuance attempt
+# fails and burns rate limit. Same module, same Elastic IP, as the `api-dev` record above.
+module "dns_record_api_stable" {
+  source       = "../../modules/dns/record"
+  zone_id      = data.terraform_remote_state.shared.outputs.zone_id
+  name         = "api.landfalls.ai"
   ipv4_address = module.app_instance.public_ip
 }
 

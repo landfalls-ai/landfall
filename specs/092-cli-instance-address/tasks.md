@@ -41,21 +41,20 @@ known "broken".
 **Purpose**: the hostnames must resolve and serve before any CLI change can be tested
 against them, and before Caddy can obtain a certificate at all.
 
-**HARD ORDERING, from research R5**: Caddy obtains certificates over HTTP-01, which cannot
-succeed until the hostname already resolves to the instance. DNS precedes Caddy. Applying
+xsucceed until the hostname already resolves to the instance. DNS precedes Caddy. Applying
 Caddy first burns Let's Encrypt rate limits on guaranteed failures.
 
 > **Standing warning from `CLAUDE.md`**: an untargeted `terraform apply` in `envs/dev` can
 > trigger a local Docker build and ECR push the moment `app_source_revision` has drifted.
 > Every apply below is `-target`ed, and the plan is read before applying.
 
-- [ ] T004 [MONO] Add `app.landfalls.ai` to `additional_aliases` on `module "static_site_web"` in `deploy/aws/envs/dev/main.tf`; the module already threads this through ACM SANs, CloudFront aliases and a Route53 record per alias, proven by `www.landfalls.ai` on marketing
-- [ ] T005 [P] [MONO] Add `docs.landfalls.ai` to `additional_aliases` on `module "static_site_docs"` in `deploy/aws/envs/dev/main.tf`
+- [x] T004 [MONO] Add `app.landfalls.ai` to `additional_aliases` on `module "static_site_web"` in `deploy/aws/envs/dev/main.tf`; the module already threads this through ACM SANs, CloudFront aliases and a Route53 record per alias, proven by `www.landfalls.ai` on marketing
+- [x] T005 [P] [MONO] Add `docs.landfalls.ai` to `additional_aliases` on `module "static_site_docs"` in `deploy/aws/envs/dev/main.tf`
 - [ ] T006 [MONO] [OPERATOR] Run `terraform plan -target=module.static_site_web -target=module.static_site_docs` in `deploy/aws/envs/dev`; confirm the plan shows only certificate revalidation and alias additions, then apply
 - [ ] T007 [OPERATOR] Wait for CloudFront propagation (5 to 15 minutes) and verify: `dig +short app.landfalls.ai` and `docs.landfalls.ai` both resolve, and both serve 200 over HTTPS. A 5xx immediately after apply is expected, not a failure
-- [ ] T008 [MONO] Add an `api.landfalls.ai` A record pointing at the app instance's Elastic IP, reusing `module "dns/record"` in `deploy/aws/envs/dev/main.tf` exactly as `dns_record_api` already does for `api-dev`
+- [x] T008 [MONO] Add an `api.landfalls.ai` A record pointing at the app instance's Elastic IP, reusing `module "dns/record"` in `deploy/aws/envs/dev/main.tf` exactly as `dns_record_api` already does for `api-dev`
 - [ ] T009 [MONO] [OPERATOR] Apply the A record with `-target`, then verify `dig +short api.landfalls.ai` resolves **before** touching Caddy. This verification is the gate T010 depends on
-- [ ] T010 [MONO] Change `deploy/aws/modules/app_instance/templates/Caddyfile.tftpl` so the API site block serves more than one hostname, and thread the additional name through `modules/app_instance/main.tf` and its `variables.tf` alongside the existing `api_domain`
+- [x] T010 [MONO] Change `deploy/aws/modules/app_instance/templates/Caddyfile.tftpl` so the API site block serves more than one hostname, and thread the additional name through `modules/app_instance/main.tf` and its `variables.tf` alongside the existing `api_domain`
 - [ ] T011 [MONO] [OPERATOR] Roll the Caddy config to the instance and confirm it obtains a certificate for the new name; verify `curl -sI https://api.landfalls.ai/health/live` returns 200
 - [ ] T012 [OPERATOR] Verify no regression on the existing hostnames (FR-015): `dev.landfalls.ai`, `api-dev.landfalls.ai` and `docs-dev.landfalls.ai` all still resolve and serve
 
