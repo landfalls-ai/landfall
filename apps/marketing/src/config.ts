@@ -11,3 +11,7 @@ export const CLI_REPO_URL = 'https://github.com/landfalls-ai/landfall-cli';
 
 /** The Landfall community Discord — the "come talk to us" channel. */
 export const DISCORD_URL = 'https://discord.gg/G2CnbFhHH';
+
+/** Direct contact — the operator's own address (also the domain's Google Workspace mailbox,
+ * see deploy/aws/envs/shared's MX/SPF records). */
+export const CONTACT_EMAIL = 'jhonny@landfalls.ai';
