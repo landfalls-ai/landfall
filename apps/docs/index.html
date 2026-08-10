@@ -10,7 +10,7 @@
     />
     <meta name="theme-color" content="#001141" />
     <meta name="robots" content="index, follow" />
-    <link rel="canonical" href="https://docs-dev.landfalls.ai/" />
+    <link rel="canonical" href="https://docs.landfalls.ai/" />
 
     <!-- Open Graph / Twitter — #1305-adjacent finding: this page had NO social
          card at all, so link-preview crawlers (Slack, WhatsApp, iMessage) fell
@@ -21,19 +21,21 @@
          the docs site its own identity distinct from the marketing card. -->
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="Landfall" />
-    <!-- docs-dev.landfalls.ai, not docs.landfalls.ai — the latter is a
-         prod-shaped domain that doesn't exist anywhere in Terraform yet
-         (envs/prod has no docs static_site module at all); pointing crawlers
-         at it meant og:image could never be fetched, which is why link
-         previews (WhatsApp, iMessage, Slack) showed no image at all, not
-         even a fallback. -->
-    <meta property="og:url" content="https://docs-dev.landfalls.ai/" />
+    <!-- docs.landfalls.ai is the stable, environment-neutral address (feature
+         092). This deliberately pointed at docs-dev.landfalls.ai until
+         2026-08-10, because the prod-shaped name did not resolve anywhere and
+         aiming crawlers at it meant og:image could never be fetched, which is
+         why link previews showed no image at all. That constraint is gone: the
+         name now resolves and serves, verified before this was changed. The
+         *-dev name is retained as a working alias, so nothing pointing at it
+         breaks. -->
+    <meta property="og:url" content="https://docs.landfalls.ai/" />
     <meta property="og:title" content="Landfall Docs" />
     <meta
       property="og:description"
       content="Setup guides for connecting your own tools (telemetry, paging, chat, cloud) to Landfall, the shared war room that replaces fragmented incident response."
     />
-    <meta property="og:image" content="https://docs-dev.landfalls.ai/og-image.png" />
+    <meta property="og:image" content="https://docs.landfalls.ai/og-image.png" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
     <meta property="og:image:alt" content="Landfall Docs: setup guides for telemetry, paging, chat, and cloud." />
@@ -44,7 +46,7 @@
       name="twitter:description"
       content="Setup guides for connecting your own tools (telemetry, paging, chat, cloud) to Landfall, the shared war room that replaces fragmented incident response."
     />
-    <meta name="twitter:image" content="https://docs-dev.landfalls.ai/og-image.png" />
+    <meta name="twitter:image" content="https://docs.landfalls.ai/og-image.png" />
 
     <!-- Full beacon icon ladder (same assets as the marketing site); icon-512
          is the raster Google Search wants (>=48px, a multiple of 48). -->
