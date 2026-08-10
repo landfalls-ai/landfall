@@ -249,6 +249,17 @@ export class McpGatewayService {
         name: t.name,
         description: t.description,
         inputSchema: t.inputSchema,
+        // MCP's own annotation shape — required by the Connectors Directory
+        // submission review ("every tool must include a title plus the
+        // applicable readOnlyHint or destructiveHint"). `acknowledge_incident`
+        // is the one non-read-only capability, and it is explicitly
+        // non-destructive: it appends one attributed event and changes
+        // nothing else — never a delete, overwrite, or side effect elsewhere.
+        annotations: {
+          title: t.title,
+          readOnlyHint: t.readOnly,
+          ...(t.readOnly ? {} : { destructiveHint: false }),
+        },
       })),
     }));
 

@@ -287,6 +287,13 @@ export type ToolName = ReadToolName | WriteToolName | AliasToolName;
 /** One MCP tool descriptor. `requiredScope` is the gate, per capability. */
 export interface ToolDescriptor {
   name: ToolName;
+  /**
+   * A short, human-readable label distinct from `name` — MCP's `annotations.
+   * title`. Directory listings (a connector marketplace) require every tool
+   * to carry one; `mcp-gateway.service.ts` is what actually puts it on the
+   * wire, alongside `readOnlyHint`/`destructiveHint` derived from `readOnly`.
+   */
+  title: string;
   description: string;
   requiredScope: McpScopeName;
   /** False for `acknowledge_incident` ONLY. The single write gate. */
