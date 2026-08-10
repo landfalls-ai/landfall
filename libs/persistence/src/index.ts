@@ -11,6 +11,7 @@ export {
   type DbClient,
 } from './tenant/with-tenant';
 export { resolveTenantIdBySlug } from './tenant/resolve-tenant';
+export { resolveInvitationByTokenHash } from './tenant/resolve-invitation';
 export {
   seedDefaultRoles,
   DEFAULT_SYSTEM_ROLE_KEYS,

@@ -8,7 +8,12 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { AppConfigService } from '@landfall/config';
-import { PrismaService, resolveTenantIdBySlug, withTenant } from '@landfall/persistence';
+import {
+  PrismaService,
+  resolveInvitationByTokenHash,
+  resolveTenantIdBySlug,
+  withTenant,
+} from '@landfall/persistence';
 import { OpenFgaService } from '@landfall/auth';
 import { AuditService } from '@landfall/observability';
 import { OutboxService, type DomainEvent } from '@landfall/events';
@@ -241,11 +246,19 @@ export class InvitationsService {
     const now = new Date();
 
     // Pre-tenant lookup: the accept endpoint is public and does not yet know
-    // the tenant, so the high-entropy token is resolved on the root client
-    // (mirrors the magic-link verify flow). RLS scoping resumes below.
-    const invitation = await this.prisma.invitation.findFirst({
-      where: { tokenHash },
-    });
+    // the tenant — the invitation row the token names is what decides it. A
+    // bare `invitation.findFirst` here matched zero rows under the
+    // least-privilege `landfall_app` role (`invitations` is FORCE RLS), so
+    // every accept answered 410 regardless of the token's actual state. The
+    // SECURITY DEFINER resolver (migration 0031) returns identifiers only;
+    // the row itself is re-read tenant-scoped, with RLS back in force and
+    // pinned to the inviting organization.
+    const ref = await resolveInvitationByTokenHash(this.prisma, tokenHash);
+    const invitation = ref
+      ? await withTenant(this.prisma, ref.tenantId, (tx) =>
+          tx.invitation.findFirst({ where: { id: ref.id, tokenHash } }),
+        )
+      : null;
     if (
       !invitation ||
       invitation.status !== 'pending' ||
