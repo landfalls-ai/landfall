@@ -118,12 +118,15 @@ describe('lifecycle emails (feature 048 follow-up) integration', () => {
       .send({ config: { apiKey: 'k' } })
       .expect(201);
 
-    // A health check with no apiKey fails deterministically ('apiKey
-    // required') without any network egress.
+    // A health check with an explicitly EMPTY apiKey fails deterministically
+    // ('apiKey required') without any network egress. Explicit, not omitted:
+    // since #1207 a bodiless check on a CONFIGURED connection verifies the
+    // STORED config (which is valid here) — this test needs the check to fail,
+    // so it supplies the failing config itself.
     const failing = await request(server)
       .post(`/o/${SLUG}/integrations/mock/health-check`)
       .set('Authorization', `Bearer ${token}`)
-      .send({ config: {} })
+      .send({ config: { apiKey: '' } })
       .expect(200);
     expect(failing.body.status).toBe('failed');
 
@@ -137,7 +140,7 @@ describe('lifecycle emails (feature 048 follow-up) integration', () => {
     await request(server)
       .post(`/o/${SLUG}/integrations/mock/health-check`)
       .set('Authorization', `Bearer ${token}`)
-      .send({ config: {} })
+      .send({ config: { apiKey: '' } })
       .expect(200);
     await new Promise((r) => setTimeout(r, 300));
     expect(

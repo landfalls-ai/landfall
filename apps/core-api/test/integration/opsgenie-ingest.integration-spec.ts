@@ -747,7 +747,12 @@ describe('story #207 US1 — an Opsgenie alert opens (or attaches to) one war ro
         .get(`/o/${SLUG}/incidents/${id}/state`)
         .set('Authorization', `Bearer ${ownerToken}`)
         .expect(200);
-      return (res.body as { status: string | null }).status;
+      // The state endpoint wraps the projection as { state: {...} } — the same
+      // unwrap edge-provisional's helper performs (this test was born reading
+      // res.body.status and failed from its first run; integration is
+      // dispatch-only so nothing caught it at merge).
+      const body = res.body as { state?: { status?: string | null }; status?: string | null };
+      return (body.state ?? body).status ?? null;
     }
 
     /** The denormalized read-model column the room list serves from. */
@@ -926,7 +931,12 @@ describe('story #207 US1 — an Opsgenie alert opens (or attaches to) one war ro
         // recording proxy installed on the client every later test shares.
         recorder.restore();
       }
-      return recorder.calls;
+      // The outbox dispatcher is a BACKGROUND writer on the shared client — it
+      // interleaves into any window on its own schedule, and its updates are
+      // not per-request guard I/O, which is the only thing these counts price.
+      // Without this filter the two exact-sequence assertions below flake on
+      // whether a dispatch tick landed inside the window.
+      return recorder.calls.filter((c) => !c.startsWith('outboxEvent.'));
     }
 
     it('never performs the organization lookup for a missing secret header', async () => {
@@ -1184,6 +1194,12 @@ describe('story #207 US1 — an Opsgenie alert opens (or attaches to) one war ro
 
   // ─── The contract's non-Create answers, on the real route ─────────────────
   describe('authenticated deliveries this story does not act on', () => {
+    // #1166 sweep follow-through: the #1133/#1154 merges grew this file past
+    // its shared 60/min route budget again — drain, as T022/T024 already do.
+    beforeAll(() => {
+      drainRouteThrottle(stack.app);
+    });
+
     // `og-alert-noop-0001` is deliberately never `Create`d anywhere in this
     // file, so every action below arrives for an alert with NO link. Since US2
     // landed (#396/T020) the two halves of this list are ignored for two
