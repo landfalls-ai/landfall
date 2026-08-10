@@ -18,6 +18,21 @@ Read `tasks.md` in each spec for the authoritative per-task detail; this is the 
 
 ---
 
+## Added 2026-08-10 (feature 086): the global connector address is live but never round-tripped through a real client
+
+`{base}/mcp` (feature 086's org-agnostic connector entry point, merged #1274) is deployed and its
+discovery/refusal shapes are confirmed against live `api-dev.landfalls.ai` — but that was checked
+with `curl`, not a real OAuth handshake. Nobody has yet driven a real assistant (or the MCP
+Inspector) through sign-in → the org picker → consent → a tool call over this address, which is
+exactly the class of gap feature 042's own header warns about ("nothing in its test suite was a
+client"). Separately, three things remain genuinely outside engineering's ability to finish:
+deciding a production hosting target (today's only live environment is `dev`, documented elsewhere
+as interim), producing the non-engineering submission assets a directory listing needs (branding,
+listing copy, a privacy policy and terms-of-service URL — none exist on the site today), and the
+actual submission through whichever vendor's process. *Technical (the Inspector round trip) +
+Process (hosting decision, legal pages, submission) — see `specs/086-global-connector-entry/tasks.md`
+T020–T022.*
+
 ## Added 2026-08-10 (feature 081): `apps/marketing` deploys NOWHERE — every marketing change since 054 is dark
 
 The live `landfalls.ai` is a static prerendered page (no JS bundle, none of `apps/marketing`'s
