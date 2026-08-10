@@ -11,8 +11,8 @@ export function CloudwatchAlertsDoc(): React.ReactElement {
         <div className="eyebrow">Integrations · Alerting</div>
         <h1>Firing CloudWatch alarms into Landfall</h1>
         <p className="lead">
-          This page is about opening incidents automatically the moment a CloudWatch alarm fires
-          — not about reading telemetry. If you want the investigation agent to query CloudWatch
+          This page is about opening incidents automatically the moment a CloudWatch alarm fires,
+          not about reading telemetry. If you want the investigation agent to query CloudWatch
           metrics and logs once an incident already exists, see{' '}
           <a href="/integrations/aws">Connecting AWS to Landfall</a> instead; the two are
           independent and most teams eventually set up both.
@@ -37,11 +37,11 @@ export function CloudwatchAlertsDoc(): React.ReactElement {
 
         <h2 id="how-it-works">How it works</h2>
         <p>
-          Landfall accepts an automated trigger on <span className="mono">POST /triggers</span> —
+          Landfall accepts an automated trigger on <span className="mono">POST /triggers</span>,
           the same public ingest endpoint a Datadog webhook uses, authenticated by a per-tenant
           bearer token rather than a signature. It recognizes a CloudWatch alarm payload by shape
           (an <span className="mono">AlarmName</span> and{' '}
-          <span className="mono">NewStateValue</span> at the top level — the exact JSON CloudWatch
+          <span className="mono">NewStateValue</span> at the top level, the exact JSON CloudWatch
           publishes to an SNS topic on an alarm action) and opens a new incident from it: title,
           severity hint, and the metric/namespace/dimensions as entity context, all as provenance
           on the incident's first timeline event.
@@ -49,7 +49,7 @@ export function CloudwatchAlertsDoc(): React.ReactElement {
         <p>
           Plain SNS HTTPS subscriptions can't attach an{' '}
           <span className="mono">Authorization</span> header, so the recipe below uses a small
-          forwarding Lambda between SNS and Landfall — the standard pattern for exactly this gap,
+          forwarding Lambda between SNS and Landfall, the standard pattern for exactly this gap,
           and about ten lines of code with nothing to maintain.
         </p>
 
@@ -62,35 +62,45 @@ export function CloudwatchAlertsDoc(): React.ReactElement {
 
         <h2 id="ingest-token">1. Mint a trigger ingest token</h2>
         <p>
-          This doesn't have a settings-page UI yet — it's one API call, made once. While signed in
-          to Landfall in your browser, open devtools and read your session token from{' '}
-          <span className="mono">localStorage</span>:
+          This doesn't have a settings-page UI yet, so it's two API calls, made once with your own
+          Landfall account: sign in to get a session token, then use that session token to mint
+          the actual ingest token.
         </p>
-        <CodeBlock title="Browser devtools console">
-          {"localStorage.getItem('landfall.accessToken')"}
-        </CodeBlock>
         <p>
-          Then use it for a single admin-only call that mints the trigger ingest token — a
-          separate, long-lived credential, scoped to opening incidents in this one organization
-          and nothing else:
+          If your organization signs in with email and password (the default for a self-serve
+          organization), both calls are plain curl, start to finish:
         </p>
         <CodeBlock title="Terminal">
-          {`curl -X POST ${API_URL}/o/<your-org>/triggers/ingest-token \\
-  -H "Authorization: Bearer <the session token you just copied>"`}
+          {`SESSION=$(curl -s -X POST ${API_URL}/auth/login \\
+  -H "Content-Type: application/json" \\
+  -d '{"email":"<you>","password":"<your password>","orgSlug":"<your-org>"}' \\
+  | jq -r .accessToken)
+
+curl -X POST ${API_URL}/o/<your-org>/triggers/ingest-token \\
+  -H "Authorization: Bearer $SESSION"`}
         </CodeBlock>
+        <p>
+          Signing in this way needs an admin seat on the organization, same as the settings pages
+          that don't exist for this yet. If your organization signs in through SSO instead, there
+          is no password to hand curl: sign in normally in your browser, then open devtools and
+          read <span className="mono">localStorage.getItem('landfall.accessToken')</span> for a
+          session token to use as <span className="mono">$SESSION</span> above.
+        </p>
         <div className="callout warn">
           <span className="callout-label">Shown exactly once</span>
           <p style={{ margin: 0 }}>
-            The response is <span className="mono">{'{ "token": "…" }'}</span> — Landfall stores
-            only its hash, so a lost token means minting a new one (which immediately invalidates
-            the old one; there's no dual-valid window). Save it in AWS Secrets Manager or SSM
-            Parameter Store, not in the Lambda's source.
+            The ingest-token response is <span className="mono">{'{ "token": "…" }'}</span>. It is
+            a separate, long-lived credential from the session token above, scoped to opening
+            incidents in this one organization and nothing else. Landfall stores only its hash, so
+            a lost token means minting a new one, which immediately invalidates the old one; there
+            is no dual-valid window. Save it in AWS Secrets Manager or SSM Parameter Store, not in
+            the Lambda's source.
           </p>
         </div>
 
         <h2 id="sns-topic">2. Create an SNS topic and subscribe your alarms to it</h2>
         <p>
-          Standard CloudWatch alarm setup — if you already have an SNS topic your alarms notify,
+          Standard CloudWatch alarm setup. If you already have an SNS topic your alarms notify,
           skip to the next step and reuse it.
         </p>
         <CodeBlock title="Terminal">
@@ -103,7 +113,7 @@ aws cloudwatch put-metric-alarm --alarm-name <your-alarm> \\
 
         <h2 id="forwarder">3. Deploy the forwarder Lambda</h2>
         <p>
-          Subscribed to the SNS topic, forwarding the alarm's own JSON straight through — no
+          Subscribed to the SNS topic, forwarding the alarm's own JSON straight through. No
           reshaping needed, since it already carries the exact fields Landfall expects.
         </p>
         <CodeBlock title="index.mjs">
@@ -112,7 +122,7 @@ aws cloudwatch put-metric-alarm --alarm-name <your-alarm> \\
 
   for (const record of event.Records) {
     // CloudWatch's own alarm-notification JSON, already the shape Landfall
-    // expects — forwarded as-is, not re-parsed or rebuilt.
+    // expects, forwarded as-is rather than re-parsed or rebuilt.
     const alarmPayload = record.Sns.Message;
 
     const res = await fetch('${API_URL}/triggers', {
@@ -125,7 +135,7 @@ aws cloudwatch put-metric-alarm --alarm-name <your-alarm> \\
     });
 
     if (!res.ok) {
-      // Log and move on — one bad delivery shouldn't fail the whole batch.
+      // Log and move on: one bad delivery shouldn't fail the whole batch.
       console.error('Landfall trigger ingest failed', res.status, await res.text());
     }
   }
@@ -150,8 +160,8 @@ aws sns subscribe --topic-arn <the topic arn from step 2> \\
           <span className="callout-label">Only want ALARM state, not every OK recovery too?</span>
           <p style={{ margin: 0 }}>
             Landfall has no way to know an <span className="mono">OK</span> notification is the
-            recovery for an alarm it already opened — every delivery becomes its own new incident,
-            there's no automatic linking or closing. Add a one-line filter in the handler (
+            recovery for an alarm it already opened: every delivery becomes its own new incident,
+            and there's no automatic linking or closing. Add a one-line filter in the handler (
             <span className="mono">
               if (JSON.parse(alarmPayload).NewStateValue !== 'ALARM') continue;
             </span>
@@ -189,8 +199,8 @@ aws sns subscribe --topic-arn <the topic arn from step 2> \\
               <tr>
                 <th>Auth</th>
                 <td>
-                  <span className="mono">Authorization: Bearer &lt;ingest token&gt;</span> —
-                  identifies the organization; there is no separate org path parameter
+                  <span className="mono">Authorization: Bearer &lt;ingest token&gt;</span>{' '}
+                  identifies the organization directly; there is no separate org path parameter
                 </td>
               </tr>
               <tr>
@@ -202,7 +212,7 @@ aws sns subscribe --topic-arn <the topic arn from step 2> \\
               </tr>
               <tr>
                 <th>Each delivery</th>
-                <td>Opens one new incident — no dedup, no auto-close on recovery</td>
+                <td>Opens one new incident: no dedup, no auto-close on recovery</td>
               </tr>
               <tr>
                 <th>Rejected payloads</th>
@@ -211,7 +221,7 @@ aws sns subscribe --topic-arn <the topic arn from step 2> \\
               <tr>
                 <th>Also accepts</th>
                 <td>
-                  A Datadog webhook payload on the same endpoint with the same token — this isn't
+                  A Datadog webhook payload on the same endpoint with the same token; this isn't
                   a CloudWatch-only surface
                 </td>
               </tr>

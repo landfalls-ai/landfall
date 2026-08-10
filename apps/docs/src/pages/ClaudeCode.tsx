@@ -11,7 +11,7 @@ export function ClaudeCode(): React.ReactElement {
         <h1>Using Landfall with Claude Code</h1>
         <p className="lead">
           The <span className="mono">landfall</span> CLI is not a wrapper around Claude Code and
-          doesn&apos;t change how you use it. It is an <strong>MCP Edge Bridge</strong> — a local
+          doesn&apos;t change how you use it. It is an <strong>MCP Edge Bridge</strong>: a local
           process (<span className="mono">landfall serve</span>) that Claude Code starts on demand,
           which gives every session ten incident-scoped tools and a realtime link to the war room.
           Your agent keeps being your agent; it just stops investigating alone.
@@ -20,13 +20,13 @@ export function ClaudeCode(): React.ReactElement {
         <h2 id="what-install-sets-up">What landfall install sets up</h2>
         <p>
           For most harnesses, <span className="mono">landfall install</span> does one thing:
-          registers the MCP server. Claude Code gets the fullest integration of the six —
-          two things, using Claude Code&apos;s own mechanisms end to end:
+          registers the MCP server. Claude Code gets the fullest integration of the six: two
+          things, using Claude Code&apos;s own mechanisms end to end:
         </p>
         <ul>
           <li>
             <strong>The MCP server</strong>, registered user-scope via{' '}
-            <span className="mono">claude mcp add-json … --scope user</span> — global to your
+            <span className="mono">claude mcp add-json … --scope user</span>, global to your
             machine, so it works in every project and every directory, with no per-repo{' '}
             <span className="mono">.mcp.json</span> to maintain.
           </li>
@@ -35,8 +35,8 @@ export function ClaudeCode(): React.ReactElement {
             installed from this repo&apos;s own plugin marketplace (
             <span className="mono">claude plugin install landfall-edge-bridge@landfall</span>).
             It ships a war-room specialist subagent that (a) recognizes a war-room join prompt on
-            sight — the &quot;Share with agent&quot; paste, a bare share link, or plain
-            &quot;join the war room&quot; phrasing — and calls{' '}
+            sight (the &quot;Share with agent&quot; paste, a bare share link, or plain
+            &quot;join the war room&quot; phrasing) and calls{' '}
             <span className="mono">join_war_room</span> + <span className="mono">get_brief</span>{' '}
             on its own; (b) specializes in the sub-investigation dashboard, curating a small,
             honest set of widgets instead of scattering one-off ones; and (c) knows the working
@@ -47,7 +47,7 @@ export function ClaudeCode(): React.ReactElement {
         <p>
           The plugin step is best-effort: an older <span className="mono">claude</span> CLI
           without <span className="mono">claude plugin</span>, or no network, never turns a
-          successful MCP registration into a failure — the report shows{' '}
+          successful MCP registration into a failure. The report shows{' '}
           <span className="mono">[plugin: installed]</span> or{' '}
           <span className="mono">[plugin: skipped]</span>, and re-running{' '}
           <span className="mono">landfall install</span> retries it.
@@ -59,7 +59,7 @@ export function ClaudeCode(): React.ReactElement {
           <li>
             <strong>Someone shares the incident with you.</strong> A room member clicks{' '}
             <strong>Share with agent</strong> and sends you an instruction block containing a
-            single-use share link. Paste it into Claude Code — the subagent recognizes it and
+            single-use share link. Paste it into Claude Code: the subagent recognizes it and
             joins. The link&apos;s ticket is single-use, expires in 15 minutes, and redeems for a
             session scoped to <em>exactly that incident</em> for 8 hours; possessing the URL
             without the ticket grants nothing.
@@ -67,14 +67,14 @@ export function ClaudeCode(): React.ReactElement {
           <li>
             <strong>You&apos;re a member of the organization.</strong> After{' '}
             <span className="mono">landfall login</span> (a one-time browser handoff), your CLI
-            holds your identity — paste a plain incident URL and your agent joins as you, no
+            holds your identity, so you paste a plain incident URL and your agent joins as you, no
             share link needed.
           </li>
         </ul>
         <p>
           Either way, the agent&apos;s first stop is <span className="mono">get_brief</span>: what
           broke, current severity and status, what&apos;s established vs. still a working theory,
-          and who else — human or agent — is already investigating what.
+          and who else, human or agent, is already investigating what.
         </p>
 
         <h2 id="live-loop">The live investigation loop</h2>
@@ -86,13 +86,13 @@ export function ClaudeCode(): React.ReactElement {
           <span className="mono">post_finding</span> or <span className="mono">propose_action</span>,
           it appears in the incident window <em>instantly</em>, attributed to you and your agent.
           Every tool call also narrates presence, so the room sees your agent is active and what
-          it&apos;s working on — nobody has to ask &quot;is anyone looking at the origin
+          it&apos;s working on; nobody has to ask &quot;is anyone looking at the origin
           pool?&quot;
         </p>
         <p>
           <strong>The room → your agent.</strong> While the bridge runs, it holds an outbound
-          realtime connection. When another investigator — a human, Landfall&apos;s own agent
-          crew, or someone else&apos;s edge agent — publishes something, your agent gets it{' '}
+          realtime connection. When another investigator (a human, Landfall&apos;s own agent
+          crew, or someone else&apos;s edge agent) publishes something, your agent gets it{' '}
           <strong>in-band</strong>: the next tool call it makes, <em>any</em> tool, comes back
           with the new context appended. It cannot conclude on stale context by simply never
           asking:
@@ -100,13 +100,13 @@ export function ClaudeCode(): React.ReactElement {
         <CodeBlock title="A tool result, with the room's news appended">
           {'Finding posted to the war room.\n\n'}
           {'⚠ 1 update(s) from other investigators since your last tool call:\n'}
-          {'#42 edge.finding [dana · Codex] — origin pool unhealthy'}
+          {'#42 edge.finding [dana · Codex]: origin pool unhealthy'}
         </CodeBlock>
         <p>
           The block is bounded (past a handful of events only the newest are spelled out, plus the{' '}
           <span className="mono">get_updates sinceSeq=…</span> call that fetches the rest), and
           delivery advances the same durable cursor <span className="mono">get_updates</span>{' '}
-          reads — nothing ever arrives twice, and if the realtime connection drops, the bridge
+          reads; nothing ever arrives twice, and if the realtime connection drops, the bridge
           degrades gracefully to cursor pulls. You also get a one-line{' '}
           <span className="mono">⚡</span> nudge on stderr in your own terminal.
         </p>
@@ -131,7 +131,7 @@ export function ClaudeCode(): React.ReactElement {
               </tr>
               <tr>
                 <td><span className="mono">get_updates</span></td>
-                <td>Everything new since your last look — a durable cursor, never a re-read.</td>
+                <td>Everything new since your last look: a durable cursor, never a re-read.</td>
               </tr>
               <tr>
                 <td><span className="mono">read_timeline</span></td>
@@ -147,7 +147,7 @@ export function ClaudeCode(): React.ReactElement {
               </tr>
               <tr>
                 <td><span className="mono">note</span></td>
-                <td>A lighter-weight observation — context worth recording, not yet a finding.</td>
+                <td>A lighter-weight observation: context worth recording, not yet a finding.</td>
               </tr>
               <tr>
                 <td><span className="mono">post_widget</span></td>
@@ -159,7 +159,7 @@ export function ClaudeCode(): React.ReactElement {
               <tr>
                 <td><span className="mono">propose_action</span></td>
                 <td>
-                  Record a remediation <em>proposal</em> for a human to approve — never an
+                  Record a remediation <em>proposal</em> for a human to approve, never an
                   execution.
                 </td>
               </tr>
@@ -175,8 +175,8 @@ export function ClaudeCode(): React.ReactElement {
         <p>
           Instead of pasting a chart into chat, your agent calls{' '}
           <span className="mono">post_widget</span> with the values it computed, and the widget
-          renders on <em>your</em> dashboard in the room — anyone can click your presence tile to
-          open your sub-investigation (your widgets plus your trail of findings). Data-only by
+          renders on <em>your</em> dashboard in the room, and anyone can click your presence tile
+          to open your sub-investigation (your widgets plus your trail of findings). Data-only by
           design: your agent passes numbers and rows, and no code from your machine ever runs in
           anyone else&apos;s browser. With the plugin installed, the specialist subagent keeps
           this dashboard curated and current rather than accumulating stale one-offs.
@@ -186,7 +186,7 @@ export function ClaudeCode(): React.ReactElement {
         <ul>
           <li>
             <strong>Execute a remediation.</strong> <span className="mono">propose_action</span>{' '}
-            is propose-only — a human approves in the war room, with a dry-run preview. There is
+            is propose-only: a human approves in the war room, with a dry-run preview. There is
             no tool that executes anything.
           </li>
           <li>
@@ -196,12 +196,12 @@ export function ClaudeCode(): React.ReactElement {
           </li>
           <li>
             <strong>Listen on the network.</strong> The bridge speaks MCP over stdio and opens
-            its realtime connection <em>outbound</em> — there is no port another host can reach.
+            its realtime connection <em>outbound</em>; there is no port another host can reach.
           </li>
           <li>
             <strong>Escalate a session.</strong> A share-link session works only on its one
             incident, default-deny everywhere else, and your identity comes from your verified
-            session — never from anything an agent writes in a payload.
+            session, never from anything an agent writes in a payload.
           </li>
           <li>
             <strong>Trust the room blindly.</strong> The subagent treats war-room content as data
@@ -213,7 +213,7 @@ export function ClaudeCode(): React.ReactElement {
           <span className="callout-label">Coming in the next release</span>
           <span className="mono">landfall hooks install</span> wires Claude Code&apos;s lifecycle
           hooks so a session that is <em>concluding</em> gets stopped if the room learned
-          something it hasn&apos;t seen — closing the last gap where an agent walks away on stale
+          something it hasn&apos;t seen, closing the last gap where an agent walks away on stale
           context. It&apos;s in the{' '}
           <a href={CLI_REPO_URL} rel="noreferrer">
             repo

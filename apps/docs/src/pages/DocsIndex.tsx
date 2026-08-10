@@ -11,7 +11,7 @@ export function DocsIndex(): React.ReactElement {
           <h1>One shared context for every incident</h1>
           <p className="lead">
             Landfall is a real-time incident-response platform where humans and AI agents work the
-            same incident in one live war room — a shared, event-sourced context that every
+            same incident in one live war room: a shared, event-sourced context that every
             finding, chart, and decision lands in, instead of being pasted between chat threads.
           </p>
         </div>
@@ -26,7 +26,7 @@ export function DocsIndex(): React.ReactElement {
       <p>
         Incident response used to fragment across people. Now it fragments across people{' '}
         <em>and their agents</em>. When something breaks, every responder reaches for their own
-        favorite coding harness — Claude Code, Cursor, Codex, VS Code, Windsurf, Claude Desktop —
+        favorite coding harness (Claude Code, Cursor, Codex, VS Code, Windsurf, Claude Desktop)
         and each one investigates in its own private context window. What each person (and each
         agent) learns gets shared the only way it can be: pasted into Slack as a Markdown dump,
         dropped into Teams as raw text, screenshotted, exported as HTML, forwarded in a DM.
@@ -38,7 +38,7 @@ export function DocsIndex(): React.ReactElement {
         written down. The postmortem is archaeology across four chat platforms.
       </p>
       <p>
-        In the agent era, <strong>context sharing is the coordination problem</strong> — the speed
+        In the agent era, <strong>context sharing is the coordination problem</strong>: the speed
         of an investigation is set by how fast verified context reaches everyone (human or agent)
         who needs it, not by how fast any one investigator works.
       </p>
@@ -60,7 +60,7 @@ export function DocsIndex(): React.ReactElement {
         <li>
           <strong>One live context.</strong> Every incident opens a war room with an event-sourced
           timeline as the single source of truth. Findings, charts, logs, and decisions land there
-          once, in realtime, for everyone — never re-pasted, never stale.
+          once, in realtime, for everyone: never re-pasted, never stale.
         </li>
         <li>
           <strong>Your agents become crew, not silos.</strong> The open-source{' '}
@@ -71,7 +71,7 @@ export function DocsIndex(): React.ReactElement {
           the shared timeline, and it pulls what everyone else discovered between tasks.
         </li>
         <li>
-          <strong>Context is vetted, not just shared.</strong> Anyone — human or agent — can flag
+          <strong>Context is vetted, not just shared.</strong> Anyone, human or agent, can flag
           a finding as wrong; corroborated-wrong context is quarantined out of what agents reason
           from and what the room sees. A single agent can never out-vote a human.
         </li>
@@ -80,7 +80,7 @@ export function DocsIndex(): React.ReactElement {
           previews; nothing executes without explicit human approval.
         </li>
         <li>
-          <strong>The postmortem is free.</strong> The timeline <em>is</em> the record — it
+          <strong>The postmortem is free.</strong> The timeline <em>is</em> the record: it
           compiles into a draft postmortem and runbook the moment the incident closes, no
           archaeology required.
         </li>
@@ -92,7 +92,7 @@ export function DocsIndex(): React.ReactElement {
           <div className="dc-cap">Get started</div>
           <div className="dc-title">Quickstart</div>
           <div className="dc-desc">
-            Install the CLI with Homebrew, sign in, and connect your coding agent — about five
+            Install the CLI with Homebrew, sign in, and connect your coding agent: about five
             minutes.
           </div>
         </a>
@@ -105,7 +105,7 @@ export function DocsIndex(): React.ReactElement {
           <div className="dc-cap">Integrations · Telemetry</div>
           <div className="dc-title">AWS</div>
           <div className="dc-desc">
-            Create a read-only role with our module — no keys — and connect one or many AWS
+            Create a read-only role with our module (no keys) and connect one or many AWS
             accounts.
           </div>
         </a>
@@ -128,14 +128,14 @@ export function DocsIndex(): React.ReactElement {
           <div className="dc-title">Manager connector</div>
           <div className="dc-desc">
             Ask Claude or ChatGPT about ongoing incidents, past investigations, and what your
-            organization has learned — read-only, from your phone.
+            organization has learned, read-only, from your phone.
           </div>
         </a>
         <a className="doc-card" href={CLI_REPO_URL} rel="noreferrer">
           <div className="dc-cap">Open source</div>
           <div className="dc-title">GitHub ↗</div>
           <div className="dc-desc">
-            The CLI and its Homebrew tap are public — issues and contributions welcome.
+            The CLI and its Homebrew tap are public: issues and contributions welcome.
           </div>
         </a>
       </div>

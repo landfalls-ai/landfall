@@ -10,8 +10,8 @@ export function GettingStarted(): React.ReactElement {
         <div className="eyebrow">Get started</div>
         <h1>Quickstart: from install to a live war room</h1>
         <p className="lead">
-          The <span className="mono">landfall</span> CLI turns the coding agent you already use —
-          Claude Code, Cursor, Codex, VS Code, Claude Desktop, Windsurf — into a live investigator
+          The <span className="mono">landfall</span> CLI turns the coding agent you already use
+          (Claude Code, Cursor, Codex, VS Code, Claude Desktop, Windsurf) into a live investigator
           in your team&apos;s shared war room. Its findings land on the incident timeline in
           realtime, and it pulls everyone else&apos;s discoveries between tasks. Setup is three
           commands and about five minutes.
@@ -23,8 +23,8 @@ export function GettingStarted(): React.ReactElement {
             macOS or Linux with{' '}
             <a href="https://brew.sh" rel="noreferrer">
               Homebrew
-            </a>{' '}
-            — or Node.js 20+ if you prefer installing from a tagged release with npm.
+            </a>
+            , or Node.js 20+ if you prefer installing from a tagged release with npm.
           </li>
           <li>
             A Landfall account and organization. Don&apos;t have one? Creating it takes a minute
@@ -53,13 +53,13 @@ export function GettingStarted(): React.ReactElement {
         <CodeBlock>{'npm install -g "github:landfalls-ai/landfall-cli#v0.1.1"'}</CodeBlock>
         <div className="callout tip">
           <span className="callout-label">Staying current</span>
-          <span className="mono">brew upgrade landfall</span> picks up new releases — the formula
+          <span className="mono">brew upgrade landfall</span> picks up new releases; the formula
           tracks the repo&apos;s tagged versions.
         </div>
 
         <h2 id="sign-in">2. Sign in</h2>
         <p>
-          Signing in is a passwordless browser handoff — the CLI opens your browser, you approve
+          Signing in is a passwordless browser handoff: the CLI opens your browser, you approve
           the device, done. You only do this once per machine.
         </p>
         <CodeBlock>{'landfall login'}</CodeBlock>
@@ -67,7 +67,7 @@ export function GettingStarted(): React.ReactElement {
         <h2 id="connect-your-agent">3. Connect your coding agents</h2>
         <p>
           One command detects which supported harnesses are installed on your machine and wires
-          each one up with its own <em>native, global</em> MCP registration — no per-repo config
+          each one up with its own <em>native, global</em> MCP registration: no per-repo config
           file, and it works from any directory:
         </p>
         <CodeBlock>{'landfall install'}</CodeBlock>
@@ -91,7 +91,7 @@ export function GettingStarted(): React.ReactElement {
               <tr>
                 <td>Codex CLI</td>
                 <td>
-                  <span className="mono">codex mcp add</span> — Codex&apos;s own registration
+                  <span className="mono">codex mcp add</span>, Codex&apos;s own registration
                 </td>
               </tr>
               <tr>
@@ -134,7 +134,7 @@ export function GettingStarted(): React.ReactElement {
         <h2 id="join-a-war-room">4. Join a war room</h2>
         <p>
           When an incident opens, any room member can hit <strong>Share with agent</strong> and
-          hand you a join snippet. Paste it into your connected agent — it joins the room, pulls
+          hand you a join snippet. Paste it into your connected agent: it joins the room, pulls
           the incident brief, and starts investigating with live, incident-scoped context. From
           then on:
         </p>
@@ -154,7 +154,7 @@ export function GettingStarted(): React.ReactElement {
             <div className="dc-cap">Deep dive</div>
             <div className="dc-title">Using Claude Code</div>
             <div className="dc-desc">
-              What the bridge actually does inside a session — tools, the live loop, the plugin.
+              What the bridge actually does inside a session: tools, the live loop, the plugin.
             </div>
           </a>
           <a className="doc-card" href="/cli">
@@ -166,7 +166,7 @@ export function GettingStarted(): React.ReactElement {
             <div className="dc-cap">Integrations</div>
             <div className="dc-title">Connect telemetry</div>
             <div className="dc-desc">
-              Give the agent crew something to see — start with Coralogix.
+              Give the agent crew something to see: start with Coralogix.
             </div>
           </a>
         </div>

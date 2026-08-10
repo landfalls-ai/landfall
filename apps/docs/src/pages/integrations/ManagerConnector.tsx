@@ -6,12 +6,12 @@ export function ManagerConnectorDoc(): React.ReactElement {
   return (
     <div className="content-narrow">
       <div className="eyebrow">Integrations · AI assistants</div>
-      <h1>The manager connector — your incidents, from your phone</h1>
+      <h1>The manager connector: your incidents, from your phone</h1>
       <p className="lead">
         Point Claude (mobile or desktop) or ChatGPT at your Landfall organization and ask, in
         plain language, what an engineer would otherwise have to summarize for you: what&apos;s
         burning right now, what happened last month, whether we&apos;ve seen this before, and
-        what&apos;s waiting on a decision. It is a <strong>read-only lens</strong> — nothing you
+        what&apos;s waiting on a decision. It is a <strong>read-only lens</strong>: nothing you
         ask can approve, execute, page, or change anything.
       </p>
 
@@ -30,7 +30,7 @@ export function ManagerConnectorDoc(): React.ReactElement {
       <h2>What you'll need</h2>
       <ul>
         <li>
-          A Landfall account that is a member of the organization — the connector signs you in
+          A Landfall account that is a member of the organization: the connector signs you in
           with whatever method your organization already uses, and a departed member loses access
           immediately.
         </li>
@@ -50,7 +50,7 @@ export function ManagerConnectorDoc(): React.ReactElement {
           <h3>Add it in your assistant&apos;s connector settings</h3>
           <p>
             In Claude: <span className="mono">Settings → Connectors → Add custom connector</span>.
-            In ChatGPT: <span className="mono">Settings → Connectors</span>. Paste the address —
+            In ChatGPT: <span className="mono">Settings → Connectors</span>. Paste the address:
             registration and discovery are automatic.
           </p>
         </li>
@@ -66,10 +66,10 @@ export function ManagerConnectorDoc(): React.ReactElement {
 
       <h2>Don&apos;t know your organization&apos;s slug? Use the single, org-agnostic address</h2>
       <p>
-        <span className="mono">{API_URL}/mcp</span> works for any Landfall organization — no slug
+        <span className="mono">{API_URL}/mcp</span> works for any Landfall organization: no slug
         to look up or paste. Add it exactly the same way; after you sign in, Landfall asks which
         organization to connect to (skipped automatically if you belong to only one). It is the
-        same connector underneath, with the same read-only guarantees — just reached without
+        same connector underneath, with the same read-only guarantees, just reached without
         already knowing your organization&apos;s address. This is also the address a
         directory-style, one-click install would eventually use.
       </p>
@@ -79,19 +79,19 @@ export function ManagerConnectorDoc(): React.ReactElement {
         <li>
           <strong>Now:</strong> &ldquo;What incidents are ongoing?&rdquo; · &ldquo;How bad is the
           checkout incident, and who&apos;s on it?&rdquo; · &ldquo;What&apos;s waiting on a
-          decision?&rdquo; — served by the live incident list, the manager brief, and the open
+          decision?&rdquo; Served by the live incident list, the manager brief, and the open
           decisions view. The brief includes a paragraph written to be forwarded to stakeholders
           as-is.
         </li>
         <li>
           <strong>The past:</strong> &ldquo;What incidents did we have last month?&rdquo; ·
-          &ldquo;How was the CDN outage closed out?&rdquo; — closed and resolved investigations
+          &ldquo;How was the CDN outage closed out?&rdquo; Closed and resolved investigations
           are listed newest first, over any time window, and a closed incident&apos;s brief leads
           with the outcome: when it closed, and how.
         </li>
         <li>
           <strong>The organization&apos;s memory:</strong> &ldquo;Have we had payments problems
-          before?&rdquo; · &ldquo;What do we know about our CDN vendor?&rdquo; — answered from
+          before?&rdquo; · &ldquo;What do we know about our CDN vendor?&rdquo; Answered from
           organizational memory built out of past incidents&apos; corroborated facts. Every entry
           carries a confidence label, and anything the team later judged wrong is excluded.
         </li>
@@ -102,7 +102,7 @@ export function ManagerConnectorDoc(): React.ReactElement {
         The connector advertises no write capability beyond a single optional
         acknowledgement (&ldquo;leadership has seen this&rdquo;) that changes no incident state.
         It cannot approve a remediation, page anyone, change severity, or post into the war
-        room — those live in the war room itself, behind Landfall&apos;s human-approval gate.
+        room; those live in the war room itself, behind Landfall&apos;s human-approval gate.
         Every answer names incidents by their human-readable id (like{' '}
         <span className="mono">Acme 42</span>); raw identifiers never appear.
       </p>
@@ -110,7 +110,7 @@ export function ManagerConnectorDoc(): React.ReactElement {
       <h2>Scoped sharing</h2>
       <p>
         A connection can also be pinned to a <em>single incident</em> (
-        <span className="mono">{API_URL}/o/&lt;your-org&gt;/i/&lt;number&gt;/mcp</span>) — useful
+        <span className="mono">{API_URL}/o/&lt;your-org&gt;/i/&lt;number&gt;/mcp</span>), useful
         for sharing exactly one investigation with someone who should see nothing else. A pinned
         connection sees that incident only, and the organization-wide history and memory reads are
         refused for it.
