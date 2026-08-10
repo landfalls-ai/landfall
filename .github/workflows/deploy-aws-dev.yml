@@ -154,7 +154,16 @@ jobs:
           VITE_DOCS_BASE: ${{ vars.VITE_DOCS_BASE }}
         run: pnpm nx build web --skip-nx-cache
       - name: Sync to S3
-        run: aws s3 sync apps/web/dist/ "s3://landfall-dev-web/" --delete
+        # Two passes: `aws s3 sync`'s content-type is auto-guessed per file (fine for hashed
+        # JS/CSS/images) via Python's mimetypes, which returns bare "text/html" with NO charset
+        # for .html — browsers fall back to the <meta charset> tag, but tools that trust the HTTP
+        # header instead (Google's snippet, Slack/Discord/Twitter link unfurls) misread the UTF-8
+        # em dashes/smart quotes in <title>/<meta> as Latin-1 and show "â€"" mojibake. `cp`
+        # (unlike `sync`, which skips a file whose content looks unchanged) always re-applies the
+        # explicit content-type, so index.html gets it on every deploy regardless of content diff.
+        run: |
+          aws s3 sync apps/web/dist/ "s3://landfall-dev-web/" --delete --exclude "index.html"
+          aws s3 cp apps/web/dist/index.html "s3://landfall-dev-web/index.html" --content-type "text/html; charset=utf-8"
       - name: Invalidate CloudFront
         run: aws cloudfront create-invalidation --distribution-id "${{ vars.DEV_CLOUDFRONT_DISTRIBUTION_ID }}" --paths "/*"
 
@@ -177,7 +186,10 @@ jobs:
       - name: Build docs
         run: pnpm nx build docs --skip-nx-cache
       - name: Sync to S3
-        run: aws s3 sync apps/docs/dist/ "s3://landfall-dev-docs/" --delete
+        # See deploy-web's own comment on this two-pass shape — same UTF-8-charset fix.
+        run: |
+          aws s3 sync apps/docs/dist/ "s3://landfall-dev-docs/" --delete --exclude "index.html"
+          aws s3 cp apps/docs/dist/index.html "s3://landfall-dev-docs/index.html" --content-type "text/html; charset=utf-8"
       - name: Invalidate CloudFront
         run: aws cloudfront create-invalidation --distribution-id "${{ vars.DEV_DOCS_CLOUDFRONT_DISTRIBUTION_ID }}" --paths "/*"
 
@@ -215,7 +227,11 @@ jobs:
           VITE_POSTHOG_HOST: ${{ vars.VITE_POSTHOG_HOST }}
         run: pnpm nx build marketing --skip-nx-cache
       - name: Sync to S3
-        run: aws s3 sync apps/marketing/dist/ "s3://landfall-prod-marketing/" --delete
+        # See deploy-web's own comment on this two-pass shape — same UTF-8-charset fix. Matters
+        # MOST here: this is the one page Google actually indexes and social previews unfurl.
+        run: |
+          aws s3 sync apps/marketing/dist/ "s3://landfall-prod-marketing/" --delete --exclude "index.html"
+          aws s3 cp apps/marketing/dist/index.html "s3://landfall-prod-marketing/index.html" --content-type "text/html; charset=utf-8"
       - name: Invalidate CloudFront
         run: aws cloudfront create-invalidation --distribution-id "${{ vars.MARKETING_CLOUDFRONT_DISTRIBUTION_ID }}" --paths "/*"
 
