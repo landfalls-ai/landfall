@@ -27,17 +27,45 @@ export function AwsDoc(): React.ReactElement {
 
       <h2>What you'll need</h2>
       <ul>
-        <li>Permission to create an IAM role in your AWS account (Terraform or CloudFormation).</li>
-        <li>An admin on your Landfall organization, to save the connection under <span className="mono">Settings → Integrations</span>.</li>
+        <li>Your own AWS credentials, allowed to create an IAM role in the account you're connecting.</li>
+        <li>An admin seat on your Landfall organization.</li>
       </ul>
 
-      <h2>1. Create the read-only role (recommended: apply the module)</h2>
+      <h2>Connect with one command (recommended)</h2>
       <p className="lead">
-        The role is deliberately auditable in one screen: the AWS-managed{' '}
-        <span className="mono">ReadOnlyAccess</span> policy, a trust statement pinned to
-        Landfall's platform principal, and a required <em>external id</em> so nobody else can ask
-        Landfall to assume your role on their behalf (confused-deputy protection). Both variants
-        of the published module produce the identical role.
+        The <span className="mono">landfall</span> CLI runs the whole flow — it fetches
+        Landfall's principal, generates a strong external id, creates the read-only role with{' '}
+        <em>your own</em> AWS CLI from the pinned published template, registers the connection,
+        and health-checks it. You type three commands and zero ARNs:
+      </p>
+      <pre className="mono">{`brew tap landfalls-ai/landfall && brew install landfall
+landfall login
+landfall connect aws`}</pre>
+      <ul>
+        <li>
+          Terraform shop? <span className="mono">landfall connect aws --terraform</span> prints
+          the pinned module snippet instead of running anything, and takes the resulting role ARN
+          back.
+        </li>
+        <li>
+          Several accounts?{' '}
+          <span className="mono">landfall connect aws --management --member &lt;accountId&gt;</span>{' '}
+          declares member accounts on a management connection and prints the exact per-member
+          role instructions.
+        </li>
+        <li>
+          At no point does Landfall see or store an AWS credential — role creation runs under
+          your own AWS identity, and the command tells you which account it connected.
+        </li>
+      </ul>
+
+      <h2>Manual alternative</h2>
+      <p className="lead">
+        Everything the command does, by hand. The role is deliberately auditable in one screen:
+        the AWS-managed <span className="mono">ReadOnlyAccess</span> policy, a trust statement
+        pinned to Landfall's platform principal, and a required <em>external id</em> so nobody
+        else can ask Landfall to assume your role on their behalf (confused-deputy protection).
+        Both variants of the published module produce the identical role.
       </p>
       <ol className="steps">
         <li>
