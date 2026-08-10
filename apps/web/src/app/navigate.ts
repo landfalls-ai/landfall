@@ -17,9 +17,12 @@ import type React from 'react';
 
 const NAVIGATE_EVENT = 'landfall:navigate';
 
-export function navigate(url: string): void {
+export function navigate(url: string, options: { replace?: boolean } = {}): void {
   if (url !== window.location.pathname + window.location.search) {
-    window.history.pushState(null, '', url);
+    // `replace` for redirect-style hops (e.g. `IntegrationsPage` forwarding to
+    // the dashboard tab) — the intermediate URL must not become a Back stop.
+    if (options.replace) window.history.replaceState(null, '', url);
+    else window.history.pushState(null, '', url);
   }
   window.dispatchEvent(new Event(NAVIGATE_EVENT));
 }

@@ -36,7 +36,6 @@ import { useVoice } from '../features/warroom/hooks/useVoice';
 import { useAttention } from '../features/warroom/hooks/useAttention';
 import { useComposer } from '../features/warroom/hooks/useComposer';
 import { useWarroomStore } from '../features/warroom/state/warroomStore';
-import { AppRail } from '../shell/AppRail';
 import { DemoWizard } from '../features/demo-wizard/DemoWizard';
 import '../features/warroom/warroom.css';
 
@@ -171,13 +170,11 @@ export function WarRoomPage({
   const resolvedDisplayId = meta.displayId ?? formatIncidentDisplayId(orgName, meta.number);
   const headerDisplayId = meta.loading ? null : resolvedDisplayId;
 
+  // The `.shell` wrapper and `AppRail` are mounted ONCE by `App.tsx` (outside
+  // the URL-keyed content), so the rail survives navigation between pages.
   return (
-    <div className="shell">
-      {/* An incident lives under Incidents — the rail says where you are even
-          here, so digging into a war room never changes how the chrome reads. */}
-      <AppRail slug={slug} orgName={orgName} section="incidents" />
-      <div className="shell-main">
-        <div className="wr-root">
+    <div className="shell-main">
+      <div className="wr-root">
           <WarRoomHeader
             slug={slug}
             displayId={headerDisplayId}
@@ -262,7 +259,6 @@ export function WarRoomPage({
               onClose={() => setConnectAssistantOpen(false)}
             />
           )}
-        </div>
       </div>
     </div>
   );

@@ -4,15 +4,13 @@
 // a brand wordmark + a right-side BackButton, and no rail — so drilling from
 // the war room into its postmortem changed how the chrome read and deleted
 // the org navigation again (the exact defect 048 fixed for the war room).
-// Now: the persistent `AppRail` is mounted here too, and the back control is
-// the same left-aligned "← …" link the war-room header uses, so the reading
-// order (rail → back link → context → actions) is identical on every
-// incident-scoped screen.
+// Now: the persistent `AppRail` chrome wraps this page too (mounted once by
+// `App.tsx`), and the back control is the same left-aligned "← …" link the
+// war-room header uses, so the reading order (rail → back link → context →
+// actions) is identical on every incident-scoped screen.
 import React from 'react';
 import { LinkButton } from '../../ds';
 import { href } from '../../app/routes';
-import { AppRail } from '../../shell/AppRail';
-import { useOrgName } from '../org/useOrgName';
 import { IncidentSubTabs, type IncidentTab } from './IncidentSubTabs';
 import './doc.css';
 
@@ -38,29 +36,27 @@ export function DocShell({
   width = 780,
   children,
 }: DocShellProps): React.ReactElement {
-  const orgName = useOrgName(slug);
+  // The `.shell` wrapper and `AppRail` are mounted ONCE by `App.tsx` (outside
+  // the URL-keyed content), so the rail survives navigation between pages.
   return (
-    <div className="shell">
-      <AppRail slug={slug} orgName={orgName} section="incidents" />
-      <div className="shell-main">
-        <div className="doc-root">
-          <header className="doc-header">
-            <LinkButton href={href.warroom(slug, incident)} variant="ghost" small>
-              ← War room
-            </LinkButton>
-            <div className="doc-header-right">
-              {note && <span className="doc-note">{note}</span>}
-              {actions}
-            </div>
-          </header>
-          {/* The same Canvas/Postmortem/Comms/Status strip the war room shows,
-              so moving between the views of one incident never means routing
-              back through the war room — and never a document reload. */}
-          <IncidentSubTabs slug={slug} incident={incident} active={tab} />
-          <div className="doc-body">
-            <div className="doc-inner" style={{ maxWidth: width }}>
-              {children}
-            </div>
+    <div className="shell-main">
+      <div className="doc-root">
+        <header className="doc-header">
+          <LinkButton href={href.warroom(slug, incident)} variant="ghost" small>
+            ← War room
+          </LinkButton>
+          <div className="doc-header-right">
+            {note && <span className="doc-note">{note}</span>}
+            {actions}
+          </div>
+        </header>
+        {/* The same Canvas/Postmortem/Comms/Status strip the war room shows,
+            so moving between the views of one incident never means routing
+            back through the war room — and never a document reload. */}
+        <IncidentSubTabs slug={slug} incident={incident} active={tab} />
+        <div className="doc-body">
+          <div className="doc-inner" style={{ maxWidth: width }}>
+            {children}
           </div>
         </div>
       </div>
