@@ -411,7 +411,7 @@ export function App(): React.ReactElement {
               <div className="lf-eyebrow lf-eyebrow--onDark">Your crew</div>
               <h2 className="lf-h2 lf-h2--onDark">Meet Beacon.</h2>
               <p className="lf-lead lf-lead--onDark">
-                Every incident needs a guide. In the product, that&apos;s the diagnosis agent, the
+                Every incident needs a guide. In Landfall, that&apos;s the diagnosis agent, the
                 crew member that investigates out loud, narrates what it finds, and lights the way
                 to a fix. Beacon carries that idea into the brand: the friendly signal that keeps
                 everyone oriented through the storm.
@@ -437,7 +437,7 @@ export function App(): React.ReactElement {
             <h2 className="lf-h2 lf-h2--onDark">Four stages, storm to shore.</h2>
             <p className="lf-intro lf-intro--onDark">
               The incident lifecycle is the game. Every stage moves from dark, choppy water toward
-              calm shore, on the product, in the room, and in the report.
+              calm shore, on Landfall, in the room, and in the report.
             </p>
             <div className="lf-voyage-anim">
               <img
