@@ -6,7 +6,7 @@ export function AwsDoc(): React.ReactElement {
       <div className="eyebrow">Integrations · Telemetry</div>
       <h1>Connecting AWS to Landfall</h1>
       <p className="lead">
-        Landfall reads your AWS telemetry — CloudWatch metrics and logs, resource state — while
+        Landfall reads your AWS telemetry (CloudWatch metrics and logs, resource state) while
         its investigation agent works an incident. The recommended path hands over{' '}
         <strong>no key at all</strong>: you create a read-only IAM role in your account with our
         ready-made module, Landfall assumes it at read time, and deleting the role revokes
@@ -33,7 +33,7 @@ export function AwsDoc(): React.ReactElement {
 
       <h2>Connect with one command (recommended)</h2>
       <p className="lead">
-        The <span className="mono">landfall</span> CLI runs the whole flow — it fetches
+        The <span className="mono">landfall</span> CLI runs the whole flow: it fetches
         Landfall's principal, generates a strong external id, creates the read-only role with{' '}
         <em>your own</em> AWS CLI from the pinned published template, registers the connection,
         and health-checks it. You type three commands and zero ARNs:
@@ -54,7 +54,7 @@ landfall connect aws`}</pre>
           role instructions.
         </li>
         <li>
-          At no point does Landfall see or store an AWS credential — role creation runs under
+          At no point does Landfall see or store an AWS credential: role creation runs under
           your own AWS identity, and the command tells you which account it connected.
         </li>
       </ul>
@@ -72,7 +72,7 @@ landfall connect aws`}</pre>
           <h3>Get the two Landfall-side values</h3>
           <p>
             The module needs Landfall's <strong>platform principal ARN</strong> (the identity
-            that will assume your role — provided by Landfall; ask your Landfall contact or see
+            that will assume your role, provided by Landfall; ask your Landfall contact or see
             your deployment's documentation) and an <strong>external id</strong> you generate
             yourself (any hard-to-guess string of 8+ characters, e.g.{' '}
             <span className="mono">openssl rand -hex 16</span>). You will enter the same external
@@ -80,9 +80,9 @@ landfall connect aws`}</pre>
           </p>
         </li>
         <li>
-          <h3>Create the role — two commands, nothing to clone</h3>
+          <h3>Create the role: two commands, nothing to clone</h3>
           <p>
-            With your own AWS CLI credentials (CloudFormation variant — no Terraform needed, no
+            With your own AWS CLI credentials (CloudFormation variant: no Terraform needed, no
             repository visit needed):
           </p>
           <pre className="mono">{`curl -fsSLo landfall-role.yaml \\
@@ -109,8 +109,8 @@ aws cloudformation describe-stacks --stack-name landfall-onboarding \\
             lines each in{' '}
             <a href="https://github.com/landfalls-ai/landfall-aws-onboarding">
               landfalls-ai/landfall-aws-onboarding
-            </a>{' '}
-            — one role, the AWS-managed <span className="mono">ReadOnlyAccess</span> policy, a
+            </a>
+            . One role, the AWS-managed <span className="mono">ReadOnlyAccess</span> policy, a
             pinned trust statement, and nothing else.
           </p>
         </li>
@@ -139,7 +139,7 @@ aws cloudformation describe-stacks --stack-name landfall-onboarding \\
         <li>
           <h3>Fill in the role and save</h3>
           <p>
-            The values below are examples — use your own role's ARN, your own region, and the
+            The values below are examples. Use your own role's ARN, your own region, and the
             external id you generated, never anyone else's.
           </p>
           <figure>
@@ -157,7 +157,7 @@ aws cloudformation describe-stacks --stack-name landfall-onboarding \\
             </div>
             <figcaption>
               Landfall verifies the connection with a single{' '}
-              <span className="mono">GetCallerIdentity</span> call — success proves authentication
+              <span className="mono">GetCallerIdentity</span> call: success proves authentication
               and shows you <em>which</em> account it reached, so a plausible-but-wrong account is
               visible immediately. Secret and token fields are write-only: once saved, Landfall
               never displays them back.
@@ -191,15 +191,15 @@ aws cloudformation describe-stacks --stack-name landfall-onboarding \\
       <h2>Alternative: access keys</h2>
       <p className="lead">
         Where role assumption isn't possible, the same panel also accepts an access key id +
-        secret for a read-only IAM user — set <span className="mono">Authentication</span> to{' '}
+        secret for a read-only IAM user: set <span className="mono">Authentication</span> to{' '}
         <strong>keys</strong> instead of <strong>role</strong>, and the Role ARN and External id
-        fields go unused. Landfall stores the secret in its dedicated secret manager — never in
-        its database — but a long-lived key is still a long-lived key: prefer the role.
+        fields go unused. Landfall stores the secret in its dedicated secret manager, never in
+        its database, but a long-lived key is still a long-lived key: prefer the role.
       </p>
 
       <h2>Multiple accounts</h2>
       <p className="lead">
-        Connect as many AWS accounts as you like — each shows up as its own named connection, and
+        Connect as many AWS accounts as you like: each shows up as its own named connection, and
         the investigation agent addresses reads to a specific one. Two shapes:
       </p>
       <ul>
@@ -212,9 +212,9 @@ aws cloudformation describe-stacks --stack-name landfall-onboarding \\
           <strong>A management account reaching member accounts.</strong> Create the role in your
           management account, then create a role with the <em>same name</em> (e.g.{' '}
           <span className="mono">landfall-readonly</span>) in each member account, trusting the
-          management role. Declare the members on the connection —{' '}
+          management role. Declare the members on the connection:{' '}
           <span className="mono">memberRoleName</span> plus a{' '}
-          <span className="mono">memberAccounts</span> list of account ids and labels — and each
+          <span className="mono">memberAccounts</span> list of account ids and labels, and each
           member becomes its own queryable target under the one connection. Members are always
           declared explicitly; Landfall never enumerates your AWS organization.
         </li>
@@ -223,7 +223,7 @@ aws cloudformation describe-stacks --stack-name landfall-onboarding \\
       <h2>What the investigation agent does with the connection</h2>
       <p className="lead">
         When an incident opens, the agent's working context is built from{' '}
-        <em>everything your organization has connected</em> — every source, every connection,
+        <em>everything your organization has connected</em>: every source, every connection,
         each with its own operations. With AWS connected it can list and read CloudWatch metrics
         and log groups from the specific account a read names, cite them as provenance in its
         findings, and chart them on the incident canvas. It is read-only by construction: there
@@ -234,7 +234,7 @@ aws cloudformation describe-stacks --stack-name landfall-onboarding \\
         <span className="callout-label">Connection verifies, but the agent finds no data?</span>
         <p>
           The verification call proves authentication, not that telemetry exists. Check that the
-          region on the connection matches where your CloudWatch data actually lives — metrics
+          region on the connection matches where your CloudWatch data actually lives; metrics
           and log groups are regional, and a connection pointed at the wrong region reads as
           empty rather than failing.
         </p>
@@ -246,7 +246,7 @@ aws cloudformation describe-stacks --stack-name landfall-onboarding \\
             <tr>
               <th>Access</th>
               <td>
-                Read-only: AWS-managed <span className="mono">ReadOnlyAccess</span> — no write,
+                Read-only: AWS-managed <span className="mono">ReadOnlyAccess</span>, no write,
                 no admin
               </td>
             </tr>
@@ -259,7 +259,7 @@ aws cloudformation describe-stacks --stack-name landfall-onboarding \\
             </tr>
             <tr>
               <th>Revocation</th>
-              <td>Delete the role (or CloudFormation stack) in your account — effective immediately</td>
+              <td>Delete the role (or CloudFormation stack) in your account; effective immediately</td>
             </tr>
             <tr>
               <th>Multiple accounts</th>

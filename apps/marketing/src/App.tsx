@@ -43,7 +43,7 @@ const STAGES = [
     n: '01',
     icon: iconStorm,
     title: 'Triggered',
-    body: 'Alert fires. Severity is set. The beacon lights — and the room assembles with the right people and context in seconds.',
+    body: 'Alert fires. Severity is set. The beacon lights, and the room assembles with the right people and context in seconds.',
   },
   {
     n: '02',
@@ -55,13 +55,13 @@ const STAGES = [
     n: '03',
     icon: beaconMascot,
     title: 'Mitigate',
-    body: 'Root cause found. The fix steers to shore — proposed with a dry-run preview, and it only executes once a human approves.',
+    body: 'Root cause found. The fix steers to shore, proposed with a dry-run preview, and it only executes once a human approves.',
   },
   {
     n: '04',
     icon: iconSun,
     title: 'Landfall',
-    body: 'All-clear. The mission report closes the loop — a timeline that becomes the postmortem and the next runbook.',
+    body: 'All-clear. The mission report closes the loop: a timeline that becomes the postmortem and the next runbook.',
   },
 ];
 
@@ -69,7 +69,7 @@ const VETTING_STEPS = [
   {
     n: '01',
     title: 'Report',
-    body: 'Anyone in the room — human or agent — can log a finding, or flag one that looks wrong.',
+    body: 'Anyone in the room, human or agent, can log a finding, or flag one that looks wrong.',
   },
   {
     n: '02',
@@ -79,7 +79,7 @@ const VETTING_STEPS = [
   {
     n: '03',
     title: 'Quarantine',
-    body: 'Corroborated-wrong context is hidden, not deleted — and kept out of what agents reason from and what the room sees next.',
+    body: 'Corroborated-wrong context is hidden, not deleted, and kept out of what agents reason from and what the room sees next.',
   },
   {
     n: '04',
@@ -93,29 +93,29 @@ const MEMORY_STEPS = [
   {
     n: '01',
     title: 'Close',
-    body: 'When an incident closes, its corroborated facts are extracted automatically — nothing unconfirmed, nothing quarantined.',
+    body: 'When an incident closes, its corroborated facts are extracted automatically: nothing unconfirmed, nothing quarantined.',
   },
   {
     n: '02',
     title: 'Remember',
-    body: "The next similar incident's agent checks that history first — a citation to the prior incident, never a guess.",
+    body: "The next similar incident's agent checks that history first: a citation to the prior incident, never a guess.",
   },
   {
     n: '03',
     title: 'Correct',
-    body: 'If something later turns out to have been wrong, the record is marked corrected — not erased. A wrong turn worth remembering.',
+    body: 'If something later turns out to have been wrong, the record is marked corrected, not erased. A wrong turn worth remembering.',
   },
   {
     n: '04',
     title: 'Carry forward',
-    body: "Available to your own coding agent, the room's chat, and the manager brief — the same memory, everywhere the crew looks.",
+    body: "Available to your own coding agent, the room's chat, and the manager brief: the same memory, everywhere the crew looks.",
   },
 ];
 
 const FEATURES = [
   {
     title: 'Live war room',
-    body: 'Shared chat and video, with humans and AI agents as first-class crew — narrated in one thread instead of a dozen tabs.',
+    body: 'Shared chat and video, with humans and AI agents as first-class crew, narrated in one thread instead of a dozen tabs.',
   },
   {
     title: 'Generative canvas',
@@ -127,7 +127,7 @@ const FEATURES = [
   },
   {
     title: 'Approval-gated remediation',
-    body: 'Every state-changing action gets a dry-run preview and needs an explicit human approval. Agents propose — they never write unattended.',
+    body: 'Every state-changing action gets a dry-run preview and needs an explicit human approval. Agents propose; they never write unattended.',
   },
   {
     title: 'Bring your own agent',
@@ -232,7 +232,7 @@ export function App(): React.ReactElement {
               <h1 className="lf-h1">Every incident is a voyage.</h1>
               <p className="lf-lead lf-lead--onDark">
                 Real-time incident management as a co-op voyage. Agents and humans crew the same
-                ship — from the first alert to the all-clear.
+                ship, from the first alert to the all-clear.
               </p>
               <div className="lf-hero-cta">
                 <LinkButton
@@ -266,8 +266,8 @@ export function App(): React.ReactElement {
             <div className="lf-eyebrow">The problem</div>
             <h2 className="lf-h2">Incidents scatter your context.</h2>
             <p className="lf-intro">
-              When something breaks, every responder reaches for their own favorite agent — Claude
-              Code, Cursor, Codex, VS Code, Windsurf — and each one investigates in its own private
+              When something breaks, every responder reaches for their own favorite agent (Claude
+              Code, Cursor, Codex, VS Code, Windsurf) and each one investigates in its own private
               context. What they learn gets shared the only way it can be: pasted into Slack and
               Teams as Markdown dumps, raw text, screenshots. The incident&apos;s real state lives
               nowhere, and the crew navigates by rumor.
@@ -276,14 +276,14 @@ export function App(): React.ReactElement {
               <Card raised>
                 <h3 className="lf-card-title">A crew of silos</h3>
                 <p className="lf-card-body">
-                  Every engineer — and every engineer&apos;s agent — holds a different fragment of
+                  Every engineer, and every engineer&apos;s agent, holds a different fragment of
                   the picture. Two people chase the same hypothesis without knowing it.
                 </p>
               </Card>
               <Card raised>
                 <h3 className="lf-card-title">Context pasted, not shared</h3>
                 <p className="lf-card-body">
-                  Findings travel as copy-paste across chat platforms — stale the moment they land,
+                  Findings travel as copy-paste across chat platforms, stale the moment they land,
                   invisible to whoever wasn&apos;t in that thread.
                 </p>
               </Card>
@@ -308,7 +308,7 @@ export function App(): React.ReactElement {
             <div className="lf-eyebrow">The name</div>
             <h2 className="lf-h2">Two landfalls, one voyage.</h2>
             <p className="lf-intro">
-              Landfall is the moment a storm hits the coast — and the moment a sailor first sights
+              Landfall is the moment a storm hits the coast, and the moment a sailor first sights
               land after a long crossing. Impact and arrival, start and finish. The whole product
               lives between those two beats.
             </p>
@@ -319,7 +319,7 @@ export function App(): React.ReactElement {
                 <h3 className="lf-card-title">Incident triggered</h3>
                 <p className="lf-card-body">
                   The first moment of impact. An alert fires, severity is set, the clock starts.
-                  Landfall meets the operator here — steady, already mobilising the crew.
+                  Landfall meets the operator here: steady, already mobilising the crew.
                 </p>
               </Card>
               <Card className="lf-card--shore" raised>
@@ -341,7 +341,7 @@ export function App(): React.ReactElement {
             <div className="lf-eyebrow">Shared context</div>
             <h2 className="lf-h2">One chart for the whole crew.</h2>
             <p className="lf-intro">
-              Every finding lands on the same shared chart — from a human or an agent. But nothing
+              Every finding lands on the same shared chart, from a human or an agent. But nothing
               reaches the rest of the crew until the crew trusts it.
             </p>
             <div className="lf-grid lf-grid-4">
@@ -368,8 +368,8 @@ export function App(): React.ReactElement {
             <p className="lf-intro">
               A ship&apos;s chart marks the reefs it has already struck, so the next crew through
               those waters doesn&apos;t hit them blind. Landfall keeps the same kind of chart for
-              your organization — what broke before, what actually fixed it, and what turned out to
-              be a wrong guess — corroborated, never raw chatter, and on hand for every incident
+              your organization: what broke before, what actually fixed it, and what turned out to
+              be a wrong guess. Corroborated, never raw chatter, and on hand for every incident
               after it.
             </p>
             <div className="lf-grid lf-grid-4">
@@ -395,7 +395,7 @@ export function App(): React.ReactElement {
               <div className="lf-eyebrow lf-eyebrow--onDark">Your crew</div>
               <h2 className="lf-h2 lf-h2--onDark">Meet Beacon.</h2>
               <p className="lf-lead lf-lead--onDark">
-                Every incident needs a guide. In the product, that&apos;s the diagnosis agent — the
+                Every incident needs a guide. In the product, that&apos;s the diagnosis agent, the
                 crew member that investigates out loud, narrates what it finds, and lights the way
                 to a fix. Beacon carries that idea into the brand: the friendly signal that keeps
                 everyone oriented through the storm.
@@ -421,7 +421,7 @@ export function App(): React.ReactElement {
             <h2 className="lf-h2 lf-h2--onDark">Four stages, storm to shore.</h2>
             <p className="lf-intro lf-intro--onDark">
               The incident lifecycle is the game. Every stage moves from dark, choppy water toward
-              calm shore — on the product, in the room, and in the report.
+              calm shore, on the product, in the room, and in the report.
             </p>
             <div className="lf-grid lf-grid-4 lf-stage-grid">
               {STAGES.map((s) => (
@@ -460,14 +460,14 @@ export function App(): React.ReactElement {
             <div>
               <div className="lf-eyebrow">Built for</div>
               <p className="lf-split-body">
-                SREs, on-call engineers, and incident responders — plus the service owners,
+                SREs, on-call engineers, and incident responders, plus the service owners,
                 stakeholders, and security teams who get pulled into the incident.
               </p>
             </div>
             <div>
               <div className="lf-eyebrow">Why now</div>
               <p className="lf-split-body">
-                AI agents are finally good enough to investigate inside the conversation itself —
+                AI agents are finally good enough to investigate inside the conversation itself,
                 and to generate an incident-specific dashboard on the fly, instead of a canned
                 template.
               </p>
@@ -484,7 +484,7 @@ export function App(): React.ReactElement {
               <p className="lf-lead lf-lead--onDark">
                 The open-source <span className="lf-data">landfall</span> CLI wires the coding
                 agent you already use into the war room over MCP. Its findings land on the shared
-                timeline in realtime — no more pasting its output into chat — and it pulls what
+                timeline in realtime (no more pasting its output into chat) and it pulls what
                 everyone else discovered between tasks. Source code and secrets stay on your
                 machine; only what your agent deliberately posts reaches the room.
               </p>
@@ -513,7 +513,7 @@ export function App(): React.ReactElement {
           <div className="lf-container lf-cta-inner">
             <h2 className="lf-h2 lf-h2--onDark">Ready to make landfall?</h2>
             <p className="lf-lead lf-lead--onDark">
-              Create your organization and invite your crew — the first war room is minutes away.
+              Create your organization and invite your crew: the first war room is minutes away.
             </p>
             <LinkButton
               href={decorateCtaHref(CREATE_ORG_URL)}

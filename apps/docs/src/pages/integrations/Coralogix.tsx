@@ -6,7 +6,7 @@ export function CoralogixDoc(): React.ReactElement {
       <div className="eyebrow">Integrations · Telemetry</div>
       <h1>Connecting Coralogix to Landfall</h1>
       <p className="lead">
-        Landfall reads your telemetry through a single Coralogix API key — nothing more. How you
+        Landfall reads your telemetry through a single Coralogix API key, nothing more. How you
         get logs and events into Coralogix in the first place (CloudWatch, CloudTrail, an agent,
         whatever) is entirely between you and Coralogix; this guide covers the two steps on
         Landfall's side: creating a key scoped for the job, and pasting it in.
@@ -26,18 +26,18 @@ export function CoralogixDoc(): React.ReactElement {
 
       <h2>What you'll need</h2>
       <ul>
-        <li>A Coralogix account, and to know which region domain your team logs in with (shown at sign-in — <span className="mono">eu1</span>/<span className="mono">eu2</span>/<span className="mono">us1</span>/<span className="mono">us2</span>/<span className="mono">ap1</span>/<span className="mono">ap2</span>/<span className="mono">ap3</span>).</li>
+        <li>A Coralogix account, and to know which region domain your team logs in with (shown at sign-in: <span className="mono">eu1</span>/<span className="mono">eu2</span>/<span className="mono">us1</span>/<span className="mono">us2</span>/<span className="mono">ap1</span>/<span className="mono">ap2</span>/<span className="mono">ap3</span>).</li>
         <li>An admin on your Landfall organization, to save the connection under <span className="mono">Settings → Integrations</span>.</li>
       </ul>
 
       <h2>1. Create a Coralogix API key</h2>
       <p className="lead">
-        Landfall only ever <em>reads</em> from Coralogix — it verifies the key is alive and then
+        Landfall only ever <em>reads</em> from Coralogix: it verifies the key is alive and then
         queries your logs when an incident is being investigated. Give it a key scoped to match: a{' '}
         <strong>Team</strong> key with the <strong>Actions</strong> and <strong>DataQuerying</strong>{' '}
         role presets, not a broader admin key. <span className="mono">Actions</span> alone is
         enough for the connection test below to pass, but the investigator agent needs{' '}
-        <span className="mono">DataQuerying</span> too — without it, log queries fail with a
+        <span className="mono">DataQuerying</span> too. Without it, log queries fail with a
         permissions error even though the integration shows as connected.
       </p>
       <ol className="steps">
@@ -65,7 +65,7 @@ export function CoralogixDoc(): React.ReactElement {
             Name it something you'll recognize later (e.g. <span className="mono">landfall-integration</span>), set{' '}
             <span className="mono">Key type</span> to <strong>Team Key</strong>, and pick{' '}
             <strong>both</strong> <strong>Actions</strong> <em>and</em> <strong>DataQuerying</strong> from
-            Role Presets — the narrowest combination that covers Landfall's connection check and its
+            Role Presets, the narrowest combination that covers Landfall's connection check and its
             actual log queries. Neither preset alone is sufficient.
           </p>
           <figure>
@@ -78,16 +78,16 @@ export function CoralogixDoc(): React.ReactElement {
               </div>
               <img
                 src="/images/coralogix/create-key-configured.jpg"
-                alt="Coralogix's Add key dialog with Team Key selected and a key name entered. Role Presets is a multi-select — pick Actions and DataQuerying here, not just one."
+                alt="Coralogix's Add key dialog with Team Key selected and a key name entered. Role Presets is a multi-select: pick Actions and DataQuerying here, not just one."
               />
             </div>
-            <figcaption>Role Presets accepts more than one — select Actions, then add DataQuerying the same way.</figcaption>
+            <figcaption>Role Presets accepts more than one: select Actions, then add DataQuerying the same way.</figcaption>
           </figure>
         </li>
         <li>
           <h3>Copy the value</h3>
           <p>
-            Coralogix shows the raw key exactly once. Copy it now — you'll paste it straight into
+            Coralogix shows the raw key exactly once. Copy it now: you'll paste it straight into
             Landfall in the next step, and it won't be shown again.
           </p>
           <figure>
@@ -155,9 +155,9 @@ export function CoralogixDoc(): React.ReactElement {
       <div className="callout warn">
         <span className="callout-label">Test connection failed?</span>
         <ul style={{ margin: 0, paddingLeft: 18 }}>
-          <li>Double check the region domain matches exactly what you log into Coralogix with — a mismatched region is the most common cause.</li>
+          <li>Double check the region domain matches exactly what you log into Coralogix with; a mismatched region is the most common cause.</li>
           <li>Confirm the key is enabled and hasn't been rotated or deleted since you copied it.</li>
-          <li>The key needs the <span className="mono">Actions</span> role preset (or equivalent read access) — a Send Your Data-only key will be rejected.</li>
+          <li>The key needs the <span className="mono">Actions</span> role preset (or equivalent read access); a Send Your Data-only key will be rejected.</li>
         </ul>
       </div>
 
@@ -165,14 +165,14 @@ export function CoralogixDoc(): React.ReactElement {
         <span className="callout-label">Integration connects, but the agent can't find any logs?</span>
         <ul style={{ margin: 0, paddingLeft: 18 }}>
           <li>
-            The connection test above only checks <span className="mono">Actions</span> — it doesn't
+            The connection test above only checks <span className="mono">Actions</span>. It doesn't
             exercise a log query. If the key is missing <span className="mono">DataQuerying</span>,
             Coralogix rejects every query with a permissions error even though the integration shows
             <strong> Configured</strong>.
           </li>
           <li>
             Edit the key in Coralogix (Settings → API Keys) and add the{' '}
-            <span className="mono">DataQuerying</span> role preset — no need to create a new key or
+            <span className="mono">DataQuerying</span> role preset. No need to create a new key or
             reconnect in Landfall, the existing key value keeps working.
           </li>
         </ul>

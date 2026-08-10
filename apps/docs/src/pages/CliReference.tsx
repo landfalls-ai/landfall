@@ -11,8 +11,8 @@ export function CliReference(): React.ReactElement {
         The <span className="mono">landfall</span> CLI is open source at{' '}
         <a href={CLI_REPO_URL} rel="noreferrer">
           landfalls-ai/landfall-cli
-        </a>{' '}
-        — its README is the authoritative, always-current reference; this page is the short map.
+        </a>
+        , its README is the authoritative, always-current reference; this page is the short map.
       </p>
 
       <h2 id="install-upgrade">Install &amp; upgrade</h2>
@@ -67,7 +67,7 @@ export function CliReference(): React.ReactElement {
               </td>
               <td>
                 Remove the registrations <span className="mono">install</span> created. Only
-                deletes an entry that still matches exactly what was written — anything modified is
+                deletes an entry that still matches exactly what was written; anything modified is
                 left in place and reported.
               </td>
             </tr>
@@ -76,7 +76,7 @@ export function CliReference(): React.ReactElement {
                 <span className="mono">landfall serve</span>
               </td>
               <td>
-                Run the MCP Edge Bridge on stdio — join the incident and expose the ten war-room
+                Run the MCP Edge Bridge on stdio: join the incident and expose the ten war-room
                 tools to whatever agent started it. Harnesses invoke this themselves via the
                 registration; <span className="mono">--link &lt;shareURL&gt;</span> (or{' '}
                 <span className="mono">LANDFALL_LINK</span>) pre-joins from a share link.
@@ -87,7 +87,7 @@ export function CliReference(): React.ReactElement {
                 <span className="mono">landfall join</span>
               </td>
               <td>
-                Join an incident and keep presence alive without exposing MCP tools —{' '}
+                Join an incident and keep presence alive without exposing MCP tools;{' '}
                 <span className="mono">Ctrl-C</span> to leave.
               </td>
             </tr>
@@ -113,8 +113,8 @@ export function CliReference(): React.ReactElement {
         </table>
       </div>
       <p>
-        For what the bridge actually does inside a session — the tools, the realtime loop, the
-        Claude Code plugin — see <a href="/claude-code">Using Claude Code</a>.
+        For what the bridge actually does inside a session (the tools, the realtime loop, the
+        Claude Code plugin), see <a href="/claude-code">Using Claude Code</a>.
       </p>
 
       <h2 id="issues-contributions">Issues &amp; contributions</h2>
@@ -122,8 +122,8 @@ export function CliReference(): React.ReactElement {
         Found a bug, or a harness we don&apos;t support yet? Open an issue on{' '}
         <a href={`${CLI_REPO_URL}/issues`} rel="noreferrer">
           the GitHub repo
-        </a>{' '}
-        — the CLI is developed in the open.
+        </a>
+        , the CLI is developed in the open.
       </p>
     </div>
   );
