@@ -85,6 +85,22 @@ async function bootstrap() {
   await redisIoAdapter.connectToRedis();
   app.useWebSocketAdapter(redisIoAdapter);
 
+  // Dispatch Nest's lifecycle shutdown events on SIGTERM/SIGINT (issue #160).
+  // Without this every `OnModuleDestroy` in the process is dead code on a real
+  // shutdown, and each rolling deploy drops Postgres connections rather than
+  // closing them, skips the NATS drain, and kills the 1s outbox relay mid-tick.
+  //
+  // Registered BEFORE `listen()` so no request can arrive at a process that
+  // would not clean up after itself.
+  //
+  // NOTE on the second SIGTERM listener in this process: `initTelemetry()` above
+  // installs its own `process.once('SIGTERM')` that flushes spans and re-raises
+  // the signal. Node dispatches a signal to ALL registered listeners, so both
+  // that flush and this teardown run — they are not in competition. The re-raise
+  // is likewise safe: each handler removes itself before re-raising, so the
+  // final raise lands on an empty listener set and takes the default exit.
+  app.enableShutdownHooks();
+
   const port = process.env.PORT ?? 3001;
   await app.listen(port);
 }
