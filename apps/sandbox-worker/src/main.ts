@@ -13,6 +13,12 @@ import { AppModule } from './app.module';
 async function bootstrap() {
   initTelemetry('sandbox-worker');
   const app = await NestFactory.create(AppModule, { logger: createLogger('sandbox-worker') });
+
+  // Dispatch Nest's lifecycle shutdown events on SIGTERM/SIGINT (issue #160).
+  // See the note in `apps/core-api/src/main.ts` for why this is registered
+  // before `listen()` and how it coexists with telemetry's own signal handler.
+  app.enableShutdownHooks();
+
   const port = process.env.PORT ?? 3005;
   await app.listen(port);
 }
