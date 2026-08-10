@@ -27,7 +27,7 @@ export class OnCallController {
     return this.oncall.getRoster(slug, incidentId);
   }
 
-  /** Per-responder joined / joined-left / not-joined for the live status page. */
+  /** Per-responder acknowledged / joined / joined-left / not-joined for the live status page. */
   @Get('join-states')
   joinStates(@Param('slug') slug: string, @Param('incidentId') incidentId: string) {
     return this.oncall.getJoinStates(slug, incidentId);

@@ -12,6 +12,7 @@ import { incidentEndedAt, isEndedStatus } from '../lib/incidentEnd';
 import { fmtDuration, fmtTime, participantName } from '../lib/format';
 import { formatIncidentDisplayId } from '../lib/incidentDisplayId';
 import { useOrgName } from '../features/org/useOrgName';
+import { joinDisplay } from './onCallJoinDisplay';
 
 export function StatusPage({
   slug,
@@ -160,10 +161,8 @@ export function StatusPage({
           <div className="doc-section-title">On-call responders</div>
           <div className="doc-rows">
             {(onCall ?? []).map((r) => {
-              const tone: 'success' | 'warning' | 'neutral' =
-                r.join === 'joined-present' ? 'success' : r.join === 'joined-left' ? 'warning' : 'neutral';
-              const label =
-                r.join === 'joined-present' ? 'joined' : r.join === 'joined-left' ? 'left' : 'not joined';
+              // Exhaustive over JoinStatus (#453) — see onCallJoinDisplay.ts.
+              const { tone, label } = joinDisplay(r.join);
               return (
                 <div key={r.responderId} className="doc-row">
                   <span className="doc-row-time">

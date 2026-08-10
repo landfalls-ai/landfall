@@ -3,7 +3,8 @@
 // timeline (mirrors libs/scribe / libs/edge-consolidation / libs/dual-track):
 //   • projectRoster / rosterHistory — current on-call responders (latest lookup
 //     wins; honest no-oncall / lookup-failed; never fabricated).
-//   • joinStates — roster ⨝ presence → not-joined | joined-present | joined-left.
+//   • joinStates — roster ⨝ presence (+ the current round's acks) → not-joined |
+//     acknowledged | joined-present | joined-left.
 //   • resolveAckState — has this responder already acknowledged the CURRENT
 //     paging round? (round-scoped, so a prior round's ack never suppresses the
 //     escalation a re-page exists to trigger).
