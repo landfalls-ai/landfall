@@ -44,6 +44,7 @@ import { Prisma, type PrismaService } from '@landfall/persistence';
 import { startStack, type IntegrationStack } from './bootstrap';
 import { onboardUser } from './flows';
 import { OPSGENIE_SECRET_HEADER } from '../../src/triggers/opsgenie-webhook.guard';
+import { assertUniformRejection } from './support/uniform-rejection';
 
 /**
  * Issue #1162: `POST /triggers/opsgenie` carries a 60/minute route throttle,
@@ -1445,6 +1446,19 @@ describe('story #207 US1 — an Opsgenie alert opens (or attaches to) one war ro
     //     original third cause was reaching for.
     //   * The cross-tenant worry behind the original wording is tested directly
     //     in the last case: org B's secret is proved to reach only org B.
+    //
+    // ── THE SAME DIVERGENCE, RESTATED for #423/T007 ──────────────────────────
+    // #423 enumerates the three causes as "wrong secret, tampered signature,
+    // missing signature header" — wording carried over from T004, its PagerDuty
+    // sibling, whose route really is signature-authenticated (an HMAC over the
+    // raw body). `POST /triggers/opsgenie` is not: Opsgenie presents a shared
+    // secret in a header, so there is no signature to tamper with and no
+    // signature header to omit. Writing those two cases here would mean
+    // inventing inputs the route has no concept of; the honest mapping is the
+    // three causes already enumerated above, which ARE this guard's three
+    // rejection reasons. What #423 actually adds — and the reason this block
+    // changed at all — is the third acceptance criterion: the verdict now runs
+    // through `assertUniformRejection` instead of local comparisons.
     const OTHER_SLUG = 'opsgenie-ingest-other-org';
     let otherToken: string;
 
@@ -1507,16 +1521,34 @@ describe('story #207 US1 — an Opsgenie alert opens (or attaches to) one war ro
     it('returns the SAME status and the SAME body for all three causes', async () => {
       const [missing, unmatched, malformed] = await rejections();
 
-      // Deep equality across the set, not three separate 401 assertions.
-      const statuses = new Set([
-        missing.status,
-        unmatched.status,
-        malformed.status,
-      ]);
-      expect(statuses).toEqual(new Set([401]));
+      // #423/T007: the uniformity claim is enforced by the SHARED helper
+      // (`support/uniform-rejection.ts`, task #418), not by hand-rolled
+      // comparisons local to this file. Two reasons this matters beyond tidiness,
+      // both of which the previous local version could not deliver:
+      //
+      //   * It compares RAW BODY TEXT, not just the parsed body. Two responses
+      //     can `toEqual` as JSON and still ship different bytes — different key
+      //     order, different whitespace — a difference a prober reads directly
+      //     off the wire and `toEqual` cannot see.
+      //   * It fails a uniform NON-rejection. Three identical `202`s are
+      //     perfectly uniform and mean the guard stopped authenticating
+      //     altogether; asserting "all three match" alone passes happily on that
+      //     regression, which is precisely the shape of bug this block exists to
+      //     catch.
+      //
+      // The PagerDuty half of US1 (T004, `trigger-pagerduty-hardening`) already
+      // routes its verdict through this same helper, so both public ingest
+      // routes now answer to one audited definition of "indistinguishable"
+      // rather than two that can drift apart.
+      assertUniformRejection([missing, unmatched, malformed], {
+        labels: [
+          'missing secret header',
+          'well-formed secret matching no organization',
+          'over-long (malformed) secret header',
+        ],
+        expectedStatus: 401,
+      });
 
-      expect(unmatched.body).toEqual(missing.body);
-      expect(malformed.body).toEqual(missing.body);
       // …and the shared value is the contract's, so "all three identical" can
       // never be satisfied by all three drifting together.
       expect(missing.body).toEqual({ error: 'unauthorized' });
