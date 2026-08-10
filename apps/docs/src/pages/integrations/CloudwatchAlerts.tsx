@@ -2,7 +2,7 @@ import React from 'react';
 import { CodeBlock } from '../../components/CodeBlock';
 import { OnThisPage } from '../../components/OnThisPage';
 
-const API_URL = (import.meta.env.VITE_API_URL as string | undefined) ?? 'https://api-dev.landfalls.ai';
+const API_URL = (import.meta.env.VITE_API_URL as string | undefined) ?? 'https://api.landfalls.ai';
 
 export function CloudwatchAlertsDoc(): React.ReactElement {
   return (

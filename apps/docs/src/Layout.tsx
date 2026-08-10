@@ -3,10 +3,10 @@ import mark from './assets/sprites/mark-onlight.svg';
 import { PAGES, SECTIONS, CLI_REPO_URL } from './nav';
 import { PrevNext } from './components/PrevNext';
 
-// The web app (app.landfalls.ai / dev.landfalls.ai) and marketing site
-// (landfalls.ai) are separate subdomains from this docs site — every
-// cross-app link here is deliberately an absolute URL, never a relative one.
-const APP_URL = (import.meta.env.VITE_APP_URL as string | undefined) ?? 'https://dev.landfalls.ai';
+// The web app (app.landfalls.ai) and marketing site (landfalls.ai) are
+// separate subdomains from this docs site — every cross-app link here is
+// deliberately an absolute URL, never a relative one.
+const APP_URL = (import.meta.env.VITE_APP_URL as string | undefined) ?? 'https://app.landfalls.ai';
 const MARKETING_URL = (import.meta.env.VITE_MARKETING_URL as string | undefined) ?? 'https://landfalls.ai';
 
 interface LayoutProps {
