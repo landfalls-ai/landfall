@@ -179,12 +179,28 @@ export class OnCallService {
     return projectRoster(await this.timeline(slug, incidentId));
   }
 
-  /** Per-responder joined / joined-left / not-joined for the live status page. */
+  /**
+   * Per-responder acknowledged / joined-present / joined-left / not-joined for the
+   * live status page (feature 055, T015).
+   *
+   * Acknowledgements are filtered to the CURRENT paging round — the `lookupSeq` of
+   * the roster this same read just projected, so the round and the responders it
+   * is matched against always come from one consistent view of the timeline. A
+   * previous round's ack stays on the timeline as real history but stops counting
+   * (FR-005/SC-004): reporting a responder who answered the *first* page as having
+   * answered the re-page would show the room a resolved-looking state for a page
+   * nobody has actually picked up.
+   */
   async getJoinStates(slug: string, incidentId: string) {
     const tl = await this.timeline(slug, incidentId);
-    const roster = projectRoster(tl).responders;
+    const resolution = projectRoster(tl);
     const presence = presenceFromTimeline(tl);
-    return { items: joinStates(roster, presence) };
+    const acked = new Set(
+      this.ackEvents(tl)
+        .filter((a) => a.resolutionSeq === resolution.lookupSeq)
+        .map((a) => a.responderId),
+    );
+    return { items: joinStates(resolution.responders, presence, acked) };
   }
 
   /**
