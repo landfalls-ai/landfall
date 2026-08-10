@@ -36,7 +36,7 @@ export const EVENT_NAMES = [
 export type EventName = (typeof EVENT_NAMES)[number];
 
 export type LandingSection = 'hero' | 'voyage' | 'features' | 'cta';
-export type CtaId = 'nav_signin' | 'nav_signup' | 'hero_primary' | 'hero_secondary' | 'footer_cta';
+export type CtaId = 'nav_signin' | 'nav_signup' | 'hero_primary' | 'hero_secondary' | 'hero_docs' | 'footer_cta';
 export type SignupMethod = 'password' | 'magic_link' | 'oauth';
 export type RemediationTrackKind = 'fast-stabilization' | 'production-mitigation' | 'other';
 
