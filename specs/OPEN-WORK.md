@@ -18,6 +18,17 @@ Read `tasks.md` in each spec for the authoritative per-task detail; this is the 
 
 ---
 
+## Added 2026-08-10 (feature 081): `apps/marketing` deploys NOWHERE — every marketing change since 054 is dark
+
+The live `landfalls.ai` is a static prerendered page (no JS bundle, none of `apps/marketing`'s
+section titles), NOT the `apps/marketing` build: dev's deploy deliberately excludes marketing
+("prod-only, FR-003" — `deploy/aws/envs/dev/main.tf` §407) and `envs/prod` has never been
+applied. Every marketing addition merged since at least 054's Story 8 (the Org Memory section,
+079's telemetry card, 081's manager-on-mobile card) exists only in the repo. *Process +
+technical: decide what serves `landfalls.ai` (apply `envs/prod`'s static site, or point the
+current host at a marketing build) — an operator/cost decision, deliberately not taken
+unilaterally by any feature branch.*
+
 ## Added 2026-08-10 (feature 081): integration suites are environment-sensitive to a local LocalStack
 
 Feature 036's first-run demo seed is best-effort at org creation: it aborts in CI (nothing
