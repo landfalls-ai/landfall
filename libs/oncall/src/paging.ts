@@ -47,10 +47,12 @@ function renderNotice(n: PagingInput['notice']): string {
 /**
  * Build the paging notification for one responder. The body contains ALL THREE
  * required elements (SC-003): a human-readable incident notice, the dedicated
- * incident-dashboard link, and the paste-ready agent-onboarding snippet.
+ * incident-dashboard link, and the paste-ready agent-onboarding snippet — plus,
+ * when the caller minted one, the one-click acknowledgement link for this
+ * responder and this round (feature 055, FR-002).
  */
 export function buildPagingNotification(input: PagingInput): OutboundDraftInput {
-  const { incidentId, responder, resolutionSeq, notice, dashboardUrl, onboardingSnippet } = input;
+  const { incidentId, responder, resolutionSeq, notice, dashboardUrl, onboardingSnippet, ackUrl } = input;
   const idempotencyKey = pagingIdempotencyKey(incidentId, responder.responderId, resolutionSeq);
   // Slack DM target = resolved handle when reachable; otherwise a slack: sentinel
   // carrying the display name so an unmatched responder is surfaced, not dropped.
@@ -59,9 +61,19 @@ export function buildPagingNotification(input: PagingInput): OutboundDraftInput 
       ? responder.slackHandle
       : `slack:unmatched:${responder.responderId}`;
 
+  // The acknowledgement link comes FIRST among the actions when present: this
+  // message exists to stop a page going unanswered, and answering it is one tap
+  // (feature 055, FR-002). Reading the dashboard is the follow-up, not the ask.
+  //
+  // `ackUrl` and `dashboardUrl` are both interpolated verbatim, NOT through
+  // `escapeUntrusted` — they are Landfall-constructed URLs (config base + path +
+  // a minted token), the same class as `dashboardUrl` has always been here, and
+  // the only untrusted text in this function is the incident notice. Escaping a
+  // URL would corrupt it (`&` → `&amp;`) rather than protect anything.
   const body = [
     `You are on-call (${responder.role}) and have been paged.`,
     renderNotice(notice),
+    ...(ackUrl ? [`Acknowledge you are on it: ${ackUrl}`] : []),
     `Dashboard: ${dashboardUrl}`,
     '',
     'Onboard your own coding agent to this investigation:',

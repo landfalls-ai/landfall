@@ -153,3 +153,56 @@ describe('AckTicketService', () => {
     await expect(svc.mintAckTicket(INCIDENT, RESPONDER, -1)).rejects.toThrow();
   });
 });
+
+describe('AckTicketService.mintAckLink', () => {
+  /** The link the paging DM actually carries — base URL + route + ticket. */
+  function linkService(publicBaseUrl: string): AckTicketService {
+    return new AckTicketService({
+      authSessionSecret: SECRET,
+      publicBaseUrl,
+    } as unknown as AppConfigService);
+  }
+
+  it('addresses the redemption route, carrying a ticket that verifies', async () => {
+    const url = await linkService('https://api.example').mintAckLink('acme', INCIDENT, RESPONDER, 7);
+
+    expect(url.startsWith(`https://api.example/o/acme/incidents/${INCIDENT}/oncall/ack/`)).toBe(true);
+    // The tail is a real ticket, not a placeholder: it must survive verification
+    // with the claims the route will act on.
+    const ticket = url.slice(url.lastIndexOf('/') + 1);
+    await expect(service().verifyAckTicket(ticket)).resolves.toEqual({
+      incidentId: INCIDENT,
+      responderId: RESPONDER,
+      resolutionSeq: 7,
+    });
+  });
+
+  it('does not double the slash when the configured base carries a trailing one', async () => {
+    const url = await linkService('https://api.example/').mintAckLink('acme', INCIDENT, RESPONDER, 7);
+
+    expect(url).toContain('https://api.example/o/acme/');
+    expect(url).not.toContain('example//o/');
+  });
+
+  it('encodes the path segments rather than trusting them to be URL-safe', async () => {
+    const url = await linkService('https://api.example').mintAckLink('a/b?c', INCIDENT, RESPONDER, 7);
+
+    expect(url).toContain('/o/a%2Fb%3Fc/');
+    // The slug cannot climb out of its own segment and repoint the link.
+    expect(url).toContain(`/incidents/${INCIDENT}/oncall/ack/`);
+  });
+
+  it('mints a distinct link per responder and per round', async () => {
+    const svc = linkService('https://api.example');
+
+    const a = await svc.mintAckLink('acme', INCIDENT, RESPONDER, 7);
+    const b = await svc.mintAckLink('acme', INCIDENT, 'pd-user-OTHER', 7);
+    const c = await svc.mintAckLink('acme', INCIDENT, RESPONDER, 8);
+
+    expect(new Set([a, b, c]).size).toBe(3);
+  });
+
+  it('refuses to build a link it could not mint a ticket for', async () => {
+    await expect(linkService('https://api.example').mintAckLink('acme', INCIDENT, '', 7)).rejects.toThrow();
+  });
+});
