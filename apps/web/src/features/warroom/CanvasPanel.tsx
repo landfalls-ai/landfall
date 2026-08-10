@@ -5,37 +5,14 @@ import { AgentMark, Button, Card, Chip, SectionLabel, BackButton } from '../../d
 import { WidgetCard, type WidgetVM, type ArtifactVM } from '../../widgets';
 import type { IncidentEvent } from '../../api';
 import { fmtTime, participantName } from '../../lib/format';
-import { href } from '../../app/routes';
 import { ArtifactList } from './ArtifactList';
+import { IncidentSubTabs } from '../shared/IncidentSubTabs';
 import { useWarroomStore } from './state/warroomStore';
 
-/**
- * Feature 048 — `Status page` / `Postmortem` / `Comms` used to be nav links
- * inside the now-deleted side menu, which framed them as places you LEAVE the
- * incident to reach. They are views OF this incident, so they render as
- * ordinary sub-tabs beside the canvas instead. `Integrations` is dropped
- * entirely here — it is org-scoped and now lives under the persistent rail's
- * Settings destination, not on any one incident. No `Timeline` tab: there is
- * no timeline surface yet to link to (a dead tab is worse than no tab).
- */
-function CanvasSubTabs({ slug, incident }: { slug: string; incident: string }): React.ReactElement {
-  return (
-    <nav className="wr-subtabs" aria-label="Incident views">
-      <span className="wr-subtab wr-subtab--active" aria-current="page">
-        Canvas
-      </span>
-      <a className="wr-subtab" href={href.postmortem(slug, incident)}>
-        Postmortem
-      </a>
-      <a className="wr-subtab" href={href.comms(slug, incident)}>
-        Comms
-      </a>
-      <a className="wr-subtab" href={href.status(slug, incident)}>
-        Status
-      </a>
-    </nav>
-  );
-}
+// Feature 048 framed `Status page` / `Postmortem` / `Comms` as views OF this
+// incident (sub-tabs beside the canvas), not places you leave it to reach.
+// The strip itself now lives in `features/shared/IncidentSubTabs` so the doc
+// pages carry the same tabs and every switch is a client-side navigation.
 
 function HypothesisCard({ events }: { events: IncidentEvent[] }): React.ReactElement | null {
   const latest = [...events].reverse().find((e) => e.type === 'agent.hypothesis.raised');
@@ -197,7 +174,7 @@ export function CanvasPanel({
     const who = `${participantName(sub)}${sub.kind === 'guest' ? ' (guest)' : ''}${sub.edgeAgentLabel ? ` · ${sub.edgeAgentLabel}` : ''}`;
     return (
       <main className="wr-canvas">
-        <CanvasSubTabs slug={slug} incident={incident} />
+        <IncidentSubTabs slug={slug} incident={incident} active="canvas" />
         <div className="wr-canvas-head">
           <SectionLabel>Sub-investigation · {who}</SectionLabel>
           <span className="wr-canvas-sub">▦ dashboard + trail published by this investigator</span>
@@ -230,7 +207,7 @@ export function CanvasPanel({
   const hasContent = widgets.length > 0 || artifacts.length > 0 || building;
   return (
     <main className="wr-canvas">
-      <CanvasSubTabs slug={slug} incident={incident} />
+      <IncidentSubTabs slug={slug} incident={incident} active="canvas" />
       <div className="wr-canvas-head">
         <span className="wr-canvas-sub">
           ✦ built by the agent from this conversation · reshape it by prompt

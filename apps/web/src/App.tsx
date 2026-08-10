@@ -79,8 +79,16 @@ function RequireSession({
   // `useCurrentUser` gates its own query on a token being present, so `loading`
   // stays false (and `available` false) when there was never a token to check —
   // that case is decided by `hasToken` alone, with no network round trip.
-  const denied = !guestAdmitted && (!hasToken || (!me.loading && !me.available));
-  const authenticated = guestAdmitted || (hasToken && me.available);
+  //
+  // Denial means "this session cannot work": no token, or the server's uniform
+  // 401 (`me.sessionExpired`). Any OTHER `/me` failure — a 429 from rate
+  // limiting, a 5xx, a network blip mid-navigation — is NOT a dead session:
+  // clearing the token on those logged validly signed-in people out (observed
+  // live as "clicking the Status tab sent me back to sign-in"). On a transient
+  // failure the page renders and its own queries surface whatever is wrong.
+  const denied = !guestAdmitted && (!hasToken || me.sessionExpired);
+  const authenticated =
+    guestAdmitted || (hasToken && !me.sessionExpired && (me.available || !me.loading));
 
   React.useEffect(() => {
     if (!denied || redirected.current) return;

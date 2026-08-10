@@ -15,6 +15,7 @@ import { getMe, getAccessToken, startDiagnosis } from '../api';
 import { projectArtifacts, projectEdgeWidgets, projectWidgets } from '../widgets';
 import { WarRoomHeader } from '../features/warroom/WarRoomHeader';
 import { formatIncidentDisplayId } from '../lib/incidentDisplayId';
+import { incidentEndedAt } from '../lib/incidentEnd';
 import { RoomPanel } from '../features/warroom/RoomPanel';
 import { CanvasPanel, type SubInvestigation } from '../features/warroom/CanvasPanel';
 import { VettingPanel } from '../features/warroom/VettingPanel';
@@ -144,6 +145,10 @@ export function WarRoomPage({
   const startError = startMutation.isError ? (startMutation.error as Error).message : null;
 
   const openedAt = events[0]?.occurredAt ?? null;
+  // Freezes the header's elapsed counter once the incident is over (resolved /
+  // closed / archived …) — it used to tick forever. Live: a `status.changed`
+  // arriving over the socket freezes (or, on re-open, resumes) it in place.
+  const endedAt = incidentEndedAt(events);
 
   // The human-readable incident id (never a raw uuid — identity guardrail,
   // feature 024). `resolvedDisplayId` is for surfaces that need a string right
@@ -177,6 +182,7 @@ export function WarRoomPage({
             severity={meta.severity}
             status={meta.status}
             openedAt={openedAt}
+            endedAt={endedAt}
             investigation={investigation}
             onStart={onStart}
             startError={startError}
