@@ -27,6 +27,18 @@ describe('buildChannelStatus (FR-010 / FR-014)', () => {
     expect(text).toContain('Ravi On (secondary, not joined)');
   });
 
+  // #453: an acknowledged responder used to fall through the label chain and be
+  // mirrored into the customer's Slack channel as "not joined" — i.e. as silence
+  // from someone who had actually answered the page.
+  it('names an acknowledged responder as acknowledged, not as "not joined"', () => {
+    const acked: JoinState[] = [
+      { responderId: 'PUSER2', displayName: 'Ravi On', role: 'secondary', join: 'acknowledged', initials: 'RO' },
+    ];
+    const text = buildChannelStatus(status, acked);
+    expect(text).toContain('Ravi On (secondary, acknowledged, not yet joined)');
+    expect(text).not.toContain('Ravi On (secondary, not joined)');
+  });
+
   it('a closed incident renders the final marker (freeze-on-close)', () => {
     const text = buildChannelStatus({ ...status, open: false }, joins);
     expect(text).toContain('RESOLVED');

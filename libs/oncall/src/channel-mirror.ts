@@ -15,10 +15,22 @@ import type { ChannelMirrorState, InvestigationStatus, JoinState, OnCallEvent } 
 /** Render the who-is-on-call engagement line for the channel. */
 function joinsLine(joins: JoinState[]): string {
   if (!joins || joins.length === 0) return 'On-call: (none resolved)';
-  const label = (j: JoinState) =>
-    `${escapeUntrusted(j.displayName, 60)} (${j.role}, ${
-      j.join === 'joined-present' ? 'joined' : j.join === 'joined-left' ? 'left' : 'not joined'
-    })`;
+  // Every JoinStatus value is named explicitly. `acknowledged` (feature 055) is
+  // NOT "not joined": the responder answered this paging round, they just are not
+  // in the room yet, and a channel that says "not joined" would read as silence.
+  const joinLabel = (join: JoinState['join']) => {
+    switch (join) {
+      case 'joined-present':
+        return 'joined';
+      case 'joined-left':
+        return 'left';
+      case 'acknowledged':
+        return 'acknowledged, not yet joined';
+      case 'not-joined':
+        return 'not joined';
+    }
+  };
+  const label = (j: JoinState) => `${escapeUntrusted(j.displayName, 60)} (${j.role}, ${joinLabel(j.join)})`;
   return `On-call: ${joins.map(label).join(', ')}`;
 }
 
