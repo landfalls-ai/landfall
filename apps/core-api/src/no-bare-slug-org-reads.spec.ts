@@ -1,0 +1,64 @@
+// no-bare-slug-org-reads.spec.ts — issue #1166's recurrence guard.
+//
+// A `prisma.organization.findUnique({ where: { slug } })` (or findFirst) is a
+// PRE-TENANT read: no `app.tenant_id` GUC is set yet, so under the
+// least-privilege `landfall_app` role (FORCE ROW LEVEL SECURITY) it matches
+// ZERO rows and the route 404s/refuses for organizations that exist — while
+// passing every local/CI test, which run as superuser on `db push` schemas.
+// This bit five separate surfaces before the class was swept (#986, feature
+// 079's signals fix, then #1166's sweep of the remaining thirteen call sites).
+//
+// The correct pattern is `resolveTenantIdBySlug` (migration 0006's SECURITY
+// DEFINER resolver, `libs/persistence/src/tenant/resolve-tenant.ts`) followed,
+// when more than the id is needed, by a tenant-scoped by-ID read inside
+// `withTenant`. Precedent for a shape-of-the-code guard:
+// `signals/sc010-no-bespoke-wiring.spec.ts`,
+// `diagnosis/diagnosis-scope.structural.spec.ts`.
+import { readFileSync, readdirSync, statSync } from 'node:fs';
+import { join } from 'node:path';
+
+const SRC_ROOT = join(__dirname);
+
+function tsFilesUnder(dir: string): string[] {
+  const out: string[] = [];
+  for (const entry of readdirSync(dir)) {
+    const full = join(dir, entry);
+    if (statSync(full).isDirectory()) out.push(...tsFilesUnder(full));
+    else if (full.endsWith('.ts') && !full.endsWith('.spec.ts')) out.push(full);
+  }
+  return out;
+}
+
+/** Strip comments — prose DESCRIBING the forbidden pattern is not the pattern
+ * (org-signin.service.ts and signals.service.ts both explain it in comments). */
+function stripComments(src: string): string {
+  return src
+    .replace(/\/\*[\s\S]*?\*\//g, '')
+    .split('\n')
+    .map((l) => l.replace(/\/\/.*$/, ''))
+    .join('\n');
+}
+
+const BARE_BY_SLUG = /organization\.find(?:Unique|First)\(\s*\{[^}]*where:\s*\{\s*slug/s;
+
+describe('#1166 — no bare by-slug organization reads (they match zero rows under FORCE RLS)', () => {
+  it('every organization lookup by slug goes through resolveTenantIdBySlug', () => {
+    const offenders: string[] = [];
+    for (const file of tsFilesUnder(SRC_ROOT)) {
+      const code = stripComments(readFileSync(file, 'utf8'));
+      if (BARE_BY_SLUG.test(code)) offenders.push(file.slice(SRC_ROOT.length + 1));
+    }
+    expect(offenders).toEqual([]);
+  });
+
+  it('the guard itself still detects the forbidden shape (negative control)', () => {
+    const fixture = `const org = await this.prisma.organization.findUnique({
+      where: { slug },
+      select: { id: true },
+    });`;
+    expect(BARE_BY_SLUG.test(fixture)).toBe(true);
+    // ...and leaves the correct patterns alone:
+    expect(BARE_BY_SLUG.test(`await resolveTenantIdBySlug(this.prisma, slug)`)).toBe(false);
+    expect(BARE_BY_SLUG.test(`tx.organization.findUnique({ where: { id: tenantId } })`)).toBe(false);
+  });
+});

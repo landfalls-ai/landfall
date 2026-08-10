@@ -20,6 +20,7 @@
 // executed — the transaction that sets `app.tenant_id`.
 
 import { NotFoundException } from '@nestjs/common';
+import { Prisma } from '@landfall/persistence';
 import { createHash } from 'node:crypto';
 import { TriggersService } from './triggers.service';
 
@@ -42,6 +43,16 @@ function prismaStub(org: typeof ORG | null) {
     organization: {
       findUnique: jest.fn(async () => org),
     },
+    // #1166: the slug resolver probes migration 0006's SECURITY DEFINER
+    // function first; rejecting with Postgres 42883 (absent in this emulated
+    // db-push schema) routes it through the findUnique stub above.
+    $queryRaw: jest.fn().mockRejectedValue(
+      new Prisma.PrismaClientKnownRequestError('function does not exist', {
+        code: 'P2010',
+        clientVersion: 'test',
+        meta: { code: '42883' },
+      }),
+    ),
     $transaction: jest.fn(async (fn: (tx: unknown) => Promise<unknown>) =>
       fn({
         $executeRaw: async (

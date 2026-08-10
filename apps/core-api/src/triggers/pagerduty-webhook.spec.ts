@@ -14,7 +14,7 @@
 import { BadRequestException, ConflictException, UnauthorizedException } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { createHmac } from 'node:crypto';
-import { PrismaService } from '@landfall/persistence';
+import { Prisma, PrismaService } from '@landfall/persistence';
 import { PD_SIGNATURE_HEADER } from '@landfall/triggers';
 import {
   MAX_BODY_BYTES,
@@ -85,6 +85,23 @@ function context(req: PagerDutyIngestRequest) {
   return { switchToHttp: () => ({ getRequest: () => req }) } as never;
 }
 
+
+/**
+ * #1166: the guard now resolves slug -> tenant id through
+ * `resolveTenantIdBySlug`, which first probes migration 0006's SECURITY
+ * DEFINER function via \$queryRaw and falls back to the direct
+ * `organization.findUnique` when the function does not exist (Postgres 42883
+ * — exactly the db-push schema these unit doubles emulate). Rejecting the
+ * probe with that shape routes every resolution through the SAME findUnique
+ * mocks and call-counts the assertions below have always named.
+ */
+function resolverFunctionAbsent(): Prisma.PrismaClientKnownRequestError {
+  return new Prisma.PrismaClientKnownRequestError('function does not exist', {
+    code: 'P2010',
+    clientVersion: 'test',
+    meta: { code: '42883' },
+  });
+}
 /** A guard wired to spies, so the ORDER of the checks is observable. */
 function buildGuard(options: {
   org?: { id: string; slug: string } | null;
@@ -92,7 +109,10 @@ function buildGuard(options: {
   secretsThrow?: boolean;
 }) {
   const findUnique = jest.fn().mockResolvedValue(options.org === undefined ? ORG : options.org);
-  const prisma = { organization: { findUnique } } as never;
+  const prisma = {
+    organization: { findUnique },
+    $queryRaw: jest.fn().mockRejectedValue(resolverFunctionAbsent()),
+  } as never;
 
   const forTenant = jest
     .fn()
@@ -835,6 +855,13 @@ function recordingPrisma(results: Record<string, unknown> = {}): {
     {
       get: (_target, prop) => {
         if (typeof prop !== 'string' || NOT_A_QUERY.has(prop)) return undefined;
+        if (prop === '$queryRaw') {
+          // The resolver's SECURITY DEFINER probe — absent in this emulated
+          // db-push schema. Rejecting (uncounted: nothing executed) routes the
+          // lookup through organization.findUnique, the call every assertion
+          // below names.
+          return () => Promise.reject(resolverFunctionAbsent());
+        }
         if (prop.startsWith('$')) {
           return () => {
             calls.push(prop);

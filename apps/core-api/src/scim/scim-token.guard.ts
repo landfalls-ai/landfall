@@ -4,7 +4,7 @@ import {
   Injectable,
   Logger,
 } from '@nestjs/common';
-import { PrismaService } from '@landfall/persistence';
+import { PrismaService, resolveTenantIdBySlug, withTenant } from '@landfall/persistence';
 import { createHash } from 'node:crypto';
 import { scimError } from './scim.types';
 
@@ -49,10 +49,18 @@ export class ScimTokenGuard implements CanActivate {
       throw scimError(401, 'Missing SCIM bearer token');
     }
 
-    const org = await this.prisma.organization.findUnique({
-      where: { slug },
-      select: { id: true, slug: true, scimEnabled: true, scimTokenHash: true },
-    });
+    // #1166: pre-tenant resolution through the SECURITY DEFINER helper, then
+    // the row tenant-scoped — a bare by-slug read matches zero rows under the
+    // landfall_app FORCE-RLS role, which would 401 every SCIM request.
+    const tenantId = await resolveTenantIdBySlug(this.prisma, slug);
+    const org = tenantId
+      ? await withTenant(this.prisma, tenantId, (tx) =>
+          tx.organization.findUnique({
+            where: { id: tenantId },
+            select: { id: true, slug: true, scimEnabled: true, scimTokenHash: true },
+          }),
+        )
+      : null;
 
     // Uniform rejection whether the org is unknown, SCIM-disabled, or the token
     // is wrong — no cross-tenant or existence leakage.

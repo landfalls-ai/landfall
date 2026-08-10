@@ -1,6 +1,6 @@
 import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { AppConfigService } from '@landfall/config';
-import { Prisma, PrismaService, withTenant } from '@landfall/persistence';
+import { Prisma, PrismaService, withTenant, resolveTenantIdBySlug } from '@landfall/persistence';
 import { AuditService } from '@landfall/observability';
 import {
   TRIGGER_EVENT_TYPES,
@@ -388,14 +388,14 @@ export class TriggersService {
 
   /** Resolves an org (id + slug) for a slug path param (404 if unknown). */
   private async resolveOrgBySlug(slug: string): Promise<TriggerOrg> {
-    const org = await this.prisma.organization.findUnique({
-      where: { slug },
-      select: { id: true, slug: true },
-    });
-    if (!org) {
+    // #1166: SECURITY DEFINER resolver — a bare by-slug read matches zero rows
+    // under the landfall_app FORCE-RLS role, which 404'd every member-facing
+    // trigger on live dev.
+    const id = await resolveTenantIdBySlug(this.prisma, slug);
+    if (!id) {
       throw new NotFoundException(`Organization not found: ${slug}`);
     }
-    return org;
+    return { id, slug };
   }
 }
 
