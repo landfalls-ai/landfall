@@ -1,12 +1,15 @@
 // On-call data plane (feature 028): the incident's on-call roster + each
-// responder's joined / joined-left / not-joined state for the live status page.
-// Read-only projections served by the core-api OnCallModule; the roster is kept
-// DISTINCT from general edge presence (a present non-on-call participant never
-// appears here).
+// responder's acknowledged / joined / joined-left / not-joined state for the live
+// status page. Read-only projections served by the core-api OnCallModule; the
+// roster is kept DISTINCT from general edge presence (a present non-on-call
+// participant never appears here).
 import { fetchJson, incidentPath } from './client';
 
 export type OnCallRole = 'primary' | 'secondary' | 'other';
-export type JoinStatus = 'not-joined' | 'joined-present' | 'joined-left';
+// Mirrors `JoinStatus` in `libs/oncall/src/types.ts` — keep the two in step.
+// `acknowledged` (feature 055) means the responder answered THIS paging round but
+// is not in the room yet; presence always wins over it (see `joinStates()`).
+export type JoinStatus = 'not-joined' | 'acknowledged' | 'joined-present' | 'joined-left';
 
 export interface OnCallJoinState {
   responderId: string;

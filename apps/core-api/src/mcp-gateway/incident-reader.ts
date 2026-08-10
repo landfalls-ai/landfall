@@ -651,9 +651,18 @@ export class McpIncidentReader implements IncidentReader {
     }));
     const roster = projectRoster(events as never);
     const presence = projectPresence(edge, Date.now());
+    // Whoever the roster expects and the room does not have. Feature 055's
+    // `acknowledged` is one of those: the responder answered the page but is not
+    // in the room, so a bare `=== 'not-joined'` test would DROP them from the
+    // brief entirely and report an incident nobody has walked into as fully
+    // staffed. They stay listed, with the acknowledgement named — still a
+    // recorded fact, so the block's `established` classing is unaffected.
     const expectedNotJoined = joinStates(roster.responders, presence)
-      .filter((j) => j.join === 'not-joined')
-      .map((j) => ({ name: j.displayName, role: `on-call (${j.role})` }));
+      .filter((j) => j.join === 'not-joined' || j.join === 'acknowledged')
+      .map((j) => ({
+        name: j.displayName,
+        role: j.join === 'acknowledged' ? `on-call (${j.role}), acknowledged` : `on-call (${j.role})`,
+      }));
     return { engaged, expectedNotJoined, confidence: 'established', basis: 'recorded-fact' };
   }
 
