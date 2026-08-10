@@ -6,6 +6,7 @@ import { ClaudeCode } from './pages/ClaudeCode';
 import { CliReference } from './pages/CliReference';
 import { CoralogixDoc } from './pages/integrations/Coralogix';
 import { AwsDoc } from './pages/integrations/Aws';
+import { CloudwatchAlertsDoc } from './pages/integrations/CloudwatchAlerts';
 import { ManagerConnectorDoc } from './pages/integrations/ManagerConnector';
 
 // No router dependency (apps/marketing has none either, by the same minimalist choice) — this
@@ -20,6 +21,7 @@ const ROUTES: Record<string, () => React.ReactElement> = {
   '/cli': () => <CliReference />,
   '/integrations/coralogix': () => <CoralogixDoc />,
   '/integrations/aws': () => <AwsDoc />,
+  '/integrations/cloudwatch-alerts': () => <CloudwatchAlertsDoc />,
   '/integrations/manager-connector': () => <ManagerConnectorDoc />,
 };
 
