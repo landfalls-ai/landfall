@@ -13,12 +13,15 @@ interface RoomPanelProps {
   events: IncidentEvent[];
   presence: Presence[];
   summary: Activity[];
-  investigation: 'idle' | 'running' | 'concluded';
-  onApproveAndExecute: (remediationId: string, version: string) => void;
+  investigation: 'idle' | 'running' | 'concluded' | 'gaveup';
+  /** #1132: archived room — passed through to the chat empty state. */
+  archived?: boolean;
+  /** #1034: two distinct steps, not one combined action. */
+  onApprove: (remediationId: string, version: string) => void;
+  onExecute: (remediationId: string) => void;
   approvePendingId: string | null;
   onSend: (text: string) => void;
   sending: boolean;
-  onVoice: () => void;
   /** Feature 029: quarantined seqs hidden from the feed + a flag handler. */
   quarantinedSeqs?: Set<number>;
   onFlag?: (targetSeq: number, kind: 'chat.message' | 'finding') => void;
@@ -34,11 +37,12 @@ export function RoomPanel({
   presence,
   summary,
   investigation,
-  onApproveAndExecute,
+  archived = false,
+  onApprove,
+  onExecute,
   approvePendingId,
   onSend,
   sending,
-  onVoice,
   quarantinedSeqs,
   onFlag,
   admittedClaimSeqs,
@@ -106,16 +110,14 @@ export function RoomPanel({
         onPointerUp={endResize}
         onPointerCancel={endResize}
       />
-      <PresenceStrip
-        presence={presence}
-        agentActive={investigation === 'running'}
-        onVoice={onVoice}
-      />
+      <PresenceStrip presence={presence} agentActive={investigation === 'running'} />
       <CrewFilter presence={presence} summary={summary} />
       <ChatStream
         events={events}
         investigation={investigation}
-        onApproveAndExecute={onApproveAndExecute}
+        archived={archived}
+        onApprove={onApprove}
+        onExecute={onExecute}
         approvePendingId={approvePendingId}
         quarantinedSeqs={quarantinedSeqs}
         onFlag={onFlag}

@@ -15,8 +15,12 @@ export type OnCallRole = 'primary' | 'secondary' | 'other';
 /** Outcome of one PagerDuty on-call lookup — honest, never fabricated (FR-002). */
 export type ResolutionOutcome = 'resolved' | 'no-oncall' | 'lookup-failed';
 
-/** A responder's join state relative to the war-room conversation. */
-export type JoinStatus = 'not-joined' | 'joined-present' | 'joined-left';
+/** A responder's join state relative to the war-room conversation. `acknowledged`
+ * (feature 055) sits between `not-joined` and the presence-derived states: it is
+ * reported only for a responder who has acknowledged the CURRENT paging round and
+ * has no presence at all — presence is the stronger, more current signal, so
+ * `joined-present`/`joined-left` always take precedence over a mere click. */
+export type JoinStatus = 'not-joined' | 'acknowledged' | 'joined-present' | 'joined-left';
 
 /** Whether a responder maps to a reachable Slack account. `unmatched` is surfaced,
  * never silently dropped (FR-018). */
@@ -104,6 +108,11 @@ export interface PagingInput {
   /** The FIXED edge-agent onboarding block — passed through verbatim, never built
    * from user text here (FR-007). */
   onboardingSnippet: string;
+  /** One-click acknowledgement link for THIS responder and THIS paging round
+   * (feature 055, FR-002). Optional: a caller that mints no ticket produces the
+   * byte-identical pre-055 body, so paging keeps working if ack-link minting is
+   * unavailable — a page without an ack link still wakes someone up. */
+  ackUrl?: string;
 }
 
 /** The value returned by buildPagingNotification — maps 1:1 onto the feature-009
@@ -119,6 +128,46 @@ export interface OutboundDraftInput {
   idempotencyKey: string;
   dashboardUrl: string;
   onboardingSnippet: string;
+}
+
+/** Where an escalation chain came from. `none` is honest, never an empty policy. */
+export type EscalationChainSource = 'pagerduty-policy' | 'org-fallback' | 'none';
+
+/** Outcome of resolving the next escalation step (task #243). `chain-exhausted` and
+ * `no-chain` are both LOUD results — this lib never signals "nobody" by returning
+ * nothing (story #210 AC4). */
+export type EscalationOutcome = 'next-level' | 'chain-exhausted' | 'no-chain';
+
+/** One rung of an escalation chain: everyone paged together at that level. */
+export interface EscalationLevel {
+  /** 1-based, ascending. Renumbered by `buildEscalationChain` so the caller never
+   * has to know whether these came from PagerDuty or from a fallback list. */
+  level: number;
+  responders: OnCallResponder[];
+}
+
+/** The ordered chain to escalate along, from exactly one source (never blended). */
+export interface EscalationChain {
+  source: EscalationChainSource;
+  /** The PagerDuty escalation policy this came from; empty for a fallback chain. */
+  policyRef: string;
+  levels: EscalationLevel[];
+}
+
+/** The next escalation step, or an honest account of why there is not one. */
+export interface EscalationStep {
+  outcome: EscalationOutcome;
+  chainSource: EscalationChainSource;
+  policyRef: string;
+  /** The level to page now; `null` for every non-`next-level` outcome. */
+  level: number | null;
+  /** Empty for every non-`next-level` outcome — never a fabricated responder. */
+  responders: OnCallResponder[];
+  /** Levels already paged, folded from the timeline (ascending). */
+  attemptedLevels: number[];
+  totalLevels: number;
+  /** Human-readable reason, present on every non-`next-level` outcome. */
+  detail?: string;
 }
 
 /** A minimal timeline event shape the projections read (subset of TimelineEventDto). */

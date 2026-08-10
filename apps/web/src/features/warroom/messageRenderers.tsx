@@ -4,11 +4,12 @@
 // version and get the executing Approve button; `agent.remediation.proposed`
 // bubbles are informational (propose-only).
 import React from 'react';
-import { AgentMark, Button } from '../../ds';
+import { AgentMark, Button, SourceBadge } from '../../ds';
 import { fmtTime, initials, participantName } from '../../lib/format';
 import type { IncidentEvent } from '../../api';
 import { agentColor } from './agentColor';
 import { track } from '../../analytics/client';
+import type { RemediationStatus } from './remediationStatus';
 
 /** Wraps agent-authored content: ✦ avatar, meta line, well bubble. */
 export function AgentBubble({
@@ -110,8 +111,12 @@ function SystemLine({
 }
 
 interface RenderContext {
-  onApproveAndExecute: (remediationId: string, version: string) => void;
+  /** #1034: two distinct steps, not one combined action. */
+  onApprove: (remediationId: string, version: string) => void;
+  onExecute: (remediationId: string) => void;
   approvePendingId: string | null;
+  /** Latest lifecycle stage per remediationId, folded from the timeline. */
+  remediationStatus: Map<string, RemediationStatus>;
   onFlashWidget: (widgetId: string) => void;
 }
 
@@ -126,9 +131,12 @@ export function renderMessage(
 
   switch (e.type) {
     case 'chat.message': {
-      // Actor ids are opaque (often UUIDs) — show a compact handle.
+      // #1305: the append path stamps the sender's displayName onto the
+      // payload — prefer it, and fall back to a compact id handle only for
+      // events that genuinely carry no name (pre-fix history).
+      const stamped = typeof p.displayName === 'string' && p.displayName.trim() ? p.displayName.trim() : null;
       const actor = String(e.actorId ?? 'you');
-      const who = /^[0-9a-f-]{20,}$/i.test(actor) ? `member ${actor.slice(0, 8)}` : actor;
+      const who = stamped ?? (/^[0-9a-f-]{20,}$/i.test(actor) ? `member ${actor.slice(0, 8)}` : actor);
       return (
         <HumanBubble key={key} who={who} time={time}>
           {String(p.text ?? '')}
@@ -142,11 +150,20 @@ export function renderMessage(
       );
 
     case 'agent.query':
+      // #1045: named as a DECISION ("investigating X"), not just a completed-
+      // action log — with the source badge so which integration it relies on
+      // is visible at a glance, same as a widget's own badge.
       return (
         <div key={key} className={`wr-queryline${p.denied ? ' wr-queryline--denied' : ''}`}>
-          {p.denied
-            ? `⛔ denied ${String(p.resource)}`
-            : `✓ ${String(p.source)}/${String(p.operation)} · ${String(p.resource)}`}
+          <SourceBadge sourceId={p.denied ? undefined : (p.source as string)} />
+          {p.denied ? (
+            <>⛔ denied · {String(p.resource)}</>
+          ) : (
+            <>
+              🔎 Investigating <b>{String(p.resource)}</b>{' '}
+              <span className="ds-muted">via {String(p.source)}/{String(p.operation)}</span>
+            </>
+          )}
         </div>
       );
 
@@ -202,8 +219,11 @@ export function renderMessage(
       // feature 024 (US5): narrate the build as it starts — a skeleton widget
       // appears on the canvas in parallel. Text is drawn only from real event
       // fields (title/resource), never fabricated code.
+      // #1045: source badge when this build names one (w-status/w-remediation
+      // are aggregate across the whole investigation and legitimately don't).
       return (
         <div key={key} className="wr-widget-building">
+          <SourceBadge sourceId={p.source as string | undefined} />
           <span className="wr-building-spinner" aria-hidden="true">✦</span> building{' '}
           <b>{String(p.title ?? p.widgetId ?? 'widget')}</b>
           {p.resource ? <> — running <span className="wr-mono">{String(p.resource)}</span>…</> : '…'}
@@ -256,12 +276,33 @@ export function renderMessage(
       const rid = String(p.remediationId ?? '');
       const ver = String(p.version ?? '');
       const pending = ctx.approvePendingId === rid;
+      // #1304: an insufficient-evidence / "(no action)" proposal is a status,
+      // not a decision — an Approve button on a no-op wears needs-human-approval
+      // urgency while approving it does nothing. Render it informational.
+      const noAction =
+        p.insufficientEvidence === true || String(p.dryRunPreview ?? '') === '(no action)';
+      if (noAction) {
+        return (
+          <AgentBubble key={key} time={time}>
+            <div className="wr-proposal-label">Remediation status</div>
+            <div style={{ margin: '5px 0' }}>{String(p.description)}</div>
+            <div className="wr-approval-note">
+              Nothing to approve yet — the agent has no evidence-backed action to propose. ✦
+            </div>
+          </AgentBubble>
+        );
+      }
       // Feature 027's dual-track widget tags a proposal with `track`
       // ('fast-stabilization' | 'production-mitigation'); the older
       // feature-007 single-track path carries none, hence the 'other' fallback.
       const proposalTrack = (
         p.track === 'fast-stabilization' || p.track === 'production-mitigation' ? p.track : 'other'
       ) as 'fast-stabilization' | 'production-mitigation' | 'other';
+      // #1034: THIS bubble's own version decides what it shows — a
+      // re-proposal (new version, same remediationId) must show a fresh
+      // "Approve" again, never inherit an older version's status.
+      const current = ctx.remediationStatus.get(rid);
+      const mine = current && current.version === ver ? current.stage : null;
       return (
         <AgentBubble key={key} time={time}>
           <div className="wr-proposal-label">
@@ -269,28 +310,46 @@ export function renderMessage(
           </div>
           <div style={{ margin: '5px 0' }}>{String(p.description)}</div>
           <div className="wr-dryrun">$ dry-run · {String(p.dryRunPreview ?? '')}</div>
-          <div style={{ display: 'flex', gap: 8 }}>
-            <Button
-              variant="primary"
-              small
-              disabled={pending}
-              onClick={() => {
-                // Execution here is always dry-run/simulated — only the
-                // SimulationWriteAdapter is registered (Principle V) — hence
-                // dry_run: true unconditionally.
-                track('agent_action.approved', { track: proposalTrack, dry_run: true });
-                ctx.onApproveAndExecute(rid, ver);
-              }}
-            >
-              {pending ? 'Running…' : 'Approve & run (dry-run)'}
-            </Button>
-            <Button variant="outline" small>
-              Not yet
-            </Button>
-          </div>
-          <div className="wr-approval-note">
-            Nothing runs until a human approves — execution is dry-run/simulated. ✦
-          </div>
+          {mine === null && (
+            <>
+              <div style={{ display: 'flex', gap: 8 }}>
+                <Button
+                  variant="primary"
+                  small
+                  disabled={pending}
+                  onClick={() => {
+                    track('agent_action.approved', { track: proposalTrack, dry_run: true });
+                    ctx.onApprove(rid, ver);
+                  }}
+                >
+                  {pending ? 'Approving…' : 'Approve'}
+                </Button>
+                <Button variant="outline" small>
+                  Not yet
+                </Button>
+              </div>
+              <div className="wr-approval-note">Approving does not run it — that is a separate step. ✦</div>
+            </>
+          )}
+          {(mine === 'approved' || mine === 'executing') && (
+            <>
+              <div style={{ display: 'flex', gap: 8 }}>
+                <Button
+                  variant="primary"
+                  small
+                  disabled={pending || mine === 'executing'}
+                  onClick={() => ctx.onExecute(rid)}
+                >
+                  {pending || mine === 'executing' ? 'Running…' : 'Run now (dry-run)'}
+                </Button>
+              </div>
+              <div className="wr-approval-note">
+                Approved — nothing has run yet. Execution is dry-run/simulated. ✦
+              </div>
+            </>
+          )}
+          {mine === 'executed' && <div className="wr-approval-note">✓ Approved and executed — see below.</div>}
+          {mine === 'failed' && <div className="wr-approval-note">Approved, but execution failed — see below.</div>}
         </AgentBubble>
       );
     }

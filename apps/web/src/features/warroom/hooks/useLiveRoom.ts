@@ -23,6 +23,7 @@ import { eventsKey } from './useIncidentEvents';
 import { attentionKey } from './useAttention';
 import { claimsKey } from './useAdmission';
 import { pathsKey, vettingKey } from './useVetting';
+import { voicePartialKey, voiceSummaryKey, type VoicePartial } from './useVoice';
 import { vettingCachesFor, type VettingCache } from '../vettingRealtime';
 import { useWarroomStore } from '../state/warroomStore';
 
@@ -75,6 +76,29 @@ export function useLiveRoom(slug: string, incident: string): void {
     socket.on('disconnect', onDisconnected);
     socket.on('connect_error', onDisconnected);
 
+    // #1030: the gateway rejects a subscribe (unknown workspace slug, a
+    // forbidden edge scope, a bad session) with an `error` payload — the
+    // socket itself stays connected at the transport level, it just never
+    // joins the incident room. This used to go completely unheard: `connect`
+    // had already flipped realtimeConnected true, so the room looked live
+    // while zero events (and zero voice.partial/voice.segment updates) ever
+    // arrived, with no fallback poll ever kicking in because nothing told it
+    // to. Treat a rejection the same as a disconnect (fallback polling
+    // engages, the "live" badge stops lying) and log it so the actual reason
+    // — e.g. "Unknown workspace" — is visible instead of silently swallowed.
+    socket.on('error', (err: { code?: string; message?: string } | undefined) => {
+      setRealtimeConnected(false);
+      // eslint-disable-next-line no-console
+      console.error(`[realtime] subscribe rejected for ${slug}/${incident}:`, err);
+    });
+
+    // #1030: the live, still-being-spoken transcription hypothesis (feature
+    // 048) — ephemeral, held only in this cache, never part of the timeline.
+    socket.on('voice.partial', (partial: VoicePartial & { incidentId?: string }) => {
+      if (!partial || (partial.incidentId && partial.incidentId !== incident)) return;
+      queryClient.setQueryData(voicePartialKey(slug, incident), partial);
+    });
+
     socket.on('incident.event', (evt: IncidentEvent & { incidentId?: string }) => {
       if (!evt || (evt.incidentId && evt.incidentId !== incident)) return;
       if (typeof evt.seq === 'number' && evt.seq > lastSeq) lastSeq = evt.seq;
@@ -90,6 +114,14 @@ export function useLiveRoom(slug: string, incident: string): void {
       if (evt.type?.startsWith('edge.')) {
         void queryClient.invalidateQueries({ queryKey: ['edge-presence', slug, incident] });
         void queryClient.invalidateQueries({ queryKey: ['edge-summary', slug, incident] });
+      }
+
+      // #1030: a finalized segment replaces whatever partial was standing in
+      // for it, and the read-only transcript refetches on its own — no more
+      // waiting on someone to remember to click "Refresh transcript".
+      if (evt.type === 'voice.segment') {
+        queryClient.setQueryData(voicePartialKey(slug, incident), null);
+        void queryClient.invalidateQueries({ queryKey: voiceSummaryKey(slug, incident) });
       }
 
       // 029/034: the vetting family. The mapping is a pure function so it can

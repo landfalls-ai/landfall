@@ -19,6 +19,18 @@
 #
 # ⚠️ MIRRORS user_data.sh.tftpl's own .env block. Both must stay in sync; a value added to
 # one and not the other survives a reboot but not an apply, or the reverse.
+#
+# One deliberate, documented exception (issue #943): adding a line HERE ONLY reaches an
+# already-running instance immediately, via the targeted `redeploy_compose` apply — the whole
+# point of this file. Adding the SAME line to user_data.sh.tftpl changes that file's rendered
+# content, which `user_data_replace_on_change = true` (main.tf) turns into a forced instance
+# replacement on the very next apply — i.e. exactly the "config change silently requires an
+# instance replacement" failure mode this file exists to avoid, just via a different route. So:
+# a value that's fine to land on the next reboot too → add it to both, in the same change, and
+# accept that that apply WILL replace the instance. A value that must reach the CURRENT
+# instance without replacing it (the common case) → land it here first, and add the
+# user_data.sh.tftpl copy separately, timed to a replacement that's happening anyway (AMI bump,
+# etc.) — not bundled into an unrelated fix.
 
 set -eu
 cd /opt/landfall
@@ -40,6 +52,10 @@ aws ssm get-parameters-by-path \
 # something that isn't one.
 {
   echo "NODE_ENV=production"
+  # Terraform's own dev/prod deploy tier (issue #943) — distinct from
+  # NODE_ENV, which every AWS environment hardcodes to "production" above and
+  # which therefore can't tell AWS dev apart from AWS prod.
+  echo "DEPLOY_ENV=${environment}"
   echo "AWS_REGION=${aws_region}"
   echo "DIAGNOSIS_DATA_SOURCE=live"
   echo "LANDFALL_AGENT_PROVIDER=bedrock"

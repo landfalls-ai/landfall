@@ -6,6 +6,7 @@
 // backing service (best-effort from the payload hints). Severity is derived from
 // the source's priority/state/threshold. Pure + deterministic — no I/O.
 
+import { pdSeverity } from '@landfall/triggers';
 import type {
   NormalizedTrigger,
   ResolvedEntity,
@@ -150,6 +151,50 @@ function resolveSeverity(trigger: NormalizedTrigger): {
       severity: 'sev4',
       basis: `edge-investigation declared (provisional, unconfirmed)`,
     };
+  }
+
+  // Story #206 / task #238. The mapping itself lives in `@landfall/triggers`
+  // (`pdSeverity`) so the pure fixture tests and this resolution path can never
+  // disagree about what a `P2` means; only the vocabulary differs — the canonical
+  // trigger says `SEV-2`, the timeline says `sev2`.
+  if (trigger.source === 'pagerduty') {
+    const mapped = pdSeverity({
+      id: '',
+      ...(priority ? { priority } : {}),
+      ...(state ? { urgency: state } : {}),
+    });
+    return {
+      severity: mapped.severity.toLowerCase().replace('-', ''),
+      basis: mapped.basis,
+    };
+  }
+
+  // Story #207 / task #390. `normalizeOpsgenie` has ALREADY bucketed
+  // `alert.priority` (`P1`..`P5`) into `SEV-1`..`SEV-3`, and that function is
+  // the single home of that table — re-deriving it from the raw priority here
+  // would be a second copy free to drift from the first. So this arm only
+  // translates vocabularies (`SEV-2` → `sev2`), which is exactly what the
+  // `pagerduty` arm above does with `pdSeverity`'s output.
+  //
+  // Without this arm an Opsgenie trigger fell through to the `cloudwatch`
+  // default below and was stamped `basis: "cloudwatch state=ALARM"` — the same
+  // false-provenance bug the `edge-investigation` note above records.
+  if (trigger.source === 'opsgenie') {
+    // `[1-3]`, not `[1-4]`: `normalizeOpsgenie` buckets P1..P5 into SEV-1..SEV-3
+    // and emits nothing else, so a fourth alternative would only ever be a dead
+    // branch pretending this arm knows a vocabulary the normalizer never speaks.
+    const bucket = /^sev-([1-3])$/i.exec((priority ?? '').trim());
+    if (bucket) {
+      return {
+        severity: `sev${bucket[1]}`,
+        basis: `opsgenie priority=${priority}`,
+      };
+    }
+    // Unreachable while `normalizeOpsgenie` owns the mapping (it always returns
+    // one of the three buckets), and deliberately still here: an unmapped value
+    // must degrade to the same `sev3` floor the normalizer uses, never inherit
+    // another source's basis string.
+    return { severity: 'sev3', basis: 'opsgenie default (unmapped priority)' };
   }
 
   if (trigger.source === 'datadog') {

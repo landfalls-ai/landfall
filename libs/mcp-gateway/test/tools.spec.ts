@@ -19,10 +19,26 @@ const READ_NAMES = [
   'read_shared_context',
   'get_manager_brief',
   'list_open_decisions',
+  // Feature 054 (Story 4): relevant org memory, read-only, deliberately added
+  // to this exhaustive list rather than left to slip in unnoticed.
+  'get_org_history',
+  // Feature 081: closed-investigation history + the two org-wide memory reads.
+  // Same rule — named here consciously, all read-only, never a write.
+  'list_closed_incidents',
+  'query_org_memory',
+  'get_org_memory_summary',
 ];
 
+/** Capabilities that take no `incident` argument — they are organization-level. */
+const INCIDENT_LESS = new Set([
+  'list_incidents',
+  'list_closed_incidents',
+  'query_org_memory',
+  'get_org_memory_summary',
+]);
+
 describe('the advertised catalog', () => {
-  it('contains exactly the six reads — no more, ever (invariant 1)', () => {
+  it('contains exactly the ten reads — no more, ever (invariant 1)', () => {
     expect(READ_TOOLS.map((t) => t.name)).toEqual(READ_NAMES);
   });
 
@@ -42,13 +58,21 @@ describe('the advertised catalog', () => {
     for (const tool of [...READ_TOOLS, ACK_TOOL]) {
       const props = Object.keys(tool.inputSchema.properties);
       expect(props).not.toContain('incidentId');
-      if (tool.name !== 'list_incidents') expect(props).toContain('incident');
+      if (!INCIDENT_LESS.has(tool.name)) expect(props).toContain('incident');
     }
   });
 
   it('declares a requiredScope on every capability (invariant 9)', () => {
     for (const tool of [...READ_TOOLS, ACK_TOOL, ...ALIAS_TOOLS]) {
       expect(['mcp:read', 'mcp:ack']).toContain(tool.requiredScope);
+    }
+  });
+
+  it('carries a non-empty title on every capability, distinct from name (Connectors Directory requirement)', () => {
+    for (const tool of [...READ_TOOLS, ACK_TOOL, ...ALIAS_TOOLS]) {
+      expect(typeof tool.title).toBe('string');
+      expect(tool.title.length).toBeGreaterThan(0);
+      expect(tool.title).not.toBe(tool.name);
     }
   });
 
@@ -84,7 +108,7 @@ describe('THE WRITE GATE (SC-007)', () => {
 });
 
 describe('catalogFor — what one session is shown', () => {
-  it('shows the six reads to a read-only grant, and NOT the write (FR-036)', () => {
+  it('shows the seven reads to a read-only grant, and NOT the write (FR-036)', () => {
     const names = catalogFor(['mcp:read']).map((t) => t.name);
     expect(names).toEqual(READ_NAMES);
     expect(names).not.toContain('acknowledge_incident');

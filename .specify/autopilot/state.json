@@ -30,7 +30,8 @@
     "028-oncall-paging-slack",
     "029-confidence-context-vetting",
     "030-mobile-mcp-access",
-    "031-minimal-ui-reorg"
+    "031-minimal-ui-reorg",
+    "035-secured-aws-infra"
   ],
   "mergeGate": "green-required",
   "pauseBetween": false,

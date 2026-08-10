@@ -8,6 +8,7 @@ import { AgentMark, Badge, SectionLabel, StatusDot, severityTone, statusTone } f
 import { DocShell } from '../features/shared/DocShell';
 import { useIncidentMeta } from '../features/warroom/hooks/useIncidentMeta';
 import { useElapsed } from '../lib/useElapsed';
+import { incidentEndedAt, isEndedStatus } from '../lib/incidentEnd';
 import { fmtDuration, fmtTime, participantName } from '../lib/format';
 import { formatIncidentDisplayId } from '../lib/incidentDisplayId';
 import { useOrgName } from '../features/org/useOrgName';
@@ -43,9 +44,12 @@ export function StatusPage({
   });
 
   const detectedAt = events?.[0]?.occurredAt ?? null;
-  const elapsed = useElapsed(detectedAt);
-  const status = (meta.status ?? '').toLowerCase();
-  const resolved = status.includes('resolv') || status.includes('closed');
+  // Once the incident is over, the clock stands still: "Open for" becomes a
+  // fixed "Duration" instead of a counter that ticks forever on a resolved
+  // (or archived) incident.
+  const endedAt = incidentEndedAt(events ?? []);
+  const elapsed = useElapsed(detectedAt, endedAt);
+  const resolved = isEndedStatus(meta.status);
   const sent = (messages ?? []).filter((m) => m.sent);
 
   // Live investigation feed (022): findings + hypotheses from EVERY participant —
@@ -80,6 +84,7 @@ export function StatusPage({
     <DocShell
       slug={slug}
       incident={incident}
+      tab="status"
       width={820}
       note={
         <>
@@ -98,7 +103,9 @@ export function StatusPage({
           )}
           <span className="sp-banner-meta">
             {detectedAt ? `Detected ${fmtTime(detectedAt)}` : ''}
-            {elapsed !== null ? ` · ${fmtDuration(elapsed * 1000)} ago` : ''}
+            {/* Frozen elapsed measures detection → resolution, so "ago" would
+                be wrong on an ended incident — it lasted that long. */}
+            {elapsed !== null ? ` · ${resolved ? `lasted ${fmtDuration(elapsed * 1000)}` : `${fmtDuration(elapsed * 1000)} ago`}` : ''}
           </span>
         </div>
         {meta.status && (

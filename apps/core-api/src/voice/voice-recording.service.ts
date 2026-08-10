@@ -27,7 +27,7 @@ import {
   type VoiceRecordingView,
 } from '@landfall/voice';
 import { AppConfigService } from '@landfall/config';
-import { PrismaService, withTenant } from '@landfall/persistence';
+import { orgByTenantId, PrismaService, withTenant } from '@landfall/persistence';
 import { IncidentsService } from '../incidents/incidents.service';
 import { ObjectStore } from '../object-store/object-store.port';
 import { isRecordingActive } from './recording-consent';
@@ -81,7 +81,7 @@ export class VoiceRecordingService {
    */
   async startRecording(slug: string, incidentId: string): Promise<{ recordingId: string; retentionDays: number; expiresAt: string }> {
     const tenantId = await this.incidents.resolveTenantId(slug);
-    const org = await this.prisma.organization.findUnique({ where: { id: tenantId }, select: { voiceRetentionDays: true } });
+    const org = await orgByTenantId(this.prisma, tenantId, { voiceRetentionDays: true });
     const limits = this.config.voiceAudio;
     const retentionDays = effectiveRetentionDays(org?.voiceRetentionDays ?? null, {
       minDays: 1,

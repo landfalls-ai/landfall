@@ -3,6 +3,11 @@
 **Generated 2026-07-31.** Every spec that is not blocked upstream is **implemented and merged**.
 Nothing below is unwritten code waiting to be written, with two small exceptions noted as such.
 
+> ⚠️ **This file is dated 2026-07-31 and has not been refreshed since** (aside from the 033 removal
+> below). §4's time-gates were written against that date — several have since cleared: 040 T009/T010
+> (24h clean logs, started 07-31) and 039 T031 (48h collection, started 07-31) are both now well past
+> their wait window as of 2026-08-07 and worth a real re-check; only 039 T032 (~2 weeks) is still short.
+
 The purpose of this file is to separate three things that get conflated in a task list:
 
 - **Process** — someone must talk to a person or click a console. No code involved.
@@ -10,6 +15,52 @@ The purpose of this file is to separate three things that get conflated in a tas
 - **Time-gated** — nothing to do but wait for data to accumulate.
 
 Read `tasks.md` in each spec for the authoritative per-task detail; this is the map, not the territory.
+
+---
+
+## Added 2026-08-10 (feature 086): the global connector address is live but never round-tripped through a real client
+
+`{base}/mcp` (feature 086's org-agnostic connector entry point, merged #1274) is deployed and its
+discovery/refusal shapes are confirmed against live `api-dev.landfalls.ai` — but that was checked
+with `curl`, not a real OAuth handshake. Nobody has yet driven a real assistant (or the MCP
+Inspector) through sign-in → the org picker → consent → a tool call over this address, which is
+exactly the class of gap feature 042's own header warns about ("nothing in its test suite was a
+client"). Separately, three things remain genuinely outside engineering's ability to finish:
+deciding a production hosting target (today's only live environment is `dev`, documented elsewhere
+as interim), producing the non-engineering submission assets a directory listing needs (branding,
+listing copy, a privacy policy URL — none exist on the site today), and the actual submission
+through whichever vendor's process (Claude and ChatGPT run entirely separate directories with
+separate submissions — neither has been started). One concrete technical gap the submission portal
+flags by name **has since been closed**: every tool now carries MCP `annotations` (`title` +
+`readOnlyHint`/`destructiveHint`, PR #1312). *Technical (the Inspector round trip, T020) + Process
+(hosting decision, legal pages, submission, T021–T022) — full checklist and the submission
+portal's own step-by-step in `specs/086-global-connector-entry/directory-submission.md`.*
+
+## RESOLVED 2026-08-10 (operator direction): `apps/marketing` now serves `landfalls.ai`
+
+Was: "`apps/marketing` deploys NOWHERE — every marketing change since 054 is dark." The
+operator took the hosting decision this finding was parked on: the existing apex
+infrastructure (CloudFront `E2LSI569YJTAJO` → `s3://landfall-prod-marketing`, which had been
+serving `apps/landing`'s splash since 2026-07-30) now serves the real `apps/marketing` build,
+CTAs pointed at the dev app (`dev.landfalls.ai`) and dev docs (`docs-dev.landfalls.ai`).
+`deploy-aws-dev.yml` gained a `deploy-marketing` job so marketing changes ship on every dev
+merge like web/docs — gated on the `MARKETING_DEPLOY_ENABLED` repo variable until an operator
+applies the deploy role's marketing S3/CloudFront grant
+(`terraform apply -target=module.deploy_role` in `envs/dev`), then flips it to `true`.
+Remaining slice of the original finding: `apps/landing` no longer serves anywhere — delete or
+repurpose it (the billing/gateway "no service without a route" precedent).
+
+## Added 2026-08-10 (feature 081): integration suites are environment-sensitive to a local LocalStack
+
+Feature 036's first-run demo seed is best-effort at org creation: it aborts in CI (nothing
+answers `DEMO_AWS_ENDPOINT_URL`) but **succeeds on any dev machine running `pnpm dev:up`**
+(the dev-stack LocalStack answers on `:4566`), silently prepending a demo incident to every
+organization a Testcontainers suite creates and shifting every `{Org} N` display id that
+suite asserts. Same suite, two verdicts, decided by what happens to be listening on a port.
+`mcp-connector.integration-spec.ts` now pins `DEMO_AWS_ENDPOINT_URL` to a dead address at
+module load (feature 081), but **any other integration suite asserting incident numbers has
+the same latent split** — green in CI, red locally with the dev stack up. *Technical, small:
+either pin the env in `bootstrap.ts` for every suite, or make the seed opt-in under test.*
 
 ---
 
@@ -22,6 +73,7 @@ Read `tasks.md` in each spec for the authoritative per-task detail; this is the 
 | **038** usage analytics | ✅ implemented, merged; **deployed to dev's live web app** | 6 / 64 |
 | **039** log collection | ✅ implemented, **applied and verified on live dev** | 5 / 38 |
 | **040** self-monitoring | ✅ implemented, merged, **default-OFF** (`SELFMON_ENABLED=false`) | 12 / 68 |
+| **035** secured AWS infra | ✅ `dev` + shared (DNS/budget/audit) + US4-for-dev **re-verified live 2026-08-07** against real AWS, not just re-read; marked `completed` in autopilot state so it stops looking like open work. 🟡 `envs/prod` genuinely **never applied** — see §5.1 | dev/shared: done; prod: not started |
 
 ~~**033** buzz integration~~ — removed 2026-08-07. Never had a spec, only a
 `BRIEF.md` seed (`specs/033-buzz-integration/`), blocked upstream on ACP
@@ -72,13 +124,15 @@ list and are not.
 
 | Task | What | Blocker |
 |---|---|---|
-| **040 T054** | `terraform apply envs/shared` — signature_version 2, `prevent_destroy`, feedback role, gap topic + alarm | none — **ready now** |
-| **040 T056** | Set `SELFMON_ENABLED=true` + topic ARN + org slug in dev SSM; redeploy | after T054 |
+| ~~**040 T054**~~ | ~~`terraform apply envs/shared`~~ | **DONE — completed 2026-07-31, verified live** (`tasks.md` has the evidence note). This row was stale; corrected 2026-08-07. |
+| **040 T009/T010** | Read dev's real 24h clean CloudWatch ingest, re-tune the alarm threshold | **T008 landed 2026-07-31 — the wait cleared 2026-08-01 and still hasn't been read.** This is what's actually gating T055/T056 below, not T054. |
+| **040 T056** | Set `SELFMON_ENABLED=true` + topic ARN + org slug in dev SSM; redeploy | after T055 (i.e. after T009/T010) |
 | **040 T057** | Run the rejection battery against the **live** endpoint while no subscription exists | after T056 |
 | **040 T058** | `terraform apply` creating the SNS subscription | **must follow T057** — see ordering trap below |
 | **040 T059/T060** | Live alarm→incident verification; stop/restart the instance to exercise the gap sweep | after T058 |
 | **039 T022** | Trace correlation — needs an **authenticated** request against dev. Unauthenticated ones are rejected by the auth guard before anything is logged, so no `traceId` line ever reaches CloudWatch | needs a dev account |
 | **039 T030** | Invoke the cost-report Lambda manually — **sends an email** | none |
+| **039 T031** | Read dev's real `IncomingBytes`/`storedBytes`, extrapolate to a month | **collection started 2026-07-31 — the 48h wait cleared 2026-08-02 and still hasn't been read.** |
 
 > 🪤 **Ordering trap, T057 before T058.** SNS's *first* delivery to a new subscription is the
 > `SubscriptionConfirmation`. `signature_version = 2` must already be applied or that confirmation is
@@ -167,6 +221,13 @@ Found during implementation; each is real and none has an owner.
 7. **033 is blocked upstream, not by us.** ACP is stdio/subprocess with no network transport, so a
    hosted, horizontally-scaled Landfall cannot be invoked through it. Worth re-checking periodically;
    nothing to build until that changes.
+
+8. **035's T043 (no secret in Terraform state plaintext) fails, and always will under the current
+   design.** `terraform show -json` on `envs/dev` state contains plaintext values for `aws_ssm_parameter`
+   SecureString / `random_password` resources — normal Terraform behavior, not a regression. Mitigated
+   at the backend: the state bucket (`landfall-terraform-state-692539599137`) has full
+   `PublicAccessBlock` and default `AES256` SSE, so access control (not absence-of-plaintext) is the
+   actual guarantee. Accepted, not fixed — verified 2026-08-07.
 
 
 ---

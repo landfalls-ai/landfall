@@ -14,6 +14,15 @@ import {
   MultiSourceTriggerController,
   SimilarIncidentsController,
 } from './multi-source.controller';
+import { IntegrationsModule } from '../integrations/integrations.module';
+import { PagerDutyWebhookController } from './pagerduty.controller';
+import { PagerDutyWebhookService } from './pagerduty.service';
+import { PagerDutySignatureGuard } from './pagerduty-signature.guard';
+import { PagerDutyWebhookSecrets } from './pagerduty-secrets';
+import { WebhookRejectionAudit } from './webhook-rejection-audit';
+import { OpsgenieWebhookController } from './opsgenie-webhook.controller';
+import { OpsgenieWebhookGuard } from './opsgenie-webhook.guard';
+import { OpsgenieLinkService } from './opsgenie-link.service';
 
 /**
  * Trigger gateway module (feature 002, US1). Turns automated (ingest-token) and
@@ -30,14 +39,42 @@ import {
   // and leaves whichever file loads first holding an `undefined` for the next.
   // This is the exact position CI reported as "the module at index [2] ... is
   // undefined", and deferring it here is what lets the graph resolve at all.
-  imports: [IncidentsModule, AuditModule, forwardRef(() => DiagnosisModule)],
+  // `IntegrationsModule` is imported for CONFIG_STORE alone (story #206): the
+  // PagerDuty webhook signing secret is an ordinary per-tenant integration
+  // secret, held by feature 041's SecretsBackend like every other credential
+  // rather than in a new store of this feature's own.
+  imports: [
+    IncidentsModule,
+    AuditModule,
+    IntegrationsModule,
+    forwardRef(() => DiagnosisModule),
+  ],
   controllers: [
     TriggerIngestController,
     TriggersController,
     MultiSourceTriggerController,
     SimilarIncidentsController,
+    PagerDutyWebhookController,
+    // Story #207 / task #391. Registering the controller is what makes
+    // `POST /triggers/opsgenie` exist; its guard and link service are providers
+    // below. Nothing here is feature-flagged: unlike feature 040's SNS endpoint,
+    // this route is inert until an organization issues itself a webhook secret,
+    // because the guard's only way to resolve a tenant is a stored secret hash
+    // and no organization has one by default.
+    OpsgenieWebhookController,
   ],
-  providers: [TriggersService, MultiSourceTriggersService, IngestTokenGuard, SessionAuthGuard],
+  providers: [
+    TriggersService,
+    MultiSourceTriggersService,
+    IngestTokenGuard,
+    SessionAuthGuard,
+    PagerDutyWebhookService,
+    PagerDutySignatureGuard,
+    PagerDutyWebhookSecrets,
+    WebhookRejectionAudit,
+    OpsgenieWebhookGuard,
+    OpsgenieLinkService,
+  ],
   // Exported for EdgeModule's join-before-create resolver (story #192, task
   // #235), which opens a provisional incident through the SAME ingest path
   // rather than growing a second way to create one.

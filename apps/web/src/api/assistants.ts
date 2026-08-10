@@ -6,6 +6,14 @@ export interface ConsentDecision {
   req: string;
   approve: boolean;
   scopes: string[];
+  /**
+   * Feature 086: the organization the person resolved on the consent screen,
+   * for the GLOBAL (organization-agnostic) connector address only. Ignored by
+   * the server whenever the envelope already names one (the existing per-org/
+   * incident case) — sent unconditionally here anyway is harmless, since the
+   * server decides whether to look at it, never the client.
+   */
+  slug?: string;
 }
 
 export interface ConnectedAssistant {

@@ -16,6 +16,9 @@ export interface Provider {
   name: string;
   capabilities: string[];
   configSchema: { fields: ConfigField[] };
+  /** Path (no leading slash) into the public docs site — see libs/integrations's
+   * IntegrationAdapter.docsPath. Absent when no setup guide exists yet. */
+  docsPath?: string;
   configured?: boolean;
   secretKeys?: string[];
   nonSecrets?: Record<string, string>;

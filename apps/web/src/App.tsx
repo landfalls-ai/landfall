@@ -5,8 +5,10 @@
 // switch to a stateful component, so every page still owns its own state the
 // way it always has.
 import React from 'react';
-import { parseRoute, href } from './app/routes';
+import { parseRoute, href, type Route } from './app/routes';
 import { onNavigate } from './app/navigate';
+import { AppRail } from './shell/AppRail';
+import { railSectionFor } from './shell/railSection';
 import { getAccessToken, clearAccessToken } from './api';
 import { useCurrentUser } from './app/useCurrentUser';
 import { OnboardingFlow } from './pages/OnboardingFlow';
@@ -79,8 +81,16 @@ function RequireSession({
   // `useCurrentUser` gates its own query on a token being present, so `loading`
   // stays false (and `available` false) when there was never a token to check —
   // that case is decided by `hasToken` alone, with no network round trip.
-  const denied = !guestAdmitted && (!hasToken || (!me.loading && !me.available));
-  const authenticated = guestAdmitted || (hasToken && me.available);
+  //
+  // Denial means "this session cannot work": no token, or the server's uniform
+  // 401 (`me.sessionExpired`). Any OTHER `/me` failure — a 429 from rate
+  // limiting, a 5xx, a network blip mid-navigation — is NOT a dead session:
+  // clearing the token on those logged validly signed-in people out (observed
+  // live as "clicking the Status tab sent me back to sign-in"). On a transient
+  // failure the page renders and its own queries surface whatever is wrong.
+  const denied = !guestAdmitted && (!hasToken || me.sessionExpired);
+  const authenticated =
+    guestAdmitted || (hasToken && !me.sessionExpired && (me.available || !me.loading));
 
   React.useEffect(() => {
     if (!denied || redirected.current) return;
@@ -119,62 +129,99 @@ function RequireSession({
 }
 
 /**
- * The route switch stays exactly as it was — this just wraps it in a
- * `key`-forced remount driven by `navigate()`/`popstate` instead of the
- * previous full browser reload (see `app/navigate.ts`). Same subtree, same
- * per-page mount-time assumptions; only the reload mechanism changed.
+ * The org-scoped page for a shell route — everything that renders INSIDE the
+ * persistent `.shell` + `AppRail` chrome — plus what the shell needs to know
+ * about it. `null` for every other kind.
  */
-export function App(): React.ReactElement {
-  const [, forceRerender] = React.useReducer((c: number) => c + 1, 0);
-  React.useEffect(() => onNavigate(forceRerender), []);
-  return <React.Fragment key={window.location.pathname + window.location.search}>{renderRoute()}</React.Fragment>;
-}
-
-function renderRoute(): React.ReactElement {
-  const route = parseRoute();
+function orgShellPage(
+  route: Route,
+): { page: React.ReactElement; slug: string; edgeIncident?: { slug: string; incident: string } } | null {
   switch (route.kind) {
     case 'warroom':
-      return (
-        <RequireSession edgeIncident={{ slug: route.slug, incident: route.incident }}>
-          <WarRoomPage slug={route.slug} incident={route.incident} />
-        </RequireSession>
-      );
-    case 'integrations':
-      return (
-        <RequireSession>
-          <IntegrationsPage slug={route.slug} />
-        </RequireSession>
-      );
-    case 'security':
-      return (
-        <RequireSession>
-          <SecuritySettingsPage slug={route.slug} />
-        </RequireSession>
-      );
-    case 'org':
-      return (
-        <RequireSession>
-          <OrgDashboardPage slug={route.slug} />
-        </RequireSession>
-      );
+      return {
+        page: <WarRoomPage slug={route.slug} incident={route.incident} />,
+        slug: route.slug,
+        edgeIncident: { slug: route.slug, incident: route.incident },
+      };
     case 'postmortem':
-      return (
-        <RequireSession edgeIncident={{ slug: route.slug, incident: route.incident }}>
-          <PostmortemPage slug={route.slug} incident={route.incident} />
-        </RequireSession>
-      );
+      return {
+        page: <PostmortemPage slug={route.slug} incident={route.incident} />,
+        slug: route.slug,
+        edgeIncident: { slug: route.slug, incident: route.incident },
+      };
     case 'comms':
-      return (
-        <RequireSession edgeIncident={{ slug: route.slug, incident: route.incident }}>
-          <CommsPage slug={route.slug} incident={route.incident} />
-        </RequireSession>
-      );
+      return {
+        page: <CommsPage slug={route.slug} incident={route.incident} />,
+        slug: route.slug,
+        edgeIncident: { slug: route.slug, incident: route.incident },
+      };
     case 'status':
-      return (
-        <RequireSession edgeIncident={{ slug: route.slug, incident: route.incident }}>
-          <StatusPage slug={route.slug} incident={route.incident} />
-        </RequireSession>
-      );
+      return {
+        page: <StatusPage slug={route.slug} incident={route.incident} />,
+        slug: route.slug,
+        edgeIncident: { slug: route.slug, incident: route.incident },
+      };
+    case 'org':
+      return { page: <OrgDashboardPage slug={route.slug} />, slug: route.slug };
+    case 'integrations':
+      return { page: <IntegrationsPage slug={route.slug} />, slug: route.slug };
+    case 'security':
+      return { page: <SecuritySettingsPage slug={route.slug} />, slug: route.slug };
+    default:
+      return null;
+  }
+}
+
+/**
+ * `navigate()`/`popstate` drive a re-render instead of a full browser reload
+ * (see `app/navigate.ts`). The authenticated org-scoped routes render inside
+ * ONE persistent shell: `RequireSession`, `.shell` and `AppRail` sit OUTSIDE
+ * the URL-keyed fragment, so switching between an incident's views (or the
+ * dashboard's tabs) remounts only the page content — the rail never redraws,
+ * its open dialogs survive, and nothing chrome-shaped flickers. The key on the
+ * content keeps every page's mount-time assumptions (e.g. `OrgDashboardPage`
+ * reading `?tab=` once via `useState(readTabFromUrl)`) working unchanged.
+ *
+ * The key is a URL SNAPSHOT advanced only by those navigation events —
+ * deliberately not read live at render time. Several pages rewrite their own
+ * URL with a raw `history.replaceState` after consuming a single-use
+ * credential (`AcceptInvite` and `ResetPasswordConfirmForm` strip their
+ * emailed token, analytics strips `?lf_v=`), and they do it right after
+ * storing a fresh session — which is exactly when `useAnalytics`'
+ * `useCurrentUser` query resolves and re-renders `Root`. Reading the location
+ * live meant that incidental re-render saw a different URL, changed the key,
+ * and remounted the page mid-flow: observed live as the accept page
+ * succeeding and then re-mounting into "This invitation link is missing its
+ * token." A fresh object per event keeps the always-re-render behavior the
+ * old `forceRerender` had even when the URL is unchanged (e.g. sign-out
+ * re-navigating to `/`).
+ */
+export function App(): React.ReactElement {
+  const [nav, setNav] = React.useState(() => ({ url: currentUrl() }));
+  React.useEffect(() => onNavigate(() => setNav({ url: currentUrl() })), []);
+  const route = parseRoute();
+  const url = nav.url;
+  const shell = orgShellPage(route);
+  if (shell) {
+    return (
+      <RequireSession edgeIncident={shell.edgeIncident}>
+        <div className="shell">
+          <AppRail slug={shell.slug} section={railSectionFor(route)} />
+          <React.Fragment key={url}>{shell.page}</React.Fragment>
+        </div>
+      </RequireSession>
+    );
+  }
+  return <React.Fragment key={url}>{renderRoute(route)}</React.Fragment>;
+}
+
+/** The app-relative URL as the router sees it (path + query, no hash). */
+function currentUrl(): string {
+  return window.location.pathname + window.location.search;
+}
+
+function renderRoute(route: Route): React.ReactElement {
+  switch (route.kind) {
     // Unguarded by design: the single-use ticket in the URL is the credential,
     // and the page's whole job is to turn it into a session.
     case 'redeem-share':

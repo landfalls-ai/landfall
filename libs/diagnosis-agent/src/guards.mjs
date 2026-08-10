@@ -4,14 +4,33 @@
 // `node --test` in the merge gate. The invariant they enforce: scope + tenant
 // come from the trusted RunContext, NEVER from model input, and any read outside
 // the incident's scope is denied — no injected instruction can widen it.
+//
+// Feature 079 (issue #1156): the scope is a per-source CAPABILITY CATALOG —
+// `ctx.scope.capabilities` is a list of `{ source, connectionId?, accountId?,
+// label?, operations: [{ operation, description, params }] }` entries, one per
+// configured (source, connection [, member account]). The guards enforce the
+// source↔operation PAIRING: an operation is in scope only for a source that
+// actually advertises it. This is STRICTLY TIGHTER than the flat
+// `sources`/`operations` union it replaces, which allowed one source's verb to
+// be aimed at another source (verified live on incident 019fe856-…:
+// `canDiscover('coralogix', 'listMetrics')` passed the old guard and died
+// inside the plugin, and the model's subsequent Coralogix-shaped guess was then
+// denied — a whole investigation lost to vocabulary the guard could not check).
+// A scope without `capabilities` refuses everything — absent is fail-closed,
+// never the old weak check.
 
-/** A (source, operation, resource) read is allowed only if all three are in scope. */
-export function inScope(ctx, source, operation, resource) {
-  return (
-    ctx.scope.sources.includes(source) &&
-    ctx.scope.operations.includes(operation) &&
-    ctx.scope.resources.includes(resource)
+/** True when some capability for `source` advertises `operation`. Pairing is
+ * per SOURCE across all of that source's connections' capabilities. */
+function pairedCapability(ctx, source, operation) {
+  return (ctx.scope.capabilities ?? []).some(
+    (c) => c.source === source && c.operations.some((o) => o.operation === operation),
   );
+}
+
+/** A (source, operation, resource) read is allowed only if the source itself
+ * advertises the operation AND the resource is in scope. */
+export function inScope(ctx, source, operation, resource) {
+  return pairedCapability(ctx, source, operation) && ctx.scope.resources.includes(resource);
 }
 
 /** A finding/widget/evidence resource must be one the run is scoped to (provenance). */
@@ -23,9 +42,9 @@ export function isScopedResource(ctx, resource) {
  * Discovery (list metrics / describe log groups / cloudtrail) is allowed by
  * (source, operation) ONLY — feature 013. Discovery ENUMERATES what exists, so it
  * must NOT require a pre-listed resource (that would defeat agnosticism). It stays
- * read-only and scoped to a connected source + an allowed discovery operation; the
- * data returned is RAW and is never normalized (owner directive).
+ * read-only and scoped to a connected source + an operation THAT SOURCE advertises
+ * (079); the data returned is RAW and is never normalized (owner directive).
  */
 export function canDiscover(ctx, source, operation) {
-  return ctx.scope.sources.includes(source) && ctx.scope.operations.includes(operation);
+  return pairedCapability(ctx, source, operation);
 }

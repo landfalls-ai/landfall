@@ -42,6 +42,7 @@ import { SloModule } from './slo/slo.module';
 import { DemoModule } from './demo/demo.module';
 import { SelfMonitoringModule } from './selfmon/selfmon.module';
 import { TenantIdpModule } from './tenant-idp/tenant-idp.module';
+import { OrgMemoryModule } from './org-memory/org-memory.module';
 
 @Module({
   imports: [
@@ -105,6 +106,10 @@ import { TenantIdpModule } from './tenant-idp/tenant-idp.module';
     IntegrationsModule,
     MetricsModule,
     VoiceModule,
+    // Feature 054 — Org Memory: per-organization institutional memory that
+    // closes the loop between incidents (extraction on close, downgrade
+    // detection, admin view/correct/delete, Edge Bridge history + summary).
+    OrgMemoryModule,
     // US8 realtime propagation (Socket.IO gateway + Redis cross-instance fan-out).
     RealtimeModule,
     // US9 tenant audit-log query (owner/admin-only GET /o/:slug/audit).

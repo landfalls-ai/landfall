@@ -54,9 +54,21 @@ function asRemediationEvents(events: TimelineLike[]): RemediationEvent[] {
 
 interface Signal { text: string; seq?: number; }
 
+/**
+ * #1103: a finding whose ONLY basis is a tool-call failure (diagnosis.service.ts
+ * / chat-reaction.service.ts flag these `toolError: true` when the finding
+ * cites a resource whose most recent query came back `RawResult.partial` /
+ * an error) must never feed a remediation proposal — a query that didn't work
+ * is not evidence, however alarming its error text reads ("deserialization
+ * error", "5xx", ...). Excluded here, at the ONE place both the fast-
+ * stabilization and production-mitigation lanes derive their signals from, so
+ * neither lane needs its own check (mirrors #1032's `deniedResources`: kept on
+ * the timeline for a human to see, just never treated as a signal).
+ */
 function findingSignals(events: TimelineLike[]): Signal[] {
   return events
     .filter((e) => e.type === 'agent.finding' || e.type === 'edge.finding')
+    .filter((e) => (e.payload as Record<string, unknown> | null)?.['toolError'] !== true)
     .map((e) => {
       const p = (e.payload ?? {}) as Record<string, unknown>;
       return { text: String(p.text ?? p.resource ?? p.statement ?? ''), seq: e.seq };
@@ -174,6 +186,18 @@ export function planRemediationRefresh(
     (e) => e.type === 'agent.widget.requested' && (e.payload as Record<string, unknown> | null)?.['widgetId'] === W_REMEDIATION_ID,
   );
 
+  // #1033: this widget's "Root-cause mitigation" line literally echoes a
+  // hypothesis's statement (deriveTrackInputs, above) — if that hypothesis
+  // later gets flagged wrong and quarantined, the widget must stop claiming
+  // "signed ✓ · live" for text nobody trusts anymore. Carries every provenance
+  // seq (finding AND hypothesis) so WidgetCard can cross-reference against
+  // quarantinedSeqs client-side.
+  const sourceSeqs = [...new Set(
+    [...projected.fast.provenance, ...projected.mitigation.provenance]
+      .map((p) => p.sourceSeq)
+      .filter((seq): seq is number => typeof seq === 'number'),
+  )];
+
   return {
     proposals,
     widgetRequested: hasWidget
@@ -181,7 +205,7 @@ export function planRemediationRefresh(
       : { type: 'agent.widget.requested', payload: { widgetId: W_REMEDIATION_ID, widgetType: W_REMEDIATION_TYPE, title: W_REMEDIATION_TITLE } },
     widgetExecuted: {
       type: 'agent.widget.executed',
-      payload: { widgetId: W_REMEDIATION_ID, type: W_REMEDIATION_TYPE, status: 'rendered', data: { lines: widget.lines } },
+      payload: { widgetId: W_REMEDIATION_ID, type: W_REMEDIATION_TYPE, status: 'rendered', data: { lines: widget.lines }, sourceSeqs },
     },
   };
 }

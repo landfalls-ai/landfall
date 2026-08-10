@@ -162,6 +162,12 @@
 .integ-section {
   margin-top: 18px;
 }
+.integ-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
 .integ-form {
   display: grid;
   gap: 10px;

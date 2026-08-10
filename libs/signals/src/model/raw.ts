@@ -80,4 +80,13 @@ export interface TenantContext {
    * a scoping decision must not travel in them.
    */
   connectionId?: string;
+  /**
+   * Feature 079: WHICH member account of a management-account connection the
+   * read means. Only meaningful when the resolved connection declares
+   * `memberAccounts`; absent means the connection's own account. An accountId
+   * that is not in the connection's declared member list is an ERROR
+   * (`unknown-account`), never a fallback — the same refuse-to-guess posture as
+   * `connectionId` above, and it rides the context for the same reason.
+   */
+  accountId?: string;
 }

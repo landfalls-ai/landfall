@@ -41,6 +41,25 @@ export class OnCallController {
     return this.oncall.pageResponders(slug, incidentId, { sub: req.user!.sub, email: req.user!.email }, body?.responderId);
   }
 
+  /**
+   * Acknowledge the current page from inside the room (feature 055, US2).
+   *
+   * Takes NO body: the responder is derived from the authenticated session and
+   * nowhere else. A `responderId` field here would let any room member answer a
+   * page on a colleague's behalf, and the timeline would then record that the
+   * on-call engineer responded when they did not (FR-006). The service refuses a
+   * caller who is not on the current roster.
+   */
+  @Post('ack')
+  @HttpCode(200)
+  ack(@Param('slug') slug: string, @Param('incidentId') incidentId: string, @Req() req: SessionRequest) {
+    return this.oncall.ack(slug, incidentId, {
+      sub: req.user!.sub,
+      email: req.user!.email,
+      displayName: req.user!.displayName,
+    });
+  }
+
   /** Ensure/bind the dedicated Slack incident channel; appends `oncall.channel.bound`. */
   @Post('channel/ensure')
   @HttpCode(200)

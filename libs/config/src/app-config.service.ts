@@ -396,6 +396,16 @@ export class AppConfigService {
     };
   }
 
+  /** Feature 054 (Org Memory, FR-008) — see config.schema.ts. */
+  get orgMemoryQueryTimeoutMs(): number {
+    return this.get('ORG_MEMORY_QUERY_TIMEOUT_MS');
+  }
+
+  /** #1035 — see config.schema.ts. */
+  get diagnosisRunTimeoutMs(): number {
+    return this.get('DIAGNOSIS_RUN_TIMEOUT_MS');
+  }
+
   // Feature 046 (FR-009/FR-028) REMOVED the `datadog` getter. The Datadog signals
   // plugin now reads the same per-tenant connection the integrations wizard
   // writes — Landfall is multi-tenant SaaS, so a process-wide API key cannot be

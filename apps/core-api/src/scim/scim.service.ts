@@ -3,6 +3,7 @@ import { AppConfigService } from '@landfall/config';
 import {
   DEFAULT_SYSTEM_ROLE_KEYS,
   PrismaService,
+  resolveTenantIdBySlug,
   withTenant,
   type DbClient,
 } from '@landfall/persistence';
@@ -479,14 +480,13 @@ export class ScimService {
 
   /** Resolves an org (id + slug) for an admin-path slug (404 if unknown). */
   private async resolveOrgBySlug(slug: string): Promise<ScimOrg> {
-    const org = await this.prisma.organization.findUnique({
-      where: { slug },
-      select: { id: true, slug: true },
-    });
-    if (!org) {
+    // #1166: SECURITY DEFINER resolver — a bare by-slug read matches zero rows
+    // under the landfall_app FORCE-RLS role.
+    const id = await resolveTenantIdBySlug(this.prisma, slug);
+    if (!id) {
       throw new NotFoundException(`Organization not found: ${slug}`);
     }
-    return org;
+    return { id, slug };
   }
 
   /** Loads a tenant-scoped membership by user id, or `undefined`. */

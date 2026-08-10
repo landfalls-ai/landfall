@@ -24,7 +24,7 @@ import { Throttle } from '@nestjs/throttler';
 import type { ServerResponse } from 'node:http';
 import { PoliciesGuard, RequirePermission } from '@landfall/auth';
 import { AppConfigService } from '@landfall/config';
-import { PrismaService } from '@landfall/persistence';
+import { PrismaService, resolveTenantIdBySlug } from '@landfall/persistence';
 import { NotFoundException } from '@nestjs/common';
 import { SessionAuthGuard } from '../onboarding/session-auth.guard';
 import { SnsSignatureGuard, type SnsIngestRequest } from './sns-signature.guard';
@@ -116,15 +116,16 @@ export class SelfMonController {
   @UseGuards(SessionAuthGuard, PoliciesGuard)
   @RequirePermission('member', { objectType: 'organization', param: 'slug' })
   async coverage(@Param('slug') slug: string): Promise<Record<string, unknown>> {
-    const org = await this.prisma.organization.findUnique({
-      where: { slug },
-      select: { id: true },
-    });
-    if (!org) {
+    // A direct organization.findUnique matches zero rows under landfall_app's
+    // FORCE ROW LEVEL SECURITY, regardless of whether the org exists — see
+    // selfmon.service.ts's resolveOrg() for the full story of this bug.
+    const orgId = await resolveTenantIdBySlug(this.prisma, slug);
+    if (!orgId) {
       // Safe behind the session guard: unlike the ingest endpoint, this cannot
       // be used as an unauthenticated slug-existence oracle.
       throw new NotFoundException(`Organization not found: ${slug}`);
     }
+    const org = { id: orgId };
 
     const selfmon = this.config.selfMonitoring;
     const lastSweepAt = this.reconcile.getLastSweepAt();

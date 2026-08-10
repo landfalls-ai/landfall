@@ -10,6 +10,12 @@ output "instance_id" {
   value = module.app_instance.instance_id
 }
 
+# Feature 079: paste into the landfall org's AWS connection (authMode 'role',
+# no keys) per docs/integrations/aws-landfall-org-onboarding.md.
+output "telemetry_readonly_role_arn" {
+  value = module.app_instance.telemetry_readonly_role_arn
+}
+
 # GitHub Actions -> AWS deploy pipeline (.github/workflows/deploy-aws-dev.yml). Set as the
 # AWS_DEV_DEPLOY_ROLE_ARN repo variable: `gh variable set AWS_DEV_DEPLOY_ROLE_ARN --body "$(terraform output -raw deploy_role_arn)"`.
 output "deploy_role_arn" {
@@ -19,6 +25,15 @@ output "deploy_role_arn" {
 output "cloudfront_distribution_id" {
   description = "For the AWS_DEV_CLOUDFRONT_DISTRIBUTION_ID repo variable."
   value       = module.static_site_web.distribution_id
+}
+
+output "docs_url" {
+  value = module.static_site_docs.url
+}
+
+output "docs_cloudfront_distribution_id" {
+  description = "For the DEV_DOCS_CLOUDFRONT_DISTRIBUTION_ID repo variable."
+  value       = module.static_site_docs.distribution_id
 }
 
 # Feature 038 — non-sensitive; read at static-site BUILD time as

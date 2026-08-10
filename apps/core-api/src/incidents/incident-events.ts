@@ -229,3 +229,30 @@ export function applyEvent(
 export function projectState(events: ProjectableEvent[]): IncidentState {
   return events.reduce(applyEvent, emptyState());
 }
+
+/**
+ * The terminal lifecycle statuses — an incident carrying one of these is over.
+ *
+ * Lower-cased for comparison. This is the SAME set the on-call surfaces
+ * (`OnCallService.isOpen` / `ChannelMirrorService.isOpen`) have been comparing
+ * against since feature 028; naming it here gives the platform one place that
+ * says what "open" means instead of a copy per caller.
+ *
+ * `archived` is deliberately NOT terminal here: it is a shelving action, and the
+ * one place that cares (feature 036's guided-demo sweep) tests for it directly
+ * rather than through this predicate.
+ */
+export const TERMINAL_INCIDENT_STATUSES: readonly string[] = ['resolved', 'closed'];
+
+/**
+ * Is an incident with this projected `status` still open?
+ *
+ * `null`/absent reads as OPEN, matching the projection itself: the trigger
+ * gateway opens an incident without a `status.changed`, so "no status yet" means
+ * "nothing has ended it" — never "unknown, assume closed". Callers that need the
+ * status pass `projectState(...).status` straight in; there is no second notion
+ * of open to keep in sync.
+ */
+export function isOpenStatus(status: string | null | undefined): boolean {
+  return !TERMINAL_INCIDENT_STATUSES.includes((status ?? 'open').toLowerCase());
+}

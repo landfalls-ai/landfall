@@ -50,19 +50,17 @@ import {
 import { Badge, Button, LinkButton, severityTone } from '../ds';
 import { href } from '../app/routes';
 import { fmtDuration } from '../lib/format';
-import { DemoWizard } from '../features/demo-wizard/DemoWizard';
 import { Invitations } from '../members/Invitations';
 import { SloPanel } from '../features/org/SloPanel';
 import { DeclareIncidentButton } from '../features/org/DeclareIncidentButton';
-import { useOrgName } from '../features/org/useOrgName';
 import { ApiErrorNotice, SkeletonLines } from '../features/org/apiErrors';
 import { IntegrationsPanel } from '../features/integrations/IntegrationsPanel';
 import { SecurityPanel } from '../features/settings/SecurityPanel';
 import { GuestJoinConfig } from '../admin/GuestJoinConfig';
+import { OrgMemoryPanel } from '../features/org-memory/OrgMemoryPanel';
 import { AdmissionPolicyConfig } from '../admin/AdmissionPolicyConfig';
 import { Billing } from '../billing/Billing';
-import { AppRail, type RailSection } from '../shell/AppRail';
-import { handleLinkClick } from '../app/navigate';
+import { handleLinkClick, navigate } from '../app/navigate';
 import '../shell/shell.css';
 import '../features/org/org.css';
 
@@ -79,26 +77,23 @@ const TAB_TITLE: Record<Tab, string> = {
   settings: 'Settings',
 };
 
-/** `AppRail`'s nav links point at exactly `?tab=…` — this is the other half
- * of that contract. */
-const RAIL_SECTION: Record<Tab, RailSection> = {
-  overview: 'home',
-  incidents: 'incidents',
-  integrations: 'integrations',
-  settings: 'settings',
-};
+// The rail's active-section mapping for `?tab=…` lives in
+// `shell/railSection.ts` now — `App.tsx` owns the rail.
 
 function readTabFromUrl(): Tab {
   const requested = new URLSearchParams(window.location.search).get('tab');
   return TAB_IDS.some((t) => t === requested) ? (requested as Tab) : 'overview';
 }
 
-type SettingsSection = 'general' | 'members' | 'security' | 'billing';
+type SettingsSection = 'general' | 'members' | 'security' | 'billing' | 'memory';
 const SETTINGS_SECTIONS: Array<{ id: SettingsSection; label: string }> = [
   { id: 'general', label: 'General' },
   { id: 'members', label: 'Members' },
   { id: 'security', label: 'Security & SSO' },
   { id: 'billing', label: 'Billing' },
+  // Feature 054 (Story 6): admin-only view/correct/delete of org memory. No
+  // client-side admin check — renders for any member, server 403s (R12).
+  { id: 'memory', label: 'Org Memory' },
 ];
 
 function Stat({
@@ -163,7 +158,7 @@ function IncidentRow({ slug, incident }: { slug: string; incident: Incident }): 
   const warroomHref = href.warroom(slug, incident.id);
   return (
     <a className="od-row" href={warroomHref} onClick={(e) => handleLinkClick(e, warroomHref)}>
-      <span className="od-row-title">{incident.title ?? 'Untitled incident'}</span>
+      <span className="od-row-title">{incident.title ?? incident.displayId ?? 'Untitled incident'}</span>
       {selfMonitoring && (
         <Badge
           small
@@ -245,11 +240,10 @@ function CoverageBanner({ slug }: { slug: string }): React.ReactElement | null {
 /**
  * A member-initiated replay of the guided demo (`DemoSeedService.startDemo`,
  * `POST /o/:slug/demo/start`) — for showing a teammate the dual-connection
- * join flow outside the org's one-time, automatic first-run seed. Renders
- * only when there is no demo currently in progress; once one is (freshly
- * started here, or still running from first-run), the always-mounted
- * `DemoWizard` overlay is already the surface for it, so this stays out of
- * its way rather than duplicating any of its UI.
+ * join flow outside the org's one-time, automatic first-run seed. While a
+ * demo IS in progress this renders a small resume link into its war room
+ * (#1241 — the full instructions card lives only there, never floating over
+ * org-level pages).
  */
 function GuidedDemoPrompt({ slug }: { slug: string }): React.ReactElement | null {
   const queryClient = useQueryClient();
@@ -259,20 +253,55 @@ function GuidedDemoPrompt({ slug }: { slug: string }): React.ReactElement | null
   });
   const startMutation = useMutation({
     mutationFn: () => startDemo(slug),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['demo-status', slug] }),
+    // #985: land in the actual war room, not back on this static dashboard
+    // with a blocking overlay now popped on top of it.
+    onSuccess: ({ incidentId }) => {
+      void queryClient.invalidateQueries({ queryKey: ['demo-status', slug] });
+      navigate(href.warroom(slug, incidentId));
+    },
   });
 
   if (demoQuery.isLoading) return null;
   const demo = demoQuery.data;
-  if (demo && demo.status !== 'archived') return null; // already running — the wizard overlay owns it
+  if (demo && demo.status !== 'archived') {
+    // A demo is in progress — its war room owns the instructions (#1241);
+    // here there is only this non-obscuring way back in.
+    return (
+      <div className="od-demo-prompt">
+        <div>
+          <div className="od-demo-prompt-title">Guided demo in progress</div>
+          <p className="od-muted">
+            Your simulated incident is waiting in its war room — the connect steps and the
+            investigation both happen there.
+          </p>
+        </div>
+        <LinkButton variant="primary" href={href.warroom(slug, demo.incidentId)}>
+          Resume the guided demo →
+        </LinkButton>
+      </div>
+    );
+  }
+
+  // #983: `demo === null` means this org has never seeded a guided demo at
+  // all; `demo.status === 'archived'` means one ran before (auto first-run,
+  // or an earlier replay) and was completed or skipped. Distinguishing these
+  // is the whole fix — the card used to show identical first-run copy either
+  // way, with no indication that clicking it mints ANOTHER archived incident.
+  const hasRunBefore = demo !== null;
 
   return (
     <div className="od-demo-prompt">
       <div>
-        <div className="od-demo-prompt-title">Guided demo</div>
+        <div className="od-demo-prompt-title">
+          {hasRunBefore ? 'Replay the guided demo' : 'Guided demo'}
+        </div>
         <p className="od-muted">
-          Spin up a safe, simulated incident and walk a teammate through connecting their CLI and
-          coding agent — the same tour new organizations get on day one.
+          {hasRunBefore
+            ? "You've already been through the guided demo. Replaying it spins up a new " +
+              'simulated incident (archived again once you finish or skip it) — handy for ' +
+              'showing a teammate the connect flow, not something to click just to look again.'
+            : 'Spin up a safe, simulated incident and walk a teammate through connecting their ' +
+              'CLI and coding agent — the same tour new organizations get on day one.'}
         </p>
         {startMutation.isError && (
           <p className="od-demo-prompt-error">{(startMutation.error as Error).message}</p>
@@ -283,7 +312,7 @@ function GuidedDemoPrompt({ slug }: { slug: string }): React.ReactElement | null
         onClick={() => startMutation.mutate()}
         disabled={startMutation.isPending}
       >
-        {startMutation.isPending ? 'Starting…' : 'Start the guided demo'}
+        {startMutation.isPending ? 'Starting…' : hasRunBefore ? 'Replay the guided demo' : 'Start the guided demo'}
       </Button>
     </div>
   );
@@ -295,7 +324,6 @@ export function OrgDashboardPage({ slug }: { slug: string }): React.ReactElement
   // tab switcher to keep in sync anymore.
   const [tab] = useState<Tab>(readTabFromUrl);
   const [settingsSection, setSettingsSection] = useState<SettingsSection>('general');
-  const orgName = useOrgName(slug);
 
   const metricsQuery = useQuery({
     queryKey: ['org-metrics', slug],
@@ -331,13 +359,17 @@ export function OrgDashboardPage({ slug }: { slug: string }): React.ReactElement
 
   const metrics = metricsQuery.data;
 
+  // The `.shell` wrapper and `AppRail` are mounted ONCE by `App.tsx` (outside
+  // the URL-keyed content), so the rail survives tab navigation. The active
+  // rail section is derived there from `?tab=` (`shell/railSection.ts`).
   return (
-    <div className="shell">
-      <AppRail slug={slug} orgName={orgName} section={RAIL_SECTION[tab]} />
-      <main className="shell-main">
+    <main className="shell-main">
         <div className="od-root">
-          <DemoWizard slug={slug} />
-
+          {/* #1241: the DemoWizard panel is deliberately NOT mounted here (it
+              used to be, and followed the user onto Integrations/Settings,
+              covering real form fields). The demo's org-level affordance is
+              GuidedDemoPrompt's small start/resume card on Overview; the full
+              instructions live only in the demo incident's own war room. */}
           <div className="od-topbar">
             {/* Where you are (the rail is how you move) + the primary action.
                 The duplicate tab row that used to sit here is gone — it
@@ -453,13 +485,17 @@ export function OrgDashboardPage({ slug }: { slug: string }): React.ReactElement
                         people to.
                       </p>
                       <div className="od-gate-actions">
-                        {/* `DemoWizard` is a fixed overlay whose "dismissed"
-                            state is local to the component, so this gate is
-                            only ever reachable once it HAS been dismissed.
-                            Re-entering the page remounts it undismissed —
-                            which is why this navigates rather than setting a
-                            tab. */}
-                        <LinkButton variant="primary" href={href.org(slug)}>
+                        {/* #1241: the tour lives in the demo incident's own
+                            war room now — go straight there rather than to
+                            Home hoping an overlay appears. */}
+                        <LinkButton
+                          variant="primary"
+                          href={
+                            demoQuery.data?.incidentId
+                              ? href.warroom(slug, demoQuery.data.incidentId)
+                              : href.org(slug)
+                          }
+                        >
                           Start the tour
                         </LinkButton>
                         <Button
@@ -476,11 +512,11 @@ export function OrgDashboardPage({ slug }: { slug: string }): React.ReactElement
                   ))}
                 {settingsSection === 'security' && <SecurityPanel slug={slug} />}
                 {settingsSection === 'billing' && <Billing slug={slug} />}
+                {settingsSection === 'memory' && <OrgMemoryPanel slug={slug} />}
               </>
             )}
           </div>
         </div>
-      </main>
-    </div>
+    </main>
   );
 }

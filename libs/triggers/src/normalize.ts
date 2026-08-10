@@ -3,6 +3,7 @@
 // rejected (no fabricated trigger). Deterministic + jest-testable (the gate).
 
 import { TRIGGER_SOURCES, type CanonicalTrigger, type TriggerSource } from './types';
+import { normalizePagerDuty, parsePdWebhookEnvelope } from './pagerduty';
 
 function str(v: unknown, fallback = ''): string {
   return v == null ? fallback : String(v);
@@ -66,5 +67,17 @@ export function normalizeTrigger(source: string, payload: Record<string, unknown
     case 'datadog': return normalizeDatadog(payload, receivedAt);
     case 'coralogix': return normalizeCoralogix(payload, receivedAt);
     case 'grafana': return normalizeGrafana(payload, receivedAt);
+    case 'pagerduty': {
+      // PagerDuty is the one source whose payload is an ENVELOPE rather than a
+      // flat alert body, so it is validated before mapping. The other three
+      // degrade unknown fields to placeholders; here an unrecognizable envelope
+      // is rejected outright, because "PagerDuty incident undefined" is a
+      // plausible-looking wrong answer rather than a missing one.
+      const parsed = parsePdWebhookEnvelope(payload);
+      if (parsed === null || 'unsupported' in parsed) {
+        throw new Error('unrecognized PagerDuty Webhooks v3 payload');
+      }
+      return normalizePagerDuty(parsed, receivedAt);
+    }
   }
 }

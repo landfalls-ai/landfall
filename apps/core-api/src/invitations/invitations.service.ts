@@ -8,7 +8,13 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { AppConfigService } from '@landfall/config';
-import { PrismaService, withTenant } from '@landfall/persistence';
+import {
+  orgByTenantId,
+  PrismaService,
+  resolveInvitationByTokenHash,
+  resolveTenantIdBySlug,
+  withTenant,
+} from '@landfall/persistence';
 import { OpenFgaService } from '@landfall/auth';
 import { AuditService } from '@landfall/observability';
 import { OutboxService, type DomainEvent } from '@landfall/events';
@@ -27,6 +33,7 @@ import { SignJWT } from 'jose';
 import { MailerService } from '../onboarding/mailer.service';
 import { LANDFALL_SESSION_ISSUER } from '../onboarding/session-auth.guard';
 import { NATIVE_ISSUER, recordUserIdentity } from '../tenant-idp/identity-dual-write';
+import { OrganizationsService } from '../organizations/organizations.service';
 
 /** Invitations are valid for 7 days and single-use (FR-013). */
 const INVITE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
@@ -69,6 +76,7 @@ export class InvitationsService {
     private readonly config: AppConfigService,
     private readonly openfga: OpenFgaService,
     private readonly mailer: MailerService,
+    private readonly organizations: OrganizationsService,
   ) {}
 
   /**
@@ -241,11 +249,19 @@ export class InvitationsService {
     const now = new Date();
 
     // Pre-tenant lookup: the accept endpoint is public and does not yet know
-    // the tenant, so the high-entropy token is resolved on the root client
-    // (mirrors the magic-link verify flow). RLS scoping resumes below.
-    const invitation = await this.prisma.invitation.findFirst({
-      where: { tokenHash },
-    });
+    // the tenant — the invitation row the token names is what decides it. A
+    // bare `invitation.findFirst` here matched zero rows under the
+    // least-privilege `landfall_app` role (`invitations` is FORCE RLS), so
+    // every accept answered 410 regardless of the token's actual state. The
+    // SECURITY DEFINER resolver (migration 0031) returns identifiers only;
+    // the row itself is re-read tenant-scoped, with RLS back in force and
+    // pinned to the inviting organization.
+    const ref = await resolveInvitationByTokenHash(this.prisma, tokenHash);
+    const invitation = ref
+      ? await withTenant(this.prisma, ref.tenantId, (tx) =>
+          tx.invitation.findFirst({ where: { id: ref.id, tokenHash } }),
+        )
+      : null;
     if (
       !invitation ||
       invitation.status !== 'pending' ||
@@ -363,10 +379,7 @@ export class InvitationsService {
           where: { id: invitation.invitedBy },
           select: { email: true },
         }),
-        this.prisma.organization.findUnique({
-          where: { id: tenantId },
-          select: { slug: true, name: true },
-        }),
+        orgByTenantId(this.prisma, tenantId, { slug: true, name: true }),
       ]);
       if (inviter?.email && org) {
         await this.mailer.send(
@@ -388,9 +401,12 @@ export class InvitationsService {
       );
     }
 
-    const memberships = await this.prisma.membership.findMany({
-      where: { userId: user.id },
-    });
+    // Cross-tenant by nature — see `OrganizationsService.listMembershipsForUser`'s
+    // own header for why this cannot be a bare `membership.findMany({ where:
+    // { userId } })` under `landfall_app` (issue #1308; verified live
+    // 2026-08-10 as an empty `memberships` moments after this very accept()
+    // created the membership).
+    const membershipDtos: Membership[] = await this.organizations.listMembershipsForUser(user.id);
 
     const accessToken = await this.signSession(user.id, user.email, tenantId);
 
@@ -399,26 +415,37 @@ export class InvitationsService {
       email: user.email,
       emailVerified: user.emailVerified,
     };
-    const membershipDtos: Membership[] = memberships.map((m) => ({
-      id: m.id,
-      userId: m.userId,
-      status: m.status,
-      source: m.source,
-    }));
 
-    return { accessToken, user: userDto, memberships: membershipDtos };
+    return {
+      accessToken,
+      user: userDto,
+      memberships: membershipDtos,
+      // An invited account starts password-less; the accept page offers
+      // "create your password" when this is false, so the invitee is not left
+      // with only a 1-hour session and no way to sign back in.
+      passwordSet: user.passwordHash != null,
+    };
   }
 
-  /** Resolves the tenant id for a workspace slug (404 if unknown). */
+  /**
+   * Resolves the tenant id for a workspace slug (404 if unknown).
+   *
+   * Issue #986: this used to be a bare `organization.findUnique({ where:
+   * { slug } })` — pre-tenant, so under the least-privilege `landfall_app`
+   * role (`FORCE ROW LEVEL SECURITY`, no tenant context set yet) it matched
+   * ZERO rows regardless of whether the org existed, and every caller (list/
+   * invite/revoke) surfaced that as a raw "Organization not found: <slug>" on
+   * the Members tab. `resolveTenantIdBySlug` is the `SECURITY DEFINER`
+   * resolver built for exactly this pre-tenant lookup (see its own header
+   * comment) — the same fix `OrganizationsService`/`AdmissionPolicyController`
+   * already apply.
+   */
   private async resolveTenantId(slug: string): Promise<string> {
-    const org = await this.prisma.organization.findUnique({
-      where: { slug },
-      select: { id: true },
-    });
-    if (!org) {
+    const tenantId = await resolveTenantIdBySlug(this.prisma, slug);
+    if (!tenantId) {
       throw new NotFoundException(`Organization not found: ${slug}`);
     }
-    return org.id;
+    return tenantId;
   }
 
   /**
@@ -428,10 +455,12 @@ export class InvitationsService {
    */
   private async organizationName(slug: string): Promise<string | null> {
     try {
-      const org = await this.prisma.organization.findUnique({
-        where: { slug },
-        select: { name: true },
-      });
+      // #1166: pre-tenant read — resolve through the SECURITY DEFINER helper,
+      // then read the row tenant-scoped; a bare by-slug read matches zero rows
+      // under the `landfall_app` FORCE-RLS role.
+      const tenantId = await resolveTenantIdBySlug(this.prisma, slug);
+      if (!tenantId) return null;
+      const org = await orgByTenantId(this.prisma, tenantId, { name: true });
       return org?.name ?? null;
     } catch (error) {
       this.logger.warn(

@@ -11,7 +11,7 @@
 // before the port is ever called, and this port independently refuses a source
 // the organization has not connected. Read-only by construction (the signals
 // plugins expose no writes).
-import type { TenantContext } from '@landfall/signals';
+import type { OperationDescriptor, TenantContext } from '@landfall/signals';
 import type { SignalsService } from '../signals/signals.service';
 
 /** Matches the canonical cloudfront-5xx scenario handles (libs/simulation). */
@@ -110,51 +110,85 @@ const LIVE_RESOURCES: Record<string, LiveRead> = {
 };
 
 /**
+ * One entry of the run scope's capability catalog (feature 079): a queryable
+ * (source, connection [, member account]) target carrying THAT source's own
+ * advertised operations — descriptor docs (description + params) verbatim, so
+ * the opening prompt can teach the model each source's real vocabulary instead
+ * of a flat cross-source union it has to guess pairings from (issue #1156).
+ */
+export interface ScopeCapability {
+  source: string;
+  connectionId?: string;
+  label?: string;
+  accountId?: string;
+  operations: OperationDescriptor[];
+}
+
+/** The distinct sources of a capability catalog (for `deriveLiveResources`). */
+export function capabilitySources(capabilities: readonly ScopeCapability[]): string[] {
+  return [...new Set(capabilities.map((capability) => capability.source))];
+}
+
+/**
  * The run scope for ONE live diagnosis run, derived from what the organization
- * has actually connected — not from a fixed constant (feature 051, FR-001–FR-003).
+ * has actually connected — not from a fixed constant (feature 051, FR-001–FR-003;
+ * feature 079 FR-001/FR-002 reshaped it per source + connection).
  *
  * `SignalsService.listPlugins(tenantId)` is the same per-organization capability
  * listing `offers()` below and the integrations page already read (feature 046,
  * FR-033), so a source becomes reachable by the agent the moment it is
- * configured, and a source the organization never connected is absent from
- * `sources` — which is what makes `guards.mjs`'s `inScope`/`canDiscover` deny it
- * BEFORE any provider call is attempted. That denial is the point: an agent told
- * a source exists will spend a turn failing on it and then reason about an error
- * that really means "this customer never connected that provider".
+ * configured, and a source the organization never connected has no capability
+ * entry — which is what makes `guards.mjs`'s `inScope`/`canDiscover` deny it
+ * BEFORE any provider call is attempted. 079 tightens that same guard to the
+ * source↔operation PAIRING, and this function is what carries each source's
+ * own `OperationDescriptor`s (docs included, verbatim) onto the scope so the
+ * pairing is both checkable and teachable.
  *
  * Nothing here names a provider except the CloudWatch scenario bootstrap above:
- * `operations` comes from each plugin's own `OperationDescriptor.operation`
- * names, which the registry already reports. A plugin added later (Coralogix,
- * Azure, GCP) is therefore reachable with no change to this function (SC-004).
+ * every capability comes from the registry listing. A plugin added later is
+ * therefore reachable with no change to this function (SC-004), and a second
+ * connection for a source arrives as a second capability entry (FR-009).
  *
  * `resources` is deliberately NOT computed here — it keeps its existing shape and
- * bootstrap value at the call site (research.md R2); this feature widens which
- * sources and operations a run may address, not how the guards check them.
+ * derivation at the call site (research R3); connections ride the read context,
+ * never the resource key.
  */
 export async function buildLiveScope(
   signals: SignalsService,
   tenant: TenantContext,
-): Promise<{ sources: string[]; operations: string[] }> {
+): Promise<{ capabilities: ScopeCapability[] }> {
   const plugins = await signals.listPlugins(tenant.tenantId);
 
-  const sources = new Set<string>();
-  const operations = new Set<string>();
-  for (const plugin of plugins) {
-    sources.add(plugin.source);
-    for (const descriptor of plugin.operations ?? []) {
-      operations.add(descriptor.operation);
-    }
-  }
+  const capabilities: ScopeCapability[] = plugins.map((plugin) => ({
+    source: plugin.source,
+    ...(plugin.connectionId ? { connectionId: plugin.connectionId } : {}),
+    ...(plugin.label ? { label: plugin.label } : {}),
+    ...(plugin.accountId ? { accountId: plugin.accountId } : {}),
+    operations: [...(plugin.operations ?? [])],
+  }));
 
   // Additive, never a replacement: only when the organization actually has the
-  // CloudWatch connection does the canonical scenario's vocabulary apply.
-  if (sources.has(CLOUDWATCH_SOURCE)) {
+  // CloudWatch connection does the canonical scenario's vocabulary apply — and
+  // only for operations the plugin's own listing happens not to advertise.
+  // The bootstrap descriptor reuses the operation name as its description so
+  // this function reaches no string literal beyond the recorded bootstrap set
+  // (diagnosis-scope.structural.spec.ts).
+  for (const capability of capabilities) {
+    if (capability.source !== CLOUDWATCH_SOURCE) continue;
     for (const operation of CLOUDWATCH_SCENARIO_OPERATIONS) {
-      operations.add(operation);
+      if (!capability.operations.some((descriptor) => descriptor.operation === operation)) {
+        capability.operations.push({ operation, description: operation, params: {} });
+      }
     }
   }
 
-  return { sources: [...sources], operations: [...operations] };
+  // Canonical source first (stable otherwise): the codegen widget-source
+  // fallback for canonical non-prefixed resource keys takes the first entry.
+  capabilities.sort(
+    (a, b) => Number(b.source === CLOUDWATCH_SOURCE) - Number(a.source === CLOUDWATCH_SOURCE),
+  );
+
+  return { capabilities };
 }
 
 /**
@@ -182,6 +216,21 @@ export function buildLiveDataPorts(signals: SignalsService, tenant: TenantContex
   const offers = async (source: string): Promise<boolean> =>
     (await signals.listPlugins(tenant.tenantId)).some((p) => p.source === source);
 
+  // 079 (FR-011): the agent may address a read to a specific connection (and,
+  // under a management connection, a member account). Both ride the CONTEXT —
+  // never `params`, which are passed verbatim to the provider SDK. When the
+  // read names neither, the tenant context is passed through UNCHANGED (same
+  // object), so single-connection resolution and the two canonical-key callers
+  // (`chat-reaction`, `verification`) behave byte-identically to before.
+  const contextFor = (i: { connection?: string; account?: string }): TenantContext =>
+    i.connection || i.account
+      ? {
+          ...tenant,
+          ...(i.connection ? { connectionId: i.connection } : {}),
+          ...(i.account ? { accountId: i.account } : {}),
+        }
+      : tenant;
+
   return {
     query: async (
       _ctx: unknown,
@@ -190,6 +239,8 @@ export function buildLiveDataPorts(signals: SignalsService, tenant: TenantContex
         source?: string;
         operation?: string;
         params?: Record<string, unknown>;
+        connection?: string;
+        account?: string;
       },
     ): Promise<unknown> => {
       const read = LIVE_RESOURCES[i.resource];
@@ -205,7 +256,7 @@ export function buildLiveDataPorts(signals: SignalsService, tenant: TenantContex
         if (!(await offers(read.source))) {
           return { error: `not-configured: this organization has no "${read.source}" connection` };
         }
-        return signals.invoke(read.source, read.operation, read.params(), tenant, incidentId);
+        return signals.invoke(read.source, read.operation, read.params(), contextFor(i), incidentId);
       }
 
       // No `source` to route by — the caller is one of the canonical-key callers
@@ -228,11 +279,17 @@ export function buildLiveDataPorts(signals: SignalsService, tenant: TenantContex
       // alongside LIVE_RESOURCES, which would carry the same drift risk the
       // hardcoded `'cloudwatch'` route just cost us. Failures degrade through
       // the registry's own partial/error envelope rather than throwing.
-      return signals.invoke(i.source, i.operation, i.params ?? {}, tenant, incidentId);
+      return signals.invoke(i.source, i.operation, i.params ?? {}, contextFor(i), incidentId);
     },
     discover: async (
       _ctx: unknown,
-      i: { source: string; operation: string; params?: Record<string, unknown> },
+      i: {
+        source: string;
+        operation: string;
+        params?: Record<string, unknown>;
+        connection?: string;
+        account?: string;
+      },
     ): Promise<unknown> => {
       // Refused BEFORE the registry, so an unconfigured source is not merely a
       // read that fails — it is a read that is never attempted (FR-004). The
@@ -241,7 +298,7 @@ export function buildLiveDataPorts(signals: SignalsService, tenant: TenantContex
       if (!(await offers(i.source))) {
         return { error: `not-configured: this organization has no "${i.source}" connection` };
       }
-      return signals.invoke(i.source, i.operation, i.params ?? {}, tenant, incidentId);
+      return signals.invoke(i.source, i.operation, i.params ?? {}, contextFor(i), incidentId);
     },
   };
 }

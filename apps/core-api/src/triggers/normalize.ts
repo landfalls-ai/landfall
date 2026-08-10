@@ -7,7 +7,11 @@
 
 import { UnprocessableEntityException } from '@nestjs/common';
 import type { ManualTrigger } from '@landfall/contracts';
-import type { NormalizedTrigger } from './triggers.types';
+import { normalizePagerDuty, type PdWebhookEvent } from '@landfall/triggers';
+import type {
+  NormalizedOpsgenieAction,
+  NormalizedTrigger,
+} from './triggers.types';
 
 /** Reads a string field from an unknown record, or `undefined`. */
 function str(obj: Record<string, unknown>, key: string): string | undefined {
@@ -38,6 +42,231 @@ export function normalizeAutomated(payload: unknown): NormalizedTrigger {
   throw new UnprocessableEntityException(
     'Unrecognized trigger payload: expected a Datadog webhook or CloudWatch alarm',
   );
+}
+
+/**
+ * A verified PagerDuty Webhooks v3 event → the gateway's {@link
+ * NormalizedTrigger} (story #206, task #238).
+ *
+ * This is the SECOND hop of the mapping and it is deliberately dumb: everything
+ * judgemental (which field means severity, what the entity is called) already
+ * happened in the pure `@landfall/triggers` normalizer, which is the one that is
+ * fixture-tested. All this does is re-express the canonical trigger in the shape
+ * `resolveTrigger`/`TriggersService.ingest` already consume, so a PagerDuty page
+ * seeds an incident through the SAME path as every other trigger rather than
+ * growing a second way to open a room.
+ *
+ * Note the `entityHints` form: `service:<name>` is exactly what `resolveEntity`
+ * already looks for, so no resolution rule had to learn about PagerDuty.
+ */
+export function normalizePagerDutyTrigger(event: PdWebhookEvent): NormalizedTrigger {
+  const canonical = normalizePagerDuty(event, new Date().toISOString());
+  const { data } = event;
+  const service = data.serviceSummary ?? data.serviceId;
+  return {
+    source: 'pagerduty',
+    title: canonical.title,
+    occurredAt: event.occurredAt || new Date().toISOString(),
+    entityHints: service ? [`service:${service}`] : [],
+    severityHints: {
+      ...(data.priority ? { priority: data.priority } : {}),
+      ...(data.urgency ? { state: data.urgency } : {}),
+    },
+    rawSummary: data.escalationPolicySummary
+      ? `${canonical.title} (escalation policy: ${data.escalationPolicySummary})`
+      : canonical.title,
+    rawPayload: canonical.raw,
+  };
+}
+
+// --- Opsgenie ---------------------------------------------------------------
+
+/**
+ * An Opsgenie action webhook payload → {@link NormalizedOpsgenieAction}
+ * (story #207, task #383).
+ *
+ * "MAP, NEVER INTERPRET" — the same convention the normalizers in
+ * `@landfall/triggers` follow, and here it is load-bearing rather than stylistic.
+ * This function sits directly behind a PUBLIC endpoint, so its input is fully
+ * attacker-controlled: every field is read defensively, nothing is trusted to be
+ * present or to be the type Opsgenie documents, and NOTHING THROWS. A throw here
+ * would turn a malformed body into a 5xx, which both hands Opsgenie a reason to
+ * retry the delivery forever and tells an unauthenticated prober that they found
+ * an edge the parser dislikes. Missing fields degrade to placeholders instead —
+ * a policy the other normalizers in this file already set.
+ *
+ * It is deliberately NOT reachable from `normalizeAutomated`'s structural
+ * discrimination or from feature 011's `normalizeTrigger(source, …)` preview
+ * dispatcher (research.md Decision 6 leaves the latter untouched): the Opsgenie
+ * controller calls it directly, having already authenticated the delivery and
+ * resolved the tenant from the presented secret.
+ */
+export function normalizeOpsgenie(
+  payload: Record<string, unknown>,
+  receivedAt: string,
+): NormalizedOpsgenieAction {
+  const p = payload ?? {};
+  const alert = asRecord(p['alert']);
+  const source = str(alert, 'source');
+  const opsgenieTime = opsgenieActionAt(alert, p);
+
+  return {
+    // Verbatim — see the field docs on NormalizedOpsgenieAction for why this
+    // function does not get to decide which action values are "recognized".
+    action: str(p, 'action') ?? '',
+    opsgenieAlertId: str(alert, 'alertId') ?? '',
+    title: str(alert, 'message') ?? 'Opsgenie alert',
+    entity: firstTag(alert) ?? source ?? 'unknown',
+    severity: opsgenieSeverity(str(alert, 'priority')),
+    signal: source ?? 'opsgenie-alert',
+    receivedAt,
+    actionAt: opsgenieTime ?? receivedAt,
+    actionAtSource: opsgenieTime ? 'opsgenie' : 'receipt',
+    // The SAME object, not a copy or a subset: a later reader (the timeline's
+    // provenance, a postmortem, a human debugging a mis-mapping) must be able to
+    // see exactly what Opsgenie sent, including the fields mapped above and the
+    // many that are not.
+    raw: p,
+  };
+}
+
+/**
+ * Opsgenie's own timestamp for this action as an ISO-8601 string, or
+ * `undefined` when the payload carries nothing usable.
+ *
+ * ── WHY A CHAIN AND NOT ONE FIELD ────────────────────────────────────────────
+ * Opsgenie's action-webhook payload is Opsgenie's, and its shape has varied:
+ * the alert object commonly carries `updatedAt` (when this action changed the
+ * alert) and `createdAt` (when the alert first fired), and some payload
+ * versions repeat them at the top level. `updatedAt` is preferred because THIS
+ * action is what last updated the alert; `createdAt` is the honest second
+ * choice, since for a `Create` they coincide and for an Ack/Close it is at
+ * least a stable alert-scoped value rather than a moving one.
+ *
+ * ── WHY THE UNIT IS DETECTED AND NOT ASSUMED ─────────────────────────────────
+ * This is the part that was worth not guessing. Opsgenie's widely-documented
+ * payload uses epoch MICROSECONDS (e.g. 1499783377974000); other versions and
+ * other tools emit seconds, milliseconds, or ISO-8601 strings. Picking one and
+ * hard-coding a divisor would stamp every acknowledgement with a timestamp
+ * wrong by three or six orders of magnitude — 1970, or the year 49000 — and
+ * nothing downstream would notice, because a wrong timestamp is still a valid
+ * string.
+ *
+ * Magnitude decides instead, which needs no guess at all: for any instant
+ * between 1973 and 2286 the four encodings occupy four disjoint ranges, so the
+ * size of the number IS its unit. A 2026 date is ~1.8e9 seconds, ~1.8e12
+ * milliseconds, ~1.8e15 microseconds, ~1.8e18 nanoseconds. The thresholds below
+ * sit in the gaps.
+ *
+ * Anything that does not resolve to a finite, real date returns `undefined`
+ * rather than a placeholder — the caller's fallback is receipt time, and it
+ * marks that it fell back, so a bad value never masquerades as Opsgenie's.
+ */
+function opsgenieActionAt(
+  alert: Record<string, unknown>,
+  payload: Record<string, unknown>,
+): string | undefined {
+  // Preference order, most-specific first. `alert.*` before the top-level
+  // repeats, because the nested pair is the one every documented payload has.
+  const candidates = [
+    alert['updatedAt'],
+    alert['createdAt'],
+    payload['updatedAt'],
+    payload['createdAt'],
+  ];
+
+  for (const candidate of candidates) {
+    const iso = toIsoInstant(candidate);
+    if (iso !== undefined) return iso;
+  }
+  return undefined;
+}
+
+/** Epoch-unit boundaries. See {@link opsgenieActionAt} for why these work. */
+const EPOCH_SECONDS_MAX = 1e11;
+const EPOCH_MILLIS_MAX = 1e14;
+const EPOCH_MICROS_MAX = 1e17;
+
+/**
+ * One timestamp value — number, numeric string, or ISO string — as an ISO-8601
+ * instant, or `undefined` if it is not one.
+ */
+function toIsoInstant(value: unknown): string | undefined {
+  if (typeof value === 'number') return fromEpoch(value);
+
+  if (typeof value === 'string') {
+    const trimmed = value.trim();
+    if (trimmed.length === 0) return undefined;
+
+    // A numeric string is an epoch value that survived JSON as text — same
+    // magnitude rules apply. Checked before `Date.parse`, which would read
+    // "1499783377974000" as a year rather than an instant.
+    if (/^-?\d+$/.test(trimmed)) return fromEpoch(Number(trimmed));
+
+    const parsed = Date.parse(trimmed);
+    return Number.isNaN(parsed) ? undefined : new Date(parsed).toISOString();
+  }
+
+  return undefined;
+}
+
+/** An epoch number in whichever unit its magnitude implies. */
+function fromEpoch(value: number): string | undefined {
+  if (!Number.isFinite(value) || value <= 0) return undefined;
+
+  const millis =
+    value < EPOCH_SECONDS_MAX
+      ? value * 1000
+      : value < EPOCH_MILLIS_MAX
+        ? value
+        : value < EPOCH_MICROS_MAX
+          ? value / 1000
+          : value / 1_000_000;
+
+  const date = new Date(Math.round(millis));
+  return Number.isNaN(date.getTime()) ? undefined : date.toISOString();
+}
+
+/**
+ * First usable entity hint from `alert.tags`.
+ *
+ * Mirrors `normalizeDatadog`'s `scope || host || aggregation_key` fallback
+ * chain in `@landfall/triggers`: take the first thing present, do not try to
+ * rank them. Opsgenie tags are free-form strings, so the caller's `service:x`
+ * convention survives to entity resolution while a bare `prod` simply does not
+ * resolve — which is the honest outcome, not a reason to guess.
+ */
+function firstTag(alert: Record<string, unknown>): string | undefined {
+  const tags = Array.isArray(alert['tags']) ? (alert['tags'] as unknown[]) : [];
+  for (const tag of tags) {
+    if (typeof tag === 'string' && tag.trim().length > 0) {
+      return tag.trim();
+    }
+  }
+  return undefined;
+}
+
+/**
+ * Opsgenie priority (`P1`..`P5`) → severity bucket.
+ *
+ * `P1→SEV-1, P2→SEV-2, P3/P4/P5→SEV-3` per data-model.md, matching the
+ * three-bucket convention the Datadog/Coralogix normalizers already use. Note
+ * the floor: an absent, unparseable or out-of-range priority becomes `SEV-3`,
+ * never nothing. A delivery that reaches this function has already proved it
+ * holds the tenant's webhook secret, so "Opsgenie paged someone about this" is
+ * established even when the priority field is not — and `SEV-3` is the same
+ * default the sibling normalizers give an alert whose priority they cannot read.
+ */
+function opsgenieSeverity(priority: string | undefined): string {
+  switch (priority?.trim().toUpperCase()) {
+    case 'P1':
+      return 'SEV-1';
+    case 'P2':
+      return 'SEV-2';
+    default:
+      // P3/P4/P5, and anything Opsgenie invents or an attacker supplies.
+      return 'SEV-3';
+  }
 }
 
 /** Normalize a manual (session-originated) trigger. */

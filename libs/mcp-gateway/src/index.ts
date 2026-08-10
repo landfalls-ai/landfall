@@ -86,6 +86,7 @@ export {
 export {
   parseIncidentReference,
   resolveIncidentReference,
+  lifecycleOf,
   MAX_CANDIDATES,
   MAX_DISAMBIGUATION,
   NOT_FOUND_MESSAGE,
@@ -93,3 +94,27 @@ export {
   CHOOSE_MESSAGE,
   AMBIGUOUS_MESSAGE,
 } from './incident-ref';
+
+// Feature 081 — closed-investigation history + org-wide memory (pure core).
+export {
+  parseClosedListArgs,
+  parseTopicArg,
+  deriveClosures,
+  buildClosedList,
+  CLOSED_LIST_LIMIT,
+  DEFAULT_CLOSED_WINDOW_DAYS,
+  NO_CLOSED_MESSAGE,
+  CLOSE_TIME_NOT_RECORDED,
+  MORE_BEYOND_BOUND_NOTE,
+  NOTHING_ON_RECORD_MESSAGE,
+  INCIDENT_SCOPED_MEMORY_REFUSAL,
+  INVALID_DAYS_MESSAGE,
+  INVALID_RANGE_MESSAGE,
+  INVALID_WINDOW_MIX_MESSAGE,
+  INVALID_INCLUDE_ARCHIVED_MESSAGE,
+  INVALID_TOPIC_MESSAGE,
+  type ClosureEvent,
+  type Closure,
+  type ClosedCandidateRow,
+  type ClosedListArgsResult,
+} from './closed-list';

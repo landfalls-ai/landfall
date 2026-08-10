@@ -5,56 +5,78 @@ import { AgentMark, Button, Card, Chip, SectionLabel, BackButton } from '../../d
 import { WidgetCard, type WidgetVM, type ArtifactVM } from '../../widgets';
 import type { IncidentEvent } from '../../api';
 import { fmtTime, participantName } from '../../lib/format';
-import { href } from '../../app/routes';
 import { ArtifactList } from './ArtifactList';
+import { IncidentSubTabs } from '../shared/IncidentSubTabs';
 import { useWarroomStore } from './state/warroomStore';
 
-/**
- * Feature 048 — `Status page` / `Postmortem` / `Comms` used to be nav links
- * inside the now-deleted side menu, which framed them as places you LEAVE the
- * incident to reach. They are views OF this incident, so they render as
- * ordinary sub-tabs beside the canvas instead. `Integrations` is dropped
- * entirely here — it is org-scoped and now lives under the persistent rail's
- * Settings destination, not on any one incident. No `Timeline` tab: there is
- * no timeline surface yet to link to (a dead tab is worse than no tab).
- */
-function CanvasSubTabs({ slug, incident }: { slug: string; incident: string }): React.ReactElement {
-  return (
-    <nav className="wr-subtabs" aria-label="Incident views">
-      <span className="wr-subtab wr-subtab--active" aria-current="page">
-        Canvas
-      </span>
-      <a className="wr-subtab" href={href.postmortem(slug, incident)}>
-        Postmortem
-      </a>
-      <a className="wr-subtab" href={href.comms(slug, incident)}>
-        Comms
-      </a>
-      <a className="wr-subtab" href={href.status(slug, incident)}>
-        Status
-      </a>
-    </nav>
-  );
-}
+// Feature 048 framed `Status page` / `Postmortem` / `Comms` as views OF this
+// incident (sub-tabs beside the canvas), not places you leave it to reach.
+// The strip itself now lives in `features/shared/IncidentSubTabs` so the doc
+// pages carry the same tabs and every switch is a client-side navigation.
 
 function HypothesisCard({ events }: { events: IncidentEvent[] }): React.ReactElement | null {
   const latest = [...events].reverse().find((e) => e.type === 'agent.hypothesis.raised');
   if (!latest) return null;
-  const p = latest.payload as { statement?: string; confidence?: number; evidence?: string[] };
+  const p = latest.payload as {
+    statement?: string;
+    confidence?: number;
+    evidence?: string[];
+    unsupported?: boolean;
+    evidenceDenied?: string[];
+  };
   const confidence = typeof p.confidence === 'number' ? Math.round(p.confidence * 100) : null;
+  // #1155: sanitizeHypothesisEvidence (#1032) self-flags a hypothesis whose
+  // cited evidence was all denied — a bare confidence % here would present it
+  // identically to an evidence-backed claim, exactly what that fix exists to
+  // prevent. Suppress the confidence meter and say what was denied instead.
+  const unsupported = p.unsupported === true;
+  const denied = Array.isArray(p.evidenceDenied)
+    ? p.evidenceDenied.filter((d): d is string => typeof d === 'string')
+    : [];
   return (
-    <Card rail="strong" style={{ flex: '1 1 300px' }}>
-      <SectionLabel>Root-cause hypothesis</SectionLabel>
+    <Card rail={unsupported ? 'danger' : 'strong'} style={{ flex: '1 1 300px' }}>
+      <SectionLabel>
+        Root-cause hypothesis
+        {unsupported && (
+          <>
+            {' '}
+            <span
+              className="wg-status wg-status--danger"
+              title="Every resource this hypothesis cited was denied — it is a guess, not an evidence-backed claim"
+            >
+              ⚠ unsupported
+            </span>
+          </>
+        )}
+      </SectionLabel>
       <div className="wr-hypothesis-claim">{String(p.statement ?? '')}</div>
-      {confidence !== null && (
-        <>
-          <div className="wr-confidence">
-            Confidence <span className="wr-confidence-value">{confidence}%</span>
-          </div>
-          <div className="wr-confidence-track">
-            <div className="wr-confidence-fill" style={{ width: `${confidence}%` }} />
-          </div>
-        </>
+      {unsupported ? (
+        <div className="wr-confidence">
+          No admitted evidence backs this hypothesis
+          {confidence !== null && (
+            <span className="wr-confidence-value" style={{ color: 'var(--t3)', textDecoration: 'line-through' }}>
+              {confidence}%
+            </span>
+          )}
+        </div>
+      ) : (
+        confidence !== null && (
+          <>
+            <div className="wr-confidence">
+              Confidence <span className="wr-confidence-value">{confidence}%</span>
+            </div>
+            <div className="wr-confidence-track">
+              <div className="wr-confidence-fill" style={{ width: `${confidence}%` }} />
+            </div>
+          </>
+        )
+      )}
+      {denied.length > 0 && (
+        <div className="wr-evidence">
+          {denied.map((d, i) => (
+            <Chip key={i}>⛔ denied · {d}</Chip>
+          ))}
+        </div>
       )}
       {Array.isArray(p.evidence) && p.evidence.length > 0 && (
         <div className="wr-evidence">
@@ -155,8 +177,17 @@ interface CanvasPanelProps {
   extra?: React.ReactNode;
   /** Feature 048 — the empty canvas becomes the primary "Start investigation"
    * call to action, wired to the SAME handler/state as the header's button. */
-  investigation: 'idle' | 'running' | 'concluded';
+  investigation: 'idle' | 'running' | 'concluded' | 'gaveup';
   onStart: () => void;
+  /** #1132: the incident is archived — the empty state must explain that
+   * instead of offering "Start investigation" as the next step. */
+  archived?: boolean;
+  /** #1031: mirrors WarRoomHeader's startError — same handler, same refusal. */
+  startError?: string | null;
+  /** #1033: seqs flagged wrong and quarantined (feature 029) — passed straight
+   * through to WidgetCard so a widget echoing a debunked hypothesis/finding
+   * stops claiming "signed ✓ · live". */
+  quarantinedSeqs?: Set<number>;
 }
 
 export function CanvasPanel({
@@ -170,6 +201,9 @@ export function CanvasPanel({
   extra,
   investigation,
   onStart,
+  archived = false,
+  startError = null,
+  quarantinedSeqs,
 }: CanvasPanelProps): React.ReactElement {
   const flashWidgetId = useWarroomStore((s) => s.flashWidgetId);
   const clearFlash = useWarroomStore((s) => s.clearFlash);
@@ -189,7 +223,7 @@ export function CanvasPanel({
     const who = `${participantName(sub)}${sub.kind === 'guest' ? ' (guest)' : ''}${sub.edgeAgentLabel ? ` · ${sub.edgeAgentLabel}` : ''}`;
     return (
       <main className="wr-canvas">
-        <CanvasSubTabs slug={slug} incident={incident} />
+        <IncidentSubTabs slug={slug} incident={incident} active="canvas" />
         <div className="wr-canvas-head">
           <SectionLabel>Sub-investigation · {who}</SectionLabel>
           <span className="wr-canvas-sub">▦ dashboard + trail published by this investigator</span>
@@ -206,7 +240,7 @@ export function CanvasPanel({
             </div>
           )}
           {sub.widgets.map((w) => (
-            <WidgetCard key={w.id} widget={w} />
+            <WidgetCard key={w.id} widget={w} quarantinedSeqs={quarantinedSeqs} />
           ))}
           <ArtifactList artifacts={sub.artifacts} title="Artifacts shared by this investigator" />
           <SubInvestigationTrail sub={sub} />
@@ -222,7 +256,7 @@ export function CanvasPanel({
   const hasContent = widgets.length > 0 || artifacts.length > 0 || building;
   return (
     <main className="wr-canvas">
-      <CanvasSubTabs slug={slug} incident={incident} />
+      <IncidentSubTabs slug={slug} incident={incident} active="canvas" />
       <div className="wr-canvas-head">
         <span className="wr-canvas-sub">
           ✦ built by the agent from this conversation · reshape it by prompt
@@ -245,13 +279,30 @@ export function CanvasPanel({
                 of disappearing outright, so the empty wall still explains
                 itself. */}
             <div>
-              <div className="wr-wall-empty-title">Nothing here yet.</div>
-              <small>Start the investigation and the agent builds this as it works.</small>
-              {investigation === 'idle' && (
+              <div className="wr-wall-empty-title">
+                {archived && investigation === 'idle' ? 'This incident is archived.' : 'Nothing here yet.'}
+              </div>
+              {archived && investigation === 'idle' ? (
+                // #1132: a skipped guided demo lands here — say what happened
+                // and what to do next instead of offering a CTA on a closed room.
+                <small>
+                  {events.some((e) => e.type === 'demo.marked')
+                    ? 'The guided demo was skipped or finished — replay it from Home to watch the agent investigate.'
+                    : 'Declare a new incident to start an investigation.'}
+                </small>
+              ) : (
+                <small>Start the investigation and the agent builds this as it works.</small>
+              )}
+              {investigation === 'idle' && !archived && (
                 <div className="wr-wall-empty-cta">
                   <Button variant="primary" onClick={onStart}>
                     ▶ Start investigation
                   </Button>
+                  {startError && (
+                    <div className="wr-start-error" role="alert">
+                      {startError}
+                    </div>
+                  )}
                 </div>
               )}
               {investigation === 'running' && (
@@ -262,11 +313,22 @@ export function CanvasPanel({
               {investigation === 'concluded' && (
                 <div className="wr-wall-empty-status">✓ Investigation complete</div>
               )}
+              {investigation === 'gaveup' && (
+                // #1304: honest ending + the retry the header also offers.
+                <div className="wr-wall-empty-cta">
+                  <div className="wr-wall-empty-status">
+                    Investigation ended — no root cause found.
+                  </div>
+                  <Button variant="outline" onClick={onStart}>
+                    ↻ Investigate again
+                  </Button>
+                </div>
+              )}
             </div>
           </div>
         )}
         {widgets.map((w) => (
-          <WidgetCard key={w.id} widget={w} flash={flashWidgetId === w.id} />
+          <WidgetCard key={w.id} widget={w} flash={flashWidgetId === w.id} quarantinedSeqs={quarantinedSeqs} />
         ))}
         <ArtifactList artifacts={artifacts} />
         <HypothesisCard events={events} />

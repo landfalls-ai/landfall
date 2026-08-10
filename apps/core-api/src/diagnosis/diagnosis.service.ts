@@ -5,19 +5,30 @@
 import { ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { AppConfigService } from '@landfall/config';
 import { PrismaService, resolveTenantIdBySlug } from '@landfall/persistence';
+import type { TimelineEvent as TimelineEventDto } from '@landfall/contracts';
 import { IncidentsService } from '../incidents/incidents.service';
 import { DashboardsEngine } from '../dashboards/dashboards.engine';
 import { SignalsService } from '../signals/signals.service';
 import { mapWidgetRequest, type AgentWidgetSpec } from '../dashboards/widget-request';
-import { buildLiveDataPorts, buildLiveScope } from './live-data';
+import { buildLiveDataPorts, buildLiveScope, capabilitySources } from './live-data';
 import { loadDiagnosisEngine } from './esm-loader';
-import { STATUS_WIDGET_ID, STATUS_WIDGET_TITLE, STATUS_WIDGET_TYPE, statusWidgetLines } from './status-widget';
+import { STATUS_WIDGET_ID, STATUS_WIDGET_TITLE, STATUS_WIDGET_TYPE, statusWidgetLines, statusWidgetSourceSeqs, type InvestigationStatus } from './status-widget';
 import { planRemediationRefresh } from './remediation-widget';
 import { admittedOnly, excludeQuarantined, shadowExclusions, type SeqRow, type ViewerRef } from '../vetting/context-filter';
-import { logShadowExclusions } from '../vetting/shadow-report';
+import { sanitizeHypothesisEvidence } from './hypothesis-evidence';
+import { deriveOpeningNarrative, deriveLiveResources, type OpeningNarrative } from './opening-context';
+import { logShadowExclusions, type ShadowBoundary } from '../vetting/shadow-report';
 import { AdmissionService } from '../vetting/admission.service';
+import { OrgMemoryReadService } from '../org-memory/org-memory-read.service';
+import { withDeadline } from './run-deadline';
 
 const AGENT_ACTOR = 'diagnosis-agent';
+
+/** Feature 054, FR-008: a failed/slow org-memory lookup MUST look identical to
+ * "nothing on record" — never an investigation-blocking error. */
+async function withTimeout<T>(p: Promise<T>, ms: number, fallback: T): Promise<T> {
+  return Promise.race([p, new Promise<T>((resolve) => setTimeout(() => resolve(fallback), ms))]).catch(() => fallback);
+}
 
 /** Room events the agent may read back via read_room_activity (022) — what other
  * investigators published. Presence plumbing/heartbeats are noise and excluded. */
@@ -40,6 +51,7 @@ export class DiagnosisService {
     private readonly signals: SignalsService,
     private readonly config: AppConfigService,
     private readonly admission: AdmissionService,
+    private readonly orgMemory: OrgMemoryReadService,
   ) {}
 
   /**
@@ -54,12 +66,73 @@ export class DiagnosisService {
     return { agentInstanceId, kind: 'agent' };
   }
 
+  /**
+   * THE agent-context assembly boundary, extracted so both `room.updates`
+   * (mid-run "what else has anyone published") and `loadOpeningNarrative`
+   * (the opening prompt's real alert/chat framing, #1102) apply the exact
+   * same two safety filters rather than one of them risking drift:
+   *
+   *   feature 029 (SC-001) — drop every QUARANTINED (voted-wrong) event.
+   *     Applied FIRST so admission can never weaken it.
+   *   feature 034 (SC-001) — drop every claim that has not earned ADMISSION,
+   *     except this viewer's own staged claims.
+   *
+   * HIDE-NOT-DELETE: only drops rows from the in-memory list, the timeline
+   * events are untouched. Rows that PASS remain UNTRUSTED DATA — this filter
+   * decides membership only, never turns context into an instruction
+   * (FR-007/SC-004, FR-017/SC-006). `boundary` keeps shadow-report logging
+   * attributable per call site.
+   */
+  private async admittedTimeline(slug: string, incidentId: string, boundary: ShadowBoundary): Promise<TimelineEventDto[]> {
+    const tl = await this.incidents.getTimeline(slug, incidentId);
+    const viewer = this.viewerFor(AGENT_ACTOR);
+    const gate = await this.admission.effectiveGate(slug).catch(() => ({ gateEnabled: false }) as { gateEnabled: boolean });
+    const filterOpts = {
+      ...('policy' in gate ? { policy: gate.policy } : {}),
+      gateEnabled: gate.gateEnabled,
+      ...('gateEnabledAt' in gate && gate.gateEnabledAt ? { gateEnabledAt: gate.gateEnabledAt } : {}),
+      now: new Date().toISOString(),
+    };
+    const quarantineFiltered = excludeQuarantined(tl as unknown as SeqRow[]);
+    const rows = admittedOnly(quarantineFiltered, viewer, filterOpts);
+    // #253 — in shadow, report what an enforcing gate would have taken out of
+    // THIS turn's context, and take nothing out. No-op in every other mode.
+    logShadowExclusions(
+      this.logger,
+      { slug, incidentId, boundary, viewerKind: 'agent' },
+      shadowExclusions(quarantineFiltered, viewer, { ...filterOpts, shadow: 'mode' in gate && gate.mode === 'shadow' }),
+    );
+    return rows as unknown as TimelineEventDto[];
+  }
+
+  /**
+   * #1102: the LIVE path's opening framing — derived from this incident's own
+   * real `incident.triggered` alert payload or, absent one, the first human
+   * chat message (see opening-context.ts for why, and for the injection-safe
+   * framing this feeds into). Best-effort: on I/O failure, `null` — the caller
+   * falls back to the fixture path's hardcoded sentence rather than blocking
+   * the run (mirrors withTimeout's "failure looks like nothing on record").
+   */
+  private async loadOpeningNarrative(slug: string, incidentId: string): Promise<OpeningNarrative | null> {
+    try {
+      const rows = await this.admittedTimeline(slug, incidentId, 'diagnosis-opening');
+      return deriveOpeningNarrative(rows.filter((r) => r.type === 'incident.triggered' || r.type === 'chat.message'));
+    } catch (e) {
+      this.logger.warn(`opening-narrative lookup failed, falling back: ${(e as Error).message}`);
+      return null;
+    }
+  }
+
   /** Start an agent run for an incident (fire-and-forget; events land on the timeline). */
   async startRun(slug: string, incidentId: string, _actor: string): Promise<{ status: string; incidentId: string }> {
     // serialized, ordered timeline-append queue (tool callbacks enqueue; never block the model)
     let queue: Promise<void> = Promise.resolve();
     const enqueue = (type: string, payload: Record<string, unknown>) => {
-      queue = queue.then(() => this.append(slug, incidentId, type, payload).catch((e) => this.logger.warn(`append ${type}: ${(e as Error).message}`)));
+      queue = queue.then(() =>
+        this.append(slug, incidentId, type, payload)
+          .then(() => undefined)
+          .catch((e) => this.logger.warn(`append ${type}: ${(e as Error).message}`)),
+      );
     };
     const enqueueTask = (fn: () => Promise<void>) => {
       queue = queue.then(() => fn().catch((e) => this.logger.warn(`widget task: ${(e as Error).message}`)));
@@ -69,7 +142,18 @@ export class DiagnosisService {
     // re-emitted as the agent learns more so the canvas reflects the current state.
     // widgetId is fixed ('w-status') so each executed event UPSERTS the same card;
     // no moduleId ⇒ it's a static summary (not polled by the live-data hook).
-    const status = { phase: 'investigating', findings: 0, hypothesis: '', proposal: '' };
+    const status: InvestigationStatus = { phase: 'investigating', findings: 0, hypothesis: '', proposal: '' };
+    // #1032: resources this run was denied access to, so a hypothesis can
+    // never cite one of them as supporting evidence (see hypothesis-evidence.ts).
+    const deniedResources = new Set<string>();
+    // #1103: resources whose MOST RECENT query in this run came back a failure
+    // (RawResult.partial+.error, or the live-data port's earlier bare-refusal
+    // shape) — tracked as "most recent", not monotonic, so a resource that
+    // fails once and then succeeds on retry is not permanently tainted. A
+    // finding citing one of these gets flagged `toolError: true` on the
+    // timeline so `remediation-widget.ts` can never treat "the query didn't
+    // work" as evidence for an actionable remediation.
+    const erroredResources = new Set<string>();
     let statusRequested = false;
     const emitStatus = () => {
       if (!statusRequested) {
@@ -77,7 +161,7 @@ export class DiagnosisService {
         enqueue('agent.widget.requested', { widgetId: STATUS_WIDGET_ID, widgetType: STATUS_WIDGET_TYPE, title: STATUS_WIDGET_TITLE });
       }
       // shared definition (feature 026 T003): same widget id/type/lines as the chat reactor.
-      enqueue('agent.widget.executed', { widgetId: STATUS_WIDGET_ID, type: STATUS_WIDGET_TYPE, status: 'rendered', data: { lines: statusWidgetLines(status) } });
+      enqueue('agent.widget.executed', { widgetId: STATUS_WIDGET_ID, type: STATUS_WIDGET_TYPE, status: 'rendered', data: { lines: statusWidgetLines(status) }, sourceSeqs: statusWidgetSourceSeqs(status) });
     };
 
     // Emit `agent.run.started` BEFORE loading the (ESM) engine, so the run is
@@ -113,23 +197,56 @@ export class DiagnosisService {
         // Feature 051 (FR-001): on the LIVE path the run's permitted scope is
         // derived from what this organization has actually connected, so a
         // configured Datadog is reachable and an unconfigured source is refused
-        // by guards.mjs BEFORE any provider call. `resources` stays the canonical
-        // CloudFront-5xx allow-list at this call site — buildLiveScope
-        // deliberately does not compute it (research.md R2): this feature widens
-        // WHICH sources and operations a run may address, not how the guards
-        // check resource names.
+        // by guards.mjs BEFORE any provider call.
         //
         // The fixture path is untouched and still reads SCENARIO.ctx.scope
         // verbatim (research.md R1) — it never contacts a real provider, so there
         // is no organization-connection question to answer there, and the
         // recorded demo/eval cassette stays byte-reproducible.
-        const scope = live
+        const liveScope = live ? await buildLiveScope(this.signals, { tenantId, actorId: AGENT_ACTOR }) : null;
+        const scope = liveScope
           ? {
-              ...(await buildLiveScope(this.signals, { tenantId, actorId: AGENT_ACTOR })),
-              resources: SCENARIO.ctx.scope.resources,
+              // 079 (FR-001/FR-002): the per-source, per-connection capability
+              // catalog, descriptors verbatim — what guards.mjs now enforces
+              // the source↔operation pairing against, and what the opening
+              // prompt renders grouped by source (issue #1156).
+              capabilities: liveScope.capabilities,
+              // #1102: FULLY DYNAMIC — derived only from what THIS organization
+              // has actually connected (the capability catalog's own sources,
+              // themselves server-computed from SignalsService.listPlugins).
+              // No per-integration special-casing (deriveLiveResources): the
+              // canonical CloudFront-5xx keys are included ONLY when cloudwatch
+              // is actually among this org's connected sources; every OTHER
+              // configured source — Coralogix today, whatever ships next —
+              // gets a generic `${source}/query` slot with zero code change
+              // here when a new SourcePlugin is registered (feature 046
+              // SC-010's "no bespoke wiring" precedent). Never derived from
+              // alert/chat text (see opening-context.ts) — the capability
+              // catalog is the only input, and it is itself already
+              // server-computed, so no injected text can widen this.
+              resources: deriveLiveResources(
+                capabilitySources(liveScope.capabilities),
+                SCENARIO.ctx.scope.resources,
+              ),
             }
           : SCENARIO.ctx.scope;
-        const ctx = { tenantId, incidentId, entityHint: SCENARIO.ctx.entityHint, scope };
+
+        // #1102: real alert-body/chat framing on the live path; the fixture
+        // path (research.md R1, byte-reproducible eval cassette) is untouched
+        // — a `null` narrative is what makes runner.mjs fall back to the
+        // exact original hardcoded prompt. On live, loadOpeningNarrative
+        // ALWAYS resolves to a real narrative (real alert/chat text, or an
+        // honest neutral sentence) except on a genuine I/O failure, so a live
+        // incident is never stuck with the CloudWatch-specific fixture
+        // sentence.
+        const narrative = live ? await this.loadOpeningNarrative(slug, incidentId) : null;
+        const ctx = {
+          tenantId,
+          incidentId,
+          entityHint: narrative?.entityHint ?? SCENARIO.ctx.entityHint,
+          ...(narrative ? { narrative: narrative.narrative } : {}),
+          scope,
+        };
         const ports = {
           data: {
             query: live
@@ -141,42 +258,12 @@ export class DiagnosisService {
           // + attributed. Their text is untrusted DATA (the tool says so too).
           room: {
             updates: async (_c: unknown, sinceSeq: number) => {
-              const tl = await this.incidents.getTimeline(slug, incidentId);
-              // THE agent-context assembly boundary. Two safety filters compose
-              // here, in this order:
-              //
-              //   feature 029 (SC-001) — drop every QUARANTINED (voted-wrong)
-              //     event. Applied FIRST so admission can never weaken it: a
-              //     quarantined claim stays out regardless of admission state.
-              //   feature 034 (SC-001) — drop every claim that has not earned
-              //     ADMISSION, except this viewer's own staged claims.
-              //
               // Evaluated per turn → next-turn semantics in both directions; a
-              // turn already in flight may have read something, every later turn
-              // cannot. HIDE-NOT-DELETE throughout: we only drop rows from the
-              // in-memory list, the timeline events are untouched.
-              //
-              // Rows that PASS remain UNTRUSTED DATA. Neither filter turns
-              // context into an instruction — they decide membership only
-              // (FR-007/SC-004, FR-017/SC-006).
-              const viewer = this.viewerFor(AGENT_ACTOR);
-              const gate = await this.admission.effectiveGate(slug).catch(() => ({ gateEnabled: false }) as { gateEnabled: boolean });
-              const filterOpts = {
-                ...('policy' in gate ? { policy: gate.policy } : {}),
-                gateEnabled: gate.gateEnabled,
-                ...('gateEnabledAt' in gate && gate.gateEnabledAt ? { gateEnabledAt: gate.gateEnabledAt } : {}),
-                now: new Date().toISOString(),
-              };
-              const quarantineFiltered = excludeQuarantined(tl as unknown as SeqRow[]);
-              const rows = admittedOnly(quarantineFiltered, viewer, filterOpts);
-              // #253 — in shadow, report what an enforcing gate would have taken
-              // out of THIS turn's context, and take nothing out. No-op in every
-              // other mode.
-              logShadowExclusions(
-                this.logger,
-                { slug, incidentId, boundary: 'diagnosis', viewerKind: 'agent' },
-                shadowExclusions(quarantineFiltered, viewer, { ...filterOpts, shadow: 'mode' in gate && gate.mode === 'shadow' }),
-              );
+              // turn already in flight may have read something, every later
+              // turn cannot. Rows that PASS admittedTimeline remain UNTRUSTED
+              // DATA — the filter decides membership only, never turns
+              // context into an instruction (FR-007/SC-004, FR-017/SC-006).
+              const rows = await this.admittedTimeline(slug, incidentId, 'diagnosis');
               return rows
                 .filter((e) => (e.seq ?? -1) > sinceSeq && ROOM_ACTIVITY_TYPES.has(e.type ?? ''))
                 .slice(-50)
@@ -191,22 +278,89 @@ export class DiagnosisService {
                     // has not been admitted", never "this is endorsed". No
                     // evidence level, contribution, or corroborator identity is
                     // ever rendered into an agent's context window.
-                    ...(e.staged ? { staged: true } : {}),
+                    ...((e as { staged?: boolean }).staged ? { staged: true } : {}),
                   };
                 });
             },
           },
-          narrate: (e: { kind: string; source?: string; operation?: string; resource?: string }) => {
-            if (e.kind === 'query') enqueue('agent.query', { source: e.source, operation: e.operation, resource: e.resource });
-            if (e.kind === 'denied') enqueue('agent.query', { denied: true, resource: e.resource });
+          // Feature 054 (Story 2, FR-007/FR-008): an ON-DEMAND, best-effort
+          // lookup into this organization's own institutional memory — never a
+          // mandatory step the investigation is built on top of. ANY failure
+          // (timeout, missing table on a brand-new deployment, transient DB
+          // error) looks identical to a genuine empty result; the agent decides
+          // whether and how to use what it gets back.
+          orgMemory: {
+            query: async (_c: unknown, topic: string) =>
+              withTimeout(
+                this.orgMemory.findRelevant(tenantId, topic).then((entries) => ({
+                  entries: entries.map((e) => ({
+                    subjectKey: e.subjectKey,
+                    title: e.title,
+                    summary: e.summary,
+                    confidence: e.confidence,
+                    sourceIncidentIds: e.sourceIncidentIds,
+                  })),
+                })),
+                this.config.orgMemoryQueryTimeoutMs,
+                { entries: [] as Array<{ subjectKey: string; title: string; summary: string; confidence: string; sourceIncidentIds: string[] }> },
+              ),
           },
-          finding: (f: Record<string, unknown>) => { status.findings += 1; enqueue('agent.finding', f); emitStatus(); },
+          narrate: (e: { kind: string; source?: string; operation?: string; resource?: string; error?: string }) => {
+            if (e.kind === 'query') {
+              // A resource that previously failed and now succeeds is no
+              // longer tainted (#1103) — "most recent", not monotonic.
+              if (e.resource) erroredResources.delete(e.resource);
+              enqueue('agent.query', { source: e.source, operation: e.operation, resource: e.resource });
+            }
+            if (e.kind === 'query-failed') {
+              if (e.resource) erroredResources.add(e.resource);
+              enqueue('agent.query', { source: e.source, operation: e.operation, resource: e.resource, failed: true, error: e.error });
+            }
+            if (e.kind === 'denied') {
+              if (e.resource) deniedResources.add(e.resource);
+              // 079 (FR-005, issue #1156): persist the FULL attempted triple.
+              // The narration always carried source + operation; only resource
+              // was persisted, which left denials undiagnosable from the
+              // timeline — the exact gap that forced #1156's live-log hunt.
+              enqueue('agent.query', {
+                denied: true,
+                source: e.source,
+                operation: e.operation,
+                resource: e.resource,
+              });
+            }
+          },
+          finding: (f: Record<string, unknown>) => {
+            status.findings += 1;
+            // #1103: a finding citing a resource whose last query failed is
+            // NOT thrown away (a human should still see what the model
+            // reported) — it is flagged so it can never stand in as evidence
+            // for a remediation proposal (remediation-widget.ts's
+            // findingSignals). Mirrors #1032's evidenceDenied: kept, not
+            // discarded, marked rather than silently dropped.
+            const resource = typeof f.resource === 'string' ? f.resource : undefined;
+            const payload = resource && erroredResources.has(resource) ? { ...f, toolError: true } : f;
+            enqueue('agent.finding', payload);
+            emitStatus();
+          },
           // feature 005: realize the widget through the engine (codegen → validate →
           // sign → sandbox-execute against the credential-proxied data), event-sourced.
           widget: (w: AgentWidgetSpec) => enqueueTask(() => this.buildAndRenderWidget(slug, incidentId, tenantId, ctx.scope, w)),
           hypothesis: (h: Record<string, unknown>) => {
-            status.hypothesis = String(h.statement ?? h.text ?? '');
-            enqueue('agent.hypothesis.raised', h);
+            // #1032: never let a denied query stand as this hypothesis's
+            // supporting evidence, regardless of what the model cited.
+            const sanitized = sanitizeHypothesisEvidence(h, deniedResources);
+            status.hypothesis = String(sanitized.statement ?? sanitized.text ?? '');
+            // #1033: capture the seq this hypothesis actually lands at (chained
+            // onto the same serialized queue enqueue() uses) so the NEXT
+            // emitStatus() below tags w-status with it — a human flagging this
+            // exact hypothesis wrong later can be reflected on the widget.
+            queue = queue
+              .then(() => this.append(slug, incidentId, 'agent.hypothesis.raised', sanitized))
+              .then((seq) => {
+                status.hypothesisSeq = seq;
+              })
+              .catch((e) => this.logger.warn(`append agent.hypothesis.raised: ${(e as Error).message}`));
             emitStatus();
           },
           proposal: (p: Record<string, unknown>) => {
@@ -215,7 +369,12 @@ export class DiagnosisService {
             emitStatus();
           },
         };
-        await runInvestigation(ctx, ports, { model: buildModel() });
+        // #1035: bounded — an engine that keeps repeating the same queries
+        // without ever calling hypothesis() must not leave the incident
+        // stuck showing "investigating" indefinitely. Rejects (rather than
+        // degrading to a fallback, unlike withTimeout above) so it lands in
+        // the catch block below exactly like a genuine engine error would.
+        await withDeadline(runInvestigation(ctx, ports, { model: buildModel() }), this.config.diagnosisRunTimeoutMs);
         status.phase = 'concluded';
         enqueue('agent.run.concluded', { ok: true });
         emitStatus();
@@ -249,7 +408,10 @@ export class DiagnosisService {
   ): Promise<void> {
     const q = spec.request?.query ?? { source: '', operation: '', resource: '' };
     await this.append(slug, incidentId, 'agent.widget.requested', {
-      widgetId: spec.widgetId, widgetType: spec.type, title: spec.title, resource: q.resource, rationale: spec.rationale ?? '',
+      // #1045: source carried from the build's own request, not fabricated —
+      // lets the "building…" chat line show which data source the widget will
+      // depend on before the build even completes, same badge as the finished card.
+      widgetId: spec.widgetId, widgetType: spec.type, title: spec.title, source: q.source, resource: q.resource, rationale: spec.rationale ?? '',
     });
 
     const mapping = mapWidgetRequest(spec, tenantId, runScope);
@@ -306,18 +468,22 @@ export class DiagnosisService {
     await this.append(slug, incidentId, plan.widgetExecuted.type, plan.widgetExecuted.payload);
   }
 
-  private async append(slug: string, incidentId: string, type: string, payload: Record<string, unknown>): Promise<void> {
+  /** Returns the seq the event landed at (#1033: the hypothesis callback needs
+   * it to tag the status widget's sourceSeqs — every other caller just awaits
+   * completion and discards it, same as before). */
+  private async append(slug: string, incidentId: string, type: string, payload: Record<string, unknown>): Promise<number> {
     for (let attempt = 0; attempt < 6; attempt++) {
       const tl = await this.incidents.getTimeline(slug, incidentId);
       const expectedSeq = tl.length ? Math.max(...tl.map((e) => e.seq ?? 0)) + 1 : 0;
       try {
         await this.incidents.appendSystemEvent(slug, incidentId, { type, expectedSeq, payload }, 'diagnosis-agent');
-        return;
+        return expectedSeq;
       } catch (e) {
         if (e instanceof ConflictException) continue;
         throw e;
       }
     }
+    throw new ConflictException(`could not append ${type} after retries`);
   }
 
   private async resolveTenantId(slug: string): Promise<string> {

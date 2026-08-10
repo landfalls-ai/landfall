@@ -143,6 +143,62 @@ button[type='submit']:disabled {
   cursor: not-allowed;
 }
 
+/* #988: a real secondary treatment — same shape/family as the primary pill
+ * above, lower visual weight. Several Settings actions ("Validate and save",
+ * "Claim this domain", "Re-validate", …) used to be a plain `<button
+ * type="button">` with no class at all, so they fell through to raw browser
+ * default styling instead of any intentional design — indistinguishable from
+ * a bug, not a deliberately quiet button. This is the fix: an explicit,
+ * consistent secondary style to opt into instead of an accidental one. */
+.button-secondary {
+  margin-top: 1.25rem;
+  padding: 0.7rem 1.2rem;
+  background: transparent;
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  font-family: var(--font-display);
+  font-size: 0.95rem;
+  font-weight: 600;
+  cursor: pointer;
+  text-align: center;
+  text-decoration: none;
+  display: inline-block;
+}
+
+.button-secondary:hover:not(:disabled) {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.button-secondary:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.button-secondary.danger {
+  color: var(--error);
+  border-color: var(--error);
+}
+
+.button-secondary.danger:hover:not(:disabled) {
+  background: var(--error);
+  color: var(--on-ac);
+}
+
+.button-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  align-items: center;
+}
+
+.button-row .button,
+.button-row .button-secondary,
+.button-row button[type='submit'] {
+  margin-top: 0;
+}
+
 .link {
   background: none;
   border: none;
@@ -306,6 +362,36 @@ select:focus {
   color: var(--gn);
   font-size: 0.85rem;
   margin: 0.25rem 0 0;
+}
+
+/* #987: the legacy Keycloak SSO card is a collapsed `<details>` disclosure,
+ * demoted below the current tenant-IdP flow — the summary carries its own
+ * heading/copy (a valid HTML5 pattern), so it needs its own spacing/cursor
+ * rather than inheriting `.card h1`'s block flow. */
+.sso-legacy > summary {
+  list-style: none;
+  cursor: pointer;
+}
+.sso-legacy > summary::-webkit-details-marker {
+  display: none;
+}
+.sso-legacy-summary h1 {
+  display: inline;
+  margin: 0;
+  font-size: 1.1rem;
+}
+.sso-legacy-summary h1::before {
+  content: '▸ ';
+  color: var(--muted);
+}
+details[open] > .sso-legacy-summary h1::before {
+  content: '▾ ';
+}
+.sso-legacy-summary p {
+  margin: 0.4rem 0 0;
+}
+.sso-legacy > *:not(summary) {
+  margin-top: 1.25rem;
 }
 
 .sso-status {

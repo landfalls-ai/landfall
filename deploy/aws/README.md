@@ -167,6 +167,21 @@ existing orgs' demo incidents are unaffected (the incident/timeline data lives i
 LocalStack). To reseed by hand: `pnpm nx run simulation:ctf` against
 `AWS_ENDPOINT_URL=https://sandbox-dev.landfalls.ai`.
 
+### The telemetry read-only role (feature 079 — real-account investigation)
+
+Since feature 079 the sandbox is demo-only: the `landfall` org's own AWS integration points at
+the REAL account through `landfall-<env>-telemetry-readonly` (managed `ReadOnlyAccess`, trust
+pinned to that env's `app_instance` instance role, one per environment, never shared). Zero
+stored keys — the connection is `authMode: 'role'` with no statics, so the instance identity
+assumes the role via the SDK default chain and STS yields short-lived credentials (re-assumed at
+most once per 60s credential-cache window). The role ships in
+`modules/app_instance/iam.tf`; `terraform output telemetry_readonly_role_arn` is what gets
+pasted into the org's connection. The full operator procedure (targeted apply → trust
+verification → API-only connection swap → rollback) is
+`docs/integrations/aws-landfall-org-onboarding.md`. Customer-side onboarding uses the public
+`landfalls-ai/landfall-aws-onboarding` module (same role shape + required external id) —
+documented at `https://docs.landfalls.ai/integrations/aws`.
+
 Migrating the database and enabling the `vector`/`citext` extensions is **no longer a manual
 step** (038): `core-api`'s container entrypoint (`deploy/docker/core-api-entrypoint.sh`) runs
 `prisma migrate deploy` against `DATABASE_URL` before the app starts, every time the container
@@ -237,6 +252,9 @@ gh variable set VITE_API_BASE --body "https://api-dev.landfalls.ai"
 gh variable set VITE_SANDBOX_BASE --body "https://sandbox-dev.landfalls.ai"
 gh variable set VITE_POSTHOG_KEY --body "$(terraform -chdir=deploy/aws/envs/dev output -raw posthog_project_key)"
 gh variable set VITE_POSTHOG_HOST --body "$(terraform -chdir=deploy/aws/envs/dev output -raw posthog_host)"
+# Public docs site (apps/docs) — same static_site module pattern as web, above.
+gh variable set DEV_DOCS_CLOUDFRONT_DISTRIBUTION_ID --body "$(terraform -chdir=deploy/aws/envs/dev output -raw docs_cloudfront_distribution_id)"
+gh variable set VITE_DOCS_BASE --body "https://docs-dev.landfalls.ai"
 ```
 
 None of these are secret (a role ARN, an instance id, a distribution id, and four Vite build-time

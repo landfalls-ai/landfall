@@ -6,7 +6,7 @@
 // message (event-sourced `agent.reaction {sourceSeq}` marker), rate-limited.
 import { ConflictException, Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { AppConfigService } from '@landfall/config';
-import { PrismaService } from '@landfall/persistence';
+import { orgByTenantId, PrismaService } from '@landfall/persistence';
 import { NatsEventBus, type DomainEvent } from '@landfall/events';
 import { IncidentsService } from '../incidents/incidents.service';
 import { SignalsService } from '../signals/signals.service';
@@ -17,13 +17,26 @@ import {
   AGENT_REACTION_EVENT,
   resourceForQuestion,
 } from './reaction-events';
-import { STATUS_WIDGET_ID, STATUS_WIDGET_TITLE, STATUS_WIDGET_TYPE, statusWidgetLines } from './status-widget';
+import { STATUS_WIDGET_ID, STATUS_WIDGET_TITLE, STATUS_WIDGET_TYPE, statusWidgetLines, statusWidgetSourceSeqs, type InvestigationStatus } from './status-widget';
 import { planRemediationRefresh } from './remediation-widget';
 import { admittedOnly, excludeQuarantined, shadowExclusions, type SeqRow, type ViewerRef } from '../vetting/context-filter';
 import { logShadowExclusions } from '../vetting/shadow-report';
 import { AdmissionService } from '../vetting/admission.service';
+import { OrgMemoryReadService } from '../org-memory/org-memory-read.service';
+import { toIncidentDisplayIds } from '../org-memory/display-ids';
 
 const AGENT_ACTOR = 'diagnosis-agent';
+
+/** Feature 054, FR-008/FR-009: a failed/slow org-memory lookup degrades to
+ * "nothing on record" here too — same contract as the diagnosis agent's port. */
+async function withTimeout<T>(p: Promise<T>, ms: number, fallback: T): Promise<T> {
+  return Promise.race([p, new Promise<T>((resolve) => setTimeout(() => resolve(fallback), ms))]).catch(() => fallback);
+}
+
+/** A loose "has this happened before"-style question (FR-009) — deliberately
+ * generous rather than a narrow keyword match, since a missed match just means
+ * a normal reply with no memory reference, never a wrong answer. */
+const HISTORY_QUESTION_RE = /\b(happened|seen|occurred?)\b.*\b(before|previously|again|prior)\b|\bhistory\b/i;
 
 /** Defensive summary of a raw read-only signals result (metric or logs). */
 function summarizeSignal(resource: string, raw: unknown): string {
@@ -57,6 +70,7 @@ export class ChatReactionService implements OnModuleInit {
     private readonly config: AppConfigService,
     private readonly signals: SignalsService,
     private readonly admission: AdmissionService,
+    private readonly orgMemory: OrgMemoryReadService,
   ) {}
 
   async onModuleInit(): Promise<void> {
@@ -91,7 +105,21 @@ export class ChatReactionService implements OnModuleInit {
         const claimed = await this.claim(slug, incidentId, event.seq, String((event.payload as Record<string, unknown>)?.humanActorId ?? ''));
         if (!claimed) return; // another replica/delivery already handled it
         this.markReacted(incidentId);
-        await this.react(slug, incidentId, String((event.payload as Record<string, unknown>)?.text ?? ''), event.seq);
+        try {
+          await this.react(slug, incidentId, String((event.payload as Record<string, unknown>)?.text ?? ''), event.seq, event.tenantId);
+        } catch (err) {
+          // #1303: once the message is claimed, silence must not be the failure
+          // mode — the human asked the room a question and is watching for an
+          // answer. Post an honest miss (an agent.message can never re-trigger
+          // a reaction, so this cannot loop) and keep the error visible in logs.
+          this.logger.warn(`chat reaction failed for ${incidentId}: ${(err as Error).message}`);
+          await this.appendOcc(slug, incidentId, AGENT_MESSAGE_EVENT, {
+            text: 'I hit an error answering that — try asking again in a moment.',
+            provenance: ['incident timeline'],
+            inReplyToSeq: event.seq,
+            at: new Date().toISOString(),
+          }).catch(() => undefined);
+        }
       } finally {
         this.inFlight.delete(incidentId);
       }
@@ -131,7 +159,7 @@ export class ChatReactionService implements OnModuleInit {
    * and refresh the w-status widget. (Running read-only tools on demand — US2 — is
    * a follow-up; this reply never fabricates and always cites provenance.)
    */
-  private async react(slug: string, incidentId: string, question: string, inReplyToSeq: number): Promise<void> {
+  private async react(slug: string, incidentId: string, question: string, inReplyToSeq: number, tenantId: string): Promise<void> {
     const tl = await this.incidents.getTimeline(slug, incidentId);
     const p = (e: { payload?: unknown }) => (e.payload ?? {}) as Record<string, unknown>;
     // The SECOND agent-context assembly boundary — same composition, same order,
@@ -182,10 +210,16 @@ export class ChatReactionService implements OnModuleInit {
         const raw = await buildLiveDataPorts(this.signals, tenant, incidentId).query(null, { resource });
         const summary = summarizeSignal(resource, raw);
         freshLine = `Live check — ${summary}.`;
+        // #1103: a failed read (RawResult.partial+.error, or the port's bare
+        // `{ error }` refusal) still gets reported to the human — but flagged,
+        // so remediation-widget.ts's findingSignals() can never treat "the
+        // query didn't work" as evidence for an actionable remediation.
+        const toolError = Boolean(raw && typeof raw === 'object' && (raw as Record<string, unknown>).error);
         await this.appendOcc(slug, incidentId, 'agent.finding', {
           text: `Live read of ${resource}: ${summary}`,
           resource,
           provenance: { source: 'cloudwatch', resource },
+          ...(toolError ? { toolError: true } : {}),
         });
         if (!provenance.includes(resource)) provenance.push(resource);
       } catch (err) {
@@ -193,10 +227,32 @@ export class ChatReactionService implements OnModuleInit {
       }
     }
 
+    // Feature 054 (Story 3, FR-009): "has this happened before?" grounded in
+    // this organization's own memory — a cited answer, or an honest "nothing
+    // on record", never a fabricated one. Best-effort, same as ports.orgMemory
+    // (FR-008's contract): a failure here degrades to "nothing on record"
+    // exactly like a genuine empty result, never a blocking error.
+    let orgHistoryLine = '';
+    if (HISTORY_QUESTION_RE.test(question)) {
+      const relevant = await withTimeout(this.orgMemory.findRelevant(tenantId, question), 1500, []);
+      if (relevant.length) {
+        // PR #464 review finding: raw incident UUIDs must never render into
+        // human-facing chat text (feature 031/024) — `formatIncidentDisplayId`
+        // via this shared helper, same as incident-reader.ts.
+        const rawIds = [...new Set(relevant.flatMap((e) => e.sourceIncidentIds))];
+        const orgName = await this.orgNameForTenant(tenantId);
+        const displayIds = await toIncidentDisplayIds(this.prisma, tenantId, orgName, rawIds).catch(() => rawIds);
+        orgHistoryLine = `We've seen this before: ${relevant.map((e) => e.title).join('; ')} (see ${displayIds.join(', ')}).`;
+      } else {
+        orgHistoryLine = 'Nothing like this is on record for this organization yet.';
+      }
+    }
+
     const q = question.trim().replace(/\s+/g, ' ').slice(0, 120);
     const parts = [
       `Re: "${q}" —`,
       freshLine,
+      orgHistoryLine,
       hypothesis ? `current hypothesis${confidence}: ${hypothesis}` : 'still gathering signal — no confirmed hypothesis yet',
       `${findings.length} finding(s) so far.`,
       proposal ? `Proposed fix (needs approval): ${proposal}` : '',
@@ -214,6 +270,8 @@ export class ChatReactionService implements OnModuleInit {
       phase: prop ? 'awaiting approval' : hypothesis ? 'hypothesis formed' : 'investigating',
       findings: (await this.incidents.getTimeline(slug, incidentId)).filter((e) => e.type === 'agent.finding' || e.type === 'edge.finding').length,
       hypothesis,
+      // #1033: same widget, same quarantine-awareness as the initial run.
+      hypothesisSeq: hyp?.seq,
       proposal,
     });
 
@@ -242,7 +300,7 @@ export class ChatReactionService implements OnModuleInit {
   private async upsertStatus(
     slug: string,
     incidentId: string,
-    s: { phase: string; findings: number; hypothesis: string; proposal: string },
+    s: InvestigationStatus,
   ): Promise<void> {
     const tl = await this.incidents.getTimeline(slug, incidentId);
     const hasWidget = tl.some(
@@ -251,14 +309,23 @@ export class ChatReactionService implements OnModuleInit {
     if (!hasWidget) {
       await this.appendOcc(slug, incidentId, 'agent.widget.requested', { widgetId: STATUS_WIDGET_ID, widgetType: STATUS_WIDGET_TYPE, title: STATUS_WIDGET_TITLE });
     }
-    await this.appendOcc(slug, incidentId, 'agent.widget.executed', { widgetId: STATUS_WIDGET_ID, type: STATUS_WIDGET_TYPE, status: 'rendered', data: { lines: statusWidgetLines(s) } });
+    await this.appendOcc(slug, incidentId, 'agent.widget.executed', { widgetId: STATUS_WIDGET_ID, type: STATUS_WIDGET_TYPE, status: 'rendered', data: { lines: statusWidgetLines(s) }, sourceSeqs: statusWidgetSourceSeqs(s) });
   }
 
   // ---- helpers ----
 
   private async slugForTenant(tenantId: string): Promise<string | null> {
-    const org = await this.prisma.organization.findUnique({ where: { id: tenantId }, select: { slug: true } }).catch(() => null);
+    // #1303: this was a bare read that matched ZERO rows under FORCE RLS on
+    // dev, so every reaction died silently at `if (!slug) return`.
+    const org = await orgByTenantId(this.prisma, tenantId, { slug: true });
     return org?.slug ?? null;
+  }
+
+  /** Feature 054: org name for `formatIncidentDisplayId` — falls back to an
+   * empty string (which that function itself renders as "Incident N"). */
+  private async orgNameForTenant(tenantId: string): Promise<string> {
+    const org = await orgByTenantId(this.prisma, tenantId, { name: true });
+    return org?.name ?? '';
   }
 
   private async incidentStatus(slug: string, incidentId: string): Promise<string | null> {

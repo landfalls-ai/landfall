@@ -46,15 +46,30 @@ interface WarRoomHeaderProps {
   displayId: string | null;
   /** Show the LIVE marker (an incident is being worked). */
   live?: boolean;
+  /** #1132: the incident is archived — the primary CTA must not present
+   * "Start investigation" as the obvious next step on a room that is done. */
+  archived?: boolean;
   severity?: string | null;
   status?: string | null;
   /** occurredAt of the first timeline event (detection time); elapsed is
    * computed from it with the same `useElapsed` hook the side menu used to
    * own. */
   openedAt?: string | null;
-  investigation: 'idle' | 'running' | 'concluded';
+  /** occurredAt of the `status.changed` that ended the incident (see
+   * `lib/incidentEnd.ts`), or null while it is live. Freezes the elapsed
+   * counter — a resolved incident's clock shows how long it WAS open. */
+  endedAt?: string | null;
+  investigation: 'idle' | 'running' | 'concluded' | 'gaveup';
   onStart: () => void;
+  /** #1031: the server refused the manual start (e.g. a guided demo whose
+   * dual-connection gate — FR-009 — is not yet satisfied). Already a human
+   * sentence (see apiErrors.tsx's raw-code convention); rendered verbatim. */
+  startError?: string | null;
   onVoice: () => void;
+  /** #1050: persistent "you're still in the voice room" indicator — survives
+   * the modal being closed, since being joined no longer lives inside it. */
+  voiceJoined?: boolean;
+  voiceRecording?: boolean;
   onShareAgent: () => void;
   onShareIncident: () => void;
   /** Feature 042 — hand this incident's connector URL to a phone assistant. */
@@ -231,12 +246,16 @@ export function WarRoomHeader({
   slug,
   displayId,
   live = true,
+  archived = false,
   severity,
   status,
   openedAt,
+  endedAt = null,
   investigation,
   onStart,
   onVoice,
+  voiceJoined = false,
+  voiceRecording = false,
   onShareAgent,
   onShareIncident,
   onConnectAssistant,
@@ -244,8 +263,9 @@ export function WarRoomHeader({
   selfMonitoring = false,
   votesNeeded = 0,
   onOpenAttention,
+  startError = null,
 }: WarRoomHeaderProps): React.ReactElement {
-  const elapsed = useElapsed(openedAt);
+  const elapsed = useElapsed(openedAt, endedAt);
 
   return (
     <header className="wr-header">
@@ -291,23 +311,71 @@ export function WarRoomHeader({
       <div className="wr-header-right">
         <VotesNeededBadge count={votesNeeded} onOpen={onOpenAttention} />
         <PresenceAvatars presence={presence} />
-        <Button variant="outline" small onClick={onVoice} aria-label="Toggle voice">
-          🎙
-        </Button>
+        <span className="wr-mic-wrap">
+          <Button
+            variant="outline"
+            small
+            onClick={onVoice}
+            aria-label={voiceJoined ? 'Toggle voice (currently in the voice room)' : 'Toggle voice'}
+          >
+            🎙
+          </Button>
+          {/* #1050: the only persistent trace that you're still in the voice
+              room once the modal is closed — otherwise reopening it is the
+              only way to find out. Amber while just joined, red while a
+              recording is actually active (a stronger, real state). */}
+          {voiceJoined && (
+            <span
+              className={`wr-mic-badge${voiceRecording ? ' wr-mic-badge--recording' : ''}`}
+              title={voiceRecording ? 'Recording in the voice room' : 'Joined the voice room'}
+              aria-hidden="true"
+            />
+          )}
+        </span>
         <ShareMenu
           onShareIncident={onShareIncident}
           onShareAgent={onShareAgent}
           onConnectAssistant={onConnectAssistant}
         />
-        <Button variant="primary" onClick={onStart} disabled={investigation !== 'idle'}>
-          {investigation === 'idle' && '▶ Start investigation'}
-          {investigation === 'running' && (
-            <>
-              <AgentMark /> Agent investigating…
-            </>
-          )}
-          {investigation === 'concluded' && '✓ Investigation complete'}
-        </Button>
+        {/* #1132: on an archived room with no investigation to show, a primary
+            "Start investigation" reads as the obvious next step on an incident
+            that is already done — the archived status pill is the header's
+            signal, and the canvas empty state explains what to do instead. */}
+        {archived && investigation === 'idle' ? (
+          <Button
+            variant="outline"
+            disabled
+            title="This incident is archived — replay the guided demo or declare a new incident to investigate"
+          >
+            Archived
+          </Button>
+        ) : investigation === 'gaveup' ? (
+          // #1304: a gave-up run is NOT "✓ complete" — say it ended without an
+          // answer, and offer the honest next step (a retry is a real re-run;
+          // the backend accepts a second startRun).
+          <Button
+            variant="outline"
+            onClick={onStart}
+            title="The last run ended without finding a root cause — add context in chat or connect more sources, then run it again"
+          >
+            ↻ Investigate again
+          </Button>
+        ) : (
+          <Button variant="primary" onClick={onStart} disabled={investigation !== 'idle'}>
+            {investigation === 'idle' && '▶ Start investigation'}
+            {investigation === 'running' && (
+              <>
+                <AgentMark /> Agent investigating…
+              </>
+            )}
+            {investigation === 'concluded' && '✓ Investigation complete'}
+          </Button>
+        )}
+        {startError && investigation === 'idle' && !archived && (
+          <span className="wr-start-error" role="alert">
+            {startError}
+          </span>
+        )}
       </div>
     </header>
   );

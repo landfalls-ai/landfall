@@ -29,7 +29,7 @@
 import { Injectable, Logger, UnauthorizedException } from '@nestjs/common';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { AppConfigService } from '@landfall/config';
-import { Prisma, PrismaService, withTenant } from '@landfall/persistence';
+import { Prisma, PrismaService, resolveTenantIdBySlug, withTenant } from '@landfall/persistence';
 import { verifyMcpAccessToken } from '@landfall/auth';
 import { AuditService } from '@landfall/observability';
 import {
@@ -81,13 +81,16 @@ export class McpGatewayService {
     return this.config.mcpGateway.enabled;
   }
 
-  /** The `WWW-Authenticate` challenge clients discover the auth server from. */
-  wwwAuthenticate(slug: string, incidentNumber?: number): string {
+  /** The `WWW-Authenticate` challenge clients discover the auth server from.
+   * Feature 086: `slug` absent builds the GLOBAL challenge. */
+  wwwAuthenticate(slug?: string, incidentNumber?: number): string {
     const base = this.config.publicBaseUrl.replace(/\/$/, '');
     const path =
-      incidentNumber === undefined
-        ? `/o/${slug}/mcp`
-        : `/o/${slug}/i/${incidentNumber}/mcp`;
+      slug === undefined
+        ? '/mcp'
+        : incidentNumber === undefined
+          ? `/o/${slug}/mcp`
+          : `/o/${slug}/i/${incidentNumber}/mcp`;
     return `Bearer resource_metadata="${base}/.well-known/oauth-protected-resource${path}"`;
   }
 
@@ -95,10 +98,19 @@ export class McpGatewayService {
    * Verify the bearer credential and resolve this request's scope. Throws the
    * uniform refusal on anything short of a live, member-backed, correctly-pinned
    * connector credential.
+   *
+   * Feature 086: `slug` is now OPTIONAL — absent for the global route (`/mcp`,
+   * no path segment to name an organization). The organization is then
+   * resolved from the GRANT itself (`grant.tenantId`), which is the only
+   * source of truth it was ever going to be: the consent-decision step
+   * (research D1) already fixed it before this token existed. The per-org
+   * path/grant cross-check (step 4 below) has nothing to cross-check against
+   * when there is no path — skipping it there is not a weaker check, it is a
+   * comparison with no second operand to compare (research D3).
    */
   async resolveScope(
     token: string | undefined,
-    slug: string,
+    slug: string | undefined,
     incidentNumber?: number,
   ): Promise<SessionScope> {
     if (!token) throw connectorRefused();
@@ -124,17 +136,38 @@ export class McpGatewayService {
       throw connectorRefused();
     }
 
-    // (4) The organization from the PATH must be the grant's tenant. Resolved
-    //     from the slug, never from a claim.
-    const org = await this.prisma.organization.findUnique({
-      where: { slug },
-      select: { id: true, name: true },
-    });
-    if (!org || org.id !== grant.tenantId || org.id !== principal.tenantId) {
-      // An unknown organization and a credential for a different one are the
-      // SAME refusal, deliberately (FR-011).
-      throw connectorRefused();
+    let resolvedTenantId: string;
+    if (slug !== undefined) {
+      // (4) PER-ORG/INCIDENT: the organization from the PATH must be the
+      //     grant's tenant. Resolved from the slug, never from a claim.
+      //     #1166: through the SECURITY DEFINER resolver — a bare by-slug
+      //     read matches zero rows under the `landfall_app` FORCE-RLS role,
+      //     which would turn EVERY connector request into a refusal on live
+      //     deployments.
+      const fromPath = await resolveTenantIdBySlug(this.prisma, slug);
+      if (!fromPath || fromPath !== grant.tenantId || fromPath !== principal.tenantId) {
+        // An unknown organization and a credential for a different one are
+        // the SAME refusal, deliberately (FR-011).
+        throw connectorRefused();
+      }
+      resolvedTenantId = fromPath;
+    } else {
+      // (4') GLOBAL (feature 086): no path to cross-check. The grant's own
+      //      tenant IS the organization — it was fixed at consent-decision
+      //      time (research D1) and re-asserted against the token's own
+      //      `tenantId` claim, which is the same double-source-agreement the
+      //      per-org branch performs, just without a third (path) source.
+      if (grant.tenantId !== principal.tenantId) throw connectorRefused();
+      resolvedTenantId = grant.tenantId;
     }
+
+    const org = await withTenant(this.prisma, resolvedTenantId, (tx) =>
+      tx.organization.findUnique({
+        where: { id: resolvedTenantId },
+        select: { id: true, name: true, slug: true },
+      }),
+    );
+    if (!org) throw connectorRefused();
 
     // (5) ACTIVE MEMBERSHIP, re-read from the authoritative record on every
     //     request, under RLS AND with an explicit tenant filter.
@@ -164,7 +197,12 @@ export class McpGatewayService {
       displayName: user?.displayName?.trim() || user?.email?.split('@')[0] || 'Manager',
       kind: 'member',
       tenantId: org.id,
-      slug,
+      // The organization's REAL slug either way — for the global route this
+      // is looked up from `grant.tenantId`, not taken from a path that does
+      // not exist. Downstream readers (`incident-reader.ts`) use this as the
+      // real slug to call `IncidentsService` with, so it must never be a
+      // placeholder.
+      slug: org.slug,
       orgName: org.name,
       scopes,
       grantId: grant.id,
@@ -179,7 +217,7 @@ export class McpGatewayService {
    * any request (FR-044).
    */
   async handleMcpRequest(
-    slug: string,
+    slug: string | undefined,
     req: IncomingMessage,
     res: ServerResponse,
     token: string | undefined,
@@ -194,9 +232,11 @@ export class McpGatewayService {
       actorId: scope.sub,
       action: 'mcp.session.established',
       targetType: 'organization',
-      targetId: slug,
+      // `scope.slug` — the real, resolved slug — not the path param, which is
+      // absent on the global route (feature 086).
+      targetId: scope.slug,
       outcome: 'allowed',
-      metadata: { slug, grantId: scope.grantId, scopes: scope.scopes },
+      metadata: { slug: scope.slug, grantId: scope.grantId, scopes: scope.scopes },
     });
 
     const server = new Server(
@@ -209,6 +249,17 @@ export class McpGatewayService {
         name: t.name,
         description: t.description,
         inputSchema: t.inputSchema,
+        // MCP's own annotation shape — required by the Connectors Directory
+        // submission review ("every tool must include a title plus the
+        // applicable readOnlyHint or destructiveHint"). `acknowledge_incident`
+        // is the one non-read-only capability, and it is explicitly
+        // non-destructive: it appends one attributed event and changes
+        // nothing else — never a delete, overwrite, or side effect elsewhere.
+        annotations: {
+          title: t.title,
+          readOnlyHint: t.readOnly,
+          ...(t.readOnly ? {} : { destructiveHint: false }),
+        },
       })),
     }));
 

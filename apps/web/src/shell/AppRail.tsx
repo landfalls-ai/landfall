@@ -38,18 +38,25 @@ import { UserIcon } from '../ds';
 import { href } from '../app/routes';
 import { handleLinkClick } from '../app/navigate';
 import { useCurrentUser } from '../app/useCurrentUser';
+import { useOrgName } from '../features/org/useOrgName';
 import { ProfileSettings } from '../features/settings/ProfileSettings';
 import { OrgSwitcher } from './OrgSwitcher';
 import { isRailExpanded, setRailExpanded } from './railWidth';
 import './shell.css';
 
-/** Which rail destination is currently open. Pages pass their own. */
+/** Which rail destination is currently open. `App.tsx` derives it from the
+ * route (`shell/railSection.ts`). */
 export type RailSection = 'home' | 'incidents' | 'integrations' | 'settings' | null;
 
 interface AppRailProps {
   /** The organization this screen belongs to. */
   slug: string;
-  /** Display name, when the page already has it — falls back to the slug. */
+  /**
+   * Display name override, for callers that already resolved it. Usually
+   * absent: the rail resolves its own via `useOrgName` (the shared `['me']`
+   * cache, so no extra request) — it is mounted once at the app level now
+   * (`App.tsx`), so no page is around to thread the name through.
+   */
   orgName?: string | null;
   /** Highlighted destination. `null` for screens that are none of them. */
   section?: RailSection;
@@ -89,10 +96,11 @@ function RailLink({ href: to, label, glyph, active }: RailLinkProps): React.Reac
 
 export function AppRail({ slug, orgName, section = null }: AppRailProps): React.ReactElement {
   const me = useCurrentUser();
+  const resolvedOrgName = useOrgName(slug);
   const [profileOpen, setProfileOpen] = React.useState(false);
   const [switcherOpen, setSwitcherOpen] = React.useState(false);
   const [expanded, setExpanded] = React.useState(isRailExpanded);
-  const name = orgName?.trim() || slug;
+  const name = orgName?.trim() || resolvedOrgName?.trim() || slug;
 
   const toggleExpanded = (): void => {
     setExpanded((prev) => {

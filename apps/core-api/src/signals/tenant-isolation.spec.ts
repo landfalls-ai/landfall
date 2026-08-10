@@ -214,6 +214,62 @@ describe('SC-015 — two accounts by two different METHODS', () => {
   });
 });
 
+function coralogixConnection(apiKey: string, domain = 'eu2.coralogix.com'): StoredIntegrationWithSecrets {
+  return {
+    integrationId: 'coralogix',
+    connectionId: 'default',
+    configured: true,
+    nonSecrets: { domain },
+    secretKeys: ['apiKey'],
+    secrets: { apiKey },
+    configuredAt: '2026-08-09T00:00:00.000Z',
+  };
+}
+
+// Story #277 R4: CoralogixPlugin uses plain `fetch`, not an AWS-SDK-
+// style client object — `interceptOutbound()` above (which walks a plugin's own
+// properties for `.config.requestHandler`) does not apply. The plugin's
+// `fetchImpl` constructor param defaults to the CURRENT `globalThis.fetch`
+// binding, read at construction time (`buildRegistry()` -> `createPluginRegistry`
+// -> `new CoralogixPlugin(config)`), so installing the spy on `globalThis.fetch`
+// BEFORE `resolver.resolve()` runs is what lets us capture what actually left
+// the process — same proof method, applied to the plugin instead of the adapter.
+describe('SC-001-coralogix — two organizations, two Coralogix keys, on the wire', () => {
+  it('each read leaves for its own host, signed with its own key', async () => {
+    const captured: { url: string; authorization: string }[] = [];
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = (async (input: string | URL, init?: RequestInit) => {
+      const headers = new Headers(init?.headers);
+      captured.push({ url: String(input), authorization: headers.get('authorization') ?? '' });
+      return new Response(JSON.stringify({ result: [] }), { status: 200 });
+    }) as typeof fetch;
+
+    try {
+      const { store, resolver, registry } = build();
+      await store.save(ORG_A, coralogixConnection('cxtp-org-a', 'coralogix.com'));
+      await store.save(ORG_B, coralogixConnection('cxtp-org-b', 'eu2.coralogix.com'));
+
+      const a = await resolver.resolve(ORG_A, 'coralogix');
+      const b = await resolver.resolve(ORG_B, 'coralogix');
+      if (a.status !== 'ok' || b.status !== 'ok') throw new Error('expected both resolutions to succeed');
+
+      await registry.invoke('coralogix', 'query', { query: 'source logs' }, { tenantId: ORG_A, actorId: 'a' });
+      await registry.invoke('coralogix', 'query', { query: 'source logs' }, { tenantId: ORG_B, actorId: 'b' });
+
+      expect(captured).toHaveLength(2);
+      expect(captured[0].url).toBe('https://api.coralogix.com/api/v1/dataprime/query');
+      expect(captured[0].authorization).toBe('Bearer cxtp-org-a');
+      expect(captured[1].url).toBe('https://api.eu2.coralogix.com/api/v1/dataprime/query');
+      expect(captured[1].authorization).toBe('Bearer cxtp-org-b');
+      // Never each other's key.
+      expect(captured[0].authorization).not.toContain('cxtp-org-b');
+      expect(captured[1].authorization).not.toContain('cxtp-org-a');
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+});
+
 describe('SC-002/FR-028 — no environment credential can reach the wire', () => {
   it('a process AWS_ACCESS_KEY_ID does not sign a tenant read', async () => {
     const previous = process.env.AWS_ACCESS_KEY_ID;

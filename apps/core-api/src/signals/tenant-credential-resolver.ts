@@ -46,6 +46,7 @@ export const CREDENTIAL_CACHE_TTL_MS = 60_000;
 export const SOURCE_TO_INTEGRATION: Readonly<Record<string, string>> = {
   cloudwatch: 'aws',
   datadog: 'datadog',
+  coralogix: 'coralogix',
 };
 
 /** The reverse of {@link SOURCE_TO_INTEGRATION}. */
@@ -73,6 +74,22 @@ export function datadogApiBase(config: Record<string, unknown>): string {
   return `https://api.${site}`;
 }
 
+/**
+ * Story #277: mirrors {@link datadogApiBase} exactly. The stored `domain`
+ * (already collected by `CoralogixIntegrationAdapter`'s configSchema) is the
+ * SAME value `coralogix-adapter.ts`'s own `verify()` derives its host from —
+ * this helper and that inline derivation agree by construction.
+ */
+export function coralogixApiBase(config: Record<string, unknown>): string {
+  // 079: the same explicit-override escape hatch datadogApiBase has, for the
+  // same reason — it is how a test harness points the TENANT-resolved path at
+  // a mock Coralogix. A real customer connection stores only `domain`.
+  const override = typeof config.apiBase === 'string' ? config.apiBase.trim() : '';
+  if (override) return override;
+  const domain = typeof config.domain === 'string' ? config.domain.trim() : '';
+  return `https://api.${domain}`;
+}
+
 /** A successful resolution: one source, one connection, one credentialed registry. */
 export interface ResolvedSource {
   status: 'ok';
@@ -81,13 +98,26 @@ export interface ResolvedSource {
   connectionId: string;
   /** A registry serving exactly this one source. */
   registry: PluginRegistry;
+  /** 079 (FR-013): the member accounts this connection declares, when it is a
+   * management-account connection — surfaced so the capability listing can
+   * fan each member out as a distinct queryable target. Names only, no
+   * credential material. */
+  memberAccounts?: Array<{ accountId: string; label?: string }>;
 }
 
-/** A refusal, carrying which of the three distinct failures it is. FR-004
- * requires `not-configured` in particular to be distinguishable from "the
- * provider is down". */
+/** A refusal, carrying which distinct failure it is. FR-004 requires
+ * `not-configured` in particular to be distinguishable from "the provider is
+ * down"; 079 adds `unknown-account` — an accountId the connection does not
+ * declare is an ERROR, never a fallback (the connection-level refuse-to-guess
+ * posture, one level down). */
 export interface RefusedSource {
-  status: 'not-configured' | 'ambiguous' | 'unknown-connection' | 'unknown-source' | 'invalid-config';
+  status:
+    | 'not-configured'
+    | 'ambiguous'
+    | 'unknown-connection'
+    | 'unknown-source'
+    | 'invalid-config'
+    | 'unknown-account';
   source: string;
   reason: string;
 }
@@ -114,20 +144,37 @@ export class TenantCredentialResolver {
    * the names of the sources this organization has configured. */
   private readonly sourceCache = new Map<string, { value: string[]; expiresAt: number }>();
 
+  /** 079: the per-connection rows, cached under the same bound for the same
+   * reason — the agent's discovery port consults the listing on every tool
+   * call, and this must not become a per-tool-call Postgres read. Names only. */
+  private readonly connectionsCache = new Map<
+    string,
+    { value: Array<{ source: string; connectionId: string; label?: string }>; expiresAt: number }
+  >();
+
   constructor(
     private readonly store: ConfigStore,
     private readonly aws: AwsIntegrationAdapter,
     private readonly now: () => number = Date.now,
   ) {}
 
-  private static key(tenantId: string, integrationId: string, connectionId: string): string {
-    return `${tenantId}|${integrationId}|${connectionId}`;
+  private static key(
+    tenantId: string,
+    integrationId: string,
+    connectionId: string,
+    accountId = '',
+  ): string {
+    // 079: the member-account dimension rides the key — a management
+    // connection's own read and a member-account read are different
+    // credential sets and must not share a cache entry.
+    return `${tenantId}|${integrationId}|${connectionId}|${accountId}`;
   }
 
   /** Test/operational hook: drop everything (a restart does the same). */
   clearCache(): void {
     this.cache.clear();
     this.sourceCache.clear();
+    this.connectionsCache.clear();
   }
 
   /**
@@ -165,6 +212,35 @@ export class TenantCredentialResolver {
   }
 
   /**
+   * 079 (FR-009): every configured TELEMETRY connection, per (source,
+   * connection) — the enumeration `listFor` fans out over. This is what fixes
+   * the 2-connection collapse: `configuredSources` above answers "which
+   * sources resolve UNNAMED", which is the right question for the agent's
+   * discover gate but the wrong one for the capability listing — an org with
+   * two AWS connections resolves `ambiguous` unnamed and vanished from the
+   * listing entirely. Names only, never a secret value; not separately cached
+   * (one `store.list` per listing, same as `connectionsFor`).
+   */
+  async configuredConnections(
+    tenantId: string,
+  ): Promise<Array<{ source: string; connectionId: string; label?: string }>> {
+    const key = TenantCredentialResolver.key(tenantId, '*connections*', '');
+    const hit = this.connectionsCache.get(key);
+    if (hit && hit.expiresAt > this.now()) return hit.value;
+
+    const stored = await this.store.list(tenantId);
+    const rows: Array<{ source: string; connectionId: string; label?: string }> = [];
+    for (const [source, integrationId] of Object.entries(SOURCE_TO_INTEGRATION)) {
+      for (const c of stored) {
+        if (c.integrationId !== integrationId || !c.configured) continue;
+        rows.push({ source, connectionId: c.connectionId, ...(c.label ? { label: c.label } : {}) });
+      }
+    }
+    this.connectionsCache.set(key, { value: rows, expiresAt: this.now() + CREDENTIAL_CACHE_TTL_MS });
+    return rows;
+  }
+
+  /**
    * Resolve one source for one organization, honouring an explicitly requested
    * connection. Cached for {@link CREDENTIAL_CACHE_TTL_MS}.
    *
@@ -173,21 +249,27 @@ export class TenantCredentialResolver {
    * real, and stops an organization with nothing configured from hitting Postgres
    * once per watcher poll for an answer that will not change.
    */
-  async resolve(tenantId: string, source: string, connectionId?: string): Promise<SourceResolution> {
+  async resolve(
+    tenantId: string,
+    source: string,
+    connectionId?: string,
+    accountId?: string,
+  ): Promise<SourceResolution> {
     const integrationId = SOURCE_TO_INTEGRATION[source];
     if (!integrationId) {
       return { status: 'unknown-source', source, reason: `unknown-source: no telemetry source "${source}"` };
     }
 
-    // The cache key must include the REQUESTED connection, not the resolved one:
-    // a request naming a deleted connection and a request naming none are
-    // different questions with different correct answers, and must not share an
-    // entry (that would be FR-024's silent repointing, via the cache).
-    const key = TenantCredentialResolver.key(tenantId, integrationId, connectionId ?? '');
+    // The cache key must include the REQUESTED connection (and, 079, the
+    // requested member account), not the resolved one: a request naming a
+    // deleted connection and a request naming none are different questions
+    // with different correct answers, and must not share an entry (that would
+    // be FR-024's silent repointing, via the cache).
+    const key = TenantCredentialResolver.key(tenantId, integrationId, connectionId ?? '', accountId ?? '');
     const hit = this.cache.get(key);
     if (hit && hit.expiresAt > this.now()) return hit.value;
 
-    const value = await this.build(tenantId, source, integrationId, connectionId);
+    const value = await this.build(tenantId, source, integrationId, connectionId, accountId);
     this.cache.set(key, { value, expiresAt: this.now() + CREDENTIAL_CACHE_TTL_MS });
     return value;
   }
@@ -197,6 +279,7 @@ export class TenantCredentialResolver {
     source: string,
     integrationId: string,
     connectionId: string | undefined,
+    accountId: string | undefined,
   ): Promise<SourceResolution> {
     const stored = await this.store.list(tenantId);
     const resolution: ConnectionResolution = resolveConnection(integrationId, stored, connectionId);
@@ -219,9 +302,14 @@ export class TenantCredentialResolver {
     }
 
     const config = { ...entry.nonSecrets, ...entry.secrets };
-    const registry = await this.buildRegistry(source, config);
+    const registry = await this.buildRegistry(source, config, accountId);
     if ('reason' in registry) {
-      return { status: 'invalid-config', source, reason: registry.reason };
+      // 079: an undeclared member account is its own refusal family, not a
+      // generic invalid-config — the connection itself is fine; the ADDRESS is
+      // wrong, and refusing (never falling back to the management account) is
+      // the same posture as `unknown-connection` one level up.
+      const status = registry.reason.startsWith('unknown-account') ? 'unknown-account' : 'invalid-config';
+      return { status, source, reason: registry.reason };
     }
     return {
       status: 'ok',
@@ -229,6 +317,7 @@ export class TenantCredentialResolver {
       integrationId,
       connectionId: resolution.connectionId,
       registry: registry.registry,
+      ...(registry.memberAccounts ? { memberAccounts: registry.memberAccounts } : {}),
     };
   }
 
@@ -236,15 +325,26 @@ export class TenantCredentialResolver {
   private async buildRegistry(
     source: string,
     config: Record<string, unknown>,
-  ): Promise<{ registry: PluginRegistry } | { reason: string }> {
+    accountId?: string,
+  ): Promise<
+    | { registry: PluginRegistry; memberAccounts?: Array<{ accountId: string; label?: string }> }
+    | { reason: string }
+  > {
     if (source === 'cloudwatch') {
       const parsed = readAwsConnection(config);
       if (!parsed.ok) return { reason: `invalid-config: aws connection is unusable — ${parsed.detail}` };
+      // 079 (FR-013): an addressed member account must be DECLARED. Refused
+      // here, before any STS call — the same "never guess, never fall back"
+      // posture as unknown-connection.
+      if (accountId && !parsed.value.memberAccounts?.some((m) => m.accountId === accountId)) {
+        return { reason: `unknown-account: no member account "${accountId}" is declared on this connection` };
+      }
       try {
         // For an assumed role this performs the STS AssumeRole and yields
-        // SHORT-LIVED credentials (FR-026b). Bounded by the 60s cache, so the
-        // assumption is re-performed at most once a minute per connection.
-        const credentials = await this.aws.resolveCredentials(parsed.value);
+        // SHORT-LIVED credentials (FR-026b) — chained a second hop for a
+        // declared member account (079). Bounded by the 60s cache, so the
+        // assumption is re-performed at most once a minute per target.
+        const credentials = await this.aws.resolveCredentials(parsed.value, accountId);
         if (!credentials) return { reason: 'invalid-config: aws connection produced no credentials' };
         return {
           registry: createPluginRegistry({
@@ -256,6 +356,10 @@ export class TenantCredentialResolver {
               sessionToken: credentials.sessionToken,
             },
           }),
+          // 079: only on the CONNECTION's own resolution (no accountId) — the
+          // declared member fan-out for the capability listing. A member-account
+          // resolution serves that one account and fans out nothing.
+          ...(accountId ? {} : parsed.value.memberAccounts ? { memberAccounts: parsed.value.memberAccounts } : {}),
         };
       } catch (e) {
         return { reason: `invalid-config: aws credentials could not be resolved — ${(e as Error).message}` };
@@ -271,6 +375,19 @@ export class TenantCredentialResolver {
             apiBase: datadogApiBase(config),
             apiKey,
             appKey: typeof config.appKey === 'string' ? config.appKey : '',
+          },
+        }),
+      };
+    }
+
+    if (source === 'coralogix') {
+      const apiKey = typeof config.apiKey === 'string' ? config.apiKey.trim() : '';
+      if (!apiKey) return { reason: 'invalid-config: coralogix connection has no apiKey' };
+      return {
+        registry: createPluginRegistry({
+          coralogix: {
+            apiBase: coralogixApiBase(config),
+            apiKey,
           },
         }),
       };

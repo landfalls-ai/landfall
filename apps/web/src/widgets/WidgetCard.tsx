@@ -4,8 +4,27 @@
 import React from 'react';
 import type { WidgetVM } from './types';
 import { ChartBody, LogViewBody, StatBody, TableBody, TimelineBody } from './bodies';
+import { SourceBadge } from '../ds';
 
-function statusBadge(w: WidgetVM): React.ReactElement {
+/** #1045: the data source this widget's content came from — the diagnosis
+ * agent's real widget-build path (diagnosis.service.ts's buildAndRenderWidget)
+ * stamps a flat `{source, operation, resource, moduleId, sha256}` provenance
+ * onto agent.widget.executed, same source id agent.query already carries.
+ * Absent/unrecognized shape (e.g. an older dashboard-stream widget) ⇒
+ * undefined, and SourceBadge renders nothing rather than a placeholder. */
+export function widgetSource(w: WidgetVM): string | undefined {
+  const source = w.provenance?.source;
+  return typeof source === 'string' && source ? source : undefined;
+}
+
+/** #1033: does this widget's content depend on a seq that's been flagged
+ * wrong and quarantined? Pure + exported so it is unit-testable without
+ * rendering anything. */
+export function isQuarantinedWidget(w: WidgetVM, quarantinedSeqs: Set<number> | undefined): boolean {
+  return Boolean(w.sourceSeqs?.some((seq) => quarantinedSeqs?.has(seq)));
+}
+
+function statusBadge(w: WidgetVM, quarantined: boolean): React.ReactElement {
   const map: Record<string, { text: string; cls: string }> = {
     pending: { text: 'building…', cls: 'wg-status--muted' },
     rendered: { text: 'signed ✓ · live', cls: 'wg-status--accent' },
@@ -13,6 +32,17 @@ function statusBadge(w: WidgetVM): React.ReactElement {
     failed: { text: 'failed', cls: 'wg-status--danger' },
   };
   const s = map[w.status] ?? map.pending;
+  // #1033: a widget whose content quotes a hypothesis/finding that has since
+  // been flagged wrong and quarantined must stop claiming "signed ✓ · live" —
+  // checked before `stale` (feature 032's SLO staleness is a different,
+  // unrelated concept) since "known wrong" is the stronger claim to make.
+  if (quarantined && w.status === 'rendered') {
+    return (
+      <span className="wg-status wg-status--danger" title="Flagged wrong and quarantined — content may be out of date">
+        ⚑ flagged wrong
+      </span>
+    );
+  }
   if (w.stale) return <span className="wg-status wg-status--warning">stale · last good</span>;
   return <span className={`wg-status ${s.cls}`}>{s.text}</span>;
 }
@@ -74,10 +104,14 @@ interface WidgetCardProps {
   widget: WidgetVM;
   /** Re-triggers the wrGlow flash (chat "widget added" chips target cards). */
   flash?: boolean;
+  /** #1033: seqs flagged wrong and quarantined (feature 029) — a widget whose
+   * sourceSeqs intersects this stops claiming "signed ✓ · live". */
+  quarantinedSeqs?: Set<number>;
 }
 
-export function WidgetCard({ widget, flash }: WidgetCardProps): React.ReactElement {
+export function WidgetCard({ widget, flash, quarantinedSeqs }: WidgetCardProps): React.ReactElement {
   const failed = widget.status === 'failed';
+  const quarantined = isQuarantinedWidget(widget, quarantinedSeqs);
   return (
     <div
       className={`wg-card${failed ? ' wg-card--failed' : ''}${flash ? ' wg-card--flash' : ''}`}
@@ -86,7 +120,8 @@ export function WidgetCard({ widget, flash }: WidgetCardProps): React.ReactEleme
     >
       <div className="wg-head">
         <span className="wg-title">{widget.title}</span>
-        {statusBadge(widget)}
+        <SourceBadge sourceId={widgetSource(widget)} />
+        {statusBadge(widget, quarantined)}
       </div>
       <div className="wg-body">{body(widget)}</div>
       {widget.resource && <div className="wg-provenance">✦ executed · from: {widget.resource}</div>}

@@ -1,5 +1,20 @@
 <!--
-SYNC IMPACT REPORT
+SYNC IMPACT REPORT (v1.1.0, 2026-08-10)
+Version change: 1.0.0 → 1.1.0
+Bump rationale: MINOR — materially expanded guidance: new "Integration documentation"
+requirement under Development Workflow & Quality Gates (operator directive, 2026-08-10,
+following feature 079): an externally-facing integration is not Done without a
+customer-facing setup guide on the public docs site, carried as an explicit FR in the
+feature's spec. No principle added/removed/redefined.
+Templates & docs reviewed for consistency (v1.1.0):
+  ✅ .specify/templates/spec-template.md — FRs already express documentation requirements;
+     no structural change needed.
+  ✅ .specify/templates/plan-template.md — Constitution Check gate picks the new item up
+     from this file; no edit required.
+  ✅ CLAUDE.md — engineering-foundations section updated in the same commit to mirror
+     this requirement.
+
+PRIOR REPORT (v1.0.0)
 Version change: (unratified template) → 1.0.0
 Bump rationale: Initial ratification of the project constitution (first adoption).
 
@@ -151,6 +166,12 @@ specs, authoritative contracts, and continuous evals.
   ambiguities are clarified (`/speckit-clarify`) before planning.
 - **Definition of Done**: acceptance scenarios pass; contracts updated; authorization + audit
   cover the new action surface; observability (health/metrics/traces) present; CI green.
+- **Integration documentation**: a feature that adds or materially changes an externally-facing
+  integration (a telemetry source, a cloud account type, a comms/paging provider, an auth
+  provider) is NOT Done until the public docs site carries its customer-facing setup guide —
+  page, route, and navigation/index entry — and the feature's spec MUST carry that guide as an
+  explicit functional requirement. A capability a customer cannot discover and self-serve is not
+  shipped.
 - **Buy-vs-build evidence**: any infrastructure capability introduced MUST cite the OSS/provider
   evaluation in `research.md` (Principle I).
 
@@ -169,4 +190,4 @@ This constitution supersedes other practices where they conflict.
 - **Runtime guidance**: `CLAUDE.md` and per-feature `plan.md` provide the operational,
   day-to-day development guidance consistent with this constitution.
 
-**Version**: 1.0.0 | **Ratified**: 2026-07-21 | **Last Amended**: 2026-07-21
+**Version**: 1.1.0 | **Ratified**: 2026-07-21 | **Last Amended**: 2026-08-10

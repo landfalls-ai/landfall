@@ -60,3 +60,32 @@ variable "web_bucket_arn" {
   description = "module.static_site_web.bucket_arn — scopes the S3 sync permissions."
   type        = string
 }
+
+variable "docs_bucket_arn" {
+  description = "module.static_site_docs.bucket_arn — scopes the S3 sync permissions for the public docs site."
+  type        = string
+}
+
+variable "docs_cloudfront_distribution_id" {
+  description = "module.static_site_docs.distribution_id — scopes cloudfront:CreateInvalidation for the public docs site."
+  type        = string
+}
+
+variable "marketing_bucket_arn" {
+  description = <<-EOT
+    The public marketing site's bucket ARN — scopes the S3 sync permissions for
+    the apex (landfalls.ai) site. Unlike web/docs this is passed as a LITERAL
+    from envs/dev rather than a module output: the bucket + distribution belong
+    to envs/prod's static_site_marketing, but the only pipeline that deploys
+    anything today is the dev one, so the dev deploy role is the one that needs
+    write access. Empty string ⇒ no marketing permissions granted.
+  EOT
+  type        = string
+  default     = ""
+}
+
+variable "marketing_cloudfront_distribution_id" {
+  description = "The marketing site's CloudFront distribution id — scopes cloudfront:CreateInvalidation for the apex site. Empty string ⇒ no permission granted."
+  type        = string
+  default     = ""
+}

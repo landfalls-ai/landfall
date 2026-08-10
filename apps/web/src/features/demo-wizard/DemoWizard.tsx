@@ -1,35 +1,72 @@
 // DemoWizard — feature 036 US2: progressive disclosure, in order — here is your
 // environment, here is what appears to be wrong, this is simulated/safe to
 // explore, connect your CLI and your agent (US3, embedded below), both
-// connected → entering the war room. Ends at the war-room door; it does NOT
-// narrate investigation findings itself (that's the room's own agent, US4).
+// connected → the investigation starts in this very room. It does NOT narrate
+// investigation findings itself (that's the room's own agent, US4).
 // "Invite your team" is never shown from here (FR-006) — that surfaces inside
 // the room only once US4 completes or the demo is skipped.
+//
+// Issue #985 made this non-blocking; issues #1241/#996 finished the thought:
+// it used to be a floating, corner-docked overlay mounted on BOTH the org
+// dashboard and the war room, which meant it followed the user onto
+// Integrations/Settings (covering real form fields) and kept minting
+// share links from pages that had nothing to do with the demo. It is now an
+// ordinary card INSIDE the war-room canvas (`CanvasPanel`'s wall — the same
+// surface every other piece of room content renders on), mounted only for the
+// demo incident itself:
+//   - `incidentId` scopes it: it renders only in the demo incident's own room,
+//     so navigating anywhere else removes it by construction;
+//   - it disappears once both connections are live (#996) — from that moment
+//     the room's own investigation output is the guidance;
+//   - no Escape handler: that was an overlay convention, and a global keydown
+//     that archives an incident is a stray-keypress hazard on a canvas card.
+// The org dashboard's affordance is `GuidedDemoPrompt`'s small resume link,
+// never this full panel.
 import React from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { getDemoStatus, confirmDemoLocalstack, finishDemo } from '../../api';
-import { href } from '../../app/routes';
 import { ConnectLocalStackStep } from './ConnectLocalStackStep';
 import { ConnectAgentStep } from './ConnectAgentStep';
 import './demo-wizard.css';
 
 const POLL_MS = 3000;
 
-export function DemoWizard({ slug }: { slug: string }): React.ReactElement | null {
+export function DemoWizard({
+  slug,
+  incidentId,
+}: {
+  slug: string;
+  /** The incident whose room this card is rendered in — the card shows only
+   * when it IS the org's active demo incident (#1241). */
+  incidentId: string;
+}): React.ReactElement | null {
   const [dismissed, setDismissed] = React.useState(false);
   const [localstackConfirming, setLocalstackConfirming] = React.useState(false);
+  const [skipping, setSkipping] = React.useState(false);
 
   const statusQuery = useQuery({
     queryKey: ['demo-status', slug],
     queryFn: () => getDemoStatus(slug),
     refetchInterval: (query) => {
       const d = query.state.data;
-      if (!d || d.status === 'archived') return false;
+      if (!d || d.status === 'archived' || d.incidentId !== incidentId) return false;
       return d.connection.investigationStarted ? false : POLL_MS;
     },
   });
 
   const demo = statusQuery.data;
+  const bothConnected = Boolean(
+    demo && demo.connection.localstackConfirmed && demo.connection.agentConnected,
+  );
+  const visible =
+    !dismissed &&
+    !statusQuery.isLoading &&
+    !!demo &&
+    demo.status !== 'archived' &&
+    demo.incidentId === incidentId &&
+    // #996: once the agent has joined (and the CLI is confirmed) the
+    // investigation is starting in this room — the room itself takes over.
+    !bothConnected;
 
   const onLocalstackReachable = React.useCallback(() => {
     if (!demo || localstackConfirming || demo.connection.localstackConfirmed) return;
@@ -42,68 +79,61 @@ export function DemoWizard({ slug }: { slug: string }): React.ReactElement | nul
       });
   }, [demo, localstackConfirming, slug, statusQuery]);
 
-  const skip = async (): Promise<void> => {
-    if (!demo) return;
+  // The one exit that changes server state: archives the demo incident.
+  // Reused by the close (×) button and the "Skip" link (#985 — more than one
+  // way out), both leaving the demo in the same well-understood "skipped"
+  // state (#983 relies on this being the one and only skip path).
+  const skip = React.useCallback(async (): Promise<void> => {
+    if (!demo || skipping) return;
+    setSkipping(true);
     try {
       await finishDemo(slug, demo.incidentId, 'skipped');
     } finally {
+      setSkipping(false);
       setDismissed(true);
     }
-  };
+  }, [demo, skipping, slug]);
 
-  if (dismissed || statusQuery.isLoading) return null;
-  if (!demo || demo.status === 'archived') return null;
+  if (!visible || !demo) return null;
 
   const { connection } = demo;
-  const bothConnected = connection.localstackConfirmed && connection.agentConnected;
 
   return (
-    <div className="demo-wizard-overlay" role="dialog" aria-label="Guided demo">
-      <div className="demo-wizard-panel">
-        <p className="demo-eyebrow">Guided demo — safe to explore</p>
-        <h2 className="demo-h2">We seeded a real environment for you</h2>
-        <p className="demo-step-copy">
-          Your organization just got a hosted, real (LocalStack-emulated) AWS environment — not a
-          script. Something in it looks broken: a service is throwing 5xxs after a recent deploy.
-        </p>
-        <p className="demo-step-copy">
-          This incident is simulated and fully safe to explore — nothing here executes against
-          real infrastructure, and it never counts toward your org&apos;s metrics.
-        </p>
+    <section className="demo-wizard-card" aria-label="Guided demo">
+      <button
+        type="button"
+        className="demo-close-btn"
+        aria-label="Close guided demo"
+        onClick={() => void skip()}
+      >
+        ×
+      </button>
+      <p className="demo-eyebrow">Guided demo — safe to explore</p>
+      <h2 className="demo-h2">We seeded a real environment for you</h2>
+      <p className="demo-step-copy">
+        Your organization just got a hosted, real (LocalStack-emulated) AWS environment — not a
+        script. Something in it looks broken: a service is throwing 5xxs after a recent deploy.
+      </p>
+      <p className="demo-step-copy">
+        This incident is simulated and fully safe to explore — nothing here executes against real
+        infrastructure, and it never counts toward your org&apos;s metrics.
+      </p>
 
-        {!bothConnected && (
-          <>
-            <p className="demo-step-copy">
-              Connect your own CLI and your own coding agent below — the investigation starts the
-              moment both are live.
-            </p>
-            <ConnectLocalStackStep
-              confirmed={connection.localstackConfirmed}
-              onReachable={onLocalstackReachable}
-            />
-            <ConnectAgentStep slug={slug} incidentId={demo.incidentId} connected={connection.agentConnected} />
-          </>
-        )}
+      <p className="demo-step-copy">
+        Connect your own CLI and your own coding agent below — the investigation starts in this
+        room the moment both are live.
+      </p>
+      <ConnectLocalStackStep
+        confirmed={connection.localstackConfirmed}
+        onReachable={onLocalstackReachable}
+      />
+      <ConnectAgentStep slug={slug} incidentId={demo.incidentId} connected={connection.agentConnected} />
 
-        {bothConnected && !connection.investigationStarted && (
-          <p className="demo-status">Both connected — starting the investigation…</p>
-        )}
-
-        {connection.investigationStarted && (
-          <>
-            <p className="demo-status demo-status--ok">
-              ✓ Both connected. Your agent is investigating alongside you now.
-            </p>
-            <a className="demo-enter-btn" href={href.warroom(slug, demo.incidentId)}>
-              Enter the war room →
-            </a>
-          </>
-        )}
-
-        <button type="button" className="demo-skip-btn" onClick={() => void skip()}>
-          Skip the guided demo
+      <div className="demo-actions">
+        <button type="button" className="demo-skip-btn" onClick={() => void skip()} disabled={skipping}>
+          {skipping ? 'Skipping…' : 'Skip the guided demo'}
         </button>
       </div>
-    </div>
+    </section>
   );
 }

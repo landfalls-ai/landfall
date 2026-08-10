@@ -18,7 +18,7 @@ import {
 } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
 import { PoliciesGuard, RequirePermission } from '@landfall/auth';
-import { PrismaService } from '@landfall/persistence';
+import { PrismaService, resolveTenantIdBySlug } from '@landfall/persistence';
 import { ClaimDomainSchema, type ClaimDomain } from '@landfall/contracts';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { SessionAuthGuard, type SessionRequest } from '../onboarding/session-auth.guard';
@@ -83,13 +83,12 @@ export class DomainClaimController {
     slug: string,
     req: SessionRequest,
   ): Promise<{ tenantId: string; actorUserId: string }> {
-    const org = await this.prisma.organization.findUnique({
-      where: { slug },
-      select: { id: true },
-    });
-    if (!org) throw new NotFoundException({ error: 'not_found' });
+    // #1166: SECURITY DEFINER resolver — a bare by-slug read matches zero
+    // rows under the landfall_app FORCE-RLS role.
+    const tenantId = await resolveTenantIdBySlug(this.prisma, slug);
+    if (!tenantId) throw new NotFoundException({ error: 'not_found' });
     const actorUserId = await this.me.resolveUserId(req.user!.sub, req.user!.issuer);
     if (!actorUserId) throw new NotFoundException({ error: 'not_found' });
-    return { tenantId: org.id, actorUserId };
+    return { tenantId, actorUserId };
   }
 }

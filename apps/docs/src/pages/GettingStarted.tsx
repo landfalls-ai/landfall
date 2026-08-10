@@ -1,0 +1,206 @@
+import React from 'react';
+import { CodeBlock } from '../components/CodeBlock';
+import { OnThisPage } from '../components/OnThisPage';
+import { CLI_REPO_URL, TAP_REPO_URL } from '../nav';
+
+export function GettingStarted(): React.ReactElement {
+  return (
+    <div className="content-row">
+      <div className="content-narrow">
+        <div className="eyebrow">Get started</div>
+        <h1>Quickstart: from install to a live war room</h1>
+        <p className="lead">
+          The <span className="mono">landfall</span> CLI turns the coding agent you already use
+          (Claude Code, Cursor, Codex, VS Code, Claude Desktop, Windsurf) into a live investigator
+          in your team&apos;s shared war room. Its findings land on the incident timeline in
+          realtime, and it pulls everyone else&apos;s discoveries between tasks. Setup is three
+          commands and about five minutes.
+        </p>
+
+        <h2 id="prerequisites">Prerequisites</h2>
+        <ul>
+          <li>
+            macOS or Linux with{' '}
+            <a href="https://brew.sh" rel="noreferrer">
+              Homebrew
+            </a>
+            , or Node.js 20+ if you prefer installing from a tagged release with npm.
+          </li>
+          <li>
+            A Landfall account and organization. Don&apos;t have one? Creating it takes a minute
+            and needs no credit card.
+          </li>
+          <li>At least one MCP-capable coding agent installed on your machine.</li>
+        </ul>
+
+        <h2 id="install">1. Install the CLI</h2>
+        <p>
+          The CLI is open source (
+          <a href={CLI_REPO_URL} rel="noreferrer">
+            landfalls-ai/landfall-cli
+          </a>
+          ) and ships through a public Homebrew tap (
+          <a href={TAP_REPO_URL} rel="noreferrer">
+            landfalls-ai/homebrew-landfall
+          </a>
+          ):
+        </p>
+        <CodeBlock>
+          {'brew tap landfalls-ai/landfall\n'}
+          {'brew install landfall'}
+        </CodeBlock>
+        <p>
+          Or, without Homebrew, straight from a tagged GitHub release. Replace{' '}
+          <span className="mono">&lt;tag&gt;</span> with the newest tag from{' '}
+          <a href={`${CLI_REPO_URL}/releases`} rel="noreferrer">
+            the releases page
+          </a>
+          :
+        </p>
+        {/* Deliberately a placeholder rather than a pinned version. This line
+            previously read `#v0.1.1` while the Homebrew tap shipped v0.2.0, so a
+            reader following the guide got an older CLI than the one documented
+            around it. A literal version here goes stale on every release and
+            nothing fails when it does; a placeholder plus a link cannot. */}
+        <CodeBlock>{'npm install -g "github:landfalls-ai/landfall-cli#<tag>"'}</CodeBlock>
+        <div className="callout tip">
+          <span className="callout-label">Staying current</span>
+          <span className="mono">brew upgrade landfall</span> picks up new releases; the formula
+          tracks the repo&apos;s tagged versions.
+        </div>
+
+        <h2 id="sign-in">2. Sign in</h2>
+        <p>
+          Signing in is a passwordless browser handoff: the CLI opens your browser, you approve
+          the device, done. You only do this once per machine.
+        </p>
+        <CodeBlock>{'landfall login'}</CodeBlock>
+        <p>
+          That reaches the hosted Landfall by default, so there is nothing to configure. If your
+          organization runs its own deployment, point the CLI at it once and it stays pointed
+          there, across upgrades:
+        </p>
+        <CodeBlock>
+          {'landfall login --url https://landfall.your-company.com --save\n'}
+          {'landfall instance          # show the current one, and which setting chose it\n'}
+          {'landfall instance reset    # go back to the hosted default'}
+        </CodeBlock>
+        <div className="callout tip">
+          <span className="callout-label">Running Landfall locally</span>
+          Set <span className="mono">LANDFALL_WEB_URL</span> and{' '}
+          <span className="mono">LANDFALL_BASE_URL</span> to your local web and API addresses.
+          These take precedence over everything else, so a development machine keeps working
+          however the rest is configured.
+        </div>
+
+        <h2 id="connect-your-agent">3. Connect your coding agents</h2>
+        <p>
+          One command detects which supported harnesses are installed on your machine and wires
+          each one up with its own <em>native, global</em> MCP registration: no per-repo config
+          file, and it works from any directory:
+        </p>
+        <CodeBlock>{'landfall install'}</CodeBlock>
+        <div className="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Harness</th>
+                <th>How it&apos;s registered</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>Claude Code</td>
+                <td>
+                  <span className="mono">claude mcp add-json</span> (user scope), plus the{' '}
+                  <span className="mono">landfall-edge-bridge</span> plugin with a war-room
+                  specialist subagent
+                </td>
+              </tr>
+              <tr>
+                <td>Codex CLI</td>
+                <td>
+                  <span className="mono">codex mcp add</span>, Codex&apos;s own registration
+                </td>
+              </tr>
+              <tr>
+                <td>VS Code (Copilot / agent mode)</td>
+                <td>
+                  <span className="mono">code --add-mcp</span>, or a direct merge into your
+                  user-profile <span className="mono">mcp.json</span>
+                </td>
+              </tr>
+              <tr>
+                <td>Cursor</td>
+                <td>
+                  merged into your global <span className="mono">~/.cursor/mcp.json</span>
+                </td>
+              </tr>
+              <tr>
+                <td>Claude Desktop</td>
+                <td>
+                  merged into <span className="mono">claude_desktop_config.json</span>
+                </td>
+              </tr>
+              <tr>
+                <td>Windsurf</td>
+                <td>
+                  merged into <span className="mono">~/.codeium/windsurf/mcp_config.json</span>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <p>
+          It only touches harnesses you select, never overwrites an existing differently-configured{' '}
+          <span className="mono">landfall</span> entry (it reports a conflict instead), and is safe
+          to re-run. Use <span className="mono">landfall install --yes</span> to configure every
+          detected harness without prompting, or{' '}
+          <span className="mono">landfall install --only cursor,codex</span> to target specific
+          ones.
+        </p>
+
+        <h2 id="join-a-war-room">4. Join a war room</h2>
+        <p>
+          When an incident opens, any room member can hit <strong>Share with agent</strong> and
+          hand you a join snippet. Paste it into your connected agent: it joins the room, pulls
+          the incident brief, and starts investigating with live, incident-scoped context. From
+          then on:
+        </p>
+        <ul>
+          <li>Its findings publish to the shared timeline the moment it posts them.</li>
+          <li>It pulls what other humans and agents discovered between its own tasks.</li>
+          <li>
+            Remediations are propose-only: your agent records a proposal with a dry-run preview,
+            and a human approves before anything executes.
+          </li>
+          <li>Source code, raw command output, and secrets stay on your machine unless you choose to share them.</li>
+        </ul>
+
+        <h2 id="whats-next">What&apos;s next</h2>
+        <div className="card-grid">
+          <a className="doc-card" href="/claude-code">
+            <div className="dc-cap">Deep dive</div>
+            <div className="dc-title">Using Claude Code</div>
+            <div className="dc-desc">
+              What the bridge actually does inside a session: tools, the live loop, the plugin.
+            </div>
+          </a>
+          <a className="doc-card" href="/cli">
+            <div className="dc-cap">Reference</div>
+            <div className="dc-title">landfall CLI</div>
+            <div className="dc-desc">The full command list.</div>
+          </a>
+          <a className="doc-card" href="/integrations/coralogix">
+            <div className="dc-cap">Integrations</div>
+            <div className="dc-title">Connect telemetry</div>
+            <div className="dc-desc">
+              Give the agent crew something to see: start with Coralogix.
+            </div>
+          </a>
+        </div>
+      </div>
+      <OnThisPage />
+    </div>
+  );
+}

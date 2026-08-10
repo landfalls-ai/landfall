@@ -187,9 +187,16 @@ export async function getWidgetData(
 
 // --- remediation executor (feature 007) ------------------------------------
 
-/** Approve a remediation proposal (bound to the proposal version), then
- * execute it at-most-once through the gated write adapter (dry-run). */
-export async function approveAndExecuteRemediation(
+/**
+ * #1034: approve and execute are two distinct backend calls/events
+ * (remediation.approved, then separately remediation.executing/.executed) —
+ * kept as two distinct client actions too, rather than a single function that
+ * fires both, so "Approve" and "Run (dry-run)" can be two real, separately
+ * clickable steps in the UI instead of one click doing both atomically.
+ */
+
+/** Approve a remediation proposal, bound to the proposal version. Does not execute it. */
+export async function approveRemediation(
   slug: string,
   incident: string,
   remediationId: string,
@@ -197,6 +204,16 @@ export async function approveAndExecuteRemediation(
 ): Promise<void> {
   const base = `${incidentPath(slug, incident)}/remediation/proposals/${encodeURIComponent(remediationId)}`;
   await fetchVoid(`${base}/approve`, { method: 'POST', body: { version } });
+}
+
+/** Execute an already-approved remediation proposal, at-most-once, through the
+ * gated write adapter (dry-run). */
+export async function executeRemediation(
+  slug: string,
+  incident: string,
+  remediationId: string,
+): Promise<void> {
+  const base = `${incidentPath(slug, incident)}/remediation/proposals/${encodeURIComponent(remediationId)}`;
   await fetchVoid(`${base}/execute`, { method: 'POST' });
 }
 
@@ -204,7 +221,7 @@ export async function approveAndExecuteRemediation(
 
 export interface Postmortem {
   summary: string;
-  rootCause?: { statement: string; confidence?: number };
+  rootCause?: { statement: string; confidence?: number; unsupported?: boolean; evidenceDenied?: string[] };
   participants: Array<{
     humanActorId: string;
     edgeAgentLabel?: string;

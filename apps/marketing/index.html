@@ -3,14 +3,87 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Landfall — every incident is a voyage</title>
+
+    <!-- SEO head ported from apps/landing (the "This is Landfall" splash this
+         site replaced at https://landfalls.ai/) — the keyword-bearing title,
+         canonical, full icon ladder, OG/Twitter pair and JSON-LD all carry
+         over so the swap loses nothing Google had already been shown. -->
+    <title>Landfall: AI-Native Incident Response &amp; War Rooms</title>
     <meta
       name="description"
-      content="Landfall is real-time incident management as a co-op voyage. Agents and humans crew the same ship, investigating together from the first alert to the all-clear."
+      content="Incident response today is fragmented across chat threads, tools, and every responder's own AI agent, with no shared context. Landfall replaces that with one live war room where humans and AI agents investigate together, from the first alert to the all-clear."
     />
+    <meta name="theme-color" content="#001141" />
+    <meta name="color-scheme" content="dark light" />
+    <meta name="robots" content="index, follow" />
+    <link rel="canonical" href="https://landfalls.ai/" />
+
+    <!-- All icon assets below are solid, edge-to-edge fills (#001141, no
+         transparency, no inherent padding) — verified opaque at every size,
+         specifically so no platform's own masking/cropping/letterboxing ever
+         has a chance to reveal a default white background around them.
+         icon-512 exists specifically for Google Search's result favicon,
+         which wants a raster icon of at least 48×48 (any multiple of 48). -->
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png" />
+    <link rel="icon" type="image/png" sizes="512x512" href="/icon-512.png" />
     <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
+
+    <!-- Open Graph — both a wide (1.91:1) and a square image. Some chat/social
+         apps that want a square preview will otherwise crop or letterbox the
+         wide image themselves, often padding the gap with their own white
+         background; giving them a purpose-made square image avoids that
+         entirely. og:image order is preference order per the OG spec. -->
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Landfall" />
+    <meta property="og:url" content="https://landfalls.ai/" />
+    <meta property="og:title" content="Landfall: AI-Native Incident Response &amp; War Rooms" />
+    <meta
+      property="og:description"
+      content="Incident response is fragmented across chat threads, tools, and every responder's own AI agent, with no shared context. Landfall replaces that with one live war room for humans and AI agents."
+    />
+    <meta property="og:image" content="https://landfalls.ai/og-image.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="Landfall: AI-native incident response, one shared war room for humans and agents." />
+    <meta property="og:image" content="https://landfalls.ai/og-image-square.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="1200" />
+    <meta property="og:image:alt" content="Landfall: AI-native incident response, one shared war room for humans and agents." />
+    <meta property="og:locale" content="en_US" />
+
+    <!-- Twitter -->
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Landfall: AI-Native Incident Response &amp; War Rooms" />
+    <meta
+      name="twitter:description"
+      content="Incident response is fragmented across chat threads, tools, and every responder's own AI agent, with no shared context. Landfall replaces that with one live war room for humans and AI agents."
+    />
+    <meta name="twitter:image" content="https://landfalls.ai/og-image.png" />
+
+    <!-- Structured data. The logo is the 512px raster (Google wants >=112px;
+         the 32px PNG the landing page pointed at was below that floor). -->
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "Organization",
+        "name": "Landfall",
+        "url": "https://landfalls.ai/",
+        "logo": "https://landfalls.ai/icon-512.png",
+        "description": "Landfall replaces incident response fragmented across chat threads, tools, and each responder's own AI agent with one live, shared war room for humans and AI.",
+        "sameAs": ["https://github.com/landfalls-ai/landfall-cli"]
+      }
+    </script>
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "WebSite",
+        "name": "Landfall",
+        "url": "https://landfalls.ai/",
+        "description": "Landfall replaces incident response fragmented across chat threads, tools, and each responder's own AI agent with one live, shared war room for humans and AI."
+      }
+    </script>
+
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link

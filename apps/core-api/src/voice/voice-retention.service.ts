@@ -9,7 +9,7 @@
 import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { Redis } from 'ioredis';
-import { Prisma, PrismaService, withTenant } from '@landfall/persistence';
+import { orgByTenantId, Prisma, PrismaService, withTenant } from '@landfall/persistence';
 import { AppConfigService } from '@landfall/config';
 import { extForAudioType, recordingExpiredPayload, recordingObjectKey, VOICE_EVENT_TYPES } from '@landfall/voice';
 import { IncidentsService } from '../incidents/incidents.service';
@@ -168,7 +168,7 @@ export class VoiceRetentionService {
   /** `GET /o/:slug/voice/retention`. */
   async getRetention(slug: string): Promise<RetentionView> {
     const tenantId = await this.incidents.resolveTenantId(slug);
-    const org = await this.prisma.organization.findUnique({ where: { id: tenantId }, select: { voiceRetentionDays: true } });
+    const org = await orgByTenantId(this.prisma, tenantId, { voiceRetentionDays: true });
     const limits = this.config.voiceAudio;
     const retentionDays = org?.voiceRetentionDays ?? limits.retentionDaysDefault;
     return {
@@ -235,7 +235,8 @@ export class VoiceRetentionService {
   // ---- internals ----------------------------------------------------------
 
   private async slugForTenant(tenantId: string): Promise<string | null> {
-    const org = await this.prisma.organization.findUnique({ where: { id: tenantId }, select: { slug: true } });
+    // #1303 class: bare by-id read matches zero rows under FORCE RLS.
+    const org = await orgByTenantId(this.prisma, tenantId, { slug: true });
     return org?.slug ?? null;
   }
 

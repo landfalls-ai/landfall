@@ -33,6 +33,10 @@ import {
   DatadogPlugin,
   type DatadogPluginConfig,
 } from '../plugins/datadog/datadog.plugin';
+import {
+  CoralogixPlugin,
+  type CoralogixPluginConfig,
+} from '../plugins/coralogix/coralogix.plugin';
 
 /**
  * Source credentials the proxy resolves from config (never exposed to callers).
@@ -42,6 +46,7 @@ import {
 export interface SignalsProxyConfig {
   aws?: AwsPluginConfig;
   datadog?: DatadogPluginConfig;
+  coralogix?: CoralogixPluginConfig;
 }
 
 /**
@@ -53,5 +58,6 @@ export function createPluginRegistry(config: SignalsProxyConfig): PluginRegistry
   const registry = new PluginRegistry();
   if (config.aws) registry.register(new CloudWatchPlugin(config.aws));
   if (config.datadog) registry.register(new DatadogPlugin(config.datadog));
+  if (config.coralogix) registry.register(new CoralogixPlugin(config.coralogix));
   return registry;
 }

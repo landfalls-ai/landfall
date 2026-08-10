@@ -147,6 +147,17 @@ resource "random_password" "mcp_token_secret" {
   special = false
 }
 
+# Issue #306 / PR #352's dev-only service-login token, generated for the same reason as
+# mcp_token_secret above: `var.dev_service_login_token` defaults to "", and DevServiceLoginGuard
+# fails closed on an empty configured token (never "unconfigured = accept anything"), so leaving
+# this unset would silently make the endpoint permanently unusable rather than fail to boot. The
+# tfvar still wins if set, so an operator can pin a specific value (e.g. to match one already
+# handed to the routine's claude.ai environment).
+resource "random_password" "dev_service_login_token" {
+  length  = 32
+  special = false
+}
+
 locals {
   # ── Two roles, deliberately ────────────────────────────────────────────────────────
   # The application connects as `landfall_app`: NOSUPERUSER, NOBYPASSRLS, DML only.
@@ -205,20 +216,26 @@ module "secrets" {
     # rotating it re-pseudonymizes every user and severs funnel continuity.
     ANALYTICS_ID_SALT = var.analytics_id_salt
 
-    # Feature 040 — Landfall monitors its OWN infrastructure. SHIPPED OFF.
+    # Feature 040 — Landfall monitors its OWN infrastructure.
+    #
+    # ENABLED 2026-08-09: the OTel exporter noise loop the deploy/aws/README.md
+    # runbook's step 3 named (~5 MB/day of export-failure stack traces) is
+    # resolved (OTEL_TRACES_EXPORTER/OTEL_METRICS_EXPORTER=none, already in
+    # docker-compose.yml.tftpl) and confirmed quiet on live dev core-api
+    # (zero OTLP-related log lines sampled). The OTHER, larger noise source
+    # found investigating landfall-dev-log-ingest-daily's 2026-08-09 firing —
+    # OpenFGA's per-Check access log, ~29.5 MB of that day's ~35 MB total —
+    # is fixed separately (issue #1099, OPENFGA_LOG_LEVEL=warn).
     #
     # SELFMON_ENABLED=false means SelfMonitoringModule registers no controller at
-    # all, so POST /triggers/aws-sns does not exist (404, not 403). Flipping this
-    # to "true" is step 4 of specs/040-self-monitoring-alerts/quickstart.md §1 —
-    # and it comes AFTER the OTel-noise prerequisite (T008-T010) and BEFORE the
-    # subscription, so the rejection battery can be run against a live endpoint
-    # that no real topic is pointed at yet. It is also the documented EMERGENCY
-    # STOP if the feature ever starts producing junk mid-incident.
+    # all, so POST /triggers/aws-sns does not exist (404, not 403) — this is also
+    # the documented EMERGENCY STOP if the feature ever starts producing junk
+    # mid-incident: flip back to "false" + redeploy core-api, no other change.
     #
     # SELFMON_SNS_TOPIC_ARN and SELFMON_ORG_SLUG are NOT secrets — they are plain
     # configuration. They ride in module.secrets purely because that is 035's one
     # delivery mechanism for container environment.
-    SELFMON_ENABLED       = "false"
+    SELFMON_ENABLED       = "true"
     SELFMON_SNS_TOPIC_ARN = data.terraform_remote_state.shared.outputs.sns_topic_arn
     SELFMON_ORG_SLUG      = var.selfmon_org_slug
     SELFMON_AWS_REGION    = var.aws_region
@@ -277,6 +294,14 @@ module "secrets" {
     KEYCLOAK_REALM         = var.deploy_keycloak_instance ? var.keycloak_realm : ""
     KEYCLOAK_CLIENT_ID     = var.deploy_keycloak_instance ? var.keycloak_client_id : ""
     KEYCLOAK_CLIENT_SECRET = var.deploy_keycloak_instance ? var.keycloak_client_secret : ""
+
+    # Issue #306 / PR #352 — dev-only passwordless service-login for the onboarding-ux-auditor
+    # routine. `DevServiceLoginModule.register()` also requires NODE_ENV != production (belt and
+    # suspenders, unconditional here since `dev` never sets NODE_ENV=production).
+    # DEV_SERVICE_LOGIN_TOKEN is NOT here — same "generated value, unfiltered map" reasoning as
+    # MCP_TOKEN_SECRET above — see `generated_values` below.
+    DEV_SERVICE_LOGIN_ENABLED        = "true"
+    DEV_SERVICE_LOGIN_ALLOWED_EMAILS = var.dev_service_login_allowed_emails
   }
 
   generated_values = {
@@ -291,9 +316,12 @@ module "secrets" {
     MCP_TOKEN_SECRET = var.mcp_token_secret != "" ? var.mcp_token_secret : random_password.mcp_token_secret.result
     # Feature 046 — signs the short-lived tokens widgets present to /widget-data.
     WIDGET_TOKEN_SECRET = random_password.widget_token_secret.result
-    REDIS_URL           = "redis://redis:6379"
-    NATS_URL            = "nats://nats:4222"
-    OPENFGA_API_URL     = "http://openfga:8080"
+    # Issue #306 / PR #352's dev-only service-login token — see random_password.dev_service_login_token
+    # above for why this is generated rather than a plain tfvar.
+    DEV_SERVICE_LOGIN_TOKEN = var.dev_service_login_token != "" ? var.dev_service_login_token : random_password.dev_service_login_token.result
+    REDIS_URL               = "redis://redis:6379"
+    NATS_URL                = "nats://nats:4222"
+    OPENFGA_API_URL         = "http://openfga:8080"
   }
 }
 
@@ -325,9 +353,20 @@ module "logging" {
 module "app_instance" {
   source = "../../modules/app_instance"
 
-  environment       = "dev"
-  repo_root         = local.repo_root
-  instance_type     = "t4g.small"
+  environment   = "dev"
+  repo_root     = local.repo_root
+  instance_type = "t4g.small"
+  # Pinned 2026-08-07 — modules/app_instance/variables.tf's ami_id comment has the refresh command.
+  # CORRECTED same day: the first pin (ami-09bbc4bc7a0b3faaf) was al2023-ami-**minimal**-...,
+  # which does NOT ship the SSM Agent preinstalled (unlike the standard AL2023 AMI) — the naive
+  # `sort_by(&CreationDate)[-1]` picked whichever variant happened to publish most recently, and
+  # this time that was minimal. Consequence, observed live: the replaced instance never
+  # registered with SSM, so the redeploy_compose provisioner's DB-password-sync step (which runs
+  # over SSM, see main.tf's random_password.app_db comment) never ran, and core-api crash-looped
+  # on "Authentication failed... for landfall_app" — its DATABASE_URL held the real generated
+  # password while the role itself still had whatever the migration set at creation. Re-pinned to
+  # the STANDARD variant (name matches `al2023-ami-2023*-arm64`, no `-minimal-` segment).
+  ami_id            = "ami-09317ccfac89b432d"
   containerized_db  = true
   subnet_id         = module.network.public_subnet_id
   security_group_id = module.network.app_instance_security_group_id
@@ -345,22 +384,70 @@ module "app_instance" {
   secrets_read_policy_json = module.secrets.read_only_policy_json
   # Names + versions of every SSM parameter, so a changed secret actually redeploys. See the
   # variable's own description for what silently broke without it.
-  env_config_version     = sha256(jsonencode(module.secrets.parameter_versions))
-  api_domain             = "api-dev.landfalls.ai"
+  env_config_version = sha256(jsonencode(module.secrets.parameter_versions))
+  api_domain         = "api-dev.landfalls.ai"
+  # Feature 092: the stable address the published CLI targets, served by the same site block.
+  # APPLY module.dns_record_api_stable FIRST and confirm `api.landfalls.ai` resolves; ACME
+  # HTTP-01 validation fails for the whole block if any name here does not resolve yet.
+  api_domain_aliases     = ["api.landfalls.ai"]
   sandbox_domain         = "sandbox-dev.landfalls.ai" # feature 036 — first-run guided demo's hosted LocalStack
   aws_region             = var.aws_region
   log_group_prefix       = module.logging.log_group_prefix  # feature 039
   logs_write_policy_json = module.logging.write_policy_json # feature 039
 }
 
+# ---- Feature 092: the stable, environment-neutral public addresses ----
+#
+# `app.` / `api.` / `docs.landfalls.ai` are the addresses the PUBLISHED CLI hardcodes, and
+# they deliberately name no environment. Two decisions, both recorded in
+# specs/092-cli-instance-address/spec.md:
+#
+#   Q1 (option A): the shipped CLI must not hardcode an environment's name, because the value
+#   ships inside every customer's installed copy and can only be changed by cutting a release
+#   AND having every user upgrade. Environment-neutral names make a future repoint a DNS
+#   change instead.
+#
+#   Q2 (PROMOTE): this environment IS production. The `*-dev` names below are retained as
+#   legacy aliases, not withdrawn (FR-015), so nothing already pointing at them breaks.
+#   NOTE the deliberate non-change: no resource is renamed. This directory stays `envs/dev`
+#   and every resource keeps its `landfall-dev-*` name. Renaming buckets and ECR repositories
+#   is a destructive migration delivering nothing a customer can see; promotion is about what
+#   this environment is FOR and what address it answers on. See the spec's "What promote does
+#   NOT mean".
+#
+# Ordering matters for `api.` specifically and is enforced by the task list: the A record must
+# resolve BEFORE Caddy is asked to serve the name, because Caddy obtains its certificate over
+# HTTP-01, which cannot validate a hostname that does not resolve.
+
 # ---- Static site: web only (dev has no landing page — FR-003) ----
 
 module "static_site_web" {
-  source          = "../../modules/static_site"
-  environment     = "dev"
-  site_name       = "web"
-  domain_name     = "dev.landfalls.ai"
-  route53_zone_id = data.terraform_remote_state.shared.outputs.zone_id
+  source      = "../../modules/static_site"
+  environment = "dev"
+  site_name   = "web"
+  domain_name = "dev.landfalls.ai"
+  # Feature 092: the stable address the CLI sends a browser to for sign-in. The module
+  # threads every alias through the ACM SANs, the CloudFront aliases AND one Route53 record
+  # per alias, so this single entry is the whole change (same mechanism already carrying
+  # `www.landfalls.ai` on marketing).
+  additional_aliases = ["app.landfalls.ai"]
+  route53_zone_id    = data.terraform_remote_state.shared.outputs.zone_id
+}
+
+# ---- Static site: public docs (apps/docs) ----
+#
+# Unlike marketing (prod-only, FR-003), the docs site is deployed here on dev because dev is
+# where real traffic actually lands today — prod's Terraform is written but not yet applied
+# (see envs/prod's own header). Same reusable static_site module as web/marketing.
+module "static_site_docs" {
+  source      = "../../modules/static_site"
+  environment = "dev"
+  site_name   = "docs"
+  domain_name = "docs-dev.landfalls.ai"
+  # Feature 092: the address the CLI prints in failure messages, and the one the docs site's
+  # own canonical/social-card metadata moves onto once this resolves.
+  additional_aliases = ["docs.landfalls.ai"]
+  route53_zone_id    = data.terraform_remote_state.shared.outputs.zone_id
 }
 
 # ---- DNS record for the API (points at the app instance's stable Elastic IP) ----
@@ -369,6 +456,19 @@ module "dns_record_api" {
   source       = "../../modules/dns/record"
   zone_id      = data.terraform_remote_state.shared.outputs.zone_id
   name         = "api-dev.landfalls.ai"
+  ipv4_address = module.app_instance.public_ip
+}
+
+# Feature 092: the stable, environment-neutral API address the published CLI targets.
+#
+# APPLY THIS BEFORE the Caddy change that serves the name (T009 gates T010). Caddy obtains
+# its TLS certificate from Let's Encrypt over HTTP-01, which validates by being reached AT
+# the hostname — so the name must already resolve to this instance, or every issuance attempt
+# fails and burns rate limit. Same module, same Elastic IP, as the `api-dev` record above.
+module "dns_record_api_stable" {
+  source       = "../../modules/dns/record"
+  zone_id      = data.terraform_remote_state.shared.outputs.zone_id
+  name         = "api.landfalls.ai"
   ipv4_address = module.app_instance.public_ip
 }
 
@@ -420,6 +520,19 @@ module "deploy_role" {
   cloudfront_distribution_id = module.static_site_web.distribution_id
   ecr_repository_arns        = values(module.app_instance.ecr_repository_arns)
   web_bucket_arn             = module.static_site_web.bucket_arn
+
+  docs_bucket_arn                 = module.static_site_docs.bucket_arn
+  docs_cloudfront_distribution_id = module.static_site_docs.distribution_id
+
+  # The apex marketing site (landfalls.ai). LITERALS, not module outputs: the
+  # bucket + distribution live in envs/prod's static_site_marketing, but the
+  # dev pipeline is the only one that deploys anything today, so it owns the
+  # marketing deploy too (deploy-aws-dev.yml's deploy-marketing job). Apply
+  # with `terraform apply -target=module.deploy_role` — plan first and confirm
+  # only IAM changes, per deploy/aws/README.md's warning about untargeted
+  # applies triggering a local image build.
+  marketing_bucket_arn                 = "arn:aws:s3:::landfall-prod-marketing"
+  marketing_cloudfront_distribution_id = "E2LSI569YJTAJO"
 }
 
 # ---- Budget Action: stop dev's instance at 100% of the shared $200 budget ----

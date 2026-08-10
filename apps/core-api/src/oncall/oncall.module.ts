@@ -12,16 +12,22 @@ import { EdgeModule } from '../edge/edge.module';
 import { SessionAuthGuard } from '../onboarding/session-auth.guard';
 import { OnCallController } from './oncall.controller';
 import { OnCallEgressController } from './oncall-egress.controller';
+import { AckRedeemController } from './ack-redeem.controller';
 import { OnCallService } from './oncall.service';
+import { AckTicketService } from './ack-ticket.service';
 import { ChannelMirrorService } from './channel-mirror.service';
 
 @Module({
   imports: [IncidentsModule, IntegrationsModule, CommsModule, EdgeModule],
-  controllers: [OnCallController, OnCallEgressController],
+  // AckRedeemController is the ONE unguarded route in this module (feature 055):
+  // the acknowledgement link in a paging DM, whose signed ticket is its own
+  // credential. It is listed separately from the session-guarded controllers so
+  // that stays visible rather than reading as an oversight.
+  controllers: [OnCallController, OnCallEgressController, AckRedeemController],
   // ChannelMirrorService subscribes to incident events at init and refreshes the
   // dedicated channel's status on a material change (loop-safe, gated, freezes on
   // close). It is driven by incident STATE, never by agent chatter.
-  providers: [OnCallService, ChannelMirrorService, SessionAuthGuard],
+  providers: [OnCallService, AckTicketService, ChannelMirrorService, SessionAuthGuard],
   exports: [OnCallService],
 })
 export class OnCallModule {}

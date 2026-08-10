@@ -148,5 +148,23 @@ variable "posthog_host" {
 variable "selfmon_org_slug" {
   description = "Slug of the operator's Landfall organization that OWNS every self-monitoring incident (feature 040). Empty ⇒ the ingest endpoint fails CLOSED with 503 rather than falling open. Not a secret; it rides in module.secrets only because that is 035's single delivery mechanism for container env."
   type        = string
+  default     = "landfall"
+}
+
+# ---- Issue #306 / PR #352: dev-only passwordless service-login for the onboarding-ux-auditor
+# routine. The code shipped default-off on purpose ("Deliberately not in this PR: Terraform/deploy
+# wiring... flipping it on a live environment is a separate, explicit, documented step") — this is
+# that step.
+
+variable "dev_service_login_token" {
+  description = "openssl rand -hex 32 — X-Service-Token the onboarding-ux-auditor routine presents to POST /auth/dev-service-session. Empty ⇒ generated (see random_password.dev_service_login_token in main.tf). Whatever value ends up live must also be set as the DEV_SERVICE_LOGIN_TOKEN env var on the routine's own claude.ai environment — Terraform has no reach into that side."
+  type        = string
+  sensitive   = true
   default     = ""
+}
+
+variable "dev_service_login_allowed_emails" {
+  description = "Comma-separated allow-list for DEV_SERVICE_LOGIN_ALLOWED_EMAILS — the only accounts POST /auth/dev-service-session can mint a session for. Not a secret (mirrors magic_link_allowed_emails)."
+  type        = string
+  default     = "jhonny@landfalls.ai"
 }

@@ -2,6 +2,7 @@
 export {
   API_BASE,
   SANDBOX_BASE,
+  DOCS_BASE,
   getAccessToken,
   setAccessToken,
   clearAccessToken,
@@ -35,3 +36,4 @@ export * from './demo';
 export * from './slo';
 export * from './admission';
 export * from './selfMonitoring';
+export * from './org-memory';

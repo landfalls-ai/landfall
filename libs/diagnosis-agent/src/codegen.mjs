@@ -28,6 +28,19 @@ export function transformFor(widgetType, requested) {
   return t;
 }
 
+/**
+ * 079: the widget's source comes from the capability catalog. A generic
+ * query-surface resource is `${source}/…`-prefixed by construction
+ * (`widenResourcesForConfiguredSources`), so the prefix match wins; a canonical
+ * non-prefixed key falls back to the FIRST capability, which `buildLiveScope`
+ * orders canonical-source-first for exactly this reason.
+ */
+function widgetSource(ctx, resource) {
+  const caps = ctx.scope.capabilities ?? [];
+  const prefixed = caps.find((c) => resource.startsWith(`${c.source}/`));
+  return (prefixed ?? caps[0])?.source;
+}
+
 export function buildWidgetSpec(ctx, req) {
   const widgetId = 'w-' + req.resource.replace(/[^a-z0-9]+/gi, '-').toLowerCase();
   return {
@@ -37,7 +50,7 @@ export function buildWidgetSpec(ctx, req) {
     dataContractRef: `${req.widgetType}@1`,
     // what feature-003's CodeGenerator template compiles to a signed WASM module:
     request: {
-      query: { source: ctx.scope.sources[0], operation: OP_FOR[req.widgetType] ?? 'getMetricStatistics', resource: req.resource },
+      query: { source: widgetSource(ctx, req.resource), operation: OP_FOR[req.widgetType] ?? 'getMetricStatistics', resource: req.resource },
       transform: transformFor(req.widgetType, req.transform),
     },
     rationale: req.rationale,

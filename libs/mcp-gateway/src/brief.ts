@@ -35,6 +35,7 @@ import type {
   IncidentLifecycle,
   IncidentRef,
   ManagerBriefView,
+  OrgMemoryBriefEntry,
   OwnershipView,
   PendingDecisionView,
 } from './types';
@@ -73,6 +74,10 @@ export interface BriefInput {
    */
   attention?: AttentionLike | null;
   coverage: BriefCoverage;
+  /** Feature 054 (Story 4): relevant org memory, already scoped to `active`
+   * entries by the reader. Absent/empty renders a brief byte-identical to
+   * before this feature (FR-010). */
+  orgHistory?: readonly OrgMemoryBriefEntry[];
 }
 
 // ---------------------------------------------------------------------------
@@ -198,6 +203,19 @@ export function buildManagerBrief(input: BriefInput): ManagerBriefView {
   const elapsed = formatElapsed(input.startedAt, input.resolution?.at ?? input.now);
 
   const view: ManagerBriefView = {
+    // Feature 081 (FR-006): for an incident that is no longer ongoing, the
+    // FIRST thing a manager reads is how it ended — before any investigation
+    // detail. Ongoing incidents render byte-identically to before this field.
+    ...(input.lifecycle !== 'ongoing'
+      ? {
+          outcome: {
+            lifecycle: input.lifecycle,
+            ...(input.resolution
+              ? { closedAt: input.resolution.at, how: oneLine(input.resolution.how) }
+              : {}),
+          },
+        }
+      : {}),
     incident: input.incident,
     severity: recordedFact(input.severity ?? 'not set'),
     lifecycle: recordedFact(input.lifecycle),
@@ -237,6 +255,7 @@ export function buildManagerBrief(input: BriefInput): ManagerBriefView {
       : {}),
     coverage: input.coverage,
     presentationRules: [...PRESENTATION_RULES],
+    ...(input.orgHistory && input.orgHistory.length > 0 ? { orgHistory: [...input.orgHistory] } : {}),
   };
 
   return view;
@@ -334,7 +353,7 @@ export function buildAwaitingCorroboration(
  * bleeding stopped. That distinction is why this can be `established`.
  */
 function deriveContainment(input: BriefInput): ManagerBriefView['containment'] {
-  if (input.lifecycle === 'resolved' || input.lifecycle === 'closed') {
+  if (input.lifecycle !== 'ongoing') {
     return {
       state: 'contained',
       detail: 'The incident has been closed out.',
@@ -404,7 +423,7 @@ function buildStakeholderUpdate(i: {
       ? `We are investigating an issue reported at ${at}, ${severity}.`
       : `We are aware of an issue affecting ${trimTerminal(i.impact.value)}. It began at ${at} and is ${severity}.`;
 
-  if (i.lifecycle === 'resolved' || i.lifecycle === 'closed') {
+  if (i.lifecycle !== 'ongoing') {
     const how = i.resolution?.how ? ` ${trimTerminal(i.resolution.how)}.` : '';
     return `${opening} The incident has been resolved after ${i.elapsed}.${how} A full review will follow.`;
   }

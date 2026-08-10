@@ -28,7 +28,7 @@ import {
   DescribeAlarmHistoryCommand,
 } from '@aws-sdk/client-cloudwatch';
 import { AppConfigService } from '@landfall/config';
-import { Prisma, PrismaService, withTenant } from '@landfall/persistence';
+import { Prisma, PrismaService, resolveTenantIdBySlug, withTenant } from '@landfall/persistence';
 import { AuditService } from '@landfall/observability';
 import {
   SELFMON_EVENT_TYPES,
@@ -106,16 +106,18 @@ export class SelfMonReconcileService {
     }
 
     try {
-      const org = await this.prisma.organization.findUnique({
-        where: { slug: selfmon.orgSlug },
-        select: { id: true, slug: true },
-      });
-      if (!org) {
+      // A direct organization.findUnique matches zero rows under landfall_app's
+      // FORCE ROW LEVEL SECURITY — same pre-tenant RLS chicken-and-egg
+      // resolveTenantIdBySlug exists to solve (see selfmon.service.ts's
+      // resolveOrg() for the full story of this bug, found live 2026-08-09).
+      const orgId = await resolveTenantIdBySlug(this.prisma, selfmon.orgSlug);
+      if (!orgId) {
         this.logger.warn(
           `self-monitoring org "${selfmon.orgSlug}" not found — sweep skipped`,
         );
         return;
       }
+      const org = { id: orgId, slug: selfmon.orgSlug };
 
       const windowEnd = new Date();
       const windowStart = new Date(windowEnd.getTime() - RECONCILE_WINDOW_MS);

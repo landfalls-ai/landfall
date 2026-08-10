@@ -15,7 +15,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { AppConfigService } from '@landfall/config';
-import { PrismaService, withTenant } from '@landfall/persistence';
+import { orgByTenantId, PrismaService, withTenant } from '@landfall/persistence';
 import { AuditService } from '@landfall/observability';
 import {
   discoveryUrlFor,
@@ -302,10 +302,7 @@ export class TenantIdpService {
 
   async disable(tenantId: string, actorUserId: string): Promise<TenantIdpView> {
     const row = await this.requireProvider(tenantId);
-    const org = await this.prisma.organization.findUnique({
-      where: { id: tenantId },
-      select: { ssoRequired: true },
-    });
+    const org = await orgByTenantId(this.prisma, tenantId, { ssoRequired: true });
     if (org?.ssoRequired) {
       throw new ConflictException(
         'This organization requires SSO. Turn that off before disabling the provider, or its members would have no way to sign in.',
@@ -349,10 +346,7 @@ export class TenantIdpService {
    */
   async remove(tenantId: string, actorUserId: string): Promise<void> {
     const row = await this.requireProvider(tenantId);
-    const org = await this.prisma.organization.findUnique({
-      where: { id: tenantId },
-      select: { ssoRequired: true },
-    });
+    const org = await orgByTenantId(this.prisma, tenantId, { ssoRequired: true });
     if (org?.ssoRequired) {
       throw new ConflictException(
         'This organization requires SSO. Turn that off first — deleting the provider now would lock out every member.',

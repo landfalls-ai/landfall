@@ -4,15 +4,24 @@
 //   • projectRoster / rosterHistory — current on-call responders (latest lookup
 //     wins; honest no-oncall / lookup-failed; never fabricated).
 //   • joinStates — roster ⨝ presence → not-joined | joined-present | joined-left.
+//   • resolveAckState — has this responder already acknowledged the CURRENT
+//     paging round? (round-scoped, so a prior round's ack never suppresses the
+//     escalation a re-page exists to trigger).
 //   • buildPagingNotification / pagingIdempotencyKey — a targeted, idempotent,
 //     injection-safe page that maps onto the feature-009 approval-gated egress.
 //   • buildChannelStatus / statusHash / shouldRefresh / projectChannelMirror — the
 //     auto-mirrored channel status (refresh-in-place, de-dupe, freeze-on-close).
+//   • buildEscalationChain / attemptedEscalationLevels / resolveNextEscalation —
+//     who to page next when a page goes unanswered (PagerDuty policy levels, else
+//     the per-org fallback list), with an honest chain-exhausted / no-chain result
+//     rather than a silent stop.
 // Nothing here performs I/O; every real send is gated by feature-009 + credential-
 // gated by feature-018, with the dry-run simulation adapter as the default.
 export * from './types';
+export * from './ack';
 export * from './events';
 export * from './roster';
 export * from './join-state';
 export * from './paging';
 export * from './channel-mirror';
+export * from './escalation';

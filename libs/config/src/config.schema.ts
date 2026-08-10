@@ -9,6 +9,14 @@ import { z } from 'zod';
  */
 export const configSchema = z.object({
   NODE_ENV: z.string().default('development'),
+  /** Issue #943 — Terraform's own `dev`/`prod` deploy tier, threaded through by
+   *  `render-env.sh.tftpl`/`user_data.sh.tftpl`. Both AWS environments set
+   *  `NODE_ENV=production` (it's Node's runtime-optimization mode, not a tier
+   *  signal), so nothing before this could tell AWS `dev` apart from AWS
+   *  `prod`. Empty outside AWS (local dev, CI, unit tests) — a gate that wants
+   *  "never in a REAL production" must fall back to `NODE_ENV` in that case,
+   *  not treat an empty string as safe. */
+  DEPLOY_ENV: z.string().default(''),
 
   // PostgreSQL (event store + read models + audit)
   DATABASE_URL: z.string().default('postgresql://landfall:landfall@localhost:5432/landfall'),
@@ -121,6 +129,18 @@ export const configSchema = z.object({
   // Per-chunk / per-recording byte caps (FR-008) — refused, never truncated.
   VOICE_MAX_AUDIO_CHUNK_BYTES: z.coerce.number().int().default(8 * 1024 * 1024),
   VOICE_MAX_RECORDING_BYTES: z.coerce.number().int().default(512 * 1024 * 1024),
+
+  // Feature 054 (Org Memory, FR-008): the on-demand read path's timeout. A
+  // failed or slow lookup MUST be treated as "nothing on record" — this bound
+  // is what makes that enforceable rather than aspirational.
+  ORG_MEMORY_QUERY_TIMEOUT_MS: z.coerce.number().int().default(1500),
+
+  // #1035: without a bound, a diagnosis run that never converges (the engine
+  // keeps repeating the same handful of queries without ever calling
+  // hypothesis()) left the incident stuck in "investigating" indefinitely —
+  // observed live. A real, working run concludes in ~15s; two minutes is
+  // generous headroom, not a tight deadline.
+  DIAGNOSIS_RUN_TIMEOUT_MS: z.coerce.number().int().default(120_000),
 
   // Feature 046 (FR-009/FR-028) REMOVED `DATADOG_API_BASE`, `DATADOG_API_KEY` and
   // `DATADOG_APP_KEY`. Datadog's signals plugin now reads the SAME per-tenant

@@ -2,8 +2,9 @@
 // actions, and the agent-note callout. Secrets are password inputs and are
 // never echoed back.
 import React, { useState } from 'react';
-import { AgentMark, Button, SectionLabel, StatusDot } from '../../ds';
+import { AgentMark, Button, LinkButton, SectionLabel, StatusDot } from '../../ds';
 import type { ConfigField, Health, Provider } from '../../api';
+import { DOCS_BASE } from '../../api';
 
 const CAP_LABEL: Record<string, string> = {
   paging: 'Paging',
@@ -101,7 +102,20 @@ export function ProviderDetail({
       </div>
 
       <div className="integ-section">
-        <SectionLabel>Connect {provider.name}</SectionLabel>
+        <div className="integ-section-head">
+          <SectionLabel>Connect {provider.name}</SectionLabel>
+          {provider.docsPath && (
+            <LinkButton
+              href={`${DOCS_BASE}/${provider.docsPath}`}
+              target="_blank"
+              rel="noopener"
+              variant="ghost"
+              small
+            >
+              Setup docs ↗
+            </LinkButton>
+          )}
+        </div>
         <div className="integ-form">
           {provider.configSchema.fields.map((f) => (
             <label key={f.key}>

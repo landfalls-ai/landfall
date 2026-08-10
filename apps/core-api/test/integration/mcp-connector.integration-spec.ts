@@ -23,14 +23,39 @@
 // and post the consent decision.
 process.env.MCP_GATEWAY_ENABLED = 'true';
 process.env.MCP_TOKEN_SECRET = 'integration-test-MCP-secret-distinct-from-session';
+// Point the first-run demo sandbox at a dead address (feature 081). The demo
+// seed is best-effort at org creation: in CI it aborts (no LocalStack) and on
+// a dev machine running `pnpm dev:up` it SUCCEEDS against the local LocalStack
+// on :4566 — silently prepending a demo incident to every organization and
+// shifting every `{Org} N` display id this suite asserts. Same suite, two
+// outcomes, decided by what happens to be listening on a port. Pin it dead so
+// both environments run the seed-aborts branch this suite was written against.
+process.env.DEMO_AWS_ENDPOINT_URL = 'http://127.0.0.1:1';
 
 import request from 'supertest';
 import { createServer, type Server } from 'node:http';
+import { createHash, randomBytes } from 'node:crypto';
 import type { AddressInfo } from 'node:net';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
+import { ThrottlerStorage } from '@nestjs/throttler';
+import type { ThrottlerStorageService } from '@nestjs/throttler';
+import type { INestApplication } from '@nestjs/common';
 import { startStack, type IntegrationStack } from './bootstrap';
 import { onboardUser } from './flows';
+import { OrgMemoryRepository } from '../../src/org-memory/org-memory.repository';
+
+/**
+ * Same medicine as issue #1162's opsgenie fix: the global 300/min throttle is
+ * keyed on the SOCKET address, so every request in this file shares one bucket
+ * and feature 081's additions pushed the file's total over the budget — the
+ * blocks that happen to run LAST started drawing 429s for reasons of file
+ * order, not behavior. Drained between blocks; production throttle untouched.
+ */
+function drainThrottle(app: INestApplication): void {
+  const storage = app.get<ThrottlerStorageService>(ThrottlerStorage as never, { strict: false });
+  storage.storage.clear();
+}
 
 jest.setTimeout(240_000);
 
@@ -60,7 +85,26 @@ class TestOAuthProvider {
     /** `http://127.0.0.1` — the loopback redirect feature 030 refused. */
     readonly redirectUrl: string = 'http://127.0.0.1:8765/oauth/callback',
     private readonly grantAck = false,
-  ) {}
+    /**
+     * Feature 086: stands in for the consent screen's org picker — the org a
+     * "browser" would have picked/auto-selected before posting the decision.
+     * Sent in the POST body; the SERVER decides whether to look at it at all
+     * (ignored outright whenever the envelope already names one — FR-008).
+     */
+    private readonly pickSlug?: string,
+    /** Feature 086: post the decision with `approve: false` instead. */
+    private readonly decline = false,
+    /**
+     * Feature 086: a client ALREADY REGISTERED via DCR. The SDK skips a fresh
+     * `POST /mcp/register` call when `clientInformation()` returns non-empty
+     * — this is what keeps a block of many `connectClient()` calls under the
+     * SDK's own strict client-registration rate limit (20/hour, IP-keyed,
+     * `register.js`), which a `drainThrottle()` on OUR throttler cannot touch.
+     */
+    presetClientInfo?: ClientInfo,
+  ) {
+    this.clientInfo = presetClientInfo;
+  }
 
   get clientMetadata() {
     return {
@@ -119,10 +163,17 @@ class TestOAuthProvider {
       },
       body: JSON.stringify({
         req,
-        approve: true,
+        approve: !this.decline,
         scopes: this.grantAck ? ['mcp:read', 'mcp:ack'] : ['mcp:read'],
+        ...(this.pickSlug ? { slug: this.pickSlug } : {}),
       }),
     });
+    if (this.decline) {
+      // A decline never yields a code; the SDK client throws on the missing
+      // `code` query param, which is the intended outcome — nothing more for
+      // this stand-in browser to do.
+      return;
+    }
     if (!decision.ok) {
       this.failure = `consent decision failed: ${decision.status} ${await decision.text()}`;
       return;
@@ -143,23 +194,37 @@ class TestOAuthProvider {
  */
 const openClients: Client[] = [];
 
-/** Run the whole client handshake and return a connected MCP client. */
+/** Run the whole client handshake and return a connected MCP client.
+ * `slug: undefined` (feature 086) drives the GLOBAL address instead. */
 async function connectClient(
   baseUrl: string,
-  slug: string,
+  slug: string | undefined,
   sessionToken: string,
-  opts: { incidentNumber?: number; grantAck?: boolean; redirectUrl?: string } = {},
+  opts: {
+    incidentNumber?: number;
+    grantAck?: boolean;
+    redirectUrl?: string;
+    /** Feature 086: the org picker's choice, for the global address. */
+    pickSlug?: string;
+    /** Feature 086: skip a fresh DCR call — see `TestOAuthProvider`'s own doc. */
+    reuseClient?: ClientInfo;
+  } = {},
 ): Promise<{ client: Client; provider: TestOAuthProvider }> {
   const resource =
-    opts.incidentNumber === undefined
-      ? `${baseUrl}/o/${slug}/mcp`
-      : `${baseUrl}/o/${slug}/i/${opts.incidentNumber}/mcp`;
+    slug === undefined
+      ? `${baseUrl}/mcp`
+      : opts.incidentNumber === undefined
+        ? `${baseUrl}/o/${slug}/mcp`
+        : `${baseUrl}/o/${slug}/i/${opts.incidentNumber}/mcp`;
 
   const provider = new TestOAuthProvider(
     sessionToken,
     baseUrl,
     opts.redirectUrl ?? 'http://127.0.0.1:8765/oauth/callback',
     opts.grantAck ?? false,
+    opts.pickSlug,
+    false,
+    opts.reuseClient,
   );
 
   const transport = new StreamableHTTPClientTransport(new URL(resource), {
@@ -187,6 +252,69 @@ async function connectClient(
   await connected.connect(authed);
   openClients.push(connected);
   return { client: connected, provider };
+}
+
+/**
+ * Feature 086: register ONE DCR client, to be reused across many `authorize()`
+ * calls. The SDK's own registration handler carries a STRICT, IP-keyed rate
+ * limit (20/hour — `register.js`, not something `drainThrottle()` can touch),
+ * so a test file that registers a fresh client per call exhausts it fast.
+ */
+async function registerTestClient(
+  baseUrl: string,
+  redirectUrl = 'http://127.0.0.1:8765/oauth/callback',
+): Promise<ClientInfo> {
+  const reg = await fetch(`${baseUrl}/mcp/register`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({
+      client_name: 'Landfall integration client (direct)',
+      redirect_uris: [redirectUrl],
+      grant_types: ['authorization_code', 'refresh_token'],
+      response_types: ['code'],
+      token_endpoint_auth_method: 'none',
+      scope: 'mcp:read mcp:ack',
+    }),
+  });
+  if (!reg.ok) throw new Error(`DCR failed: ${reg.status} ${await reg.text()}`);
+  return (await reg.json()) as ClientInfo;
+}
+
+/**
+ * Feature 086: mint a signed consent envelope DIRECTLY — `authorize()` only,
+ * against an ALREADY-REGISTERED client (see {@link registerTestClient}), no
+ * SDK client, no token exchange. For the org-resolution battery, which
+ * asserts on the raw `POST /mcp/authorize/decision` response and needs no
+ * completed connection at all; mirrors this file's own "refusal battery"
+ * style of driving routes with plain `fetch`/`supertest`.
+ */
+async function mintEnvelope(
+  baseUrl: string,
+  resource: string,
+  clientId: string,
+  redirectUrl = 'http://127.0.0.1:8765/oauth/callback',
+): Promise<string> {
+  const verifier = randomBytes(32).toString('base64url');
+  const challenge = createHash('sha256').update(verifier).digest('base64url');
+
+  const authorizeUrl = new URL(`${baseUrl}/mcp/authorize`);
+  authorizeUrl.searchParams.set('response_type', 'code');
+  authorizeUrl.searchParams.set('client_id', clientId);
+  authorizeUrl.searchParams.set('redirect_uri', redirectUrl);
+  authorizeUrl.searchParams.set('code_challenge', challenge);
+  authorizeUrl.searchParams.set('code_challenge_method', 'S256');
+  authorizeUrl.searchParams.set('resource', resource);
+  authorizeUrl.searchParams.set('scope', 'mcp:read mcp:ack');
+
+  const res = await fetch(authorizeUrl.href, { redirect: 'manual' });
+  const location = res.headers.get('location');
+  if (res.status !== 302 || !location) {
+    throw new Error(`authorize did not redirect: ${res.status} ${await res.text()}`);
+  }
+  const consent = new URL(location);
+  const req = consent.searchParams.get('req');
+  if (!req) throw new Error(`consent redirect carried no envelope: ${location}`);
+  return req;
 }
 
 /** Take a free ephemeral port and release it, so the app can bind it. */
@@ -382,19 +510,32 @@ describe('hosted manager connector (feature 042) — end to end', () => {
       expect(connected.provider.tokensValue?.access_token).not.toBe(sessionA);
     });
 
-    it('advertises exactly the six reads, and NO capability that changes state (SC-007)', async () => {
+    it('advertises exactly the ten reads (054 added get_org_history; 081 adds closed history + the two memory reads), and NO capability that changes state (SC-007)', async () => {
       const { tools } = await client.listTools();
       expect(tools.map((t) => t.name).sort()).toEqual(
         [
           'get_incident_status',
           'get_investigation_summary',
           'get_manager_brief',
+          'get_org_history',
+          'get_org_memory_summary',
+          'list_closed_incidents',
           'list_incidents',
           'list_open_decisions',
+          'query_org_memory',
           'read_shared_context',
         ].sort(),
       );
       expect(tools.map((t) => t.name)).not.toContain('acknowledge_incident');
+    });
+
+    it('every advertised tool carries MCP annotations — title + readOnlyHint (Connectors Directory submission requirement)', async () => {
+      const { tools } = await client.listTools();
+      for (const tool of tools) {
+        const annotations = tool.annotations as { title?: string; readOnlyHint?: boolean } | undefined;
+        expect(annotations?.title).toBeTruthy();
+        expect(annotations?.readOnlyHint).toBe(true);
+      }
     });
 
     it('lists the ongoing incident by its human-readable id and no raw id (SC-013)', async () => {
@@ -424,6 +565,16 @@ describe('hosted manager connector (feature 042) — end to end', () => {
       expect(brief).toHaveProperty('unknowns');
       expect(brief).toHaveProperty('stakeholderUpdate');
       expect(brief.presentationRules).toBeTruthy();
+      // Feature 054 (FR-010): no org memory exists for this incident yet, so the
+      // brief is byte-identical to before this feature — no `orgHistory` key at all.
+      expect(brief).not.toHaveProperty('orgHistory');
+    });
+
+    it('feature 054: get_org_history returns nothing on record, never an error, for a fresh incident (FR-008 posture applied to this surface)', async () => {
+      const result = await client.callTool({ name: 'get_org_history', arguments: { incident: 'Acme 1' } });
+      expect((result as { isError?: boolean }).isError).not.toBe(true);
+      const body = toolBody(result);
+      expect(body.entries).toEqual([]);
     });
 
     it('is byte-identical across repeated calls modulo the clock (SC-006)', async () => {
@@ -603,6 +754,16 @@ describe('hosted manager connector (feature 042) — end to end', () => {
 
       const { tools } = await client.listTools();
       expect(tools.map((t) => t.name)).toContain('acknowledge_incident');
+      const ack = tools.find((t) => t.name === 'acknowledge_incident');
+      const ackAnnotations = ack?.annotations as
+        | { title?: string; readOnlyHint?: boolean; destructiveHint?: boolean }
+        | undefined;
+      // THE ONE non-read-only capability, and it is explicitly non-destructive
+      // (Connectors Directory submission requirement: title + the applicable
+      // readOnlyHint OR destructiveHint on every tool).
+      expect(ackAnnotations?.title).toBeTruthy();
+      expect(ackAnnotations?.readOnlyHint).toBe(false);
+      expect(ackAnnotations?.destructiveHint).toBe(false);
 
       const before = (
         await request(server).get(`/o/${slugA}/incidents`).set(authA).expect(200)
@@ -637,7 +798,433 @@ describe('hosted manager connector (feature 042) — end to end', () => {
     });
   });
 
+  // -------------------------------------------------------------------------
+  // Feature 081 — closed-investigation history + org-wide memory
+  // -------------------------------------------------------------------------
+
+  describe('feature 081 — a manager reads the past', () => {
+    const slugC = 'connector-initech';
+    let sessionC = '';
+    const authC = { Authorization: '' };
+    let tenantC = '';
+    let paymentsIncidentId = '';
+    let client: Client;
+
+    beforeAll(async () => {
+      drainThrottle(stack.app);
+      sessionC = await onboardUser(stack.app, 'manager-c@example.com');
+      authC.Authorization = `Bearer ${sessionC}`;
+      await request(server)
+        .post('/onboarding/organizations')
+        .set(authC)
+        .send({ name: 'Initech', slug: slugC })
+        .expect(201);
+      tenantC = (await stack.prisma.organization.findUnique({ where: { slug: slugC } }))!.id;
+
+      const open = async (title: string): Promise<string> => {
+        const inc = (await request(server).post(`/o/${slugC}/incidents`).set(authC).expect(201))
+          .body as { id: string };
+        await request(server)
+          .post(`/o/${slugC}/incidents/${inc.id}/events`)
+          .set(authC)
+          .send({ type: 'incident.opened', expectedSeq: 0, payload: { title, status: 'open', severity: 'sev-2' } })
+          .expect(201);
+        return inc.id;
+      };
+      const close = async (id: string, status: string, reason: string): Promise<void> => {
+        await request(server)
+          .post(`/o/${slugC}/incidents/${id}/events`)
+          .set(authC)
+          .send({ type: 'status.changed', expectedSeq: 1, payload: { status, reason } })
+          .expect(201);
+      };
+
+      // Initech 1 — feature 036's demo shape: auto-archived, synthetic.
+      const demo = await open('Guided demo incident');
+      await close(demo, 'archived', 'completed');
+      // Initech 2 — a humanly-closed incident.
+      const cdn = await open('January CDN outage');
+      await close(cdn, 'closed', 'CDN configuration reverted');
+      // Initech 3 — resolved; the source of the payments memory entry.
+      paymentsIncidentId = await open('Payments latency spike');
+      await close(paymentsIncidentId, 'resolved', 'Database failover completed');
+      // Initech 4 — the one genuinely ongoing incident.
+      await open('Ongoing checkout errors');
+
+      // Org memory (054), seeded through the repository's own write path so the
+      // projection and event log stay consistent: one established, one
+      // unconfirmed, one downgraded (which must never surface here).
+      const repo = stack.app.get(OrgMemoryRepository);
+      const write = (over: Partial<Parameters<OrgMemoryRepository['applyWrite']>[1] & { kind: 'create' }>) =>
+        repo.applyWrite(
+          tenantC,
+          {
+            kind: 'create',
+            subjectType: 'service',
+            subjectKey: 'payments-api',
+            tags: ['payments', 'api'],
+            title: 'payments-api database failovers',
+            summary: 'Two incidents traced to slow database failover on payments-api.',
+            confidence: 'established',
+            sourceIncidentId: paymentsIncidentId,
+            sourceClaimRef: { incidentId: paymentsIncidentId, seq: 1 },
+            ...over,
+          } as never,
+          'system',
+        );
+      await write({});
+      await write({
+        subjectType: 'vendor',
+        subjectKey: 'cdn-vendor',
+        tags: ['cdn', 'vendor'],
+        title: 'CDN vendor config drift',
+        summary: 'Config drift at the CDN vendor may correlate with January errors.',
+        confidence: 'unconfirmed',
+      });
+      await write({
+        subjectKey: 'legacy-queue',
+        tags: ['payments', 'queue'],
+        title: 'legacy queue backlog',
+        summary: 'A since-disproven theory about the legacy queue.',
+      });
+      const legacy = (await repo.listAll(tenantC)).find((e) => e.subjectKey === 'legacy-queue')!;
+      await repo.downgrade(tenantC, legacy.id);
+
+      client = (await connectClient(baseUrl, slugC, sessionC)).client;
+    });
+
+    it('SC-003: the archived demo incident is NOT presented as ongoing (the defect fixed)', async () => {
+      const body = toolBody(await client.callTool({ name: 'list_incidents', arguments: {} }));
+      const incidents = body.incidents as Array<{ incident: string }>;
+      expect(incidents.map((i) => i.incident)).toEqual(['Initech 4']);
+    });
+
+    it('lists exactly the closed/resolved incidents, newest close first, display ids only (SC-002)', async () => {
+      const body = toolBody(await client.callTool({ name: 'list_closed_incidents', arguments: {} }));
+      const incidents = body.incidents as Array<Record<string, unknown>>;
+      expect(incidents.map((i) => [i.incident, i.lifecycle])).toEqual([
+        ['Initech 3', 'resolved'],
+        ['Initech 2', 'closed'],
+      ]);
+      expect(incidents[0].closureNote).toBe('Database failover completed');
+      expect(incidents[0].closedAt).toBeTruthy();
+      expect(incidents[0].duration).toBeTruthy();
+      expect(JSON.stringify(body)).not.toMatch(
+        /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i,
+      );
+    });
+
+    it('applies an explicit close-time window and echoes it', async () => {
+      const body = toolBody(
+        await client.callTool({
+          name: 'list_closed_incidents',
+          arguments: { from: '2000-01-01T00:00:00Z', to: '2000-01-02T00:00:00Z' },
+        }),
+      );
+      expect(body.incidents).toEqual([]);
+      expect(body.note).toBe('No closed incidents in this window.');
+    });
+
+    it('includes the archived demo only on request, labeled archived (FR-004)', async () => {
+      const body = toolBody(
+        await client.callTool({ name: 'list_closed_incidents', arguments: { includeArchived: true } }),
+      );
+      const incidents = body.incidents as Array<Record<string, unknown>>;
+      expect(incidents.find((i) => i.incident === 'Initech 1')?.lifecycle).toBe('archived');
+    });
+
+    it('the closed incident brief leads with the outcome (FR-006); an ongoing brief has no outcome', async () => {
+      const closed = toolBody(
+        await client.callTool({ name: 'get_manager_brief', arguments: { incident: 'Initech 2' } }),
+      );
+      expect(Object.keys(closed)[0]).toBe('outcome');
+      expect(closed.outcome).toMatchObject({ lifecycle: 'closed', how: 'CDN configuration reverted' });
+      const ongoing = toolBody(
+        await client.callTool({ name: 'get_manager_brief', arguments: { incident: 'Initech 4' } }),
+      );
+      expect(ongoing).not.toHaveProperty('outcome');
+    });
+
+    it('query_org_memory answers a topic with admitted entries, mapped confidence and display-id sources (SC-004/SC-005/SC-006)', async () => {
+      const body = toolBody(
+        await client.callTool({ name: 'query_org_memory', arguments: { topic: 'payments api problems' } }),
+      );
+      const entries = body.entries as Array<Record<string, unknown>>;
+      expect(entries.map((e) => e.subjectKey)).toEqual(['payments-api']);
+      expect(entries[0].confidence).toBe('established');
+      expect(entries[0].sourceIncidents).toEqual(['Initech 3']);
+      // The downgraded entry shares the 'payments' tag and must NOT appear.
+      expect(entries.map((e) => e.subjectKey)).not.toContain('legacy-queue');
+      expect(JSON.stringify(body)).not.toMatch(
+        /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i,
+      );
+    });
+
+    it('maps an unconfirmed entry to working-theory, never established', async () => {
+      const body = toolBody(
+        await client.callTool({ name: 'query_org_memory', arguments: { topic: 'cdn vendor' } }),
+      );
+      const entries = body.entries as Array<Record<string, unknown>>;
+      expect(entries.map((e) => e.subjectKey)).toEqual(['cdn-vendor']);
+      expect(entries[0].confidence).toBe('working-theory');
+    });
+
+    it('answers an unknown topic with the fixed nothing-on-record note, never an error (FR-010)', async () => {
+      const result = await client.callTool({
+        name: 'query_org_memory',
+        arguments: { topic: 'kubernetes ingress' },
+      });
+      expect((result as { isError?: boolean }).isError).not.toBe(true);
+      const body = toolBody(result);
+      expect(body.entries).toEqual([]);
+      expect(body.note).toBe('Nothing on record for this topic.');
+    });
+
+    it('get_org_memory_summary returns counts only — no entry content, no identifiers', async () => {
+      const body = toolBody(await client.callTool({ name: 'get_org_memory_summary', arguments: {} }));
+      expect(body.totalEntries).toBe(2);
+      expect(body.bySubjectType).toMatchObject({ service: 1, vendor: 1 });
+      const text = JSON.stringify(body);
+      expect(text).not.toContain('failover');
+      expect(text).not.toMatch(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i);
+    });
+
+    it('an incident-scoped grant is refused both memory reads and sees at most its incident in the closed list (FR-014)', async () => {
+      const pinned = (await connectClient(baseUrl, slugC, sessionC, { incidentNumber: 2 })).client;
+      for (const name of ['query_org_memory', 'get_org_memory_summary'] as const) {
+        const result = await pinned.callTool({
+          name,
+          arguments: name === 'query_org_memory' ? { topic: 'payments api' } : {},
+        });
+        expect((result as { isError?: boolean }).isError).toBe(true);
+        expect(toolBody(result).error).toBe('not permitted: this connection is scoped to one incident');
+      }
+      const closed = toolBody(await pinned.callTool({ name: 'list_closed_incidents', arguments: {} }));
+      expect((closed.incidents as Array<{ incident: string }>).map((i) => i.incident)).toEqual([
+        'Initech 2',
+      ]);
+    });
+
+    it('D4 regression: an exact number resolves an incident outside the 25 most recent', async () => {
+      // 30 more ongoing incidents push Initech 2 far beyond the 25-row browse
+      // window. Seeded DIRECTLY via Prisma (numbers allocated the same
+      // increment-then-use way IncidentsService does it) rather than 60 REST
+      // calls — the suite shares one IP with the global 300/min throttler, and
+      // exhausting it here would 429 every later test in the file.
+      const bumped = await stack.prisma.organization.update({
+        where: { id: tenantC },
+        data: { incidentCounter: { increment: 30 } },
+        select: { incidentCounter: true },
+      });
+      await stack.prisma.incident.createMany({
+        data: Array.from({ length: 30 }, (_, k) => ({
+          tenantId: tenantC,
+          number: bumped.incidentCounter - 29 + k,
+          title: `Filler incident ${k}`,
+          status: 'open',
+        })),
+      });
+      const body = toolBody(
+        await client.callTool({ name: 'get_incident_status', arguments: { incident: 'Initech 2' } }),
+      );
+      expect(body.incident).toBe('Initech 2');
+      expect(body.lifecycle).toBe('closed');
+    });
+  });
+
+  // -------------------------------------------------------------------------
+  // Feature 086 — the global, organization-agnostic connector address
+  // -------------------------------------------------------------------------
+
+  describe('feature 086 — the global address resolves an organization after sign-in', () => {
+    // ONE registered DCR client for the whole block (see registerTestClient's
+    // own doc) — the SDK's registration handler carries its own strict,
+    // IP-keyed 20/hour limit that `drainThrottle()` cannot touch.
+    let sharedClient: ClientInfo;
+
+    beforeAll(async () => {
+      drainThrottle(stack.app);
+      sharedClient = await registerTestClient(baseUrl);
+    });
+
+    it('discovery: the global resource metadata document exists (contracts/connector-addresses.md)', async () => {
+      const res = await request(server)
+        .get('/.well-known/oauth-protected-resource/mcp')
+        .expect(200);
+      expect(res.body.resource).toBe(`${baseUrl}/mcp`);
+    });
+
+    it('a native session resolves to the org it picks, re-verified as an active member (SC-001, User Story 1 Acceptance 1 at the API layer — auto-select itself is UI logic, unit-tested in connect-assistant-resolution.test.ts)', async () => {
+      const { client } = await connectClient(baseUrl, undefined, sessionA, {
+        pickSlug: slugA,
+        reuseClient: sharedClient,
+      });
+      const { tools } = await client.listTools();
+      expect(tools.length).toBeGreaterThan(0);
+      const body = toolBody(await client.callTool({ name: 'list_incidents', arguments: {} }));
+      // 'Acme 1', seeded in this file's own top-level beforeAll, is always
+      // present in org A regardless of what other blocks have since added —
+      // proves the resolved org is really org A, not a guess.
+      expect((body.incidents as Array<{ incident: string }>).map((i) => i.incident)).toContain('Acme 1');
+    });
+
+    it('several organizations: the picked one is honored, re-verified server-side (User Story 1 Acceptance 2)', async () => {
+      const sessionD = await onboardUser(stack.app, 'manager-d-multi@example.com');
+      const authD = { Authorization: `Bearer ${sessionD}` };
+      const slugD1 = 'connector-multi-one';
+      const slugD2 = 'connector-multi-two';
+      await request(server)
+        .post('/onboarding/organizations')
+        .set(authD)
+        .send({ name: 'Multi One', slug: slugD1 })
+        .expect(201);
+      await request(server)
+        .post('/onboarding/organizations')
+        .set(authD)
+        .send({ name: 'Multi Two', slug: slugD2 })
+        .expect(201);
+
+      // Picking the SECOND organization must connect to the second, not the
+      // first — proves the pick is actually honored, not merely accepted.
+      const { client } = await connectClient(baseUrl, undefined, sessionD, {
+        pickSlug: slugD2,
+        reuseClient: sharedClient,
+      });
+      const org = await stack.prisma.organization.findUnique({ where: { slug: slugD2 } });
+      const user = await stack.prisma.user.findFirst({ where: { email: 'manager-d-multi@example.com' } });
+      const grant = await stack.prisma.mcpGrant.findFirst({
+        where: { userId: user!.id },
+        orderBy: { createdAt: 'desc' },
+      });
+      expect(grant?.tenantId).toBe(org!.id);
+      const { tools } = await client.listTools();
+      expect(tools.length).toBeGreaterThan(0);
+    });
+
+    it('picking an organization the account is NOT an active member of is refused, byte-identical to any other auth failure', async () => {
+      const req = await mintEnvelope(baseUrl, `${baseUrl}/mcp`, sharedClient.client_id);
+      const res = await request(server)
+        .post('/mcp/authorize/decision')
+        .set('Authorization', `Bearer ${sessionA}`)
+        .send({ req, approve: true, scopes: ['mcp:read'], slug: slugB })
+        .expect(401);
+      expect(res.body).toEqual({ error: 'authentication_failed' });
+    });
+
+    it('zero organizations: no code is ever mintable (Acceptance 3)', async () => {
+      const sessionZero = await onboardUser(stack.app, 'manager-zero-orgs@example.com');
+      const req = await mintEnvelope(baseUrl, `${baseUrl}/mcp`, sharedClient.client_id);
+      const res = await request(server)
+        .post('/mcp/authorize/decision')
+        .set('Authorization', `Bearer ${sessionZero}`)
+        .send({ req, approve: true, scopes: ['mcp:read'] })
+        .expect(401);
+      expect(res.body).toEqual({ error: 'authentication_failed' });
+    });
+
+    it('decline needs no organization resolved at all — never blocked by org selection', async () => {
+      const sessionZero = await onboardUser(stack.app, 'manager-decline-no-org@example.com');
+      const req = await mintEnvelope(baseUrl, `${baseUrl}/mcp`, sharedClient.client_id);
+      const res = await request(server)
+        .post('/mcp/authorize/decision')
+        .set('Authorization', `Bearer ${sessionZero}`)
+        .send({ req, approve: false, scopes: ['mcp:read'] })
+        .expect(201);
+      expect(new URL(res.body.redirectTo).searchParams.get('error')).toBe('access_denied');
+    });
+
+    it("a tenant-OIDC pinned session resolves to ITS OWN organization directly, ignoring a differing body.slug entirely (Edge Case)", async () => {
+      const { SignJWT } = await import('jose');
+      const secret = new TextEncoder().encode('integration-test-session-secret');
+      const userA = await stack.prisma.user.findFirst({ where: { email: 'manager-a@example.com' } });
+      const orgAId = (await stack.prisma.organization.findUnique({ where: { slug: slugA } }))!.id;
+      const pinnedToken = await new SignJWT({ email: 'manager-a@example.com', amr: 'tenant_oidc', tid: orgAId, sgen: 0 })
+        .setProtectedHeader({ alg: 'HS256' })
+        .setSubject(userA!.id)
+        .setIssuer('landfall-core')
+        .setIssuedAt()
+        .setExpirationTime('1h')
+        .sign(secret);
+
+      const req = await mintEnvelope(baseUrl, `${baseUrl}/mcp`, sharedClient.client_id);
+      const res = await request(server)
+        .post('/mcp/authorize/decision')
+        .set('Authorization', `Bearer ${pinnedToken}`)
+        // A DIFFERENT org's slug in the body — must be ignored outright.
+        .send({ req, approve: true, scopes: ['mcp:read'], slug: slugB })
+        .expect(201);
+      const code = new URL(res.body.redirectTo).searchParams.get('code');
+      expect(code).toBeTruthy();
+      // Exchange is out of scope here (no PKCE verifier available for a
+      // hand-rolled envelope in this case) — the code's mere existence plus
+      // the audit trail is enough to prove which org it targeted.
+      const codeRow = await stack.prisma.mcpAuthorizationCode.findFirst({ orderBy: { createdAt: 'desc' } });
+      expect(codeRow?.tenantId).toBe(orgAId);
+    });
+
+    it('FR-008: a client-supplied slug is IGNORED outright when the envelope already names one (per-org resource, substitution attempt)', async () => {
+      const req = await mintEnvelope(baseUrl, `${baseUrl}/o/${slugA}/mcp`, sharedClient.client_id);
+      const res = await request(server)
+        .post('/mcp/authorize/decision')
+        .set('Authorization', `Bearer ${sessionA}`)
+        // Trying to redirect this Org-A-pinned envelope to Org B via the body.
+        .send({ req, approve: true, scopes: ['mcp:read'], slug: slugB })
+        .expect(201);
+      const codeRow = await stack.prisma.mcpAuthorizationCode.findFirst({ orderBy: { createdAt: 'desc' } });
+      const orgA = await stack.prisma.organization.findUnique({ where: { slug: slugA } });
+      expect(codeRow?.tenantId).toBe(orgA!.id);
+    });
+
+    it('SC-003: the full cross-resource refusal matrix — only the matching pair is allowed', async () => {
+      const { provider: globalProvider } = await connectClient(baseUrl, undefined, sessionA, {
+        pickSlug: slugA,
+        reuseClient: sharedClient,
+      });
+      const globalToken = globalProvider.tokensValue!.access_token;
+      const { provider: orgAProvider } = await connectClient(baseUrl, slugA, sessionA, {
+        reuseClient: sharedClient,
+      });
+      const orgAToken = orgAProvider.tokensValue!.access_token;
+      const { provider: orgBProvider } = await connectClient(baseUrl, slugB, sessionB, {
+        reuseClient: sharedClient,
+      });
+      const orgBToken = orgBProvider.tokensValue!.access_token;
+
+      const cases: Array<[string, string, string]> = [
+        ['global token at global', globalToken, '/mcp'],
+        ['orgA token at orgA', orgAToken, `/o/${slugA}/mcp`],
+        ['orgB token at orgB', orgBToken, `/o/${slugB}/mcp`],
+      ];
+      for (const [label, token, path] of cases) {
+        const res = await request(server).post(path).set('Authorization', `Bearer ${token}`).send({});
+        // Auth SUCCEEDED for the matching pair — whatever the transport makes
+        // of an empty JSON-RPC body is not this test's concern; 401 is.
+        if (res.status === 401) throw new Error(`expected non-401 for ${label}, got 401`);
+      }
+
+      const refusals: Array<[string, string, string]> = [
+        ['global token at orgA', globalToken, `/o/${slugA}/mcp`],
+        ['global token at orgB', globalToken, `/o/${slugB}/mcp`],
+        ['orgA token at global', orgAToken, '/mcp'],
+        ['orgA token at orgB', orgAToken, `/o/${slugB}/mcp`],
+        ['orgB token at global', orgBToken, '/mcp'],
+        ['orgB token at orgA', orgBToken, `/o/${slugA}/mcp`],
+      ];
+      for (const [label, token, path] of refusals) {
+        const res = await request(server)
+          .post(path)
+          .set('Authorization', `Bearer ${token}`)
+          .send({})
+          .expect(401);
+        expect(res.body).toEqual({ error: 'unauthorized' });
+        void label;
+      }
+    });
+  });
+
   describe('statelessness (FR-044)', () => {
+    beforeAll(() => drainThrottle(stack.app));
+
     it('serves a credential minted by one request path from a fresh transport with no shared memory', async () => {
       const { provider } = await connectClient(baseUrl, slugA, sessionA);
       const token = provider.tokensValue!.access_token;

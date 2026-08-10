@@ -89,6 +89,24 @@
   font-size: 12px;
   color: rgba(238, 244, 255, 0.65);
 }
+/* A first-fold pointer to "what Landfall actually is" for a visitor who isn't
+   ready to commit to the primary CTA yet — the only docs reference otherwise
+   sits in the nav bar or several sections down, past the CLI quickstart CTA. */
+.lf-hero-docs-note {
+  margin-top: 8px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: rgba(238, 244, 255, 0.65);
+}
+.lf-hero-docs-link {
+  color: var(--paper);
+  text-decoration: none;
+  border-bottom: 1px solid rgba(238, 244, 255, 0.4);
+}
+.lf-hero-docs-link:hover {
+  border-bottom-color: var(--foam);
+  color: var(--foam);
+}
 .lf-hero-mascot {
   display: flex;
   justify-content: center;
@@ -241,6 +259,19 @@
 }
 
 /* ---- Four stages ---- */
+.lf-voyage-anim {
+  margin: 0 auto 36px;
+  max-width: 760px;
+  border: 2px solid rgba(238, 244, 255, 0.35);
+  background: var(--ink);
+  line-height: 0;
+}
+.lf-voyage-anim img {
+  display: block;
+  width: 100%;
+  height: auto;
+  image-rendering: pixelated;
+}
 .lf-stage-grid {
   margin-top: 8px;
 }
@@ -280,6 +311,45 @@
   margin: 0;
 }
 
+/* ---- Bring your own agent ---- */
+.lf-byoa-grid {
+  display: grid;
+  grid-template-columns: 1.1fr 0.9fr;
+  gap: 48px;
+  align-items: center;
+}
+.lf-byoa-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+  margin-top: 26px;
+}
+.lf-code {
+  border: 2px solid rgba(238, 244, 255, 0.35);
+  background: rgba(4, 18, 46, 0.45);
+  padding: 20px 22px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  font-family: var(--font-mono);
+  font-size: 13.5px;
+  color: var(--paper);
+  overflow-x: auto;
+}
+.lf-code-line {
+  white-space: pre;
+}
+.lf-code-line::before {
+  content: '$ ';
+  color: var(--foam);
+}
+.lf-code-comment {
+  color: rgba(238, 244, 255, 0.55);
+}
+.lf-code-comment::before {
+  content: '';
+}
+
 /* ---- Final CTA ---- */
 .lf-cta {
   background: linear-gradient(180deg, var(--shore), var(--shallows));
@@ -314,11 +384,26 @@
   font-size: 12px;
   color: rgba(238, 244, 255, 0.7);
 }
+.lf-footer-links {
+  margin-left: auto;
+  display: flex;
+  gap: 18px;
+}
+.lf-footer-links a {
+  color: var(--paper);
+  text-decoration: none;
+  border-bottom: 1px solid rgba(238, 244, 255, 0.4);
+}
+.lf-footer-links a:hover {
+  border-bottom-color: var(--foam);
+  color: var(--foam);
+}
 
 /* ---- Responsive ---- */
 @media (max-width: 900px) {
   .lf-hero-grid,
-  .lf-beacon-grid {
+  .lf-beacon-grid,
+  .lf-byoa-grid {
     grid-template-columns: 1fr;
   }
   .lf-hero-mascot,
@@ -342,6 +427,25 @@
     grid-template-columns: 1fr;
   }
   .lf-nav-links a:not(.lf-btn) {
+    display: none;
+  }
+  .lf-footer-row {
+    flex-wrap: wrap;
+    row-gap: 10px;
+  }
+  .lf-footer-links {
+    margin-left: 0;
+    flex-basis: 100%;
+  }
+}
+@media (max-width: 460px) {
+  /* One CTA fits an ~360px nav row; the outline "Sign in" yields to it.
+   * Sign-in stays reachable through the app URL itself (bare APP_URL). */
+  .lf-nav-links .lf-btn--outline {
+    display: none;
+  }
+  /* Icon-only brand so the remaining CTA never crowds the wordmark. */
+  .lf-nav-row .lf-brand .lf-wordmark {
     display: none;
   }
 }

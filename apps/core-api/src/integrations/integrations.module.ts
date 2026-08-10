@@ -16,6 +16,7 @@ import { PrismaConfigStore } from './prisma-config-store';
 import { SecretsBackend } from './secrets-backend.port';
 import { AwsSecretsManagerBackend } from './aws-secrets-manager-backend';
 import { InMemorySecretsBackend } from './in-memory-secrets-backend';
+import { AwsOnboardingInfoService } from './aws-onboarding-info.service';
 
 function secretsBackendFactory(config: AppConfigService): SecretsBackend {
   const { backend } = config.integrationSecrets;
@@ -47,6 +48,9 @@ function secretsBackendFactory(config: AppConfigService): SecretsBackend {
     // stored role connection into short-lived credentials (FR-026b), and both must
     // agree on what a valid AWS connection is.
     AwsIntegrationAdapter,
+    // Feature 081: the platform-principal answer for `landfall connect aws` —
+    // derived from this deployment's own identity, cached, secretless.
+    AwsOnboardingInfoService,
   ],
   // CONFIG_STORE + the AWS adapter are exported so the signals path can resolve a
   // tenant's own credentials. This is the import that replaces

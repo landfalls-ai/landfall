@@ -150,9 +150,15 @@ module "logging" {
 module "app_instance" {
   source = "../../modules/app_instance"
 
-  environment              = "prod"
-  repo_root                = local.repo_root
-  instance_type            = "t4g.medium"
+  environment   = "prod"
+  repo_root     = local.repo_root
+  instance_type = "t4g.medium"
+  # Pinned 2026-08-07, same value as dev at the time — modules/app_instance/variables.tf's ami_id
+  # comment has the refresh command (and its warning about the Minimal AMI variant, which caused
+  # a real live SSM-registration failure on dev the same day — this value was corrected to match).
+  # Re-verify before this env is ever actually applied (unverified against real infrastructure,
+  # like the rest of this root — see the note below).
+  ami_id                   = "ami-09317ccfac89b432d"
   deploy_keycloak          = true
   containerized_db         = false
   subnet_id                = module.network.public_subnet_id

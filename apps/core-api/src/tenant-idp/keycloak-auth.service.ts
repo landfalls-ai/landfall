@@ -35,7 +35,7 @@
 
 import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { AppConfigService } from '@landfall/config';
-import { PrismaService } from '@landfall/persistence';
+import { orgByTenantId, PrismaService } from '@landfall/persistence';
 import { AuditService } from '@landfall/observability';
 import { safeReturnTo, type DiscoveredMetadata } from '@landfall/tenant-idp';
 import { authenticationRefused } from '../onboarding/session-auth.guard';
@@ -260,10 +260,7 @@ export class KeycloakAuthService {
     }
 
     // 7. Mint the session, PINNED to that one organization.
-    const org = await this.prisma.organization.findUnique({
-      where: { id: record.organizationId },
-      select: { sessionGeneration: true },
-    });
+    const org = await orgByTenantId(this.prisma, record.organizationId, { sessionGeneration: true });
     const accessToken = await this.sessions.signSession(user.id, user.email, {
       amr: 'keycloak',
       tid: record.organizationId,

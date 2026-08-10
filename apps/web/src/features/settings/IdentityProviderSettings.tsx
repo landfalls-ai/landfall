@@ -161,9 +161,21 @@ export function IdentityProviderSettings({ slug }: Props): React.ReactElement {
       {error && <p className="error">{error}</p>}
       {notice && <p className="notice">{notice}</p>}
 
-      <div className="actions">
+      {/* #988: every action below used to be a bare `<button type="button">`
+          with no class — none of it matched the `button[type='submit']`
+          primary-pill rule, so all six fell through to raw, unstyled browser
+          defaults instead of any intentional design (indistinguishable from
+          the "Validate and save" bug this issue reported). `.button` /
+          `.button-secondary` are now applied by actual semantic weight:
+          the one action that saves the form is primary, everything else
+          (test/re-validate/rotate/disable) is secondary, and removal is the
+          secondary shape with the danger color, matching how Invitations'
+          "Revoke" and this same file's other destructive actions read
+          elsewhere in Settings. */}
+      <div className="button-row">
         <button
           type="button"
+          className="button"
           disabled={busy || !displayName.trim() || !issuer.trim() || !clientId.trim() || !clientSecret}
           onClick={() =>
             void run('Provider validated and saved.', async () => {
@@ -189,6 +201,7 @@ export function IdentityProviderSettings({ slug }: Props): React.ReactElement {
         {provider && provider.status !== 'draft' && (
           <button
             type="button"
+            className="button-secondary"
             disabled={busy}
             onClick={() =>
               void run('Opening a test sign-in…', async () => {
@@ -205,6 +218,7 @@ export function IdentityProviderSettings({ slug }: Props): React.ReactElement {
         {provider?.status === 'verified' && (
           <button
             type="button"
+            className="button"
             // FR-005/FR-042: activation is impossible until a test sign-in has
             // been completed — and, server-side, by THIS administrator.
             disabled={busy || !provider.testedAt}
@@ -223,6 +237,7 @@ export function IdentityProviderSettings({ slug }: Props): React.ReactElement {
           <>
             <button
               type="button"
+              className="button-secondary"
               disabled={busy}
               onClick={() => void run('Re-validated against your provider.', () => revalidateProvider(slug))}
             >
@@ -230,6 +245,7 @@ export function IdentityProviderSettings({ slug }: Props): React.ReactElement {
             </button>
             <button
               type="button"
+              className="button-secondary"
               disabled={busy || !clientSecret}
               onClick={() =>
                 void run('Secret rotated.', async () => {
@@ -244,6 +260,7 @@ export function IdentityProviderSettings({ slug }: Props): React.ReactElement {
             {provider.status === 'active' && (
               <button
                 type="button"
+                className="button-secondary"
                 disabled={busy}
                 onClick={() => void run('Provider disabled.', () => disableProvider(slug))}
               >
@@ -252,7 +269,7 @@ export function IdentityProviderSettings({ slug }: Props): React.ReactElement {
             )}
             <button
               type="button"
-              className="danger"
+              className="button-secondary danger"
               disabled={busy}
               onClick={() =>
                 void run('Provider removed.', async () => {

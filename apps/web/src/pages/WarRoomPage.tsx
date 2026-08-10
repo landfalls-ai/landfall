@@ -15,6 +15,7 @@ import { getMe, getAccessToken, startDiagnosis } from '../api';
 import { projectArtifacts, projectEdgeWidgets, projectWidgets } from '../widgets';
 import { WarRoomHeader } from '../features/warroom/WarRoomHeader';
 import { formatIncidentDisplayId } from '../lib/incidentDisplayId';
+import { incidentEndedAt } from '../lib/incidentEnd';
 import { RoomPanel } from '../features/warroom/RoomPanel';
 import { CanvasPanel, type SubInvestigation } from '../features/warroom/CanvasPanel';
 import { VettingPanel } from '../features/warroom/VettingPanel';
@@ -31,10 +32,11 @@ import { usePresence } from '../features/warroom/hooks/usePresence';
 import { useLiveWidgets } from '../features/warroom/hooks/useLiveWidgets';
 import { useRemediation } from '../features/warroom/hooks/useRemediation';
 import { useVetting } from '../features/warroom/hooks/useVetting';
+import { useVoice } from '../features/warroom/hooks/useVoice';
 import { useAttention } from '../features/warroom/hooks/useAttention';
 import { useComposer } from '../features/warroom/hooks/useComposer';
 import { useWarroomStore } from '../features/warroom/state/warroomStore';
-import { AppRail } from '../shell/AppRail';
+import { DemoWizard } from '../features/demo-wizard/DemoWizard';
 import '../features/warroom/warroom.css';
 
 export function WarRoomPage({
@@ -48,7 +50,7 @@ export function WarRoomPage({
   useLiveRoom(slug, incident); // realtime push into the query caches (021)
   const meta = useIncidentMeta(slug, incident);
   const { presence, summary } = usePresence(slug, incident);
-  const { approveAndExecute, pendingId } = useRemediation(slug, incident);
+  const { approve, execute, pendingId } = useRemediation(slug, incident);
   const vetting = useVetting(slug, incident);
   // feature 034: which claims have EARNED shared context. A staged claim is not
   // in the feed at all until it does; the StagingPanel is the only place it is
@@ -73,6 +75,9 @@ export function WarRoomPage({
   };
   const voiceOpen = useWarroomStore((s) => s.voiceOpen);
   const setVoiceOpen = useWarroomStore((s) => s.setVoiceOpen);
+  // #1050: lives at THIS level (not inside VoicePanel) so being joined
+  // survives the modal closing — see VoicePanel's header comment.
+  const voice = useVoice(slug, incident);
   const subTab = useWarroomStore((s) => s.subTab);
   const setSubTab = useWarroomStore((s) => s.setSubTab);
   const [shareOpen, setShareOpen] = React.useState(false);
@@ -128,14 +133,40 @@ export function WarRoomPage({
       : null;
 
   const startMutation = useMutation({ mutationFn: () => startDiagnosis(slug, incident) });
-  const started = startMutation.isPending || agentEvents.some((e) => e.type === 'agent.run.started');
-  const concluded = agentEvents.some(
-    (e) => e.type === 'agent.run.concluded' || e.type === 'agent.run.gaveup',
-  );
-  const investigation = concluded ? 'concluded' : started ? 'running' : 'idle';
+  // #1304: fold from the LATEST run marker, not "any conclusion ever" — a
+  // gave-up run must not present as "✓ complete", and a retry after a gave-up
+  // (a new agent.run.started) flips the room back to running.
+  const lastRun = [...agentEvents]
+    .reverse()
+    .find((e) =>
+      e.type === 'agent.run.started' || e.type === 'agent.run.concluded' || e.type === 'agent.run.gaveup',
+    );
+  const investigation: 'idle' | 'running' | 'concluded' | 'gaveup' = startMutation.isPending
+    ? 'running'
+    : !lastRun
+      ? 'idle'
+      : lastRun.type === 'agent.run.started'
+        ? 'running'
+        : lastRun.type === 'agent.run.gaveup'
+          ? 'gaveup'
+          : 'concluded';
   const onStart = (): void => startMutation.mutate();
+  // #1031: the server refuses a manual start for a guided demo whose
+  // dual-connection gate isn't satisfied yet (already a human sentence).
+  const startError = startMutation.isError ? (startMutation.error as Error).message : null;
 
   const openedAt = events[0]?.occurredAt ?? null;
+  // Freezes the header's elapsed counter once the incident is over (resolved /
+  // closed / archived …) — it used to tick forever. Live: a `status.changed`
+  // arriving over the socket freezes (or, on re-open, resumes) it in place.
+  const endedAt = incidentEndedAt(events);
+
+  // #1132: an archived incident (e.g. a skipped guided demo) must not present
+  // itself as live-and-actionable — a red "LIVE" dot beside an "archived" pill
+  // reads as contradictory, and an enabled "Start investigation" invites a
+  // click that the demo gate (#1048) now refuses anyway.
+  const archived = meta.status === 'archived';
+  const closedLike = archived || meta.status === 'resolved' || meta.status === 'closed';
 
   // The human-readable incident id (never a raw uuid — identity guardrail,
   // feature 024). `resolvedDisplayId` is for surfaces that need a string right
@@ -151,22 +182,26 @@ export function WarRoomPage({
   const resolvedDisplayId = meta.displayId ?? formatIncidentDisplayId(orgName, meta.number);
   const headerDisplayId = meta.loading ? null : resolvedDisplayId;
 
+  // The `.shell` wrapper and `AppRail` are mounted ONCE by `App.tsx` (outside
+  // the URL-keyed content), so the rail survives navigation between pages.
   return (
-    <div className="shell">
-      {/* An incident lives under Incidents — the rail says where you are even
-          here, so digging into a war room never changes how the chrome reads. */}
-      <AppRail slug={slug} orgName={orgName} section="incidents" />
-      <div className="shell-main">
-        <div className="wr-root">
+    <div className="shell-main">
+      <div className="wr-root">
           <WarRoomHeader
             slug={slug}
             displayId={headerDisplayId}
+            live={!closedLike}
+            archived={archived}
             severity={meta.severity}
             status={meta.status}
             openedAt={openedAt}
+            endedAt={endedAt}
             investigation={investigation}
             onStart={onStart}
+            startError={startError}
             onVoice={() => setVoiceOpen(true)}
+            voiceJoined={voice.joined}
+            voiceRecording={voice.recording}
             onShareAgent={() => setShareOpen(true)}
             onShareIncident={() => setShareIncidentOpen(true)}
             onConnectAssistant={() => setConnectAssistantOpen(true)}
@@ -181,11 +216,12 @@ export function WarRoomPage({
               presence={presence}
               summary={summary}
               investigation={investigation}
-              onApproveAndExecute={approveAndExecute}
+              archived={archived}
+              onApprove={approve}
+              onExecute={execute}
               approvePendingId={pendingId}
               onSend={composer.send}
               sending={composer.sending}
-              onVoice={() => setVoiceOpen(true)}
               quarantinedSeqs={vetting.quarantinedSeqs}
               onFlag={onFlag}
               admittedClaimSeqs={admission.admittedSeqs}
@@ -200,16 +236,23 @@ export function WarRoomPage({
               sub={sub}
               onExitSub={() => setSubTab('all')}
               investigation={investigation}
+              archived={archived}
               onStart={onStart}
+              startError={startError}
+              quarantinedSeqs={vetting.quarantinedSeqs}
               extra={
                 <>
+                  {/* #1241/#996: the guided-demo instructions are a canvas
+                      card scoped to the demo incident's own room — never a
+                      floating overlay, never mounted on org-level pages. */}
+                  <DemoWizard slug={slug} incidentId={incident} />
                   <StagingPanel slug={slug} incident={incident} />
                   <VettingPanel slug={slug} incident={incident} />
                 </>
               }
             />
           </div>
-          {voiceOpen && <VoicePanel slug={slug} incident={incident} onClose={() => setVoiceOpen(false)} />}
+          {voiceOpen && <VoicePanel voice={voice} onClose={() => setVoiceOpen(false)} />}
           {shareOpen && (
             <AgentShareDialog slug={slug} incident={incident} onClose={() => setShareOpen(false)} />
           )}
@@ -228,7 +271,6 @@ export function WarRoomPage({
               onClose={() => setConnectAssistantOpen(false)}
             />
           )}
-        </div>
       </div>
     </div>
   );

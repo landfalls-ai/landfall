@@ -1,5 +1,5 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
-import { Prisma, PrismaService, withTenant } from '@landfall/persistence';
+import { Prisma, PrismaService, resolveTenantIdBySlug, withTenant } from '@landfall/persistence';
 import { AuditService } from '@landfall/observability';
 import type { SetSsoConfig, SsoConfigView } from '@landfall/contracts';
 import { KeycloakAdminService } from './keycloak-admin.service';
@@ -79,12 +79,26 @@ export class SsoService {
   /**
    * Returns the org's SSO configuration with the client secret redacted. 404 if
    * no org matches `slug`.
+   *
+   * Issue #986: this used to be a bare `organization.findUnique({ where:
+   * { slug } })` — pre-tenant, so under the least-privilege `landfall_app`
+   * role (`FORCE ROW LEVEL SECURITY`, no tenant context set yet) it matched
+   * ZERO rows regardless of whether the org existed, surfacing a raw
+   * "Organization not found: <slug>" on the Security & SSO tab for every org.
+   * `resolveTenantIdBySlug` + `withTenant` is the established pre-tenant →
+   * tenant-scoped-read pattern (`OrganizationsService`, `AdmissionPolicyController`).
    */
   async getConfig(slug: string): Promise<SsoConfigView> {
-    const org = await this.prisma.organization.findUnique({
-      where: { slug },
-      select: { ssoEnabled: true, ssoConfig: true },
-    });
+    const tenantId = await resolveTenantIdBySlug(this.prisma, slug);
+    if (!tenantId) {
+      throw new NotFoundException(`Organization not found: ${slug}`);
+    }
+    const org = await withTenant(this.prisma, tenantId, (tx) =>
+      tx.organization.findUnique({
+        where: { id: tenantId },
+        select: { ssoEnabled: true, ssoConfig: true },
+      }),
+    );
     if (!org) {
       throw new NotFoundException(`Organization not found: ${slug}`);
     }
@@ -97,14 +111,21 @@ export class SsoService {
     };
   }
 
-  /** Resolves the org id + slug for a workspace slug (404 if unknown). */
+  /** Resolves the org id + slug for a workspace slug (404 if unknown). Same
+   * pre-tenant fix as {@link getConfig} above. */
   private async resolveOrg(
     slug: string,
   ): Promise<{ id: string; slug: string }> {
-    const org = await this.prisma.organization.findUnique({
-      where: { slug },
-      select: { id: true, slug: true },
-    });
+    const tenantId = await resolveTenantIdBySlug(this.prisma, slug);
+    if (!tenantId) {
+      throw new NotFoundException(`Organization not found: ${slug}`);
+    }
+    const org = await withTenant(this.prisma, tenantId, (tx) =>
+      tx.organization.findUnique({
+        where: { id: tenantId },
+        select: { id: true, slug: true },
+      }),
+    );
     if (!org) {
       throw new NotFoundException(`Organization not found: ${slug}`);
     }

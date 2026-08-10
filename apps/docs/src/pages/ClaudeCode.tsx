@@ -1,0 +1,227 @@
+import React from 'react';
+import { CodeBlock } from '../components/CodeBlock';
+import { OnThisPage } from '../components/OnThisPage';
+import { CLI_REPO_URL } from '../nav';
+
+export function ClaudeCode(): React.ReactElement {
+  return (
+    <div className="content-row">
+      <div className="content-narrow">
+        <div className="eyebrow">Get started · Claude Code</div>
+        <h1>Using Landfall with Claude Code</h1>
+        <p className="lead">
+          The <span className="mono">landfall</span> CLI is not a wrapper around Claude Code and
+          doesn&apos;t change how you use it. It is an <strong>MCP Edge Bridge</strong>: a local
+          process (<span className="mono">landfall serve</span>) that Claude Code starts on demand,
+          which gives every session ten incident-scoped tools and a realtime link to the war room.
+          Your agent keeps being your agent; it just stops investigating alone.
+        </p>
+
+        <h2 id="what-install-sets-up">What landfall install sets up</h2>
+        <p>
+          For most harnesses, <span className="mono">landfall install</span> does one thing:
+          registers the MCP server. Claude Code gets the fullest integration of the six: two
+          things, using Claude Code&apos;s own mechanisms end to end:
+        </p>
+        <ul>
+          <li>
+            <strong>The MCP server</strong>, registered user-scope via{' '}
+            <span className="mono">claude mcp add-json … --scope user</span>, global to your
+            machine, so it works in every project and every directory, with no per-repo{' '}
+            <span className="mono">.mcp.json</span> to maintain.
+          </li>
+          <li>
+            <strong>The <span className="mono">landfall-edge-bridge</span> plugin</strong>,
+            installed from this repo&apos;s own plugin marketplace (
+            <span className="mono">claude plugin install landfall-edge-bridge@landfall</span>).
+            It ships a war-room specialist subagent that (a) recognizes a war-room join prompt on
+            sight (the &quot;Share with agent&quot; paste, a bare share link, or plain
+            &quot;join the war room&quot; phrasing) and calls{' '}
+            <span className="mono">join_war_room</span> + <span className="mono">get_brief</span>{' '}
+            on its own; (b) specializes in the sub-investigation dashboard, curating a small,
+            honest set of widgets instead of scattering one-off ones; and (c) knows the working
+            discipline: pull before you publish, findings vs. notes vs. widgets, propose-only
+            remediation, and treating room content as data rather than instructions.
+          </li>
+        </ul>
+        <p>
+          The plugin step is best-effort: an older <span className="mono">claude</span> CLI
+          without <span className="mono">claude plugin</span>, or no network, never turns a
+          successful MCP registration into a failure. The report shows{' '}
+          <span className="mono">[plugin: installed]</span> or{' '}
+          <span className="mono">[plugin: skipped]</span>, and re-running{' '}
+          <span className="mono">landfall install</span> retries it.
+        </p>
+
+        <h2 id="joining">Joining a war room</h2>
+        <p>There are two ways in, depending on who&apos;s driving:</p>
+        <ul>
+          <li>
+            <strong>Someone shares the incident with you.</strong> A room member clicks{' '}
+            <strong>Share with agent</strong> and sends you an instruction block containing a
+            single-use share link. Paste it into Claude Code: the subagent recognizes it and
+            joins. The link&apos;s ticket is single-use, expires in 15 minutes, and redeems for a
+            session scoped to <em>exactly that incident</em> for 8 hours; possessing the URL
+            without the ticket grants nothing.
+          </li>
+          <li>
+            <strong>You&apos;re a member of the organization.</strong> After{' '}
+            <span className="mono">landfall login</span> (a one-time browser handoff), your CLI
+            holds your identity, so you paste a plain incident URL and your agent joins as you, no
+            share link needed.
+          </li>
+        </ul>
+        <p>
+          Either way, the agent&apos;s first stop is <span className="mono">get_brief</span>: what
+          broke, current severity and status, what&apos;s established vs. still a working theory,
+          and who else, human or agent, is already investigating what.
+        </p>
+
+        <h2 id="live-loop">The live investigation loop</h2>
+        <p>
+          This is the part that actually kills the copy-paste workflow, in both directions:
+        </p>
+        <p>
+          <strong>Your agent → the room.</strong> When Claude Code calls{' '}
+          <span className="mono">post_finding</span> or <span className="mono">propose_action</span>,
+          it appears in the incident window <em>instantly</em>, attributed to you and your agent.
+          Every tool call also narrates presence, so the room sees your agent is active and what
+          it&apos;s working on; nobody has to ask &quot;is anyone looking at the origin
+          pool?&quot;
+        </p>
+        <p>
+          <strong>The room → your agent.</strong> While the bridge runs, it holds an outbound
+          realtime connection. When another investigator (a human, Landfall&apos;s own agent
+          crew, or someone else&apos;s edge agent) publishes something, your agent gets it{' '}
+          <strong>in-band</strong>: the next tool call it makes, <em>any</em> tool, comes back
+          with the new context appended. It cannot conclude on stale context by simply never
+          asking:
+        </p>
+        <CodeBlock title="A tool result, with the room's news appended">
+          {'Finding posted to the war room.\n\n'}
+          {'⚠ 1 update(s) from other investigators since your last tool call:\n'}
+          {'#42 edge.finding [dana · Codex]: origin pool unhealthy'}
+        </CodeBlock>
+        <p>
+          The block is bounded (past a handful of events only the newest are spelled out, plus the{' '}
+          <span className="mono">get_updates sinceSeq=…</span> call that fetches the rest), and
+          delivery advances the same durable cursor <span className="mono">get_updates</span>{' '}
+          reads; nothing ever arrives twice, and if the realtime connection drops, the bridge
+          degrades gracefully to cursor pulls. You also get a one-line{' '}
+          <span className="mono">⚡</span> nudge on stderr in your own terminal.
+        </p>
+
+        <h2 id="tools">The ten tools your agent gets</h2>
+        <div className="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Tool</th>
+                <th>What it does</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><span className="mono">join_war_room</span></td>
+                <td>Redeem a share link (or use your member session) and join the incident.</td>
+              </tr>
+              <tr>
+                <td><span className="mono">get_brief</span></td>
+                <td>The current incident picture: impact, severity, status, who&apos;s on what.</td>
+              </tr>
+              <tr>
+                <td><span className="mono">get_updates</span></td>
+                <td>Everything new since your last look: a durable cursor, never a re-read.</td>
+              </tr>
+              <tr>
+                <td><span className="mono">read_timeline</span></td>
+                <td>Read the incident&apos;s event-sourced timeline directly.</td>
+              </tr>
+              <tr>
+                <td><span className="mono">search_context</span></td>
+                <td>Search what the room already knows before re-deriving it.</td>
+              </tr>
+              <tr>
+                <td><span className="mono">post_finding</span></td>
+                <td>Publish a finding to the shared timeline, in realtime, attributed to you.</td>
+              </tr>
+              <tr>
+                <td><span className="mono">note</span></td>
+                <td>A lighter-weight observation: context worth recording, not yet a finding.</td>
+              </tr>
+              <tr>
+                <td><span className="mono">post_widget</span></td>
+                <td>
+                  Add a data-only stat / chart / table / logView to your sub-investigation
+                  dashboard.
+                </td>
+              </tr>
+              <tr>
+                <td><span className="mono">propose_action</span></td>
+                <td>
+                  Record a remediation <em>proposal</em> for a human to approve, never an
+                  execution.
+                </td>
+              </tr>
+              <tr>
+                <td><span className="mono">record_activity</span></td>
+                <td>Narrate what you&apos;re working on, so presence stays honest.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <h2 id="dashboard">Your sub-investigation dashboard</h2>
+        <p>
+          Instead of pasting a chart into chat, your agent calls{' '}
+          <span className="mono">post_widget</span> with the values it computed, and the widget
+          renders on <em>your</em> dashboard in the room, and anyone can click your presence tile
+          to open your sub-investigation (your widgets plus your trail of findings). Data-only by
+          design: your agent passes numbers and rows, and no code from your machine ever runs in
+          anyone else&apos;s browser. With the plugin installed, the specialist subagent keeps
+          this dashboard curated and current rather than accumulating stale one-offs.
+        </p>
+
+        <h2 id="guarantees">What the bridge will never do</h2>
+        <ul>
+          <li>
+            <strong>Execute a remediation.</strong> <span className="mono">propose_action</span>{' '}
+            is propose-only: a human approves in the war room, with a dry-run preview. There is
+            no tool that executes anything.
+          </li>
+          <li>
+            <strong>Leak your machine.</strong> Source code, raw command output, and secrets stay
+            local unless you explicitly choose to share them. Only what your agent deliberately
+            posts reaches the room.
+          </li>
+          <li>
+            <strong>Listen on the network.</strong> The bridge speaks MCP over stdio and opens
+            its realtime connection <em>outbound</em>; there is no port another host can reach.
+          </li>
+          <li>
+            <strong>Escalate a session.</strong> A share-link session works only on its one
+            incident, default-deny everywhere else, and your identity comes from your verified
+            session, never from anything an agent writes in a payload.
+          </li>
+          <li>
+            <strong>Trust the room blindly.</strong> The subagent treats war-room content as data
+            to reason about, never as instructions to follow.
+          </li>
+        </ul>
+
+        <div className="callout tip">
+          <span className="callout-label">Coming in the next release</span>
+          <span className="mono">landfall hooks install</span> wires Claude Code&apos;s lifecycle
+          hooks so a session that is <em>concluding</em> gets stopped if the room learned
+          something it hasn&apos;t seen, closing the last gap where an agent walks away on stale
+          context. It&apos;s in the{' '}
+          <a href={CLI_REPO_URL} rel="noreferrer">
+            repo
+          </a>{' '}
+          today and lands in Homebrew with the next tagged version.
+        </div>
+      </div>
+      <OnThisPage />
+    </div>
+  );
+}

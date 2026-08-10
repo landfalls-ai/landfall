@@ -2,7 +2,15 @@
 # TLS, not ACM+ALB) and Decision 12 (per-IP rate limiting, the free-tier bot/traffic protection).
 #
 # Variables (passed from app_instance/main.tf):
-#   api_domain        - e.g. "api.landfalls.ai" or "api-dev.landfalls.ai"
+#   api_domains       - the API site block's address list, already comma-joined, e.g.
+#                       "api-dev.landfalls.ai, api.landfalls.ai". Caddy accepts several
+#                       hostnames on one site block and obtains a certificate covering all
+#                       of them, so a single block serves both the environment-specific name
+#                       and feature 092's stable, environment-neutral one. EVERY name in this
+#                       list must already resolve to this instance before the config is
+#                       rolled out: certificate issuance validates over HTTP-01 by being
+#                       reached AT the hostname, so a name that does not resolve fails
+#                       issuance for the whole block, not just for itself.
 #   route_keycloak    - bool; when true, Keycloak's OWN paths under /auth (realms, admin,
 #                       resources, js) are proxied to keycloak_upstream. NOT all of /auth/* —
 #                       core-api owns /auth/login, /auth/register and /auth/password-reset.
@@ -28,7 +36,7 @@
 	acme_ca https://acme.zerossl.com/v2/DV90
 }
 
-${api_domain} {
+${api_domains} {
 	# Baseline bot/traffic-abuse mitigation (research.md Decision 12, Tier A): per-IP rate limit.
 	# 60 requests / 10s per client IP is generous for real usage, tight enough to blunt a single
 	# abusive script/bot before it drives up data-transfer cost or degrades the instance.

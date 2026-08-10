@@ -10,27 +10,23 @@
 // the dashboard's tab instead of rendering a second copy of the catalog.
 import React, { useEffect } from 'react';
 import { href } from '../app/routes';
-import { AppRail } from '../shell/AppRail';
-import { useOrgName } from '../features/org/useOrgName';
+import { navigate } from '../app/navigate';
 import '../shell/shell.css';
 
 export function IntegrationsPage({ slug }: { slug: string }): React.ReactElement {
-  const orgName = useOrgName(slug);
-
   useEffect(() => {
-    window.location.replace(`${href.org(slug)}&tab=integrations`);
+    // Client-side, replacing the history entry — `window.location.replace`
+    // here was a full document reload on every rail/legacy Integrations link.
+    navigate(`${href.org(slug)}&tab=integrations`, { replace: true });
   }, [slug]);
 
-  // This renders for the brief moment before the redirect above takes effect
-  // (or if the browser is slow to act on it) — the rail so the chrome doesn't
-  // flash empty, and a plain sentence rather than the catalog itself, since
-  // rendering it here would recreate the exact duplication this fix removes.
+  // This renders for the brief moment before the redirect above takes effect —
+  // the persistent rail is already mounted by `App.tsx`, so just a plain
+  // sentence rather than the catalog itself, since rendering it here would
+  // recreate the exact duplication this fix removes.
   return (
-    <div className="shell">
-      <AppRail slug={slug} orgName={orgName} section="integrations" />
-      <main className="shell-main" style={{ padding: 40 }}>
-        <p className="muted">Taking you to Integrations…</p>
-      </main>
-    </div>
+    <main className="shell-main" style={{ padding: 40 }}>
+      <p className="muted">Taking you to Integrations…</p>
+    </main>
   );
 }

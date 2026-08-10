@@ -4,7 +4,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { Prisma, PrismaService, withTenant } from '@landfall/persistence';
+import { Prisma, PrismaService, resolveTenantIdBySlug, withTenant } from '@landfall/persistence';
 import { AuditService } from '@landfall/observability';
 import type { AuditLogEntry } from '@landfall/contracts';
 
@@ -83,14 +83,14 @@ export class AuditQueryService {
   }
 
   private async resolveTenantId(slug: string): Promise<string> {
-    const org = await this.prisma.organization.findUnique({
-      where: { slug },
-      select: { id: true },
-    });
-    if (!org) {
+    // #1166: pre-tenant read — must go through the SECURITY DEFINER resolver,
+    // or under the `landfall_app` FORCE-RLS role it matches zero rows and every
+    // route here 404s for organizations that exist.
+    const id = await resolveTenantIdBySlug(this.prisma, slug);
+    if (!id) {
       throw new NotFoundException(`Organization not found: ${slug}`);
     }
-    return org.id;
+    return id;
   }
 
   private async requireAdmin(

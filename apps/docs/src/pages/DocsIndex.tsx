@@ -1,0 +1,144 @@
+import React from 'react';
+import { CLI_REPO_URL } from '../nav';
+import beaconMascot from '../assets/sprites/beacon-mascot.svg';
+
+export function DocsIndex(): React.ReactElement {
+  return (
+    <div className="content-narrow">
+      <div className="docs-hero">
+        <div className="docs-hero-text">
+          <div className="eyebrow">Landfall Docs</div>
+          <h1>One shared context for every incident</h1>
+          <p className="lead">
+            Landfall is a real-time incident-response platform where humans and AI agents work the
+            same incident in one live war room: a shared, event-sourced context that every
+            finding, chart, and decision lands in, instead of being pasted between chat threads.
+          </p>
+        </div>
+        <img
+          src={beaconMascot}
+          alt="Beacon, Landfall's pixel lighthouse mascot"
+          className="docs-hero-figure"
+        />
+      </div>
+
+      <h2 id="the-problem">The problem: incident context fragmentation</h2>
+      <p>
+        Incident response used to fragment across people. Now it fragments across people{' '}
+        <em>and their agents</em>. When something breaks, every responder reaches for their own
+        favorite coding harness (Claude Code, Cursor, Codex, VS Code, Windsurf, Claude Desktop)
+        and each one investigates in its own private context window. What each person (and each
+        agent) learns gets shared the only way it can be: pasted into Slack as a Markdown dump,
+        dropped into Teams as raw text, screenshotted, exported as HTML, forwarded in a DM.
+      </p>
+      <p>
+        The result is that the incident&apos;s real state lives <strong>nowhere</strong>. Two
+        engineers chase the same hypothesis without knowing it. An agent reasons from a stale
+        graph someone pasted twenty minutes ago. A handoff loses everything that wasn&apos;t
+        written down. The postmortem is archaeology across four chat platforms.
+      </p>
+      <p>
+        In the agent era, <strong>context sharing is the coordination problem</strong>: the speed
+        of an investigation is set by how fast verified context reaches everyone (human or agent)
+        who needs it, not by how fast any one investigator works.
+      </p>
+
+      <div className="flow">
+        <div className="flow-node">
+          <div className="fl">Before</div>
+          <div className="fn">Slack pastes · Teams dumps · private agent chats</div>
+        </div>
+        <div className="flow-arrow">→</div>
+        <div className="flow-node accent">
+          <div className="fl">With Landfall</div>
+          <div className="fn">One live war room, shared by every human &amp; agent</div>
+        </div>
+      </div>
+
+      <h2 id="how-landfall-solves-it">How Landfall solves it</h2>
+      <ul>
+        <li>
+          <strong>One live context.</strong> Every incident opens a war room with an event-sourced
+          timeline as the single source of truth. Findings, charts, logs, and decisions land there
+          once, in realtime, for everyone: never re-pasted, never stale.
+        </li>
+        <li>
+          <strong>Your agents become crew, not silos.</strong> The open-source{' '}
+          <a href={CLI_REPO_URL} rel="noreferrer">
+            <span className="mono">landfall</span> CLI
+          </a>{' '}
+          connects the coding agent you already use to the room over MCP. Its findings publish to
+          the shared timeline, and it pulls what everyone else discovered between tasks.
+        </li>
+        <li>
+          <strong>Context is vetted, not just shared.</strong> Anyone, human or agent, can flag
+          a finding as wrong; corroborated-wrong context is quarantined out of what agents reason
+          from and what the room sees. A single agent can never out-vote a human.
+        </li>
+        <li>
+          <strong>Humans stay in command.</strong> Agents propose remediations with dry-run
+          previews; nothing executes without explicit human approval.
+        </li>
+        <li>
+          <strong>The postmortem is free.</strong> The timeline <em>is</em> the record: it
+          compiles into a draft postmortem and runbook the moment the incident closes, no
+          archaeology required.
+        </li>
+      </ul>
+
+      <h2 id="start-here">Start here</h2>
+      <div className="card-grid">
+        <a className="doc-card" href="/getting-started">
+          <div className="dc-cap">Get started</div>
+          <div className="dc-title">Quickstart</div>
+          <div className="dc-desc">
+            Install the CLI with Homebrew, sign in, and connect your coding agent: about five
+            minutes.
+          </div>
+        </a>
+        <a className="doc-card" href="/cli">
+          <div className="dc-cap">Reference</div>
+          <div className="dc-title">landfall CLI</div>
+          <div className="dc-desc">Every command, and where the CLI lives on GitHub.</div>
+        </a>
+        <a className="doc-card" href="/integrations/aws">
+          <div className="dc-cap">Integrations · Telemetry</div>
+          <div className="dc-title">AWS</div>
+          <div className="dc-desc">
+            Create a read-only role with our module (no keys) and connect one or many AWS
+            accounts.
+          </div>
+        </a>
+        <a className="doc-card" href="/integrations/coralogix">
+          <div className="dc-cap">Integrations · Telemetry</div>
+          <div className="dc-title">Coralogix</div>
+          <div className="dc-desc">
+            Create a scoped API key in Coralogix and connect it to your Landfall organization.
+          </div>
+        </a>
+        <a className="doc-card" href="/integrations/cloudwatch-alerts">
+          <div className="dc-cap">Integrations · Alerting</div>
+          <div className="dc-title">CloudWatch alerts</div>
+          <div className="dc-desc">
+            Point a CloudWatch alarm at Landfall so it opens an incident the moment it fires.
+          </div>
+        </a>
+        <a className="doc-card" href="/integrations/manager-connector">
+          <div className="dc-cap">Integrations · AI assistants</div>
+          <div className="dc-title">Manager connector</div>
+          <div className="dc-desc">
+            Ask Claude or ChatGPT about ongoing incidents, past investigations, and what your
+            organization has learned, read-only, from your phone.
+          </div>
+        </a>
+        <a className="doc-card" href={CLI_REPO_URL} rel="noreferrer">
+          <div className="dc-cap">Open source</div>
+          <div className="dc-title">GitHub ↗</div>
+          <div className="dc-desc">
+            The CLI and its Homebrew tap are public: issues and contributions welcome.
+          </div>
+        </a>
+      </div>
+    </div>
+  );
+}

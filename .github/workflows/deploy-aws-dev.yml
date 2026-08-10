@@ -151,16 +151,95 @@ jobs:
           VITE_SANDBOX_BASE: ${{ vars.VITE_SANDBOX_BASE }}
           VITE_POSTHOG_KEY: ${{ vars.VITE_POSTHOG_KEY }}
           VITE_POSTHOG_HOST: ${{ vars.VITE_POSTHOG_HOST }}
+          VITE_DOCS_BASE: ${{ vars.VITE_DOCS_BASE }}
         run: pnpm nx build web --skip-nx-cache
       - name: Sync to S3
-        run: aws s3 sync apps/web/dist/ "s3://landfall-dev-web/" --delete
+        # Two passes: `aws s3 sync`'s content-type is auto-guessed per file (fine for hashed
+        # JS/CSS/images) via Python's mimetypes, which returns bare "text/html" with NO charset
+        # for .html — browsers fall back to the <meta charset> tag, but tools that trust the HTTP
+        # header instead (Google's snippet, Slack/Discord/Twitter link unfurls) misread the UTF-8
+        # em dashes/smart quotes in <title>/<meta> as Latin-1 and show "â€"" mojibake. `cp`
+        # (unlike `sync`, which skips a file whose content looks unchanged) always re-applies the
+        # explicit content-type, so index.html gets it on every deploy regardless of content diff.
+        run: |
+          aws s3 sync apps/web/dist/ "s3://landfall-dev-web/" --delete --exclude "index.html"
+          aws s3 cp apps/web/dist/index.html "s3://landfall-dev-web/index.html" --content-type "text/html; charset=utf-8"
       - name: Invalidate CloudFront
         run: aws cloudfront create-invalidation --distribution-id "${{ vars.DEV_CLOUDFRONT_DISTRIBUTION_ID }}" --paths "/*"
+
+  # Public docs site (apps/docs) — same shape as deploy-web above, a separate S3 bucket +
+  # CloudFront distribution via the same static_site Terraform module.
+  deploy-docs:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: corepack enable
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_DEV_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+      - name: Build docs
+        run: pnpm nx build docs --skip-nx-cache
+      - name: Sync to S3
+        # See deploy-web's own comment on this two-pass shape — same UTF-8-charset fix.
+        run: |
+          aws s3 sync apps/docs/dist/ "s3://landfall-dev-docs/" --delete --exclude "index.html"
+          aws s3 cp apps/docs/dist/index.html "s3://landfall-dev-docs/index.html" --content-type "text/html; charset=utf-8"
+      - name: Invalidate CloudFront
+        run: aws cloudfront create-invalidation --distribution-id "${{ vars.DEV_DOCS_CLOUDFRONT_DISTRIBUTION_ID }}" --paths "/*"
+
+  # Public marketing site (apps/marketing) at the apex, https://landfalls.ai — same shape as
+  # deploy-web/deploy-docs. The bucket + distribution belong to envs/prod's
+  # static_site_marketing, but the dev pipeline is the only one that deploys anything today, so
+  # it deploys the marketing site too (closing the "apps/marketing deploys nowhere" finding).
+  #
+  # Gated on the MARKETING_DEPLOY_ENABLED repo variable: the job needs the deploy role's
+  # marketing S3/CloudFront grant (modules/deploy_role — apply with
+  # `terraform apply -target=module.deploy_role` in envs/dev), and until an operator has applied
+  # that, running the job would fail every dev push. Flip the variable to 'true' after applying.
+  deploy-marketing:
+    if: vars.MARKETING_DEPLOY_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: corepack enable
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_DEV_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+      - name: Build marketing
+        # Build-time Vite vars, none secret. The CTAs point at the real prod app/docs
+        # hostnames (feature 092) — VITE_APP_URL/VITE_DOCS_BASE are repo variables, not
+        # baked in here, so pointing them at dev instead needs no code change.
+        env:
+          VITE_APP_URL: ${{ vars.VITE_APP_URL }}
+          VITE_DOCS_URL: ${{ vars.VITE_DOCS_BASE }}
+          VITE_POSTHOG_KEY: ${{ vars.VITE_POSTHOG_KEY }}
+          VITE_POSTHOG_HOST: ${{ vars.VITE_POSTHOG_HOST }}
+        run: pnpm nx build marketing --skip-nx-cache
+      - name: Sync to S3
+        # See deploy-web's own comment on this two-pass shape — same UTF-8-charset fix. Matters
+        # MOST here: this is the one page Google actually indexes and social previews unfurl.
+        run: |
+          aws s3 sync apps/marketing/dist/ "s3://landfall-prod-marketing/" --delete --exclude "index.html"
+          aws s3 cp apps/marketing/dist/index.html "s3://landfall-prod-marketing/index.html" --content-type "text/html; charset=utf-8"
+      - name: Invalidate CloudFront
+        run: aws cloudfront create-invalidation --distribution-id "${{ vars.MARKETING_CLOUDFRONT_DISTRIBUTION_ID }}" --paths "/*"
 
   # A botched deploy fails the workflow visibly instead of silently leaving dev broken. v1,
   # core-api only — extending this per-service is a documented future improvement, not blocking.
   verify:
-    needs: [redeploy, deploy-web]
+    needs: [redeploy, deploy-web, deploy-docs]
     runs-on: ubuntu-latest
     steps:
       - name: Health check

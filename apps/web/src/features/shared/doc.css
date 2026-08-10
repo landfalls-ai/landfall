@@ -8,7 +8,10 @@
   top: 0;
   right: 0;
   bottom: 0;
-  left: 56px;
+  /* Follows the rail's real width (56px collapsed / ~196px expanded) — a
+     hardcoded 56px put the expanded rail on top of the tab strip. Same
+     variable `.wr-root` and `.shell-main` already follow. */
+  left: var(--rail-width, 56px);
   display: flex;
   flex-direction: column;
   background: var(--bg);
@@ -38,6 +41,11 @@
 .doc-back:hover {
   color: var(--ac);
   text-decoration: none;
+}
+/* The incident sub-tab strip (IncidentSubTabs) sits between the header and the
+ * document body on these pages; the seam keeps it reading as chrome, not body. */
+.doc-root .wr-subtabs {
+  border-bottom: 1px solid var(--hair);
 }
 .doc-header-right {
   margin-left: auto;

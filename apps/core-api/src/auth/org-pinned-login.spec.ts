@@ -146,6 +146,10 @@ async function harness(orgs: OrgSpec[], opts: { membershipIn?: string[] } = {}) 
         orgs.filter((o) => allowed.includes(o.id)).map((o) => ({ slug: o.slug, name: o.slug, role: 'owner' })),
       );
     },
+    // `AuthService.sessionResult` reads memberships through this (issue
+    // #1308's fix) instead of a bare cross-tenant Prisma read — this test
+    // suite only cares about pinning, so an empty list is fine.
+    listMembershipsForUser: () => Promise.resolve([]),
   };
   const auth = new AuthService(
     prisma as never,

@@ -39,7 +39,7 @@ import {
 import { Throttle } from '@nestjs/throttler';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { AppConfigService } from '@landfall/config';
-import { PrismaService, withTenant } from '@landfall/persistence';
+import { PrismaService, resolveTenantIdBySlug, withTenant } from '@landfall/persistence';
 import { SAFE_DCR_POLICY } from '@landfall/mcp-gateway';
 import { authorizationHandler } from '@modelcontextprotocol/sdk/server/auth/handlers/authorize.js';
 import { tokenHandler } from '@modelcontextprotocol/sdk/server/auth/handlers/token.js';
@@ -143,6 +143,14 @@ export class McpGatewayController {
     };
   }
 
+  /** RFC 9728 protected-resource metadata for the GLOBAL, organization-agnostic
+   * resource (feature 086) — the address a connector-directory listing points
+   * at, since a listing stores exactly one URL for every installer. */
+  @Get('.well-known/oauth-protected-resource/mcp')
+  protectedResourceGlobal() {
+    return this.resourceMetadata(buildResourceUrl(this.base));
+  }
+
   /** RFC 9728 protected-resource metadata for the organization-wide resource. */
   @Get('.well-known/oauth-protected-resource/o/:slug/mcp')
   protectedResource(@Param('slug') slug: string) {
@@ -202,40 +210,69 @@ export class McpGatewayController {
    * Membership is re-verified HERE too, not only at request time — a consent
    * screen for an organization the signed-in person does not belong to must not
    * mint a code, whatever the envelope says.
+   *
+   * ── Feature 086: WHICH organization, resolved in a strict trust order ──────
+   *
+   * `envelope.slug` (the existing per-org/incident case) is AUTHORITATIVE and
+   * `body.slug` is IGNORED outright when it is present (FR-008) — otherwise a
+   * replayed/stolen consent envelope for organization A could be redirected to
+   * organization B by supplying a different body field, which would undo the
+   * entire point of pinning the envelope at `authorize()` time. Only for the
+   * GLOBAL resource (no `envelope.slug` at all) does this method look further:
+   * first the signed-in session's OWN organization pin (`user.tid` — already
+   * established by a verified sign-in to that specific organization, feature
+   * 043 — no client input trusted at all in this branch), and only then
+   * `body.slug`, which is a HINT the org picker on the consent screen supplied
+   * and which is re-verified as an active membership exactly like every other
+   * source here, before anything is minted.
    */
   @Post('mcp/authorize/decision')
   @UseGuards(SessionAuthGuard)
   async consentDecision(
     @Req() req: SessionRequest,
-    @Body() body: { req?: string; approve?: boolean; scopes?: string[] },
+    @Body() body: { req?: string; approve?: boolean; scopes?: string[]; slug?: string },
   ): Promise<{ redirectTo: string }> {
     const user = req.user;
     if (!user) throw new UnauthorizedException({ error: 'authentication_failed' });
 
     const envelope = await this.provider.openEnvelope(String(body?.req ?? ''));
 
-    const org = await this.prisma.organization.findUnique({
-      where: { slug: envelope.slug },
-      select: { id: true },
-    });
-    if (!org) throw new UnauthorizedException({ error: 'authentication_failed' });
+    const redirect = new URL(envelope.redirectUri);
+    if (envelope.state) redirect.searchParams.set('state', envelope.state);
 
-    const member = await withTenant(this.prisma, org.id, (tx) =>
+    // Decline needs no organization resolved at all — a person who has not
+    // (or cannot) pick one must still be able to decline. Checked BEFORE any
+    // tenant/membership lookup, for every resource family alike.
+    if (body?.approve !== true) {
+      redirect.searchParams.set('error', 'access_denied');
+      return { redirectTo: redirect.href };
+    }
+
+    // WHICH organization this decision resolves against — envelope wins
+    // outright when it names one (see header); otherwise the session's own
+    // pin (already a verified tenant id, needing no by-slug lookup); otherwise
+    // the client-picked slug. `undefined` falls through to the refusal below
+    // rather than ever resolving to "no organization".
+    let tenantId: string | undefined;
+    if (envelope.slug !== undefined) {
+      // #1166: through the SECURITY DEFINER helper — a bare by-slug read
+      // matches zero rows under the `landfall_app` FORCE-RLS role.
+      tenantId = (await resolveTenantIdBySlug(this.prisma, envelope.slug)) ?? undefined;
+    } else if (user.tid) {
+      tenantId = user.tid;
+    } else if (body?.slug) {
+      tenantId = (await resolveTenantIdBySlug(this.prisma, body.slug)) ?? undefined;
+    }
+    if (!tenantId) throw new UnauthorizedException({ error: 'authentication_failed' });
+
+    const member = await withTenant(this.prisma, tenantId, (tx) =>
       tx.membership.findFirst({
-        where: { tenantId: org.id, userId: user.sub },
+        where: { tenantId, userId: user.sub },
         select: { status: true },
       }),
     );
     if (!member || member.status !== 'active') {
       throw new UnauthorizedException({ error: 'authentication_failed' });
-    }
-
-    const redirect = new URL(envelope.redirectUri);
-    if (envelope.state) redirect.searchParams.set('state', envelope.state);
-
-    if (body?.approve !== true) {
-      redirect.searchParams.set('error', 'access_denied');
-      return { redirectTo: redirect.href };
     }
 
     // Only what the HUMAN ticked, intersected with what the envelope requested.
@@ -246,9 +283,9 @@ export class McpGatewayController {
 
     let incidentId: string | null = null;
     if (envelope.incidentNumber !== undefined) {
-      const incident = await withTenant(this.prisma, org.id, (tx) =>
+      const incident = await withTenant(this.prisma, tenantId, (tx) =>
         tx.incident.findFirst({
-          where: { tenantId: org.id, number: envelope.incidentNumber },
+          where: { tenantId, number: envelope.incidentNumber },
           select: { id: true },
         }),
       );
@@ -258,7 +295,7 @@ export class McpGatewayController {
 
     const code = await this.provider.mintAuthorizationCode({
       envelope,
-      tenantId: org.id,
+      tenantId,
       userId: user.sub,
       approvedScopes: approved,
       incidentId,
@@ -270,6 +307,19 @@ export class McpGatewayController {
   // -------------------------------------------------------------------------
   // The MCP transport
   // -------------------------------------------------------------------------
+
+  /**
+   * GLOBAL, organization-agnostic (feature 086). Same guard, same rate limit,
+   * same 401 shape as the per-org route — the only difference is that there
+   * is no `:slug` to resolve from the path at all, ever; the organization was
+   * already fixed when the grant was minted (research D1).
+   */
+  @All('mcp')
+  @UseGuards(McpThrottlerGuard)
+  @Throttle({ default: { limit: MCP_RATE_LIMIT, ttl: MCP_RATE_TTL_MS } })
+  async mcpGlobal(@Req() req: ReqLike, @Res() res: ServerResponse) {
+    await this.transport(undefined, undefined, req, res);
+  }
 
   /** Organization-wide. Default-deny: 401 + `WWW-Authenticate` discovery hint. */
   @All('o/:slug/mcp')
@@ -293,7 +343,7 @@ export class McpGatewayController {
   }
 
   private async transport(
-    slug: string,
+    slug: string | undefined,
     incidentNumber: number | undefined,
     req: ReqLike,
     res: ServerResponse,

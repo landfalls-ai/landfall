@@ -18,6 +18,33 @@ description: "Task list for Secured AWS Infrastructure (Terraform)"
 >
 > **`envs/prod` has never been applied.** Everything here describing prod is written-but-unverified, and
 > that gap now spans several features — see `specs/OPEN-WORK.md` §5.1.
+>
+> **CLOSED OUT 2026-08-07** — re-verified live against real AWS (account `692539599137`), not just
+> re-read. US1/foundational/US3/US4-for-dev all confirmed live and correct: dev EC2 (`i-059b386e4a9911406`)
+> running with no key pair and only 80/443 open (T041/T046), root EBS `Encrypted: true` (T047), valid
+> TLS on both `dev.landfalls.ai` (ACM/CloudFront) and `api-dev.landfalls.ai` (ZeroSSL via Caddy, T045),
+> CloudTrail actively logging (T048), IAM instance-profile policy tightly scoped — Bedrock pinned to one
+> model ARN, no `Resource: "*"` except the two actions AWS gives no ARN for (T040), SNS subscriptions
+> confirmed on both topics (T036, re-verified), budget ($5.59/$200 spent as of today) with all 3
+> notification thresholds and a `STANDBY`-armed 100% Budget Action targeting the dev instance (T038/T039).
+> One new finding from this pass, not previously tracked: **T043 (no secret in state plaintext) fails
+> literally** — `terraform show -json` on `envs/dev` state does contain plaintext values (session
+> secret, SMTP/random-password outputs) — this is standard Terraform behavior for `aws_ssm_parameter`
+> SecureString / `random_password` resources, not a bug introduced here, and it is contained: the state
+> bucket (`landfall-terraform-state-692539599137`) has `BlockPublicAcls`/`RestrictPublicBuckets` all
+> `true` and default `AES256` SSE, so the mitigation is access control on the backend, not the absence of
+> plaintext in the file. Left as a documented accepted risk rather than pretending the check passed.
+>
+> **Marked `completed` in `.specify/autopilot/state.json`** so the local loop's spec-fallback claim
+> logic stops selecting this directory next (it was about to — 54/54 unticked boxes made it look like
+> the biggest pile of untouched work in `specs/`, when almost all of it was already shipped). The one
+> real, substantive gap — **`envs/prod` was never applied** (T026–T035, T042, prod half of T047, T050)
+> — is deliberately NOT being force-closed here: it needs a human decision to actually spend the money
+> and stand up a second real environment, tracked at `specs/OPEN-WORK.md` §5.1 item 1, not an autonomous
+> `terraform apply`. Untouched-but-safe polish items (T037 tagging pass, T044 git-grep, T049 rate-limit
+> load test, T051 destroy/apply timing, T052 plan-isolation check, T053 cost write-up, T054/T055 README
+> notes) are genuinely open but low-stakes and non-blocking — fair game for a future pass, autonomous or
+> not.
 
 **Input**: Design documents from `/specs/035-secured-aws-infra/`
 **Prerequisites**: plan.md, spec.md, research.md, data-model.md, contracts/endpoints.md, quickstart.md

@@ -9,10 +9,19 @@
 //
 // TWO conditions gate registration, both required:
 //   1. `DEV_SERVICE_LOGIN_ENABLED=true` — the documented on-switch.
-//   2. `NODE_ENV !== 'production'` — belt-and-suspenders on top of (1), so a
-//      flag left on by mistake still cannot reach production.
+//   2. Not "real production" — belt-and-suspenders on top of (1), so a flag
+//      left on by mistake still cannot reach production.
 // `DEV_SERVICE_LOGIN_ENABLED=false` (the default) is also the emergency stop.
-
+//
+// Issue #943 — (2) used to be a bare `NODE_ENV !== 'production'` check. Both
+// AWS `dev` and AWS `prod` hardcode `NODE_ENV=production` (Node's own
+// runtime-optimization mode, unrelated to Terraform's `dev`/`prod` deploy
+// tier), so that check could never open on AWS `dev` — the one place this
+// endpoint exists to be used. `DEPLOY_ENV` is Terraform's own tier signal,
+// threaded through by `render-env.sh.tftpl`/`user_data.sh.tftpl`; when it is
+// set (every AWS environment), it alone decides. Outside AWS (local dev, CI,
+// unit tests) `DEPLOY_ENV` is unset, so this falls back to the original
+// `NODE_ENV` check — an unset `DEPLOY_ENV` must never be read as "safe".
 import { Module, type DynamicModule } from '@nestjs/common';
 import { PasswordAuthModule } from './auth.module';
 import { DevServiceLoginController } from './dev-service-login.controller';
@@ -21,8 +30,12 @@ import { DevServiceLoginGuard } from './dev-service-login.guard';
 @Module({})
 export class DevServiceLoginModule {
   static register(): DynamicModule {
-    const enabled =
-      process.env.DEV_SERVICE_LOGIN_ENABLED === 'true' && process.env.NODE_ENV !== 'production';
+    const deployEnv = process.env.DEPLOY_ENV;
+    const isRealProduction =
+      deployEnv !== undefined && deployEnv !== ''
+        ? deployEnv === 'prod'
+        : process.env.NODE_ENV === 'production';
+    const enabled = process.env.DEV_SERVICE_LOGIN_ENABLED === 'true' && !isRealProduction;
     return {
       module: DevServiceLoginModule,
       // `PasswordAuthModule` exports `AuthService` so this reuses the exact

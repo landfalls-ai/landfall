@@ -8,7 +8,7 @@
 // even if it somehow were.
 
 import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
-import { PrismaService, withTenant } from '@landfall/persistence';
+import { orgByTenantId, PrismaService, withTenant } from '@landfall/persistence';
 import { AuditService } from '@landfall/observability';
 import type { RevokeAllSessionsView, SetSsoPolicy, SsoPolicyView } from '@landfall/contracts';
 
@@ -20,10 +20,7 @@ export class SsoPolicyService {
   ) {}
 
   async get(tenantId: string): Promise<SsoPolicyView> {
-    const org = await this.prisma.organization.findUnique({
-      where: { id: tenantId },
-      select: { ssoRequired: true, jitProvisioningEnabled: true, defaultRoleId: true },
-    });
+    const org = await orgByTenantId(this.prisma, tenantId, { ssoRequired: true, jitProvisioningEnabled: true, defaultRoleId: true });
     if (!org) throw new NotFoundException({ error: 'not_found' });
     return {
       ssoRequired: org.ssoRequired,
@@ -42,14 +39,11 @@ export class SsoPolicyService {
     actorUserId: string,
     input: SetSsoPolicy,
   ): Promise<SsoPolicyView> {
-    const org = await this.prisma.organization.findUnique({
-      where: { id: tenantId },
-      select: {
-        ssoRequired: true,
-        jitProvisioningEnabled: true,
-        defaultRoleId: true,
-        identityProvider: { select: { status: true, testedByUserId: true, testedAt: true } },
-      },
+    const org = await orgByTenantId(this.prisma, tenantId, {
+      ssoRequired: true,
+      jitProvisioningEnabled: true,
+      defaultRoleId: true,
+      identityProvider: { select: { status: true, testedByUserId: true, testedAt: true } },
     });
     if (!org) throw new NotFoundException({ error: 'not_found' });
 

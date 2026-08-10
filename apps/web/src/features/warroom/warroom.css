@@ -3,23 +3,28 @@
 /*
  * Feature 048: the war room sits inside the persistent shell (`AppRail` +
  * `.shell-main`, see shell.css) same as every other authenticated screen. On
- * a normal in-flow page `.shell-main`'s `margin-left: 56px` alone would do
- * it, but `.wr-root` is a fixed, viewport-filling flex layout (it owns its
- * own scroll regions for the chat/canvas panels), and a fixed-position
- * element ignores an ancestor's margin entirely. So the same 56px is applied
- * directly here, on the same 720px breakpoint shell.css uses to turn the
- * rail into a bottom bar — left offset above it, bottom offset below.
+ * a normal in-flow page `.shell-main`'s `margin-left: var(--rail-width)`
+ * alone would do it, but `.wr-root` is a fixed, viewport-filling flex layout
+ * (it owns its own scroll regions for the chat/canvas panels), and a
+ * fixed-position element ignores an ancestor's margin entirely. So the same
+ * `--rail-width` variable is read directly here (bug #995: this used to be
+ * hardcoded to the rail's COLLAPSED width, 56px, so expanding the rail to its
+ * 196px labeled state left `.wr-root` under-offset and the fixed-position,
+ * higher-z-index rail rendered on top of the war-room header — LIVE badge and
+ * tabs cut off), on the same 720px breakpoint shell.css uses to turn the rail
+ * into a bottom bar — left offset above it, bottom offset below.
  */
 .wr-root {
   position: fixed;
   top: 0;
   right: 0;
   bottom: 0;
-  left: 56px;
+  left: var(--rail-width, 56px);
   display: flex;
   flex-direction: column;
   background: var(--bg);
   color: var(--t1);
+  transition: left 160ms ease;
 }
 @media (max-width: 720px) {
   .wr-root {
@@ -52,6 +57,28 @@
   width: 6px;
   height: 6px;
   border-radius: 999px;
+  background: var(--rd);
+  animation: wrPulse 1.5s ease-in-out infinite;
+}
+
+/* #1050 — the mic button's persistent "still in the voice room" indicator,
+   visible whether or not the modal is open. Amber (joined) escalates to red
+   + pulsing (actively recording, a stronger, real state). */
+.wr-mic-wrap {
+  position: relative;
+  display: inline-flex;
+}
+.wr-mic-badge {
+  position: absolute;
+  top: -2px;
+  right: -2px;
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--am);
+  border: 1.5px solid var(--sf);
+}
+.wr-mic-badge--recording {
   background: var(--rd);
   animation: wrPulse 1.5s ease-in-out infinite;
 }
@@ -93,6 +120,17 @@
    purpose: it is a request for a position, not an alarm, and a war-room header
    that cries wolf about pending votes stops being read. Rendered only when the
    count is non-zero, so it never sits in the bar as furniture. */
+/* #1031: "Start investigation" refusal reason (e.g. a guided demo's
+   dual-connection gate not yet satisfied) — max-width so a long server
+   sentence wraps under the button instead of blowing out the header row. */
+.wr-start-error {
+  flex-basis: 100%;
+  max-width: 320px;
+  margin-top: 6px;
+  font-size: 11.5px;
+  color: var(--warn, #b7791f);
+}
+
 .wr-votes-needed {
   display: inline-flex;
   align-items: center;
@@ -589,6 +627,9 @@
 }
 .wr-queryline {
   align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   font-family: var(--mono);
   font-size: 11.5px;
   border: 1px solid var(--hair);
@@ -729,35 +770,8 @@
 /* Feature 048 — `Status page` / `Postmortem` / `Comms` as sub-tabs of THIS
    incident (they used to be nav links inside the deleted side menu, which
    framed them as places you leave the incident to reach). */
-.wr-subtabs {
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  padding: 8px 18px 0;
-  background: var(--sf);
-}
-.wr-subtab {
-  padding: 7px 12px;
-  border-bottom: 2px solid transparent;
-  font-family: var(--font-display);
-  font-weight: 600;
-  font-size: 12.5px;
-  color: var(--t3);
-  text-decoration: none;
-  cursor: pointer;
-}
-.wr-subtab:hover {
-  color: var(--t1);
-}
-.wr-subtab--active {
-  color: var(--t1);
-  border-bottom-color: var(--ac);
-}
-.wr-subtab:focus-visible {
-  outline: 2px solid var(--ac);
-  outline-offset: 2px;
-}
+/* .wr-subtabs / .wr-subtab styles moved to features/shared/subtabs.css —
+   the strip is shared with the doc pages now (IncidentSubTabs.tsx). */
 .wr-canvas-head {
   flex: none;
   display: flex;

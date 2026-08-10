@@ -14,7 +14,10 @@ Find it in Landfall under **Settings → Connected assistants**, which shows the
 
 ## 2. Connect (all three clients, same three steps)
 
-1. In your assistant app, add a custom connector and paste the URL.
+1. In your assistant app, add a custom connector and paste the URL. **Exception, found
+   2026-08-10**: Claude's iOS app has no add-by-URL flow — add the connector on
+   **claude.ai in a desktop browser** (or Claude Desktop) first; it syncs to iOS from
+   there (connectors are account-level, not per-device).
 2. The app sends you to Landfall to sign in — **the same sign-in you use for the web app**.
 3. Landfall asks you to approve. Check the screen carefully:
    - the app name is shown as **unverified** ("an app calling itself …") because the app chooses its own name — make sure it is the app you are actually adding;
@@ -146,7 +149,7 @@ Each client, against **live**. **Record observed behaviour, including anything a
 
 | Client | Connected | Signed in with | `tools/list` | Manager brief | Notes / surprises |
 |---|---|---|---|---|---|
-| Claude mobile | ☐ | | ☐ | ☐ | |
+| Claude mobile | ☐ | | ☐ | ☐ | **2026-08-10 finding**: the iOS app has NO "add custom connector by URL" flow — its connector settings show only a synced list. §2 step 1 as written ("in your assistant app, add a custom connector") is FALSE for this client. The connector must be added on **claude.ai in a desktop browser** (Settings → Connectors → Add custom connector), which then syncs to the iOS app's connector list (account-level, not per-device) — still unverified whether it then appears/toggles correctly on iOS; the actual `tools/list`/brief exchange on the phone is still unrun. |
 | Claude desktop | ☐ | | ☐ | ☐ | |
 | ChatGPT mobile | ☐ | | ☐ | ☐ | needed `search`/`fetch`? → if yes, enable `MCP_CHATGPT_COMPAT` and re-test |
 

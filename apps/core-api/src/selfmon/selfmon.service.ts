@@ -17,6 +17,7 @@ import { AppConfigService } from '@landfall/config';
 import {
   Prisma,
   PrismaService,
+  resolveTenantIdBySlug,
   withTenant,
   type DbClient,
 } from '@landfall/persistence';
@@ -580,17 +581,26 @@ export class SelfMonService {
    * Resolves the operator's org. Never 404s to the caller — an unresolvable slug
    * surfaces as a 503, because a 404 would leak slug existence to an
    * unauthenticated caller (data-model.md §8).
+   *
+   * Bug found live 2026-08-09 enabling this on dev: a direct
+   * `organization.findUnique` under the least-privilege `landfall_app` role
+   * (`FORCE ROW LEVEL SECURITY`, no BYPASSRLS) matches ZERO rows regardless of
+   * whether the org exists — RLS default-deny on a pre-tenant lookup, exactly
+   * the chicken-and-egg `resolveTenantIdBySlug`'s own header describes
+   * (`libs/persistence/src/tenant/resolve-tenant.ts`), which every other
+   * pre-tenant slug resolver in the app (TenantContextMiddleware, PoliciesGuard,
+   * OrganizationsService) was already fixed to use. This call site was missed —
+   * invisible in tests because the integration suite runs as the superuser,
+   * where RLS is inert, so it was never actually exercised against dev's
+   * landfall_app-scoped database until self-monitoring was live-verified there.
    */
   private async resolveOrg(): Promise<OrgRef> {
     const slug = this.config.selfMonitoring.orgSlug;
-    const org = await this.prisma.organization.findUnique({
-      where: { slug },
-      select: { id: true, slug: true },
-    });
-    if (!org) {
+    const id = await resolveTenantIdBySlug(this.prisma, slug);
+    if (!id) {
       throw new OrgNotConfigured(slug);
     }
-    return org;
+    return { id, slug };
   }
 
   private buildTitle(
