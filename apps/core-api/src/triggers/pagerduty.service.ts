@@ -170,7 +170,7 @@ export class PagerDutyWebhookService {
           WHERE tenant_id = ${tenantId}::uuid
             AND payload->'externalRef'->>'system' = 'pagerduty'
             AND payload->'externalRef'->>'deliveryId' = ${event.id}
-            AND occurred_at > now() - make_interval(hours => ${REPLAY_WINDOW_HOURS})
+            AND occurred_at > now() - make_interval(hours => ${REPLAY_WINDOW_HOURS}::int)
           LIMIT 1
         `,
       );

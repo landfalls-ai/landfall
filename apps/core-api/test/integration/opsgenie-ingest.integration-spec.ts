@@ -34,10 +34,29 @@ import request from 'supertest';
 import type { Server } from 'node:http';
 import type { INestApplication } from '@nestjs/common';
 import { SchedulerRegistry } from '@nestjs/schedule';
+import { ThrottlerStorage } from '@nestjs/throttler';
+import type { ThrottlerStorageService } from '@nestjs/throttler';
 import { Prisma, type PrismaService } from '@landfall/persistence';
 import { startStack, type IntegrationStack } from './bootstrap';
 import { onboardUser } from './flows';
 import { OPSGENIE_SECRET_HEADER } from '../../src/triggers/opsgenie-webhook.guard';
+
+/**
+ * Issue #1162: `POST /triggers/opsgenie` carries a 60/minute route throttle,
+ * and — with no `trust proxy` configured — the default ThrottlerGuard tracker
+ * is the SOCKET address, so every supertest delivery in this file shares one
+ * bucket regardless of `X-Forwarded-For` (which only the guard's own audit
+ * aggregation reads). The file has grown well past 60 requests, so whichever
+ * blocks happen to run last start drawing 429s for reasons of file ORDER, not
+ * behavior. Draining the in-memory throttle bucket between blocks keeps each
+ * block's verdicts about its own requests. Test-side only — the route's
+ * production throttle is untouched, and T023's cold/warm cost accounting is
+ * unaffected (its buckets are the guard's own, keyed by X-Forwarded-For).
+ */
+function drainRouteThrottle(app: INestApplication): void {
+  const storage = app.get<ThrottlerStorageService>(ThrottlerStorage as never, { strict: false });
+  storage.storage.clear();
+}
 
 const SLUG = 'opsgenie-ingest-org';
 
@@ -1008,6 +1027,12 @@ describe('story #207 US1 — an Opsgenie alert opens (or attaches to) one war ro
     //     in the last case: org B's secret is proved to reach only org B.
     const OTHER_SLUG = 'opsgenie-ingest-other-org';
     let otherToken: string;
+
+    // #1162: this block runs after ~60 same-bucket deliveries — drain the
+    // route throttle so its verdicts are about authentication, not file order.
+    beforeAll(() => {
+      drainRouteThrottle(stack.app);
+    });
     let otherSecret: string;
 
     beforeAll(async () => {
@@ -1178,6 +1203,11 @@ describe('story #207 US1 — an Opsgenie alert opens (or attaches to) one war ro
 
   // ─── T024 / #402 ────────────────────────────────────────────────────────────
   describe('T024 (US3) — an authenticated odd body is accepted, never retried', () => {
+    // #1162: same as T022 — drain the shared route-throttle bucket so a 202
+    // verdict is about the body, not about how many tests ran before this one.
+    beforeAll(() => {
+      drainRouteThrottle(stack.app);
+    });
     // Opsgenie retries a non-2xx delivery with backoff and eventually disables
     // the webhook integration outright. So a body that authenticated but does
     // not describe anything actionable must be ACCEPTED and dropped — feature
