@@ -259,6 +259,19 @@
 }
 
 /* ---- Four stages ---- */
+.lf-voyage-anim {
+  margin: 0 auto 36px;
+  max-width: 760px;
+  border: 2px solid rgba(238, 244, 255, 0.35);
+  background: var(--ink);
+  line-height: 0;
+}
+.lf-voyage-anim img {
+  display: block;
+  width: 100%;
+  height: auto;
+  image-rendering: pixelated;
+}
 .lf-stage-grid {
   margin-top: 8px;
 }
