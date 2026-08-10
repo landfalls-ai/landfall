@@ -10,9 +10,10 @@
 //
 // Run with: `pnpm nx run persistence:test:integration`.
 
+import { createHash } from 'node:crypto';
 import { PrismaClient } from '@prisma/client';
 import { startPostgres, type StartedPostgres } from '@landfall/testing';
-import { withTenant } from '@landfall/persistence';
+import { resolveInvitationByTokenHash, withTenant } from '@landfall/persistence';
 import { applyAllMigrations } from './apply-migrations';
 
 /** Derive the `landfall_app` connection URL from the superuser URL. */
@@ -181,6 +182,84 @@ describe('RLS enforcement under the least-privilege landfall_app role (SC-005)',
         tx.sloDefinition.findMany({ where: { tenantId } }),
       );
       expect(rows.some((r) => r.id === sloId)).toBe(true);
+    });
+  });
+
+  describe('invitation-accept token resolution (migration 0031 fix)', () => {
+    // Regression coverage for the dev-verified defect where EVERY public
+    // `POST /invitations/accept` answered 410: the accept path's pre-tenant
+    // `invitation.findFirst({ where: { tokenHash } })` ran on the root client,
+    // and under `landfall_app` (`invitations` is FORCE RLS, no tenant GUC yet)
+    // it matched zero rows for every token — a freshly minted pending invite
+    // was indistinguishable from a used one. The fix is the SECURITY DEFINER
+    // resolver `landfall_resolve_invitation_by_token` + a tenant-scoped
+    // re-read; this proves the original failure mode AND the fix against the
+    // real restricted role.
+    const rawToken = 'rls-spec-invite-token';
+    const tokenHash = createHash('sha256').update(rawToken).digest('hex');
+    let invitationId: string;
+
+    beforeAll(async () => {
+      const inviter = await superuser.user.create({
+        data: { email: 'inviter@org-alpha.test', keycloakSub: 'native:rls-spec-inviter' },
+      });
+      const role = await superuser.role.create({
+        data: { tenantId: orgAId, key: 'responder', isSystem: true },
+      });
+      const invitation = await superuser.invitation.create({
+        data: {
+          tenantId: orgAId,
+          email: 'invitee@org-alpha.test',
+          roleId: role.id,
+          tokenHash,
+          status: 'pending',
+          expiresAt: new Date(Date.now() + 60 * 60 * 1000),
+          invitedBy: inviter.id,
+        },
+      });
+      invitationId = invitation.id;
+    });
+
+    it('reproduces the original bug: a bare pre-tenant findFirst by token hash returns nothing', async () => {
+      const row = await appClientBare.invitation.findFirst({ where: { tokenHash } });
+      expect(row).toBeNull();
+    });
+
+    it('landfall_resolve_invitation_by_token() returns identifiers only, as landfall_app', async () => {
+      const ref = await resolveInvitationByTokenHash(appClientBare, tokenHash);
+      expect(ref).toEqual({ id: invitationId, tenantId: orgAId });
+
+      // Unknown token → undefined, so the endpoint keeps its uniform 410.
+      const miss = await resolveInvitationByTokenHash(
+        appClientBare,
+        createHash('sha256').update('no-such-token').digest('hex'),
+      );
+      expect(miss).toBeUndefined();
+
+      // Scoped to identifier resolution only: the row itself stays RLS-denied.
+      const direct = await appClientBare.$queryRaw<Array<unknown>>`
+        SELECT id FROM invitations WHERE token_hash = ${tokenHash}
+      `;
+      expect(direct).toHaveLength(0);
+    });
+
+    it('re-reading tenant-scoped for the resolved org returns the row; the other tenant sees nothing', async () => {
+      const ref = await resolveInvitationByTokenHash(appClientBare, tokenHash);
+      expect(ref).toBeDefined();
+
+      // The accept path's re-read, pinned to the inviting organization.
+      const row = await withTenant(appClient, ref!.tenantId, (tx) =>
+        tx.invitation.findFirst({ where: { id: ref!.id, tokenHash } }),
+      );
+      expect(row?.id).toBe(invitationId);
+      expect(row?.status).toBe('pending');
+
+      // And the resolver hands out no cross-tenant reach: scoped to org B,
+      // the same read yields nothing.
+      const crossTenant = await withTenant(appClient, orgBId, (tx) =>
+        tx.invitation.findFirst({ where: { id: ref!.id, tokenHash } }),
+      );
+      expect(crossTenant).toBeNull();
     });
   });
 });
