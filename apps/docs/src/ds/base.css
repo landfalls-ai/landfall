@@ -277,6 +277,34 @@ footer.docfoot {
   text-align: center;
 }
 
+/* ---------- docs-index hero (Beacon) ---------- */
+.docs-hero {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 28px;
+}
+.docs-hero-text {
+  min-width: 0;
+  flex: 1;
+}
+.docs-hero-figure {
+  flex: none;
+  width: 96px;
+  height: auto;
+  image-rendering: pixelated;
+  margin-top: 4px;
+}
+@media (max-width: 640px) {
+  .docs-hero {
+    flex-direction: column-reverse;
+    gap: 14px;
+  }
+  .docs-hero-figure {
+    width: 64px;
+  }
+}
+
 /* ---------- typographic building blocks ---------- */
 .eyebrow {
   display: flex;
