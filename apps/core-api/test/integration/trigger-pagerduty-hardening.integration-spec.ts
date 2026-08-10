@@ -45,9 +45,15 @@
 //                started keying on the incident, or swallowed follow-ups if
 //                attach started keying on the event.
 //
-// NOT COVERED HERE, on purpose, because they are their own tickets: the 422
-// unrecognized-shape sweep across all four routes (T009/#425), and the
-// unknown-`incident_key` follow-up edge case (T010/#426).
+//   T010 (#426)  a correctly-signed FOLLOW-UP (`incident.escalated` /
+//                `incident.resolved`) for a PagerDuty incident Landfall never
+//                saw opens nothing and is recorded as an audited no-op. The
+//                third identity question in this file, after attach (incident
+//                id) and replay (event id): what happens when neither matches
+//                anything at all.
+//
+// NOT COVERED HERE, on purpose, because it is its own ticket: the 422
+// unrecognized-shape sweep across all four routes (T009/#425).
 
 import request from 'supertest';
 import type { Server } from 'node:http';
@@ -454,6 +460,161 @@ describe('story #208 US1 — PagerDuty ingest: it opens the room, and it refuses
       expect(res.status).toBe(401);
       expect(res.body).toEqual({ error: 'unauthorized' });
       expect(await incidentCount()).toBe(before);
+    });
+  });
+
+  // ─── T010 / #426 ───────────────────────────────────────────────────────────
+  describe('T010 — a follow-up for a PagerDuty incident we never saw is recorded, not dropped', () => {
+    // The edge case spec.md names as "well-formed but unknown alertId, non-create
+    // event type". It is reached by an ordinary operational sequence, not an
+    // attack: someone points a PagerDuty subscription at Landfall while an
+    // incident is already paging, so the first delivery Landfall ever sees for
+    // that incident is an `incident.escalated` or `incident.resolved` — the
+    // `incident.triggered` that would have opened the room happened before the
+    // subscription existed.
+    //
+    // There are two wrong answers and this block exists to pin the gap between
+    // them, because BOTH pass a naive "no incident was created" assertion:
+    //
+    //   * Opening a room from the follow-up. For `incident.resolved` that
+    //     creates a war room for an incident that is already over — a page to
+    //     nobody, about nothing.
+    //   * Dropping it on the floor. Then the one question worth asking after the
+    //     fact — "did Landfall get anything for PD incident X?" — has no answer
+    //     anywhere, and a subscription misconfigured for a month looks exactly
+    //     like a quiet month.
+    //
+    // The contract is the third thing: no incident, AND a trace. So the audit
+    // assertion below is not decoration on the count assertion — it is the half
+    // that distinguishes "correctly ignored" from "silently lost".
+    const UNSEEN_ESCALATED = 'PDNEVERSEEN001';
+    const UNSEEN_RESOLVED = 'PDNEVERSEEN002';
+
+    /** Every `pagerduty.event.ignored` audit row naming one PD incident id. */
+    async function ignoredEntriesFor(pdIncidentId: string) {
+      const rows = await stack.prisma.auditLogEntry.findMany({
+        where: { action: 'pagerduty.event.ignored' },
+        orderBy: { occurredAt: 'asc' },
+      });
+      return rows.filter(
+        (row) =>
+          (row.metadata as { pdIncidentId?: string } | null)?.pdIncidentId ===
+          pdIncidentId,
+      );
+    }
+
+    it('answers 200 {status:"ignored"} and opens NO room for an escalation', async () => {
+      const before = await incidentCount();
+
+      const { raw, header } = sign(
+        envelope('EV-UNSEEN-001', UNSEEN_ESCALATED, {
+          eventType: 'incident.escalated',
+        }),
+      );
+      const res = await deliver(raw, header);
+
+      // 200, not a 4xx: PagerDuty did nothing wrong, and a non-2xx here buys a
+      // retry loop on a public endpoint for a delivery we have already decided
+      // about. Same reasoning as the controller's `unsupported_event_type` arm.
+      expect(res.status).toBe(200);
+      expect(res.body).toEqual({ status: 'ignored' });
+      // No incident id in the body — there is no room to name, and inventing one
+      // would be the "opened a room for a resolved incident" bug in disguise.
+      expect(res.body).not.toHaveProperty('incidentId');
+
+      expect(await incidentCount()).toBe(before);
+    });
+
+    it('leaves a trace: one audited no-op naming the cause and the event type', async () => {
+      // The half a count-only assertion cannot see.
+      const entries = await ignoredEntriesFor(UNSEEN_ESCALATED);
+      expect(entries).toHaveLength(1);
+
+      const [entry] = entries;
+      expect(entry.actorType).toBe('system');
+      expect(entry.actorId).toBe('pagerduty');
+      // `allowed`, not `denied`: nothing was refused. The delivery authenticated
+      // correctly and was processed to a decision — recording it as a denial
+      // would put a well-behaved subscription in the same bucket as a forged one.
+      expect(entry.outcome).toBe('allowed');
+      // Null because there IS no incident to point at. Asserted rather than left
+      // implicit: a non-null target here would mean something attached this
+      // event to an unrelated room.
+      expect(entry.targetId).toBeNull();
+      expect(entry.metadata).toMatchObject({
+        reason: 'no_linked_incident',
+        pdEventType: 'incident.escalated',
+        pdIncidentId: UNSEEN_ESCALATED,
+      });
+    });
+
+    it('does the same for a resolution — the case that must never open a room', async () => {
+      const before = await incidentCount();
+
+      const { raw, header } = sign(
+        envelope('EV-UNSEEN-002', UNSEEN_RESOLVED, {
+          eventType: 'incident.resolved',
+          data: { status: 'resolved' },
+        }),
+      );
+      const res = await deliver(raw, header);
+
+      expect(res.status).toBe(200);
+      expect(res.body).toEqual({ status: 'ignored' });
+      expect(await incidentCount()).toBe(before);
+
+      const entries = await ignoredEntriesFor(UNSEEN_RESOLVED);
+      expect(entries).toHaveLength(1);
+      expect(entries[0].metadata).toMatchObject({
+        reason: 'no_linked_incident',
+        pdEventType: 'incident.resolved',
+      });
+    });
+
+    it('stays ignored when the same unknown incident is delivered repeatedly', async () => {
+      // Worth pinning because the replay check reads the TIMELINE, and an
+      // ignored delivery writes no timeline event — so a redelivery is not a
+      // replay by that mechanism and travels the full path again. The invariant
+      // that has to hold is the outcome, not the route it took: still no room,
+      // however many times it arrives.
+      const before = await incidentCount();
+
+      for (const eventId of ['EV-UNSEEN-003', 'EV-UNSEEN-004']) {
+        const { raw, header } = sign(
+          envelope(eventId, UNSEEN_ESCALATED, {
+            eventType: 'incident.escalated',
+          }),
+        );
+        const res = await deliver(raw, header);
+        expect(res.status).toBe(200);
+        expect(res.body).toEqual({ status: 'ignored' });
+      }
+
+      expect(await incidentCount()).toBe(before);
+      // Each delivery is its own audited no-op: three now, not one, because
+      // three distinct deliveries genuinely arrived. Collapsing them would lose
+      // the "how long has this subscription been misconfigured?" answer.
+      expect(await ignoredEntriesFor(UNSEEN_ESCALATED)).toHaveLength(3);
+    });
+
+    it('still opens a room when the SAME incident finally sends a triggered', async () => {
+      // The other side of the ticket: "ignored" must be a statement about this
+      // DELIVERY, not a decision about the PagerDuty incident. An implementation
+      // that remembered "we ignored PDNEVERSEEN001" and kept ignoring it would
+      // pass every assertion above and silently swallow the real page.
+      const before = await incidentCount();
+
+      const { raw, header } = sign(
+        envelope('EV-UNSEEN-005', UNSEEN_ESCALATED, {
+          eventType: 'incident.triggered',
+        }),
+      );
+      const res = await deliver(raw, header);
+
+      expect(res.status).toBe(201);
+      expect(res.body.status).toBe('created');
+      expect(res.body.incidentId).toEqual(expect.any(String));
+      expect(await incidentCount()).toBe(before + 1);
     });
   });
 
