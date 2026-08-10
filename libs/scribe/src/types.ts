@@ -25,6 +25,12 @@ export interface ScribeEvent {
 export interface Hypothesis {
   statement: string;
   confidence?: number;
+  /** #1301: carried verbatim from `sanitizeHypothesisEvidence` (#1032) — a
+   * hypothesis whose every cited resource was denied. The postmortem must
+   * never present it as an unqualified conclusion. */
+  unsupported?: boolean;
+  /** The denied resources, named wherever the hypothesis is shown. */
+  evidenceDenied?: string[];
 }
 
 export interface TimelineEntry {

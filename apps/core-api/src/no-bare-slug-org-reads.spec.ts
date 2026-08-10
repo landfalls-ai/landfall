@@ -41,12 +41,30 @@ function stripComments(src: string): string {
 
 const BARE_BY_SLUG = /organization\.find(?:Unique|First)\(\s*\{[^}]*where:\s*\{\s*slug/s;
 
+// #1303 — the by-ID sibling: `prisma.organization.find…({ where: { id … } })`
+// OUTSIDE withTenant is the same zero-rows-under-FORCE-RLS trap (it silently
+// disabled the chat reactor, demo auto-archive, both org-memory listeners and
+// the channel mirror on dev). Inside `withTenant` the receiver is the
+// transaction handle (`tx.organization…`), which this deliberately does not
+// match — only a `prisma.`/`this.prisma.` receiver is bare. The correct
+// pattern is `orgByTenantId` (libs/persistence/src/tenant/org-by-tenant-id.ts).
+const BARE_BY_ID = /prisma\.organization\.find(?:Unique|First)\(\s*\{[^}]*where:\s*\{\s*id/s;
+
 describe('#1166 — no bare by-slug organization reads (they match zero rows under FORCE RLS)', () => {
   it('every organization lookup by slug goes through resolveTenantIdBySlug', () => {
     const offenders: string[] = [];
     for (const file of tsFilesUnder(SRC_ROOT)) {
       const code = stripComments(readFileSync(file, 'utf8'));
       if (BARE_BY_SLUG.test(code)) offenders.push(file.slice(SRC_ROOT.length + 1));
+    }
+    expect(offenders).toEqual([]);
+  });
+
+  it('every organization lookup by tenant id goes through orgByTenantId (#1303)', () => {
+    const offenders: string[] = [];
+    for (const file of tsFilesUnder(SRC_ROOT)) {
+      const code = stripComments(readFileSync(file, 'utf8'));
+      if (BARE_BY_ID.test(code)) offenders.push(file.slice(SRC_ROOT.length + 1));
     }
     expect(offenders).toEqual([]);
   });
@@ -60,5 +78,15 @@ describe('#1166 — no bare by-slug organization reads (they match zero rows und
     // ...and leaves the correct patterns alone:
     expect(BARE_BY_SLUG.test(`await resolveTenantIdBySlug(this.prisma, slug)`)).toBe(false);
     expect(BARE_BY_SLUG.test(`tx.organization.findUnique({ where: { id: tenantId } })`)).toBe(false);
+    // #1303 negative control: the bare by-id shape is caught…
+    expect(
+      BARE_BY_ID.test(`const org = await this.prisma.organization.findUnique({
+      where: { id: tenantId },
+      select: { slug: true },
+    });`),
+    ).toBe(true);
+    // …while the two correct patterns are left alone.
+    expect(BARE_BY_ID.test(`tx.organization.findUnique({ where: { id: tenantId } })`)).toBe(false);
+    expect(BARE_BY_ID.test(`await orgByTenantId(this.prisma, tenantId, { slug: true })`)).toBe(false);
   });
 });

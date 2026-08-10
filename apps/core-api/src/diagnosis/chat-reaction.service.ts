@@ -6,7 +6,7 @@
 // message (event-sourced `agent.reaction {sourceSeq}` marker), rate-limited.
 import { ConflictException, Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { AppConfigService } from '@landfall/config';
-import { PrismaService } from '@landfall/persistence';
+import { orgByTenantId, PrismaService } from '@landfall/persistence';
 import { NatsEventBus, type DomainEvent } from '@landfall/events';
 import { IncidentsService } from '../incidents/incidents.service';
 import { SignalsService } from '../signals/signals.service';
@@ -105,7 +105,21 @@ export class ChatReactionService implements OnModuleInit {
         const claimed = await this.claim(slug, incidentId, event.seq, String((event.payload as Record<string, unknown>)?.humanActorId ?? ''));
         if (!claimed) return; // another replica/delivery already handled it
         this.markReacted(incidentId);
-        await this.react(slug, incidentId, String((event.payload as Record<string, unknown>)?.text ?? ''), event.seq, event.tenantId);
+        try {
+          await this.react(slug, incidentId, String((event.payload as Record<string, unknown>)?.text ?? ''), event.seq, event.tenantId);
+        } catch (err) {
+          // #1303: once the message is claimed, silence must not be the failure
+          // mode — the human asked the room a question and is watching for an
+          // answer. Post an honest miss (an agent.message can never re-trigger
+          // a reaction, so this cannot loop) and keep the error visible in logs.
+          this.logger.warn(`chat reaction failed for ${incidentId}: ${(err as Error).message}`);
+          await this.appendOcc(slug, incidentId, AGENT_MESSAGE_EVENT, {
+            text: 'I hit an error answering that — try asking again in a moment.',
+            provenance: ['incident timeline'],
+            inReplyToSeq: event.seq,
+            at: new Date().toISOString(),
+          }).catch(() => undefined);
+        }
       } finally {
         this.inFlight.delete(incidentId);
       }
@@ -301,14 +315,16 @@ export class ChatReactionService implements OnModuleInit {
   // ---- helpers ----
 
   private async slugForTenant(tenantId: string): Promise<string | null> {
-    const org = await this.prisma.organization.findUnique({ where: { id: tenantId }, select: { slug: true } }).catch(() => null);
+    // #1303: this was a bare read that matched ZERO rows under FORCE RLS on
+    // dev, so every reaction died silently at `if (!slug) return`.
+    const org = await orgByTenantId(this.prisma, tenantId, { slug: true });
     return org?.slug ?? null;
   }
 
   /** Feature 054: org name for `formatIncidentDisplayId` — falls back to an
    * empty string (which that function itself renders as "Incident N"). */
   private async orgNameForTenant(tenantId: string): Promise<string> {
-    const org = await this.prisma.organization.findUnique({ where: { id: tenantId }, select: { name: true } }).catch(() => null);
+    const org = await orgByTenantId(this.prisma, tenantId, { name: true });
     return org?.name ?? '';
   }
 

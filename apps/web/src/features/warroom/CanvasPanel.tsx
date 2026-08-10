@@ -177,7 +177,7 @@ interface CanvasPanelProps {
   extra?: React.ReactNode;
   /** Feature 048 — the empty canvas becomes the primary "Start investigation"
    * call to action, wired to the SAME handler/state as the header's button. */
-  investigation: 'idle' | 'running' | 'concluded';
+  investigation: 'idle' | 'running' | 'concluded' | 'gaveup';
   onStart: () => void;
   /** #1132: the incident is archived — the empty state must explain that
    * instead of offering "Start investigation" as the next step. */
@@ -312,6 +312,17 @@ export function CanvasPanel({
               )}
               {investigation === 'concluded' && (
                 <div className="wr-wall-empty-status">✓ Investigation complete</div>
+              )}
+              {investigation === 'gaveup' && (
+                // #1304: honest ending + the retry the header also offers.
+                <div className="wr-wall-empty-cta">
+                  <div className="wr-wall-empty-status">
+                    Investigation ended — no root cause found.
+                  </div>
+                  <Button variant="outline" onClick={onStart}>
+                    ↻ Investigate again
+                  </Button>
+                </div>
               )}
             </div>
           </div>

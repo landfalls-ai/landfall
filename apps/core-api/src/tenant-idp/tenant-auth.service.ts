@@ -18,7 +18,7 @@
 
 import { BadGatewayException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { AppConfigService } from '@landfall/config';
-import { PrismaService, resolveTenantIdBySlug } from '@landfall/persistence';
+import { orgByTenantId, PrismaService, resolveTenantIdBySlug } from '@landfall/persistence';
 import { AuditService } from '@landfall/observability';
 import { domainOfEmail, safeCliPort, safeReturnTo, type DiscoveredMetadata } from '@landfall/tenant-idp';
 import type { DiscoverIdpView } from '@landfall/contracts';
@@ -234,10 +234,7 @@ export class TenantAuthService {
     }
 
     // 9. Issue the Landfall session, PINNED to this one organization.
-    const org = await this.prisma.organization.findUnique({
-      where: { id: record.organizationId },
-      select: { sessionGeneration: true, slug: true },
-    });
+    const org = await orgByTenantId(this.prisma, record.organizationId, { sessionGeneration: true, slug: true });
     const accessToken = await this.sessions.signSession(user.id, user.email, {
       amr: 'tenant_oidc',
       tid: record.organizationId,
@@ -342,10 +339,7 @@ export class TenantAuthService {
     let orgSlug: string | null = null;
 
     if (tid) {
-      const org = await this.prisma.organization.findUnique({
-        where: { id: tid },
-        select: { slug: true, sessionGeneration: true },
-      });
+      const org = await orgByTenantId(this.prisma, tid, { slug: true, sessionGeneration: true });
       orgSlug = org?.slug ?? null;
       sgen = org?.sessionGeneration;
     } else if (params.orgSlug) {

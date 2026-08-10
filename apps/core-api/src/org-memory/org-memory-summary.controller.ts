@@ -6,7 +6,7 @@
 // here it's incident-scoped vs. org-scoped instead (contracts/edge-bridge-tool.md).
 import { Controller, Get, NotFoundException, Param, UseGuards } from '@nestjs/common';
 import { PoliciesGuard, RequirePermission } from '@landfall/auth';
-import { resolveTenantIdBySlug, PrismaService } from '@landfall/persistence';
+import { orgByTenantId, resolveTenantIdBySlug, PrismaService } from '@landfall/persistence';
 import { SessionAuthGuard } from '../onboarding/session-auth.guard';
 import { IncidentsService } from '../incidents/incidents.service';
 import { OrgMemoryReadService } from './org-memory-read.service';
@@ -21,7 +21,7 @@ async function requireTenantId(prisma: PrismaService, slug: string): Promise<str
 /** Same lookup, plus the org name `toIncidentDisplayIds` needs. */
 async function requireTenant(prisma: PrismaService, slug: string): Promise<{ id: string; name: string }> {
   const id = await requireTenantId(prisma, slug);
-  const org = await prisma.organization.findUnique({ where: { id }, select: { name: true } });
+  const org = await orgByTenantId(prisma, id, { name: true });
   return { id, name: org?.name ?? '' };
 }
 

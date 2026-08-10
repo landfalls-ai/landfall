@@ -32,7 +32,7 @@ import { projectClaims, projectVetting, type VettingEvent } from '@landfall/vett
 import { computeTags, buildMemoryWrites, type CandidateMemoryFact } from '@landfall/org-memory';
 import type { TimelineEvent } from '@landfall/contracts';
 import { IncidentsService } from '../incidents/incidents.service';
-import { PrismaService } from '@landfall/persistence';
+import { orgByTenantId, PrismaService } from '@landfall/persistence';
 import { AdmissionService } from '../vetting/admission.service';
 import { OrgMemoryRepository } from './org-memory.repository';
 import { toClaimLikes, verifiedSeqsOf } from './claim-mapping';
@@ -220,7 +220,8 @@ export class OrgMemoryExtractionService implements OnModuleInit {
   }
 
   private async slugForTenant(tenantId: string): Promise<string | null> {
-    const org = await this.prisma.organization.findUnique({ where: { id: tenantId }, select: { slug: true } }).catch(() => null);
+    // #1303 class: bare by-id read matches zero rows under FORCE RLS.
+    const org = await orgByTenantId(this.prisma, tenantId, { slug: true });
     return org?.slug ?? null;
   }
 }

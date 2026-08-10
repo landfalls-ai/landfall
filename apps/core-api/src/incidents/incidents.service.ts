@@ -214,6 +214,22 @@ export class IncidentsService {
     dto: AppendEvent,
     actor: string,
   ): Promise<TimelineEventDto> {
+    // #1305: stamp the sender's display name onto human chat messages at
+    // append time — the same pattern participant events already use — so the
+    // feed never has to render a raw actor-id fragment (feature 024's "never
+    // a raw UUID" guardrail). Server-stamped from the session's own actor;
+    // any client-supplied value is overwritten so a sender cannot label a
+    // message with someone else's name. (`users` is a global table — this is
+    // not a tenant-scoped read, so no RLS concern.)
+    if (dto.type === 'chat.message') {
+      const user = await this.prisma.user
+        .findUnique({ where: { id: actor }, select: { displayName: true, email: true } })
+        .catch(() => null);
+      const displayName = user?.displayName?.trim() || user?.email || undefined;
+      if (displayName) {
+        dto = { ...dto, payload: { ...(dto.payload ?? {}), displayName } };
+      }
+    }
     return this.appendInternal(slug, incidentId, dto, 'human', actor);
   }
 

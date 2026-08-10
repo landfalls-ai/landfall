@@ -221,7 +221,7 @@ export async function executeRemediation(
 
 export interface Postmortem {
   summary: string;
-  rootCause?: { statement: string; confidence?: number };
+  rootCause?: { statement: string; confidence?: number; unsupported?: boolean; evidenceDenied?: string[] };
   participants: Array<{
     humanActorId: string;
     edgeAgentLabel?: string;

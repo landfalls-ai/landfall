@@ -9,6 +9,7 @@ import {
 } from '@nestjs/common';
 import { AppConfigService } from '@landfall/config';
 import {
+  orgByTenantId,
   Prisma,
   PrismaService,
   resolveInvitationByTokenHash,
@@ -378,10 +379,7 @@ export class InvitationsService {
           where: { id: invitation.invitedBy },
           select: { email: true },
         }),
-        this.prisma.organization.findUnique({
-          where: { id: tenantId },
-          select: { slug: true, name: true },
-        }),
+        orgByTenantId(this.prisma, tenantId, { slug: true, name: true }),
       ]);
       if (inviter?.email && org) {
         await this.mailer.send(

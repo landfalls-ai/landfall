@@ -23,7 +23,7 @@
 //      That branch is removed, and this service replaces it.
 
 import { Injectable, Logger } from '@nestjs/common';
-import { PrismaService, withTenant } from '@landfall/persistence';
+import { orgByTenantId, PrismaService, withTenant } from '@landfall/persistence';
 import type { IdentityProviderKind, Prisma } from '@landfall/persistence';
 import { domainOfEmail } from '@landfall/tenant-idp';
 
@@ -253,10 +253,7 @@ export class IdentityResolverService {
     input: ResolveIdentityInput,
     knownUserId: string | undefined,
   ): Promise<ResolveIdentityResult> {
-    const org = await this.prisma.organization.findUnique({
-      where: { id: input.organizationId },
-      select: { jitProvisioningEnabled: true, defaultRoleId: true },
-    });
+    const org = await orgByTenantId(this.prisma, input.organizationId, { jitProvisioningEnabled: true, defaultRoleId: true });
 
     if (!org?.jitProvisioningEnabled) {
       return { outcome: 'refused', reason: 'no_membership' };

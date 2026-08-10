@@ -131,9 +131,12 @@ export function renderMessage(
 
   switch (e.type) {
     case 'chat.message': {
-      // Actor ids are opaque (often UUIDs) — show a compact handle.
+      // #1305: the append path stamps the sender's displayName onto the
+      // payload — prefer it, and fall back to a compact id handle only for
+      // events that genuinely carry no name (pre-fix history).
+      const stamped = typeof p.displayName === 'string' && p.displayName.trim() ? p.displayName.trim() : null;
       const actor = String(e.actorId ?? 'you');
-      const who = /^[0-9a-f-]{20,}$/i.test(actor) ? `member ${actor.slice(0, 8)}` : actor;
+      const who = stamped ?? (/^[0-9a-f-]{20,}$/i.test(actor) ? `member ${actor.slice(0, 8)}` : actor);
       return (
         <HumanBubble key={key} who={who} time={time}>
           {String(p.text ?? '')}
@@ -273,6 +276,22 @@ export function renderMessage(
       const rid = String(p.remediationId ?? '');
       const ver = String(p.version ?? '');
       const pending = ctx.approvePendingId === rid;
+      // #1304: an insufficient-evidence / "(no action)" proposal is a status,
+      // not a decision — an Approve button on a no-op wears needs-human-approval
+      // urgency while approving it does nothing. Render it informational.
+      const noAction =
+        p.insufficientEvidence === true || String(p.dryRunPreview ?? '') === '(no action)';
+      if (noAction) {
+        return (
+          <AgentBubble key={key} time={time}>
+            <div className="wr-proposal-label">Remediation status</div>
+            <div style={{ margin: '5px 0' }}>{String(p.description)}</div>
+            <div className="wr-approval-note">
+              Nothing to approve yet — the agent has no evidence-backed action to propose. ✦
+            </div>
+          </AgentBubble>
+        );
+      }
       // Feature 027's dual-track widget tags a proposal with `track`
       // ('fast-stabilization' | 'production-mitigation'); the older
       // feature-007 single-track path carries none, hence the 'other' fallback.

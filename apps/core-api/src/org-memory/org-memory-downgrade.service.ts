@@ -13,7 +13,7 @@ import { NatsEventBus, type DomainEvent } from '@landfall/events';
 import { projectVetting, projectClaims, VETTING_EVENT_TYPES, CLAIM_EVENT_TYPES, type VettingEvent } from '@landfall/vetting';
 import { isSourceClaimStillAdmitted, type SourceClaimRef } from '@landfall/org-memory';
 import { IncidentsService } from '../incidents/incidents.service';
-import { PrismaService, withTenant } from '@landfall/persistence';
+import { orgByTenantId, PrismaService, withTenant } from '@landfall/persistence';
 import { AdmissionService } from '../vetting/admission.service';
 import { OrgMemoryRepository } from './org-memory.repository';
 import { verifiedSeqsOf } from './claim-mapping';
@@ -110,7 +110,8 @@ export class OrgMemoryDowngradeService implements OnModuleInit {
   }
 
   private async slugForTenant(tenantId: string): Promise<string | null> {
-    const org = await this.prisma.organization.findUnique({ where: { id: tenantId }, select: { slug: true } }).catch(() => null);
+    // #1303 class: bare by-id read matches zero rows under FORCE RLS.
+    const org = await orgByTenantId(this.prisma, tenantId, { slug: true });
     return org?.slug ?? null;
   }
 }

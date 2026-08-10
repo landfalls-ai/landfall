@@ -8,7 +8,7 @@
 // special-casing the demo incident inside libs/remediation (FR-003/FR-004:
 // nothing about remediation itself may know a "demo mode" exists).
 import { ConflictException, Injectable, Logger, OnModuleInit } from '@nestjs/common';
-import { PrismaService } from '@landfall/persistence';
+import { orgByTenantId, PrismaService } from '@landfall/persistence';
 import { NatsEventBus, type DomainEvent } from '@landfall/events';
 import { IncidentsService } from '../incidents/incidents.service';
 import { ScribeService } from '../scribe/scribe.service';
@@ -83,7 +83,8 @@ export class DemoAutoArchiveService implements OnModuleInit {
   }
 
   private async slugForTenant(tenantId: string): Promise<string | null> {
-    const org = await this.prisma.organization.findUnique({ where: { id: tenantId }, select: { slug: true } }).catch(() => null);
+    // #1303 class: bare by-id read matches zero rows under FORCE RLS.
+    const org = await orgByTenantId(this.prisma, tenantId, { slug: true });
     return org?.slug ?? null;
   }
 }
