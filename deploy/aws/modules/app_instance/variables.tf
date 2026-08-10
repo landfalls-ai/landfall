@@ -92,6 +92,21 @@ variable "api_domain" {
   type        = string
 }
 
+variable "api_domain_aliases" {
+  description = <<-EOT
+    Feature 092. Additional hostnames the API's Caddy site block should also serve, e.g.
+    ["api.landfalls.ai"] alongside an environment-specific api_domain. They join api_domain
+    on ONE site block, so Caddy obtains a single certificate covering every name.
+
+    ORDERING IS LOAD-BEARING: certificate issuance validates over HTTP-01, which works by the
+    CA reaching the instance AT each hostname. Every name here must already resolve to this
+    instance before the rendered config is rolled out, or issuance fails for the whole block.
+    Create the DNS record first (modules/dns/record), confirm it resolves, then add it here.
+  EOT
+  type        = list(string)
+  default     = []
+}
+
 variable "sandbox_domain" {
   description = <<-EOT
     Public hostname for the hosted, first-run-guided-demo LocalStack instance
