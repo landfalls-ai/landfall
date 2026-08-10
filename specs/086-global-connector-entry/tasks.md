@@ -74,9 +74,13 @@ approve → `tools/list` → `get_manager_brief`, in a real MCP SDK client hands
 
 ## Operator-gated (NOT dischargeable by implementation)
 
-- [ ] T020 [OPS] Live smoke on dev via MCP Inspector per quickstart §3
+Full checklist, portal walkthrough, and recommended order of operations:
+**`directory-submission.md`** (this directory).
+
+- [ ] T020 [OPS] Live smoke on dev via MCP Inspector per quickstart §3 — repeat against the production URL once T021 lands, per `directory-submission.md`'s recommended order
 - [ ] T021 [OPS] Decide and provision production hosting before any real directory submission — the live environment today is `dev`, documented elsewhere as an interim evaluation environment
-- [ ] T022 [OPS] Produce the non-engineering submission assets a directory listing needs: branding/icon, listing description, privacy policy URL, terms-of-service URL (none exist on the site today) — then actually submit through the vendor's own process. Entirely outside this feature's code.
+- [ ] T022 [OPS] Produce the non-engineering submission assets a directory listing needs: branding/icon, listing description, privacy policy URL (none exist on the site today) — then actually submit through the vendor's own process (Claude and ChatGPT are separate submissions — see `directory-submission.md`). Entirely outside this feature's code.
+- [x] T023 [P] Every advertised tool carries MCP annotations (`title` + `readOnlyHint`/`destructiveHint`) — the one concrete technical gap the submission portal flags by name; closed in PR #1312, outside this feature's own branch since it was found afterward
 
 ---
 

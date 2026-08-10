@@ -28,10 +28,13 @@ exactly the class of gap feature 042's own header warns about ("nothing in its t
 client"). Separately, three things remain genuinely outside engineering's ability to finish:
 deciding a production hosting target (today's only live environment is `dev`, documented elsewhere
 as interim), producing the non-engineering submission assets a directory listing needs (branding,
-listing copy, a privacy policy and terms-of-service URL — none exist on the site today), and the
-actual submission through whichever vendor's process. *Technical (the Inspector round trip) +
-Process (hosting decision, legal pages, submission) — see `specs/086-global-connector-entry/tasks.md`
-T020–T022.*
+listing copy, a privacy policy URL — none exist on the site today), and the actual submission
+through whichever vendor's process (Claude and ChatGPT run entirely separate directories with
+separate submissions — neither has been started). One concrete technical gap the submission portal
+flags by name **has since been closed**: every tool now carries MCP `annotations` (`title` +
+`readOnlyHint`/`destructiveHint`, PR #1312). *Technical (the Inspector round trip, T020) + Process
+(hosting decision, legal pages, submission, T021–T022) — full checklist and the submission
+portal's own step-by-step in `specs/086-global-connector-entry/directory-submission.md`.*
 
 ## Added 2026-08-10 (feature 081): `apps/marketing` deploys NOWHERE — every marketing change since 054 is dark
 
