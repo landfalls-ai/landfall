@@ -1,7 +1,12 @@
 // paging.spec.ts (T007, US1) — idempotency key + paging-notification builder gate.
 // Three required elements (SC-003), idempotency (FR-013/SC-007), injection-safety
 // (FR-007/FR-014).
-import { buildPagingNotification, pagingIdempotencyKey, escapeUntrusted } from '../src';
+import {
+  buildPagingNotification,
+  escalationIdempotencyKey,
+  escapeUntrusted,
+  pagingIdempotencyKey,
+} from '../src';
 import type { OnCallResponder, PagingInput } from '../src';
 
 const responder: OnCallResponder = {
@@ -126,5 +131,82 @@ describe('buildPagingNotification — acknowledgement link (feature 055, FR-002)
     const d = buildPagingNotification(input({ ackUrl: ACK_URL }));
 
     expect(Object.values(d).filter((v) => v === ACK_URL)).toHaveLength(0);
+  });
+});
+
+// --- escalationIdempotencyKey (task #470, story #210) ------------------------
+// The at-most-once key for an escalation page. Appended here rather than in a
+// new file because it extends `pagingIdempotencyKey` directly and the two must
+// be read together to see that they cannot collide.
+describe('escalationIdempotencyKey', () => {
+  it('extends the paging key rather than inventing a parallel scheme', () => {
+    // Written as a relationship, not a literal, so the two keys cannot drift:
+    // a change to the paging format has to carry through here or fail.
+    expect(escalationIdempotencyKey('inc123', 'PUSER1', 12, 2)).toBe(
+      `${pagingIdempotencyKey('inc123', 'PUSER1', 12)}:L2`,
+    );
+    expect(escalationIdempotencyKey('inc123', 'PUSER1', 12, 2)).toBe('inc123:PUSER1:12:L2');
+  });
+
+  it('gives two levels of the same (incident, responder, round) different keys', () => {
+    // The core of the ticket. Without the level in the key, every level after
+    // the first collides with level 1 and is suppressed as a duplicate —
+    // escalation would send one page and then silently stop.
+    const l1 = escalationIdempotencyKey('inc123', 'PUSER1', 12, 1);
+    const l2 = escalationIdempotencyKey('inc123', 'PUSER1', 12, 2);
+    const l3 = escalationIdempotencyKey('inc123', 'PUSER1', 12, 3);
+
+    expect(new Set([l1, l2, l3]).size).toBe(3);
+  });
+
+  it('gives the same level for a different responder a different key', () => {
+    expect(escalationIdempotencyKey('inc123', 'PUSER1', 12, 1)).not.toBe(
+      escalationIdempotencyKey('inc123', 'PUSER2', 12, 1),
+    );
+  });
+
+  it('stays distinct across incidents and paging rounds', () => {
+    // A new round means genuinely re-paging the chain; it must not be swallowed
+    // by the previous round's keys.
+    expect(escalationIdempotencyKey('inc123', 'PUSER1', 12, 1)).not.toBe(
+      escalationIdempotencyKey('inc999', 'PUSER1', 12, 1),
+    );
+    expect(escalationIdempotencyKey('inc123', 'PUSER1', 12, 1)).not.toBe(
+      escalationIdempotencyKey('inc123', 'PUSER1', 13, 1),
+    );
+  });
+
+  it('never collides with the unescalated page to the same responder and round', () => {
+    // The `:L` marker is what keeps these apart. A level-1 escalation page and
+    // the original page are two different sends to the same person in the same
+    // round, and suppressing either as a duplicate of the other would be wrong.
+    expect(escalationIdempotencyKey('inc123', 'PUSER1', 12, 1)).not.toBe(
+      pagingIdempotencyKey('inc123', 'PUSER1', 12),
+    );
+  });
+
+  it('is deterministic — the same arguments always yield the same key', () => {
+    // The sweep is stateless and re-derives from the timeline on every tick, on
+    // any replica; at-most-once holds only if the key is a pure function of its
+    // arguments.
+    expect(escalationIdempotencyKey('inc123', 'PUSER1', 12, 2)).toBe(
+      escalationIdempotencyKey('inc123', 'PUSER1', 12, 2),
+    );
+  });
+
+  it('keeps a multi-digit level distinct from its leading digit', () => {
+    // `:L1` and `:L12` are different keys — the boundary that matters, since a
+    // real PagerDuty policy can have more levels than one digit.
+    expect(escalationIdempotencyKey('inc', 'P', 1, 12)).not.toBe(
+      escalationIdempotencyKey('inc', 'P', 1, 1),
+    );
+  });
+
+  it('does not confuse the round with the level', () => {
+    // The `:L` marker is load-bearing here: without it, (round 1, level 12) and
+    // (round 12, level 1) would both tail off as `...:1:12`.
+    expect(escalationIdempotencyKey('inc', 'P', 1, 12)).not.toBe(
+      escalationIdempotencyKey('inc', 'P', 12, 1),
+    );
   });
 });

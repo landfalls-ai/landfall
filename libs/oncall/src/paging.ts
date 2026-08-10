@@ -22,6 +22,34 @@ export function pagingIdempotencyKey(incidentId: string, responderId: string, re
 }
 
 /**
+ * The at-most-once key for an ESCALATION page (task #470, story #210): the
+ * ordinary paging key plus the chain level it was sent at.
+ *
+ * Built by extending `pagingIdempotencyKey` rather than by inventing a parallel
+ * scheme, so the two can never disagree about what identifies a page.
+ *
+ * The level has to be in the key. Escalation pages the same round repeatedly as
+ * it walks the chain, so without it every level after the first would collide
+ * with level 1's key and be suppressed as a duplicate — escalation would send
+ * exactly one page and then silently stop, which is the failure mode this whole
+ * story exists to prevent. With it, a re-page at a NEW level is a new send while
+ * a replayed sweep tick at a level already paged is still a duplicate, which is
+ * what lets the sweep run on any replica and overlap with itself safely.
+ *
+ * The `:L` marker keeps an escalation key structurally distinct from a plain
+ * paging key, so a level-1 escalation page can never collide with the original
+ * unescalated page to the same responder in the same round.
+ */
+export function escalationIdempotencyKey(
+  incidentId: string,
+  responderId: string,
+  resolutionSeq: number,
+  level: number,
+): string {
+  return `${pagingIdempotencyKey(incidentId, responderId, resolutionSeq)}:L${level}`;
+}
+
+/**
  * Escape untrusted text so a room/service/impact string can never break Slack
  * formatting or smuggle mrkdwn/control chars into the message. Slack requires `&`,
  * `<`, `>` escaped in message text; we also strip control chars and cap length.
