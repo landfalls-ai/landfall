@@ -1,6 +1,6 @@
 import React, { useEffect, useRef } from 'react';
 import { Brand, LinkButton, Card, Badge } from './ds';
-import { APP_URL, DOCS_URL, CLI_REPO_URL } from './config';
+import { APP_URL, DOCS_URL, CLI_REPO_URL, DISCORD_URL } from './config';
 import { track, decorateCtaHref, parseUtmParams, referrerHost, classifyDevice } from './analytics/client';
 import type { CtaId, LandingSection } from './analytics/events';
 import beaconMascot from './assets/sprites/beacon-mascot.svg';
@@ -199,6 +199,9 @@ export function App(): React.ReactElement {
             <a href="#voyage">How it works</a>
             <a href="#features">Features</a>
             <a href={DOCS_URL}>Docs</a>
+            <a href={DISCORD_URL} target="_blank" rel="noreferrer">
+              Discord
+            </a>
             <LinkButton
               href={decorateCtaHref(APP_URL)}
               variant="outline"
@@ -534,6 +537,9 @@ export function App(): React.ReactElement {
           <nav className="lf-footer-links">
             <a href={DOCS_URL}>Docs</a>
             <a href={CLI_REPO_URL}>GitHub</a>
+            <a href={DISCORD_URL} target="_blank" rel="noreferrer">
+              Discord
+            </a>
           </nav>
         </div>
       </footer>

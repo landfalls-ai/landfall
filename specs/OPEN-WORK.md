@@ -36,16 +36,19 @@ flags by name **has since been closed**: every tool now carries MCP `annotations
 (hosting decision, legal pages, submission, T021–T022) — full checklist and the submission
 portal's own step-by-step in `specs/086-global-connector-entry/directory-submission.md`.*
 
-## Added 2026-08-10 (feature 081): `apps/marketing` deploys NOWHERE — every marketing change since 054 is dark
+## RESOLVED 2026-08-10 (operator direction): `apps/marketing` now serves `landfalls.ai`
 
-The live `landfalls.ai` is a static prerendered page (no JS bundle, none of `apps/marketing`'s
-section titles), NOT the `apps/marketing` build: dev's deploy deliberately excludes marketing
-("prod-only, FR-003" — `deploy/aws/envs/dev/main.tf` §407) and `envs/prod` has never been
-applied. Every marketing addition merged since at least 054's Story 8 (the Org Memory section,
-079's telemetry card, 081's manager-on-mobile card) exists only in the repo. *Process +
-technical: decide what serves `landfalls.ai` (apply `envs/prod`'s static site, or point the
-current host at a marketing build) — an operator/cost decision, deliberately not taken
-unilaterally by any feature branch.*
+Was: "`apps/marketing` deploys NOWHERE — every marketing change since 054 is dark." The
+operator took the hosting decision this finding was parked on: the existing apex
+infrastructure (CloudFront `E2LSI569YJTAJO` → `s3://landfall-prod-marketing`, which had been
+serving `apps/landing`'s splash since 2026-07-30) now serves the real `apps/marketing` build,
+CTAs pointed at the dev app (`dev.landfalls.ai`) and dev docs (`docs-dev.landfalls.ai`).
+`deploy-aws-dev.yml` gained a `deploy-marketing` job so marketing changes ship on every dev
+merge like web/docs — gated on the `MARKETING_DEPLOY_ENABLED` repo variable until an operator
+applies the deploy role's marketing S3/CloudFront grant
+(`terraform apply -target=module.deploy_role` in `envs/dev`), then flips it to `true`.
+Remaining slice of the original finding: `apps/landing` no longer serves anywhere — delete or
+repurpose it (the billing/gateway "no service without a route" precedent).
 
 ## Added 2026-08-10 (feature 081): integration suites are environment-sensitive to a local LocalStack
 

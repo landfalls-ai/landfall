@@ -181,6 +181,44 @@ jobs:
       - name: Invalidate CloudFront
         run: aws cloudfront create-invalidation --distribution-id "${{ vars.DEV_DOCS_CLOUDFRONT_DISTRIBUTION_ID }}" --paths "/*"
 
+  # Public marketing site (apps/marketing) at the apex, https://landfalls.ai — same shape as
+  # deploy-web/deploy-docs. The bucket + distribution belong to envs/prod's
+  # static_site_marketing, but the dev pipeline is the only one that deploys anything today, so
+  # it deploys the marketing site too (closing the "apps/marketing deploys nowhere" finding).
+  #
+  # Gated on the MARKETING_DEPLOY_ENABLED repo variable: the job needs the deploy role's
+  # marketing S3/CloudFront grant (modules/deploy_role — apply with
+  # `terraform apply -target=module.deploy_role` in envs/dev), and until an operator has applied
+  # that, running the job would fail every dev push. Flip the variable to 'true' after applying.
+  deploy-marketing:
+    if: vars.MARKETING_DEPLOY_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: corepack enable
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_DEV_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+      - name: Build marketing
+        # Build-time Vite vars, none secret. The CTAs point at the dev app and dev docs —
+        # the only live environment today.
+        env:
+          VITE_APP_URL: ${{ vars.VITE_APP_URL }}
+          VITE_DOCS_URL: ${{ vars.VITE_DOCS_BASE }}
+          VITE_POSTHOG_KEY: ${{ vars.VITE_POSTHOG_KEY }}
+          VITE_POSTHOG_HOST: ${{ vars.VITE_POSTHOG_HOST }}
+        run: pnpm nx build marketing --skip-nx-cache
+      - name: Sync to S3
+        run: aws s3 sync apps/marketing/dist/ "s3://landfall-prod-marketing/" --delete
+      - name: Invalidate CloudFront
+        run: aws cloudfront create-invalidation --distribution-id "${{ vars.MARKETING_CLOUDFRONT_DISTRIBUTION_ID }}" --paths "/*"
+
   # A botched deploy fails the workflow visibly instead of silently leaving dev broken. v1,
   # core-api only — extending this per-service is a documented future improvement, not blocking.
   verify:
