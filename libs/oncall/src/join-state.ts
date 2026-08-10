@@ -14,20 +14,45 @@ function norm(s: string | undefined): string {
 }
 
 /**
- * Match an on-call responder to a presence entry. A responder is identified by
- * PagerDuty; presence is keyed by the platform's human identity. We match by any
- * available shared handle — the resolved Slack handle, the email, or the display
- * name — so a responder who entered the room (web or edge-agent join) is detected.
+ * A platform-side identity being correlated to a PagerDuty responder: a presence
+ * entry, or an authenticated session. Every field is optional because the two
+ * sources carry different subsets — presence has no email, a session has no
+ * Slack handle.
  */
-function matches(responder: OnCallResponder, p: PresenceEntry): boolean {
+export interface ResponderIdentity {
+  /** Platform actor id — `humanActorId` for presence, the session subject for a request. */
+  id?: string;
+  email?: string;
+  displayName?: string;
+}
+
+/**
+ * Does this platform identity denote this on-call responder? A responder is
+ * identified by PagerDuty; the platform knows people by its own human identity.
+ * We match by any available shared handle — the resolved Slack handle, the
+ * email, or the display name.
+ *
+ * Exported because acknowledgement (feature 055) must correlate an authenticated
+ * SESSION to a paged responder, and it has to be the same question presence
+ * already answers: if a responder is recognized as present in the room, the same
+ * person clicking "acknowledge" in that room must be recognized too. Two
+ * separate correlations would eventually disagree, and the disagreement would
+ * read as "you are not the paged responder" to someone who demonstrably is.
+ */
+export function matchesResponderIdentity(responder: OnCallResponder, identity: ResponderIdentity): boolean {
   const candidates = new Set(
     [norm(responder.responderId), norm(responder.slackHandle), norm(responder.email), norm(responder.displayName)].filter(
       Boolean,
     ),
   );
   if (candidates.size === 0) return false;
-  const presenceKeys = [norm(p.humanActorId), norm(p.displayName)].filter(Boolean);
-  return presenceKeys.some((k) => candidates.has(k));
+  const identityKeys = [norm(identity.id), norm(identity.email), norm(identity.displayName)].filter(Boolean);
+  return identityKeys.some((k) => candidates.has(k));
+}
+
+/** Match an on-call responder to a presence entry (presence carries no email). */
+function matches(responder: OnCallResponder, p: PresenceEntry): boolean {
+  return matchesResponderIdentity(responder, { id: p.humanActorId, displayName: p.displayName });
 }
 
 function statusFor(entries: PresenceEntry[]): JoinStatus {

@@ -12,15 +12,21 @@
 // call happens ONLY when a tenant admin has configured creds AND enabled real
 // egress; the PagerDuty read is read-only and skipped (honest lookup-failed) when
 // no creds are configured.
-import { ConflictException, Injectable } from '@nestjs/common';
+import { ConflictException, ForbiddenException, Injectable } from '@nestjs/common';
 import {
+  ONCALL_EVENT_TYPES,
+  acknowledgedEvent,
   buildPagingNotification,
   channelBoundEvent,
   joinStates,
+  matchesResponderIdentity,
   pagingIdempotencyKey,
   projectChannelMirror,
   projectRoster,
+  resolveAckState,
   resolvedEvent,
+  type AckChannel,
+  type AckEventRef,
   type OnCallResolution,
   type OnCallResponder,
 } from '@landfall/oncall';
@@ -37,6 +43,18 @@ export interface ResolveArgs {
   escalationPolicyIds?: string[];
   serviceIds?: string[];
   serviceRef?: string;
+}
+
+/**
+ * Outcome of an acknowledgement. `alreadyAcknowledged` is INFORMATIONAL, not an
+ * error: a responder who clicks twice, or who acks in the room after acking from
+ * Slack, has answered the page either way (FR-004/FR-009/FR-010).
+ */
+export interface AckResult {
+  responderId: string;
+  resolutionSeq: number;
+  channel: AckChannel;
+  alreadyAcknowledged: boolean;
 }
 
 @Injectable()
@@ -167,6 +185,90 @@ export class OnCallService {
     const roster = projectRoster(tl).responders;
     const presence = presenceFromTimeline(tl);
     return { items: joinStates(roster, presence) };
+  }
+
+  /**
+   * Acknowledge the current page from INSIDE the room (feature 055, US2/T012).
+   *
+   * The responder is derived from the authenticated session and nowhere else —
+   * there is deliberately no request field naming who is acknowledging, because
+   * one would let any room member answer a page on a colleague's behalf and make
+   * the timeline say the on-call engineer responded when they did not (FR-006).
+   *
+   * Correlation uses `matchesResponderIdentity`, the SAME predicate that decides
+   * whether a responder counts as present in the room — so "Landfall shows me as
+   * joined" and "Landfall lets me acknowledge" can never disagree.
+   *
+   * Refuses when the caller is not on the current roster. That refusal is a real
+   * 403 rather than a silent success: an acknowledgement that appears to work but
+   * records nothing is the worst outcome here, since the responder stops worrying
+   * about the page while escalation still fires.
+   */
+  async ack(
+    slug: string,
+    incidentId: string,
+    caller: { sub: string; email: string; displayName?: string },
+  ): Promise<AckResult> {
+    const tl = await this.timeline(slug, incidentId);
+    const resolution = projectRoster(tl);
+    const responder = resolution.responders.find((r) =>
+      matchesResponderIdentity(r, { id: caller.sub, email: caller.email, displayName: caller.displayName }),
+    );
+    if (!responder) {
+      throw new ForbiddenException('not a paged responder for this incident');
+    }
+    // The round is fixed by the read that just authorized this acknowledgement.
+    // If a new paging round lands mid-call, this ack belongs to the round the
+    // responder was actually answering — not the one that overtook it.
+    return this.appendAckIfAbsent(slug, incidentId, responder.responderId, resolution.lookupSeq, 'room', caller.sub);
+  }
+
+  /** `oncall.page.acknowledged` events on the timeline, as the fold reads them. */
+  private ackEvents(tl: Array<{ type: string; payload: Record<string, unknown> }>): AckEventRef[] {
+    return tl
+      .filter((e) => e.type === ONCALL_EVENT_TYPES.pageAcknowledged)
+      .map((e) => ({
+        responderId: String(e.payload?.['responderId'] ?? ''),
+        resolutionSeq: Number(e.payload?.['resolutionSeq']),
+      }))
+      .filter((a) => a.responderId !== '' && Number.isInteger(a.resolutionSeq));
+  }
+
+  /**
+   * Append `oncall.page.acknowledged` for `(responderId, resolutionSeq)` unless the
+   * timeline already has one — the whole at-most-once guarantee, with no ack table
+   * and no in-memory flag (research.md R2). Both acknowledgement surfaces funnel
+   * through here, which is what makes them agree (FR-009/FR-010).
+   *
+   * The re-check lives INSIDE the retry loop on purpose: two acknowledgements
+   * racing (the Slack link on one replica, the room button on another) collide on
+   * `expectedSeq`, and the loser re-reads, finds the winner's event, and reports
+   * `alreadyAcknowledged` rather than appending a second one.
+   */
+  private async appendAckIfAbsent(
+    slug: string,
+    incidentId: string,
+    responderId: string,
+    resolutionSeq: number,
+    channel: AckChannel,
+    actorId: string,
+  ): Promise<AckResult> {
+    for (let attempt = 0; attempt < 6; attempt++) {
+      const tl = await this.timeline(slug, incidentId);
+      if (resolveAckState(this.ackEvents(tl), responderId, resolutionSeq)) {
+        return { responderId, resolutionSeq, channel, alreadyAcknowledged: true };
+      }
+      const ev = acknowledgedEvent(responderId, resolutionSeq, channel, new Date().toISOString());
+      const expectedSeq = tl.length ? Math.max(...tl.map((e) => e.seq ?? 0)) + 1 : 0;
+      try {
+        await this.incidents.appendEvent(slug, incidentId, { type: ev.type, expectedSeq, payload: ev.payload }, actorId);
+        return { responderId, resolutionSeq, channel, alreadyAcknowledged: false };
+      } catch (e) {
+        if (e instanceof ConflictException) continue; // concurrent writer — re-read + re-check
+        throw e;
+      }
+    }
+    throw new ConflictException('could not record acknowledgement after retries');
   }
 
   /**
