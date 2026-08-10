@@ -23,14 +23,38 @@
 // and post the consent decision.
 process.env.MCP_GATEWAY_ENABLED = 'true';
 process.env.MCP_TOKEN_SECRET = 'integration-test-MCP-secret-distinct-from-session';
+// Point the first-run demo sandbox at a dead address (feature 081). The demo
+// seed is best-effort at org creation: in CI it aborts (no LocalStack) and on
+// a dev machine running `pnpm dev:up` it SUCCEEDS against the local LocalStack
+// on :4566 — silently prepending a demo incident to every organization and
+// shifting every `{Org} N` display id this suite asserts. Same suite, two
+// outcomes, decided by what happens to be listening on a port. Pin it dead so
+// both environments run the seed-aborts branch this suite was written against.
+process.env.DEMO_AWS_ENDPOINT_URL = 'http://127.0.0.1:1';
 
 import request from 'supertest';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
+import { ThrottlerStorage } from '@nestjs/throttler';
+import type { ThrottlerStorageService } from '@nestjs/throttler';
+import type { INestApplication } from '@nestjs/common';
 import { startStack, type IntegrationStack } from './bootstrap';
 import { onboardUser } from './flows';
+import { OrgMemoryRepository } from '../../src/org-memory/org-memory.repository';
+
+/**
+ * Same medicine as issue #1162's opsgenie fix: the global 300/min throttle is
+ * keyed on the SOCKET address, so every request in this file shares one bucket
+ * and feature 081's additions pushed the file's total over the budget — the
+ * blocks that happen to run LAST started drawing 429s for reasons of file
+ * order, not behavior. Drained between blocks; production throttle untouched.
+ */
+function drainThrottle(app: INestApplication): void {
+  const storage = app.get<ThrottlerStorageService>(ThrottlerStorage as never, { strict: false });
+  storage.storage.clear();
+}
 
 jest.setTimeout(240_000);
 
@@ -382,7 +406,7 @@ describe('hosted manager connector (feature 042) — end to end', () => {
       expect(connected.provider.tokensValue?.access_token).not.toBe(sessionA);
     });
 
-    it('advertises exactly the seven reads (feature 054 adds get_org_history), and NO capability that changes state (SC-007)', async () => {
+    it('advertises exactly the ten reads (054 added get_org_history; 081 adds closed history + the two memory reads), and NO capability that changes state (SC-007)', async () => {
       const { tools } = await client.listTools();
       expect(tools.map((t) => t.name).sort()).toEqual(
         [
@@ -390,8 +414,11 @@ describe('hosted manager connector (feature 042) — end to end', () => {
           'get_investigation_summary',
           'get_manager_brief',
           'get_org_history',
+          'get_org_memory_summary',
+          'list_closed_incidents',
           'list_incidents',
           'list_open_decisions',
+          'query_org_memory',
           'read_shared_context',
         ].sort(),
       );
@@ -648,7 +675,243 @@ describe('hosted manager connector (feature 042) — end to end', () => {
     });
   });
 
+  // -------------------------------------------------------------------------
+  // Feature 081 — closed-investigation history + org-wide memory
+  // -------------------------------------------------------------------------
+
+  describe('feature 081 — a manager reads the past', () => {
+    const slugC = 'connector-initech';
+    let sessionC = '';
+    const authC = { Authorization: '' };
+    let tenantC = '';
+    let paymentsIncidentId = '';
+    let client: Client;
+
+    beforeAll(async () => {
+      drainThrottle(stack.app);
+      sessionC = await onboardUser(stack.app, 'manager-c@example.com');
+      authC.Authorization = `Bearer ${sessionC}`;
+      await request(server)
+        .post('/onboarding/organizations')
+        .set(authC)
+        .send({ name: 'Initech', slug: slugC })
+        .expect(201);
+      tenantC = (await stack.prisma.organization.findUnique({ where: { slug: slugC } }))!.id;
+
+      const open = async (title: string): Promise<string> => {
+        const inc = (await request(server).post(`/o/${slugC}/incidents`).set(authC).expect(201))
+          .body as { id: string };
+        await request(server)
+          .post(`/o/${slugC}/incidents/${inc.id}/events`)
+          .set(authC)
+          .send({ type: 'incident.opened', expectedSeq: 0, payload: { title, status: 'open', severity: 'sev-2' } })
+          .expect(201);
+        return inc.id;
+      };
+      const close = async (id: string, status: string, reason: string): Promise<void> => {
+        await request(server)
+          .post(`/o/${slugC}/incidents/${id}/events`)
+          .set(authC)
+          .send({ type: 'status.changed', expectedSeq: 1, payload: { status, reason } })
+          .expect(201);
+      };
+
+      // Initech 1 — feature 036's demo shape: auto-archived, synthetic.
+      const demo = await open('Guided demo incident');
+      await close(demo, 'archived', 'completed');
+      // Initech 2 — a humanly-closed incident.
+      const cdn = await open('January CDN outage');
+      await close(cdn, 'closed', 'CDN configuration reverted');
+      // Initech 3 — resolved; the source of the payments memory entry.
+      paymentsIncidentId = await open('Payments latency spike');
+      await close(paymentsIncidentId, 'resolved', 'Database failover completed');
+      // Initech 4 — the one genuinely ongoing incident.
+      await open('Ongoing checkout errors');
+
+      // Org memory (054), seeded through the repository's own write path so the
+      // projection and event log stay consistent: one established, one
+      // unconfirmed, one downgraded (which must never surface here).
+      const repo = stack.app.get(OrgMemoryRepository);
+      const write = (over: Partial<Parameters<OrgMemoryRepository['applyWrite']>[1] & { kind: 'create' }>) =>
+        repo.applyWrite(
+          tenantC,
+          {
+            kind: 'create',
+            subjectType: 'service',
+            subjectKey: 'payments-api',
+            tags: ['payments', 'api'],
+            title: 'payments-api database failovers',
+            summary: 'Two incidents traced to slow database failover on payments-api.',
+            confidence: 'established',
+            sourceIncidentId: paymentsIncidentId,
+            sourceClaimRef: { incidentId: paymentsIncidentId, seq: 1 },
+            ...over,
+          } as never,
+          'system',
+        );
+      await write({});
+      await write({
+        subjectType: 'vendor',
+        subjectKey: 'cdn-vendor',
+        tags: ['cdn', 'vendor'],
+        title: 'CDN vendor config drift',
+        summary: 'Config drift at the CDN vendor may correlate with January errors.',
+        confidence: 'unconfirmed',
+      });
+      await write({
+        subjectKey: 'legacy-queue',
+        tags: ['payments', 'queue'],
+        title: 'legacy queue backlog',
+        summary: 'A since-disproven theory about the legacy queue.',
+      });
+      const legacy = (await repo.listAll(tenantC)).find((e) => e.subjectKey === 'legacy-queue')!;
+      await repo.downgrade(tenantC, legacy.id);
+
+      client = (await connectClient(baseUrl, slugC, sessionC)).client;
+    });
+
+    it('SC-003: the archived demo incident is NOT presented as ongoing (the defect fixed)', async () => {
+      const body = toolBody(await client.callTool({ name: 'list_incidents', arguments: {} }));
+      const incidents = body.incidents as Array<{ incident: string }>;
+      expect(incidents.map((i) => i.incident)).toEqual(['Initech 4']);
+    });
+
+    it('lists exactly the closed/resolved incidents, newest close first, display ids only (SC-002)', async () => {
+      const body = toolBody(await client.callTool({ name: 'list_closed_incidents', arguments: {} }));
+      const incidents = body.incidents as Array<Record<string, unknown>>;
+      expect(incidents.map((i) => [i.incident, i.lifecycle])).toEqual([
+        ['Initech 3', 'resolved'],
+        ['Initech 2', 'closed'],
+      ]);
+      expect(incidents[0].closureNote).toBe('Database failover completed');
+      expect(incidents[0].closedAt).toBeTruthy();
+      expect(incidents[0].duration).toBeTruthy();
+      expect(JSON.stringify(body)).not.toMatch(
+        /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i,
+      );
+    });
+
+    it('applies an explicit close-time window and echoes it', async () => {
+      const body = toolBody(
+        await client.callTool({
+          name: 'list_closed_incidents',
+          arguments: { from: '2000-01-01T00:00:00Z', to: '2000-01-02T00:00:00Z' },
+        }),
+      );
+      expect(body.incidents).toEqual([]);
+      expect(body.note).toBe('No closed incidents in this window.');
+    });
+
+    it('includes the archived demo only on request, labeled archived (FR-004)', async () => {
+      const body = toolBody(
+        await client.callTool({ name: 'list_closed_incidents', arguments: { includeArchived: true } }),
+      );
+      const incidents = body.incidents as Array<Record<string, unknown>>;
+      expect(incidents.find((i) => i.incident === 'Initech 1')?.lifecycle).toBe('archived');
+    });
+
+    it('the closed incident brief leads with the outcome (FR-006); an ongoing brief has no outcome', async () => {
+      const closed = toolBody(
+        await client.callTool({ name: 'get_manager_brief', arguments: { incident: 'Initech 2' } }),
+      );
+      expect(Object.keys(closed)[0]).toBe('outcome');
+      expect(closed.outcome).toMatchObject({ lifecycle: 'closed', how: 'CDN configuration reverted' });
+      const ongoing = toolBody(
+        await client.callTool({ name: 'get_manager_brief', arguments: { incident: 'Initech 4' } }),
+      );
+      expect(ongoing).not.toHaveProperty('outcome');
+    });
+
+    it('query_org_memory answers a topic with admitted entries, mapped confidence and display-id sources (SC-004/SC-005/SC-006)', async () => {
+      const body = toolBody(
+        await client.callTool({ name: 'query_org_memory', arguments: { topic: 'payments api problems' } }),
+      );
+      const entries = body.entries as Array<Record<string, unknown>>;
+      expect(entries.map((e) => e.subjectKey)).toEqual(['payments-api']);
+      expect(entries[0].confidence).toBe('established');
+      expect(entries[0].sourceIncidents).toEqual(['Initech 3']);
+      // The downgraded entry shares the 'payments' tag and must NOT appear.
+      expect(entries.map((e) => e.subjectKey)).not.toContain('legacy-queue');
+      expect(JSON.stringify(body)).not.toMatch(
+        /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i,
+      );
+    });
+
+    it('maps an unconfirmed entry to working-theory, never established', async () => {
+      const body = toolBody(
+        await client.callTool({ name: 'query_org_memory', arguments: { topic: 'cdn vendor' } }),
+      );
+      const entries = body.entries as Array<Record<string, unknown>>;
+      expect(entries.map((e) => e.subjectKey)).toEqual(['cdn-vendor']);
+      expect(entries[0].confidence).toBe('working-theory');
+    });
+
+    it('answers an unknown topic with the fixed nothing-on-record note, never an error (FR-010)', async () => {
+      const result = await client.callTool({
+        name: 'query_org_memory',
+        arguments: { topic: 'kubernetes ingress' },
+      });
+      expect((result as { isError?: boolean }).isError).not.toBe(true);
+      const body = toolBody(result);
+      expect(body.entries).toEqual([]);
+      expect(body.note).toBe('Nothing on record for this topic.');
+    });
+
+    it('get_org_memory_summary returns counts only — no entry content, no identifiers', async () => {
+      const body = toolBody(await client.callTool({ name: 'get_org_memory_summary', arguments: {} }));
+      expect(body.totalEntries).toBe(2);
+      expect(body.bySubjectType).toMatchObject({ service: 1, vendor: 1 });
+      const text = JSON.stringify(body);
+      expect(text).not.toContain('failover');
+      expect(text).not.toMatch(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i);
+    });
+
+    it('an incident-scoped grant is refused both memory reads and sees at most its incident in the closed list (FR-014)', async () => {
+      const pinned = (await connectClient(baseUrl, slugC, sessionC, { incidentNumber: 2 })).client;
+      for (const name of ['query_org_memory', 'get_org_memory_summary'] as const) {
+        const result = await pinned.callTool({
+          name,
+          arguments: name === 'query_org_memory' ? { topic: 'payments api' } : {},
+        });
+        expect((result as { isError?: boolean }).isError).toBe(true);
+        expect(toolBody(result).error).toBe('not permitted: this connection is scoped to one incident');
+      }
+      const closed = toolBody(await pinned.callTool({ name: 'list_closed_incidents', arguments: {} }));
+      expect((closed.incidents as Array<{ incident: string }>).map((i) => i.incident)).toEqual([
+        'Initech 2',
+      ]);
+    });
+
+    it('D4 regression: an exact number resolves an incident outside the 25 most recent', async () => {
+      // 30 more ongoing incidents push Initech 2 far beyond the 25-row browse
+      // window. Seeded DIRECTLY via Prisma (numbers allocated the same
+      // increment-then-use way IncidentsService does it) rather than 60 REST
+      // calls — the suite shares one IP with the global 300/min throttler, and
+      // exhausting it here would 429 every later test in the file.
+      const bumped = await stack.prisma.organization.update({
+        where: { id: tenantC },
+        data: { incidentCounter: { increment: 30 } },
+        select: { incidentCounter: true },
+      });
+      await stack.prisma.incident.createMany({
+        data: Array.from({ length: 30 }, (_, k) => ({
+          tenantId: tenantC,
+          number: bumped.incidentCounter - 29 + k,
+          title: `Filler incident ${k}`,
+          status: 'open',
+        })),
+      });
+      const body = toolBody(
+        await client.callTool({ name: 'get_incident_status', arguments: { incident: 'Initech 2' } }),
+      );
+      expect(body.incident).toBe('Initech 2');
+      expect(body.lifecycle).toBe('closed');
+    });
+  });
+
   describe('statelessness (FR-044)', () => {
+    beforeAll(() => drainThrottle(stack.app));
+
     it('serves a credential minted by one request path from a fresh transport with no shared memory', async () => {
       const { provider } = await connectClient(baseUrl, slugA, sessionA);
       const token = provider.tokensValue!.access_token;

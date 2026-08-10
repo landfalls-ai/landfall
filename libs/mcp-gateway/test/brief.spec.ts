@@ -283,3 +283,51 @@ describe('the stakeholder paragraph', () => {
     expect(view.stakeholderUpdate).toContain('The next update will follow as the situation develops.');
   });
 });
+
+// ---------------------------------------------------------------------------
+// Feature 081 — the outcome-first block for non-ongoing incidents (FR-006)
+// ---------------------------------------------------------------------------
+
+describe('feature 081 — outcome-first for non-ongoing incidents', () => {
+  const resolution = { at: '2026-07-31T18:02:11.000Z', how: 'CDN configuration reverted.' };
+
+  it('emits outcome as the FIRST key when the incident is closed', () => {
+    const view = buildManagerBrief(briefInput({ lifecycle: 'closed', resolution }));
+    expect(Object.keys(view)[0]).toBe('outcome');
+    expect(view.outcome).toEqual({
+      lifecycle: 'closed',
+      closedAt: '2026-07-31T18:02:11.000Z',
+      how: 'CDN configuration reverted.',
+    });
+  });
+
+  it('emits outcome for resolved and archived lifecycles too', () => {
+    for (const lifecycle of ['resolved', 'archived'] as const) {
+      const view = buildManagerBrief(briefInput({ lifecycle, resolution }));
+      expect(view.outcome?.lifecycle).toBe(lifecycle);
+    }
+  });
+
+  it('emits outcome with lifecycle alone when no closing transition was recorded', () => {
+    const view = buildManagerBrief(briefInput({ lifecycle: 'closed', resolution: null }));
+    expect(view.outcome).toEqual({ lifecycle: 'closed' });
+  });
+
+  it('renders an ongoing incident BYTE-IDENTICALLY to before this field existed', () => {
+    const view = buildManagerBrief(briefInput({ lifecycle: 'ongoing' }));
+    expect('outcome' in view).toBe(false);
+    expect(Object.keys(view)[0]).toBe('incident');
+  });
+
+  it('treats an archived incident as closed out for containment and the stakeholder update', () => {
+    const view = buildManagerBrief(briefInput({ lifecycle: 'archived', resolution }));
+    expect(view.containment.state).toBe('contained');
+    expect(view.stakeholderUpdate).toContain('has been resolved after');
+  });
+
+  it('is deterministic: identical input yields byte-identical serialized output (SC-006 held)', () => {
+    const a = JSON.stringify(buildManagerBrief(briefInput({ lifecycle: 'closed', resolution })));
+    const b = JSON.stringify(buildManagerBrief(briefInput({ lifecycle: 'closed', resolution })));
+    expect(a).toBe(b);
+  });
+});

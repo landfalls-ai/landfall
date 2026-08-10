@@ -5,12 +5,16 @@ import type {
   AcknowledgementView,
   BriefCoverage,
   ClaimLike,
+  ClosedIncidentListView,
+  ClosedListRequest,
   IncidentCandidate,
   IncidentQuery,
   IncidentReader,
   IncidentStatusView,
   InvestigationSummaryView,
   ManagerBriefView,
+  MemoryOverviewView,
+  MemoryTopicView,
   OngoingIncidentView,
   OpenDecisionsView,
   OrgMemoryBriefEntry,
@@ -217,6 +221,36 @@ export class SpyReader implements IncidentReader {
   async getOrgHistory(_s: SessionScope, _i: ResolvedIncident): Promise<{ entries: OrgMemoryBriefEntry[] }> {
     this.calls.push('getOrgHistory');
     return { entries: [] };
+  }
+
+  /** Feature 081 (US1) — closed candidates from the same fixture rows, folded
+   * with a fixed close time so tests stay deterministic. */
+  async listClosed(_s: SessionScope, request: ClosedListRequest): Promise<ClosedIncidentListView> {
+    this.calls.push('listClosed');
+    const incidents = this.candidates
+      .filter((c) => c.lifecycle !== 'ongoing')
+      .filter((c) => c.lifecycle !== 'archived' || request.includeArchived)
+      .map((c) => ({
+        incident: c.ref.displayId,
+        title: c.ref.title,
+        lifecycle: c.lifecycle as Exclude<IncidentCandidate['lifecycle'], 'ongoing'>,
+        startedAt: '2026-07-31T14:02:11.000Z',
+        closedAt: '2026-07-31T18:02:11.000Z',
+        duration: '4h 0m',
+        closureNote: 'Rolled back.',
+      }));
+    return { incidents, window: request.window };
+  }
+
+  /** Feature 081 (US2) — empty by default, honest note (FR-010). */
+  async queryMemory(_s: SessionScope, topic: string): Promise<MemoryTopicView> {
+    this.calls.push(`queryMemory:${topic}`);
+    return { topic, entries: [], note: 'Nothing on record for this topic.' };
+  }
+
+  async memoryOverview(_s: SessionScope): Promise<MemoryOverviewView> {
+    this.calls.push('memoryOverview');
+    return { totalEntries: 0, bySubjectType: {}, byStatus: {}, mostRecentUpdateAt: null };
   }
 
   async acknowledge(

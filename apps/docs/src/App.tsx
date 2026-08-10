@@ -6,6 +6,7 @@ import { ClaudeCode } from './pages/ClaudeCode';
 import { CliReference } from './pages/CliReference';
 import { CoralogixDoc } from './pages/integrations/Coralogix';
 import { AwsDoc } from './pages/integrations/Aws';
+import { ManagerConnectorDoc } from './pages/integrations/ManagerConnector';
 
 // No router dependency (apps/marketing has none either, by the same minimalist choice) — this
 // is a handful of static content pages, not an app with dynamic navigation state. CloudFront's
@@ -19,6 +20,7 @@ const ROUTES: Record<string, () => React.ReactElement> = {
   '/cli': () => <CliReference />,
   '/integrations/coralogix': () => <CoralogixDoc />,
   '/integrations/aws': () => <AwsDoc />,
+  '/integrations/manager-connector': () => <ManagerConnectorDoc />,
 };
 
 export function App(): React.ReactElement {

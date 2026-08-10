@@ -106,6 +106,14 @@ export function DocsIndex(): React.ReactElement {
             Create a scoped API key in Coralogix and connect it to your Landfall organization.
           </div>
         </a>
+        <a className="doc-card" href="/integrations/manager-connector">
+          <div className="dc-cap">Integrations · AI assistants</div>
+          <div className="dc-title">Manager connector</div>
+          <div className="dc-desc">
+            Ask Claude or ChatGPT about ongoing incidents, past investigations, and what your
+            organization has learned — read-only, from your phone.
+          </div>
+        </a>
         <a className="doc-card" href={CLI_REPO_URL} rel="noreferrer">
           <div className="dc-cap">Open source</div>
           <div className="dc-title">GitHub ↗</div>

@@ -44,6 +44,36 @@ The integration spec's new cases, in the order they matter:
    and a memory subject returns both kinds; with compat off, `search` refuses exactly
    as today.
 
+### SC-009 confirmation — what changed in existing tests, and why (recorded per T022)
+
+All pre-existing 042/054 suites pass with exactly three conscious re-locks, each a
+deliberate tripwire that exists to force review when the surface changes, none a
+behavior regression:
+
+1. `tools.spec.ts` — the "exactly the seven reads" catalog pin became "exactly the
+   ten reads" (the three new names appended to the exhaustive list), and the
+   incident-argument rule now names the four deliberately incident-less capabilities.
+2. `mapping.spec.ts` — the `presentationRules` byte pin gained the one new memory
+   rule line.
+3. `mcp-connector.integration-spec.ts` — the advertised-catalog pin (same ten-read
+   re-lock over the wire).
+
+The archived-demo assertion (SC-003) is NEW test surface in a NEW org
+(`connector-initech`); no existing assertion encoded the old archived-as-ongoing
+behavior, so nothing needed weakening — the defect was untested, which is itself
+part of the defect.
+
+Two suite-hygiene fixes rode along, both to pre-existing hazards this feature's
+additions exposed (verified locally: 37/37 with them, flaky without):
+
+- `DEMO_AWS_ENDPOINT_URL` pinned to a dead address at module load — on a dev
+  machine running `pnpm dev:up`, the 036 demo seed otherwise succeeds against
+  the local LocalStack and shifts every `{Org} N` display id the suite asserts
+  (recorded as a cross-suite hazard in `specs/OPEN-WORK.md`).
+- The socket-keyed global throttle bucket is drained between blocks (the exact
+  #1162/#1165 opsgenie medicine) — the file's request total now exceeds the
+  300/min budget, so trailing blocks drew 429s for reasons of file order.
+
 ## 2. What ships live automatically
 
 Merging to `dev` deploys core-api with the new capabilities active wherever

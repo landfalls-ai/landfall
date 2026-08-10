@@ -18,8 +18,11 @@
 /** Participant kind — attribution only (mirrors @landfall/edge-consolidation). */
 export type ParticipantKind = 'member' | 'guest' | 'agent';
 
-/** Incident lifecycle as a manager reads it. `open` is reported as `ongoing`. */
-export type IncidentLifecycle = 'ongoing' | 'resolved' | 'closed';
+/** Incident lifecycle as a manager reads it. `open` is reported as `ongoing`.
+ * `archived` (feature 081) marks a synthetic/administratively-retired incident —
+ * today only feature 036's guided-demo archive produces it — so it is neither
+ * ongoing nor presented as a real past outage. */
+export type IncidentLifecycle = 'ongoing' | 'resolved' | 'closed' | 'archived';
 
 // ---------------------------------------------------------------------------
 // Identity of an incident (FR-030) — never a raw id, in either direction
@@ -269,7 +272,10 @@ export type ReadToolName =
   | 'read_shared_context'
   | 'get_manager_brief'
   | 'list_open_decisions'
-  | 'get_org_history';
+  | 'get_org_history'
+  | 'list_closed_incidents'
+  | 'query_org_memory'
+  | 'get_org_memory_summary';
 
 export type WriteToolName = 'acknowledge_incident';
 
@@ -289,7 +295,10 @@ export interface ToolDescriptor {
   alias?: boolean;
   inputSchema: {
     type: 'object';
-    properties: Record<string, { type: string; description?: string }>;
+    properties: Record<
+      string,
+      { type: string; description?: string; minimum?: number; maximum?: number }
+    >;
     required?: string[];
     additionalProperties: false;
   };
@@ -405,6 +414,80 @@ export interface OpenDecisionsView {
   presentationRules?: string[];
 }
 
+// ---------------------------------------------------------------------------
+// Closed-investigation history (feature 081, US1)
+// ---------------------------------------------------------------------------
+
+/**
+ * The validated request `list_closed_incidents` dispatches with. Produced ONLY
+ * by the pure window parser (closed-list.ts), so the reader never re-validates.
+ * `explicit` records whether the caller supplied any window argument — an
+ * incident with no recorded close time is included under the default window but
+ * excluded from an explicit one (research D2's fallback honesty).
+ */
+export interface ClosedListRequest {
+  /** Echo of the applied window, for the response. */
+  window: { days?: number; from?: string; to?: string };
+  /** Window bounds in epoch ms, resolved against the injected now. */
+  fromMs: number;
+  toMs: number;
+  explicit: boolean;
+  includeArchived: boolean;
+}
+
+/** One past incident as a manager sees it. Never `ongoing`. */
+export interface ClosedIncidentView {
+  incident: string;
+  title: string;
+  lifecycle: Exclude<IncidentLifecycle, 'ongoing'>;
+  severity?: string;
+  startedAt: string;
+  /** Absent when the timeline records no closing transition. */
+  closedAt?: string;
+  duration?: string;
+  closureNote: string;
+}
+
+/** `list_closed_incidents` result. */
+export interface ClosedIncidentListView {
+  incidents: ClosedIncidentView[];
+  window: { days?: number; from?: string; to?: string };
+  /** Present only when candidates exceeded the bound (FR-003). */
+  moreBeyondBound?: true;
+  note?: string;
+}
+
+// ---------------------------------------------------------------------------
+// Org-wide memory access (feature 081, US2)
+// ---------------------------------------------------------------------------
+
+/** One org-memory entry matched to a caller-supplied topic. */
+export interface MemoryMatchView {
+  subjectKey: string;
+  title: string;
+  summary: string;
+  confidence: Confidence;
+  /** Source incidents as DISPLAY IDS — never raw ids (PR #464 guardrail). */
+  sourceIncidents: readonly string[];
+}
+
+/** `query_org_memory` result. Empty and store-failure are the same honest note. */
+export interface MemoryTopicView {
+  topic: string;
+  entries: MemoryMatchView[];
+  note?: string;
+}
+
+/** `get_org_memory_summary` result — 054's `OrgMemorySummary`, structurally
+ * copied (this lib imports nothing from `@landfall/org-memory`). Counts and
+ * subject-type keys only; no entry content, no identifiers. */
+export interface MemoryOverviewView {
+  totalEntries: number;
+  bySubjectType: Record<string, number>;
+  byStatus: Record<string, number>;
+  mostRecentUpdateAt: string | null;
+}
+
 /** Feature 054 (Story 4/7): a relevant org-memory entry as this connector may
  * see it — only ever `status: "active"` entries reach an external caller. */
 export interface OrgMemoryBriefEntry {
@@ -424,6 +507,14 @@ export interface BriefCoverage {
 
 /** `get_manager_brief` result — the hero shape (data-model §7). */
 export interface ManagerBriefView {
+  /** Feature 081 (FR-006): emitted FIRST, and only when the incident is no
+   * longer ongoing — the manager's lead question ("how did it end?") answered
+   * before any investigation detail. */
+  outcome?: {
+    lifecycle: Exclude<IncidentLifecycle, 'ongoing'>;
+    closedAt?: string;
+    how?: string;
+  };
   incident: IncidentRef;
   severity: Classified<string>;
   lifecycle: Classified<IncidentLifecycle>;
@@ -502,6 +593,14 @@ export interface IncidentReader {
   /** Feature 054 (Story 4): relevant org memory for this incident, read-only,
    * `active` entries only. Empty, never an error, when nothing is on record. */
   getOrgHistory(scope: SessionScope, incident: ResolvedIncident): Promise<{ entries: OrgMemoryBriefEntry[] }>;
+  /** Feature 081 (US1): the organization's closed/resolved investigations
+   * inside a validated window. Bounded; read-only. */
+  listClosed(scope: SessionScope, request: ClosedListRequest): Promise<ClosedIncidentListView>;
+  /** Feature 081 (US2): org memory by caller-supplied topic, no incident
+   * anchor. Best-effort — a store failure is an honest empty (FR-010). */
+  queryMemory(scope: SessionScope, topic: string): Promise<MemoryTopicView>;
+  /** Feature 081 (US2): the org-wide memory overview, counts only. */
+  memoryOverview(scope: SessionScope): Promise<MemoryOverviewView>;
   /** THE ONE WRITE. Appends one attributed event and changes nothing else. */
   acknowledge(
     scope: SessionScope,

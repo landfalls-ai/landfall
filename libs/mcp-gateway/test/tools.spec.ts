@@ -22,10 +22,23 @@ const READ_NAMES = [
   // Feature 054 (Story 4): relevant org memory, read-only, deliberately added
   // to this exhaustive list rather than left to slip in unnoticed.
   'get_org_history',
+  // Feature 081: closed-investigation history + the two org-wide memory reads.
+  // Same rule — named here consciously, all read-only, never a write.
+  'list_closed_incidents',
+  'query_org_memory',
+  'get_org_memory_summary',
 ];
 
+/** Capabilities that take no `incident` argument — they are organization-level. */
+const INCIDENT_LESS = new Set([
+  'list_incidents',
+  'list_closed_incidents',
+  'query_org_memory',
+  'get_org_memory_summary',
+]);
+
 describe('the advertised catalog', () => {
-  it('contains exactly the seven reads — no more, ever (invariant 1)', () => {
+  it('contains exactly the ten reads — no more, ever (invariant 1)', () => {
     expect(READ_TOOLS.map((t) => t.name)).toEqual(READ_NAMES);
   });
 
@@ -45,7 +58,7 @@ describe('the advertised catalog', () => {
     for (const tool of [...READ_TOOLS, ACK_TOOL]) {
       const props = Object.keys(tool.inputSchema.properties);
       expect(props).not.toContain('incidentId');
-      if (tool.name !== 'list_incidents') expect(props).toContain('incident');
+      if (!INCIDENT_LESS.has(tool.name)) expect(props).toContain('incident');
     }
   });
 

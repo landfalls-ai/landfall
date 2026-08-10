@@ -122,6 +122,33 @@ closed incident returns the outcome-first brief.
 
 ---
 
+### User Story 4 - A prospective customer can discover the connector (Priority: P3)
+
+A person evaluating Landfall finds, on the public docs site, a setup guide for the
+manager connector — how to point Claude mobile/desktop or ChatGPT at their
+organization, sign in, and what questions it can answer (ongoing incidents, past
+investigations, organizational memory) — and the marketing site names the capability
+among Landfall's features.
+
+**Why this priority**: Constitution v1.1.0 (2026-08-10): an externally-facing
+integration is not Done without a customer-facing docs-site guide; and the connector's
+manager story was previously invisible on the marketing site. Same precedent as
+054's Story 8 and 079's docs guide.
+
+**Independent Test**: The docs site builds with a "Manager connector" page reachable
+from the sidebar and index; the marketing features section includes the capability.
+
+**Acceptance Scenarios**:
+
+1. **Given** the docs site, **When** a visitor opens the integrations section, **Then**
+   a manager-connector guide explains connecting each client and lists the questions it
+   answers, including past incidents and organizational memory.
+2. **Given** the marketing site's features section, **When** a visitor reads it,
+   **Then** the manager-on-mobile capability is represented in the site's existing
+   voice, with no new visual language.
+
+---
+
 ### Edge Cases
 
 - An organization with hundreds of closed incidents: listing is bounded and says so
@@ -210,6 +237,16 @@ closed incident returns the outcome-first brief.
   capabilities.
 - **FR-017**: Compatibility remains a deployment flag; when off, aliases behave exactly
   as today (unknown capability).
+
+**Public surfacing (Story 4 — constitution v1.1.0)**
+
+- **FR-018**: The public docs site MUST carry a customer-facing manager-connector setup
+  guide — page, route, and navigation/index entry — covering how to connect Claude
+  mobile, Claude desktop, and ChatGPT, how sign-in works, and what can be asked,
+  including past investigations and organizational memory.
+- **FR-019**: The marketing site's features section MUST represent the
+  manager-on-mobile capability, reusing the existing design system and copy voice with
+  no new visual language.
 
 ### Key Entities
 
