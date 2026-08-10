@@ -21,6 +21,15 @@ export const ONCALL_EVENT_TYPES = {
    * link and the in-room button converge on the same durable fact no matter
    * which replica served either one (feature 055 FR-004/FR-009/FR-010). */
   pageAcknowledged: 'oncall.page.acknowledged',
+  /** The escalation chain ran out of levels with the page still unanswered
+   * (task #469, story #210). This is the LOUD end of the chain: `escalation.ts`
+   * already treats running off the end as a first-class `chain-exhausted`
+   * result rather than a silent stop, and this event is where that result
+   * becomes a durable fact in the room. An unanswered page that quietly stops
+   * escalating is indistinguishable, to the person waiting, from no incident
+   * at all — so the chain ending is recorded, never merely inferred from the
+   * absence of a further `oncall.escalation.paged`. */
+  escalationExhausted: 'oncall.escalation.exhausted',
 } as const;
 
 export type OnCallEventType = (typeof ONCALL_EVENT_TYPES)[keyof typeof ONCALL_EVENT_TYPES];
@@ -110,6 +119,44 @@ export function acknowledgedEvent(
   };
 }
 
+/** `oncall.escalation.exhausted` — every level of the chain was paged and none
+ * was acknowledged (task #469, story #210).
+ *
+ * `levelsTried` is the ASCENDING LIST of levels, not a count: it is produced by
+ * `attemptedEscalationLevels()`, it is what `EscalationStep.attemptedLevels`
+ * already carries, and the count is derivable from it while the reverse is not.
+ * On a timeline where levels were paged out of order, "levels 1 and 3" and
+ * "2 levels" are different facts, and the first is the one a human needs.
+ *
+ * `chainSource` reuses the shipped `EscalationChainSource` — the SAME vocabulary
+ * `oncall.escalation.paged` already persists. Two spellings of the same three
+ * concepts inside one incident's timeline would defeat the reason `chainSource`
+ * is recorded at all, which is to let a human reading it tell WHY a given person
+ * was reached.
+ *
+ * `policyRef` is omitted from the payload entirely when there is none (a
+ * fallback-list or no-chain escalation has no policy), rather than written as an
+ * empty string — the same shape `resolvedEvent` uses for its optional `detail`.
+ */
+export function escalationExhaustedEvent(
+  resolutionSeq: number,
+  levelsTried: number[],
+  chainSource: EscalationChainSource,
+  policyRef: string | undefined,
+  at: string,
+): BuiltEvent {
+  return {
+    type: ONCALL_EVENT_TYPES.escalationExhausted,
+    payload: {
+      resolutionSeq,
+      levelsTried,
+      chainSource,
+      ...(policyRef ? { policyRef } : {}),
+      at,
+    },
+  };
+}
+
 /** Type guard: is this an `oncall.*` event this lib owns? */
 export function isOnCallEvent(type: string): type is OnCallEventType {
   return (
@@ -117,6 +164,7 @@ export function isOnCallEvent(type: string): type is OnCallEventType {
     type === ONCALL_EVENT_TYPES.channelBound ||
     type === ONCALL_EVENT_TYPES.channelMirrored ||
     type === ONCALL_EVENT_TYPES.escalationPaged ||
-    type === ONCALL_EVENT_TYPES.pageAcknowledged
+    type === ONCALL_EVENT_TYPES.pageAcknowledged ||
+    type === ONCALL_EVENT_TYPES.escalationExhausted
   );
 }
