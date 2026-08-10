@@ -1164,6 +1164,12 @@ describe('story #207 US1 — an Opsgenie alert opens (or attaches to) one war ro
       // a reason nobody could reproduce. A flaky assertion gets muted, and a
       // muted assertion protects nothing.
       resumeSweeps = pauseScheduledSweeps(stack.app);
+
+      // #1162, same reason as T022/T024: this block makes a dozen deliveries
+      // against the 60/min bucket every delivery in this FILE shares, and T011
+      // (#427) added four more. A 429 here would fail an assertion about
+      // audit-trail content for a reason that is really about file order.
+      drainRouteThrottle(stack.app);
     });
 
     afterAll(() => {
@@ -1229,6 +1235,54 @@ describe('story #207 US1 — an Opsgenie alert opens (or attaches to) one war ro
       expect(await allTimelineEvents()).toBe(eventsBefore);
     });
 
+    // ─── T011 / #427 ────────────────────────────────────────────────────────
+    it('leaves an AUDIT trail for the no-op — accepted is not the same as silent', async () => {
+      // The other half of spec 054's edge case, and the half that was missing:
+      // "never silently dropped without an audit trail". Every assertion above
+      // this one proves nothing was WRITTEN; this one proves the delivery was
+      // nonetheless RECORDED, which is what an operator whose Opsgenie
+      // subscription omits the `Create` action has to go on. Asserted against
+      // the real hash-chained audit table rather than a spy, because the value
+      // of this row is that it survives the request that produced it.
+      //
+      // The action is spelled out here rather than imported from the controller
+      // on purpose: `OPSGENIE_ACTION_IGNORED_AUDIT` is what the unit spec proves
+      // the controller uses, and this pins the actual string an operator's own
+      // audit-log filter has to match. Importing it would let a rename to a name
+      // nobody queries pass both.
+      const ALERT = 'og-alert-t011-audited-noop';
+
+      const before = await stack.prisma.auditLogEntry.count({
+        where: { action: 'opsgenie.action.ignored' },
+      });
+
+      const res = await deliver(payload('Acknowledge', ALERT));
+      expect(res.status).toBe(202);
+      expect(res.body).toEqual({ outcome: 'ignored' });
+
+      const rows = await stack.prisma.auditLogEntry.findMany({
+        where: { action: 'opsgenie.action.ignored' },
+        orderBy: { occurredAt: 'asc' },
+      });
+      expect(rows.length).toBe(before + 1);
+
+      const row = rows[rows.length - 1];
+      expect(row.actorType).toBe('system');
+      expect(row.actorId).toBe('opsgenie');
+      // `allowed`: the delivery authenticated and was accepted. Filing ordinary
+      // traffic as `denied` would make the log read as a stream of refusals.
+      expect(row.outcome).toBe('allowed');
+      // Targeted at the ORGANIZATION, never at an incident — there is no
+      // incident, which is the entire condition this row records. T016 asserts
+      // the complement: no incident-targeted audit action names Opsgenie.
+      expect(row.targetType).toBe('organization');
+      expect(row.metadata).toMatchObject({
+        reason: 'no_linked_alert',
+        eventType: 'opsgenie.alert.acknowledged',
+        opsgenieAlertId: ALERT,
+      });
+    });
+
     it('ignores an unlinked alert even while OTHER alerts hold open rooms', async () => {
       // The weak implementation this guards against is one that answers the
       // unlinked case by reaching for "an" incident rather than "the" incident
@@ -1244,6 +1298,39 @@ describe('story #207 US1 — an Opsgenie alert opens (or attaches to) one war ro
       expect(res.status).toBe(202);
       expect(res.body).toEqual({ outcome: 'ignored' });
       expect(await allTimelineEvents()).toBe(eventsBefore);
+    });
+
+    it('writes NO such row when the alert IS linked — the row means "nothing was done"', async () => {
+      // A counted signal is only worth counting if the negative case is quiet.
+      // Open a room for an alert, then acknowledge THAT alert: the event lands
+      // on the timeline and the ignored-audit count must not move.
+      //
+      // LAST IN THE BLOCK ON PURPOSE. It is the only case here that opens a
+      // room, and every other case in this block asserts that some global count
+      // did not move — so anything this Create causes to be written, now or a
+      // moment later, has no assertion left behind it to disturb.
+      const ALERT = 'og-alert-t011-linked-quiet';
+
+      const opened = await deliver(payload('Create', ALERT));
+      expect(opened.status).toBe(202);
+      expect(opened.body.outcome).toBe('opened');
+
+      const before = await stack.prisma.auditLogEntry.count({
+        where: { action: 'opsgenie.action.ignored' },
+      });
+
+      const acked = await deliver(payload('Acknowledge', ALERT));
+      expect(acked.status).toBe(202);
+      expect(acked.body).toEqual({
+        outcome: 'recorded',
+        incidentId: opened.body.incidentId,
+      });
+
+      expect(
+        await stack.prisma.auditLogEntry.count({
+          where: { action: 'opsgenie.action.ignored' },
+        }),
+      ).toBe(before);
     });
   });
 

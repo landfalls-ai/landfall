@@ -29,7 +29,9 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import { TRIGGER_EVENT_TYPES } from '@landfall/contracts';
+import type { AuditEntryInput } from '@landfall/observability';
 import {
+  OPSGENIE_ACTION_IGNORED_AUDIT,
   OpsgenieWebhookController,
   type OpsgenieIngestResponse,
 } from './opsgenie-webhook.controller';
@@ -164,7 +166,11 @@ describe('OpsgenieWebhookController.ingest — dispatch', () => {
   let controller: StubbedController;
 
   beforeEach(() => {
-    controller = new StubbedController({} as never, {} as never);
+    controller = new StubbedController(
+      {} as never,
+      {} as never,
+      { record: jest.fn(async () => undefined) } as never,
+    );
   });
 
   it('routes a Create to the open-or-attach path', async () => {
@@ -282,7 +288,11 @@ describe('OpsgenieWebhookController.ingest — ignored paths are observable (T02
   let error: jest.SpyInstance;
 
   beforeEach(() => {
-    controller = new StubbedController({} as never, {} as never);
+    controller = new StubbedController(
+      {} as never,
+      {} as never,
+      { record: jest.fn(async () => undefined) } as never,
+    );
     warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
     debug = jest
       .spyOn(Logger.prototype, 'debug')
@@ -403,11 +413,17 @@ describe('OpsgenieWebhookController.openOrAttach — the Create path (T014)', ()
     const triggers = {
       ingestOpsgenie: jest.fn(async () => ({ incidentId: 'incident-new' })),
     };
+    // Typed with its parameter so the argument assertions below read the entry
+    // as a value rather than indexing an empty tuple.
+    const audit = {
+      record: jest.fn(async (_entry: AuditEntryInput) => undefined),
+    };
     const controller = new OpsgenieWebhookController(
       links as never,
       triggers as never,
+      audit as never,
     );
-    return { controller, links, triggers };
+    return { controller, links, triggers, audit };
   }
 
   it('opens a new incident for an alert nobody has seen', async () => {
@@ -546,11 +562,17 @@ describe('OpsgenieWebhookController.recordAction — the US2 path (T020/#396)', 
       ),
     };
     const triggers = { ingestOpsgenie: jest.fn() };
+    // Typed with its parameter so the argument assertions below read the entry
+    // as a value rather than indexing an empty tuple.
+    const audit = {
+      record: jest.fn(async (_entry: AuditEntryInput) => undefined),
+    };
     const controller = new OpsgenieWebhookController(
       links as never,
       triggers as never,
+      audit as never,
     );
-    return { controller, links, triggers };
+    return { controller, links, triggers, audit };
   }
 
   it.each([
@@ -616,6 +638,123 @@ describe('OpsgenieWebhookController.recordAction — the US2 path (T020/#396)', 
       controller.ingest(authed(), payload({ action: 'Acknowledge' })),
     ).rejects.toBeInstanceOf(ServiceUnavailableException);
     error.mockRestore();
+  });
+
+  // ─── T011 / #427 ────────────────────────────────────────────────────────────
+  describe('an unlinked Acknowledge/Close is an AUDITED no-op, not a silent one', () => {
+    // Spec 054's edge case: a well-formed, authenticated update-shaped delivery
+    // for an id nobody has seen "must not create a new incident; it is either
+    // attached to a match or accepted as a no-op, never silently dropped
+    // without an audit trail". The first half was already true and is covered
+    // above and in the integration suite; this block is the second half, which
+    // was the gap — Opsgenie answered `ignored` and wrote nothing anywhere,
+    // while the PagerDuty half of the same task has always written
+    // `pagerduty.event.ignored`.
+    it.each([
+      ['Acknowledge', TRIGGER_EVENT_TYPES.OPSGENIE_ALERT_ACKNOWLEDGED],
+      ['Close', TRIGGER_EVENT_TYPES.OPSGENIE_ALERT_CLOSED],
+    ])('audits an unlinked %s against the ORGANIZATION', async (action, eventType) => {
+      const { controller, audit } = build({ outcome: 'ignored' });
+
+      await expect(
+        controller.ingest(authed(), payload({ action })),
+      ).resolves.toEqual({ outcome: 'ignored' });
+
+      expect(audit.record).toHaveBeenCalledTimes(1);
+      expect(audit.record).toHaveBeenCalledWith({
+        // The tenant the GUARD resolved. A tenant read out of the body would be
+        // a cross-tenant write primitive, and an audit row is durable.
+        tenantId: ORG.id,
+        actorType: 'system',
+        actorId: 'opsgenie',
+        action: OPSGENIE_ACTION_IGNORED_AUDIT,
+        // NOT `incident`: there is no incident, and filing it as one would
+        // collide with T016's assertion that no incident-targeted audit action
+        // names Opsgenie.
+        targetType: 'organization',
+        targetId: ORG.id,
+        // The delivery authenticated and was accepted — it was not turned away.
+        outcome: 'allowed',
+        metadata: {
+          reason: 'no_linked_alert',
+          eventType,
+          opsgenieAlertId: 'a1b2c3d4-0000-0000-0000-00000000abcd',
+        },
+      });
+    });
+
+    it('writes NO audit row when the alert was linked and the event recorded', async () => {
+      // The row means "nothing was done with this delivery". A recorded one
+      // already has a timeline event saying what happened, and duplicating it
+      // here would make the count of these rows useless as a signal.
+      const { controller, audit } = build();
+
+      await expect(
+        controller.ingest(authed(), payload({ action: 'Acknowledge' })),
+      ).resolves.toEqual({ outcome: 'recorded', incidentId: 'incident-linked' });
+
+      expect(audit.record).not.toHaveBeenCalled();
+    });
+
+    it('bounds an absurd alert id in the row rather than storing it whole', async () => {
+      // The id is attacker-controlled free text once someone holds a valid
+      // secret for their OWN organization, and an audit row is a durable place
+      // to put an unbounded string. Same `safeLabel` bound the log lines use.
+      const { controller, audit } = build({ outcome: 'ignored' });
+      const absurd = 'z'.repeat(5_000);
+
+      await controller.ingest(
+        authed(),
+        payload({ action: 'Close', alert: { alertId: absurd } }),
+      );
+
+      const metadata = audit.record.mock.calls[0][0].metadata as {
+        opsgenieAlertId: string;
+      };
+      expect(metadata.opsgenieAlertId.length).toBeLessThan(absurd.length);
+      expect(metadata.opsgenieAlertId.endsWith('…')).toBe(true);
+    });
+
+    it('still answers 202 ignored when the audit write itself fails', async () => {
+      // Load-bearing, not defensive habit: a throw here would reach the catch
+      // that answers 503, Opsgenie would redeliver, and the audit row meant to
+      // make a quiet no-op visible would have manufactured a retry storm out of
+      // ordinary traffic.
+      const { controller, audit } = build({ outcome: 'ignored' });
+      audit.record.mockRejectedValueOnce(new Error('audit chain unavailable'));
+      const warn = jest
+        .spyOn(Logger.prototype, 'warn')
+        .mockImplementation(() => undefined);
+
+      await expect(
+        controller.ingest(authed(), payload({ action: 'Close' })),
+      ).resolves.toEqual({ outcome: 'ignored' });
+
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(String(warn.mock.calls[0][0])).toContain(
+        OPSGENIE_ACTION_IGNORED_AUDIT,
+      );
+      warn.mockRestore();
+    });
+
+    it('audits neither an undispatched action nor a body with no alert id', async () => {
+      // The other ignored paths keep their log-only posture. This row is about a
+      // delivery Landfall understood and chose not to act on; a payload it could
+      // not read is a different fact, already covered by its own `warn`.
+      const { controller, audit } = build({ outcome: 'ignored' });
+      const logs = jest
+        .spyOn(Logger.prototype, 'warn')
+        .mockImplementation(() => undefined);
+
+      await controller.ingest(authed(), payload({ action: 'AddNote' }));
+      await controller.ingest(
+        authed(),
+        payload({ action: 'Acknowledge', alert: { alertId: '' } }),
+      );
+
+      expect(audit.record).not.toHaveBeenCalled();
+      logs.mockRestore();
+    });
   });
 
   it('never routes an Acknowledge/Close through the Create path', async () => {
