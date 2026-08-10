@@ -36,6 +36,27 @@ New integration cases, in the order they matter:
    all six off-diagonal cells refused, all three diagonal cells allowed.
 8. **Discovery**: `GET /.well-known/oauth-protected-resource/mcp` returns `resource: {base}/mcp`.
 
+### SC-002 confirmation — zero existing assertions changed, one conscious re-lock
+
+The pre-existing `mcp-connector.integration-spec.ts` (042/081 blocks) passes with the entire file
+green at 46/46. The one deliberate re-lock — not a behavior regression — is in the SIBLING file
+`oauth-clients.store.spec.ts`: `{base}/mcp` moved from its "malformed resource" list to a new,
+explicit "parses the GLOBAL resource" case, because that string is precisely what this feature
+makes valid on purpose.
+
+### A real hazard found while writing the battery, worth recording
+
+The MCP SDK's own DCR handler (`register.js`, `clientRegistrationHandler`) carries a strict,
+IP-keyed rate limit — **20 registrations/hour** — independent of and untouched by this file's own
+`drainThrottle()` helper (which only drains the NestJS-level `ThrottlerStorage`). A test file that
+registers a fresh OAuth client per `connectClient()`/`mintEnvelope()` call exhausts it once enough
+scenarios accumulate in one file — exactly what happened while writing this feature's battery.
+Fixed by registering **one** client per describe block and threading it through
+(`registerTestClient()` + `TestOAuthProvider`'s new `presetClientInfo` param) — semantically
+correct too, since one OAuth *client* legitimately serves many users and many organizations,
+mirroring how a real assistant application works. Any future test file exercising many connector
+handshakes should do the same rather than rediscovering this.
+
 ## 2. What ships live automatically
 
 Merging to `dev` activates the global route wherever `MCP_GATEWAY_ENABLED=true` already is (dev:

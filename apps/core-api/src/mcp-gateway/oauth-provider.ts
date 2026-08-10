@@ -65,8 +65,16 @@ export interface ConsentEnvelope {
   state?: string;
   scopes: string[];
   resource: string;
-  /** The organization slug parsed out of the resource URL. */
-  slug: string;
+  /**
+   * The organization slug parsed out of the resource URL. Feature 086:
+   * ABSENT for the global, organization-agnostic resource — the consent
+   * screen resolves an organization AFTER sign-in in that case (research D1),
+   * and the envelope simply carries nothing to resolve yet. When present, it
+   * is AUTHORITATIVE and un-overridable by anything the client later posts
+   * (FR-008) — this is what keeps the existing per-org/incident flow exactly
+   * as trustworthy as before this feature existed.
+   */
+  slug?: string;
   /** The incident number, for an incident-scoped connection. */
   incidentNumber?: number;
 }
@@ -109,10 +117,12 @@ export class McpOAuthProvider implements OAuthServerProvider {
     const resource = params.resource?.href ?? '';
     const parsed = parseResourceUrl(resource, this.config.publicBaseUrl);
     if (!parsed) {
-      // Without a resource we cannot pin the credential to an organization, and
-      // an unpinned connector credential is precisely what must not exist.
+      // Without a RECOGNIZED resource we cannot pin the credential to
+      // anything at all — not even to "no organization yet" (feature 086's
+      // global form still parses successfully, to `{ slug: undefined }`).
+      // This refusal is for a resource this deployment does not serve.
       throw new InvalidRequestError(
-        'a `resource` parameter naming the Landfall organization endpoint is required',
+        'a `resource` parameter naming a Landfall connector endpoint is required',
       );
     }
 
@@ -132,7 +142,11 @@ export class McpOAuthProvider implements OAuthServerProvider {
       ...(params.state ? { state: params.state } : {}),
       scopes,
       resource,
-      slug: parsed.slug,
+      // Feature 086: absent for the global resource — deliberately NOT
+      // defaulted to anything, so the consent-decision trust order (research
+      // D1) can tell "this envelope names an org" from "it does not" by
+      // presence alone.
+      ...(parsed.slug !== undefined ? { slug: parsed.slug } : {}),
       ...(parsed.incidentNumber !== undefined ? { incidentNumber: parsed.incidentNumber } : {}),
     };
 
@@ -148,7 +162,10 @@ export class McpOAuthProvider implements OAuthServerProvider {
     const web = this.config.webBaseUrl.replace(/\/$/, '');
     const target = new URL(web);
     target.searchParams.set('connectAssistant', '1');
-    target.searchParams.set('slug', parsed.slug);
+    // Feature 086: omitted entirely for the global resource — the consent
+    // screen resolves an organization itself once the person is signed in
+    // (research D1/D2), rather than being told one that does not exist yet.
+    if (parsed.slug !== undefined) target.searchParams.set('slug', parsed.slug);
     target.searchParams.set('req', signed);
     res.redirect(302, target.href);
   }
@@ -381,15 +398,16 @@ export class McpOAuthProvider implements OAuthServerProvider {
  *
  *   `{base}/o/{slug}/mcp`             → org-wide
  *   `{base}/o/{slug}/i/{number}/mcp`  → one incident
+ *   `{base}/mcp`                      → GLOBAL (feature 086) — `slug` absent
  *
  * A resource that does not share the deployment's own public base URL is
  * REFUSED, so a crafted `resource` cannot point a credential at somebody else's
- * host and have us mint it anyway.
+ * host and have us mint it anyway. Anything else unrecognized is `null`.
  */
 export function parseResourceUrl(
   resource: string,
   publicBaseUrl: string,
-): { slug: string; incidentNumber?: number } | null {
+): { slug?: string; incidentNumber?: number } | null {
   let url: URL;
   let base: URL;
   try {
@@ -401,6 +419,9 @@ export function parseResourceUrl(
   if (url.origin.toLowerCase() !== base.origin.toLowerCase()) return null;
 
   const parts = url.pathname.replace(/^\/|\/$/g, '').split('/');
+  if (parts.length === 1 && parts[0] === 'mcp') {
+    return {};
+  }
   if (parts.length === 3 && parts[0] === 'o' && parts[2] === 'mcp') {
     return { slug: parts[1] };
   }
@@ -412,13 +433,17 @@ export function parseResourceUrl(
   return null;
 }
 
-/** Build the resource URL for an organization-wide or incident-scoped endpoint. */
+/**
+ * Build the resource URL for an organization-wide, incident-scoped, or (with
+ * no `slug` at all) GLOBAL endpoint (feature 086).
+ */
 export function buildResourceUrl(
   publicBaseUrl: string,
-  slug: string,
+  slug?: string,
   incidentNumber?: number,
 ): string {
   const base = publicBaseUrl.replace(/\/$/, '');
+  if (slug === undefined) return `${base}/mcp`;
   return incidentNumber === undefined
     ? `${base}/o/${slug}/mcp`
     : `${base}/o/${slug}/i/${incidentNumber}/mcp`;

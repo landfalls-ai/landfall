@@ -1,4 +1,5 @@
-// ConnectAssistantPage — the consent screen (feature 042, FR-005).
+// ConnectAssistantPage — the consent screen (feature 042, FR-005; feature 086
+// adds the global, organization-agnostic entry point).
 //
 // ⚠️ THIS IS A PHISHING SURFACE, and it is designed as one.
 //
@@ -13,26 +14,49 @@
 //   • the capabilities are itemised in plain language, not as scope strings;
 //   • `mcp:ack` — the only capability that writes anything — is a SEPARATE,
 //     DEFAULT-UNCHECKED checkbox, so it is never granted by momentum;
-//   • Decline is a real, equally-weighted choice.
+//   • Decline is a real, equally-weighted choice, reachable even before an
+//     organization has been resolved (feature 086) — a person must never be
+//     forced through org selection just to say no.
 //
 // The page requires a signed-in Landfall session. It does not authenticate
 // anyone itself: the app's normal sign-in runs first, with whatever method the
 // organization uses, and the person lands back here.
+//
+// ── Feature 086: the global address carries NO organization in its URL ──────
+//
+// `slug` (the route's `?slug=` param) is EMPTY for a connection made through
+// the global, directory-installable address — `authorize()` deliberately omits
+// it (research D1/D2, oauth-provider.ts). This page then resolves one itself,
+// entirely from data the signed-in session already legitimately has access to:
+//
+//   1. `GET /me` → `sessionOrganization` — a tenant-OIDC session's own pin.
+//      No picker: a pinned session cannot act on any other organization
+//      anyway, so offering a choice would be a false one.
+//   2. `GET /me/organizations` — the caller's own active memberships. Exactly
+//      one auto-selects; more than one requires an explicit pick; zero shows
+//      an honest "you don't belong to an organization yet" state that cannot
+//      proceed to approval.
+//
+// Whatever is resolved here is a HINT the server re-verifies independently
+// (`consentDecision`) before minting anything — this page's job is to present
+// a choice, never to decide one.
 
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { getAccessToken } from '../api';
 import { postConsentDecision } from '../api/assistants';
+import { getMe, getMyOrganizations, type MyOrganization } from '../api/me';
+import { resolveOrgChoice } from './connect-assistant-resolution';
 import { Brand, Button } from '../ds';
 
 interface Props {
   /** The signed envelope from `GET /mcp/authorize`. Opaque to this page. */
   req: string | null;
+  /** Empty for the global address (feature 086) — resolved on this page. */
   slug: string;
 }
 
 /** Claims the envelope carries that are safe to show without verifying here. */
 interface EnvelopePreview {
-  clientName: string;
   redirectHost: string;
   scopes: string[];
   incidentNumber?: number;
@@ -67,7 +91,6 @@ function preview(req: string | null): EnvelopePreview | null {
       /* keep the fallback */
     }
     return {
-      clientName: '',
       redirectHost,
       scopes: env.scopes ?? ['mcp:read'],
       ...(env.incidentNumber !== undefined ? { incidentNumber: env.incidentNumber } : {}),
@@ -91,14 +114,74 @@ const SCOPE_TEXT: Record<string, { title: string; detail: string }> = {
   },
 };
 
+/** Feature 086's org-resolution outcome, in the order it is attempted. */
+type OrgResolution =
+  | { kind: 'from-route'; slug: string }
+  | { kind: 'session-pinned'; slug: string; name: string }
+  | { kind: 'auto'; slug: string; name: string }
+  | { kind: 'picker'; options: MyOrganization[] }
+  | { kind: 'none' }
+  | { kind: 'loading' }
+  | { kind: 'error' };
+
 export function ConnectAssistantPage({ req, slug }: Props): React.ReactElement {
   const env = useMemo(() => preview(req), [req]);
   const [grantAck, setGrantAck] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [resolution, setResolution] = useState<OrgResolution>(
+    slug ? { kind: 'from-route', slug } : { kind: 'loading' },
+  );
+  const [picked, setPicked] = useState<string>('');
 
   const signedIn = getAccessToken() !== null;
   const offersAck = env?.scopes.includes('mcp:ack') ?? false;
+
+  // Feature 086: resolve an organization only for the global address (empty
+  // `slug`), only once signed in, and only once — re-running this on every
+  // render would race the picker's own selection state.
+  useEffect(() => {
+    if (slug || !signedIn) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const me = await getMe();
+        if (cancelled) return;
+        // A pinned session's own org short-circuits BEFORE the memberships
+        // call — no picker is possible or needed for it (resolveOrgChoice
+        // encodes the same order the server trusts, research D1).
+        if (me.sessionOrganization) {
+          setResolution(resolveOrgChoice(me.sessionOrganization, []));
+          return;
+        }
+        const orgs = await getMyOrganizations();
+        if (!cancelled) setResolution(resolveOrgChoice(null, orgs));
+      } catch {
+        if (!cancelled) setResolution({ kind: 'error' });
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [slug, signedIn]);
+
+  /** The slug this decision will actually be posted with, if any. */
+  const resolvedSlug: string | null =
+    resolution.kind === 'from-route' || resolution.kind === 'session-pinned' || resolution.kind === 'auto'
+      ? resolution.slug
+      : resolution.kind === 'picker'
+        ? picked || null
+        : null;
+
+  const orgLabel: string | null =
+    resolution.kind === 'from-route'
+      ? resolution.slug
+      : resolution.kind === 'session-pinned' || resolution.kind === 'auto'
+        ? resolution.name
+        : resolution.kind === 'picker' && picked
+          ? (resolution.options.find((o) => o.slug === picked)?.name ?? picked)
+          : null;
 
   async function decide(approve: boolean): Promise<void> {
     if (!req) return;
@@ -106,7 +189,12 @@ export function ConnectAssistantPage({ req, slug }: Props): React.ReactElement {
     setError(null);
     try {
       const scopes = ['mcp:read', ...(approve && grantAck && offersAck ? ['mcp:ack'] : [])];
-      const { redirectTo } = await postConsentDecision({ req, approve, scopes });
+      const { redirectTo } = await postConsentDecision({
+        req,
+        approve,
+        scopes,
+        ...(resolvedSlug ? { slug: resolvedSlug } : {}),
+      });
       window.location.replace(redirectTo);
     } catch (e) {
       setError((e as Error).message);
@@ -138,9 +226,46 @@ export function ConnectAssistantPage({ req, slug }: Props): React.ReactElement {
     );
   }
 
+  // Feature 086: the global address's org-resolution states, rendered BEFORE
+  // the ordinary consent body — decline is still reachable from here (the
+  // buttons below render regardless), so a person is never trapped into
+  // picking an organization just to say no.
+  if (resolution.kind === 'loading') {
+    return (
+      <Shell>
+        <h1>Connect an assistant</h1>
+        <p className="muted">Finding your organization…</p>
+      </Shell>
+    );
+  }
+  if (resolution.kind === 'error') {
+    return (
+      <Shell>
+        <h1>Something went wrong</h1>
+        <p className="muted">Could not look up your organizations. Try again from your assistant app.</p>
+      </Shell>
+    );
+  }
+  if (resolution.kind === 'none') {
+    return (
+      <Shell>
+        <h1>You don&apos;t belong to an organization yet</h1>
+        <p className="muted">
+          This Landfall account isn&apos;t a member of any organization, so there is nothing to
+          connect this assistant to. Join or create one first, then try again.
+        </p>
+        <div style={{ display: 'flex', gap: 12 }}>
+          <Button variant="ghost" onClick={() => void decide(false)} disabled={busy}>
+            Decline
+          </Button>
+        </div>
+      </Shell>
+    );
+  }
+
   return (
     <Shell>
-      <h1>Connect an assistant to {slug}</h1>
+      <h1>Connect an assistant{orgLabel ? ` to ${orgLabel}` : ''}</h1>
 
       {/* The attacker-controlled part, framed as attacker-controlled. */}
       <div className="card" style={{ borderLeft: '3px solid var(--warn, #d08700)' }}>
@@ -154,12 +279,32 @@ export function ConnectAssistantPage({ req, slug }: Props): React.ReactElement {
         </p>
       </div>
 
+      {resolution.kind === 'picker' && (
+        <div className="card">
+          <p style={{ marginTop: 0 }}>
+            <strong>Which organization?</strong> You belong to more than one.
+          </p>
+          {resolution.options.map((o) => (
+            <label key={o.slug} style={{ display: 'flex', gap: 8, alignItems: 'center', padding: '4px 0' }}>
+              <input
+                type="radio"
+                name="org"
+                value={o.slug}
+                checked={picked === o.slug}
+                onChange={() => setPicked(o.slug)}
+              />
+              <span>{o.name}</span>
+            </label>
+          ))}
+        </div>
+      )}
+
       <p>
         This connection would cover{' '}
         <strong>
           {env.incidentNumber === undefined
-            ? `every incident in ${slug}`
-            : `one incident only (${slug} ${env.incidentNumber})`}
+            ? `every incident in ${orgLabel ?? 'the organization you pick'}`
+            : `one incident only (${orgLabel} ${env.incidentNumber})`}
         </strong>
         .
       </p>
@@ -195,7 +340,7 @@ export function ConnectAssistantPage({ req, slug }: Props): React.ReactElement {
       {error && <p className="error">{error}</p>}
 
       <div style={{ display: 'flex', gap: 12 }}>
-        <Button onClick={() => void decide(true)} disabled={busy}>
+        <Button onClick={() => void decide(true)} disabled={busy || !resolvedSlug}>
           Approve
         </Button>
         <Button variant="ghost" onClick={() => void decide(false)} disabled={busy}>

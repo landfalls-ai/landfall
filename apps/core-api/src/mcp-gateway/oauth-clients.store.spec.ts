@@ -37,6 +37,14 @@ describe('parseResourceUrl — pinning a credential to an organization', () => {
     });
   });
 
+  // Feature 086: `{base}/mcp` — the GLOBAL, organization-agnostic resource —
+  // used to be in the "malformed" list below. It is now a deliberately
+  // recognized third form (no slug at all); see oauth-provider.spec.ts for
+  // its full round-trip coverage. Re-locked here, consciously, not silently.
+  it('parses the GLOBAL resource — no slug (feature 086)', () => {
+    expect(parseResourceUrl(`${BASE}/mcp`, BASE)).toEqual({});
+  });
+
   it('REFUSES a resource on another host — a crafted resource must not point elsewhere', () => {
     expect(parseResourceUrl('https://evil.example/o/acme/mcp', BASE)).toBeNull();
     expect(parseResourceUrl('https://api-dev.landfalls.ai.evil.example/o/acme/mcp', BASE)).toBeNull();
@@ -44,7 +52,6 @@ describe('parseResourceUrl — pinning a credential to an organization', () => {
 
   it.each([
     `${BASE}/o/acme`,
-    `${BASE}/mcp`,
     `${BASE}/o/acme/i/mcp`,
     `${BASE}/o/acme/i/0/mcp`,
     `${BASE}/o/acme/i/-1/mcp`,

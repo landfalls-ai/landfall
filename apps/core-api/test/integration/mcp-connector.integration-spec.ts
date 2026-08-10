@@ -34,6 +34,7 @@ process.env.DEMO_AWS_ENDPOINT_URL = 'http://127.0.0.1:1';
 
 import request from 'supertest';
 import { createServer, type Server } from 'node:http';
+import { createHash, randomBytes } from 'node:crypto';
 import type { AddressInfo } from 'node:net';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
@@ -84,7 +85,26 @@ class TestOAuthProvider {
     /** `http://127.0.0.1` — the loopback redirect feature 030 refused. */
     readonly redirectUrl: string = 'http://127.0.0.1:8765/oauth/callback',
     private readonly grantAck = false,
-  ) {}
+    /**
+     * Feature 086: stands in for the consent screen's org picker — the org a
+     * "browser" would have picked/auto-selected before posting the decision.
+     * Sent in the POST body; the SERVER decides whether to look at it at all
+     * (ignored outright whenever the envelope already names one — FR-008).
+     */
+    private readonly pickSlug?: string,
+    /** Feature 086: post the decision with `approve: false` instead. */
+    private readonly decline = false,
+    /**
+     * Feature 086: a client ALREADY REGISTERED via DCR. The SDK skips a fresh
+     * `POST /mcp/register` call when `clientInformation()` returns non-empty
+     * — this is what keeps a block of many `connectClient()` calls under the
+     * SDK's own strict client-registration rate limit (20/hour, IP-keyed,
+     * `register.js`), which a `drainThrottle()` on OUR throttler cannot touch.
+     */
+    presetClientInfo?: ClientInfo,
+  ) {
+    this.clientInfo = presetClientInfo;
+  }
 
   get clientMetadata() {
     return {
@@ -143,10 +163,17 @@ class TestOAuthProvider {
       },
       body: JSON.stringify({
         req,
-        approve: true,
+        approve: !this.decline,
         scopes: this.grantAck ? ['mcp:read', 'mcp:ack'] : ['mcp:read'],
+        ...(this.pickSlug ? { slug: this.pickSlug } : {}),
       }),
     });
+    if (this.decline) {
+      // A decline never yields a code; the SDK client throws on the missing
+      // `code` query param, which is the intended outcome — nothing more for
+      // this stand-in browser to do.
+      return;
+    }
     if (!decision.ok) {
       this.failure = `consent decision failed: ${decision.status} ${await decision.text()}`;
       return;
@@ -167,23 +194,37 @@ class TestOAuthProvider {
  */
 const openClients: Client[] = [];
 
-/** Run the whole client handshake and return a connected MCP client. */
+/** Run the whole client handshake and return a connected MCP client.
+ * `slug: undefined` (feature 086) drives the GLOBAL address instead. */
 async function connectClient(
   baseUrl: string,
-  slug: string,
+  slug: string | undefined,
   sessionToken: string,
-  opts: { incidentNumber?: number; grantAck?: boolean; redirectUrl?: string } = {},
+  opts: {
+    incidentNumber?: number;
+    grantAck?: boolean;
+    redirectUrl?: string;
+    /** Feature 086: the org picker's choice, for the global address. */
+    pickSlug?: string;
+    /** Feature 086: skip a fresh DCR call — see `TestOAuthProvider`'s own doc. */
+    reuseClient?: ClientInfo;
+  } = {},
 ): Promise<{ client: Client; provider: TestOAuthProvider }> {
   const resource =
-    opts.incidentNumber === undefined
-      ? `${baseUrl}/o/${slug}/mcp`
-      : `${baseUrl}/o/${slug}/i/${opts.incidentNumber}/mcp`;
+    slug === undefined
+      ? `${baseUrl}/mcp`
+      : opts.incidentNumber === undefined
+        ? `${baseUrl}/o/${slug}/mcp`
+        : `${baseUrl}/o/${slug}/i/${opts.incidentNumber}/mcp`;
 
   const provider = new TestOAuthProvider(
     sessionToken,
     baseUrl,
     opts.redirectUrl ?? 'http://127.0.0.1:8765/oauth/callback',
     opts.grantAck ?? false,
+    opts.pickSlug,
+    false,
+    opts.reuseClient,
   );
 
   const transport = new StreamableHTTPClientTransport(new URL(resource), {
@@ -211,6 +252,69 @@ async function connectClient(
   await connected.connect(authed);
   openClients.push(connected);
   return { client: connected, provider };
+}
+
+/**
+ * Feature 086: register ONE DCR client, to be reused across many `authorize()`
+ * calls. The SDK's own registration handler carries a STRICT, IP-keyed rate
+ * limit (20/hour — `register.js`, not something `drainThrottle()` can touch),
+ * so a test file that registers a fresh client per call exhausts it fast.
+ */
+async function registerTestClient(
+  baseUrl: string,
+  redirectUrl = 'http://127.0.0.1:8765/oauth/callback',
+): Promise<ClientInfo> {
+  const reg = await fetch(`${baseUrl}/mcp/register`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({
+      client_name: 'Landfall integration client (direct)',
+      redirect_uris: [redirectUrl],
+      grant_types: ['authorization_code', 'refresh_token'],
+      response_types: ['code'],
+      token_endpoint_auth_method: 'none',
+      scope: 'mcp:read mcp:ack',
+    }),
+  });
+  if (!reg.ok) throw new Error(`DCR failed: ${reg.status} ${await reg.text()}`);
+  return (await reg.json()) as ClientInfo;
+}
+
+/**
+ * Feature 086: mint a signed consent envelope DIRECTLY — `authorize()` only,
+ * against an ALREADY-REGISTERED client (see {@link registerTestClient}), no
+ * SDK client, no token exchange. For the org-resolution battery, which
+ * asserts on the raw `POST /mcp/authorize/decision` response and needs no
+ * completed connection at all; mirrors this file's own "refusal battery"
+ * style of driving routes with plain `fetch`/`supertest`.
+ */
+async function mintEnvelope(
+  baseUrl: string,
+  resource: string,
+  clientId: string,
+  redirectUrl = 'http://127.0.0.1:8765/oauth/callback',
+): Promise<string> {
+  const verifier = randomBytes(32).toString('base64url');
+  const challenge = createHash('sha256').update(verifier).digest('base64url');
+
+  const authorizeUrl = new URL(`${baseUrl}/mcp/authorize`);
+  authorizeUrl.searchParams.set('response_type', 'code');
+  authorizeUrl.searchParams.set('client_id', clientId);
+  authorizeUrl.searchParams.set('redirect_uri', redirectUrl);
+  authorizeUrl.searchParams.set('code_challenge', challenge);
+  authorizeUrl.searchParams.set('code_challenge_method', 'S256');
+  authorizeUrl.searchParams.set('resource', resource);
+  authorizeUrl.searchParams.set('scope', 'mcp:read mcp:ack');
+
+  const res = await fetch(authorizeUrl.href, { redirect: 'manual' });
+  const location = res.headers.get('location');
+  if (res.status !== 302 || !location) {
+    throw new Error(`authorize did not redirect: ${res.status} ${await res.text()}`);
+  }
+  const consent = new URL(location);
+  const req = consent.searchParams.get('req');
+  if (!req) throw new Error(`consent redirect carried no envelope: ${location}`);
+  return req;
 }
 
 /** Take a free ephemeral port and release it, so the app can bind it. */
@@ -906,6 +1010,196 @@ describe('hosted manager connector (feature 042) — end to end', () => {
       );
       expect(body.incident).toBe('Initech 2');
       expect(body.lifecycle).toBe('closed');
+    });
+  });
+
+  // -------------------------------------------------------------------------
+  // Feature 086 — the global, organization-agnostic connector address
+  // -------------------------------------------------------------------------
+
+  describe('feature 086 — the global address resolves an organization after sign-in', () => {
+    // ONE registered DCR client for the whole block (see registerTestClient's
+    // own doc) — the SDK's registration handler carries its own strict,
+    // IP-keyed 20/hour limit that `drainThrottle()` cannot touch.
+    let sharedClient: ClientInfo;
+
+    beforeAll(async () => {
+      drainThrottle(stack.app);
+      sharedClient = await registerTestClient(baseUrl);
+    });
+
+    it('discovery: the global resource metadata document exists (contracts/connector-addresses.md)', async () => {
+      const res = await request(server)
+        .get('/.well-known/oauth-protected-resource/mcp')
+        .expect(200);
+      expect(res.body.resource).toBe(`${baseUrl}/mcp`);
+    });
+
+    it('a native session resolves to the org it picks, re-verified as an active member (SC-001, User Story 1 Acceptance 1 at the API layer — auto-select itself is UI logic, unit-tested in connect-assistant-resolution.test.ts)', async () => {
+      const { client } = await connectClient(baseUrl, undefined, sessionA, {
+        pickSlug: slugA,
+        reuseClient: sharedClient,
+      });
+      const { tools } = await client.listTools();
+      expect(tools.length).toBeGreaterThan(0);
+      const body = toolBody(await client.callTool({ name: 'list_incidents', arguments: {} }));
+      // 'Acme 1', seeded in this file's own top-level beforeAll, is always
+      // present in org A regardless of what other blocks have since added —
+      // proves the resolved org is really org A, not a guess.
+      expect((body.incidents as Array<{ incident: string }>).map((i) => i.incident)).toContain('Acme 1');
+    });
+
+    it('several organizations: the picked one is honored, re-verified server-side (User Story 1 Acceptance 2)', async () => {
+      const sessionD = await onboardUser(stack.app, 'manager-d-multi@example.com');
+      const authD = { Authorization: `Bearer ${sessionD}` };
+      const slugD1 = 'connector-multi-one';
+      const slugD2 = 'connector-multi-two';
+      await request(server)
+        .post('/onboarding/organizations')
+        .set(authD)
+        .send({ name: 'Multi One', slug: slugD1 })
+        .expect(201);
+      await request(server)
+        .post('/onboarding/organizations')
+        .set(authD)
+        .send({ name: 'Multi Two', slug: slugD2 })
+        .expect(201);
+
+      // Picking the SECOND organization must connect to the second, not the
+      // first — proves the pick is actually honored, not merely accepted.
+      const { client } = await connectClient(baseUrl, undefined, sessionD, {
+        pickSlug: slugD2,
+        reuseClient: sharedClient,
+      });
+      const org = await stack.prisma.organization.findUnique({ where: { slug: slugD2 } });
+      const user = await stack.prisma.user.findFirst({ where: { email: 'manager-d-multi@example.com' } });
+      const grant = await stack.prisma.mcpGrant.findFirst({
+        where: { userId: user!.id },
+        orderBy: { createdAt: 'desc' },
+      });
+      expect(grant?.tenantId).toBe(org!.id);
+      const { tools } = await client.listTools();
+      expect(tools.length).toBeGreaterThan(0);
+    });
+
+    it('picking an organization the account is NOT an active member of is refused, byte-identical to any other auth failure', async () => {
+      const req = await mintEnvelope(baseUrl, `${baseUrl}/mcp`, sharedClient.client_id);
+      const res = await request(server)
+        .post('/mcp/authorize/decision')
+        .set('Authorization', `Bearer ${sessionA}`)
+        .send({ req, approve: true, scopes: ['mcp:read'], slug: slugB })
+        .expect(401);
+      expect(res.body).toEqual({ error: 'authentication_failed' });
+    });
+
+    it('zero organizations: no code is ever mintable (Acceptance 3)', async () => {
+      const sessionZero = await onboardUser(stack.app, 'manager-zero-orgs@example.com');
+      const req = await mintEnvelope(baseUrl, `${baseUrl}/mcp`, sharedClient.client_id);
+      const res = await request(server)
+        .post('/mcp/authorize/decision')
+        .set('Authorization', `Bearer ${sessionZero}`)
+        .send({ req, approve: true, scopes: ['mcp:read'] })
+        .expect(401);
+      expect(res.body).toEqual({ error: 'authentication_failed' });
+    });
+
+    it('decline needs no organization resolved at all — never blocked by org selection', async () => {
+      const sessionZero = await onboardUser(stack.app, 'manager-decline-no-org@example.com');
+      const req = await mintEnvelope(baseUrl, `${baseUrl}/mcp`, sharedClient.client_id);
+      const res = await request(server)
+        .post('/mcp/authorize/decision')
+        .set('Authorization', `Bearer ${sessionZero}`)
+        .send({ req, approve: false, scopes: ['mcp:read'] })
+        .expect(201);
+      expect(new URL(res.body.redirectTo).searchParams.get('error')).toBe('access_denied');
+    });
+
+    it("a tenant-OIDC pinned session resolves to ITS OWN organization directly, ignoring a differing body.slug entirely (Edge Case)", async () => {
+      const { SignJWT } = await import('jose');
+      const secret = new TextEncoder().encode('integration-test-session-secret');
+      const userA = await stack.prisma.user.findFirst({ where: { email: 'manager-a@example.com' } });
+      const orgAId = (await stack.prisma.organization.findUnique({ where: { slug: slugA } }))!.id;
+      const pinnedToken = await new SignJWT({ email: 'manager-a@example.com', amr: 'tenant_oidc', tid: orgAId, sgen: 0 })
+        .setProtectedHeader({ alg: 'HS256' })
+        .setSubject(userA!.id)
+        .setIssuer('landfall-core')
+        .setIssuedAt()
+        .setExpirationTime('1h')
+        .sign(secret);
+
+      const req = await mintEnvelope(baseUrl, `${baseUrl}/mcp`, sharedClient.client_id);
+      const res = await request(server)
+        .post('/mcp/authorize/decision')
+        .set('Authorization', `Bearer ${pinnedToken}`)
+        // A DIFFERENT org's slug in the body — must be ignored outright.
+        .send({ req, approve: true, scopes: ['mcp:read'], slug: slugB })
+        .expect(201);
+      const code = new URL(res.body.redirectTo).searchParams.get('code');
+      expect(code).toBeTruthy();
+      // Exchange is out of scope here (no PKCE verifier available for a
+      // hand-rolled envelope in this case) — the code's mere existence plus
+      // the audit trail is enough to prove which org it targeted.
+      const codeRow = await stack.prisma.mcpAuthorizationCode.findFirst({ orderBy: { createdAt: 'desc' } });
+      expect(codeRow?.tenantId).toBe(orgAId);
+    });
+
+    it('FR-008: a client-supplied slug is IGNORED outright when the envelope already names one (per-org resource, substitution attempt)', async () => {
+      const req = await mintEnvelope(baseUrl, `${baseUrl}/o/${slugA}/mcp`, sharedClient.client_id);
+      const res = await request(server)
+        .post('/mcp/authorize/decision')
+        .set('Authorization', `Bearer ${sessionA}`)
+        // Trying to redirect this Org-A-pinned envelope to Org B via the body.
+        .send({ req, approve: true, scopes: ['mcp:read'], slug: slugB })
+        .expect(201);
+      const codeRow = await stack.prisma.mcpAuthorizationCode.findFirst({ orderBy: { createdAt: 'desc' } });
+      const orgA = await stack.prisma.organization.findUnique({ where: { slug: slugA } });
+      expect(codeRow?.tenantId).toBe(orgA!.id);
+    });
+
+    it('SC-003: the full cross-resource refusal matrix — only the matching pair is allowed', async () => {
+      const { provider: globalProvider } = await connectClient(baseUrl, undefined, sessionA, {
+        pickSlug: slugA,
+        reuseClient: sharedClient,
+      });
+      const globalToken = globalProvider.tokensValue!.access_token;
+      const { provider: orgAProvider } = await connectClient(baseUrl, slugA, sessionA, {
+        reuseClient: sharedClient,
+      });
+      const orgAToken = orgAProvider.tokensValue!.access_token;
+      const { provider: orgBProvider } = await connectClient(baseUrl, slugB, sessionB, {
+        reuseClient: sharedClient,
+      });
+      const orgBToken = orgBProvider.tokensValue!.access_token;
+
+      const cases: Array<[string, string, string]> = [
+        ['global token at global', globalToken, '/mcp'],
+        ['orgA token at orgA', orgAToken, `/o/${slugA}/mcp`],
+        ['orgB token at orgB', orgBToken, `/o/${slugB}/mcp`],
+      ];
+      for (const [label, token, path] of cases) {
+        const res = await request(server).post(path).set('Authorization', `Bearer ${token}`).send({});
+        // Auth SUCCEEDED for the matching pair — whatever the transport makes
+        // of an empty JSON-RPC body is not this test's concern; 401 is.
+        if (res.status === 401) throw new Error(`expected non-401 for ${label}, got 401`);
+      }
+
+      const refusals: Array<[string, string, string]> = [
+        ['global token at orgA', globalToken, `/o/${slugA}/mcp`],
+        ['global token at orgB', globalToken, `/o/${slugB}/mcp`],
+        ['orgA token at global', orgAToken, '/mcp'],
+        ['orgA token at orgB', orgAToken, `/o/${slugB}/mcp`],
+        ['orgB token at global', orgBToken, '/mcp'],
+        ['orgB token at orgA', orgBToken, `/o/${slugA}/mcp`],
+      ];
+      for (const [label, token, path] of refusals) {
+        const res = await request(server)
+          .post(path)
+          .set('Authorization', `Bearer ${token}`)
+          .send({})
+          .expect(401);
+        expect(res.body).toEqual({ error: 'unauthorized' });
+        void label;
+      }
     });
   });
 
