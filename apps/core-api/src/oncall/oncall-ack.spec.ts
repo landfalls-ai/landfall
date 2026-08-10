@@ -234,6 +234,94 @@ describe('OnCallService.ack (room path)', () => {
   });
 });
 
+/** An `edge.participant.*` event carrying the identity presence correlates on. */
+function presenceAt(seq: number, type: string, displayName: string): FakeEvent {
+  return {
+    seq,
+    type,
+    payload: { humanActorId: `human-${displayName}`, agentInstanceId: 'agent-1', displayName },
+  };
+}
+
+describe('OnCallService.getJoinStates — acknowledgement (T015)', () => {
+  it('reports `acknowledged` for a responder who acked the current round with no presence (FR-007)', async () => {
+    const fake = fakeIncidents([resolvedAt(4), ackAt(5, RESPONDER.responderId, 4)]);
+
+    const { items } = await serviceOver(fake).getJoinStates(SLUG, INCIDENT);
+
+    expect(items).toHaveLength(1);
+    expect(items[0]).toMatchObject({ responderId: RESPONDER.responderId, join: 'acknowledged' });
+  });
+
+  it('excludes a STALE round’s ack — a re-paged responder is not-joined again (FR-005/SC-004)', async () => {
+    // Acked round 4, then a re-page resolved a new roster at seq 6. The old ack is
+    // still on the timeline (it is real history) but must not answer the new page.
+    const fake = fakeIncidents([resolvedAt(4), ackAt(5, RESPONDER.responderId, 4), resolvedAt(6)]);
+
+    const { items } = await serviceOver(fake).getJoinStates(SLUG, INCIDENT);
+
+    expect(items[0]).toMatchObject({ join: 'not-joined' });
+  });
+
+  it('counts an ack against the round the CURRENT roster names, not merely the newest ack', async () => {
+    // Both rounds acked: only the current round's ack is what makes it count.
+    const fake = fakeIncidents([
+      resolvedAt(4),
+      ackAt(5, RESPONDER.responderId, 4),
+      resolvedAt(6),
+      ackAt(7, RESPONDER.responderId, 6),
+    ]);
+
+    const { items } = await serviceOver(fake).getJoinStates(SLUG, INCIDENT);
+
+    expect(items[0]).toMatchObject({ join: 'acknowledged' });
+  });
+
+  it('ignores an ack naming a responder who is not on the current roster', async () => {
+    const fake = fakeIncidents([resolvedAt(4), ackAt(5, 'PD-SOMEONE-ELSE', 4)]);
+
+    const { items } = await serviceOver(fake).getJoinStates(SLUG, INCIDENT);
+
+    expect(items).toHaveLength(1);
+    expect(items[0]).toMatchObject({ responderId: RESPONDER.responderId, join: 'not-joined' });
+  });
+
+  it('lets presence win over an acknowledgement (FR-008)', async () => {
+    const fake = fakeIncidents([
+      resolvedAt(4),
+      ackAt(5, RESPONDER.responderId, 4),
+      presenceAt(6, 'edge.participant.joined', RESPONDER.displayName),
+    ]);
+
+    const { items } = await serviceOver(fake).getJoinStates(SLUG, INCIDENT);
+
+    expect(items[0]).toMatchObject({ join: 'joined-present' });
+  });
+
+  it('does not downgrade a responder who acked and then LEFT to `acknowledged` (FR-008)', async () => {
+    // "acknowledged" would read as "still on it"; they came and went, and the room
+    // needs to see that.
+    const fake = fakeIncidents([
+      resolvedAt(4),
+      ackAt(5, RESPONDER.responderId, 4),
+      presenceAt(6, 'edge.participant.joined', RESPONDER.displayName),
+      presenceAt(7, 'edge.participant.left', RESPONDER.displayName),
+    ]);
+
+    const { items } = await serviceOver(fake).getJoinStates(SLUG, INCIDENT);
+
+    expect(items[0]).toMatchObject({ join: 'joined-left' });
+  });
+
+  it('is unchanged from pre-055 when the timeline carries no acknowledgements', async () => {
+    const fake = fakeIncidents([resolvedAt(4)]);
+
+    const { items } = await serviceOver(fake).getJoinStates(SLUG, INCIDENT);
+
+    expect(items[0]).toMatchObject({ join: 'not-joined' });
+  });
+});
+
 describe('OnCallService.ackFromTicket (Slack-link path)', () => {
   /** A genuine ticket, minted the way the paging path mints it. */
   function ticketFor(responderId: string, resolutionSeq: number, incidentId = INCIDENT): Promise<string> {
