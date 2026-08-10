@@ -242,6 +242,54 @@ function pauseScheduledSweeps(app: INestApplication): () => void {
   };
 }
 
+/**
+ * Waits until the application's own asynchronous aftermath of the tests ABOVE
+ * has finished touching the database.
+ *
+ * `pauseScheduledSweeps` stops the `@Cron` sweeps, but the noisiest background
+ * writer in this application is not a cron at all: `OutboxRelayWorker` is a
+ * plain 1-second `setInterval` that publishes committed events to NATS, and the
+ * consumers it wakes (the chat-reactive agent, the org-memory listeners, the
+ * on-call channel mirror) each resolve their organization and open a
+ * `withTenant` transaction. That is `organization.findUnique`, `$transaction`
+ * and `$executeRaw` arriving on the shared client from work no request in this
+ * block asked for.
+ *
+ * Found by #406, running quickstart.md's suite command end to end: T023's
+ * exact-sequence assertions passed in isolation and failed in the whole-file
+ * run — and then passed on a re-run of that same whole file. A test that is
+ * right half the time is not evidence, so the window is quieted rather than the
+ * assertions weakened. Filtering these call names out instead would have gutted
+ * the block: `$transaction`/`$executeRaw` on a refused delivery is precisely
+ * the regression `toEqual([])` exists to catch.
+ *
+ * Draining is safe to do once, in `beforeAll`: every delivery T023 makes is
+ * unauthenticated, so the block itself commits nothing and wakes nobody.
+ */
+async function settleBackgroundWork(stack: IntegrationStack): Promise<void> {
+  const RELAY_INTERVAL_MS = 1_000;
+  const deadline = Date.now() + 30_000;
+
+  // Poll rather than sleep-once: a consumer can append events of its own, so
+  // "nothing pending" has to hold after the cascade, not before it.
+  for (;;) {
+    const pending = await stack.prisma.outboxEvent.count({
+      where: { publishedAt: null },
+    });
+    if (pending === 0) break;
+    if (Date.now() > deadline) {
+      throw new Error(
+        `outbox still has ${pending} unpublished event(s) after 30s — the relay is not draining`,
+      );
+    }
+    await new Promise((resolve) => setTimeout(resolve, RELAY_INTERVAL_MS / 2));
+  }
+
+  // Published is not consumed. One more relay interval, plus margin, gives the
+  // NATS consumers woken by the final batch time to finish their own writes.
+  await new Promise((resolve) => setTimeout(resolve, RELAY_INTERVAL_MS * 2));
+}
+
 describe('story #207 US1 — an Opsgenie alert opens (or attaches to) one war room', () => {
   let stack: IntegrationStack;
   let server: Server;
@@ -905,9 +953,11 @@ describe('story #207 US1 — an Opsgenie alert opens (or attaches to) one war ro
     // the only thing the size has to establish.
     let resumeSweeps: () => void;
 
-    beforeAll(() => {
+    beforeAll(async () => {
       resumeSweeps = pauseScheduledSweeps(stack.app);
-    });
+      // …and the un-scheduled background writers the blocks above left running.
+      await settleBackgroundWork(stack);
+    }, 60_000);
 
     afterAll(() => {
       resumeSweeps?.();
@@ -1218,6 +1268,18 @@ describe('story #207 US1 — an Opsgenie alert opens (or attaches to) one war ro
     // requests looking fine is exactly what a broken implementation also looks
     // like from the outside — the duplicate is only visible in the room.
     const ACTION_AT = '2026-08-09T10:15:00.000Z';
+
+    // #1162 / #406: this block is the heaviest spender in the file — six cases,
+    // each opening a room and then redelivering an action two to four times —
+    // and it runs after the ~60 deliveries above have already emptied the
+    // shared 60/minute bucket. Without this drain its later cases fail on 429,
+    // which is a verdict about file ORDER, not about redelivery. Found by
+    // running quickstart.md's own documented suite command end to end (#406):
+    // every case here passes in isolation and four of them fail in the whole-
+    // file run. T022/T024 already drain for exactly this reason.
+    beforeAll(() => {
+      drainRouteThrottle(stack.app);
+    });
 
     /** An action delivery that carries Opsgenie's own timestamp. */
     const action = (name: string, alertId: string, at = ACTION_AT) =>

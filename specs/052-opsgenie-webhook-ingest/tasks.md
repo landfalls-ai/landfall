@@ -229,8 +229,17 @@ matches spec.md's acceptance criteria end to end.
 
 **Purpose**: Final housekeeping that spans all three stories.
 
-- [ ] T028 [P] Run `quickstart.md` end to end against a local `pnpm nx serve core-api` +
+- [x] T028 [P] Run `quickstart.md` end to end against a local `pnpm nx serve core-api` +
       Testcontainers Postgres, confirming every step's expected response.
+      Done 2026-08-10 (#406). Steps 3–8 behave exactly as documented — Create opens, a redelivered
+      Create attaches to the same incident, Acknowledge/Close are recorded, `status` stays `open`
+      after a Close, and all three rejection causes return a byte-identical 401. Four discrepancies
+      found and fixed: the serve port is 3001 not 3000; `db:generate` does not apply the migration
+      (`migrate deploy` does); "severity mapped" is really a `severity.proposed` event with the
+      incident's own `severity` left null; and the documented suite command was RED on a whole-file
+      run (T021b starved of its shared 60/min throttle budget, plus a flaky T023 whose recording
+      window caught background outbox/NATS-consumer writes). Suite now 59/59 across three
+      consecutive full runs.
 - [ ] T029 [P] Update `apps/core-api`'s OpenAPI/Swagger surface (if the trigger controllers are
       currently annotated with `@nestjs/swagger` decorators — match whatever the existing
       `TriggerIngestController`/`SelfMonController` do) to document `POST /triggers/opsgenie` per
