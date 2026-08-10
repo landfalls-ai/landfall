@@ -6,6 +6,7 @@ import { Body, Controller, Delete, Get, HttpCode, Param, Post, Query, UseGuards 
 import { PoliciesGuard, RequirePermission } from '@landfall/auth';
 import { SessionAuthGuard } from '../onboarding/session-auth.guard';
 import { IntegrationsService } from './integrations.service';
+import { AwsOnboardingInfoService, type AwsOnboardingInfo } from './aws-onboarding-info.service';
 
 interface HealthCheckBody {
   config?: Record<string, unknown>;
@@ -22,11 +23,28 @@ interface HealthCheckBody {
 @UseGuards(SessionAuthGuard, PoliciesGuard)
 @RequirePermission('admin', { objectType: 'organization', param: 'slug' })
 export class IntegrationsController {
-  constructor(private readonly integrations: IntegrationsService) {}
+  constructor(
+    private readonly integrations: IntegrationsService,
+    private readonly awsOnboarding: AwsOnboardingInfoService,
+  ) {}
 
   @Get()
   list(@Param('slug') slug: string, @Query('capability') capability?: string) {
     return this.integrations.listProviders(slug, capability);
+  }
+
+  /**
+   * Feature 081 (issue #1168): the platform principal a customer's role trust
+   * policy must name, derived from this deployment's own runtime identity —
+   * self-serve for `landfall connect aws` and the docs, instead of "ask your
+   * Landfall contact". Read-only, secretless; a deployment with no cloud
+   * identity answers `{available:false, reason}` at 200 (an honest capability
+   * answer, distinct from the 403 a non-admin gets from this controller's
+   * gate). Declared BEFORE the `:id/...` routes so the static segment wins.
+   */
+  @Get('aws/onboarding-info')
+  awsOnboardingInfo(): Promise<AwsOnboardingInfo> {
+    return this.awsOnboarding.info();
   }
 
   @Post(':id/health-check')
