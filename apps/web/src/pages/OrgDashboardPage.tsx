@@ -50,7 +50,6 @@ import {
 import { Badge, Button, LinkButton, severityTone } from '../ds';
 import { href } from '../app/routes';
 import { fmtDuration } from '../lib/format';
-import { DemoWizard } from '../features/demo-wizard/DemoWizard';
 import { Invitations } from '../members/Invitations';
 import { SloPanel } from '../features/org/SloPanel';
 import { DeclareIncidentButton } from '../features/org/DeclareIncidentButton';
@@ -249,11 +248,10 @@ function CoverageBanner({ slug }: { slug: string }): React.ReactElement | null {
 /**
  * A member-initiated replay of the guided demo (`DemoSeedService.startDemo`,
  * `POST /o/:slug/demo/start`) — for showing a teammate the dual-connection
- * join flow outside the org's one-time, automatic first-run seed. Renders
- * only when there is no demo currently in progress; once one is (freshly
- * started here, or still running from first-run), the always-mounted
- * `DemoWizard` overlay is already the surface for it, so this stays out of
- * its way rather than duplicating any of its UI.
+ * join flow outside the org's one-time, automatic first-run seed. While a
+ * demo IS in progress this renders a small resume link into its war room
+ * (#1241 — the full instructions card lives only there, never floating over
+ * org-level pages).
  */
 function GuidedDemoPrompt({ slug }: { slug: string }): React.ReactElement | null {
   const queryClient = useQueryClient();
@@ -273,7 +271,24 @@ function GuidedDemoPrompt({ slug }: { slug: string }): React.ReactElement | null
 
   if (demoQuery.isLoading) return null;
   const demo = demoQuery.data;
-  if (demo && demo.status !== 'archived') return null; // already running — the wizard overlay owns it
+  if (demo && demo.status !== 'archived') {
+    // A demo is in progress — its war room owns the instructions (#1241);
+    // here there is only this non-obscuring way back in.
+    return (
+      <div className="od-demo-prompt">
+        <div>
+          <div className="od-demo-prompt-title">Guided demo in progress</div>
+          <p className="od-muted">
+            Your simulated incident is waiting in its war room — the connect steps and the
+            investigation both happen there.
+          </p>
+        </div>
+        <LinkButton variant="primary" href={href.warroom(slug, demo.incidentId)}>
+          Resume the guided demo →
+        </LinkButton>
+      </div>
+    );
+  }
 
   // #983: `demo === null` means this org has never seeded a guided demo at
   // all; `demo.status === 'archived'` means one ran before (auto first-run,
@@ -358,8 +373,11 @@ export function OrgDashboardPage({ slug }: { slug: string }): React.ReactElement
       <AppRail slug={slug} orgName={orgName} section={RAIL_SECTION[tab]} />
       <main className="shell-main">
         <div className="od-root">
-          <DemoWizard slug={slug} />
-
+          {/* #1241: the DemoWizard panel is deliberately NOT mounted here (it
+              used to be, and followed the user onto Integrations/Settings,
+              covering real form fields). The demo's org-level affordance is
+              GuidedDemoPrompt's small start/resume card on Overview; the full
+              instructions live only in the demo incident's own war room. */}
           <div className="od-topbar">
             {/* Where you are (the rail is how you move) + the primary action.
                 The duplicate tab row that used to sit here is gone — it
@@ -475,13 +493,17 @@ export function OrgDashboardPage({ slug }: { slug: string }): React.ReactElement
                         people to.
                       </p>
                       <div className="od-gate-actions">
-                        {/* `DemoWizard` is a fixed overlay whose "dismissed"
-                            state is local to the component, so this gate is
-                            only ever reachable once it HAS been dismissed.
-                            Re-entering the page remounts it undismissed —
-                            which is why this navigates rather than setting a
-                            tab. */}
-                        <LinkButton variant="primary" href={href.org(slug)}>
+                        {/* #1241: the tour lives in the demo incident's own
+                            war room now — go straight there rather than to
+                            Home hoping an overlay appears. */}
+                        <LinkButton
+                          variant="primary"
+                          href={
+                            demoQuery.data?.incidentId
+                              ? href.warroom(slug, demoQuery.data.incidentId)
+                              : href.org(slug)
+                          }
+                        >
                           Start the tour
                         </LinkButton>
                         <Button

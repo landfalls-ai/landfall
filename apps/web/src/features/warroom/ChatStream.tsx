@@ -63,6 +63,8 @@ function flagKindOf(type: string): 'chat.message' | 'finding' {
 interface ChatStreamProps {
   events: IncidentEvent[];
   investigation: 'idle' | 'running' | 'concluded';
+  /** #1132: archived room — the empty feed must not say "Press Start investigation". */
+  archived?: boolean;
   /** #1034: two distinct steps, not one combined action. */
   onApprove: (remediationId: string, version: string) => void;
   onExecute: (remediationId: string) => void;
@@ -83,6 +85,7 @@ interface ChatStreamProps {
 export function ChatStream({
   events,
   investigation,
+  archived = false,
   onApprove,
   onExecute,
   approvePendingId,
@@ -118,7 +121,13 @@ export function ChatStream({
     <div ref={streamRef} className="wr-stream">
       {chatEvents.length === 0 && (
         <div className="wr-empty-stream">
-          Press <b>Start investigation</b> — the agent will investigate here.
+          {archived && investigation === 'idle' ? (
+            <>This incident is archived — nothing further will happen here.</>
+          ) : (
+            <>
+              Press <b>Start investigation</b> — the agent will investigate here.
+            </>
+          )}
         </div>
       )}
       {chatEvents.map((e, i) => {

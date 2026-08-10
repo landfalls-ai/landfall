@@ -40,21 +40,66 @@ function CanvasSubTabs({ slug, incident }: { slug: string; incident: string }): 
 function HypothesisCard({ events }: { events: IncidentEvent[] }): React.ReactElement | null {
   const latest = [...events].reverse().find((e) => e.type === 'agent.hypothesis.raised');
   if (!latest) return null;
-  const p = latest.payload as { statement?: string; confidence?: number; evidence?: string[] };
+  const p = latest.payload as {
+    statement?: string;
+    confidence?: number;
+    evidence?: string[];
+    unsupported?: boolean;
+    evidenceDenied?: string[];
+  };
   const confidence = typeof p.confidence === 'number' ? Math.round(p.confidence * 100) : null;
+  // #1155: sanitizeHypothesisEvidence (#1032) self-flags a hypothesis whose
+  // cited evidence was all denied — a bare confidence % here would present it
+  // identically to an evidence-backed claim, exactly what that fix exists to
+  // prevent. Suppress the confidence meter and say what was denied instead.
+  const unsupported = p.unsupported === true;
+  const denied = Array.isArray(p.evidenceDenied)
+    ? p.evidenceDenied.filter((d): d is string => typeof d === 'string')
+    : [];
   return (
-    <Card rail="strong" style={{ flex: '1 1 300px' }}>
-      <SectionLabel>Root-cause hypothesis</SectionLabel>
+    <Card rail={unsupported ? 'danger' : 'strong'} style={{ flex: '1 1 300px' }}>
+      <SectionLabel>
+        Root-cause hypothesis
+        {unsupported && (
+          <>
+            {' '}
+            <span
+              className="wg-status wg-status--danger"
+              title="Every resource this hypothesis cited was denied — it is a guess, not an evidence-backed claim"
+            >
+              ⚠ unsupported
+            </span>
+          </>
+        )}
+      </SectionLabel>
       <div className="wr-hypothesis-claim">{String(p.statement ?? '')}</div>
-      {confidence !== null && (
-        <>
-          <div className="wr-confidence">
-            Confidence <span className="wr-confidence-value">{confidence}%</span>
-          </div>
-          <div className="wr-confidence-track">
-            <div className="wr-confidence-fill" style={{ width: `${confidence}%` }} />
-          </div>
-        </>
+      {unsupported ? (
+        <div className="wr-confidence">
+          No admitted evidence backs this hypothesis
+          {confidence !== null && (
+            <span className="wr-confidence-value" style={{ color: 'var(--t3)', textDecoration: 'line-through' }}>
+              {confidence}%
+            </span>
+          )}
+        </div>
+      ) : (
+        confidence !== null && (
+          <>
+            <div className="wr-confidence">
+              Confidence <span className="wr-confidence-value">{confidence}%</span>
+            </div>
+            <div className="wr-confidence-track">
+              <div className="wr-confidence-fill" style={{ width: `${confidence}%` }} />
+            </div>
+          </>
+        )
+      )}
+      {denied.length > 0 && (
+        <div className="wr-evidence">
+          {denied.map((d, i) => (
+            <Chip key={i}>⛔ denied · {d}</Chip>
+          ))}
+        </div>
       )}
       {Array.isArray(p.evidence) && p.evidence.length > 0 && (
         <div className="wr-evidence">
@@ -157,6 +202,9 @@ interface CanvasPanelProps {
    * call to action, wired to the SAME handler/state as the header's button. */
   investigation: 'idle' | 'running' | 'concluded';
   onStart: () => void;
+  /** #1132: the incident is archived — the empty state must explain that
+   * instead of offering "Start investigation" as the next step. */
+  archived?: boolean;
   /** #1031: mirrors WarRoomHeader's startError — same handler, same refusal. */
   startError?: string | null;
   /** #1033: seqs flagged wrong and quarantined (feature 029) — passed straight
@@ -176,6 +224,7 @@ export function CanvasPanel({
   extra,
   investigation,
   onStart,
+  archived = false,
   startError = null,
   quarantinedSeqs,
 }: CanvasPanelProps): React.ReactElement {
@@ -253,9 +302,21 @@ export function CanvasPanel({
                 of disappearing outright, so the empty wall still explains
                 itself. */}
             <div>
-              <div className="wr-wall-empty-title">Nothing here yet.</div>
-              <small>Start the investigation and the agent builds this as it works.</small>
-              {investigation === 'idle' && (
+              <div className="wr-wall-empty-title">
+                {archived && investigation === 'idle' ? 'This incident is archived.' : 'Nothing here yet.'}
+              </div>
+              {archived && investigation === 'idle' ? (
+                // #1132: a skipped guided demo lands here — say what happened
+                // and what to do next instead of offering a CTA on a closed room.
+                <small>
+                  {events.some((e) => e.type === 'demo.marked')
+                    ? 'The guided demo was skipped or finished — replay it from Home to watch the agent investigate.'
+                    : 'Declare a new incident to start an investigation.'}
+                </small>
+              ) : (
+                <small>Start the investigation and the agent builds this as it works.</small>
+              )}
+              {investigation === 'idle' && !archived && (
                 <div className="wr-wall-empty-cta">
                   <Button variant="primary" onClick={onStart}>
                     ▶ Start investigation

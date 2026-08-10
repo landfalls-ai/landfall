@@ -1,25 +1,19 @@
 /* DemoWizard — feature 036 first-run guided demo, on global tokens.
  *
- * Issue #985: this used to be `.demo-wizard-overlay` — a `position: fixed;
- * inset: 0` backdrop that covered (and pointer-event-blocked) the entire
- * viewport, with `.demo-wizard-panel` centered inside it. There is no
- * backdrop element anymore: `.demo-wizard-panel` IS the fixed element now,
- * docked to one corner, so it only ever covers its own card — everything
- * else on the page (nav included) stays clickable while it's open.
+ * Issue #985 removed the full-screen `.demo-wizard-overlay` backdrop; issues
+ * #1241/#996 removed the floating panel entirely: the wizard is now an
+ * ordinary card inside the war-room canvas wall (`.wr-wall`, a flex-wrap
+ * row), so it can never float over — or leak onto — any other surface. No
+ * `position: fixed`, no z-index, no box-shadow layer of its own.
  */
-.demo-wizard-panel {
-  position: fixed;
-  right: 24px;
-  bottom: 24px;
-  z-index: 50;
-  width: min(400px, calc(100vw - 48px));
-  max-height: calc(100vh - 48px);
-  overflow-y: auto;
+.demo-wizard-card {
+  position: relative; /* anchors .demo-close-btn */
+  flex: 1 1 100%;
   background: var(--sf);
   border: 1px solid var(--hair);
+  border-left: 3px solid var(--am);
   border-radius: 10px;
-  padding: 24px;
-  box-shadow: 0 8px 32px color-mix(in srgb, var(--t1) 18%, transparent);
+  padding: 20px 24px;
 }
 .demo-close-btn {
   position: absolute;
@@ -105,7 +99,6 @@
   margin-top: 16px;
 }
 .demo-copy-btn,
-.demo-enter-btn,
 .demo-skip-btn {
   font-family: var(--font-display);
   font-weight: 600;
@@ -122,10 +115,19 @@
   color: var(--t1);
   margin-top: 10px;
 }
-.demo-enter-btn {
-  background: var(--gn);
-  border: 1px solid var(--gn);
-  color: var(--bg);
+.demo-retry-btn {
+  background: transparent;
+  border: none;
+  padding: 0;
+  font: inherit;
+  font-weight: 600;
+  color: var(--t1);
+  text-decoration: underline;
+  cursor: pointer;
+}
+.demo-retry-btn:disabled {
+  cursor: default;
+  opacity: 0.6;
 }
 .demo-skip-btn {
   background: transparent;

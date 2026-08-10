@@ -53,7 +53,19 @@ export function ConnectAgentStep({
         />
       )}
       {linkQuery.isError && (
-        <div className="demo-status">Could not mint a link: {(linkQuery.error as Error).message}</div>
+        // #1241: never surface a raw fetch-error string ("Failed to fetch") —
+        // say what didn't happen in product terms, and offer the retry inline.
+        <div className="demo-status" role="alert">
+          Couldn&apos;t prepare the join instructions just now.{' '}
+          <button
+            type="button"
+            className="demo-retry-btn"
+            onClick={() => void linkQuery.refetch()}
+            disabled={linkQuery.isFetching}
+          >
+            {linkQuery.isFetching ? 'Retrying…' : 'Try again'}
+          </button>
+        </div>
       )}
       <button type="button" className="demo-copy-btn" onClick={() => void copy()} disabled={!linkQuery.data}>
         {copied ? '✓ Copied' : 'Copy instructions'}

@@ -77,6 +77,37 @@ describe('DemoConnectionService — FR-009 dual-connection gate', () => {
     expect(startRun).toHaveBeenCalledWith('acme', 'incident-1', 'user-1');
   });
 
+  // #1048: a skipped guided demo is archived before any investigation — its
+  // scenario data was never seeded, so an auto-run is guaranteed zero findings.
+  it('does NOT start the investigator on an archived (skipped) incident even with both signals true', async () => {
+    const { incidents, events } = makeFakeIncidents();
+    events.push({ seq: 0, type: 'edge.participant.joined', payload: joinedEventPayload() });
+    events.push({ seq: 1, type: 'status.changed', payload: { status: 'archived', reason: 'skipped' } });
+    const startRun = jest.fn();
+    const diagnosis = { startRun } as unknown as DiagnosisService;
+    const svc = new DemoConnectionService(incidents, diagnosis);
+
+    const status = await svc.confirmLocalstack('acme', 'incident-1', 'user-1');
+
+    expect(startRun).not.toHaveBeenCalled();
+    expect(status.investigationStarted).toBe(false);
+  });
+
+  it('still starts when a later status.changed re-opened the incident after an archive', async () => {
+    const { incidents, events } = makeFakeIncidents();
+    events.push({ seq: 0, type: 'edge.participant.joined', payload: joinedEventPayload() });
+    events.push({ seq: 1, type: 'status.changed', payload: { status: 'archived', reason: 'skipped' } });
+    events.push({ seq: 2, type: 'status.changed', payload: { status: 'investigating' } });
+    const startRun = jest.fn().mockResolvedValue({});
+    const diagnosis = { startRun } as unknown as DiagnosisService;
+    const svc = new DemoConnectionService(incidents, diagnosis);
+
+    const status = await svc.confirmLocalstack('acme', 'incident-1', 'user-1');
+
+    expect(startRun).toHaveBeenCalledTimes(1);
+    expect(status.investigationStarted).toBe(true);
+  });
+
   it('reports investigationStarted true once started', async () => {
     const { incidents, events } = makeFakeIncidents();
     events.push({ seq: 0, type: 'edge.participant.joined', payload: joinedEventPayload() });

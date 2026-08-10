@@ -45,6 +45,25 @@ export class DemoConnectionService {
     };
   }
 
+  /** The incident's current status, folded from its latest `status.changed`. */
+  private latestStatus(
+    timeline: Array<{ type?: string | null; payload?: unknown; seq?: number }>,
+  ): string | undefined {
+    let status: string | undefined;
+    let bestSeq = -1;
+    for (const e of timeline) {
+      if (e.type !== 'status.changed') continue;
+      const seq = e.seq ?? 0;
+      if (seq < bestSeq) continue;
+      const value = (e.payload as Record<string, unknown> | undefined)?.['status'];
+      if (typeof value === 'string') {
+        status = value;
+        bestSeq = seq;
+      }
+    }
+    return status;
+  }
+
   /**
    * Records the browser's own /_localstack/health success (FR-010's client-side
    * check reported back). Idempotent — a repeated report is a no-op. Then checks
@@ -64,6 +83,12 @@ export class DemoConnectionService {
   async checkAndMaybeStart(slug: string, incidentId: string, actorUserId: string): Promise<DemoConnectionStatus> {
     const timeline = await this.incidents.getTimeline(slug, incidentId);
     const status = this.statusFromTimeline(timeline);
+    // #1048: a skipped guided demo is archived at seq 2 with its scenario data
+    // never seeded — auto-starting an investigation there is a guaranteed
+    // zero-findings run that reads as "diagnosis is broken" to a new user.
+    if (this.latestStatus(timeline) === 'archived') {
+      return status;
+    }
     if (status.localstackConfirmed && status.agentConnected && !status.investigationStarted) {
       // appendOnce's optimistic-concurrency retry is what makes "start exactly
       // once" safe under concurrent pollers: only the winner of the race to
