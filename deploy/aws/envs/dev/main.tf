@@ -475,6 +475,16 @@ module "deploy_role" {
 
   docs_bucket_arn                 = module.static_site_docs.bucket_arn
   docs_cloudfront_distribution_id = module.static_site_docs.distribution_id
+
+  # The apex marketing site (landfalls.ai). LITERALS, not module outputs: the
+  # bucket + distribution live in envs/prod's static_site_marketing, but the
+  # dev pipeline is the only one that deploys anything today, so it owns the
+  # marketing deploy too (deploy-aws-dev.yml's deploy-marketing job). Apply
+  # with `terraform apply -target=module.deploy_role` — plan first and confirm
+  # only IAM changes, per deploy/aws/README.md's warning about untargeted
+  # applies triggering a local image build.
+  marketing_bucket_arn                 = "arn:aws:s3:::landfall-prod-marketing"
+  marketing_cloudfront_distribution_id = "E2LSI569YJTAJO"
 }
 
 # ---- Budget Action: stop dev's instance at 100% of the shared $200 budget ----

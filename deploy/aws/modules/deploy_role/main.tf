@@ -128,6 +128,29 @@ data "aws_iam_policy_document" "deploy" {
     actions   = ["cloudfront:CreateInvalidation"]
     resources = ["arn:aws:cloudfront::${data.aws_caller_identity.current.account_id}:distribution/${var.docs_cloudfront_distribution_id}"]
   }
+
+  # Public marketing site (apps/marketing) at the apex — same shape again, but
+  # conditional: the bucket/distribution are cross-env literals (see the
+  # variable's own comment), and an env that doesn't pass them grants nothing.
+  dynamic "statement" {
+    for_each = var.marketing_bucket_arn == "" ? [] : [var.marketing_bucket_arn]
+    content {
+      sid       = "S3SyncMarketingSite"
+      effect    = "Allow"
+      actions   = ["s3:PutObject", "s3:DeleteObject", "s3:ListBucket"]
+      resources = [statement.value, "${statement.value}/*"]
+    }
+  }
+
+  dynamic "statement" {
+    for_each = var.marketing_cloudfront_distribution_id == "" ? [] : [var.marketing_cloudfront_distribution_id]
+    content {
+      sid       = "CloudFrontInvalidateMarketing"
+      effect    = "Allow"
+      actions   = ["cloudfront:CreateInvalidation"]
+      resources = ["arn:aws:cloudfront::${data.aws_caller_identity.current.account_id}:distribution/${statement.value}"]
+    }
+  }
 }
 
 resource "aws_iam_role_policy" "deploy" {
