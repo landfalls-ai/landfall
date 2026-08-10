@@ -279,11 +279,13 @@ export function App(): React.ReactElement {
             <div className="lf-eyebrow">The problem</div>
             <h2 className="lf-h2">Incidents scatter your context.</h2>
             <p className="lf-intro">
-              Incident response today is fragmented across many streams, with no shared context.
-              It used to fragment across people; now it fragments across their agents, too. Every
-              responder&apos;s coding agent investigates in its own private context, and what it
-              finds gets shared the only way it can: pasted into Slack as a Markdown dump, stale
-              the moment it lands.
+              An incident fires, and within minutes there&apos;s a Slack channel, a Teams thread, a
+              Zoom bridge, and everyone paged in from wherever they are. Each person, and each
+              person&apos;s AI agent, shares what they find the only way they can: pasted into
+              whichever tool they&apos;re already in. The status page you send up the chain is a
+              snapshot someone typed by hand, already stale by the time it&apos;s read. The
+              postmortem afterward is archaeology, reconstructing what actually happened from
+              screenshots and DMs scattered across four different tools.
             </p>
             <div className="lf-grid lf-grid-3">
               <Card raised>
