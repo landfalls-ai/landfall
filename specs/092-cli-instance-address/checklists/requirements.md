@@ -13,7 +13,7 @@
 
 ## Requirement Completeness
 
-- [ ] No [NEEDS CLARIFICATION] markers remain
+- [x] No [NEEDS CLARIFICATION] markers remain
 - [x] Requirements are testable and unambiguous
 - [x] Success criteria are measurable
 - [x] Success criteria are technology-agnostic (no implementation details)
@@ -31,15 +31,13 @@
 
 ## Notes
 
-**One open decision blocks a clean pass**, tracked as Q1 in the spec's Open Question
-section rather than as an inline `[NEEDS CLARIFICATION]` marker, because it is a single
-operator decision about public DNS rather than a gap in the requirements. Every functional
-requirement is written to be answerable regardless of which option is chosen; only the
-concrete default hostname changes.
+**All items pass. Q1 resolved 2026-08-10: the operator chose option A** (provision the
+prod-shaped hostnames as aliases onto the current environment; the CLI defaults to those
+and hardcodes no environment name). Recorded in the spec's Resolved Decision section, with
+the consequence folded in as FR-015.
 
-Resolve Q1 before `/speckit-plan`, since the choice determines whether this feature
-includes a Terraform/DNS change (option A) or is confined to the CLI and docs (options B
-and C).
+The choice puts a DNS and certificate change in scope, ordered *before* the CLI release
+that depends on it. Ready for `/speckit-plan`.
 
 **Deliberate wording choices, for the reviewer:**
 

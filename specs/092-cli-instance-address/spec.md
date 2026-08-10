@@ -179,6 +179,7 @@ every command and version reference is accurate.
 - **FR-012**: The published setup documentation MUST state how to nominate a non-default instance.
 - **FR-013**: The change MUST reach customers through a published release of the installable artifact; an unreleased fix does not satisfy this specification.
 - **FR-014**: Existing users whose stored sign-in refers to an address that no longer applies MUST receive an actionable instruction rather than an unexplained failure.
+- **FR-015**: The hostnames the CLI defaults to MUST resolve and serve the live environment before the CLI release that depends on them is published, and the existing environment-specific hostnames MUST keep working afterwards. (Added by the Q1 resolution below.)
 
 ### Key Entities
 
@@ -199,7 +200,7 @@ every command and version reference is accurate.
 
 ## Assumptions
 
-- **The single live environment is the only hosting reality today.** There is no production deployment; one environment serves all live traffic. The specification therefore treats "which hostnames a shipped program may hardcode" as a decision to be made deliberately rather than assumed, and raises it as the open question below.
+- **The single live environment is the only hosting reality today.** There is no production deployment; one environment serves all live traffic. The operator resolved how to handle this (Q1, option A): prod-shaped hostnames are provisioned as aliases onto that one environment, so the shipped CLI never hardcodes an environment's name.
 - **Endpoint shape may differ per instance.** A self-hosted deployment may not arrange its sign-in, service, and documentation addresses in the same pattern as the hosted one, so the design should allow a nomination to be either one instance address that implies the rest, or addresses given individually. The customer-facing default path must remain a single decision.
 - **Existing per-endpoint configuration remains supported.** The environment variables that today let a monorepo developer point each endpoint somewhere are assumed to keep working, so that local development and existing automation are not broken by this change. They stop being the *default*, not the *mechanism*.
 - **A sign-in belongs to the instance it was made against.** Credentials cached for one instance are not assumed valid for another; switching instances is assumed to require signing in again.
@@ -208,13 +209,13 @@ every command and version reference is accurate.
 - **The Homebrew caveats are out of scope.** They originate in the `node` dependency, are informational, and are not a Landfall defect.
 - **No change to how a person proves who they are.** This feature changes *where* the CLI sends someone to sign in, not the authentication method itself.
 
-## Open Question
+## Resolved Decision
 
-One decision materially changes the shape of this feature and belongs to the operator
+One decision materially changed the shape of this feature and belonged to the operator
 rather than to implementation, because it commits public DNS and sets what a shipped,
 already-distributed binary will hardcode.
 
-### Q1: Which hostname should a publicly shipped CLI default to, given no production environment exists?
+### Q1 (RESOLVED 2026-08-10, operator chose A): Which hostname should a publicly shipped CLI default to, given no production environment exists?
 
 **Context**: FR-002 requires the default to be a publicly reachable hosted instance. Today
 the only reachable deployment is served by `*-dev` hostnames, and the prod-shaped names the
@@ -229,4 +230,25 @@ cutting a new release and having every user upgrade.
 | C | Ship no default; require every user to nominate an instance on first run | Never wrong, never silently points anywhere. But it puts a configuration step in front of the exact first-run experience this feature exists to repair, and weakens SC-001. |
 | Custom | Provide your own answer | For example, defaulting to the apex domain and having it redirect, or gating the default behind a first-run prompt that offers the hosted instance as the preselected choice. |
 
-**Your choice**: _[awaiting operator decision]_
+**Decision: Option A.** The prod-shaped names are provisioned now as aliases onto today's
+single environment, and the CLI defaults to those.
+
+**What this settles for planning:**
+
+- The feature includes a DNS and certificate change: `app.landfalls.ai`, `api.landfalls.ai`
+  and `docs.landfalls.ai` must resolve and serve the existing environment before any CLI
+  release depends on them. This is ordered *before* the CLI release, not alongside it.
+- The shipped CLI hardcodes no environment name. The word "dev" appears in no default.
+- The two addresses the newest command and its failure messages already assume
+  (`api.landfalls.ai`, `docs.landfalls.ai`) stop being dead on arrival, which repairs
+  `landfall connect aws` as a side effect rather than as separate work.
+- A future production cutover becomes a DNS change. No CLI release, no user upgrade, and
+  no customer left pointing at a decommissioned host.
+- The existing `*-dev` hostnames keep working and are not withdrawn, so nothing currently
+  pointing at them breaks.
+
+**Consequent requirement**, folded into the requirements above as FR-015:
+
+- **FR-015**: The prod-shaped hostnames the CLI defaults to MUST resolve and serve the live
+  environment before the CLI release that depends on them is published, and the existing
+  environment-specific hostnames MUST keep working afterwards.
