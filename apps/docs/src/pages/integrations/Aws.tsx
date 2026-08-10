@@ -52,22 +52,38 @@ export function AwsDoc(): React.ReactElement {
           </p>
         </li>
         <li>
-          <h3>Apply the module in your account</h3>
+          <h3>Create the role — two commands, nothing to clone</h3>
           <p>
-            Terraform (pin the tagged release; see the{' '}
+            With your own AWS CLI credentials (CloudFormation variant — no Terraform needed, no
+            repository visit needed):
+          </p>
+          <pre className="mono">{`curl -fsSLo landfall-role.yaml \\
+  https://raw.githubusercontent.com/landfalls-ai/landfall-aws-onboarding/v0.1.0/cloudformation/landfall-readonly-role.yaml
+
+aws cloudformation deploy \\
+  --template-file landfall-role.yaml \\
+  --stack-name landfall-onboarding \\
+  --capabilities CAPABILITY_NAMED_IAM \\
+  --parameter-overrides \\
+    LandfallPrincipalArn=<landfall platform principal> \\
+    ExternalId=<your generated external id>
+
+aws cloudformation describe-stacks --stack-name landfall-onboarding \\
+  --query "Stacks[0].Outputs[?OutputKey=='RoleArn'].OutputValue" --output text`}</pre>
+          <p>Or, if your infrastructure is Terraform, the same role as a pinned module:</p>
+          <pre className="mono">{`module "landfall_onboarding" {
+  source                 = "github.com/landfalls-ai/landfall-aws-onboarding//terraform?ref=v0.1.0"
+  landfall_principal_arn = "<landfall platform principal>"
+  external_id            = "<your generated external id>"
+}`}</pre>
+          <p>
+            Want to read what you're about to run first? The template and module are ~50 audited
+            lines each in{' '}
             <a href="https://github.com/landfalls-ai/landfall-aws-onboarding">
               landfalls-ai/landfall-aws-onboarding
             </a>{' '}
-            repository for the CloudFormation quick-create variant):
-          </p>
-          <pre className="mono">{`module "landfall_onboarding" {
-  source                 = "github.com/landfalls-ai/landfall-aws-onboarding//terraform?ref=v0.1.0"
-  landfall_principal_arn = "<from the wizard>"
-  external_id            = "<from the wizard>"
-}`}</pre>
-          <p>
-            Prefer not to run third-party IaC? The repository's README shows the three-resource
-            manual equivalent — same policy, same trust shape.
+            — one role, the AWS-managed <span className="mono">ReadOnlyAccess</span> policy, a
+            pinned trust statement, and nothing else.
           </p>
         </li>
         <li>
