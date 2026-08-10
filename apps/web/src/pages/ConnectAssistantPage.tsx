@@ -44,8 +44,8 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { getAccessToken } from '../api';
 import { postConsentDecision } from '../api/assistants';
-import { getMe, getMyOrganizations, type MyOrganization } from '../api/me';
-import { resolveOrgChoice } from './connect-assistant-resolution';
+import { getMe, getMyOrganizations } from '../api/me';
+import { resolveOrgChoice, type OrgResolution as ResolvedOrgChoice } from './connect-assistant-resolution';
 import { Brand, Button } from '../ds';
 
 interface Props {
@@ -114,13 +114,17 @@ const SCOPE_TEXT: Record<string, { title: string; detail: string }> = {
   },
 };
 
-/** Feature 086's org-resolution outcome, in the order it is attempted. */
+/**
+ * Feature 086's org-resolution outcome, in the order it is attempted.
+ * `ResolvedOrgChoice` is the pure, DOM-free decision from
+ * `connect-assistant-resolution.ts` (session-pinned/auto/picker/none) —
+ * reused by type, not re-declared, so the two can never drift apart. The
+ * remaining three states are page-only (route already named an org; still
+ * fetching; the fetch itself failed).
+ */
 type OrgResolution =
   | { kind: 'from-route'; slug: string }
-  | { kind: 'session-pinned'; slug: string; name: string }
-  | { kind: 'auto'; slug: string; name: string }
-  | { kind: 'picker'; options: MyOrganization[] }
-  | { kind: 'none' }
+  | ResolvedOrgChoice
   | { kind: 'loading' }
   | { kind: 'error' };
 
