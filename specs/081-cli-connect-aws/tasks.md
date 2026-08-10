@@ -52,13 +52,13 @@ derived + cached, honest not-available path.
 
 ## Phase 7: User Story 5 — Docs lead with the command (Priority: P3, AFTER the CLI release)
 
-- [ ] T012 **OPERATOR** CLI release per `RELEASING.md` (version bump, tag, tap sha256) — FR-017; gates T013
-- [ ] T013 [US5] Update `apps/docs/src/pages/integrations/Aws.tsx`: happy path = `brew install landfall && landfall login && landfall connect aws`; current inline commands demoted to "Manual alternative"; own monorepo PR (FR-016, constitution v1.1.0)
+- [x] T012 **OPERATOR** CLI release per `RELEASING.md` — DONE 2026-08-10: v0.2.0 tagged, tap formula bumped (sha256 edcb8f04…), brew-verified 0.1.1→0.2.0 with `connect aws` in the shipped help
+- [x] T013 [US5] Update `apps/docs/src/pages/integrations/Aws.tsx`: happy path = `brew install landfall && landfall login && landfall connect aws`; current inline commands demoted to "Manual alternative"; own monorepo PR (FR-016, constitution v1.1.0)
 - [ ] T014 **OPERATOR** End-to-end on dev + scratch account per quickstart.md (SC-001/SC-002); comment results on #1168 and close it
 
 ## Phase 8: Polish
 
-- [ ] T015 Monorepo verify gate green (affected lint/typecheck/test) + extended integration spec green; CLI `node --test` green; update #1168 with the PR links and rollout state
+- [x] T015 Monorepo verify gate green (affected lint/typecheck/test) + extended integration spec green; CLI `node --test` green; update #1168 with the PR links and rollout state
 
 ## Dependencies & Execution Order
 
