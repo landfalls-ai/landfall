@@ -181,12 +181,26 @@ function orgShellPage(
  * its open dialogs survive, and nothing chrome-shaped flickers. The key on the
  * content keeps every page's mount-time assumptions (e.g. `OrgDashboardPage`
  * reading `?tab=` once via `useState(readTabFromUrl)`) working unchanged.
+ *
+ * The key is a URL SNAPSHOT advanced only by those navigation events —
+ * deliberately not read live at render time. Several pages rewrite their own
+ * URL with a raw `history.replaceState` after consuming a single-use
+ * credential (`AcceptInvite` and `ResetPasswordConfirmForm` strip their
+ * emailed token, analytics strips `?lf_v=`), and they do it right after
+ * storing a fresh session — which is exactly when `useAnalytics`'
+ * `useCurrentUser` query resolves and re-renders `Root`. Reading the location
+ * live meant that incidental re-render saw a different URL, changed the key,
+ * and remounted the page mid-flow: observed live as the accept page
+ * succeeding and then re-mounting into "This invitation link is missing its
+ * token." A fresh object per event keeps the always-re-render behavior the
+ * old `forceRerender` had even when the URL is unchanged (e.g. sign-out
+ * re-navigating to `/`).
  */
 export function App(): React.ReactElement {
-  const [, forceRerender] = React.useReducer((c: number) => c + 1, 0);
-  React.useEffect(() => onNavigate(forceRerender), []);
+  const [nav, setNav] = React.useState(() => ({ url: currentUrl() }));
+  React.useEffect(() => onNavigate(() => setNav({ url: currentUrl() })), []);
   const route = parseRoute();
-  const url = window.location.pathname + window.location.search;
+  const url = nav.url;
   const shell = orgShellPage(route);
   if (shell) {
     return (
@@ -199,6 +213,11 @@ export function App(): React.ReactElement {
     );
   }
   return <React.Fragment key={url}>{renderRoute(route)}</React.Fragment>;
+}
+
+/** The app-relative URL as the router sees it (path + query, no hash). */
+function currentUrl(): string {
+  return window.location.pathname + window.location.search;
 }
 
 function renderRoute(route: Route): React.ReactElement {
