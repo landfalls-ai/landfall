@@ -12,7 +12,7 @@
 // call happens ONLY when a tenant admin has configured creds AND enabled real
 // egress; the PagerDuty read is read-only and skipped (honest lookup-failed) when
 // no creds are configured.
-import { ConflictException, ForbiddenException, Injectable } from '@nestjs/common';
+import { ConflictException, ForbiddenException, Injectable, UnauthorizedException } from '@nestjs/common';
 import {
   ONCALL_EVENT_TYPES,
   acknowledgedEvent,
@@ -25,6 +25,7 @@ import {
   projectRoster,
   resolveAckState,
   resolvedEvent,
+  rosterHistory,
   type AckChannel,
   type AckEventRef,
   type OnCallResolution,
@@ -35,6 +36,7 @@ import { IncidentsService } from '../incidents/incidents.service';
 import { IntegrationsService } from '../integrations/integrations.service';
 import { CommsService } from '../comms/comms.service';
 import { EdgeShareService } from '../edge/edge-share.service';
+import { AckTicketService } from './ack-ticket.service';
 import { presenceFromTimeline } from './oncall-presence';
 
 const ONCALL_ACTOR = 'oncall-service';
@@ -64,6 +66,7 @@ export class OnCallService {
     private readonly integrations: IntegrationsService,
     private readonly comms: CommsService,
     private readonly edgeShare: EdgeShareService,
+    private readonly ackTickets: AckTicketService,
   ) {}
 
   /** Timeline as the projection input shape used by the libs/oncall folds. */
@@ -223,6 +226,50 @@ export class OnCallService {
     return this.appendAckIfAbsent(slug, incidentId, responder.responderId, resolution.lookupSeq, 'room', caller.sub);
   }
 
+  /**
+   * Acknowledge the current page from the SLACK LINK (feature 055, US1/T009).
+   *
+   * The caller has no session — that is the whole point, since a paged responder
+   * is holding a phone and a Slack notification. The ticket is therefore the
+   * credential, and it is checked cost-ascending, cheapest first (the contract's
+   * verification order): signature/audience/expiry (no I/O), then the incident it
+   * names, then the roster, then idempotency, then the append.
+   *
+   * The ticket's `incidentId` must equal the one in the path. A signed ticket
+   * proves Landfall minted it for SOME incident; without this equality check a
+   * ticket for incident A, replayed against incident B's URL, would acknowledge
+   * a page in B that its responder never answered — the same "the envelope's own
+   * scope is authoritative" discipline the MCP consent decision point uses.
+   *
+   * Round matching is historical on purpose: the ticket names the round it was
+   * minted for, and this appends an acknowledgement for THAT round. A responder
+   * who answers late, after a re-page advanced the round, records the true fact
+   * that they answered the earlier page — and `resolveAckState`'s round-scoping
+   * means it does not suppress the escalation the newer page exists to trigger
+   * (FR-005/SC-004). What it must never do is let a ticket acknowledge for a
+   * responder who was not paged in that round (FR-006).
+   */
+  async ackFromTicket(slug: string, incidentId: string, ticket: string): Promise<AckResult> {
+    const claims = await this.ackTickets.verifyAckTicket(ticket);
+    if (claims.incidentId !== incidentId) {
+      // Same fixed message as every other ticket-level rejection: this route is
+      // unauthenticated and enumerable, so "valid ticket, wrong incident" must
+      // not be distinguishable from "bad signature".
+      throw new UnauthorizedException('Acknowledgement link is invalid or expired');
+    }
+    const tl = await this.timeline(slug, incidentId);
+    const round = rosterHistory(tl).history.find((r) => r.lookupSeq === claims.resolutionSeq);
+    const wasPaged = round?.responders.some((r) => r.responderId === claims.responderId) ?? false;
+    if (!wasPaged) {
+      throw new ForbiddenException('not a paged responder for this incident');
+    }
+    // Actor is the responder the ticket names — the honest answer, since a Slack
+    // click carries no Landfall session to attribute this to. The event payload
+    // records `channel: 'slack'` alongside it, so a postmortem can tell the two
+    // acknowledgement surfaces apart.
+    return this.appendAckIfAbsent(slug, incidentId, claims.responderId, claims.resolutionSeq, 'slack', claims.responderId);
+  }
+
   /** `oncall.page.acknowledged` events on the timeline, as the fold reads them. */
   private ackEvents(tl: Array<{ type: string; payload: Record<string, unknown> }>): AckEventRef[] {
     return tl
@@ -305,7 +352,16 @@ export class OnCallService {
     for (const responder of targets) {
       const key = pagingIdempotencyKey(incidentId, responder.responderId, resolution.lookupSeq);
       if (existingKeys.has(key)) continue; // at-most-once per responder per round
-      const page = buildPagingNotification({ incidentId, responder, resolutionSeq: resolution.lookupSeq, notice, dashboardUrl, onboardingSnippet });
+      // One ack link per (responder, round) — minted after the idempotency check
+      // so a skipped responder costs nothing, and per responder because the
+      // ticket names exactly who it can acknowledge for (FR-006). A minting
+      // failure degrades to a pre-055 page rather than failing the page: an
+      // un-acknowledgeable page still wakes someone up, and the room button
+      // (US2) remains a way to answer it.
+      const ackUrl = await this.ackTickets
+        .mintAckLink(slug, incidentId, responder.responderId, resolution.lookupSeq)
+        .catch(() => undefined);
+      const page = buildPagingNotification({ incidentId, responder, resolutionSeq: resolution.lookupSeq, notice, dashboardUrl, onboardingSnippet, ackUrl });
       const res = await this.comms.draft(slug, incidentId, caller.sub, { channel: page.channel, body: page.body, kind: 'page' }, {
         idempotencyKey: page.idempotencyKey,
         responderId: page.responderId,

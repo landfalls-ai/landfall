@@ -108,6 +108,11 @@ export interface PagingInput {
   /** The FIXED edge-agent onboarding block — passed through verbatim, never built
    * from user text here (FR-007). */
   onboardingSnippet: string;
+  /** One-click acknowledgement link for THIS responder and THIS paging round
+   * (feature 055, FR-002). Optional: a caller that mints no ticket produces the
+   * byte-identical pre-055 body, so paging keeps working if ack-link minting is
+   * unavailable — a page without an ack link still wakes someone up. */
+  ackUrl?: string;
 }
 
 /** The value returned by buildPagingNotification — maps 1:1 onto the feature-009

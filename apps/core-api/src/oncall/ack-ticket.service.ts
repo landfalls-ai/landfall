@@ -84,6 +84,27 @@ export class AckTicketService {
   }
 
   /**
+   * The full one-click acknowledgement URL to put in a paging DM — the ticket
+   * plus the route that redeems it (`AckRedeemController`).
+   *
+   * URL construction lives here, next to the credential it carries, so the
+   * ticket and the address that accepts it can never drift apart; the paging
+   * path just asks for a link. Path segments are encoded because they land in a
+   * URL a human will click: `slug` and `incidentId` are validated elsewhere, but
+   * a link is the wrong place to rely on that.
+   */
+  async mintAckLink(
+    slug: string,
+    incidentId: string,
+    responderId: string,
+    resolutionSeq: number,
+  ): Promise<string> {
+    const ticket = await this.mintAckTicket(incidentId, responderId, resolutionSeq);
+    const base = this.config.publicBaseUrl.replace(/\/$/, '');
+    return `${base}/o/${encodeURIComponent(slug)}/incidents/${encodeURIComponent(incidentId)}/oncall/ack/${ticket}`;
+  }
+
+  /**
    * Verify signature, issuer, audience and expiry, and return the claims.
    * Throws `UnauthorizedException` with a fixed message on ANY failure.
    *
