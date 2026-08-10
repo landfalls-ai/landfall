@@ -18,7 +18,7 @@
 //  • Freezes once the incident is not OPEN (one final refresh, then quiet).
 import { ConflictException, Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { AppConfigService } from '@landfall/config';
-import { PrismaService } from '@landfall/persistence';
+import { orgByTenantId, PrismaService } from '@landfall/persistence';
 import { NatsEventBus, type DomainEvent } from '@landfall/events';
 import {
   buildChannelStatus,
@@ -160,7 +160,8 @@ export class ChannelMirrorService implements OnModuleInit {
   }
 
   private async slugForTenant(tenantId: string): Promise<string | null> {
-    const org = await this.prisma.organization.findUnique({ where: { id: tenantId }, select: { slug: true } }).catch(() => null);
+    // #1303 class: bare by-id read matches zero rows under FORCE RLS.
+    const org = await orgByTenantId(this.prisma, tenantId, { slug: true });
     return org?.slug ?? null;
   }
 

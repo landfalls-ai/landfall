@@ -133,11 +133,23 @@ export function WarRoomPage({
       : null;
 
   const startMutation = useMutation({ mutationFn: () => startDiagnosis(slug, incident) });
-  const started = startMutation.isPending || agentEvents.some((e) => e.type === 'agent.run.started');
-  const concluded = agentEvents.some(
-    (e) => e.type === 'agent.run.concluded' || e.type === 'agent.run.gaveup',
-  );
-  const investigation = concluded ? 'concluded' : started ? 'running' : 'idle';
+  // #1304: fold from the LATEST run marker, not "any conclusion ever" — a
+  // gave-up run must not present as "✓ complete", and a retry after a gave-up
+  // (a new agent.run.started) flips the room back to running.
+  const lastRun = [...agentEvents]
+    .reverse()
+    .find((e) =>
+      e.type === 'agent.run.started' || e.type === 'agent.run.concluded' || e.type === 'agent.run.gaveup',
+    );
+  const investigation: 'idle' | 'running' | 'concluded' | 'gaveup' = startMutation.isPending
+    ? 'running'
+    : !lastRun
+      ? 'idle'
+      : lastRun.type === 'agent.run.started'
+        ? 'running'
+        : lastRun.type === 'agent.run.gaveup'
+          ? 'gaveup'
+          : 'concluded';
   const onStart = (): void => startMutation.mutate();
   // #1031: the server refuses a manual start for a guided demo whose
   // dual-connection gate isn't satisfied yet (already a human sentence).

@@ -59,7 +59,7 @@ interface WarRoomHeaderProps {
    * `lib/incidentEnd.ts`), or null while it is live. Freezes the elapsed
    * counter — a resolved incident's clock shows how long it WAS open. */
   endedAt?: string | null;
-  investigation: 'idle' | 'running' | 'concluded';
+  investigation: 'idle' | 'running' | 'concluded' | 'gaveup';
   onStart: () => void;
   /** #1031: the server refused the manual start (e.g. a guided demo whose
    * dual-connection gate — FR-009 — is not yet satisfied). Already a human
@@ -348,6 +348,17 @@ export function WarRoomHeader({
             title="This incident is archived — replay the guided demo or declare a new incident to investigate"
           >
             Archived
+          </Button>
+        ) : investigation === 'gaveup' ? (
+          // #1304: a gave-up run is NOT "✓ complete" — say it ended without an
+          // answer, and offer the honest next step (a retry is a real re-run;
+          // the backend accepts a second startRun).
+          <Button
+            variant="outline"
+            onClick={onStart}
+            title="The last run ended without finding a root cause — add context in chat or connect more sources, then run it again"
+          >
+            ↻ Investigate again
           </Button>
         ) : (
           <Button variant="primary" onClick={onStart} disabled={investigation !== 'idle'}>

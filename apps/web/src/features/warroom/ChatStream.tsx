@@ -62,7 +62,7 @@ function flagKindOf(type: string): 'chat.message' | 'finding' {
 
 interface ChatStreamProps {
   events: IncidentEvent[];
-  investigation: 'idle' | 'running' | 'concluded';
+  investigation: 'idle' | 'running' | 'concluded' | 'gaveup';
   /** #1132: archived room — the empty feed must not say "Press Start investigation". */
   archived?: boolean;
   /** #1034: two distinct steps, not one combined action. */

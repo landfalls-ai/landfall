@@ -13,7 +13,7 @@ interface RoomPanelProps {
   events: IncidentEvent[];
   presence: Presence[];
   summary: Activity[];
-  investigation: 'idle' | 'running' | 'concluded';
+  investigation: 'idle' | 'running' | 'concluded' | 'gaveup';
   /** #1132: archived room — passed through to the chat empty state. */
   archived?: boolean;
   /** #1034: two distinct steps, not one combined action. */

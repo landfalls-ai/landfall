@@ -73,7 +73,15 @@ export function buildPostmortem(incidentId: string, events: ScribeEvent[]): Post
         break;
       }
       case 'agent.hypothesis.raised': {
-        const h: Hypothesis = { statement: s(p.statement), confidence: typeof p.confidence === 'number' ? p.confidence : undefined };
+        const h: Hypothesis = {
+          statement: s(p.statement),
+          confidence: typeof p.confidence === 'number' ? p.confidence : undefined,
+          // #1301: carry #1032's self-flag through instead of dropping it.
+          ...(p.unsupported === true ? { unsupported: true } : {}),
+          ...(Array.isArray(p.evidenceDenied)
+            ? { evidenceDenied: (p.evidenceDenied as unknown[]).filter((d): d is string => typeof d === 'string') }
+            : {}),
+        };
         hypotheses.push(h);
         const sec = agentSection();
         sec.contributions += 1;
@@ -216,8 +224,16 @@ export function buildPostmortem(incidentId: string, events: ScribeEvent[]): Post
     }
   }
 
-  // root cause = highest-confidence hypothesis; the rest are "considered"
-  const ranked = [...hypotheses].sort((a, b) => (b.confidence ?? 0) - (a.confidence ?? 0));
+  // root cause = highest-confidence SUPPORTED hypothesis; the rest are
+  // "considered". #1301: an unsupported hypothesis (all cited evidence denied,
+  // per #1032's sanitizer) never outranks a supported one on raw self-assigned
+  // confidence — an unsupported guess must not win the headline over honest
+  // silence or a weaker-but-evidenced explanation.
+  const ranked = [...hypotheses].sort(
+    (a, b) =>
+      Number(a.unsupported === true) - Number(b.unsupported === true) ||
+      (b.confidence ?? 0) - (a.confidence ?? 0),
+  );
   const rootCause = ranked[0];
   const considered = ranked.slice(1);
 
@@ -347,7 +363,16 @@ function buildSummary(rootCause: Hypothesis | undefined, widgets: number, partic
   const executed = remediations.filter((r) => r.status === 'executed').length;
   const failed = remediations.filter((r) => r.status === 'failed').length;
   const parts: string[] = [];
-  parts.push(rootCause ? `Likely root cause: ${rootCause.statement}${rootCause.confidence != null ? ` (${Math.round(rootCause.confidence * 100)}% confidence)` : ''}.` : 'Root cause not yet determined.');
+  // #1301: an unsupported hypothesis is reported as exactly that — never as an
+  // unqualified "likely root cause (N% confidence)". The denied resources are
+  // named so a reader who never saw the room knows what the claim rests on.
+  parts.push(
+    !rootCause
+      ? 'Root cause not yet determined.'
+      : rootCause.unsupported === true
+        ? `Root cause not established — the leading hypothesis ("${rootCause.statement}") is unsupported: its cited evidence was denied${rootCause.evidenceDenied?.length ? ` (${rootCause.evidenceDenied.join(', ')})` : ''}.`
+        : `Likely root cause: ${rootCause.statement}${rootCause.confidence != null ? ` (${Math.round(rootCause.confidence * 100)}% confidence)` : ''}.`,
+  );
   parts.push(`${participants} participant${participants === 1 ? '' : 's'} contributed; ${widgets} widget${widgets === 1 ? '' : 's'} were built.`);
   if (remediations.length) parts.push(`${remediations.length} remediation${remediations.length === 1 ? '' : 's'} (${executed} executed, ${failed} failed).`);
   return parts.join(' ');

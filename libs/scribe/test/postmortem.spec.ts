@@ -248,3 +248,39 @@ describe('034: considered-not-admitted appendix', () => {
     expect(buildPostmortem(INC, withClaims())).toEqual(buildPostmortem(INC, withClaims()));
   });
 });
+
+describe('#1301 — unsupported hypotheses never headline as an unqualified root cause', () => {
+  it('carries unsupported/evidenceDenied through the fold', () => {
+    const d = buildPostmortem(INC, [
+      ev('agent.hypothesis.raised', { statement: 'Coralogix integration issue', confidence: 0.8, unsupported: true, evidenceDenied: ['coralogix/query'] }, 1),
+    ]);
+    expect(d.rootCause).toMatchObject({ unsupported: true, evidenceDenied: ['coralogix/query'] });
+  });
+
+  it('a supported hypothesis outranks an unsupported one regardless of confidence', () => {
+    const d = buildPostmortem(INC, [
+      ev('agent.hypothesis.raised', { statement: 'unsupported guess', confidence: 0.9, unsupported: true, evidenceDenied: ['coralogix/query'] }, 1),
+      ev('agent.hypothesis.raised', { statement: 'evidenced explanation', confidence: 0.4 }, 2),
+    ]);
+    expect(d.rootCause?.statement).toBe('evidenced explanation');
+    expect(d.consideredHypotheses.map((h) => h.statement)).toContain('unsupported guess');
+  });
+
+  it('the executive summary qualifies an unsupported headline and names the denied resources', () => {
+    const d = buildPostmortem(INC, [
+      ev('agent.hypothesis.raised', { statement: 'Coralogix integration issue', confidence: 0.8, unsupported: true, evidenceDenied: ['coralogix/query'] }, 1),
+    ]);
+    expect(d.summary).toContain('Root cause not established');
+    expect(d.summary).toContain('unsupported');
+    expect(d.summary).toContain('coralogix/query');
+    expect(d.summary).not.toContain('Likely root cause');
+    expect(d.summary).not.toContain('80% confidence');
+  });
+
+  it('a supported hypothesis keeps the original unqualified summary', () => {
+    const d = buildPostmortem(INC, [
+      ev('agent.hypothesis.raised', { statement: 'origin regression', confidence: 0.8 }, 1),
+    ]);
+    expect(d.summary).toContain('Likely root cause: origin regression (80% confidence).');
+  });
+});
