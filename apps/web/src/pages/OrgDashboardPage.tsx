@@ -53,7 +53,6 @@ import { fmtDuration } from '../lib/format';
 import { Invitations } from '../members/Invitations';
 import { SloPanel } from '../features/org/SloPanel';
 import { DeclareIncidentButton } from '../features/org/DeclareIncidentButton';
-import { useOrgName } from '../features/org/useOrgName';
 import { ApiErrorNotice, SkeletonLines } from '../features/org/apiErrors';
 import { IntegrationsPanel } from '../features/integrations/IntegrationsPanel';
 import { SecurityPanel } from '../features/settings/SecurityPanel';
@@ -61,7 +60,6 @@ import { GuestJoinConfig } from '../admin/GuestJoinConfig';
 import { OrgMemoryPanel } from '../features/org-memory/OrgMemoryPanel';
 import { AdmissionPolicyConfig } from '../admin/AdmissionPolicyConfig';
 import { Billing } from '../billing/Billing';
-import { AppRail, type RailSection } from '../shell/AppRail';
 import { handleLinkClick, navigate } from '../app/navigate';
 import '../shell/shell.css';
 import '../features/org/org.css';
@@ -79,14 +77,8 @@ const TAB_TITLE: Record<Tab, string> = {
   settings: 'Settings',
 };
 
-/** `AppRail`'s nav links point at exactly `?tab=…` — this is the other half
- * of that contract. */
-const RAIL_SECTION: Record<Tab, RailSection> = {
-  overview: 'home',
-  incidents: 'incidents',
-  integrations: 'integrations',
-  settings: 'settings',
-};
+// The rail's active-section mapping for `?tab=…` lives in
+// `shell/railSection.ts` now — `App.tsx` owns the rail.
 
 function readTabFromUrl(): Tab {
   const requested = new URLSearchParams(window.location.search).get('tab');
@@ -332,7 +324,6 @@ export function OrgDashboardPage({ slug }: { slug: string }): React.ReactElement
   // tab switcher to keep in sync anymore.
   const [tab] = useState<Tab>(readTabFromUrl);
   const [settingsSection, setSettingsSection] = useState<SettingsSection>('general');
-  const orgName = useOrgName(slug);
 
   const metricsQuery = useQuery({
     queryKey: ['org-metrics', slug],
@@ -368,10 +359,11 @@ export function OrgDashboardPage({ slug }: { slug: string }): React.ReactElement
 
   const metrics = metricsQuery.data;
 
+  // The `.shell` wrapper and `AppRail` are mounted ONCE by `App.tsx` (outside
+  // the URL-keyed content), so the rail survives tab navigation. The active
+  // rail section is derived there from `?tab=` (`shell/railSection.ts`).
   return (
-    <div className="shell">
-      <AppRail slug={slug} orgName={orgName} section={RAIL_SECTION[tab]} />
-      <main className="shell-main">
+    <main className="shell-main">
         <div className="od-root">
           {/* #1241: the DemoWizard panel is deliberately NOT mounted here (it
               used to be, and followed the user onto Integrations/Settings,
@@ -525,7 +517,6 @@ export function OrgDashboardPage({ slug }: { slug: string }): React.ReactElement
             )}
           </div>
         </div>
-      </main>
-    </div>
+    </main>
   );
 }

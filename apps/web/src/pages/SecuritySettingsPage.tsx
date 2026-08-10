@@ -7,28 +7,24 @@
 // the setup actually happens in, and it is the order SC-001's fifteen minutes
 // assumes.
 //
-// Feature 048 mounts the persistent `AppRail` here (this page used to have no
-// account chrome of its own at all) and gives this content a SECOND entrance
+// Feature 048 put this page inside the persistent `AppRail` chrome (it used to
+// have no account chrome of its own at all — the rail itself is mounted once
+// by `App.tsx` now) and gives this content a SECOND entrance
 // from the org dashboard's Settings > Security & SSO tab
 // (`OrgDashboardPage.tsx`) — both render the same `SecurityPanel`, so there is
 // exactly one implementation to keep correct.
 import React from 'react';
-import { AppRail } from '../shell/AppRail';
-import { useOrgName } from '../features/org/useOrgName';
 import { SecurityPanel } from '../features/settings/SecurityPanel';
 import '../shell/shell.css';
 
 export function SecuritySettingsPage({ slug }: { slug: string }): React.ReactElement {
-  const orgName = useOrgName(slug);
+  // The `.shell` wrapper and `AppRail` are mounted ONCE by `App.tsx`.
   return (
-    <div className="shell">
-      <AppRail slug={slug} orgName={orgName} section="settings" />
-      <main className="shell-main">
-        <div className="app" style={{ minHeight: '100vh' }}>
-          <h1 style={{ alignSelf: 'flex-start', width: '100%', maxWidth: 400 }}>Security</h1>
-          <SecurityPanel slug={slug} />
-        </div>
-      </main>
-    </div>
+    <main className="shell-main">
+      <div className="app" style={{ minHeight: '100vh' }}>
+        <h1 style={{ alignSelf: 'flex-start', width: '100%', maxWidth: 400 }}>Security</h1>
+        <SecurityPanel slug={slug} />
+      </div>
+    </main>
   );
 }

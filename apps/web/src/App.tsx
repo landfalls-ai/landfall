@@ -5,8 +5,10 @@
 // switch to a stateful component, so every page still owns its own state the
 // way it always has.
 import React from 'react';
-import { parseRoute, href } from './app/routes';
+import { parseRoute, href, type Route } from './app/routes';
 import { onNavigate } from './app/navigate';
+import { AppRail } from './shell/AppRail';
+import { railSectionFor } from './shell/railSection';
 import { getAccessToken, clearAccessToken } from './api';
 import { useCurrentUser } from './app/useCurrentUser';
 import { OnboardingFlow } from './pages/OnboardingFlow';
@@ -127,62 +129,80 @@ function RequireSession({
 }
 
 /**
- * The route switch stays exactly as it was — this just wraps it in a
- * `key`-forced remount driven by `navigate()`/`popstate` instead of the
- * previous full browser reload (see `app/navigate.ts`). Same subtree, same
- * per-page mount-time assumptions; only the reload mechanism changed.
+ * The org-scoped page for a shell route — everything that renders INSIDE the
+ * persistent `.shell` + `AppRail` chrome — plus what the shell needs to know
+ * about it. `null` for every other kind.
+ */
+function orgShellPage(
+  route: Route,
+): { page: React.ReactElement; slug: string; edgeIncident?: { slug: string; incident: string } } | null {
+  switch (route.kind) {
+    case 'warroom':
+      return {
+        page: <WarRoomPage slug={route.slug} incident={route.incident} />,
+        slug: route.slug,
+        edgeIncident: { slug: route.slug, incident: route.incident },
+      };
+    case 'postmortem':
+      return {
+        page: <PostmortemPage slug={route.slug} incident={route.incident} />,
+        slug: route.slug,
+        edgeIncident: { slug: route.slug, incident: route.incident },
+      };
+    case 'comms':
+      return {
+        page: <CommsPage slug={route.slug} incident={route.incident} />,
+        slug: route.slug,
+        edgeIncident: { slug: route.slug, incident: route.incident },
+      };
+    case 'status':
+      return {
+        page: <StatusPage slug={route.slug} incident={route.incident} />,
+        slug: route.slug,
+        edgeIncident: { slug: route.slug, incident: route.incident },
+      };
+    case 'org':
+      return { page: <OrgDashboardPage slug={route.slug} />, slug: route.slug };
+    case 'integrations':
+      return { page: <IntegrationsPage slug={route.slug} />, slug: route.slug };
+    case 'security':
+      return { page: <SecuritySettingsPage slug={route.slug} />, slug: route.slug };
+    default:
+      return null;
+  }
+}
+
+/**
+ * `navigate()`/`popstate` drive a re-render instead of a full browser reload
+ * (see `app/navigate.ts`). The authenticated org-scoped routes render inside
+ * ONE persistent shell: `RequireSession`, `.shell` and `AppRail` sit OUTSIDE
+ * the URL-keyed fragment, so switching between an incident's views (or the
+ * dashboard's tabs) remounts only the page content — the rail never redraws,
+ * its open dialogs survive, and nothing chrome-shaped flickers. The key on the
+ * content keeps every page's mount-time assumptions (e.g. `OrgDashboardPage`
+ * reading `?tab=` once via `useState(readTabFromUrl)`) working unchanged.
  */
 export function App(): React.ReactElement {
   const [, forceRerender] = React.useReducer((c: number) => c + 1, 0);
   React.useEffect(() => onNavigate(forceRerender), []);
-  return <React.Fragment key={window.location.pathname + window.location.search}>{renderRoute()}</React.Fragment>;
+  const route = parseRoute();
+  const url = window.location.pathname + window.location.search;
+  const shell = orgShellPage(route);
+  if (shell) {
+    return (
+      <RequireSession edgeIncident={shell.edgeIncident}>
+        <div className="shell">
+          <AppRail slug={shell.slug} section={railSectionFor(route)} />
+          <React.Fragment key={url}>{shell.page}</React.Fragment>
+        </div>
+      </RequireSession>
+    );
+  }
+  return <React.Fragment key={url}>{renderRoute(route)}</React.Fragment>;
 }
 
-function renderRoute(): React.ReactElement {
-  const route = parseRoute();
+function renderRoute(route: Route): React.ReactElement {
   switch (route.kind) {
-    case 'warroom':
-      return (
-        <RequireSession edgeIncident={{ slug: route.slug, incident: route.incident }}>
-          <WarRoomPage slug={route.slug} incident={route.incident} />
-        </RequireSession>
-      );
-    case 'integrations':
-      return (
-        <RequireSession>
-          <IntegrationsPage slug={route.slug} />
-        </RequireSession>
-      );
-    case 'security':
-      return (
-        <RequireSession>
-          <SecuritySettingsPage slug={route.slug} />
-        </RequireSession>
-      );
-    case 'org':
-      return (
-        <RequireSession>
-          <OrgDashboardPage slug={route.slug} />
-        </RequireSession>
-      );
-    case 'postmortem':
-      return (
-        <RequireSession edgeIncident={{ slug: route.slug, incident: route.incident }}>
-          <PostmortemPage slug={route.slug} incident={route.incident} />
-        </RequireSession>
-      );
-    case 'comms':
-      return (
-        <RequireSession edgeIncident={{ slug: route.slug, incident: route.incident }}>
-          <CommsPage slug={route.slug} incident={route.incident} />
-        </RequireSession>
-      );
-    case 'status':
-      return (
-        <RequireSession edgeIncident={{ slug: route.slug, incident: route.incident }}>
-          <StatusPage slug={route.slug} incident={route.incident} />
-        </RequireSession>
-      );
     // Unguarded by design: the single-use ticket in the URL is the credential,
     // and the page's whole job is to turn it into a session.
     case 'redeem-share':
