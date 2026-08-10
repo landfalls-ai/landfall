@@ -18,9 +18,25 @@
 import type {
   DisambiguationEntry,
   IncidentCandidate,
+  IncidentLifecycle,
   IncidentQuery,
   IncidentResolution,
 } from './types';
+
+/**
+ * Coarse lifecycle from an incident's free-text status. ONE classifier for the
+ * whole connector — the reader's listings, the closed-list fold and reference
+ * resolution all read this. Honest: a status mentioning archived (feature 036's
+ * demo archive — the fix for the archived-as-ongoing defect, feature 081 FR-004),
+ * closed or resolved is reported as such; everything else is ongoing.
+ */
+export function lifecycleOf(status: string | null): IncidentLifecycle {
+  const s = (status ?? 'open').toLowerCase();
+  if (s.includes('archived')) return 'archived';
+  if (s.includes('closed')) return 'closed';
+  if (s.includes('resolved')) return 'resolved';
+  return 'ongoing';
+}
 
 /** Upper bound on how many candidates a lookup may return (bounded reads). */
 export const MAX_CANDIDATES = 25;

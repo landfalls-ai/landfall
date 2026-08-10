@@ -43,6 +43,10 @@ import {
   type AcknowledgementView,
   type BriefCoverage,
   type ClaimLike,
+  type ClosedCandidateRow,
+  type ClosedIncidentListView,
+  type ClosedListRequest,
+  type ClosureEvent,
   type ContextEvent,
   type IncidentCandidate,
   type IncidentLifecycle,
@@ -51,6 +55,9 @@ import {
   type IncidentStatusView,
   type InvestigationSummaryView,
   type ManagerBriefView,
+  type MemoryMatchView,
+  type MemoryOverviewView,
+  type MemoryTopicView,
   type OngoingIncidentView,
   type OpenDecisionsView,
   type OrgMemoryBriefEntry,
@@ -62,7 +69,15 @@ import {
   type SessionScope,
   type SharedContextView,
 } from '@landfall/mcp-gateway';
-import { classifyClaims, formatElapsed } from '@landfall/mcp-gateway';
+import {
+  buildClosedList,
+  classifyClaims,
+  deriveClosures,
+  formatElapsed,
+  lifecycleOf,
+  CLOSED_LIST_LIMIT,
+  NOTHING_ON_RECORD_MESSAGE,
+} from '@landfall/mcp-gateway';
 import { IncidentsService } from '../incidents/incidents.service';
 import { AdmissionService } from '../vetting/admission.service';
 import { formatIncidentDisplayId } from '../incidents/incident-display-id';
@@ -75,6 +90,9 @@ export const TIMELINE_WINDOW = 500;
 export const CONTEXT_WINDOW = 50;
 /** Upper bound on rows a reference lookup may return. */
 export const LOOKUP_LIMIT = 25;
+/** Candidate rows `listClosed` may consider before the pure fold applies the
+ * response bound — hitting this take means `moreBeyondBound`, honestly. */
+export const CLOSED_OVERFETCH = 10 * CLOSED_LIST_LIMIT;
 
 const FINDING_TYPES = new Set(['agent.finding', 'edge.finding']);
 const HYPOTHESIS_TYPE = 'agent.hypothesis.raised';
@@ -109,6 +127,81 @@ export class McpIncidentReader implements IncidentReader {
         startedAt: r.createdAt.toISOString(),
         elapsed: formatElapsed(r.createdAt.toISOString(), now),
       }));
+  }
+
+  /**
+   * Feature 081 (US1): the organization's PAST investigations. Two bounded
+   * queries — candidate rows by closing-status filter, then ONE
+   * `timelineEvent.findMany` over those ids for `status.changed` — and a pure
+   * fold (`deriveClosures`/`buildClosedList`) does everything else, because
+   * Incident has no close-time column and the timeline is the source of truth
+   * (research D2). The request arrives pre-validated by the pure parser.
+   */
+  async listClosed(scope: SessionScope, request: ClosedListRequest): Promise<ClosedIncidentListView> {
+    // Free-text status, filtered with the same vocabulary `lifecycleOf` reads.
+    const statusFilters: Array<Record<string, unknown>> = [
+      { status: { contains: 'closed', mode: 'insensitive' } },
+      { status: { contains: 'resolved', mode: 'insensitive' } },
+      ...(request.includeArchived
+        ? [{ status: { contains: 'archived', mode: 'insensitive' } }]
+        : []),
+    ];
+    const rows = await withTenant(this.prisma, scope.tenantId, (tx) =>
+      tx.incident.findMany({
+        where: { tenantId: scope.tenantId, OR: statusFilters },
+        select: { id: true, number: true, title: true, status: true, severity: true, createdAt: true },
+        orderBy: { number: 'desc' },
+        take: CLOSED_OVERFETCH,
+      }),
+    );
+    const candidates: ClosedCandidateRow[] = rows
+      .filter((r) => this.visible(scope, r.id))
+      .map((r) => ({ row: r, lifecycle: lifecycleOf(r.status) }))
+      .filter(
+        (x): x is { row: (typeof rows)[number]; lifecycle: Exclude<IncidentLifecycle, 'ongoing'> } =>
+          x.lifecycle !== 'ongoing',
+      )
+      .map(({ row, lifecycle }) => ({
+        incidentId: row.id,
+        displayId: formatIncidentDisplayId(scope.orgName, row.number),
+        title: row.title ?? 'Untitled incident',
+        lifecycle,
+        severity: row.severity,
+        startedAt: row.createdAt.toISOString(),
+      }));
+
+    const closures =
+      candidates.length === 0
+        ? new Map<string, never>()
+        : deriveClosures(await this.statusChangedEventsOf(scope, candidates.map((c) => c.incidentId)));
+
+    return buildClosedList(candidates, closures, request, rows.length === CLOSED_OVERFETCH);
+  }
+
+  /** The ONE events query behind `listClosed` — status.changed only, explicit
+   * tenant filter, under RLS, bounded by the candidate set. */
+  private async statusChangedEventsOf(
+    scope: SessionScope,
+    incidentIds: string[],
+  ): Promise<ClosureEvent[]> {
+    const events = await withTenant(this.prisma, scope.tenantId, (tx) =>
+      tx.timelineEvent.findMany({
+        where: { tenantId: scope.tenantId, incidentId: { in: incidentIds }, type: 'status.changed' },
+        select: { incidentId: true, occurredAt: true, payload: true },
+      }),
+    );
+    return events.map((e) => {
+      const p =
+        e.payload !== null && typeof e.payload === 'object' && !Array.isArray(e.payload)
+          ? (e.payload as Record<string, unknown>)
+          : {};
+      return {
+        incidentId: e.incidentId,
+        occurredAt: e.occurredAt ? e.occurredAt.toISOString() : null,
+        status: String(p['status'] ?? ''),
+        how: String(p['reason'] ?? p['note'] ?? p['summary'] ?? ''),
+      };
+    });
   }
 
   /**
@@ -352,27 +445,65 @@ export class McpIncidentReader implements IncidentReader {
    * org-memory consumer (FR-008's posture, applied here too). */
   async getOrgHistory(scope: SessionScope, incident: ResolvedIncident): Promise<{ entries: OrgMemoryBriefEntry[] }> {
     const topic = incident.ref.title || incident.ref.displayId;
-    const entries = await this.orgMemory.findRelevant(scope.tenantId, topic).catch(() => []);
-    // PR #464 review finding: "NO RAW IDENTIFIER LEAVES THIS FILE" (this
-    // file's own header) applies to org-memory's `sourceIncidentIds` too —
-    // they were leaking straight into `ManagerBriefView.orgHistory` and this
-    // tool's own result unconverted.
-    const rawIds = [...new Set(entries.flatMap((e) => e.sourceIncidentIds))];
-    const displayIds = await toIncidentDisplayIds(this.prisma, scope.tenantId, scope.orgName, rawIds).catch(() => rawIds);
-    const displayIdOf = new Map(rawIds.map((id, i) => [id, displayIds[i] ?? id]));
+    const converted = await this.relevantMemoryFor(scope, topic);
     return {
-      entries: entries.map((e) => ({
+      entries: converted.map((e) => ({
         subjectKey: e.subjectKey,
         title: e.title,
         summary: e.summary,
-        // org-memory's admission label ('established'|'unconfirmed') maps onto
-        // this connector's existing three-way vocabulary ('established'|
-        // 'working-theory') — 'unconfirmed' reads as a working theory here,
-        // the same posture every other non-established element already has.
-        confidence: e.confidence === 'established' ? 'established' : 'working-theory',
-        sourceIncidentIds: e.sourceIncidentIds.map((id) => displayIdOf.get(id) ?? id),
+        confidence: e.confidence,
+        sourceIncidentIds: e.sourceIncidents,
       })),
     };
+  }
+
+  /** Feature 081 (US2): org memory by caller-supplied topic, no incident
+   * anchor. Same best-effort contract as `getOrgHistory` — a store failure and
+   * a true empty are deliberately indistinguishable (FR-010). */
+  async queryMemory(scope: SessionScope, topic: string): Promise<MemoryTopicView> {
+    const entries = await this.relevantMemoryFor(scope, topic);
+    return {
+      topic,
+      entries,
+      ...(entries.length === 0 ? { note: NOTHING_ON_RECORD_MESSAGE } : {}),
+    };
+  }
+
+  /** Feature 081 (US2): 054's org-wide summary, verbatim — counts and subject
+   * types only, no entry content, no identifiers. Honest empty on failure. */
+  async memoryOverview(scope: SessionScope): Promise<MemoryOverviewView> {
+    return this.orgMemory.getSummary(scope.tenantId).catch(() => ({
+      totalEntries: 0,
+      bySubjectType: {},
+      byStatus: {},
+      mostRecentUpdateAt: null,
+    }));
+  }
+
+  /**
+   * The ONE memory-relevance read both `getOrgHistory` and `queryMemory` share.
+   *
+   * PR #464 review finding: "NO RAW IDENTIFIER LEAVES THIS FILE" (this file's
+   * own header) applies to org-memory's `sourceIncidentIds` too — they were
+   * leaking straight into `ManagerBriefView.orgHistory` unconverted. The
+   * conversion therefore lives HERE, once, on the shared path.
+   */
+  private async relevantMemoryFor(scope: SessionScope, topic: string): Promise<MemoryMatchView[]> {
+    const entries = await this.orgMemory.findRelevant(scope.tenantId, topic).catch(() => []);
+    const rawIds = [...new Set(entries.flatMap((e) => e.sourceIncidentIds))];
+    const displayIds = await toIncidentDisplayIds(this.prisma, scope.tenantId, scope.orgName, rawIds).catch(() => rawIds);
+    const displayIdOf = new Map(rawIds.map((id, i) => [id, displayIds[i] ?? id]));
+    return entries.map((e) => ({
+      subjectKey: e.subjectKey,
+      title: e.title,
+      summary: e.summary,
+      // org-memory's admission label ('established'|'unconfirmed') maps onto
+      // this connector's existing three-way vocabulary ('established'|
+      // 'working-theory') — 'unconfirmed' reads as a working theory here,
+      // the same posture every other non-established element already has.
+      confidence: e.confidence === 'established' ? 'established' : 'working-theory',
+      sourceIncidents: e.sourceIncidentIds.map((id) => displayIdOf.get(id) ?? id),
+    }));
   }
 
   async openDecisions(scope: SessionScope, incident: ResolvedIncident): Promise<OpenDecisionsView> {
@@ -496,8 +627,9 @@ export class McpIncidentReader implements IncidentReader {
       const e = events[i];
       if (e.type !== 'status.changed') continue;
       const p = payloadOf(e);
-      const status = String(p['status'] ?? '').toLowerCase();
-      if (status.includes('resolved') || status.includes('closed')) {
+      // The same one classifier as everywhere else (feature 081) — which also
+      // lets an archived incident's closing transition feed the outcome block.
+      if (lifecycleOf(String(p['status'] ?? '')) !== 'ongoing') {
         const how = String(p['reason'] ?? p['note'] ?? p['summary'] ?? '');
         return { at: e.occurredAt ?? '', how: how || 'The incident was closed out in the war room.' };
       }
@@ -668,13 +800,7 @@ function deriveInvestigation(tl: TimelineEventDto[]): DerivedInvestigation {
   };
 }
 
-/**
- * Coarse lifecycle from the incident's free-text status. Honest: a status
- * mentioning resolved/closed is reported as such, everything else is ongoing.
- */
-export function lifecycleOf(status: string | null): IncidentLifecycle {
-  const s = (status ?? 'open').toLowerCase();
-  if (s.includes('closed')) return 'closed';
-  if (s.includes('resolved')) return 'resolved';
-  return 'ongoing';
-}
+// `lifecycleOf` moved to `@landfall/mcp-gateway` (feature 081): the closed-list
+// fold and this reader must classify a status identically, so there is exactly
+// one classifier. Re-exported for existing spec imports.
+export { lifecycleOf };

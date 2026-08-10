@@ -18,6 +18,20 @@ Read `tasks.md` in each spec for the authoritative per-task detail; this is the 
 
 ---
 
+## Added 2026-08-10 (feature 081): integration suites are environment-sensitive to a local LocalStack
+
+Feature 036's first-run demo seed is best-effort at org creation: it aborts in CI (nothing
+answers `DEMO_AWS_ENDPOINT_URL`) but **succeeds on any dev machine running `pnpm dev:up`**
+(the dev-stack LocalStack answers on `:4566`), silently prepending a demo incident to every
+organization a Testcontainers suite creates and shifting every `{Org} N` display id that
+suite asserts. Same suite, two verdicts, decided by what happens to be listening on a port.
+`mcp-connector.integration-spec.ts` now pins `DEMO_AWS_ENDPOINT_URL` to a dead address at
+module load (feature 081), but **any other integration suite asserting incident numbers has
+the same latent split** — green in CI, red locally with the dev stack up. *Technical, small:
+either pin the env in `bootstrap.ts` for every suite, or make the seed opt-in under test.*
+
+---
+
 ## Feature status
 
 | Spec | State | Open |

@@ -2,6 +2,7 @@
 // guessing (feature 042, T049/T050; FR-011, FR-030, FR-031, FR-032, FR-034,
 // SC-018).
 import {
+  lifecycleOf,
   parseIncidentReference,
   resolveIncidentReference,
 } from '../src/incident-ref';
@@ -117,5 +118,47 @@ describe('an OMITTED reference (FR-032, FR-034)', () => {
   it('answers no-ongoing explicitly rather than erroring or fabricating', () => {
     expect(resolveIncidentReference({ kind: 'omitted' }, [acme7]).kind).toBe('no-ongoing');
     expect(resolveIncidentReference({ kind: 'omitted' }, []).kind).toBe('no-ongoing');
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Feature 081 — the archived lifecycle (FR-004) and classifier ripple checks
+// ---------------------------------------------------------------------------
+
+describe('feature 081 — lifecycleOf, the ONE classifier', () => {
+  it.each([
+    ['archived', 'archived'],
+    ['ARCHIVED and done', 'archived'],
+    ['closed', 'closed'],
+    ['resolved — rollback', 'resolved'],
+    ['open', 'ongoing'],
+    ['investigating', 'ongoing'],
+    [null, 'ongoing'],
+    ['mitigated', 'ongoing'], // no keyword → honestly ongoing (spec edge case)
+  ])('classifies %p as %s', (status, expected) => {
+    expect(lifecycleOf(status as string | null)).toBe(expected);
+  });
+
+  it('archived checks before closed, so "archived (closed by demo)" is archived', () => {
+    expect(lifecycleOf('archived (closed by demo)')).toBe('archived');
+  });
+});
+
+describe('feature 081 — archived incidents in reference resolution', () => {
+  const archived = {
+    incidentId: 'incident-1',
+    ref: { displayId: 'Acme 1', number: 1, title: 'Guided demo incident' },
+    lifecycle: 'archived' as const,
+  };
+
+  it('is never auto-assumed as "the only ongoing incident" (the defect fixed)', () => {
+    expect(resolveIncidentReference({ kind: 'omitted' }, [archived]).kind).toBe('no-ongoing');
+  });
+
+  it('still resolves by exact number, labeled archived', () => {
+    const res = resolveIncidentReference({ kind: 'number', number: 1 }, [archived]);
+    expect(res.kind).toBe('one');
+    if (res.kind !== 'one') return;
+    expect(res.incident.lifecycle).toBe('archived');
   });
 });
