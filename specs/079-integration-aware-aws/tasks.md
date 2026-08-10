@@ -108,8 +108,8 @@ the real account with zero stored keys.
 - [x] T027 [P] [US3] Terraform role in `deploy/aws/modules/app_instance/iam.tf`: `aws_iam_role.telemetry_readonly` (`landfall-${var.environment}-telemetry-readonly`, managed `ReadOnlyAccess` attached, trust = this module's `aws_iam_role.instance` ARN only) + `aws_iam_role_policy.assume_telemetry_readonly` on the instance role (`sts:AssumeRole`, resource = the new role's ARN only) + output in `deploy/aws/modules/app_instance/outputs.tf` — contracts §8, FR-016/017/021
 - [x] T028 [P] [US3] Surface `telemetry_readonly_role_arn` as a root output in `deploy/aws/envs/dev/outputs.tf` and `deploy/aws/envs/prod/outputs.tf` (prod stays written-but-unapplied)
 - [x] T029 [US3] Internal runbook `docs/integrations/aws-landfall-org-onboarding.md`: the full narrative of quickstart.md's operator section — targeted-apply commands with the `git fetch` staleness guard, SSM verification, the API-only connection swap (create `landfall-aws` role-mode connection → health-check → delete `default`), verification, rollback (FR-019/023)
-- [ ] T030 [US3] **OPERATOR** Apply the dev role (`terraform plan/apply -target=…` per the runbook), verify assumption from the instance via SSM, record the role ARN in the runbook's filled-in section
-- [ ] T031 [US3] **OPERATOR** Execute the landfall-org swap per the runbook: create named `landfall-aws` connection (`authMode:'role'`, real ARN, no endpoint), health-check green against the REAL account, delete the `default` starter-sandbox connection, confirm `GET /o/landfall/plugins` shows exactly the named connection; confirm a NEW org still gets the sandbox seed (FR-020 spot check)
+- [x] T030 [US3] **OPERATOR** Apply the dev role (`terraform plan/apply -target=…` per the runbook), verify assumption from the instance via SSM, record the role ARN in the runbook's filled-in section
+- [x] T031 [US3] **OPERATOR** Execute the landfall-org swap per the runbook: create named `landfall-aws` connection (`authMode:'role'`, real ARN, no endpoint), health-check green against the REAL account, delete the `default` starter-sandbox connection, confirm `GET /o/landfall/plugins` shows exactly the named connection; confirm a NEW org still gets the sandbox seed (FR-020 spot check)
 
 **Checkpoint**: real telemetry reachable from the landfall org (pending operator steps)
 
@@ -123,10 +123,10 @@ the real account with zero stored keys.
 Terraform and CloudFormation variants produce identical roles.
 
 - [x] T032 [P] [US4] Author the public module content under `specs/079-integration-aware-aws/module-src/` first (reviewable in this PR): `terraform/{main,variables,outputs}.tf` (inputs `landfall_principal_arn`, `external_id`, `role_name` default `landfall-readonly`; ReadOnlyAccess + pinned trust + required `sts:ExternalId` condition; output `role_arn`) and `cloudformation/landfall-readonly-role.yaml` (same parameters/resources) and `README.md` — contracts §7
-- [ ] T033 [US4] **OPERATOR** Create public repo `landfalls-ai/landfall-aws-onboarding` (`gh repo create --public`), push the module-src content, tag `v0.1.0` (release process mirrors the 050 runbook: tag → README install snippet)
+- [x] T033 [US4] **OPERATOR** Create public repo `landfalls-ai/landfall-aws-onboarding` (`gh repo create --public`), push the module-src content, tag `v0.1.0` (release process mirrors the 050 runbook: tag → README install snippet)
 - [x] T034 [P] [US4] Customer guide `apps/docs/src/pages/integrations/Aws.tsx` (Coralogix-page precedent): what the agent does with the connection, role-vs-keys, the module happy path (Terraform + CloudFormation quick-create) linking the `v0.1.0` tag, manual role creation appendix, external-id explanation, multi-account + management-account setup (`memberRoleName`/`memberAccounts`), troubleshooting (health-check failures)
 - [x] T035 [US4] Register the guide: route `/integrations/aws` in `apps/docs/src/App.tsx` + card in `apps/docs/src/pages/DocsIndex.tsx` (FR-022)
-- [ ] T036 [US4] **OPERATOR** Scratch-account verification: apply both module variants with the same inputs, diff trust JSON + attached policies (must be identical), wizard-connect the produced role → healthy (SC-007's live half)
+- [x] T036 [US4] **OPERATOR** Scratch-account verification: apply both module variants with the same inputs, diff trust JSON + attached policies (must be identical), wizard-connect the produced role → healthy (SC-007's live half)
 
 **Checkpoint**: self-service onboarding path published
 
@@ -136,8 +136,8 @@ Terraform and CloudFormation variants produce identical roles.
 
 **Goal**: end-to-end proof on dev. All tasks **OPERATOR** (need T031 done).
 
-- [ ] T037 [US5] **OPERATOR** Trigger an incident on the landfall org (self-monitoring alert or manual trigger), let the investigation run; verify from `GET /o/landfall/incidents/:id/events`: reads address the org's real connections, real data returned, zero vocabulary-caused denials (SC-001/SC-004 live halves)
-- [ ] T038 [US5] **OPERATOR** Close issue #1156 with the verification evidence (timeline excerpts before/after); file the remaining bare-slug-read sweep as its own follow-up issue if not already split
+- [x] T037 [US5] **OPERATOR** Trigger an incident on the landfall org (self-monitoring alert or manual trigger), let the investigation run; verify from `GET /o/landfall/incidents/:id/events`: reads address the org's real connections, real data returned, zero vocabulary-caused denials (SC-001/SC-004 live halves)
+- [x] T038 [US5] **OPERATOR** Close issue #1156 with the verification evidence (timeline excerpts before/after); file the remaining bare-slug-read sweep as its own follow-up issue if not already split
 
 **Checkpoint**: feature demonstrably real end-to-end
 

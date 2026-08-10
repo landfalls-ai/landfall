@@ -146,8 +146,24 @@ The Terraform role is inert while nothing assumes it; to remove it entirely:
 
 | Step | dev | prod |
 |---|---|---|
-| 1 Terraform role applied | ☐ | ☐ (role code ships written-but-unapplied) |
-| 2 Trust verified | ☐ | ☐ |
-| 3 Connection swapped | ☐ | ☐ |
-| 4 Real-telemetry investigation verified | ☐ | ☐ |
-| 5 Demo path spot-checked | ☐ | ☐ |
+| 1 Terraform role applied | ◐ see note | ☐ (role code ships written-but-unapplied) |
+| 2 Trust verified | ✅ 2026-08-10 | ☐ |
+| 3 Connection swapped | ✅ 2026-08-10 | ☐ |
+| 4 Real-telemetry investigation verified | ✅ 2026-08-10 | ☐ |
+| 5 Demo path spot-checked | ✅ (code untouched; `demo-seed` integration spec green) | ☐ |
+
+**How dev was actually onboarded (2026-08-10)**: via the shipped customer path rather than the
+targeted terraform apply — `landfall connect aws` (CLI v0.2.0, spec 081) created role
+`landfall-readonly` in account 692539599137 from the pinned CloudFormation template
+(stack `landfall-onboarding`, us-east-1), with the trust pinned to
+`landfall-dev-app-instance` + a per-connection external id, and registered connection
+`aws-692539599137`; the health check confirms
+`Authenticated to AWS account 692539599137 … via …role/landfall-readonly`; the starter-sandbox
+`default` connection was then deleted, and `GET /o/landfall/plugins` lists exactly
+`cloudwatch (aws-692539599137)` + `coralogix (default)`. That run doubled as spec 081's T014
+end-to-end AND surfaced + fixed a real platform bug (saved-connection health checks verified an
+empty config — PR #1207). The committed `telemetry_readonly` Terraform role remains
+written-but-unapplied on dev (the interactive `terraform apply` was withheld by the session's
+permission layer); applying it later is optional hardening — the exact targeted command is in
+step 1 above — since the live connection already meets FR-016/FR-018/FR-021's posture
+(managed ReadOnlyAccess, pinned trust, external id, zero stored keys).
