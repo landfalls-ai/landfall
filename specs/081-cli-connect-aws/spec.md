@@ -120,7 +120,7 @@ The public docs-site AWS guide's happy path becomes: install the CLI, sign in, r
 **The command (Stories 2–4 — landfall-cli repo)**
 
 - **FR-005**: `landfall connect aws` MUST require an existing cached CLI session and stop with the exact sign-in instruction when absent.
-- **FR-006**: Organization resolution: exactly one org → automatic; several → `--org <slug>` or an interactive prompt; the chosen org is echoed before anything is created.
+- **FR-006**: Organization resolution: the command uses the CLI session's own pinned organization (a session belongs to exactly one — feature 043) and echoes it before anything is created; `--org <slug>` acts only as a guard — a mismatch with the session's pin stops the command with a re-login instruction, never a silent re-target. *(Refined during planning — research R1: the original several-orgs prompt modeled the web sign-in, not this CLI's session model.)*
 - **FR-007**: The external id MUST be generated locally with cryptographic randomness (≥ 16 bytes entropy), never prompted for, never logged, and never displayed for manual copying in the default flow.
 - **FR-008**: Role creation MUST run under the customer's own AWS tooling and credentials; the CLI MUST NOT read, store, or transmit any AWS credential, and MUST NOT embed cloud SDKs for this purpose (no new dependencies — the CLI's near-zero footprint is a named constraint).
 - **FR-009**: The role template MUST be fetched only from the published module repository at a pinned tag and verified against a checksum recorded in the CLI release; on mismatch or fetch failure the command MUST refuse (the bytes reach a shell that creates IAM resources — the feature-056 externally-consumed-surface discipline).
