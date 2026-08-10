@@ -73,6 +73,7 @@ and — with no clock advance — resolve again: the second resolution must refu
 - [ ] T010 [P] [US1] In `apps/core-api/src/signals/tenant-plugin-registry.spec.ts` (the existing `describe('the 60-second credential cache (FR-010/FR-011/FR-012)', ...)` block — extend it, don't duplicate it), add a test: resolve a connection (caching an `ok` result), remove it via the store, call `resolver.invalidate(tenantId, integrationId)` directly, resolve again with **no clock advance**, and assert the second resolution is a refusal, not the cached `ok` (Acceptance Scenario 1).
 - [ ] T011 [P] [US1] In the same file, add a test proving both cache-key forms are cleared: resolve the same connection once by name and once unnamed (caching both under `''` and the named connection id), invalidate, and assert both are gone — resolving either form afterward re-reads the store rather than hitting a surviving cache entry (Acceptance Scenario 2, FR-004).
 - [ ] T012 [P] [US1] In `apps/core-api/test/integration/signals-multi-connection.integration-spec.ts` (or the closest existing Testcontainers suite covering `configuredSources`/capability listing — confirm exact file via T001's findings), add a test: an organization has exactly one connection for a capability, it resolves as available, the connection is removed through `IntegrationsService.removeConnection()` (the real HTTP path, not a direct resolver call), and — immediately, no wait — the capability is no longer listed as available (Acceptance Scenario 3, covers `sourceCache`).
+- [ ] T012a [P] [US1] In the same file, add the `connectionsCache` counterpart to T012 (FR-005's third cache map — research.md R1): an organization has one or more connections, `configuredConnections(tenantId)` lists them; one is removed through `IntegrationsService.removeConnection()`, and — immediately, no wait — that connection no longer appears in the listing. Without this test, FR-005's claim that all three cache kinds are covered has design coverage but no assertion proving it.
 
 ### Implementation for User Story 1
 
@@ -176,6 +177,7 @@ by observing it is NOT re-derived (not merely that it still returns the same ans
 Task: "Immediate refusal after removal in tenant-plugin-registry.spec.ts"
 Task: "Both named/unnamed cache-key forms cleared in tenant-plugin-registry.spec.ts"
 Task: "Capability listing drops the removed connection immediately in signals-multi-connection.integration-spec.ts"
+Task: "Connection listing drops the removed connection immediately in signals-multi-connection.integration-spec.ts"
 ```
 
 ---
