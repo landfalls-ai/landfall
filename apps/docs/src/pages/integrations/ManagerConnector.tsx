@@ -64,6 +64,16 @@ export function ManagerConnectorDoc(): React.ReactElement {
         </li>
       </ol>
 
+      <h2>Don&apos;t know your organization&apos;s slug? Use the single, org-agnostic address</h2>
+      <p>
+        <span className="mono">{API_URL}/mcp</span> works for any Landfall organization — no slug
+        to look up or paste. Add it exactly the same way; after you sign in, Landfall asks which
+        organization to connect to (skipped automatically if you belong to only one). It is the
+        same connector underneath, with the same read-only guarantees — just reached without
+        already knowing your organization&apos;s address. This is also the address a
+        directory-style, one-click install would eventually use.
+      </p>
+
       <h2>2. What you can ask</h2>
       <ul>
         <li>
