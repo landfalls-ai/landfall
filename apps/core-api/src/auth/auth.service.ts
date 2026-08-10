@@ -204,7 +204,12 @@ export class AuthService {
     emailVerified: boolean,
     pin?: { tid: string; sgen: number },
   ): Promise<VerifyResult> {
-    const memberships = await this.prisma.membership.findMany({ where: { userId } });
+    // Cross-tenant by nature (one user, any number of tenants) — see
+    // `OrganizationsService.listMembershipsForUser`'s own header for why this
+    // cannot be a bare `membership.findMany({ where: { userId } })` under
+    // `landfall_app` (issue #1308; verified live 2026-08-10 as an empty
+    // `memberships` on an otherwise-correct, correctly-pinned login response).
+    const membershipDtos: Membership[] = await this.organizations.listMembershipsForUser(userId);
     const accessToken = await this.sessionIssuer.signSession(
       userId,
       email,
@@ -212,12 +217,6 @@ export class AuthService {
     );
 
     const userDto: User = { id: userId, email, emailVerified };
-    const membershipDtos: Membership[] = memberships.map((m) => ({
-      id: m.id,
-      userId: m.userId,
-      status: m.status,
-      source: m.source,
-    }));
 
     return { accessToken, user: userDto, memberships: membershipDtos };
   }

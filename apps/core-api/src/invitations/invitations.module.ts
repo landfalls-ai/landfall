@@ -4,6 +4,7 @@ import { InvitationsController } from './invitations.controller';
 import { InvitationsService } from './invitations.service';
 import { OnboardingModule } from '../onboarding/onboarding.module';
 import { SessionAuthGuard } from '../onboarding/session-auth.guard';
+import { OrganizationsModule } from '../organizations/organizations.module';
 
 /**
  * Teammate invitations module (US3). Provides invite/list/revoke/accept.
@@ -14,7 +15,7 @@ import { SessionAuthGuard } from '../onboarding/session-auth.guard';
  * the design system in the first place — one transport, one template library).
  */
 @Module({
-  imports: [AuditModule, OnboardingModule],
+  imports: [AuditModule, OnboardingModule, OrganizationsModule],
   controllers: [InvitationsController],
   providers: [InvitationsService, SessionAuthGuard],
 })

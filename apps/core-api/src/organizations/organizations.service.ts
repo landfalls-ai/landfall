@@ -11,11 +11,13 @@ import {
   Prisma,
   PrismaService,
   seedDefaultRoles,
-  withTenant, resolveTenantIdBySlug } from '@landfall/persistence';
+  withTenant, resolveTenantIdBySlug,
+  type Membership as MembershipRow,
+} from '@landfall/persistence';
 import { OpenFgaService } from '@landfall/auth';
 import { AuditService } from '@landfall/observability';
 import { OutboxService, type DomainEvent } from '@landfall/events';
-import type { CreateOrganization, MyOrganization, Organization } from '@landfall/contracts';
+import type { CreateOrganization, Membership, MyOrganization, Organization } from '@landfall/contracts';
 import { randomUUID } from 'node:crypto';
 import { DemoSeedService } from '../demo/demo-seed.service';
 
@@ -246,26 +248,10 @@ export class OrganizationsService {
    * 0012's SLO evaluator uses for the same reason.
    */
   async listForUser(userId: string): Promise<MyOrganization[]> {
-    const rows = await this.prisma.$queryRaw<Array<{ tenant_id: string }>>`
-      SELECT tenant_id FROM landfall_list_user_tenant_ids(${userId}::uuid)
-    `.catch(async (error: unknown) => {
-      // Pre-0025 schema (db push / local / CI, always superuser): RLS is not in
-      // force, so the direct read is correct there. Any other error propagates.
-      if (
-        !(error instanceof Prisma.PrismaClientKnownRequestError) ||
-        (error.meta as { code?: string } | undefined)?.code !== '42883'
-      ) {
-        throw error;
-      }
-      const legacy = await this.prisma.membership.findMany({
-        where: { userId, status: 'active' },
-        select: { tenantId: true },
-      });
-      return legacy.map((m) => ({ tenant_id: m.tenantId }));
-    });
+    const tenantIds = await this.discoverTenantIds(userId);
 
     const organizations: MyOrganization[] = [];
-    for (const { tenant_id: tenantId } of rows) {
+    for (const tenantId of tenantIds) {
       const membership = await withTenant(this.prisma, tenantId, (tx) =>
         tx.membership.findUnique({
           where: { tenantId_userId: { tenantId, userId } },
@@ -280,6 +266,65 @@ export class OrganizationsService {
       });
     }
     return organizations;
+  }
+
+  /**
+   * The user's membership rows across all their tenants — the same discovery
+   * as `listForUser`, but the raw rows rather than the org-shaped DTO. Shared
+   * by every "who does this session belong to" response that mints outside a
+   * single tenant scope: `AuthService.sessionResult` (login/register/dev
+   * service-login) and `InvitationsService.accept`. All three used to read
+   * with a bare `membership.findMany({ where: { userId } })`, which is
+   * cross-tenant by nature — RLS default-denied under `landfall_app` — and
+   * silently returned `[]` even for a membership that plainly existed
+   * (verified live on dev 2026-08-10: `POST /auth/login` returning
+   * `memberships: []` for an account with an active membership, and
+   * `POST /invitations/accept`'s response making the same claim moments after
+   * creating that very membership — issue #1308).
+   */
+  async listMembershipsForUser(userId: string): Promise<Membership[]> {
+    const tenantIds = await this.discoverTenantIds(userId);
+
+    const memberships: MembershipRow[] = [];
+    for (const tenantId of tenantIds) {
+      const membership = await withTenant(this.prisma, tenantId, (tx) =>
+        tx.membership.findUnique({ where: { tenantId_userId: { tenantId, userId } } }),
+      );
+      if (membership) memberships.push(membership);
+    }
+    return memberships.map((m) => ({
+      id: m.id,
+      userId: m.userId,
+      status: m.status,
+      source: m.source,
+    }));
+  }
+
+  /**
+   * Tenant ids for the user's active memberships, discovered pre-tenant via
+   * migration 0025's `SECURITY DEFINER` `landfall_list_user_tenant_ids`
+   * (ids only, never row data) — the app role cannot enumerate a cross-tenant
+   * `memberships` scan directly. Falls back to the direct query only on
+   * `42883 undefined_function` (pre-0025 schema — db push / local / CI,
+   * always superuser, RLS not in force); any other error propagates.
+   */
+  private async discoverTenantIds(userId: string): Promise<string[]> {
+    const rows = await this.prisma.$queryRaw<Array<{ tenant_id: string }>>`
+      SELECT tenant_id FROM landfall_list_user_tenant_ids(${userId}::uuid)
+    `.catch(async (error: unknown) => {
+      if (
+        !(error instanceof Prisma.PrismaClientKnownRequestError) ||
+        (error.meta as { code?: string } | undefined)?.code !== '42883'
+      ) {
+        throw error;
+      }
+      const legacy = await this.prisma.membership.findMany({
+        where: { userId, status: 'active' },
+        select: { tenantId: true },
+      });
+      return legacy.map((m) => ({ tenant_id: m.tenantId }));
+    });
+    return rows.map((r) => r.tenant_id);
   }
 
   /** Read the org-wide guest-join setting (feature 024). */

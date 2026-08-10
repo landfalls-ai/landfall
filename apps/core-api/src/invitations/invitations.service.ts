@@ -10,12 +10,10 @@ import {
 import { AppConfigService } from '@landfall/config';
 import {
   orgByTenantId,
-  Prisma,
   PrismaService,
   resolveInvitationByTokenHash,
   resolveTenantIdBySlug,
   withTenant,
-  type Membership as MembershipRow,
 } from '@landfall/persistence';
 import { OpenFgaService } from '@landfall/auth';
 import { AuditService } from '@landfall/observability';
@@ -35,6 +33,7 @@ import { SignJWT } from 'jose';
 import { MailerService } from '../onboarding/mailer.service';
 import { LANDFALL_SESSION_ISSUER } from '../onboarding/session-auth.guard';
 import { NATIVE_ISSUER, recordUserIdentity } from '../tenant-idp/identity-dual-write';
+import { OrganizationsService } from '../organizations/organizations.service';
 
 /** Invitations are valid for 7 days and single-use (FR-013). */
 const INVITE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
@@ -77,6 +76,7 @@ export class InvitationsService {
     private readonly config: AppConfigService,
     private readonly openfga: OpenFgaService,
     private readonly mailer: MailerService,
+    private readonly organizations: OrganizationsService,
   ) {}
 
   /**
@@ -401,7 +401,12 @@ export class InvitationsService {
       );
     }
 
-    const memberships = await this.listMemberships(user.id);
+    // Cross-tenant by nature — see `OrganizationsService.listMembershipsForUser`'s
+    // own header for why this cannot be a bare `membership.findMany({ where:
+    // { userId } })` under `landfall_app` (issue #1308; verified live
+    // 2026-08-10 as an empty `memberships` moments after this very accept()
+    // created the membership).
+    const membershipDtos: Membership[] = await this.organizations.listMembershipsForUser(user.id);
 
     const accessToken = await this.signSession(user.id, user.email, tenantId);
 
@@ -410,12 +415,6 @@ export class InvitationsService {
       email: user.email,
       emailVerified: user.emailVerified,
     };
-    const membershipDtos: Membership[] = memberships.map((m) => ({
-      id: m.id,
-      userId: m.userId,
-      status: m.status,
-      source: m.source,
-    }));
 
     return {
       accessToken,
@@ -426,49 +425,6 @@ export class InvitationsService {
       // with only a 1-hour session and no way to sign back in.
       passwordSet: user.passwordHash != null,
     };
-  }
-
-  /**
-   * The user's memberships across all their tenants (issue #1308). Cross-tenant
-   * by nature, so a bare `membership.findMany({ where: { userId } })` is RLS
-   * default-denied under `landfall_app` and silently returned `[]` — the
-   * accepted membership existed but the response claimed none did. Same shape
-   * as `OrganizationsService.listForUser`: discover tenant ids through the
-   * `SECURITY DEFINER` resolver (migration 0025, ids only), then re-enter RLS
-   * per tenant for the actual rows. Active memberships only — the resolver's
-   * own filter, mirrored in the fallback so both paths agree.
-   */
-  private async listMemberships(
-    userId: string,
-  ): Promise<MembershipRow[]> {
-    const rows = await this.prisma.$queryRaw<Array<{ tenant_id: string }>>`
-      SELECT tenant_id FROM landfall_list_user_tenant_ids(${userId}::uuid)
-    `.catch(async (error: unknown) => {
-      // Pre-0025 schema (db push / local / CI, always superuser): RLS is not in
-      // force, so the direct read is correct there. Any other error propagates.
-      if (
-        !(error instanceof Prisma.PrismaClientKnownRequestError) ||
-        (error.meta as { code?: string } | undefined)?.code !== '42883'
-      ) {
-        throw error;
-      }
-      const legacy = await this.prisma.membership.findMany({
-        where: { userId, status: 'active' },
-        select: { tenantId: true },
-      });
-      return legacy.map((m) => ({ tenant_id: m.tenantId }));
-    });
-
-    const memberships: MembershipRow[] = [];
-    for (const { tenant_id: tenantId } of rows) {
-      const membership = await withTenant(this.prisma, tenantId, (tx) =>
-        tx.membership.findUnique({
-          where: { tenantId_userId: { tenantId, userId } },
-        }),
-      );
-      if (membership) memberships.push(membership);
-    }
-    return memberships;
   }
 
   /**
@@ -504,9 +460,7 @@ export class InvitationsService {
       // under the `landfall_app` FORCE-RLS role.
       const tenantId = await resolveTenantIdBySlug(this.prisma, slug);
       if (!tenantId) return null;
-      const org = await withTenant(this.prisma, tenantId, (tx) =>
-        tx.organization.findUnique({ where: { id: tenantId }, select: { name: true } }),
-      );
+      const org = await orgByTenantId(this.prisma, tenantId, { name: true });
       return org?.name ?? null;
     } catch (error) {
       this.logger.warn(
