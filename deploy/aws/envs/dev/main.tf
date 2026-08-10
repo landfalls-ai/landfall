@@ -544,4 +544,17 @@ module "budget_action" {
   sns_topic_arn   = data.terraform_remote_state.shared.outputs.sns_topic_arn
   ec2_instance_id = module.app_instance.instance_id
   rds_instance_id = null # dev has no RDS
+
+  # Feature 092, FR-016. This instance now serves customers at api.landfalls.ai,
+  # and the operator promoted this environment to production (spec Q2). An
+  # AUTOMATIC stop here is no longer a cost guard, it is an unattended
+  # production outage: spend crosses a line, compute stops, every customer's CLI
+  # and war room goes dark, and the first anyone hears of it is the outage.
+  #
+  # MANUAL keeps the entire guardrail — the threshold, the alert, the prepared
+  # stop action — and removes only the part that acts without a human. Raising
+  # the dollar ceiling was considered and rejected: it moves the cliff rather
+  # than removing it, and FR-016 requires that the breaker not be ABLE to stop
+  # production silently, not merely that it be less likely to.
+  approval_model = "MANUAL"
 }

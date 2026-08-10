@@ -1,7 +1,12 @@
 # Per-environment Budget Action — the actual circuit breaker (research.md Decision 8). At 100% of
-# the shared $200 budget, automatically stops this environment's compute rather than only
-# notifying. Instantiated once from envs/dev and once from envs/prod, each targeting only its own
+# the shared $200 budget it stops this environment's compute rather than only notifying.
+# Instantiated once from envs/dev and once from envs/prod, each targeting only its own
 # instance(s) — see budget/main.tf's header comment for why this isn't one combined action.
+#
+# WHETHER it stops without a human is now the caller's choice (var.approval_model, feature 092
+# FR-016). An environment nobody depends on should keep stopping automatically. An environment
+# serving customers must not: there, this is no longer a cost guard but an unattended
+# production-outage mechanism, and it is set to MANUAL so the stop waits for a person.
 
 data "aws_iam_policy_document" "budgets_assume_role" {
   statement {
@@ -52,7 +57,7 @@ resource "aws_iam_role_policy" "stop_compute" {
 resource "aws_budgets_budget_action" "stop_ec2" {
   budget_name        = var.budget_name
   action_type        = "RUN_SSM_DOCUMENTS"
-  approval_model     = "AUTOMATIC" # no human-in-the-loop delay — the whole point is a hard stop
+  approval_model     = var.approval_model # feature 092 FR-016: MANUAL once customers depend on this environment
   notification_type  = "ACTUAL"
   execution_role_arn = aws_iam_role.budget_action.arn
 
@@ -80,7 +85,7 @@ resource "aws_budgets_budget_action" "stop_rds" {
 
   budget_name        = var.budget_name
   action_type        = "RUN_SSM_DOCUMENTS"
-  approval_model     = "AUTOMATIC"
+  approval_model     = var.approval_model
   notification_type  = "ACTUAL"
   execution_role_arn = aws_iam_role.budget_action.arn
 
