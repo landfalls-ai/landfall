@@ -39,6 +39,13 @@ export interface AuditRecord {
   tenant: string;
   outcome: 'success' | 'failure';
   timestamp: string;
+  /**
+   * Feature 103, FR-012. Present iff the request was authenticated by a
+   * personal API key rather than a session — the specific `ApiKey.id`, so a
+   * compromised-key investigation can distinguish its activity from the same
+   * user's other credentials without a second, competing audit path.
+   */
+  apiKeyId?: string;
 }
 
 /**
@@ -54,7 +61,7 @@ interface AuditableRequest {
    * Set by `SessionAuthGuard`, which runs BEFORE interceptors — so `tid` (the
    * feature-043 organization pin) is already populated by the time this reads it.
    */
-  user?: { id?: string; sub?: string; tenantId?: string; tid?: string };
+  user?: { id?: string; sub?: string; tenantId?: string; tid?: string; apiKeyId?: string };
   headers?: Record<string, string | string[] | undefined>;
   tenantId?: string;
   /** Populated by `TenantContextMiddleware` where that middleware is mounted. */
@@ -133,6 +140,7 @@ export class AuditInterceptor implements NestInterceptor {
       action: method,
       target,
       ...this.tenantOf(request),
+      ...(request.user?.apiKeyId ? { apiKeyId: request.user.apiKeyId } : {}),
       timestamp: new Date().toISOString(),
     };
   }
@@ -193,6 +201,7 @@ export class AuditInterceptor implements NestInterceptor {
       outcome: pending.outcome,
       timestamp: pending.timestamp,
       tenant: tenantId ?? 'unknown',
+      ...(pending.apiKeyId ? { apiKeyId: pending.apiKeyId } : {}),
     };
     this.logger.log(record, 'audit');
 
@@ -207,7 +216,12 @@ export class AuditInterceptor implements NestInterceptor {
         targetType: null,
         targetId: record.target,
         outcome: record.outcome === 'success' ? 'allowed' : 'denied',
-        metadata: { emittedAt: record.timestamp },
+        // FR-012: threaded through so a request an API key authenticated is
+        // traceable to that specific key, not merely to its owning user.
+        metadata: {
+          emittedAt: record.timestamp,
+          ...(record.apiKeyId ? { apiKeyId: record.apiKeyId } : {}),
+        },
         occurredAt: new Date(record.timestamp),
       });
     } catch (err) {
