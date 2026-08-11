@@ -43,6 +43,57 @@
   font-size: 1.4rem;
 }
 
+/* Feature 102, User Story 5 — the sign-in page's Beacon + storm-to-shore
+ * header. Kept deliberately compact: this crowns the sign-in card, it does
+ * not compete with it. */
+.auth-brand-header {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.5rem;
+  width: 100%;
+  max-width: 400px;
+}
+
+.auth-brand-beacon {
+  width: 56px;
+  height: 56px;
+  object-fit: contain;
+}
+
+.auth-brand-animation {
+  display: block;
+  width: 100%;
+  max-width: 400px;
+  border-radius: 10px;
+  /* The GIF is fine pixel art (640x360) — without this, the browser's
+   * default smoothing blurs it into a near-solid mass at any size below
+   * native, exactly the opposite of the point of pixel art. Same property
+   * the marketing site's identical asset already uses. */
+  image-rendering: pixelated;
+}
+
+.auth-brand-punchline {
+  margin: 0;
+  color: var(--text);
+  font-weight: 600;
+  font-size: 1rem;
+  text-align: center;
+}
+
+@media (max-width: 480px) {
+  .auth-brand-beacon {
+    width: 40px;
+    height: 40px;
+  }
+  .auth-brand-animation {
+    max-width: 260px;
+  }
+  .auth-brand-punchline {
+    font-size: 0.9rem;
+  }
+}
+
 .muted {
   color: var(--muted);
   margin: 0 0 1.25rem;
