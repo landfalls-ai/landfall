@@ -125,8 +125,8 @@ browser step redirects through that IdP and the CLI still ends up with a working
 *Depends only on US1 (Phase 3). Per research.md R1, no new production code is expected here — this
 phase's job is to prove that, not assume it.*
 
-- [ ] T031 [US4] Integration test (extend `cli-handoff.integration-spec.ts` or `tenant-idp` integration suite): a session established via a tenant-OIDC sign-in (reusing feature 043's existing test fixtures/mock IdP) successfully completes `POST /auth/cli-handoff`, and the resulting credential's `amr` reflects `tenant_oidc` (quickstart.md §4, acceptance scenario 2). **If this test fails**, fix the actual gap surfaced (expected location: `apps/core-api/src/tenant-idp/tenant-auth.service.ts` or `apps/web/src/features/auth/CliAuthHandoff.tsx`) — do not assume research.md R1 without this proof
-- [ ] T032 [P] [US4] Regression: run against an org with `sso_required` enabled too, confirming no interaction with the SSO-required gate blocks this flow (it's a sign-in path, not a config-change path — FR from 043's original FR-059/FR-060 split)
+- [X] T031 [US4] Integration test (extend `cli-handoff.integration-spec.ts` or `tenant-idp` integration suite): a session established via a tenant-OIDC sign-in (reusing feature 043's existing test fixtures/mock IdP) successfully completes `POST /auth/cli-handoff`, and the resulting credential's `amr` reflects `tenant_oidc` (quickstart.md §4, acceptance scenario 2). **If this test fails**, fix the actual gap surfaced (expected location: `apps/core-api/src/tenant-idp/tenant-auth.service.ts` or `apps/web/src/features/auth/CliAuthHandoff.tsx`) — do not assume research.md R1 without this proof
+- [X] T032 [P] [US4] Regression: run against an org with `sso_required` enabled too, confirming no interaction with the SSO-required gate blocks this flow (it's a sign-in path, not a config-change path — FR from 043's original FR-059/FR-060 split)
 
 **Checkpoint**: IdP-connected org sign-in via CLI verified working end to end.
 
