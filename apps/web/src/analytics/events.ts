@@ -36,7 +36,7 @@ export const EVENT_NAMES = [
 
 export type EventName = (typeof EVENT_NAMES)[number];
 
-export type SignupMethod = 'password' | 'magic_link' | 'oauth';
+export type SignupMethod = 'password' | 'magic_link' | 'oauth' | 'invitation';
 
 /** Remediation track kind. `'other'` covers the feature-007 single-track
  * approval path that predates 027's dual-track widget. */
