@@ -326,6 +326,35 @@ choice has consequences either way.
 **Decision: Option B. Do not move.** The analytics project stays where it is; the
 cross-border transfer is documented rather than eliminated.
 
+**Correction 2026-08-11: the question as originally posed was based on a false premise, and
+Option A could never have delivered what it promised.**
+
+Option A was written as "discharges the transfer assessment entirely rather than documenting
+it". That is wrong, and feature 038's original reasoning carries the same error. The
+transfer assessment exists because personal data reaches the United States. The analytics
+provider holds *pseudonymous events*: page patterns, button clicks, a one-way hash that
+cannot be reversed to a person. **The application itself, including every name, email
+address, organization, incident timeline, chat message and uploaded file, is hosted on AWS
+in `us-east-1`.**
+
+Moving analytics to another region would therefore have removed the smaller processor from
+the US transfer and left the larger one untouched. The safeguard would still be required,
+the notice would still have to disclose US processing, and the region table would still read
+"United States" for hosting. The cost would have been real (a new project, two configuration
+values, a rebuild, and the loss of the existing history) and the legal benefit would have
+been zero.
+
+Genuinely discharging the transfer would mean relocating the AWS environment itself: a new
+network, instance and database, a real data migration, new DNS and certificates, and a full
+redeploy of an environment that now serves external users under a fixed evaluation budget.
+That is a project, not a configuration change, and it is not proposed here.
+
+**So Option B is not merely the cheaper choice, it is the only one of the two that was ever
+coherent.** Recorded at this length so a future reader does not rediscover "we could just
+move analytics to the EU" and mistake it for a quick win. If the residency question is
+reopened, the subject is where the *application* is hosted, and analytics is a rounding
+error beside it.
+
 **What this settles:**
 
 - **No engineering change to analytics hosting.** No new project, no token swap, no
