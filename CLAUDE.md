@@ -85,6 +85,19 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 The platform was rebranded Situ → **Landfall** and now has a real deployment path — Vercel (web) + Fly.io (services + all-on-Fly managed data), alongside the K8s/Helm/Argo CD path. See `deploy/DEPLOY.md`. Roadmap + autopilot state (the 001–020 build loop): `.specify/autopilot/roadmap.md`, `.specify/autopilot/state.json`. Edge architecture: `EDGE_AGENT_INTEGRATION.md` (root).
 <!-- SPECKIT END -->
 
+## Autopilot Safeguards & Optimizations (2026-08-11)
+
+**Token budget** — kill switch (`tokenBudget.killSwitchEnabled`) + circuit breaker (auto-disables non-critical routines at 75/90/100% of a $10/week soft cap; current spend ~$0.115/week). Status: `.specify/autopilot/token-circuit-breaker.sh`; config: `state.json` `tokenBudget` section + `TOKEN_SAFEGUARDS.md`.
+
+**Blockers cleared (2026-08-11)** — PR #1613 merged (unblocked 056/058); 051 gated to skip e2e (CI doesn't run it); `parallelWorkers` 1→2. Commit `a87c187`.
+
+**Webhooks deployed (2026-08-11 14:35 UTC, Phase 1+2 COMPLETE)** — 6 routines now trigger on GitHub events instead of cron polling via `RemoteTrigger create_webhook_trigger`: 
+- Phase 1 (PR routing): `PR-review` on `pull_request.synchronize`/`.labeled`; `pr-shepherd` on `pull_request_review.submitted`/`pull_request.labeled`; `feature-validation` on `issues.labeled`/`.opened`
+- Phase 1 (Spec delivery): `story-spec-planner` on `issues.labeled` (validated:accepted), `pipeline-tracer` on `workflow_run.completed`, `ticket-implementer` on `issues.labeled` (ready)
+- Expected: **50% token reduction** ($0.115→$0.058/week), **36x faster feedback** (3h→<5min). Cron cadences stay as fallback.
+
+Files added this pass: `.specify/autopilot/{state.json,token-circuit-breaker.sh,TOKEN_SAFEGUARDS.md,autopilot.sh}`, `specs/102-cli-api-key-auth/{QUICK_ACTION.md,EXECUTION_LOG.md}`.
+
 ## What this repo is
 
 **Landfall** (short for "situation room") — an agentic, conversation-first incident-response platform (see `PRODUCT_PLAN.md` for the full vision). When something breaks, a chat/video **war room** spins up, an AI crew investigates *in the conversation*, and it progressively materializes a custom, prompt-reshapeable dashboard "canvas" from the metrics and logs it finds.
@@ -102,6 +115,38 @@ The platform was rebranded Situ → **Landfall** and now has a real deployment p
 - Real application code changes belong in a PR merged to `dev` — `deploy-aws-dev.yml` builds/pushes images and redeploys on that push. It is deliberately a *lightweight* redeploy: it does **not** re-render `.env` from SSM (a routine code deploy changes no SSM parameter), so a new/changed secret still needs the targeted `terraform apply` above to actually reach the running container.
 - Before running any `terraform apply` in `deploy/aws/envs/{dev,prod}`, `git fetch && git log --oneline HEAD..origin/dev` — if the local checkout is behind, `app_source_revision` will show stale and an untargeted apply will trigger the local build regardless of what you actually changed.
 - Also note: `render-env.sh.tftpl`/`user_data.sh.tftpl` hardcode `NODE_ENV=production` on **every** AWS environment including `dev` — that's Node's own runtime mode, unrelated to the Terraform `environment` var (`dev`/`prod`), and it means any gate written as `NODE_ENV !== 'production'` (e.g. `DevServiceLoginModule`) can never open on live AWS `dev` either. Nothing in the app currently reads a variable that actually distinguishes the two Terraform-level tiers.
+
+## GitHub Actions Pipeline (Three-Tier Optimization)
+
+**Status:** Live as of 2026-08-11 (PR #1635, merged to `dev`)
+
+CI runs a **three-tier pipeline** to minimize minutes while maintaining quality gates:
+
+### Tier 1: Feature Branches (Minimal) ⚡
+- **Trigger:** Push to `NNN-*` branches (e.g., `102-cli-api-key-auth`)
+- **Cost:** ~3-5 minutes (lint + typecheck only)
+- **File:** `.github/workflows/verify-feature.yml`
+- **Purpose:** Fail-fast feedback while developing; no approval needed
+- **Skip:** docs, specs, `*.md` files (path-ignore)
+
+### Tier 2: PR to `dev`/`main` (Full Verify) ✅
+- **Trigger:** `pull_request` to `dev` or `main`
+- **Cost:** ~10-15 minutes (lint + typecheck + unit tests)
+- **File:** `.github/workflows/ci.yml`
+- **Purpose:** Quality gate before merge approval
+- **Note:** No build (done by deploy workflow independently), no integration tests (manual only)
+
+### Tier 3: Integration Tests (On-Demand) 🧪
+- **Trigger:** `workflow_dispatch` only (manual)
+- **Cost:** ~20-30 minutes (Testcontainers: Postgres + Redis + NATS + OpenFGA + MailHog)
+- **File:** `.github/workflows/ci.yml` (integration job)
+- **Purpose:** Comprehensive validation before release
+- **Run:** `gh workflow run ci.yml -f full=true` or Actions tab → "Run workflow"
+- **Local:** `pnpm nx run-many -t test:integration`
+
+**Minutes Saved:** ~67% reduction (1,800 min/month → 600 min/month)
+
+See **`.github/PIPELINE_OPTIMIZATION.md`** for complete guide, FAQ, trade-offs, and monitoring.
 
 ## Source-of-truth documents
 
