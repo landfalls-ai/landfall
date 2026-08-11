@@ -15,6 +15,7 @@ cannot presuppose a tenant filter.
 | `userId`              | `uuid`               | FK → `User.id`. Whose credential this is. |
 | `tenantId`            | `uuid?`              | FK → `Organization.id`, nullable. The org pin, mirroring `mintCliSession`'s existing `inheritedTid` — present for a tenant-OIDC-originated session, absent for an unpinned native one. |
 | `amr`                 | `text`               | How the ORIGINAL session authenticated (`pwd`/`tenant_oidc`/`keycloak`/`api_key`) — carried forward into every refreshed access token unchanged (FR-005). |
+| `sgen`                | `int?`               | `Organization.sessionGeneration` as of the last successful mint/refresh — set only alongside `tenantId` (null for an unpinned chain). Compared against a FRESH read of the organization's CURRENT generation on every refresh (not trusted alone) — surfaced during implementation: without a stored comparison point, "refuse when stale" has nothing to compare the fresh read against. |
 | `refreshTokenHash`    | `text`, **unique**   | SHA-256 hex of the CURRENT refresh token. Rotates on every successful refresh. |
 | `previousRefreshHash` | `text?`              | The hash being replaced, kept ONLY for reuse detection (mirrors `McpGrant.previousRefreshHash`). |
 | `expiresAt`           | `timestamptz`        | Sliding — reset to `now() + CLI_REFRESH_TOKEN_TTL` on every successful refresh (and at mint). |

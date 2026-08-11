@@ -32,11 +32,11 @@ app, or npm dependency.*
 
 ## Phase 2: Foundational (blocking prerequisite for all three user stories)
 
-- [ ] T001 [P] Add `CliRefreshChain` model to `libs/persistence/prisma/schema.prisma`: `id`, `userId`, `tenantId?`, `amr`, `refreshTokenHash` `@unique`, `previousRefreshHash?`, `expiresAt`, `createdAt`, `lastUsedAt?`, `revokedAt?`, `@@index([tenantId, userId... ])` per data-model.md, plus `User.cliRefreshChains ApiKey[]`-style back-relation and `Organization.cliRefreshChains` back-relation matching existing conventions
-- [ ] T002 Generate migration `libs/persistence/prisma/migrations/0035_cli_refresh_chain/` — `FORCE ROW LEVEL SECURITY` with the SAME permissive-when-unset policy shape `mcp_authorization_codes` (0021) and `api_keys` (0034) use (research.md, data-model.md) — hand-write matching those files' exact pattern rather than trusting a raw `prisma migrate dev` diff (0034's own history: a blind diff pulled in unrelated pre-existing schema drift and had to be discarded)
-- [ ] T003 [P] Add `CLI_REFRESH_TOKEN_TTL: z.coerce.number().int().default(2_592_000)` to `libs/config/src/config.schema.ts`; add a `cliRefreshTokenTtlSeconds` getter to `AppConfigService` alongside `authSessionSecret` (research.md R4)
-- [ ] T004 [P] `apps/core-api/src/tenant-idp/cli-refresh-token.ts`: `generateRefreshToken()` (`lf_refresh_<crypto.randomBytes(32).toString('hex')>`), `hashRefreshToken(raw)` (SHA-256, matches `hashToken` in `mcp-token.service.ts` and `hashApiKey` in `api-key-crypto.ts` — a fourth instance of the same tiny pattern, consistent with this codebase's existing per-feature convention rather than a forced shared extraction)
-- [ ] T005 [P] Unit tests for T004 in `cli-refresh-token.spec.ts`: prefix present, hash is deterministic, two calls produce different raw tokens
+- [X] T001 [P] Add `CliRefreshChain` model to `libs/persistence/prisma/schema.prisma`: `id`, `userId`, `tenantId?`, `amr`, `refreshTokenHash` `@unique`, `previousRefreshHash?`, `expiresAt`, `createdAt`, `lastUsedAt?`, `revokedAt?`, `@@index([tenantId, userId... ])` per data-model.md, plus `User.cliRefreshChains ApiKey[]`-style back-relation and `Organization.cliRefreshChains` back-relation matching existing conventions
+- [X] T002 Generate migration `libs/persistence/prisma/migrations/0035_cli_refresh_chain/` — `FORCE ROW LEVEL SECURITY` with the SAME permissive-when-unset policy shape `mcp_authorization_codes` (0021) and `api_keys` (0034) use (research.md, data-model.md) — hand-write matching those files' exact pattern rather than trusting a raw `prisma migrate dev` diff (0034's own history: a blind diff pulled in unrelated pre-existing schema drift and had to be discarded)
+- [X] T003 [P] Add `CLI_REFRESH_TOKEN_TTL: z.coerce.number().int().default(2_592_000)` to `libs/config/src/config.schema.ts`; add a `cliRefreshTokenTtlSeconds` getter to `AppConfigService` alongside `authSessionSecret` (research.md R4)
+- [X] T004 [P] `apps/core-api/src/tenant-idp/cli-refresh-token.ts`: `generateRefreshToken()` (`lf_refresh_<crypto.randomBytes(32).toString('hex')>`), `hashRefreshToken(raw)` (SHA-256, matches `hashToken` in `mcp-token.service.ts` and `hashApiKey` in `api-key-crypto.ts` — a fourth instance of the same tiny pattern, consistent with this codebase's existing per-feature convention rather than a forced shared extraction)
+- [X] T005 [P] Unit tests for T004 in `cli-refresh-token.spec.ts`: prefix present, hash is deterministic, two calls produce different raw tokens
 
 **Checkpoint**: `pnpm nx run persistence:db:generate` applies cleanly against a fresh DB; `pnpm nx test core-api` green. All three user stories can now start.
 
@@ -52,18 +52,18 @@ access token comes back and the CLI's cached credential can be updated with it.
 
 ### Tests for User Story 1
 
-- [ ] T006 [P] [US1] Unit tests for `CliRefreshService.mint()` in `cli-refresh.service.spec.ts`: creates exactly one `CliRefreshChain` row, `amr`/`tenantId` copied from the minting session, `expiresAt` set from `cliRefreshTokenTtlSeconds`
-- [ ] T007 [P] [US1] Unit tests for `CliRefreshService.refresh()` happy path: valid current token → new access token with the SAME `amr`/`tid` as the original (FR-005), chain's hash rotated, `expiresAt` pushed forward (sliding), `lastUsedAt` updated
+- [X] T006 [P] [US1] Unit tests for `CliRefreshService.mint()` in `cli-refresh.service.spec.ts`: creates exactly one `CliRefreshChain` row, `amr`/`tenantId` copied from the minting session, `expiresAt` set from `cliRefreshTokenTtlSeconds`
+- [X] T007 [P] [US1] Unit tests for `CliRefreshService.refresh()` happy path: valid current token → new access token with the SAME `amr`/`tid` as the original (FR-005), chain's hash rotated, `expiresAt` pushed forward (sliding), `lastUsedAt` updated
 
 ### Implementation for User Story 1
 
-- [ ] T008 [US1] `apps/core-api/src/tenant-idp/cli-refresh.service.ts`: `mint(userId, tenantId?, amr?)` → `{refreshToken, expiresAt}`, called from `TenantAuthService.mintCliSession`
-- [ ] T009 [US1] Extend `TenantAuthService.mintCliSession` (`tenant-auth.service.ts`) to call `CliRefreshService.mint()` and include `refreshToken` in its return shape (contracts/cli-refresh.md); `CliHandoffController`'s response passes it through unchanged
-- [ ] T010 [US1] `CliRefreshService.refresh(rawToken)`: hash → lookup by `refreshTokenHash` (bare read, no tenant context — research.md R3) → issue a new `SessionIssuer.signSession` access token with the chain's stored `amr`/`tenantId` → rotate (`previousRefreshHash` ← current, new `refreshTokenHash`, `expiresAt` pushed forward) → return `{accessToken, refreshToken, expiresAt}`; unknown/expired token → `null`
-- [ ] T011 [US1] `apps/core-api/src/tenant-idp/cli-refresh.controller.ts`: `POST auth/cli-refresh`, no guard, `@Throttle` matching `cli-handoff.controller.ts`'s existing limit, `null` from the service → `authenticationRefused()` (uniform shape, FR-011)
-- [ ] T012 [US1] Register `CliRefreshController`/`CliRefreshService` in `tenant-idp.module.ts`'s unconditional block (same reasoning as `CliHandoffController` — this route has nothing to do with `TENANT_IDP_ENABLED`)
-- [ ] T013 [US1] Integration test `apps/core-api/test/integration/cli-refresh.integration-spec.ts` (new): full round trip — `landfall login`-equivalent handoff mints a refresh token, `POST /auth/cli-refresh` returns a working new access token, the response shape matches contracts/cli-refresh.md (quickstart.md §1)
-- [ ] T014 [P] [US1] Integration test (same file): refreshing with no `refreshToken` in the body, or a malformed one, is refused with the uniform shape (FR-011)
+- [X] T008 [US1] `apps/core-api/src/tenant-idp/cli-refresh.service.ts`: `mint(userId, tenantId?, amr?)` → `{refreshToken, expiresAt}`, called from `TenantAuthService.mintCliSession`
+- [X] T009 [US1] Extend `TenantAuthService.mintCliSession` (`tenant-auth.service.ts`) to call `CliRefreshService.mint()` and include `refreshToken` in its return shape (contracts/cli-refresh.md); `CliHandoffController`'s response passes it through unchanged
+- [X] T010 [US1] `CliRefreshService.refresh(rawToken)`: hash → lookup by `refreshTokenHash` (bare read, no tenant context — research.md R3) → issue a new `SessionIssuer.signSession` access token with the chain's stored `amr`/`tenantId` → rotate (`previousRefreshHash` ← current, new `refreshTokenHash`, `expiresAt` pushed forward) → return `{accessToken, refreshToken, expiresAt}`; unknown/expired token → `null`
+- [X] T011 [US1] `apps/core-api/src/tenant-idp/cli-refresh.controller.ts`: `POST auth/cli-refresh`, no guard, `@Throttle({limit:20,ttl:60_000})` (higher than `cli-handoff`'s 10/60s — this route is called repeatedly through a session by design, matches `api-keys.controller.ts`'s limit for the same reason, discovered while writing the integration test), `null` from the service → `authenticationRefused()` (uniform shape, FR-011)
+- [X] T012 [US1] Register `CliRefreshController`/`CliRefreshService` in `tenant-idp.module.ts`'s unconditional block (same reasoning as `CliHandoffController` — this route has nothing to do with `TENANT_IDP_ENABLED`)
+- [X] T013 [US1] Integration test `apps/core-api/test/integration/cli-refresh.integration-spec.ts` (new): full round trip — `landfall login`-equivalent handoff mints a refresh token, `POST /auth/cli-refresh` returns a working new access token, the response shape matches contracts/cli-refresh.md (quickstart.md §1)
+- [X] T014 [P] [US1] Integration test (same file): refreshing with no `refreshToken` in the body, or a malformed one, is refused with the uniform shape (FR-011)
 
 **Checkpoint**: mint → refresh → use works end to end against a real Postgres.
 
@@ -81,14 +81,14 @@ token; confirm both that replay AND a subsequent refresh with the (now-revoked) 
 
 ### Tests for User Story 2
 
-- [ ] T015 [P] [US2] Unit tests for `CliRefreshService.resolveRefreshToken()`'s three-outcome shape (mirrors `McpTokenService.resolveRefreshToken` exactly — research.md R1): current-hash match → `{chain}`; previous-hash match (replay) → `{reused: true, chain}` AND the chain is revoked as a side effect; neither → `null`
+- [X] T015 [P] [US2] Unit tests for `CliRefreshService.resolveRefreshToken()`'s three-outcome shape (mirrors `McpTokenService.resolveRefreshToken` exactly — research.md R1): current-hash match → `{chain}`; previous-hash match (replay) → `{reused: true, chain}` AND the chain is revoked as a side effect; neither → `null`
 
 ### Implementation for User Story 2
 
-- [ ] T016 [US2] Implement `resolveRefreshToken()` in `cli-refresh.service.ts` per T015; wire it into `refresh()` in place of the plain single-hash lookup from T010 — a `reused: true` result short-circuits to `null` (refused) after revoking
-- [ ] T017 [US2] `revoke(chainId)`: conditional `UPDATE ... WHERE revoked_at IS NULL` (data-model.md state transition — concurrent double-revoke is a no-op, not a race)
-- [ ] T018 [US2] Integration test (extend `cli-refresh.integration-spec.ts`): refresh once, then present the OLD (pre-rotation) token — refused, AND the NEW (otherwise-still-valid) token from that same refresh also stops working immediately afterward (quickstart.md §2, SC-002)
-- [ ] T019 [P] [US2] Integration test: the refusal shape for a replayed token is byte-identical to an unknown-token refusal (FR-011)
+- [X] T016 [US2] Implement `resolveRefreshToken()` in `cli-refresh.service.ts` per T015; wire it into `refresh()` in place of the plain single-hash lookup from T010 — a `reused: true` result short-circuits to `null` (refused) after revoking
+- [X] T017 [US2] `revoke(chainId)`: conditional `UPDATE ... WHERE revoked_at IS NULL` (data-model.md state transition — concurrent double-revoke is a no-op, not a race)
+- [X] T018 [US2] Integration test (extend `cli-refresh.integration-spec.ts`): refresh once, then present the OLD (pre-rotation) token — refused, AND the NEW (otherwise-still-valid) token from that same refresh also stops working immediately afterward (quickstart.md §2, SC-002)
+- [X] T019 [P] [US2] Integration test: the refusal shape for a replayed token is byte-identical to an unknown-token refusal (FR-011)
 
 **Checkpoint**: reuse detection proven end to end — a copied credential file is a contained,
 detectable event, not silent standing access.
@@ -107,13 +107,13 @@ single org's revocation.
 
 ### Tests for User Story 3
 
-- [ ] T020 [P] [US3] Unit tests: a pinned chain's `refresh()` re-reads the organization's current `sessionGeneration` (mock the resolver) and refuses+revokes when it's ahead of what the chain implies; an unpinned chain's `refresh()` never consults any organization's generation at all
+- [X] T020 [P] [US3] Unit tests: a pinned chain's `refresh()` re-reads the organization's current `sessionGeneration` (mock the resolver) and refuses+revokes when it's ahead of what the chain implies; an unpinned chain's `refresh()` never consults any organization's generation at all
 
 ### Implementation for User Story 3
 
-- [ ] T021 [US3] In `cli-refresh.service.ts`, for a pinned chain (`tenantId` set), re-resolve the organization's current `sessionGeneration` the same way `SessionAuthGuard.resolveOrgPin` already does (`landfall_resolve_org_pin` SQL function, falling back to a direct read — research.md R5) and compare against the generation implied by the chain's own creation/last-successful-refresh; stale ⇒ revoke + refuse
-- [ ] T022 [US3] Integration test `apps/core-api/test/integration/cli-refresh-org-revocation.integration-spec.ts` (NEW, separate stack file — mirrors why `cli-handoff-tenant-oidc.integration-spec.ts` is its own file, per feature 103's documented "one stack per spec file" lesson): mint a pinned chain, bump the organization's `sessionGeneration` (the same mechanism the existing "revoke all sessions" action uses), confirm the next refresh is refused (quickstart.md §3, SC-003)
-- [ ] T023 [P] [US3] Integration test (same file): an UNPINNED chain's refresh succeeds unaffected after ONE of the user's several organizations revokes its sessions (quickstart.md §4, acceptance scenario 3)
+- [X] T021 [US3] In `cli-refresh.service.ts`, for a pinned chain (`tenantId` set), re-resolve the organization's current `sessionGeneration` the same way `SessionAuthGuard.resolveOrgPin` already does (`landfall_resolve_org_pin` SQL function, falling back to a direct read — research.md R5) and compare against the generation implied by the chain's own creation/last-successful-refresh; stale ⇒ revoke + refuse
+- [X] T022 [US3] Integration test `apps/core-api/test/integration/cli-refresh-org-revocation.integration-spec.ts` (NEW, separate stack file — mirrors why `cli-handoff-tenant-oidc.integration-spec.ts` is its own file, per feature 103's documented "one stack per spec file" lesson): mint a pinned chain, bump the organization's `sessionGeneration` (the same mechanism the existing "revoke all sessions" action uses), confirm the next refresh is refused (quickstart.md §3, SC-003)
+- [X] T023 [P] [US3] Integration test (same file): an UNPINNED chain's refresh succeeds unaffected after ONE of the user's several organizations revokes its sessions (quickstart.md §4, acceptance scenario 3)
 
 **Checkpoint**: org-wide revocation genuinely stops silent CLI renewal for that organization,
 without over-reaching into organizations the chain was never pinned to.

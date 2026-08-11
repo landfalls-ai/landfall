@@ -463,6 +463,15 @@ model CliRefreshChain {
   /// access token unchanged (FR-005 — refresh proves continuity, never
   /// widens authority).
   amr                 String
+  /// `Organization.sessionGeneration` as of the last successful mint/refresh
+  /// — set only alongside `tenantId` (null for an unpinned chain, which has
+  /// no single organization's generation to track). Compared against a
+  /// FRESH read of the organization's CURRENT generation on every refresh
+  /// (research.md R5) — the same "stamped once, compared fresh" pattern the
+  /// access token's own `sgen` claim already uses via `assertOrgPin`; a
+  /// stored value alone, never re-compared, would let a 30-day-old chain
+  /// silently outlive a revocation it should have been caught by.
+  sgen                Int?
   refreshTokenHash    String    @unique @map("refresh_token_hash")
   /// The hash being replaced, kept ONLY for reuse detection.
   previousRefreshHash String?   @map("previous_refresh_hash")

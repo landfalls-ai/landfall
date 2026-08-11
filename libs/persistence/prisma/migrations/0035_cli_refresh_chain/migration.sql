@@ -22,6 +22,12 @@ CREATE TABLE "cli_refresh_chains" (
     -- How the ORIGINAL session authenticated; carried into every refreshed
     -- access token unchanged (FR-005).
     "amr" TEXT NOT NULL,
+    -- organizations.session_generation as of the last successful mint/
+    -- refresh; null for an unpinned chain. Compared against a FRESH read of
+    -- the organization's CURRENT generation on every refresh, the same
+    -- "stamped once, compared fresh" pattern the access token's own sgen
+    -- claim already uses (research.md R5).
+    "sgen" INTEGER,
     "refresh_token_hash" TEXT NOT NULL,
     "previous_refresh_hash" TEXT,
     "expires_at" TIMESTAMPTZ(6) NOT NULL,
