@@ -6,7 +6,7 @@
 // backing service (best-effort from the payload hints). Severity is derived from
 // the source's priority/state/threshold. Pure + deterministic — no I/O.
 
-import { pdSeverity } from '@landfall/triggers';
+import { coralogixSeverity, pdSeverity } from '@landfall/triggers';
 import type {
   NormalizedTrigger,
   ResolvedEntity,
@@ -195,6 +195,29 @@ function resolveSeverity(trigger: NormalizedTrigger): {
     // must degrade to the same `sev3` floor the normalizer uses, never inherit
     // another source's basis string.
     return { severity: 'sev3', basis: 'opsgenie default (unmapped priority)' };
+  }
+
+  // Story #412 / task #413. The mapping table lives in `@landfall/triggers`
+  // (`coralogixSeverity`) for the same reason `pdSeverity` does: the pure
+  // fixture-tested normalizer and this resolution path must never disagree about
+  // what `critical` means, and two copies of that table would be free to drift
+  // silently — both would keep returning a valid-looking severity.
+  //
+  // This arm is not optional polish. Without it a Coralogix trigger falls
+  // through to the `cloudwatch` default at the bottom of this function and is
+  // stamped `basis: "cloudwatch state=ALARM"` — a provenance string that is
+  // simply false, on a timeline whose whole contract is that nothing is
+  // unsourced (constitution IV). That is the exact defect the
+  // `edge-investigation` and `opsgenie` notes above record having already been
+  // fixed twice; adding a fourth source without its arm would be the third.
+  if (trigger.source === 'coralogix') {
+    const mapped = coralogixSeverity(priority);
+    return {
+      // Vocabulary translation only (`SEV-2` → `sev2`), identical to what the
+      // `pagerduty` arm does with `pdSeverity`'s output.
+      severity: mapped.severity.toLowerCase().replace('-', ''),
+      basis: mapped.basis,
+    };
   }
 
   if (trigger.source === 'datadog') {

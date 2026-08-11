@@ -25,15 +25,41 @@ export function normalizeDatadog(payload: Record<string, unknown>, receivedAt: s
   };
 }
 
+/**
+ * A Coralogix alert-severity string → the canonical `SEV-n` bucket, plus the
+ * provenance basis for why (story #412, task #413).
+ *
+ * WHY THIS IS EXPORTED AND NOT INLINE. It used to be three inline ternaries in
+ * `normalizeCoralogix` below, which was fine while this file was the only place
+ * that read a Coralogix severity. It no longer is: `apps/core-api`'s real
+ * token-authenticated `POST /triggers` path now normalizes Coralogix too, and it
+ * has to reach the SAME bucket for the same input. Two copies of a mapping table
+ * that must agree is a drift waiting to happen — and a silent one, because both
+ * copies return a valid-looking severity either way. This mirrors what
+ * {@link pdSeverity} already does for PagerDuty, for exactly that reason.
+ *
+ * The thresholds themselves are UNCHANGED from the inline version — `crit*` is
+ * the only SEV-1, `err*`/`high*` are SEV-2, and everything else (including a
+ * missing severity) floors at SEV-3 rather than guessing upward.
+ */
+export function coralogixSeverity(raw: unknown): { severity: string; basis: string } {
+  const sevRaw = str(raw, 'info').toLowerCase().trim();
+  if (sevRaw.startsWith('crit')) {
+    return { severity: 'SEV-1', basis: `coralogix severity=${sevRaw}` };
+  }
+  if (sevRaw.startsWith('err') || sevRaw.startsWith('high')) {
+    return { severity: 'SEV-2', basis: `coralogix severity=${sevRaw}` };
+  }
+  return { severity: 'SEV-3', basis: `coralogix severity=${sevRaw}` };
+}
+
 /** Coralogix alert payload → canonical. */
 export function normalizeCoralogix(payload: Record<string, unknown>, receivedAt: string): CanonicalTrigger {
   const p = payload ?? {};
-  const sevRaw = str(p.severity || p.alert_severity, 'info').toLowerCase();
-  const sev = sevRaw.startsWith('crit') ? 'SEV-1' : sevRaw.startsWith('err') || sevRaw.startsWith('high') ? 'SEV-2' : 'SEV-3';
   return {
     source: 'coralogix',
     entity: str(p.applicationName || p.subsystemName || p.entity, 'unknown'),
-    severity: sev,
+    severity: coralogixSeverity(p.severity || p.alert_severity).severity,
     title: str(p.alertName || p.name, 'Coralogix alert'),
     signal: str(p.query || p.logQuery || p.metricName, 'coralogix-alert'),
     receivedAt,

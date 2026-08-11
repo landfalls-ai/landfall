@@ -31,13 +31,32 @@ describe('TriggerSourceSchema', () => {
     }
   });
 
+  it('accepts coralogix', () => {
+    expect(TriggerSourceSchema.parse('coralogix')).toBe('coralogix');
+  });
+
   it('is still a closed vocabulary', () => {
-    // 'coralogix' and 'grafana' belong to the SEPARATE TriggerSource type in
-    // libs/triggers/src/types.ts, which story #320 will reconcile. Until then
-    // this enum must not silently acquire them.
-    expect(() => TriggerSourceSchema.parse('coralogix')).toThrow();
+    // ── CONSCIOUS RE-LOCK (story #412 / task #413) ───────────────────────────
+    // This case used to assert that `coralogix` THROWS, guarding the enum
+    // against "silently acquiring" a member of the separate `TriggerSource`
+    // type in libs/triggers/src/types.ts ahead of story #320's reconciliation.
+    //
+    // Story #412 is that decision made deliberately and out loud: Coralogix now
+    // reaches the real token-authenticated `POST /triggers` ingest path, so an
+    // `incident.triggered` payload genuinely carries `source: 'coralogix'` and
+    // an enum that rejected it would reject a real, correctly-normalized
+    // incident. The word the original comment turned on was *silently*, and
+    // this is not that.
+    //
+    // What the case still guards is unchanged and is the part that matters: the
+    // vocabulary is CLOSED. `grafana` — the other member of that separate type,
+    // which has no ingest path on this endpoint and therefore no reason to be
+    // here — is still refused, as is the empty string. #320's reconciliation is
+    // still #320's; this widened the enum by exactly the one member a shipped
+    // ingest path needs.
     expect(() => TriggerSourceSchema.parse('grafana')).toThrow();
     expect(() => TriggerSourceSchema.parse('')).toThrow();
+    expect(() => TriggerSourceSchema.parse('nagios')).toThrow();
   });
 });
 
