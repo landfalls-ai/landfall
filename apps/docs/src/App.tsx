@@ -8,6 +8,7 @@ import { CoralogixDoc } from './pages/integrations/Coralogix';
 import { AwsDoc } from './pages/integrations/Aws';
 import { CloudwatchAlertsDoc } from './pages/integrations/CloudwatchAlerts';
 import { ManagerConnectorDoc } from './pages/integrations/ManagerConnector';
+import { Privacy } from './pages/Privacy';
 
 // No router dependency (apps/marketing has none either, by the same minimalist choice) — this
 // is a handful of static content pages, not an app with dynamic navigation state. CloudFront's
@@ -23,6 +24,7 @@ const ROUTES: Record<string, () => React.ReactElement> = {
   '/integrations/aws': () => <AwsDoc />,
   '/integrations/cloudwatch-alerts': () => <CloudwatchAlertsDoc />,
   '/integrations/manager-connector': () => <ManagerConnectorDoc />,
+  '/privacy': () => <Privacy />,
 };
 
 export function App(): React.ReactElement {

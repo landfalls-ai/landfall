@@ -424,6 +424,15 @@ export class InvitationsService {
       // "create your password" when this is false, so the invitee is not left
       // with only a 1-hour session and no way to sign back in.
       passwordSet: user.passwordHash != null,
+      // Feature 099. Did THIS request create the account, or did an existing
+      // person accept an invitation to another organization?
+      //
+      // The upsert above does not report which branch it took, but its own
+      // subject handling does: `create` stores the subject generated moments
+      // ago, while `update` leaves whatever was already there. So equality
+      // here means "created", and it is exact rather than a heuristic. The
+      // comment on `recordUserIdentity` above depends on the same property.
+      created: user.keycloakSub === nativeSubject,
     };
   }
 

@@ -15,3 +15,8 @@ export const DISCORD_URL = 'https://discord.gg/G2CnbFhHH';
 /** Direct contact — the operator's own address (also the domain's Google Workspace mailbox,
  * see deploy/aws/envs/shared's MX/SPF records). */
 export const CONTACT_EMAIL = 'jhonny@landfalls.ai';
+
+/** Feature 099 (FR-006): the privacy notice must be reachable from every
+ * public surface. It lives on the docs site because that site already has
+ * routing; marketing is a single page. */
+export const PRIVACY_URL = `${DOCS_URL}/privacy`;

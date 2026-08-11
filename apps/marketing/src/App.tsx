@@ -1,6 +1,6 @@
 import React, { useEffect, useRef } from 'react';
 import { Brand, LinkButton, Card, Badge } from './ds';
-import { APP_URL, DOCS_URL, CLI_REPO_URL, DISCORD_URL, CONTACT_EMAIL } from './config';
+import { APP_URL, DOCS_URL, CLI_REPO_URL, DISCORD_URL, CONTACT_EMAIL, PRIVACY_URL } from './config';
 import { track, decorateCtaHref, parseUtmParams, referrerHost, classifyDevice } from './analytics/client';
 import type { CtaId, LandingSection } from './analytics/events';
 import beaconMascot from './assets/sprites/beacon-mascot.svg';
@@ -564,6 +564,7 @@ export function App(): React.ReactElement {
               Discord
             </a>
             <a href={`mailto:${CONTACT_EMAIL}`}>Contact</a>
+            <a href={PRIVACY_URL}>Privacy</a>
           </nav>
         </div>
       </footer>
