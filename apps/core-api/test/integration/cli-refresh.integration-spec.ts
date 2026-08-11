@@ -157,4 +157,58 @@ describe('CLI session refresh — full lifecycle (feature 104)', () => {
       .send({ refreshToken: 'lf_refresh_' + 'e'.repeat(64) })
       .expect(204);
   });
+
+  it('mint, refresh, reuse-detected revocation, and explicit logout each produce their own audit record (FR-009, T025)', async () => {
+    const handoff = await request(server)
+      .post('/auth/cli-handoff')
+      .set('Authorization', `Bearer ${sessionToken}`)
+      .send({ port: 54321 })
+      .expect(200);
+
+    await request(server)
+      .post('/auth/cli-refresh')
+      .send({ refreshToken: handoff.body.refreshToken })
+      .expect(200);
+
+    // Replay the now-superseded token to trigger reuse-detection revocation.
+    await request(server)
+      .post('/auth/cli-refresh')
+      .send({ refreshToken: handoff.body.refreshToken })
+      .expect(401);
+
+    // AuditInterceptor.persist() is fire-and-forget — give it a moment to land
+    // (feature 103's api-keys.integration-spec.ts hit the exact same race).
+    let actions: string[] = [];
+    for (let attempt = 0; attempt < 10 && actions.length < 2; attempt += 1) {
+      await new Promise((r) => setTimeout(r, 100));
+      const entries = await stack.prisma.auditLogEntry.findMany({
+        where: { action: { in: ['auth.cli_refresh', 'auth.cli_refresh_reused'] } },
+        orderBy: { occurredAt: 'desc' },
+        take: 5,
+      });
+      actions = entries.map((e) => e.action);
+    }
+    expect(actions).toEqual(expect.arrayContaining(['auth.cli_refresh', 'auth.cli_refresh_reused']));
+
+    // Explicit logout produces its own action too.
+    const secondHandoff = await request(server)
+      .post('/auth/cli-handoff')
+      .set('Authorization', `Bearer ${sessionToken}`)
+      .send({ port: 54321 })
+      .expect(200);
+    await request(server)
+      .post('/auth/cli-logout')
+      .send({ refreshToken: secondHandoff.body.refreshToken })
+      .expect(204);
+
+    let logoutEntries: unknown[] = [];
+    for (let attempt = 0; attempt < 10 && logoutEntries.length === 0; attempt += 1) {
+      await new Promise((r) => setTimeout(r, 100));
+      logoutEntries = await stack.prisma.auditLogEntry.findMany({
+        where: { action: 'auth.cli_logout' },
+        take: 1,
+      });
+    }
+    expect(logoutEntries.length).toBeGreaterThan(0);
+  });
 });
