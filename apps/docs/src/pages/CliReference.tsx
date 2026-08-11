@@ -40,6 +40,12 @@ export function CliReference(): React.ReactElement {
         organization with SSO — the same command works either way.
       </p>
       <p>
+        That session renews itself silently in the background from then on — no re-prompt, no
+        flag to turn on. You only see the browser again if you explicitly{' '}
+        <span className="mono">landfall logout</span>, or an organization admin revokes all
+        sessions.
+      </p>
+      <p>
         For anywhere <span className="mono">login</span>&apos;s browser handoff can&apos;t reach —
         a CI job, a cron job, a headless machine with no browser to open — create a personal API
         key instead. In the web app, go to <span className="mono">Settings &rarr; Security</span>{' '}
@@ -135,7 +141,7 @@ export function CliReference(): React.ReactElement {
               <td>
                 <span className="mono">landfall logout</span>
               </td>
-              <td>Clear the cached session from this machine.</td>
+              <td>Clear the cached session from this machine and revoke it server-side.</td>
             </tr>
           </tbody>
         </table>
