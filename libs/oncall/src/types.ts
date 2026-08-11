@@ -66,6 +66,64 @@ export interface RosterHistory {
   history: OnCallResolution[];
 }
 
+/** Outcome of one PagerDuty on-call SCHEDULE lookup (feature 059). Deliberately a
+ * separate type from `ResolutionOutcome`: a schedule with nobody rostered right now
+ * is `no-coverage` (a gap in the rotation), which is a different fact from a service
+ * having no on-call responder at all. Both are honest, never fabricated. */
+export type ScheduleResolutionOutcome = 'resolved' | 'no-coverage' | 'lookup-failed';
+
+/** One shift on an on-call schedule: everyone covering it, and when it runs.
+ * `responders` reuses `OnCallResponder` — a shift is a different span of time, not a
+ * different shape of person. */
+export interface ScheduleShift {
+  responders: OnCallResponder[];
+  startsAt: string;
+  endsAt: string;
+}
+
+/** Event-sourced record of one schedule lookup: who is on now, and who is on next.
+ * Mirrors `OnCallResolution`'s shape (same lookupSeq/query/at/detail provenance), but
+ * projects a rotation rather than a point-in-time roster. `current`/`next` are `null`
+ * — never omitted, never a fabricated responder — when the schedule has no such shift. */
+export interface ScheduleResolution {
+  lookupSeq: number;
+  outcome: ScheduleResolutionOutcome;
+  scheduleRef: string;
+  current: ScheduleShift | null;
+  next: ScheduleShift | null;
+  query: string;
+  at: string;
+  /** Optional honest detail for a failed/uncovered lookup (surfaced to a human). */
+  detail?: string;
+}
+
+/** A handoff falling DURING an open incident, computed from a `ScheduleResolution`
+ * for the room to warn about. NOT persisted — this is a derived view, like `JoinState`;
+ * the durable record of a handoff that actually occurred is `HandoffRecord`. */
+export interface HandoffWarning {
+  outgoing: OnCallResponder;
+  incoming: OnCallResponder;
+  handoffAt: string;
+  minutesUntil: number;
+}
+
+/** The durable record of a handoff that occurred during an incident. Display names are
+ * captured alongside the ids so the timeline stays readable without a later lookup
+ * (and never shows a raw id — feature 024). `idempotencyKey` is what makes a concurrent
+ * or repeated sweep append exactly one record; `sourceLookupSeq` ties it back to the
+ * `ScheduleResolution` it was derived from (Principle IV). */
+export interface HandoffRecord {
+  seq: number;
+  scheduleRef: string;
+  outgoingResponderId: string;
+  outgoingDisplayName: string;
+  incomingResponderId: string;
+  incomingDisplayName: string;
+  handoffAt: string;
+  sourceLookupSeq: number;
+  idempotencyKey: string;
+}
+
 /** Per on-call responder, derived by joining the roster against presence. Not persisted. */
 export interface JoinState {
   responderId: string;
