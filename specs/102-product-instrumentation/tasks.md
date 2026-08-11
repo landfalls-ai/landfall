@@ -98,7 +98,7 @@ proves the emitter end to end.
 ## Phase 9: Polish and cross-cutting
 
 - [x] T041 [P] Run `pnpm test` and `pnpm nx run-many -t test:integration` and make them green
-- [ ] T042 [P] Re-read the published privacy notice against what is now sent and update it in this change if any sentence became false (SC-009)
+- [x] T042 [P] Re-read the published privacy notice against what is now sent and update it in this change if any sentence became false (SC-009)
 - [ ] T043 **OPERATOR** Configure `PRODUCT_ANALYTICS_KEY` for the live environment via the targeted SSM apply described in `CLAUDE.md`, not an untargeted `terraform apply`
 - [ ] T044 **OPERATOR** Capture a live sample of at least fifty events and inspect the raw payloads for any email, display name, organization slug or incident title (SC-006). This is a look, not an argument
 - [x] T045 Record any property that legitimately holds one value today in `quickstart.md` under SC-004 rather than deleting it
