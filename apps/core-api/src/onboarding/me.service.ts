@@ -151,7 +151,7 @@ export class MeService {
       return identity?.user ?? null;
     }
     // LANDFALL-MINTED-SUBJECT: `sub` here came from a credential Landfall
-    // itself minted (native, tenant-OIDC, or — feature 102 — an API key,
+    // itself minted (native, tenant-OIDC, or — feature 103 — an API key,
     // whose `sub` is set from `ApiKey.userId` in `api-key-verifier.ts`), so
     // it IS our own `User.id` and was never attacker-chosen.
     // `identity-lookup-shape.spec.ts` requires this marker on every site that

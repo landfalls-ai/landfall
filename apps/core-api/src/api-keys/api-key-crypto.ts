@@ -1,4 +1,4 @@
-// api-key-crypto.ts — feature 102, research.md R2/R3.
+// api-key-crypto.ts — feature 103, research.md R2/R3.
 //
 // The raw secret is 256 bits of `crypto.randomBytes` — high-entropy enough
 // that a slow, memory-hard hash buys nothing (037's plan draws this exact

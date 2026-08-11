@@ -12,7 +12,7 @@
 // controllers instead, so a lapsed organization keeps working exactly as it did
 // and simply cannot change anything until it upgrades (FR-059, FR-060).
 //
-// Feature 102, T008: the `/auth/cli-handoff` route that used to live here has
+// Feature 103, T008: the `/auth/cli-handoff` route that used to live here has
 // moved to `cli-handoff.controller.ts`. Every route still in THIS file is
 // genuinely tenant-IdP-federation-only (domain discovery, SSO start/callback)
 // and stays behind `TENANT_IDP_ENABLED` in `tenant-idp.module.ts` — unlike the

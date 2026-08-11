@@ -40,7 +40,7 @@ export interface AuditRecord {
   outcome: 'success' | 'failure';
   timestamp: string;
   /**
-   * Feature 102, FR-012. Present iff the request was authenticated by a
+   * Feature 103, FR-012. Present iff the request was authenticated by a
    * personal API key rather than a session — the specific `ApiKey.id`, so a
    * compromised-key investigation can distinguish its activity from the same
    * user's other credentials without a second, competing audit path.

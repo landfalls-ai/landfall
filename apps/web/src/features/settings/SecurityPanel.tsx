@@ -36,7 +36,7 @@ export function SecurityPanel({ slug }: { slug: string }): React.ReactElement {
       {/* Feature 042 — the hosted connector: where to find its URL, and how to
           cut a connection without needing the assistant app. */}
       <ConnectedAssistants slug={slug} />
-      {/* Feature 102 — same personal-credential shape as ConnectedAssistants
+      {/* Feature 103 — same personal-credential shape as ConnectedAssistants
           above: reachable by any member, not admin-gated. */}
       <ApiKeys slug={slug} />
       <SsoConfig slug={slug} />

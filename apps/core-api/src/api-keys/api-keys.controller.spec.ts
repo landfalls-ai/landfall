@@ -1,4 +1,4 @@
-// api-keys.controller.spec.ts — feature 102, T013/T014/T024.
+// api-keys.controller.spec.ts — feature 103, T013/T014/T024.
 // contracts/api-keys.md. Pure controller-level tests against a mocked
 // ApiKeysService — the real create/revoke logic is exercised by
 // api-keys.integration-spec.ts against a real Postgres.

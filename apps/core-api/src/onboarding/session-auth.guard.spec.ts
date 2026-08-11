@@ -1,4 +1,4 @@
-// session-auth.guard.spec.ts — feature 102, T007.
+// session-auth.guard.spec.ts — feature 103, T007.
 //
 // Focus: the NEW branch only. A `lf_key_`-prefixed bearer token routes to
 // `verifyApiKey` and never reaches `verifyLandfallToken` (JWT parsing) at
@@ -29,7 +29,7 @@ function contextFor(request: SessionRequest): ExecutionContext {
   } as unknown as ExecutionContext;
 }
 
-describe('SessionAuthGuard — API key branch (feature 102)', () => {
+describe('SessionAuthGuard — API key branch (feature 103)', () => {
   beforeEach(() => {
     mockedVerifyApiKey.mockReset();
   });

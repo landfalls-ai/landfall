@@ -1,4 +1,4 @@
-// api-key-verifier.ts — feature 102, T004. research.md R2/R3.
+// api-key-verifier.ts — feature 103, T004. research.md R2/R3.
 //
 // Verification is a single indexed hash lookup (`api_keys.key_hash` is
 // `@unique`) — the same direct-hash-lookup shape `McpAuthorizationCode.codeHash`

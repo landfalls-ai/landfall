@@ -1,4 +1,4 @@
-// AuthBrandHeader.tsx — feature 102, User Story 5 (FR-017/FR-018/FR-020).
+// AuthBrandHeader.tsx — feature 103, User Story 5 (FR-017/FR-018/FR-020).
 //
 // The sign-in page's header: Beacon (the brand's pixel lighthouse mascot)
 // above the same storm-to-shore animation already used on the marketing

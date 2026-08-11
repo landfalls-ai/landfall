@@ -36,7 +36,7 @@ export type PrincipalKind = 'member' | 'guest';
 
 /**
  * How the person actually proved who they are (feature 043, FR-020).
- * `'api_key'` (feature 102) marks a request authenticated by a personal
+ * `'api_key'` (feature 103) marks a request authenticated by a personal
  * long-lived API key rather than any interactive sign-in — observable
  * specifically so a future policy (e.g. `sso_required`) can tell the two
  * apart, per FR-011's decision that API keys are a deliberately separate
@@ -67,7 +67,7 @@ export interface Principal {
   /** Keycloak realm/resource roles, when present. */
   roles?: string[];
   /**
-   * Which token family verified this principal. `'api-key'` (feature 102) is
+   * Which token family verified this principal. `'api-key'` (feature 103) is
    * NOT a JWT — it is resolved by `SessionAuthGuard`'s separate `lf_key_`-
    * prefix branch (`apps/core-api/src/api-keys/api-key-verifier.ts`), never
    * by this file's JWT verification. It is listed here purely so downstream
@@ -82,7 +82,7 @@ export interface Principal {
    * resolved tenant equals it — asserted in the APPLICATION layer, before any
    * query, because row-level security is inert on `dev`.
    *
-   * An `'api-key'` principal ALWAYS carries this (feature 102) — a key is
+   * An `'api-key'` principal ALWAYS carries this (feature 103) — a key is
    * minted for exactly one organization and never spans several, unlike an
    * unpinned native browser session.
    */
@@ -90,7 +90,7 @@ export interface Principal {
   /** How this person authenticated. Enables `ssoRequired` enforcement (FR-020). */
   amr?: AuthMethod;
   /**
-   * Feature 102, FR-012. Present iff `issuer === 'api-key'` — the specific
+   * Feature 103, FR-012. Present iff `issuer === 'api-key'` — the specific
    * `ApiKey.id` that authenticated this request. Exists so every audit record
    * for a request an API key authenticated is traceable to that key, not
    * merely to its owning user (a compromised-key investigation needs to tell

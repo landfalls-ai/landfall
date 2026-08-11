@@ -1,4 +1,4 @@
-// ApiKeys — mint and revoke personal CLI/API keys (feature 102, FR-002-FR-006).
+// ApiKeys — mint and revoke personal CLI/API keys (feature 103, FR-002-FR-006).
 //
 // Mirrors ConnectedAssistants.tsx's list/action layout (its own closest
 // precedent: a personal, per-user credential list living on this same

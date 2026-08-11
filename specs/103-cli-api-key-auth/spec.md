@@ -1,6 +1,6 @@
 # Feature Specification: CLI/API Key Authentication with IdP-Aware OAuth2
 
-**Feature Branch**: `102-cli-api-key-auth`
+**Feature Branch**: `103-cli-api-key-auth`
 **Created**: 2026-08-11
 **Status**: Draft
 **Input**: User description: "CLI/API key authentication with IdP-aware OAuth2 fallback: today `landfall login` mints a CLI-scoped session by opening a browser handoff page (`/cli-auth` → `POST /auth/cli-handoff` → loopback POST to the CLI). That backend route is currently gated behind `TENANT_IDP_ENABLED` (off by default) inside `TenantAuthController`, alongside unrelated SSO federation admin endpoints, so it 404s and CLI login is broken on any deployment where that flag is off — confirmed live against api.landfalls.ai and api-dev.landfalls.ai today (2026-08-11). Requested direction from the operator: redesign the CLI/API authentication mechanism around two paths, chosen by whether the organization has a tenant IdP connected (feature 043's tenant-idp federation): (1) No IdP connected: each user can mint their own long-lived API key from the web app, scoped to that user and organization, revocable, never shown again after creation. The CLI authenticates by presenting this key rather than going through the browser-handoff dance. (2) IdP connected: CLI authentication goes through OAuth 2.0 against that organization's own IdP."

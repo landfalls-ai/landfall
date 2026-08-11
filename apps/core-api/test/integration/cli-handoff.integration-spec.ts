@@ -1,4 +1,4 @@
-// cli-handoff.integration-spec.ts — feature 102, T011.
+// cli-handoff.integration-spec.ts — feature 103, T011.
 //
 // The regression this proves fixed: `POST /auth/cli-handoff` — the route the
 // CLI's browser-handoff sign-in (`landfall login`) depends on — used to 404
@@ -18,7 +18,7 @@ import type { Server } from 'node:http';
 import { startStack, type IntegrationStack } from './bootstrap';
 import { onboardUser } from './flows';
 
-describe('POST /auth/cli-handoff works with TENANT_IDP_ENABLED unset (feature 102)', () => {
+describe('POST /auth/cli-handoff works with TENANT_IDP_ENABLED unset (feature 103)', () => {
   let stack: IntegrationStack;
   let server: Server;
 
@@ -33,7 +33,7 @@ describe('POST /auth/cli-handoff works with TENANT_IDP_ENABLED unset (feature 10
   }, 60_000);
 
   it('mints a CLI-audience credential from an already-authenticated native session', async () => {
-    const sessionToken = await onboardUser(stack.app, 'cli-handoff-102@example.com');
+    const sessionToken = await onboardUser(stack.app, 'cli-handoff-103@example.com');
 
     const res = await request(server)
       .post('/auth/cli-handoff')
@@ -52,7 +52,7 @@ describe('POST /auth/cli-handoff works with TENANT_IDP_ENABLED unset (feature 10
   });
 
   it('rejects an out-of-range port rather than minting a credential for nowhere', async () => {
-    const sessionToken = await onboardUser(stack.app, 'cli-handoff-badport-102@example.com');
+    const sessionToken = await onboardUser(stack.app, 'cli-handoff-badport-103@example.com');
 
     await request(server)
       .post('/auth/cli-handoff')

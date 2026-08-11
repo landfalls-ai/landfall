@@ -1,4 +1,4 @@
-// AuthBrandHeader.test.tsx — feature 102, T038.
+// AuthBrandHeader.test.tsx — feature 103, T038.
 import { renderToStaticMarkup } from 'react-dom/server';
 import { AuthBrandHeader } from './AuthBrandHeader';
 

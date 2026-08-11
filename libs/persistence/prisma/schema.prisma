@@ -159,7 +159,7 @@ model Organization {
   userIdentities   UserIdentity[]
   /// feature 042: hosted-connector connections consented into this organization.
   mcpGrants        McpGrant[]
-  /// feature 102: personal CLI/API credentials scoped to this organization.
+  /// feature 103: personal CLI/API credentials scoped to this organization.
   apiKeys          ApiKey[]
   /// feature 051: the audio recording ledger — one row per consent-gated capture span.
   voiceRecordings  VoiceRecording[]
@@ -194,7 +194,7 @@ model User {
   /// written in slices 1-2, reads stop in slice 3, dropped in migration 0021
   /// in a LATER RELEASE — so a rollback of the read flip has somewhere to land.
   identities          UserIdentity[]
-  /// feature 102. Personal, named, revocable CLI/API credentials.
+  /// feature 103. Personal, named, revocable CLI/API credentials.
   apiKeys             ApiKey[]
 
   @@map("users")
@@ -410,7 +410,7 @@ model Session {
   @@map("sessions")
 }
 
-/// A personal, long-lived CLI/API credential (feature 102). Scoped to exactly
+/// A personal, long-lived CLI/API credential (feature 103). Scoped to exactly
 /// one `(tenantId, userId)` pair — never widened after issue, and re-verified
 /// as an active membership on every use, the same discipline `McpGrant`
 /// already applies. THE RAW SECRET IS NEVER STORED — only its SHA-256 digest,

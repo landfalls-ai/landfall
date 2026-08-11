@@ -1,4 +1,4 @@
-// api-key-verifier.spec.ts — feature 102, T006.
+// api-key-verifier.spec.ts — feature 103, T006.
 //
 // `withTenant` is mocked to just run its callback against the same fake
 // client — this spec is infrastructure-free by design (no real Postgres),

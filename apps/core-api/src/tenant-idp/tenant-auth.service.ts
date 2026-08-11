@@ -329,7 +329,7 @@ export class TenantAuthService {
     orgSlug?: string;
     port: unknown;
     inheritedTid?: string;
-    // Feature 102: widened to the full AuthMethod. A caller authenticated by
+    // Feature 103: widened to the full AuthMethod. A caller authenticated by
     // an API key can reach this endpoint too (SessionAuthGuard accepts both);
     // the minted CLI session honestly carries `amr: 'api_key'` rather than
     // being forced into one of the three original values.

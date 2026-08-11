@@ -1,6 +1,6 @@
 # Tasks: CLI/API Key Authentication with IdP-Aware OAuth2
 
-**Input**: Design documents from `/specs/102-cli-api-key-auth/`
+**Input**: Design documents from `/specs/103-cli-api-key-auth/`
 **Prerequisites**: plan.md, spec.md, research.md, data-model.md, contracts/api-keys.md, quickstart.md
 
 **Tests**: Included — Principle VII, and the spec's own acceptance scenarios (uniform-refusal

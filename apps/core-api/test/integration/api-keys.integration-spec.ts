@@ -1,4 +1,4 @@
-// api-keys.integration-spec.ts — feature 102, T021-T023 (US2) + T029-T030 (US3).
+// api-keys.integration-spec.ts — feature 103, T021-T023 (US2) + T029-T030 (US3).
 //
 // Full lifecycle against a real Postgres: create → authenticate a plain API
 // call with ONLY the key (no session) → list → revoke → immediate refusal.
@@ -24,7 +24,7 @@ async function createOrg(server: Server, token: string, slug: string): Promise<v
     .expect(201);
 }
 
-describe('personal API keys — full lifecycle (feature 102)', () => {
+describe('personal API keys — full lifecycle (feature 103)', () => {
   let stack: IntegrationStack;
   let server: Server;
   let sessionToken: string;
@@ -32,7 +32,7 @@ describe('personal API keys — full lifecycle (feature 102)', () => {
   beforeAll(async () => {
     stack = await startStack();
     server = stack.app.getHttpServer();
-    sessionToken = await onboardUser(stack.app, 'apikey-102@example.com');
+    sessionToken = await onboardUser(stack.app, 'apikey-103@example.com');
   }, 300_000);
 
   afterAll(async () => {
@@ -56,7 +56,7 @@ describe('personal API keys — full lifecycle (feature 102)', () => {
       .get('/me')
       .set('Authorization', `Bearer ${created.body.key}`)
       .expect(200);
-    expect(me.body.email).toBe('apikey-102@example.com');
+    expect(me.body.email).toBe('apikey-103@example.com');
   });
 
   it('GET /me/api-keys never returns the full value, only lastFour (FR-004)', async () => {

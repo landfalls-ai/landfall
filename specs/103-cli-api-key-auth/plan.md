@@ -1,7 +1,7 @@
 # Implementation Plan: CLI/API Key Authentication with IdP-Aware OAuth2
 
-**Branch**: `102-cli-api-key-auth` | **Date**: 2026-08-11 | **Spec**: [spec.md](./spec.md)
-**Input**: Feature specification from `/specs/102-cli-api-key-auth/spec.md`
+**Branch**: `103-cli-api-key-auth` | **Date**: 2026-08-11 | **Spec**: [spec.md](./spec.md)
+**Input**: Feature specification from `/specs/103-cli-api-key-auth/spec.md`
 
 ## Summary
 
@@ -83,7 +83,7 @@ A third, small, visual-only slice (User Story 5) redesigns the sign-in page usin
 ### Documentation (this feature)
 
 ```text
-specs/102-cli-api-key-auth/
+specs/103-cli-api-key-auth/
 ├── plan.md              # This file
 ├── research.md          # Phase 0 output
 ├── data-model.md         # Phase 1 output
@@ -132,7 +132,7 @@ apps/web/src/
 apps/docs/src/pages/
 └── CliReference.tsx                # extended with an "Authenticating" / API keys section
 
-specs/102-cli-api-key-auth/         # this feature's own docs (see above)
+specs/103-cli-api-key-auth/         # this feature's own docs (see above)
 
 # Separate public repo (cross-repo, sequenced after the monorepo API ships — 050's pattern):
 landfalls-ai/landfall-cli (not in this checkout)

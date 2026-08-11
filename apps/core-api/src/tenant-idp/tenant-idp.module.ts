@@ -72,7 +72,7 @@ export class TenantIdpModule {
         //    is passed straight into `resolveAuthBranch`, whose step 2
         //    short-circuits to password regardless of what the database says.
         //
-        //    Feature 102: `CliHandoffController` joins this unconditional block
+        //    Feature 103: `CliHandoffController` joins this unconditional block
         //    for the identical reason. It used to be mounted INSIDE
         //    `TenantAuthController`, behind the `enabled` ternary below — which
         //    meant `landfall login` 404'd on every deployment that hadn't

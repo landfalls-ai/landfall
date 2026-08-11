@@ -1,4 +1,4 @@
-// cli-handoff.controller.ts — feature 102, T008. Extracted out of
+// cli-handoff.controller.ts — feature 103, T008. Extracted out of
 // `tenant-auth.controller.ts` (feature 043) for exactly one reason: this route
 // must be reachable regardless of `TENANT_IDP_ENABLED`, and it used to live in
 // the same controller as three routes that genuinely ARE tenant-IdP-federation

@@ -143,7 +143,7 @@ import { OrgMemoryModule } from './org-memory/org-memory.module';
     // identity resolver backs the dual-write in registration/invitations/SCIM
     // whether or not federation is switched on.
     TenantIdpModule.register(),
-    // Feature 102: personal, revocable CLI/API keys. Always mounted — unlike
+    // Feature 103: personal, revocable CLI/API keys. Always mounted — unlike
     // TenantIdpModule, there is no federation flag to gate this on; API keys
     // are available to every organization regardless of IdP configuration.
     ApiKeysModule,

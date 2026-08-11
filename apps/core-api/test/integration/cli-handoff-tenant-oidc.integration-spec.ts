@@ -1,4 +1,4 @@
-// cli-handoff-tenant-oidc.integration-spec.ts — feature 102, T031/T032 (US4).
+// cli-handoff-tenant-oidc.integration-spec.ts — feature 103, T031/T032 (US4).
 //
 // A tenant-IdP-connected organization's `landfall login` succeeds through the
 // SAME (now-fixed) browser-handoff mechanism, with no new CLI-side protocol
@@ -20,7 +20,7 @@ import type { Server } from 'node:http';
 import { startStack, type IntegrationStack } from './bootstrap';
 import { onboardUser } from './flows';
 
-describe('POST /auth/cli-handoff honors a tenant-OIDC-pinned session (US4, feature 102)', () => {
+describe('POST /auth/cli-handoff honors a tenant-OIDC-pinned session (US4, feature 103)', () => {
   let stack: IntegrationStack;
   let server: Server;
 
@@ -38,7 +38,7 @@ describe('POST /auth/cli-handoff honors a tenant-OIDC-pinned session (US4, featu
     const { SignJWT, jwtVerify } = await import('jose');
     const secret = new TextEncoder().encode('integration-test-session-secret');
 
-    const sessionToken = await onboardUser(stack.app, 'cli-handoff-oidc-102@example.com');
+    const sessionToken = await onboardUser(stack.app, 'cli-handoff-oidc-103@example.com');
     await request(server)
       .post('/onboarding/organizations')
       .set('Authorization', `Bearer ${sessionToken}`)
@@ -46,7 +46,7 @@ describe('POST /auth/cli-handoff honors a tenant-OIDC-pinned session (US4, featu
       .expect(201);
 
     const user = await stack.prisma.user.findUniqueOrThrow({
-      where: { email: 'cli-handoff-oidc-102@example.com' },
+      where: { email: 'cli-handoff-oidc-103@example.com' },
     });
     const org = await stack.prisma.organization.findUniqueOrThrow({
       where: { slug: 'oidc-cli-org' },
@@ -60,7 +60,7 @@ describe('POST /auth/cli-handoff honors a tenant-OIDC-pinned session (US4, featu
     });
 
     const pinnedSessionToken = await new SignJWT({
-      email: 'cli-handoff-oidc-102@example.com',
+      email: 'cli-handoff-oidc-103@example.com',
       amr: 'tenant_oidc',
       tid: org.id,
       sgen: 0,

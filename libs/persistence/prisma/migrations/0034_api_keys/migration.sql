@@ -1,4 +1,4 @@
--- Feature 102: personal, named, revocable CLI/API credentials.
+-- Feature 103: personal, named, revocable CLI/API credentials.
 --
 -- THE RAW SECRET IS NEVER STORED — only its SHA-256 digest ("key_hash"),
 -- exactly like `mcp_authorization_codes.code_hash` (0021). `last_four` exists

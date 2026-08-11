@@ -74,7 +74,7 @@ export function CliAuthHandoff(): React.ReactElement {
 
   return (
     <main className="app">
-      {/* Feature 102, User Story 5 (FR-017): the CLI browser-handoff variant
+      {/* Feature 103, User Story 5 (FR-017): the CLI browser-handoff variant
           of the sign-in page gets the same Beacon + storm-to-shore header. */}
       <AuthBrandHeader />
       <div className="card">

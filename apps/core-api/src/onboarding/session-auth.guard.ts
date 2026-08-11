@@ -59,7 +59,7 @@ export interface SessionUser {
   amr?: AuthMethod;
   /** Session generation at issue time, for org-wide revocation (FR-044). */
   sgen?: number;
-  /** Feature 102, FR-012. Present iff `issuer === 'api-key'` — see `Principal.apiKeyId`. */
+  /** Feature 103, FR-012. Present iff `issuer === 'api-key'` — see `Principal.apiKeyId`. */
   apiKeyId?: string;
 }
 
@@ -119,7 +119,7 @@ export class SessionAuthGuard implements CanActivate {
     const token = this.extractBearerToken(request);
     if (!token) throw authenticationRefused();
 
-    // Feature 102 (research.md R2): an API key is recognized by its `lf_key_`
+    // Feature 103 (research.md R2): an API key is recognized by its `lf_key_`
     // prefix and verified on a SEPARATE path — checked BEFORE attempting JWT
     // parsing (never a try/catch fallback around a failed decode, which would
     // make key-shaped and malformed-JWT inputs indistinguishable in logs).
@@ -235,7 +235,7 @@ export class SessionAuthGuard implements CanActivate {
 
     assertOrgPin({
       pinnedTenantId: principal.tid,
-      // Feature 102: an API key is not a session and carries no `sgen` — it
+      // Feature 103: an API key is not a session and carries no `sgen` — it
       // is deliberately NOT subject to the org-wide "revoke all sessions"
       // action (FR-011's separate-credential-class decision, extended to
       // this axis; a key has its own explicit revocation, FR-006). Treating

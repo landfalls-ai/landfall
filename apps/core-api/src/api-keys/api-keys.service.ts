@@ -1,4 +1,4 @@
-// api-keys.service.ts — feature 102, T016/T025.
+// api-keys.service.ts — feature 103, T016/T025.
 import { ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService, resolveTenantIdBySlug, withTenant } from '@landfall/persistence';
 import { AuditService } from '@landfall/observability';

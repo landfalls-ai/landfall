@@ -1,4 +1,4 @@
-// tenant-idp.module.spec.ts — feature 102, T010.
+// tenant-idp.module.spec.ts — feature 103, T010.
 //
 // The regression this test permanently locks: `CliHandoffController` (owner of
 // `POST /auth/cli-handoff`, the route `landfall login` depends on) used to be
@@ -17,7 +17,7 @@ import { OrgSignInController } from './org-signin.controller';
 import { KeycloakAuthController } from './keycloak-auth.controller';
 import { TenantAuthController } from './tenant-auth.controller';
 
-describe('TenantIdpModule.register() — CliHandoffController is unconditional (feature 102)', () => {
+describe('TenantIdpModule.register() — CliHandoffController is unconditional (feature 103)', () => {
   const original = process.env.TENANT_IDP_ENABLED;
 
   afterEach(() => {

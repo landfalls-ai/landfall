@@ -1,4 +1,4 @@
-// apiKeys.ts — personal CLI/API keys (feature 102). contracts/api-keys.md.
+// apiKeys.ts — personal CLI/API keys (feature 103). contracts/api-keys.md.
 import { API_BASE, fetchJson, fetchVoid } from './client';
 
 export interface ApiKeySummary {
