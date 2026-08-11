@@ -79,6 +79,16 @@ model Organization {
   // an org that never opted in should not be able to tell that the feature
   // exists. Admin-settable; enforcement is server-side in DeclaredIntentService.
   edgeAutoAttachEnabled Boolean @default(false) @map("edge_auto_attach_enabled")
+  /// Story #213: how many minutes ahead of an on-call handoff this organization
+  /// wants to be warned, when the handoff falls during an open incident. NULL is
+  /// the normal state and means "use the platform default" (30 minutes) — it is
+  /// deliberately NOT backfilled to 30, so an organization that has never chosen
+  /// stays distinguishable from one that chose the same value the default happens
+  /// to be, and a later change to the default reaches every org that never opted
+  /// out of it. Tenant CONFIGURATION, not incident-timeline truth, so a plain
+  /// mutable column on `organizations` (same precedent as guestJoinEnabled /
+  /// edgeAutoAttachEnabled) rather than an event or a table of its own.
+  onCallHandoffWarningMinutes Int? @map("on_call_handoff_warning_minutes")
   triggerIngestTokenHash String? @map("trigger_ingest_token_hash")
   /// Story #207: SHA-256 hash of the shared secret this organization's Opsgenie
   /// webhook integration presents on every call (custom header), mirroring
