@@ -7,6 +7,7 @@ import {
 } from '@nestjs/common';
 import { Observable } from 'rxjs';
 import { catchError, tap } from 'rxjs/operators';
+import { PrismaService, resolveTenantIdBySlug } from '@landfall/persistence';
 import { createLogger } from '../logging/structured-logger';
 import { AuditService } from './audit.service';
 
@@ -14,6 +15,19 @@ import { AuditService } from './audit.service';
  * HTTP methods that mutate state and therefore require an audit record.
  */
 const STATE_CHANGING_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
+
+/**
+ * Matches the organization slug in a `/o/:slug` path segment. Deliberately the
+ * same expression `TenantContextMiddleware` uses — two different answers to
+ * "which organization is this request about" is the class of bug this fixes.
+ */
+const ORG_SLUG_PATH_RE = /(?:^|\/)o\/([^/?#]+)/;
+
+/** How long a resolved slug → tenant id mapping is reused. */
+const SLUG_CACHE_TTL_MS = 60_000;
+
+/** Cap on distinct slugs held at once, so an unknown-slug flood cannot grow the map. */
+const SLUG_CACHE_MAX_ENTRIES = 500;
 
 /**
  * Append-only audit record. Mirrors the fields required by the audit store.
@@ -35,9 +49,25 @@ interface AuditableRequest {
   method?: string;
   originalUrl?: string;
   url?: string;
-  user?: { id?: string; sub?: string; tenantId?: string };
+  path?: string;
+  /**
+   * Set by `SessionAuthGuard`, which runs BEFORE interceptors — so `tid` (the
+   * feature-043 organization pin) is already populated by the time this reads it.
+   */
+  user?: { id?: string; sub?: string; tenantId?: string; tid?: string };
   headers?: Record<string, string | string[] | undefined>;
   tenantId?: string;
+  /** Populated by `TenantContextMiddleware` where that middleware is mounted. */
+  tenantContext?: { tenantId?: string };
+}
+
+/**
+ * A record whose tenant is not resolved yet: an org slug still has to be looked up,
+ * and that is async while `intercept()` is not.
+ */
+interface PendingAuditRecord extends Omit<AuditRecord, 'tenant'> {
+  tenantId?: string;
+  orgSlug?: string;
 }
 
 /**
@@ -57,7 +87,16 @@ interface AuditableRequest {
 export class AuditInterceptor implements NestInterceptor {
   private readonly logger: LoggerService = createLogger(AuditInterceptor.name);
 
-  constructor(private readonly audit: AuditService) {}
+  /** slug → tenant id (or a cached miss), see {@link AuditInterceptor.resolveSlug}. */
+  private readonly slugCache = new Map<
+    string,
+    { tenantId: string | undefined; expiresAt: number }
+  >();
+
+  constructor(
+    private readonly audit: AuditService,
+    private readonly prisma: PrismaService,
+  ) {}
 
   intercept(context: ExecutionContext, next: CallHandler): Observable<unknown> {
     if (context.getType() !== 'http') {
@@ -85,42 +124,83 @@ export class AuditInterceptor implements NestInterceptor {
   private buildRecord(
     request: AuditableRequest,
     method: string,
-  ): Omit<AuditRecord, 'outcome'> {
+  ): Omit<PendingAuditRecord, 'outcome'> {
     const actor = request.user?.id ?? request.user?.sub ?? 'anonymous';
-    const tenant =
-      request.user?.tenantId ??
-      request.tenantId ??
-      this.headerValue(request, 'x-tenant-id') ??
-      'unknown';
     const target = request.originalUrl ?? request.url ?? 'unknown';
 
     return {
       actor,
       action: method,
       target,
-      tenant,
+      ...this.tenantOf(request),
       timestamp: new Date().toISOString(),
     };
   }
 
-  private headerValue(request: AuditableRequest, name: string): string | undefined {
-    const raw = request.headers?.[name];
-    return Array.isArray(raw) ? raw[0] : raw;
+  /**
+   * Which organization this request is about (issue #159).
+   *
+   * Every candidate the previous chain consulted was structurally empty in
+   * `core-api`, so EVERY record landed on the platform chain with `tenantId: null`
+   * and `GET /o/:slug/audit` — which filters on `tenantId` — returned none of them.
+   * `SessionUser` has no `tenantId` field (it has `tid`, a different name);
+   * `request.tenantId` was only ever set by `TenantContextMiddleware`, which was
+   * mounted solely in the now-deleted `apps/gateway`; and `x-tenant-id` was sent by
+   * nothing in the repo.
+   *
+   * The two that actually carry the answer, cheapest first:
+   *  - `user.tid` — the feature-043 org pin, already a tenant id, already verified
+   *    by the guard, and constrained by `assertOrgPin` to match the route. No lookup.
+   *  - the `/o/:slug` path segment — the only signal a native (unpinned) session
+   *    carries, and the shape the whole org-scoped API uses. Needs a lookup, so it
+   *    is resolved later, off the request path.
+   *
+   * `x-tenant-id` is deliberately GONE rather than kept as a last resort: it was
+   * dead input, and a caller-supplied tenant id on an audit record is a way to write
+   * an entry attributed to an organization the caller has nothing to do with.
+   */
+  private tenantOf(request: AuditableRequest): { tenantId?: string; orgSlug?: string } {
+    const known =
+      request.user?.tenantId ??
+      request.tenantContext?.tenantId ??
+      request.tenantId ??
+      request.user?.tid;
+    if (known) return { tenantId: known };
+
+    const path = request.originalUrl ?? request.url ?? request.path ?? '';
+    const match = ORG_SLUG_PATH_RE.exec(path);
+    const slug = match?.[1] ? decodeURIComponent(match[1]) : undefined;
+    return slug ? { orgSlug: slug } : {};
   }
 
-  private emit(record: AuditRecord): void {
-    this.logger.log(record, 'audit');
-    // Best-effort persistence: never let an audit-store failure break the
-    // request being audited.
+  private emit(record: PendingAuditRecord): void {
+    // Best-effort: never let an audit-store failure break the request being
+    // audited. The tenant lookup happens in here too, so it stays off the
+    // response path.
     void this.persist(record);
   }
 
-  private async persist(record: AuditRecord): Promise<void> {
+  private async persist(pending: PendingAuditRecord): Promise<void> {
+    const tenantId = pending.tenantId ?? (await this.resolveSlug(pending.orgSlug));
+
+    // Logged only once the tenant is known, so the log line and the stored row
+    // agree — a log that said 'unknown' while the row said otherwise would be a
+    // second, quietly-wrong source of truth.
+    const record: AuditRecord = {
+      actor: pending.actor,
+      action: pending.action,
+      target: pending.target,
+      outcome: pending.outcome,
+      timestamp: pending.timestamp,
+      tenant: tenantId ?? 'unknown',
+    };
+    this.logger.log(record, 'audit');
+
     try {
       await this.audit.record({
-        // A tenant of 'unknown' means we could not resolve one from the
-        // request, so persist as a platform-level (tenant_id null) entry.
-        tenantId: record.tenant === 'unknown' ? null : record.tenant,
+        // No tenant resolved — a genuinely platform-level action (onboarding,
+        // sign-in, an unauthenticated POST). Those belong on the platform chain.
+        tenantId: tenantId ?? null,
         actorType: 'human',
         actorId: record.actor,
         action: record.action,
@@ -136,5 +216,41 @@ export class AuditInterceptor implements NestInterceptor {
         'audit-persist-failed',
       );
     }
+  }
+
+  /**
+   * Slug → tenant id, memoised for {@link SLUG_CACHE_TTL_MS}.
+   *
+   * Without the cache this is a database round trip on every state-changing
+   * request, since `/o/:slug/...` is the shape of nearly the whole API. The TTL is
+   * short and bounded rather than permanent because a slug can be reassigned; the
+   * same 60s window the tenant credential cache (feature 046) uses.
+   *
+   * A miss is cached too — otherwise a flood of requests naming a nonexistent
+   * organization would be a free way to make Landfall query its own database.
+   */
+  private async resolveSlug(slug: string | undefined): Promise<string | undefined> {
+    if (!slug) return undefined;
+
+    const now = Date.now();
+    const hit = this.slugCache.get(slug);
+    if (hit && hit.expiresAt > now) return hit.tenantId;
+
+    let tenantId: string | undefined;
+    try {
+      tenantId = await resolveTenantIdBySlug(this.prisma, slug);
+    } catch (err) {
+      // An unresolved tenant must not lose the record: it still lands on the
+      // platform chain, which is strictly better than dropping it.
+      this.logger.error(
+        { err: err instanceof Error ? err.message : String(err), slug },
+        'audit-tenant-resolve-failed',
+      );
+      return undefined;
+    }
+
+    if (this.slugCache.size >= SLUG_CACHE_MAX_ENTRIES) this.slugCache.clear();
+    this.slugCache.set(slug, { tenantId, expiresAt: now + SLUG_CACHE_TTL_MS });
+    return tenantId;
   }
 }
