@@ -60,6 +60,11 @@ Unauthenticated. Rate-limited 30/min/org.
 `mode: 'cli'` additionally records `cliCallbackPort`, which must be in `1024..65535` and is only ever used
 to build a `http://127.0.0.1:<port>` URL — never a hostname the caller supplies.
 
+> **This is the OLD push mechanism, not yet migrated (see §5's 2026-08-11 note).** §5's own CLI handoff
+> (the `password`/native and `personnel`-Keycloak-authenticated path) moved to polling; this tenant-OIDC
+> entry point did not. Carries the same Safari failure mode §5 fixed elsewhere. Not yet exercised in
+> production (no org has `sso_required` live).
+
 ---
 
 ## 3. Sign-in callback
@@ -94,7 +99,8 @@ Unauthenticated. **This is where the isolation invariant is enforced.**
     org allows it AND the email is verified AND its domain is a verified claim.
  9. Issue the Landfall session (§4), pinned: tid = state.organizationId.
 10. Audit the outcome — organization, subject, reason, outcome. Success or refusal.
-11. Redirect to state.returnTo (web), or POST to 127.0.0.1:<port> (cli), or render
+11. Redirect to state.returnTo (web), or POST to 127.0.0.1:<port> (cli — the OLD
+    push mechanism, see the note under §2 and §5's 2026-08-11 note), or render
     the test result (test).
 ```
 
@@ -150,28 +156,85 @@ resolution issuer-blind today.
 
 Replaces `libs/edge-bridge/src/auth.mjs`'s hard-coded Keycloak flow. The CLI speaks no OIDC to anyone.
 
+> **Superseded 2026-08-11 (feature 105).** The diagram and description below described the ORIGINAL
+> mechanism (a loopback listener the browser pushed a session to). That mechanism is gone — see the
+> "Why this changed" note after the current diagram for the full history. The one caller of `mint_cli_session`
+> in this flow's OWN implementation (`CliHandoffController`) is updated; the SEPARATE `mode: 'cli'` /
+> `cliCallbackPort` path in §2/§3 (the tenant-OIDC sign-in start/callback) is **NOT** — it still builds
+> `http://127.0.0.1:<port>` and hands the session back the old way, which carries the identical Safari
+> failure mode this feature fixed everywhere else. Flagged, not fixed: no organization has `sso_required`
+> live yet, so no `landfall login` has actually taken this branch in production. Fixing it means either
+> teaching that path to store a poll grant too, or teaching `resolveAuthBranch`'s CLI entry to redirect
+> through the SAME `/cli-auth` page §5 now uses regardless of which branch the org is on — a real decision,
+> not a mechanical port of this fix, and out of scope for the session that found it.
+
 ```
 CLI                          browser                   Landfall web        core-api
- │ bind 127.0.0.1:<port>
- │ open ────────────────────► /cli-auth?port=<port>&returnTo=…
+ │ open ────────────────────► /cli-auth?nonce=<nonce>&org=…
  │                                │
- │                                ├─ not signed in? authenticate via WHICHEVER
- │                                │  branch this org uses — password, tenant OIDC,
- │                                │  or (personnel only) Keycloak. One resolver.
+ │                                ├─ not signed in? redirect to sign-in, `returnTo` back
+ │                                │  to this exact URL (`safeReturnTo` special-cases
+ │                                │  `/cli-auth` as org-agnostic — the org comes from
+ │                                │  the session/URL, never from the picker)
+ │                                │
+ │                                ├─ authenticate via WHICHEVER branch this org uses —
+ │                                │  password, tenant OIDC, or (personnel only)
+ │                                │  Keycloak. One resolver.
  │                                │
  │                                └─ POST /auth/cli-handoff ──────────────► mint a
- │                                     { port, orgSlug }                    CLI-audience
- │                                                                          session
- │ ◄── POST http://127.0.0.1:<port>/callback { accessToken, expiresAt, orgSlug }
+ │                                     { port?, orgSlug, nonce }            CLI-audience
+ │                                                                          session AND
+ │                                                                          STORE a
+ │                                                                          redeemable
+ │                                                                          grant, keyed
+ │                                                                          by nonceHash
+ │                                                                          (cli_handoff_
+ │                                                                          grants, 5-min
+ │                                                                          TTL, single
+ │                                                                          use)
+ │
+ │ poll ── POST /auth/cli-handoff/poll {nonce} ───────────────────────────► redeem the
+ │         (unauthenticated — the nonce IS the credential, same trust        grant, mint
+ │         model as an OAuth authorization-code exchange; every 1.5s        AGAIN (fresh
+ │         until it succeeds or HANDOFF_TIMEOUT_MS, 5 min)                  1h clock),
+ │                                                                          delete it
+ │ ◄──────────────────────────────────────────────── { accessToken, refreshToken, … }
  │ write ~/.config/landfall/credentials.json (0600)
 ```
 
-- The loopback POST carries an `Origin` the CLI checks, and a one-time value the CLI generated and passed
-  in the opening URL — so an unrelated local process cannot inject a token.
+- **Why this changed.** The original design pushed the finished session from the browser to a loopback
+  `http.createServer` the CLI bound. That needed three separate patches in one day and was still broken:
+  Chrome's Private Network Access policy silently failed the push unless the CORS preflight carried an
+  extra header (fixed); Safari refused the push regardless of that header, and neither `127.0.0.1` nor
+  `localhost` as the target host fixed it, because the real cause — confirmed live in Safari's own Network
+  panel, zero request entry at all for the callback — is that WebKit refuses to even ATTEMPT an `https:`
+  page's `fetch()` to any `http:` target, loopback or not. No hostname choice fixes a categorical block.
+  Polling moves the CLI's half of the flow to a plain outbound HTTPS request the CLI itself makes —
+  server-to-server, no browser involved, so CORS/mixed-content/Private-Network-Access simply do not apply.
+- **Why a stored grant, not the minted token itself.** `cli_handoff_grants` stores the CLAIMS needed to
+  mint a session (`userId`, `email`, `orgSlug`, `inheritedTid`, `inheritedAmr`) — never a live bearer or
+  refresh token at rest. `mintCliSession()` runs again at redemption, mirroring `McpAuthorizationCode`'s
+  established shape (feature 042): an intent record, exchanged once, later, rather than a second place a
+  live credential could leak from.
+- **The original push is KEPT, best-effort.** When the CLI still supplies a `port` (both the push and the
+  poll can run from the same `landfall login` invocation), `CliAuthHandoff.tsx` still attempts the local
+  push first — near-instant in Chromium/Firefox, where it still works — but its failure is no longer
+  fatal; the poll grant already covers every browser regardless. A CLI new enough to poll-only omits
+  `port` from the URL entirely, and the page skips the push attempt altogether.
+- Single-use enforced by a conditional `UPDATE ... WHERE consumedAt IS NULL` (not a read-then-write), the
+  same discipline `McpAuthorizationCode` and `CliRefreshChain` already use — a retried poll (the CLI has
+  no way to know a previous request landed) can never redeem the same grant twice.
+- A 404 from the poll route means "not yet, or never existed, or already consumed" — indistinguishable on
+  purpose (no caller here is entitled to which); the CLI just keeps polling until its own timeout.
 - The minted session is the same shape as §4 (same pin, same `amr`), with a CLI audience so it is
   distinguishable in audit.
 - **Existing cached Keycloak credentials keep working until they expire.** On expiry the refresh fails and
   the CLI prints an explicit `landfall login` instruction. Never a silent failure (FR-055, US5 §6).
+- Daily sweep (`CliHandoffSweepService`, mirrors `McpSweepService`) deletes expired-or-consumed grant rows
+  — this table has its OWN `ScheduleModule.forRoot()` import rather than relying on the MCP gateway's
+  (which only loads when `MCP_GATEWAY_ENABLED` is set), because this table's owning module is always
+  mounted.
+- Landed as monorepo PRs #1906–#1912 and `landfalls-ai/landfall-cli` PR #24 (`v0.4.2` → `v0.4.3`).
 
 **The connector (feature 042)** consumes the same resolver at its `authorize()` step. It does not
 reimplement any of the above; see `identity-resolution.md`.
