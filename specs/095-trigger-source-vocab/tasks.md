@@ -35,7 +35,7 @@ Single monorepo project. Paths are repo-relative from `/home/user/landfall`.
 **⚠️ CRITICAL**: No user story work can begin until this phase is complete.
 
 - [ ] T002 Widen `TriggerSourceSchema` in `libs/contracts/src/trigger-events.ts` to add `'coralogix'` and `'grafana'` to its existing 6 members (`datadog`, `cloudwatch`, `manual`, `edge-investigation`, `pagerduty`, `opsgenie`), producing the 8-value union documented in research.md/data-model.md. Update the schema's doc comment (currently states the two enums "genuinely disagree; reconciling them is story #320's job") to state it is now the sole trigger-source declaration, superseding `libs/triggers/src/types.ts`'s own (about to be removed in T004).
-- [ ] T003 [P] Export a `TRIGGER_SOURCES` runtime array alongside `TriggerSourceSchema` in `libs/contracts/src/trigger-events.ts` (e.g. `TriggerSourceSchema.options`), so `libs/triggers` (T004) and any future consumer can enumerate the vocabulary without re-parsing the zod schema by hand.
+- [ ] T003 Export a `TRIGGER_SOURCES` runtime array alongside `TriggerSourceSchema` in `libs/contracts/src/trigger-events.ts` (e.g. `TriggerSourceSchema.options`), so `libs/triggers` (T004) and any future consumer can enumerate the vocabulary without re-parsing the zod schema by hand.
 
 **Checkpoint**: The canonical vocabulary is widened and exports everything downstream consumers need. User story work can now begin.
 
@@ -87,6 +87,7 @@ Single monorepo project. Paths are repo-relative from `/home/user/landfall`.
 - [ ] T012 [P] Update the file-header/doc comments in `libs/contracts/src/trigger-events.ts` and `libs/triggers/src/types.ts` that currently describe the split as a live, unresolved problem, so neither file's comments contradict the resolved state after T002-T007 land.
 - [ ] T013 Run `pnpm nx run-many -t typecheck` and `pnpm nx run-many -t test` repo-wide to confirm no downstream consumer (e.g. `apps/core-api/src/triggers/triggers.types.ts`, already importing from `@landfall/contracts`) broke.
 - [ ] T014 Walk through `specs/095-trigger-source-vocab/quickstart.md` steps 2-4 manually (or as an ad-hoc script) and confirm each documented command produces the stated result.
+- [ ] T015 [P] Verify FR-009 (no migration) and FR-011 (no HTTP-surface change) directly: `git diff --stat <base>...HEAD` for this feature's branch touches only `libs/contracts/**`, `libs/triggers/**`, and this spec's own `specs/095-trigger-source-vocab/**` — zero files under `libs/persistence/prisma/migrations/` and zero `*.controller.ts`/route files. Record the diffstat in the PR description as evidence for both requirements.
 
 ---
 
@@ -109,10 +110,11 @@ Single monorepo project. Paths are repo-relative from `/home/user/landfall`.
 
 ### Parallel Opportunities
 
-- T003 can run in parallel with T002 finishing (different concern — export shape vs. member widening — though both touch the same file, so treat as sequential in practice if editing by hand; noted [P] because they're conceptually independent additions).
+- T002 and T003 both touch `libs/contracts/src/trigger-events.ts` — sequential, not parallel (T003 is not marked [P] for this reason).
 - T006 (new test file) can run in parallel with T004/T005 (implementation) once Phase 2 is done, since it targets a possibly-new file.
 - T008 and T010 are read/verify-only and can run in parallel with each other and with T009.
 - T012 (comment cleanup) can run in parallel with T013/T014 (verification).
+- T015 (diffstat verification) can run in parallel with T013/T014 — read-only, no file it edits.
 
 ---
 
