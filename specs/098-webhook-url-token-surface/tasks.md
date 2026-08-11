@@ -79,6 +79,11 @@ confirm an incident is created.
 
 - [ ] T012 [P] [US2] Component test: the minted token is rendered once with "cannot be retrieved
   again" copy, and is absent from the DOM/component state after the panel is closed and reopened.
+- [ ] T012a [P] [US2] Component test: starting from "provider not yet connected for alerts,"
+  reaching a state where both the webhook URL and a minted token are visible requires no route
+  navigation away from the integrations page and no API call beyond `listProviders()` and
+  `issueIngestToken()` (SC-002 — found missing explicit coverage during `/speckit.analyze`, the
+  implementation tasks alone don't prove the "no out-of-band call" claim).
 - [ ] T013 [US2] Integration/end-to-end test in
   `apps/core-api/test/integration/integrations.integration-spec.ts` (or a new
   `alert-source-surface.integration-spec.ts`): compute the URL exactly the way the web panel does
