@@ -71,8 +71,14 @@ this helper, and its refusal-becomes-unavailable behavior (US2) is proven by tes
   - a request to a hostname that resolves to a MIX of permitted and forbidden addresses throws
     `SafeFetchError` outright (never the permitted subset);
   - a request that DNS-fails to resolve throws `SafeFetchError('dns_failure', ...)`;
-  - a redirect toward a forbidden address is refused before the redirect is followed.
-  **Acceptance criteria**: all five cases pass; file imports only from `@landfall/net-policy` and
+  - a redirect toward a forbidden address is refused before the redirect is followed;
+  - **SC-002, the literal "DNS answer changes between calls" scenario**: two sequential calls to
+    `guardedFetch` for the SAME hostname, where an injected classifier override answers
+    "permitted" on the first call and "forbidden" on the second (simulating the DNS record
+    changing between save-time and read-time, not just two different addresses checked once
+    each) — assert the first call succeeds and the second is refused, proving re-validation is
+    genuinely per-call and not cached from the first pass.
+  **Acceptance criteria**: all six cases pass; file imports only from `@landfall/net-policy` and
   `../src/guarded-fetch` — no `libs/tenant-idp` import (keeps the layering `net-policy-extraction.md`
   established).
 - [ ] T004 [P] Export `guardedFetch` from `libs/integrations/src/index.ts` alongside the other
@@ -140,8 +146,12 @@ trigger a read, and confirm it is refused before any connection.
   - constructing/invoking a `DatadogPlugin` whose `apiBase` is a normal public address is
     unaffected — assert no new failure is introduced for the happy path (mock the SDK's HTTP layer
     or use the same fixture pattern `tenant-plugin-registry.spec.ts` already uses for a working
-    connection).
-  **Acceptance criteria**: both cases pass; file imports `DatadogPlugin` from `@landfall/signals`,
+    connection);
+  - **SC-002**: two sequential `invoke()` calls against a `DatadogPlugin` built from the same
+    `apiBase`, where the injected classifier/resolution answers "permitted" for the first call and
+    "forbidden" for the second — assert the first succeeds (or reaches the mocked SDK layer) and
+    the second is refused, mirroring T003's equivalent case for the mock-adapter path.
+  **Acceptance criteria**: all three cases pass; file imports `DatadogPlugin` from `@landfall/signals`,
   matching every sibling spec file in this directory.
 
 **Checkpoint**: Both in-scope read paths re-validate on every read, connecting only to the address
@@ -218,7 +228,10 @@ suite in `apps/core-api/src/signals/` and diff them against this branch's base.
 
 - [ ] T014 [P] Update `research.md` R4 in place with T006's finding (confirmed shape or confirmed
   absent) so the record reflects what implementation actually verified, not only what planning
-  assumed.
+  assumed. If T006 found the fallback path was needed (no overridable transport seam), also
+  update `spec.md` FR-003's residual note to state plainly which provider path fell back and what
+  the accepted narrower guarantee is — closing the loop FR-003's own wording (as amended during
+  `/speckit-analyze`) requires, rather than leaving the spec's conditional language unresolved.
 - [ ] T015 Run `pnpm nx run integrations:test` and the relevant `apps/core-api` unit test target
   (whichever Nx target covers `apps/core-api/src/signals/`) and confirm both are green with the
   new tests included.

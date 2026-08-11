@@ -38,3 +38,13 @@
 - All items pass on first draft; the source GitHub issue (#333) already carried concrete design
   constraints and acceptance criteria that left no genuine open product/business question — no
   [NEEDS CLARIFICATION] markers were needed and no Ask-and-wait escalation applies.
+- `/speckit-analyze` found one real tension, fixed before finalizing: FR-003 originally stated an
+  absolute connection-pinning guarantee, but research.md's own R4 finding (the Datadog SDK's
+  transport-override surface is an implementation-time-confirmed unknown) documents a legitimately
+  weaker fallback for that one path if the SDK offers no pinning seam. FR-003 and Assumptions were
+  reworded to require the design to minimize and name that residual rather than silently claim a
+  guarantee it might not fully deliver — matching this codebase's established pattern (e.g. specs
+  067, 097) of softening an absolute FR to match a documented accepted residual rather than
+  overclaiming. A second gap — SC-002's literal "DNS answer changes between calls" scenario had no
+  task that actually varied resolution across two sequential calls to the same guard — was closed
+  by adding that exact case to T003 and T008.
