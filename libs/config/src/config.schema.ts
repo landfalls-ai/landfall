@@ -71,6 +71,13 @@ export const configSchema = z.object({
   // short-lived Landfall session token; distinct from Keycloak enterprise SSO.
   AUTH_SESSION_SECRET: z.string().default('dev-only-session-secret-change-me'),
 
+  // Feature 104: the CLI browser-handoff session's refresh-token lifetime,
+  // seconds (sliding — resets on every successful refresh). Byte-identical
+  // default to MCP_REFRESH_TOKEN_TTL's own already-proven value (30 days) —
+  // a separate name because the two systems may need independent tuning
+  // later, not because the numbers should differ today.
+  CLI_REFRESH_TOKEN_TTL: z.coerce.number().int().default(2_592_000),
+
   // AWS — the PLATFORM's own identity (the secret manager, the artifact
   // bucket). Never a telemetry credential for any organization; those are
   // per-organization connections (feature 046).

@@ -317,6 +317,14 @@ export class AppConfigService {
   }
 
   /**
+   * Feature 104: the CLI browser-handoff session's refresh-token lifetime,
+   * seconds (sliding). Byte-identical default to `mcpGateway.refreshTokenTtlSeconds`.
+   */
+  get cliRefreshTokenTtlSeconds(): number {
+    return this.get('CLI_REFRESH_TOKEN_TTL');
+  }
+
+  /**
    * AWS access config for the read-only telemetry adapters (feature 002).
    * `endpoint` targets LocalStack locally/CI (never production AWS); the
    * credentials are LocalStack's dummy `test`/`test` in dev.
