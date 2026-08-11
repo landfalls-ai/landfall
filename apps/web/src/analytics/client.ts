@@ -78,6 +78,10 @@ export function stripLfVFromUrl(href: string): string {
   return url.pathname + (query ? `?${query}` : '') + url.hash;
 }
 
+/** The `lfv_…` visit id adopted from `?lf_v=` this page load, if any. Held so
+ * the upgrade to the pseudonymous id can explicitly link the two. */
+let adoptedVisitId: string | null = null;
+
 /** On first load, adopt a well-formed `?lf_v=` as the distinct id (merging
  * the pre-signup anonymous marketing visit into this session), then strip it
  * from the address bar so it never persists into history/bookmarks/referrers
@@ -87,20 +91,50 @@ function adoptAndStripLfV(): void {
   const ephemeralId = parseLfV(window.location.search);
   if (!ephemeralId) return;
   posthog.identify(ephemeralId);
+  // Remembered because identifying again later does NOT link these two ids.
+  // See `identify()` below for why.
+  adoptedVisitId = ephemeralId;
   window.history.replaceState(null, '', stripLfVFromUrl(window.location.href));
 }
 
-/** Identifies the current session's distinct id. No-op when analytics is
- * disabled or the id is falsy — never called with a raw id by any call site
- * in this app (useAnalytics.ts only ever passes the server-derived
- * `analyticsId`). On `signup.completed`, this is what merges the pre-signup
- * `lfv_…` person into the pseudonymous `lf_…` one (contracts/
- * analytics-events.md §4) — the FIRST time it fires in a session is exactly
- * when a fresh registration/login makes `analyticsId` available, so no
- * separate call site is needed at the registration form itself. */
+/**
+ * Identifies the current session's distinct id. No-op when analytics is
+ * disabled or the id is falsy — never called with a raw id by any call site in
+ * this app (useAnalytics.ts only ever passes the server-derived `analyticsId`).
+ *
+ * ── WHY THERE IS AN alias() CALL HERE ─────────────────────────────────────
+ *
+ * This function used to be one line, with a comment claiming that calling it
+ * "merges the pre-signup `lfv_…` person into the pseudonymous `lf_…` one".
+ * **It does not, and never did.**
+ *
+ * `identify()` merges an ANONYMOUS person into an identified one. It
+ * deliberately refuses to merge two ALREADY-IDENTIFIED people, because doing
+ * so silently would corrupt data that cannot be un-merged. The marketing site
+ * identifies the visitor as `lfv_…`, and `adoptAndStripLfV()` above carries
+ * that identification into this app. So by the time the pseudonymous id
+ * arrives, the person is already identified, the second `identify()` is
+ * refused as a merge, and the session simply switches.
+ *
+ * The observable consequence: everything before registration stays on
+ * `lfv_…`, everything after lands on `lf_…`, and one person's journey is
+ * recorded as two unrelated people. The golden-path funnel read **0.00%
+ * end-to-end conversion** on a period when registrations demonstrably
+ * happened, because no single person completed the ordered chain.
+ *
+ * `alias()` is the documented instrument for exactly this: it declares that a
+ * second id belongs to the same person. It is additive, so it links the prior
+ * journey without discarding anything.
+ */
 export function identify(distinctId: string | null | undefined): void {
   if (!enabled || !distinctId) return;
   posthog.identify(distinctId);
+  // Only meaningful when the two differ: aliasing an id to itself is noise,
+  // and re-aliasing on a later call would repeat work already done.
+  if (adoptedVisitId && adoptedVisitId !== distinctId) {
+    posthog.alias(adoptedVisitId);
+    adoptedVisitId = null;
+  }
 }
 
 /**
@@ -145,4 +179,5 @@ export function track<E extends EventName>(event: E, props?: AllowedProps<E>): v
 export function __resetForTests(): void {
   enabled = false;
   devMode = false;
+  adoptedVisitId = null;
 }
