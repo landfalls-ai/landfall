@@ -91,7 +91,8 @@ proves the emitter end to end.
 ## Phase 8: US6 — activation definition and review surface (P6)
 
 - [ ] T039 [US6] Confirm `specs/102-product-instrumentation/activation.md` reflects the operator's agreement, amending it if they choose different qualifying actions or a different window
-- [ ] T040 [US6] **OPERATOR** Build the saved review surface in the analytics product's own interface covering the sign-in funnel, the signup funnel and war-room engagement (FR-021)
+- [x] T040 [US6] Define the saved review surface as a checked-in, idempotent script (`libs/product-analytics/scripts/create-dashboards.mjs`) rather than a hand-built dashboard, so the definition of how we look at the product lives beside the definition of what we record (FR-021)
+- [ ] T046 [US6] **OPERATOR** Run that script with a PostHog personal API key to actually create the dashboard
 
 ---
 
@@ -127,5 +128,5 @@ Phase 7 has no dependency on any other phase and can be done at any time by anyo
 
 ## Operator-gated, not claimed as done
 
-T040, T043 and T044. Each needs credentials or a live environment. They are listed so the runbook
+T046, T043 and T044. Each needs credentials or a live environment. They are listed so the runbook
 is complete, and they stay unchecked until an operator does them.
