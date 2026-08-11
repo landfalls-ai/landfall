@@ -1,4 +1,4 @@
-// oncall-acknowledgement.integration-spec.ts — feature 055 US1 + US2 GATE
+// oncall-acknowledgement.integration-spec.ts — feature 055 US1 + US2 + US3 GATE
 // (Testcontainers: real Postgres + NATS). Drives the ONE-CLICK acknowledgement link
 // from a paging DM end to end against the real, unguarded
 // `GET /o/:slug/incidents/:id/oncall/ack/:ticket` route, and asserts the four
@@ -34,6 +34,12 @@
 // helpers deliberately: a responder acking on one surface and then the other is a
 // single sequence over one incident, and splitting it across files would mean
 // asserting one half of it against a timeline the other half never touched.
+//
+// The third group covers what the ROOM is shown (US3, T017/#454): `join-states`
+// reporting `acknowledged` for a responder who answered but has not arrived,
+// presence outranking that once they do (FR-007/FR-008), and a re-page resetting
+// the display so a superseded answer never reads as coverage of the current page
+// (SC-004).
 //
 // No Slack or PagerDuty network call is made anywhere in this spec.
 import request from 'supertest';
@@ -387,5 +393,110 @@ describe('page acknowledgement — Slack link + room button (feature 055 US1/US2
 
     const acks = ackEvents(await timeline(id));
     expect(acks[0].payload).toMatchObject({ channel: 'room' });
+  }, 120_000);
+
+  // ---------------------------------------------------------------------------
+  // US3 — what the ROOM sees (T017/#454, FR-007/FR-008, SC-003/SC-004).
+  //
+  // `join-states` is the surface the people running the incident actually look at,
+  // so these cases are about the three answers it must keep straight: someone who
+  // answered but has not arrived, someone who answered and then arrived, and
+  // someone whose answer belongs to a page that has since been superseded.
+  // ---------------------------------------------------------------------------
+
+  /** The room's per-responder view. */
+  async function joinStateOf(id: string, responderId: string): Promise<string | undefined> {
+    const res = await request(server)
+      .get(`/o/${slug}/incidents/${id}/oncall/join-states`)
+      .set(auth())
+      .expect(200);
+    return (res.body.items as Array<{ responderId: string; join: string }>).find(
+      (i) => i.responderId === responderId,
+    )?.join;
+  }
+
+  /**
+   * Put a responder in the room, as presence sees it. Presence carries no email —
+   * it correlates on the platform actor id — so the responder id is used as the
+   * actor id here, which is exactly the handle `matchesResponderIdentity` shares
+   * between the two surfaces.
+   */
+  async function joinRoom(id: string, responderId: string): Promise<void> {
+    const tl = await timeline(id);
+    const seq = tl.length ? Math.max(...tl.map((e) => e.seq ?? 0)) + 1 : 0;
+    await request(server)
+      .post(`/o/${slug}/incidents/${id}/events`)
+      .set(auth())
+      .send({
+        type: 'edge.participant.joined',
+        expectedSeq: seq,
+        payload: {
+          humanActorId: responderId,
+          agentInstanceId: `${responderId}-agent`,
+          displayName: 'Responder 1',
+          kind: 'member',
+        },
+      })
+      .expect(201);
+  }
+
+  it('scenario 8: a responder who acknowledged but has not arrived reads as `acknowledged` (FR-007)', async () => {
+    const id = await openIncident();
+    await pagedAsOwner(id);
+    await ackFromRoom(id).expect(200);
+
+    // The distinction this state exists to draw: someone answered the page. It is
+    // not the same as nobody responding, and it is not the same as them being here.
+    expect(await joinStateOf(id, ME)).toBe('acknowledged');
+    // A responder on the same round who did neither is still plainly not-joined,
+    // so `acknowledged` is attributable to the acknowledgement and not to being
+    // on the roster at all.
+    expect(await joinStateOf(id, 'PUSER2')).toBe('not-joined');
+  }, 120_000);
+
+  it('scenario 9: presence outranks acknowledgement — an acked responder who arrived reads as `joined-present` (FR-008)', async () => {
+    const id = await openIncident();
+    await pagedAsOwner(id);
+    await ackFromRoom(id).expect(200);
+    expect(await joinStateOf(id, ME)).toBe('acknowledged');
+
+    // They clicked, then walked in. Presence is the stronger and more current
+    // signal, so the room should show them here rather than still merely
+    // acknowledged — a click can be stale, being in the room cannot.
+    await joinRoom(id, ME);
+    expect(await joinStateOf(id, ME)).toBe('joined-present');
+
+    // The acknowledgement itself is not rewritten or removed by arriving; it stays
+    // on the timeline, which is where the history lives.
+    expect(await ackCount(id)).toBe(1);
+  }, 120_000);
+
+  it("scenario 10: a new paging round resets the display — the prior round's acker is not-joined again (SC-004)", async () => {
+    const id = await openIncident();
+    const first = await pagedAsOwner(id);
+    await ackFromRoom(id).expect(200);
+    expect(await joinStateOf(id, ME)).toBe('acknowledged');
+
+    // A re-page. The round is seeded the same way every other round in this file
+    // is, rather than through `POST .../oncall/resolve`: with no PagerDuty
+    // configured for the tenant, that endpoint records an honest `lookup-failed`
+    // with an EMPTY roster, which cannot express "the same responder, paged
+    // again" — and an empty roster would make this assertion vacuously true by
+    // removing the responder rather than by resetting their state.
+    const second = await pagedAsOwner(id);
+    expect(second).toBeGreaterThan(first);
+
+    // The old acknowledgement is real history and stays on the timeline, but it
+    // must stop counting: showing the responder as having answered the CURRENT
+    // page — which nobody has picked up — would tell the room the incident is
+    // covered while the re-page sits unanswered.
+    expect(await joinStateOf(id, ME)).toBe('not-joined');
+    expect(await ackCount(id)).toBe(1);
+
+    // And acknowledging the new round is a first acknowledgement, not a duplicate.
+    const res = await ackFromRoom(id).expect(200);
+    expect(res.body).toMatchObject({ resolutionSeq: second, alreadyAcknowledged: false });
+    expect(await ackCount(id)).toBe(2);
+    expect(await joinStateOf(id, ME)).toBe('acknowledged');
   }, 120_000);
 });
