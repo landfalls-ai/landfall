@@ -22,9 +22,9 @@ Pure orchestration over `@landfall/net-policy`'s `resolveAndValidate` — one ca
 | 1 | field absent from `config`, field not `required` | skipped — not evaluated (Edge Case: an absent optional override cannot name a forbidden address) |
 | 2 | field absent from `config`, field `required` | skipped here — `validateConfig`'s existing missing-required check already refuses this request first, so `checkUrlFields` never runs on a config that already failed required-field validation |
 | 3 | field present, value is not `https`, and NOT `opts.allowInsecureHttp` | refused: `{error:'url_refused', field, reason:'scheme_not_https'}` |
-| 4 | field present, value is `http` and IS `opts.allowInsecureHttp` | proceeds to address classification (dev/CI exemption — still subject to rows 5-7) |
-| 5 | field present, hostname/literal fails `classifyHostname`/`classifyAddress` pre-resolution checks | refused: `{error:'url_refused', field, reason:<IpRefusalReason>}` |
-| 6 | field present, hostname resolves and EVERY resolved address passes | proceeds — this field is not blocked |
+| 4 | field present, value is `http` and IS `opts.allowInsecureHttp` | proceeds to address classification **using the dev-exemption classifier** (`devExemptAddressPolicy`, research.md R6) — loopback/private/link-local/CGNAT pass; reserved/multicast/unspecified/unparseable still refuse (rows 5-7 apply against this widened-but-not-unlimited policy) |
+| 5 | field present, hostname/literal fails `classifyHostname`/`classifyAddress` (or, when `opts.allowInsecureHttp`, the R6 dev-exemption variant) pre-resolution checks | refused: `{error:'url_refused', field, reason:<IpRefusalReason>}` |
+| 6 | field present, hostname resolves and EVERY resolved address passes (under whichever policy applies per row 4) | proceeds — this field is not blocked |
 | 7 | field present, hostname resolves and ANY resolved address fails (including a mixed pass/fail set) | refused: `{error:'url_refused', field, reason:<IpRefusalReason>}` — never filtered to the passing subset |
 | 8 | field present, value is not a parseable URL at all | refused: `{error:'url_refused', field, reason:'unparseable'}` — via `FetchRefusalReason: 'invalid_url'` mapped the same way |
 | 9 | field present, DNS resolution itself fails (e.g. NXDOMAIN) | refused: `{error:'url_refused', field, reason:'dns_failure'}` — a name that cannot be resolved cannot be proven safe, so it is refused, not passed through |

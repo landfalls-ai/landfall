@@ -54,7 +54,10 @@ provider-credential-failure string shape (never `url_refused`, since `apiBase` w
 
 With `NODE_ENV` unset (or `development`/`test`) and `INTEGRATIONS_ALLOW_INSECURE_URL=true` set
 (the existing LocalStack-pointed dev/CI config already sets the equivalent for tenant-idp; this
-adds the integrations-specific counterpart):
+adds the integrations-specific counterpart). **Note (research.md R6):** `localhost`/loopback is
+refused by address classification independent of scheme — the flag below must also route through
+the dev-exemption classifier override (`devExemptAddressPolicy`), not merely permit `http://`, or
+this step fails even with the flag set:
 
 ```bash
 curl -s -X POST localhost:3000/o/acme/integrations/aws/health-check \

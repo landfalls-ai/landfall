@@ -30,6 +30,15 @@ libs/net-policy/
 `tsconfig.base.json` gains one path entry: `"@landfall/net-policy": ["libs/net-policy/src/index.ts"]`,
 alphabetically ordered alongside the existing 27 `@landfall/*` entries.
 
+**Addition found during #333 planning (research.md R6):** `libs/net-policy/src/index.ts` also
+exports one new function beyond the moved `ip-policy.ts`/`safe-fetch.ts` API surface —
+`devExemptAddressPolicy(real: typeof classifyAddress): typeof classifyAddress` (and a hostname
+equivalent) — a wrapper that additionally permits `loopback`/`private`/`link-local`/`carrier-grade-nat`
+while still refusing every other `IpRefusalReason`. This is new code, not part of the verbatim move;
+it lives in a new `libs/net-policy/src/dev-exemption.ts` (+ its own `test/dev-exemption.spec.ts`),
+consumed via `resolveAndValidate`'s existing `classifyAddressOverride`/`classifyHostnameOverride`
+options — never a new option on `SafeFetchOptions` itself.
+
 ## `libs/tenant-idp` after the move
 
 `libs/tenant-idp/src/index.ts`'s address-policy exports change from a direct re-export of local
