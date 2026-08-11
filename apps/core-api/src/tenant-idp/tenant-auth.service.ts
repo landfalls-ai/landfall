@@ -341,7 +341,11 @@ export class TenantAuthService {
     userId: string;
     email: string;
     orgSlug?: string;
-    port: unknown;
+    // Feature 105: OPTIONAL. Absent when this is a poll-redeemed session —
+    // that path has no loopback listener to build a callback URL for, so
+    // there is nothing to validate. Present + validated exactly as before
+    // (malformed ⇒ refuse) for the original push flow.
+    port?: unknown;
     inheritedTid?: string;
     // Feature 103: widened to the full AuthMethod. A caller authenticated by
     // an API key can reach this endpoint too (SessionAuthGuard accepts both);
@@ -356,10 +360,13 @@ export class TenantAuthService {
     refreshToken: string;
     expiresAt: string;
     orgSlug: string | null;
-    port: number;
+    port: number | null;
   }> {
-    const port = safeCliPort(params.port);
-    if (!port) throw authenticationRefused();
+    let port: number | null = null;
+    if (params.port !== undefined) {
+      port = safeCliPort(params.port) ?? null;
+      if (!port) throw authenticationRefused();
+    }
 
     let tid = params.inheritedTid;
     let sgen: number | undefined;

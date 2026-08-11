@@ -32,6 +32,7 @@ import { TenantAuthController } from './tenant-auth.controller';
 import { CliHandoffController } from './cli-handoff.controller';
 import { CliRefreshController } from './cli-refresh.controller';
 import { CliRefreshService } from './cli-refresh.service';
+import { CliHandoffGrantService } from './cli-handoff-grant.service';
 import { SsoPolicyController } from './sso-policy.controller';
 import { OrgSignInService } from './org-signin.service';
 import { OrgSignInController } from './org-signin.controller';
@@ -105,6 +106,7 @@ export class TenantIdpModule {
         TenantIdpService,
         TenantAuthService,
         CliRefreshService,
+        CliHandoffGrantService,
         DomainClaimService,
         SsoPolicyService,
         EntitlementsGuard,
