@@ -20,6 +20,8 @@ import {
   type PrincipalKind,
 } from '@landfall/auth';
 import { KeycloakPersonnelGate } from './keycloak-personnel.gate';
+import { API_KEY_PREFIX } from '../api-keys/api-key-crypto';
+import { verifyApiKey } from '../api-keys/api-key-verifier';
 
 // Re-exported for the modules that historically imported these from the guard
 // (edge-share.service, realtime.gateway) — one source of truth now lives in
@@ -57,6 +59,8 @@ export interface SessionUser {
   amr?: AuthMethod;
   /** Session generation at issue time, for org-wide revocation (FR-044). */
   sgen?: number;
+  /** Feature 103, FR-012. Present iff `issuer === 'api-key'` — see `Principal.apiKeyId`. */
+  apiKeyId?: string;
 }
 
 /**
@@ -114,6 +118,35 @@ export class SessionAuthGuard implements CanActivate {
     const request = context.switchToHttp().getRequest<SessionRequest>();
     const token = this.extractBearerToken(request);
     if (!token) throw authenticationRefused();
+
+    // Feature 103 (research.md R2): an API key is recognized by its `lf_key_`
+    // prefix and verified on a SEPARATE path — checked BEFORE attempting JWT
+    // parsing (never a try/catch fallback around a failed decode, which would
+    // make key-shaped and malformed-JWT inputs indistinguishable in logs).
+    if (token.startsWith(API_KEY_PREFIX)) {
+      try {
+        const principal = await verifyApiKey(token, this.prisma);
+        if (!principal) throw authenticationRefused();
+        await this.assertPin(principal, request);
+        request.user = {
+          sub: principal.sub,
+          email: principal.email ?? '',
+          displayName: principal.displayName,
+          kind: principal.kind,
+          issuer: principal.issuer,
+          tid: principal.tid,
+          amr: principal.amr,
+          apiKeyId: principal.apiKeyId,
+        };
+        return true;
+      } catch (error) {
+        if (error instanceof UnauthorizedException) throw error;
+        this.logger.debug(
+          `API key verification failed: ${error instanceof Error ? error.message : String(error)}`,
+        );
+        throw authenticationRefused();
+      }
+    }
 
     try {
       // Feature 043 (T004): Keycloak is optional. `dev` runs without one, and
@@ -202,7 +235,14 @@ export class SessionAuthGuard implements CanActivate {
 
     assertOrgPin({
       pinnedTenantId: principal.tid,
-      sessionGeneration: principal.sgen,
+      // Feature 103: an API key is not a session and carries no `sgen` — it
+      // is deliberately NOT subject to the org-wide "revoke all sessions"
+      // action (FR-011's separate-credential-class decision, extended to
+      // this axis; a key has its own explicit revocation, FR-006). Treating
+      // it as always-current-generation is what excludes it from that check
+      // without weakening `assertOrgPin` itself for every other caller.
+      sessionGeneration:
+        principal.issuer === 'api-key' ? currentSessionGeneration : principal.sgen,
       routeTenantId,
       currentSessionGeneration,
     });

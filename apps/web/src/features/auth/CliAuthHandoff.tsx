@@ -17,6 +17,7 @@
 
 import React, { useEffect, useState } from 'react';
 import { cliHandoff, getAccessToken } from '../../api';
+import { AuthBrandHeader } from './AuthBrandHeader';
 
 type Phase = 'working' | 'done' | 'needs-signin' | 'error';
 
@@ -73,6 +74,9 @@ export function CliAuthHandoff(): React.ReactElement {
 
   return (
     <main className="app">
+      {/* Feature 103, User Story 5 (FR-017): the CLI browser-handoff variant
+          of the sign-in page gets the same Beacon + storm-to-shore header. */}
+      <AuthBrandHeader />
       <div className="card">
         <h1>
           {phase === 'working' && 'Connecting your command line…'}

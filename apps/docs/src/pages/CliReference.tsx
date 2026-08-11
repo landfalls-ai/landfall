@@ -30,6 +30,34 @@ export function CliReference(): React.ReactElement {
         .
       </p>
 
+      <h2 id="authenticating">Authenticating</h2>
+      <p>
+        <span className="mono">landfall login</span> opens your browser and signs this machine in
+        the same way you already sign in to Landfall on the web — password, or your
+        organization&apos;s own identity provider if it has one connected. The CLI never needs to
+        know which: your browser resolves that, and hands a working, org-pinned session back to
+        the terminal that asked for it. There is nothing different to configure for an
+        organization with SSO — the same command works either way.
+      </p>
+      <p>
+        For anywhere <span className="mono">login</span>&apos;s browser handoff can&apos;t reach —
+        a CI job, a cron job, a headless machine with no browser to open — create a personal API
+        key instead. In the web app, go to <span className="mono">Settings &rarr; Security</span>{' '}
+        for any organization you belong to and use the <strong>API keys</strong> panel to mint one.
+        The full key is shown exactly once, at creation; store it wherever your script or CI
+        system keeps secrets. Present it as a bearer token on any request:
+      </p>
+      <CodeBlock>
+        {'curl -H "Authorization: Bearer lf_key_…" \\\n'}
+        {'  https://api.landfalls.ai/o/<your-org-slug>/incidents'}
+      </CodeBlock>
+      <p>
+        A key is scoped to the one organization it was created for and to your own account&apos;s
+        access within it — never more. Revoke it any time from the same panel; revocation takes
+        effect on the very next request. Up to 10 active keys per organization, so keys for
+        different machines or jobs can be told apart and rotated independently.
+      </p>
+
       <h2 id="commands">Commands</h2>
       <div className="table-wrap">
         <table>

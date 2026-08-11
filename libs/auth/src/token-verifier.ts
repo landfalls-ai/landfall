@@ -34,8 +34,15 @@ export interface EdgeScope {
 /** Participant kind derivable from the token alone. */
 export type PrincipalKind = 'member' | 'guest';
 
-/** How the person actually proved who they are (feature 043, FR-020). */
-export type AuthMethod = 'pwd' | 'tenant_oidc' | 'keycloak';
+/**
+ * How the person actually proved who they are (feature 043, FR-020).
+ * `'api_key'` (feature 103) marks a request authenticated by a personal
+ * long-lived API key rather than any interactive sign-in — observable
+ * specifically so a future policy (e.g. `sso_required`) can tell the two
+ * apart, per FR-011's decision that API keys are a deliberately separate
+ * credential class.
+ */
+export type AuthMethod = 'pwd' | 'tenant_oidc' | 'keycloak' | 'api_key';
 
 /** The caller resolved from any accepted token. */
 export interface Principal {
@@ -59,8 +66,14 @@ export interface Principal {
   edge?: EdgeScope;
   /** Keycloak realm/resource roles, when present. */
   roles?: string[];
-  /** Which token family verified this principal. */
-  issuer: 'native' | 'keycloak' | 'tenant-oidc';
+  /**
+   * Which token family verified this principal. `'api-key'` (feature 103) is
+   * NOT a JWT — it is resolved by `SessionAuthGuard`'s separate `lf_key_`-
+   * prefix branch (`apps/core-api/src/api-keys/api-key-verifier.ts`), never
+   * by this file's JWT verification. It is listed here purely so downstream
+   * consumers of `Principal` stay exhaustive over every credential family.
+   */
+  issuer: 'native' | 'keycloak' | 'tenant-oidc' | 'api-key';
   /**
    * THE ORGANIZATION PIN (feature 043, FR-019). Single-valued and **mandatory**
    * on a session minted through a tenant OIDC provider. Absent on a native
@@ -68,10 +81,22 @@ export interface Principal {
    * to. When present, every tenant-scoped route must refuse unless the route's
    * resolved tenant equals it — asserted in the APPLICATION layer, before any
    * query, because row-level security is inert on `dev`.
+   *
+   * An `'api-key'` principal ALWAYS carries this (feature 103) — a key is
+   * minted for exactly one organization and never spans several, unlike an
+   * unpinned native browser session.
    */
   tid?: string;
   /** How this person authenticated. Enables `ssoRequired` enforcement (FR-020). */
   amr?: AuthMethod;
+  /**
+   * Feature 103, FR-012. Present iff `issuer === 'api-key'` — the specific
+   * `ApiKey.id` that authenticated this request. Exists so every audit record
+   * for a request an API key authenticated is traceable to that key, not
+   * merely to its owning user (a compromised-key investigation needs to tell
+   * one key's activity apart from the same user's other credentials).
+   */
+  apiKeyId?: string;
   /**
    * `Organization.sessionGeneration` at issue time. A session whose `sgen` is
    * below the organization's current value is refused, which is how the

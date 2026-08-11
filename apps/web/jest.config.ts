@@ -15,6 +15,7 @@ const config: Config = {
   testMatch: ['<rootDir>/src/**/*.test.ts', '<rootDir>/src/**/*.test.tsx'],
   moduleNameMapper: {
     '\\.css$': '<rootDir>/test/style-stub.js',
+    '\\.(svg|gif|png|jpe?g)$': '<rootDir>/test/file-stub.js',
   },
   transform: {
     '^.+\\.tsx?$': ['ts-jest', { tsconfig: '<rootDir>/tsconfig.spec.json' }],
