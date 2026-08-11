@@ -25,6 +25,7 @@ import type { DiscoverIdpView } from '@landfall/contracts';
 import { authenticationRefused } from '../onboarding/session-auth.guard';
 import { SessionIssuer } from '../onboarding/session-issuer.service';
 import { AnalyticsService } from '../analytics/analytics.service';
+import { CliRefreshService } from './cli-refresh.service';
 import { OidcClientFactory } from './oidc-client.factory';
 import { IdentityResolverService, type RefusalReason } from './identity-resolver.service';
 import { SignInStateStore, type SignInMode } from './sign-in-state.store';
@@ -69,6 +70,7 @@ export class TenantAuthService {
     private readonly providers: TenantIdpService,
     private readonly sessions: SessionIssuer,
     private readonly analytics: AnalyticsService,
+    private readonly cliRefresh: CliRefreshService,
   ) {}
 
   /** The callback URL registered with the customer's provider. */
@@ -346,7 +348,16 @@ export class TenantAuthService {
     // the minted CLI session honestly carries `amr: 'api_key'` rather than
     // being forced into one of the three original values.
     inheritedAmr?: 'pwd' | 'tenant_oidc' | 'keycloak' | 'api_key';
-  }): Promise<{ accessToken: string; expiresAt: string; orgSlug: string | null; port: number }> {
+  }): Promise<{
+    accessToken: string;
+    // Feature 104: minted alongside the access token, from the very first
+    // handoff. Absent from no code path — every CLI session gets a refresh
+    // capability, not just some.
+    refreshToken: string;
+    expiresAt: string;
+    orgSlug: string | null;
+    port: number;
+  }> {
     const port = safeCliPort(params.port);
     if (!port) throw authenticationRefused();
 
@@ -388,8 +399,19 @@ export class TenantAuthService {
       })
       .catch(() => undefined);
 
+    // Feature 104: mint the refresh chain from the SAME pin/amr/generation
+    // this access token was just minted with — refresh must never be able to
+    // observe a wider (or different) authority than the handoff itself had.
+    const { refreshToken } = await this.cliRefresh.mint({
+      userId: params.userId,
+      tenantId: tid,
+      amr: params.inheritedAmr,
+      sgen,
+    });
+
     return {
       accessToken,
+      refreshToken,
       expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
       orgSlug,
       port,

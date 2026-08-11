@@ -30,6 +30,8 @@ import { TenantIdpAdminController } from './tenant-idp-admin.controller';
 import { DomainClaimController } from './domain-claim.controller';
 import { TenantAuthController } from './tenant-auth.controller';
 import { CliHandoffController } from './cli-handoff.controller';
+import { CliRefreshController } from './cli-refresh.controller';
+import { CliRefreshService } from './cli-refresh.service';
 import { SsoPolicyController } from './sso-policy.controller';
 import { OrgSignInService } from './org-signin.service';
 import { OrgSignInController } from './org-signin.controller';
@@ -82,9 +84,14 @@ export class TenantIdpModule {
         //    password, tenant OIDC, or Keycloak — and has nothing to do with
         //    whether customer federation is switched on. DO NOT move it back
         //    into the `enabled` array below; see cli-handoff.controller.ts.
+        //
+        //    Feature 104: `CliRefreshController` joins the same unconditional
+        //    block, for the same reason — it's the SAME credential family as
+        //    the handoff above, just a second lifecycle operation on it.
         OrgSignInController,
         KeycloakAuthController,
         CliHandoffController,
+        CliRefreshController,
         ...(enabled
           ? [TenantIdpAdminController, DomainClaimController, TenantAuthController, SsoPolicyController]
           : []),
@@ -97,6 +104,7 @@ export class TenantIdpModule {
         OidcClientFactory,
         TenantIdpService,
         TenantAuthService,
+        CliRefreshService,
         DomainClaimService,
         SsoPolicyService,
         EntitlementsGuard,
