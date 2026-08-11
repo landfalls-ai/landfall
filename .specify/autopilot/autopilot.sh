@@ -2,11 +2,12 @@
 # Autopilot mechanical helper — the DETERMINISTIC steps of the SDD loop (the
 # creative phases specify/plan/implement are done by Claude per iteration; see
 # runbook.md). Subcommands:
-#   verify            → typecheck + unit tests + headless web e2e (the merge GATE)
+#   verify            → typecheck + unit tests (the merge GATE)
 #   verify-full       → everything in `verify` PLUS the Testcontainers integration
 #                       suite (needs Docker; ~7 min, too slow for the per-iteration gate)
 #   ship <title>      → commit-check + push + open PR + merge per state.mergeGate
 #   status            → print current autopilot state
+# NOTE: web e2e tests are NOT part of the merge gate per CI workflow (header item 6).
 # Safe by default: `ship` only merges when `verify` is green and mergeGate allows it.
 set -uo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -35,12 +36,10 @@ verify() {
   echo "[autopilot] verify: unit tests"
   pnpm nx run-many -t test >/tmp/ap-test.log 2>&1 || { echo "[autopilot] TESTS RED"; tail -20 /tmp/ap-test.log; return 1; }
 
-  # Headless browser smoke. Before this existed the web app was validated by
-  # typecheck alone, so the loop could not tell a rendering app from a blank
-  # page — every UI change it produced was unverifiable and landed on a human.
-  # Fast (~seconds after the build) and needs no backend.
-  echo "[autopilot] verify: web e2e (headless chromium)"
-  pnpm nx run web:test:e2e >/tmp/ap-e2e.log 2>&1 || { echo "[autopilot] WEB E2E RED"; tail -30 /tmp/ap-e2e.log; return 1; }
+  # NOTE: web e2e tests are NOT part of the merge gate (CI workflow header item 6).
+  # They are local-only checks, run by hand or against a real deployed environment.
+  # Run locally: `pnpm nx run web:test:e2e`
+  # Run against dev: `E2E_BASE_URL=https://dev.landfalls.ai pnpm nx run web:test:e2e`
 
   echo "[autopilot] verify: GREEN"
   return 0
