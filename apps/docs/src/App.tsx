@@ -7,6 +7,7 @@ import { CliReference } from './pages/CliReference';
 import { CoralogixDoc } from './pages/integrations/Coralogix';
 import { AwsDoc } from './pages/integrations/Aws';
 import { CloudwatchAlertsDoc } from './pages/integrations/CloudwatchAlerts';
+import { AlertWebhooksDoc } from './pages/integrations/AlertWebhooks';
 import { ManagerConnectorDoc } from './pages/integrations/ManagerConnector';
 import { Privacy } from './pages/Privacy';
 import { track } from './analytics/client';
@@ -24,6 +25,7 @@ const ROUTES: Record<string, () => React.ReactElement> = {
   '/integrations/coralogix': () => <CoralogixDoc />,
   '/integrations/aws': () => <AwsDoc />,
   '/integrations/cloudwatch-alerts': () => <CloudwatchAlertsDoc />,
+  '/integrations/alert-webhooks': () => <AlertWebhooksDoc />,
   '/integrations/manager-connector': () => <ManagerConnectorDoc />,
   '/privacy': () => <Privacy />,
 };
