@@ -1,8 +1,9 @@
-// oncall-acknowledgement.integration-spec.ts — feature 055 US1 GATE (Testcontainers:
-// real Postgres + NATS). Drives the ONE-CLICK acknowledgement link from a paging DM
-// end to end against the real, unguarded `GET /o/:slug/incidents/:id/oncall/ack/:ticket`
-// route, and asserts the four properties that make that route safe to leave
-// unauthenticated (spec.md US1 scenarios 1-3, FR-004/FR-006, quickstart.md §2.1-2.3):
+// oncall-acknowledgement.integration-spec.ts — feature 055 US1 + US2 GATE
+// (Testcontainers: real Postgres + NATS). Drives the ONE-CLICK acknowledgement link
+// from a paging DM end to end against the real, unguarded
+// `GET /o/:slug/incidents/:id/oncall/ack/:ticket` route, and asserts the four
+// properties that make that route safe to leave unauthenticated (spec.md US1
+// scenarios 1-3, FR-004/FR-006, quickstart.md §2.1-2.3):
 //
 //   1. a valid redemption appends EXACTLY ONE `oncall.page.acknowledged` event;
 //   2. redeeming the same link again appends NOTHING MORE and still succeeds —
@@ -24,9 +25,17 @@
 // TTL is a fixed 24h — and is therefore signed directly with the same key, issuer
 // and audience, differing ONLY in already being past its expiry.
 //
-// The room-side acknowledgement (US2) and the cross-path idempotency between the
-// two surfaces (FR-009/FR-010) are deliberately NOT covered here; they are T014's
-// (#451) subject. No Slack or PagerDuty network call is made anywhere in this spec.
+// The room-side acknowledgement (US2, `POST .../oncall/ack`) and the cross-path
+// idempotency between the two surfaces are covered by the second group below
+// (T014/#451, FR-009/FR-010). Those cases exist because the two surfaces reach the
+// timeline by DIFFERENT authorities — a signed ticket naming a responder, versus a
+// session correlated to one — and the at-most-once guarantee is only real if it
+// holds ACROSS them, not merely within each. They share this file's stack and
+// helpers deliberately: a responder acking on one surface and then the other is a
+// single sequence over one incident, and splitting it across files would mean
+// asserting one half of it against a timeline the other half never touched.
+//
+// No Slack or PagerDuty network call is made anywhere in this spec.
 import request from 'supertest';
 import { SignJWT } from 'jose';
 import { startStack, type IntegrationStack } from './bootstrap';
@@ -45,18 +54,24 @@ const ACK_EVENT = 'oncall.page.acknowledged';
  *  Only used to forge the expired ticket in the last case. */
 const SESSION_SECRET = new TextEncoder().encode('integration-test-session-secret');
 
-describe('page acknowledgement — Slack ack-link redemption (feature 055 US1)', () => {
+describe('page acknowledgement — Slack link + room button (feature 055 US1/US2)', () => {
   let stack: IntegrationStack;
   let server: ReturnType<IntegrationStack['app']['getHttpServer']>;
   let tickets: AckTicketService;
   let token: string;
   const slug = 'ack-org';
 
+  /** The signed-in account every test in this file drives the API with. The room
+   *  acknowledgement path correlates a SESSION to a roster entry, so this address
+   *  is also what `pagedAsOwner()` below puts on the roster to make that account
+   *  the paged responder. */
+  const OWNER_EMAIL = 'ack-owner@example.com';
+
   beforeAll(async () => {
     stack = await startStack();
     server = stack.app.getHttpServer();
     tickets = stack.app.get(AckTicketService);
-    token = await onboardUser(stack.app, 'ack-owner@example.com');
+    token = await onboardUser(stack.app, OWNER_EMAIL);
     await request(server)
       .post('/onboarding/organizations')
       .set('Authorization', `Bearer ${token}`)
@@ -96,12 +111,25 @@ describe('page acknowledgement — Slack ack-link redemption (feature 055 US1)',
   }
 
   /**
+   * One responder on a seeded round. A bare string keeps the original default —
+   * a responder reachable only at `acme.example`, which no test account here can
+   * ever be correlated to. The object form exists for the room-acknowledgement
+   * cases, which need the paged responder to BE the signed-in account.
+   */
+  type SeedResponder = string | { responderId: string; email: string };
+
+  /**
    * Seed the paging round the ticket will name — the same "mocked PagerDuty read"
    * shape `oncall-paging-slack.integration-spec.ts` uses: an `oncall.resolved`
    * event whose `lookupSeq` is the seq it lands at, which is what `rosterHistory`
    * matches a ticket's `resolutionSeq` against. Returns that round's seq.
    */
-  async function seedRoster(id: string, responderIds: string[] = ['PUSER1', 'PUSER2']): Promise<number> {
+  async function seedRoster(id: string, responders: SeedResponder[] = ['PUSER1', 'PUSER2']): Promise<number> {
+    const responderIds = responders.map((r) => (typeof r === 'string' ? r : r.responderId));
+    const emailOf = (i: number): string => {
+      const r = responders[i];
+      return typeof r === 'string' ? `${r.toLowerCase()}@acme.example` : r.email;
+    };
     const tl = await timeline(id);
     const seq = tl.length ? Math.max(...tl.map((e) => e.seq ?? 0)) + 1 : 0;
     await request(server)
@@ -118,8 +146,8 @@ describe('page acknowledgement — Slack ack-link redemption (feature 055 US1)',
           responders: responderIds.map((responderId, i) => ({
             responderId,
             displayName: `Responder ${i + 1}`,
-            email: `${responderId.toLowerCase()}@acme.example`,
-            slackHandle: `${responderId.toLowerCase()}@acme.example`,
+            email: emailOf(i),
+            slackHandle: emailOf(i),
             slackReachable: 'reachable',
             role: i === 0 ? 'primary' : 'secondary',
             escalationPolicyRef: 'PABC123',
@@ -245,5 +273,119 @@ describe('page acknowledgement — Slack ack-link redemption (feature 055 US1)',
     const garbage = await redeem(id, 'not-a-jwt-at-all').expect(401);
     expect(await ackCount(id)).toBe(0);
     expect(garbage.body.message).toBe('Acknowledgement link is invalid or expired');
+  }, 120_000);
+
+  // ---------------------------------------------------------------------------
+  // US2 — acknowledging from inside the room, and the idempotency BETWEEN the two
+  // surfaces (T014/#451, FR-009/FR-010).
+  //
+  // The room route carries no body: who is acknowledging comes from the session
+  // and nowhere else, so these cases are as much about WHO the server decides the
+  // caller is as about what it appends.
+  // ---------------------------------------------------------------------------
+
+  /** The responder id used whenever the paged responder is the signed-in account. */
+  const ME = 'PROOM1';
+
+  /** A round on which the signed-in account IS the paged primary — the roster entry
+   *  carries its email, which is the only handle a session and a PagerDuty responder
+   *  share. Returns that round's seq. */
+  const pagedAsOwner = (id: string): Promise<number> =>
+    seedRoster(id, [{ responderId: ME, email: OWNER_EMAIL }, 'PUSER2']);
+
+  /** Press the button in the room: an authenticated POST with no body at all. */
+  const ackFromRoom = (id: string) =>
+    request(server).post(`/o/${slug}/incidents/${id}/oncall/ack`).set(auth());
+
+  it('scenario 4: an authenticated, actually-paged responder acking from the room appends exactly one event', async () => {
+    const id = await openIncident();
+    const round = await pagedAsOwner(id);
+
+    const res = await ackFromRoom(id).expect(200);
+    expect(res.body).toMatchObject({
+      responderId: ME,
+      resolutionSeq: round,
+      channel: 'room',
+      alreadyAcknowledged: false,
+    });
+
+    const acks = ackEvents(await timeline(id));
+    expect(acks).toHaveLength(1);
+    // `channel: 'room'` is the whole reason the field exists — the same fact
+    // arriving by two routes has to stay distinguishable in the postmortem.
+    expect(acks[0].payload).toMatchObject({
+      responderId: ME,
+      resolutionSeq: round,
+      channel: 'room',
+    });
+
+    // Pressing it twice is a person double-clicking, not a second acknowledgement.
+    const again = await ackFromRoom(id).expect(200);
+    expect(again.body.alreadyAcknowledged).toBe(true);
+    expect(await ackCount(id)).toBe(1);
+  }, 120_000);
+
+  it('scenario 5: a session-authenticated user who was NOT paged is rejected, with zero events (FR-006)', async () => {
+    const id = await openIncident();
+    // A real, fully authorized member of this organization — they can open this
+    // incident and read this timeline. They are simply not on the roster. Holding
+    // a session must not be the same thing as having been paged, or the room's
+    // acknowledgement would say the on-call engineer answered when a bystander
+    // clicked, and the escalation everyone is relying on would stand down.
+    await seedRoster(id, ['PUSER1', 'PUSER2']);
+
+    await ackFromRoom(id).expect(403);
+    expect(await ackCount(id)).toBe(0);
+  }, 120_000);
+
+  it('scenario 6: Slack ack then room ack for the same round → one event total, second call succeeds (FR-009/FR-010)', async () => {
+    const id = await openIncident();
+    const round = await pagedAsOwner(id);
+    const ticket = await tickets.mintAckTicket(id, ME, round);
+
+    const viaSlack = await redeem(id, ticket).expect(200);
+    expect(viaSlack.body.alreadyAcknowledged).toBe(false);
+    expect(await ackCount(id)).toBe(1);
+
+    // The responder taps the DM link on their phone, then opens the room and sees
+    // an acknowledge button. Pressing it must not record a second acknowledgement,
+    // and must not read as a failure — they already did the thing being asked.
+    const viaRoom = await ackFromRoom(id).expect(200);
+    expect(viaRoom.body).toMatchObject({
+      responderId: ME,
+      resolutionSeq: round,
+      alreadyAcknowledged: true,
+    });
+    expect(await ackCount(id)).toBe(1);
+
+    // The one recorded event still says how the acknowledgement ACTUALLY arrived;
+    // the later call reports the existing state rather than restating its own.
+    const acks = ackEvents(await timeline(id));
+    expect(acks[0].payload).toMatchObject({ channel: 'slack' });
+  }, 120_000);
+
+  it('scenario 7: room ack then Slack ack for the same round → one event total, second call succeeds (FR-009/FR-010)', async () => {
+    const id = await openIncident();
+    const round = await pagedAsOwner(id);
+    const ticket = await tickets.mintAckTicket(id, ME, round);
+
+    const viaRoom = await ackFromRoom(id).expect(200);
+    expect(viaRoom.body.alreadyAcknowledged).toBe(false);
+    expect(await ackCount(id)).toBe(1);
+
+    // The mirror of scenario 6: acknowledged in the room, then the DM link is
+    // tapped anyway (or previewed by Slack). Same answer in the other direction —
+    // the guarantee is a property of the timeline, so neither surface is the
+    // privileged one.
+    const viaSlack = await redeem(id, ticket).expect(200);
+    expect(viaSlack.body).toMatchObject({
+      responderId: ME,
+      resolutionSeq: round,
+      alreadyAcknowledged: true,
+    });
+    expect(await ackCount(id)).toBe(1);
+
+    const acks = ackEvents(await timeline(id));
+    expect(acks[0].payload).toMatchObject({ channel: 'room' });
   }, 120_000);
 });
