@@ -10,6 +10,7 @@
 // whether tenant federation is switched on.
 
 import { DynamicModule, Module } from '@nestjs/common';
+import { ScheduleModule } from '@nestjs/schedule';
 import { AppConfigService } from '@landfall/config';
 import { AuditModule } from '@landfall/observability';
 import { OnboardingModule } from '../onboarding/onboarding.module';
@@ -33,6 +34,7 @@ import { CliHandoffController } from './cli-handoff.controller';
 import { CliRefreshController } from './cli-refresh.controller';
 import { CliRefreshService } from './cli-refresh.service';
 import { CliHandoffGrantService } from './cli-handoff-grant.service';
+import { CliHandoffSweepService } from './cli-handoff-sweep.service';
 import { SsoPolicyController } from './sso-policy.controller';
 import { OrgSignInService } from './org-signin.service';
 import { OrgSignInController } from './org-signin.controller';
@@ -58,7 +60,13 @@ export class TenantIdpModule {
     const enabled = process.env['TENANT_IDP_ENABLED'] === 'true';
     return {
       module: TenantIdpModule,
-      imports: [AuditModule, OnboardingModule, IntegrationsModule],
+      // ScheduleModule.forRoot() — feature 105: this module needs its OWN
+      // registration rather than relying on McpGatewayModule's (which only
+      // exists when MCP_GATEWAY_ENABLED is set). See
+      // cli-handoff-sweep.service.ts's header for why. Importing a
+      // `@Global()` dynamic module like this from more than one place in the
+      // app is the standard, documented-safe NestJS pattern.
+      imports: [AuditModule, OnboardingModule, IntegrationsModule, ScheduleModule.forRoot()],
       controllers: [
         // ── Feature 045, MOUNTED UNCONDITIONALLY — deliberately outside the
         //    `enabled` ternary below.
@@ -107,6 +115,7 @@ export class TenantIdpModule {
         TenantAuthService,
         CliRefreshService,
         CliHandoffGrantService,
+        CliHandoffSweepService,
         DomainClaimService,
         SsoPolicyService,
         EntitlementsGuard,
