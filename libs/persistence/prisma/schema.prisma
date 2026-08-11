@@ -161,6 +161,9 @@ model Organization {
   mcpGrants        McpGrant[]
   /// feature 103: personal CLI/API credentials scoped to this organization.
   apiKeys          ApiKey[]
+  /// feature 104: refresh chains pinned to this organization (tenant-OIDC
+  /// sessions only — a native/unpinned session's chain has no row here).
+  cliRefreshChains CliRefreshChain[]
   /// feature 051: the audio recording ledger — one row per consent-gated capture span.
   voiceRecordings  VoiceRecording[]
   /// feature 054: Org Memory — the append-only source of truth + its projection.
@@ -196,6 +199,8 @@ model User {
   identities          UserIdentity[]
   /// feature 103. Personal, named, revocable CLI/API credentials.
   apiKeys             ApiKey[]
+  /// feature 104. One row per `landfall login` browser-handoff.
+  cliRefreshChains    CliRefreshChain[]
 
   @@map("users")
 }
@@ -437,6 +442,46 @@ model ApiKey {
   @@index([tenantId, userId])
   @@index([tenantId])
   @@map("api_keys")
+}
+
+/// One `landfall login` browser-handoff's refresh capability (feature 104).
+/// Mirrors `McpGrant`'s refresh-token shape (042) closely on purpose: opaque
+/// token, hashed at rest, rotates on every use, `previousRefreshHash` kept
+/// ONLY for reuse detection — presenting it again means the token was
+/// replayed after rotation, which revokes the WHOLE chain, not just that
+/// request. `tenantId` is nullable: mirrors `mintCliSession`'s existing
+/// pinned-vs-unpinned distinction (043/081) — set for a tenant-OIDC-pinned
+/// session, absent for a native session that legitimately spans every
+/// organization its owner belongs to. THE RAW TOKEN IS NEVER STORED.
+model CliRefreshChain {
+  id                  String    @id @default(uuid(7)) @db.Uuid
+  userId              String    @map("user_id") @db.Uuid
+  /// Nullable — see model doc. When set, refresh re-verifies THIS
+  /// organization's current `sessionGeneration` on every use (FR-006).
+  tenantId            String?   @map("tenant_id") @db.Uuid
+  /// How the ORIGINAL session authenticated; carried into every refreshed
+  /// access token unchanged (FR-005 — refresh proves continuity, never
+  /// widens authority).
+  amr                 String
+  refreshTokenHash    String    @unique @map("refresh_token_hash")
+  /// The hash being replaced, kept ONLY for reuse detection.
+  previousRefreshHash String?   @map("previous_refresh_hash")
+  /// Sliding — reset to `now() + CLI_REFRESH_TOKEN_TTL` on every successful
+  /// refresh (and at mint).
+  expiresAt           DateTime  @map("expires_at") @db.Timestamptz(6)
+  createdAt           DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  lastUsedAt          DateTime? @map("last_used_at") @db.Timestamptz(6)
+  /// Non-null ⇒ refuse. Set by reuse detection, an org-wide session
+  /// revocation detected at refresh time, or explicit `landfall logout`.
+  /// One-way, via a conditional `UPDATE ... WHERE revoked_at IS NULL`.
+  revokedAt           DateTime? @map("revoked_at") @db.Timestamptz(6)
+
+  organization Organization? @relation(fields: [tenantId], references: [id])
+  user         User          @relation(fields: [userId], references: [id])
+
+  @@index([tenantId])
+  @@index([userId])
+  @@map("cli_refresh_chains")
 }
 
 /// Named permission bundle. May be a seeded system default or per-org. Tenant-scoped.
