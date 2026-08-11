@@ -14,12 +14,42 @@
 //
 // The session minted here inherits the SAME organization pin and `amr` as the
 // browser session that authorized it, and is never wider.
-
+//
+// ── The stale-token bug (2026-08-11) ──────────────────────────────────────
+// This page used to treat "a token is sitting in localStorage" as "this
+// browser is authenticated." Those are not the same thing: the web session
+// TTL is 1 hour, and unlike every OTHER authenticated route in this app (see
+// `App.tsx`'s `RequireSession`, which calls `/me` and clears+redirects on a
+// dead session) this page never actually validated the token before using
+// it — so a browser that had simply been idle for over an hour presented a
+// dead token, the server refused it with the uniform 401, and the page dead-
+// ended on an error telling the person to make sure `landfall login` was
+// still running — which was never the problem, and which they could only
+// recover from by manually clearing browser storage. Operators cannot ask
+// every CLI user to do that.
+//
+// The fix: both "no token at all" and "a token the server just refused as
+// dead" now do the SAME thing every other authenticated route in this app
+// does — clear whatever's stale and redirect to sign-in, carrying this exact
+// URL (port + nonce + org) as `returnTo`. `safeReturnTo` special-cases
+// `/cli-auth` as org-agnostic, so a successful sign-in lands right back here
+// and the handoff just runs. `landfall login` is then one-shot regardless of
+// whether the browser was already authenticated — no manual steps, ever.
 import React, { useEffect, useState } from 'react';
-import { cliHandoff, getAccessToken } from '../../api';
+import { cliHandoff, getAccessToken, clearAccessToken } from '../../api';
 import { AuthBrandHeader } from './AuthBrandHeader';
+import { href } from '../../app/routes';
+import { isSessionExpired } from '../org/apiErrors';
 
-type Phase = 'working' | 'done' | 'needs-signin' | 'error';
+type Phase = 'working' | 'done' | 'error';
+
+/** Same redirect `App.tsx`'s `RequireSession` and `apiErrors.tsx`'s
+ * `signInAgain` already use elsewhere: carry the current URL as `returnTo` so
+ * a successful sign-in comes right back here. */
+function redirectToSignIn(): void {
+  const destination = window.location.pathname + window.location.search;
+  window.location.href = href.signIn(destination);
+}
 
 export function CliAuthHandoff(): React.ReactElement {
   const [phase, setPhase] = useState<Phase>('working');
@@ -42,8 +72,7 @@ export function CliAuthHandoff(): React.ReactElement {
     }
 
     if (!getAccessToken()) {
-      setPhase('needs-signin');
-      setMessage('Sign in to Landfall in this browser, then run `landfall login` again.');
+      redirectToSignIn();
       return;
     }
 
@@ -62,6 +91,16 @@ export function CliAuthHandoff(): React.ReactElement {
         setPhase('done');
         setMessage('You can close this tab and return to your terminal.');
       } catch (err) {
+        // A dead browser session (the uniform 401) gets the SAME automatic
+        // sign-in-and-return treatment as never having a token at all —
+        // this is the fix, not the message below, which stays for the one
+        // case it was always right about: the CLI's local listener itself
+        // being unreachable (process exited, port closed, blocked).
+        if (isSessionExpired(err)) {
+          clearAccessToken();
+          redirectToSignIn();
+          return;
+        }
         setPhase('error');
         setMessage(
           err instanceof Error
@@ -81,7 +120,6 @@ export function CliAuthHandoff(): React.ReactElement {
         <h1>
           {phase === 'working' && 'Connecting your command line…'}
           {phase === 'done' && 'Command line connected'}
-          {phase === 'needs-signin' && 'Sign in first'}
           {phase === 'error' && 'Could not connect'}
         </h1>
         <p>{message || 'Handing your session to the Landfall CLI.'}</p>

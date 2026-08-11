@@ -63,4 +63,15 @@ describe('safeReturnTo', () => {
   it('refuses the path form for a different organization', () => {
     expect(check('/o/other')).toBeNull();
   });
+
+  // ── `/cli-auth` is org-agnostic (2026-08-11 stale-token fix) ─────────────
+  it('accepts /cli-auth regardless of which org is being entered', () => {
+    expect(check('/cli-auth?port=59491&nonce=abc')).toBe('/cli-auth?port=59491&nonce=abc');
+  });
+
+  it('accepts /cli-auth even when it names a different org', () => {
+    expect(check('/cli-auth?port=59491&nonce=abc&org=other', 'acme')).toBe(
+      '/cli-auth?port=59491&nonce=abc&org=other',
+    );
+  });
 });

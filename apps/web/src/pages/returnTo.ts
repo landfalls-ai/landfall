@@ -42,6 +42,13 @@ export function safeReturnTo(enteringSlug: string, search: string, origin: strin
     if (!raw.startsWith('/') || raw.startsWith('//') || raw.includes('\\')) return null;
     const target = new URL(raw, origin);
     if (target.origin !== origin) return null;
+    // `/cli-auth` is deliberately org-agnostic (features 043/086): the org a
+    // CLI session is minted for comes from the URL's own `org` param or the
+    // signed-in session's own pin, resolved server-side at handoff time — not
+    // from whichever organization this particular sign-in happened to enter.
+    // A multi-org account can pick any of its orgs here without that choice
+    // ever needing to match. Every other destination still requires a match.
+    if (target.pathname === '/cli-auth') return raw;
     // The destination names its organization either as `?slug=…` (the query
     // routes) or as an `/o/:slug/…` path (workspaceUrl + share links).
     const pathSlug = target.pathname.match(/^\/o\/([a-z0-9][a-z0-9-]*)(?:\/|$)/)?.[1] ?? null;
