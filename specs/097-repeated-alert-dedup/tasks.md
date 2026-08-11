@@ -77,8 +77,10 @@ elapses, or after the incident is closed, produces a new incident.
   with no existing correlation match opens exactly one incident and claims the Redis key
   (contracts/alert-correlation.md Shared Invariant #1).
 - [ ] T007 [P] [US1] Integration test (same file): a second delivery with a matching correlation
-  key, incident still open, attaches via `trigger.refired` — no second incident, re-fire count 2
-  (Shared Invariant #2, SC-001).
+  key, incident still open, attaches via `trigger.refired` — no second incident, re-fire count 2,
+  and no `status.changed` event is appended by the attach (Shared Invariant #2, SC-001, FR-009's
+  second clause — found missing explicit coverage during `/speckit.analyze` and folded in here
+  rather than left implicit).
 - [ ] T008 [P] [US1] Integration test (same file): ten identical deliveries within the window
   produce one incident and nine `trigger.refired` events, all visible on that incident's timeline
   (SC-001 exactly as stated).
@@ -170,6 +172,19 @@ in the same window open two distinct incidents.
   assert `AlertCorrelationService.findOrClaim` is never called for it — enforced by a spy/mock on
   the service, not by re-deriving the fingerprint logic (SC-006, FR-001). `[BLOCKED: #229]`
   pending the real fingerprint computation existing to construct the positive case against.
+
+- [ ] T023a [P] [US3] Regression test in the same file: a `manual` or `edge-investigation`
+  `NormalizedTrigger` (source-tagged, no provider identity by definition) never invokes
+  `AlertCorrelationService.findOrClaim` — enforced by the same spy/mock approach as T023 (FR-011;
+  found missing explicit coverage during `/speckit.analyze` — the spec's Edge Cases named this but
+  no task tested it — added rather than left implicit).
+- [ ] T023b [P] [US3] Integration test in the same file: two organizations that would independently
+  compute the identical correlation-key material (same source/entity/severity values) never
+  attach to each other's incidents — asserted by checking Redis key namespacing includes
+  `tenantId` and by an end-to-end two-tenant delivery producing two incidents, one per tenant
+  (FR-012, Shared Invariant #7 in contracts/alert-correlation.md's original list was mislabeled as
+  the Redis-unreachable case — this is a distinct invariant, renumbered to #9 in that doc; found
+  missing explicit task coverage during `/speckit.analyze`).
 
 ### Implementation for User Story 3
 

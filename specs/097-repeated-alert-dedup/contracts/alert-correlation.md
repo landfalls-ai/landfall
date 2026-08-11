@@ -55,4 +55,6 @@ incident, `previousIncidentId` pointing at the first; (6) two correlation keys c
 genuinely different resolved entities never collide; (7) with Redis made unreachable for the
 duration of the test, every delivery still creates or would create an incident, and no request
 errors; (8) a trigger with a 068 fingerprint present never invokes this service at all, asserted
-structurally.
+structurally; (9) a `manual`/`edge-investigation` trigger never invokes this service either,
+asserted the same way; (10) two organizations whose deliveries would compute identical
+correlation-key material never attach across the tenant boundary — each gets its own incident.
