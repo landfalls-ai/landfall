@@ -8,7 +8,10 @@
 //     paging round? (round-scoped, so a prior round's ack never suppresses the
 //     escalation a re-page exists to trigger).
 //   • buildPagingNotification / pagingIdempotencyKey — a targeted, idempotent,
-//     injection-safe page that maps onto the feature-009 approval-gated egress.
+//     injection-safe page that maps onto the feature-009 approval-gated egress;
+//     escalationIdempotencyKey extends that key with the chain level, so walking
+//     the chain re-pages a new level without a later level colliding with the
+//     first one's key.
 //   • buildChannelStatus / statusHash / shouldRefresh / projectChannelMirror — the
 //     auto-mirrored channel status (refresh-in-place, de-dupe, freeze-on-close).
 //   • buildEscalationChain / attemptedEscalationLevels / resolveNextEscalation —
