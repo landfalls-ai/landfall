@@ -226,6 +226,65 @@ deployed configuration.
 - **SC-009**: The operator can read the whole funnel from a saved view in under 1 minute without composing a query.
 - **SC-010**: Time from a person asking "what do you hold about me?" to a complete answer is under 5 working days, with a named responder.
 
+## Implementation record (console actions, 2026-08-11)
+
+Several requirements are discharged in the analytics provider's console rather than in
+code, so there is no diff to review. Recorded here so they are auditable and so a future
+reader can tell what was actually done from what was merely intended.
+
+**Project hardening (FR-013, FR-015).** Before this, every privacy claim rested on our own
+client configuration. That is a promise, not an enforcement: any other page, any future
+client, or any mistake could send more than the notice describes. These are now set at the
+project level, so they hold regardless of what a client sends:
+
+| Setting | Was | Now | Which claim it backs |
+|---|---|---|---|
+| Anonymize IPs | off | **on** | "We do not record your IP address" |
+| Autocapture | not opted out | **opted out** | "Nothing is collected automatically" |
+| Console log capture | **on** | off | Nothing in the notice permitted it |
+| Session recording | off | off (confirmed) | "No session recording and no heatmapping" |
+| Authorized URLs | none | the three Landfall sites | Scopes the toolbar to our own origins |
+
+Console log capture being ON is worth naming: it only applies to session recordings, which
+are disabled, so nothing was actually captured. But it was a setting one flag away from
+collecting data the notice does not describe, which is precisely the shape of problem
+FR-015 exists to prevent.
+
+**Billing guard (FR-014), verified rather than assumed.** The account has no active
+subscription and no paid tier on any product; current usage is 208 events against a
+1,000,000 free allowance. Exhausting the allowance therefore stops ingestion instead of
+starting a bill.
+
+**Saved funnel view (FR-016).** "Golden path: landing to first organization", five steps
+from landing view to organization created, 14-day conversion window, saved and favourited.
+Its description records that completion was only instrumented on one path before
+2026-08-11, so earlier periods undercount and should not be read as a trend.
+
+## Finding: the funnel reports 0% conversion, and that is a real defect
+
+The saved view immediately surfaced something no summary count could: **41 people viewed
+the landing page, 6 clicked through, 2 started signing up, and 0 completed** as the same
+person in order, giving a 0.00% end-to-end conversion, on a day when registrations
+demonstrably happened.
+
+The registrations are real; the *linkage* is not. A visitor is identified on the marketing
+site by an ephemeral per-visit id, which is passed into the application and is supposed to
+merge with the account at signup. Some events do carry it, so the mechanism partly works,
+but not reliably enough for a strict ordered funnel to hold together. Where the merge
+misses, one person's journey is recorded as two unrelated people, and the funnel breaks at
+that seam.
+
+This does not change any count in this specification: totals were taken from the database,
+which is why they were trustworthy. It does mean **FR-004's reconciliation is not yet
+satisfiable end to end**, because a funnel that cannot follow one person from first visit
+to registration cannot be reconciled against anything.
+
+Recorded as a distinct finding rather than folded into FR-004, because it is a different
+failure from the one this feature set out to fix. The original defect was *events that were
+never sent*; this is *events that are sent but not attributed to the same person*. Fixing
+the first does not fix the second, and reporting the funnel as repaired without saying so
+would be the same kind of overstatement this specification already had to correct once.
+
 ## Assumptions
 
 - **The database is the authoritative record of registrations**, and analytics is a lossy view of it. Reconciliation therefore means analytics approaching the database, never the reverse.

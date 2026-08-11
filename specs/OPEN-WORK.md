@@ -18,6 +18,30 @@ Read `tasks.md` in each spec for the authoritative per-task detail; this is the 
 
 ---
 
+## Added 2026-08-11 (feature 099): identity stitching breaks the golden-path funnel
+
+The saved funnel view built for feature 099 reports **0.00% end-to-end conversion** on a
+period when registrations demonstrably happened: 41 landing views, 6 call-to-action clicks,
+2 signups started, 0 completed *as the same person in order*.
+
+The registrations are real. The linkage is not. A marketing-site visitor is identified by an
+ephemeral per-visit id that is carried into the application and merged with the account at
+signup. Some events do carry it, so the mechanism partly works, but not reliably enough for
+a strict ordered funnel to hold; where the merge misses, one person's journey is recorded as
+two unrelated people.
+
+This is a **different defect from the one 099 fixed**. That one was events that were never
+sent (the invitation path had no tracking at all). This one is events that are sent but not
+attributed to the same person. Fixing the first did not fix the second.
+
+Consequence: 099's FR-004 (analytics reconcilable against the authoritative record) is not
+yet satisfiable end to end, because a funnel that cannot follow one person from first visit
+to registration cannot be reconciled against anything. Every count reported in 099 was taken
+from the database rather than analytics, which is why those numbers stood up.
+
+*Technical, unestimated: instrument where the merge is expected and confirm whether the
+ephemeral id survives the navigation into the app, before changing anything.*
+
 ## ACCEPTED RISK 2026-08-10 (feature 092, FR-017): unattended merges deploy straight to production
 
 **This is a recorded, accepted risk, not an open task.** It is written down because FR-017
