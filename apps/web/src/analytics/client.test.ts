@@ -9,6 +9,7 @@ jest.mock('posthog-js', () => ({
   default: {
     init: jest.fn(),
     identify: jest.fn(),
+    alias: jest.fn(),
     capture: jest.fn(),
   },
 }));
@@ -16,6 +17,7 @@ jest.mock('posthog-js', () => ({
 const mockPosthog = posthog as unknown as {
   init: jest.Mock;
   identify: jest.Mock;
+  alias: jest.Mock;
   capture: jest.Mock;
 };
 
@@ -23,6 +25,7 @@ beforeEach(() => {
   __resetForTests();
   mockPosthog.init.mockClear();
   mockPosthog.identify.mockClear();
+  mockPosthog.alias.mockClear();
   mockPosthog.capture.mockClear();
 });
 
@@ -145,5 +148,68 @@ describe('lf_v handoff (T033)', () => {
   it('stripLfVFromUrl on a URL with only lf_v produces a bare path', () => {
     const id = `lfv_${'c3'.repeat(16)}`;
     expect(stripLfVFromUrl(`https://app.landfalls.ai/?lf_v=${id}`)).toBe('/');
+  });
+});
+
+describe('linking the marketing visit to the account (feature 099)', () => {
+  // Regression coverage for a defect the golden-path funnel exposed: it read
+  // 0.00% end-to-end conversion on a period when registrations demonstrably
+  // happened. identify() merges an ANONYMOUS person into an identified one,
+  // but deliberately refuses to merge two already-identified people. The
+  // marketing site identifies the visitor as lfv_…, so by the time the
+  // pseudonymous id arrived the person was already identified, the second
+  // identify() was refused as a merge, and one journey became two people.
+  const VISIT = 'lfv_0123456789abcdef0123456789abcdef';
+  const PSEUDONYM = 'lf_0123456789abcdef';
+
+  // This suite runs without jsdom (see the file header: the pure helpers are
+  // deliberately testable with Node globals alone). The adoption path reads
+  // window.location/history, so stub exactly those two rather than pulling a
+  // DOM implementation in for four assertions.
+  function stubWindow(search: string): void {
+    (globalThis as unknown as { window: unknown }).window = {
+      location: { search, href: `https://app.example.invalid/${search}` },
+      history: { replaceState: () => {} },
+    };
+  }
+
+  afterEach(() => {
+    delete (globalThis as unknown as { window?: unknown }).window;
+  });
+
+  function arriveFromMarketing(): void {
+    stubWindow(`?lf_v=${VISIT}`);
+    initAnalytics({ key: 'phc_test', host: 'https://example.invalid' });
+  }
+
+  it('links the visit id to the pseudonym when the account resolves', () => {
+    arriveFromMarketing();
+    expect(mockPosthog.identify).toHaveBeenCalledWith(VISIT);
+
+    identify(PSEUDONYM);
+
+    expect(mockPosthog.identify).toHaveBeenCalledWith(PSEUDONYM);
+    // The part that was missing. Without it the two ids stay separate people.
+    expect(mockPosthog.alias).toHaveBeenCalledWith(VISIT);
+  });
+
+  it('links only once, so a later identify does not repeat the alias', () => {
+    arriveFromMarketing();
+    identify(PSEUDONYM);
+    identify(PSEUDONYM);
+    expect(mockPosthog.alias).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not alias when there was no marketing visit to link', () => {
+    stubWindow('');
+    initAnalytics({ key: 'phc_test', host: 'https://example.invalid' });
+    identify(PSEUDONYM);
+    expect(mockPosthog.alias).not.toHaveBeenCalled();
+  });
+
+  it('does not alias an id to itself', () => {
+    arriveFromMarketing();
+    identify(VISIT);
+    expect(mockPosthog.alias).not.toHaveBeenCalled();
   });
 });
