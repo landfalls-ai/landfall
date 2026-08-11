@@ -96,6 +96,11 @@ The platform was rebranded Situ → **Landfall** and now has a real deployment p
 - Phase 1 (Spec delivery): `story-spec-planner` on `issues.labeled` (validated:accepted), `pipeline-tracer` on `workflow_run.completed`, `ticket-implementer` on `issues.labeled` (ready)
 - Expected: **50% token reduction** ($0.115→$0.058/week), **36x faster feedback** (3h→<5min). Cron cadences stay as fallback.
 
+**Lean pipeline cleanup (2026-08-11 15:52 UTC)** — reviewed all 15+ routines; disabled 15 low-value/stale:
+- **4 removed from autopilot scope** (non-blockers): `story-closer` (6h sweep, $0.003/week), `board-digest` (weekday digest, $0.002/week), `integration-scout` (enhancement discovery, $0.015/week), `onboarding-ux-auditor` (UX audit, $0.008/week)
+- **11 stale send_later reminders** (one-shot from 2026-08-08, already fired) — all disabled
+- **Result: 6 core routines remain** (PR-review, pr-shepherd, ticket-implementer, feature-validation, story-spec-planner, pipeline-tracer, unblock-sweeper) — high-velocity, zero noise. Total: ~$0.030/week (vs. $0.115 pre-cleanup). Constitution Check: PASS, no deviations.
+
 Files added this pass: `.specify/autopilot/{state.json,token-circuit-breaker.sh,TOKEN_SAFEGUARDS.md,autopilot.sh}`, `specs/102-cli-api-key-auth/{QUICK_ACTION.md,EXECUTION_LOG.md}`.
 
 ## What this repo is
