@@ -156,6 +156,6 @@ These need the operator's credentials and a live environment. They are **not** d
 implementation.
 
 - [ ] Configure the analytics key for the live environment so server emission is active there
-- [ ] Build the saved review surface in the analytics product's own interface (FR-021)
+- [ ] Run `libs/product-analytics/scripts/create-dashboards.mjs` with a PostHog personal API key (the phc_ key in the bundles is write-only ingestion and cannot do this)
 - [ ] Capture and inspect the live sample for SC-006
 - [ ] Agree or amend the activation definition in `activation.md` (FR-020 proposes; it does not decide)
