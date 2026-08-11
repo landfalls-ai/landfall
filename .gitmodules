@@ -1,0 +1,6 @@
+[submodule "external/landfall-cli"]
+	path = external/landfall-cli
+	url = https://github.com/landfalls-ai/landfall-cli.git
+[submodule "external/homebrew-landfall"]
+	path = external/homebrew-landfall
+	url = https://github.com/landfalls-ai/homebrew-landfall.git
