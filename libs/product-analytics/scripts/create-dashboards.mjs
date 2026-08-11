@@ -35,7 +35,46 @@ const DASHBOARD_NAME = 'Landfall — product';
 const LAST_30 = '-30d';
 const LAST_90 = '-90d';
 
-/** One tile. `filters` uses PostHog's insight filter shape. */
+// PostHog retired the legacy `filters` shape for insight creation — it answers
+// 403 "Creating or updating insights with legacy filters is not available for
+// this user" (observed 2026-08-11). Everything below therefore uses the query
+// schema. These helpers keep the tile definitions readable rather than turning
+// each one into thirty lines of nested `kind` fields.
+
+/** Exclude synthetic records. Roughly seven of ten organizations today are demo
+ * fixtures or created by an automated onboarding check, so a usage number that
+ * includes them is simply wrong (FR-015). */
+const REAL_ONLY = [{ key: 'is_demo', type: 'event', operator: 'exact', value: ['false'] }];
+
+const series = (...events) =>
+  events.map((event) => ({ kind: 'EventsNode', event, name: event, math: 'total' }));
+
+const trends = ({ events, dateFrom, interval = 'day', display, breakdown, properties }) => ({
+  kind: 'InsightVizNode',
+  source: {
+    kind: 'TrendsQuery',
+    series: series(...events),
+    dateRange: { date_from: dateFrom },
+    interval,
+    ...(display ? { trendsFilter: { display } } : {}),
+    ...(breakdown
+      ? { breakdownFilter: { breakdown, breakdown_type: 'event' } }
+      : {}),
+    ...(properties ? { properties } : {}),
+  },
+});
+
+const funnel = ({ events, dateFrom }) => ({
+  kind: 'InsightVizNode',
+  source: {
+    kind: 'FunnelsQuery',
+    series: series(...events),
+    dateRange: { date_from: dateFrom },
+    funnelsFilter: { funnelVizType: 'steps' },
+  },
+});
+
+/** One tile each. `query` is PostHog's insight query schema (see helpers above). */
 const INSIGHTS = [
   // ── The question the operator has actually asked, more than once ──────────
   {
@@ -43,17 +82,11 @@ const INSIGHTS = [
     description:
       'Until feature 102 there was no sign-in event of any kind, so this was unanswerable. ' +
       'A gap between attempts and successes is the loudest churn signal the product has.',
-    filters: {
-      insight: 'TRENDS',
-      date_from: LAST_30,
-      interval: 'day',
+    query: trends({
+      events: ['signin.attempted', 'signin.succeeded', 'signin.failed'],
+      dateFrom: LAST_30,
       display: 'ActionsLineGraph',
-      events: [
-        { id: 'signin.attempted', name: 'signin.attempted', type: 'events', order: 0 },
-        { id: 'signin.succeeded', name: 'signin.succeeded', type: 'events', order: 1 },
-        { id: 'signin.failed', name: 'signin.failed', type: 'events', order: 2 },
-      ],
-    },
+    }),
   },
   {
     name: 'Sign-in failures by reason',
@@ -61,14 +94,12 @@ const INSIGHTS = [
       'The reason is recorded on the server and never returned to the browser: feature 045 ' +
       'deliberately makes an unknown organization byte-identical to a wrong password, so the ' +
       'client could only ever have reported "rejected".',
-    filters: {
-      insight: 'TRENDS',
-      date_from: LAST_30,
+    query: trends({
+      events: ['signin.failed'],
+      dateFrom: LAST_30,
       display: 'ActionsBarValue',
       breakdown: 'reason',
-      breakdown_type: 'event',
-      events: [{ id: 'signin.failed', name: 'signin.failed', type: 'events', order: 0 }],
-    },
+    }),
   },
 
   // ── Acquisition, end to end, spanning both owners of the canon ────────────
@@ -77,32 +108,28 @@ const INSIGHTS = [
     description:
       'Spans both halves of the event canon: the first two steps are browser-emitted, the rest ' +
       'are server-emitted, which is why the later steps survive an ad-blocker.',
-    filters: {
-      insight: 'FUNNELS',
-      date_from: LAST_90,
-      funnel_viz_type: 'steps',
+    query: funnel({
       events: [
-        { id: 'landing.viewed', name: 'landing.viewed', type: 'events', order: 0 },
-        { id: 'landing.cta_clicked', name: 'landing.cta_clicked', type: 'events', order: 1 },
-        { id: 'signup.completed', name: 'signup.completed', type: 'events', order: 2 },
-        { id: 'org.created', name: 'org.created', type: 'events', order: 3 },
-        { id: 'incident.created', name: 'incident.created', type: 'events', order: 4 },
+        'landing.viewed',
+        'landing.cta_clicked',
+        'signup.completed',
+        'org.created',
+        'incident.created',
       ],
-    },
+      dateFrom: LAST_90,
+    }),
   },
   {
     name: 'Registrations by method',
     description:
       'Invitation-based registration was invisible for weeks because the only call site was one ' +
       'React component. Emitted from the server now, so every route to an account is counted.',
-    filters: {
-      insight: 'TRENDS',
-      date_from: LAST_90,
+    query: trends({
+      events: ['signup.completed'],
+      dateFrom: LAST_90,
       display: 'ActionsBarValue',
       breakdown: 'method',
-      breakdown_type: 'event',
-      events: [{ id: 'signup.completed', name: 'signup.completed', type: 'events', order: 0 }],
-    },
+    }),
   },
 
   // ── Whether the product is actually used ─────────────────────────────────
@@ -110,63 +137,49 @@ const INSIGHTS = [
     name: 'War room: who is doing the work',
     description:
       'author_kind is read from the timeline event actorType, so it cannot be wrong. Both a ' +
-      'human and an agent posting in one incident is the premise of the product working.',
-    filters: {
-      insight: 'TRENDS',
-      date_from: LAST_30,
-      interval: 'day',
+      'human and an agent posting in one incident is the premise of the product working. ' +
+      'Demo and seeded incidents excluded.',
+    query: trends({
+      events: ['warroom.message_posted'],
+      dateFrom: LAST_30,
       display: 'ActionsLineGraph',
       breakdown: 'author_kind',
-      breakdown_type: 'event',
-      properties: [
-        { key: 'is_demo', value: ['false'], operator: 'exact', type: 'event' },
-      ],
-      events: [
-        { id: 'warroom.message_posted', name: 'warroom.message_posted', type: 'events', order: 0 },
-      ],
-    },
+      properties: REAL_ONLY,
+    }),
   },
   {
     name: 'Agent activity (real incidents only)',
     description: 'Findings posted and widgets rendered, excluding demo and seeded incidents.',
-    filters: {
-      insight: 'TRENDS',
-      date_from: LAST_30,
+    query: trends({
+      events: ['agent.finding_posted', 'widget.rendered'],
+      dateFrom: LAST_30,
       interval: 'week',
-      properties: [{ key: 'is_demo', value: ['false'], operator: 'exact', type: 'event' }],
-      events: [
-        { id: 'agent.finding_posted', name: 'agent.finding_posted', type: 'events', order: 0 },
-        { id: 'widget.rendered', name: 'widget.rendered', type: 'events', order: 1 },
-      ],
-    },
+      properties: REAL_ONLY,
+    }),
   },
   {
     name: 'Incidents: real vs demo',
     description:
       'Roughly seven of ten organizations today are demo fixtures or created by an automated ' +
       'check. Any usage number that does not split this is wrong.',
-    filters: {
-      insight: 'TRENDS',
-      date_from: LAST_90,
+    query: trends({
+      events: ['incident.created'],
+      dateFrom: LAST_90,
       interval: 'week',
       breakdown: 'is_demo',
-      breakdown_type: 'event',
-      events: [{ id: 'incident.created', name: 'incident.created', type: 'events', order: 0 }],
-    },
+    }),
   },
   {
     name: 'How long incidents stay open',
     description:
       'Banded rather than exact, because an exact open/close pair could be correlated against a ' +
       "customer's own records to re-identify a specific incident.",
-    filters: {
-      insight: 'TRENDS',
-      date_from: LAST_90,
+    query: trends({
+      events: ['incident.resolved'],
+      dateFrom: LAST_90,
       display: 'ActionsBarValue',
       breakdown: 'duration_band',
-      breakdown_type: 'event',
-      events: [{ id: 'incident.resolved', name: 'incident.resolved', type: 'events', order: 0 }],
-    },
+    }),
   },
 
   // ── The top of the real onboarding funnel ────────────────────────────────
@@ -175,14 +188,12 @@ const INSIGHTS = [
     description:
       'The docs site is the install entry point and had no analytics at all until feature 102. ' +
       'Route patterns only, and no visitor identifier is issued there at all.',
-    filters: {
-      insight: 'TRENDS',
-      date_from: LAST_30,
+    query: trends({
+      events: ['docs.page_viewed'],
+      dateFrom: LAST_30,
       display: 'ActionsBarValue',
       breakdown: 'route',
-      breakdown_type: 'event',
-      events: [{ id: 'docs.page_viewed', name: 'docs.page_viewed', type: 'events', order: 0 }],
-    },
+    }),
   },
 ];
 
@@ -221,14 +232,24 @@ async function main() {
     console.log(`created dashboard: ${dashboard.name} (id ${dashboard.id})`);
   }
 
-  const onDashboard = await api(`/insights/?dashboards=${dashboard.id}&limit=200`);
-  const byName = new Map((onDashboard.results ?? []).map((i) => [i.name, i]));
+  // Idempotency, part two: match existing tiles BY NAME from a plain listing.
+  //
+  // The obvious `?dashboards=<id>` server-side filter returns a 500 from
+  // PostHog (observed 2026-08-11 against a freshly created dashboard), so this
+  // lists and filters here instead. Slightly more data over the wire, and it
+  // works — which the documented filter does not.
+  const listed = await api('/insights/?limit=500');
+  const byName = new Map(
+    (listed.results ?? [])
+      .filter((i) => (i.dashboards ?? []).includes(dashboard.id))
+      .map((i) => [i.name, i]),
+  );
 
   for (const spec of INSIGHTS) {
     const payload = {
       name: spec.name,
       description: spec.description,
-      filters: spec.filters,
+      query: spec.query,
       dashboards: [dashboard.id],
     };
     const found = byName.get(spec.name);
