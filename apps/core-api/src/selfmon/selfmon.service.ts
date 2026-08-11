@@ -329,7 +329,7 @@ export class SelfMonService {
     entry: AllowedAlarm,
   ): Promise<IngestOutcome> {
     const actorId = 'selfmon';
-    const incident = await this.incidents.create(org.slug, actorId);
+    const incident = await this.incidents.create(org.slug, actorId, undefined, 'trigger');
 
     // seq 0 — `incident.triggered`, byte-identical in shape to feature 002's,
     // with the new `ingest: 'sns'` discriminator. This is the event the

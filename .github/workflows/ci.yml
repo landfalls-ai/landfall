@@ -1,5 +1,27 @@
 # CI workflow for the Landfall pnpm + Nx monorepo.
 #
+# ── THREE-TIER VERIFICATION PIPELINE ──────────────────────────────────────────
+# This repo uses a three-tier GitHub Actions pipeline to minimize minutes spent
+# on feature branches while maintaining quality gates on merges:
+#
+#   1. FEATURE BRANCH (verify-feature.yml):
+#      - Trigger: push to any `NNN-*` branch
+#      - Cost: ~3-5 min (lint + typecheck only)
+#      - Purpose: fail-fast feedback while developing
+#      - Does NOT block merge (only to dev/main gated by this file)
+#
+#   2. PR TO dev/main (this file, ci.yml):
+#      - Trigger: pull_request to dev or main
+#      - Cost: ~10-15 min (lint + typecheck + unit tests)
+#      - Purpose: gate merge approval
+#      - NOTE: no build, no integration tests (see items below)
+#
+#   3. INTEGRATION TESTS (this file, workflow_dispatch only):
+#      - Trigger: manual via `gh workflow run ci.yml -f full=true`
+#      - Cost: ~20-30 min (Testcontainers suite)
+#      - Purpose: comprehensive validation before a release
+#      - Does NOT auto-run on any branch (see item 5 below)
+#
 # GIT-FLOW BRANCH MODEL (2026-08-05, repo owner instruction — supersedes the
 # tag-based model item 5 originally described): `dev` is a real branch now,
 # not a tag. Feature work targets `dev`; merging into `dev` auto-deploys to

@@ -156,6 +156,11 @@ async function harness(orgs: OrgSpec[], opts: { membershipIn?: string[] } = {}) 
     sessions as never,
     branches,
     organizations as never,
+    // Feature 102: sign-in now records attempts and outcomes. This suite is
+    // about ORG PINNING, so a disabled emitter is exactly right — and it also
+    // asserts the useful thing incidentally, that an emitter which sends
+    // nothing changes no sign-in behaviour whatsoever.
+    { capture: () => undefined, enabled: false } as never,
   );
   const switcher = new SwitchOrganizationService(
     prisma as never,

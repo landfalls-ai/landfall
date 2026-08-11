@@ -74,10 +74,11 @@ export function Privacy(): React.ReactElement {
           </li>
         </ul>
 
-        <h3>When you visit the marketing site</h3>
+        <h3>When you visit our public websites</h3>
         <p>
-          Deliberately very little, and <strong>nothing is written to your device</strong>: no
-          cookies, no local storage. Specifically:
+          This covers the marketing site and this documentation site. Deliberately very little,
+          and <strong>nothing is written to your device</strong>: no cookies, no local storage.
+          Specifically:
         </p>
         <ul>
           <li>
@@ -93,9 +94,11 @@ export function Privacy(): React.ReactElement {
             events (a page view, a section scrolled into view, a button clicked) is sent.
           </li>
           <li>
-            A <strong>random identifier for that visit only</strong>, held in memory and gone
-            when you close the tab. It lets us tell "one person looked at three sections" from
-            "three people looked at one each".
+            On the marketing site only, a <strong>random identifier for that visit only</strong>,
+            held in memory and gone when you close the tab. It lets us tell "one person looked at
+            three sections" from "three people looked at one each".{' '}
+            <strong>This documentation site issues no identifier at all</strong> — page views here
+            are counted and never linked to each other or to you.
           </li>
           <li>
             If you arrived from a campaign link, the campaign source, medium and name. Nothing

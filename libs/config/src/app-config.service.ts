@@ -423,6 +423,19 @@ export class AppConfigService {
   }
 
   /**
+   * Feature 102 — server-side product analytics destination. The emitter sends
+   * nothing unless a key is present AND {@link analyticsIdSalt} is set, so an
+   * environment that forgot either one is silent rather than emitting events
+   * attributed to nobody, or worse, to a shared placeholder person.
+   */
+  get productAnalytics(): { key?: string; host?: string } {
+    return {
+      key: this.get('PRODUCT_ANALYTICS_KEY'),
+      host: this.get('PRODUCT_ANALYTICS_HOST'),
+    };
+  }
+
+  /**
    * Feature 041: where per-tenant integration secret VALUES are stored.
    * `backend` selects the SecretsBackend adapter (`aws` targets the secret
    * manager reached via {@link aws} — LocalStack in dev/CI; `memory` is

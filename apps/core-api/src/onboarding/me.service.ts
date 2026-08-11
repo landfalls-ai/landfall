@@ -11,11 +11,11 @@
 // analytics-events.md §4). `updateProfile` never accepts it: `UpdateProfile`
 // (from `UpdateProfileSchema`) has no `analyticsId` field, so zod's default
 // strip behavior silently drops it if a client sends one — nothing to reject.
-import { createHmac } from 'node:crypto';
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService, withTenant } from '@landfall/persistence';
 import { sanitizeDisplayName } from '@landfall/edge-consolidation';
 import { AppConfigService } from '@landfall/config';
+import { derivePseudonym } from '@landfall/product-analytics';
 import type { MeProfile, UpdateProfile } from '@landfall/contracts';
 
 @Injectable()
@@ -68,16 +68,15 @@ export class MeService {
   }
 
   /**
-   * `lf_<first 16 hex chars of HMAC-SHA256(salt, 'user:'+userId)>` — stable
-   * for the life of the account (and of the salt), irreversible without the
-   * salt (which never leaves the server). Returns `undefined` when no salt is
-   * configured (data-model.md §4, §11).
+   * The pseudonym handed to the browser. Feature 102 moved the derivation into
+   * `@landfall/product-analytics` because core-api now has a SECOND caller (the
+   * server-side emitter), and two independent copies of a hash derivation is a
+   * silent failure: one character of difference and the same human becomes two
+   * people in analytics, breaking every funnel that spans a browser event and a
+   * server event without anything erroring.
    */
   private deriveAnalyticsId(userId: string): string | undefined {
-    const salt = this.config.analyticsIdSalt;
-    if (!salt) return undefined;
-    const digest = createHmac('sha256', salt).update(`user:${userId}`).digest('hex');
-    return `lf_${digest.slice(0, 16)}`;
+    return derivePseudonym(this.config.analyticsIdSalt, userId);
   }
 
   /** Update the caller's own display name (sanitized + validated). */

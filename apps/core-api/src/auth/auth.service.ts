@@ -8,6 +8,7 @@ import { NATIVE_ISSUER, recordUserIdentity } from '../tenant-idp/identity-dual-w
 import { OrgSignInService } from '../tenant-idp/org-signin.service';
 import { OrganizationsService } from '../organizations/organizations.service';
 import { allowsPassword } from '@landfall/auth';
+import { AnalyticsService } from '../analytics/analytics.service';
 
 /**
  * A hash of a value nobody will ever submit, verified on every unknown-email
@@ -32,6 +33,7 @@ export class AuthService {
     private readonly sessionIssuer: SessionIssuer,
     private readonly branches: OrgSignInService,
     private readonly organizations: OrganizationsService,
+    private readonly analytics: AnalyticsService,
   ) {}
 
   /**
@@ -46,6 +48,10 @@ export class AuthService {
 
     const existing = await this.prisma.user.findUnique({ where: { email } });
     if (existing?.passwordHash) {
+      this.analytics.capture(null, 'signup.failed', {
+        method: 'password',
+        reason: 'email_taken',
+      });
       throw new ConflictException('An account with this email is already registered');
     }
 
@@ -68,6 +74,13 @@ export class AuthService {
         emailVerified: user.emailVerified,
       });
     }
+
+    // Feature 102 (US2). Emitted here rather than from the registration form,
+    // because there is more than one way to become registered: this same
+    // account creation also happens behind an accepted invitation, and the form
+    // that had the browser-side call could not see that path. That is exactly
+    // how every invitation-based registration went uncounted for weeks.
+    this.analytics.capture(user.id, 'signup.completed', { method: 'password' });
 
     return this.sessionResult(user.id, user.email, user.emailVerified);
   }
@@ -113,12 +126,39 @@ export class AuthService {
     // branch costs the same work whether or not the password was right.
     const pin = orgSlug ? await this.resolvePin(orgSlug) : undefined;
 
+    // Feature 102 (US1). Sign-in was previously unrecorded ANYWHERE, so "how
+    // many people try to sign in, and how many fail" could not be answered at
+    // all — and a failed sign-in is the loudest churn signal this product has.
+    //
+    // It is recorded HERE and not in the form because feature 045 deliberately
+    // makes an unknown organization byte-identical to a wrong password: the
+    // browser is not told which happened, so it could only ever have reported
+    // "rejected". The server knows, and the reason below NEVER reaches the
+    // response — it exists only in analytics.
+    this.analytics.capture(null, 'signin.attempted', { method: 'password' });
+
     const user = await this.prisma.user.findUnique({ where: { email } });
 
     const valid = await argon2.verify(user?.passwordHash ?? DUMMY_HASH, password).catch(() => false);
     if (!user?.passwordHash || !valid || pin === 'refused') {
+      // Derived only from values already in hand, so this adds no query and no
+      // timing signal. Recorded anonymously even when the account exists: this
+      // request proved nothing about who is at the keyboard, and attributing a
+      // failure to a person on the strength of a typed email address would be
+      // attributing an authentication event to someone who did not authenticate.
+      this.analytics.capture(null, 'signin.failed', {
+        method: 'password',
+        reason:
+          pin === 'refused'
+            ? 'sso_required'
+            : orgSlug && pin === undefined
+              ? 'unknown_organization'
+              : 'invalid_credentials',
+      });
       throw new UnauthorizedException('Invalid email or password');
     }
+
+    this.analytics.capture(user.id, 'signin.succeeded', { method: 'password' });
 
     // No organization was named — the ordinary case now that sign-in asks for
     // a credential rather than "which organization?" first. If this person

@@ -306,11 +306,11 @@ export class TriggersService {
     // owning its own transaction — so no existing trigger path changes.
     const incident = afterCreate
       ? await withTenant(this.prisma, org.id, async (tx) => {
-          const created = await this.incidents.create(org.slug, actorId, tx);
+          const created = await this.incidents.create(org.slug, actorId, tx, 'trigger');
           await afterCreate(created.id, tx);
           return created;
         })
-      : await this.incidents.create(org.slug, actorId);
+      : await this.incidents.create(org.slug, actorId, undefined, 'trigger');
 
     // `incident.triggered` is the incident's first timeline event (seq 0).
     const triggeredPayload: IncidentTriggeredPayload = {

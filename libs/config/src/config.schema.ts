@@ -264,6 +264,13 @@ export const configSchema = z.object({
   // returned in any response.
   ANALYTICS_ID_SALT: z.string().optional(),
 
+  // Feature 102 — server-side product analytics. Both optional, and the
+  // emitter is a complete no-op unless BOTH these and ANALYTICS_ID_SALT are
+  // set, which is what makes local development and CI silent by construction
+  // with no separate feature flag to remember (FR-007).
+  PRODUCT_ANALYTICS_KEY: z.string().optional(),
+  PRODUCT_ANALYTICS_HOST: z.string().optional(),
+
   // Feature 040 — Landfall monitors its OWN infrastructure: CloudWatch alarms
   // arrive as SNS notifications on `POST /triggers/aws-sns` and become real
   // incidents inside Landfall (data-model.md §8).
