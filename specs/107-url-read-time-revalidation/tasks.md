@@ -47,6 +47,11 @@ both P1 stories (US1, US2) depend on — the shared `guardedFetch` wrapper.
 
 **Checkpoint**: `guardedFetch` exists, is tested, and `oidc-client.factory.ts` now delegates to it with no behavior change — ready for both US1 and US2.
 
+**Note (FR-003 traceability)**: Host/TLS-SNI preservation on the pinned connection is `safeFetch`'s
+own existing, already-tested guarantee (`connectAndRead`'s `servername`/`host` handling) — this
+feature adds no new code for it. Coverage is transitive, via T006's and T024's runs of the existing
+(moved-by-#332) `safe-fetch.spec.ts` battery, not a dedicated new task.
+
 ---
 
 ## Phase 3: User Story 1 - A read against a stored URL is refused if that URL now resolves somewhere forbidden (Priority: P1) 🎯 MVP
@@ -65,7 +70,7 @@ both P1 stories (US1, US2) depend on — the shared `guardedFetch` wrapper.
 - [ ] T009 [US1] Create `libs/signals/src/plugins/datadog/datadog-http-library.ts` implementing `DatadogHttpLibrary` per `contracts/datadog-http-library.md` (or its documented fallback if T007 finds the primary shape unavailable) — delegates to `@landfall/net-policy`'s `guardedFetch` (T002)
 - [ ] T010 [US1] Wire `configuration.httpApi = new DatadogHttpLibrary({ allowInsecureHttp: config.allowInsecureUrls ?? false })` into `DatadogPlugin`'s constructor in `libs/signals/src/plugins/datadog/datadog.plugin.ts`, after `client.createConfiguration(...)`
 - [ ] T011 [US1] Add optional `allowInsecureUrls?: boolean` to `DatadogPluginConfig` in `libs/signals/src/plugins/datadog/datadog.plugin.ts`
-- [ ] T012 [US1] Inject `AppConfigService` into `apps/core-api/src/signals/tenant-credential-resolver.ts`'s `TenantCredentialResolver` constructor and thread `this.config.integrations.allowInsecureUrls` into the `datadog: {...}` block's construction call (around `tenant-credential-resolver.ts:374-380`), alongside the existing `apiBase`/`apiKey`/`appKey` fields
+- [ ] T012 [US1] Inject `AppConfigService` into `apps/core-api/src/signals/tenant-credential-resolver.ts`'s `TenantCredentialResolver` constructor and thread `this.config.integrations.allowInsecureUrls` into the `datadog: {...}` block's construction call (around `tenant-credential-resolver.ts:374-380`), alongside the existing `apiBase`/`apiKey`/`appKey` fields — this changes the constructor signature, so update every existing production instantiation (module providers) AND every test double/mock that constructs `TenantCredentialResolver` directly to pass the new dependency
 - [ ] T013 [P] [US1] Add integration-level case to the signals integration test suite (or `apps/core-api/test/integration/signals-multi-connection.integration-spec.ts` if it is the right home per existing convention): a Datadog connection whose `apiBase` resolves to a forbidden address at read time (not at `configure` time) produces `RawResult{partial:true, error}` from `PluginRegistry.invoke()`, with zero connections made to the forbidden address
 - [ ] T014 [US1] Confirm `DatadogPlugin.dispatch()`/`operations()` are unmodified — this story's entire implementation is inside client construction (per plan.md's Constraints)
 
@@ -128,7 +133,7 @@ both P1 stories (US1, US2) depend on — the shared `guardedFetch` wrapper.
 
 - [ ] T024 [P] Run the full regression suite for touched packages: `pnpm nx run-many -t test -p net-policy,signals,integrations,tenant-idp,core-api` — confirm zero regressions beyond the intentional new cases in this feature
 - [ ] T025 [P] Run `pnpm nx run-many -t typecheck -p net-policy,signals,integrations,core-api`
-- [ ] T026 Walk `quickstart.md` end to end against a local dev stack (or the closest available approximation) and record results
+- [ ] T026 Walk `quickstart.md` end to end against a local dev stack (or the closest available approximation) and record results — step 1 is also SC-006's (informal, manual) latency-parity verification; this success criterion has no automated task by design, matching this repo's convention for latency assertions elsewhere
 - [ ] T027 If T007/T009 used the fallback described in `contracts/datadog-http-library.md` (the primary `httpApi` shape was unavailable), record the gap against FR-002/FR-004 explicitly in `research.md` R2 and open a follow-up story — do not silently ship reduced coverage
 
 ---
