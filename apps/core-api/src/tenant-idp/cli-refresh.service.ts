@@ -12,6 +12,7 @@ import { AppConfigService } from '@landfall/config';
 import { orgByTenantId, PrismaService } from '@landfall/persistence';
 import { AuditService } from '@landfall/observability';
 import type { AuthMethod } from '@landfall/auth';
+import { decodeJwt } from 'jose';
 import { SessionIssuer } from '../onboarding/session-issuer.service';
 import { generateRefreshToken, hashRefreshToken } from './cli-refresh-token';
 
@@ -154,9 +155,23 @@ export class CliRefreshService {
       ...(chain.tenantId ? { tid: chain.tenantId } : {}),
       ...(nextSgen !== undefined ? { sgen: nextSgen } : {}),
     });
+    // The ACCESS token's own expiry (contracts/cli-refresh.md: "<JWT, 1h>"),
+    // read from the token `signSession` just minted rather than re-derived
+    // from a duration constant a second time — the same "stamped once,
+    // never re-derived independently" discipline this file already applies
+    // to `sgen` above. `SessionIssuer` always sets `exp`; the fallback below
+    // only guards a change there this file cannot see, never normal operation.
+    const { exp: accessTokenExp } = decodeJwt(accessToken);
+    const accessTokenExpiresAt = accessTokenExp ? new Date(accessTokenExp * 1000) : new Date(Date.now() + 3_600_000);
 
     const raw = generateRefreshToken();
-    const expiresAt = new Date(Date.now() + this.config.cliRefreshTokenTtlSeconds * 1000);
+    // The REFRESH chain's own new expiry (30 days) — NOT what's returned to
+    // the caller as `expiresAt` (bug fixed 2026-08-11: this value was
+    // previously returned as-is for both, so every refreshed CLI session
+    // believed its 1-hour access token was good for 30 days and stopped
+    // refreshing — silently breaking every subsequent authenticated call
+    // once the JWT itself actually expired, an hour later).
+    const refreshChainExpiresAt = new Date(Date.now() + this.config.cliRefreshTokenTtlSeconds * 1000);
     await this.prisma.cliRefreshChain.update({
       where: { id: chain.id },
       data: {
@@ -165,7 +180,7 @@ export class CliRefreshService {
         previousRefreshHash: chain.refreshTokenHash,
         sgen: nextSgen,
         lastUsedAt: new Date(),
-        expiresAt,
+        expiresAt: refreshChainExpiresAt,
       },
     });
 
@@ -182,7 +197,7 @@ export class CliRefreshService {
       })
       .catch(() => undefined);
 
-    return { accessToken, refreshToken: raw, expiresAt: expiresAt.toISOString() };
+    return { accessToken, refreshToken: raw, expiresAt: accessTokenExpiresAt.toISOString() };
   }
 
   /**
