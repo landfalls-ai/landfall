@@ -3,7 +3,7 @@
 // The browser half of the CLI sign-in. The `landfall` CLI opens this page with
 // a loopback port and a one-time nonce it generated; this page mints a
 // CLI-audience session from the ALREADY-AUTHENTICATED browser session and POSTs
-// it back to `127.0.0.1:<port>`.
+// it back to `localhost:<port>`.
 //
 // ── Why the CLI does not do this itself ───────────────────────────────────
 // Because the browser has already solved the hard part. Whoever is looking at
@@ -62,9 +62,22 @@ export function CliAuthHandoff(): React.ReactElement {
     const orgSlug = params.get('org') ?? undefined;
 
     // The port is validated here AND server-side. It is only ever used to
-    // build a `http://127.0.0.1:<port>` URL — never a hostname the caller
+    // build a `http://localhost:<port>` URL — never a hostname the caller
     // supplied, which is the whole reason the CLI passes a port rather than a
     // callback URL.
+    //
+    // ── localhost, not 127.0.0.1 (2026-08-11) ────────────────────────────
+    // The CLI's loopback listener binds only `127.0.0.1` (IPv4), and this
+    // used to fetch that literal IP. Chrome and Firefox treat an IP-literal
+    // loopback address as a "potentially trustworthy" target exempt from
+    // mixed-content blocking (per the Secure Contexts spec); WebKit/Safari
+    // does not extend that exemption to the raw IP, only to the hostname
+    // `localhost` — so this https page's fetch to `http://127.0.0.1:<port>`
+    // was silently blocked in Safari ("Fetch API cannot load ... due to
+    // access control checks" — no error Safari attributes to a real cause).
+    // `localhost` resolves to the same loopback interface on every platform
+    // this CLI ships for, and is what every other loopback-OAuth CLI (gcloud,
+    // aws sso, gh) already uses for exactly this reason (RFC 8252 §7.3).
     if (!Number.isInteger(port) || port < 1024 || port > 65535 || !nonce) {
       setPhase('error');
       setMessage('This link is malformed. Run `landfall login` again.');
@@ -82,7 +95,7 @@ export function CliAuthHandoff(): React.ReactElement {
         // The nonce goes back with the token so the CLI can prove this response
         // came from the flow it started, and not from an unrelated local
         // process posting to its listener.
-        const res = await fetch(`http://127.0.0.1:${port}/callback`, {
+        const res = await fetch(`http://localhost:${port}/callback`, {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
           body: JSON.stringify({ ...session, nonce }),
