@@ -8,7 +8,6 @@ import { AgentMark, Button, SourceBadge } from '../../ds';
 import { fmtTime, initials, participantName } from '../../lib/format';
 import type { IncidentEvent } from '../../api';
 import { agentColor } from './agentColor';
-import { track } from '../../analytics/client';
 import type { RemediationStatus } from './remediationStatus';
 
 /** Wraps agent-authored content: ✦ avatar, meta line, well bubble. */
@@ -292,12 +291,11 @@ export function renderMessage(
           </AgentBubble>
         );
       }
-      // Feature 027's dual-track widget tags a proposal with `track`
-      // ('fast-stabilization' | 'production-mitigation'); the older
-      // feature-007 single-track path carries none, hence the 'other' fallback.
-      const proposalTrack = (
-        p.track === 'fast-stabilization' || p.track === 'production-mitigation' ? p.track : 'other'
-      ) as 'fast-stabilization' | 'production-mitigation' | 'other';
+      // Feature 027's dual-track tag ('fast-stabilization' |
+      // 'production-mitigation', absent on the older feature-007 single-track
+      // path) used to be read here purely to attach to an analytics event.
+      // Feature 102 moved that event to the server, which reads the tag off the
+      // proposal itself rather than off what a button happened to be rendering.
       // #1034: THIS bubble's own version decides what it shows — a
       // re-proposal (new version, same remediationId) must show a fresh
       // "Approve" again, never inherit an older version's status.
@@ -318,7 +316,12 @@ export function renderMessage(
                   small
                   disabled={pending}
                   onClick={() => {
-                    track('agent_action.approved', { track: proposalTrack, dry_run: true });
+                    // `agent_action.approved` is emitted by the server
+                    // (feature 102). The `dry_run: true` written here was a
+                    // literal, so the property could never report a real
+                    // execution even once live execution is enabled — and it
+                    // fired on click rather than on success, counting
+                    // approvals that failed.
                     ctx.onApprove(rid, ver);
                   }}
                 >

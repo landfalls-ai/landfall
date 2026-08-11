@@ -14,7 +14,6 @@ import React, { useState } from 'react';
 import { createIncident } from '../../api';
 import { href } from '../../app/routes';
 import { Button } from '../../ds';
-import { track } from '../../analytics/client';
 import { humanizeApiError, isSessionExpired } from './apiErrors';
 
 export function DeclareIncidentButton({ slug }: { slug: string }): React.ReactElement {
@@ -26,7 +25,11 @@ export function DeclareIncidentButton({ slug }: { slug: string }): React.ReactEl
     setCreating(true);
     try {
       const incident = await createIncident(slug);
-      track('incident.created', { source: 'manual', is_demo: false });
+      // `incident.created` is emitted by the server (feature 102). This call
+      // site used to hardcode `source: 'manual', is_demo: false`, which made
+      // both properties constants: every incident looked manual and real, so
+      // neither could be used to segment anything. The server knows which it
+      // actually is.
       window.location.href = href.warroom(slug, incident.id);
       // Deliberately no `finally { setCreating(false) }` — the navigation
       // above is about to unmount this component, and re-enabling the button

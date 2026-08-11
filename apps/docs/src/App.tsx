@@ -9,6 +9,7 @@ import { AwsDoc } from './pages/integrations/Aws';
 import { CloudwatchAlertsDoc } from './pages/integrations/CloudwatchAlerts';
 import { ManagerConnectorDoc } from './pages/integrations/ManagerConnector';
 import { Privacy } from './pages/Privacy';
+import { track } from './analytics/client';
 
 // No router dependency (apps/marketing has none either, by the same minimalist choice) — this
 // is a handful of static content pages, not an app with dynamic navigation state. CloudFront's
@@ -30,6 +31,17 @@ const ROUTES: Record<string, () => React.ReactElement> = {
 export function App(): React.ReactElement {
   const path = window.location.pathname.replace(/\/+$/, '') || '/';
   const Page = ROUTES[path] ?? ROUTES['/'];
+
+  // Feature 102 (FR-018): record the ROUTE PATTERN, never `window.location`.
+  // `route` is the matched ROUTES key, so it is drawn from the fixed set above
+  // and can never carry a query string, a fragment, or a path someone typed.
+  // An unrecognised path falls through to the index and is recorded as '/',
+  // which is also what the reader is actually shown.
+  const route = ROUTES[path] ? path : '/';
+  React.useEffect(() => {
+    track('docs.page_viewed', { route });
+  }, [route]);
+
   return (
     <Layout path={path}>
       <Page />

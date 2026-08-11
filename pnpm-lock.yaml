@@ -237,6 +237,9 @@ importers:
 
   apps/docs:
     dependencies:
+      posthog-js:
+        specifier: ^1.201.1
+        version: 1.409.5
       react:
         specifier: ^18.3.0
         version: 18.3.1

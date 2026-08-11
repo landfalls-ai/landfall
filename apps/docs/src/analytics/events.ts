@@ -1,0 +1,79 @@
+// events.ts — the BROWSER half of the usage-analytics event canon, MIRRORED
+// from `libs/product-analytics/src/events.ts` (feature 038, narrowed by 102).
+//
+// Deliberately duplicated, not imported: `apps/docs` doesn't import any
+// `@landfall/*` workspace package today. Introducing workspace-lib resolution
+// into the Vite build is a real build-system risk for zero feature value
+// (plan.md Complexity Tracking; research.md Decision 10). Drift across this
+// file, `apps/web/src/analytics/events.ts`, `apps/marketing/src/analytics/events.ts`
+// and the lib copy is made un-mergeable by
+// `libs/product-analytics/test/event-names.spec.ts`, which reads all four files
+// from disk and asserts the event-name sets match.
+//
+// If you touch this file, mirror the change in the other three copies in the
+// same commit.
+//
+// Feature 102 narrowed this list to what a browser can see and a server cannot.
+// Five events moved to core-api (`signup.completed`, `org.created`,
+// `incident.created`, `agent_action.approved`, `invite.sent`) and two were
+// deleted as duplicates of `org.created`. This site emits exactly one of the
+// names below, `docs.page_viewed`; the rest are carried so the shared
+// `EventName` union never diverges across the four copies. See
+// `libs/product-analytics/src/ownership.ts`, enforced by a test.
+
+export const EVENT_NAMES = [
+  // Marketing site (apps/marketing) — anonymous, pre-signup.
+  'landing.viewed',
+  'landing.section_viewed',
+  'landing.cta_clicked',
+  // Documentation site (apps/docs) — anonymous; the install entry point.
+  'docs.page_viewed',
+  // App (apps/web) — pseudonymous, post-load.
+  'signup.started',
+  'onboarding.step_viewed',
+  'onboarding.skipped',
+  'warroom.opened',
+  'postmortem.viewed',
+] as const;
+
+export type EventName = (typeof EVENT_NAMES)[number];
+
+export type SignupMethod = 'password' | 'magic_link' | 'oauth' | 'invitation';
+
+/** Per-event allowed property shape — the compile-time half of the redaction
+ * guarantee; `EVENT_PROPS` below is the runtime half. */
+export interface EventPropsMap {
+  'landing.viewed': {
+    route: string;
+    referrer_host: string;
+    device: 'mobile' | 'tablet' | 'desktop';
+    utm_source?: string;
+    utm_medium?: string;
+    utm_campaign?: string;
+  };
+  'landing.section_viewed': { section: 'hero' | 'voyage' | 'features' | 'cta' };
+  'landing.cta_clicked': {
+    cta: 'nav_signin' | 'nav_signup' | 'hero_primary' | 'hero_secondary' | 'hero_docs' | 'footer_cta';
+  };
+  'docs.page_viewed': { route: string };
+  'signup.started': { method: SignupMethod };
+  'onboarding.step_viewed': { step: string; index: number };
+  'onboarding.skipped': { steps_completed: number };
+  'warroom.opened': { is_demo: boolean };
+  'postmortem.viewed': { is_demo: boolean };
+}
+
+export type AllowedProps<E extends EventName> = EventPropsMap[E];
+
+/** Runtime allowlist consumed by `track()`'s chokepoint (client.ts). */
+export const EVENT_PROPS: Record<EventName, readonly string[]> = {
+  'landing.viewed': ['route', 'referrer_host', 'device', 'utm_source', 'utm_medium', 'utm_campaign'],
+  'landing.section_viewed': ['section'],
+  'landing.cta_clicked': ['cta'],
+  'docs.page_viewed': ['route'],
+  'signup.started': ['method'],
+  'onboarding.step_viewed': ['step', 'index'],
+  'onboarding.skipped': ['steps_completed'],
+  'warroom.opened': ['is_demo'],
+  'postmortem.viewed': ['is_demo'],
+};

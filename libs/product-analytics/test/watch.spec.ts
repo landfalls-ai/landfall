@@ -146,7 +146,7 @@ describe('runWatch — duplicate suppression (FR-009)', () => {
 
   it('an open issue for a DIFFERENT fingerprint does not suppress this one', async () => {
     const { tracker, created } = fakeTracker({
-      open: [{ number: 1, body: renderMarker('golden-path:org.created>onboarding.completed') }],
+      open: [{ number: 1, body: renderMarker('golden-path:org.created>incident.created') }],
     });
     await runWatch({
       source: fakeSource(fixtureCounts('regressed')),
