@@ -201,7 +201,7 @@ deployed configuration.
 
 **Human gates, stated as such**
 
-- **FR-017**: Counsel review MUST occur before the notice is published, and this specification MUST NOT treat any engineering output as a substitute for it.
+- **FR-017**: Counsel review MUST occur before the notice is published, and this specification MUST NOT treat any engineering output as a substitute for it. **AMENDED 2026-08-11 at operator direction**: the notice was published *ahead* of counsel review, on the judgement that a truthful notice serves the two real external users better than no notice at all while review is arranged. The review is therefore **still owed and still open**, not discharged. Recorded here rather than quietly relaxed, because a requirement that is silently overtaken stops protecting anything.
 - **FR-018**: The work products counsel needs (what is collected, by whom, where it goes, retention) MUST be prepared in reviewable form rather than left for counsel to discover.
 
 ### Key Entities
