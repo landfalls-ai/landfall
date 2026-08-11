@@ -329,7 +329,11 @@ export class TenantAuthService {
     orgSlug?: string;
     port: unknown;
     inheritedTid?: string;
-    inheritedAmr?: 'pwd' | 'tenant_oidc' | 'keycloak';
+    // Feature 102: widened to the full AuthMethod. A caller authenticated by
+    // an API key can reach this endpoint too (SessionAuthGuard accepts both);
+    // the minted CLI session honestly carries `amr: 'api_key'` rather than
+    // being forced into one of the three original values.
+    inheritedAmr?: 'pwd' | 'tenant_oidc' | 'keycloak' | 'api_key';
   }): Promise<{ accessToken: string; expiresAt: string; orgSlug: string | null; port: number }> {
     const port = safeCliPort(params.port);
     if (!port) throw authenticationRefused();

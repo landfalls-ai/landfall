@@ -159,6 +159,8 @@ model Organization {
   userIdentities   UserIdentity[]
   /// feature 042: hosted-connector connections consented into this organization.
   mcpGrants        McpGrant[]
+  /// feature 102: personal CLI/API credentials scoped to this organization.
+  apiKeys          ApiKey[]
   /// feature 051: the audio recording ledger — one row per consent-gated capture span.
   voiceRecordings  VoiceRecording[]
   /// feature 054: Org Memory — the append-only source of truth + its projection.
@@ -192,6 +194,8 @@ model User {
   /// written in slices 1-2, reads stop in slice 3, dropped in migration 0021
   /// in a LATER RELEASE — so a rollback of the read flip has somewhere to land.
   identities          UserIdentity[]
+  /// feature 102. Personal, named, revocable CLI/API credentials.
+  apiKeys             ApiKey[]
 
   @@map("users")
 }
@@ -404,6 +408,35 @@ model Session {
 
   @@index([tenantId])
   @@map("sessions")
+}
+
+/// A personal, long-lived CLI/API credential (feature 102). Scoped to exactly
+/// one `(tenantId, userId)` pair — never widened after issue, and re-verified
+/// as an active membership on every use, the same discipline `McpGrant`
+/// already applies. THE RAW SECRET IS NEVER STORED — only its SHA-256 digest,
+/// so a database read cannot reconstruct a usable credential (mirrors
+/// `McpAuthorizationCode.codeHash`). `lastFour` exists purely so the owner can
+/// recognize "which key is this" in the list UI.
+model ApiKey {
+  id         String    @id @default(uuid(7)) @db.Uuid
+  tenantId   String    @map("tenant_id") @db.Uuid
+  userId     String    @map("user_id") @db.Uuid
+  name       String
+  keyHash    String    @unique @map("key_hash")
+  lastFour   String    @map("last_four")
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  lastUsedAt DateTime? @map("last_used_at") @db.Timestamptz(6)
+  /// Non-null ⇒ refuse (FR-006/FR-009). One-way: a revoked key is never
+  /// reactivated, set via a conditional `UPDATE ... WHERE revoked_at IS NULL`
+  /// so a concurrent double-revoke is a no-op, not a race.
+  revokedAt  DateTime? @map("revoked_at") @db.Timestamptz(6)
+
+  organization Organization @relation(fields: [tenantId], references: [id])
+  user         User         @relation(fields: [userId], references: [id])
+
+  @@index([tenantId, userId])
+  @@index([tenantId])
+  @@map("api_keys")
 }
 
 /// Named permission bundle. May be a seeded system default or per-org. Tenant-scoped.

@@ -33,13 +33,13 @@ new project, top-level app, or npm dependency.*
 
 *Not required for US1, US4, or US5 — they may proceed in parallel with this phase.*
 
-- [ ] T001 [P] Add `ApiKey` model to `libs/persistence/prisma/schema.prisma`: tenant-scoped, `FORCE ROW LEVEL SECURITY`, fields per data-model.md (`id`, `tenantId`, `userId`, `name`, `keyHash` `@unique`, `lastFour`, `createdAt`, `lastUsedAt?`, `revokedAt?`), `@@index([tenantId, userId])`, `@@index([tenantId])`
-- [ ] T002 Generate migration `libs/persistence/prisma/migrations/0034_api_keys/` (`pnpm nx run persistence:db:generate`), including the `FORCE ROW LEVEL SECURITY` + tenant-isolation policy statements matching the existing per-tenant table convention (e.g. `0027_voice_recordings`)
-- [ ] T003 [P] Extend `Principal.issuer` with `'api-key'` and `AuthMethod` with `'api_key'` in `libs/auth/src/token-verifier.ts` (data-model.md)
-- [ ] T004 Add `verifyApiKey(rawKey, prisma)` in `apps/core-api/src/api-keys/api-key-verifier.ts`: SHA-256 hash the presented secret (`node:crypto`, matching `ScimTokenGuard`), `findUnique` by `keyHash`, refuse (return `null`) on revoked/missing/inactive-membership, else return a `Principal`-shaped result with `issuer:'api-key'`, `amr:'api_key'`, `tid:<key.tenantId>`, `sub:<key.userId>` (research.md R2/R3, contracts/api-keys.md)
-- [ ] T005 Wire `apps/core-api/src/onboarding/session-auth.guard.ts`: detect the `lf_key_` prefix on the presented Bearer token BEFORE attempting JWT verification, branch to T004's `verifyApiKey`, populate `SessionUser`/`Principal` identically to the JWT path otherwise (research.md R2)
-- [ ] T006 [P] Unit tests for T004 (`apps/core-api/src/api-keys/api-key-verifier.spec.ts`): valid key, wrong hash, revoked key, key whose user lost org membership — all distinct code paths, same refusal shape asserted (FR-009)
-- [ ] T007 [P] Unit tests for T005's branch in `apps/core-api/src/onboarding/session-auth.guard.spec.ts`: `lf_key_`-prefixed token routes to the api-key path and never attempts JWT parsing; a JWT-shaped token is unaffected (existing tests still pass)
+- [X] T001 [P] Add `ApiKey` model to `libs/persistence/prisma/schema.prisma`: tenant-scoped, `FORCE ROW LEVEL SECURITY`, fields per data-model.md (`id`, `tenantId`, `userId`, `name`, `keyHash` `@unique`, `lastFour`, `createdAt`, `lastUsedAt?`, `revokedAt?`), `@@index([tenantId, userId])`, `@@index([tenantId])`
+- [X] T002 Generate migration `libs/persistence/prisma/migrations/0034_api_keys/` (`pnpm nx run persistence:db:generate`), including the `FORCE ROW LEVEL SECURITY` + tenant-isolation policy statements matching the existing per-tenant table convention (e.g. `0027_voice_recordings`)
+- [X] T003 [P] Extend `Principal.issuer` with `'api-key'` and `AuthMethod` with `'api_key'` in `libs/auth/src/token-verifier.ts` (data-model.md)
+- [X] T004 Add `verifyApiKey(rawKey, prisma)` in `apps/core-api/src/api-keys/api-key-verifier.ts`: SHA-256 hash the presented secret (`node:crypto`, matching `ScimTokenGuard`), `findUnique` by `keyHash`, refuse (return `null`) on revoked/missing/inactive-membership, else return a `Principal`-shaped result with `issuer:'api-key'`, `amr:'api_key'`, `tid:<key.tenantId>`, `sub:<key.userId>` (research.md R2/R3, contracts/api-keys.md)
+- [X] T005 Wire `apps/core-api/src/onboarding/session-auth.guard.ts`: detect the `lf_key_` prefix on the presented Bearer token BEFORE attempting JWT verification, branch to T004's `verifyApiKey`, populate `SessionUser`/`Principal` identically to the JWT path otherwise (research.md R2)
+- [X] T006 [P] Unit tests for T004 (`apps/core-api/src/api-keys/api-key-verifier.spec.ts`): valid key, wrong hash, revoked key, key whose user lost org membership — all distinct code paths, same refusal shape asserted (FR-009)
+- [X] T007 [P] Unit tests for T005's branch in `apps/core-api/src/onboarding/session-auth.guard.spec.ts`: `lf_key_`-prefixed token routes to the api-key path and never attempts JWT parsing; a JWT-shaped token is unaffected (existing tests still pass)
 
 **Checkpoint**: `pnpm nx test core-api` green; `pnpm nx run persistence:db:generate` applied cleanly against a fresh DB. US2/US3 can now start.
 
