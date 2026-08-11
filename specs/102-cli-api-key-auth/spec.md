@@ -173,41 +173,53 @@ that the CLI ends up with a working, org-pinned credential afterward.
 
 ---
 
-### User Story 5 - A sign-in page that feels like Landfall (Priority: P3)
+### User Story 5 - A CLI auth page that feels like Landfall (Priority: P3)
 
-Today's sign-in page is a bare, undecorated form. A person arriving to sign in — whether an
-existing member or someone landing there for the first time via an invitation — should feel like
-they've arrived somewhere, not filled out a utility form. The page is redesigned to be clean and
-uncluttered, crowned by Beacon (the brand's pixel lighthouse mascot, already used across the
-marketing site) standing watch above the same storm-to-shore animation already used on the
-marketing site's "How it works" section, paired with a short, warm line in the product's existing
-voyage vocabulary ("Every incident is a voyage.", "storm to shore") rather than a generic
-"Welcome back."
+**Scope correction (2026-08-11):** the operator clarified, after seeing the first
+implementation, that this story is about the CLI's OWN auth surface — specifically the browser
+page rendered mid-`landfall login` (the OAuth2-style browser handoff) — and explicitly NOT the
+general web app sign-in page (the org-first picker / password / SSO form ordinary members use to
+enter the war room). The first pass over-applied the redesign to both; it was reverted from the
+general sign-in page and kept only on the CLI handoff page. That page is a one-off, technical
+"you're bridging to your terminal" moment, which is what makes a branded flourish fit there in a
+way it wouldn't on the page most members see many times a day for an unrelated purpose.
+
+Today's CLI browser-handoff page (`CliAuthHandoff.tsx`, rendered by `/cli-auth`) is a bare,
+undecorated card. It's redesigned to be clean and uncluttered, crowned by Beacon (the brand's pixel
+lighthouse mascot, already used across the marketing site) standing watch above the same
+storm-to-shore animation already used on the marketing site's "How it works" section, paired with a
+short, warm line in the product's existing voyage vocabulary ("Every incident is a voyage.", "storm
+to shore") rather than a generic status message alone.
 
 **Why this priority**: Purely visual/brand polish on a page that already functions — it must not
 block or complicate any of the authentication mechanics in Stories 1-4, which is why it is
-sequenced last and independently. A person must be able to sign in successfully whether or not
-this story ships.
+sequenced last and independently. A person must be able to complete `landfall login` successfully
+whether or not this story ships.
 
-**Independent Test**: Load the sign-in page. Confirm Beacon and the storm-to-shore animation
-render above a clean, uncluttered sign-in form with a voyage-themed line, on both the org-first
-picker and the password/SSO form, without changing how sign-in itself behaves — the same
-acceptance scenarios from Stories 1 and 4 still pass unmodified.
+**Independent Test**: Load `/cli-auth?port=…&nonce=…`. Confirm Beacon and the storm-to-shore
+animation render above a clean, uncluttered card with a voyage-themed line, without changing how
+the handoff itself behaves — the same acceptance scenarios from Stories 1 and 4 still pass
+unmodified. The general sign-in page (org-first picker / password / SSO form) is explicitly
+unchanged by this story.
 
 **Acceptance Scenarios**:
 
-1. **Given** a person lands on the sign-in page, **When** the page loads, **Then** they see Beacon
-   positioned above a storm-to-shore animation, a short voyage-themed line, and an otherwise clean
-   sign-in form — with no functional change to how sign-in itself behaves.
-2. **Given** the redesigned page, **When** a person completes sign-in (password, SSO redirect, or
-   the CLI browser-handoff variant of this page), **Then** every existing sign-in acceptance
-   scenario from Stories 1 and 4 still passes — this story changes only what the page looks like.
+1. **Given** a person's browser opens `/cli-auth` mid-`landfall login`, **When** the page loads,
+   **Then** they see Beacon positioned above a storm-to-shore animation, a short voyage-themed
+   line, and an otherwise clean handoff card — with no functional change to how the handoff itself
+   behaves.
+2. **Given** the redesigned page, **When** the handoff completes (success, needs-signin, or error
+   phase), **Then** every existing acceptance scenario from Stories 1 and 4 still passes — this
+   story changes only what the page looks like.
 3. **Given** the page on a small/mobile viewport, **When** it renders, **Then** the animation and
-   mascot scale or reflow rather than pushing the actual sign-in form below the fold or off-screen.
+   mascot scale or reflow rather than pushing the card below the fold or off-screen.
 4. **Given** a person using a screen reader or with reduced-motion preferences set, **When** they
    load the page, **Then** the animation is announced/skipped appropriately (meaningful alt text,
-   no motion forced on someone who has asked their system not to show it) and the form remains
+   no motion forced on someone who has asked their system not to show it) and the card remains
    fully usable without the animation ever loading.
+5. **Given** the general web app sign-in page (org-first picker / password / SSO form, used to
+   enter the war room), **When** it renders, **Then** it is byte-for-byte unchanged from before this
+   story — no Beacon, no animation, no punchline. This is an explicit non-goal, not an oversight.
 
 ---
 
@@ -235,9 +247,9 @@ acceptance scenarios from Stories 1 and 4 still pass unmodified.
 - What happens to a request authenticated by an API key when the presenting caller also carries an
   unrelated browser session cookie? → The API key is evaluated on its own; it never inherits or is
   widened by an unrelated session.
-- What happens when the sign-in page's animation asset fails to load, or the visitor has
-  reduced-motion set? → The sign-in form remains fully visible and usable regardless; the animation
-  is decorative and never gates or delays the ability to sign in (FR-020).
+- What happens when the CLI browser-handoff page's animation asset fails to load, or the visitor
+  has reduced-motion set? → The handoff card remains fully visible and usable regardless; the
+  animation is decorative and never gates or delays completing `landfall login` (FR-020).
 
 ## Requirements *(mandatory)*
 
@@ -290,11 +302,13 @@ acceptance scenarios from Stories 1 and 4 still pass unmodified.
   applies here: the public docs site MUST gain a customer-facing guide covering both creating/
   revoking a personal API key and, for organizations with a tenant IdP, what `landfall login`
   does differently.
-- **FR-017**: The sign-in page (org-first picker, password/SSO form, and the CLI browser-handoff
-  variant of the same page) MUST be redesigned to a clean, uncluttered layout crowned by Beacon
-  (the existing brand lighthouse mascot) positioned above the existing storm-to-shore animation
-  already used on the marketing site, with a short, warm line drawn from the product's existing
-  voyage vocabulary in place of a generic greeting.
+- **FR-017**: The CLI browser-handoff page ONLY (`CliAuthHandoff.tsx`, `/cli-auth`) MUST be
+  redesigned to a clean, uncluttered layout crowned by Beacon (the existing brand lighthouse
+  mascot) positioned above the existing storm-to-shore animation already used on the marketing
+  site, with a short, warm line drawn from the product's existing voyage vocabulary in place of a
+  generic status message alone. The general web app sign-in page (org-first picker / password /
+  SSO form) is explicitly OUT of scope and MUST remain unchanged — a corrected scope, after the
+  first implementation over-applied this to both (Clarification, 2026-08-11).
 - **FR-018**: The redesign MUST reuse the already-established brand assets and visual language
   (Beacon, the storm-to-shore animation, the existing voyage/storm/shore color and copy vocabulary)
   rather than introducing a new, one-off visual identity for this page alone.
@@ -302,7 +316,7 @@ acceptance scenarios from Stories 1 and 4 still pass unmodified.
   User Stories 1 and 4 MUST continue to pass unmodified; this story is visual only.
 - **FR-020**: The animation MUST degrade gracefully: it MUST honor the visitor's reduced-motion
   preference, MUST carry meaningful alt/text description for screen readers, and its failure to
-  load MUST never block or visually break the underlying sign-in form.
+  load MUST never block or visually break the underlying handoff card.
 
 ### Key Entities *(include if feature involves data)*
 
@@ -334,9 +348,10 @@ acceptance scenarios from Stories 1 and 4 still pass unmodified.
 - **SC-006**: The existing (pre-feature) browser-handoff interactive sign-in continues to work
   exactly as before for every organization type, with zero regression in the automated suite that
   already covers it.
-- **SC-007**: The redesigned sign-in page (Beacon, storm-to-shore animation, voyage-themed line)
-  renders correctly across the org-first picker, the password/SSO form, and the CLI browser-handoff
-  variant, on both desktop and mobile viewports, with zero change to sign-in success rate.
+- **SC-007**: The redesigned CLI browser-handoff page (Beacon, storm-to-shore animation,
+  voyage-themed line) renders correctly on both desktop and mobile viewports, with zero change to
+  `landfall login` success rate — and the general web app sign-in page renders byte-identically to
+  before this feature.
 
 ## Assumptions
 

@@ -52,7 +52,6 @@ import React, { useEffect, useState } from 'react';
 import { getAccessToken, clearAccessToken, getMe, getMyOrganizations, type MyOrganization } from '../api';
 import { href } from '../app/routes';
 import { Brand } from '../ds';
-import { AuthBrandHeader } from '../features/auth/AuthBrandHeader';
 import { LoginForm } from '../features/auth/LoginForm';
 import { rememberOrg } from '../features/auth/orgRecall';
 import { safeReturnTo } from './returnTo';
@@ -286,23 +285,11 @@ export function OnboardingFlow(): React.ReactElement {
     }
   }
 
-  // Feature 102, User Story 5 (FR-017): Beacon + the storm-to-shore animation
-  // crown the actual sign-in surfaces — the org-first picker (`select-org`)
-  // and the password/SSO form (`signin`) — and nowhere else in this wizard.
-  // `create-org`/`workspace`-shaped steps keep the plain wordmark; someone
-  // already signed in and setting up an organization is past the "arriving"
-  // moment this header is for.
-  const isSignInStep = step === 'signin' || step === 'select-org';
-
   return (
     <main className="app">
-      {isSignInStep ? (
-        <AuthBrandHeader />
-      ) : (
-        <div className="brand">
-          <Brand size={22} />
-        </div>
-      )}
+      <div className="brand">
+        <Brand size={22} />
+      </div>
       {renderStep()}
     </main>
   );

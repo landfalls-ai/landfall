@@ -143,8 +143,8 @@ animation-load-failure.
 *Independent of every other phase; may run in parallel with all of them.*
 
 - [X] T033 [P] [US5] Confirm whether `apps/web` can import assets from `apps/marketing`'s build; if not, copy `beacon-mascot.svg` and `voyage-storm-to-shore.gif` into `apps/web/src/assets/` (research.md R5) — single source of truth preferred, duplication only if the build genuinely requires it
-- [X] T034 [US5] Redesign `apps/web/src/features/auth/LoginForm.tsx`: Beacon positioned above the storm-to-shore animation, clean form layout, a voyage-themed line replacing any generic greeting (FR-017/FR-018)
-- [X] T035 [P] [US5] Apply the same visual treatment to the org-first picker page (045) and `apps/web/src/features/auth/CliAuthHandoff.tsx` (FR-017) — one shared layout component, not three copies
+- [X] T034 [US5] ~~Redesign `LoginForm.tsx`~~ — REVERTED 2026-08-11 per operator correction: the general web app sign-in page is explicitly out of scope (FR-017). `OnboardingFlow.tsx` restored byte-identical to pre-feature (verified via `git diff` against the pre-US5 commit).
+- [X] T035 [P] [US5] Apply the visual treatment to `apps/web/src/features/auth/CliAuthHandoff.tsx` ONLY (FR-017) — the CLI's own OAuth2-style browser-handoff page, not the general sign-in page
 - [X] T036 [US5] Add `prefers-reduced-motion` handling and meaningful alt text to the animation; verify the form is fully usable if the asset fails to load (FR-020, edge case)
 - [X] T037 [P] [US5] Responsive CSS: confirm the form is never pushed below the fold/off-screen on small viewports (acceptance scenario 3)
 - [X] T038 [P] [US5] Confirm existing `LoginForm`/`CliAuthHandoff` component tests pass unmodified (FR-019); add a rendering test for the new elements (Beacon present, animation present, form still submits)
