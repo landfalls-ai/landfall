@@ -17,13 +17,14 @@ libs/net-policy/
 ├── package.json           # name: "@landfall/net-policy", matching the sibling libs' package.json shape
 ├── tsconfig.lib.json
 ├── tsconfig.spec.json
-├── jest.config.ts
-└── src/
-    ├── index.ts            # re-exports everything ip-policy.ts + safe-fetch.ts currently export
-    ├── ip-policy.ts
-    ├── ip-policy.spec.ts   # moved verbatim from libs/tenant-idp/src/ip-policy.spec.ts
-    ├── safe-fetch.ts
-    └── safe-fetch.spec.ts  # moved verbatim from libs/tenant-idp/src/safe-fetch.spec.ts
+├── jest.config.ts          # testMatch <rootDir>/test/**/*.spec.ts, mirroring libs/tenant-idp/jest.config.ts
+├── src/
+│   ├── index.ts            # re-exports everything ip-policy.ts + safe-fetch.ts currently export
+│   ├── ip-policy.ts
+│   └── safe-fetch.ts
+└── test/
+    ├── ip-policy.spec.ts    # moved verbatim from libs/tenant-idp/test/ip-policy.spec.ts
+    └── safe-fetch.spec.ts   # moved verbatim from libs/tenant-idp/test/safe-fetch.spec.ts
 ```
 
 `tsconfig.base.json` gains one path entry: `"@landfall/net-policy": ["libs/net-policy/src/index.ts"]`,
@@ -54,8 +55,8 @@ in this monorepo already takes.
 
 ## Regression gate (SC-002/SC-005, mirrors the epic's own success criterion)
 
-- `libs/tenant-idp/src/ip-policy.spec.ts` and `libs/tenant-idp/src/safe-fetch.spec.ts` are DELETED
-  from `libs/tenant-idp` (their content lives on, verbatim, as `libs/net-policy/src/*.spec.ts`) —
+- `libs/tenant-idp/test/ip-policy.spec.ts` and `libs/tenant-idp/test/safe-fetch.spec.ts` are DELETED
+  from `libs/tenant-idp` (their content lives on, verbatim, as `libs/net-policy/test/*.spec.ts`) —
   not duplicated. A duplicate copy left behind would itself be a second implementation-adjacent
   artifact the epic's SC explicitly rules out maintaining two of.
 - Every existing consumer file under `apps/core-api/src/tenant-idp/` continues to import

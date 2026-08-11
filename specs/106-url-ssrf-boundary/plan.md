@@ -109,33 +109,38 @@ libs/
 │   ├── tsconfig.lib.json
 │   ├── tsconfig.spec.json
 │   ├── jest.config.ts
-│   └── src/
-│       ├── index.ts
-│       ├── ip-policy.ts               # moved verbatim from libs/tenant-idp/src/ip-policy.ts
-│       ├── ip-policy.spec.ts          # moved verbatim
-│       ├── safe-fetch.ts              # moved verbatim from libs/tenant-idp/src/safe-fetch.ts
-│       └── safe-fetch.spec.ts         # moved verbatim
+│   ├── src/
+│   │   ├── index.ts
+│   │   ├── ip-policy.ts               # moved verbatim from libs/tenant-idp/src/ip-policy.ts
+│   │   └── safe-fetch.ts              # moved verbatim from libs/tenant-idp/src/safe-fetch.ts
+│   └── test/
+│       ├── ip-policy.spec.ts          # moved verbatim from libs/tenant-idp/test/ip-policy.spec.ts
+│       └── safe-fetch.spec.ts         # moved verbatim from libs/tenant-idp/test/safe-fetch.spec.ts
 │
 ├── tenant-idp/
-│   └── src/
-│       ├── index.ts                   # CHANGED — re-exports address-policy names from @landfall/net-policy
-│       ├── ip-policy.ts               # DELETED (moved)
+│   ├── src/
+│   │   ├── index.ts                   # CHANGED — re-exports address-policy names from @landfall/net-policy
+│   │   ├── ip-policy.ts               # DELETED (moved)
+│   │   └── safe-fetch.ts              # DELETED (moved)
+│   └── test/
 │       ├── ip-policy.spec.ts          # DELETED (moved)
-│       ├── safe-fetch.ts              # DELETED (moved)
 │       └── safe-fetch.spec.ts         # DELETED (moved)
 │
 └── integrations/
-    └── src/
-        ├── validate.ts                # CHANGED — adds pure findUrlFields(schema)
-        ├── validate.spec.ts           # CHANGED — new findUrlFields cases
-        └── index.ts                   # CHANGED — exports findUrlFields
+    ├── src/
+    │   ├── validate.ts                # CHANGED — adds pure findUrlFields(schema)
+    │   └── index.ts                   # CHANGED — exports findUrlFields
+    └── test/
+        └── validate.spec.ts           # NEW — findUrlFields cases (no validate.spec.ts exists today)
 
 apps/core-api/src/
 ├── integrations/
 │   ├── integrations.service.ts        # CHANGED — new checkUrlFields() async step in configure() and healthCheck()
-│   ├── integrations.service.spec.ts   # CHANGED — new refusal-path unit tests
 │   └── integrations.controller.ts     # unchanged (the service throws; the controller already passes exceptions through)
 └── ...
+
+apps/core-api/test/integration/
+└── integrations.integration-spec.ts   # CHANGED — new url_refused cases against the real controller (Testcontainers)
 
 tsconfig.base.json                     # CHANGED — new "@landfall/net-policy" path entry
 
