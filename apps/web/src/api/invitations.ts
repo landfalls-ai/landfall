@@ -20,6 +20,11 @@ export interface AcceptInvitationResponse {
    * page offers "create your password" so the invitee isn't left with only a
    * 1-hour session and no way to sign back in. */
   passwordSet?: boolean;
+  /** Feature 099: true when this acceptance created the account. Only the
+   * server can answer it (see the contract's own note on why the client-side
+   * proxy is wrong), and the funnel needs it so an existing person joining a
+   * second organization is not counted as a new registration. */
+  created?: boolean;
 }
 
 export async function listInvitations(slug: string): Promise<Invitation[]> {

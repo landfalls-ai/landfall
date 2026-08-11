@@ -18,6 +18,17 @@ export const VerifyResultSchema = z.object({
    * to offer "create your password" — issue #1308's sibling UX gap — instead
    * of leaving the invitee with only a 1-hour session and no way back in). */
   passwordSet: z.boolean().optional(),
+  /** Feature 099: whether THIS request created the account, as opposed to an
+   * existing person accepting an invitation to an additional organization.
+   *
+   * It exists because the registration funnel was undercounting by ~3.5x:
+   * completion was only recorded on the password-registration screen, so every
+   * invited user was invisible. The obvious client-side proxy (`passwordSet ===
+   * false`) is wrong: someone who signs in through their own identity provider
+   * has no native password either, and counting them as a new registration
+   * would trade an undercount for an overcount. Only the server knows which
+   * branch of the upsert ran, so only the server can answer this. */
+  created: z.boolean().optional(),
 });
 export type VerifyResult = z.infer<typeof VerifyResultSchema>;
 

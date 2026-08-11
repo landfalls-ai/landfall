@@ -236,7 +236,7 @@ deployed configuration.
 One decision materially changes scope and belongs to the operator, because it trades
 engineering effort against legal effort and only the operator knows which is scarcer.
 
-### Q1: Move analytics to the region originally specified, or keep the current region and document the transfer?
+### Q1 (RESOLVED 2026-08-11, operator chose B): Move analytics to the region originally specified, or keep the current region and document the transfer?
 
 **Context**: feature 038 chose a region specifically so that a cross-border transfer
 assessment would stay off the critical path. The deployed project is in a different region,
@@ -250,4 +250,24 @@ choice has consequences either way.
 | B | Keep the current region and document the transfer | No engineering change and no data loss. Requires a documented transfer safeguard and a notice that discloses the region, both of which are counsel-dependent and recur whenever the arrangement is reviewed. |
 | Custom | Something else | For example, keeping the current region for existing history while sending new events to the specified region, accepting a seam in the data. |
 
-**Your choice**: _[awaiting operator decision]_
+**Decision: Option B. Do not move.** The analytics project stays where it is; the
+cross-border transfer is documented rather than eliminated.
+
+**What this settles:**
+
+- **No engineering change to analytics hosting.** No new project, no token swap, no
+  rebuild, and the existing history is kept intact.
+- **The privacy notice MUST name the actual processing region**, because FR-009 forbids
+  describing an intended state. A notice that implies the originally-specified region
+  would be false on the day it is published.
+- **A documented transfer safeguard becomes a hard prerequisite** rather than an avoidable
+  one (FR-012). This is counsel's instrument to choose and approve; engineering's job is to
+  hand over an accurate description of what is transferred, to whom, and where.
+- **This obligation recurs.** Unlike moving, which discharges the question once, documenting
+  it means the arrangement is re-examined whenever the vendor's terms or the legal basis
+  change. Recorded here so a future reader knows it is a standing item rather than a
+  closed one.
+- **Feature 038's stated intent is now formally superseded**, not quietly ignored. 038 chose
+  its region specifically to keep this assessment off the critical path; the operator has
+  accepted the assessment instead. 038's research note on that decision should be updated
+  to point here rather than left reading as though the choice were still open.
