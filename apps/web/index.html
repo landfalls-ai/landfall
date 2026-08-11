@@ -14,7 +14,13 @@
     <!-- The beacon favicon set (same assets as the marketing site) — the app
          used to ship NO icon at all, so browsers and search results showed a
          generic placeholder for dev.landfalls.ai. icon-512 is the raster
-         Google Search wants (>=48px, a multiple of 48). -->
+         Google Search wants (>=48px, a multiple of 48). A real /favicon.ico
+         also exists at the root (public/favicon.ico) — Google's favicon
+         fetcher checks that exact path independently of these <link> tags,
+         and without it the SPA's catch-all route serves index.html for
+         /favicon.ico instead of an icon (see marketing/index.html's fuller
+         note, 2026-08-11). -->
+    <link rel="icon" href="/favicon.ico" sizes="any" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png" />
     <link rel="icon" type="image/png" sizes="512x512" href="/icon-512.png" />
