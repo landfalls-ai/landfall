@@ -141,13 +141,21 @@ export async function setSsoPolicy(
   return fetchJson(`${API_BASE}/o/${slug}/sso-policy`, { method: 'PATCH', body: input });
 }
 
-/** Mint a CLI-audience session from the current browser session. */
+/**
+ * Mint a CLI-audience session from the current browser session.
+ *
+ * Feature 105: `nonce`, when given, also stores a redeemable poll grant
+ * server-side — the CLI's fallback for browsers (Safari) that block the
+ * push below. `port` stays REQUIRED here: it is what this page still uses
+ * to attempt the (best-effort, no-longer-fatal-if-it-fails) local push.
+ */
 export async function cliHandoff(
   port: number,
   orgSlug?: string,
+  nonce?: string,
 ): Promise<{ accessToken: string; expiresAt: string; orgSlug: string | null }> {
   return fetchJson(`${API_BASE}/auth/cli-handoff`, {
     method: 'POST',
-    body: { port, orgSlug },
+    body: { port, orgSlug, nonce },
   });
 }
