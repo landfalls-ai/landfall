@@ -25,7 +25,7 @@ final import path needs reconciling.
 
 **Decision**: `@datadog/datadog-api-client`'s generated `Configuration` accepts an injectable HTTP
 transport (`ConfigurationOptions.httpApi`, implementing the library's `HttpLibrary` interface —
-`send(request: RequestContext): Observable<ResponseContext>`, the same seam the SDK's own default
+`send(request: RequestContext): Promise<ResponseContext>`, the same seam the SDK's own default
 `IsomorphicFetchHttpLibrary` implements). A new `SafeFetchHttpLibrary` implements that interface by
 adapting a `RequestContext` (method, URL, headers, body) into a `safeFetch` call and adapting the
 result back into a `ResponseContext` — the same shape of adaptation `oidc-client.factory.ts`'s
