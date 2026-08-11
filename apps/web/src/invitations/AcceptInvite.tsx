@@ -5,6 +5,7 @@ import {
   setAccessToken,
   type AcceptInvitationResponse,
 } from '../api';
+import { track } from '../analytics/client';
 
 const MIN_PASSWORD_LENGTH = 12;
 
@@ -40,6 +41,16 @@ export function AcceptInvite(): React.ReactElement {
         }
         setAccessToken(res.accessToken);
         setResult(res);
+        // Feature 099. Accepting an invitation IS a registration, and this
+        // path recorded nothing at all, which is why the funnel undercounted
+        // by ~3.5x: seven people registered on 2026-08-10 and two were
+        // counted. Fired only when the server says this request created the
+        // account, so an existing person joining a second organization is not
+        // counted again (FR-002).
+        if (res.created) {
+          track('signup.started', { method: 'invitation' });
+          track('signup.completed', { method: 'invitation' });
+        }
         // An invited account starts password-less; without one, the minted
         // session is the only way in and it expires within the hour. Offer —
         // never force — setting a password now.
