@@ -7,7 +7,7 @@ export interface DocPage {
   /** Sidebar + prev/next label. */
   label: string;
   /** Sidebar group heading, in the reading order leading docs sites use. */
-  section: 'Get started' | 'Integrations' | 'Reference';
+  section: 'Get started' | 'Integrations' | 'Reference' | 'Legal';
 }
 
 export const PAGES: DocPage[] = [
@@ -19,6 +19,7 @@ export const PAGES: DocPage[] = [
   { path: '/integrations/cloudwatch-alerts', label: 'CloudWatch alerts', section: 'Integrations' },
   { path: '/integrations/manager-connector', label: 'Manager connector', section: 'Integrations' },
   { path: '/cli', label: 'landfall CLI', section: 'Reference' },
+  { path: '/privacy', label: 'Privacy notice', section: 'Legal' },
 ];
 
 export const SECTIONS: DocPage['section'][] = ['Get started', 'Integrations', 'Reference'];
