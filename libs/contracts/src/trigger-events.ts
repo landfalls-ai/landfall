@@ -61,6 +61,19 @@ export const TriggerSourceSchema = z.enum([
   // signals in one specific respect: a HUMAN is already being woken up for it.
   'pagerduty',
   'opsgenie',
+  // Story #412 / task #413. Coralogix reaches the SAME token-authenticated
+  // `POST /triggers` surface Datadog and CloudWatch already use — it is a third
+  // structural shape on one endpoint, not a new credential or a new route.
+  //
+  // This member is additive, which is what keeps it safe: every
+  // `incident.triggered` payload written before this line still validates
+  // unchanged, because widening a `z.enum` only ever admits more. It also
+  // narrows (by one) the gap this doc comment describes above — `coralogix` now
+  // exists in BOTH vocabularies. That is not the reconciliation story #320
+  // owns, and it must not be mistaken for it: the two enums still disagree on
+  // `grafana`, on `cloudwatch`, and on the severity vocabulary itself
+  // (`SEV-1` vs `sev1`).
+  'coralogix',
 ]);
 export type TriggerSource = z.infer<typeof TriggerSourceSchema>;
 
