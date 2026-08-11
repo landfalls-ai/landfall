@@ -2,8 +2,7 @@
 //
 // The browser half of the CLI sign-in. The `landfall` CLI opens this page with
 // a loopback port and a one-time nonce it generated; this page mints a
-// CLI-audience session from the ALREADY-AUTHENTICATED browser session and POSTs
-// it back to `localhost:<port>`.
+// CLI-audience session from the ALREADY-AUTHENTICATED browser session.
 //
 // ── Why the CLI does not do this itself ───────────────────────────────────
 // Because the browser has already solved the hard part. Whoever is looking at
@@ -21,20 +20,28 @@
 // TTL is 1 hour, and unlike every OTHER authenticated route in this app (see
 // `App.tsx`'s `RequireSession`, which calls `/me` and clears+redirects on a
 // dead session) this page never actually validated the token before using
-// it — so a browser that had simply been idle for over an hour presented a
-// dead token, the server refused it with the uniform 401, and the page dead-
-// ended on an error telling the person to make sure `landfall login` was
-// still running — which was never the problem, and which they could only
-// recover from by manually clearing browser storage. Operators cannot ask
-// every CLI user to do that.
+// it. Fix: both "no token at all" and "a token the server just refused as
+// dead" now redirect to sign-in carrying this exact URL as `returnTo`.
+// `safeReturnTo` special-cases `/cli-auth` as org-agnostic, so a successful
+// sign-in lands right back here and the handoff just runs.
 //
-// The fix: both "no token at all" and "a token the server just refused as
-// dead" now do the SAME thing every other authenticated route in this app
-// does — clear whatever's stale and redirect to sign-in, carrying this exact
-// URL (port + nonce + org) as `returnTo`. `safeReturnTo` special-cases
-// `/cli-auth` as org-agnostic, so a successful sign-in lands right back here
-// and the handoff just runs. `landfall login` is then one-shot regardless of
-// whether the browser was already authenticated — no manual steps, ever.
+// ── The Safari mixed-content bug (2026-08-11) ─────────────────────────────
+// The second half of this page used to POST the minted session to
+// `http://<host>:<port>/callback` (the CLI's own loopback listener) — first
+// tried as `127.0.0.1`, then `localhost` after a Safari report, neither of
+// which actually fixed it: WebKit refuses an `https:` page's `fetch()` to
+// ANY `http:` target outright (confirmed live — zero entry in Safari's own
+// Network panel for the request, meaning it never even attempted to send
+// it; a real CORS failure would still show an OPTIONS entry). No hostname
+// choice fixes a categorical block.
+//
+// The real fix (feature 105) is architectural: `cliHandoff()` now ALSO
+// stores a redeemable grant server-side (keyed by the same nonce), which the
+// CLI can retrieve over an ordinary server-to-server HTTPS poll — entirely
+// outside the browser, so CORS/mixed-content never enter into it. The push
+// below is KEPT as a best-effort fast path (near-instant in Chromium/Firefox,
+// where it still works) but its failure is no longer fatal: the grant
+// already covers every browser, Safari included, via the CLI's poll loop.
 import React, { useEffect, useState } from 'react';
 import { cliHandoff, getAccessToken, clearAccessToken } from '../../api';
 import { AuthBrandHeader } from './AuthBrandHeader';
@@ -57,28 +64,18 @@ export function CliAuthHandoff(): React.ReactElement {
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
-    const port = Number(params.get('port'));
+    const rawPort = params.get('port');
+    // Feature 105: port is now OPTIONAL — a CLI new enough to rely solely on
+    // polling has no loopback listener and sends none. When present it is
+    // still validated exactly as before (malformed ⇒ refuse) and used for
+    // the best-effort local push.
+    const port = rawPort === null ? undefined : Number(rawPort);
     const nonce = params.get('nonce') ?? '';
     const orgSlug = params.get('org') ?? undefined;
 
-    // The port is validated here AND server-side. It is only ever used to
-    // build a `http://localhost:<port>` URL — never a hostname the caller
-    // supplied, which is the whole reason the CLI passes a port rather than a
-    // callback URL.
-    //
-    // ── localhost, not 127.0.0.1 (2026-08-11) ────────────────────────────
-    // The CLI's loopback listener binds only `127.0.0.1` (IPv4), and this
-    // used to fetch that literal IP. Chrome and Firefox treat an IP-literal
-    // loopback address as a "potentially trustworthy" target exempt from
-    // mixed-content blocking (per the Secure Contexts spec); WebKit/Safari
-    // does not extend that exemption to the raw IP, only to the hostname
-    // `localhost` — so this https page's fetch to `http://127.0.0.1:<port>`
-    // was silently blocked in Safari ("Fetch API cannot load ... due to
-    // access control checks" — no error Safari attributes to a real cause).
-    // `localhost` resolves to the same loopback interface on every platform
-    // this CLI ships for, and is what every other loopback-OAuth CLI (gcloud,
-    // aws sso, gh) already uses for exactly this reason (RFC 8252 §7.3).
-    if (!Number.isInteger(port) || port < 1024 || port > 65535 || !nonce) {
+    const portInvalid =
+      port !== undefined && (!Number.isInteger(port) || port < 1024 || port > 65535);
+    if (portInvalid || !nonce) {
       setPhase('error');
       setMessage('This link is malformed. Run `landfall login` again.');
       return;
@@ -91,35 +88,37 @@ export function CliAuthHandoff(): React.ReactElement {
 
     void (async () => {
       try {
-        const session = await cliHandoff(port, orgSlug);
-        // The nonce goes back with the token so the CLI can prove this response
-        // came from the flow it started, and not from an unrelated local
-        // process posting to its listener.
-        const res = await fetch(`http://localhost:${port}/callback`, {
-          method: 'POST',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ ...session, nonce }),
-        });
-        if (!res.ok) throw new Error(`the CLI rejected the handoff (${res.status})`);
+        // The grant this stores server-side (keyed by `nonce`) is what makes
+        // the push attempt below best-effort rather than load-bearing.
+        const session = await cliHandoff(port ?? 0, orgSlug, nonce);
+
+        if (port !== undefined) {
+          try {
+            const res = await fetch(`http://localhost:${port}/callback`, {
+              method: 'POST',
+              headers: { 'content-type': 'application/json' },
+              body: JSON.stringify({ ...session, nonce }),
+            });
+            if (!res.ok) throw new Error(`the CLI rejected the handoff (${res.status})`);
+          } catch {
+            // Ignored — Safari (and any other environment that can't reach
+            // the loopback listener) falls through to the CLI's own poll
+            // loop, which redeems the SAME grant this call already stored.
+          }
+        }
+
         setPhase('done');
         setMessage('You can close this tab and return to your terminal.');
       } catch (err) {
         // A dead browser session (the uniform 401) gets the SAME automatic
-        // sign-in-and-return treatment as never having a token at all —
-        // this is the fix, not the message below, which stays for the one
-        // case it was always right about: the CLI's local listener itself
-        // being unreachable (process exited, port closed, blocked).
+        // sign-in-and-return treatment as never having a token at all.
         if (isSessionExpired(err)) {
           clearAccessToken();
           redirectToSignIn();
           return;
         }
         setPhase('error');
-        setMessage(
-          err instanceof Error
-            ? `${err.message}. Make sure \`landfall login\` is still running.`
-            : 'Something went wrong.',
-        );
+        setMessage(err instanceof Error ? err.message : 'Something went wrong.');
       }
     })();
   }, []);
