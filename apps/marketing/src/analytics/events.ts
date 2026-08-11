@@ -1,47 +1,52 @@
-// events.ts — the canonical usage-analytics event canon, MIRRORED from
-// `libs/product-analytics/src/events.ts` (feature 038).
+// events.ts — the BROWSER half of the usage-analytics event canon, MIRRORED
+// from `libs/product-analytics/src/events.ts` (feature 038, narrowed by 102).
 //
 // Deliberately duplicated, not imported: `apps/marketing` doesn't import any
 // `@landfall/*` workspace package today. Introducing workspace-lib resolution
 // into the Vite build is a real build-system risk for zero feature value
 // (plan.md Complexity Tracking; research.md Decision 10). Drift across this
-// file, `apps/web/src/analytics/events.ts`, and the lib copy is made
-// un-mergeable by `libs/product-analytics/test/event-names.spec.ts`, which
-// reads all three files from disk and asserts the event-name sets match.
+// file, `apps/web/src/analytics/events.ts`, `apps/docs/src/analytics/events.ts`
+// and the lib copy is made un-mergeable by
+// `libs/product-analytics/test/event-names.spec.ts`, which reads all four files
+// from disk and asserts the event-name sets match.
 //
-// If you touch this file, mirror the change in the other two copies in the
+// If you touch this file, mirror the change in the other three copies in the
 // same commit.
+//
+// Feature 102 narrowed this list to what a browser can see and a server cannot.
+// Five events moved to core-api (`signup.completed`, `org.created`,
+// `incident.created`, `agent_action.approved`, `invite.sent`) and two were
+// deleted as duplicates of `org.created`. This site emits only the first three
+// names below; the rest are carried so the shared `EventName` union never
+// diverges. See `libs/product-analytics/src/ownership.ts`, enforced by a test.
 
 export const EVENT_NAMES = [
-  // Marketing site (apps/marketing) — anonymous, pre-signup
+  // Marketing site (apps/marketing) — anonymous, pre-signup.
   'landing.viewed',
   'landing.section_viewed',
   'landing.cta_clicked',
-  // App (apps/web) — pseudonymous, post-load. apps/marketing never emits
-  // these itself, but the full 13-event canon is kept identical across all
-  // three copies (see event-names.spec.ts) so the shared `EventName` union
-  // type never silently diverges.
+  // Documentation site (apps/docs) — anonymous; the install entry point.
+  'docs.page_viewed',
+  // App (apps/web) — pseudonymous, post-load.
   'signup.started',
-  'signup.completed',
-  'org.created',
   'onboarding.step_viewed',
-  'onboarding.step_completed',
-  'onboarding.completed',
   'onboarding.skipped',
-  'incident.created',
-  'agent_action.approved',
-  'invite.sent',
+  'warroom.opened',
+  'postmortem.viewed',
 ] as const;
 
 export type EventName = (typeof EVENT_NAMES)[number];
 
-export type LandingSection = 'hero' | 'voyage' | 'features' | 'cta';
-export type CtaId = 'nav_signin' | 'nav_signup' | 'hero_primary' | 'hero_secondary' | 'hero_docs' | 'footer_cta';
-export type SignupMethod = 'password' | 'magic_link' | 'oauth';
-export type RemediationTrackKind = 'fast-stabilization' | 'production-mitigation' | 'other';
+export type SignupMethod = 'password' | 'magic_link' | 'oauth' | 'invitation';
 
-/** Per-event allowed property shape (data-model.md §5) — the compile-time
- * half of the redaction guarantee; `EVENT_PROPS` below is the runtime half. */
+/** Marketing CTA identifiers. */
+export type CtaId = 'nav_signin' | 'nav_signup' | 'hero_primary' | 'hero_secondary' | 'hero_docs' | 'footer_cta';
+
+/** Marketing landing-page section identifiers. */
+export type LandingSection = 'hero' | 'voyage' | 'features' | 'cta';
+
+/** Per-event allowed property shape — the compile-time half of the redaction
+ * guarantee; `EVENT_PROPS` below is the runtime half. */
 export interface EventPropsMap {
   'landing.viewed': {
     route: string;
@@ -51,18 +56,20 @@ export interface EventPropsMap {
     utm_medium?: string;
     utm_campaign?: string;
   };
-  'landing.section_viewed': { section: LandingSection };
-  'landing.cta_clicked': { cta: CtaId };
+  'landing.section_viewed': { section: 'hero' | 'voyage' | 'features' | 'cta' };
+  'landing.cta_clicked': {
+    cta: 'nav_signin' | 'nav_signup' | 'hero_primary' | 'hero_secondary' | 'hero_docs' | 'footer_cta';
+  };
+  'docs.page_viewed': { route: string };
   'signup.started': { method: SignupMethod };
-  'signup.completed': { method: SignupMethod };
-  'org.created': { source: 'onboarding' | 'manual' };
   'onboarding.step_viewed': { step: string; index: number };
-  'onboarding.step_completed': { step: string; index: number };
-  'onboarding.completed': { steps_completed: number };
   'onboarding.skipped': { steps_completed: number };
-  'incident.created': { source: 'manual' | 'trigger' | 'demo'; is_demo: boolean };
-  'agent_action.approved': { track: RemediationTrackKind; dry_run: boolean };
-  'invite.sent': { count: number };
+  'warroom.opened': { is_demo: boolean };
+  // No properties. Whether the incident was synthetic is not available on the
+  // postmortem page's own query, and writing `is_demo: false` there would be a
+  // call-site literal standing in for something unknown — the exact defect
+  // FR-016 forbids. `warroom.opened` carries the accurate flag; segment on that.
+  'postmortem.viewed': Record<string, never>;
 }
 
 export type AllowedProps<E extends EventName> = EventPropsMap[E];
@@ -72,14 +79,10 @@ export const EVENT_PROPS: Record<EventName, readonly string[]> = {
   'landing.viewed': ['route', 'referrer_host', 'device', 'utm_source', 'utm_medium', 'utm_campaign'],
   'landing.section_viewed': ['section'],
   'landing.cta_clicked': ['cta'],
+  'docs.page_viewed': ['route'],
   'signup.started': ['method'],
-  'signup.completed': ['method'],
-  'org.created': ['source'],
   'onboarding.step_viewed': ['step', 'index'],
-  'onboarding.step_completed': ['step', 'index'],
-  'onboarding.completed': ['steps_completed'],
   'onboarding.skipped': ['steps_completed'],
-  'incident.created': ['source', 'is_demo'],
-  'agent_action.approved': ['track', 'dry_run'],
-  'invite.sent': ['count'],
+  'warroom.opened': ['is_demo'],
+  'postmortem.viewed': [],
 };

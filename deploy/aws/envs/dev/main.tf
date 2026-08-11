@@ -216,6 +216,17 @@ module "secrets" {
     # rotating it re-pseudonymizes every user and severs funnel continuity.
     ANALYTICS_ID_SALT = var.analytics_id_salt
 
+    # Feature 102 — SERVER-SIDE product analytics. core-api emits the events the
+    # browser cannot be trusted to report: sign-in outcomes (the browser is
+    # deliberately not told WHY a sign-in failed, so it could only ever chart
+    # "rejected") and war-room activity folded from the timeline.
+    #
+    # The emitter is inert unless BOTH of these and ANALYTICS_ID_SALT are set,
+    # which is what keeps local development and CI silent with no feature flag.
+    # All three are empty here and live only in SSM (see variables.tf).
+    PRODUCT_ANALYTICS_KEY  = var.product_analytics_key
+    PRODUCT_ANALYTICS_HOST = var.product_analytics_host
+
     # Feature 040 — Landfall monitors its OWN infrastructure.
     #
     # ENABLED 2026-08-09: the OTel exporter noise loop the deploy/aws/README.md

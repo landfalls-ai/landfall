@@ -24,6 +24,7 @@ import { domainOfEmail, safeCliPort, safeReturnTo, type DiscoveredMetadata } fro
 import type { DiscoverIdpView } from '@landfall/contracts';
 import { authenticationRefused } from '../onboarding/session-auth.guard';
 import { SessionIssuer } from '../onboarding/session-issuer.service';
+import { AnalyticsService } from '../analytics/analytics.service';
 import { OidcClientFactory } from './oidc-client.factory';
 import { IdentityResolverService, type RefusalReason } from './identity-resolver.service';
 import { SignInStateStore, type SignInMode } from './sign-in-state.store';
@@ -67,6 +68,7 @@ export class TenantAuthService {
     private readonly identities: IdentityResolverService,
     private readonly providers: TenantIdpService,
     private readonly sessions: SessionIssuer,
+    private readonly analytics: AnalyticsService,
   ) {}
 
   /** The callback URL registered with the customer's provider. */
@@ -148,6 +150,13 @@ export class TenantAuthService {
    * §3 — complete a sign-in. The eleven steps, in order, every one fail-closed.
    */
   async callback(params: { slug: string; code?: string; state?: string }): Promise<CallbackResult> {
+    // Feature 102 (US1). The attempt is counted at the CALLBACK rather than at
+    // `start()`, because a redirect that was begun and abandoned at the
+    // provider's own screen is not an attempt to sign in to Landfall — counting
+    // it would inflate the denominator with people who changed their mind
+    // somewhere we cannot see.
+    this.analytics.capture(null, 'signin.attempted', { method: 'oidc' });
+
     // 1 + 2. Load the state and DELETE it atomically. A replay finds nothing.
     const record = params.state ? await this.state.redeem(params.state) : null;
     if (!record || !params.code) {
@@ -240,6 +249,9 @@ export class TenantAuthService {
       tid: record.organizationId,
       sgen: org?.sessionGeneration ?? 0,
     });
+
+    // Feature 102 (US1). A session now exists, so this one is attributed.
+    this.analytics.capture(user.id, 'signin.succeeded', { method: 'oidc' });
 
     // A test round trip records who proved the provider works — the
     // precondition for activation (FR-005) and for requiring SSO (FR-042).
@@ -387,6 +399,22 @@ export class TenantAuthService {
     detail?: string,
   ): Promise<void> {
     this.logger.debug(`sso sign-in refused: ${reason}${detail ? ` (${detail})` : ''}`);
+
+    // Feature 102 (US1). Recorded HERE, in the one method every refusal in this
+    // file already funnels through, rather than at each `throw` — a new refusal
+    // branch is then instrumented by construction, which is the same reason the
+    // audit record lives here.
+    //
+    // Anonymous: none of these requests authenticated anybody. The reason is
+    // coarsened to the enumerated set (an assertion we could not verify is the
+    // credential failing; everything else is a protocol or policy refusal), and
+    // never reaches the response — the caller throws a uniform
+    // `authenticationRefused()` either way.
+    this.analytics.capture(null, 'signin.failed', {
+      method: 'oidc',
+      reason: reason === 'assertion_invalid' ? 'invalid_credentials' : 'error',
+    });
+
     if (!tenantId) return; // no organization to attribute it to
     await this.audit
       .record({

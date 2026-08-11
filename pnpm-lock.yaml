@@ -131,6 +131,9 @@ importers:
       '@landfall/persistence':
         specifier: workspace:*
         version: link:../../libs/persistence
+      '@landfall/product-analytics':
+        specifier: workspace:*
+        version: link:../../libs/product-analytics
       '@landfall/self-monitoring':
         specifier: workspace:*
         version: link:../../libs/self-monitoring
@@ -203,6 +206,9 @@ importers:
       openid-client:
         specifier: ^6.8.4
         version: 6.8.4
+      posthog-node:
+        specifier: ^4.10.2
+        version: 4.18.0
       reflect-metadata:
         specifier: ^0.2.2
         version: 0.2.2
@@ -237,6 +243,9 @@ importers:
 
   apps/docs:
     dependencies:
+      posthog-js:
+        specifier: ^1.201.1
+        version: 1.409.5
       react:
         specifier: ^18.3.0
         version: 18.3.1
@@ -6995,6 +7004,10 @@ packages:
 
   posthog-js@1.409.5:
     resolution: {integrity: sha512-s1iJz+vq0YAluUD4OwLjUFIJt/9pqiiB6MITvHWIS16a7pqTJqbSLXsd5/8kJcIgfrOSZHe+mdYAXLYcJCS4LQ==}
+
+  posthog-node@4.18.0:
+    resolution: {integrity: sha512-XROs1h+DNatgKh/AlIlCtDxWzwrKdYDb2mOs58n4yN8BkGN9ewqeQwG5ApS4/IzwCb7HPttUkOVulkYatd2PIw==}
+    engines: {node: '>=15.0.0'}
 
   preact@10.29.7:
     resolution: {integrity: sha512-DCHYrK/B10yUD3ZjLfhZ3WIE/9Vf9VFUODcRE2dRomTYDpJk6z6L9wecSfhfE6M9ZTHUdyQkoC46arIDhEV84Q==}
@@ -16006,6 +16019,13 @@ snapshots:
       web-vitals: 5.3.0
     transitivePeerDependencies:
       - preact-render-to-string
+
+  posthog-node@4.18.0:
+    dependencies:
+      axios: 1.18.1
+    transitivePeerDependencies:
+      - debug
+      - supports-color
 
   preact@10.29.7: {}
 

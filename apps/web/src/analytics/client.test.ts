@@ -37,7 +37,7 @@ describe('initAnalytics — no-op when unconfigured', () => {
 
   it('track() sends nothing (no SDK call at all) when analytics was never enabled', () => {
     initAnalytics({});
-    track('invite.sent', { count: 1 });
+    track('onboarding.skipped', { steps_completed: 1 });
     expect(mockPosthog.capture).not.toHaveBeenCalled();
   });
 
@@ -72,19 +72,19 @@ describe('track() — the allowlist chokepoint', () => {
   });
 
   it('sends only allowlisted properties', () => {
-    track('invite.sent', { count: 3 });
-    expect(mockPosthog.capture).toHaveBeenCalledWith('invite.sent', { count: 3 });
+    track('onboarding.skipped', { steps_completed: 3 });
+    expect(mockPosthog.capture).toHaveBeenCalledWith('onboarding.skipped', { steps_completed: 3 });
   });
 
   it('drops an unlisted property silently in production mode', () => {
     initAnalytics({ key: 'phc_test', dev: false });
-    track('org.created', { source: 'manual', orgId: 'x' } as never);
-    expect(mockPosthog.capture).toHaveBeenCalledWith('org.created', { source: 'manual' });
+    track('warroom.opened', { is_demo: false, orgId: 'x' } as never);
+    expect(mockPosthog.capture).toHaveBeenCalledWith('warroom.opened', { is_demo: false });
   });
 
   it('throws in dev/test mode on an unlisted property', () => {
     initAnalytics({ key: 'phc_test', dev: true });
-    expect(() => track('org.created', { source: 'manual', orgId: 'x' } as never)).toThrow(
+    expect(() => track('warroom.opened', { is_demo: false, orgId: 'x' } as never)).toThrow(
       /unlisted property/,
     );
   });

@@ -11,6 +11,7 @@ import { useIncidentMeta } from '../features/warroom/hooks/useIncidentMeta';
 import { participantName } from '../lib/format';
 import { formatIncidentDisplayId } from '../lib/incidentDisplayId';
 import { useOrgName } from '../features/org/useOrgName';
+import { usePostmortemViewed } from '../analytics/useViewOnce';
 
 export function PostmortemPage({
   slug,
@@ -30,6 +31,11 @@ export function PostmortemPage({
     mutationFn: () => savePostmortem(slug, incident),
     onSettled: () => queryClient.invalidateQueries({ queryKey: ['postmortem', slug, incident] }),
   });
+
+  // Feature 102 (FR-011). The other browser-owned war-room fact: reading a
+  // postmortem leaves no timeline event, so the server cannot see it. It
+  // carries no properties — see the canon for why.
+  usePostmortemViewed(incident, Boolean(post));
 
   // Feature 031: human-readable id, never the raw uuid. Feature 048: fall back
   // through the REAL org name — this passed `null` unconditionally, so a failed

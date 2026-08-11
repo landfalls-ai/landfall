@@ -5,7 +5,6 @@ import {
   revokeInvitation,
   type Invitation,
 } from '../api';
-import { track } from '../analytics/client';
 // Feature 048 (task 8): no raw API error code reaches this screen — an
 // expired session gets the uniform notice + a way back in, everything else a
 // humanized sentence.
@@ -55,7 +54,8 @@ export function Invitations({ slug }: InvitationsProps): React.ReactElement {
     setSending(true);
     try {
       const created = await sendInvitation(slug, email.trim(), role);
-      track('invite.sent', { count: 1 });
+      // `invite.sent` is emitted by the server (feature 102). The `count: 1`
+      // written here was a literal, so the property could only ever say one.
       setInvitations((prev) => [created, ...prev.filter((i) => i.id !== created.id)]);
       setEmail('');
     } catch (err) {

@@ -177,7 +177,7 @@ describe('detectAll — determinism (FR-014 / SC-007)', () => {
   });
 
   it('groups a flat StepCounts[] by transition and evaluates each independently', () => {
-    const secondTransition = { funnelId: 'golden-path', from: 'org.created', to: 'onboarding.completed' } as const;
+    const secondTransition = { funnelId: 'golden-path', from: 'org.created', to: 'incident.created' } as const;
     const counts = [
       ...fixtureCounts('regressed'),
       ...fixtureCounts('ok').map((c) => ({ ...c, transition: secondTransition })),
@@ -186,7 +186,7 @@ describe('detectAll — determinism (FR-014 / SC-007)', () => {
     expect(results).toHaveLength(2);
     const byKey = new Map(results.map((r) => [`${r.transition.from}>${r.transition.to}`, r]));
     expect(byKey.get('landing.cta_clicked>signup.completed')?.verdict).toBe('regression');
-    expect(byKey.get('org.created>onboarding.completed')?.verdict).toBe('ok');
+    expect(byKey.get('org.created>incident.created')?.verdict).toBe('ok');
   });
 });
 

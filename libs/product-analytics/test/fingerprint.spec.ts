@@ -43,7 +43,7 @@ describe('marker render/parse round-trip', () => {
 
   it('bodyMatchesFingerprint is false for a different fingerprint', () => {
     const body = renderMarker(fingerprint(TRANSITION));
-    expect(bodyMatchesFingerprint(body, 'golden-path:org.created>onboarding.completed')).toBe(false);
+    expect(bodyMatchesFingerprint(body, 'golden-path:org.created>incident.created')).toBe(false);
   });
 
   it('survives a human retitling the issue (title matching would have broken this)', () => {
