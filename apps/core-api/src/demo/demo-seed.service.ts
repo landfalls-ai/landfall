@@ -83,7 +83,7 @@ export class DemoSeedService {
    */
   private async seedDemoIncident(slug: string, actorUserId: string): Promise<{ id: string }> {
     await this.seedSandboxConnection(slug);
-    const incident = await this.incidents.create(slug, actorUserId);
+    const incident = await this.incidents.create(slug, actorUserId, undefined, 'demo');
     await this.incidents.appendEvent(
       slug,
       incident.id,

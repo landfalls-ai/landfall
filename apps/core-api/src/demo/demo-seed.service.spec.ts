@@ -57,7 +57,12 @@ describe('DemoSeedService — FR-001 idempotency + FR-008 default-off', () => {
     await svc.seedFirstRunDemo('acme', '11111111-1111-4111-8111-111111111111', 'user-1');
 
     expect(create).toHaveBeenCalledTimes(1);
-    expect(create).toHaveBeenCalledWith('acme', 'user-1');
+    // Feature 102: the seeder now declares that this incident is a DEMO one.
+    // Nothing about the incident changes; the fourth argument exists so
+    // analytics can separate seeded incidents from real ones (FR-015), which it
+    // could not do before — the browser call site hardcoded `is_demo: false`
+    // and the seeded incident had no browser call site at all.
+    expect(create).toHaveBeenCalledWith('acme', 'user-1', undefined, 'demo');
     expect(appendEvent).toHaveBeenCalledWith(
       'acme',
       'incident-1',

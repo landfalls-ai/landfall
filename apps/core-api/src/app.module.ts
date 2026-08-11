@@ -44,6 +44,7 @@ import { DemoModule } from './demo/demo.module';
 import { SelfMonitoringModule } from './selfmon/selfmon.module';
 import { TenantIdpModule } from './tenant-idp/tenant-idp.module';
 import { OrgMemoryModule } from './org-memory/org-memory.module';
+import { AnalyticsModule } from './analytics/analytics.module';
 
 @Module({
   imports: [
@@ -58,6 +59,9 @@ import { OrgMemoryModule } from './org-memory/org-memory.module';
     ThrottlerModule.forRoot([{ ttl: 60000, limit: 300 }]),
     // Global events backbone — provides OutboxService for domain-event enqueue.
     EventsModule,
+    // Feature 102 — server-side product analytics. Global, because a
+    // forgotten import in a feature module is a silently missing event.
+    AnalyticsModule,
     // US2 customer onboarding (native app-level magic-link auth + tenancy).
     OrganizationsModule,
     OnboardingModule,

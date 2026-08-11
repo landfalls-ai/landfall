@@ -31,6 +31,7 @@ import {
   type OrgMetrics,
 } from '@landfall/org-metrics';
 import { AppConfigService } from '@landfall/config';
+import { AnalyticsService } from '../analytics/analytics.service';
 import { incidentResolvedEmail } from '@landfall/email-templates';
 import { MailerService } from '../onboarding/mailer.service';
 import { buildDemoIncidents } from '@landfall/simulation';
@@ -117,6 +118,7 @@ export class IncidentsService {
     private readonly realtime: RealtimePublisher,
     private readonly mailer: MailerService,
     private readonly config: AppConfigService,
+    private readonly analytics: AnalyticsService,
   ) {}
 
   /**
@@ -137,10 +139,23 @@ export class IncidentsService {
    * RLS GUC (i.e. its transaction came from `withTenant`); this method does not
    * re-set it, exactly as it does not open a second transaction.
    */
+  /**
+   * `source` (feature 102) records HOW the incident came to exist, for
+   * analytics only — it changes no behaviour and is written to no column.
+   *
+   * It is a parameter rather than something derived here because at this point
+   * the incident genuinely is not distinguishable: feature 036's guided-demo
+   * seed marks itself with a `demo.marked` timeline event AFTER creation, and a
+   * trigger-created incident looks identical to a hand-declared one. The old
+   * browser call site papered over that by hardcoding `source: 'manual'` and
+   * `is_demo: false`, which made both properties constants that could never
+   * segment anything. Only the caller knows, so the caller says.
+   */
   async create(
     slug: string,
     actor: string,
     tx?: Prisma.TransactionClient,
+    source: 'manual' | 'trigger' | 'demo' = 'manual',
   ): Promise<IncidentView> {
     const org = await this.resolveOrg(slug);
     const tenantId = org.id;
@@ -195,6 +210,17 @@ export class IncidentsService {
     ]);
 
     this.logger.debug(`Incident ${incident.id} created (actor=${actor})`);
+    // Feature 102 (US2/US4). `is_demo` is derived from `source` rather than
+    // passed separately, so the two can never disagree.
+    //
+    // Attributed to a person ONLY when one declared it. On the trigger and
+    // self-monitoring paths `actor` is a service identifier, not an account id,
+    // and pseudonymising it would invent an analytics "person" who is a piece
+    // of software and then attribute real activity to them.
+    this.analytics.capture(source === 'manual' ? actor : null, 'incident.created', {
+      source,
+      is_demo: source === 'demo',
+    });
     return this.toIncidentView(incident, org.name);
   }
 

@@ -2,14 +2,34 @@
 export {
   EVENT_NAMES,
   EVENT_PROPS,
+  BROWSER_EVENT_NAMES,
+  BROWSER_EVENT_PROPS,
   type EventName,
+  type BrowserEventName,
   type AllowedProps,
   type EventPropsMap,
+  type BrowserEventPropsMap,
   type CtaId,
   type LandingSection,
   type SignupMethod,
   type RemediationTrackKind,
 } from './events';
+// Feature 102 — the server-emitted half of the canon, and who owns what.
+export {
+  SERVER_EVENT_NAMES,
+  SERVER_EVENT_PROPS,
+  type ServerEventName,
+  type ServerEventPropsMap,
+  type AllowedServerProps,
+  type AuthMethod,
+  type AuthorKind,
+  type SigninFailureReason,
+  type SignupFailureReason,
+} from './server-events';
+export { EVENT_OWNER, BROWSER_OWNED, SERVER_OWNED, type EventOwner } from './ownership';
+export { derivePseudonym } from './pseudonym';
+export { durationBand, isEndedStatus, DURATION_BANDS, type DurationBand } from './duration-band';
+export { mapTimelineEvent, type MappedEvent, type TimelineEventLike } from './map-timeline-event';
 export {
   GOLDEN_PATH_FUNNEL_ID,
   GOLDEN_PATH_STEPS,

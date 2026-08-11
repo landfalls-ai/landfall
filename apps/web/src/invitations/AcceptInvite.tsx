@@ -41,15 +41,19 @@ export function AcceptInvite(): React.ReactElement {
         }
         setAccessToken(res.accessToken);
         setResult(res);
-        // Feature 099. Accepting an invitation IS a registration, and this
-        // path recorded nothing at all, which is why the funnel undercounted
-        // by ~3.5x: seven people registered on 2026-08-10 and two were
-        // counted. Fired only when the server says this request created the
-        // account, so an existing person joining a second organization is not
-        // counted again (FR-002).
+        // Feature 099 added `signup.started`/`signup.completed` here, because
+        // accepting an invitation IS a registration and this path recorded
+        // nothing at all — which is why the funnel undercounted by ~3.5x.
+        //
+        // Feature 102 moved `signup.completed` to the server and left this one
+        // behind, deliberately. The lesson of 099 was that per-call-site
+        // tracking is only correct until someone adds another path, so the
+        // durable fix is for the server to report the registration it just
+        // performed. `signup.started` stays: it means "a person is attempting
+        // this", which the server cannot distinguish from a request that never
+        // arrived.
         if (res.created) {
           track('signup.started', { method: 'invitation' });
-          track('signup.completed', { method: 'invitation' });
         }
         // An invited account starts password-less; without one, the minted
         // session is the only way in and it expires within the hour. Offer —

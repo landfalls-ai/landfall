@@ -31,14 +31,11 @@ const NEXT_STEP_HINTS: Record<string, string> = {
     'People are registering but not creating an organization. Check, in order: the post-signup ' +
     'redirect target, the create-organization form/validation, and any errors from the ' +
     'organization-creation endpoint in that period.',
-  'org.created>onboarding.completed':
-    'Organizations are being created but onboarding is not finishing. Check, in order: recent ' +
-    'changes to the onboarding wizard steps, the first-run guided demo gate (feature 036), and ' +
-    'whether a step is silently failing to advance.',
-  'onboarding.completed>incident.created':
-    'Onboarding is finishing but no incident is being created afterward. Check, in order: whether ' +
-    'the workspace/dashboard entry point is reachable, recent changes to incident creation, and ' +
-    'whether the org dashboard is surfacing a clear "start" affordance.',
+  'org.created>incident.created':
+    'Organizations are being created but no incident is being declared afterward. Check, in ' +
+    'order: whether the workspace/dashboard entry point is reachable, the first-run guided demo ' +
+    'gate (feature 036), recent changes to incident creation, and whether the org dashboard is ' +
+    'surfacing a clear "start" affordance.',
   'incident.created>agent_action.approved':
     'Incidents are being created but no agent-proposed action is being approved. Check, in order: ' +
     'whether the diagnosis agent is starting and proposing anything at all, recent changes to the ' +

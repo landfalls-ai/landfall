@@ -1,6 +1,5 @@
 import React, { useState } from 'react';
 import { createOrganization, type Organization } from '../api';
-import { track } from '../analytics/client';
 
 const SLUG_PATTERN = /^[a-z0-9][a-z0-9-]{1,62}$/;
 
@@ -52,8 +51,8 @@ export function CreateOrg({ onCreated }: CreateOrgProps): React.ReactElement {
     setStatus('loading');
     try {
       const created = await createOrganization(name.trim(), slug);
-      // CreateOrg is only ever reached from the onboarding flow (OnboardingFlow.tsx) today.
-      track('org.created', { source: 'onboarding' });
+      // `org.created` is emitted by the server (feature 102), so an
+      // organization created through any other route is counted too.
       onCreated(created);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not create organization');

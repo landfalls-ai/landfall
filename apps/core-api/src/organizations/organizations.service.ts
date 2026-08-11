@@ -20,6 +20,7 @@ import { OutboxService, type DomainEvent } from '@landfall/events';
 import type { CreateOrganization, Membership, MyOrganization, Organization } from '@landfall/contracts';
 import { randomUUID } from 'node:crypto';
 import { DemoSeedService } from '../demo/demo-seed.service';
+import { AnalyticsService } from '../analytics/analytics.service';
 
 /** A trial lasts 14 days from creation. */
 const TRIAL_PERIOD_MS = 14 * 24 * 60 * 60 * 1000;
@@ -62,6 +63,7 @@ export class OrganizationsService {
     private readonly config: AppConfigService,
     private readonly openfga: OpenFgaService,
     private readonly demoSeed: DemoSeedService,
+    private readonly analytics: AnalyticsService,
   ) {}
 
   /**
@@ -171,6 +173,12 @@ export class OrganizationsService {
       targetId: newOrgId,
       outcome: 'allowed',
     });
+
+    // Feature 102 (US2). Emitted after the organization actually exists, so a
+    // slug collision is not counted as a creation — the browser call site this
+    // replaces fired on a successful response from one component, and could
+    // never have seen an organization created by any other route.
+    this.analytics.capture(ownerUserId, 'org.created', { source: 'onboarding' });
 
     // Mirror the owner membership into OpenFGA so PoliciesGuard checks reflect
     // real membership (US4/T050). Best-effort: OpenFgaService swallows errors,

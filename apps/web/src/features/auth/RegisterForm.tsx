@@ -33,7 +33,11 @@ export function RegisterForm({
     try {
       const result = await register(email.trim(), password);
       setAccessToken(result.accessToken);
-      track('signup.completed', { method: 'password' });
+      // `signup.completed` is NOT fired here. Feature 102 moved it to the
+      // server, which knows a registration succeeded no matter which path
+      // produced it — this component firing it was the reason every
+      // invitation-based registration went uncounted for weeks, and a browser
+      // event is also dropped outright by the ad-blockers our audience runs.
       onRegistered(result);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Something went wrong');
