@@ -1,63 +1,95 @@
-// event-names.spec.ts — the drift guard (plan.md Complexity Tracking row 2).
-// Event names are DELIBERATELY duplicated across three files (neither Vite
-// SPA imports any @landfall/* workspace package today — research.md
-// Decision 10). This test reads all three files from disk (not via
-// require/import — they live in different Nx projects with different
-// tsconfigs) and asserts the event-name sets are byte-for-byte identical.
+// event-names.spec.ts — the drift guard (plan.md Complexity Tracking row 2),
+// extended by feature 102.
+//
+// Event names are DELIBERATELY duplicated across four files (no Vite SPA
+// imports any @landfall/* workspace package today — research.md Decision 10).
+// This test reads them all from disk (not via require/import — they live in
+// different Nx projects with different tsconfigs) and asserts the sets match.
+//
+// Feature 102 split the canon in two. The BROWSER half is the duplicated part,
+// mirrored in three SPAs. The SERVER half lives only in the library, because
+// core-api imports it directly. The new assertion this file adds is the
+// important one: **no name may appear in both halves.** A name in both is not
+// an error anyone would notice — it is a number that is silently twice its true
+// value, which is the exact class of defect feature 102 exists to remove.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 const REPO_ROOT = join(__dirname, '..', '..', '..');
 
-const FILES = {
+/** The three SPA copies of the browser half, plus the library's own copy. */
+const BROWSER_FILES = {
   lib: join(REPO_ROOT, 'libs/product-analytics/src/events.ts'),
   web: join(REPO_ROOT, 'apps/web/src/analytics/events.ts'),
   marketing: join(REPO_ROOT, 'apps/marketing/src/analytics/events.ts'),
+  docs: join(REPO_ROOT, 'apps/docs/src/analytics/events.ts'),
 };
 
-/** Extracts the quoted string literals inside the `EVENT_NAMES = [...]`
- * array literal from a raw source file. Deliberately a text-level extraction
- * (not an import) — see the header comment for why. */
-function extractEventNames(source: string): string[] {
-  const match = /EVENT_NAMES\s*=\s*\[([\s\S]*?)\]\s*as const/.exec(source);
+const SERVER_FILE = join(REPO_ROOT, 'libs/product-analytics/src/server-events.ts');
+
+/** Extracts the quoted string literals inside a `<NAME> = [...] as const` array
+ * literal from a raw source file. Deliberately a text-level extraction (not an
+ * import) — see the header comment for why. */
+function extractNames(source: string, constName: string): string[] {
+  const re = new RegExp(`${constName}\\s*=\\s*\\[([\\s\\S]*?)\\]\\s*as const`);
+  const match = re.exec(source);
   if (!match) {
-    throw new Error('Could not find `export const EVENT_NAMES = [...] as const` in source');
+    throw new Error(`Could not find \`export const ${constName} = [...] as const\` in source`);
   }
-  const body = match[1];
   const names: string[] = [];
   const literalRe = /'([^']+)'/g;
   let m: RegExpExecArray | null;
-  while ((m = literalRe.exec(body)) !== null) {
+  while ((m = literalRe.exec(match[1])) !== null) {
     names.push(m[1]);
   }
   return names;
 }
 
 describe('event-name drift guard (plan.md Complexity Tracking)', () => {
-  const lib = extractEventNames(readFileSync(FILES.lib, 'utf8'));
-  const web = extractEventNames(readFileSync(FILES.web, 'utf8'));
-  const marketing = extractEventNames(readFileSync(FILES.marketing, 'utf8'));
+  // The library declares the browser half as BROWSER_EVENT_NAMES and composes
+  // EVENT_NAMES from it; the SPAs, which never see the server half, keep
+  // calling their own copy EVENT_NAMES.
+  const lib = extractNames(readFileSync(BROWSER_FILES.lib, 'utf8'), 'BROWSER_EVENT_NAMES');
+  const web = extractNames(readFileSync(BROWSER_FILES.web, 'utf8'), 'EVENT_NAMES');
+  const marketing = extractNames(readFileSync(BROWSER_FILES.marketing, 'utf8'), 'EVENT_NAMES');
+  const docs = extractNames(readFileSync(BROWSER_FILES.docs, 'utf8'), 'EVENT_NAMES');
+  const server = extractNames(readFileSync(SERVER_FILE, 'utf8'), 'SERVER_EVENT_NAMES');
 
   it('each copy is non-empty (sanity check that extraction actually worked)', () => {
-    expect(lib.length).toBeGreaterThan(0);
-    expect(web.length).toBeGreaterThan(0);
-    expect(marketing.length).toBeGreaterThan(0);
+    for (const set of [lib, web, marketing, docs, server]) {
+      expect(set.length).toBeGreaterThan(0);
+    }
   });
 
-  it('the lib is the 13-event canon (data-model.md §2)', () => {
-    expect(lib).toHaveLength(13);
+  it('the lib declares the 9-event browser canon (data-model.md §1)', () => {
+    expect(lib).toHaveLength(9);
   });
 
-  it('apps/web/src/analytics/events.ts matches the lib exactly (same set, same order)', () => {
+  it('the lib declares the 13-event server canon (data-model.md §1)', () => {
+    expect(server).toHaveLength(13);
+  });
+
+  it('apps/web matches the lib browser canon exactly (same set, same order)', () => {
     expect(web).toEqual(lib);
   });
 
-  it('apps/marketing/src/analytics/events.ts matches the lib exactly (same set, same order)', () => {
+  it('apps/marketing matches the lib browser canon exactly (same set, same order)', () => {
     expect(marketing).toEqual(lib);
   });
 
-  it('all three sets are identical', () => {
+  it('apps/docs matches the lib browser canon exactly (same set, same order)', () => {
+    expect(docs).toEqual(lib);
+  });
+
+  it('all browser copies are identical', () => {
     expect(new Set(web)).toEqual(new Set(lib));
     expect(new Set(marketing)).toEqual(new Set(lib));
+    expect(new Set(docs)).toEqual(new Set(lib));
+  });
+
+  // Feature 102, FR-005/FR-023. This is the assertion that keeps counts honest.
+  it('no event name is emitted by both the browser and the server', () => {
+    const overlap = server.filter((name) => lib.includes(name));
+    expect(overlap).toEqual([]);
   });
 });

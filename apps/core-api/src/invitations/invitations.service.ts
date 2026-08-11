@@ -34,6 +34,7 @@ import { MailerService } from '../onboarding/mailer.service';
 import { LANDFALL_SESSION_ISSUER } from '../onboarding/session-auth.guard';
 import { NATIVE_ISSUER, recordUserIdentity } from '../tenant-idp/identity-dual-write';
 import { OrganizationsService } from '../organizations/organizations.service';
+import { AnalyticsService } from '../analytics/analytics.service';
 
 /** Invitations are valid for 7 days and single-use (FR-013). */
 const INVITE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
@@ -77,6 +78,7 @@ export class InvitationsService {
     private readonly openfga: OpenFgaService,
     private readonly mailer: MailerService,
     private readonly organizations: OrganizationsService,
+    private readonly analytics: AnalyticsService,
   ) {}
 
   /**
@@ -174,6 +176,19 @@ export class InvitationsService {
       targetId: invitation.id,
       outcome: 'allowed',
     });
+
+    // Feature 102 (US2). Emitted after the invitation exists and its email has
+    // been dispatched, so a failed send is not counted as sent — the browser
+    // call site this replaces fired on a successful HTTP response instead.
+    //
+    // HONEST NOTE on `count` (FR-016/SC-004): it is still 1 here, but it is no
+    // longer a call-site literal standing in for an unknown — this endpoint
+    // structurally invites exactly one address (`dto.email` is singular), so 1
+    // is the true value. If a bulk-invite endpoint is ever added, it passes its
+    // real count and this property starts varying. Recorded in quickstart.md
+    // under SC-004 rather than deleted, because the property is truthful; it is
+    // the population that is one-sided.
+    this.analytics.capture(callerUserId, 'invite.sent', { count: 1 });
 
     return this.toContract({
       id: invitation.id,
@@ -416,6 +431,17 @@ export class InvitationsService {
       emailVerified: user.emailVerified,
     };
 
+    // Feature 102 (US2). Feature 099 discovered that this path recorded no
+    // registration at all, which is why the funnel undercounted by ~3.5x, and
+    // fixed it by adding a browser call in the accept page. That fix worked but
+    // was the wrong shape: it is correct only until someone adds a third way to
+    // register. Emitting it here, where the account is actually created, makes
+    // it correct by construction and immune to ad-blockers.
+    const createdHere = user.keycloakSub === nativeSubject;
+    if (createdHere) {
+      this.analytics.capture(user.id, 'signup.completed', { method: 'invitation' });
+    }
+
     return {
       accessToken,
       user: userDto,
@@ -432,7 +458,7 @@ export class InvitationsService {
       // ago, while `update` leaves whatever was already there. So equality
       // here means "created", and it is exact rather than a heuristic. The
       // comment on `recordUserIdentity` above depends on the same property.
-      created: user.keycloakSub === nativeSubject,
+      created: createdHere,
     };
   }
 

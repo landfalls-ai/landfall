@@ -26,6 +26,7 @@ import { AgentShareDialog } from '../features/warroom/AgentShareDialog';
 import { ShareIncidentDialog } from '../features/warroom/ShareIncidentDialog';
 import { ConnectAssistantAction } from '../features/warroom/ConnectAssistantAction';
 import { useIncidentEvents } from '../features/warroom/hooks/useIncidentEvents';
+import { useWarroomOpened } from '../analytics/useViewOnce';
 import { useLiveRoom } from '../features/warroom/hooks/useLiveRoom';
 import { useIncidentMeta } from '../features/warroom/hooks/useIncidentMeta';
 import { usePresence } from '../features/warroom/hooks/usePresence';
@@ -47,6 +48,15 @@ export function WarRoomPage({
   incident: string;
 }): React.ReactElement {
   const events = useIncidentEvents(slug, incident);
+  // Feature 102 (FR-011). One of only two war-room facts the browser still
+  // owns: opening a room is a READ, and a read leaves no timeline event for the
+  // server to observe. Deferred until the events have actually loaded, so
+  // `is_demo` is known rather than assumed false.
+  useWarroomOpened(
+    incident,
+    events.some((e) => e.type === 'demo.marked'),
+    events.length > 0,
+  );
   useLiveRoom(slug, incident); // realtime push into the query caches (021)
   const meta = useIncidentMeta(slug, incident);
   const { presence, summary } = usePresence(slug, incident);

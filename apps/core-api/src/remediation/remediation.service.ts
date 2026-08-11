@@ -26,6 +26,7 @@ import {
 } from '@landfall/remediation';
 import { projectTracks, type ProvenanceRef, type RemediationTrackKind } from '@landfall/dual-track';
 import { AppConfigService } from '@landfall/config';
+import { AnalyticsService } from '../analytics/analytics.service';
 import { IncidentsService } from '../incidents/incidents.service';
 import { AwsRemediationAdapter } from './aws-remediation-adapter';
 
@@ -45,6 +46,26 @@ export interface TrackMeta {
   stableFix?: string;
 }
 
+/**
+ * Feature 027's dual-track tag, read off the proposal's own event payload
+ * (feature 102). `'other'` covers the feature-007 single-track path that
+ * predates 027 and carries no tag at all.
+ *
+ * Read here rather than accepted from the caller because the browser used to
+ * supply it from the event it happened to be rendering, which meant the value
+ * depended on the UI's state rather than on the proposal.
+ */
+function trackOf(
+  events: RemediationEvent[],
+  remediationId: string,
+): 'fast-stabilization' | 'production-mitigation' | 'other' {
+  const proposed = events.find(
+    (e) => e.type.endsWith('remediation.proposed') && e.payload?.['remediationId'] === remediationId,
+  );
+  const raw = proposed?.payload?.['track'];
+  return raw === 'fast-stabilization' || raw === 'production-mitigation' ? raw : 'other';
+}
+
 @Injectable()
 export class RemediationService {
   // Registered write adapters, tried in order (first that `supports` the action
@@ -59,6 +80,7 @@ export class RemediationService {
     private readonly incidents: IncidentsService,
     private readonly prisma: PrismaService,
     private readonly config: AppConfigService,
+    private readonly analytics: AnalyticsService,
   ) {
     this.adapters = [
       new AwsRemediationAdapter({ ...this.config.aws, allowProd: this.config.remediationAllowProd }),
@@ -99,13 +121,28 @@ export class RemediationService {
 
   /** HUMAN approval, bound to a specific version (the controller only admits human sessions). */
   async approve(slug: string, incidentId: string, humanActorId: string, remediationId: string, version: string) {
-    const state = reduceRemediation(remediationId, await this.events(slug, incidentId));
+    const events = await this.events(slug, incidentId);
+    const state = reduceRemediation(remediationId, events);
     if (!state) throw new NotFoundException(`remediation ${remediationId} not found`);
     if (version && version !== state.version) {
       throw new BadRequestException('approval version does not match the current proposal');
     }
     const ev = approvedEvent(remediationId, state.version, humanActorId, new Date().toISOString());
     await this.append(slug, incidentId, ev.type, ev.payload, humanActorId);
+
+    // Feature 102 (US2/US4). Emitted AFTER the approval is durably appended, so
+    // a rejected version mismatch is not counted as an approval — the browser
+    // call site this replaces fired on click, before the request was even sent.
+    //
+    // Both properties are now read rather than written as literals: the track
+    // comes off the proposal's own event payload instead of off whatever a
+    // button happened to be rendering, and `dry_run` reflects the deployment's
+    // actual execution posture instead of the hardcoded `true` the browser sent.
+    this.analytics.capture(humanActorId, 'agent_action.approved', {
+      track: trackOf(events, remediationId),
+      dry_run: !this.config.remediationAllowProd,
+    });
+
     return { remediationId, status: 'approved' as const };
   }
 

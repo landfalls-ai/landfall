@@ -70,7 +70,6 @@ type Step = 'loading' | 'signin' | 'select-org' | 'create-org';
 // second local step). 'select-org' is a branch, not a step of the sequence,
 // so it is deliberately excluded from `STEP_INDEX`.
 const STEP_INDEX: Partial<Record<Step, number>> = { 'create-org': 1 };
-const TOTAL_ONBOARDING_STEPS = 1;
 
 /** A sign-in round trip that came back unhappy lands with `?signin=unavailable`. */
 function signInNotice(): string | null {
@@ -209,12 +208,17 @@ export function OnboardingFlow(): React.ReactElement {
         return (
           <CreateOrg
             onCreated={(created) => {
-              // Recorded on creation, same as before 048 — there is no longer
-              // a separate "workspace ready" step to land on afterwards, so
-              // this is also where the sequence completes.
+              // Feature 102 removed the two events that used to fire here.
+              // `onboarding.step_completed` and `onboarding.completed` were
+              // emitted on these exact lines, with a total step count of one,
+              // at the same moment as `org.created` — so as funnel stages they
+              // always showed 100% conversion and told nobody anything.
+              // `org.created` (now server-emitted) says everything they said.
+              //
+              // `onboarding.step_viewed` and `onboarding.skipped` are kept:
+              // reaching this step, and abandoning it, are real facts that
+              // `org.created` does not express.
               if (created.slug) rememberOrg(created.slug, created.name);
-              track('onboarding.step_completed', { step: 'create-org', index: 1 });
-              track('onboarding.completed', { steps_completed: TOTAL_ONBOARDING_STEPS });
               window.location.href = href.org(created.slug);
             }}
           />
