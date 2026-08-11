@@ -6,8 +6,9 @@ import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import { AppConfigModule } from '@landfall/config';
 import { AuthModule } from '@landfall/auth';
 import { EventsModule } from '@landfall/events';
-import { AuditModule, HealthModule } from '@landfall/observability';
+import { AuditModule } from '@landfall/observability';
 import { AppController } from './app.controller';
+import { CoreApiHealthModule } from './health/core-api-health.module';
 import { OnboardingModule } from './onboarding/onboarding.module';
 import { PasswordAuthModule } from './auth/auth.module';
 import { DevServiceLoginModule } from './auth/dev-service-login.module';
@@ -47,7 +48,9 @@ import { OrgMemoryModule } from './org-memory/org-memory.module';
 @Module({
   imports: [
     AppConfigModule.forRoot(),
-    HealthModule,
+    // `/health/live` + `/health/ready`, the latter gated on Postgres/Redis/NATS
+    // reachability rather than reporting `up` the moment the process boots (#161).
+    CoreApiHealthModule,
     AuditModule,
     AuthModule.forRoot(),
     // Global rate limiter (T094). Generous ceiling (300 req / 60s per client)

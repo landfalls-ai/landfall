@@ -1,11 +1,25 @@
 // @landfall/observability — Phase 2 Foundational (T010, T011, audit scaffold of T020).
 
 // Health (liveness + readiness probes) — FR-004
-export { HealthModule } from './health/health.module';
+export {
+  HealthModule,
+  type HealthModuleAsyncOptions,
+} from './health/health.module';
 export {
   HealthController,
   ReadinessIndicator,
 } from './health/health.controller';
+// Readiness contract: each service declares the dependencies that gate its own
+// `/health/ready` (issue #161).
+export {
+  DEFAULT_READINESS_TIMEOUT_MS,
+  READINESS_CHECKS,
+  READINESS_TIMEOUT_MS,
+  ReadinessTimeoutError,
+  prismaReadinessCheck,
+  runReadinessCheck,
+  type ReadinessCheck,
+} from './health/readiness';
 
 // Structured logging
 export {

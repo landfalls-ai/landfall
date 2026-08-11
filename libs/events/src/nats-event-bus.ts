@@ -97,6 +97,19 @@ export class NatsEventBus implements OnModuleInit, OnModuleDestroy {
     this.logger.log(`Subscribed durable consumer to ${subject}`);
   }
 
+  /**
+   * Round-trips to the NATS server, for the readiness probe (issue #161).
+   *
+   * `flush()` rather than a cached connection flag: `isClosed()` reports what this
+   * process last observed, and a socket that is open but no longer talking to a
+   * server is exactly the state a readiness probe exists to catch. Rejects when the
+   * bus never connected or the round trip fails; the caller bounds it with a
+   * deadline and reports the reason.
+   */
+  async assertReachable(): Promise<void> {
+    await this.requireConnection().flush();
+  }
+
   /** Ensures the JetStream stream backing all subjects exists (idempotent). */
   private async ensureStream(): Promise<void> {
     const jsm: JetStreamManager =
