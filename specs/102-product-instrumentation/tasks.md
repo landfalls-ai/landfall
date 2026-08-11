@@ -38,7 +38,7 @@ proves the emitter end to end.
 
 - [x] T016 [US1] Emit `signin.attempted` and `signin.succeeded` from the login path in `apps/core-api/src/auth/`, carrying the method
 - [x] T017 [US1] Emit `signin.failed` with an internal reason class at every refusal branch of the login path, taking care that the reason is never added to the HTTP response
-- [ ] T018 [US1] Emit `signin.*` for the tenant-OIDC and Keycloak callback paths with the method distinguished
+- [x] T018 [US1] Emit `signin.*` for the tenant-OIDC and Keycloak callback paths with the method distinguished
 - [x] T019 [US1] Add a test asserting the failure responses for a wrong password and for an unknown organization remain byte-identical after instrumentation, so feature 045's non-enumeration property is preserved
 
 **Checkpoint**: SC-001 is answerable. Independently shippable.
@@ -67,7 +67,7 @@ proves the emitter end to end.
 - [x] T030 [US3] Add bounded in-process dedupe on `DomainEvent.id` to the listener, with the cross-replica limitation noted in the file header pointing at research R5
 - [x] T031 [US3] Resolve incident synthetic-ness from the existing `demo.marked` projection, memoized per incident in a bounded cache, and attach `is_demo` to every incident-derived event (FR-015)
 - [x] T032 [US3] Add `warroom.opened` and `postmortem.viewed` to the browser canon and fire them from the war room and postmortem views, once per incident per tab session (FR-011)
-- [ ] T033 [US3] Create `apps/core-api/test/integration/product-analytics.integration-spec.ts` running an incident end to end against a real bus and database, asserting the recorded sequence and that a redelivered event is counted once
+- [x] T033 [US3] Create `apps/core-api/test/integration/product-analytics.integration-spec.ts` running an incident end to end against a real bus and database, asserting the recorded sequence and that a redelivered event is counted once
 
 **Checkpoint**: SC-003 holds. The product's own premise is measurable.
 
@@ -97,11 +97,11 @@ proves the emitter end to end.
 
 ## Phase 9: Polish and cross-cutting
 
-- [ ] T041 [P] Run `pnpm test` and `pnpm nx run-many -t test:integration` and make them green
+- [x] T041 [P] Run `pnpm test` and `pnpm nx run-many -t test:integration` and make them green
 - [ ] T042 [P] Re-read the published privacy notice against what is now sent and update it in this change if any sentence became false (SC-009)
 - [ ] T043 **OPERATOR** Configure `PRODUCT_ANALYTICS_KEY` for the live environment via the targeted SSM apply described in `CLAUDE.md`, not an untargeted `terraform apply`
 - [ ] T044 **OPERATOR** Capture a live sample of at least fifty events and inspect the raw payloads for any email, display name, organization slug or incident title (SC-006). This is a look, not an argument
-- [ ] T045 Record any property that legitimately holds one value today in `quickstart.md` under SC-004 rather than deleting it
+- [x] T045 Record any property that legitimately holds one value today in `quickstart.md` under SC-004 rather than deleting it
 
 ---
 
