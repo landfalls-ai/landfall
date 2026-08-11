@@ -26,6 +26,7 @@ import { SsoConfig } from '../../admin/SsoConfig';
 import { IdentityProviderSettings } from './IdentityProviderSettings';
 import { DomainClaims } from './DomainClaims';
 import { ConnectedAssistants } from './ConnectedAssistants';
+import { ApiKeys } from './ApiKeys';
 
 export function SecurityPanel({ slug }: { slug: string }): React.ReactElement {
   return (
@@ -35,6 +36,9 @@ export function SecurityPanel({ slug }: { slug: string }): React.ReactElement {
       {/* Feature 042 — the hosted connector: where to find its URL, and how to
           cut a connection without needing the assistant app. */}
       <ConnectedAssistants slug={slug} />
+      {/* Feature 103 — same personal-credential shape as ConnectedAssistants
+          above: reachable by any member, not admin-gated. */}
+      <ApiKeys slug={slug} />
       <SsoConfig slug={slug} />
       <section className="card">
         <h2>Break-glass access</h2>

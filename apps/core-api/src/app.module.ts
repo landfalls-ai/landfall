@@ -43,6 +43,7 @@ import { SloModule } from './slo/slo.module';
 import { DemoModule } from './demo/demo.module';
 import { SelfMonitoringModule } from './selfmon/selfmon.module';
 import { TenantIdpModule } from './tenant-idp/tenant-idp.module';
+import { ApiKeysModule } from './api-keys/api-keys.module';
 import { OrgMemoryModule } from './org-memory/org-memory.module';
 import { AnalyticsModule } from './analytics/analytics.module';
 
@@ -146,6 +147,10 @@ import { AnalyticsModule } from './analytics/analytics.module';
     // identity resolver backs the dual-write in registration/invitations/SCIM
     // whether or not federation is switched on.
     TenantIdpModule.register(),
+    // Feature 103: personal, revocable CLI/API keys. Always mounted — unlike
+    // TenantIdpModule, there is no federation flag to gate this on; API keys
+    // are available to every organization regardless of IdP configuration.
+    ApiKeysModule,
   ],
   controllers: [AppController],
   providers: [{ provide: APP_GUARD, useClass: ThrottlerGuard }],

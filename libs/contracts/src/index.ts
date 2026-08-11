@@ -16,6 +16,7 @@ export * from './dto/slo';
 export * from './dto/tenant-idp';
 export * from './dto/edge-intent';
 export * from './dto/org-memory';
+export * from './dto/api-keys';
 export * from './events';
 export * from './trigger-events';
 
