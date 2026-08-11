@@ -15,14 +15,28 @@ Measured against the production database and the analytics project on 2026-08-10
 
 | Fact | Value |
 |---|---|
-| Registered users | 15 |
+| Rows in the users table | 15 |
 | Organizations | 10 |
 | Incidents | 29 |
-| Registrations on 2026-08-10 alone | 7 |
-| **External users** (a domain that is not the operator's) | **2, from one outside company** |
+| **Distinct real people** | **4** |
+| **External people** (not the operator, not a teammate) | **2, from one outside company** |
 
-That outside organization is not merely registered: it has a live incident, so real
-people's data is flowing through the product. Meanwhile:
+**The raw counts overstate adoption, and the corrected reading matters more than the
+headline.** Reviewing the roster: five organizations named "Demo Co" with epoch-stamped
+slugs are the twice-daily automated onboarding audit's disposable accounts, four more are
+the operator's own `+test` addresses from a single afternoon, and two are demo fixtures. Of
+15 rows, four are distinct real people: the operator (holding two accounts), one teammate,
+and **two people at one outside company**, each with their own organization and a live
+incident.
+
+So the volume is tiny. **That does not reduce the obligation, it sharpens it**: personal
+data belonging to two identifiable people at an external company is being processed right
+now, and an obligation to them does not scale with headcount. It does mean the honest
+framing is "a small number of real users, and no privacy notice", not "15 users".
+
+This correction is recorded rather than quietly amended because the original reading was
+used to argue urgency, and a specification that overstates its own premise invites the
+next reader to discount the rest of it. Meanwhile:
 
 - **No privacy notice exists anywhere.** Verified by search across the public marketing
   and documentation sites: zero pages.
