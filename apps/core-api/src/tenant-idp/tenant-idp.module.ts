@@ -29,6 +29,7 @@ import { SsoPolicyService } from './sso-policy.service';
 import { TenantIdpAdminController } from './tenant-idp-admin.controller';
 import { DomainClaimController } from './domain-claim.controller';
 import { TenantAuthController } from './tenant-auth.controller';
+import { CliHandoffController } from './cli-handoff.controller';
 import { SsoPolicyController } from './sso-policy.controller';
 import { OrgSignInService } from './org-signin.service';
 import { OrgSignInController } from './org-signin.controller';
@@ -70,15 +71,22 @@ export class TenantIdpModule {
         //    The platform switch still wins where it should: `tenantIdpEnabled`
         //    is passed straight into `resolveAuthBranch`, whose step 2
         //    short-circuits to password regardless of what the database says.
+        //
+        //    Feature 102: `CliHandoffController` joins this unconditional block
+        //    for the identical reason. It used to be mounted INSIDE
+        //    `TenantAuthController`, behind the `enabled` ternary below — which
+        //    meant `landfall login` 404'd on every deployment that hadn't
+        //    explicitly turned tenant-IdP federation on (confirmed live against
+        //    api.landfalls.ai and api-dev.landfalls.ai, 2026-08-11). It mints a
+        //    CLI session from an ALREADY-AUTHENTICATED browser session — native
+        //    password, tenant OIDC, or Keycloak — and has nothing to do with
+        //    whether customer federation is switched on. DO NOT move it back
+        //    into the `enabled` array below; see cli-handoff.controller.ts.
         OrgSignInController,
         KeycloakAuthController,
+        CliHandoffController,
         ...(enabled
-          ? [
-              TenantIdpAdminController,
-              DomainClaimController,
-              TenantAuthController,
-              SsoPolicyController,
-            ]
+          ? [TenantIdpAdminController, DomainClaimController, TenantAuthController, SsoPolicyController]
           : []),
       ],
       providers: [

@@ -11,26 +11,19 @@
 // statistically the worst one. The premium gate lives on the CONFIGURATION
 // controllers instead, so a lapsed organization keeps working exactly as it did
 // and simply cannot change anything until it upgrades (FR-059, FR-060).
+//
+// Feature 102, T008: the `/auth/cli-handoff` route that used to live here has
+// moved to `cli-handoff.controller.ts`. Every route still in THIS file is
+// genuinely tenant-IdP-federation-only (domain discovery, SSO start/callback)
+// and stays behind `TENANT_IDP_ENABLED` in `tenant-idp.module.ts` — unlike the
+// handoff route, these have nothing to authenticate when no tenant IdP exists.
 
-import {
-  Body,
-  Controller,
-  Get,
-  HttpCode,
-  Param,
-  Post,
-  Query,
-  Req,
-  Res,
-  UseGuards,
-} from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Param, Post, Query, Res } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
 import { AppConfigService } from '@landfall/config';
 import { DiscoverIdpSchema, type DiscoverIdp } from '@landfall/contracts';
 import { safeReturnTo } from '@landfall/tenant-idp';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
-import { SessionAuthGuard, type SessionRequest } from '../onboarding/session-auth.guard';
-import { MeService } from '../onboarding/me.service';
 import { TenantAuthService } from './tenant-auth.service';
 
 /**
@@ -48,7 +41,6 @@ export class TenantAuthController {
   constructor(
     private readonly auth: TenantAuthService,
     private readonly config: AppConfigService,
-    private readonly me: MeService,
   ) {}
 
   /**
@@ -118,29 +110,5 @@ export class TenantAuthController {
     target.searchParams.set('org', result.organizationSlug);
     target.searchParams.set('returnTo', safeReturnTo(result.returnTo));
     res.redirect(302, target.toString());
-  }
-
-  /**
-   * The CLI handoff (contracts/auth-flows.md §5). Authenticated: the browser
-   * has already signed in through WHICHEVER branch this organization uses, and
-   * this mints a CLI-audience session from that.
-   */
-  @Post('auth/cli-handoff')
-  @HttpCode(200)
-  @UseGuards(SessionAuthGuard)
-  @Throttle({ default: { limit: 10, ttl: 60_000 } })
-  async cliHandoff(
-    @Body() body: { port?: unknown; orgSlug?: unknown },
-    @Req() req: SessionRequest,
-  ) {
-    const userId = await this.me.resolveUserId(req.user!.sub, req.user!.issuer);
-    return this.auth.mintCliSession({
-      userId: userId ?? req.user!.sub,
-      email: req.user!.email,
-      orgSlug: typeof body.orgSlug === 'string' ? body.orgSlug : undefined,
-      port: body.port,
-      inheritedTid: req.user!.tid,
-      inheritedAmr: req.user!.amr,
-    });
   }
 }
