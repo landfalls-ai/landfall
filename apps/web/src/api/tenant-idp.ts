@@ -145,12 +145,19 @@ export async function setSsoPolicy(
  * Mint a CLI-audience session from the current browser session.
  *
  * Feature 105: `nonce`, when given, also stores a redeemable poll grant
- * server-side — the CLI's fallback for browsers (Safari) that block the
- * push below. `port` stays REQUIRED here: it is what this page still uses
- * to attempt the (best-effort, no-longer-fatal-if-it-fails) local push.
+ * server-side — what a poll-only CLI (no loopback listener at all) relies
+ * on, and the fallback for a browser (Safari) that blocks the push below.
+ *
+ * `port` is OPTIONAL and must stay `undefined`, never a placeholder like
+ * `0`, when the CLI didn't supply one — `JSON.stringify` drops an
+ * `undefined`-valued key entirely, which is what makes the server treat
+ * this as "no port to validate" rather than "an invalid one" (the two look
+ * identical to `CliAuthHandoff.tsx`'s own uniform-401 handling otherwise,
+ * and conflating them was a real bug caught before it shipped — see that
+ * file's call site).
  */
 export async function cliHandoff(
-  port: number,
+  port: number | undefined,
   orgSlug?: string,
   nonce?: string,
 ): Promise<{ accessToken: string; expiresAt: string; orgSlug: string | null }> {

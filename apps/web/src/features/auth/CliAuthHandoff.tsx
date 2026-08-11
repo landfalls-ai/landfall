@@ -90,7 +90,17 @@ export function CliAuthHandoff(): React.ReactElement {
       try {
         // The grant this stores server-side (keyed by `nonce`) is what makes
         // the push attempt below best-effort rather than load-bearing.
-        const session = await cliHandoff(port ?? 0, orgSlug, nonce);
+        //
+        // `port` is passed through AS-IS — never defaulted to 0. `cliHandoff`
+        // omits the field entirely from the request body when it's
+        // `undefined`; sending a literal 0 instead would make the server see
+        // a PRESENT-but-invalid port (`safeCliPort(0)` fails its 1024..65535
+        // range check) rather than "no port supplied", which throws the
+        // SAME uniform 401 `isSessionExpired` below reacts to — a poll-only
+        // CLI (no `?port=` in the URL at all) would then be misread as a
+        // dead session and redirected to sign-in in a loop, never actually
+        // reaching the poll grant this call already stored.
+        const session = await cliHandoff(port, orgSlug, nonce);
 
         if (port !== undefined) {
           try {
