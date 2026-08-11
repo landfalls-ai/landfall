@@ -138,6 +138,40 @@ describe('CliRefreshService', () => {
     expect(payload['sgen']).toBe(2);
   });
 
+  it("refresh()'s returned expiresAt describes the ACCESS token (1h), never the refresh chain's own (30d)", async () => {
+    // Bug fixed 2026-08-11, found live: the response reused the refresh
+    // chain's freshly-computed 30-day expiresAt for BOTH the DB row and the
+    // caller-facing field. A CLI trusting that field never refreshed again
+    // until 30 days had passed, even though the JWT itself died in 1 hour —
+    // every authenticated call silently broke an hour after every refresh.
+    const chain = {
+      id: 'chain-1',
+      userId: 'user-1',
+      tenantId: null,
+      amr: 'pwd',
+      sgen: null,
+      refreshTokenHash: hashRefreshToken('lf_refresh_old'),
+      previousRefreshHash: null,
+      revokedAt: null,
+      expiresAt: new Date(NOW.getTime() + 1_000_000),
+    };
+    const prisma = fakePrisma(chain);
+    const config = fakeConfig();
+    const service = new CliRefreshService(prisma, config, new SessionIssuer(config), fakeAudit());
+
+    const result = await service.refresh('lf_refresh_old');
+
+    expect(result).not.toBeNull();
+    const returnedExpiresAt = new Date(result!.expiresAt).getTime();
+    expect(returnedExpiresAt).toBe(NOW.getTime() + 3_600_000); // matches SESSION_TTL = '1h'
+    expect(returnedExpiresAt).not.toBe(NOW.getTime() + 2_592_000_000); // NOT cliRefreshTokenTtlSeconds (30d)
+
+    // The DB row's OWN expiresAt is correctly still the 30-day one — only
+    // the caller-facing field was ever wrong.
+    const updateData = prisma.cliRefreshChain.update.mock.calls[0][0].data;
+    expect(updateData.expiresAt.getTime()).toBe(NOW.getTime() + 2_592_000_000);
+  });
+
   it('refresh() rotates the hash and preserves the old one for reuse detection', async () => {
     const chain = {
       id: 'chain-1',
