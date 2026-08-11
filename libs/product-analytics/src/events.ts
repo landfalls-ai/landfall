@@ -103,7 +103,11 @@ export interface BrowserEventPropsMap {
   'onboarding.step_viewed': { step: string; index: number };
   'onboarding.skipped': { steps_completed: number };
   'warroom.opened': { is_demo: boolean };
-  'postmortem.viewed': { is_demo: boolean };
+  // No properties. Whether the incident was synthetic is not available on the
+  // postmortem page's own query, and writing `is_demo: false` there would be a
+  // call-site literal standing in for something unknown — the exact defect
+  // FR-016 forbids. `warroom.opened` carries the accurate flag; segment on that.
+  'postmortem.viewed': Record<string, never>;
 }
 
 export type EventPropsMap = BrowserEventPropsMap & ServerEventPropsMap;
@@ -122,7 +126,7 @@ export const BROWSER_EVENT_PROPS: Record<BrowserEventName, readonly string[]> = 
   'onboarding.step_viewed': ['step', 'index'],
   'onboarding.skipped': ['steps_completed'],
   'warroom.opened': ['is_demo'],
-  'postmortem.viewed': ['is_demo'],
+  'postmortem.viewed': [],
 };
 
 /** Runtime allowlist: the ONLY property keys `redactProps`/`track()`/the
