@@ -9,26 +9,26 @@ proves the emitter end to end.
 
 ## Phase 1: Setup
 
-- [ ] T001 Add `posthog-node` to `apps/core-api/package.json` and refresh the lockfile with `pnpm install`
-- [ ] T002 Add `PRODUCT_ANALYTICS_KEY` and `PRODUCT_ANALYTICS_HOST` (both optional) to `libs/config/src/config.schema.ts`, and expose them as a `productAnalytics` getter in `libs/config/src/app-config.service.ts` alongside the existing `analyticsIdSalt`
+- [x] T001 Add `posthog-node` to `apps/core-api/package.json` and refresh the lockfile with `pnpm install`
+- [x] T002 Add `PRODUCT_ANALYTICS_KEY` and `PRODUCT_ANALYTICS_HOST` (both optional) to `libs/config/src/config.schema.ts`, and expose them as a `productAnalytics` getter in `libs/config/src/app-config.service.ts` alongside the existing `analyticsIdSalt`
 
 ---
 
 ## Phase 2: Foundational (blocks US1 and US3)
 
-- [ ] T003 [P] Create `libs/product-analytics/src/pseudonym.ts` exporting `derivePseudonym(salt, userId)`, moved verbatim from `apps/core-api/src/onboarding/me.service.ts:71-80` with its documentation
-- [ ] T004 [P] Create `libs/product-analytics/src/duration-band.ts` exporting `durationBand(openedAt, closedAt)` and `isEndedStatus(status)`, the ended-status vocabulary taken from `apps/web/src/lib/incidentEnd.ts` so there is one opinion about what "ended" means
-- [ ] T005 Create `libs/product-analytics/src/server-events.ts` with the 13 server event names and their per-event property allowlist, following the shape of `apps/web/src/analytics/events.ts`
-- [ ] T006 Create `libs/product-analytics/src/ownership.ts` with `EVENT_OWNER`, the machine-readable form of research R4
-- [ ] T007 Change `apps/core-api/src/onboarding/me.service.ts` to call `derivePseudonym` instead of computing the hash inline, leaving the returned value byte-identical
-- [ ] T008 [P] Create `libs/product-analytics/test/pseudonym.spec.ts` pinning the exact output format so the browser and server can never diverge
-- [ ] T009 [P] Create `libs/product-analytics/test/ownership.spec.ts` asserting every event has exactly one owner and no name appears in both canons (FR-005, FR-023)
-- [ ] T010 [P] Create `libs/product-analytics/test/duration-band.spec.ts` covering each band boundary and an unresolved incident
-- [ ] T011 Create `apps/core-api/src/analytics/posthog.client.ts`, the only file permitted to import `posthog-node`
-- [ ] T012 Create `apps/core-api/src/analytics/analytics.service.ts` implementing the `contracts/events.md` interface: filters properties through the allowlist, never throws, never blocks, inert when the salt or key is unconfigured
-- [ ] T013 Create `apps/core-api/src/analytics/analytics.module.ts` as a global module so callers inject the service without wiring it per feature module, and register it in `apps/core-api/src/app.module.ts`
-- [ ] T014 Create `apps/core-api/src/analytics/analytics.service.spec.ts` proving: an unlisted property is dropped rather than thrown on, an unconfigured emitter sends nothing, a transport failure does not propagate, and no free-text value survives the chokepoint
-- [ ] T015 Add a structural test to `apps/core-api/src/analytics/` asserting no file outside `posthog.client.ts` imports `posthog-node`
+- [x] T003 [P] Create `libs/product-analytics/src/pseudonym.ts` exporting `derivePseudonym(salt, userId)`, moved verbatim from `apps/core-api/src/onboarding/me.service.ts:71-80` with its documentation
+- [x] T004 [P] Create `libs/product-analytics/src/duration-band.ts` exporting `durationBand(openedAt, closedAt)` and `isEndedStatus(status)`, the ended-status vocabulary taken from `apps/web/src/lib/incidentEnd.ts` so there is one opinion about what "ended" means
+- [x] T005 Create `libs/product-analytics/src/server-events.ts` with the 13 server event names and their per-event property allowlist, following the shape of `apps/web/src/analytics/events.ts`
+- [x] T006 Create `libs/product-analytics/src/ownership.ts` with `EVENT_OWNER`, the machine-readable form of research R4
+- [x] T007 Change `apps/core-api/src/onboarding/me.service.ts` to call `derivePseudonym` instead of computing the hash inline, leaving the returned value byte-identical
+- [x] T008 [P] Create `libs/product-analytics/test/pseudonym.spec.ts` pinning the exact output format so the browser and server can never diverge
+- [x] T009 [P] Create `libs/product-analytics/test/ownership.spec.ts` asserting every event has exactly one owner and no name appears in both canons (FR-005, FR-023)
+- [x] T010 [P] Create `libs/product-analytics/test/duration-band.spec.ts` covering each band boundary and an unresolved incident
+- [x] T011 Create `apps/core-api/src/analytics/posthog.client.ts`, the only file permitted to import `posthog-node`
+- [x] T012 Create `apps/core-api/src/analytics/analytics.service.ts` implementing the `contracts/events.md` interface: filters properties through the allowlist, never throws, never blocks, inert when the salt or key is unconfigured
+- [x] T013 Create `apps/core-api/src/analytics/analytics.module.ts` as a global module so callers inject the service without wiring it per feature module, and register it in `apps/core-api/src/app.module.ts`
+- [x] T014 Create `apps/core-api/src/analytics/analytics.service.spec.ts` proving: an unlisted property is dropped rather than thrown on, an unconfigured emitter sends nothing, a transport failure does not propagate, and no free-text value survives the chokepoint
+- [x] T015 Add a structural test to `apps/core-api/src/analytics/` asserting no file outside `posthog.client.ts` imports `posthog-node`
 
 **Checkpoint**: the emitter exists, is provably safe, and emits nothing until configured.
 
@@ -36,8 +36,8 @@ proves the emitter end to end.
 
 ## Phase 3: US1 — sign-in visibility (P1)
 
-- [ ] T016 [US1] Emit `signin.attempted` and `signin.succeeded` from the login path in `apps/core-api/src/auth/`, carrying the method
-- [ ] T017 [US1] Emit `signin.failed` with an internal reason class at every refusal branch of the login path, taking care that the reason is never added to the HTTP response
+- [x] T016 [US1] Emit `signin.attempted` and `signin.succeeded` from the login path in `apps/core-api/src/auth/`, carrying the method
+- [x] T017 [US1] Emit `signin.failed` with an internal reason class at every refusal branch of the login path, taking care that the reason is never added to the HTTP response
 - [ ] T018 [US1] Emit `signin.*` for the tenant-OIDC and Keycloak callback paths with the method distinguished
 - [ ] T019 [US1] Add a test asserting the failure responses for a wrong password and for an unknown organization remain byte-identical after instrumentation, so feature 045's non-enumeration property is preserved
 
@@ -47,13 +47,13 @@ proves the emitter end to end.
 
 ## Phase 4: US2 — move authoritative events to the server (P2)
 
-- [ ] T020 [US2] Emit `signup.completed` and `signup.failed` from the registration path in `apps/core-api/src/onboarding/`, covering both the direct and invitation routes
-- [ ] T021 [US2] Emit `org.created` from the organization-creation service
-- [ ] T022 [US2] Emit `incident.created` from the incident-creation service with a real `source` and a real `is_demo`
-- [ ] T023 [US2] Emit `invite.sent` from the invitation service with the real recipient count
-- [ ] T024 [US2] Emit `agent_action.approved` from the approval path with the real dry-run mode and track
-- [ ] T025 [US2] Delete the moved events from the browser canon in `apps/web/src/analytics/events.ts` and remove their call sites in `RegisterForm.tsx`, `AcceptInvite.tsx`, `CreateOrg.tsx`, `DeclareIncidentButton.tsx`, `LiveIncident.tsx`, `Invitations.tsx` and `messageRenderers.tsx`, in the same commit as T020 through T024
-- [ ] T026 [US2] Mirror the canon change into `apps/marketing/src/analytics/events.ts` and `libs/product-analytics/src/events.ts` so `event-names.spec.ts` stays green
+- [x] T020 [US2] Emit `signup.completed` and `signup.failed` from the registration path in `apps/core-api/src/onboarding/`, covering both the direct and invitation routes
+- [x] T021 [US2] Emit `org.created` from the organization-creation service
+- [x] T022 [US2] Emit `incident.created` from the incident-creation service with a real `source` and a real `is_demo`
+- [x] T023 [US2] Emit `invite.sent` from the invitation service with the real recipient count
+- [x] T024 [US2] Emit `agent_action.approved` from the approval path with the real dry-run mode and track
+- [x] T025 [US2] Delete the moved events from the browser canon in `apps/web/src/analytics/events.ts` and remove their call sites in `RegisterForm.tsx`, `AcceptInvite.tsx`, `CreateOrg.tsx`, `DeclareIncidentButton.tsx`, `LiveIncident.tsx`, `Invitations.tsx` and `messageRenderers.tsx`, in the same commit as T020 through T024
+- [x] T026 [US2] Mirror the canon change into `apps/marketing/src/analytics/events.ts` and `libs/product-analytics/src/events.ts` so `event-names.spec.ts` stays green
 
 **Checkpoint**: SC-002 holds. Counts are correct under ad-blockers and are not doubled.
 
@@ -61,11 +61,11 @@ proves the emitter end to end.
 
 ## Phase 5: US3 — the incident listener (P3)
 
-- [ ] T027 [US3] Create `libs/product-analytics/src/map-timeline-event.ts` exporting the pure `mapTimelineEvent(DomainEvent) => ServerEvent | null`, mapping `chat.message`, `agent.finding`, `agent.widget.rendered` and `status.changed`, returning null for everything else
-- [ ] T028 [US3] Create `libs/product-analytics/test/map-timeline-event.spec.ts` covering each mapped type, author kinds, an ended and a non-ended status change, and the ignored majority. No bus, no database, no clock
-- [ ] T029 [US3] Create `apps/core-api/src/analytics/incident-analytics.listener.ts` subscribing to `landfall.events.*.incident.*` in `onModuleInit`, treating a subscribe failure as non-fatal, copying `apps/core-api/src/diagnosis/chat-reaction.service.ts:76-86`
-- [ ] T030 [US3] Add bounded in-process dedupe on `DomainEvent.id` to the listener, with the cross-replica limitation noted in the file header pointing at research R5
-- [ ] T031 [US3] Resolve incident synthetic-ness from the existing `demo.marked` projection, memoized per incident in a bounded cache, and attach `is_demo` to every incident-derived event (FR-015)
+- [x] T027 [US3] Create `libs/product-analytics/src/map-timeline-event.ts` exporting the pure `mapTimelineEvent(DomainEvent) => ServerEvent | null`, mapping `chat.message`, `agent.finding`, `agent.widget.rendered` and `status.changed`, returning null for everything else
+- [x] T028 [US3] Create `libs/product-analytics/test/map-timeline-event.spec.ts` covering each mapped type, author kinds, an ended and a non-ended status change, and the ignored majority. No bus, no database, no clock
+- [x] T029 [US3] Create `apps/core-api/src/analytics/incident-analytics.listener.ts` subscribing to `landfall.events.*.incident.*` in `onModuleInit`, treating a subscribe failure as non-fatal, copying `apps/core-api/src/diagnosis/chat-reaction.service.ts:76-86`
+- [x] T030 [US3] Add bounded in-process dedupe on `DomainEvent.id` to the listener, with the cross-replica limitation noted in the file header pointing at research R5
+- [x] T031 [US3] Resolve incident synthetic-ness from the existing `demo.marked` projection, memoized per incident in a bounded cache, and attach `is_demo` to every incident-derived event (FR-015)
 - [ ] T032 [US3] Add `warroom.opened` and `postmortem.viewed` to the browser canon and fire them from the war room and postmortem views, once per incident per tab session (FR-011)
 - [ ] T033 [US3] Create `apps/core-api/test/integration/product-analytics.integration-spec.ts` running an incident end to end against a real bus and database, asserting the recorded sequence and that a redelivered event is counted once
 
@@ -75,16 +75,16 @@ proves the emitter end to end.
 
 ## Phase 6: US4 — truthful properties (P4)
 
-- [ ] T034 [US4] Remove `onboarding.step_completed` and `onboarding.completed` from all three canon copies and from `apps/web/src/pages/OnboardingFlow.tsx`, keeping `onboarding.step_viewed` and `onboarding.skipped` (FR-017)
-- [ ] T035 [US4] Audit every remaining browser call site and confirm no property is written as a literal; fix any that are
+- [x] T034 [US4] Remove `onboarding.step_completed` and `onboarding.completed` from all three canon copies and from `apps/web/src/pages/OnboardingFlow.tsx`, keeping `onboarding.step_viewed` and `onboarding.skipped` (FR-017)
+- [x] T035 [US4] Audit every remaining browser call site and confirm no property is written as a literal; fix any that are
 
 ---
 
 ## Phase 7: US5 — documentation site (P5)
 
-- [ ] T036 [US5] Create `apps/docs/src/analytics/` by copying `apps/marketing/src/analytics/` verbatim, preserving `persistence: 'memory'`, `autocapture: false`, `disable_session_recording: true`, `person_profiles: 'identified_only'` and the property denylist (FR-019)
-- [ ] T037 [US5] Fire `docs.page_viewed` from `apps/docs/src/App.tsx` using the resolved `ROUTES` key as the route pattern, never `window.location.href`
-- [ ] T038 [US5] Add the docs canon copy to `libs/product-analytics/test/event-names.spec.ts` so all four copies are kept in step
+- [x] T036 [US5] Create `apps/docs/src/analytics/` by copying `apps/marketing/src/analytics/` verbatim, preserving `persistence: 'memory'`, `autocapture: false`, `disable_session_recording: true`, `person_profiles: 'identified_only'` and the property denylist (FR-019)
+- [x] T037 [US5] Fire `docs.page_viewed` from `apps/docs/src/App.tsx` using the resolved `ROUTES` key as the route pattern, never `window.location.href`
+- [x] T038 [US5] Add the docs canon copy to `libs/product-analytics/test/event-names.spec.ts` so all four copies are kept in step
 
 ---
 

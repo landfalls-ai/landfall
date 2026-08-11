@@ -73,9 +73,19 @@ Query each event's distinct property values over a representative period.
 
 **Passes when** every property takes at least two distinct values, or has been removed.
 
-Expect this to fail for a property whose second value is genuinely rare (`dry_run` is `true` for
-every approval today because live execution is not enabled). Where that happens, record it here
-rather than deleting the property: the property is truthful, the population is one-sided.
+**Known one-sided properties**, recorded rather than deleted because each is
+truthful and it is the population that is skewed:
+
+- `invite.sent.count` is always 1. The invitation endpoint structurally invites
+  one address at a time, so 1 is the true value, not a placeholder. It starts
+  varying the day a bulk-invite endpoint exists.
+- `agent_action.approved.dry_run` is always true, because live execution is not
+  enabled in any environment. It is now read from configuration rather than
+  written as a literal, so it will flip on its own when that changes.
+
+When a new one-sided property appears, add it to that list rather than deleting the property, and
+say why it is truthful. A property that is one-sided because the world is one-sided is fine; a
+property that is one-sided because a call site wrote a literal is the defect FR-016 forbids.
 
 ---
 
