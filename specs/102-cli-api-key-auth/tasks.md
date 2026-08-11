@@ -71,20 +71,20 @@ with only that key, no browser/session involved.
 
 ### Tests for User Story 2
 
-- [ ] T013 [P] [US2] Contract test in `apps/core-api/src/api-keys/api-keys.controller.spec.ts`: `POST /me/api-keys` returns the full `key` value in the response exactly once (contracts/api-keys.md)
-- [ ] T014 [P] [US2] Contract test (same file): `GET /me/api-keys` response never contains a full key value, only `lastFour` (FR-003/FR-004)
+- [X] T013 [P] [US2] Contract test in `apps/core-api/src/api-keys/api-keys.controller.spec.ts`: `POST /me/api-keys` returns the full `key` value in the response exactly once (contracts/api-keys.md)
+- [X] T014 [P] [US2] Contract test (same file): `GET /me/api-keys` response never contains a full key value, only `lastFour` (FR-003/FR-004)
 
 ### Implementation for User Story 2
 
-- [ ] T015 [US2] Create `apps/core-api/src/api-keys/api-keys.module.ts`, importing `PrismaModule`/`AuditModule` per existing module conventions
-- [ ] T016 [US2] Implement `create()`/`list()` in `apps/core-api/src/api-keys/api-keys.service.ts`: mint `lf_key_<crypto.randomBytes(32) as hex>`, store `keyHash` (SHA-256) + `lastFour`, enforce the 10-active-key cap per `(tenantId, userId)` (FR-013) returning a typed conflict on the 11th
-- [ ] T017 [US2] Implement `ApiKeysController` (`apps/core-api/src/api-keys/api-keys.controller.ts`): `POST /me/api-keys`, `GET /me/api-keys?orgSlug=`, `SessionAuthGuard`-protected, `@Throttle({ default: { limit: 20, ttl: 60_000 } })` (research.md R4), active-membership check on `orgSlug` before creation
+- [X] T015 [US2] Create `apps/core-api/src/api-keys/api-keys.module.ts`, importing `PrismaModule`/`AuditModule` per existing module conventions
+- [X] T016 [US2] Implement `create()`/`list()` in `apps/core-api/src/api-keys/api-keys.service.ts`: mint `lf_key_<crypto.randomBytes(32) as hex>`, store `keyHash` (SHA-256) + `lastFour`, enforce the 10-active-key cap per `(tenantId, userId)` (FR-013) returning a typed conflict on the 11th
+- [X] T017 [US2] Implement `ApiKeysController` (`apps/core-api/src/api-keys/api-keys.controller.ts`): `POST /me/api-keys`, `GET /me/api-keys?orgSlug=`, `SessionAuthGuard`-protected, `@Throttle({ default: { limit: 20, ttl: 60_000 } })` (research.md R4), active-membership check on `orgSlug` before creation
 - [ ] T018 [P] [US2] `apps/web/src/api/apiKeys.ts`: `createApiKey(name, orgSlug)`, `listApiKeys(orgSlug)` client functions
 - [ ] T019 [US2] `apps/web/src/features/settings/ApiKeys.tsx`: list view (name, `lastFour`, created/last-used, revoked badge) + "New key" flow that shows the full value once in a copy-and-dismiss modal — mirrors `ConnectedAssistants.tsx`'s list/action layout
 - [ ] T020 [US2] Mount `<ApiKeys />` inside `apps/web/src/features/settings/ProfileSettings.tsx`, alongside the existing `ConnectedAssistants` section
-- [ ] T021 [US2] Integration test `apps/core-api/test/integration/api-keys.integration-spec.ts` (new): create a key, then authenticate a plain API call presenting only `Authorization: Bearer lf_key_...` (no session cookie/token) and confirm it succeeds and is attributed to the correct user+org (quickstart.md §2, FR-007)
-- [ ] T022 [P] [US2] Integration test (same file): 11th key creation for one user/org is refused with a clear conflict, existing 10 unaffected (FR-013)
-- [ ] T023 [P] [US2] Integration test (same file): a key whose owning user has since been removed from the organization is refused (FR-008)
+- [X] T021 [US2] Integration test `apps/core-api/test/integration/api-keys.integration-spec.ts` (new): create a key, then authenticate a plain API call presenting only `Authorization: Bearer lf_key_...` (no session cookie/token) and confirm it succeeds and is attributed to the correct user+org (quickstart.md §2, FR-007)
+- [X] T022 [P] [US2] Integration test (same file): 11th key creation for one user/org is refused with a clear conflict, existing 10 unaffected (FR-013)
+- [X] T023 [P] [US2] Integration test (same file): a key whose owning user has since been removed from the organization is refused (FR-008)
 
 **Checkpoint**: a script can authenticate with a freshly minted key; no browser involved.
 
@@ -99,16 +99,16 @@ revoked one and continued success on the other.
 
 ### Tests for User Story 3
 
-- [ ] T024 [P] [US3] Contract test in `api-keys.controller.spec.ts`: `DELETE /me/api-keys/:id` is idempotent — a second call against an already-revoked key still returns `204`, not an error
+- [X] T024 [P] [US3] Contract test in `api-keys.controller.spec.ts`: `DELETE /me/api-keys/:id` is idempotent — a second call against an already-revoked key still returns `204`, not an error
 
 ### Implementation for User Story 3
 
-- [ ] T025 [US3] Implement `revoke(id, callerId)` in `api-keys.service.ts`: conditional `UPDATE ... SET revoked_at = now() WHERE id = $1 AND user_id = $2 AND revoked_at IS NULL` (data-model.md state transition — a concurrent second revoke is a no-op, not a race)
-- [ ] T026 [US3] Add `DELETE /me/api-keys/:id` to `ApiKeysController`, `404` when the key doesn't exist or doesn't belong to the caller (uniform — no cross-user existence oracle)
+- [X] T025 [US3] Implement `revoke(id, callerId)` in `api-keys.service.ts`: conditional `UPDATE ... SET revoked_at = now() WHERE id = $1 AND user_id = $2 AND revoked_at IS NULL` (data-model.md state transition — a concurrent second revoke is a no-op, not a race)
+- [X] T026 [US3] Add `DELETE /me/api-keys/:id` to `ApiKeysController`, `404` when the key doesn't exist or doesn't belong to the caller (uniform — no cross-user existence oracle)
 - [ ] T027 [P] [US3] `apps/web/src/api/apiKeys.ts`: add `revokeApiKey(id)`
 - [ ] T028 [US3] `ApiKeys.tsx`: revoke action per row; a revoked key stays visible in the list, clearly marked with its revocation time (FR-006 acceptance scenario 3), never silently removed
-- [ ] T029 [US3] Integration test in `api-keys.integration-spec.ts`: revoke one of two active keys, confirm the revoked one is refused on the very next request and the other continues to succeed (quickstart.md §3, SC-003)
-- [ ] T030 [P] [US3] Integration test: the refusal shape for a revoked key is byte-identical to the refusal shape for a never-existed key (FR-009)
+- [X] T029 [US3] Integration test in `api-keys.integration-spec.ts`: revoke one of two active keys, confirm the revoked one is refused on the very next request and the other continues to succeed (quickstart.md §3, SC-003)
+- [X] T030 [P] [US3] Integration test: the refusal shape for a revoked key is byte-identical to the refusal shape for a never-existed key (FR-009)
 
 **Checkpoint**: full API-key lifecycle (create → list → authenticate → revoke) works end to end.
 
