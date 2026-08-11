@@ -164,6 +164,9 @@ model Organization {
   /// feature 104: refresh chains pinned to this organization (tenant-OIDC
   /// sessions only — a native/unpinned session's chain has no row here).
   cliRefreshChains CliRefreshChain[]
+  /// feature 105: pending CLI browser-handoff polls pinned to this
+  /// organization (tenant-OIDC sessions only, same split as above).
+  cliHandoffGrants CliHandoffGrant[]
   /// feature 051: the audio recording ledger — one row per consent-gated capture span.
   voiceRecordings  VoiceRecording[]
   /// feature 054: Org Memory — the append-only source of truth + its projection.
@@ -201,6 +204,8 @@ model User {
   apiKeys             ApiKey[]
   /// feature 104. One row per `landfall login` browser-handoff.
   cliRefreshChains    CliRefreshChain[]
+  /// feature 105. Pending `landfall login` polls, one per handoff attempt.
+  cliHandoffGrants    CliHandoffGrant[]
 
   @@map("users")
 }
@@ -491,6 +496,61 @@ model CliRefreshChain {
   @@index([tenantId])
   @@index([userId])
   @@map("cli_refresh_chains")
+}
+
+/// Feature 105 (2026-08-11): the poll side of the CLI browser-handoff, added
+/// alongside the existing localhost-push mechanism after discovering the push
+/// is unusable in Safari — WebKit refuses an `https:` page's `fetch()` to any
+/// `http:` target outright (no loopback exemption, unlike Chromium/Firefox),
+/// which surfaces as a silent, pre-network "due to access control checks"
+/// failure with zero entry in the browser's own network log. `POST
+/// /auth/cli-handoff` stores ONE of these (best-effort; its own request
+/// still succeeds and responds exactly as before if this insert fails) so
+/// the CLI can retrieve the SAME result over an ordinary server-to-server
+/// HTTPS poll, entirely outside the browser — CORS/mixed-content do not
+/// apply to a request the browser never makes.
+///
+/// Deliberately stores CLAIMS, not a minted token: mirrors
+/// `McpAuthorizationCode`'s established shape (an intent record, exchanged
+/// once, later) rather than parking a live bearer/refresh credential at
+/// rest. `mintCliSession` is called AGAIN at redemption time, giving the
+/// polled session its own fresh 1-hour clock — if the localhost push ALSO
+/// completes (the common case in Chromium/Firefox, racing ahead of the
+/// first poll tick), two valid-but-unlinked CLI sessions exist briefly; the
+/// CLI uses whichever channel answers first and simply never touches the
+/// other, which expires unused. Not a security concern — both are the same
+/// authenticated user — only a bounded, harmless duplication.
+model CliHandoffGrant {
+  id           String    @id @default(uuid(7)) @db.Uuid
+  /// SHA-256 of the CLI-generated nonce — the same at-rest hashing this
+  /// codebase already uses for every comparable high-entropy bearer secret
+  /// (`ApiKey.keyHash`, `CliRefreshChain.refreshTokenHash`, …). The nonce
+  /// itself IS the redemption credential (no session/auth on the poll route
+  /// — the CLI holds only this, mirroring `McpAuthorizationCode`'s exchange).
+  nonceHash    String    @unique @map("nonce_hash")
+  userId       String    @map("user_id") @db.Uuid
+  email        String
+  orgSlug      String?   @map("org_slug")
+  /// Present only for a tenant-OIDC-pinned browser session — mirrors
+  /// `mintCliSession`'s own pinned/unpinned split exactly.
+  inheritedTid String?   @map("inherited_tid") @db.Uuid
+  inheritedAmr String?   @map("inherited_amr")
+  /// Short — matches the CLI's own overall handoff timeout, not the 1-hour
+  /// session TTL. This is a pending-handoff window, not a session.
+  expiresAt    DateTime  @map("expires_at") @db.Timestamptz(6)
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  /// Single use, enforced by a conditional `UPDATE ... WHERE consumed_at IS
+  /// NULL` (same discipline as `McpAuthorizationCode.consumedAt`) — a
+  /// retried poll must never mint a second session for one grant.
+  consumedAt   DateTime? @map("consumed_at") @db.Timestamptz(6)
+
+  organization Organization? @relation(fields: [inheritedTid], references: [id])
+  user         User          @relation(fields: [userId], references: [id])
+
+  @@index([inheritedTid])
+  @@index([userId])
+  @@index([expiresAt])
+  @@map("cli_handoff_grants")
 }
 
 /// Named permission bundle. May be a seeded system default or per-org. Tenant-scoped.

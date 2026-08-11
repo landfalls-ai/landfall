@@ -17,17 +17,30 @@
 // picture. `tenant-idp.module.ts` mounts this controller UNCONDITIONALLY,
 // in the same block as `OrgSignInController`/`KeycloakAuthController`, for the
 // identical reason those two are unconditional.
-import { Body, Controller, HttpCode, Post, Req, UseGuards } from '@nestjs/common';
+//
+// Feature 105 (2026-08-11) adds `POST auth/cli-handoff/poll` alongside the
+// original route: the browser's push to the CLI's loopback listener is
+// unusable in Safari (see `CliHandoffGrant`'s doc comment), so `cliHandoff`
+// now ALSO stores a redeemable grant (best-effort — its own response is
+// unchanged either way) and the CLI can pick the result up over this new,
+// ordinary HTTPS poll instead, entirely outside the browser. Deliberately a
+// SEPARATE route from the original rather than a mode flag on it: this one
+// takes no session (the CLI, not the browser, calls it, and holds only the
+// nonce) — mixing that into a `SessionAuthGuard`-protected route would mean
+// one route with two different authentication stories.
+import { Body, Controller, HttpCode, HttpException, HttpStatus, Post, Req, UseGuards } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
 import { SessionAuthGuard, type SessionRequest } from '../onboarding/session-auth.guard';
 import { MeService } from '../onboarding/me.service';
 import { TenantAuthService } from './tenant-auth.service';
+import { CliHandoffGrantService } from './cli-handoff-grant.service';
 
 @Controller()
 export class CliHandoffController {
   constructor(
     private readonly auth: TenantAuthService,
     private readonly me: MeService,
+    private readonly grants: CliHandoffGrantService,
   ) {}
 
   /**
@@ -40,17 +53,65 @@ export class CliHandoffController {
   @UseGuards(SessionAuthGuard)
   @Throttle({ default: { limit: 10, ttl: 60_000 } })
   async cliHandoff(
-    @Body() body: { port?: unknown; orgSlug?: unknown },
+    @Body() body: { port?: unknown; orgSlug?: unknown; nonce?: unknown },
     @Req() req: SessionRequest,
   ) {
     const userId = await this.me.resolveUserId(req.user!.sub, req.user!.issuer);
-    return this.auth.mintCliSession({
-      userId: userId ?? req.user!.sub,
+    const resolvedUserId = userId ?? req.user!.sub;
+    const orgSlug = typeof body.orgSlug === 'string' ? body.orgSlug : undefined;
+
+    const minted = await this.auth.mintCliSession({
+      userId: resolvedUserId,
       email: req.user!.email,
-      orgSlug: typeof body.orgSlug === 'string' ? body.orgSlug : undefined,
+      orgSlug,
       port: body.port,
       inheritedTid: req.user!.tid,
       inheritedAmr: req.user!.amr,
+    });
+
+    // Feature 105: store a redeemable grant alongside the push-flow response
+    // above — best-effort, never throws, never changes what's returned here.
+    if (typeof body.nonce === 'string' && body.nonce.length > 0) {
+      await this.grants.store(body.nonce, {
+        userId: resolvedUserId,
+        email: req.user!.email,
+        orgSlug: minted.orgSlug,
+        inheritedTid: req.user!.tid,
+        inheritedAmr: req.user!.amr,
+      });
+    }
+
+    return minted;
+  }
+
+  /**
+   * Feature 105. Public (the nonce IS the credential — same trust model as
+   * an OAuth authorization-code exchange) and heavily rate-limited. Polled
+   * by the CLI every ~1.5s; a "not yet" and "never existed" look identical
+   * (404) — the CLI just keeps polling until its own overall timeout, and
+   * there is no legitimate caller here who would benefit from telling those
+   * apart.
+   */
+  @Post('auth/cli-handoff/poll')
+  @HttpCode(200)
+  @Throttle({ default: { limit: 120, ttl: 60_000 } })
+  async pollCliHandoff(@Body() body: { nonce?: unknown }) {
+    if (typeof body.nonce !== 'string' || body.nonce.length === 0) {
+      throw new HttpException({ error: 'not_found' }, HttpStatus.NOT_FOUND);
+    }
+    const claims = await this.grants.redeem(body.nonce);
+    if (!claims) {
+      throw new HttpException({ error: 'not_found' }, HttpStatus.NOT_FOUND);
+    }
+    // A fresh mint — never the token stored anywhere — gives this polled
+    // session its own full 1-hour clock, exactly as if it had come through
+    // the push flow at this same moment.
+    return this.auth.mintCliSession({
+      userId: claims.userId,
+      email: claims.email,
+      orgSlug: claims.orgSlug ?? undefined,
+      inheritedTid: claims.inheritedTid,
+      inheritedAmr: claims.inheritedAmr,
     });
   }
 }
