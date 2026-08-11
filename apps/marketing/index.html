@@ -23,7 +23,16 @@
          specifically so no platform's own masking/cropping/letterboxing ever
          has a chance to reveal a default white background around them.
          icon-512 exists specifically for Google Search's result favicon,
-         which wants a raster icon of at least 48×48 (any multiple of 48). -->
+         which wants a raster icon of at least 48×48 (any multiple of 48). A
+         real /favicon.ico ALSO exists at the domain root (public/favicon.ico,
+         a 512x512 PNG-in-ICO): Google's own favicon fetcher checks that exact
+         path independently of these <link> tags, and — confirmed live,
+         2026-08-11 — this app's SPA catch-all routing was serving index.html
+         for any unmatched path INCLUDING /favicon.ico (200, text/html, no
+         actual icon), which is exactly why Google Search kept showing its
+         generic placeholder instead of this icon despite every <link> below
+         being correct. -->
+    <link rel="icon" href="/favicon.ico" sizes="any" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png" />
     <link rel="icon" type="image/png" sizes="512x512" href="/icon-512.png" />
