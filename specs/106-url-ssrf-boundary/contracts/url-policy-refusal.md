@@ -1,6 +1,6 @@
 # Contract — The URL-policy refusal shape (FR-005, FR-006, FR-009)
 
-`checkUrlFields(schema, config, opts) -> UrlPolicyResult`
+`checkUrlFields(schema, config, opts) -> UrlPolicyRefusal | undefined`
 
 Pure orchestration over `@landfall/net-policy`'s `resolveAndValidate` — one call per discovered
 `url`-typed field, run at the `apps/core-api/src/integrations/integrations.service.ts` boundary,

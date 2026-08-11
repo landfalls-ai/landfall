@@ -65,7 +65,7 @@ the response is the existing plain-string provider-refusal shape, unchanged.
 
 ### Tests for User Story 1
 
-- [ ] T015 [P] [US1] Add unit tests to `apps/core-api/src/integrations/integrations.service.spec.ts` (new file, or extend if one is added by Phase 2 tooling) covering: AWS `configure` with a loopback `endpoint` → refused, no `store.save` call; Datadog `configure` with a private-network `apiBase` → refused; AWS `configure` with `endpoint` blank → proceeds to the existing verify-before-save path unchanged; AWS `configure` with a public `endpoint` → proceeds unchanged
+- [ ] T015 [P] [US1] Add unit tests to `apps/core-api/src/integrations/integrations.service.spec.ts` (new file, or extend if one is added by Phase 2 tooling) covering: AWS `configure` with a loopback `endpoint` → refused, no `store.save` call; Datadog `configure` with a private-network `apiBase` → refused; AWS `configure` with an unparseable `endpoint` string (FR-009) → refused as `reason:'unparseable'`, never passed through; AWS `configure` with `endpoint` blank → proceeds to the existing verify-before-save path unchanged; AWS `configure` with a public `endpoint` → proceeds unchanged
 - [ ] T016 [P] [US1] Add integration-level cases to `apps/core-api/test/integration/integrations.integration-spec.ts`: a real `POST :id/configure` call against the Testcontainers stack with a forbidden `endpoint`/`apiBase` returns `400` with the `url_refused` shape and leaves `GET :id/connections` unchanged (per quickstart.md §2); a call with a valid public value still saves as today
 
 ### Implementation for User Story 1
