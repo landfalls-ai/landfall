@@ -42,13 +42,25 @@ any of these causes):
 - The chain is pinned to an organization whose `sessionGeneration` has since advanced (FR-006).
 - The chain was explicitly revoked (`landfall logout`, FR-008).
 
-## `POST /auth/logout` semantics (existing route, behavior extended)
+## `POST /auth/cli-logout` (new)
 
-When called with a CLI-minted session (identifiable the same way any session already is), the
-corresponding `CliRefreshChain` is looked up by `userId` (`@@index([userId])`) and revoked, not
-merely having its local credential file deleted client-side (FR-008). Exact route/DTO for this is
-an implementation detail resolved in `tasks.md` against whatever `landfall logout` already calls
-today — no new public contract beyond "the chain ends up revoked."
+There is no existing `POST /auth/logout` route to extend — verified by reading the source: today
+`landfall logout` is purely a local action (the CLI deletes its own cached credential file, no API
+call at all). FR-008 requires the refresh token to actually die server-side, so this is a new,
+small, RFC 7009-shaped revocation endpoint, mirroring `McpTokenService.revokeByRefreshToken`.
+
+**No `SessionAuthGuard`** — same reasoning as `/auth/cli-refresh`: must work even once the access
+token has expired.
+
+**Request**:
+```json
+{ "refreshToken": "lf_refresh_<opaque>" }
+```
+
+**Response `204`**, always — silent on an unknown/already-revoked/malformed token (RFC 7009's own
+convention, already precedented by `McpTokenService.revokeByRefreshToken`'s doc comment: "Silent
+on an unknown token"). Revokes the chain matching either the CURRENT or the PREVIOUS hash, so a
+logout immediately after a just-completed refresh still reaches the right row.
 
 ## What does NOT change
 
