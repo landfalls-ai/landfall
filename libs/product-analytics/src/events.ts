@@ -41,7 +41,7 @@ export type CtaId = 'nav_signin' | 'nav_signup' | 'hero_primary' | 'hero_seconda
 export type LandingSection = 'hero' | 'voyage' | 'features' | 'cta';
 
 /** How a person signed up/in (data-model.md §5). */
-export type SignupMethod = 'password' | 'magic_link' | 'oauth';
+export type SignupMethod = 'password' | 'magic_link' | 'oauth' | 'invitation';
 
 /** Remediation track kind, mirrored from `@landfall/dual-track`'s
  * `RemediationTrackKind` — deliberately NOT imported (Decision 10); `'other'`
