@@ -59,6 +59,8 @@ export interface SessionUser {
   amr?: AuthMethod;
   /** Session generation at issue time, for org-wide revocation (FR-044). */
   sgen?: number;
+  /** Feature 102, FR-012. Present iff `issuer === 'api-key'` — see `Principal.apiKeyId`. */
+  apiKeyId?: string;
 }
 
 /**
@@ -134,6 +136,7 @@ export class SessionAuthGuard implements CanActivate {
           issuer: principal.issuer,
           tid: principal.tid,
           amr: principal.amr,
+          apiKeyId: principal.apiKeyId,
         };
         return true;
       } catch (error) {

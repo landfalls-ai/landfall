@@ -90,6 +90,14 @@ export interface Principal {
   /** How this person authenticated. Enables `ssoRequired` enforcement (FR-020). */
   amr?: AuthMethod;
   /**
+   * Feature 102, FR-012. Present iff `issuer === 'api-key'` — the specific
+   * `ApiKey.id` that authenticated this request. Exists so every audit record
+   * for a request an API key authenticated is traceable to that key, not
+   * merely to its owning user (a compromised-key investigation needs to tell
+   * one key's activity apart from the same user's other credentials).
+   */
+  apiKeyId?: string;
+  /**
    * `Organization.sessionGeneration` at issue time. A session whose `sgen` is
    * below the organization's current value is refused, which is how the
    * org-wide "revoke all sessions" action works without a session-table scan

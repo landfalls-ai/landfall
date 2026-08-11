@@ -70,5 +70,7 @@ export async function verifyApiKey(
     issuer: 'api-key',
     tid: key.tenantId,
     amr: 'api_key',
+    // FR-012: the audit trail must trace to THIS key, not just its owner.
+    apiKeyId: key.id,
   };
 }

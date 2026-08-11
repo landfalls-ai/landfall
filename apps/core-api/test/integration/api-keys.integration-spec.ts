@@ -183,6 +183,38 @@ describe('personal API keys — full lifecycle (feature 102)', () => {
     expect(revoked.body).toEqual(neverExisted.body);
   });
 
+  it('a state-changing request an API key authenticates is auditable to that specific key, not merely to the user (FR-012, T040)', async () => {
+    await createOrg(server, sessionToken, 'apikey-audit-org');
+    const created = await request(server)
+      .post('/me/api-keys')
+      .set('Authorization', `Bearer ${sessionToken}`)
+      .send({ name: 'audited', orgSlug: 'apikey-audit-org' })
+      .expect(201);
+
+    // A state-changing action that has NOTHING to do with key management
+    // itself — this is the global AuditInterceptor's job, not ApiKeysService's
+    // own explicit .record() calls.
+    const incident = await request(server)
+      .post('/o/apikey-audit-org/incidents')
+      .set('Authorization', `Bearer ${created.body.key}`)
+      .expect(201);
+
+    // AuditInterceptor.persist() is deliberately fire-and-forget (never blocks
+    // the response it's auditing) — give it a moment to land.
+    let entries: Array<{ metadata: unknown }> = [];
+    for (let attempt = 0; attempt < 10 && entries.length === 0; attempt += 1) {
+      await new Promise((r) => setTimeout(r, 100));
+      entries = await stack.prisma.auditLogEntry.findMany({
+        where: { targetId: `/o/apikey-audit-org/incidents`, action: 'POST' },
+        orderBy: { occurredAt: 'desc' },
+        take: 1,
+      });
+    }
+    expect(entries).toHaveLength(1);
+    expect((entries[0]!.metadata as { apiKeyId?: string } | null)?.apiKeyId).toBe(created.body.id);
+    expect(incident.body.id).toBeTruthy();
+  });
+
   it('revoking an already-revoked key is idempotent — 204 again, not an error (T024)', async () => {
     await createOrg(server, sessionToken, 'apikey-idempotent-org');
     const created = await request(server)

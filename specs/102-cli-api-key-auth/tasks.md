@@ -156,11 +156,11 @@ success, redesign renders correctly everywhere it appears.
 
 ## Phase 8: Polish & Cross-Cutting Concerns
 
-- [ ] T039 [P] Docs: extend `apps/docs/src/pages/CliReference.tsx` with an "Authenticating" section — creating/revoking a personal API key, and what changes (nothing, from the user's point of view) for a tenant-IdP-connected org (FR-016, constitution v1.1.0 integration-documentation gate)
-- [ ] T040 [P] Confirm API key create/revoke actions are captured by the existing `AuditModule` interceptor (FR-012) with the specific key `id` in the audit record, not just the acting user
-- [ ] T041 [P] Cross-repo follow-up (tracked here, implemented as a separate PR in `landfalls-ai/landfall-cli`): add a `--api-key <key>` flag and `LANDFALL_API_KEY` env var to `src/auth.mjs`, checked before the browser-handoff flow, writing the same `credentials.json` shape (research.md R6)
-- [ ] T042 Run quickstart.md end to end manually against a local dev stack (all 5 sections)
-- [ ] T043 [P] Full regression: `mcp-connector.integration-spec.ts` (042/086) and every pre-existing `tenant-idp`/`org-signin` suite pass with zero assertions changed (SC-006)
+- [X] T039 [P] Docs: extend `apps/docs/src/pages/CliReference.tsx` with an "Authenticating" section — creating/revoking a personal API key, and what changes (nothing, from the user's point of view) for a tenant-IdP-connected org (FR-016, constitution v1.1.0 integration-documentation gate)
+- [X] T040 [P] Confirm API key create/revoke actions are captured by the existing `AuditModule` interceptor (FR-012) with the specific key `id` in the audit record, not just the acting user
+- [X] T041 [P] Cross-repo follow-up (tracked here, implemented as a separate PR in `landfalls-ai/landfall-cli`): add a `--api-key <key>` flag and `LANDFALL_API_KEY` env var to `src/auth.mjs`, checked before the browser-handoff flow, writing the same `credentials.json` shape (research.md R6)
+- [X] T042 Run quickstart.md end to end manually against a local dev stack (all 5 sections)
+- [X] T043 [P] Full regression: `mcp-connector.integration-spec.ts` (042/086) and every pre-existing `tenant-idp`/`org-signin` suite pass with zero assertions changed (SC-006)
 
 ---
 
