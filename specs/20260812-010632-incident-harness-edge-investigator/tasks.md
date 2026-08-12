@@ -1,0 +1,236 @@
+---
+description: "Task list for the trigger-to-completion incident harness, corroboration gate, and divergence-aware edge investigator"
+---
+
+# Tasks: Trigger-to-Completion Incident Harness, Corroboration Gate, and the Divergence-Aware Edge Investigator
+
+**Input**: Design documents from `specs/20260812-010632-incident-harness-edge-investigator/`
+**Prerequisites**: plan.md, spec.md, research.md, data-model.md, contracts/, quickstart.md — all present
+
+**Tests**: INCLUDED. User Story 1 *is* a test harness — this feature's whole point is regression coverage that didn't exist before, so test tasks are not optional here the way they might be elsewhere.
+
+**Organization**: Tasks are grouped by user story per spec.md's priorities (P1–P5). **Cross-repo tasks** (touching `external/landfall-cli`, a git submodule onto the separately-versioned public `landfalls-ai/landfall-cli` repo) are explicitly marked `[CROSS-REPO]` and sequenced as their own PR after the corresponding monorepo-side task, per the established pattern from features 103/104.
+
+## Format: `[ID] [P?] [Story] Description`
+
+- **[P]**: Can run in parallel (different files, no dependencies)
+- **[Story]**: US1–US5, matching spec.md
+- **[CROSS-REPO]**: lands in `landfalls-ai/landfall-cli`, not this monorepo — a separate PR, sequenced after the monorepo task(s) it depends on
+
+---
+
+## Phase 1: Setup
+
+**Purpose**: Scaffold the one new library this feature adds.
+
+- [ ] T001 Create the `libs/incident-sim` Nx project (`project.json`, `tsconfig.json`, `src/index.ts`) matching the conventions of `libs/vetting`'s existing pure-library setup
+- [ ] T002 [P] Configure `test` and `lint` Nx targets for `libs/incident-sim` (mirrors `libs/vetting`'s `project.json`)
+
+**Checkpoint**: `pnpm nx test incident-sim` runs (with zero tests) and passes.
+
+---
+
+## Phase 2: Foundational (Blocking Prerequisites)
+
+**Purpose**: The two additive type changes multiple stories read or write. Genuinely shared — deliberately kept minimal, since this feature's design avoids a large shared blocking layer by construction (spec's Dependencies & Sequencing section).
+
+**⚠️ CRITICAL**: T003–T004 must land before any task that reads these fields (US1's A1/A3/A7 assertions, US5's terminal digest).
+
+- [ ] T003 [P] Extend the `remediation.approved` timeline-event payload type with the optional `override: {actorId, unmetBar, reason}` field in `apps/core-api/src/remediation/types.ts` (or the file that currently defines `RemediationApprovedPayload`) — additive only, per data-model.md §4
+- [ ] T004 [P] Extend `chat-reaction.service.ts`'s response shape with a `synthesized: boolean` field in `apps/core-api/src/diagnosis/chat-reaction.service.ts` — additive only, per data-model.md §9; set `false` at the one fixed-slot-template call site (`:252-259`), leaving every other path (currently none — this service has no other path yet) unaffected
+- [ ] T005 Define the shared `HarnessRun`/`PitfallAssertion` types in `libs/incident-sim/src/types.ts` per contracts/incident-sim-and-override.md §7 — the input shape every assertion in Phase 3 closes over
+
+**Checkpoint**: Foundation ready — every user story phase below can now proceed in the order the Dependencies section requires (not arbitrarily parallel — see "Dependencies & Execution Order" at the end of this file).
+
+---
+
+## Phase 3: User Story 1 — A single command replays a whole incident (Priority: P1) 🎯 MVP
+
+**Goal**: A harness that drives one incident from a real trigger through to closure and prints a pass/fail ledger for 8 named pitfalls — valuable even with everything red, because a committed RED baseline turns the audit into a standing regression contract.
+
+**Independent Test**: Run the harness against unmodified `main` (i.e., before any of US2/US3's fixes land) and confirm it completes a full lifecycle and produces a deterministic, committable assertion ledger.
+
+### Assertions (pure, `libs/incident-sim`) — write first, since they define what "done" means for every later story
+
+- [ ] T006 [P] [US1] Implement assertion A1 (corroboration gate) in `libs/incident-sim/src/assertions/a1-corroboration-gate.ts` — reads `dbSnapshot`/`events` for `remediation.approved` events citing a causal-class hypothesis, calls `isAdmitted`-equivalent logic over the claim projection reconstructed from `events`, fails if approved-without-admission and no `override` field present (per T003)
+- [ ] T007 [P] [US1] Implement assertion A2 (artifact durability) in `libs/incident-sim/src/assertions/a2-artifact-durability.ts` — asserts every `upload_artifact` tool call in `toolCallLog` got a 2xx result AND a corresponding durable-record row exists in `dbSnapshot`
+- [ ] T008 [P] [US1] Implement assertion A3 (no approval before second opinion) in `libs/incident-sim/src/assertions/a3-second-opinion.ts` — independent check (not derived from A1, per FR-010): fails if any `remediation.approved` event has zero non-authoring corroboration events preceding it in `events`
+- [ ] T009 [P] [US1] Implement assertion A4 (freshness-badge honesty) in `libs/incident-sim/src/assertions/a4-freshness-honesty.ts` — fails if any widget in `events` lacking a `moduleId` was rendered with a live-claiming status
+- [ ] T010 [P] [US1] Implement assertion A5 (conclusion reconciliation) in `libs/incident-sim/src/assertions/a5-conclusion-reconciliation.ts` — fails if `agent.run.concluded` is the last word on investigation status despite a later admitted claim or finding contradicting the concluded hypothesis
+- [ ] T011 [P] [US1] Implement assertion A6 (investigation adaptiveness) in `libs/incident-sim/src/assertions/a6-adaptiveness.ts` — fails if any hypothesis/finding cites, as supporting provenance, a query whose logged result was an error or empty payload
+- [ ] T012 [P] [US1] Implement assertion A7 (templated-content disclosure) in `libs/incident-sim/src/assertions/a7-templated-disclosure.ts` — fails if any chat/widget content with `synthesized: false` (per T004) is rendered without a no-evidence marker
+- [ ] T013 [P] [US1] Implement assertion A8 (divergence correctness) in `libs/incident-sim/src/assertions/a8-divergence-correctness.ts` — this one is stubbed to always `pass` with `shortfall: "no divergence detector yet — see US4"` until Phase 6 lands; unit-tested for its stub behavior now, replaced with real logic in T041
+- [ ] T014 [US1] Implement `runAllAssertions(run: HarnessRun): PitfallAssertion[]` in `libs/incident-sim/src/index.ts`, composing T006–T013
+- [ ] T015 [P] [US1] Unit spec for each assertion against synthetic fixtures in `libs/incident-sim/src/assertions/*.spec.ts` (one file per assertion, `node --test`, zero I/O) — reproduce incident #27's actual shape (50%-confidence hypothesis, 0 findings, 2 erroring + 2 empty queries, failed artifact upload, stale live badge) as the canonical RED fixture
+
+### Harness itself (Testcontainers integration spec)
+
+- [ ] T016 [US1] Create `apps/core-api/test/integration/incident-lifecycle.integration-spec.ts`: boot the stack via the existing `startRealtimeStack`/`startStack` helpers from `bootstrap.ts` (same as `edge-live-investigation.integration-spec.ts`)
+- [ ] T017 [US1] In the same spec, fire a real trigger via `POST /o/:slug/triggers` (reuse the exact call `edge-live-investigation.integration-spec.ts:48-53` already makes)
+- [ ] T018 [US1] In the same spec, spawn a scripted edge investigator via `McpProcess` from `mcp-bridge.ts`, join via a minted magic link, and drive `get_brief → post_finding → post_widget → propose_action → upload_artifact` in sequence, logging every call into a `toolCallLog` array matching T005's shape
+- [ ] T019 [US1] In the same spec, drive a simulated human approve/execute via `supertest` against the real remediation endpoints
+- [ ] T020 [US1] In the same spec, assert the incident reaches a resolved-like status, then snapshot `events`/`toolCallLog`/`dbSnapshot` (incident row, incident-metrics row, audit-log rows) and call `runAllAssertions()` from T014, printing the ledger format shown in quickstart.md
+- [ ] T021 [US1] Wire `incident-lifecycle.integration-spec.ts` into the existing `test:integration` Nx target for `core-api` — confirm it is reachable ONLY via the existing `workflow_dispatch`-only `integration` CI job (`.github/workflows/ci.yml`), add no new job/trigger
+- [ ] T022 [US1] Run the harness against the current `main`/base commit and commit the resulting RED ledger as `specs/20260812-010632-incident-harness-edge-investigator/baseline-eval.txt`, mirroring the precedent at `specs/079-integration-aware-aws/baseline-eval.txt`
+
+**Checkpoint**: `gh workflow run ci.yml -f full=true` runs the harness end-to-end and produces a ledger with A1/A2/A3/A4/A5/A6/A7 all FAIL (A8 stubbed PASS) against unmodified `main` — SC-002 satisfied. User Story 1 is independently shippable here, red.
+
+---
+
+## Phase 4: User Story 2 — Corroboration gate + solo-responder override (Priority: P2)
+
+**Goal**: A production mitigation cannot be approved on an uncorroborated hypothesis, and a genuinely solo responder is never deadlocked by that fact.
+
+**Independent Test**: Drive a hypothesis → proposal → approval sequence with zero corroborations and confirm refusal; add corroborations and confirm success; exercise the override and confirm it's recorded distinctly and does not carry over to a second proposal.
+
+**Depends on**: Phase 2 (T003). Ships as one unit — 2(a) and 2(b) together, per spec.md ("they ship together since a gate with nothing staged blocks everything").
+
+### 2(b) — Structural claim staging (must land first within this phase; the gate has nothing to check without it)
+
+- [ ] T023 [US2] In `apps/core-api/src/diagnosis/remediation-widget.ts`'s `deriveTrackInputs()`, add a direct call to the existing claim-staging code path (the same logic `stage_claim` runs) whenever a causal-class hypothesis is about to back a `production-mitigation` proposal — per research.md D5, structural, not prompt-reliant
+- [ ] T024 [US2] In the edge-investigator `propose_action` server-side handler, add the equivalent structural staging call when a proposal cites a causal-class claim
+- [ ] T025 [P] [US2] Unit tests for T023/T024: a causal hypothesis with no explicit `stage_claim` call still produces a staged claim on the timeline
+
+### 2(a) — The gate and its override
+
+- [ ] T026 [US2] In `apps/core-api/src/remediation/remediation.service.ts`'s `approve()` (`:123-146`), add: resolve `ProvenanceRef.sourceSeq` → claim seq, call `projectClaims()`/`isAdmitted()` from `libs/vetting/src/claims.ts`, and reject with a typed shortfall-naming `400` unless admitted OR a valid `override` is present
+- [ ] T027 [US2] Implement the override precondition in the same method: accept `override: {reason}` in the request body, resolve `actorId` from the authenticated **human** session only (reject an agent/API-key/M2M credential at this field with `403 override_requires_human_session`, per contracts/incident-sim-and-override.md §1 and Constitution Principle V), and append the `remediation.approved` event with the `override` field (T003) populated — never persisting any state beyond this single event (per-approval-only, per the 2026-08-12 clarification)
+- [ ] T028 [P] [US2] Unit tests for T026/T027: refusal names the exact shortfall; override succeeds and is recorded distinctly; a second proposal citing the same still-unadmitted claim is refused (override does not carry over)
+- [ ] T029 [US2] Extend the web approval control to display the live corroboration count and admission state inline (FR-019) — the surface where the human in incident #27 saw `Findings so far: 0` and clicked anyway
+- [ ] T030 [US2] [CROSS-REPO] Add `landfall remediation approve <remediation-id> [--override "<reason>"]` in `external/landfall-cli` (contracts §2) — human-typed CLI subcommand calling the endpoint from T026/T027 via the CLI's own authenticated session; explicitly NOT an MCP tool (sequenced after T026/T027 land in `dev`, per the established cross-repo pattern from features 103/104)
+- [ ] T031 [US2] Integration coverage in `incident-lifecycle.integration-spec.ts` (extends T016): zero-corroboration approval attempt is refused; corroborated approval succeeds; one-human-one-agent room override succeeds and is timeline-distinguishable
+
+**Checkpoint**: Re-running the Phase 3 harness now flips A1 and A3 green (SC-003, partial). User Story 2 independently testable per its own acceptance scenarios.
+
+---
+
+## Phase 5: User Story 3 — Every surface tells the truth (Priority: P3)
+
+**Goal**: No widget claims "live" without a live subscription; the conclusion badge reconciles; templated content is visibly not analysis; artifact upload actually works or fails honestly.
+
+**Independent Test**: Post a widget with no `moduleId` and confirm no live badge; conclude a run then post a contradicting finding and confirm the header re-derives; upload an artifact and confirm 2xx + a durable, retrievable record.
+
+**Depends on**: Phase 2 (T004) for the templated-content half. Otherwise independent of US2/US4 — fully parallelizable per spec.md.
+
+### Widget/badge honesty
+
+- [ ] T032 [P] [US3] Add a third branch to `WidgetCard.tsx`'s `statusBadge()` (`:27-48`) — alongside the existing `quarantined && rendered` and `w.stale` branches — for "rendered but no `moduleId`," rendering an as-of timestamp instead of "live" (research.md D13)
+- [ ] T033 [P] [US3] Change `WarRoomHeader.tsx`'s conclusion badge (`:371`) to re-derive from current admitted-claim state (does any admitted claim postdate and contradict the concluded hypothesis?) instead of reading the one-shot `agent.run.concluded` flag directly
+- [ ] T034 [P] [US3] Consume the `synthesized` flag (T004) in the canvas chat/widget renderer to show a distinct "status summary, not analysis" treatment when `false`
+
+### Artifact storage
+
+- [ ] T035 [P] [US3] Change `S3ObjectStore.ensureBucket()` (`apps/core-api/src/object-store/s3-object-store.ts:39-51`) from unconditional `CreateBucketCommand` to a `HeadBucket` existence check
+- [ ] T036 [P] [US3] Add try/catch in `ArtifactsController`/`ArtifactsService` (`artifacts.controller.ts:40-49`, `artifacts.service.ts:109`) returning a typed "artifact storage unavailable" response instead of a bare 500
+- [ ] T037 [US3] Add the scoped Terraform grant in `deploy/aws/modules/app_instance/iam.tf` — `s3:PutObject`/`GetObject`/`DeleteObject`/`ListBucket` on a Terraform-provisioned bucket, deliberately never `s3:CreateBucket` (research.md D12, the CloudWatch-Logs-groups precedent)
+- [ ] T038 [P] [US3] Unit/integration tests: T035/T036 against a stack with no bucket permissions confirms the honest-error path (not a crash); against a stack with the T037 grant confirms 2xx + retrievable record
+
+**Checkpoint**: Re-running the Phase 3 harness flips A2, A4, A5, A7 green (SC-003 complete — all 8 assertions pass once Phase 6 also lands). User Story 3 independently testable and independently shippable — no dependency on US2 or US4.
+
+---
+
+## Phase 6: User Story 4 — Divergence-aware, interrupt-only investigation (Priority: P4)
+
+**Goal**: Normal MCP tool use stays exactly as fast as today; sustained off-subject investigation against the room's admitted causal claim surfaces one invitation line, never a hard block.
+
+**Independent Test**: Admit a causal claim about subject A, script an investigator through several off-subject reads about subject B, confirm the nudge appears once on the next tool result and not for on-subject work.
+
+**Depends on**: Phase 4's **staging half only** (T023/T024) — NOT the approval-gate half (T026/T027). Do not block this phase on T026–T031; those are unrelated to whether a claim exists to diverge from.
+
+- [ ] T039 [US4] Implement subject extraction in `apps/core-api/src/vetting/divergence.ts`, reusing the entity/signal-hint extraction pattern from `apps/core-api/src/edge/intent-match.ts` (research.md D7) — one function for a read call's arguments, one for an admitted causal claim's statement/provenance
+- [ ] T040 [US4] Implement the server-side divergence projection in the same file: given current admitted `causal` claims + a session's recent subjects, compute `{diverging, establishedSubject, observedSubject}` with strict-consecutive reset semantics (any on-subject or ambiguous read resets the counter to 0, per the 2026-08-12 clarification) and no-repeat-per-pair tracking
+- [ ] T041 [US4] Replace T013's A8 stub in `libs/incident-sim/src/assertions/a8-divergence-correctness.ts` with real logic asserting: nudge present after N consecutive off-subject reads, absent for on-subject work, absent when no admitted causal claim exists, never escalates to a Stop-hook block
+- [ ] T042 [US4] Expose the divergence projection as a new internal read alongside the existing vetting-attention read (contracts §5's server side)
+- [ ] T043 [US4] [CROSS-REPO] In `external/landfall-cli/src/attention.mjs`, consult the T042 read and prepend a tier-0 piggyback line (reusing the exact `voteRequestBlock` pattern, `:72`) to the next tool result when divergence is sustained — MUST NOT touch `stopBlockers()`/tier-1 logic (`:129-140`)
+- [ ] T044 [P] [US4] [CROSS-REPO] Unit tests in `external/landfall-cli` for the nudge's once-per-pair, silent-when-no-admitted-claim, never-blocks behavior
+- [ ] T045 [US4] Integration coverage in `incident-lifecycle.integration-spec.ts` (extends T016): stage+admit a claim about subject A, script off-subject `search_context` calls about subject B via `McpProcess`, assert the nudge via A8
+
+**Checkpoint**: Re-running the Phase 3 harness flips A8 green — all 8 assertions PASS (SC-003 complete). User Story 4 independently testable; ships without touching the approval-gate half of US2.
+
+---
+
+## Phase 7: User Story 5 — Live terminal / Claude Code surface (Priority: P5)
+
+**Goal**: `join_war_room` returns the brief inline; a `landfall status` command surfaces incident/event-count/votes/divergence as a Claude Code statusline; idle-session catch-up delivers at the next prompt.
+
+**Independent Test**: Call only `join_war_room` and confirm the brief is already present; invoke the status command against a running `landfall serve` and confirm a bounded-time response; confirm silent absence when no session is running.
+
+**Depends on**: Nothing, for T046–T048 (independent per spec.md). T049–T050 (the statusline's divergence field) depend on Phase 6 (T042).
+
+- [ ] T046 [US5] [CROSS-REPO] Change `join_war_room`'s handler (`external/landfall-cli/src/tools.mjs:454-467`) to synchronously include the brief in its own result (contracts §3, research.md D11)
+- [ ] T047 [US5] [CROSS-REPO] Add one new read-only verb to `external/landfall-cli/src/hooks/socket.mjs` returning `{incidentId, newEventCount, votesAwaited}` (no `divergence` yet), reusing the existing 250ms bounded-timeout/last-known-value pattern — MUST NOT add a write verb
+- [ ] T048 [US5] [CROSS-REPO] Implement `landfall status` in `external/landfall-cli/src/status.mjs`, formatting T047's response; register it as Claude Code's `statusLine` command via `external/landfall-cli/src/hooks/hosts/claude-code.mjs` (same install surface as the existing hook entries)
+- [ ] T049 [US5] [CROSS-REPO] Extend T047's socket verb with the `divergence` field, sourced from Phase 6's T042 read
+- [ ] T050 [US5] [CROSS-REPO] Extend T048's `landfall status` output to render the divergence segment (`… · diverging from established root cause`)
+- [ ] T051 [P] [US5] [CROSS-REPO] Unit tests: socket-timeout falls back to last-known value; `landfall serve` not running → empty stdout, exit 0 (silent absence, never an error line)
+
+**Checkpoint**: User Story 5 independently testable; T046–T048 shippable without Phase 6 landing first.
+
+---
+
+## Phase 8: Polish & Cross-Cutting Concerns
+
+**Purpose**: Discipline requirements (FR-031/FR-032) and the two explicitly-deferred incidental fixes, tracked but not gating this feature's own stories.
+
+- [ ] T052 [P] Audit every `libs/incident-sim` assertion (T006–T013, T041) to confirm each cites a concrete `seq`/`dbRow` on both pass and fail — FR-032
+- [ ] T053 [P] One-line environment filter for the self-monitoring alarm allowlist consumer in `apps/core-api/src/selfmon/selfmon-reconcile.service.ts:169` (out-of-scope pitfall P6, tracked as ordinary maintenance per spec.md)
+- [ ] T054 [P] Strip/wrap raw chain-of-thought lines in the app logger so structured `core-api` logs stay JSON-only (out-of-scope pitfall P7, tracked as ordinary maintenance per spec.md)
+- [ ] T055 Run `quickstart.md`'s full manual verification checklist end-to-end against a `dev`-shaped stack
+- [ ] T056 Update `CLAUDE.md`'s active-plan entry with the implementation status once this feature merges (matching the house convention every prior feature entry follows)
+
+---
+
+## Dependencies & Execution Order
+
+### Phase Dependencies
+
+- **Setup (Phase 1)**: No dependencies.
+- **Foundational (Phase 2)**: Depends on Setup. T003/T004 block any task reading those fields; T005 blocks Phase 3's assertion tasks.
+- **US1 (Phase 3)**: Depends on Foundational (T005 for the shared types). Independently shippable RED — does not need US2/US3/US4 to merge first.
+- **US2 (Phase 4)**: Depends on Foundational (T003). 2(b) (T023–T025) before 2(a) (T026–T031) within this phase — the gate has nothing to check without staging.
+- **US3 (Phase 5)**: Depends on Foundational (T004) for the templated-content tasks only; the widget/badge and artifact-storage tasks have no dependency on any other story. Fully parallelizable with US2 and US4.
+- **US4 (Phase 6)**: Depends on **US2's T023/T024 only** (claim staging) — explicitly NOT on T026–T031 (the approval gate itself). Do not sequence this phase behind all of Phase 4.
+- **US5 (Phase 7)**: T046–T048 depend on nothing beyond Setup. T049–T050 depend on US4's T042.
+- **Polish (Phase 8)**: Depends on the stories it audits (T052 needs T006–T013/T041 to exist).
+
+### Correctness note (matches spec.md exactly)
+
+The one dependency easiest to get wrong is US4 → US2. **US4 needs claim admission to have something to read (T023/T024), not for approval to be blocked (T026/T027).** Treating US4 as blocked on the whole of Phase 4 is an unnecessary serialization the spec explicitly calls out as a correction from an earlier draft.
+
+### Parallel Opportunities
+
+- T006–T013 (all 8 assertions) are mutually parallel — different files, no shared state.
+- Phase 5 (US3) is fully parallel with Phase 4 (US2) and Phase 6 (US4) once Phase 2 is done — three engineers could take one phase each.
+- All `[CROSS-REPO]` tasks within a phase are parallel with each other but sequenced after their monorepo-side dependency lands in `dev` (matching the features 103/104 precedent).
+
+---
+
+## Implementation Strategy
+
+### MVP First (User Story 1 only)
+
+1. Phase 1 (Setup) → Phase 2 (Foundational) → Phase 3 (US1).
+2. **STOP and VALIDATE**: run the harness against unmodified `main`, confirm the RED baseline matches SC-002 (7 of 8 assertions fail; A8 stubbed pass).
+3. Commit the baseline. This alone is a complete, mergeable, valuable increment — a regression contract where none existed.
+
+### Incremental Delivery
+
+1. Setup + Foundational → harness scaffold ready.
+2. US1 → RED baseline committed (MVP).
+3. US2 and US3 in parallel → re-run harness, A1/A2/A3/A4/A5/A7 flip green.
+4. US4 (needs only US2's staging half) → A8 flips green, all 8 assertions PASS (SC-003).
+5. US5 → terminal/statusline surface, independently demoable throughout.
+
+### Cross-Repo Sequencing
+
+Every `[CROSS-REPO]` task ships as its own PR in `landfalls-ai/landfall-cli`, opened only after its named monorepo-side dependency is merged to `dev` — the same two-PR rhythm features 103 and 104 already used (monorepo API first, CLI follow-up second, each independently reviewed and tested).
+
+---
+
+## Notes
+
+- [P] tasks = different files, no dependencies.
+- [Story] label maps every implementation task to its user story for traceability back to spec.md.
+- [CROSS-REPO] tasks are NOT part of this repo's PR — track them as a linked issue/PR in `landfalls-ai/landfall-cli` referencing this feature's branch name.
+- Every assertion (T006–T013, T041) must be written against incident #27's actual shape as its canonical fixture — this is what makes the RED baseline meaningful rather than synthetic.
+- Commit after each checkpoint, not after each task — matches this feature's own phase-based verification model (spec.md's own Independent Test per story).
