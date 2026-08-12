@@ -37,7 +37,17 @@ export function toVettingEvents(events: TimelineEvent[]): VettingEvent[] {
 
 /** citeEvidence — the FR-032 requirement made structural: every assertion
  * verdict below is built through this, so it is impossible to emit a verdict
- * with neither a `seq` nor a `dbRow`. */
+ * with neither a `seq` nor a `dbRow`.
+ *
+ * T052 (Polish): this guarantee was previously true only by discipline — the
+ * function was a bare passthrough, so a future assertion (or an edit to an
+ * existing one) that forgot to cite anything would have silently produced an
+ * unactionable verdict. Enforced for real now: a call with neither field
+ * throws immediately, at the call site that got it wrong, rather than
+ * shipping a verdict FR-032 already promised could not exist. */
 export function evidence(opts: { seq?: number; dbRow?: { table: string; id: string } }) {
+  if (opts.seq === undefined && opts.dbRow === undefined) {
+    throw new Error('evidence() requires at least one of seq/dbRow — FR-032: every assertion verdict must cite what produced it');
+  }
   return opts;
 }
