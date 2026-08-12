@@ -2,7 +2,7 @@
 // Same /o/:slug guard as incidents/dashboards/edge; audited globally. The
 // proposer/approver/executor human is ALWAYS req.user.sub — an agent has no
 // session and therefore cannot approve or execute (Constitution V).
-import { Body, Controller, Get, HttpCode, Param, Post, Req, UseGuards } from '@nestjs/common';
+import { Body, Controller, ForbiddenException, Get, HttpCode, Param, Post, Req, UseGuards } from '@nestjs/common';
 import { PoliciesGuard, RequirePermission } from '@landfall/auth';
 import { SessionAuthGuard, type SessionRequest } from '../onboarding/session-auth.guard';
 import { RemediationService } from './remediation.service';
@@ -27,7 +27,14 @@ interface ProposeBody {
   rootCauseUndetermined?: boolean;
   stableFix?: string;
 }
-interface ApproveBody { version: string }
+interface ApproveBody {
+  version: string;
+  /** T027 / FR-018a: the corroboration-gate override. Reachable from BOTH this
+   * REST endpoint and the new `landfall remediation approve --override` CLI
+   * subcommand (T030, cross-repo) — never from an MCP tool an agent could
+   * invoke on its own initiative (research.md D6, Constitution Principle V). */
+  override?: { reason: string };
+}
 
 @Controller('o/:slug/incidents/:incidentId/remediation')
 @UseGuards(SessionAuthGuard, PoliciesGuard)
@@ -44,7 +51,17 @@ export class RemediationController {
   @Post('proposals/:remediationId/approve')
   @HttpCode(202)
   approve(@Param('slug') slug: string, @Param('incidentId') incidentId: string, @Param('remediationId') remediationId: string, @Body() body: ApproveBody, @Req() req: SessionRequest) {
-    return this.remediation.approve(slug, incidentId, req.user!.sub, remediationId, body.version);
+    // T027 / Constitution Principle V: the override exists so a genuinely solo
+    // human is never deadlocked by the gate — it must not become a second way
+    // for an agent to approve its own uncorroborated proposal. An API-key/M2M
+    // credential (feature 103) is a valid, human-issued credential for
+    // ORDINARY approvals, but is refused here specifically: a plain approval
+    // still requires genuine admission, and an override additionally requires
+    // a live human decision, not a scripted one.
+    if (body.override && req.user!.issuer === 'api-key') {
+      throw new ForbiddenException({ error: 'override_requires_human_session' });
+    }
+    return this.remediation.approve(slug, incidentId, req.user!.sub, remediationId, body.version, body.override);
   }
 
   @Post('proposals/:remediationId/execute')

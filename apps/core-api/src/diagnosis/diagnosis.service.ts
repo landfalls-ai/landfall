@@ -14,6 +14,7 @@ import { buildLiveDataPorts, buildLiveScope, capabilitySources } from './live-da
 import { loadDiagnosisEngine } from './esm-loader';
 import { STATUS_WIDGET_ID, STATUS_WIDGET_TITLE, STATUS_WIDGET_TYPE, statusWidgetLines, statusWidgetSourceSeqs, type InvestigationStatus } from './status-widget';
 import { planRemediationRefresh } from './remediation-widget';
+import { projectClaims, stagedEvent, type VettingEvent } from '@landfall/vetting';
 import { admittedOnly, excludeQuarantined, shadowExclusions, type SeqRow, type ViewerRef } from '../vetting/context-filter';
 import { sanitizeHypothesisEvidence } from './hypothesis-evidence';
 import { deriveOpeningNarrative, deriveLiveResources, type OpeningNarrative } from './opening-context';
@@ -463,9 +464,69 @@ export class DiagnosisService {
   private async refreshRemediation(slug: string, incidentId: string): Promise<void> {
     const tl = await this.incidents.getTimeline(slug, incidentId);
     const plan = planRemediationRefresh(tl, incidentId);
+
+    // Feature 20260812-010632 (US2, T023): STRUCTURAL claim staging. Incident
+    // #27's real failure was that a causal hypothesis rode straight into an
+    // approved production-mitigation proposal with zero claim.* events ever
+    // appended — nothing in the flow required a second opinion to exist first.
+    // This is a code-level side effect of proposal construction, not a prompt
+    // instruction the agent can forget (research.md D5): every real-action
+    // production-mitigation proposal citing a hypothesis has that hypothesis
+    // staged as a claim BEFORE its proposal reaches the timeline, and the
+    // proposal's own provenance is redirected to cite the claim's seq (not the
+    // raw hypothesis seq) — matching what `RemediationService.approve()`'s gate
+    // and `libs/incident-sim`'s A1 assertion both read.
+    for (const p of plan.proposals) {
+      if (p.payload['track'] !== 'production-mitigation' || p.payload['kind'] !== 'action') continue;
+      const provenance = (p.payload['provenance'] as Array<{ sourceType?: string; sourceSeq?: number; quote?: string }> | undefined) ?? [];
+      const hypRef = provenance.find((r) => r.sourceType === 'hypothesis' && typeof r.sourceSeq === 'number');
+      if (!hypRef?.sourceSeq) continue;
+      const claimSeq = await this.stageClaimForHypothesis(slug, incidentId, hypRef.sourceSeq, hypRef.quote ?? '');
+      p.payload['provenance'] = [{ sourceType: 'hypothesis', sourceSeq: claimSeq, quote: hypRef.quote ?? '' }];
+    }
+
     for (const ev of plan.proposals) await this.append(slug, incidentId, ev.type, ev.payload);
     if (plan.widgetRequested) await this.append(slug, incidentId, plan.widgetRequested.type, plan.widgetRequested.payload);
     await this.append(slug, incidentId, plan.widgetExecuted.type, plan.widgetExecuted.payload);
+  }
+
+  /**
+   * Stage a `claim.staged` citing this hypothesis, idempotently (a re-proposal
+   * on an unchanged hypothesis reuses the already-staged claim rather than
+   * duplicating it). Appended directly via `stagedEvent()` — the same pure
+   * builder `AdmissionService.stage()` uses — rather than through that
+   * service's HTTP-shaped `stage()` call, because `ParticipantActorService`
+   * deliberately requires an `agentInstanceId` to be verified against a real
+   * edge-participant grant (#249) before it can be attributed as an agent, and
+   * the built-in diagnosis agent — a platform-internal actor, not an edge
+   * agent that joined via a magic link — has no such grant. It is attributed
+   * exactly as every other event this service appends already is: system
+   * actor `'diagnosis-agent'`, via the same `append()`/`appendSystemEvent`
+   * path used throughout this file.
+   */
+  private async stageClaimForHypothesis(slug: string, incidentId: string, hypothesisSeq: number, quote: string): Promise<number> {
+    const tl = await this.incidents.getTimeline(slug, incidentId);
+    const events = tl as unknown as VettingEvent[];
+    // Force real enforcement (`gateEnabled: true`) regardless of this tenant's
+    // 034 context-filter rollout flag: THIS read decides whether a claim
+    // already exists to reuse, which must be evaluated the same way
+    // `RemediationService.approve()`'s gate evaluates it (see that file's own
+    // note on why the two are deliberately decoupled from the rollout flag).
+    const existing = projectClaims(events, { gateEnabled: true }).claims.find((c) =>
+      c.provenance.some((r) => r.sourceType === 'hypothesis' && r.sourceSeq === hypothesisSeq),
+    );
+    if (existing) return existing.seq;
+
+    const ev = stagedEvent(
+      {
+        claimClass: 'causal',
+        statement: `Hypothesis (seq ${hypothesisSeq}): ${quote}`.trim(),
+        provenance: [{ sourceType: 'hypothesis', sourceSeq: hypothesisSeq, quote }],
+        actor: { humanActorId: '', agentInstanceId: AGENT_ACTOR, displayName: 'Diagnosis Agent', kind: 'agent' },
+      },
+      new Date().toISOString(),
+    );
+    return this.append(slug, incidentId, ev.type, ev.payload);
   }
 
   /** Returns the seq the event landed at (#1033: the hypothesis callback needs
