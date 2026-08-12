@@ -23,8 +23,8 @@ description: "Task list for the trigger-to-completion incident harness, corrobor
 
 **Purpose**: Scaffold the one new library this feature adds.
 
-- [ ] T001 Create the `libs/incident-sim` Nx project (`project.json`, `tsconfig.json`, `src/index.ts`) matching the conventions of `libs/vetting`'s existing pure-library setup
-- [ ] T002 [P] Configure `test` and `lint` Nx targets for `libs/incident-sim` (mirrors `libs/vetting`'s `project.json`)
+- [x] T001 Create the `libs/incident-sim` Nx project (`project.json`, `tsconfig.json`, `src/index.ts`) matching the conventions of `libs/vetting`'s existing pure-library setup
+- [x] T002 [P] Configure `test` and `lint` Nx targets for `libs/incident-sim` (mirrors `libs/vetting`'s `project.json`)
 
 **Checkpoint**: `pnpm nx test incident-sim` runs (with zero tests) and passes.
 
@@ -36,9 +36,9 @@ description: "Task list for the trigger-to-completion incident harness, corrobor
 
 **⚠️ CRITICAL**: T003–T004 must land before any task that reads these fields (US1's A1/A3/A7 assertions, US5's terminal digest).
 
-- [ ] T003 [P] Extend the `remediation.approved` timeline-event payload type with the optional `override: {actorId, unmetBar, reason}` field in `apps/core-api/src/remediation/types.ts` (or the file that currently defines `RemediationApprovedPayload`) — additive only, per data-model.md §4
-- [ ] T004 [P] Extend `chat-reaction.service.ts`'s response shape with a `synthesized: boolean` field in `apps/core-api/src/diagnosis/chat-reaction.service.ts` — additive only, per data-model.md §9; set `false` at the one fixed-slot-template call site (`:252-259`), leaving every other path (currently none — this service has no other path yet) unaffected
-- [ ] T005 Define the shared `HarnessRun`/`PitfallAssertion` types in `libs/incident-sim/src/types.ts` per contracts/incident-sim-and-override.md §7 — the input shape every assertion in Phase 3 closes over
+- [x] T003 [P] Extend the `remediation.approved` timeline-event payload type with the optional `override: {actorId, unmetBar, reason}` field in `apps/core-api/src/remediation/types.ts` (or the file that currently defines `RemediationApprovedPayload`) — additive only, per data-model.md §4
+- [x] T004 [P] Extend `chat-reaction.service.ts`'s response shape with a `synthesized: boolean` field in `apps/core-api/src/diagnosis/chat-reaction.service.ts` — additive only, per data-model.md §9; set `false` at the one fixed-slot-template call site (`:252-259`), leaving every other path (currently none — this service has no other path yet) unaffected
+- [x] T005 Define the shared `HarnessRun`/`PitfallAssertion` types in `libs/incident-sim/src/types.ts` per contracts/incident-sim-and-override.md §7 — the input shape every assertion in Phase 3 closes over
 
 **Checkpoint**: Foundation ready — every user story phase below can now proceed in the order the Dependencies section requires (not arbitrarily parallel — see "Dependencies & Execution Order" at the end of this file).
 
@@ -52,26 +52,26 @@ description: "Task list for the trigger-to-completion incident harness, corrobor
 
 ### Assertions (pure, `libs/incident-sim`) — write first, since they define what "done" means for every later story
 
-- [ ] T006 [P] [US1] Implement assertion A1 (corroboration gate) in `libs/incident-sim/src/assertions/a1-corroboration-gate.ts` — reads `dbSnapshot`/`events` for `remediation.approved` events citing a causal-class hypothesis, calls `isAdmitted`-equivalent logic over the claim projection reconstructed from `events`, fails if approved-without-admission and no `override` field present (per T003)
-- [ ] T007 [P] [US1] Implement assertion A2 (artifact durability) in `libs/incident-sim/src/assertions/a2-artifact-durability.ts` — asserts every `upload_artifact` tool call in `toolCallLog` got a 2xx result AND a corresponding durable-record row exists in `dbSnapshot`
-- [ ] T008 [P] [US1] Implement assertion A3 (no approval before second opinion) in `libs/incident-sim/src/assertions/a3-second-opinion.ts` — independent check (not derived from A1, per FR-010): fails if any `remediation.approved` event has zero non-authoring corroboration events preceding it in `events`
-- [ ] T009 [P] [US1] Implement assertion A4 (freshness-badge honesty) in `libs/incident-sim/src/assertions/a4-freshness-honesty.ts` — fails if any widget in `events` lacking a `moduleId` was rendered with a live-claiming status
-- [ ] T010 [P] [US1] Implement assertion A5 (conclusion reconciliation) in `libs/incident-sim/src/assertions/a5-conclusion-reconciliation.ts` — fails if `agent.run.concluded` is the last word on investigation status despite a later admitted claim or finding contradicting the concluded hypothesis
-- [ ] T011 [P] [US1] Implement assertion A6 (investigation adaptiveness) in `libs/incident-sim/src/assertions/a6-adaptiveness.ts` — fails if any hypothesis/finding cites, as supporting provenance, a query whose logged result was an error or empty payload
-- [ ] T012 [P] [US1] Implement assertion A7 (templated-content disclosure) in `libs/incident-sim/src/assertions/a7-templated-disclosure.ts` — fails if any chat/widget content with `synthesized: false` (per T004) is rendered without a no-evidence marker
-- [ ] T013 [P] [US1] Implement assertion A8 (divergence correctness) in `libs/incident-sim/src/assertions/a8-divergence-correctness.ts` — this one is stubbed to always `pass` with `shortfall: "no divergence detector yet — see US4"` until Phase 6 lands; unit-tested for its stub behavior now, replaced with real logic in T041
-- [ ] T014 [US1] Implement `runAllAssertions(run: HarnessRun): PitfallAssertion[]` in `libs/incident-sim/src/index.ts`, composing T006–T013
-- [ ] T015 [P] [US1] Unit spec for each assertion against synthetic fixtures in `libs/incident-sim/src/assertions/*.spec.ts` (one file per assertion, `node --test`, zero I/O) — reproduce incident #27's actual shape (50%-confidence hypothesis, 0 findings, 2 erroring + 2 empty queries, failed artifact upload, stale live badge) as the canonical RED fixture
+- [x] T006 [P] [US1] Implement assertion A1 (corroboration gate) in `libs/incident-sim/src/assertions/a1-corroboration-gate.ts` — reads `dbSnapshot`/`events` for `remediation.approved` events citing a causal-class hypothesis, calls `isAdmitted`-equivalent logic over the claim projection reconstructed from `events`, fails if approved-without-admission and no `override` field present (per T003)
+- [x] T007 [P] [US1] Implement assertion A2 (artifact durability) in `libs/incident-sim/src/assertions/a2-artifact-durability.ts` — asserts every `upload_artifact` tool call in `toolCallLog` got a 2xx result AND a corresponding durable-record row exists in `dbSnapshot`
+- [x] T008 [P] [US1] Implement assertion A3 (no approval before second opinion) in `libs/incident-sim/src/assertions/a3-second-opinion.ts` — independent check (not derived from A1, per FR-010): fails if any `remediation.approved` event has zero non-authoring corroboration events preceding it in `events`
+- [x] T009 [P] [US1] Implement assertion A4 (freshness-badge honesty) in `libs/incident-sim/src/assertions/a4-freshness-honesty.ts` — fails if any widget in `events` lacking a `moduleId` was rendered with a live-claiming status
+- [x] T010 [P] [US1] Implement assertion A5 (conclusion reconciliation) in `libs/incident-sim/src/assertions/a5-conclusion-reconciliation.ts` — fails if `agent.run.concluded` is the last word on investigation status despite a later admitted claim or finding contradicting the concluded hypothesis
+- [x] T011 [P] [US1] Implement assertion A6 (investigation adaptiveness) in `libs/incident-sim/src/assertions/a6-adaptiveness.ts` — fails if any hypothesis/finding cites, as supporting provenance, a query whose logged result was an error or empty payload
+- [x] T012 [P] [US1] Implement assertion A7 (templated-content disclosure) in `libs/incident-sim/src/assertions/a7-templated-disclosure.ts` — fails if any chat/widget content with `synthesized: false` (per T004) is rendered without a no-evidence marker
+- [x] T013 [P] [US1] Implement assertion A8 (divergence correctness) in `libs/incident-sim/src/assertions/a8-divergence-correctness.ts` — this one is stubbed to always `pass` with `shortfall: "no divergence detector yet — see US4"` until Phase 6 lands; unit-tested for its stub behavior now, replaced with real logic in T041
+- [x] T014 [US1] Implement `runAllAssertions(run: HarnessRun): PitfallAssertion[]` in `libs/incident-sim/src/index.ts`, composing T006–T013
+- [x] T015 [P] [US1] Unit spec for each assertion against synthetic fixtures in `libs/incident-sim/src/assertions/*.spec.ts` (one file per assertion, `node --test`, zero I/O) — reproduce incident #27's actual shape (50%-confidence hypothesis, 0 findings, 2 erroring + 2 empty queries, failed artifact upload, stale live badge) as the canonical RED fixture
 
 ### Harness itself (Testcontainers integration spec)
 
-- [ ] T016 [US1] Create `apps/core-api/test/integration/incident-lifecycle.integration-spec.ts`: boot the stack via the existing `startRealtimeStack`/`startStack` helpers from `bootstrap.ts` (same as `edge-live-investigation.integration-spec.ts`)
-- [ ] T017 [US1] In the same spec, fire a real trigger via `POST /o/:slug/triggers` (reuse the exact call `edge-live-investigation.integration-spec.ts:48-53` already makes)
-- [ ] T018 [US1] In the same spec, spawn a scripted edge investigator via `McpProcess` from `mcp-bridge.ts`, join via a minted magic link, and drive `get_brief → post_finding → post_widget → propose_action → upload_artifact` in sequence, logging every call into a `toolCallLog` array matching T005's shape
-- [ ] T019 [US1] In the same spec, drive a simulated human approve/execute via `supertest` against the real remediation endpoints
-- [ ] T020 [US1] In the same spec, assert the incident reaches a resolved-like status, then snapshot `events`/`toolCallLog`/`dbSnapshot` (incident row, incident-metrics row, audit-log rows) and call `runAllAssertions()` from T014, printing the ledger format shown in quickstart.md
-- [ ] T021 [US1] Wire `incident-lifecycle.integration-spec.ts` into the existing `test:integration` Nx target for `core-api` — confirm it is reachable ONLY via the existing `workflow_dispatch`-only `integration` CI job (`.github/workflows/ci.yml`), add no new job/trigger
-- [ ] T022 [US1] Run the harness against the current `main`/base commit and commit the resulting RED ledger as `specs/20260812-010632-incident-harness-edge-investigator/baseline-eval.txt`, mirroring the precedent at `specs/079-integration-aware-aws/baseline-eval.txt`
+- [x] T016 [US1] Create `apps/core-api/test/integration/incident-lifecycle.integration-spec.ts`: boot the stack via the existing `startRealtimeStack`/`startStack` helpers from `bootstrap.ts` (same as `edge-live-investigation.integration-spec.ts`)
+- [x] T017 [US1] In the same spec, fire a real trigger via `POST /o/:slug/triggers` (reuse the exact call `edge-live-investigation.integration-spec.ts:48-53` already makes)
+- [x] T018 [US1] In the same spec, spawn a scripted edge investigator via `McpProcess` from `mcp-bridge.ts`, join via a minted magic link, and drive `get_brief → post_finding → post_widget → propose_action → upload_artifact` in sequence, logging every call into a `toolCallLog` array matching T005's shape
+- [x] T019 [US1] In the same spec, drive a simulated human approve/execute via `supertest` against the real remediation endpoints
+- [x] T020 [US1] In the same spec, assert the incident reaches a resolved-like status, then snapshot `events`/`toolCallLog`/`dbSnapshot` (incident row, incident-metrics row, audit-log rows) and call `runAllAssertions()` from T014, printing the ledger format shown in quickstart.md
+- [x] T021 [US1] Wire `incident-lifecycle.integration-spec.ts` into the existing `test:integration` Nx target for `core-api` — confirm it is reachable ONLY via the existing `workflow_dispatch`-only `integration` CI job (`.github/workflows/ci.yml`), add no new job/trigger
+- [x] T022 [US1] Run the harness against the current `main`/base commit and commit the resulting RED ledger as `specs/20260812-010632-incident-harness-edge-investigator/baseline-eval.txt`, mirroring the precedent at `specs/079-integration-aware-aws/baseline-eval.txt`
 
 **Checkpoint**: `gh workflow run ci.yml -f full=true` runs the harness end-to-end and produces a ledger with A1/A2/A3/A4/A5/A6/A7 all FAIL (A8 stubbed PASS) against unmodified `main` — SC-002 satisfied. User Story 1 is independently shippable here, red.
 

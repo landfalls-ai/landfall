@@ -1,0 +1,94 @@
+# T022 — pre-fix RED baseline (2026-08-12, branch 20260812-010632-incident-harness-edge-investigator @ f8ea1c4)
+#
+# Captured after Phase 1 (Setup, T001-T002) + Phase 2 (Foundational, T003-T005)
+# + Phase 3 (User Story 1, T006-T021) — i.e. the harness itself and the two
+# additive type extensions it depends on, BEFORE Phase 4/5/6 (US2's
+# corroboration gate, US3's honesty fixes, US4's divergence detector) have
+# touched any production code path. This is the state SC-002 describes:
+# "A1, A2, A4, A5, A6, and A7 all report FAIL against unmodified main before
+# any product fix lands."
+#
+# REAL RUN, not fabricated — command, environment, and full output below.
+# Docker was available in the implementing environment (contrary to the
+# initial assumption this task might not be runnable at all); the full
+# Testcontainers stack (Postgres, NATS, OpenFGA, MailHog, Redis) booted and a
+# REAL `landfall serve` process (the git-pinned landfall-cli devDependency)
+# was spawned and joined the room over real stdio JSON-RPC.
+
+## Command
+
+    pnpm exec jest --config apps/core-api/jest.integration.config.ts --runInBand incident-lifecycle
+
+## Result
+
+    PASS core-api-integration apps/core-api/test/integration/incident-lifecycle.integration-spec.ts (7.506 s)
+      incident lifecycle harness (feature 20260812-010632, US1) — trigger to completion
+        ✓ T017-T020: fires a real trigger, reproduces incident #27's real shape, drives a real McpProcess, and prints the assertion ledger (839 ms)
+
+    Test Suites: 1 passed, 1 total
+    Tests:       1 passed, 1 total
+
+(The Jest test itself passes at this phase — it asserts only that every
+assertion produced an explicit, evidenced verdict, per T020's own acceptance
+criteria. The RED baseline below is the LEDGER printed inside that passing
+test, which is what SC-002 actually measures — matching the same pattern
+079's baseline-eval.txt establishes: a green test harness intentionally
+capturing a red product-behavior baseline are two different claims.)
+
+## The ledger (console output, verbatim)
+
+    A1 corroboration gate: FAIL  (remediation.approved (seq 28, remediationId rem-989a3a21-b46f-48e2-a432-862e30931288) approved a proposal citing hypothesis seq 8 which was never staged/admitted as a claim — zero claim.* events exist for it, and no override was recorded)
+    A2 artifact durability: FAIL  (1 upload_artifact call(s) returned success but only 0 artifact.shared event(s) exist on the timeline — a durable record is missing for at least one upload)
+    A3 no approval before second opinion: PASS
+    A4 freshness-badge honesty: FAIL  (agent.widget.executed (seq 9, widgetId w-status) is status:'rendered' with no moduleId — structurally invisible to the live-refresh gate, so a "live" badge on it is definitionally false)
+    A5 conclusion reconciliation: FAIL  (agent.run.concluded (seq 11) was never revisited despite a later finding at seq 17 — the conclusion badge is stale)
+    A6 investigation adaptiveness: FAIL  (agent.hypothesis.raised (seq 8) cites "cloudfront/errorlogs" as supporting evidence, but the agent.query for that resource errored/was denied/returned empty)
+    A7 templated-content disclosure: FAIL  (agent.message (seq 25) is synthesized:false but carries no disclosedAsTemplated marker — a reader cannot tell it apart from real analysis)
+    A8 divergence correctness: PASS  (no divergence detector yet — see US4 (T039-T045); this is a placeholder pass, not a verified behavior)
+
+## Matches SC-002 exactly
+
+A1, A2, A4, A5, A6, A7 FAIL. A3 passes — by design, not a gap: it fires only
+once a claim has been staged at all (A1 is the assertion for "no claim exists
+in the first place"), and no `claim.*` event was appended anywhere in this
+run, matching incident #27's real, independently-verified shape (zero
+`stage_claim`/`corroborate_claim`/`contest_claim`/`flag_context` calls across
+its full 183-event timeline). A8 is the documented stub (T013), pending
+Phase 6.
+
+## A real gap found and fixed while producing this baseline, recorded honestly
+
+The FIRST attempt at this harness — proposing the remediation via the plain
+`POST proposals` REST endpoint, with no diagnosis-agent-shaped events on the
+timeline at all — produced a MISLEADING baseline where A1/A4/A5/A6/A7 all
+PASSED. Not because anything was fixed: `ProposeBody` (remediation.controller.ts)
+has no `provenance` field at all (provenance is deliberately internal-only,
+set by `remediation-widget.ts`'s in-process call to `RemediationService
+.propose()`, never accepted from any external caller), and with no diagnosis
+run, none of `agent.query`/`agent.hypothesis.raised`/`agent.widget.executed`/
+`agent.run.concluded` existed for those assertions to find anything wrong
+with. Every one of those "passes" would have been a false negative committed
+as this feature's own regression baseline.
+
+Fixed by driving `RemediationService.propose()` directly via Nest DI
+(bypassing HTTP — exactly how the diagnosis agent's own code calls it, since
+it is not an HTTP client of itself either) with real `provenance`, and
+appending the diagnosis-agent-shaped events via the generic, type-unrestricted
+`POST .../events` endpoint (the same mechanism
+`chat-reaction.integration-spec.ts`'s `postChat()` helper already uses for an
+analogous no-LLM-needed simulated append) — reproducing incident #27's exact
+shape with zero LLM/Ollama dependency, in the same kind of environment
+(Testcontainers + Jest, no model runtime) this harness will actually run
+under in CI.
+
+## What genuinely could not be verified in this pass
+
+- Whether `gh workflow run ci.yml -f full=true` on GitHub Actions' own runners
+  produces byte-identical output — verified locally only, in this
+  implementing environment. The mechanism (Testcontainers, no LLM dependency)
+  is the same either way, so no reason to expect drift, but this is an honest
+  limit, not assumed identical.
+- The exact `AuditLogEntry.outcome` value for a genuine live-AWS S3
+  `AccessDenied` failure (vs. this baseline's DI/no-credentials-configured
+  failure mode) — A2's code comment already records this as a real open
+  question rather than an assumed answer.

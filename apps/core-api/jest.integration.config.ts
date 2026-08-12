@@ -26,6 +26,9 @@ const config: Config = {
     '^@landfall/email-templates$': '<rootDir>/../../libs/email-templates/src/index.ts',
     '^@landfall/entitlements$': '<rootDir>/../../libs/entitlements/src/index.ts',
     '^@landfall/events$': '<rootDir>/../../libs/events/src/index.ts',
+    // T021 (feature 20260812-010632): incident-lifecycle.integration-spec.ts
+    // imports this pure assertion library directly.
+    '^@landfall/incident-sim$': '<rootDir>/../../libs/incident-sim/src/index.ts',
     '^@landfall/observability$': '<rootDir>/../../libs/observability/src/index.ts',
     '^@landfall/org-memory$': '<rootDir>/../../libs/org-memory/src/index.ts',
     '^@landfall/org-metrics$': '<rootDir>/../../libs/org-metrics/src/index.ts',
