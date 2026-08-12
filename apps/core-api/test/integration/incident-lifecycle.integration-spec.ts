@@ -75,6 +75,7 @@ describe('incident lifecycle harness (feature 20260812-010632, US1) — trigger 
     request(serverA()).post(path).set('Authorization', `Bearer ${token}`).send(body);
   const shareBase = () => `/o/${slug}/incidents/${incidentId}/edge`;
   const remediationBase = () => `/o/${slug}/incidents/${incidentId}/remediation`;
+  const vettingBase = () => `/o/${slug}/incidents/${incidentId}/vetting`;
 
   beforeAll(async () => {
     process.env.CHAT_REACTION_ENABLED = 'true'; // must be set before the app boots (feature 026's own convention)
@@ -288,6 +289,60 @@ describe('incident lifecycle harness (feature 20260812-010632, US1) — trigger 
     } as Parameters<RemediationService['propose']>[3]);
     const { remediationId: soloAgainId, version: soloAgainVersion } = soloAgain as { remediationId: string; version: string };
     await postA(`${remediationBase()}/proposals/${soloAgainId}/approve`, { version: soloAgainVersion }).expect(400);
+
+    // ---- T039-T042/T045 (US4): the divergence projection, live ------------
+    // The bridge's own agentInstanceId, resolved from its real join event —
+    // never hand-supplied (matches how a real edge investigator would only
+    // ever know its own id from the server that issued it).
+    const preDivergenceEvents = await currentEvents();
+    const joined = preDivergenceEvents.find((e) => e.type === 'edge.participant.joined');
+    const bridgeAgentInstanceId = (joined?.payload as { agentInstanceId?: string } | undefined)?.agentInstanceId;
+    expect(bridgeAgentInstanceId).toBeTruthy();
+
+    // A genuinely admitted causal claim citing a query-shaped resource — the
+    // room's established direction (data-model.md §5).
+    const establishedQuerySeq = await appendRaw('edge.query', { agentInstanceId: bridgeAgentInstanceId, resource: 'cli-handoff/redeem' });
+    const divergenceClaimSeq = await appendRaw('claim.staged', {
+      claimClass: 'causal',
+      statement: 'the redeem crash is root cause',
+      provenance: [{ sourceType: 'telemetry', sourceSeq: establishedQuerySeq, quote: 'cli-handoff/redeem' }],
+      humanActorId: 'claim-author-2',
+      kind: 'member',
+    });
+    await appendRaw('claim.corroborated', { claimSeq: divergenceClaimSeq, humanActorId: 'corroborator-3', kind: 'member' });
+    await appendRaw('claim.corroborated', { claimSeq: divergenceClaimSeq, humanActorId: 'corroborator-4', kind: 'member' });
+
+    // Before any off-subject reads: not diverging (nothing to observe yet).
+    const beforeDrift = await getA(`${vettingBase()}/divergence?agentInstanceId=${bridgeAgentInstanceId}`).expect(200);
+    expect((beforeDrift.body as { diverging: boolean }).diverging).toBe(false);
+
+    // 2 off-subject reads — below the default threshold (3): still not diverging.
+    await appendRaw('edge.query', { agentInstanceId: bridgeAgentInstanceId, resource: 'cloudfront/5xxerrorrate' });
+    await appendRaw('edge.query', { agentInstanceId: bridgeAgentInstanceId, resource: 'cloudfront/5xxerrorrate' });
+    const belowThreshold = await getA(`${vettingBase()}/divergence?agentInstanceId=${bridgeAgentInstanceId}`).expect(200);
+    expect((belowThreshold.body as { diverging: boolean }).diverging).toBe(false);
+
+    // A 3rd consecutive off-subject read crosses the threshold — diverging,
+    // live, against a real Testcontainers stack (T042/T045; the CLI's own
+    // consumption of this read, T043, is cross-repo and untested here — see
+    // cross-repo-followup.md).
+    await appendRaw('edge.query', { agentInstanceId: bridgeAgentInstanceId, resource: 'cloudfront/5xxerrorrate' });
+    const diverging = await getA(`${vettingBase()}/divergence?agentInstanceId=${bridgeAgentInstanceId}`).expect(200);
+    expect(diverging.body).toEqual({
+      diverging: true,
+      establishedSubject: 'cli-handoff/redeem',
+      observedSubject: 'cloudfront/5xxerrorrate',
+    });
+
+    // An on-subject read resets the run — strict-consecutive (2026-08-12
+    // clarification): immediately back to not-diverging.
+    await appendRaw('edge.query', { agentInstanceId: bridgeAgentInstanceId, resource: 'cli-handoff/redeem' });
+    const afterReset = await getA(`${vettingBase()}/divergence?agentInstanceId=${bridgeAgentInstanceId}`).expect(200);
+    expect((afterReset.body as { diverging: boolean }).diverging).toBe(false);
+
+    // No agentInstanceId supplied ⇒ silent, never guesses whose history to score.
+    const noScope = await getA(`${vettingBase()}/divergence`).expect(200);
+    expect(noScope.body).toEqual({ diverging: false });
 
     // ---- T020: snapshot events/toolCallLog/dbSnapshot, run the ledger ----
     const events = await currentEvents();

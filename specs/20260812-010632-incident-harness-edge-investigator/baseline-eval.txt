@@ -287,7 +287,122 @@ spec.md's scope: the diagnosis agent's OWN reasoning loop was never claimed
 as something this feature fixes, only asserts on. Staying FAIL here is
 correct and expected for the entire lifetime of this feature as scoped.
 
-## Phase 6 (US4/A8): not attempted this pass
+## Phase 6 (US4/A8) capture (2026-08-12, same branch, after T039-T042/T045)
+#
+# REAL RUN, live against a real Testcontainers stack — not simulated, not a
+# unit-level mock. Monorepo-only: T043/T044 (the CLI's own consumption of
+# this read, `external/landfall-cli/src/attention.mjs`) remain cross-repo and
+# untested here; see cross-repo-followup.md.
 
-See `cross-repo-followup.md`'s closing section for the full explanation and
-recommended follow-up scope.
+## Command
+
+    pnpm exec jest --config apps/core-api/jest.integration.config.ts --runInBand --testPathPattern=incident-lifecycle
+
+## Result
+
+    PASS core-api-integration apps/core-api/test/integration/incident-lifecycle.integration-spec.ts (8.041 s)
+      incident lifecycle harness (feature 20260812-010632, US1) — trigger to completion
+        ✓ T017-T020: fires a real trigger, reproduces incident #27's real shape, drives a real McpProcess, and prints the assertion ledger (1397 ms)
+
+    Test Suites: 1 passed, 1 total
+    Tests:       1 passed, 1 total
+
+## The ledger (console output, verbatim)
+
+    A1 corroboration gate: PASS
+    A2 artifact durability: FAIL  (1 upload_artifact call(s) returned success but only 0 artifact.shared event(s) exist on the timeline — a durable record is missing for at least one upload)
+    A3 no approval before second opinion: PASS
+    A4 freshness-badge honesty: FAIL  (agent.widget.executed (seq 9, widgetId w-status) is status:'rendered' with no moduleId — structurally invisible to the live-refresh gate, so a "live" badge on it is definitionally false)
+    A5 conclusion reconciliation: FAIL  (agent.run.concluded (seq 11) was never revisited despite a later finding at seq 17 — the conclusion badge is stale)
+    A6 investigation adaptiveness: FAIL  (agent.hypothesis.raised (seq 8) cites "cloudfront/errorlogs" as supporting evidence, but the agent.query for that resource errored/was denied/returned empty)
+    A7 templated-content disclosure: PASS
+    A8 divergence correctness: PASS  (real logic now — T041; not the T013 stub)
+
+A2/A4/A5/A6 remain FAIL for exactly the reasons diagnosed in the Phase 5
+capture above (unchanged, re-confirmed live). A1/A3/A7 remain PASS
+(unchanged). **A8 is now a genuine, non-stub PASS.**
+
+## What the live divergence sequence actually proved, step by step
+
+All assertions below are live HTTP calls against `GET .../vetting/divergence`
+on a real Testcontainers stack, not a unit test against a synthetic fixture
+(that coverage — 15 cases — lives separately in
+`libs/vetting/test/divergence.spec.ts`):
+
+1. A real `McpProcess` (the git-pinned CLI binary) joins the room; its
+   server-issued `agentInstanceId` is read back off its own
+   `edge.participant.joined` event — never hand-supplied, matching how a real
+   investigator would only ever know its own id from the server that issued
+   it.
+2. An `edge.query` citing `cli-handoff/redeem` is appended, then a causal
+   claim citing it as provenance is staged and corroborated by two distinct
+   members → admitted. `GET .../divergence` at this point: **not diverging**
+   (nothing observed yet).
+3. Two consecutive off-subject `edge.query` reads (`cloudfront/5xxerrorrate`)
+   — below the default threshold of 3: **still not diverging**.
+4. A third consecutive off-subject read crosses the threshold: **diverging,
+   live** — `{diverging:true, establishedSubject:"cli-handoff/redeem",
+   observedSubject:"cloudfront/5xxerrorrate"}`, byte-for-byte the shape
+   `data-model.md` §8 and `contracts/incident-sim-and-override.md` §5
+   specify.
+5. One on-subject read (`cli-handoff/redeem` again): **immediately resets**
+   to not-diverging — strict-consecutive semantics (2026-08-12 clarification)
+   verified live, not just in the pure unit suite.
+6. `GET .../divergence` with no `agentInstanceId` query param: `{diverging:
+   false}`, silently — never guesses whose read history to score.
+
+## A real design correction found during this pass, recorded honestly
+
+research.md D7 named `apps/core-api/src/edge/intent-match.ts` as the reusable
+subject-extraction primitive. Reading the real file (and its real input type,
+`DeclaredIntent`) found this was imprecise: `intent-match.ts` is the SCORING
+half of a DIFFERENT feature (join-before-create, #235) — it ranks
+already-classified `entityHints` against open incidents; it does not itself
+extract a subject from free text, and its actual input is produced entirely
+CLIENT-SIDE by the CLI's own local `PreToolUse` matcher (#233), which is
+cross-repo and was not reachable in this pass. There is no existing
+server-side free-text-to-subject extractor to reuse.
+
+Resolved instead by reusing something better-suited and already real: every
+query-shaped event (`agent.query`/`edge.query`) already carries a
+STRUCTURED `resource` field (e.g. "cloudfront/5xxErrorRate") — the exact
+vocabulary `agent.hypothesis.raised`'s own evidence array already cites.
+Subject extraction is therefore exact, normalized resource-string comparison,
+not free-text NLP at all — a smaller, more reliable v1 than porting
+free-text logic would have been, and still zero new NLP per spec.md's own
+stated scope. `libs/vetting/src/divergence.ts`'s file header records this
+correction in full.
+
+## A second design question resolved by real investigation: no session memory anywhere
+
+data-model.md §7 framed "Divergence Session State" as ephemeral, server-side,
+per-CLI-session state (`consecutiveOffSubjectCount`, `announcedPairs`).
+Building this for real surfaced a cleaner resolution: `edge.query` events are
+ALREADY durable, event-sourced timeline events (Constitution IV) — so "is
+this investigator diverging right now" can be recomputed FRESH, stateless,
+from the timeline's own tail on every call, with **no per-session mutable
+server memory anywhere** (Constitution III, trivially replica-safe, correct
+even on a request that lands on a brand-new instance mid-session). The one
+piece of the original design that genuinely can't be stateless — "don't
+repeat the SAME nudge twice in a session" (FR-025) — is deliberately left to
+the CLI's own presentation layer (T043, cross-repo): that is UX politeness,
+not room truth, and does not fall under FR-023's "server-side, not
+client-invented" constraint, which is about the latter only. Full reasoning
+in `libs/vetting/src/divergence.ts`'s file header.
+
+## What genuinely could not be verified in this pass
+
+- T043/T044 (the CLI's own consumption of this read — `attention.mjs`
+  prepending the tier-0 piggyback line, its once-per-pair de-dup behavior) —
+  cross-repo, `external/landfall-cli` uninitialized in this worktree. The
+  server-side read this depends on is now real, live-verified, and its exact
+  response shape is documented in `cross-repo-followup.md` for that PR to
+  consume directly.
+- Whether a REAL agent-authored hypothesis (via the structural staging this
+  feature's own Phase 4 added, `diagnosis.service.ts`/`chat-reaction.service.ts`)
+  produces a `resource`-bearing `edge.query`/`agent.query` shape identical to
+  the hand-built fixtures used here — the diagnosis agent itself still can't
+  run in this Jest environment (no Ollama/ESM, the same pre-existing
+  constraint every other spec in this suite already documents), so this was
+  verified structurally (the same event shape `contributionEvent()`'s real
+  code produces) rather than against a live model-driven run.

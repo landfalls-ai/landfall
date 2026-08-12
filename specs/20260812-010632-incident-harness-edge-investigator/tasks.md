@@ -139,15 +139,15 @@ description: "Task list for the trigger-to-completion incident harness, corrobor
 
 **Depends on**: Phase 4's **staging half only** (T023/T024) — NOT the approval-gate half (T026/T027). Do not block this phase on T026–T031; those are unrelated to whether a claim exists to diverge from.
 
-- [ ] T039 [US4] **Not attempted this pass** — deliberate scope decision, not an oversight; see `cross-repo-followup.md`'s closing section. research.md D7's decision (reuse `apps/core-api/src/edge/intent-match.ts`'s extraction pattern) was validated during specification and remains the right starting point.
-- [ ] T040 [US4] **Not attempted this pass** — depends on T039.
-- [ ] T041 [US4] **Not attempted this pass** — the A8 stub (T013) remains the honest, documented placeholder (`shortfall: "no divergence detector yet — see US4"`), still correctly passing as a placeholder throughout this session's harness runs.
-- [ ] T042 [US4] **Not attempted this pass** — depends on T039/T040.
-- [ ] T043 [US4] [CROSS-REPO] **Not attempted this pass** — depends on T042; tracked in `cross-repo-followup.md`.
-- [ ] T044 [P] [US4] [CROSS-REPO] **Not attempted this pass** — depends on T043.
-- [ ] T045 [US4] **Not attempted this pass** — depends on T039-T042.
+- [x] T039 [US4] Implemented `extractQuerySubject`/`establishedSubjects` in `libs/vetting/src/divergence.ts`. Real-architecture correction from research.md D7 (recorded in-file and in `baseline-eval.txt`): `intent-match.ts` turned out to be the join-before-create SCORING half (#235), not a free-text extractor — its input is produced entirely client-side. Reused instead: the already-structured `resource` field every `agent.query`/`edge.query` event carries. Zero new NLP either way.
+- [x] T040 [US4] Implemented `computeDivergence` in the same file — strict-consecutive reset, ambiguous-reads-are-no-ops, silent when no admitted causal claim exists. **Stateless by construction**: recomputed fresh from the durable timeline on every call, no per-session server memory anywhere (a real, better-than-planned resolution of data-model.md §7 — see the file header and `baseline-eval.txt`'s Phase 6 capture for the full reasoning, including why the one non-stateless-able piece of FR-025 is correctly left to the CLI's own presentation layer).
+- [x] T041 [US4] Replaced the A8 stub with real logic in `libs/incident-sim/src/assertions/a8-divergence-correctness.ts` — re-derives admission independently via `projectClaims` directly (mirrors A1's own discipline), checks FR-025's well-formedness properties. 4 new unit tests + `libs/vetting/test/divergence.spec.ts`'s own 15.
+- [x] T042 [US4] Exposed as `GET /o/:slug/incidents/:incidentId/vetting/divergence?agentInstanceId=...` in `vetting.controller.ts`/`vetting.service.ts`, alongside the existing `attention` endpoint, same `agentInstanceId` grant-verification discipline (#249/#252). Reads the tenant's real 034 gate setting (like `attention`), unlike `approve()`'s deliberate override — divergence is a soft UX read, not a hard write gate.
+- [ ] T043 [US4] [CROSS-REPO] Not attempted — needs `external/landfall-cli`. Now fully unblocked: the real response shape is documented in `cross-repo-followup.md`.
+- [ ] T044 [P] [US4] [CROSS-REPO] Not attempted — same as T043.
+- [x] T045 [US4] Extended `incident-lifecycle.integration-spec.ts` with a full live divergence sequence against a real Testcontainers stack: not-diverging → still-not-diverging below threshold → diverging at threshold (exact shape asserted) → reset after an on-subject read → silent with no `agentInstanceId`. All verified live, not simulated — see `baseline-eval.txt`'s Phase 6 capture.
 
-**Checkpoint — NOT reached this pass**: A8 remains the T013 stub. See `cross-repo-followup.md` for the recommended dedicated follow-up scope. This does not block US1/US2/US3, which are each independently complete and shippable per their own checkpoints above.
+**Checkpoint**: A8 now reports a real, non-stub verdict — all 8 assertions genuinely evaluated (SC-001 fully satisfied; SC-003's "all eight PASS" still blocked only by A2/A4/A5/A6's own separately-diagnosed, pre-existing reasons, unrelated to Phase 6). T043/T044 remain the only Phase 6 work not done, and only because they require a repo this worktree cannot reach — not because of any remaining design uncertainty.
 
 ---
 

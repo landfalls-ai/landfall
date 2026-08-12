@@ -15,6 +15,7 @@ import { BadRequestException, ConflictException, Injectable, Logger } from '@nes
 import {
   DEFAULT_POLICY,
   buildWrongContextSummary,
+  computeDivergence,
   flaggedEvent,
   overrideEvent,
   pathConfidenceEvent,
@@ -247,6 +248,46 @@ export class VettingService {
         ...(gate.gateEnabledAt ? { gateEnabledAt: gate.gateEnabledAt } : {}),
       },
       now: new Date().toISOString(),
+    });
+  }
+
+  /**
+   * READ this edge investigator's divergence state (feature 20260812-010632,
+   * US4/T039-T042): is `agentInstanceId`'s recent, consecutive `edge.query`
+   * history drifting away from the room's currently-admitted causal claim(s)?
+   *
+   * Stateless by construction — see `libs/vetting/src/divergence.ts`'s file
+   * header for why this needs no session-tracking object anywhere. Reads the
+   * tenant's REAL admission gate, same as `getAttention` above (NOT
+   * `RemediationService.approve()`'s deliberate `gateEnabled:true` override —
+   * that decision is specific to a hard write-safety invariant; this is a
+   * soft UX read, so it correctly follows the same real gate every other read
+   * projection in this service already does).
+   *
+   * `agentInstanceId` absent (a plain web session, not an edge investigator)
+   * ⇒ silently `{diverging: false}` — there is no per-investigator read
+   * history to score without one, and the built-in diagnosis agent's own
+   * `agent.query` events are never scored for divergence in the first place
+   * (`divergence.ts`'s own doc comment; that is assertion A6's territory).
+   *
+   * `agentInstanceId` is verified against this incident's `edge.participant.
+   * joined` grant via `actorFor` — the same #249/#252 discipline `getAttention`
+   * applies — before it is trusted as a scope for "whose read history". An id
+   * that was never issued, or was issued to another human or another
+   * incident, is refused (`ParticipantActorService` throws), not silently
+   * believed.
+   */
+  async getDivergence(slug: string, incidentId: string, humanActorId: string, agentInstanceId: string | undefined) {
+    if (!agentInstanceId) return { diverging: false as const };
+    await this.actorFor(slug, incidentId, humanActorId, agentInstanceId);
+    const tl = await this.timeline(slug, incidentId);
+    const gate = await this.gate.effectiveGate(slug);
+    return computeDivergence(tl, agentInstanceId, {
+      admission: {
+        policy: gate.policy,
+        gateEnabled: gate.gateEnabled,
+        ...(gate.gateEnabledAt ? { gateEnabledAt: gate.gateEnabledAt } : {}),
+      },
     });
   }
 

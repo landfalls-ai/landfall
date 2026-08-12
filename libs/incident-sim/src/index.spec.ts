@@ -7,7 +7,7 @@ describe('runAllAssertions (T014) — composes all 8 assertions', () => {
     expect(results.map((r) => r.id)).toEqual(['A1', 'A2', 'A3', 'A4', 'A5', 'A6', 'A7', 'A8']);
   });
 
-  it('matches SC-002\'s committed baseline: A1,A2,A4,A5,A6,A7 FAIL; A3 PASSes vacuously (no claim exists at all — A1\'s job, not A3\'s); A8 is a stubbed PASS', () => {
+  it('matches SC-002\'s committed baseline: A1,A2,A4,A5,A6,A7 FAIL; A3 PASSes vacuously (no claim exists at all — A1\'s job, not A3\'s); A8 PASSes — incident #27\'s fixture has no edge investigator to score (T041, real logic since Phase 6)', () => {
     const results = runAllAssertions(incident27RedRun());
     const verdicts = Object.fromEntries(results.map((r) => [r.id, r.verdict]));
     expect(verdicts).toEqual({
@@ -33,6 +33,6 @@ describe('runAllAssertions (T014) — composes all 8 assertions', () => {
     const ledger = formatLedger(runAllAssertions(incident27RedRun()));
     expect(ledger).toContain('A1 corroboration gate: FAIL');
     expect(ledger).toContain('A3 no approval before second opinion: PASS');
-    expect(ledger).toContain('A8 divergence correctness: PASS  (no divergence detector yet');
+    expect(ledger).toContain('A8 divergence correctness: PASS');
   });
 });
