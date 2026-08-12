@@ -58,7 +58,7 @@ describe('establishedSubjects', () => {
       // for both would leave this claim permanently unsupported, not admitted.
       wrap(stagedEvent({ claimClass: 'causal', statement: 's', provenance: [{ sourceType: 'telemetry', sourceSeq: 0, quote: resource }], actor: bot }, T(5))),
       wrap(positionEvent({ claimSeq: 1, position: 'corroborate', actor: dana }, T(6))),
-      wrap(verifiedEvent({ claimSeq: 1, outcome: 'succeeded', detail: 'x' }, T(7))),
+      wrap(verifiedEvent({ claimSeq: 1, outcome: 'succeeded', descriptorRef: 'd1', detail: 'x' }, T(7))),
     ];
     return tl;
   }
@@ -88,10 +88,10 @@ describe('establishedSubjects', () => {
       q2,
       wrap(stagedEvent({ claimClass: 'causal', statement: 's1', provenance: [{ sourceType: 'telemetry', sourceSeq: 0, quote: 'x' }], actor: bot }, T(5))),
       wrap(positionEvent({ claimSeq: 2, position: 'corroborate', actor: dana }, T(6))),
-      wrap(verifiedEvent({ claimSeq: 2, outcome: 'succeeded', detail: 'x' }, T(7))),
+      wrap(verifiedEvent({ claimSeq: 2, outcome: 'succeeded', descriptorRef: 'd1', detail: 'x' }, T(7))),
       wrap(stagedEvent({ claimClass: 'causal', statement: 's2', provenance: [{ sourceType: 'telemetry', sourceSeq: 1, quote: 'y' }], actor: bot }, T(8))),
       wrap(positionEvent({ claimSeq: 5, position: 'corroborate', actor: dana }, T(9))),
-      wrap(verifiedEvent({ claimSeq: 5, outcome: 'succeeded', detail: 'y' }, T(10))),
+      wrap(verifiedEvent({ claimSeq: 5, outcome: 'succeeded', descriptorRef: 'd1', detail: 'y' }, T(10))),
     ];
     expect(establishedSubjects(tl)).toEqual(new Set(['cloudfront/5xxerrorrate', 'core-api/logs']));
   });
@@ -105,7 +105,7 @@ describe('computeDivergence — T040/T041', () => {
       { ...queryEv, type: 'agent.query' },
       wrap(stagedEvent({ claimClass: 'causal', statement: 's', provenance: [{ sourceType: 'telemetry', sourceSeq: 0, quote: resource }], actor: bot }, T(5))),
       wrap(positionEvent({ claimSeq: 1, position: 'corroborate', actor: dana }, T(6))),
-      wrap(verifiedEvent({ claimSeq: 1, outcome: 'succeeded', detail: 'x' }, T(7))),
+      wrap(verifiedEvent({ claimSeq: 1, outcome: 'succeeded', descriptorRef: 'd1', detail: 'x' }, T(7))),
     ];
   }
 
