@@ -151,7 +151,7 @@ export function WarRoomPage({
     .find((e) =>
       e.type === 'agent.run.started' || e.type === 'agent.run.concluded' || e.type === 'agent.run.gaveup',
     );
-  const investigation: 'idle' | 'running' | 'concluded' | 'gaveup' = startMutation.isPending
+  const rawInvestigation: 'idle' | 'running' | 'concluded' | 'gaveup' = startMutation.isPending
     ? 'running'
     : !lastRun
       ? 'idle'
@@ -160,6 +160,35 @@ export function WarRoomPage({
         : lastRun.type === 'agent.run.gaveup'
           ? 'gaveup'
           : 'concluded';
+  // Feature 20260812-010632 (US3, T033/FR-012): "concluded" used to be a
+  // one-shot flag off the single most-recent agent.run.* marker, never
+  // revisited — incident #27 showed "✓ Investigation complete" in the
+  // header simultaneously with a corrected, contradicting finding already
+  // on the timeline. A conclusion no longer presents as complete once a
+  // LATER admitted claim explicitly contradicts something (Claim.contradicts
+  // — the same field the vetting projection already uses; checked directly
+  // off the raw events here rather than importing @landfall/vetting into the
+  // frontend bundle for one boolean). Deliberately conservative: it reverts
+  // to "running" (still being worked), not a new status — this feature does
+  // not introduce a new investigation state.
+  const concludedButContradicted =
+    rawInvestigation === 'concluded' &&
+    events.some((e) => {
+      // `contradicts` is declared on the claim's OWN `claim.staged` event
+      // (libs/vetting/src/events.ts's stagedEvent()), not on `claim.admitted`
+      // (which only carries claimSeq/trigger) — so this must join the two:
+      // a staging event with a non-empty `contradicts`, appended after the
+      // conclusion, whose claim later actually reached `admitted`.
+      if (e.type !== 'claim.staged' || (e.seq ?? -1) <= (lastRun?.seq ?? -1)) return false;
+      const contradicts = (e.payload as { contradicts?: number[] } | null)?.contradicts;
+      if (!Array.isArray(contradicts) || contradicts.length === 0) return false;
+      return events.some(
+        (a) => a.type === 'claim.admitted' && (a.payload as { claimSeq?: number } | null)?.claimSeq === e.seq,
+      );
+    });
+  const investigation: 'idle' | 'running' | 'concluded' | 'gaveup' = concludedButContradicted
+    ? 'running'
+    : rawInvestigation;
   const onStart = (): void => startMutation.mutate();
   // #1031: the server refuses a manual start for a guided demo whose
   // dual-connection gate isn't satisfied yet (already a human sentence).

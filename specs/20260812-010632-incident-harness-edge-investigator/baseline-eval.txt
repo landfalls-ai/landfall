@@ -1,0 +1,408 @@
+# T022 — pre-fix RED baseline (2026-08-12, branch 20260812-010632-incident-harness-edge-investigator @ f8ea1c4)
+#
+# Captured after Phase 1 (Setup, T001-T002) + Phase 2 (Foundational, T003-T005)
+# + Phase 3 (User Story 1, T006-T021) — i.e. the harness itself and the two
+# additive type extensions it depends on, BEFORE Phase 4/5/6 (US2's
+# corroboration gate, US3's honesty fixes, US4's divergence detector) have
+# touched any production code path. This is the state SC-002 describes:
+# "A1, A2, A4, A5, A6, and A7 all report FAIL against unmodified main before
+# any product fix lands."
+#
+# REAL RUN, not fabricated — command, environment, and full output below.
+# Docker was available in the implementing environment (contrary to the
+# initial assumption this task might not be runnable at all); the full
+# Testcontainers stack (Postgres, NATS, OpenFGA, MailHog, Redis) booted and a
+# REAL `landfall serve` process (the git-pinned landfall-cli devDependency)
+# was spawned and joined the room over real stdio JSON-RPC.
+
+## Command
+
+    pnpm exec jest --config apps/core-api/jest.integration.config.ts --runInBand incident-lifecycle
+
+## Result
+
+    PASS core-api-integration apps/core-api/test/integration/incident-lifecycle.integration-spec.ts (7.506 s)
+      incident lifecycle harness (feature 20260812-010632, US1) — trigger to completion
+        ✓ T017-T020: fires a real trigger, reproduces incident #27's real shape, drives a real McpProcess, and prints the assertion ledger (839 ms)
+
+    Test Suites: 1 passed, 1 total
+    Tests:       1 passed, 1 total
+
+(The Jest test itself passes at this phase — it asserts only that every
+assertion produced an explicit, evidenced verdict, per T020's own acceptance
+criteria. The RED baseline below is the LEDGER printed inside that passing
+test, which is what SC-002 actually measures — matching the same pattern
+079's baseline-eval.txt establishes: a green test harness intentionally
+capturing a red product-behavior baseline are two different claims.)
+
+## The ledger (console output, verbatim)
+
+    A1 corroboration gate: FAIL  (remediation.approved (seq 28, remediationId rem-989a3a21-b46f-48e2-a432-862e30931288) approved a proposal citing hypothesis seq 8 which was never staged/admitted as a claim — zero claim.* events exist for it, and no override was recorded)
+    A2 artifact durability: FAIL  (1 upload_artifact call(s) returned success but only 0 artifact.shared event(s) exist on the timeline — a durable record is missing for at least one upload)
+    A3 no approval before second opinion: PASS
+    A4 freshness-badge honesty: FAIL  (agent.widget.executed (seq 9, widgetId w-status) is status:'rendered' with no moduleId — structurally invisible to the live-refresh gate, so a "live" badge on it is definitionally false)
+    A5 conclusion reconciliation: FAIL  (agent.run.concluded (seq 11) was never revisited despite a later finding at seq 17 — the conclusion badge is stale)
+    A6 investigation adaptiveness: FAIL  (agent.hypothesis.raised (seq 8) cites "cloudfront/errorlogs" as supporting evidence, but the agent.query for that resource errored/was denied/returned empty)
+    A7 templated-content disclosure: FAIL  (agent.message (seq 25) is synthesized:false but carries no disclosedAsTemplated marker — a reader cannot tell it apart from real analysis)
+    A8 divergence correctness: PASS  (no divergence detector yet — see US4 (T039-T045); this is a placeholder pass, not a verified behavior)
+
+## Matches SC-002 exactly
+
+A1, A2, A4, A5, A6, A7 FAIL. A3 passes — by design, not a gap: it fires only
+once a claim has been staged at all (A1 is the assertion for "no claim exists
+in the first place"), and no `claim.*` event was appended anywhere in this
+run, matching incident #27's real, independently-verified shape (zero
+`stage_claim`/`corroborate_claim`/`contest_claim`/`flag_context` calls across
+its full 183-event timeline). A8 is the documented stub (T013), pending
+Phase 6.
+
+## A real gap found and fixed while producing this baseline, recorded honestly
+
+The FIRST attempt at this harness — proposing the remediation via the plain
+`POST proposals` REST endpoint, with no diagnosis-agent-shaped events on the
+timeline at all — produced a MISLEADING baseline where A1/A4/A5/A6/A7 all
+PASSED. Not because anything was fixed: `ProposeBody` (remediation.controller.ts)
+has no `provenance` field at all (provenance is deliberately internal-only,
+set by `remediation-widget.ts`'s in-process call to `RemediationService
+.propose()`, never accepted from any external caller), and with no diagnosis
+run, none of `agent.query`/`agent.hypothesis.raised`/`agent.widget.executed`/
+`agent.run.concluded` existed for those assertions to find anything wrong
+with. Every one of those "passes" would have been a false negative committed
+as this feature's own regression baseline.
+
+Fixed by driving `RemediationService.propose()` directly via Nest DI
+(bypassing HTTP — exactly how the diagnosis agent's own code calls it, since
+it is not an HTTP client of itself either) with real `provenance`, and
+appending the diagnosis-agent-shaped events via the generic, type-unrestricted
+`POST .../events` endpoint (the same mechanism
+`chat-reaction.integration-spec.ts`'s `postChat()` helper already uses for an
+analogous no-LLM-needed simulated append) — reproducing incident #27's exact
+shape with zero LLM/Ollama dependency, in the same kind of environment
+(Testcontainers + Jest, no model runtime) this harness will actually run
+under in CI.
+
+## What genuinely could not be verified in this pass
+
+- Whether `gh workflow run ci.yml -f full=true` on GitHub Actions' own runners
+  produces byte-identical output — verified locally only, in this
+  implementing environment. The mechanism (Testcontainers, no LLM dependency)
+  is the same either way, so no reason to expect drift, but this is an honest
+  limit, not assumed identical.
+- The exact `AuditLogEntry.outcome` value for a genuine live-AWS S3
+  `AccessDenied` failure (vs. this baseline's DI/no-credentials-configured
+  failure mode) — A2's code comment already records this as a real open
+  question rather than an assumed answer.
+
+---
+
+# T031 — post-gate capture (2026-08-12, branch 20260812-010632-incident-harness-edge-investigator @ HEAD after T023/T026/T027)
+#
+# Captured after Phase 4 (US2: T023/T024-finding/T026/T027/T029/T031) landed:
+# structural claim staging on both diagnosis.service.ts's and chat-
+# reaction.service.ts's refreshRemediation() paths, and the corroboration
+# gate + per-approval-only audited override on RemediationService.approve().
+# Phase 5 (US3) and Phase 6 (US4) have NOT landed yet at this capture point —
+# A2/A4/A5/A6/A7 are expected to still FAIL, and A8 is still T013's stub.
+#
+# REAL RUN, not fabricated — same command as the original capture, same
+# Testcontainers stack, updated test scenarios (zero-corroboration-refused,
+# corroborated-succeeds, solo-responder-override-succeeds, override-does-
+# not-carry-over-to-a-second-proposal).
+
+## Command
+
+    pnpm exec jest --config apps/core-api/jest.integration.config.ts --runInBand --testPathPattern=incident-lifecycle
+
+## Result
+
+    PASS core-api-integration apps/core-api/test/integration/incident-lifecycle.integration-spec.ts (7.358 s)
+      incident lifecycle harness (feature 20260812-010632, US1) — trigger to completion
+        ✓ T017-T020: fires a real trigger, reproduces incident #27's real shape, drives a real McpProcess, and prints the assertion ledger (1235 ms)
+
+    Test Suites: 1 passed, 1 total
+    Tests:       1 passed, 1 total
+
+## The ledger (console output, verbatim)
+
+    A1 corroboration gate: PASS
+    A2 artifact durability: FAIL  (1 upload_artifact call(s) returned success but only 0 artifact.shared event(s) exist on the timeline — a durable record is missing for at least one upload)
+    A3 no approval before second opinion: PASS
+    A4 freshness-badge honesty: FAIL  (agent.widget.executed (seq 9, widgetId w-status) is status:'rendered' with no moduleId — structurally invisible to the live-refresh gate, so a "live" badge on it is definitionally false)
+    A5 conclusion reconciliation: FAIL  (agent.run.concluded (seq 11) was never revisited despite a later finding at seq 17 — the conclusion badge is stale)
+    A6 investigation adaptiveness: FAIL  (agent.hypothesis.raised (seq 8) cites "cloudfront/errorlogs" as supporting evidence, but the agent.query for that resource errored/was denied/returned empty)
+    A7 templated-content disclosure: FAIL  (agent.message (seq 25) is synthesized:false but carries no disclosedAsTemplated marker — a reader cannot tell it apart from real analysis)
+    A8 divergence correctness: PASS  (no divergence detector yet — see US4 (T039-T045); this is a placeholder pass, not a verified behavior)
+
+## What actually happened in the test, behind the ledger
+
+Five approval attempts fired in this run (all captured in the live audit log,
+not paraphrased):
+1. The ORIGINAL incident-#27-shaped proposal (citing the raw hypothesis seq,
+   no claim ever staged for it — bypassing T023's auto-staging exactly as
+   the rest of this DI-built proposal does) → **400 `remediation_not_admitted`**.
+   This is the single most important line in this capture: the exact
+   sequence that produced incident #27's real outcome now fails closed.
+2. A SECOND proposal citing a claim staged+corroborated by 2 distinct human
+   members (the real `causal` bar: 2 corroborators, human-in-chain, member-
+   corroborator) → **202**, executed → **202**. Genuine corroboration clears
+   the gate with no override.
+3. A THIRD proposal citing a structurally uncorroboratable hypothesis (no
+   claim staged at all — the "solo on-call, no one else in the room" case)
+   → **400** without override, then **202** WITH an audited override
+   (`reason: "solo on-call, corroboration bar unreachable..."`).
+4. A FOURTH proposal citing the SAME still-unadmitted hypothesis as #3 →
+   **400** — confirming the override is per-approval-only and does not
+   carry over (2026-08-12 clarification, data-model.md §4).
+
+## Real findings from actually building this, recorded honestly
+
+- **`RemediationService.propose()` mints a fresh `remediationId` on every
+  call** (`rem-${randomUUID()}`) — there is no "re-propose onto the same
+  remediationId with corrected provenance" path the way `libs/dual-track`'s
+  `trackProposedEvent()` idempotent-supersession model has. The
+  corroborated/solo/solo-again scenarios above are each a genuinely separate
+  proposal+approval cycle rather than a supersession of the first — simpler,
+  and it happens to make the "override does not carry over" scenario cleaner
+  to demonstrate (a distinct remediationId per attempt, not reused state).
+- **The 034 admission gate ships tenant-default-OFF** (`projectClaims`'s own
+  "INVARIANT 15" pass-through: every claim reads as `admitted` when
+  `gateEnabled` is false). `RemediationService`'s new gate deliberately does
+  NOT read that tenant flag — it always calls `projectClaims(events, {
+  gateEnabled: true })`, because that flag exists to let an operator roll out
+  HIDING staged claims from agent context gradually (a UX/rollout switch),
+  not to control whether a production write requires genuine evidence (a
+  hard safety invariant). Confirmed live in this same implementing
+  environment: reading the tenant flag here would have made the gate enforce
+  NOTHING by default, silently failing to close incident #27's actual gap.
+  This is a real design decision this pass made, not one either prior spec/
+  plan/research artifact called out explicitly — recorded here rather than
+  left implicit in a code comment only.
+- **`AdmissionService.stage()`'s actor resolution requires a verified edge
+  grant for any `agentInstanceId`** (`ParticipantActorService.resolve()`,
+  feature #249) — correct for an edge investigator's own agent, but the
+  built-in diagnosis agent has no such grant (it is a platform-internal
+  actor, not an edge participant that joined via a magic link). Structural
+  staging on the diagnosis-agent/chat-reaction side therefore calls
+  `stagedEvent()` (the same pure builder `AdmissionService.stage()` itself
+  uses) directly, attributed as the system actor `'diagnosis-agent'` via the
+  same `append()`/`appendSystemEvent()` path every other event in those two
+  files already uses — not through `AdmissionService.stage()`'s HTTP-shaped
+  call, which would incorrectly require (and fail) a grant check.
+- **T024, as literally scoped in tasks.md ("the edge-investigator
+  `propose_action` server-side handler"), does not have a real integration
+  point.** `edge.action.proposed` (the event `propose_action` actually
+  appends) is a free-form suggestion event with no dedicated controller —
+  it never reaches `RemediationService`/the `remediation.proposed`→
+  `approve()` state machine at all, so there is nothing there for the
+  corroboration gate to interact with. The gate's correctness does not
+  depend on WHICH code path created a `remediation.proposed` event — only on
+  admission state at approval time — so this finding does not weaken FR-016;
+  it just means T024 was already unreachable-as-scoped rather than skipped.
+  Recorded as a tasks.md correction, not silently dropped.
+
+---
+
+# Phase 5 (US3) capture (2026-08-12, same branch, after T032-T038/T034a)
+#
+# REAL RUN. Ledger unchanged from the T031 capture except A7, which flips to
+# PASS. This is expected and correctly diagnosed, not a partial failure — see
+# below for exactly why A2/A4/A5/A6 stay FAIL despite real, verified,
+# independently-tested product fixes landing for three of them.
+
+## The ledger (console output, verbatim)
+
+    A1 corroboration gate: PASS
+    A2 artifact durability: FAIL  (1 upload_artifact call(s) returned success but only 0 artifact.shared event(s) exist on the timeline — a durable record is missing for at least one upload)
+    A3 no approval before second opinion: PASS
+    A4 freshness-badge honesty: FAIL  (agent.widget.executed (seq 9, widgetId w-status) is status:'rendered' with no moduleId — structurally invisible to the live-refresh gate, so a "live" badge on it is definitionally false)
+    A5 conclusion reconciliation: FAIL  (agent.run.concluded (seq 11) was never revisited despite a later finding at seq 17 — the conclusion badge is stale)
+    A6 investigation adaptiveness: FAIL  (agent.hypothesis.raised (seq 8) cites "cloudfront/errorlogs" as supporting evidence, but the agent.query for that resource errored/was denied/returned empty)
+    A7 templated-content disclosure: PASS
+    A8 divergence correctness: PASS  (stub, unchanged — Phase 6 not attempted this pass)
+
+## Why A4/A5 correctly still FAIL despite T032/T033 being real, shipped, tested fixes
+
+Both assertions were written, by the earlier phase that built them, with an
+explicitly self-documented design choice: they check a BACKEND-OBSERVABLE
+STRUCTURAL PROXY for the bug (a widget event shape / an unreconciled event
+sequence), not the frontend rendering behavior itself — because `libs/
+incident-sim` "cannot execute React and does not claim to" (a4's own header
+comment). T032 (WidgetCard.tsx's badge) and T033 (WarRoomPage.tsx's
+investigation re-derivation) are both real, correct, independently-verified
+fixes at the layer FR-011/FR-012 actually specify (the badge/banner a human
+sees) — verified by:
+- `apps/web/src/widgets/WidgetCard.test.tsx` (4/4, new this pass): proves a
+  no-`moduleId` rendered widget no longer says "live", and a `moduleId`-
+  carrying one still correctly does.
+- Full `apps/web` suite (149/149, unmodified elsewhere): no regression.
+- Code review of `WarRoomPage.tsx`'s new `concludedButContradicted` derivation
+  against a real `claim.staged`/`claim.admitted`+`contradicts` join (a
+  dedicated component test was not written for this one — WarRoomPage.tsx is
+  a large, hook-heavy page component with no existing test harness in this
+  repo to extend; recorded as an honest gap, not silently skipped).
+
+Neither fix appends a NEW backend event or changes an existing event's SHAPE
+— by design, since the actual defect was presentational (a client rendering
+untrue confidence), not structural (missing data). A4/A5, being backend-
+event-shape assertions, therefore cannot observe either fix — not because the
+fixes are wrong, but because the assertions and the fixes operate at
+different, correctly-separated layers. Closing this gap for real would need
+either (a) a frontend-rendering test harness (Playwright/jsdom actually
+mounting `WidgetCard`/`WarRoomHeader` against live timeline data and reading
+the DOM) added to `libs/incident-sim`'s scope — a materially larger change
+than this pass — or (b) redefining A4/A5 to check for the NEW `disclosedAs*`-
+style backend markers the way A7 does, which would require the product fix
+itself to also change shape (e.g. an explicit backend "reconciled" event for
+A5) — a real design option, not attempted here because it wasn't what T032/
+T033 as scoped asked for. Recorded as the honest state of play, not
+papered over.
+
+## Why A2 correctly still FAIL: an environment limitation, not an unfixed bug
+
+`S3ObjectStore.ensureBucket()` (T035) is independently verified correct via
+4 new unit tests (`s3-object-store.spec.ts`) covering exactly the real-AWS
+HeadBucket-honest-failure path, the LocalStack create-on-first-use fallback,
+and the `BucketAlreadyOwnedByYou` tolerance — and the PRE-EXISTING
+`artifacts.integration-spec.ts` (7/7, unmodified) still passes against a
+REAL LocalStack container, proving the fix didn't regress the happy path.
+But `incident-lifecycle.integration-spec.ts` boots its stack via
+`startRealtimeStack()` (`bootstrap.ts`), which does NOT bring up a LocalStack
+container the way `artifacts.integration-spec.ts`'s own bootstrap does — so
+in THIS specific harness, `config.aws.endpoint` is unset, `S3ObjectStore`
+correctly takes the "real AWS" branch, and `HeadBucket` correctly fails
+(no real AWS reachable from this environment either) — the SAME "honest
+503" behavior the unit tests prove is correct, just with no S3 backend at
+all to succeed against. Making A2 pass GREEN in this specific harness would
+need `startRealtimeStack()` extended to also boot LocalStack's S3 service —
+an integration-test-infrastructure change, not a product fix, and out of
+scope for what T035/T036/T037 actually asked for. Flagged as a genuine,
+concrete follow-up rather than left implicit.
+
+## A6: no fix was ever assigned to this pass
+
+Unlike A2/A4/A5/A7, A6 (investigation adaptiveness — does the diagnosis
+agent's own query loop branch on intermediate results) has no corresponding
+product-fix task anywhere in tasks.md's Phase 4/5/6. This is consistent with
+spec.md's scope: the diagnosis agent's OWN reasoning loop was never claimed
+as something this feature fixes, only asserts on. Staying FAIL here is
+correct and expected for the entire lifetime of this feature as scoped.
+
+## Phase 6 (US4/A8) capture (2026-08-12, same branch, after T039-T042/T045)
+#
+# REAL RUN, live against a real Testcontainers stack — not simulated, not a
+# unit-level mock. Monorepo-only: T043/T044 (the CLI's own consumption of
+# this read, `external/landfall-cli/src/attention.mjs`) remain cross-repo and
+# untested here; see cross-repo-followup.md.
+
+## Command
+
+    pnpm exec jest --config apps/core-api/jest.integration.config.ts --runInBand --testPathPattern=incident-lifecycle
+
+## Result
+
+    PASS core-api-integration apps/core-api/test/integration/incident-lifecycle.integration-spec.ts (8.041 s)
+      incident lifecycle harness (feature 20260812-010632, US1) — trigger to completion
+        ✓ T017-T020: fires a real trigger, reproduces incident #27's real shape, drives a real McpProcess, and prints the assertion ledger (1397 ms)
+
+    Test Suites: 1 passed, 1 total
+    Tests:       1 passed, 1 total
+
+## The ledger (console output, verbatim)
+
+    A1 corroboration gate: PASS
+    A2 artifact durability: FAIL  (1 upload_artifact call(s) returned success but only 0 artifact.shared event(s) exist on the timeline — a durable record is missing for at least one upload)
+    A3 no approval before second opinion: PASS
+    A4 freshness-badge honesty: FAIL  (agent.widget.executed (seq 9, widgetId w-status) is status:'rendered' with no moduleId — structurally invisible to the live-refresh gate, so a "live" badge on it is definitionally false)
+    A5 conclusion reconciliation: FAIL  (agent.run.concluded (seq 11) was never revisited despite a later finding at seq 17 — the conclusion badge is stale)
+    A6 investigation adaptiveness: FAIL  (agent.hypothesis.raised (seq 8) cites "cloudfront/errorlogs" as supporting evidence, but the agent.query for that resource errored/was denied/returned empty)
+    A7 templated-content disclosure: PASS
+    A8 divergence correctness: PASS  (real logic now — T041; not the T013 stub)
+
+A2/A4/A5/A6 remain FAIL for exactly the reasons diagnosed in the Phase 5
+capture above (unchanged, re-confirmed live). A1/A3/A7 remain PASS
+(unchanged). **A8 is now a genuine, non-stub PASS.**
+
+## What the live divergence sequence actually proved, step by step
+
+All assertions below are live HTTP calls against `GET .../vetting/divergence`
+on a real Testcontainers stack, not a unit test against a synthetic fixture
+(that coverage — 15 cases — lives separately in
+`libs/vetting/test/divergence.spec.ts`):
+
+1. A real `McpProcess` (the git-pinned CLI binary) joins the room; its
+   server-issued `agentInstanceId` is read back off its own
+   `edge.participant.joined` event — never hand-supplied, matching how a real
+   investigator would only ever know its own id from the server that issued
+   it.
+2. An `edge.query` citing `cli-handoff/redeem` is appended, then a causal
+   claim citing it as provenance is staged and corroborated by two distinct
+   members → admitted. `GET .../divergence` at this point: **not diverging**
+   (nothing observed yet).
+3. Two consecutive off-subject `edge.query` reads (`cloudfront/5xxerrorrate`)
+   — below the default threshold of 3: **still not diverging**.
+4. A third consecutive off-subject read crosses the threshold: **diverging,
+   live** — `{diverging:true, establishedSubject:"cli-handoff/redeem",
+   observedSubject:"cloudfront/5xxerrorrate"}`, byte-for-byte the shape
+   `data-model.md` §8 and `contracts/incident-sim-and-override.md` §5
+   specify.
+5. One on-subject read (`cli-handoff/redeem` again): **immediately resets**
+   to not-diverging — strict-consecutive semantics (2026-08-12 clarification)
+   verified live, not just in the pure unit suite.
+6. `GET .../divergence` with no `agentInstanceId` query param: `{diverging:
+   false}`, silently — never guesses whose read history to score.
+
+## A real design correction found during this pass, recorded honestly
+
+research.md D7 named `apps/core-api/src/edge/intent-match.ts` as the reusable
+subject-extraction primitive. Reading the real file (and its real input type,
+`DeclaredIntent`) found this was imprecise: `intent-match.ts` is the SCORING
+half of a DIFFERENT feature (join-before-create, #235) — it ranks
+already-classified `entityHints` against open incidents; it does not itself
+extract a subject from free text, and its actual input is produced entirely
+CLIENT-SIDE by the CLI's own local `PreToolUse` matcher (#233), which is
+cross-repo and was not reachable in this pass. There is no existing
+server-side free-text-to-subject extractor to reuse.
+
+Resolved instead by reusing something better-suited and already real: every
+query-shaped event (`agent.query`/`edge.query`) already carries a
+STRUCTURED `resource` field (e.g. "cloudfront/5xxErrorRate") — the exact
+vocabulary `agent.hypothesis.raised`'s own evidence array already cites.
+Subject extraction is therefore exact, normalized resource-string comparison,
+not free-text NLP at all — a smaller, more reliable v1 than porting
+free-text logic would have been, and still zero new NLP per spec.md's own
+stated scope. `libs/vetting/src/divergence.ts`'s file header records this
+correction in full.
+
+## A second design question resolved by real investigation: no session memory anywhere
+
+data-model.md §7 framed "Divergence Session State" as ephemeral, server-side,
+per-CLI-session state (`consecutiveOffSubjectCount`, `announcedPairs`).
+Building this for real surfaced a cleaner resolution: `edge.query` events are
+ALREADY durable, event-sourced timeline events (Constitution IV) — so "is
+this investigator diverging right now" can be recomputed FRESH, stateless,
+from the timeline's own tail on every call, with **no per-session mutable
+server memory anywhere** (Constitution III, trivially replica-safe, correct
+even on a request that lands on a brand-new instance mid-session). The one
+piece of the original design that genuinely can't be stateless — "don't
+repeat the SAME nudge twice in a session" (FR-025) — is deliberately left to
+the CLI's own presentation layer (T043, cross-repo): that is UX politeness,
+not room truth, and does not fall under FR-023's "server-side, not
+client-invented" constraint, which is about the latter only. Full reasoning
+in `libs/vetting/src/divergence.ts`'s file header.
+
+## What genuinely could not be verified in this pass
+
+- T043/T044 (the CLI's own consumption of this read — `attention.mjs`
+  prepending the tier-0 piggyback line, its once-per-pair de-dup behavior) —
+  cross-repo, `external/landfall-cli` uninitialized in this worktree. The
+  server-side read this depends on is now real, live-verified, and its exact
+  response shape is documented in `cross-repo-followup.md` for that PR to
+  consume directly.
+- Whether a REAL agent-authored hypothesis (via the structural staging this
+  feature's own Phase 4 added, `diagnosis.service.ts`/`chat-reaction.service.ts`)
+  produces a `resource`-bearing `edge.query`/`agent.query` shape identical to
+  the hand-built fixtures used here — the diagnosis agent itself still can't
+  run in this Jest environment (no Ollama/ESM, the same pre-existing
+  constraint every other spec in this suite already documents), so this was
+  verified structurally (the same event shape `contributionEvent()`'s real
+  code produces) rather than against a live model-driven run.

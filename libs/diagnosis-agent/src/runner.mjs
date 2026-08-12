@@ -5,7 +5,19 @@ import { SYSTEM_PROMPT } from './system-prompt.mjs';
 import { buildTools } from './tools.mjs';
 
 export async function runInvestigation(ctx, ports, { model }) {
-  const agent = new Agent({ model, systemPrompt: SYSTEM_PROMPT, tools: buildTools(ctx, ports) });
+  // T054 (Polish, feature 20260812-010632, incidental pitfall P7): the SDK's
+  // `AgentPrinter` defaults ON (`config?.printer ?? true` in
+  // `@strands-agents/sdk`'s `agent.js`) and streams raw text deltas AND
+  // "💭 Reasoning:"-prefixed chain-of-thought straight to `process.stdout.write()`
+  // — helpful for a local CLI demo, but in the deployed container that stdout
+  // is captured verbatim by the `awslogs` driver (feature 039) as unstructured,
+  // non-JSON lines interleaved with core-api's actual structured JSON logs,
+  // breaking any tool that assumes every core-api log line is JSON and putting
+  // a model's internal reasoning somewhere a customer-facing log viewer could
+  // read it. `printer: false` is the SDK's own documented off-switch
+  // (`agent.js`'s own JSDoc example) — the investigation's real behavior is
+  // untouched; only this side-channel print stream stops.
+  const agent = new Agent({ model, systemPrompt: SYSTEM_PROMPT, tools: buildTools(ctx, ports), printer: false });
   const prompt = buildOpeningPrompt(ctx);
   const started = Date.now();
   const result = await agent.invoke(prompt);

@@ -19,6 +19,7 @@ import {
 } from './reaction-events';
 import { STATUS_WIDGET_ID, STATUS_WIDGET_TITLE, STATUS_WIDGET_TYPE, statusWidgetLines, statusWidgetSourceSeqs, type InvestigationStatus } from './status-widget';
 import { planRemediationRefresh } from './remediation-widget';
+import { projectClaims, stagedEvent, type VettingEvent } from '@landfall/vetting';
 import { admittedOnly, excludeQuarantined, shadowExclusions, type SeqRow, type ViewerRef } from '../vetting/context-filter';
 import { logShadowExclusions } from '../vetting/shadow-report';
 import { AdmissionService } from '../vetting/admission.service';
@@ -118,6 +119,16 @@ export class ChatReactionService implements OnModuleInit {
             provenance: ['incident timeline'],
             inReplyToSeq: event.seq,
             at: new Date().toISOString(),
+            // Feature 20260812-010632 (US1/US3, T004): a canned miss, not a
+            // model-generated answer — additive field, data-model.md §9.
+            synthesized: false,
+            // T034/FR-014: the disclosure marker libs/incident-sim's A7
+            // assertion requires — `synthesized:false` alone records the
+            // FACT for downstream consumers (canvas, terminal digest) to
+            // read; this additionally confirms THIS event's own disclosure
+            // obligation is discharged at its origin, so a consumer can
+            // trust the marker's presence rather than re-deriving it.
+            disclosedAsTemplated: true,
           }).catch(() => undefined);
         }
       } finally {
@@ -264,6 +275,14 @@ export class ChatReactionService implements OnModuleInit {
       provenance: provenance.length ? provenance : ['incident timeline'],
       inReplyToSeq,
       at: new Date().toISOString(),
+      // Feature 20260812-010632 (US1/US3, T004): `parts` above is a fixed-slot
+      // string template with NO model call — additive field, data-model.md §9.
+      // (Both AGENT_MESSAGE_EVENT call sites in this file are template-based;
+      // the task's "one call site" framing undercounted the honest-miss path
+      // above, which is equally non-synthesized and now flagged the same way.)
+      synthesized: false,
+      // T034/FR-014: see the other call site's identical comment.
+      disclosedAsTemplated: true,
     });
 
     await this.upsertStatus(slug, incidentId, {
@@ -291,9 +310,61 @@ export class ChatReactionService implements OnModuleInit {
   private async refreshRemediation(slug: string, incidentId: string): Promise<void> {
     const tl = await this.incidents.getTimeline(slug, incidentId);
     const plan = planRemediationRefresh(tl, incidentId);
+
+    // Feature 20260812-010632 (US2, T023): the SAME structural claim-staging
+    // this feature adds to diagnosis.service.ts's own refreshRemediation() —
+    // duplicated here rather than shared, matching this pair of files'
+    // existing convention of each keeping its own copy of this method. A
+    // chat-triggered remediation refresh must not be a second call site the
+    // gate's evidence requirement can be forgotten at (research.md D5).
+    for (const p of plan.proposals) {
+      if (p.payload['track'] !== 'production-mitigation' || p.payload['kind'] !== 'action') continue;
+      const provenance = (p.payload['provenance'] as Array<{ sourceType?: string; sourceSeq?: number; quote?: string }> | undefined) ?? [];
+      const hypRef = provenance.find((r) => r.sourceType === 'hypothesis' && typeof r.sourceSeq === 'number');
+      if (!hypRef?.sourceSeq) continue;
+      const claimSeq = await this.stageClaimForHypothesis(slug, incidentId, hypRef.sourceSeq, hypRef.quote ?? '');
+      p.payload['provenance'] = [{ sourceType: 'hypothesis', sourceSeq: claimSeq, quote: hypRef.quote ?? '' }];
+    }
+
     for (const ev of plan.proposals) await this.appendOcc(slug, incidentId, ev.type, ev.payload);
     if (plan.widgetRequested) await this.appendOcc(slug, incidentId, plan.widgetRequested.type, plan.widgetRequested.payload);
     await this.appendOcc(slug, incidentId, plan.widgetExecuted.type, plan.widgetExecuted.payload);
+  }
+
+  /** See diagnosis.service.ts's identical method for the full rationale (why
+   * this bypasses AdmissionService.stage()'s edge-grant verification). */
+  private async stageClaimForHypothesis(slug: string, incidentId: string, hypothesisSeq: number, quote: string): Promise<number> {
+    const tl = await this.incidents.getTimeline(slug, incidentId);
+    const events = tl as unknown as VettingEvent[];
+    const existing = projectClaims(events, { gateEnabled: true }).claims.find((c) =>
+      c.provenance.some((r) => r.sourceType === 'hypothesis' && r.sourceSeq === hypothesisSeq),
+    );
+    if (existing) return existing.seq;
+
+    const ev = stagedEvent(
+      {
+        claimClass: 'causal',
+        statement: `Hypothesis (seq ${hypothesisSeq}): ${quote}`.trim(),
+        provenance: [{ sourceType: 'hypothesis', sourceSeq: hypothesisSeq, quote }],
+        actor: { humanActorId: '', agentInstanceId: AGENT_ACTOR, displayName: 'Diagnosis Agent', kind: 'agent' },
+      },
+      new Date().toISOString(),
+    );
+    // appendOcc() (unlike diagnosis.service.ts's append()) returns void, not
+    // the landed seq — retry the same OCC loop locally so the caller gets the
+    // claim's actual seq to redirect the proposal's provenance at.
+    for (let attempt = 0; attempt < 6; attempt++) {
+      const tl2 = await this.incidents.getTimeline(slug, incidentId);
+      const expectedSeq = tl2.length ? Math.max(...tl2.map((e) => e.seq ?? 0)) + 1 : 0;
+      try {
+        await this.incidents.appendSystemEvent(slug, incidentId, { type: ev.type, expectedSeq, payload: ev.payload }, AGENT_ACTOR);
+        return expectedSeq;
+      } catch (e) {
+        if (e instanceof ConflictException) continue;
+        throw e;
+      }
+    }
+    throw new ConflictException(`could not stage claim for hypothesis seq ${hypothesisSeq} after retries`);
   }
 
   /** Upsert the single w-status widget to the latest state (feature 024/026). */

@@ -5,12 +5,13 @@
 // S3/MinIO in prod via the SAME env — never production AWS by accident (the AWS
 // endpoint is always explicit, mirroring the feature-002 telemetry adapters).
 // Tenancy/incident isolation is baked into the key prefix (never the bucket).
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, ServiceUnavailableException } from '@nestjs/common';
 import {
   S3Client,
   CreateBucketCommand,
   DeleteObjectCommand,
   GetObjectCommand,
+  HeadBucketCommand,
   HeadObjectCommand,
   PutObjectCommand,
 } from '@aws-sdk/client-s3';
@@ -22,11 +23,19 @@ export class S3ObjectStore extends ObjectStore {
   private readonly logger = new Logger(S3ObjectStore.name);
   private readonly client: S3Client;
   private readonly bucket: string;
+  // Feature 20260812-010632 (US3, T035): `AWS_ENDPOINT_URL` targets LocalStack
+  // in dev/CI, never production AWS (config.aws's own doc comment) — LocalStack
+  // enforces no IAM at all, so auto-creating there reproduces nothing incident
+  // #27 actually hit. Real AWS is the `false` branch below, where the instance
+  // role has no s3:CreateBucket grant by design (research.md D12: Terraform
+  // owns the bucket resource, the app only uses it).
+  private readonly isLocalStack: boolean;
   private bucketReady = false;
 
   constructor(config: AppConfigService) {
     super();
     this.bucket = config.artifacts.bucket;
+    this.isLocalStack = Boolean(config.aws.endpoint);
     this.client = new S3Client({
       // Endpoint + credentials omitted when unset, so a deployed environment
       // reaches real S3 under the instance's IAM role.
@@ -36,16 +45,41 @@ export class S3ObjectStore extends ObjectStore {
     });
   }
 
-  /** Create the artifacts bucket on first use; tolerate "already owned". */
+  /**
+   * Verify the artifacts bucket exists — a `HeadBucket` check, not a
+   * create-on-first-use (T035/FR: `S3ObjectStore.ensureBucket()` used to
+   * unconditionally issue `CreateBucketCommand` on every cold call; the live
+   * AWS instance role has zero `s3:` permissions, so every artifact upload on
+   * this deployment has been failing since the feature that added S3-backed
+   * artifacts shipped, confirmed via a real `AccessDenied` stack trace during
+   * incident #27's process audit). On real AWS, a missing/inaccessible bucket
+   * is now an honest, typed failure instead of a doomed create attempt against
+   * a role that will never have `s3:CreateBucket`. LocalStack — which has no
+   * IAM to deny anything — keeps the old create-on-first-use behavior, since
+   * that was never the actual bug and every existing integration test
+   * (artifacts, voice recordings) already depends on it provisioning the
+   * bucket without a separate test-bootstrap step.
+   */
   private async ensureBucket(): Promise<void> {
     if (this.bucketReady) return;
+    try {
+      await this.client.send(new HeadBucketCommand({ Bucket: this.bucket }));
+      this.bucketReady = true;
+      return;
+    } catch (headError) {
+      if (!this.isLocalStack) {
+        this.logger.warn(`ensureBucket(${this.bucket}) HeadBucket failed: ${(headError as Error).message}`);
+        throw new ServiceUnavailableException('artifact storage unavailable');
+      }
+      // LocalStack only: fall through to the old create-on-first-use path.
+    }
     try {
       await this.client.send(new CreateBucketCommand({ Bucket: this.bucket }));
     } catch (error) {
       const name = (error as { name?: string })?.name ?? '';
       if (name !== 'BucketAlreadyOwnedByYou' && name !== 'BucketAlreadyExists') {
-        this.logger.warn(`ensureBucket(${this.bucket}) failed: ${(error as Error).message}`);
-        throw error;
+        this.logger.warn(`ensureBucket(${this.bucket}) CreateBucket failed: ${(error as Error).message}`);
+        throw new ServiceUnavailableException('artifact storage unavailable');
       }
     }
     this.bucketReady = true;

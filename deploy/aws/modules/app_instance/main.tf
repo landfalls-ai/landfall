@@ -23,6 +23,14 @@ locals {
     aws_region        = var.aws_region
     deploy_keycloak   = var.deploy_keycloak
     keycloak_hostname = var.keycloak_hostname
+    # Feature 20260812-010632 (US3, T037): ARTIFACTS_BUCKET was NEVER wired
+    # into the running instance's environment at all — libs/config's
+    # `AppConfigService.artifacts.bucket` reads this and, unset, resolved to
+    # an empty string. Non-secret (a bucket name, not a credential) and
+    # Terraform-computed, so it lands in this file's small explicit-echo
+    # block alongside DEPLOY_ENV/AWS_REGION rather than round-tripping
+    # through SSM for a value Terraform already knows deterministically.
+    artifacts_bucket = aws_s3_bucket.artifacts.bucket
   })
   render_env_b64 = base64encode(local.render_env_script)
 
@@ -86,6 +94,9 @@ locals {
     deploy_keycloak   = var.deploy_keycloak
     keycloak_hostname = var.keycloak_hostname
     ecr_registry      = split("/", aws_ecr_repository.caddy.repository_url)[0]
+    # T037: mirrors render-env.sh.tftpl's own new line — see that file's copy
+    # for the finding. Both must stay in sync per this file's own header note.
+    artifacts_bucket = aws_s3_bucket.artifacts.bucket
   })
 }
 

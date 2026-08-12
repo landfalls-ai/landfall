@@ -48,8 +48,39 @@ export function proposedEvent(remediationId: string, input: ProposalInput, at: s
   };
 }
 
-export function approvedEvent(remediationId: string, version: string, approvedBy: string, at: string): BuiltEvent {
-  return { type: REMEDIATION_EVENT_TYPES.approved, payload: { remediationId, version, approvedBy, at } };
+/**
+ * Feature 20260812-010632 (US2, T003): the corroboration-gate override is an
+ * ADDITIVE, optional field on this same event — never a new sibling event type
+ * (research.md D9). An override is, structurally, still an approval; its mere
+ * presence/absence is what makes it "distinguishable from a corroborated
+ * approval on every surface that displays it" (FR-018), with zero new
+ * event-type handling required anywhere state is folded from the timeline.
+ *
+ * Per-approval-only (2026-08-12 clarification): this field grants no state
+ * that outlives this one event — it is never read back to authorize a LATER
+ * approval. `approve()` itself does not yet populate this field; wiring the
+ * actual gate + override precondition is Phase 4 (US2(a), T026/T027), a
+ * separate, deliberately-sequenced change to the production approval path.
+ */
+export interface RemediationApprovalOverride {
+  /** The human who invoked the override — never an agent instance id (Constitution Principle V). */
+  actorId: string;
+  /** The exact admission shortfall that was overridden, e.g. "1/2 corroborators, no member corroborator". */
+  unmetBar: string;
+  /** Free-text, required, non-empty justification (FR-018). */
+  reason: string;
+}
+
+export function approvedEvent(
+  remediationId: string,
+  version: string,
+  approvedBy: string,
+  at: string,
+  override?: RemediationApprovalOverride,
+): BuiltEvent {
+  const payload: Record<string, unknown> = { remediationId, version, approvedBy, at };
+  if (override) payload.override = override;
+  return { type: REMEDIATION_EVENT_TYPES.approved, payload };
 }
 
 export function executingEvent(remediationId: string, version: string, adapterId: string, executor: string, at: string): BuiltEvent {

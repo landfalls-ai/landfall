@@ -166,7 +166,25 @@ export class SelfMonReconcileService {
     const client = this.cloudwatch();
     const transitions: AlarmHistoryTransition[] = [];
 
-    for (const entry of SELF_MONITORING_ALARMS) {
+    // T053 (Polish, feature 20260812-010632, incidental pitfall P6): each
+    // allowlist entry already carries its own `environment` (`alarm-
+    // allowlist.ts`) — it was read for display (`environment: entry.environment`
+    // a few lines below in `coverage()`) but never used to SCOPE this sweep, so
+    // e.g. `dev`'s app-instance role — correctly restricted to `landfall-dev-*`
+    // by `iam.tf`'s `cloudwatch_alarms_read` policy — spent every 10-minute
+    // sweep asking about `landfall-prod-log-ingest-daily` too, and getting a
+    // correctly-refused `AccessDenied` every time. `DEPLOY_ENV` (Terraform's own
+    // tier signal, `dev-service-login.module.ts`'s established precedent for
+    // reading it) is unset outside AWS (local dev, CI, integration tests) — an
+    // unset value must never be read as "no cross-environment noise exists",
+    // so filtering is skipped entirely rather than guessed at in that case.
+    const deployEnv = process.env.DEPLOY_ENV;
+    const scoped =
+      deployEnv !== undefined && deployEnv !== ''
+        ? SELF_MONITORING_ALARMS.filter((entry) => entry.environment === deployEnv || entry.environment === 'all')
+        : SELF_MONITORING_ALARMS;
+
+    for (const entry of scoped) {
       // Budget notifications have no CloudWatch alarm to describe, so there is
       // nothing to reconcile them against.
       if (entry.match.startsWith('budget:')) {
