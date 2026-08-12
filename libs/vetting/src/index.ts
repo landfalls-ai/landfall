@@ -32,3 +32,10 @@ export * from './appendix';
 // admission or decay rule of its own, so "does this still need my vote?" can
 // never disagree with the gate that decides it.
 export * from './attention';
+
+// Feature 20260812-010632 (US4, T039/T040) — the divergence projection. Derives
+// entirely from `projectClaims` above and owns no admission rule of its own,
+// the same discipline `attention.ts` documents for itself. Stateless by
+// construction — see the file header for why "per session" does not mean
+// mutable server memory here.
+export * from './divergence';

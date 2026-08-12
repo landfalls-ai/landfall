@@ -119,6 +119,27 @@ export class VettingController {
     return this.vetting.getPaths(slug, incidentId);
   }
 
+  /**
+   * Feature 20260812-010632 (US4/T042): is this edge investigator's recent
+   * read history drifting from the room's established root cause? The
+   * consumer (`external/landfall-cli/src/attention.mjs`, T043, cross-repo)
+   * merely renders this read as a tier-0 piggyback line — it never re-derives
+   * room truth locally (FR-023). `agentInstanceId` uses the exact same
+   * verified-grant narrowing as `attention` above (#252) — required here,
+   * since there is no meaningful room-wide divergence, only a per-investigator
+   * one; absent, `getDivergence` answers `{diverging:false}` rather than
+   * guessing whose read history to score.
+   */
+  @Get('divergence')
+  divergence(
+    @Param('slug') slug: string,
+    @Param('incidentId') incidentId: string,
+    @Query('agentInstanceId') agentInstanceId: string | undefined,
+    @Req() req: SessionRequest,
+  ) {
+    return this.vetting.getDivergence(slug, incidentId, req.user!.sub, agentInstanceId);
+  }
+
   /** The main room feed with quarantined items hidden into an under-review area
    * (hide-not-delete). The web renders `feed`; `underReview` is the labeled area. */
   @Get('feed')

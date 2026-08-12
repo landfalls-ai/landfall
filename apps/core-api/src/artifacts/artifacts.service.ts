@@ -9,9 +9,11 @@
 import {
   BadRequestException,
   ConflictException,
+  HttpException,
   Injectable,
   NotFoundException,
   PayloadTooLargeException,
+  ServiceUnavailableException,
   UnsupportedMediaTypeException,
 } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
@@ -106,7 +108,16 @@ export class ArtifactsService {
     const storageKey = objectKey(tenantId, incidentId, sha256, ext);
 
     // Store the bytes (content-addressed → identical bytes dedupe automatically).
-    await this.objectStore.put(storageKey, bytes, contentType);
+    // T036 (US3): a storage-layer failure — `ensureBucket()`'s own typed
+    // ServiceUnavailableException (T035), or any other raw exception the SDK
+    // might still throw from `put()` itself — must never reach the caller as
+    // a bodiless 500 the way incident #27's confirmed live AccessDenied did.
+    try {
+      await this.objectStore.put(storageKey, bytes, contentType);
+    } catch (error) {
+      if (error instanceof HttpException) throw error; // already typed (e.g. ServiceUnavailableException)
+      throw new ServiceUnavailableException('artifact storage unavailable');
+    }
 
     const sharer = await this.resolveSharer(humanActorId, body);
     const artifact: SharedArtifact = {

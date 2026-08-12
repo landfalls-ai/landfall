@@ -44,6 +44,18 @@ function statusBadge(w: WidgetVM, quarantined: boolean): React.ReactElement {
     );
   }
   if (w.stale) return <span className="wg-status wg-status--warning">stale · last good</span>;
+  // Feature 20260812-010632 (US3, T032/FR-011): "live" is a claim about an
+  // ACTIVE refresh subscription (useLiveWidgets.ts's moduleId-gated 15s
+  // poll) — not about whether the widget rendered successfully. A widget
+  // with no moduleId (every hand-built diagnosis-agent status/remediation
+  // widget, structurally, per apps/web/src/widgets/projectWidgets.ts) is
+  // NOT wired into that poll and must not say "live", which is definitionally
+  // false the moment its underlying data changes and nothing re-renders it.
+  // Live-verified: incident #27's canvas showed this exact badge on data
+  // frozen 28+ minutes stale.
+  if (w.status === 'rendered' && !w.moduleId) {
+    return <span className="wg-status wg-status--muted">rendered · not live</span>;
+  }
   return <span className={`wg-status ${s.cls}`}>{s.text}</span>;
 }
 
