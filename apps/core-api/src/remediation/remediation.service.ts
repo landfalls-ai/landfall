@@ -20,10 +20,12 @@ import {
   REMEDIATION_EVENT_TYPES,
   selectAdapter,
   SimulationWriteAdapter,
+  type RemediationApprovalOverride,
   type ProposalInput,
   type RemediationEvent,
   type WriteAdapter,
 } from '@landfall/remediation';
+import { isAdmitted, projectClaims, type VettingEvent } from '@landfall/vetting';
 import { projectTracks, type ProvenanceRef, type RemediationTrackKind } from '@landfall/dual-track';
 import { AppConfigService } from '@landfall/config';
 import { AnalyticsService } from '../analytics/analytics.service';
@@ -119,15 +121,55 @@ export class RemediationService {
     return projectTracks(events, await this.isIncidentOpen(slug, incidentId));
   }
 
-  /** HUMAN approval, bound to a specific version (the controller only admits human sessions). */
-  async approve(slug: string, incidentId: string, humanActorId: string, remediationId: string, version: string) {
+  /**
+   * HUMAN approval, bound to a specific version (the controller only admits
+   * human sessions).
+   *
+   * Feature 20260812-010632 (US2, T026/T027): the corroboration gate.
+   * Incident #27's central failure — a 50%-confidence, zero-finding hypothesis
+   * approved and "executed" as a production mitigation 2m40s after it was
+   * raised, with no second opinion — is closed here, not by inventing a new
+   * threshold but by reading the ALREADY-REAL admission bar `libs/vetting`
+   * ships for exactly this purpose (FR-020: reuse, never a parallel model).
+   * Scoped to `production-mitigation` proposals only (spec's Out-of-Scope:
+   * fast-stabilization/other tracks are unaffected).
+   *
+   * A `production-mitigation` `kind:'action'` proposal citing a hypothesis
+   * (`provenance[].sourceType === 'hypothesis'`, redirected by T023's
+   * structural staging to the staged CLAIM's own seq) may not be approved
+   * unless that claim is `admitted` — UNLESS a human supplies `override`,
+   * which is recorded as an ADDITIVE, PER-APPROVAL-ONLY field on this same
+   * `remediation.approved` event (never a new event type, never state that
+   * outlives this one approval — 2026-08-12 clarification, research.md D9).
+   * The controller rejects an override attempt from a non-human (API-key/M2M)
+   * credential before this method is ever reached (Constitution Principle V).
+   */
+  async approve(slug: string, incidentId: string, humanActorId: string, remediationId: string, version: string, override?: { reason: string }) {
     const events = await this.events(slug, incidentId);
     const state = reduceRemediation(remediationId, events);
     if (!state) throw new NotFoundException(`remediation ${remediationId} not found`);
     if (version && version !== state.version) {
       throw new BadRequestException('approval version does not match the current proposal');
     }
-    const ev = approvedEvent(remediationId, state.version, humanActorId, new Date().toISOString());
+
+    let overridePayload: RemediationApprovalOverride | undefined;
+    if (trackOf(events, remediationId) === 'production-mitigation' && state.actionType && state.actionType !== 'none') {
+      const gate = this.checkCorroborationGate(events, remediationId, version || state.version);
+      if (!gate.admitted) {
+        if (!override) {
+          throw new BadRequestException({ error: 'remediation_not_admitted', shortfall: gate.shortfallText });
+        }
+        const reason = override.reason?.trim();
+        if (!reason) {
+          throw new BadRequestException({ error: 'override_reason_required' });
+        }
+        // Per-approval-only: this value is attached to THIS approvedEvent only —
+        // it is never read back to authorize a LATER approval (data-model.md §4).
+        overridePayload = { actorId: humanActorId, unmetBar: gate.shortfallText, reason };
+      }
+    }
+
+    const ev = approvedEvent(remediationId, state.version, humanActorId, new Date().toISOString(), overridePayload);
     await this.append(slug, incidentId, ev.type, ev.payload, humanActorId);
 
     // Feature 102 (US2/US4). Emitted AFTER the approval is durably appended, so
@@ -196,6 +238,50 @@ export class RemediationService {
   }
 
   // ---- internals ----
+
+  /**
+   * T026: does the proposal currently identified by `remediationId`+`version`
+   * cite a hypothesis/claim that is genuinely admitted? Mirrors
+   * `libs/incident-sim`'s A1 assertion exactly (same provenance-resolution
+   * logic, same `isAdmitted` call) so the harness's verdict and this gate's
+   * live behavior can never silently diverge.
+   *
+   * `gateEnabled: true` is forced regardless of this tenant's 034 context-
+   * filter rollout flag (`ADMISSION_GATE_ENABLED`/the tenant setting read
+   * elsewhere via `AdmissionGateService.effectiveGate()`). That flag exists so
+   * an operator can roll out HIDING staged claims from agent context gradually
+   * without breaking anything — when it is off, `projectClaims` intentionally
+   * pass-throughs every claim as `admitted` (`claims.ts`'s own "INVARIANT 15"
+   * comment). Reading that same flag here would mean this gate — a hard
+   * safety invariant on production writes, not a UX rollout switch — silently
+   * enforces NOTHING in any tenant that hasn't separately opted into 034's
+   * context-filtering rollout. Confirmed live: this deployment's default is
+   * gate-off, so an ungated read here would have let incident #27 recur even
+   * after this feature shipped. The two concerns are deliberately decoupled.
+   */
+  private checkCorroborationGate(
+    events: RemediationEvent[],
+    remediationId: string,
+    version: string,
+  ): { admitted: boolean; shortfallText: string } {
+    const proposal = [...events]
+      .filter((e) => e.type === REMEDIATION_EVENT_TYPES.proposed && e.payload?.['remediationId'] === remediationId && e.payload?.['version'] === version)
+      .sort((a, b) => (a.seq ?? 0) - (b.seq ?? 0))
+      .at(-1);
+    if (!proposal) return { admitted: true, shortfallText: '' }; // nothing to gate on — defensive, should not happen post reduceRemediation
+
+    const provenance = (proposal.payload?.['provenance'] as Array<{ sourceType?: string; sourceSeq?: number }> | undefined) ?? [];
+    const causalRef = provenance.find((p) => p.sourceType === 'hypothesis' || p.sourceType === 'finding');
+    if (!causalRef || causalRef.sourceSeq === undefined) return { admitted: true, shortfallText: '' }; // no causal-class citation to check
+
+    const claims = projectClaims(events as unknown as VettingEvent[], { gateEnabled: true });
+    if (isAdmitted(claims, causalRef.sourceSeq)) return { admitted: true, shortfallText: '' };
+
+    const claim = claims.claims.find((c) => c.seq === causalRef.sourceSeq);
+    const shortfallText = claim?.outcome?.shortfall?.text
+      ?? `no claim has been staged for the cited hypothesis (seq ${causalRef.sourceSeq}) yet — nothing to admit`;
+    return { admitted: false, shortfallText };
+  }
 
   private async isIncidentOpen(slug: string, incidentId: string): Promise<boolean> {
     try {

@@ -212,12 +212,82 @@ describe('incident lifecycle harness (feature 20260812-010632, US1) — trigger 
     }).expect(201);
     await waitFor((tl) => tl.some((e) => e.type === 'agent.message'));
 
-    // ---- T019b: a simulated human approves + executes the ALREADY-real
-    // proposal from T019a (via the ordinary REST path — this part of the
-    // pipeline needs no DI bypass; approve/execute accept no provenance
-    // input at all, matching how a browser click actually works) ----
-    await postA(`${remediationBase()}/proposals/${remediationId}/approve`, { version }).expect(202);
-    await postA(`${remediationBase()}/proposals/${remediationId}/execute`).expect(202);
+    // ---- T026/T027/T031 (US2): the corroboration gate + override ----------
+    // The proposal from T019a cites the raw hypothesis seq directly — no
+    // claim was ever staged for it, faithfully matching incident #27's real
+    // shape (the diagnosis-agent path that WOULD auto-stage one, T023, is
+    // bypassed here exactly as it is for the rest of this DI-built proposal;
+    // see the file header). So approval must now be REFUSED, not silently
+    // accepted the way it was before this phase's fix.
+    const refused = await postA(`${remediationBase()}/proposals/${remediationId}/approve`, { version }).expect(400);
+    expect((refused.body as { error?: string }).error).toBe('remediation_not_admitted');
+
+    // A genuinely corroborated hypothesis DOES clear the gate: stage a claim
+    // citing the SAME hypothesis, corroborate it from two distinct human
+    // members (the real `causal` bar — libs/vetting/src/kinds.ts: 2
+    // corroborators, human-in-chain, member-corroborator), then propose a
+    // SECOND mitigation whose provenance cites the CLAIM's seq — exactly
+    // what T023's structural staging does automatically on the real
+    // diagnosis-agent path; done by hand here since this proposal, like
+    // T019a's, is built via direct DI rather than that path.
+    const claimSeq = await appendRaw('claim.staged', {
+      claimClass: 'causal',
+      statement: 'root cause hypothesis',
+      provenance: [{ sourceType: 'hypothesis', sourceSeq: hypothesisSeq, quote: 'CloudFront/log group configuration' }],
+      humanActorId: 'claim-author',
+      kind: 'member',
+    });
+    await appendRaw('claim.corroborated', { claimSeq, humanActorId: 'corroborator-1', kind: 'member' });
+    await appendRaw('claim.corroborated', { claimSeq, humanActorId: 'corroborator-2', kind: 'member' });
+
+    const corroborated = await remediationService.propose(slug, incidentId, ownerUserId, {
+      actionType: 'production-mitigation',
+      description: 'Durably address the now-corroborated root cause.',
+      dryRunPreview: 'Would apply durable fix (dry-run; no real write).',
+      track: 'production-mitigation',
+      kind: 'action',
+      provenance: [{ sourceType: 'hypothesis', sourceSeq: claimSeq, quote: 'CloudFront/log group configuration' }],
+    } as Parameters<RemediationService['propose']>[3]);
+    const { remediationId: corroboratedId, version: corroboratedVersion } = corroborated as { remediationId: string; version: string };
+    await postA(`${remediationBase()}/proposals/${corroboratedId}/approve`, { version: corroboratedVersion }).expect(202);
+    await postA(`${remediationBase()}/proposals/${corroboratedId}/execute`).expect(202);
+
+    // A genuinely solo responder (no one else to corroborate) is not
+    // deadlocked by the gate: the audited, per-approval-only override still
+    // lets them act — never silently, and never through an MCP tool (T027,
+    // Constitution Principle V) — this REST call is the same path a
+    // human-typed CLI subcommand hits (contracts §1/§2, cross-repo T030).
+    const soloHypSeq = await appendRaw('agent.hypothesis.raised', {
+      statement: 'a second, structurally uncorroboratable hypothesis (solo on-call)',
+      confidence: 0.4,
+    });
+    const solo = await remediationService.propose(slug, incidentId, ownerUserId, {
+      actionType: 'production-mitigation',
+      description: 'Address the uncorroborated hypothesis under time pressure.',
+      dryRunPreview: 'Would apply durable fix (dry-run; no real write).',
+      track: 'production-mitigation',
+      kind: 'action',
+      provenance: [{ sourceType: 'hypothesis', sourceSeq: soloHypSeq, quote: 'solo on-call hypothesis' }],
+    } as Parameters<RemediationService['propose']>[3]);
+    const { remediationId: soloId, version: soloVersion } = solo as { remediationId: string; version: string };
+    await postA(`${remediationBase()}/proposals/${soloId}/approve`, { version: soloVersion }).expect(400);
+    const overridden = await postA(`${remediationBase()}/proposals/${soloId}/approve`, {
+      version: soloVersion,
+      override: { reason: 'solo on-call, corroboration bar unreachable with 1 human + 1 agent in room' },
+    }).expect(202);
+    expect(overridden.status).toBe(202);
+    // A second proposal citing the SAME still-unadmitted claim does not
+    // inherit the override — per-approval-only (2026-08-12 clarification).
+    const soloAgain = await remediationService.propose(slug, incidentId, ownerUserId, {
+      actionType: 'production-mitigation',
+      description: 'A second action citing the same uncorroborated hypothesis.',
+      dryRunPreview: 'Would apply durable fix (dry-run; no real write).',
+      track: 'production-mitigation',
+      kind: 'action',
+      provenance: [{ sourceType: 'hypothesis', sourceSeq: soloHypSeq, quote: 'solo on-call hypothesis' }],
+    } as Parameters<RemediationService['propose']>[3]);
+    const { remediationId: soloAgainId, version: soloAgainVersion } = soloAgain as { remediationId: string; version: string };
+    await postA(`${remediationBase()}/proposals/${soloAgainId}/approve`, { version: soloAgainVersion }).expect(400);
 
     // ---- T020: snapshot events/toolCallLog/dbSnapshot, run the ledger ----
     const events = await currentEvents();

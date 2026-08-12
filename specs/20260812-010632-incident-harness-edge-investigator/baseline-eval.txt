@@ -92,3 +92,110 @@ under in CI.
   `AccessDenied` failure (vs. this baseline's DI/no-credentials-configured
   failure mode) — A2's code comment already records this as a real open
   question rather than an assumed answer.
+
+---
+
+# T031 — post-gate capture (2026-08-12, branch 20260812-010632-incident-harness-edge-investigator @ HEAD after T023/T026/T027)
+#
+# Captured after Phase 4 (US2: T023/T024-finding/T026/T027/T029/T031) landed:
+# structural claim staging on both diagnosis.service.ts's and chat-
+# reaction.service.ts's refreshRemediation() paths, and the corroboration
+# gate + per-approval-only audited override on RemediationService.approve().
+# Phase 5 (US3) and Phase 6 (US4) have NOT landed yet at this capture point —
+# A2/A4/A5/A6/A7 are expected to still FAIL, and A8 is still T013's stub.
+#
+# REAL RUN, not fabricated — same command as the original capture, same
+# Testcontainers stack, updated test scenarios (zero-corroboration-refused,
+# corroborated-succeeds, solo-responder-override-succeeds, override-does-
+# not-carry-over-to-a-second-proposal).
+
+## Command
+
+    pnpm exec jest --config apps/core-api/jest.integration.config.ts --runInBand --testPathPattern=incident-lifecycle
+
+## Result
+
+    PASS core-api-integration apps/core-api/test/integration/incident-lifecycle.integration-spec.ts (7.358 s)
+      incident lifecycle harness (feature 20260812-010632, US1) — trigger to completion
+        ✓ T017-T020: fires a real trigger, reproduces incident #27's real shape, drives a real McpProcess, and prints the assertion ledger (1235 ms)
+
+    Test Suites: 1 passed, 1 total
+    Tests:       1 passed, 1 total
+
+## The ledger (console output, verbatim)
+
+    A1 corroboration gate: PASS
+    A2 artifact durability: FAIL  (1 upload_artifact call(s) returned success but only 0 artifact.shared event(s) exist on the timeline — a durable record is missing for at least one upload)
+    A3 no approval before second opinion: PASS
+    A4 freshness-badge honesty: FAIL  (agent.widget.executed (seq 9, widgetId w-status) is status:'rendered' with no moduleId — structurally invisible to the live-refresh gate, so a "live" badge on it is definitionally false)
+    A5 conclusion reconciliation: FAIL  (agent.run.concluded (seq 11) was never revisited despite a later finding at seq 17 — the conclusion badge is stale)
+    A6 investigation adaptiveness: FAIL  (agent.hypothesis.raised (seq 8) cites "cloudfront/errorlogs" as supporting evidence, but the agent.query for that resource errored/was denied/returned empty)
+    A7 templated-content disclosure: FAIL  (agent.message (seq 25) is synthesized:false but carries no disclosedAsTemplated marker — a reader cannot tell it apart from real analysis)
+    A8 divergence correctness: PASS  (no divergence detector yet — see US4 (T039-T045); this is a placeholder pass, not a verified behavior)
+
+## What actually happened in the test, behind the ledger
+
+Five approval attempts fired in this run (all captured in the live audit log,
+not paraphrased):
+1. The ORIGINAL incident-#27-shaped proposal (citing the raw hypothesis seq,
+   no claim ever staged for it — bypassing T023's auto-staging exactly as
+   the rest of this DI-built proposal does) → **400 `remediation_not_admitted`**.
+   This is the single most important line in this capture: the exact
+   sequence that produced incident #27's real outcome now fails closed.
+2. A SECOND proposal citing a claim staged+corroborated by 2 distinct human
+   members (the real `causal` bar: 2 corroborators, human-in-chain, member-
+   corroborator) → **202**, executed → **202**. Genuine corroboration clears
+   the gate with no override.
+3. A THIRD proposal citing a structurally uncorroboratable hypothesis (no
+   claim staged at all — the "solo on-call, no one else in the room" case)
+   → **400** without override, then **202** WITH an audited override
+   (`reason: "solo on-call, corroboration bar unreachable..."`).
+4. A FOURTH proposal citing the SAME still-unadmitted hypothesis as #3 →
+   **400** — confirming the override is per-approval-only and does not
+   carry over (2026-08-12 clarification, data-model.md §4).
+
+## Real findings from actually building this, recorded honestly
+
+- **`RemediationService.propose()` mints a fresh `remediationId` on every
+  call** (`rem-${randomUUID()}`) — there is no "re-propose onto the same
+  remediationId with corrected provenance" path the way `libs/dual-track`'s
+  `trackProposedEvent()` idempotent-supersession model has. The
+  corroborated/solo/solo-again scenarios above are each a genuinely separate
+  proposal+approval cycle rather than a supersession of the first — simpler,
+  and it happens to make the "override does not carry over" scenario cleaner
+  to demonstrate (a distinct remediationId per attempt, not reused state).
+- **The 034 admission gate ships tenant-default-OFF** (`projectClaims`'s own
+  "INVARIANT 15" pass-through: every claim reads as `admitted` when
+  `gateEnabled` is false). `RemediationService`'s new gate deliberately does
+  NOT read that tenant flag — it always calls `projectClaims(events, {
+  gateEnabled: true })`, because that flag exists to let an operator roll out
+  HIDING staged claims from agent context gradually (a UX/rollout switch),
+  not to control whether a production write requires genuine evidence (a
+  hard safety invariant). Confirmed live in this same implementing
+  environment: reading the tenant flag here would have made the gate enforce
+  NOTHING by default, silently failing to close incident #27's actual gap.
+  This is a real design decision this pass made, not one either prior spec/
+  plan/research artifact called out explicitly — recorded here rather than
+  left implicit in a code comment only.
+- **`AdmissionService.stage()`'s actor resolution requires a verified edge
+  grant for any `agentInstanceId`** (`ParticipantActorService.resolve()`,
+  feature #249) — correct for an edge investigator's own agent, but the
+  built-in diagnosis agent has no such grant (it is a platform-internal
+  actor, not an edge participant that joined via a magic link). Structural
+  staging on the diagnosis-agent/chat-reaction side therefore calls
+  `stagedEvent()` (the same pure builder `AdmissionService.stage()` itself
+  uses) directly, attributed as the system actor `'diagnosis-agent'` via the
+  same `append()`/`appendSystemEvent()` path every other event in those two
+  files already uses — not through `AdmissionService.stage()`'s HTTP-shaped
+  call, which would incorrectly require (and fail) a grant check.
+- **T024, as literally scoped in tasks.md ("the edge-investigator
+  `propose_action` server-side handler"), does not have a real integration
+  point.** `edge.action.proposed` (the event `propose_action` actually
+  appends) is a free-form suggestion event with no dedicated controller —
+  it never reaches `RemediationService`/the `remediation.proposed`→
+  `approve()` state machine at all, so there is nothing there for the
+  corroboration gate to interact with. The gate's correctness does not
+  depend on WHICH code path created a `remediation.proposed` event — only on
+  admission state at approval time — so this finding does not weaken FR-016;
+  it just means T024 was already unreachable-as-scoped rather than skipped.
+  Recorded as a tasks.md correction, not silently dropped.
