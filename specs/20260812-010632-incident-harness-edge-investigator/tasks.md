@@ -117,6 +117,7 @@ description: "Task list for the trigger-to-completion incident harness, corrobor
 - [ ] T032 [P] [US3] Add a third branch to `WidgetCard.tsx`'s `statusBadge()` (`:27-48`) — alongside the existing `quarantined && rendered` and `w.stale` branches — for "rendered but no `moduleId`," rendering an as-of timestamp instead of "live" (research.md D13)
 - [ ] T033 [P] [US3] Change `WarRoomHeader.tsx`'s conclusion badge (`:371`) to re-derive from current admitted-claim state (does any admitted claim postdate and contradict the concluded hypothesis?) instead of reading the one-shot `agent.run.concluded` flag directly
 - [ ] T034 [P] [US3] Consume the `synthesized` flag (T004) in the canvas chat/widget renderer to show a distinct "status summary, not analysis" treatment when `false`
+- [ ] T034a [P] [US3] Component-level tests for T032/T033 against incident #27's exact shape: a rendered widget with no `moduleId` never shows "live"; a concluded run followed by a later admitted claim contradicting the hypothesis re-derives the header away from "Investigation complete" (`WidgetCard.test.tsx`/`WarRoomHeader.test.tsx` or the equivalent existing test file for each component) — closes the gap left by only having harness-level (Phase 3) coverage for these two UI changes
 
 ### Artifact storage
 
@@ -162,6 +163,8 @@ description: "Task list for the trigger-to-completion incident harness, corrobor
 - [ ] T048 [US5] [CROSS-REPO] Implement `landfall status` in `external/landfall-cli/src/status.mjs`, formatting T047's response; register it as Claude Code's `statusLine` command via `external/landfall-cli/src/hooks/hosts/claude-code.mjs` (same install surface as the existing hook entries)
 - [ ] T049 [US5] [CROSS-REPO] Extend T047's socket verb with the `divergence` field, sourced from Phase 6's T042 read
 - [ ] T050 [US5] [CROSS-REPO] Extend T048's `landfall status` output to render the divergence segment (`… · diverging from established root cause`)
+- [ ] T050a [US5] [CROSS-REPO] Consume the `synthesized` flag (T004) in the CLI's digest/narration rendering (`external/landfall-cli/src/hooks/digest.mjs` or wherever room-activity summaries are formatted for terminal display), tagging templated/non-synthesized content with an explicit no-evidence marker distinct from ordinary findings — FR-029, the terminal-side counterpart to T034's canvas fix (depends on T004; parallel with T046–T050)
+- [ ] T050b [US5] [CROSS-REPO] Update every user-facing tool description and CLI help string that could be read as promising proactive mid-turn delivery (`join_war_room`, `landfall status`, any status-line copy) to state the actual ceiling plainly — delivery happens at the next prompt boundary via `user-prompt-submit`, never mid-turn — FR-030/SC-014, mirrors T030's "explicitly NOT an MCP tool" framing applied to this constraint
 - [ ] T051 [P] [US5] [CROSS-REPO] Unit tests: socket-timeout falls back to last-known value; `landfall serve` not running → empty stdout, exit 0 (silent absence, never an error line)
 
 **Checkpoint**: User Story 5 independently testable; T046–T048 shippable without Phase 6 landing first.
