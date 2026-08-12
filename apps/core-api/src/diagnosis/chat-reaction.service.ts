@@ -118,6 +118,9 @@ export class ChatReactionService implements OnModuleInit {
             provenance: ['incident timeline'],
             inReplyToSeq: event.seq,
             at: new Date().toISOString(),
+            // Feature 20260812-010632 (US1/US3, T004): a canned miss, not a
+            // model-generated answer — additive field, data-model.md §9.
+            synthesized: false,
           }).catch(() => undefined);
         }
       } finally {
@@ -264,6 +267,12 @@ export class ChatReactionService implements OnModuleInit {
       provenance: provenance.length ? provenance : ['incident timeline'],
       inReplyToSeq,
       at: new Date().toISOString(),
+      // Feature 20260812-010632 (US1/US3, T004): `parts` above is a fixed-slot
+      // string template with NO model call — additive field, data-model.md §9.
+      // (Both AGENT_MESSAGE_EVENT call sites in this file are template-based;
+      // the task's "one call site" framing undercounted the honest-miss path
+      // above, which is equally non-synthesized and now flagged the same way.)
+      synthesized: false,
     });
 
     await this.upsertStatus(slug, incidentId, {
