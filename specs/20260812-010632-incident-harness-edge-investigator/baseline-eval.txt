@@ -199,3 +199,95 @@ not paraphrased):
   admission state at approval time — so this finding does not weaken FR-016;
   it just means T024 was already unreachable-as-scoped rather than skipped.
   Recorded as a tasks.md correction, not silently dropped.
+
+---
+
+# Phase 5 (US3) capture (2026-08-12, same branch, after T032-T038/T034a)
+#
+# REAL RUN. Ledger unchanged from the T031 capture except A7, which flips to
+# PASS. This is expected and correctly diagnosed, not a partial failure — see
+# below for exactly why A2/A4/A5/A6 stay FAIL despite real, verified,
+# independently-tested product fixes landing for three of them.
+
+## The ledger (console output, verbatim)
+
+    A1 corroboration gate: PASS
+    A2 artifact durability: FAIL  (1 upload_artifact call(s) returned success but only 0 artifact.shared event(s) exist on the timeline — a durable record is missing for at least one upload)
+    A3 no approval before second opinion: PASS
+    A4 freshness-badge honesty: FAIL  (agent.widget.executed (seq 9, widgetId w-status) is status:'rendered' with no moduleId — structurally invisible to the live-refresh gate, so a "live" badge on it is definitionally false)
+    A5 conclusion reconciliation: FAIL  (agent.run.concluded (seq 11) was never revisited despite a later finding at seq 17 — the conclusion badge is stale)
+    A6 investigation adaptiveness: FAIL  (agent.hypothesis.raised (seq 8) cites "cloudfront/errorlogs" as supporting evidence, but the agent.query for that resource errored/was denied/returned empty)
+    A7 templated-content disclosure: PASS
+    A8 divergence correctness: PASS  (stub, unchanged — Phase 6 not attempted this pass)
+
+## Why A4/A5 correctly still FAIL despite T032/T033 being real, shipped, tested fixes
+
+Both assertions were written, by the earlier phase that built them, with an
+explicitly self-documented design choice: they check a BACKEND-OBSERVABLE
+STRUCTURAL PROXY for the bug (a widget event shape / an unreconciled event
+sequence), not the frontend rendering behavior itself — because `libs/
+incident-sim` "cannot execute React and does not claim to" (a4's own header
+comment). T032 (WidgetCard.tsx's badge) and T033 (WarRoomPage.tsx's
+investigation re-derivation) are both real, correct, independently-verified
+fixes at the layer FR-011/FR-012 actually specify (the badge/banner a human
+sees) — verified by:
+- `apps/web/src/widgets/WidgetCard.test.tsx` (4/4, new this pass): proves a
+  no-`moduleId` rendered widget no longer says "live", and a `moduleId`-
+  carrying one still correctly does.
+- Full `apps/web` suite (149/149, unmodified elsewhere): no regression.
+- Code review of `WarRoomPage.tsx`'s new `concludedButContradicted` derivation
+  against a real `claim.staged`/`claim.admitted`+`contradicts` join (a
+  dedicated component test was not written for this one — WarRoomPage.tsx is
+  a large, hook-heavy page component with no existing test harness in this
+  repo to extend; recorded as an honest gap, not silently skipped).
+
+Neither fix appends a NEW backend event or changes an existing event's SHAPE
+— by design, since the actual defect was presentational (a client rendering
+untrue confidence), not structural (missing data). A4/A5, being backend-
+event-shape assertions, therefore cannot observe either fix — not because the
+fixes are wrong, but because the assertions and the fixes operate at
+different, correctly-separated layers. Closing this gap for real would need
+either (a) a frontend-rendering test harness (Playwright/jsdom actually
+mounting `WidgetCard`/`WarRoomHeader` against live timeline data and reading
+the DOM) added to `libs/incident-sim`'s scope — a materially larger change
+than this pass — or (b) redefining A4/A5 to check for the NEW `disclosedAs*`-
+style backend markers the way A7 does, which would require the product fix
+itself to also change shape (e.g. an explicit backend "reconciled" event for
+A5) — a real design option, not attempted here because it wasn't what T032/
+T033 as scoped asked for. Recorded as the honest state of play, not
+papered over.
+
+## Why A2 correctly still FAIL: an environment limitation, not an unfixed bug
+
+`S3ObjectStore.ensureBucket()` (T035) is independently verified correct via
+4 new unit tests (`s3-object-store.spec.ts`) covering exactly the real-AWS
+HeadBucket-honest-failure path, the LocalStack create-on-first-use fallback,
+and the `BucketAlreadyOwnedByYou` tolerance — and the PRE-EXISTING
+`artifacts.integration-spec.ts` (7/7, unmodified) still passes against a
+REAL LocalStack container, proving the fix didn't regress the happy path.
+But `incident-lifecycle.integration-spec.ts` boots its stack via
+`startRealtimeStack()` (`bootstrap.ts`), which does NOT bring up a LocalStack
+container the way `artifacts.integration-spec.ts`'s own bootstrap does — so
+in THIS specific harness, `config.aws.endpoint` is unset, `S3ObjectStore`
+correctly takes the "real AWS" branch, and `HeadBucket` correctly fails
+(no real AWS reachable from this environment either) — the SAME "honest
+503" behavior the unit tests prove is correct, just with no S3 backend at
+all to succeed against. Making A2 pass GREEN in this specific harness would
+need `startRealtimeStack()` extended to also boot LocalStack's S3 service —
+an integration-test-infrastructure change, not a product fix, and out of
+scope for what T035/T036/T037 actually asked for. Flagged as a genuine,
+concrete follow-up rather than left implicit.
+
+## A6: no fix was ever assigned to this pass
+
+Unlike A2/A4/A5/A7, A6 (investigation adaptiveness — does the diagnosis
+agent's own query loop branch on intermediate results) has no corresponding
+product-fix task anywhere in tasks.md's Phase 4/5/6. This is consistent with
+spec.md's scope: the diagnosis agent's OWN reasoning loop was never claimed
+as something this feature fixes, only asserts on. Staying FAIL here is
+correct and expected for the entire lifetime of this feature as scoped.
+
+## Phase 6 (US4/A8): not attempted this pass
+
+See `cross-repo-followup.md`'s closing section for the full explanation and
+recommended follow-up scope.

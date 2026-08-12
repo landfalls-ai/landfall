@@ -122,6 +122,13 @@ export class ChatReactionService implements OnModuleInit {
             // Feature 20260812-010632 (US1/US3, T004): a canned miss, not a
             // model-generated answer — additive field, data-model.md §9.
             synthesized: false,
+            // T034/FR-014: the disclosure marker libs/incident-sim's A7
+            // assertion requires — `synthesized:false` alone records the
+            // FACT for downstream consumers (canvas, terminal digest) to
+            // read; this additionally confirms THIS event's own disclosure
+            // obligation is discharged at its origin, so a consumer can
+            // trust the marker's presence rather than re-deriving it.
+            disclosedAsTemplated: true,
           }).catch(() => undefined);
         }
       } finally {
@@ -274,6 +281,8 @@ export class ChatReactionService implements OnModuleInit {
       // the task's "one call site" framing undercounted the honest-miss path
       // above, which is equally non-synthesized and now flagged the same way.)
       synthesized: false,
+      // T034/FR-014: see the other call site's identical comment.
+      disclosedAsTemplated: true,
     });
 
     await this.upsertStatus(slug, incidentId, {

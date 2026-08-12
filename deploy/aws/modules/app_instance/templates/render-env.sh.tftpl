@@ -60,6 +60,10 @@ aws ssm get-parameters-by-path \
   echo "DIAGNOSIS_DATA_SOURCE=live"
   echo "LANDFALL_AGENT_PROVIDER=bedrock"
   echo "BEDROCK_MODEL_ID=us.anthropic.claude-haiku-4-5-20251001-v1:0"
+  # Feature 20260812-010632 (US3, T037): previously never set anywhere,
+  # confirmed live — libs/config's AppConfigService.artifacts.bucket has
+  # been resolving to an empty string on every real AWS deployment.
+  echo "ARTIFACTS_BUCKET=${artifacts_bucket}"
 %{ if deploy_keycloak ~}
   echo "KEYCLOAK_HOSTNAME=${keycloak_hostname}"
 %{ endif ~}
