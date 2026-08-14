@@ -9,7 +9,8 @@
 // exists to catch UNINTENDED drift, and the new literal below resumes that job.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildOpeningPrompt, renderScope } from '../src/runner.mjs';
+import { Model } from '@strands-agents/sdk';
+import { buildOpeningPrompt, renderScope, runInvestigation } from '../src/runner.mjs';
 
 const BASE_CTX = {
   incidentId: 'inc-123',
@@ -123,4 +124,74 @@ test('#1102: an incident with no known entity still produces a coherent prompt (
   const prompt = buildOpeningPrompt(ctx);
   assert.match(prompt, /Incident inc-123 was opened for an unspecified entity/);
   assert.ok(prompt.includes('No description was provided yet for this incident.'));
+});
+
+// R1 (112-diagnosis-run-scope-fix): a diagnosis run whose deadline has already
+// fired must actually stop, not keep running forever in the background (the
+// zombie-run defect observed live on incident 019fffb7-4c34-…, 125+ tool
+// calls over 13+ minutes after `agent.run.gaveup` was already logged).
+// `@strands-agents/sdk`'s `Agent` ships real cooperative cancellation
+// (`invoke(prompt, { cancelSignal })`) — this proves `runInvestigation`
+// actually forwards it, using the REAL SDK (not a mock), by exercising its
+// documented earliest cancellation checkpoint: `_throwIfCancelled()` fires at
+// the very top of the agent loop, before the model is ever called. A model
+// whose `stream()` throws if invoked is therefore a strict, real assertion
+// that cancellation wins before any model call — not a stand-in for one.
+class NeverCalledModel extends Model {
+  updateConfig() {}
+  getConfig() {
+    return {};
+  }
+  // eslint-disable-next-line require-yield
+  async *stream() {
+    throw new Error('model.stream() must never be called once cancelSignal was already aborted');
+  }
+}
+
+const PORTS_STUB = {
+  data: { query: async () => ({}) },
+  narrate: () => {},
+  finding: () => {},
+  hypothesis: () => {},
+  widget: () => {},
+  proposal: () => {},
+};
+
+test('R1: runInvestigation forwards cancelSignal to Agent.invoke — an already-aborted signal stops the run before any model call', async () => {
+  const controller = new AbortController();
+  controller.abort();
+  const { result } = await runInvestigation(BASE_CTX, PORTS_STUB, {
+    model: new NeverCalledModel(),
+    cancelSignal: controller.signal,
+  });
+  assert.equal(result.stopReason, 'cancelled');
+});
+
+test('R1: runInvestigation without a cancelSignal behaves exactly as before (no cancellation, model IS called)', async () => {
+  let called = false;
+  class RespondsOnceModel extends Model {
+    updateConfig() {}
+    getConfig() {
+      return {};
+    }
+    async *stream() {
+      called = true;
+      yield {
+        type: 'messageStop',
+        data: { stopReason: 'endTurn' },
+      };
+      return {
+        message: { role: 'assistant', content: [{ type: 'textBlock', text: 'no further action needed' }] },
+        stopReason: 'endTurn',
+      };
+    }
+  }
+  try {
+    await runInvestigation(BASE_CTX, PORTS_STUB, { model: new RespondsOnceModel() });
+  } catch {
+    // The minimal stream() stub above is not a full streaming-event
+    // implementation — this test only needs proof the model WAS reached
+    // (the opposite of the cancelled case above), not a full happy-path run.
+  }
+  assert.equal(called, true);
 });

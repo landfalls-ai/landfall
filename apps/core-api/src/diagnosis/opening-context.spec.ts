@@ -123,12 +123,26 @@ describe('deriveLiveResources — #1102: fully dynamic per-organization, no fixe
     expect(deriveLiveResources(['coralogix'], CANONICAL)).toEqual(['coralogix/query']);
   });
 
-  it('an org with cloudwatch + coralogix gets both the canonical keys and the generic slot', () => {
-    expect(deriveLiveResources(['cloudwatch', 'coralogix'], CANONICAL)).toEqual([...CANONICAL, 'coralogix/query']);
+  // 112-diagnosis-run-scope-fix (R3): CloudWatch was the sole source with no
+  // generic catch-all — the six CANONICAL keys belong to the built-in
+  // CloudFront-5xx demo scenario and, unconditionally spliced into every
+  // connected org's scope, left a real organization's real CloudWatch data
+  // unreachable (a real filterLogEvents guess against a real log group was
+  // refused purely for not matching the fixed demo list — observed live on
+  // incident 019fffb7-4c34-…). `cloudwatch/query` is additive alongside the
+  // untouched CANONICAL keys, mirroring every other source's own generic
+  // slot — the demo/eval scenario's existing exact-canonical-key prompting
+  // is unaffected (it still finds every one of its keys present).
+  it('an org with cloudwatch + coralogix gets the canonical keys, the coralogix slot, AND the cloudwatch slot', () => {
+    expect(deriveLiveResources(['cloudwatch', 'coralogix'], CANONICAL)).toEqual([
+      ...CANONICAL,
+      'cloudwatch/query',
+      'coralogix/query',
+    ]);
   });
 
-  it('an org with cloudwatch only gets exactly the canonical keys, nothing widened', () => {
-    expect(deriveLiveResources(['cloudwatch'], CANONICAL)).toEqual(CANONICAL);
+  it('an org with cloudwatch only gets the canonical keys PLUS a generic cloudwatch/query slot — no longer demo-only', () => {
+    expect(deriveLiveResources(['cloudwatch'], CANONICAL)).toEqual([...CANONICAL, 'cloudwatch/query']);
   });
 
   it('an org with nothing configured gets an empty resource list', () => {
@@ -138,9 +152,20 @@ describe('deriveLiveResources — #1102: fully dynamic per-organization, no fixe
   it('a THIRD, previously-unseen integration is picked up automatically with zero special-casing', () => {
     expect(deriveLiveResources(['cloudwatch', 'datadog', 'coralogix', 'brand-new-future-integration'], CANONICAL)).toEqual([
       ...CANONICAL,
+      'cloudwatch/query',
       'datadog/query',
       'coralogix/query',
       'brand-new-future-integration/query',
     ]);
+  });
+
+  // T009: locks that the new slot comes from deriveLiveResources itself, not
+  // from widening widenResourcesForConfiguredSources's own exclusion away —
+  // that function (tested in its own describe block above) keeps excluding
+  // canonicalSource from ITS output; deriveLiveResources adds the cloudwatch
+  // slot separately, alongside canonicalResources.
+  it('the new cloudwatch/query slot does not come from widenResourcesForConfiguredSources — that function still excludes canonicalSource', () => {
+    expect(widenResourcesForConfiguredSources(['cloudwatch'])).toEqual([]);
+    expect(widenResourcesForConfiguredSources(['cloudwatch', 'coralogix'])).toEqual(['coralogix/query']);
   });
 });

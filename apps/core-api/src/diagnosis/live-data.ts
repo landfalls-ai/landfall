@@ -99,6 +99,19 @@ const CLOUDWATCH_SCENARIO_OPERATIONS = ['getMetricStatistics', 'filterLogEvents'
  * both of which speak CloudWatch's API by construction). That is the current
  * fact, not an invariant: the field exists so a resource's provider is read off
  * the entry rather than presumed by whoever routes it.
+ *
+ * These six keys are the built-in CloudFront-5xx demo/eval scenario's OWN
+ * resources (a fake distribution id, fake log group paths) — they exist so
+ * that scenario keeps resolving through this exact map, not as a general
+ * CloudWatch resource catalog. 112-diagnosis-run-scope-fix (R3): CloudWatch
+ * is no longer the only source without a real, dynamic path — a real
+ * organization now ALSO reaches CloudWatch through the generic
+ * `cloudwatch/query` scope slot (`opening-context.ts`'s `deriveLiveResources`),
+ * which falls straight through to this file's `query` port's already-dynamic
+ * "generic route" below (see the comment ahead of the `query`/`discover`
+ * ports) — the SAME mechanism every other source has always used. No change
+ * was needed in this file for that: the routing already handled any resource
+ * not found in this map.
  */
 const LIVE_RESOURCES: Record<string, LiveRead> = {
   'cloudfront/5xxErrorRate': metric('AWS/CloudFront', '5xxErrorRate', CF_DIMS),

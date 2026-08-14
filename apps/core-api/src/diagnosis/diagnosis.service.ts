@@ -65,6 +65,37 @@ async function withTimeout<T>(p: Promise<T>, ms: number, fallback: T): Promise<T
   return Promise.race([p, new Promise<T>((resolve) => setTimeout(() => resolve(fallback), ms))]).catch(() => fallback);
 }
 
+/** The minimal shape isRunActive needs from a timeline row. */
+interface RunLifecycleRow {
+  seq?: number;
+  type?: string;
+}
+
+/**
+ * True if this incident's most recent `agent.run.started` has no LATER
+ * terminal event (`agent.run.concluded` / `agent.run.gaveup`) — i.e. a run
+ * is genuinely still in progress.
+ *
+ * Pure and dependency-free on purpose (112-diagnosis-run-scope-fix, US3):
+ * `startRun()` calls this INSIDE `withRunStartLock`'s advisory-lock
+ * transaction, where it has to be trivially fast and side-effect-free — the
+ * lock is held for as long as this + the following append take. Extracted
+ * so the DECISION is unit-testable with zero mocking, independent of the
+ * LOCKING that makes checking it and acting on it atomic (that half can
+ * only be proven by a real concurrent-request test against real Postgres —
+ * see diagnosis-run-concurrency.integration-spec.ts).
+ */
+export function isRunActive(timeline: readonly RunLifecycleRow[]): boolean {
+  const lastStarted = [...timeline].reverse().find((e) => e.type === 'agent.run.started');
+  if (!lastStarted) return false;
+
+  const TERMINAL_TYPES = new Set(['agent.run.concluded', 'agent.run.gaveup']);
+  const hasTerminatedSince = timeline.some(
+    (e) => TERMINAL_TYPES.has(e.type ?? '') && (e.seq ?? -1) > (lastStarted.seq ?? -1),
+  );
+  return !hasTerminatedSince;
+}
+
 /** Room events the agent may read back via read_room_activity (022) — what other
  * investigators published. Presence plumbing/heartbeats are noise and excluded. */
 const ROOM_ACTIVITY_TYPES = new Set([
@@ -160,6 +191,28 @@ export class DiagnosisService {
 
   /** Start an agent run for an incident (fire-and-forget; events land on the timeline). */
   async startRun(slug: string, incidentId: string, _actor: string): Promise<{ status: string; incidentId: string }> {
+    // 112-diagnosis-run-scope-fix — review-caught race (PR #1928, US3): a
+    // controller-level "read the timeline, decide, THEN call startRun()"
+    // guard is a check-then-act race — two concurrent callers can both read
+    // "no active run" before either has written anything, both pass, and
+    // both start independent investigations against the same incident.
+    // That is exactly what FR-005/SC-005 require never happens, and gets
+    // EASIER to hit, not harder, once core-api runs as the multiple
+    // stateless replicas Constitution Principle III requires (no in-process
+    // lock narrows the window). Closed here by making the check and the
+    // `agent.run.started` append ATOMIC — see withRunStartLock below.
+    await this.withRunStartLock(incidentId, async () => {
+      const timeline = await this.incidents.getTimeline(slug, incidentId);
+      if (isRunActive(timeline)) {
+        throw new ConflictException('An investigation is already in progress for this incident.');
+      }
+      // Awaited, not enqueued — this append must land (and the transaction
+      // holding the lock must observe it) before the lock is released, or a
+      // second concurrent caller blocked on the same lock could acquire it
+      // and re-read the timeline before this write is visible.
+      await this.append(slug, incidentId, 'agent.run.started', { model: agentModelLabel() });
+    });
+
     // serialized, ordered timeline-append queue (tool callbacks enqueue; never block the model)
     let queue: Promise<void> = Promise.resolve();
     const enqueue = (type: string, payload: Record<string, unknown>) => {
@@ -199,16 +252,16 @@ export class DiagnosisService {
       enqueue('agent.widget.executed', { widgetId: STATUS_WIDGET_ID, type: STATUS_WIDGET_TYPE, status: 'rendered', data: { lines: statusWidgetLines(status) }, sourceSeqs: statusWidgetSourceSeqs(status) });
     };
 
-    // Emit `agent.run.started` BEFORE loading the (ESM) engine, so the run is
-    // observable on the timeline even if the engine/model can't load in this
-    // environment (it then falls through to `agent.run.gaveup`).
+    // `agent.run.started` already landed above (atomically, under the
+    // run-start lock — BEFORE loading the ESM engine, so the run stays
+    // observable on the timeline even if the engine/model can't load in
+    // this environment; it then falls through to `agent.run.gaveup`).
     // feature 027: maintain BOTH remediation tracks (fast-stabilization +
     // production-mitigation) in a single always-live w-remediation widget. Emitted
     // from the current timeline (findings/hypotheses); a track is only re-proposed
     // when its content changed (idempotent supersession, preserves history).
     const emitRemediation = () => enqueueTask(() => this.refreshRemediation(slug, incidentId));
 
-    enqueue('agent.run.started', { model: agentModelLabel() });
     emitStatus();
     emitRemediation();
 
@@ -409,7 +462,22 @@ export class DiagnosisService {
         // stuck showing "investigating" indefinitely. Rejects (rather than
         // degrading to a fallback, unlike withTimeout above) so it lands in
         // the catch block below exactly like a genuine engine error would.
-        await withDeadline(runInvestigation(ctx, ports, { model: buildModel() }), this.config.diagnosisRunTimeoutMs);
+        //
+        // 112-diagnosis-run-scope-fix (R1): the timeout used to only make
+        // THIS await give up — the engine itself kept running regardless,
+        // still calling providers and still writing to the timeline
+        // (observed live: 13+ minutes after `agent.run.gaveup` was already
+        // logged). `runDeadlineController` is threaded into
+        // `runInvestigation`'s own `cancelSignal` option AND into
+        // `withDeadline`, which now aborts it at the exact moment the
+        // deadline fires — real cooperative cancellation, not just an
+        // abandoned wait.
+        const runDeadlineController = new AbortController();
+        await withDeadline(
+          runInvestigation(ctx, ports, { model: buildModel(), cancelSignal: runDeadlineController.signal }),
+          this.config.diagnosisRunTimeoutMs,
+          runDeadlineController,
+        );
         status.phase = 'concluded';
         enqueue('agent.run.concluded', { ok: true });
         emitStatus();
@@ -587,5 +655,54 @@ export class DiagnosisService {
     );
     if (!org) throw new NotFoundException(`Organization not found: ${slug}`);
     return org.id;
+  }
+
+  /**
+   * Run `fn` while holding a transaction-scoped Postgres advisory lock keyed
+   * on `incidentId`, so two concurrent `startRun()` calls for the SAME
+   * incident are serialized — by Postgres itself, not an in-process lock,
+   * which would serialize nothing once core-api runs as the multiple
+   * stateless replicas Constitution Principle III requires. Same shape as
+   * `join-before-create.resolver.ts`'s `withDeclarationLocks` and
+   * `selfmon.service.ts`'s alarm-key lock: a LOCK-ONLY transaction that does
+   * no work itself. `fn`'s own write (`append()`, via
+   * `IncidentsService.appendSystemEvent`) commits on ITS OWN transaction/
+   * connection — Prisma will not nest `$transaction` — so the lock has to be
+   * held OUTSIDE that write, not inside it, or it would release before the
+   * write lands and serialize nothing.
+   *
+   * `pg_advisory_xact_lock` releases automatically on commit or rollback —
+   * no table, no Redis, no cleanup path, no leaked lock if the process dies
+   * mid-request.
+   *
+   * Degrades rather than refuses if the lock itself is unavailable (pool
+   * exhausted, `maxWait` elapsed): that is a rare infra condition, not the
+   * common "two people clicked at once" case this exists to close, and
+   * failing every run start because of it would be a worse regression than
+   * running that one call unserialized.
+   */
+  private async withRunStartLock<T>(incidentId: string, fn: () => Promise<T>): Promise<T> {
+    let started = false;
+    let completed = false;
+    let result!: T;
+    try {
+      await this.prisma.$transaction(async (tx) => {
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`diagnosis-run:${incidentId}`}))`;
+        started = true;
+        result = await fn();
+        completed = true;
+      });
+      return result;
+    } catch (err) {
+      if (completed) {
+        this.logger.warn(
+          `run-start lock transaction ended abnormally after the work committed (${incidentId}): ${(err as Error).message}`,
+        );
+        return result;
+      }
+      if (started) throw err; // the guard/append itself failed (e.g. ConflictException) — report it
+      this.logger.warn(`run-start lock unavailable, proceeding unserialized (${incidentId}): ${(err as Error).message}`);
+      return fn();
+    }
   }
 }

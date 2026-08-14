@@ -18,6 +18,17 @@ export class DiagnosisController {
   @HttpCode(202)
   async diagnose(@Param('slug') slug: string, @Param('incidentId') incidentId: string, @Req() req: SessionRequest) {
     await this.guardDemoGate(slug, incidentId);
+    // 112-diagnosis-run-scope-fix (US3): "is a run already active" used to
+    // be guarded HERE, as a read-then-decide check before calling
+    // startRun() — a classic check-then-act race an automated review
+    // correctly caught (PR #1928): two concurrent requests could both read
+    // "no active run" before either had written anything, both pass, and
+    // both start independent investigations against the same incident. The
+    // guard now lives INSIDE DiagnosisService.startRun() itself, atomic with
+    // the `agent.run.started` write under a Postgres advisory lock
+    // (`withRunStartLock`) — a controller-level pre-check cannot be made
+    // atomic with a write that happens inside a different service's
+    // transaction, so it isn't attempted here at all.
     return this.diagnosis.startRun(slug, incidentId, req.user!.sub);
   }
 
