@@ -126,6 +126,10 @@ function harness(options: HarnessOptions = {}) {
   };
 
   const sessions = { signSession: () => Promise.resolve('minted.session.jwt') };
+  // feature 114: KeycloakAuthService now also mints a refresh token.
+  const cliRefresh = {
+    mint: () => Promise.resolve({ refreshToken: 'refresh-token', expiresAt: new Date() }),
+  };
 
   const branches = new OrgSignInService(prisma as never, config as never, audit as never);
   const service = new KeycloakAuthService(
@@ -136,6 +140,7 @@ function harness(options: HarnessOptions = {}) {
     oidc as never,
     sessions as never,
     branches,
+    cliRefresh as never,
   );
 
   return { service, created, oidcCalls, state };

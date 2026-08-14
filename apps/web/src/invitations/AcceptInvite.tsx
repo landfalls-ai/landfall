@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import {
   acceptInvitation,
   register,
-  setAccessToken,
+  setSession,
   type AcceptInvitationResponse,
 } from '../api';
 import { track } from '../analytics/client';
@@ -39,7 +39,7 @@ export function AcceptInvite(): React.ReactElement {
         if (cancelled) {
           return;
         }
-        setAccessToken(res.accessToken);
+        setSession(res);
         setResult(res);
         // Feature 099 added `signup.started`/`signup.completed` here, because
         // accepting an invitation IS a registration and this path recorded

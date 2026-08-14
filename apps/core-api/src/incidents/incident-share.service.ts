@@ -14,6 +14,7 @@ import { SignJWT, jwtVerify } from 'jose';
 import { randomUUID } from 'node:crypto';
 import { EDGE_SESSION_AUDIENCE, LANDFALL_SESSION_ISSUER } from '../onboarding/session-auth.guard';
 import { SessionIssuer } from '../onboarding/session-issuer.service';
+import { CliRefreshService } from '../tenant-idp/cli-refresh.service';
 import { IncidentsService } from './incidents.service';
 
 /** Audience for the auto-minted, emailed incident invite (US3). */
@@ -45,6 +46,7 @@ export class IncidentShareService {
     private readonly incidents: IncidentsService,
     private readonly prisma: PrismaService,
     private readonly sessionIssuer: SessionIssuer,
+    private readonly cliRefresh: CliRefreshService,
   ) {}
 
   private get secret(): Uint8Array {
@@ -182,7 +184,15 @@ export class IncidentShareService {
     // authorized the ordinary way (their own org membership governs what
     // they can see) — the ticket only proved *which incident* to land in.
     const accessToken = await this.sessionIssuer.signSession(account.id, account.email);
-    return { accessToken, kind: 'member' as const, slug, incidentId };
+    // feature 114: mint a refresh token alongside it — this IS a normal,
+    // renewable 1h Landfall session (unpinned, matching signSession's own
+    // call above with no org claims). Deliberately NOT applied to the GUEST
+    // branch above: that mints an entirely different credential (8h TTL,
+    // EDGE_SESSION_AUDIENCE, a different verification path altogether) —
+    // out of scope for "renew a 1h web session," and refreshing it would be
+    // applying the wrong lifecycle model to the wrong credential type.
+    const { refreshToken } = await this.cliRefresh.mint({ userId: account.id });
+    return { accessToken, refreshToken, kind: 'member' as const, slug, incidentId };
   }
 
   /**

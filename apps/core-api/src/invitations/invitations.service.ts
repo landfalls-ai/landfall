@@ -16,6 +16,7 @@ import {
   withTenant,
 } from '@landfall/persistence';
 import { OpenFgaService } from '@landfall/auth';
+import { CliRefreshService } from '../tenant-idp/cli-refresh.service';
 import { AuditService } from '@landfall/observability';
 import { OutboxService, type DomainEvent } from '@landfall/events';
 import { resolveEntitlements, seatLimitReached } from '@landfall/entitlements';
@@ -79,6 +80,7 @@ export class InvitationsService {
     private readonly mailer: MailerService,
     private readonly organizations: OrganizationsService,
     private readonly analytics: AnalyticsService,
+    private readonly cliRefresh: CliRefreshService,
   ) {}
 
   /**
@@ -442,8 +444,27 @@ export class InvitationsService {
       this.analytics.capture(user.id, 'signup.completed', { method: 'invitation' });
     }
 
+    // feature 114: mint a refresh token alongside the access token, same as
+    // every other native session-issuing path. NOTE (found during this
+    // feature's implementation, not this feature's own scope to fix): this
+    // file's `signSession()` above (~line 571) is a SEPARATE, hand-rolled JWT
+    // minter — not the canonical `SessionIssuer.signSession()` every other
+    // path uses — and stamps `org` rather than `tid`/`sgen`. A silently-
+    // refreshed session therefore CANONICALIZES to the standard shape (this
+    // mint call fetches the org's actual `sessionGeneration`, same as every
+    // other pinned mint), which only ever adds the pin this session was
+    // missing — never removes one. Flagged here rather than fixed, since
+    // reconciling the original mint's own claim shape is a separate concern.
+    const acceptOrg = await orgByTenantId(this.prisma, tenantId, { sessionGeneration: true });
+    const { refreshToken } = await this.cliRefresh.mint({
+      userId: user.id,
+      tenantId,
+      sgen: acceptOrg?.sessionGeneration ?? 0,
+    });
+
     return {
       accessToken,
+      refreshToken,
       user: userDto,
       memberships: membershipDtos,
       // An invited account starts password-less; the accept page offers

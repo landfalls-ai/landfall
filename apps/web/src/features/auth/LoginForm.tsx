@@ -8,7 +8,7 @@
 // The password field stays available throughout — an organization owner's
 // break-glass path (FR-043) and every non-SSO organization depend on it.
 import React, { useState } from 'react';
-import { discoverIdp, login, setAccessToken, type VerifyResponse } from '../../api';
+import { discoverIdp, login, setSession, type VerifyResponse } from '../../api';
 import { SsoContinue } from './SsoContinue';
 
 interface LoginFormProps {
@@ -74,7 +74,7 @@ export function LoginForm({
     setStatus('loading');
     try {
       const result = await login(email.trim(), password, orgSlug);
-      setAccessToken(result.accessToken);
+      setSession(result);
       onSignedIn(result);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Something went wrong');

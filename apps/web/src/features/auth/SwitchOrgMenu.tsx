@@ -20,7 +20,14 @@
 
 import React, { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { clearAccessToken, getMyOrganizations, setAccessToken, switchOrganization } from '../../api';
+import {
+  clearSession,
+  getMyOrganizations,
+  getRefreshToken,
+  revokeSession,
+  setSession,
+  switchOrganization,
+} from '../../api';
 import { Button } from '../../ds';
 import { href } from '../../app/routes';
 
@@ -44,7 +51,7 @@ export function SwitchOrgMenu({ currentSlug }: SwitchOrgMenuProps): React.ReactE
     try {
       const result = await switchOrganization(slug);
       if (result.accessToken) {
-        setAccessToken(result.accessToken);
+        setSession({ accessToken: result.accessToken, refreshToken: result.refreshToken });
         window.location.href = href.org(result.orgSlug);
         return;
       }
@@ -60,8 +67,13 @@ export function SwitchOrgMenu({ currentSlug }: SwitchOrgMenuProps): React.ReactE
     }
   }
 
-  function signOut(): void {
-    clearAccessToken();
+  async function signOut(): Promise<void> {
+    // feature 114: same best-effort server-side revoke as OrgSwitcher.tsx's
+    // own sign-out — this is a second, independent sign-out surface, not a
+    // shared component, so both need the same wiring.
+    const rt = getRefreshToken();
+    if (rt) await revokeSession(rt);
+    clearSession();
     window.location.href = '/';
   }
 

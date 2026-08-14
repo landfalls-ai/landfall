@@ -5,6 +5,7 @@ import { InvitationsService } from './invitations.service';
 import { OnboardingModule } from '../onboarding/onboarding.module';
 import { SessionAuthGuard } from '../onboarding/session-auth.guard';
 import { OrganizationsModule } from '../organizations/organizations.module';
+import { CliRefreshService } from '../tenant-idp/cli-refresh.service';
 
 /**
  * Teammate invitations module (US3). Provides invite/list/revoke/accept.
@@ -17,6 +18,8 @@ import { OrganizationsModule } from '../organizations/organizations.module';
 @Module({
   imports: [AuditModule, OnboardingModule, OrganizationsModule],
   controllers: [InvitationsController],
-  providers: [InvitationsService, SessionAuthGuard],
+  // `CliRefreshService` provided here directly (feature 114) — same
+  // stateless-second-instance precedent `auth.module.ts` already established.
+  providers: [InvitationsService, SessionAuthGuard, CliRefreshService],
 })
 export class InvitationsModule {}

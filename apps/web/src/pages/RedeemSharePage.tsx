@@ -19,7 +19,7 @@
 //   3. A named guest — gated server-side by the organization's guest-join
 //      setting (feature 024), surfaced here with a plain sentence when off.
 import React, { useState } from 'react';
-import { getAccessToken, setAccessToken, redeemIncidentShare } from '../api';
+import { getAccessToken, setSession, redeemIncidentShare } from '../api';
 import { href } from '../app/routes';
 import { Brand } from '../ds';
 import '../styles.css';
@@ -93,7 +93,7 @@ export function RedeemSharePage({
         ticket,
         asGuest ? guestName.trim() : undefined,
       );
-      setAccessToken(result.accessToken);
+      setSession({ accessToken: result.accessToken, refreshToken: result.refreshToken });
       window.location.href = warroomUrl;
     } catch (err) {
       setError(humanizeRedeemError(err instanceof Error ? err.message : 'Could not join.'));

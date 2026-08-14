@@ -2,7 +2,7 @@
 // emailed link (?resetPassword=1&token=…); sets a new password and signs in
 // immediately on success.
 import React, { useState } from 'react';
-import { confirmPasswordReset, setAccessToken, type VerifyResponse } from '../../api';
+import { confirmPasswordReset, setSession, type VerifyResponse } from '../../api';
 
 const MIN_PASSWORD_LENGTH = 12;
 
@@ -23,7 +23,7 @@ export function ResetPasswordConfirmForm({
     setStatus('loading');
     try {
       const result = await confirmPasswordReset(token, password);
-      setAccessToken(result.accessToken);
+      setSession(result);
       window.history.replaceState(null, '', window.location.pathname);
       onReset(result);
     } catch (err) {
