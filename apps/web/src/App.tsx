@@ -242,7 +242,14 @@ function renderRoute(route: Route): React.ReactElement {
     case 'connect-assistant':
       return <ConnectAssistantPage slug={route.slug} req={route.req} />;
     case 'sso-complete':
-      return <SsoCompletePage token={route.token} org={route.org} returnTo={route.returnTo} />;
+      return (
+        <SsoCompletePage
+          token={route.token}
+          refreshToken={route.refreshToken}
+          org={route.org}
+          returnTo={route.returnTo}
+        />
+      );
     case 'onboarding':
     default:
       return <OnboardingFlow />;

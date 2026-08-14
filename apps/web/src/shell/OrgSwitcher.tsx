@@ -13,7 +13,14 @@
 // organization believing they switched.
 import React from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { clearAccessToken, getMyOrganizations, setAccessToken, switchOrganization } from '../api';
+import {
+  clearSession,
+  getMyOrganizations,
+  getRefreshToken,
+  revokeSession,
+  setSession,
+  switchOrganization,
+} from '../api';
 import { Button, Modal } from '../ds';
 import { href } from '../app/routes';
 
@@ -33,7 +40,7 @@ export function OrgSwitcher({ currentSlug, onClose }: OrgSwitcherProps): React.R
     try {
       const result = await switchOrganization(slug);
       if (result.accessToken) {
-        setAccessToken(result.accessToken);
+        setSession({ accessToken: result.accessToken, refreshToken: result.refreshToken });
         window.location.href = href.org(result.orgSlug);
         return;
       }
@@ -47,8 +54,14 @@ export function OrgSwitcher({ currentSlug, onClose }: OrgSwitcherProps): React.R
     }
   }
 
-  function signOut(): void {
-    clearAccessToken();
+  async function signOut(): Promise<void> {
+    // feature 114: revoke the refresh chain server-side FIRST — best-effort,
+    // never blocks or fails the sign-out itself (revokeSession swallows its
+    // own errors) — so a stray copy of the token elsewhere can't keep
+    // silently refreshing after this.
+    const rt = getRefreshToken();
+    if (rt) await revokeSession(rt);
+    clearSession();
     window.location.href = '/';
   }
 

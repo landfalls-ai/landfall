@@ -92,6 +92,10 @@ export async function createIncidentShareLink(
  * the link minter's own account (`member`) or to a named guest (`guest`). */
 export interface RedeemedShare {
   accessToken: string;
+  /** feature 114: present for `kind: 'member'` only — a guest credential is a
+   * different-lifecycle, different-audience token (see
+   * incident-share.service.ts's own doc comment), not a renewable web session. */
+  refreshToken?: string;
   kind: 'member' | 'guest';
   displayName?: string;
   slug: string;

@@ -32,6 +32,7 @@ import type { SwitchOrganizationView } from '@landfall/contracts';
 import { authenticationRefused } from '../onboarding/session-auth.guard';
 import { SessionIssuer } from '../onboarding/session-issuer.service';
 import { OrgSignInService } from '../tenant-idp/org-signin.service';
+import { CliRefreshService } from '../tenant-idp/cli-refresh.service';
 
 @Injectable()
 export class SwitchOrganizationService {
@@ -39,6 +40,7 @@ export class SwitchOrganizationService {
     private readonly prisma: PrismaService,
     private readonly sessions: SessionIssuer,
     private readonly branches: OrgSignInService,
+    private readonly cliRefresh: CliRefreshService,
   ) {}
 
   async switchTo(params: {
@@ -72,7 +74,15 @@ export class SwitchOrganizationService {
         tid: organization.id,
         sgen: organization.sessionGeneration,
       });
-      return { accessToken, orgSlug: organization.slug };
+      // feature 114: the re-minted session is a fresh session like any other
+      // — it gets its own fresh refresh chain, same as a brand-new sign-in.
+      const { refreshToken } = await this.cliRefresh.mint({
+        userId: params.userId,
+        tenantId: organization.id,
+        amr: 'pwd',
+        sgen: organization.sessionGeneration,
+      });
+      return { accessToken, refreshToken, orgSlug: organization.slug };
     }
 
     // Otherwise: go and authenticate there, through whatever branch that

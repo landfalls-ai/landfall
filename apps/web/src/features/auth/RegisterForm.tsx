@@ -1,7 +1,7 @@
 // Native email+password registration (feature 037, US1) — immediately signs
 // the new user in, no email round-trip required.
 import React, { useEffect, useState } from 'react';
-import { register, setAccessToken, type VerifyResponse } from '../../api';
+import { register, setSession, type VerifyResponse } from '../../api';
 import { track } from '../../analytics/client';
 
 const MIN_PASSWORD_LENGTH = 12;
@@ -32,7 +32,7 @@ export function RegisterForm({
     setStatus('loading');
     try {
       const result = await register(email.trim(), password);
-      setAccessToken(result.accessToken);
+      setSession(result);
       // `signup.completed` is NOT fired here. Feature 102 moved it to the
       // server, which knows a registration succeeded no matter which path
       // produced it — this component firing it was the reason every

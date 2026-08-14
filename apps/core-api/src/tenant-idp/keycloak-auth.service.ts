@@ -43,6 +43,7 @@ import { SessionIssuer } from '../onboarding/session-issuer.service';
 import { OidcClientFactory } from './oidc-client.factory';
 import { SignInStateStore } from './sign-in-state.store';
 import { OrgSignInService, keycloakIssuerOf } from './org-signin.service';
+import { CliRefreshService } from './cli-refresh.service';
 
 /**
  * The `providerId` written into the sign-in state for this branch. There is no
@@ -58,6 +59,8 @@ const KEYCLOAK_SCOPES = ['openid', 'email', 'profile'];
 
 export interface KeycloakCallbackResult {
   accessToken: string;
+  /** feature 114: silent-refresh companion, same as every other native session-issuing path. */
+  refreshToken: string;
   organizationSlug: string;
   returnTo: string;
 }
@@ -74,6 +77,7 @@ export class KeycloakAuthService {
     private readonly oidc: OidcClientFactory,
     private readonly sessions: SessionIssuer,
     private readonly branches: OrgSignInService,
+    private readonly cliRefresh: CliRefreshService,
   ) {}
 
   /** The callback URL registered with Keycloak for this organization. */
@@ -266,6 +270,14 @@ export class KeycloakAuthService {
       tid: record.organizationId,
       sgen: org?.sessionGeneration ?? 0,
     });
+    // feature 114: mint a refresh token alongside it, same shape as every
+    // other pinned session-issuing path.
+    const { refreshToken } = await this.cliRefresh.mint({
+      userId: user.id,
+      tenantId: record.organizationId,
+      amr: 'keycloak',
+      sgen: org?.sessionGeneration ?? 0,
+    });
 
     await this.prisma.userIdentity
       .update({
@@ -297,6 +309,7 @@ export class KeycloakAuthService {
 
     return {
       accessToken,
+      refreshToken,
       organizationSlug: record.organizationSlug,
       returnTo: record.returnTo,
     };

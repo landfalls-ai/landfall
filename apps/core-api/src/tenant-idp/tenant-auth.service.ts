@@ -49,6 +49,12 @@ export interface CallbackResult {
   organizationId: string;
   organizationSlug: string;
   accessToken: string;
+  /** feature 114: present only for `mode: 'signin'` — the plain web redirect
+   * path. Deliberately absent for `mode: 'cli'`/`'test'`: the CLI's own
+   * refresh chain is spec 104's `mintCliSession` (a separate, later step),
+   * out of scope for this feature to touch, and `'test'` never becomes a
+   * real session at all. */
+  refreshToken?: string;
   returnTo: string;
   mode: SignInMode;
   cliCallbackPort?: number;
@@ -251,6 +257,20 @@ export class TenantAuthService {
       tid: record.organizationId,
       sgen: org?.sessionGeneration ?? 0,
     });
+    // feature 114: mint a refresh token for the plain web sign-in path only —
+    // NOT for `mode: 'cli'` (that's spec 104's mintCliSession's own, separate
+    // concern) and not for `mode: 'test'` (never becomes a real session).
+    const refreshToken =
+      record.mode === 'signin'
+        ? (
+            await this.cliRefresh.mint({
+              userId: user.id,
+              tenantId: record.organizationId,
+              amr: 'tenant_oidc',
+              sgen: org?.sessionGeneration ?? 0,
+            })
+          ).refreshToken
+        : undefined;
 
     // Feature 102 (US1). A session now exists, so this one is attributed.
     this.analytics.capture(user.id, 'signin.succeeded', { method: 'oidc' });
@@ -284,6 +304,7 @@ export class TenantAuthService {
       organizationId: record.organizationId,
       organizationSlug: record.organizationSlug,
       accessToken,
+      ...(refreshToken ? { refreshToken } : {}),
       returnTo: record.returnTo,
       mode: record.mode,
       ...(record.cliCallbackPort ? { cliCallbackPort: record.cliCallbackPort } : {}),

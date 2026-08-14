@@ -42,7 +42,15 @@ export type Route =
   // they are targets of an external redirect (the CLI, and the customer's
   // identity provider), and a path is what those systems have registered.
   | { kind: 'cli-auth' }
-  | { kind: 'sso-complete'; token: string | null; org: string | null; returnTo: string | null }
+  | {
+      kind: 'sso-complete';
+      token: string | null;
+      /** feature 114: present only for the plain web sign-in path (never for
+       * the CLI-audience branch — see tenant-auth.service.ts's own doc). */
+      refreshToken: string | null;
+      org: string | null;
+      returnTo: string | null;
+    }
   // Feature 042 — the hosted connector's consent screen. `GET /mcp/authorize`
   // 302s here with a signed envelope; the app's normal sign-in runs first.
   | { kind: 'connect-assistant'; slug: string; req: string | null }
@@ -71,6 +79,7 @@ export function parseRoute(): Route {
     return {
       kind: 'sso-complete',
       token: p.get('token'),
+      refreshToken: p.get('refreshToken'),
       org: p.get('org'),
       returnTo: p.get('returnTo'),
     };
