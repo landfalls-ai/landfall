@@ -199,6 +199,12 @@ describe('incident projection — incident.triggered fills title/status (T006a, 
       // that previously had a value has changed. Only the two defaults are new.
       provisional: false,
       provisionalUntil: null,
+      // The incident tile feature. Same reasoning as the two fields above: a
+      // stream with no `incident.triggered` event projects `null` for all
+      // three, so nothing that previously had a value has changed.
+      alertSource: null,
+      alertContext: null,
+      alertEntity: null,
     });
   });
 
@@ -241,6 +247,60 @@ describe('incident projection — incident.triggered fills title/status (T006a, 
       { type: 'status.changed', payload: { status: 'archived', reason: 'provisional-uncorroborated' } },
     ]);
     expect(state).toMatchObject({ provisional: true, status: 'archived' });
+  });
+});
+
+describe('incident projection — the incident tile (alert / context / integration source)', () => {
+  // Same fixture as the T006a describe block above (that one's is scoped to
+  // its own callback, so this is a deliberate, matching copy rather than a
+  // shared import — the two describes are testing independent claims).
+  const triggerGatewayStream = [
+    {
+      type: 'incident.triggered',
+      payload: {
+        source: 'cloudwatch',
+        title: 'landfall-dev-log-ingest-daily',
+        entity: { kind: 'service', id: 'core-api' },
+        rawSummary: 'Threshold Crossed: …',
+        ingest: 'sns',
+      },
+    },
+    { type: 'severity.proposed', payload: { severity: 'sev4', basis: 'allow-list entry' } },
+  ];
+
+  it('incident.triggered fills alertSource/alertContext/alertEntity from the payload', () => {
+    const state = projectState(triggerGatewayStream);
+    expect(state.alertSource).toBe('cloudwatch');
+    expect(state.alertContext).toBe('Threshold Crossed: …');
+    expect(state.alertEntity).toEqual({ kind: 'service', id: 'core-api' });
+  });
+
+  it('a hand-declared incident (no incident.triggered) projects all three as null', () => {
+    const state = projectState([
+      { type: 'incident.opened', payload: { title: 'Declared by hand', severity: 'sev3', number: 4 } },
+    ]);
+    expect(state.alertSource).toBeNull();
+    expect(state.alertContext).toBeNull();
+    expect(state.alertEntity).toBeNull();
+  });
+
+  it('a malformed entity (missing kind/id) is ignored, not coerced', () => {
+    const state = applyEvent(emptyState(), {
+      type: 'incident.triggered',
+      payload: { source: 'datadog', entity: { id: 'core-api' } },
+    });
+    expect(state.alertSource).toBe('datadog');
+    expect(state.alertEntity).toBeNull();
+  });
+
+  it('a later incident.opened does not clear the alert fields — the alert that opened the room stays on its tile', () => {
+    const state = projectState([
+      ...triggerGatewayStream,
+      { type: 'incident.opened', payload: { title: 'Renamed by a human', severity: 'sev2', number: 12 } },
+    ]);
+    expect(state.alertSource).toBe('cloudwatch');
+    expect(state.alertContext).toBe('Threshold Crossed: …');
+    expect(state.alertEntity).toEqual({ kind: 'service', id: 'core-api' });
   });
 });
 

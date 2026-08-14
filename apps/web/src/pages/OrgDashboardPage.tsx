@@ -50,6 +50,7 @@ import {
 import { Badge, Button, LinkButton, severityTone } from '../ds';
 import { href } from '../app/routes';
 import { fmtDuration } from '../lib/format';
+import { alertSourceLabel } from '../lib/alertSourceLabel';
 import { Invitations } from '../members/Invitations';
 import { SloPanel } from '../features/org/SloPanel';
 import { DeclareIncidentButton } from '../features/org/DeclareIncidentButton';
@@ -141,51 +142,76 @@ function Breakdown({
 }
 
 /**
- * Feature 040 (FR-015): a single incident-list row. The list endpoint stays a
- * cheap denormalized read (`title`/`status`/`severity` only — see
- * `IncidentsService.listIncidents`'s doc comment), so `selfMonitoring` isn't on
- * it; this reuses the same per-incident projected-state read the war-room
- * header uses (`GET .../incidents/:id/state`) to badge it. Self-monitoring
- * incidents are rare, so one small extra request per visible row is a
- * reasonable trade for not adding a timeline replay to every list load.
+ * Feature 040 (FR-015) + the incident tile feature: a single incident tile.
+ * The list endpoint stays a cheap denormalized read (`title`/`status`/
+ * `severity` only — see `IncidentsService.listIncidents`'s doc comment), so
+ * neither `selfMonitoring` nor the alert fields are on it; this reuses the
+ * same per-incident projected-state read the war-room header uses
+ * (`GET .../incidents/:id/state`) for all of it. Self-monitoring badges and
+ * alert tiles are both rare/small per row, so one extra request per visible
+ * row is a reasonable trade for not adding a timeline replay to every list
+ * load.
+ *
+ * The second line — integration badge + entity + context summary — only
+ * renders for a TRIGGER-created incident (one with an `incident.triggered`
+ * event on its timeline). A hand-declared incident has none of the three
+ * fields and the tile silently stays one line, exactly as before this
+ * feature.
  */
 function IncidentRow({ slug, incident }: { slug: string; incident: Incident }): React.ReactElement {
   const stateQuery = useQuery({
     queryKey: ['incident-state', slug, incident.id],
     queryFn: () => getIncidentState(slug, incident.id),
   });
-  const selfMonitoring = stateQuery.data?.state?.selfMonitoring === true;
+  const state = stateQuery.data?.state;
+  const selfMonitoring = state?.selfMonitoring === true;
+  const alertSource = state?.alertSource ?? null;
+  const alertContext = state?.alertContext ?? null;
+  const alertEntity = state?.alertEntity ?? null;
   const warroomHref = href.warroom(slug, incident.id);
   return (
     <a className="od-row" href={warroomHref} onClick={(e) => handleLinkClick(e, warroomHref)}>
-      <span className="od-row-title">{incident.title ?? incident.displayId ?? 'Untitled incident'}</span>
-      {selfMonitoring && (
-        <Badge
-          small
-          tone="neutral"
-          title="This incident is about Landfall's own infrastructure, not a customer incident"
+      <div className="od-row-top">
+        <span className="od-row-title">{incident.title ?? incident.displayId ?? 'Untitled incident'}</span>
+        {selfMonitoring && (
+          <Badge
+            small
+            tone="neutral"
+            title="This incident is about Landfall's own infrastructure, not a customer incident"
+          >
+            Self-monitoring
+          </Badge>
+        )}
+        {incident.severity && (
+          <Badge small tone={severityTone(incident.severity)}>
+            {incident.severity.toUpperCase()}
+          </Badge>
+        )}
+        <span
+          style={{
+            fontSize: 12,
+            fontWeight: 600,
+            color:
+              incident.status && /resolv|closed|mitigat|recover/i.test(incident.status)
+                ? 'var(--gn)'
+                : 'var(--am)',
+          }}
         >
-          Self-monitoring
-        </Badge>
+          {incident.status ?? 'open'}
+        </span>
+        <span className="od-row-date">{new Date(incident.createdAt).toLocaleDateString()}</span>
+      </div>
+      {(alertSource || alertContext) && (
+        <div className="od-row-alert">
+          {alertSource && (
+            <Badge small tone="neutral" title={`Alert came from ${alertSourceLabel(alertSource)}`}>
+              {alertSourceLabel(alertSource)}
+            </Badge>
+          )}
+          {alertEntity && <span className="od-row-alert-entity">{alertEntity.id}</span>}
+          {alertContext && <span className="od-row-alert-context">{alertContext}</span>}
+        </div>
       )}
-      {incident.severity && (
-        <Badge small tone={severityTone(incident.severity)}>
-          {incident.severity.toUpperCase()}
-        </Badge>
-      )}
-      <span
-        style={{
-          fontSize: 12,
-          fontWeight: 600,
-          color:
-            incident.status && /resolv|closed|mitigat|recover/i.test(incident.status)
-              ? 'var(--gn)'
-              : 'var(--am)',
-        }}
-      >
-        {incident.status ?? 'open'}
-      </span>
-      <span className="od-row-date">{new Date(incident.createdAt).toLocaleDateString()}</span>
     </a>
   );
 }

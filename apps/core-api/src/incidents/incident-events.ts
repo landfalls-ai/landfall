@@ -86,6 +86,32 @@ export interface IncidentState {
    * clock (Principle III/IV).
    */
   provisionalUntil: string | null;
+  /**
+   * The incident tile feature: which integration produced the alert that
+   * opened this incident, verbatim from `incident.triggered.source` (feature
+   * 002's `TriggerSource` — `datadog` | `cloudwatch` | `pagerduty` | `opsgenie`
+   * | `coralogix` | `edge-investigation` | `manual`). `null` for an incident
+   * with no `incident.triggered` event at all — today that is only a
+   * hand-declared incident (`DeclareIncidentButton`'s `POST .../incidents`),
+   * which never appends one. Deliberately the raw enum value, not a
+   * display label: labels are a presentation concern and belong in the one
+   * web component that renders this, not folded into the timeline twice.
+   */
+  alertSource: string | null;
+  /**
+   * The free-text summary the trigger normalizer built for this alert
+   * (`incident.triggered.rawSummary`) — the "context" half of the tile, e.g.
+   * "Opsgenie alert (latency_p99): checkout-service p99 above 800ms". `null`
+   * when there is no `incident.triggered` event.
+   */
+  alertContext: string | null;
+  /**
+   * The entity the alert resolved to (`incident.triggered.entity`) — a
+   * `{kind, id}` pair such as `{kind: "service", id: "checkout-service"}`.
+   * `null` when there is no `incident.triggered` event, or the trigger
+   * resolved to no specific entity.
+   */
+  alertEntity: { kind: string; id: string } | null;
 }
 
 /** Minimal shape the fold needs from a timeline event (order by `seq`). */
@@ -106,6 +132,9 @@ export function emptyState(): IncidentState {
     alarmKey: null,
     provisional: false,
     provisionalUntil: null,
+    alertSource: null,
+    alertContext: null,
+    alertEntity: null,
   };
 }
 
@@ -134,6 +163,28 @@ function readBoolean(
 ): boolean | null {
   const value = payload[key];
   return typeof value === 'boolean' ? value : null;
+}
+
+/**
+ * Reads an `{kind, id}` entity ref field from an event payload, or `null`
+ * when absent/malformed. Mirrors `EventEntityRefSchema` structurally rather
+ * than importing `@landfall/contracts`'s zod schema here — this fold is a
+ * pure, dependency-light reducer and a shape check is all it needs.
+ */
+function readEntity(
+  payload: Record<string, unknown>,
+  key: string,
+): { kind: string; id: string } | null {
+  const value = payload[key];
+  if (
+    value &&
+    typeof value === 'object' &&
+    typeof (value as { kind?: unknown }).kind === 'string' &&
+    typeof (value as { id?: unknown }).id === 'string'
+  ) {
+    return { kind: (value as { kind: string }).kind, id: (value as { id: string }).id };
+  }
+  return null;
 }
 
 /**
@@ -179,6 +230,12 @@ export function applyEvent(
         ...state,
         title: readString(event.payload, 'title') ?? state.title,
         status: state.status ?? 'open',
+        // The incident tile feature: same additive shape as the repair above —
+        // these three are `null` today for every already-projected incident,
+        // so backfilling them here changes nothing that currently has a value.
+        alertSource: readString(event.payload, 'source') ?? state.alertSource,
+        alertContext: readString(event.payload, 'rawSummary') ?? state.alertContext,
+        alertEntity: readEntity(event.payload, 'entity') ?? state.alertEntity,
       };
     case 'status.changed':
       return {

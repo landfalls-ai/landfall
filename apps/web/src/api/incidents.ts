@@ -52,6 +52,17 @@ export interface IncidentState {
      * Orthogonal to `synthetic` (the demo incident): never both true.
      */
     selfMonitoring?: boolean;
+    /**
+     * The incident tile: which integration produced the alert that opened
+     * this incident (`incident.triggered.source` — e.g. `datadog`,
+     * `cloudwatch`, `pagerduty`, `opsgenie`, `coralogix`, `edge-investigation`),
+     * or `null`/absent for a hand-declared incident with no trigger event.
+     */
+    alertSource?: string | null;
+    /** The trigger normalizer's free-text summary of the alert — the tile's "context". */
+    alertContext?: string | null;
+    /** The entity the alert resolved to, e.g. `{kind: "service", id: "checkout-service"}`. */
+    alertEntity?: { kind: string; id: string } | null;
     [key: string]: unknown;
   };
 }
