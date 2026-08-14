@@ -25,6 +25,40 @@ import { withDeadline } from './run-deadline';
 
 const AGENT_ACTOR = 'diagnosis-agent';
 
+// Defaults MUST match libs/diagnosis-agent/src/model.mjs's `buildModel()`. They are
+// duplicated rather than imported on purpose: `model.mjs` pulls the Strands SDK at
+// module scope, and this label is emitted BEFORE the ESM engine is loaded so that a
+// run stays observable on the timeline even when the engine cannot load at all
+// (see the comment at the `agent.run.started` call site). `agent-model-label.spec.ts`
+// asserts these two literals still agree with that file, so the duplication cannot
+// drift silently.
+const DEFAULT_OLLAMA_MODEL = 'qwen3-coder:30b';
+const DEFAULT_BEDROCK_MODEL = 'amazon.nova-lite-v1:0';
+
+/**
+ * The model recorded on `agent.run.started`, derived from the same environment
+ * `buildModel()` reads.
+ *
+ * This was the hardcoded string `'qwen (ollama)'`, which is true only on a laptop.
+ * Every deployed environment sets `LANDFALL_AGENT_PROVIDER=bedrock`, so on AWS the
+ * findings were produced by Bedrock while the timeline asserted Ollama — a false
+ * provenance record on the one artifact this product treats as the truth, and one
+ * that flows straight into the generated postmortem. "Which model said this?" is a
+ * question the timeline has to answer honestly.
+ */
+export function agentModelLabel(): string {
+  const provider = process.env.LANDFALL_AGENT_PROVIDER ?? 'ollama';
+  if (provider === 'bedrock') {
+    return `${process.env.BEDROCK_MODEL_ID ?? DEFAULT_BEDROCK_MODEL} (bedrock)`;
+  }
+  if (provider === 'ollama') {
+    return `${process.env.OLLAMA_MODEL ?? DEFAULT_OLLAMA_MODEL} (ollama)`;
+  }
+  // An unwired provider still fails loudly in buildModel(); the label just reports
+  // what was asked for rather than inventing a model that never ran.
+  return provider;
+}
+
 /** Feature 054, FR-008: a failed/slow org-memory lookup MUST look identical to
  * "nothing on record" — never an investigation-blocking error. */
 async function withTimeout<T>(p: Promise<T>, ms: number, fallback: T): Promise<T> {
@@ -174,7 +208,7 @@ export class DiagnosisService {
     // when its content changed (idempotent supersession, preserves history).
     const emitRemediation = () => enqueueTask(() => this.refreshRemediation(slug, incidentId));
 
-    enqueue('agent.run.started', { model: 'qwen (ollama)' });
+    enqueue('agent.run.started', { model: agentModelLabel() });
     emitStatus();
     emitRemediation();
 
