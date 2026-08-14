@@ -11,6 +11,50 @@
       content="Landfall replaces incident response fragmented across chat threads and tools with one live, shared war room where AI agents and humans investigate together."
     />
     <meta name="theme-color" content="#001141" />
+    <!-- Link previews (WhatsApp, Slack, iMessage, X, Facebook). The app used to
+         ship NONE of these, so any app.landfalls.ai link pasted into a chat
+         rendered as a bare URL with no card at all — while the marketing site
+         and the docs site both previewed correctly. That asymmetry is what made
+         it look like "WhatsApp is broken" rather than "the app has no tags".
+
+         DELIBERATELY GENERIC, and it must stay that way. This one index.html is
+         served for EVERY route, including private ones like a war room, so
+         anything specific here would be wrong on most links — and, worse, a
+         template that ever carried incident data would leak it into a chat
+         preview for anyone the link was forwarded to. There is no SSR, so the
+         card cannot vary per route even if we wanted it to.
+
+         og:url is deliberately OMITTED for the same reason: it is a canonical
+         claim, and asserting the app root for a deep link would be a lie. With
+         it absent, scrapers fall back to the URL actually shared.
+
+         The image is the marketing site's canonical asset by absolute URL
+         rather than a second copy in this app's public/ — one file to keep
+         current, and OG images have to be absolute anyway. -->
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Landfall" />
+    <meta property="og:title" content="Landfall: AI-Native Incident Response &amp; War Rooms" />
+    <meta
+      property="og:description"
+      content="One live, shared war room where AI agents and humans investigate an incident together."
+    />
+    <meta property="og:image" content="https://landfalls.ai/og-image.png" />
+    <meta property="og:image:secure_url" content="https://landfalls.ai/og-image.png" />
+    <meta property="og:image:type" content="image/png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta
+      property="og:image:alt"
+      content="Landfall: AI-native incident response, one shared war room for humans and agents."
+    />
+    <meta property="og:locale" content="en_US" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Landfall: AI-Native Incident Response &amp; War Rooms" />
+    <meta
+      name="twitter:description"
+      content="One live, shared war room where AI agents and humans investigate an incident together."
+    />
+    <meta name="twitter:image" content="https://landfalls.ai/og-image.png" />
     <!-- The beacon favicon set (same assets as the marketing site) — the app
          used to ship NO icon at all, so browsers and search results showed a
          generic placeholder for dev.landfalls.ai. icon-512 is the raster
