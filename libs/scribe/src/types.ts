@@ -3,6 +3,7 @@
 // to external systems and never fabricates content.
 
 import type { ConsideredNotAdmittedSection, WrongContextSection } from '@landfall/vetting';
+import type { ArtifactView } from '@landfall/artifacts';
 
 // feature 029: re-export the wrong-context section shape so postmortem consumers
 // have one import. The section itself is projected by @landfall/vetting.
@@ -12,6 +13,10 @@ export type { WrongContextSection, WrongContextSummaryEntry } from '@landfall/ve
 // but never admitted to the shared context. Same re-export pattern as 029's
 // wrong-context section — the section itself is projected by @landfall/vetting.
 export type { ConsideredNotAdmittedSection, ConsideredNotAdmittedEntry } from '@landfall/vetting';
+
+// feature 113: re-export so postmortem consumers have one import, mirroring
+// the two re-exports above. The projection itself lives in @landfall/artifacts.
+export type { ArtifactView } from '@landfall/artifacts';
 
 export interface ScribeEvent {
   seq?: number;
@@ -118,6 +123,16 @@ export interface PostmortemDraft {
   widgets: WidgetEntry[];
   participants: ParticipantSection[];
   remediations: RemediationLedgerEntry[];
+  /**
+   * feature 113: artifacts shared during the investigation, reusing
+   * @landfall/artifacts' existing projection verbatim. ALWAYS present (empty
+   * when nothing was shared) — unlike `voice?`/`onCall?`/`wrongContext?`
+   * below, whose ABSENCE is itself meaningful (this incident had no voice
+   * collaboration / no paging / no contested claims). Zero shared artifacts
+   * is simply the ordinary case, the same way `widgets`/`remediations` are
+   * plain (non-optional) arrays rather than optional sections.
+   */
+  artifacts: ArtifactView[];
   /** Present only when the incident's timeline carried voice.segment events (020d). */
   voice?: VoiceSummarySection;
   /** Present only when on-call was resolved for the incident (feature 028). */

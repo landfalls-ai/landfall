@@ -189,6 +189,86 @@ describe('scribe postmortem draft (feature 008)', () => {
 });
 
 // ---------------------------------------------------------------------------
+// Feature 113 — artifact.shared events folded into the postmortem draft.
+// Reuses @landfall/artifacts' own projectArtifacts for the listing; only
+// participant-contribution attribution is folded inline in the switch, the
+// same shape as the edge.* case immediately above it in postmortem.ts.
+// ---------------------------------------------------------------------------
+describe('113: artifacts folded into the postmortem draft', () => {
+  function artifactShared(payload: Record<string, unknown>, seq: number): ScribeEvent {
+    return ev('artifact.shared', {
+      artifactId: `art-${seq}`,
+      incidentId: INC,
+      filename: 'report.txt',
+      contentType: 'text/plain',
+      size: 100,
+      sha256: `sha-${seq}`,
+      safeRenderMode: 'text',
+      kind: 'member',
+      at: '2026-07-23T10:00:00Z',
+      ...payload,
+    }, seq);
+  }
+
+  it('T005/SC-001: a single member-uploaded artifact appears in draft.artifacts', () => {
+    const events = [artifactShared({ humanActorId: 'user-a', displayName: 'Dana Ops', filename: 'summary.md' }, 1)];
+    const d = buildPostmortem(INC, events);
+    expect(d.artifacts).toHaveLength(1);
+    expect(d.artifacts[0]).toMatchObject({ filename: 'summary.md', sharer: { displayName: 'Dana Ops', kind: 'member' } });
+  });
+
+  it('T006/SC-002: an edge agent\'s artifact share lands in the SAME ParticipantSection as their other contributions', () => {
+    const events = [
+      ev('edge.finding', { humanActorId: 'user-a', agentInstanceId: 'a1', edgeAgentLabel: 'Claude Code', text: 'origin pool unhealthy' }, 1),
+      artifactShared({ humanActorId: 'user-a', agentInstanceId: 'a1', edgeAgentLabel: 'Claude Code', displayName: 'Alice', kind: 'member', filename: 'trace.log' }, 2),
+    ];
+    const d = buildPostmortem(INC, events);
+    expect(d.participants).toHaveLength(1); // one entry, not two
+    const p = d.participants[0];
+    expect(p.contributions).toBe(2);
+    expect(p.items.join(' ')).toContain('shared artifact: trace.log');
+    expect(p.items.join(' ')).toContain('origin pool unhealthy');
+  });
+
+  it('T007/SC-003: identical bytes shared twice collapse to one artifact', () => {
+    const events = [
+      artifactShared({ humanActorId: 'user-a', sha256: 'same-hash' }, 1),
+      artifactShared({ humanActorId: 'user-a', sha256: 'same-hash' }, 2),
+    ];
+    expect(buildPostmortem(INC, events).artifacts).toHaveLength(1);
+  });
+
+  it('T008/SC-004: an incident with no shared artifacts is unaffected — artifacts is an empty array', () => {
+    expect(buildPostmortem(INC, populated()).artifacts).toEqual([]);
+    // and every pre-existing assertion this fixture already has elsewhere in
+    // this file continues to pass unmodified — the regression bar.
+  });
+
+  it('T009/SC-005: a participant whose only event is an artifact share still gets a non-zero contribution', () => {
+    const events = [artifactShared({ humanActorId: 'user-c', displayName: 'Casey' }, 1)];
+    const d = buildPostmortem(INC, events);
+    const p = d.participants.find((x) => x.humanActorId === 'user-c');
+    expect(p?.contributions).toBe(1);
+    expect(p?.items.join(' ')).toContain('shared artifact: report.txt');
+  });
+
+  it('T010 (edge case): a malformed share with no humanActorId does not throw, still appears in artifacts, contributes to no participant', () => {
+    const events = [artifactShared({}, 1)]; // no humanActorId in payload
+    expect(() => buildPostmortem(INC, events)).not.toThrow();
+    const d = buildPostmortem(INC, events);
+    expect(d.artifacts).toHaveLength(1); // projectArtifacts's own honest fallback
+    expect(d.participants).toHaveLength(0);
+  });
+
+  it('T011 (edge case): a guest uploader is attributed as a guest, not defaulted to member', () => {
+    const events = [artifactShared({ humanActorId: 'guest:g1', displayName: 'Guest Sam', kind: 'guest' }, 1)];
+    const d = buildPostmortem(INC, events);
+    const p = d.participants.find((x) => x.humanActorId === 'guest:g1');
+    expect(p?.kind).toBe('guest');
+  });
+});
+
+// ---------------------------------------------------------------------------
 // Feature 034 (T035) — the "considered, not admitted" appendix, mirroring the
 // optional-section pattern 029's `wrongContext?` established. `buildPostmortem`
 // keeps its signature; the section is folded from the same event stream.
