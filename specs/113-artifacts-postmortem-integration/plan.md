@@ -1,0 +1,168 @@
+# Implementation Plan: Artifacts Considered in the Postmortem Summary
+
+**Branch**: `113-artifacts-postmortem-integration` | **Date**: 2026-08-14 | **Spec**: [spec.md](./spec.md)
+**Input**: Feature specification from `specs/113-artifacts-postmortem-integration/spec.md`
+
+## Summary
+
+`libs/scribe`'s postmortem generator (`buildPostmortem()`) folds every family of
+incident-timeline event into a structured draft — findings, hypotheses, widgets,
+remediations, on-call, voice, vetting — except one: `artifact.shared` falls into
+the generator's `default:` case and is silently dropped (`postmortem.ts:214-223`).
+An uploaded artifact is therefore durably stored, visible live in the war room, and
+invisible in the one document meant to summarize the incident for good.
+
+The fix is additive and small, and reuses rather than re-derives: `libs/scribe`
+already imports pure projection functions from a sibling lib
+(`@landfall/vetting`'s `projectClaims`/`projectVetting`, `postmortem.ts:7`) using
+exactly the shape this feature needs — a boolean flag set during the per-event
+fold, and a full projection call after the loop. `artifact.shared` gets the same
+treatment: a new `case` inside the existing `switch` attributes each share to its
+uploader's `ParticipantSection` (mirroring the existing `edge.*` case,
+`postmortem.ts:118-144`) for contribution accounting, and — after the loop —
+`@landfall/artifacts`'s existing `projectArtifacts(events)` (already dedupe- and
+disambiguation-correct, already the war room's own source of truth) populates a
+new `artifacts: ArtifactView[]` field on `PostmortemDraft`. Zero new event type,
+zero new I/O, zero new dependency, zero change to upload/download/attribution.
+
+## Technical Context
+
+**Language/Version**: TypeScript (Nx monorepo, matches the rest of `libs/scribe`/`libs/artifacts`)
+**Primary Dependencies**: `@landfall/artifacts` (existing sibling lib, already resolved via Nx TS path mapping — same import mechanism `libs/scribe` already uses for `@landfall/vetting`)
+**Storage**: N/A — this feature reads the same in-memory `ScribeEvent[]` the rest of `buildPostmortem()` already receives; no new database access, no new object-store access
+**Testing**: `libs/scribe`'s existing unit test suite (Jest, pure function tests — no Testcontainers needed, since `buildPostmortem()` has zero I/O)
+**Target Platform**: N/A — pure TS library, consumed by `apps/core-api`'s scribe module (unchanged in this feature)
+**Project Type**: Library (single Nx lib change, `libs/scribe`), zero app-layer changes
+**Performance Goals**: N/A — a pure fold over an already-in-memory event array; no new complexity class (still O(n) in event count, same as today)
+**Constraints**: FR-006/FR-007 — must not change upload/download/attribution behavior, must not introduce a second projection mechanism for artifact data
+**Scale/Scope**: One new `case` in one `switch` statement, one new field on `PostmortemDraft`, one new import — no other file changes
+
+## Constitution Check
+
+*GATE: Must pass before Phase 0 research. Re-check after Phase 1 design.*
+
+- **Principle I (Buy/adopt over build)**: N/A for infra plumbing — but the same spirit applies internally: this feature reuses `@landfall/artifacts`'s existing `projectArtifacts` rather than building a second projector. PASS.
+- **Principle II (Security & multi-tenant isolation)**: No change — `buildPostmortem()` already only ever receives an already-tenant-scoped, RLS-filtered event array from its caller; this feature adds no new data access. PASS.
+- **Principle III (Scale from day one)**: No change — still a pure, stateless, O(n) fold; no new I/O, no new synchronous fan-out. PASS.
+- **Principle IV (Event-sourced truth)**: Strengthened, not violated — this feature makes an EXISTING event type (`artifact.shared`) finally participate in a projection, with no new event type and no new table. PASS.
+- **Principle V (Human-in-the-loop)**: N/A — this is a read-only summary projection; it proposes nothing, executes nothing. PASS.
+- **Principle VI (Monorepo & NestJS discipline)**: No new service, no new app; a change confined to an existing pure TS lib. PASS.
+- **Principle VII (Test-backed delivery)**: New/updated unit tests in `libs/scribe`'s existing spec file cover the new case (single artifact, edge-agent artifact, duplicate-bytes dedupe, zero-artifact regression, contribution accounting) — see quickstart.md. PASS.
+
+No violations. Complexity Tracking table intentionally omitted (nothing to justify).
+
+## Project Structure
+
+### Documentation (this feature)
+
+```text
+specs/113-artifacts-postmortem-integration/
+├── plan.md              # This file
+├── research.md          # Phase 0 output — gap confirmation + reuse decisions (R1-R5)
+├── data-model.md         # Phase 1 output — the one new field, no new entity
+├── quickstart.md         # Phase 1 output — manual + automated verification steps
+└── tasks.md              # Phase 2 output (/speckit-tasks — NOT generated by this plan; explicitly deferred per operator instruction)
+```
+
+### Source Code (repository root)
+
+```text
+libs/scribe/
+├── src/
+│   ├── postmortem.ts     # MODIFIED: +1 import, +1 switch case, +1 post-loop projectArtifacts() call
+│   ├── types.ts           # MODIFIED: +1 field (`artifacts: ArtifactView[]`) on PostmortemDraft, +1 re-exported type import
+│   └── postmortem.spec.ts # MODIFIED: +5 test cases (see quickstart.md)
+└── package.json           # UNCHANGED — @landfall/artifacts resolves via Nx TS path mapping, exactly like @landfall/vetting does today (no "dependencies" entry needed for either)
+
+libs/artifacts/
+└── src/                    # UNCHANGED — projection.ts, types.ts, events.ts are consumed, not modified
+```
+
+**Structure Decision**: Single-library change confined to `libs/scribe`. No `apps/core-api` change (the scribe module already passes `buildPostmortem()` its full event array and already serializes whatever `PostmortemDraft` returns — a new array field flows through with no controller/DTO change, verified by reading `postmortem.ts`'s only consumers use the whole draft object, not a hand-picked field allowlist). No `apps/web` change in this feature's scope (rendering the new field in any postmortem UI, if one exists, is a natural follow-up but is not required to satisfy any FR/SC in spec.md, which is about the DRAFT containing the data, not about a specific UI surface — same posture 020d's `voice?` section shipped with).
+
+## Design detail (Phase 1)
+
+### `postmortem.ts` — the new switch case
+
+Add a case alongside the existing `edge.*` case (after `case 'voice.segment':` /
+before `default:`), following that case's exact shape:
+
+```ts
+case 'artifact.shared': {
+  const human = s(p.humanActorId); if (!human) break; // FR-004 edge case: malformed event, no crash
+  const key = `${human}::${s(p.agentInstanceId)}`;
+  const sec = participants.get(key) ?? { humanActorId: human, agentInstanceId: s(p.agentInstanceId) || undefined, edgeAgentLabel: (p.edgeAgentLabel as string) || undefined, displayName: (p.displayName as string) || undefined, kind: (p.kind as ParticipantSection['kind']) || undefined, contributions: 0, items: [] };
+  if (!sec.displayName && p.displayName) sec.displayName = s(p.displayName);
+  if (!sec.kind && p.kind) sec.kind = p.kind as ParticipantSection['kind'];
+  sec.contributions += 1;
+  const label = `shared artifact: ${s(p.filename)}`;
+  sec.items.push(label);
+  participants.set(key, sec);
+  timeline.push({ seq: e.seq, at, kind: 'artifact-shared', text: label, actor: human });
+  break;
+}
+```
+
+This is a direct structural copy of the existing `edge.*` case
+(`postmortem.ts:118-144`) — same participant-key derivation, same
+displayName/kind backfill, same `TimelineEntry` push — because `artifact.shared`'s
+payload already carries the identical attribution fields (`humanActorId`,
+`agentInstanceId`, `edgeAgentLabel`, `displayName`, `kind` —
+`libs/artifacts/src/events.ts:43-49`). This satisfies FR-002 (identical
+attribution vocabulary), FR-005 (contribution accounting), and the edge case for
+a guest uploader (guests already carry `kind: 'guest'` through this exact field,
+no special-casing needed).
+
+The malformed/unidentifiable-uploader edge case (spec.md's second Edge Case) is
+handled by the existing `if (!human) break;` guard pattern already used by every
+other case in this switch (e.g. `edge.*`'s `if (!human) break;`,
+`agent.widget.*`'s `if (!id) break;`) — a malformed event is skipped for
+participant-accounting purposes rather than thrown, so the draft still generates.
+The artifact still appears in the `artifacts` list itself (see below) with
+`projectArtifacts`'s own default fallback (`displayName: 'Someone'`,
+`kind: 'member'`, `libs/artifacts/src/projection.ts:82-84`) — an honest
+placeholder, never a dropped entry, matching the edge case's requirement exactly.
+
+### `postmortem.ts` — the post-loop projection call
+
+After the existing `consideredNotAdmitted` block (`postmortem.ts:263-265`), add:
+
+```ts
+const artifacts = projectArtifacts(events);
+```
+
+imported from `@landfall/artifacts` alongside the existing `@landfall/vetting`
+import line. `ScribeEvent[]` is structurally assignable to
+`ArtifactTimelineEvent[]` (both are `{ seq?: number; type: string; occurredAt?:
+string; payload: Record<string, unknown> }` — `ScribeEvent`'s extra optional
+`actorType`/`actorId` fields don't block the assignment) — confirmed by reading
+`libs/artifacts/src/types.ts:71-76`, so **no adapter/mapping function is
+needed**. `artifacts` is always included in the returned `PostmortemDraft`
+(unconditionally, not gated behind a `hasArtifacts` flag) — see data-model.md for
+why this diverges from the `voice?`/`onCall?`/`wrongContext?` optional-field
+pattern.
+
+This single call gives FR-001 (full listing with filename/who/when), FR-003
+(dedup — `projectArtifacts` already collapses identical `sha256`,
+`projection.ts:70-72`), and the "dozens of artifacts" edge case (no cap in
+`projectArtifacts`, so none is introduced here either) for free, with zero new
+logic to test beyond "the call happened and its result was assigned."
+
+### `types.ts` — the new field
+
+```ts
+import type { ArtifactView } from '@landfall/artifacts';
+// ...
+export interface PostmortemDraft {
+  // ...existing fields unchanged...
+  /** Artifacts shared during the investigation, reusing @landfall/artifacts'
+   * existing projection verbatim (feature 025/113) — always present, empty when
+   * nothing was shared (unlike voice?/onCall?/wrongContext?, whose ABSENCE is
+   * itself meaningful; zero shared artifacts is simply the common case). */
+  artifacts: ArtifactView[];
+}
+```
+
+## Complexity Tracking
+
+*No violations — table omitted.*

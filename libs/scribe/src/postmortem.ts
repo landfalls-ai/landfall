@@ -5,6 +5,10 @@
 // (agent.widget.*), 006 (edge.*), and 007 (remediation.*).
 
 import { buildConsideredNotAdmitted, buildWrongContextSummary, isClaimEvent, isVettingEvent, projectClaims, projectVetting } from '@landfall/vetting';
+// feature 113: reuse @landfall/artifacts' existing projection verbatim rather
+// than re-deriving a second one — same cross-lib-reuse pattern as the
+// @landfall/vetting import above.
+import { projectArtifacts, type ArtifactView } from '@landfall/artifacts';
 import {
   SCRIBE_EVENT_TYPES,
   type Hypothesis,
@@ -201,6 +205,28 @@ export function buildPostmortem(incidentId: string, events: ScribeEvent[]): Post
         onCallChannelRef = s(p.channelRef) || onCallChannelRef;
         break;
       }
+      // feature 113: an uploaded artifact is a contribution just like a
+      // finding or a query — attributed via the SAME participant key the
+      // edge.* case above already uses, so one contributor sharing both a
+      // finding and an artifact accumulates under one ParticipantSection,
+      // never two (FR-002). A malformed event (no humanActorId) is skipped
+      // for ATTRIBUTION purposes only — it still appears in the `artifacts`
+      // list itself via projectArtifacts's own honest-placeholder fallback
+      // (see the post-loop call below), matching every other case's
+      // `if (!x) break;` degrade-honestly pattern in this switch.
+      case 'artifact.shared': {
+        const human = s(p.humanActorId); if (!human) break;
+        const key = `${human}::${s(p.agentInstanceId)}`;
+        const sec = participants.get(key) ?? { humanActorId: human, agentInstanceId: s(p.agentInstanceId) || undefined, edgeAgentLabel: (p.edgeAgentLabel as string) || undefined, displayName: (p.displayName as string) || undefined, kind: (p.kind as ParticipantSection['kind']) || undefined, contributions: 0, items: [] };
+        if (!sec.displayName && p.displayName) sec.displayName = s(p.displayName);
+        if (!sec.kind && p.kind) sec.kind = p.kind as ParticipantSection['kind'];
+        sec.contributions += 1;
+        const label = `shared artifact: ${s(p.filename)}`;
+        sec.items.push(label);
+        participants.set(key, sec);
+        timeline.push({ seq: e.seq, at, kind: 'artifact-shared', text: label, actor: human });
+        break;
+      }
       case 'voice.segment': {
         voiceSegments.push({
           speaker: s(p.speaker) || 'unknown',
@@ -263,6 +289,12 @@ export function buildPostmortem(incidentId: string, events: ScribeEvent[]): Post
   const consideredNotAdmitted: ConsideredNotAdmittedSection | undefined = hasClaims
     ? buildConsideredNotAdmitted(projectClaims(events, { engagementOpen: false }))
     : undefined;
+  // feature 113: the artifact LISTING itself reuses @landfall/artifacts'
+  // existing projectArtifacts verbatim (already dedupe- and disambiguation-
+  // correct — the war room's own source of truth), unconditionally — unlike
+  // voice/onCall/wrongContext, an empty artifacts list is the ordinary case,
+  // not a distinct "kind" of incident worth being silent about (data-model.md).
+  const artifacts: ArtifactView[] = projectArtifacts(events);
 
   return {
     incidentId,
@@ -273,6 +305,7 @@ export function buildPostmortem(incidentId: string, events: ScribeEvent[]): Post
     widgets: widgetList,
     participants: participantList,
     remediations: remediationList,
+    artifacts,
     ...(voice ? { voice } : {}),
     ...(onCall ? { onCall } : {}),
     ...(wrongContext ? { wrongContext } : {}),
