@@ -925,6 +925,22 @@
 .wr-lane-line--denied {
   color: var(--rd);
 }
+/* feature 115 (US3): the "other investigators" section reads as secondary
+ * relative to the focused investigator's own primary-treatment trail. */
+.wr-lane-line--muted {
+  color: var(--t3);
+}
+.wr-other-investigator + .wr-other-investigator {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--hair);
+}
+.wr-other-investigator-name {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--t2);
+  margin-bottom: 4px;
+}
 
 /* voice panel bits */
 .wr-voice-transcript {

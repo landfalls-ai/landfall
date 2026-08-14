@@ -78,12 +78,15 @@ export function checkUploadPolicy(
  * Classify how the web opens a given (validated) content type SAFELY. Pure
  * function of the contentType — never the bytes or filename. HTML/SVG are
  * active content → the locked-down sandboxed iframe; images/PDF → inline;
- * text/csv/markdown/json → escaped text; everything else → download.
+ * Markdown → rendered-with-formatting (feature 115, via that SAME sandboxed
+ * path, not a new trust boundary); text/csv/json → escaped text; everything
+ * else → download.
  */
 export function classifySafeRenderMode(contentType: unknown): SafeRenderMode {
   const ct = normalizeContentType(contentType);
   if (ct === 'text/html' || ct === 'image/svg+xml') return 'sandboxed-iframe';
   if (ct === 'application/pdf' || ct.startsWith('image/')) return 'inline';
+  if (ct === 'text/markdown') return 'markdown';
   if (ct === 'application/json' || ct.startsWith('text/')) return 'text';
   return 'download';
 }

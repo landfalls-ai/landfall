@@ -6,6 +6,7 @@ import { initials, participantName } from '../../lib/format';
 import type { Activity, Presence } from '../../api';
 import { useWarroomStore } from './state/warroomStore';
 import { agentColor } from './agentColor';
+import { chipKey } from './chipKey';
 
 interface CrewFilterProps {
   presence: Presence[];
@@ -35,13 +36,27 @@ export function CrewFilter({ presence, summary }: CrewFilterProps): React.ReactE
         {presence.map((p) => {
           const color = agentColor(p.humanActorId);
           const active = subTab === p.humanActorId;
+          // feature 115 (US2 bug fix, research.md R4): humanActorId ALWAYS
+          // comes from the verified session, so it is the SAME across every
+          // one of a person's connected sessions — multiple concurrent edge
+          // agents from one person previously rendered as visually
+          // IDENTICAL, indistinguishable chips sharing a colliding React
+          // key. Keyed here by the compound `humanActorId::agentInstanceId`
+          // (the same identity pair every server-side participant section
+          // already keys by) so simultaneous sessions render as distinct
+          // rows. Clicking any of them still sets subTab to the shared
+          // humanActorId — the merged sub-investigation view is CORRECT
+          // behavior (FR-006); only the chip list's own indistinguishability
+          // was the bug.
+          const sessionKey = chipKey(p.humanActorId, p.agentInstanceId);
           return (
             <button
-              key={p.humanActorId}
+              key={sessionKey}
               type="button"
               className={`wr-crew-chip${active ? ' wr-crew-chip--active' : ''}`}
               style={{ borderColor: color, color: active ? '#fff' : color, background: active ? color : `${color}18` }}
               onClick={() => setSubTab(p.humanActorId)}
+              title={p.agentInstanceId ? `Session ${p.agentInstanceId.slice(0, 8)}` : undefined}
             >
               <span
                 className="wr-crew-avatar"
