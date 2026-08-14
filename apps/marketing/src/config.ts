@@ -9,8 +9,11 @@ export const DOCS_URL: string = import.meta.env.VITE_DOCS_URL ?? 'https://docs.l
 /** The public, open-source `landfall` CLI repo (feature 050). */
 export const CLI_REPO_URL = 'https://github.com/landfalls-ai/landfall-cli';
 
-/** The Landfall community Discord — the "come talk to us" channel. */
+/** The Landfall community Discord, the "come talk to us" channel. */
 export const DISCORD_URL = 'https://discord.gg/G2CnbFhHH';
+
+/** The Landfall X (Twitter) account. */
+export const X_URL = 'https://x.com/landfallsai';
 
 /** Direct contact — the operator's own address (also the domain's Google Workspace mailbox,
  * see deploy/aws/envs/shared's MX/SPF records). */

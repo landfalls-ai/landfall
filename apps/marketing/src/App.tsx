@@ -1,12 +1,14 @@
 import React, { useEffect, useRef } from 'react';
 import { Brand, LinkButton, Card, Badge } from './ds';
-import { APP_URL, DOCS_URL, CLI_REPO_URL, DISCORD_URL, CONTACT_EMAIL, PRIVACY_URL } from './config';
+import { APP_URL, DOCS_URL, CLI_REPO_URL, DISCORD_URL, X_URL, CONTACT_EMAIL, PRIVACY_URL } from './config';
 import { track, decorateCtaHref, parseUtmParams, referrerHost, classifyDevice } from './analytics/client';
 import type { CtaId, LandingSection } from './analytics/events';
 import beaconMascot from './assets/sprites/beacon-mascot.svg';
 import iconStorm from './assets/sprites/icon-storm.svg';
 import iconShip from './assets/sprites/icon-ship.svg';
 import iconSun from './assets/sprites/icon-sun.svg';
+import sceneFragmented from './assets/sprites/scene-fragmented.svg';
+import sceneSharedRoom from './assets/sprites/scene-shared-room.svg';
 import voyageAnimation from './assets/voyage-storm-to-shore.gif';
 
 /** The four sections the golden-path `landing.section_viewed` funnel step
@@ -275,19 +277,45 @@ export function App(): React.ReactElement {
         </section>
 
         {/* ---- The problem: incident context fragmentation ---- */}
-        <section className="lf-section">
+        <section className="lf-section lf-section--storm" id="problem">
           <div className="lf-container">
-            <div className="lf-eyebrow">The problem</div>
-            <h2 className="lf-h2">Incidents scatter your context.</h2>
-            <p className="lf-intro">
+            <div className="lf-eyebrow lf-eyebrow--onDark">The problem</div>
+            <h2 className="lf-h2 lf-h2--onDark">AI didn&apos;t fix fragmentation. It multiplied it.</h2>
+            <p className="lf-intro lf-intro--onDark">
               An incident fires, and within minutes there&apos;s a Slack channel, a Teams thread, a
-              Zoom bridge, and everyone paged in from wherever they are. Each person, and each
-              person&apos;s AI agent, shares what they find the only way they can: pasted into
-              whichever tool they&apos;re already in. The status page you send up the chain is a
-              snapshot someone typed by hand, already stale by the time it&apos;s read. The
-              postmortem afterward is archaeology, reconstructing what actually happened from
-              screenshots and DMs scattered across four different tools.
+              Zoom bridge. Now every responder brings their own AI agent, too. Five responders means
+              five investigations, five sets of findings, and zero shared context. Each person, and
+              each person&apos;s agent, shares what they find the only way they can: pasted into
+              whichever tool they&apos;re already in, already stale by the time the next person reads
+              it.
             </p>
+
+            <div
+              className="lf-fragment-diagram"
+              role="img"
+              aria-label="Today: five crew members, each alone on their own raft, facing their own disconnected chat, email, or video call, one throwing a bottled message to another across the gap, storm overhead, zero shared context. With Landfall: the same five crew together on one ship, Beacon lit at the mast, gathered around one shared live chart, same storm overhead, crewed together instead of alone."
+            >
+              <div className="lf-fragment-side">
+                <img src={sceneFragmented} alt="" className="lf-fragment-scene" />
+                <span className="lf-fragment-label">Today</span>
+                <p className="lf-fragment-caption">
+                  5 responders. 5 investigations. Zero shared context.
+                </p>
+              </div>
+
+              <div className="lf-fragment-arrow" aria-hidden="true">
+                →
+              </div>
+
+              <div className="lf-fragment-side">
+                <img src={sceneSharedRoom} alt="" className="lf-fragment-scene" />
+                <span className="lf-fragment-label lf-fragment-label--good">With Landfall</span>
+                <p className="lf-fragment-caption lf-fragment-caption--good">
+                  One war room. One shared context.
+                </p>
+              </div>
+            </div>
+
             <div className="lf-grid lf-grid-3">
               <Card raised>
                 <h3 className="lf-card-title">A crew of silos</h3>
@@ -311,9 +339,9 @@ export function App(): React.ReactElement {
                 </p>
               </Card>
             </div>
-            <p className="lf-intro lf-vet-note">
-              In the agent era, context sharing <em>is</em> the coordination problem. Landfall makes
-              it the product: one live war room every human and agent works from.
+            <p className="lf-intro lf-intro--onDark lf-vet-note lf-vet-note--onDark">
+              The answer isn&apos;t more agents. It&apos;s one room they share: the live war room
+              every human and agent works from.
             </p>
           </div>
         </section>
@@ -562,6 +590,9 @@ export function App(): React.ReactElement {
             <a href={CLI_REPO_URL}>GitHub</a>
             <a href={DISCORD_URL} target="_blank" rel="noreferrer">
               Discord
+            </a>
+            <a href={X_URL} target="_blank" rel="noreferrer">
+              X
             </a>
             <a href={`mailto:${CONTACT_EMAIL}`}>Contact</a>
             <a href={PRIVACY_URL}>Privacy</a>
