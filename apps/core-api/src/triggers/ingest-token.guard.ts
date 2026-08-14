@@ -5,7 +5,7 @@ import {
   Logger,
   UnauthorizedException,
 } from '@nestjs/common';
-import { PrismaService } from '@landfall/persistence';
+import { PrismaService, resolveOrgByIngestTokenHash } from '@landfall/persistence';
 import { AuditService } from '@landfall/observability';
 import { createHash } from 'node:crypto';
 
@@ -55,10 +55,16 @@ export class IngestTokenGuard implements CanActivate {
     }
 
     const presented = createHash('sha256').update(token).digest('hex');
-    const org = await this.prisma.organization.findFirst({
-      where: { triggerIngestTokenHash: presented },
-      select: { id: true, slug: true },
-    });
+    // PRE-TENANT read: the token is what decides the tenant, so this necessarily
+    // runs before any `withTenant` scope. It MUST go through the SECURITY
+    // DEFINER resolver (migration 0039) — a bare
+    // `organization.findFirst({ where: { triggerIngestTokenHash } })` here
+    // matches ZERO rows under the least-privilege `landfall_app` role, because
+    // `organizations` is FORCE ROW LEVEL SECURITY and no `app.tenant_id` GUC is
+    // set yet. That is not hypothetical: it made this endpoint answer 401 for
+    // EVERY token on dev, so no Datadog webhook, CloudWatch alarm or Coralogix
+    // alert could open an incident at all (verified live 2026-08-14).
+    const org = await resolveOrgByIngestTokenHash(this.prisma, presented);
 
     if (!org) {
       this.logger.debug('Trigger ingest token matched no organization');

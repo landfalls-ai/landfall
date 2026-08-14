@@ -22,3 +22,18 @@ analytics_id_salt = ""
 # Leave empty to ship a build with analytics disabled.
 posthog_project_key = ""
 posthog_host         = "https://eu.i.posthog.com"
+
+# ---- Datadog log forwarding (deploy/aws/modules/datadog_logs) ----
+# Default OFF. Turning this on ships every /landfall/dev/* log group to Datadog through
+# Datadog's Forwarder Lambda, which starts billing this environment's log volume to a metered
+# third party — cost it against the budget cap first (deploy/aws/README.md → "Shipping those logs to Datadog").
+#
+# datadog_api_key is an API key, NOT an application key: Datadog -> Organization Settings ->
+# API Keys. It is stored at /landfall/infra/dev/DATADOG_API_KEY, deliberately outside the
+# /landfall/dev/* path the app containers read.
+#
+# datadog_site is fixed when the Datadog account is created and cannot be changed afterwards.
+# It must match the `site` on that organization's Datadog connection inside Landfall.
+enable_datadog = false
+datadog_api_key               = ""
+datadog_site                  = "datadoghq.com"

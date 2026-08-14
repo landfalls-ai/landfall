@@ -70,7 +70,7 @@ resource "aws_budgets_budget_action" "stop_ec2" {
     ssm_action_definition {
       action_sub_type = "STOP_EC2_INSTANCES"
       instance_ids    = [var.ec2_instance_id]
-      region          = data.aws_region.current.name
+      region          = data.aws_region.current.region
     }
   }
 
@@ -98,7 +98,7 @@ resource "aws_budgets_budget_action" "stop_rds" {
     ssm_action_definition {
       action_sub_type = "STOP_RDS_INSTANCES"
       instance_ids    = [var.rds_instance_id]
-      region          = data.aws_region.current.name
+      region          = data.aws_region.current.region
     }
   }
 

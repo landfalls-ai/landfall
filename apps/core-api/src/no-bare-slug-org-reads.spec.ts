@@ -50,6 +50,27 @@ const BARE_BY_SLUG = /organization\.find(?:Unique|First)\(\s*\{[^}]*where:\s*\{\
 // pattern is `orgByTenantId` (libs/persistence/src/tenant/org-by-tenant-id.ts).
 const BARE_BY_ID = /prisma\.organization\.find(?:Unique|First)\(\s*\{[^}]*where:\s*\{\s*id/s;
 
+// 2026-08-14 — the SECRET-HASH sibling, and the reason this guard needed a third
+// pattern at all: the two above key on `slug` and `id`, so a pre-tenant
+// organization read keyed on an INGEST SECRET went straight through them.
+//
+// `IngestTokenGuard` and `OpsgenieWebhookGuard` both resolved the caller's
+// tenant with a bare `organization.findFirst({ where: { <hash column> } })`.
+// Same zero-rows-under-FORCE-RLS trap, and the blast radius was total:
+// `POST /triggers` answered 401 for EVERY token, so no Datadog webhook,
+// CloudWatch alarm or Coralogix alert could open an incident on dev at all, and
+// every Opsgenie delivery was rejected as an invalid secret. Verified live.
+//
+// The correct pattern is migration 0039's SECURITY DEFINER resolvers, via
+// `resolveOrgByIngestTokenHash` / `resolveOrgByOpsgenieSecretHash`
+// (libs/persistence/src/tenant/resolve-ingest-secret.ts).
+//
+// Matches any `…Hash`/`…hash` key, not just the two known columns, so a THIRD
+// credential-authenticated ingest path added later is caught the day it is
+// written rather than the day someone notices alerts are silently missing.
+const BARE_BY_SECRET_HASH =
+  /prisma\.organization\.find(?:Unique|First)\(\s*\{[^}]*where:\s*\{\s*\w*[Hh]ash/s;
+
 describe('#1166 — no bare by-slug organization reads (they match zero rows under FORCE RLS)', () => {
   it('every organization lookup by slug goes through resolveTenantIdBySlug', () => {
     const offenders: string[] = [];
@@ -65,6 +86,15 @@ describe('#1166 — no bare by-slug organization reads (they match zero rows und
     for (const file of tsFilesUnder(SRC_ROOT)) {
       const code = stripComments(readFileSync(file, 'utf8'));
       if (BARE_BY_ID.test(code)) offenders.push(file.slice(SRC_ROOT.length + 1));
+    }
+    expect(offenders).toEqual([]);
+  });
+
+  it('every organization lookup by ingest-secret hash goes through the 0039 resolvers', () => {
+    const offenders: string[] = [];
+    for (const file of tsFilesUnder(SRC_ROOT)) {
+      const code = stripComments(readFileSync(file, 'utf8'));
+      if (BARE_BY_SECRET_HASH.test(code)) offenders.push(file.slice(SRC_ROOT.length + 1));
     }
     expect(offenders).toEqual([]);
   });
@@ -88,5 +118,31 @@ describe('#1166 — no bare by-slug organization reads (they match zero rows und
     // …while the two correct patterns are left alone.
     expect(BARE_BY_ID.test(`tx.organization.findUnique({ where: { id: tenantId } })`)).toBe(false);
     expect(BARE_BY_ID.test(`await orgByTenantId(this.prisma, tenantId, { slug: true })`)).toBe(false);
+
+    // Secret-hash negative control: both real offender shapes are caught…
+    expect(
+      BARE_BY_SECRET_HASH.test(`const org = await this.prisma.organization.findFirst({
+      where: { triggerIngestTokenHash: presented },
+      select: { id: true, slug: true },
+    });`),
+    ).toBe(true);
+    expect(
+      BARE_BY_SECRET_HASH.test(`const org = await this.prisma.organization.findFirst({
+      where: { opsgenieWebhookSecretHash: hash },
+      select: { id: true, slug: true },
+    });`),
+    ).toBe(true);
+    // …while the resolvers that replaced them are left alone.
+    expect(
+      BARE_BY_SECRET_HASH.test(`await resolveOrgByIngestTokenHash(this.prisma, presented)`),
+    ).toBe(false);
+    expect(
+      BARE_BY_SECRET_HASH.test(`await resolveOrgByOpsgenieSecretHash(this.prisma, hash)`),
+    ).toBe(false);
+    // The fallback inside libs/persistence is NOT under this app's tree, but the
+    // receiver check still distinguishes a tenant-scoped transaction handle.
+    expect(
+      BARE_BY_SECRET_HASH.test(`tx.organization.findFirst({ where: { triggerIngestTokenHash: h } })`),
+    ).toBe(false);
   });
 });

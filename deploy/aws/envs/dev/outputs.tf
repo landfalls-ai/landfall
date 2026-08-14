@@ -57,3 +57,15 @@ output "keycloak_instance_id" {
   description = "For `aws ssm start-session --target ...` — there is no SSH."
   value       = one(module.keycloak[*].instance_id)
 }
+
+# ---- Datadog log forwarding (null when enable_datadog = false) ----
+
+output "datadog_forwarder_function_name" {
+  description = "For `aws logs tail /aws/lambda/<this> --follow` when checking whether delivery is actually reaching Datadog."
+  value       = one(module.datadog_logs[*].forwarder_function_name)
+}
+
+output "datadog_subscribed_log_groups" {
+  description = "Exactly which CloudWatch log groups ship to Datadog. Should equal module.logging's own group list."
+  value       = one(module.datadog_logs[*].subscribed_log_groups)
+}
