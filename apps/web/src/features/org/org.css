@@ -128,10 +128,13 @@
 .od-breakdown-row b {
   font-variant-numeric: tabular-nums;
 }
+/* The incident tile. Two stacked rows: `.od-row-top` (title/badges/status/
+ * date — the original single-line layout) and, only when the incident came
+ * from a trigger, `.od-row-alert` (integration badge + entity + context). */
 .od-row {
   display: flex;
-  align-items: center;
-  gap: 12px;
+  flex-direction: column;
+  gap: 6px;
   background: var(--sf);
   border: 1px solid var(--hair);
   border-radius: 12px;
@@ -144,6 +147,11 @@
 a.od-row:hover {
   border-color: var(--acbd);
   text-decoration: none;
+}
+.od-row-top {
+  display: flex;
+  align-items: center;
+  gap: 12px;
 }
 .od-row-title {
   font-family: var(--font-display);
@@ -158,6 +166,29 @@ a.od-row:hover {
   font-family: var(--mono);
   font-size: 12px;
   color: var(--t3);
+}
+/* The alert line: which integration it came from, what entity it named, and
+ * the trigger normalizer's own summary of it. */
+.od-row-alert {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--t3);
+  overflow: hidden;
+}
+.od-row-alert-entity {
+  font-family: var(--mono);
+  font-weight: 600;
+  color: var(--t2);
+  flex-shrink: 0;
+}
+.od-row-alert-context {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .od-muted {
   color: var(--t3);
