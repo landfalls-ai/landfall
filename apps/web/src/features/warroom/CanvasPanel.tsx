@@ -8,6 +8,7 @@ import { fmtTime, participantName } from '../../lib/format';
 import { ArtifactList } from './ArtifactList';
 import { IncidentSubTabs } from '../shared/IncidentSubTabs';
 import { useWarroomStore } from './state/warroomStore';
+import { otherInvestigators, type OtherInvestigatorGroup } from './otherInvestigators';
 
 // Feature 048 framed `Status page` / `Postmortem` / `Comms` as views OF this
 // incident (sub-tabs beside the canvas), not places you leave it to reach.
@@ -162,6 +163,42 @@ function SubInvestigationTrail({ sub }: { sub: SubInvestigation }): React.ReactE
   );
 }
 
+// feature 115 (US3): OtherInvestigatorGroup + otherInvestigators() now live
+// in `./otherInvestigators.ts` — a standalone module with no api-barrel
+// dependency, so the decision stays unit-testable without dragging in the
+// Vite-only api client (this file itself pulls it in via ArtifactList →
+// ArtifactCard → fetchArtifactBlob, matching `shadowBadge.ts`'s own
+// established reason for existing separately from `useAdmission`).
+
+/** feature 115 (US3): the "Other investigators found" section — a
+ * SEPARATE list from the focused investigator's own trail, never merged
+ * into it, so FR-007's "distinguishable from the focused investigator's
+ * own contributions" holds by construction. Silent (renders nothing) when
+ * there is nothing to cross-reference — Edge Case 3. */
+function OtherInvestigatorsSection({ groups }: { groups: OtherInvestigatorGroup[] }): React.ReactElement | null {
+  if (groups.length === 0) return null;
+  return (
+    <Card style={{ flex: '1.5 1 360px' }}>
+      <SectionLabel>Other investigators found</SectionLabel>
+      {groups.map((g) => {
+        const who = `${participantName(g)}${g.kind === 'guest' ? ' (guest)' : ''}${g.edgeAgentLabel ? ` · ${g.edgeAgentLabel}` : ''}`;
+        return (
+          <div key={g.humanActorId} className="wr-other-investigator">
+            <div className="wr-other-investigator-name">{who}</div>
+            <div className="wr-lane">
+              {g.trail.map((e, i) => (
+                <div key={e.seq ?? i} className="wr-lane-line wr-lane-line--muted">
+                  {trailLine(e)}
+                </div>
+              ))}
+            </div>
+          </div>
+        );
+      })}
+    </Card>
+  );
+}
+
 interface CanvasPanelProps {
   /** For the sub-tab strip's links + the empty-state CTA's org context. */
   slug: string;
@@ -221,12 +258,24 @@ export function CanvasPanel({
   if (sub) {
     // feature 024: name the investigator, never show the raw humanActorId.
     const who = `${participantName(sub)}${sub.kind === 'guest' ? ' (guest)' : ''}${sub.edgeAgentLabel ? ` · ${sub.edgeAgentLabel}` : ''}`;
+    // feature 115 (US3): everyone else's edge.* activity, cross-referenced
+    // on this same focused view — excludes the diagnosis agent by
+    // construction (otherInvestigators only reads edge.* events).
+    const others = otherInvestigators(events, sub.humanActorId);
     return (
       <main className="wr-canvas">
         <IncidentSubTabs slug={slug} incident={incident} active="canvas" />
         <div className="wr-canvas-head">
           <SectionLabel>Sub-investigation · {who}</SectionLabel>
           <span className="wr-canvas-sub">▦ dashboard + trail published by this investigator</span>
+          {/* feature 115 (US2): visible BEFORE any scrolling — the immediate
+              indicator the reported gap asked for. Present only when there's
+              something to show (SC-003: no misleading "0 artifacts" badge). */}
+          {sub.artifacts.length > 0 && (
+            <span className="wr-canvas-count">
+              {sub.artifacts.length} artifact{sub.artifacts.length === 1 ? '' : 's'} shared
+            </span>
+          )}
           {/* Feature 031 US4: the shared back control, always top-right. */}
           <BackButton onBack={onExitSub} label="Back to the shared canvas" />
         </div>
@@ -242,8 +291,9 @@ export function CanvasPanel({
           {sub.widgets.map((w) => (
             <WidgetCard key={w.id} widget={w} quarantinedSeqs={quarantinedSeqs} />
           ))}
-          <ArtifactList artifacts={sub.artifacts} title="Artifacts shared by this investigator" />
+          <ArtifactList artifacts={sub.artifacts} />
           <SubInvestigationTrail sub={sub} />
+          <OtherInvestigatorsSection groups={others} />
         </div>
       </main>
     );
