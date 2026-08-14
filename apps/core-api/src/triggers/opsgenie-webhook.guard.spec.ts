@@ -50,11 +50,23 @@ function contextFor(request: OpsgenieWebhookRequest): ExecutionContext {
   } as unknown as ExecutionContext;
 }
 
-/** A Prisma double that records every organization lookup it is asked for. */
+/** A Prisma double that records every organization lookup it is asked for.
+ *
+ * The lookup goes through migration 0039's SECURITY DEFINER resolver
+ * (`$queryRaw`), not `organization.findFirst`. That is not an implementation
+ * detail to paper over in the double: the bare `findFirst` this replaced matched
+ * ZERO rows under FORCE ROW LEVEL SECURITY, so every real Opsgenie delivery was
+ * rejected as an invalid secret. `findFirst` is kept here purely so the
+ * "zero reads" assertions can prove it is never reached either. */
 function prismaStub(match: typeof ORG | null) {
   const calls: unknown[] = [];
+  const $queryRaw = jest.fn(async (_strings: unknown, ...values: unknown[]) => {
+    calls.push(values[0]);
+    return match ? [match] : [];
+  });
   return {
     calls,
+    $queryRaw,
     organization: {
       findFirst: jest.fn(async (args: unknown) => {
         calls.push(args);
@@ -102,11 +114,11 @@ describe('OpsgenieWebhookGuard', () => {
       await expect(guard.canActivate(contextFor(req))).resolves.toBe(true);
 
       expect(req.opsgenieOrg).toEqual({ id: ORG.id, slug: ORG.slug });
-      // Matched on the HASH, never on the raw secret.
-      expect(prisma.organization.findFirst).toHaveBeenCalledWith({
-        where: { opsgenieWebhookSecretHash: hashOf(SECRET) },
-        select: { id: true, slug: true },
-      });
+      // Matched on the HASH, never on the raw secret — and through the resolver,
+      // never through a bare (RLS-blind) organization read.
+      expect(prisma.$queryRaw).toHaveBeenCalledTimes(1);
+      expect(prisma.calls).toEqual([hashOf(SECRET)]);
+      expect(prisma.organization.findFirst).not.toHaveBeenCalled();
     });
 
     it('records nothing in the rejection audit', async () => {
@@ -183,6 +195,7 @@ describe('OpsgenieWebhookGuard', () => {
 
       await refusal(guard, request(secret));
 
+      expect(prisma.$queryRaw).not.toHaveBeenCalled();
       expect(prisma.organization.findFirst).not.toHaveBeenCalled();
       expect(prisma.calls).toHaveLength(0);
     });
@@ -192,7 +205,7 @@ describe('OpsgenieWebhookGuard', () => {
 
       await refusal(guard, request('wrong-secret'));
 
-      expect(prisma.organization.findFirst).toHaveBeenCalledTimes(1);
+      expect(prisma.$queryRaw).toHaveBeenCalledTimes(1);
     });
 
     it('audits the structural refusals under their own reasons', async () => {
@@ -226,11 +239,16 @@ describe('OpsgenieWebhookGuard', () => {
 
       await refusal(guard, request(SECRET));
 
-      const where = (prisma.calls[0] as { where: Record<string, unknown> }).where;
-      expect(where).toEqual({ opsgenieWebhookSecretHash: hashOf(SECRET) });
+      // The resolver is parameterized on the hash, so `prisma.calls[0]` is the
+      // bound value rather than a `where` object. The property under test is
+      // unchanged and still holds at the SQL level: migration 0039's function
+      // filters `WHERE opsgenie_webhook_secret_hash = $1`, and a NULL column is
+      // never `=` a non-null digest.
+      const bound = prisma.calls[0];
+      expect(bound).toBe(hashOf(SECRET));
       // The value searched for is a 64-char hex digest — never null/undefined,
       // which is what would make Postgres match the unconfigured rows.
-      expect(where.opsgenieWebhookSecretHash).toMatch(/^[0-9a-f]{64}$/);
+      expect(bound).toMatch(/^[0-9a-f]{64}$/);
     });
 
     it('still returns the clean 401 when the audit write fails', async () => {
@@ -359,7 +377,13 @@ function recordingPrisma(match: typeof ORG | null): {
         if (prop.startsWith('$')) {
           return (..._args: unknown[]) => {
             calls.push(prop);
-            return Promise.resolve(undefined);
+            // The secret lookup is now migration 0039's SECURITY DEFINER
+            // resolver, reached through `$queryRaw` — a bare
+            // `organization.findFirst` here matched zero rows under FORCE RLS
+            // and rejected every real delivery. The double therefore has to
+            // answer in the resolver's shape (a row SET), not `undefined`,
+            // or the guard cannot be exercised at all.
+            return Promise.resolve(match ? [match] : []);
           };
         }
         return model(prop);
@@ -443,7 +467,7 @@ describe('OpsgenieWebhookGuard, as Nest resolves it — zero I/O on a structural
       h.guard.canActivate(contextFor(request('   '))),
     ).rejects.toBeInstanceOf(UnauthorizedException);
 
-    expect(h.dbCalls).toEqual(['organization.findFirst']);
+    expect(h.dbCalls).toEqual(['$queryRaw']);
     await h.close();
   });
 
@@ -458,7 +482,7 @@ describe('OpsgenieWebhookGuard, as Nest resolves it — zero I/O on a structural
       h.guard.canActivate(contextFor(request('well-formed-but-wrong'))),
     ).rejects.toBeInstanceOf(UnauthorizedException);
 
-    expect(h.dbCalls).toEqual(['organization.findFirst']);
+    expect(h.dbCalls).toEqual(['$queryRaw']);
     await h.close();
   });
 
@@ -512,7 +536,7 @@ describe('OpsgenieWebhookGuard, as Nest resolves it — zero I/O on a structural
 // `Organization` and the single `findFirst` both authenticates and resolves the
 // tenant. There is therefore no second store to budget, and the assertion that
 // none appears is not a missing mirror: `dbCalls` records every `$`-prefixed
-// client call too, so `toEqual(['organization.findFirst'])` fails if a
+// client call too, so `toEqual(['$queryRaw'])` fails if a
 // transaction, a raw query or any other backend round-trip is ever added here.
 // ---------------------------------------------------------------------------
 
@@ -540,7 +564,7 @@ describe('OpsgenieWebhookGuard — at most one query for a bad secret (task #431
     // `toHaveLength(1)` or a `not.toHaveBeenCalled()` on one hand-picked query:
     // this fails if ANY second access appears, including one nobody thought to
     // spy on, and it names which one in the diff.
-    expect(h.dbCalls).toEqual(['organization.findFirst']);
+    expect(h.dbCalls).toEqual(['$queryRaw']);
 
     await h.close();
   });
@@ -559,7 +583,7 @@ describe('OpsgenieWebhookGuard — at most one query for a bad secret (task #431
       h.guard.canActivate(contextFor(request(SECRET))),
     ).rejects.toBeInstanceOf(UnauthorizedException);
 
-    expect(h.dbCalls).toEqual(['organization.findFirst']);
+    expect(h.dbCalls).toEqual(['$queryRaw']);
 
     await h.close();
   });
@@ -578,7 +602,7 @@ describe('OpsgenieWebhookGuard — at most one query for a bad secret (task #431
       ),
     ).rejects.toBeInstanceOf(UnauthorizedException);
 
-    expect(h.dbCalls).toEqual(['organization.findFirst']);
+    expect(h.dbCalls).toEqual(['$queryRaw']);
 
     await h.close();
   });
@@ -600,7 +624,7 @@ describe('OpsgenieWebhookGuard — at most one query for a bad secret (task #431
       'secret_invalid',
       expect.any(String),
     );
-    expect(h.dbCalls).toEqual(['organization.findFirst']);
+    expect(h.dbCalls).toEqual(['$queryRaw']);
 
     await h.close();
   });
@@ -616,7 +640,7 @@ describe('OpsgenieWebhookGuard — at most one query for a bad secret (task #431
 
     await expect(h.guard.canActivate(contextFor(req))).resolves.toBe(true);
 
-    expect(h.dbCalls).toEqual(['organization.findFirst']);
+    expect(h.dbCalls).toEqual(['$queryRaw']);
     expect(h.record).not.toHaveBeenCalled();
     // And the verified delivery carries the resolved tenant downstream, so the
     // controller never reads one out of the untrusted body.

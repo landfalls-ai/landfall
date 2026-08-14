@@ -115,7 +115,10 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import { createHash } from 'node:crypto';
-import { PrismaService } from '@landfall/persistence';
+import {
+  PrismaService,
+  resolveOrgByOpsgenieSecretHash,
+} from '@landfall/persistence';
 import { WebhookRejectionAudit } from './webhook-rejection-audit';
 
 /** The header Opsgenie is configured to present on every delivery. */
@@ -186,11 +189,19 @@ export class OpsgenieWebhookGuard implements CanActivate {
     const hash = createHash('sha256').update(presented).digest('hex');
 
     // --- Step 3: does that hash belong to anyone? ----------------------------
-    const org = await this.prisma.organization.findFirst({
-      where: { opsgenieWebhookSecretHash: hash },
-      select: { id: true, slug: true },
-    });
-    if (org === null) {
+    // PRE-TENANT read, so it MUST go through the SECURITY DEFINER resolver
+    // (migration 0039). A bare
+    // `organization.findFirst({ where: { opsgenieWebhookSecretHash } })` here
+    // matches ZERO rows under the least-privilege `landfall_app` role —
+    // `organizations` is FORCE ROW LEVEL SECURITY and no `app.tenant_id` GUC is
+    // set yet — so every delivery was rejected as an invalid secret regardless
+    // of what was actually presented. Same defect, same day, as the trigger
+    // ingest guard next door.
+    const org = await resolveOrgByOpsgenieSecretHash(this.prisma, hash);
+    // `!org`, NOT `=== null`: the resolver returns `undefined` for an unknown
+    // hash. A `=== null` test would be false for `undefined` and let an
+    // unrecognized secret through this gate entirely.
+    if (!org) {
       // NOTE: the RESPONSE is identical to a missing header's. Do not "improve"
       // this into a 403, or a distinct message — see invariant 1 above.
       await this.reject('secret_invalid', sourceIp);

@@ -16,6 +16,7 @@ export const PAGES: DocPage[] = [
   { path: '/claude-code', label: 'Using Claude Code', section: 'Get started' },
   { path: '/integrations/aws', label: 'AWS', section: 'Integrations' },
   { path: '/integrations/coralogix', label: 'Coralogix', section: 'Integrations' },
+  { path: '/integrations/datadog', label: 'Datadog', section: 'Integrations' },
   { path: '/integrations/cloudwatch-alerts', label: 'CloudWatch alerts', section: 'Integrations' },
   { path: '/integrations/alert-webhooks', label: 'Datadog & Coralogix alerts', section: 'Integrations' },
   { path: '/integrations/manager-connector', label: 'Manager connector', section: 'Integrations' },

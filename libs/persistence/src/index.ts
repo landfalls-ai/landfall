@@ -12,6 +12,11 @@ export {
 } from './tenant/with-tenant';
 export { resolveTenantIdBySlug } from './tenant/resolve-tenant';
 export { resolveInvitationByTokenHash } from './tenant/resolve-invitation';
+export {
+  resolveOrgByIngestTokenHash,
+  resolveOrgByOpsgenieSecretHash,
+  type ResolvedIngestOrg,
+} from './tenant/resolve-ingest-secret';
 export { orgByTenantId } from './tenant/org-by-tenant-id';
 export {
   seedDefaultRoles,
