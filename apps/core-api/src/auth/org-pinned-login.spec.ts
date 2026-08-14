@@ -130,6 +130,12 @@ async function harness(orgs: OrgSpec[], opts: { membershipIn?: string[] } = {}) 
       return Promise.resolve('token');
     },
   };
+  // feature 114: AuthService/SwitchOrganizationService now also mint a
+  // refresh token alongside the access token. This suite is about org
+  // PINNING, so a stub that just satisfies the shape is exactly right.
+  const cliRefresh = {
+    mint: () => Promise.resolve({ refreshToken: 'refresh-token', expiresAt: new Date() }),
+  };
 
   const branches = new OrgSignInService(
     prisma as never,
@@ -161,11 +167,13 @@ async function harness(orgs: OrgSpec[], opts: { membershipIn?: string[] } = {}) 
     // asserts the useful thing incidentally, that an emitter which sends
     // nothing changes no sign-in behaviour whatsoever.
     { capture: () => undefined, enabled: false } as never,
+    cliRefresh as never,
   );
   const switcher = new SwitchOrganizationService(
     prisma as never,
     sessions as never,
     branches,
+    cliRefresh as never,
   );
 
   return { auth, switcher, signed };
@@ -278,7 +286,9 @@ describe('POST /auth/switch-organization (SC-014)', () => {
       amr: 'pwd',
     });
 
-    expect(result).toEqual({ accessToken: 'token', orgSlug: 'globex' });
+    // feature 114: the re-mint now also carries a refresh token — the stub
+    // `cliRefresh.mint()` above always returns 'refresh-token'.
+    expect(result).toEqual({ accessToken: 'token', refreshToken: 'refresh-token', orgSlug: 'globex' });
     expect(signed[0].claims).toEqual({ amr: 'pwd', tid: '44444444-4444-4444-8444-444444444444', sgen: 2 });
   });
 

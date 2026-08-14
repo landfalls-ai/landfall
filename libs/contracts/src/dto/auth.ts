@@ -52,6 +52,9 @@ export type SwitchOrganization = z.infer<typeof SwitchOrganizationSchema>;
  */
 export const SwitchOrganizationViewSchema = z.object({
   accessToken: z.string().nullable(),
+  /** feature 114: present exactly when accessToken is (a re-mint) — same
+   * silent-refresh companion every other session-issuing response carries. */
+  refreshToken: z.string().optional(),
   orgSlug: z.string(),
   startUrl: z.string().optional(),
 });

@@ -16,6 +16,8 @@ export interface Membership {
 
 export interface VerifyResponse {
   accessToken: string;
+  /** feature 114: silent-refresh companion — see `setSession` in `client.ts`. */
+  refreshToken?: string;
   user: User;
   memberships: Membership[];
 }

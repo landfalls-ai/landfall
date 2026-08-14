@@ -6,6 +6,11 @@ export {
   getAccessToken,
   setAccessToken,
   clearAccessToken,
+  // feature 114:
+  getRefreshToken,
+  setSession,
+  clearSession,
+  refreshSession,
   authHeaders,
   fetchJson,
   fetchVoid,

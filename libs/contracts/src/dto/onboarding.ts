@@ -11,6 +11,12 @@ import { MembershipSchema } from './members';
  */
 export const VerifyResultSchema = z.object({
   accessToken: z.string().optional(),
+  /** feature 114: a companion, single-use, rotate-on-use credential the web
+   * SPA exchanges (POST /auth/session-refresh) for a fresh access+refresh
+   * pair BEFORE or immediately after `accessToken`'s own 1-hour expiry, with
+   * no re-entered credentials and no visible interruption — the same
+   * mechanism spec 104 already proved out for the CLI's own session. */
+  refreshToken: z.string().optional(),
   user: UserSchema.optional(),
   memberships: z.array(MembershipSchema).optional(),
   /** Whether the account has a native password set. Populated by invitation

@@ -14,6 +14,8 @@ export interface Invitation {
 
 export interface AcceptInvitationResponse {
   accessToken: string;
+  /** feature 114: silent-refresh companion — see `setSession` in `client.ts`. */
+  refreshToken?: string;
   user: User;
   memberships: Membership[];
   /** False when the invited account has no native password yet — the accept

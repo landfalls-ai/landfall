@@ -26,6 +26,8 @@ export interface OrgAuthMethodsView {
 
 export interface SwitchOrganizationView {
   accessToken: string | null;
+  /** feature 114: present exactly when accessToken is (a re-mint). */
+  refreshToken?: string;
   orgSlug: string;
   startUrl?: string;
 }

@@ -47,12 +47,17 @@ function build(opts: {
     listForUser: () => Promise.resolve([]),
     listMembershipsForUser: () => Promise.resolve([]),
   };
+  // feature 114: AuthService now also mints a refresh token.
+  const cliRefresh = {
+    mint: () => Promise.resolve({ refreshToken: 'refresh-token', expiresAt: new Date() }),
+  };
   const auth = new AuthService(
     prisma as never,
     sessions as never,
     branches as never,
     organizations as never,
     analytics as never,
+    cliRefresh as never,
   );
   return { auth, captured };
 }

@@ -3,6 +3,7 @@ import { AuditModule } from '@landfall/observability';
 import { OnboardingModule } from '../onboarding/onboarding.module';
 import { OrganizationsModule } from '../organizations/organizations.module';
 import { OrgSignInService } from '../tenant-idp/org-signin.service';
+import { CliRefreshService } from '../tenant-idp/cli-refresh.service';
 import { AuthController } from './auth.controller';
 import { AuthService } from './auth.service';
 import { SwitchOrganizationService } from './switch-organization.service';
@@ -36,6 +37,13 @@ import { PasswordResetService } from './password-reset.service';
     // and SC-005's property is about `resolveAuthBranch` having exactly one
     // CALL SITE, which is inside that service either way.
     OrgSignInService,
+    // feature 114: same precedent as `OrgSignInService` immediately above —
+    // `CliRefreshService` is stateless (Prisma + config + SessionIssuer +
+    // audit, all already resolvable from this module's own imports), so a
+    // second instance here is free, and it is what lets both `AuthService`
+    // and `SwitchOrganizationService` in this module mint/rotate the SAME
+    // refresh-chain mechanism spec 104 already proved out for the CLI.
+    CliRefreshService,
   ],
   // `AuthService` is exported so `DevServiceLoginModule` (issue #306) can
   // reuse its session-issuing path rather than a second, dev-only session

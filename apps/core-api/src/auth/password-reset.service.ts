@@ -7,6 +7,7 @@ import * as argon2 from 'argon2';
 import { createHash, randomBytes } from 'node:crypto';
 import { MailerService } from '../onboarding/mailer.service';
 import { SessionIssuer } from '../onboarding/session-issuer.service';
+import { CliRefreshService } from '../tenant-idp/cli-refresh.service';
 
 /** Password-reset tokens are valid for 15 minutes and single-use, matching
  * every other single-use link in this feature (magic-link, incident share). */
@@ -25,6 +26,7 @@ export class PasswordResetService {
     private readonly prisma: PrismaService,
     private readonly mailer: MailerService,
     private readonly sessionIssuer: SessionIssuer,
+    private readonly cliRefresh: CliRefreshService,
   ) {}
 
   /**
@@ -88,9 +90,14 @@ export class PasswordResetService {
 
     const memberships = await this.prisma.membership.findMany({ where: { userId: user.id } });
     const accessToken = await this.sessionIssuer.signSession(user.id, user.email);
+    // feature 114: mint a refresh token alongside the access token, same as
+    // every other native session-issuing path — this one is always unpinned
+    // (no amr/tid/sgen), matching its own signSession call above.
+    const { refreshToken } = await this.cliRefresh.mint({ userId: user.id });
 
     return {
       accessToken,
+      refreshToken,
       user: { id: user.id, email: user.email, emailVerified: user.emailVerified },
       memberships: memberships.map((m) => ({
         id: m.id,

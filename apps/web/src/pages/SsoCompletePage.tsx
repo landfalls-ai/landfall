@@ -11,11 +11,13 @@
 // outbound request, and in any analytics that records URLs.
 
 import React, { useEffect, useState } from 'react';
-import { setAccessToken } from '../api';
+import { setSession } from '../api';
 import { Brand } from '../ds';
 
 interface Props {
   token: string | null;
+  /** feature 114: present only for the plain web sign-in path. */
+  refreshToken: string | null;
   org: string | null;
   returnTo: string | null;
 }
@@ -33,7 +35,7 @@ function safePath(value: string | null): string {
   return value;
 }
 
-export function SsoCompletePage({ token, org, returnTo }: Props): React.ReactElement {
+export function SsoCompletePage({ token, refreshToken, org, returnTo }: Props): React.ReactElement {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -41,7 +43,7 @@ export function SsoCompletePage({ token, org, returnTo }: Props): React.ReactEle
       setError('That sign-in link is no longer valid. Please sign in again.');
       return;
     }
-    setAccessToken(token);
+    setSession({ accessToken: token, refreshToken: refreshToken ?? undefined });
     // Feature 045: nothing about the organization is written here. The minted
     // session is pinned to it, so `GET /me` names it authoritatively on the
     // next screen — and that is also where the recall list gets its display
@@ -52,7 +54,7 @@ export function SsoCompletePage({ token, org, returnTo }: Props): React.ReactEle
     // Strip the token from the address bar BEFORE navigating anywhere.
     window.history.replaceState(null, '', safePath(returnTo));
     window.location.replace(safePath(returnTo));
-  }, [token, org, returnTo]);
+  }, [token, refreshToken, org, returnTo]);
 
   return (
     <main className="app">

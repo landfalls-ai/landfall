@@ -107,6 +107,8 @@ export class TenantAuthController {
     const web = this.config.webBaseUrl.replace(/\/$/, '');
     const target = new URL(`${web}/auth/sso/complete`);
     target.searchParams.set('token', result.accessToken);
+    // feature 114: present for mode:'signin' only (see CallbackResult's own doc).
+    if (result.refreshToken) target.searchParams.set('refreshToken', result.refreshToken);
     target.searchParams.set('org', result.organizationSlug);
     target.searchParams.set('returnTo', safeReturnTo(result.returnTo));
     res.redirect(302, target.toString());

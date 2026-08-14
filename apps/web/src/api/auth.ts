@@ -40,3 +40,18 @@ export async function confirmPasswordReset(
     body: { token, password },
   });
 }
+
+/**
+ * feature 114: revoke the stored refresh chain server-side, so a stray copy
+ * of the refresh token elsewhere (another tab, a second device) can't keep
+ * silently refreshing after an explicit sign-out. Silent on an unknown/
+ * already-revoked token (RFC 7009 convention, matches `landfall logout`) —
+ * never throws, so a sign-out never gets stuck on a network blip.
+ */
+export async function revokeSession(refreshToken: string): Promise<void> {
+  try {
+    await fetchVoid(`${API_BASE}/auth/session-revoke`, { method: 'POST', body: { refreshToken } });
+  } catch {
+    /* best-effort — the local tokens are cleared regardless (see callers) */
+  }
+}

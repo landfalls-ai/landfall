@@ -6,6 +6,7 @@ import { randomUUID } from 'node:crypto';
 import { SessionIssuer } from '../onboarding/session-issuer.service';
 import { NATIVE_ISSUER, recordUserIdentity } from '../tenant-idp/identity-dual-write';
 import { OrgSignInService } from '../tenant-idp/org-signin.service';
+import { CliRefreshService } from '../tenant-idp/cli-refresh.service';
 import { OrganizationsService } from '../organizations/organizations.service';
 import { allowsPassword } from '@landfall/auth';
 import { AnalyticsService } from '../analytics/analytics.service';
@@ -34,6 +35,7 @@ export class AuthService {
     private readonly branches: OrgSignInService,
     private readonly organizations: OrganizationsService,
     private readonly analytics: AnalyticsService,
+    private readonly cliRefresh: CliRefreshService,
   ) {}
 
   /**
@@ -255,9 +257,20 @@ export class AuthService {
       email,
       pin ? { amr: 'pwd', tid: pin.tid, sgen: pin.sgen } : {},
     );
+    // feature 114: mint a refresh token alongside the access token, exactly
+    // mirroring `mintCliSession`'s own shape (spec 104) — this is what lets
+    // the web SPA silently renew instead of forcing re-authentication once an
+    // hour. Covers register(), login(), and devServiceSession() in one place,
+    // since all three funnel through this helper.
+    const { refreshToken } = await this.cliRefresh.mint({
+      userId,
+      tenantId: pin?.tid,
+      amr: pin ? 'pwd' : undefined,
+      sgen: pin?.sgen,
+    });
 
     const userDto: User = { id: userId, email, emailVerified };
 
-    return { accessToken, user: userDto, memberships: membershipDtos };
+    return { accessToken, refreshToken, user: userDto, memberships: membershipDtos };
   }
 }
