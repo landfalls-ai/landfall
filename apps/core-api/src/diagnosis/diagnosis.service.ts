@@ -409,7 +409,22 @@ export class DiagnosisService {
         // stuck showing "investigating" indefinitely. Rejects (rather than
         // degrading to a fallback, unlike withTimeout above) so it lands in
         // the catch block below exactly like a genuine engine error would.
-        await withDeadline(runInvestigation(ctx, ports, { model: buildModel() }), this.config.diagnosisRunTimeoutMs);
+        //
+        // 112-diagnosis-run-scope-fix (R1): the timeout used to only make
+        // THIS await give up — the engine itself kept running regardless,
+        // still calling providers and still writing to the timeline
+        // (observed live: 13+ minutes after `agent.run.gaveup` was already
+        // logged). `runDeadlineController` is threaded into
+        // `runInvestigation`'s own `cancelSignal` option AND into
+        // `withDeadline`, which now aborts it at the exact moment the
+        // deadline fires — real cooperative cancellation, not just an
+        // abandoned wait.
+        const runDeadlineController = new AbortController();
+        await withDeadline(
+          runInvestigation(ctx, ports, { model: buildModel(), cancelSignal: runDeadlineController.signal }),
+          this.config.diagnosisRunTimeoutMs,
+          runDeadlineController,
+        );
         status.phase = 'concluded';
         enqueue('agent.run.concluded', { ok: true });
         emitStatus();

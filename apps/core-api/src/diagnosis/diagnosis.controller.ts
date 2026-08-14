@@ -18,7 +18,37 @@ export class DiagnosisController {
   @HttpCode(202)
   async diagnose(@Param('slug') slug: string, @Param('incidentId') incidentId: string, @Req() req: SessionRequest) {
     await this.guardDemoGate(slug, incidentId);
+    await this.guardAlreadyRunning(slug, incidentId);
     return this.diagnosis.startRun(slug, incidentId, req.user!.sub);
+  }
+
+  /**
+   * 112-diagnosis-run-scope-fix (US3/R2): before this guard, a second
+   * `POST .../diagnose` on an incident that already had a run in progress
+   * silently started a SECOND, fully independent run alongside the first —
+   * never a refusal, just two runs concurrently writing `agent.query`/
+   * `agent.finding`/etc. onto the same timeline. Reads straight off the
+   * incident's own timeline (no new persisted state — the timeline is
+   * already the source of truth for run lifecycle: `agent.run.started` /
+   * `agent.run.concluded` / `agent.run.gaveup`) — a fold, not a lookup
+   * table, so it can never drift out of sync with what `startRun()` itself
+   * emits. R1's real cancellation (run-deadline.ts) is what keeps this from
+   * being a trap: a run that has genuinely given up reaches a terminal event
+   * within seconds, so this guard clears again almost immediately rather
+   * than needing a human to intervene.
+   */
+  private async guardAlreadyRunning(slug: string, incidentId: string): Promise<void> {
+    const timeline = await this.incidents.getTimeline(slug, incidentId);
+    const lastStarted = [...timeline].reverse().find((e) => e.type === 'agent.run.started');
+    if (!lastStarted) return;
+
+    const TERMINAL_TYPES = new Set(['agent.run.concluded', 'agent.run.gaveup']);
+    const hasTerminatedSince = timeline.some(
+      (e) => TERMINAL_TYPES.has(e.type ?? '') && (e.seq ?? -1) > (lastStarted.seq ?? -1),
+    );
+    if (!hasTerminatedSince) {
+      throw new ConflictException('An investigation is already in progress for this incident.');
+    }
   }
 
   /**
