@@ -343,6 +343,66 @@ aws iam attach-user-policy --user-name <engineer> \
 Read-only: no `Put*`, `Delete*`, or `PutRetentionPolicy` — a reader can't extend retention and
 create storage cost.
 
+### Shipping those logs to Datadog (optional, default OFF)
+
+`modules/datadog_logs` puts Datadog's own Forwarder Lambda in front of the feature-039 log groups,
+so the same lines are queryable in Datadog and the `datadog` source in `libs/signals/` reads this
+environment's real telemetry instead of a mock. CloudWatch is unchanged — same groups, same
+retention, same daily ingest alarm; Datadog becomes an additional reader, not a new system of
+record.
+
+**It is off unless you turn it on.** `enable_datadog` defaults to `false`, so
+applying the commit that added it creates nothing.
+
+**Before enabling, cost it.** Enabling means the environment's log volume is ingested *and*
+indexed by a metered third party on top of what CloudWatch already charges. Feature 039 sized dev
+at ~2.8 GB/month; check that against the Datadog plan and the deployment's budget cap first. The
+`filter_pattern` variable is the one knob that narrows volume without touching retention.
+
+**To enable** (in `envs/dev/terraform.tfvars`):
+```hcl
+enable_datadog = true
+datadog_api_key               = "<Datadog → Organization Settings → API Keys>"
+datadog_site                  = "datadoghq.com"   # fixed at Datadog signup, cannot change later
+```
+Then a targeted apply — this touches no application image, so do **not** run a bare `apply` (see
+the warning at the top of this file about `app_source_revision` drift triggering a local Docker
+build):
+```bash
+cd deploy/aws/envs/dev
+terraform plan  -target=aws_ssm_parameter.datadog_api_key -target=module.datadog_logs
+terraform apply -target=aws_ssm_parameter.datadog_api_key -target=module.datadog_logs
+```
+
+**The API key is passed by reference, never by value.** It is written to
+`/landfall/infra/dev/DATADOG_API_KEY` and the Forwarder's own Lambda role reads it at runtime.
+That path is deliberately outside `/landfall/dev/*`: `render-env.sh` turns every parameter under
+that prefix into a line of core-api's `.env`, and a process-wide Datadog credential in the app
+container is exactly what feature 046 removed (it is how organization A ends up reading
+organization B's telemetry). Landfall's own Datadog *connection* is per-organization data in
+`integration_configs` like any customer's — configure it in the app under
+Settings → Integrations, not here.
+
+**Verifying delivery**:
+```bash
+terraform output datadog_subscribed_log_groups    # should equal module.logging's group list
+aws logs tail "/aws/lambda/$(terraform output -raw datadog_forwarder_function_name)" --follow
+```
+A Forwarder that authenticates but delivers nothing is almost always a missing
+`aws_lambda_permission` — the subscription filter exists and CloudWatch Logs is silently denied at
+invoke time. The module creates one permission per log group precisely so this shows up in the
+plan rather than at 3am.
+
+**To disable**: set the flag back to `false` and apply. The Forwarder, every subscription filter,
+and the SSM parameter are removed, and the account returns to its prior state.
+
+**Deliberately not included**: the Datadog AWS *metrics/resource* integration (the
+`DatadogIntegrationRole` + `datadog_integration_aws_account`). It needs the `datadog` Terraform
+provider and an application key in Terraform state, attaches the account-wide `SecurityAudit`
+policy, and bills per polled resource across every region. None of it is required to ship logs.
+Datadog's console generates that config on demand under Integrations → AWS → "Terraform"; add it
+as its own module, costed separately, if metrics are ever wanted.
+
 **The volume alarm**: one `aws_cloudwatch_metric_alarm` per environment (dev 34 MB/day, prod
 100 MB/day) on `AWS/Logs` `IncomingBytes`, publishing to 035's **existing**
 `landfall-budget-alerts` SNS topic — no new subscription to confirm. **It is notification-only**:

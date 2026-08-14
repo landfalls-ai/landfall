@@ -192,3 +192,43 @@ variable "dev_service_login_allowed_emails" {
   type        = string
   default     = "jhonny@landfalls.ai"
 }
+
+# ---- Datadog (deploy/aws/modules/datadog_logs + modules/datadog_aws_integration) ----
+#
+# Default OFF, the same posture as `deploy_keycloak_instance`: applying the commit that introduced
+# this creates nothing. Enabling it is a deliberate, separately-costed step, because it starts
+# billing this environment's log volume to a metered third party.
+
+variable "enable_datadog" {
+  description = "Turn on the whole Datadog integration for this environment: ship /landfall/dev/* log groups AND CloudTrail through Datadog's Forwarder Lambda, and register the AWS account so Datadog polls CloudWatch metrics. Enabling this starts billing this environment's telemetry to a metered third party, so it is a separately-costed operator decision."
+  type        = bool
+  default     = false
+
+  # Fails the plan rather than deploying a Forwarder that cannot authenticate and drops every log
+  # line silently. Cross-variable validation needs Terraform >= 1.9, which this root now requires
+  # anyway — Datadog's forwarder module sets that same floor.
+  validation {
+    condition     = !var.enable_datadog || (var.datadog_api_key != "" && var.datadog_app_key != "")
+    error_message = "enable_datadog = true requires BOTH datadog_api_key and datadog_app_key. The API key (Organization Settings -> API Keys) is what the Forwarder Lambda presents to ship logs; the application key (Organization Settings -> Application Keys) is what registers the AWS metrics integration. They are different objects and neither substitutes for the other."
+  }
+}
+
+variable "datadog_api_key" {
+  description = "Datadog API key (NOT an application key). Stored as the SecureString /landfall/infra/dev/DATADOG_API_KEY — deliberately outside /landfall/dev/*, which render-env.sh turns into core-api container env — and read at runtime by the Forwarder Lambda's own role."
+  type        = string
+  sensitive   = true
+  default     = ""
+}
+
+variable "datadog_app_key" {
+  description = "Datadog APPLICATION key, used only by the `datadog` provider to register the AWS metrics integration. Distinct from the API key: an application key belongs to a user and is what authorizes reads/writes through Datadog's API. Never stored in SSM and never reaches AWS — it lives in Terraform state only."
+  type        = string
+  sensitive   = true
+  default     = ""
+}
+
+variable "datadog_site" {
+  description = "The Datadog site this account lives on, fixed at signup and unchangeable afterwards. MUST match the `site` field on the same organization's Datadog connection in Landfall (libs/integrations/src/datadog-adapter.ts), or logs ship to one Datadog org while the investigator agent queries another."
+  type        = string
+  default     = "datadoghq.com"
+}

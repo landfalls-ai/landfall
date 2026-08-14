@@ -13,6 +13,18 @@ provider "aws" {
   }
 }
 
+# `validate` is tied to the feature flag on purpose: with Datadog off, both keys are empty and the
+# provider would otherwise fail every plan trying to authenticate a credential nobody supplied,
+# turning an unrelated apply into a hard error. With Datadog on, validation is exactly what should
+# happen — a bad key should stop the plan, not surface later as a Forwarder that silently drops
+# every log line.
+provider "datadog" {
+  api_key  = var.datadog_api_key
+  app_key  = var.datadog_app_key
+  api_url  = "https://api.${var.datadog_site}/"
+  validate = var.enable_datadog
+}
+
 data "terraform_remote_state" "shared" {
   backend = "s3"
   config = {
@@ -357,6 +369,93 @@ module "logging" {
   daily_ingest_alarm_bytes = 35651584 # 34 MB/day — 1 GB/month allocation (research.md Decision 6)
   sns_topic_arn            = data.terraform_remote_state.shared.outputs.sns_topic_arn
   aws_region               = var.aws_region
+}
+
+# ---- Datadog log forwarding (default OFF) ----
+#
+# Ships the SAME groups module.logging just declared onwards to Datadog, so the `datadog` source in
+# libs/signals/ reads this environment's real telemetry. `log_group_names` is passed straight from
+# that module rather than re-listed here — the two sets are then equal by construction, and the
+# localstack exclusion module.logging enforces (attacker-controlled volume, FR-001) is inherited
+# rather than re-derived and possibly re-derived wrongly.
+#
+# Enabling this does NOT change CloudWatch: same groups, same retention, same feature-039 ingest
+# alarm. Datadog becomes an additional reader. Setting the flag back to false removes the Forwarder
+# and every subscription filter and returns the account to its prior state.
+
+# Deliberately NOT written through module.secrets, and deliberately NOT under /landfall/dev/.
+#
+# render-env.sh.tftpl turns EVERY /landfall/dev/* parameter into a line of core-api's .env. A
+# Datadog API key placed there would become a process-wide container credential that nothing reads
+# — feature 046 removed exactly that (AppConfigService.datadog), because one process-wide key is
+# how organization A ends up reading organization B's telemetry. Landfall's own Datadog connection
+# is per-organization data in integration_configs like every customer's, resolved by
+# TenantCredentialResolver; this parameter belongs to the Forwarder Lambda alone.
+#
+# /landfall/infra/dev/* is outside both the instance role's grant (modules/secrets scopes it to
+# /landfall/dev and /landfall/dev/*) and render-env.sh's --path, so the app tier can neither read
+# it nor accidentally inherit it.
+resource "aws_ssm_parameter" "datadog_api_key" {
+  count = var.enable_datadog ? 1 : 0
+
+  name  = "/landfall/infra/dev/DATADOG_API_KEY"
+  type  = "SecureString"
+  value = var.datadog_api_key
+
+  tags = {
+    environment = "dev"
+    project     = "landfall"
+  }
+}
+
+module "datadog_logs" {
+  count  = var.enable_datadog ? 1 : 0
+  source = "../../modules/datadog_logs"
+
+  environment     = "dev"
+  log_group_names = module.logging.log_group_names
+
+  dd_site = var.datadog_site
+  # By reference, never by value — the Forwarder's own role is granted ssm:GetParameter on this one
+  # parameter and reads it at runtime, so the module needs no `datadog` provider.
+  dd_api_key_ssm_parameter_name = one(aws_ssm_parameter.datadog_api_key[*].name)
+
+  # dev is disposable (035 Decision 5) — match modules/logging's own application-tier retention
+  # rather than inheriting the upstream module's 90-day default.
+  forwarder_log_retention_days = 7
+
+  # CloudTrail is delivered to S3, not to a log group, so it rides an object-created notification
+  # instead of a subscription filter. The bucket belongs to envs/shared (modules/audit); it is
+  # looked up rather than hardcoded, so a rename there fails loudly here instead of silently
+  # collecting nothing.
+  cloudtrail_bucket_name = data.aws_s3_bucket.cloudtrail.bucket
+}
+
+# The trail bucket lives in envs/shared's state. Reading it as a data source rather than adding a
+# shared output keeps the dependency one-directional (dev reads shared, never the reverse) and
+# avoids an apply on shared purely to expose a name.
+data "aws_s3_bucket" "cloudtrail" {
+  bucket = "landfall-cloudtrail-${data.aws_caller_identity.current.account_id}"
+}
+
+data "aws_caller_identity" "current" {}
+
+# ---- Datadog AWS metrics integration (default OFF, same flag) ----
+#
+# The metrics half: Datadog assumes a read-only role and polls CloudWatch. Separate module because
+# this one genuinely needs the `datadog` provider and an application key, where log shipping does
+# not. Scoped to one region and an explicit namespace list — `include_all` regions on a
+# single-region account is a bill for nothing.
+module "datadog_aws_integration" {
+  count  = var.enable_datadog ? 1 : 0
+  source = "../../modules/datadog_aws_integration"
+
+  environment    = "dev"
+  aws_account_id = data.aws_caller_identity.current.account_id
+  regions        = [var.aws_region]
+
+  # Tells Datadog that logs arriving from this Lambda belong to this AWS account.
+  forwarder_lambda_arns = [module.datadog_logs[0].forwarder_arn]
 }
 
 # ---- App instance (no Keycloak, t4g.small — research.md Decisions 0/1) ----
