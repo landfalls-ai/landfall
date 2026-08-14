@@ -56,21 +56,45 @@ safe, realistic bound for SC-001/SC-002 rather than an aspirational one.
 
 ## R2 — Handling a second run started on an already-running incident
 
-**Decision**: `startRun()` MUST check for an existing, still-active run on the same incident
-before starting a new one, and refuse (or supersede — see plan.md for the final call) rather than
-silently starting a second concurrent run. The existing timeline already carries everything needed
-to answer "is a run currently active for this incident" (an `agent.run.started` with no later
-`agent.run.concluded`/`agent.run.gaveup`/a new cancelled-terminal event) — no new persisted state
-is required.
+**Decision (revised during implementation — see below)**: `startRun()` MUST check for an existing,
+still-active run on the same incident before starting a new one, and refuse rather than silently
+starting a second concurrent run. The existing timeline already carries everything needed to
+answer "is a run currently active for this incident" (an `agent.run.started` with no later
+`agent.run.concluded`/`agent.run.gaveup`) — no new persisted state is required. The check and the
+`agent.run.started` write it gates MUST be atomic — a plain read-then-decide-then-write is a
+check-then-act race regardless of which layer it lives in.
 
 **Rationale**: `diagnosis.controller.ts` already imports `ConflictException` and the service
 already throws it elsewhere (`append()`'s retry exhaustion) — refusing a conflicting start with
-409 is an established pattern in this exact file, not a new one.
+409 is an established pattern in this exact file, not a new one. Atomicity is provided by a
+transaction-scoped Postgres advisory lock (`pg_advisory_xact_lock(hashtext('diagnosis-run:' ||
+incidentId))`), the exact mechanism `join-before-create.resolver.ts`'s `withDeclarationLocks` and
+`selfmon.service.ts`'s alarm-key lock already use in this codebase to serialize a check-then-act
+across replicas — not invented here, reused. `DiagnosisService.startRun()` holds the lock for the
+timeline read AND the `agent.run.started` append (awaited, not enqueued, so it is visible before
+the lock releases); a second concurrent caller blocks on the same lock, then re-reads the
+NOW-current timeline and correctly refuses.
+
+**Correction — the first cut of this decision was wrong, caught by review, not by the author**:
+the original implementation put this check in `DiagnosisController` as a plain
+`await this.guardAlreadyRunning(...)` BEFORE calling `startRun()` — a textbook check-then-act race
+(two concurrent requests can both read "no active run" before either has written anything). An
+automated PR review (PR #1928) caught this with a fully-traced failure scenario, through the exact
+`append()`/`appendInternal` retry mechanics that do NOT provide the needed guarantee (they dedupe
+two writers racing for the *same* seq, not two *different* `agent.run.started` events at two
+different seqs). The fix moved the check inside `DiagnosisService.startRun()` itself and made it
+atomic with the write via the advisory lock above; a `diagnosis.controller.spec.ts` unit test
+suite that only exercised the decision against a static, already-settled timeline (5 green cases)
+could not and did not catch this — the gap needed a genuinely concurrent test
+(`diagnosis-run-concurrency.integration-spec.ts`, real `Promise.all()` HTTP requests against real
+Postgres), which was independently verified to fail without the lock (both requests succeeded)
+and pass with it.
 
 **Alternatives considered**: A new "current run" table/row. Rejected as unnecessary state
 duplication — R1's fix means a run that should be inactive reliably reaches a terminal timeline
 event within the SC-001/SC-002 bound, so the timeline alone is a sufficient source of truth for
-"is one currently active," consistent with Constitution Principle IV (event-sourced truth).
+"is one currently active," consistent with Constitution Principle IV (event-sourced truth); the
+advisory lock provides atomicity without needing to persist anything new either.
 
 ## R3 — Why CloudWatch's live scope is the sole hardcoded-to-demo case, and how to fix it without touching the demo path
 

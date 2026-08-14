@@ -194,18 +194,42 @@ exists and the second attempt is refused.
 
 ### Implementation for User Story 3
 
-- [x] T015 [US3] `apps/core-api/src/diagnosis/diagnosis.controller.ts`: add a `guardAlreadyRunning`
-      private method, following the exact shape of the existing `guardDemoGate` in this file —
-      read the incident's timeline, find the most recent `agent.run.started`, and if no
-      `agent.run.concluded`/`agent.run.gaveup` (or later terminal event) exists with a greater
-      `seq`, throw `ConflictException` (already imported in this file) with a message explaining
-      an investigation is already in progress. Call it from `diagnose()` alongside
-      `guardDemoGate`, before `this.diagnosis.startRun(...)`. Makes T014 pass. No new persisted
-      state (data-model.md — this is a pure fold over the existing timeline, matching how
-      `guardDemoGate` already reads the same timeline for a different check).
+- [x] T015 [US3] **Landed, then a real bug in it was found and fixed** (see T015b — this entry is
+      kept as the honest record of what actually happened, not rewritten to look right in
+      hindsight). First cut: `apps/core-api/src/diagnosis/diagnosis.controller.ts` gained a
+      `guardAlreadyRunning` private method mirroring the file's existing `guardDemoGate` shape —
+      read the timeline, decide, throw `ConflictException` if a run looked active. This is a
+      **check-then-act race**: nothing serializes the read with `startRun()`'s later
+      `agent.run.started` write, so two concurrent requests can both read "no active run" before
+      either has written anything and both proceed. `diagnosis.controller.spec.ts`'s 5 cases (all
+      against a static, already-settled timeline) passed and could not catch this — a genuinely
+      concurrent test was needed and didn't exist yet. Caught by an automated PR review (PR #1928)
+      with a fully-traced failure scenario through `append()`/`appendInternal`'s actual retry
+      mechanics, posted three times as the same head commit sat unreviewed-by-a-fix.
+- [x] T015b [US3] **The real fix**: moved the check out of the controller entirely and into
+      `DiagnosisService.startRun()`, made atomic with the `agent.run.started` write via a
+      transaction-scoped Postgres advisory lock (`withRunStartLock`, `pg_advisory_xact_lock`
+      keyed `` `diagnosis-run:${incidentId}` ``) — the exact pattern already established in this
+      codebase by `join-before-create.resolver.ts`'s `withDeclarationLocks` and
+      `selfmon.service.ts`'s alarm-key lock, reused rather than reinvented. The pure decision
+      (`isRunActive(timeline)`) was extracted so it stays unit-testable with zero mocking
+      (`diagnosis.service.spec.ts`, 7 cases) independent of the locking, which is a different
+      concern only a real concurrent-request test can verify. `diagnosis.controller.ts`'s
+      `guardAlreadyRunning` was deleted (superseded, not left as dead/misleading code) and
+      `diagnosis.controller.spec.ts` rewritten to cover what's actually still controller-level
+      (`guardDemoGate`, 4 cases) plus a lock that the controller no longer duplicates the "already
+      running" decision at all. New `diagnosis-run-concurrency.integration-spec.ts` fires
+      genuinely concurrent requests (`Promise.all`, not sequential) against real Postgres — 2
+      cases (2-way and 3-way races) — and, per this repo's RED-then-GREEN discipline, was
+      independently verified to **fail without the lock** (both/all requests succeeded — the
+      exact race the review described, reproduced on demand by temporarily disabling
+      `withRunStartLock`) and **pass with it restored**. `plan.md`'s Constitution Check
+      (Principle III row) and `research.md`'s R2 both corrected to record what actually happened
+      rather than the original, wrong claim.
 
 **Checkpoint**: All three user stories independently complete. US1's own AC3 (predictable
-behavior on a concurrent start) and US3 are now both satisfied by the same T015 guard.
+behavior on a concurrent start) and US3 are now both satisfied by the atomic guard in
+`DiagnosisService.startRun()` (T015b) — the controller-level guard from T015's first cut is gone.
 
 ---
 
@@ -214,15 +238,22 @@ behavior on a concurrent start) and US3 are now both satisfied by the same T015 
 - [x] T016 Ran quickstart.md end-to-end, adapted where the real environment required it (§1's
       Testcontainers proof became the real-SDK unit tests per T007's honest scope note; §2 ran
       exactly as written).
-- [x] T017 [P] Full regression, all green: `apps/core-api` unit — **85/85 suites, 991/991
-      tests**; `libs/diagnosis-agent` `node --test` (guards/runner/tools) — **36/36**; the two
-      Testcontainers specs this feature touches or regresses —
-      `diagnosis-autostart.integration-spec.ts` (1/1) and `dashboard-live-demo.integration-spec.ts`
-      (1/1, confirmed byte-identical CloudFront-5xx demo output). The full
-      `workflow_dispatch`-only integration job (every other Testcontainers spec) was not run
-      locally — consistent with this repo's three-tier CI, it runs on the `dev` push, not on every
-      local change.
-- [x] T018 Updated `CLAUDE.md`'s active-plan entry with the real implementation status.
+- [x] T017 [P] Full regression, all green, re-run again after the T015→T015b review-response fix:
+      `apps/core-api` unit — **87/87 suites, 1006/1006 tests** (was 85/85·991/991 before rebasing
+      onto `dev` picked up PR #1927's own +9 tests, plus this feature's own new
+      `diagnosis.service.spec.ts` and updated `diagnosis.controller.spec.ts`); `libs/diagnosis-agent`
+      `node --test` — **36/36**; Testcontainers specs — `diagnosis-autostart.integration-spec.ts`
+      (1/1), `dashboard-live-demo.integration-spec.ts` (1/1, confirmed byte-identical CloudFront-5xx
+      demo output), and the new `diagnosis-run-concurrency.integration-spec.ts` (2/2 — genuinely
+      concurrent `Promise.all()` requests against real Postgres, independently confirmed to fail
+      without the lock and pass with it). The full `workflow_dispatch`-only integration job (every
+      other Testcontainers spec) was not run locally — consistent with this repo's three-tier CI,
+      it runs on the `dev` push, not on every local change; running every "diagnosis"-matching spec
+      together locally in one Jest process hit a local V8 OOM from too many simultaneous
+      Testcontainers stacks — a machine resource ceiling, not a code issue, worked around by
+      running each spec individually/in small groups instead.
+- [x] T018 Updated `CLAUDE.md`'s active-plan entry with the real implementation status, including
+      the T015→T015b review response.
 
 ---
 
