@@ -6,6 +6,7 @@ import { ClaudeCode } from './pages/ClaudeCode';
 import { CliReference } from './pages/CliReference';
 import { CoralogixDoc } from './pages/integrations/Coralogix';
 import { DatadogDoc } from './pages/integrations/Datadog';
+import { PagerDutyDoc } from './pages/integrations/PagerDuty';
 import { AwsDoc } from './pages/integrations/Aws';
 import { CloudwatchAlertsDoc } from './pages/integrations/CloudwatchAlerts';
 import { AlertWebhooksDoc } from './pages/integrations/AlertWebhooks';
@@ -25,6 +26,7 @@ const ROUTES: Record<string, () => React.ReactElement> = {
   '/cli': () => <CliReference />,
   '/integrations/coralogix': () => <CoralogixDoc />,
   '/integrations/datadog': () => <DatadogDoc />,
+  '/integrations/pagerduty': () => <PagerDutyDoc />,
   '/integrations/aws': () => <AwsDoc />,
   '/integrations/cloudwatch-alerts': () => <CloudwatchAlertsDoc />,
   '/integrations/alert-webhooks': () => <AlertWebhooksDoc />,
