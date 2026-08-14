@@ -13,10 +13,14 @@ export type ParticipantKind = 'member' | 'guest' | 'agent';
  * - `sandboxed-iframe` — active content (HTML/SVG): rendered inertly in a
  *   locked-down iframe (no scripts, no same-origin) served under a deny-all CSP.
  * - `inline`           — image/PDF: shown directly (still nosniff + CSP-served).
- * - `text`             — text/csv/markdown/json: rendered as ESCAPED text.
+ * - `text`             — text/csv/json: rendered as ESCAPED text.
+ * - `markdown`         — feature 115: rendered WITH formatting applied, via
+ *   the same `sandboxed-iframe` mechanism above (Markdown is converted to an
+ *   HTML string client-side and routed through that already-audited path —
+ *   never `dangerouslySetInnerHTML` into the React tree directly).
  * - `download`         — anything else: offered for download, never rendered.
  */
-export type SafeRenderMode = 'sandboxed-iframe' | 'inline' | 'text' | 'download';
+export type SafeRenderMode = 'sandboxed-iframe' | 'inline' | 'text' | 'markdown' | 'download';
 
 /**
  * Who shared the artifact (feature 024). Resolved server-side at write time from

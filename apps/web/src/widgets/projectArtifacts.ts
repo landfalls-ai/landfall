@@ -5,7 +5,9 @@
 // sharer attributed by name + initials — NEVER a raw id (feature 024). The
 // bytes are fetched separately, on open, through the safe-fetch endpoint.
 
-export type SafeRenderMode = 'sandboxed-iframe' | 'inline' | 'text' | 'download';
+// feature 115: 'markdown' added — rendered WITH formatting applied, via the
+// same sandboxed-iframe mechanism ArtifactCard.tsx already uses for HTML.
+export type SafeRenderMode = 'sandboxed-iframe' | 'inline' | 'text' | 'markdown' | 'download';
 export type ParticipantKind = 'member' | 'guest' | 'agent';
 
 export interface ArtifactVM {

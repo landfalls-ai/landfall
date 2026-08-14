@@ -64,10 +64,14 @@ describe('classifySafeRenderMode — render mode (US2)', () => {
     }
   });
 
-  it('maps text/csv/markdown/json to escaped text', () => {
-    for (const ct of ['text/plain', 'text/csv', 'text/markdown', 'application/json']) {
+  it('maps text/csv/json to escaped text', () => {
+    for (const ct of ['text/plain', 'text/csv', 'application/json']) {
       expect(classifySafeRenderMode(ct)).toBe('text');
     }
+  });
+
+  it('maps markdown to the dedicated markdown render mode (feature 115) — not escaped text', () => {
+    expect(classifySafeRenderMode('text/markdown')).toBe('markdown');
   });
 
   it('maps anything unknown to download (never rendered)', () => {
