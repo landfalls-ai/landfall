@@ -5,7 +5,9 @@ const nativeImport = new Function('s', 'return import(s)') as (s: string) => Pro
 
 export interface DiagnosisEngine {
   buildModel: () => unknown;
-  runInvestigation: (ctx: unknown, ports: unknown, opts: { model: unknown }) => Promise<unknown>;
+  // 112-diagnosis-run-scope-fix (R1): cancelSignal is optional so the
+  // fixture/eval path (which never passes one) is byte-identical to before.
+  runInvestigation: (ctx: unknown, ports: unknown, opts: { model: unknown; cancelSignal?: AbortSignal }) => Promise<unknown>;
   // 079: the scope is a per-source capability catalog (see live-data.ts's
   // ScopeCapability) — the fixture scenario carries the same shape.
   SCENARIO: {

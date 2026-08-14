@@ -126,6 +126,25 @@ export function widenResourcesForConfiguredSources(sources: readonly string[], c
  * connected source. Extracted as its own pure function so this — the actual
  * per-organization dynamism — is unit-testable without standing up
  * diagnosis.service.ts's Nest DI graph.
+ *
+ * 112-diagnosis-run-scope-fix (R3): the canonical keys ALONE used to be the
+ * only thing CloudWatch ever offered — every other configured source already
+ * got a generic `${source}/query` catch-all via `widenResourcesForConfiguredSources`
+ * above, which explicitly excludes `canonicalSource` from its own output.
+ * CloudWatch was the sole exception with no such catch-all, which meant a
+ * real organization's real CloudWatch resource (e.g. an actual log group
+ * named in a real alert) could never be reached — only the six literal demo
+ * keys were ever in scope, no matter what the connected account actually
+ * contained (observed live on incident 019fffb7-4c34-…: a correct
+ * `filterLogEvents` guess against the real log group named in the triggering
+ * alert was denied purely for not being one of those six). Adding
+ * `${canonicalSource}/query` here — ADDITIVELY, alongside the untouched
+ * `canonicalResources` — closes that gap the same principled way every other
+ * source already works, without touching the demo/eval scenario at all: the
+ * six canonical keys remain unconditionally present whenever the canonical
+ * source is connected, so `dashboard-live-demo.integration-spec.ts` and
+ * `eval.mjs`'s recorded CloudFront-5xx scenario see exactly the same
+ * resources as before this change.
  */
 export function deriveLiveResources(
   sources: readonly string[],
@@ -133,7 +152,7 @@ export function deriveLiveResources(
   canonicalSource = 'cloudwatch',
 ): string[] {
   return [
-    ...(sources.includes(canonicalSource) ? canonicalResources : []),
+    ...(sources.includes(canonicalSource) ? [...canonicalResources, `${canonicalSource}/query`] : []),
     ...widenResourcesForConfiguredSources(sources, canonicalSource),
   ];
 }

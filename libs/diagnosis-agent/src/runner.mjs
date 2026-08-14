@@ -4,7 +4,7 @@ import { Agent } from '@strands-agents/sdk';
 import { SYSTEM_PROMPT } from './system-prompt.mjs';
 import { buildTools } from './tools.mjs';
 
-export async function runInvestigation(ctx, ports, { model }) {
+export async function runInvestigation(ctx, ports, { model, cancelSignal }) {
   // T054 (Polish, feature 20260812-010632, incidental pitfall P7): the SDK's
   // `AgentPrinter` defaults ON (`config?.printer ?? true` in
   // `@strands-agents/sdk`'s `agent.js`) and streams raw text deltas AND
@@ -20,7 +20,17 @@ export async function runInvestigation(ctx, ports, { model }) {
   const agent = new Agent({ model, systemPrompt: SYSTEM_PROMPT, tools: buildTools(ctx, ports), printer: false });
   const prompt = buildOpeningPrompt(ctx);
   const started = Date.now();
-  const result = await agent.invoke(prompt);
+  // R1 (112-diagnosis-run-scope-fix): forward the caller's cancelSignal into
+  // the SDK's own cooperative-cancellation option. Without this, a caller
+  // racing this promise against a timeout (diagnosis.service.ts's
+  // withDeadline) can give up waiting, but the Agent's internal loop keeps
+  // running regardless — the zombie-run defect observed live on incident
+  // 019fffb7-4c34-… (agent.query events kept landing on the incident's
+  // timeline for 13+ minutes after the run had already been logged as given
+  // up). `cancelSignal` is optional — omitting it (the fixture/eval path,
+  // and any caller that predates this fix) behaves byte-identically to
+  // before.
+  const result = await agent.invoke(prompt, cancelSignal ? { cancelSignal } : undefined);
   return { result, wallMs: Date.now() - started };
 }
 
