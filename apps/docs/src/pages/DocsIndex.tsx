@@ -124,6 +124,14 @@ export function DocsIndex(): React.ReactElement {
             organization.
           </div>
         </a>
+        <a className="doc-card" href="/integrations/pagerduty">
+          <div className="dc-cap">Integrations · On-call</div>
+          <div className="dc-title">PagerDuty</div>
+          <div className="dc-desc">
+            Read who is on shift, and open a war room automatically when PagerDuty triggers an
+            incident.
+          </div>
+        </a>
         <a className="doc-card" href="/integrations/cloudwatch-alerts">
           <div className="dc-cap">Integrations · Alerting</div>
           <div className="dc-title">CloudWatch alerts</div>
