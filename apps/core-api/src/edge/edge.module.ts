@@ -19,6 +19,8 @@ import { DeclaredIntentService } from './declared-intent.service';
 import { DECLARED_INTENT_RESOLVER } from './declared-intent.resolver';
 import { JoinBeforeCreateResolver } from './join-before-create.resolver';
 import { ProvisionalSweepService } from './provisional-sweep.service';
+import { AdmissionGateService } from '../vetting/admission-gate.service';
+import { RoomStateService } from './room-state.port';
 
 @Module({
   // `forwardRef` on TriggersModule: EdgeModule → TriggersModule closes a
@@ -53,6 +55,18 @@ import { ProvisionalSweepService } from './provisional-sweep.service';
     JoinBeforeCreateResolver,
     { provide: DECLARED_INTENT_RESOLVER, useExisting: JoinBeforeCreateResolver },
     ProvisionalSweepService,
+    // AdmissionGateService is provided directly here for the SAME reason
+    // IncidentsModule already provides it directly (see that module's own
+    // comment): VettingModule imports IncidentsModule, so importing VettingModule
+    // back into EdgeModule (which ParticipantActorService already depends on
+    // EdgeService for, the other direction) would be a cycle. It reads only the
+    // two global modules, so a third instance resolves the identical gate (#246).
+    AdmissionGateService,
+    // Feature 116 (FR-011): the ONE class that touches Redis for presence and
+    // composes the war-room context frame — see room-state.port.ts's own header.
+    // Provided here only, never exported: room-state-exclusivity.structural.spec.ts
+    // asserts nothing else in this app constructs a presence-shaped Redis client.
+    RoomStateService,
   ],
   exports: [EdgeService, EdgeShareService],
 })

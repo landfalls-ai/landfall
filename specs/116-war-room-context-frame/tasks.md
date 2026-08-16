@@ -22,16 +22,16 @@ silent gap.
 
 **Purpose**: Scaffold the new pure library; no logic yet.
 
-- [ ] T001 Scaffold `libs/context-frame/` as an exact structural copy of `libs/edge-consolidation/`
+- [x] T001 Scaffold `libs/context-frame/` as an exact structural copy of `libs/edge-consolidation/`
       (`project.json` with `name: "context-frame"` and the same three `nx:run-commands` targets
       —`lint`/`typecheck`/`test`; `package.json` as `@landfall/context-frame`; `tsconfig.json`/
       `tsconfig.lib.json`/`tsconfig.spec.json`; `jest.config.ts` with the same
       `testMatch: ['<rootDir>/test/**/*.spec.ts']` and `forceExit: true`), plus an empty
       `libs/context-frame/src/index.ts` barrel (`export * from './types'; export * from './brief';
       export * from './delta';`).
-- [ ] T002 [P] Add `"@landfall/context-frame": ["libs/context-frame/src/index.ts"]` to the path map
+- [x] T002 [P] Add `"@landfall/context-frame": ["libs/context-frame/src/index.ts"]` to the path map
       in `tsconfig.base.json`.
-- [ ] T003 [P] Create `libs/context-frame/src/types.ts` with `FrameParticipant`,
+- [x] T003 [P] Create `libs/context-frame/src/types.ts` with `FrameParticipant`,
       `FrameIncidentSummary`, `FrameBriefItem`, `FrameBrief`, `ContextFrame`, `DeltaClass`,
       `DeltaItem`, `FrameDelta`, `FrameSearchHit` exactly per data-model.md.
 
@@ -45,7 +45,7 @@ work should begin until this phase is complete.
 **⚠️ CRITICAL**: This is the entire mechanism FR-011 requires — do not let any later task touch
 Redis or re-derive the frame composition outside this file.
 
-- [ ] T004 Implement `RoomStatePort` interface + `RoomStateService` class in
+- [x] T004 Implement `RoomStatePort` interface + `RoomStateService` class in
       `apps/core-api/src/edge/room-state.port.ts`: lazy `private get redis(): Redis` (copy
       `apps/core-api/src/slo/slo-burn-rate.cache.ts`'s constructor pattern exactly — `lazyConnect:
       true, maxRetriesPerRequest: 2`), the `presence:{tenantId}:{incidentId}` hash keyed by
@@ -54,30 +54,30 @@ Redis or re-derive the frame composition outside this file.
       "unknown," never thrown), and `OnModuleDestroy` to close the client (mirroring
       `SloBurnRateCache`'s own cleanup). Leave `readFrame`/`readDelta`/`search` as stubs throwing
       "not yet implemented" — they're built in US1/US2 below.
-- [ ] T005 [P] Unit tests in `apps/core-api/src/edge/room-state.port.spec.ts`: a Redis error on
+- [x] T005 [P] Unit tests in `apps/core-api/src/edge/room-state.port.spec.ts`: a Redis error on
       `listPresence` resolves to `[]` rather than throwing; `setPresence` overwrites the correct
       compound-key field; a participant older than `DEFAULT_STALE_MS` is filtered out on read.
-- [ ] T006 Provide `RoomStatePort`/`RoomStateService` in `apps/core-api/src/edge/edge.module.ts`
+- [x] T006 Provide `RoomStatePort`/`RoomStateService` in `apps/core-api/src/edge/edge.module.ts`
       (provider only — do NOT add it to `exports`, keeping it the single touchpoint).
-- [ ] T007 [P] Structural test `apps/core-api/src/edge/room-state-exclusivity.structural.spec.ts`
+- [x] T007 [P] Structural test `apps/core-api/src/edge/room-state-exclusivity.structural.spec.ts`
       (same genre as this codebase's existing `no-bare-slug-org-reads.spec.ts`/
       `module-exports.spec.ts`): assert no file under `apps/core-api/src` other than
       `room-state.port.ts` constructs a `Redis` client for a `presence:` key, and that
       `EdgeModule`'s providers list contains exactly one `RoomStatePort`-shaped provider.
-- [ ] T008 Fix `EdgeService.append()`'s `expectedSeq` derivation in
+- [x] T008 Fix `EdgeService.append()`'s `expectedSeq` derivation in
       `apps/core-api/src/edge/edge.service.ts` (currently `getTimeline(...)` +
       `Math.max(...tl.map(...))`) to use the `_max: { seq: true }` Prisma aggregate idiom already
       used in `apps/core-api/src/selfmon/selfmon.service.ts:511-520` — same `tx.timelineEvent
       .aggregate({ where: { incidentId }, _max: { seq: true } })` shape. Keep the existing
       6-attempt `ConflictException`-retry loop unchanged (research.md D5 — this is a read-cost fix,
       not a concurrency-model change; no advisory lock).
-- [ ] T009 [P] Fix `EdgeService.grant()`'s full-timeline `.find()` in `edge.service.ts` to a
+- [x] T009 [P] Fix `EdgeService.grant()`'s full-timeline `.find()` in `edge.service.ts` to a
       targeted `findFirst({ where: { incidentId, type: 'edge.participant.joined',
       payload: { path: ['humanActorId'], equals: humanActorId }, ... } })`-shaped query (adapt to
       this codebase's actual JSON-payload query idiom — check an existing example of filtering
       Prisma JSON payload fields before writing this one) instead of loading and scanning the
       whole timeline.
-- [ ] T010 [P] Unit tests for T008/T009 in `apps/core-api/src/edge/edge.service.spec.ts` (or add to
+- [x] T010 [P] Unit tests for T008/T009 in `apps/core-api/src/edge/edge.service.spec.ts` (or add to
       the existing `EdgeService` spec file if one exists): `append()` still retries correctly on a
       genuine seq conflict; `grant()` still refuses an unknown/foreign `agentInstanceId` exactly as
       before — both fixes must be behavior-identical, only cheaper.
@@ -100,7 +100,7 @@ term returns the matching item(s).
 
 ### Implementation for User Story 1
 
-- [ ] T011 [US1] Implement `assembleFrame(events, presence, gate, nowMs): ContextFrame` in
+- [x] T011 [US1] Implement `assembleFrame(events, presence, gate, nowMs): ContextFrame` in
       `libs/context-frame/src/brief.ts`, composing in this exact order (research.md D7):
       `projectState` (`apps/core-api/src/incidents/incident-events.ts:286`, recorded facts) →
       `excludeQuarantined` then `admittedOnly` (`apps/core-api/src/vetting/context-filter.ts`,
@@ -109,7 +109,7 @@ term returns the matching item(s).
       for established-vs-open → `projectTracks` (`libs/dual-track/src/tracks.ts:112`) for open
       remediation, filtering out `kind: 'none'` entries. Pure function — `nowMs` is a parameter,
       never `Date.now()` inside.
-- [ ] T012 [P] [US1] Unit tests in `libs/context-frame/test/brief.spec.ts`: title/severity/status
+- [x] T012 [P] [US1] Unit tests in `libs/context-frame/test/brief.spec.ts`: title/severity/status
       populated from `projectState`; an established finding and an open remediation both appear in
       the right `FrameBrief` bucket; **the gate-off trap** — with the admission gate off (the
       shipped default), a staged-but-unverified claim MUST NOT appear as `established` (must
@@ -117,29 +117,29 @@ term returns the matching item(s).
       documented behavior); a zero-finding incident produces an honestly-empty `brief`, not a
       fabricated one; a manually-declared incident with no alert produces `title: null`/
       `severity: null` rather than a guessed value.
-- [ ] T013 [US1] Implement `RoomStateService.readFrame()` in `room-state.port.ts`: read the timeline
+- [x] T013 [US1] Implement `RoomStateService.readFrame()` in `room-state.port.ts`: read the timeline
       via the existing `IncidentsService.getTimeline`, read the effective gate via
       `AdmissionGateService.effectiveGate`, read presence via `listPresence()`, call
       `assembleFrame()`, and compute `version` (increments only on a durable event — never on a
       presence-only change) / `asOfSeq` / `freshnessMs` (now minus the last folded event's
       `occurredAt`).
-- [ ] T014 [US1] Add `@Get('context/frame')` to `apps/core-api/src/edge/edge.controller.ts`, a
+- [x] T014 [US1] Add `@Get('context/frame')` to `apps/core-api/src/edge/edge.controller.ts`, a
       one-line delegation to `RoomStateService.readFrame()`, mirroring
       `apps/core-api/src/vetting/vetting.controller.ts:133-141`'s `divergence` route shape exactly
       (controller does zero logic; doc comment names FR-003/FR-004).
-- [ ] T015 [P] [US1] Implement `RoomStateService.search()` in `room-state.port.ts`: structured
+- [x] T015 [P] [US1] Implement `RoomStateService.search()` in `room-state.port.ts`: structured
       keyword match over the already-loaded timeline + visible claims (event type, actor display
       name, payload text fields), returning `FrameSearchHit[]` ranked by recency; `400` on an
       empty/missing query (research.md D10 — no embeddings, no new index).
-- [ ] T016 [US1] Add `@Get('context/search')` to `edge.controller.ts`, delegating to
+- [x] T016 [US1] Add `@Get('context/search')` to `edge.controller.ts`, delegating to
       `RoomStateService.search()`.
-- [ ] T017 [P] [US1] Integration test `apps/core-api/test/integration/edge-context-frame.integration-spec.ts`
+- [x] T017 [P] [US1] Integration test `apps/core-api/test/integration/edge-context-frame.integration-spec.ts`
       (new file): seed a real incident with a Datadog-shaped `incident.triggered` payload, a
       finding, and an open remediation proposal; `GET context/frame` returns non-null
       title/severity and a non-empty `brief.established` or `brief.open` in one call (SC-002);
       `GET context/search?q=<known term>` returns the matching hit(s), not a count (SC-006); a
       zero-finding incident and a no-alert incident both degrade honestly (spec Edge Cases).
-- [ ] T018 [US1] Regression-verify SC-005: run `admission.integration-spec.ts`,
+- [x] T018 [US1] Regression-verify SC-005: run `admission.integration-spec.ts`,
       `attention.integration-spec.ts`, `edge-vetting-quorum.integration-spec.ts`,
       `edge-context-enforcement.integration-spec.ts` individually and confirm all pass unmodified.
 
@@ -160,7 +160,7 @@ in full, never folded into `routineCount`, regardless of burst size.
 
 ### Implementation for User Story 2
 
-- [ ] T019 [US2] Implement `classifyDelta(event, viewer, attention): DeltaClass` in
+- [x] T019 [US2] Implement `classifyDelta(event, viewer, attention): DeltaClass` in
       `libs/context-frame/src/delta.ts` (research.md D8): `addressed` when `projectAttention`
       (`libs/vetting/src/attention.ts`) flags this event as touching a vote this viewer owes or
       quarantine of content this viewer authored/cited, OR the event is a `chat.message` naming
@@ -168,23 +168,23 @@ in full, never folded into `routineCount`, regardless of burst size.
       finding/claim/hypothesis/artifact authored by someone other than the viewer; `routine`
       otherwise, INCLUDING every event authored by the viewer's own `humanActorId`/
       `agentInstanceId` (FR-009 — checked before anything else, unconditionally).
-- [ ] T020 [P] [US2] Unit tests in `libs/context-frame/test/delta.spec.ts`: the burst-plus-one-
+- [x] T020 [P] [US2] Unit tests in `libs/context-frame/test/delta.spec.ts`: the burst-plus-one-
       addressed-message scenario from spec.md's own acceptance scenario 1 (the addressed message
       is `addressed`, never downgraded regardless of how much routine activity surrounds it); the
       viewer's own prior finding/note is always `routine`, never `substantive`, even though the
       same event type from another investigator is `substantive` (FR-009); a `chat.message` NOT
       naming the viewer and not otherwise attention-worthy is `routine`.
-- [ ] T021 [US2] Implement `RoomStateService.readDelta()` in `room-state.port.ts`: read timeline
+- [x] T021 [US2] Implement `RoomStateService.readDelta()` in `room-state.port.ts`: read timeline
       events with `seq` newer than the version corresponding to `sinceVersion`, resolve the
       viewer's `ActorRef` via the existing agentInstanceId-verified-against-join-grant discipline
       (`ParticipantActorService.actorFor`, the same verification `getDivergence` already uses —
       never trust a client-supplied identity), call `classifyDelta()` per event, and assemble
       `FrameDelta` — `items` holds only `addressed`/`substantive` entries (FR-007 invariant,
       enforced here, not left to the caller), `routineCount` is the rest.
-- [ ] T022 [US2] Add `@Get('context/delta')` (query param `sinceVersion`) to `edge.controller.ts`,
+- [x] T022 [US2] Add `@Get('context/delta')` (query param `sinceVersion`) to `edge.controller.ts`,
       delegating to `RoomStateService.readDelta()`; an unparseable/missing `sinceVersion` is
       treated as `0`.
-- [ ] T023 [P] [US2] Integration test, extending `edge-context-frame.integration-spec.ts`: a burst
+- [x] T023 [P] [US2] Integration test, extending `edge-context-frame.integration-spec.ts`: a burst
       of `agent.widget.*`/`edge.query`-shaped events followed by one `chat.message` addressed to a
       specific edge participant — that participant's `context/delta` response contains the
       addressed message in full and `routineCount` never absorbs it, at any burst size tested
@@ -192,7 +192,7 @@ in full, never folded into `routineCount`, regardless of burst size.
       viewer's own prior activity, which never appears as if from someone else (FR-009); a staged
       claim contradicting the admitted record, awaiting this viewer's position, is classified
       `addressed`.
-- [ ] T024 [US2] Regression-verify: re-run the same SC-005 suite list as T018 and confirm still
+- [x] T024 [US2] Regression-verify: re-run the same SC-005 suite list as T018 and confirm still
       green (the delta path introduces a second read composition — this task exists specifically
       to catch a second, competing quarantine judgment if one were accidentally introduced).
 
@@ -210,31 +210,31 @@ appear as active within the presence-refresh window, with no manual reload.
 
 ### Implementation for User Story 3
 
-- [ ] T025 [US3] Add `RealtimePublisher.publishPresenceUpdated(tenantId, incidentId,
+- [x] T025 [US3] Add `RealtimePublisher.publishPresenceUpdated(tenantId, incidentId,
       participants: FrameParticipant[])` to `apps/core-api/src/realtime/realtime.publisher.ts`, a
       structural copy of `publishVoicePartial` (same `incidentRoom()` key, same `if (!this.server)
       return`, same swallowed-error `logger.warn`), emitting `'presence.updated'`.
-- [ ] T026 [US3] Change `EdgeService.heartbeat()` in `edge.service.ts` to call
+- [x] T026 [US3] Change `EdgeService.heartbeat()` in `edge.service.ts` to call
       `RoomStatePort.setPresence()` + `RealtimePublisher.publishPresenceUpdated()` instead of
       appending an `edge.participant.heartbeat` durable event via `append()`. Leave `join()`/
       `leave()`'s durable `edge.participant.joined`/`edge.participant.left` events completely
       unchanged (FR-002).
-- [ ] T027 [P] [US3] Update `EdgeService.getPresence()`/`getSummary()` (or their read paths) to
+- [x] T027 [P] [US3] Update `EdgeService.getPresence()`/`getSummary()` (or their read paths) to
       read live state from `RoomStatePort.listPresence()`, falling back to identity folded from
       `edge.participant.joined`/`left` when presence is unknown (FR-002/Edge Case: presence store
       unreachable) — rather than folding `projectPresence`/`projectActivitySummary` over the whole
       timeline for liveness (that fold's `heartbeat`-derived staleness signal is no longer
       meaningful once heartbeats stop being appended).
-- [ ] T028 [US3] Add a `socket.on('presence.updated', ...)` handler in
+- [x] T028 [US3] Add a `socket.on('presence.updated', ...)` handler in
       `apps/web/src/features/warroom/hooks/useLiveRoom.ts`, writing directly into the
       `['edge-presence', slug, incident]` React Query cache via `queryClient.setQueryData` —
       mirroring the existing `voice.partial` handler in the same file exactly. Leave
       `usePresence.ts`'s 5-second poll unchanged as the degraded fallback for a dropped realtime
       connection.
-- [ ] T029 [P] [US3] Unit test in `apps/core-api/src/edge/edge.service.spec.ts`: `heartbeat()` no
+- [x] T029 [P] [US3] Unit test in `apps/core-api/src/edge/edge.service.spec.ts`: `heartbeat()` no
       longer calls `append()`/produces no new durable timeline event; `join()`/`leave()` are
       unaffected.
-- [ ] T030 [US3] Integration test (new or extending `edge-context-frame.integration-spec.ts`): join
+- [x] T030 [US3] Integration test (new or extending `edge-context-frame.integration-spec.ts`): join
       as a new edge agent, send a heartbeat, assert (a) no new `edge.participant.heartbeat` row
       exists on the durable timeline, (b) a `presence.updated` realtime event was published, (c)
       `GET context/frame`'s `participants` reflects the new investigator as `active: true`
@@ -249,12 +249,12 @@ appear as active within the presence-refresh window, with no manual reload.
 
 ## Final Phase: Polish & Cross-Cutting Concerns
 
-- [ ] T032 [P] Run quickstart.md's full automated verification block end to end: `pnpm nx test
+- [x] T032 [P] Run quickstart.md's full automated verification block end to end: `pnpm nx test
       context-frame`, `pnpm nx typecheck context-frame`, `pnpm nx test core-api`, `pnpm nx test
       web`, the seven integration specs individually (not as one combined run — prior specs 112/114
       recorded a real V8/Testcontainers resource ceiling doing that), then root `pnpm typecheck`
       and `pnpm lint`.
-- [ ] T033 [P] Write `specs/116-war-room-context-frame/cross-repo-followup.md`, naming exactly what
+- [x] T033 [P] Write `specs/116-war-room-context-frame/cross-repo-followup.md`, naming exactly what
       the paired `landfalls-ai/landfall-cli` PR must do (research.md D12): rewrite
       `join_war_room`/`get_brief`'s handlers in `external/landfall-cli/src/tools.mjs` to call `GET
       context/frame` instead of returning `summarize(events)`; rewrite `get_updates`/`flushPending`
@@ -262,9 +262,9 @@ appear as active within the presence-refresh window, with no manual reload.
       counted" rule; rewrite `search_context` to call `GET context/search` and return the actual
       hits. Mirror the shape of this repo's own prior `cross-repo-followup.md` precedent
       (`specs/20260812-010632-incident-harness-edge-investigator/`).
-- [ ] T034 [P] Add a doc comment on both new `EdgeController` routes matching the existing
+- [x] T034 [P] Add a doc comment on both new `EdgeController` routes matching the existing
       `divergence` route's style (names the FR, states the identity-verification discipline).
-- [ ] T035 Final full regression at the repo root: `pnpm test && pnpm typecheck && pnpm lint`,
+- [x] T035 Final full regression at the repo root: `pnpm test && pnpm typecheck && pnpm lint`,
       confirm clean before opening the PR.
 
 ---

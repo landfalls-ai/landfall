@@ -21,6 +21,7 @@
       "@landfall/auth": ["libs/auth/src/index.ts"],
       "@landfall/comms": ["libs/comms/src/index.ts"],
       "@landfall/config": ["libs/config/src/index.ts"],
+      "@landfall/context-frame": ["libs/context-frame/src/index.ts"],
       "@landfall/contracts": ["libs/contracts/src/index.ts"],
       "@landfall/dashboard-engine": ["libs/dashboard-engine/src/index.ts"],
       "@landfall/dual-track": ["libs/dual-track/src/index.ts"],

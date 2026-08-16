@@ -99,6 +99,20 @@ export function useLiveRoom(slug: string, incident: string): void {
       queryClient.setQueryData(voicePartialKey(slug, incident), partial);
     });
 
+    // Feature 116 (US3): presence moved OFF the durable timeline, so the
+    // `edge.*` invalidation below no longer fires on a heartbeat — this is
+    // its live replacement. Invalidate-and-refetch rather than writing the
+    // payload straight into the cache (unlike `voice.partial` above): the
+    // server (`EdgeService.getPresence`) is the one place that already knows
+    // how to fall back to durable join/left identity when the live store is
+    // unreachable, and refetching through it keeps that single source of
+    // truth rather than trusting a broadcast payload as authoritative.
+    socket.on('presence.updated', (evt: { incidentId?: string } | undefined) => {
+      if (evt?.incidentId && evt.incidentId !== incident) return;
+      void queryClient.invalidateQueries({ queryKey: ['edge-presence', slug, incident] });
+      void queryClient.invalidateQueries({ queryKey: ['edge-summary', slug, incident] });
+    });
+
     socket.on('incident.event', (evt: IncidentEvent & { incidentId?: string }) => {
       if (!evt || (evt.incidentId && evt.incidentId !== incident)) return;
       if (typeof evt.seq === 'number' && evt.seq > lastSeq) lastSeq = evt.seq;

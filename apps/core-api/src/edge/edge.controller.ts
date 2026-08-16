@@ -2,11 +2,12 @@
 // Edge Bridge (landfall serve, follow-up) calls these; humanActorId is ALWAYS the
 // verified session subject, never the body. Same /o/:slug guard pattern as the
 // incidents/dashboards controllers; audited by the global AuditInterceptor.
-import { Body, Controller, Get, HttpCode, Param, Post, Req, UseGuards } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Get, HttpCode, Param, Post, Query, Req, UseGuards } from '@nestjs/common';
 import { PoliciesGuard, RequirePermission } from '@landfall/auth';
 import { SessionAuthGuard, type SessionRequest } from '../onboarding/session-auth.guard';
 import { EdgeService } from './edge.service';
 import { EdgeShareService } from './edge-share.service';
+import { RoomStateService } from './room-state.port';
 
 interface JoinBody { edgeAgentLabel?: string }
 interface HeartbeatBody { agentInstanceId: string; doing?: string }
@@ -20,6 +21,7 @@ export class EdgeController {
   constructor(
     private readonly edge: EdgeService,
     private readonly share: EdgeShareService,
+    private readonly roomState: RoomStateService,
   ) {}
 
   /** Mint the agent "magic link" (single-use join ticket + instruction block) — 021. */
@@ -62,5 +64,55 @@ export class EdgeController {
   @Get('summary')
   summary(@Param('slug') slug: string, @Param('incidentId') incidentId: string) {
     return this.edge.getSummary(slug, incidentId);
+  }
+
+  /**
+   * The war-room context frame (feature 116, US1, FR-003/FR-004):
+   * title/severity/status, an established-vs-open brief, and current
+   * participants — in one call, replacing what `join_war_room`/`get_brief`
+   * render today (a bare event-type count). Same guard stack as every other
+   * route on this controller; controller does zero logic (mirrors
+   * `vetting.controller.ts`'s `divergence` route shape exactly) —
+   * `RoomStateService.readFrame` composes the timeline, the gate, and presence.
+   */
+  @Get('context/frame')
+  contextFrame(@Param('slug') slug: string, @Param('incidentId') incidentId: string) {
+    return this.roomState.readFrame(slug, incidentId);
+  }
+
+  /**
+   * What changed since `sinceVersion` (feature 116, US2, FR-006/FR-007/FR-008),
+   * classified into addressed / substantive / routine-counted-only — replacing
+   * today's "newest 5, rest counted" rule. `agentInstanceId` is verified
+   * against this incident's join grant, the SAME #249/#252 discipline
+   * `vetting.controller.ts`'s `divergence` route already uses; a plain member
+   * session omits it.
+   */
+  @Get('context/delta')
+  contextDelta(
+    @Param('slug') slug: string,
+    @Param('incidentId') incidentId: string,
+    @Query('sinceVersion') sinceVersion: string | undefined,
+    @Query('agentInstanceId') agentInstanceId: string | undefined,
+    @Req() req: SessionRequest,
+  ) {
+    const since = Number.isFinite(Number(sinceVersion)) ? Number(sinceVersion) : 0;
+    return this.roomState.readDelta(slug, incidentId, req.user!.sub, agentInstanceId, since);
+  }
+
+  /**
+   * Real search hits (feature 116, US1, FR-005) — replaces `search_context`'s
+   * current count-only response. `q` is required and non-empty.
+   */
+  @Get('context/search')
+  contextSearch(
+    @Param('slug') slug: string,
+    @Param('incidentId') incidentId: string,
+    @Query('q') q: string | undefined,
+    @Query('agentInstanceId') agentInstanceId: string | undefined,
+    @Req() req: SessionRequest,
+  ) {
+    if (!q || !q.trim()) throw new BadRequestException('a non-empty search query `q` is required');
+    return this.roomState.search(slug, incidentId, req.user!.sub, agentInstanceId, q).then((hits) => ({ hits }));
   }
 }
