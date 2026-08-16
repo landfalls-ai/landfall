@@ -5,23 +5,22 @@
 // realtime fan-out reused). humanActorId ALWAYS comes from the verified session
 // (passed by the controller, never the body). Presence + the activity summary are
 // projected from the timeline by @landfall/edge-consolidation — no mutable store.
-import { BadRequestException, ConflictException, Injectable } from '@nestjs/common';
+import { BadRequestException, ConflictException, forwardRef, Inject, Injectable } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import {
   contributionEvent,
-  heartbeatEvent,
+  describe as describeActivity,
   joinedEvent,
   leftEvent,
-  projectActivitySummary,
-  projectPresence,
   sanitizeDisplayName,
   type ActorRef,
   type ContributionKind,
-  type EdgeTimelineEvent,
   type ParticipantKind,
 } from '@landfall/edge-consolidation';
-import { PrismaService } from '@landfall/persistence';
+import { PrismaService, withTenant } from '@landfall/persistence';
 import { IncidentsService } from '../incidents/incidents.service';
+import { RealtimePublisher } from '../realtime/realtime.publisher';
+import { RoomStateService } from './room-state.port';
 
 const CONTRIBUTION_KINDS: ReadonlySet<string> = new Set(['finding', 'query', 'hypothesis', 'action', 'widget']);
 
@@ -30,6 +29,9 @@ export class EdgeService {
   constructor(
     private readonly incidents: IncidentsService,
     private readonly prisma: PrismaService,
+    private readonly realtime: RealtimePublisher,
+    // Circular by construction — see room-state.port.ts's matching comment.
+    @Inject(forwardRef(() => RoomStateService)) private readonly roomState: RoomStateService,
   ) {}
 
   /**
@@ -68,14 +70,40 @@ export class EdgeService {
     const actor: ActorRef = { humanActorId, agentInstanceId, edgeAgentLabel, displayName, kind };
     const ev = joinedEvent(actor, new Date().toISOString());
     await this.append(slug, incidentId, ev.type, ev.payload, humanActorId);
+    // Feature 116: a fresh join is itself "activity" for presence purposes —
+    // `projectPresence`'s own pre-116 fold set `status:'present'` on the join
+    // event alone, with no heartbeat required; this preserves that so a
+    // just-joined participant does not read as absent before their first
+    // heartbeat or contribution.
+    await this.touchPresence(slug, incidentId, actor);
     return { agentInstanceId, humanActorId, incidentId, displayName, kind };
   }
 
+  /**
+   * Feature 116 (US3, FR-001, research.md D1-D4): presence is EPHEMERAL — it no
+   * longer appends a durable `edge.participant.heartbeat` event (a real
+   * 3-edge-agent incident produced 2,006 of them out of 2,034 total events,
+   * 98.6%). Instead it writes through `RoomStateService.setPresence` (Redis,
+   * best-effort) and broadcasts a live `presence.updated` realtime event — the
+   * SAME ephemeral-broadcast shape feature 048's `voice.partial` already uses.
+   * `join()`/`leave()` are UNCHANGED durable events (FR-002).
+   *
+   * `touchPresence` is also called from `contribute()` below — the pre-116
+   * `projectPresence` fold treated ANY `edge.*` event (not only heartbeats) as
+   * activity, and this preserves that rather than silently narrowing it.
+   */
   async heartbeat(slug: string, incidentId: string, humanActorId: string, agentInstanceId: string, doing?: string) {
     const actor = await this.grant(slug, incidentId, humanActorId, agentInstanceId);
-    const ev = heartbeatEvent(actor, new Date().toISOString(), doing);
-    await this.append(slug, incidentId, ev.type, ev.payload, humanActorId);
+    await this.touchPresence(slug, incidentId, actor, doing);
     return { ok: true };
+  }
+
+  private async touchPresence(slug: string, incidentId: string, actor: ActorRef, doing?: string): Promise<void> {
+    const tenantId = await this.incidents.resolveTenantId(slug);
+    const nowMs = Date.now();
+    await this.roomState.setPresence(tenantId, incidentId, actor, nowMs, doing);
+    const live = await this.roomState.listPresence(tenantId, incidentId, nowMs);
+    this.realtime.publishPresenceUpdated(tenantId, incidentId, live);
   }
 
   async leave(slug: string, incidentId: string, humanActorId: string, agentInstanceId: string) {
@@ -85,12 +113,17 @@ export class EdgeService {
     return { ok: true };
   }
 
-  /** Consolidate a contribution. `action` is stored propose-only (no execution). */
+  /** Consolidate a contribution. `action` is stored propose-only (no execution).
+   * Feature 116: also touches presence (see `touchPresence`'s own comment on
+   * `heartbeat` — a contribution is activity too, matching pre-116 behavior). */
   async contribute(slug: string, incidentId: string, humanActorId: string, agentInstanceId: string, kind: string, body: Record<string, unknown>) {
     if (!CONTRIBUTION_KINDS.has(kind)) throw new BadRequestException(`unknown contribution kind "${kind}"`);
     const actor = await this.grant(slug, incidentId, humanActorId, agentInstanceId);
     const ev = contributionEvent(actor, new Date().toISOString(), kind as ContributionKind, body);
     await this.append(slug, incidentId, ev.type, ev.payload, humanActorId);
+    // Feature 116: the SAME description text projectActivitySummary's own fold
+    // has always derived for this event type — see describeActivity's header.
+    await this.touchPresence(slug, incidentId, actor, describeActivity(ev.type, ev.payload));
     return { ok: true, type: ev.type };
   }
 
@@ -126,50 +159,119 @@ export class EdgeService {
     return { ...granted, kind: 'agent' };
   }
 
+  /**
+   * Feature 116 (T027): reads LIVE state via `RoomStateService.presenceWithFallback`
+   * instead of folding `projectPresence` over the timeline — that fold's
+   * staleness signal was derived from `edge.participant.heartbeat` events,
+   * which no longer exist (US3). The RETURN SHAPE is unchanged (`{participants:
+   * Presence[]}`), so `apps/web`'s API client needs no change.
+   *
+   * A participant the presence store currently knows about maps `active` to
+   * `present`/`away`; one known only from the durable join event (presence
+   * unreachable, or simply expired) maps to `away` — honest uncertainty, never
+   * a fabricated `present`. A participant who has LEFT (a durable
+   * `edge.participant.left` event with no live entry) is no longer listed at
+   * all, rather than shown as a lingering `left` chip — a deliberate, small
+   * behavior change from the pre-116 projection, recorded here rather than
+   * silently made.
+   */
   async getPresence(slug: string, incidentId: string) {
-    const tl = await this.timeline(slug, incidentId);
-    return { participants: projectPresence(tl, Date.now()) };
+    const participants = await this.roomState.presenceWithFallback(slug, incidentId);
+    return {
+      participants: participants.map((p) => ({
+        humanActorId: p.humanActorId,
+        agentInstanceId: p.agentInstanceId,
+        edgeAgentLabel: p.edgeAgentLabel,
+        displayName: p.displayName,
+        kind: p.kind,
+        status: (p.active ? 'present' : 'away') as 'present' | 'away',
+      })),
+    };
   }
 
+  /** Feature 116 (T027): same live source as `getPresence`, filtered to
+   * participants who currently have a recorded activity string. `agentInstanceId`
+   * is included — the pre-116 `ActivitySummaryItem` shape always carried it,
+   * even though `apps/web`'s own trimmed client-side `Activity` type does not
+   * read it; this endpoint's HTTP contract is unchanged either way. */
   async getSummary(slug: string, incidentId: string) {
-    const tl = await this.timeline(slug, incidentId);
-    return { items: projectActivitySummary(tl, Date.now()) };
+    const participants = await this.roomState.presenceWithFallback(slug, incidentId);
+    return {
+      items: participants
+        .filter((p) => typeof p.doing === 'string' && p.doing.length > 0)
+        .map((p) => ({
+          humanActorId: p.humanActorId,
+          agentInstanceId: p.agentInstanceId,
+          edgeAgentLabel: p.edgeAgentLabel,
+          displayName: p.displayName,
+          kind: p.kind,
+          doing: p.doing as string,
+        })),
+    };
   }
 
   // ---- internals ----
-
-  private async timeline(slug: string, incidentId: string): Promise<EdgeTimelineEvent[]> {
-    const tl = await this.incidents.getTimeline(slug, incidentId);
-    return tl.map((e) => ({ seq: e.seq, type: e.type ?? '', occurredAt: e.occurredAt ?? undefined, payload: (e.payload ?? {}) as Record<string, unknown> }));
-  }
 
   /**
    * Verify the (humanActorId, agentInstanceId) grant exists for THIS incident: a
    * matching `edge.participant.joined` must be present. This enforces the grant is
    * incident-scoped (INV-3) and the instance id is real for this member (INV-2);
    * humanActorId itself is trusted from the session (INV-1).
+   *
+   * Feature 116 (research.md D5): a TARGETED query for `edge.participant.joined`
+   * rows only, instead of loading and JS-scanning the whole timeline. `joined`
+   * events are rare (one per participant per incident, never appended on every
+   * tool call the way heartbeats used to be), so this is a large read-cost
+   * reduction with byte-identical semantics — the match itself (comparing the
+   * JSON payload's `humanActorId`/`agentInstanceId`) still happens in JS.
    */
   private async grant(slug: string, incidentId: string, humanActorId: string, agentInstanceId: string): Promise<ActorRef> {
     if (!agentInstanceId) throw new BadRequestException('agentInstanceId required');
-    const tl = await this.timeline(slug, incidentId);
-    const joined = tl.find(
-      (e) => e.type === 'edge.participant.joined' && e.payload.humanActorId === humanActorId && e.payload.agentInstanceId === agentInstanceId,
+    const tenantId = await this.incidents.resolveTenantId(slug);
+    const rows = await withTenant(this.prisma, tenantId, (tx) =>
+      tx.timelineEvent.findMany({
+        where: { incidentId, type: 'edge.participant.joined' },
+        orderBy: { seq: 'asc' },
+      }),
     );
+    const joined = rows.find((e) => {
+      const payload = (e.payload ?? {}) as Record<string, unknown>;
+      return payload.humanActorId === humanActorId && payload.agentInstanceId === agentInstanceId;
+    });
     if (!joined) throw new BadRequestException('unknown or unauthorized agent instance for this incident');
+    const payload = (joined.payload ?? {}) as Record<string, unknown>;
     return {
       humanActorId,
       agentInstanceId,
-      edgeAgentLabel: joined.payload.edgeAgentLabel as string | undefined,
+      edgeAgentLabel: payload.edgeAgentLabel as string | undefined,
       // carry the name/kind resolved at join time onto every subsequent event (feature 024)
-      displayName: joined.payload.displayName as string | undefined,
-      kind: joined.payload.kind as ParticipantKind | undefined,
+      displayName: payload.displayName as string | undefined,
+      kind: payload.kind as ParticipantKind | undefined,
     };
+  }
+
+  /**
+   * Feature 116 (research.md D5): the `_max: { seq: true }` aggregate idiom
+   * already used in `selfmon.service.ts`/`pagerduty.service.ts`, instead of
+   * loading every row to fold `Math.max` in JS. The existing P2002-retry loop
+   * is UNCHANGED — this is a read-cost fix, not a concurrency-model change
+   * (a `pg_advisory_xact_lock` was considered and rejected; every existing
+   * lock site in this codebase serializes a DECISION, not seq allocation,
+   * which the `UNIQUE(incident_id, seq)` constraint + retry already handles
+   * correctly).
+   */
+  private async nextSeq(slug: string, incidentId: string): Promise<number> {
+    const tenantId = await this.incidents.resolveTenantId(slug);
+    const row = await withTenant(this.prisma, tenantId, (tx) =>
+      tx.timelineEvent.aggregate({ where: { incidentId }, _max: { seq: true } }),
+    );
+    const max = row._max.seq;
+    return max === null || max === undefined ? 0 : Number(max) + 1;
   }
 
   private async append(slug: string, incidentId: string, type: string, payload: Record<string, unknown>, actor: string): Promise<void> {
     for (let attempt = 0; attempt < 6; attempt++) {
-      const tl = await this.incidents.getTimeline(slug, incidentId);
-      const expectedSeq = tl.length ? Math.max(...tl.map((e) => e.seq ?? 0)) + 1 : 0;
+      const expectedSeq = await this.nextSeq(slug, incidentId);
       try {
         await this.incidents.appendEvent(slug, incidentId, { type, expectedSeq, payload }, actor);
         return;

@@ -101,6 +101,9 @@ importers:
       '@landfall/config':
         specifier: workspace:*
         version: link:../../libs/config
+      '@landfall/context-frame':
+        specifier: workspace:*
+        version: link:../../libs/context-frame
       '@landfall/contracts':
         specifier: workspace:*
         version: link:../../libs/contracts
@@ -415,6 +418,8 @@ importers:
       zod:
         specifier: ^3.23.0
         version: 3.25.76
+
+  libs/context-frame: {}
 
   libs/contracts:
     dependencies:

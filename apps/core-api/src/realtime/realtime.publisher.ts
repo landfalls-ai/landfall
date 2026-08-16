@@ -1,6 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import type { TimelineEvent } from '@landfall/contracts';
 import type { VoicePartial } from '@landfall/voice';
+import type { FrameParticipant } from '@landfall/context-frame';
 import type { Namespace, Server } from 'socket.io';
 
 /** The room key for an incident: `tenant:<tenantId>:incident:<incidentId>`. */
@@ -81,6 +82,33 @@ export class RealtimePublisher {
     } catch (error) {
       this.logger.warn(
         `Failed to publish voice.partial for incident ${incidentId} utterance ${partial.utteranceId} rev ${partial.revision}: ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+      );
+    }
+  }
+
+  /**
+   * Best-effort broadcast of a LIVE presence change (feature 116, US3,
+   * research.md D4) — a structural copy of {@link publishVoicePartial}: same
+   * room key, same "not bound yet" no-op, same swallowed-and-logged failure.
+   * Persisted NOWHERE — presence is ephemeral by design (Principle IV: it was
+   * never durable truth, and treating it as such was the bug this feature
+   * fixes). A client that receives this should refetch/invalidate its presence
+   * query rather than trust the payload as authoritative (`apps/web`'s
+   * `useLiveRoom.ts` does exactly that).
+   */
+  publishPresenceUpdated(tenantId: string, incidentId: string, participants: FrameParticipant[]): void {
+    if (!this.server) {
+      return;
+    }
+    try {
+      this.server
+        .to(incidentRoom(tenantId, incidentId))
+        .emit('presence.updated', { incidentId, participants });
+    } catch (error) {
+      this.logger.warn(
+        `Failed to publish presence.updated for incident ${incidentId}: ${
           error instanceof Error ? error.message : String(error)
         }`,
       );
