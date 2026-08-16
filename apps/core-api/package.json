@@ -11,6 +11,7 @@
     "@aws-sdk/client-sts": "^3.700.0",
     "@landfall/auth": "workspace:*",
     "@landfall/config": "workspace:*",
+    "@landfall/context-frame": "workspace:*",
     "@landfall/contracts": "workspace:*",
     "@landfall/diagnosis-agent": "workspace:*",
     "@landfall/email-templates": "workspace:*",

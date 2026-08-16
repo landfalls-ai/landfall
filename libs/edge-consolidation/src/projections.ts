@@ -74,7 +74,10 @@ export function projectPresence(events: EdgeTimelineEvent[], nowMs: number, stal
   return [...map.values()];
 }
 
-function describe(type: string, p: Record<string, unknown>): string {
+/** Feature 116: exported so `EdgeService.contribute()` can derive the same
+ * "doing" text for the LIVE presence store that this fold has always derived
+ * for the durable one — one description function, not two that can drift. */
+export function describe(type: string, p: Record<string, unknown>): string {
   switch (type) {
     case EDGE_EVENT_TYPES.query: return `querying ${String(p.source ?? '')}/${String(p.operation ?? '')} · ${String(p.resource ?? '')}`;
     case EDGE_EVENT_TYPES.finding: return `finding: ${String(p.text ?? '')}`;
