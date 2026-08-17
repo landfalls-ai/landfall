@@ -53,8 +53,12 @@ Returns a `FrameDelta` (data-model.md) — what changed since `sinceVersion`, cl
 Replaces `get_updates`'/the in-band piggyback's current "newest 5, rest counted" rule (CLI-side
 follow-up, research.md D12).
 
-**Query params**: `sinceVersion` (integer, required — the frame `version` this viewer last saw;
-an unparseable or missing value is treated as `0`, i.e. "everything").
+**Query params**: `sinceVersion` (integer, required — the frame's `asOfSeq` (or a prior delta's
+`toVersion`) this viewer last saw, NOT `version` — `version = asOfSeq + 1` (data-model.md), so
+passing `version` would skip the one event landing exactly at that seq. Corrected post-merge
+(Fable review of feature 117, 2026-08-17): the shipped CLI (`context-render.mjs`'s
+`frameCursor()`) already returns `asOfSeq`, not `version` — this line documented the wrong field,
+the code was always right. An unparseable or missing value is treated as `0`, i.e. "everything").
 
 **200 response body**:
 

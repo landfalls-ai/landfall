@@ -486,15 +486,22 @@ export class IncidentsService {
    * resolved `ContextScope{tenantId, incidentId}` (FR-013 — the driver never
    * resolves a slug itself), and preserves `getTimeline`'s existing
    * `assertIncidentExists` 404 for both callers identically.
+   *
+   * `types`, added post-merge (Fable review, research.md R13): a WHERE-clause
+   * type filter, pushed down to `loadTimeline` — restores feature 116's own
+   * targeted-query optimization (D5) for `ContextDriver.read(scope, {types})`,
+   * which `PostgresContextDriver` uses for `EdgeService.grant()`'s join-grant
+   * check instead of loading the full timeline on every heartbeat/contribute.
    */
   async getTimelineByTenant(
     tenantId: string,
     incidentId: string,
     throughSeq?: number,
+    types?: readonly string[],
   ): Promise<TimelineEventDto[]> {
     const rows = await withTenant(this.prisma, tenantId, async (tx) => {
       await this.assertIncidentExists(tx, incidentId);
-      return this.loadTimeline(tx, incidentId, throughSeq);
+      return this.loadTimeline(tx, incidentId, throughSeq, types);
     });
 
     return rows.map((row) => this.toTimelineDto(row));
@@ -754,6 +761,7 @@ export class IncidentsService {
     tx: DbClient,
     incidentId: string,
     throughSeq?: number,
+    types?: readonly string[],
   ): Promise<TimelineRow[]> {
     return tx.timelineEvent.findMany({
       where: {
@@ -761,6 +769,7 @@ export class IncidentsService {
         ...(throughSeq !== undefined
           ? { seq: { lte: BigInt(throughSeq) } }
           : {}),
+        ...(types && types.length ? { type: { in: types as string[] } } : {}),
       },
       orderBy: { seq: 'asc' },
     });
