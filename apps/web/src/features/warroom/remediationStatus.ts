@@ -11,11 +11,44 @@
 // "Approve" again, never inherit an older version's "already executed" state.
 import type { IncidentEvent } from '../../api';
 
-export type RemediationStage = 'approved' | 'executing' | 'executed' | 'failed';
+export type RemediationStage = 'approved' | 'executing' | 'executed' | 'failed' | 'applied-externally';
 
 export interface RemediationStatus {
   version: string;
   stage: RemediationStage;
+}
+
+/**
+ * Feature 20260817-095429 (FR-018): a human's record that a proposal was
+ * applied OUTSIDE the room's approve-and-run path (Landfall 51's monitor fix
+ * went through the Datadog CLI while the room kept saying "awaiting human
+ * approval"). Keyed by the proposal event's seq (`payload.sourceSeq`), which
+ * works for edge proposals, agent proposals and promoted remediations alike.
+ * Repeat records for one source collapse to the first.
+ */
+export interface AppliedExternally {
+  by: string;
+  note?: string;
+  at?: string;
+  /** seq of the `remediation.applied-externally` event itself. */
+  seq: number;
+}
+
+export function deriveAppliedExternally(events: IncidentEvent[]): Map<number, AppliedExternally> {
+  const out = new Map<number, AppliedExternally>();
+  for (const e of events) {
+    if (e.type !== 'remediation.applied-externally') continue;
+    const p = (e.payload ?? {}) as Record<string, unknown>;
+    const src = p.sourceSeq;
+    if (typeof src !== 'number' || out.has(src) || e.seq == null) continue;
+    out.set(src, {
+      by: typeof p.displayName === 'string' && p.displayName ? p.displayName : 'a member',
+      note: typeof p.note === 'string' && p.note ? p.note : undefined,
+      at: e.occurredAt,
+      seq: e.seq,
+    });
+  }
+  return out;
 }
 
 /** remediationId -> the status of its MOST RECENT lifecycle event on the timeline. */
@@ -38,6 +71,12 @@ export function deriveRemediationStatus(events: IncidentEvent[]): Map<string, Re
         break;
       case 'remediation.failed':
         status.set(remediationId, { version, stage: 'failed' });
+        break;
+      case 'remediation.applied-externally':
+        // Only reachable here when the record itself names a remediationId
+        // (a promoted proposal); edge/agent proposals are keyed by sourceSeq
+        // in deriveAppliedExternally().
+        status.set(remediationId, { version, stage: 'applied-externally' });
         break;
       default:
         break;
