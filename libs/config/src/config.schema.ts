@@ -343,6 +343,17 @@ export const configSchema = z.object({
    *  clamp lives in the config service, NOT at the call sites, so there is
    *  exactly one place it can be got wrong. */
   TENANT_IDP_ALLOW_INSECURE: z.string().default('false'),
+
+  // Feature 118 (CXI-2): runtime selection of the ContextDriver implementation
+  // (research.md R10). Default 'postgres' is byte-identical to CXI-1's own
+  // compile-time-only wiring — this variable existing at all is the one
+  // deliberate, justified departure from that feature's "no runtime
+  // selection" stance (FR-004/FR-005). 'grpc' with an empty CXI_ENDPOINT is a
+  // configuration error, not a silent fallback — see AppConfigService.contextDriver.
+  CONTEXT_DRIVER: z.enum(['postgres', 'grpc']).default('postgres'),
+  /** unix:///path/to/socket (the CSI CSI_ENDPOINT convention) or a documented
+   *  TCP alternative. Required, and only meaningful, when CONTEXT_DRIVER=grpc. */
+  CXI_ENDPOINT: z.string().default(''),
 });
 
 /** Fully parsed + validated configuration shape. */

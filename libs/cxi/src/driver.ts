@@ -27,6 +27,23 @@ export class ContextDriverNotFoundError extends Error {
   }
 }
 
+/** CXI-2 (feature 118): the driver could not be reached at all — distinct from
+ * both errors above, which mean "the driver evaluated this request and
+ * refused it." Thrown by an out-of-process driver (e.g. GrpcContextDriver)
+ * on a connection failure, a gRPC UNAVAILABLE/DEADLINE_EXCEEDED/CANCELLED
+ * status, or any response carrying no gRPC status at all — never for a
+ * request the driver actually processed (research.md R4). An in-process
+ * driver never throws this, since there is no transport to fail. */
+export class ContextDriverUnavailableError extends Error {
+  constructor(scope: ContextScope, cause?: unknown) {
+    super(
+      `context driver unavailable for incident ${scope.incidentId} under tenant ${scope.tenantId}` +
+        (cause instanceof Error ? `: ${cause.message}` : ''),
+    );
+    this.name = 'ContextDriverUnavailableError';
+  }
+}
+
 export interface ContextDriver {
   /** 'postgres' | 'memory' — identifies which driver a log line/Probe came from. */
   readonly name: string;

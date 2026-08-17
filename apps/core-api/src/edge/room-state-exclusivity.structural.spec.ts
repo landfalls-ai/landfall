@@ -10,6 +10,16 @@
 // re-pointed at the new owner, per plan.md's Project Structure (this file is
 // explicitly listed there as MODIFIED, its guarded property unchanged).
 //
+// Feature 118 (CXI-2) MODIFIES property 3 below a second time (spec.md's own
+// Assumptions section names this file as the one deliberately-updated
+// pre-existing spec, an Opus review finding, B3): CONTEXT_DRIVER now has
+// real runtime selection (research.md R10) — the property FR-014 asserted
+// ("exactly one binding, no runtime selection") is superseded by design,
+// not violated by accident. What still matters, and is still guarded here:
+// the DEFAULT branch resolves to PostgresContextDriver directly (never
+// InMemoryContextDriver, never a third undocumented candidate silently
+// wired in) — a small, closed, reviewable set of bindings, same as before.
+//
 // Three properties:
 //  1. Nothing outside postgres-context-driver.ts touches the `presence:`
 //     Redis key namespace — a second file writing/reading that namespace
@@ -18,10 +28,10 @@
 //     itself is STILL injected directly, never behind its own DI token; 117
 //     did not add indirection to RoomStateService, only to what it reads
 //     FROM (the driver).
-//  3. `EdgeModule` binds the `CONTEXT_DRIVER` token to exactly one
-//     implementation (`PostgresContextDriver`) — the DELIBERATE, feature-117
-//     indirection, and the ENTIRE point of this feature (FR-014: no runtime
-//     selection — exactly one binding, always the same one, in code).
+//  3. `EdgeModule`'s `CONTEXT_DRIVER` factory's default branch returns
+//     `PostgresContextDriver` directly, `InMemoryContextDriver` never
+//     appears in this file's production wiring, and no third candidate
+//     implementation is silently wired in alongside `GrpcContextDriver`.
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -72,13 +82,31 @@ describe('postgres-context-driver.ts is the ONE presence touchpoint (FR-011, re-
     expect(code).not.toMatch(/ROOM_STATE(_PORT)?['"]?\s*,/); // no injection-token name anywhere
   });
 
-  it('EdgeModule binds CONTEXT_DRIVER to exactly one implementation (feature 117, FR-014 — no runtime selection)', () => {
+  it('EdgeModule binds CONTEXT_DRIVER to a factory calling resolveContextDriver — no inline decision, no second candidate wired in here (feature 118, research.md R10 — superseding feature 117\'s FR-014 "no runtime selection" by design, not by accident)', () => {
     const code = stripComments(readFileSync(join(SRC_ROOT, 'edge/edge.module.ts'), 'utf8'));
-    expect(code).toMatch(/provide:\s*CONTEXT_DRIVER\s*,\s*useExisting:\s*PostgresContextDriver/);
-    // never a second candidate implementation wired into the same module
-    // (InMemoryContextDriver is test-only — overridden per-TestingModule,
-    // asserted structurally absent from production wiring here).
+    expect(code).toMatch(/provide:\s*CONTEXT_DRIVER\s*,\s*useFactory:\s*resolveContextDriver/);
+    // InMemoryContextDriver is test-only — overridden per-TestingModule,
+    // asserted structurally absent from production wiring here. No SECOND
+    // driver-selection decision inline in this module either — the resolver
+    // function is the one place, checked separately below.
     expect(code).not.toMatch(/InMemoryContextDriver/);
-    expect(code).not.toMatch(/process\.env\.CONTEXT_DRIVER/); // no env-var runtime selection
+    expect(code).not.toMatch(/GrpcContextDriver/); // constructed only inside resolve-context-driver.ts
+    expect(code).not.toMatch(/process\.env\.CONTEXT_DRIVER/); // no bare env-var read here either
+  });
+
+  it('resolve-context-driver.ts (feature 118, research.md R10) defaults to PostgresContextDriver, with no third undocumented candidate', () => {
+    const code = stripComments(readFileSync(join(SRC_ROOT, 'edge/resolve-context-driver.ts'), 'utf8'));
+    // The default branch returns the injected PostgresContextDriver directly —
+    // never a second, silent decision about which driver "postgres" means.
+    expect(code).toMatch(/return\s+postgresDriver/);
+    // The ONLY other candidate this function knows how to construct is
+    // GrpcContextDriver, and only behind an explicit config check — never a
+    // third, undocumented implementation silently wired in alongside it.
+    expect(code).toMatch(/GrpcContextDriver\.connect/);
+    expect(code).not.toMatch(/InMemoryContextDriver/);
+    // Selection reads AppConfigService (the codebase's own validated-config
+    // seam), never a bare process.env read — config.schema.ts is the one
+    // place CONTEXT_DRIVER's raw env var is parsed.
+    expect(code).not.toMatch(/process\.env\.CONTEXT_DRIVER/);
   });
 });

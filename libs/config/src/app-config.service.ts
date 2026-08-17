@@ -532,6 +532,19 @@ export class AppConfigService {
       parsed && !Number.isNaN(parsed.getTime()) ? parsed : new Date(BROKER_WINDOW_DEFAULT_CLOSES_AT);
     return { open: Date.now() < closesAt.getTime(), closesAt };
   }
+
+  /**
+   * Feature 118 (CXI-2, research.md R10) — which `ContextDriver` implementation
+   * `edge.module.ts`'s DI factory binds to, and where to reach it. `undefined`
+   * `cxiEndpoint` is the ordinary case (the default `'postgres'` driver never
+   * reads it); the factory itself is what turns `driver === 'grpc'` with an
+   * empty endpoint into a thrown configuration error at boot — this getter
+   * only reports what was configured, it doesn't validate the combination.
+   */
+  get contextDriver(): { driver: 'postgres' | 'grpc'; cxiEndpoint: string | undefined } {
+    const endpoint = this.get('CXI_ENDPOINT').trim();
+    return { driver: this.get('CONTEXT_DRIVER'), cxiEndpoint: endpoint ? endpoint : undefined };
+  }
 }
 
 /**
