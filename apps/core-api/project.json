@@ -24,6 +24,12 @@
         "command": "ts-node --project apps/core-api/tsconfig.app.json -r tsconfig-paths/register apps/core-api/src/main.ts"
       }
     },
+    "serve-cxi-grpc-server": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "ts-node --project apps/core-api/tsconfig.app.json -r tsconfig-paths/register apps/core-api/src/edge/cxi-grpc-server.main.ts"
+      }
+    },
     "lint": {
       "executor": "nx:run-commands",
       "options": {
