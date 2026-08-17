@@ -115,18 +115,30 @@ Every meaningful event becomes a structured, timestamped entry: alert fired, age
 - The **seed of the postmortem** — no reconstruction needed.
 - **Replayable** — scrub back to any moment and see state + UI.
 
-### 4.5 Bring-your-own-agent (BYOA) & the War Room CLI
+### 4.5 Bring-your-own-agent (BYOA) & the `landfall` CLI
 
-Not everyone works in a browser. Many engineers live in the terminal with their own coding agent — **Claude Code, Codex, Cursor CLI** — and that agent has something the central crew doesn't: **the local repo, and the ability to reproduce, bisect, and draft a fix.** War Room lets any engineer attach their terminal *and* their local agent to a live investigation, as a first-class participant.
+> **Naming note (corrected 2026-08-17).** This section was written before the
+> Situ → Landfall rebrand and still called the *product* "War Room" and its CLI
+> `warroom`. Neither was ever shipped under those names: the product is
+> **Landfall**, a single per-incident workspace inside it is a **war room**, and
+> the binary is **`landfall`** (extracted to the public `landfalls-ai/landfall-cli`
+> repo in feature 050, installable with `brew install landfall`). The commands
+> below are corrected to what exists; the ones that were only ever aspirational
+> are marked as such, because this document is what new marketing and docs copy
+> gets written from and the stale naming was propagating into it.
 
-**The War Room CLI** (`warroom`) connects a terminal to an incident via its join link:
-- `warroom join <link>` — device-code SSO, attach to the incident, print the live summary; you now show as present in the room.
-- `warroom watch` — live-tail the conversation, agent narration, and timeline in your terminal.
-- `warroom say "…"` — post to the room; `warroom canvas "split 5xx by region"` — reshape the canvas from the CLI.
-- `warroom finding` — pipe local command output into the room as evidence (auto-redacted), optionally materialized as a canvas widget.
-- `warroom leave`.
+Not everyone works in a browser. Many engineers live in the terminal with their own coding agent — **Claude Code, Codex, Cursor CLI** — and that agent has something the central crew doesn't: **the local repo, and the ability to reproduce, bisect, and draft a fix.** Landfall lets any engineer attach their terminal *and* their local agent to a live investigation, as a first-class participant.
 
-**Bring-your-own-agent (the core of it).** `warroom serve` exposes the live incident as a **local MCP server**, so any MCP-capable coding agent points at it and gains scoped tools: `get_incident`, `read_timeline`, `query_metrics` / `query_logs` (proxied through the war room's guardrailed integration layer, so the local agent gets *read* access to Datadog/CloudWatch/etc. **without ever holding prod credentials**), `post_finding`, `propose_action`, `mutate_canvas`. The division of labor is natural and complementary:
+**The `landfall` CLI** is what a member installs locally. What actually ships today:
+- `landfall login` — browser handoff, then a session pinned to one organization (features 043/092/103/104).
+- `landfall install` / `landfall uninstall` — register the Landfall MCP server with the coding harnesses already on the machine (Claude Code, Codex, Cursor, VS Code, Claude Desktop, Windsurf), through each harness's own CLI where one exists (feature 049).
+- `landfall serve` — the Edge Bridge itself: exposes the live incident as a local **stdio MCP server**.
+- `landfall connect aws` — one command from a pinned session to a healthy read-only role-based AWS connection (feature 081).
+- `landfall hooks`, `landfall doctor`, `landfall onboard`.
+
+**Aspirational, never shipped** (kept here because the *intent* still stands, not as a description of the product): a `join <link>` / `watch` / `say` / `canvas` / `finding` / `leave` command family. In practice these turned out to belong in the MCP tool surface rather than as shell verbs, because the consumer is the coding agent, not the human typing. Joining happens through `join_war_room`, posting through `post_finding` / `note`, canvas edits through `post_widget`.
+
+**Bring-your-own-agent (the core of it).** `landfall serve` exposes the live incident as a **local MCP server**, so any MCP-capable coding agent points at it and gains scoped tools. The shipped set is `join_war_room`, `get_brief`, `get_updates`, `read_timeline`, `search_context`, `post_finding`, `note`, `post_widget`, `upload_artifact`, `propose_action`, `record_activity`, plus the vetting four (`stage_claim`, `corroborate_claim`, `contest_claim`, `flag_context`). Telemetry reads are proxied through the room's guardrailed integration layer, so the local agent gets *read* access to Datadog/CloudWatch/etc. **without ever holding prod credentials**. The division of labor is natural and complementary:
 - **Central crew** = telemetry + infra context (metrics, logs, change correlation, blast radius).
 - **Local agents** = code context (reproduce the bug, `git bisect`, read the failing service, draft the fix PR).
 
@@ -204,7 +216,7 @@ Beyond the core loop, features grouped by theme. (⭐ = strong differentiator, �
 
 ### Assembly & people
 - ⭐ **Native chat + video/voice room** (join via link) with the agent as a first-class participant; or bridge an existing Zoom/Meet/Slack huddle. This is the room's primary surface.
-- ⭐ **Join by CLI / bring-your-own-agent** (§4.5): attach your terminal and local coding agent (Claude Code, Codex, Cursor) to a live investigation via `warroom join`; the room exposes itself as a scoped MCP server, and the dashboard shows CLI participants' live activity.
+- ⭐ **Join by CLI / bring-your-own-agent** (§4.5): attach your terminal and local coding agent (Claude Code, Codex, Cursor) to a live investigation with `landfall login` then `landfall install`; the room exposes itself as a scoped MCP server (`landfall serve`), the agent joins through the `join_war_room` tool, and the dashboard shows CLI participants' live activity.
 - ⭐ **Configurable context packs** (§4.7): incident type (NOC/operational, security, …) selects agents, data sources, canvas vocabulary, workflows and governance — configuration, not new code.
 - ⭐ **Configurable agent roster** (§4.8): onboard new specialist agents without code, and let a **company bring its own agent** (org-level) into the platform; context packs compose the crew by capability.
 - ⭐ **Per-participant investigation logging** (§4.5): each member's local investigation (agent conversation + steps) streams via CLI/MCP and is logged as their own attributed thread in the trail, feeding a per-person postmortem.

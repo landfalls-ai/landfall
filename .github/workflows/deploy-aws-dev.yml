@@ -208,14 +208,53 @@ jobs:
           VITE_POSTHOG_HOST: ${{ vars.VITE_POSTHOG_HOST }}
         run: pnpm nx build docs --skip-nx-cache
       - name: Sync to S3
-        # See deploy-web's own comments: same UTF-8-charset fix, same three-pass Cache-Control
-        # split (immutable hashed assets / untouched stable-path files / no-cache index.html).
-        # robots.txt, sitemap.xml, and the guide screenshots under images/ all ride pass 2 and so
-        # never get the immutable header.
+        # See deploy-web's own comments: same UTF-8-charset fix, same Cache-Control split
+        # (immutable hashed assets / untouched stable-path files / no-cache HTML). robots.txt,
+        # sitemap.xml, and the guide screenshots under images/ all ride pass 2 and so never get
+        # the immutable header.
+        #
+        # Pass 4 is the prerender pass (apps/docs/scripts/prerender.mjs). The docs site is
+        # prerendered per route, and this bucket is an S3 REST origin behind Origin Access
+        # Control, which does NO directory-index resolution: `default_root_object` applies to `/`
+        # only, so `dist/getting-started/index.html` would never be served for the clean URL
+        # /getting-started. The prerenderer therefore emits EXTENSIONLESS files under
+        # dist/_pages/ and this pass copies each one to the matching bucket key, with an explicit
+        # text/html content-type (an extensionless object otherwise lands as
+        # binary/octet-stream, which makes the browser download the page instead of render it).
+        #
+        # Two things here are load-bearing and easy to get wrong:
+        #  - the route list comes from dist/_pages/routes.txt, which the prerenderer generates
+        #    from src/nav.ts. Never hardcode it here: a second copy would drift the moment a
+        #    page is added, and a missing entry fails silently as "that page just isn't
+        #    prerendered" rather than loudly.
+        #  - pass 2 must --exclude every one of those keys. They live at the bucket root while
+        #    their local files live under _pages/, so an unfiltered `sync --delete` sees a
+        #    destination object with no local counterpart and deletes the page the previous
+        #    deploy uploaded. That would leave the route falling back to the SPA homepage file,
+        #    which still renders correctly client-side (main.tsx's data-prerender-route stamp
+        #    check) but silently loses the prerendered HTML crawlers came for.
         run: |
+          set -euo pipefail
+          ROUTES_FILE=apps/docs/dist/_pages/routes.txt
+          test -s "$ROUTES_FILE" || { echo "::error::$ROUTES_FILE missing or empty; did prerender.mjs run?"; exit 1; }
+
+          PROTECT=()
+          while IFS= read -r key; do
+            [ -n "$key" ] || continue
+            PROTECT+=(--exclude "$key")
+          done < "$ROUTES_FILE"
+          echo "protecting ${#PROTECT[@]} sync filters for $(wc -l < "$ROUTES_FILE") prerendered routes"
+
           aws s3 sync apps/docs/dist/assets/ "s3://landfall-dev-docs/assets/" --delete --cache-control "public,max-age=31536000,immutable"
-          aws s3 sync apps/docs/dist/ "s3://landfall-dev-docs/" --delete --exclude "index.html" --exclude "assets/*"
+          aws s3 sync apps/docs/dist/ "s3://landfall-dev-docs/" --delete \
+            --exclude "index.html" --exclude "assets/*" --exclude "_pages/*" "${PROTECT[@]}"
           aws s3 cp apps/docs/dist/index.html "s3://landfall-dev-docs/index.html" --content-type "text/html; charset=utf-8" --cache-control "no-cache"
+
+          while IFS= read -r key; do
+            [ -n "$key" ] || continue
+            aws s3 cp "apps/docs/dist/_pages/$key" "s3://landfall-dev-docs/$key" \
+              --content-type "text/html; charset=utf-8" --cache-control "no-cache"
+          done < "$ROUTES_FILE"
       - name: Invalidate CloudFront
         run: aws cloudfront create-invalidation --distribution-id "${{ vars.DEV_DOCS_CLOUDFRONT_DISTRIBUTION_ID }}" --paths "/*"
 

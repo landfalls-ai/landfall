@@ -14,7 +14,12 @@
     "build": {
       "executor": "nx:run-commands",
       "options": {
-        "commands": ["vite build", "node scripts/gen-sitemap.mjs"],
+        "commands": [
+          "vite build",
+          "vite build -c vite.ssr.config.ts",
+          "node scripts/prerender.mjs",
+          "node scripts/gen-sitemap.mjs"
+        ],
         "parallel": false,
         "cwd": "apps/docs"
       }

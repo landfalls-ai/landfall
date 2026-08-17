@@ -15,8 +15,28 @@ initAnalytics({
   dev: Boolean(import.meta.env.DEV),
 });
 
-ReactDOM.createRoot(document.getElementById('root') as HTMLElement).render(
+const rootEl = document.getElementById('root') as HTMLElement;
+const app = (
   <React.StrictMode>
     <App />
-  </React.StrictMode>,
+  </React.StrictMode>
 );
+
+// Every route is prerendered at build time (scripts/prerender.mjs), and the
+// prerenderer stamps WHICH route's markup a file carries onto the root element
+// (data-prerender-route). Hydrate only when that stamp matches the route this
+// load will actually render; otherwise discard the server markup and do a
+// plain client render, exactly the pre-prerender behavior. The stamp check is
+// not paranoia: CloudFront's SPA fallback serves the HOMEPAGE's prerendered
+// file for any path that is not a real S3 object (trailing-slash variants
+// like /getting-started/, unknown paths), and hydrating the quickstart into
+// homepage markup would be a guaranteed whole-tree hydration mismatch.
+// `vite` dev serves the source index.html (empty #root, no stamp) and takes
+// the client-render branch, so local dev needs no prerender step.
+const currentPath = window.location.pathname.replace(/\/+$/, '') || '/';
+if (rootEl.dataset.prerenderRoute === currentPath && rootEl.hasChildNodes()) {
+  ReactDOM.hydrateRoot(rootEl, app);
+} else {
+  rootEl.replaceChildren();
+  ReactDOM.createRoot(rootEl).render(app);
+}

@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Brand, LinkButton, Card, Badge } from './ds';
 import {
   APP_URL,
@@ -168,6 +168,24 @@ const FEATURES = [
 export function App(): React.ReactElement {
   const viewedSections = useRef<Set<string>>(new Set());
 
+  // CTA hrefs start undecorated and gain `?lf_v=` only after mount. This page
+  // is prerendered (scripts/prerender.mjs) and hydrated, and hydration
+  // requires the first client render to match the server markup byte for
+  // byte; the ephemeral visitor id is minted client-side in initAnalytics()
+  // (deliberately never persisted or server-known, feature 038), so a
+  // render-time decorateCtaHref() call would put an id in every CTA href that
+  // the build-time render could not have had: a guaranteed attribute mismatch
+  // on every CTA, which React does not repair. Deferring decoration to an
+  // effect keeps both renders identical and matches decorateCtaHref's own
+  // pre-init behavior (no id yet: href unchanged). Cost: a click in the
+  // milliseconds before the effect runs loses only the lf_v visit-merge
+  // breadcrumb, never the navigation.
+  const [visitorIdReady, setVisitorIdReady] = useState(false);
+  useEffect(() => {
+    setVisitorIdReady(true);
+  }, []);
+  const ctaHref = (href: string): string => (visitorIdReady ? decorateCtaHref(href) : href);
+
   // Once per page load — a route pattern, host-only referrer, coarse device
   // bucket, and only the three allowlisted UTM keys. Never a full URL, never
   // the raw referrer, never anything else in the query string (FR-013).
@@ -221,7 +239,7 @@ export function App(): React.ReactElement {
               Discord
             </a>
             <LinkButton
-              href={decorateCtaHref(APP_URL)}
+              href={ctaHref(APP_URL)}
               variant="outline"
               small
               onClick={() => onCtaClick('nav_signin')}
@@ -229,7 +247,7 @@ export function App(): React.ReactElement {
               Sign in
             </LinkButton>
             <LinkButton
-              href={decorateCtaHref(CREATE_ORG_URL)}
+              href={ctaHref(CREATE_ORG_URL)}
               variant="primary"
               small
               onClick={() => onCtaClick('nav_signup')}
@@ -265,7 +283,7 @@ export function App(): React.ReactElement {
               </p>
               <div className="lf-hero-cta">
                 <LinkButton
-                  href={decorateCtaHref(CREATE_ORG_URL)}
+                  href={ctaHref(CREATE_ORG_URL)}
                   variant="primary"
                   onDark
                   onClick={() => onCtaClick('hero_primary')}
@@ -638,7 +656,7 @@ export function App(): React.ReactElement {
               Create your organization and invite your crew: the first war room is minutes away.
             </p>
             <LinkButton
-              href={decorateCtaHref(CREATE_ORG_URL)}
+              href={ctaHref(CREATE_ORG_URL)}
               variant="primary"
               onDark
               onClick={() => onCtaClick('footer_cta')}

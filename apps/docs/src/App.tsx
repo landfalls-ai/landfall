@@ -36,8 +36,20 @@ const ROUTES: Record<string, () => React.ReactElement> = {
   '/privacy': () => <Privacy />,
 };
 
-export function App(): React.ReactElement {
-  const path = window.location.pathname.replace(/\/+$/, '') || '/';
+interface AppProps {
+  /**
+   * The route to render, normalized like NORMALIZE_PATH below. Passed only by
+   * the build-time prerenderer (src/entry-prerender.tsx), where there is no
+   * `window` to read; the browser entry (main.tsx) renders `<App />` with no
+   * prop and the location is read here, exactly as before prerendering
+   * existed. Reading `window` lazily (only when the prop is absent) is what
+   * lets this component run under `renderToString` in plain Node.
+   */
+  path?: string;
+}
+
+export function App({ path: pathProp }: AppProps = {}): React.ReactElement {
+  const path = pathProp ?? (window.location.pathname.replace(/\/+$/, '') || '/');
   const Page = ROUTES[path] ?? ROUTES['/'];
 
   // Feature 102 (FR-018): record the ROUTE PATTERN, never `window.location`.
