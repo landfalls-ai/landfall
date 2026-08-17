@@ -1,0 +1,127 @@
+// cxi.proto — CXI-2's wire contract: the out-of-process form of the CXI-1
+// `ContextDriver` TypeScript interface (libs/cxi/src/driver.ts), and nothing
+// more. Every RPC below has a 1:1 counterpart in that interface; there is
+// deliberately no Space/Semantic/Feed service here (research.md, spec.md
+// FR-001/FR-012) — those have no in-process counterpart yet.
+//
+// Checked in at libs/cxi/proto/cxi.proto (the actual source of truth
+// @grpc/proto-loader reads at runtime); this copy is the contract document.
+syntax = "proto3";
+
+package cxi.v1;
+
+import "google/protobuf/empty.proto";
+
+// Field/option conventions (research.md R3/R6, corrected post-review from an
+// earlier draft): `keepCase: true` at the @grpc/proto-loader layer means the
+// snake_case field names below ARE the JS property names on both sides —
+// libs/cxi/src/grpc/*-codec.ts modules translate to/from ContextDriver's own
+// camelCase TypeScript shapes explicitly, once, in one shared place.
+
+// ---- shared shapes (data-model.md) ----------------------------------------
+
+message ContextScope {
+  string tenant_id = 1;
+  string incident_id = 2;
+}
+
+message DriverEvent {
+  // Absent (0 + a companion `has_seq` in proto3 optional form) on an event
+  // being appended; always present on a Read()/append() result — mirrors
+  // DriverEvent.seq's own optional-on-input/required-on-output split
+  // (data-model.md, feature 117).
+  optional int64 seq = 1;
+  string type = 2;
+  optional string actor_type = 3; // 'human' | 'system' — validated app-side, not proto-enforced
+  optional string actor_id = 4;
+  optional string occurred_at = 5; // ISO 8601
+  // A JSON-stringified Record<string, unknown> — deliberately NOT
+  // google.protobuf.Struct (research.md R3, corrected post-review: Struct is
+  // lossy for arbitrary JS values — Date/Buffer/BigInt/NaN/undefined have no
+  // representation — and is not actually cheaper than one JSON.stringify).
+  // Codec: libs/cxi/src/grpc/payload-codec.ts.
+  string payload_json = 6;
+}
+
+message PresenceRecord {
+  string human_actor_id = 1;
+  string agent_instance_id = 2;
+  string display_name = 3;
+  string kind = 4; // 'member' | 'guest' | 'agent'
+  optional string edge_agent_label = 5;
+  optional string doing = 6;
+  int64 last_active_ms = 7;
+}
+
+message DriverCapabilities {
+  bool log_conditional_append = 1;
+  bool presence = 2;
+  bool native_tenant_isolation = 3;
+}
+
+// ---- append -----------------------------------------------------------
+
+message AppendRequest {
+  ContextScope scope = 1;
+  DriverEvent event = 2;
+  string idempotency_key = 3;
+  optional int64 expected_seq = 4;
+}
+
+message AppendResponse {
+  int64 seq = 1;
+  int64 version = 2;
+}
+
+// ---- read / head --------------------------------------------------------
+
+message ReadRequest {
+  ContextScope scope = 1;
+  optional int64 since_seq = 2;
+  repeated string types = 3; // research.md R13 (feature 117) — the same optimization hint, now over the wire
+}
+
+message ReadResponse {
+  repeated DriverEvent events = 1;
+}
+
+message HeadRequest {
+  ContextScope scope = 1;
+}
+
+message HeadResponse {
+  int64 seq = 1;
+  int64 version = 2;
+  int64 freshness_ms = 3;
+}
+
+// ---- presence -------------------------------------------------------------
+
+message SetPresenceRequest {
+  ContextScope scope = 1;
+  PresenceRecord record = 2;
+  int64 ttl_ms = 3;
+}
+
+message ListPresenceRequest {
+  ContextScope scope = 1;
+}
+
+message ListPresenceResponse {
+  repeated PresenceRecord records = 1;
+}
+
+// ---- service ----------------------------------------------------------
+
+service ContextDriverService {
+  // Errors (data-model.md's status-code table): ABORTED (10) <->
+  // ContextDriverConflictError; NOT_FOUND (5) <-> ContextDriverNotFoundError;
+  // every other gRPC-level failure (UNAVAILABLE, DEADLINE_EXCEEDED, ...) <->
+  // ContextDriverUnavailableError on the client (research.md R4).
+  rpc Append(AppendRequest) returns (AppendResponse);
+  rpc Read(ReadRequest) returns (ReadResponse);
+  rpc Head(HeadRequest) returns (HeadResponse);
+  rpc SetPresence(SetPresenceRequest) returns (google.protobuf.Empty);
+  rpc ListPresence(ListPresenceRequest) returns (ListPresenceResponse);
+  rpc GetCapabilities(google.protobuf.Empty) returns (DriverCapabilities);
+}

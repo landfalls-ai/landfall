@@ -4,6 +4,7 @@
 import { forwardRef, Module } from '@nestjs/common';
 import { ScheduleModule } from '@nestjs/schedule';
 import { AuditModule } from '@landfall/observability';
+import { AppConfigService } from '@landfall/config';
 import { IncidentsModule } from '../incidents/incidents.module';
 import { TriggersModule } from '../triggers/triggers.module';
 import { SessionAuthGuard } from '../onboarding/session-auth.guard';
@@ -22,6 +23,7 @@ import { ProvisionalSweepService } from './provisional-sweep.service';
 import { AdmissionGateService } from '../vetting/admission-gate.service';
 import { RoomStateService } from './room-state.port';
 import { PostgresContextDriver } from './postgres-context-driver';
+import { resolveContextDriver } from './resolve-context-driver';
 import { CONTEXT_DRIVER } from './context-driver.token';
 
 @Module({
@@ -72,12 +74,23 @@ import { CONTEXT_DRIVER } from './context-driver.token';
     // RoomStateService itself no longer touches Redis directly, see that file).
     RoomStateService,
     // Feature 117 (CXI-1, research.md R7): PostgresContextDriver is the ONE
-    // production implementation, bound at compile time — no environment
-    // variable, no runtime selection (FR-014). A test overrides the
+    // in-process production implementation. Feature 118 (CXI-2, research.md
+    // R10) adds the ONE deliberate, justified departure from CXI-1's own
+    // "no runtime selection" stance (FR-014 there; FR-004/FR-005 here): a
+    // config-read useFactory selects PostgresContextDriver (byte-identical
+    // default — CONTEXT_DRIVER unset or 'postgres') or GrpcContextDriver
+    // (CONTEXT_DRIVER=grpc, CXI_ENDPOINT required). PostgresContextDriver is
+    // injected either way — its constructor has no side effects (a plain
+    // reference store; Redis is connected lazily behind a getter) — but is
+    // only ever RETURNED on the default branch. A test overrides the
     // CONTEXT_DRIVER token directly (e.g. with InMemoryContextDriver), never
     // through a production-reachable path.
     PostgresContextDriver,
-    { provide: CONTEXT_DRIVER, useExisting: PostgresContextDriver },
+    {
+      provide: CONTEXT_DRIVER,
+      useFactory: resolveContextDriver,
+      inject: [AppConfigService, PostgresContextDriver],
+    },
   ],
   exports: [EdgeService, EdgeShareService],
 })
