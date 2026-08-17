@@ -5,7 +5,15 @@
 // realtime fan-out reused). humanActorId ALWAYS comes from the verified session
 // (passed by the controller, never the body). Presence + the activity summary are
 // projected from the timeline by @landfall/edge-consolidation — no mutable store.
-import { BadRequestException, ConflictException, forwardRef, Inject, Injectable } from '@nestjs/common';
+//
+// Feature 117 (CXI-1): durable appends go through the injected `ContextDriver`
+// (`@landfall/cxi`) instead of a hand-rolled nextSeq()+retry loop against
+// Prisma directly — the driver now owns BOTH the seq-conflict retry AND
+// idempotent-replay-on-retry (research.md R3), so this class only ever makes
+// ONE call per logical write, generating a fresh idempotency key per
+// operation (join/leave/contribute) that the driver reuses across ITS OWN
+// internal retries.
+import { BadRequestException, forwardRef, Inject, Injectable } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import {
   contributionEvent,
@@ -17,10 +25,12 @@ import {
   type ContributionKind,
   type ParticipantKind,
 } from '@landfall/edge-consolidation';
-import { PrismaService, withTenant } from '@landfall/persistence';
+import { PrismaService } from '@landfall/persistence';
+import { ContextDriverNotFoundError, type ContextDriver, type ContextScope } from '@landfall/cxi';
 import { IncidentsService } from '../incidents/incidents.service';
 import { RealtimePublisher } from '../realtime/realtime.publisher';
 import { RoomStateService } from './room-state.port';
+import { CONTEXT_DRIVER } from './context-driver.token';
 
 const CONTRIBUTION_KINDS: ReadonlySet<string> = new Set(['finding', 'query', 'hypothesis', 'action', 'widget']);
 
@@ -30,6 +40,7 @@ export class EdgeService {
     private readonly incidents: IncidentsService,
     private readonly prisma: PrismaService,
     private readonly realtime: RealtimePublisher,
+    @Inject(CONTEXT_DRIVER) private readonly contextDriver: ContextDriver,
     // Circular by construction — see room-state.port.ts's matching comment.
     @Inject(forwardRef(() => RoomStateService)) private readonly roomState: RoomStateService,
   ) {}
@@ -68,14 +79,15 @@ export class EdgeService {
       throw new BadRequestException('an agent must join with a name/label');
     }
     const actor: ActorRef = { humanActorId, agentInstanceId, edgeAgentLabel, displayName, kind };
+    const tenantId = await this.incidents.resolveTenantId(slug); // resolved ONCE (research.md R9)
     const ev = joinedEvent(actor, new Date().toISOString());
-    await this.append(slug, incidentId, ev.type, ev.payload, humanActorId);
+    await this.append(tenantId, incidentId, ev.type, ev.payload, humanActorId);
     // Feature 116: a fresh join is itself "activity" for presence purposes —
     // `projectPresence`'s own pre-116 fold set `status:'present'` on the join
     // event alone, with no heartbeat required; this preserves that so a
     // just-joined participant does not read as absent before their first
     // heartbeat or contribution.
-    await this.touchPresence(slug, incidentId, actor);
+    await this.touchPresence(tenantId, incidentId, actor);
     return { agentInstanceId, humanActorId, incidentId, displayName, kind };
   }
 
@@ -83,23 +95,24 @@ export class EdgeService {
    * Feature 116 (US3, FR-001, research.md D1-D4): presence is EPHEMERAL — it no
    * longer appends a durable `edge.participant.heartbeat` event (a real
    * 3-edge-agent incident produced 2,006 of them out of 2,034 total events,
-   * 98.6%). Instead it writes through `RoomStateService.setPresence` (Redis,
-   * best-effort) and broadcasts a live `presence.updated` realtime event — the
-   * SAME ephemeral-broadcast shape feature 048's `voice.partial` already uses.
-   * `join()`/`leave()` are UNCHANGED durable events (FR-002).
+   * 98.6%). Instead it writes through `RoomStateService.setPresence` (through
+   * the driver as of feature 117, best-effort) and broadcasts a live
+   * `presence.updated` realtime event — the SAME ephemeral-broadcast shape
+   * feature 048's `voice.partial` already uses. `join()`/`leave()` are
+   * UNCHANGED durable events (FR-002).
    *
    * `touchPresence` is also called from `contribute()` below — the pre-116
    * `projectPresence` fold treated ANY `edge.*` event (not only heartbeats) as
    * activity, and this preserves that rather than silently narrowing it.
    */
   async heartbeat(slug: string, incidentId: string, humanActorId: string, agentInstanceId: string, doing?: string) {
-    const actor = await this.grant(slug, incidentId, humanActorId, agentInstanceId);
-    await this.touchPresence(slug, incidentId, actor, doing);
+    const tenantId = await this.incidents.resolveTenantId(slug);
+    const actor = await this.grant(tenantId, incidentId, humanActorId, agentInstanceId);
+    await this.touchPresence(tenantId, incidentId, actor, doing);
     return { ok: true };
   }
 
-  private async touchPresence(slug: string, incidentId: string, actor: ActorRef, doing?: string): Promise<void> {
-    const tenantId = await this.incidents.resolveTenantId(slug);
+  private async touchPresence(tenantId: string, incidentId: string, actor: ActorRef, doing?: string): Promise<void> {
     const nowMs = Date.now();
     await this.roomState.setPresence(tenantId, incidentId, actor, nowMs, doing);
     const live = await this.roomState.listPresence(tenantId, incidentId, nowMs);
@@ -107,9 +120,10 @@ export class EdgeService {
   }
 
   async leave(slug: string, incidentId: string, humanActorId: string, agentInstanceId: string) {
-    const actor = await this.grant(slug, incidentId, humanActorId, agentInstanceId);
+    const tenantId = await this.incidents.resolveTenantId(slug);
+    const actor = await this.grant(tenantId, incidentId, humanActorId, agentInstanceId);
     const ev = leftEvent(actor, new Date().toISOString());
-    await this.append(slug, incidentId, ev.type, ev.payload, humanActorId);
+    await this.append(tenantId, incidentId, ev.type, ev.payload, humanActorId);
     return { ok: true };
   }
 
@@ -118,12 +132,13 @@ export class EdgeService {
    * `heartbeat` — a contribution is activity too, matching pre-116 behavior). */
   async contribute(slug: string, incidentId: string, humanActorId: string, agentInstanceId: string, kind: string, body: Record<string, unknown>) {
     if (!CONTRIBUTION_KINDS.has(kind)) throw new BadRequestException(`unknown contribution kind "${kind}"`);
-    const actor = await this.grant(slug, incidentId, humanActorId, agentInstanceId);
+    const tenantId = await this.incidents.resolveTenantId(slug);
+    const actor = await this.grant(tenantId, incidentId, humanActorId, agentInstanceId);
     const ev = contributionEvent(actor, new Date().toISOString(), kind as ContributionKind, body);
-    await this.append(slug, incidentId, ev.type, ev.payload, humanActorId);
+    await this.append(tenantId, incidentId, ev.type, ev.payload, humanActorId);
     // Feature 116: the SAME description text projectActivitySummary's own fold
     // has always derived for this event type — see describeActivity's header.
-    await this.touchPresence(slug, incidentId, actor, describeActivity(ev.type, ev.payload));
+    await this.touchPresence(tenantId, incidentId, actor, describeActivity(ev.type, ev.payload));
     return { ok: true, type: ev.type };
   }
 
@@ -155,7 +170,8 @@ export class EdgeService {
     humanActorId: string,
     agentInstanceId: string,
   ): Promise<ActorRef> {
-    const granted = await this.grant(slug, incidentId, humanActorId, agentInstanceId);
+    const tenantId = await this.incidents.resolveTenantId(slug);
+    const granted = await this.grant(tenantId, incidentId, humanActorId, agentInstanceId);
     return { ...granted, kind: 'agent' };
   }
 
@@ -218,23 +234,39 @@ export class EdgeService {
    * incident-scoped (INV-3) and the instance id is real for this member (INV-2);
    * humanActorId itself is trusted from the session (INV-1).
    *
-   * Feature 116 (research.md D5): a TARGETED query for `edge.participant.joined`
-   * rows only, instead of loading and JS-scanning the whole timeline. `joined`
-   * events are rare (one per participant per incident, never appended on every
-   * tool call the way heartbeats used to be), so this is a large read-cost
-   * reduction with byte-identical semantics — the match itself (comparing the
-   * JSON payload's `humanActorId`/`agentInstanceId`) still happens in JS.
+   * Feature 117: reads through the injected `ContextDriver` (`.read()`,
+   * client-side-filtered to `edge.participant.joined`) instead of a direct
+   * Prisma query — a real gap an earlier draft of this refactor left behind
+   * (found while writing the in-memory-driver swap test, T022: a join
+   * written through a NON-Postgres driver would never be found by a raw
+   * `tx.timelineEvent.findMany` call, which always reads Postgres regardless
+   * of which driver is bound). Every join/heartbeat/contribute call already
+   * goes through the SAME driver via `append()`, so this is the consistent
+   * counterpart, not a new capability. `joined` events are rare (one per
+   * participant per incident), so filtering client-side over the full read
+   * remains cheap (feature 116's own research.md D5 rationale, unchanged).
+   *
+   * Takes a resolved `tenantId` (feature 117, research.md R9) — every public
+   * method above resolves it exactly once and passes it down, rather than
+   * this method re-resolving it from a slug on every call.
    */
-  private async grant(slug: string, incidentId: string, humanActorId: string, agentInstanceId: string): Promise<ActorRef> {
+  private async grant(tenantId: string, incidentId: string, humanActorId: string, agentInstanceId: string): Promise<ActorRef> {
     if (!agentInstanceId) throw new BadRequestException('agentInstanceId required');
-    const tenantId = await this.incidents.resolveTenantId(slug);
-    const rows = await withTenant(this.prisma, tenantId, (tx) =>
-      tx.timelineEvent.findMany({
-        where: { incidentId, type: 'edge.participant.joined' },
-        orderBy: { seq: 'asc' },
-      }),
-    );
-    const joined = rows.find((e) => {
+    let events: Awaited<ReturnType<ContextDriver['read']>>;
+    try {
+      events = await this.contextDriver.read({ tenantId, incidentId });
+    } catch (e) {
+      // A genuinely unknown incident: the driver throws ContextDriverNotFoundError
+      // where the old raw Prisma query simply returned []. Preserve the
+      // EXACT prior wire behavior (400, same message) rather than let a
+      // plain Error surface as an unhandled 500 — this codebase does not
+      // distinguish "incident missing" from "no valid grant" at this
+      // boundary, which was already true before this feature.
+      if (e instanceof ContextDriverNotFoundError) throw new BadRequestException('unknown or unauthorized agent instance for this incident');
+      throw e;
+    }
+    const joined = events.find((e) => {
+      if (e.type !== 'edge.participant.joined') return false;
       const payload = (e.payload ?? {}) as Record<string, unknown>;
       return payload.humanActorId === humanActorId && payload.agentInstanceId === agentInstanceId;
     });
@@ -251,35 +283,17 @@ export class EdgeService {
   }
 
   /**
-   * Feature 116 (research.md D5): the `_max: { seq: true }` aggregate idiom
-   * already used in `selfmon.service.ts`/`pagerduty.service.ts`, instead of
-   * loading every row to fold `Math.max` in JS. The existing P2002-retry loop
-   * is UNCHANGED — this is a read-cost fix, not a concurrency-model change
-   * (a `pg_advisory_xact_lock` was considered and rejected; every existing
-   * lock site in this codebase serializes a DECISION, not seq allocation,
-   * which the `UNIQUE(incident_id, seq)` constraint + retry already handles
-   * correctly).
+   * Feature 117 (CXI-1): a single call to the injected `ContextDriver` — the
+   * driver now owns BOTH seq-conflict retry AND idempotent-replay-on-retry
+   * internally (research.md R3/postgres-context-driver.ts), replacing this
+   * class's former hand-rolled `nextSeq()` + P2002-retry loop entirely. This
+   * method is called exactly once per logical write (`join`/`leave`/
+   * `contribute` above never retry it themselves), so a fresh idempotency key
+   * per call is correct — there is no outer retry here that would need the
+   * SAME key reused across attempts.
    */
-  private async nextSeq(slug: string, incidentId: string): Promise<number> {
-    const tenantId = await this.incidents.resolveTenantId(slug);
-    const row = await withTenant(this.prisma, tenantId, (tx) =>
-      tx.timelineEvent.aggregate({ where: { incidentId }, _max: { seq: true } }),
-    );
-    const max = row._max.seq;
-    return max === null || max === undefined ? 0 : Number(max) + 1;
-  }
-
-  private async append(slug: string, incidentId: string, type: string, payload: Record<string, unknown>, actor: string): Promise<void> {
-    for (let attempt = 0; attempt < 6; attempt++) {
-      const expectedSeq = await this.nextSeq(slug, incidentId);
-      try {
-        await this.incidents.appendEvent(slug, incidentId, { type, expectedSeq, payload }, actor);
-        return;
-      } catch (e) {
-        if (e instanceof ConflictException) continue; // concurrent writer took that seq — re-read + retry
-        throw e;
-      }
-    }
-    throw new ConflictException('could not append edge event after retries');
+  private async append(tenantId: string, incidentId: string, type: string, payload: Record<string, unknown>, actorId: string): Promise<void> {
+    const scope: ContextScope = { tenantId, incidentId };
+    await this.contextDriver.append(scope, { type, payload, actorId }, randomUUID());
   }
 }

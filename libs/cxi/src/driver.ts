@@ -1,0 +1,72 @@
+// driver.ts — the ContextDriver contract (CXI-1, in-process TypeScript form;
+// see contracts/cxi-driver-interface.md for the full behavioral contract each
+// method must satisfy, verified by ../conformance/conformance-suite.ts against
+// every implementation). No gRPC, no .proto — that transport is CXI-2, out of
+// scope for this feature (FR-014).
+import type { ContextScope, DriverEvent, AppendResult, HeadResult, PresenceRecord, DriverCapabilities } from './types';
+
+/** A stale `expectedSeq` on a conditional append (contracts doc: "Conditional
+ * append"). Distinguishable by `instanceof`, never by message string — a
+ * future out-of-process driver (CXI-2) translating gRPC codes into JS errors
+ * does not need to match today's exact text. */
+export class ContextDriverConflictError extends Error {
+  constructor(scope: ContextScope, expectedSeq: number) {
+    super(`context driver conflict: expectedSeq ${expectedSeq} is stale for incident ${scope.incidentId}`);
+    this.name = 'ContextDriverConflictError';
+  }
+}
+
+/** An `append`/`read`/`head` call scoped to an incidentId that does not exist
+ * under `scope.tenantId` — uniformly for "genuinely unknown" and "belongs to
+ * a different tenant" (research.md R9). This is a NORMAL, expected outcome a
+ * caller must handle, not a driver bug — contracts doc's Errors section. */
+export class ContextDriverNotFoundError extends Error {
+  constructor(scope: ContextScope) {
+    super(`no context scope for incident ${scope.incidentId} under tenant ${scope.tenantId}`);
+    this.name = 'ContextDriverNotFoundError';
+  }
+}
+
+export interface ContextDriver {
+  /** 'postgres' | 'memory' — identifies which driver a log line/Probe came from. */
+  readonly name: string;
+
+  capabilities(): DriverCapabilities;
+
+  /**
+   * Record a new durable event. `idempotencyKey` REQUIRED (FR-004) — a repeat
+   * call with the same `(scope, idempotencyKey)` returns the ORIGINAL
+   * {seq, version}, never a second row, including under genuine concurrency
+   * (SC-003) — a driver satisfies this by SERIALIZING concurrent same-key
+   * calls (e.g. a per-key lock held for the whole check-then-write operation),
+   * never by a plain check-then-write-then-reconcile ordering (research.md R3
+   * documents the exact race that shape produces). `expectedSeq`, when
+   * supplied and the driver declares `logConditionalAppend`, MUST be rejected
+   * with `ContextDriverConflictError` if stale. Throws `ContextDriverNotFoundError`
+   * for a scope whose incidentId does not exist under scope.tenantId.
+   */
+  append(scope: ContextScope, event: DriverEvent, idempotencyKey: string, expectedSeq?: number): Promise<AppendResult>;
+
+  /**
+   * The scope's timeline, strictly seq-ordered — NOT necessarily dense (a
+   * driver whose scope receives events from write paths other than this
+   * driver's own `append()`, e.g. the Postgres driver in production, will
+   * show gaps; that is correct, not a defect — contracts doc, research.md
+   * R1/R6). `opts.sinceSeq` supplied ⇒ only `seq > sinceSeq`. Throws
+   * `ContextDriverNotFoundError` for an unknown/cross-tenant scope — reserving
+   * an empty array for a scope that genuinely exists with zero (or zero new)
+   * events (research.md R9; preserves feature 116's existing 404 behavior).
+   */
+  read(scope: ContextScope, opts?: { sinceSeq?: number }): Promise<DriverEvent[]>;
+
+  /** How current the durable log is — version/freshness only, never touched by
+   * a presence write (FR-006/FR-007). Same NotFound behavior as `read()`. */
+  head(scope: ContextScope): Promise<HeadResult>;
+
+  /** Best-effort; MUST NOT throw on a transient store failure (FR-007; 116's
+   * "fail-as-miss, never fail-closed" precedent). No existence check — presence
+   * never had one (research.md R9) and is namespaced by scope in the key
+   * itself, so cross-scope leakage is structurally impossible regardless. */
+  setPresence(scope: ContextScope, record: PresenceRecord, ttlMs: number): Promise<void>;
+  listPresence(scope: ContextScope): Promise<PresenceRecord[]>;
+}
