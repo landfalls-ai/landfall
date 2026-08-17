@@ -43,15 +43,19 @@ describe('redactProps — allowlist', () => {
 describe('redactProps — UUID rejection', () => {
   const uuid = '8f3c1a2b-4d5e-4f60-9a1b-2c3d4e5f6a7b';
 
+  // `demo.step_completed` here rather than `onboarding.step_viewed`: the
+  // 2026-08-17 fix removed the latter's `step`/`index` props (constants
+  // masquerading as dimensions), and this suite needs an allowlisted string
+  // key to prove the value check on.
   it('drops a UUID-shaped value silently in production mode', () => {
-    const out = redactProps('onboarding.step_viewed', { step: uuid, index: 1 } as never);
+    const out = redactProps('demo.step_completed', { step: uuid } as never);
     expect(out).not.toHaveProperty('step');
-    expect(out).toEqual({ index: 1 });
+    expect(out).toEqual({});
   });
 
   it('throws in strict mode on a UUID-shaped value', () => {
     expect(() =>
-      redactProps('onboarding.step_viewed', { step: uuid, index: 1 } as never, { strict: true }),
+      redactProps('demo.step_completed', { step: uuid } as never, { strict: true }),
     ).toThrow(/UUID-shaped/);
   });
 });

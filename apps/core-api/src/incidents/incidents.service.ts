@@ -214,11 +214,16 @@ export class IncidentsService {
     // Feature 102 (US2/US4). `is_demo` is derived from `source` rather than
     // passed separately, so the two can never disagree.
     //
-    // Attributed to a person ONLY when one declared it. On the trigger and
+    // Attributed to a person whenever one is known. On the trigger and
     // self-monitoring paths `actor` is a service identifier, not an account id,
     // and pseudonymising it would invent an analytics "person" who is a piece
-    // of software and then attribute real activity to them.
-    this.analytics.capture(source === 'manual' ? actor : null, 'incident.created', {
+    // of software and then attribute real activity to them, those stay
+    // anonymous deliberately. The demo path is different: DemoSeedService
+    // passes the new organization owner as `actor` (a real account id), and
+    // dropping it here was why most `incident.created` events in the live
+    // project belonged to a person literally named "anonymous" (2026-08-17
+    // analytics fix, roughly seven of ten organizations are demo-seeded).
+    this.analytics.capture(source === 'trigger' ? null : actor, 'incident.created', {
       source,
       is_demo: source === 'demo',
     });

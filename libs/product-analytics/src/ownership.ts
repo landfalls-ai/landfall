@@ -32,7 +32,10 @@ export const EVENT_OWNER: Record<EventName | ServerEventName, EventOwner> = {
   'docs.page_viewed': 'browser', // documentation site
   'signup.started': 'browser', // intent to submit; the server only sees a completed request
   'onboarding.step_viewed': 'browser', // reaching the org-creation step is a view, not a request
-  'onboarding.skipped': 'browser', // abandoning it is likewise only visible in the tab
+  'session.resumed': 'browser', // the app shell routing a signed-in visitor home; /me alone cannot distinguish this from any other page load
+  'demo.step_completed': 'browser', // the wizard's own progressive-disclosure sequence, as seen from the tab rendering it
+  'demo.completed': 'browser', // both connections observed live from the wizard's poll
+  'demo.skipped': 'browser', // the skip click, with the truthful step count at that moment
   'warroom.opened': 'browser', // a read; leaves no timeline event
   'postmortem.viewed': 'browser', // a read; leaves no timeline event
 
@@ -50,6 +53,8 @@ export const EVENT_OWNER: Record<EventName | ServerEventName, EventOwner> = {
   'widget.rendered': 'server', // timeline `agent.widget.rendered`
   'agent_action.approved': 'server', // only the server knows the real dry-run mode
   'invite.sent': 'server', // only the server knows the real recipient count
+  'integration.connected': 'server', // fired only after the provider verified + the config persisted
+  'edge_agent.joined': 'server', // timeline `edge.participant.joined`
 };
 
 /** Names the browser is allowed to emit. */

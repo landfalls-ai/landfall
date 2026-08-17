@@ -44,6 +44,7 @@ import { OidcClientFactory } from './oidc-client.factory';
 import { SignInStateStore } from './sign-in-state.store';
 import { OrgSignInService, keycloakIssuerOf } from './org-signin.service';
 import { CliRefreshService } from './cli-refresh.service';
+import { AnalyticsService } from '../analytics/analytics.service';
 
 /**
  * The `providerId` written into the sign-in state for this branch. There is no
@@ -78,6 +79,7 @@ export class KeycloakAuthService {
     private readonly sessions: SessionIssuer,
     private readonly branches: OrgSignInService,
     private readonly cliRefresh: CliRefreshService,
+    private readonly analytics: AnalyticsService,
   ) {}
 
   /** The callback URL registered with Keycloak for this organization. */
@@ -171,10 +173,16 @@ export class KeycloakAuthService {
     code?: string;
     state?: string;
   }): Promise<KeycloakCallbackResult> {
+    // 2026-08-17 analytics fix, mirroring TenantAuthService.callback exactly:
+    // the attempt is counted at the CALLBACK rather than at start(), because a
+    // redirect begun and abandoned at Keycloak's own screen is not an attempt
+    // to sign in to Landfall. Anonymous: nobody has authenticated yet.
+    this.analytics.capture(null, 'signin.attempted', { method: 'keycloak' });
+
     // 1. Redeem the state atomically. A replay finds nothing.
     const record = params.state ? await this.state.redeem(params.state) : null;
     if (!record || !params.code) {
-      this.logger.debug('keycloak sign-in refused: state_missing_or_replayed');
+      await this.auditRefusal(null, 'state_missing_or_replayed');
       throw authenticationRefused();
     }
 
@@ -279,6 +287,10 @@ export class KeycloakAuthService {
       sgen: org?.sessionGeneration ?? 0,
     });
 
+    // A session now exists, so this one is attributed (2026-08-17, mirroring
+    // the tenant-OIDC path).
+    this.analytics.capture(user.id, 'signin.succeeded', { method: 'keycloak' });
+
     await this.prisma.userIdentity
       .update({
         where: {
@@ -321,6 +333,23 @@ export class KeycloakAuthService {
     detail?: string,
   ): Promise<void> {
     this.logger.debug(`keycloak sign-in refused: ${reason}${detail ? ` (${detail})` : ''}`);
+
+    // 2026-08-17: recorded here, in the one method every refusal in this file
+    // funnels through, exactly as TenantAuthService.auditRefusal does, a new
+    // refusal branch is then instrumented by construction. Anonymous: none of
+    // these requests authenticated anybody. The reason is coarsened to the
+    // enumerated set and never reaches the response (the caller throws the
+    // uniform authenticationRefused() either way).
+    this.analytics.capture(null, 'signin.failed', {
+      method: 'keycloak',
+      reason:
+        reason === 'assertion_invalid'
+          ? 'invalid_credentials'
+          : reason === 'no_membership'
+            ? 'not_a_member'
+            : 'error',
+    });
+
     if (!tenantId) return;
     await this.audit
       .record({

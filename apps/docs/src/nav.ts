@@ -1,28 +1,128 @@
 // The single ordered registry of docs pages. The sidebar groups by `section`,
-// prev/next footer navigation follows array order, and App.tsx derives its
-// route table from `path` — one list, three consumers, so a new page cannot
-// appear in the sidebar without also getting routing and prev/next for free.
+// prev/next footer navigation follows array order, App.tsx derives its
+// route table from `path`, head.ts sets each page's <title>/description/
+// canonical/JSON-LD from `title`+`description`, and scripts/gen-sitemap.mjs
+// emits sitemap.xml from `path` at build time: one list, many consumers, so
+// a new page cannot appear in the sidebar without also getting routing,
+// prev/next, per-page head metadata, and a sitemap entry for free.
 export interface DocPage {
   path: string;
   /** Sidebar + prev/next label. */
   label: string;
   /** Sidebar group heading, in the reading order leading docs sites use. */
   section: 'Get started' | 'Integrations' | 'Reference' | 'Legal';
+  /**
+   * The browser-tab / search-result <title>, set per route by head.ts.
+   * Derived from the page's own <h1>, with the site name as a suffix so
+   * results still read as Landfall's when the h1 alone is generic.
+   */
+  title: string;
+  /**
+   * One-sentence <meta name="description">, set per route by head.ts.
+   * Written from the page's actual opening content, never aspirationally:
+   * before this field existed every route shipped the homepage description,
+   * so Google showed identical snippets for all 12 pages.
+   */
+  description: string;
 }
 
 export const PAGES: DocPage[] = [
-  { path: '/', label: 'What is Landfall?', section: 'Get started' },
-  { path: '/getting-started', label: 'Quickstart', section: 'Get started' },
-  { path: '/claude-code', label: 'Using Claude Code', section: 'Get started' },
-  { path: '/integrations/aws', label: 'AWS', section: 'Integrations' },
-  { path: '/integrations/coralogix', label: 'Coralogix', section: 'Integrations' },
-  { path: '/integrations/datadog', label: 'Datadog', section: 'Integrations' },
-  { path: '/integrations/pagerduty', label: 'PagerDuty', section: 'Integrations' },
-  { path: '/integrations/cloudwatch-alerts', label: 'CloudWatch alerts', section: 'Integrations' },
-  { path: '/integrations/alert-webhooks', label: 'Datadog & Coralogix alerts', section: 'Integrations' },
-  { path: '/integrations/manager-connector', label: 'Manager connector', section: 'Integrations' },
-  { path: '/cli', label: 'landfall CLI', section: 'Reference' },
-  { path: '/privacy', label: 'Privacy notice', section: 'Legal' },
+  {
+    path: '/',
+    label: 'What is Landfall?',
+    section: 'Get started',
+    title: 'Landfall Docs: one shared context for every incident',
+    description:
+      'Setup guides for Landfall, the real-time incident-response platform where humans and AI agents work the same incident in one live, shared war room instead of pasting context between chat threads.',
+  },
+  {
+    path: '/getting-started',
+    label: 'Quickstart',
+    section: 'Get started',
+    title: 'Quickstart: from install to a live war room · Landfall Docs',
+    description:
+      'Three commands and about five minutes to turn the coding agent you already use (Claude Code, Cursor, Codex, VS Code, Claude Desktop, Windsurf) into a live investigator in your team’s shared war room.',
+  },
+  {
+    path: '/claude-code',
+    label: 'Using Claude Code',
+    section: 'Get started',
+    title: 'Using Claude Code with Landfall · Landfall Docs',
+    description:
+      'How the landfall CLI’s MCP Edge Bridge gives every Claude Code session ten incident-scoped tools and a realtime link to the war room, without changing how you use Claude Code.',
+  },
+  {
+    path: '/integrations/aws',
+    label: 'AWS',
+    section: 'Integrations',
+    title: 'Connect AWS to Landfall · Landfall Docs',
+    description:
+      'Let Landfall’s investigation agent read your CloudWatch metrics, logs, and resource state through a read-only IAM role you create with a ready-made module and can revoke instantly, with no key handed over.',
+  },
+  {
+    path: '/integrations/coralogix',
+    label: 'Coralogix',
+    section: 'Integrations',
+    title: 'Connect Coralogix to Landfall · Landfall Docs',
+    description:
+      'Connect Landfall to Coralogix in two steps, creating one API key scoped for the job and pasting it in, so the investigation agent can read your telemetry during an incident.',
+  },
+  {
+    path: '/integrations/datadog',
+    label: 'Datadog',
+    section: 'Integrations',
+    title: 'Connect Datadog to Landfall · Landfall Docs',
+    description:
+      'Connect Datadog in two independent directions: as a source the investigation agent queries for metrics and logs, and as a trigger that opens a Landfall incident the moment a monitor alerts.',
+  },
+  {
+    path: '/integrations/pagerduty',
+    label: 'PagerDuty',
+    section: 'Integrations',
+    title: 'Connect PagerDuty to Landfall · Landfall Docs',
+    description:
+      'Connect PagerDuty in two independent directions: on-call reading so the war room knows who is on shift, and a webhook trigger that opens a Landfall war room the moment a PagerDuty incident fires.',
+  },
+  {
+    path: '/integrations/cloudwatch-alerts',
+    label: 'CloudWatch alerts',
+    section: 'Integrations',
+    title: 'CloudWatch alerts into Landfall incidents · Landfall Docs',
+    description:
+      'Open Landfall incidents automatically the moment a CloudWatch alarm fires, by forwarding the alarm’s SNS notification through a small Lambda to Landfall’s trigger webhook.',
+  },
+  {
+    path: '/integrations/alert-webhooks',
+    label: 'Datadog & Coralogix alerts',
+    section: 'Integrations',
+    title: 'Datadog and Coralogix alert webhooks · Landfall Docs',
+    description:
+      'Open Landfall incidents automatically the moment a Datadog monitor or a Coralogix alert fires, independent of whether the agent can also query that tool’s telemetry.',
+  },
+  {
+    path: '/integrations/manager-connector',
+    label: 'Manager connector',
+    section: 'Integrations',
+    title: 'The manager connector (remote MCP) · Landfall Docs',
+    description:
+      'Point Claude or ChatGPT at your Landfall organization and ask in plain language what is burning now, what happened last month, and what is waiting on a decision, through a strictly read-only remote MCP connector.',
+  },
+  {
+    path: '/cli',
+    label: 'landfall CLI',
+    section: 'Reference',
+    title: 'landfall CLI reference · Landfall Docs',
+    description:
+      'The short map of the open-source landfall CLI: install, login, connect, and the MCP Edge Bridge commands, with the landfalls-ai/landfall-cli README as the always-current reference.',
+  },
+  {
+    path: '/privacy',
+    label: 'Privacy notice',
+    section: 'Legal',
+    title: 'Privacy notice · Landfall',
+    description:
+      'What Landfall collects, why, who else sees it, and how to have it deleted, written to describe what the product actually does today.',
+  },
 ];
 
 export const SECTIONS: DocPage['section'][] = ['Get started', 'Integrations', 'Reference'];

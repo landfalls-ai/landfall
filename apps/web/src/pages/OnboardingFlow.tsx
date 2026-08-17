@@ -59,17 +59,20 @@ import { RegisterForm } from '../features/auth/RegisterForm';
 import { ResetPasswordForm } from '../features/auth/ResetPasswordForm';
 import { CreateOrg } from '../onboarding/CreateOrg';
 import { SelectOrganization } from '../onboarding/SelectOrganization';
-import { track } from '../analytics/client';
+import { identify, track } from '../analytics/client';
 
 type Step = 'loading' | 'signin' | 'select-org' | 'create-org';
 
-// Feature 038's `onboarding.*` funnel steps map onto THIS state machine's own
-// steps (there is no separate multi-step "wizard" UI here — 'create-org' IS
-// the onboarding sequence a freshly-registered caller walks through; it ends
-// by leaving the app entirely for the org dashboard, not by rendering a
-// second local step). 'select-org' is a branch, not a step of the sequence,
-// so it is deliberately excluded from `STEP_INDEX`.
-const STEP_INDEX: Partial<Record<Step, number>> = { 'create-org': 1 };
+// Feature 038's `onboarding.*` funnel events map onto THIS state machine
+// (there is no separate multi-step "wizard" UI here, 'create-org' IS the
+// onboarding sequence a freshly-registered caller walks through; it ends by
+// leaving the app entirely for the org dashboard, not by rendering a second
+// local step). 'select-org' is a branch, not a step of the sequence.
+//
+// The 2026-08-17 analytics fix removed the former STEP_INDEX map and the
+// `step`/`index` properties: with exactly one step, both were constants
+// masquerading as dimensions, the defect class feature 102 exists to remove.
+// `onboarding.step_viewed` now fires, propertyless, on the one real step.
 
 /** A sign-in round trip that came back unhappy lands with `?signin=unavailable`. */
 function signInNotice(): string | null {
@@ -107,9 +110,8 @@ export function OnboardingFlow(): React.ReactElement {
   const [notice] = useState<string | null>(() => signInNotice());
 
   useEffect(() => {
-    const index = STEP_INDEX[step];
-    if (index !== undefined) {
-      track('onboarding.step_viewed', { step, index });
+    if (step === 'create-org') {
+      track('onboarding.step_viewed', {});
     }
   }, [step]);
 
@@ -141,7 +143,20 @@ export function OnboardingFlow(): React.ReactElement {
   async function resolveDestination(): Promise<void> {
     let sessionOrg: { slug: string; name: string } | null | undefined;
     try {
-      sessionOrg = (await getMe()).sessionOrganization;
+      const me = await getMe();
+      // ── 2026-08-17 analytics fix (the raw-distinct_id defect) ────────────
+      // Identify HERE, with the pseudonym this very response carries, BEFORE
+      // any track() below. The root `useAnalytics()` hook also identifies, but
+      // through its own separate `useQuery` + a useEffect, and the branches
+      // below assign `window.location.href` synchronously after tracking, so
+      // that effect reliably lost the race. Every event sent pre-identify goes
+      // out under posthog-js's own per-page-load anonymous UUIDv7 (fresh each
+      // load, `persistence: 'memory'`), which is exactly how one returning
+      // person became 42 distinct UUID-named "people" in the live project.
+      // identify() no-ops on a null id (no ANALYTICS_ID_SALT server-side) and
+      // the id is server-minted (`lf_<hex>`), never a raw account id.
+      identify(me.analyticsId ?? null);
+      sessionOrg = me.sessionOrganization;
     } catch {
       // Expired, revoked, or an organization this person can no longer reach.
       clearAccessToken();
@@ -150,7 +165,10 @@ export function OnboardingFlow(): React.ReactElement {
     }
 
     if (sessionOrg) {
-      track('onboarding.skipped', { steps_completed: 0 });
+      // A returning session routed straight home. This used to fire the
+      // misnamed `onboarding.skipped` (with a hardcoded `steps_completed: 0`),
+      // which made returning sessions read as onboarding abandonment.
+      track('session.resumed', {});
       enterOrganization(sessionOrg.slug, sessionOrg.name);
       return;
     }
@@ -165,7 +183,9 @@ export function OnboardingFlow(): React.ReactElement {
     }
 
     if (orgs.length === 1) {
-      track('onboarding.skipped', { steps_completed: 0 });
+      // Same returning-session fact as the pinned-session branch above: this
+      // person already has their organization, nothing was skipped.
+      track('session.resumed', {});
       enterOrganization(orgs[0].slug, orgs[0].name);
       return;
     }
@@ -215,9 +235,9 @@ export function OnboardingFlow(): React.ReactElement {
               // always showed 100% conversion and told nobody anything.
               // `org.created` (now server-emitted) says everything they said.
               //
-              // `onboarding.step_viewed` and `onboarding.skipped` are kept:
-              // reaching this step, and abandoning it, are real facts that
-              // `org.created` does not express.
+              // `onboarding.step_viewed` is kept: reaching this step is a real
+              // fact `org.created` does not express, and abandonment is the
+              // funnel difference between the two.
               if (created.slug) rememberOrg(created.slug, created.name);
               window.location.href = href.org(created.slug);
             }}

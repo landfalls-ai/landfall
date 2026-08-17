@@ -81,9 +81,38 @@
         "logo": "https://landfalls.ai/icon-512.png",
         "description": "Landfall replaces incident response fragmented across chat threads, tools, and each responder's own AI agent with one live, shared war room for humans and AI.",
         "sameAs": [
+          "https://github.com/landfalls-ai",
           "https://github.com/landfalls-ai/landfall-cli",
           "https://x.com/landfallsai"
         ]
+      }
+    </script>
+
+    <!-- SoftwareApplication. Google only renders a rich result for this type
+         when an aggregateRating is present, and there is no honest rating to
+         give yet, so none is claimed; the markup still helps Google resolve
+         Landfall as a product entity rather than only an organization. The
+         free offer is real: per feature 043's packaging split, only the
+         tenant IdP connection and SCIM are premium. -->
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "SoftwareApplication",
+        "name": "Landfall",
+        "applicationCategory": "DeveloperApplication",
+        "operatingSystem": "Web",
+        "url": "https://landfalls.ai/",
+        "description": "Real-time incident response, where humans and AI agents work the same incident in one live war room.",
+        "offers": {
+          "@type": "Offer",
+          "price": "0",
+          "priceCurrency": "USD"
+        },
+        "publisher": {
+          "@type": "Organization",
+          "name": "Landfall",
+          "url": "https://landfalls.ai/"
+        }
       }
     </script>
     <script type="application/ld+json">

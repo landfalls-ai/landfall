@@ -2,11 +2,29 @@
 // admins list providers and run a provider health check with wizard-entered config;
 // the UI shows connected ✓ (approve) / failed ✗ (deny). Real APIs are only reached
 // with the user's own config at request time — never by the autopilot.
-import { Body, Controller, Delete, Get, HttpCode, Param, Post, Query, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Param, Post, Query, Req, UseGuards } from '@nestjs/common';
 import { PoliciesGuard, RequirePermission } from '@landfall/auth';
-import { SessionAuthGuard } from '../onboarding/session-auth.guard';
+import { SessionAuthGuard, type SessionRequest } from '../onboarding/session-auth.guard';
 import { IntegrationsService } from './integrations.service';
 import { AwsOnboardingInfoService, type AwsOnboardingInfo } from './aws-onboarding-info.service';
+
+/**
+ * The acting account id for analytics attribution (2026-08-17), or null.
+ *
+ * For every Landfall-minted credential (native, tenant-OIDC, API key) the
+ * session `sub` IS the account id (see MeService.findUser's issuer-keyed
+ * lookup). A DIRECT Keycloak bearer token's `sub` is an external subject, not an
+ * account id; resolving it needs MeService, and importing OnboardingModule here
+ * would close the module cycle integrations.module.ts documents. So that rare
+ * case (Landfall personnel presenting a raw Keycloak token) degrades to an
+ * anonymous event rather than pseudonymizing a non-account subject, which would
+ * split one person into two analytics people.
+ */
+function analyticsActor(req: SessionRequest): string | null {
+  const user = req.user;
+  if (!user?.sub) return null;
+  return user.issuer === 'keycloak' ? null : user.sub;
+}
 
 interface HealthCheckBody {
   config?: Record<string, unknown>;
@@ -63,10 +81,16 @@ export class IntegrationsController {
    */
   @Post(':id/configure')
   @HttpCode(201)
-  configure(@Param('slug') slug: string, @Param('id') id: string, @Body() body: HealthCheckBody) {
+  configure(
+    @Param('slug') slug: string,
+    @Param('id') id: string,
+    @Body() body: HealthCheckBody,
+    @Req() req: SessionRequest,
+  ) {
     return this.integrations.configure(slug, id, body.config ?? {}, {
       connectionId: body.connectionId,
       label: body.label,
+      actorUserId: analyticsActor(req),
     });
   }
 
@@ -87,9 +111,14 @@ export class IntegrationsController {
     @Param('slug') slug: string,
     @Param('id') id: string,
     @Body() body: HealthCheckBody,
+    @Req() req: SessionRequest,
   ) {
     const connectionId = body.connectionId ?? slugifyConnectionId(body.label);
-    return this.integrations.configure(slug, id, body.config ?? {}, { connectionId, label: body.label });
+    return this.integrations.configure(slug, id, body.config ?? {}, {
+      connectionId,
+      label: body.label,
+      actorUserId: analyticsActor(req),
+    });
   }
 
   /**

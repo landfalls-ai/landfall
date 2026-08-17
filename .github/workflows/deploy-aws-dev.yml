@@ -161,9 +161,22 @@ jobs:
         # em dashes/smart quotes in <title>/<meta> as Latin-1 and show "â€"" mojibake. `cp`
         # (unlike `sync`, which skips a file whose content looks unchanged) always re-applies the
         # explicit content-type, so index.html gets it on every deploy regardless of content diff.
+        #
+        # Cache-Control (2026-08-17): three passes, not two, because the right header differs by
+        # file class and `sync` applies one --cache-control to everything it touches.
+        #   1. dist/assets/ (Vite's content-hashed JS/CSS): immutable + 1 year. A changed file
+        #      gets a new hash, so a stale cache is impossible by construction.
+        #   2. everything else except index.html (favicons, robots.txt): NO explicit header,
+        #      deliberately. These paths are stable but their content can change, so an immutable
+        #      claim would be false; CloudFront's own TTLs govern them, as before.
+        #   3. index.html: no-cache, so browsers revalidate and a deploy is picked up immediately
+        #      instead of whenever a heuristic-cached copy happens to expire.
+        # Pass 2's --exclude "assets/*" also keeps --delete from touching what pass 1 owns
+        # (sync excludes apply to the deletion scan too).
         run: |
-          aws s3 sync apps/web/dist/ "s3://landfall-dev-web/" --delete --exclude "index.html"
-          aws s3 cp apps/web/dist/index.html "s3://landfall-dev-web/index.html" --content-type "text/html; charset=utf-8"
+          aws s3 sync apps/web/dist/assets/ "s3://landfall-dev-web/assets/" --delete --cache-control "public,max-age=31536000,immutable"
+          aws s3 sync apps/web/dist/ "s3://landfall-dev-web/" --delete --exclude "index.html" --exclude "assets/*"
+          aws s3 cp apps/web/dist/index.html "s3://landfall-dev-web/index.html" --content-type "text/html; charset=utf-8" --cache-control "no-cache"
       - name: Invalidate CloudFront
         run: aws cloudfront create-invalidation --distribution-id "${{ vars.DEV_CLOUDFRONT_DISTRIBUTION_ID }}" --paths "/*"
 
@@ -184,12 +197,25 @@ jobs:
           role-to-assume: ${{ vars.AWS_DEV_DEPLOY_ROLE_ARN }}
           aws-region: ${{ vars.AWS_REGION }}
       - name: Build docs
+        # Build-time Vite vars, none secret (same posture as deploy-web's Build web step). This
+        # step shipped with NO env block from the day docs analytics landed (feature 102), so the
+        # deployed bundle never contained a PostHog key and docs.page_viewed never fired for a
+        # real visitor: the code read VITE_POSTHOG_KEY correctly, the build just never saw it.
+        # The docs app's other VITE_* reads (VITE_APP_URL, VITE_API_URL, VITE_MARKETING_URL) are
+        # deliberately NOT set here: each has the correct prod-hostname default in-code.
+        env:
+          VITE_POSTHOG_KEY: ${{ vars.VITE_POSTHOG_KEY }}
+          VITE_POSTHOG_HOST: ${{ vars.VITE_POSTHOG_HOST }}
         run: pnpm nx build docs --skip-nx-cache
       - name: Sync to S3
-        # See deploy-web's own comment on this two-pass shape — same UTF-8-charset fix.
+        # See deploy-web's own comments: same UTF-8-charset fix, same three-pass Cache-Control
+        # split (immutable hashed assets / untouched stable-path files / no-cache index.html).
+        # robots.txt, sitemap.xml, and the guide screenshots under images/ all ride pass 2 and so
+        # never get the immutable header.
         run: |
-          aws s3 sync apps/docs/dist/ "s3://landfall-dev-docs/" --delete --exclude "index.html"
-          aws s3 cp apps/docs/dist/index.html "s3://landfall-dev-docs/index.html" --content-type "text/html; charset=utf-8"
+          aws s3 sync apps/docs/dist/assets/ "s3://landfall-dev-docs/assets/" --delete --cache-control "public,max-age=31536000,immutable"
+          aws s3 sync apps/docs/dist/ "s3://landfall-dev-docs/" --delete --exclude "index.html" --exclude "assets/*"
+          aws s3 cp apps/docs/dist/index.html "s3://landfall-dev-docs/index.html" --content-type "text/html; charset=utf-8" --cache-control "no-cache"
       - name: Invalidate CloudFront
         run: aws cloudfront create-invalidation --distribution-id "${{ vars.DEV_DOCS_CLOUDFRONT_DISTRIBUTION_ID }}" --paths "/*"
 
@@ -228,11 +254,15 @@ jobs:
           VITE_POSTHOG_HOST: ${{ vars.VITE_POSTHOG_HOST }}
         run: pnpm nx build marketing --skip-nx-cache
       - name: Sync to S3
-        # See deploy-web's own comment on this two-pass shape — same UTF-8-charset fix. Matters
-        # MOST here: this is the one page Google actually indexes and social previews unfurl.
+        # See deploy-web's own comments: same UTF-8-charset fix, same three-pass Cache-Control
+        # split (immutable hashed assets / untouched stable-path files / no-cache index.html).
+        # Matters MOST here: this is the one page Google actually indexes and social previews
+        # unfurl. robots.txt, sitemap.xml, the og-images, and the favicons all ride pass 2 and so
+        # never get the immutable header.
         run: |
-          aws s3 sync apps/marketing/dist/ "s3://landfall-prod-marketing/" --delete --exclude "index.html"
-          aws s3 cp apps/marketing/dist/index.html "s3://landfall-prod-marketing/index.html" --content-type "text/html; charset=utf-8"
+          aws s3 sync apps/marketing/dist/assets/ "s3://landfall-prod-marketing/assets/" --delete --cache-control "public,max-age=31536000,immutable"
+          aws s3 sync apps/marketing/dist/ "s3://landfall-prod-marketing/" --delete --exclude "index.html" --exclude "assets/*"
+          aws s3 cp apps/marketing/dist/index.html "s3://landfall-prod-marketing/index.html" --content-type "text/html; charset=utf-8" --cache-control "no-cache"
       - name: Invalidate CloudFront
         run: aws cloudfront create-invalidation --distribution-id "${{ vars.MARKETING_CLOUDFRONT_DISTRIBUTION_ID }}" --paths "/*"
 

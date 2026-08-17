@@ -15,6 +15,7 @@ import { randomUUID } from 'node:crypto';
 import { EDGE_SESSION_AUDIENCE, LANDFALL_SESSION_ISSUER } from '../onboarding/session-auth.guard';
 import { SessionIssuer } from '../onboarding/session-issuer.service';
 import { CliRefreshService } from '../tenant-idp/cli-refresh.service';
+import { AnalyticsService } from '../analytics/analytics.service';
 import { IncidentsService } from './incidents.service';
 
 /** Audience for the auto-minted, emailed incident invite (US3). */
@@ -47,6 +48,7 @@ export class IncidentShareService {
     private readonly prisma: PrismaService,
     private readonly sessionIssuer: SessionIssuer,
     private readonly cliRefresh: CliRefreshService,
+    private readonly analytics: AnalyticsService,
   ) {}
 
   private get secret(): Uint8Array {
@@ -101,6 +103,13 @@ export class IncidentShareService {
    * the credential — this runs on an unguarded route.
    */
   async redeem(slug: string, incidentId: string, ticket: string, guestDisplayName?: string) {
+    // 2026-08-17 analytics fix: a share-link redemption mints a session, so it
+    // IS a sign-in: feature 037 explicitly repurposed the magic link into this
+    // flow, which is why the method below is 'magic_link' (the AuthMethod value
+    // that existed for it and, until now, had zero emitters). Anonymous:
+    // nothing is proven about the caller until the ticket verifies.
+    this.analytics.capture(null, 'signin.attempted', { method: 'magic_link' });
+
     let email: string;
     let jti: string;
     try {
@@ -120,6 +129,10 @@ export class IncidentShareService {
       email = payload['email'];
       jti = payload.jti;
     } catch {
+      this.analytics.capture(null, 'signin.failed', {
+        method: 'magic_link',
+        reason: 'invalid_credentials',
+      });
       throw new GoneException('Share link is invalid, expired, or already used');
     }
 
@@ -132,10 +145,20 @@ export class IncidentShareService {
         .findUnique({ where: { slug }, select: { guestJoinEnabled: true } })
         .catch(() => null);
       if (!org?.guestJoinEnabled) {
+        // The nearest enumerated reason: the org's policy refuses this caller,
+        // not the credential itself.
+        this.analytics.capture(null, 'signin.failed', {
+          method: 'magic_link',
+          reason: 'not_a_member',
+        });
         throw new ForbiddenException('guest_join_disabled');
       }
       const guestId = `guest:${randomUUID()}`;
       await this.consume(slug, incidentId, guestId, jti);
+      // Deliberately anonymous: a guest has no account, and the per-redemption
+      // guestId is random, so pseudonymizing it would mint a throwaway
+      // analytics "person" per link. The count is the signal.
+      this.analytics.capture(null, 'signin.succeeded', { method: 'magic_link' });
       const token = await new SignJWT({
         edge: { slug, incidentId },
         kind: 'guest',
@@ -176,9 +199,15 @@ export class IncidentShareService {
       // No account owns the bound email. Deliberately NOT consumed: the same
       // single-use link must still be redeemable as a named guest, which is
       // exactly what the caller should offer next.
+      this.analytics.capture(null, 'signin.failed', {
+        method: 'magic_link',
+        reason: 'not_a_member',
+      });
       throw new ForbiddenException('account_required');
     }
     await this.consume(slug, incidentId, account.id, jti);
+    // A real, attributable session for the account the link was bound to.
+    this.analytics.capture(account.id, 'signin.succeeded', { method: 'magic_link' });
 
     // An existing-account redeemer lands with a normal Landfall session,
     // authorized the ordinary way (their own org membership governs what
@@ -214,6 +243,12 @@ export class IncidentShareService {
           (e.payload as Record<string, unknown> | null)?.['jti'] === jti,
       );
       if (used) {
+        // A replayed single-use link. Same reason class as an invalid ticket:
+        // the credential itself is what failed.
+        this.analytics.capture(null, 'signin.failed', {
+          method: 'magic_link',
+          reason: 'invalid_credentials',
+        });
         throw new GoneException('Share link is invalid, expired, or already used');
       }
       const expectedSeq = timeline.length ? Math.max(...timeline.map((e) => e.seq ?? 0)) + 1 : 0;
