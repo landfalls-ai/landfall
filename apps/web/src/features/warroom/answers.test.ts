@@ -1,4 +1,4 @@
-import { answersFor } from './answers';
+import { answersFor, attachAutoReplies } from './answers';
 
 const ask = (seq: number, name = 'jhonny') => ({ seq, type: 'chat.message', payload: { text: 'what is the issue?', displayName: name } });
 const find = (seq: number, text: string) => ({ seq, type: 'edge.finding', occurredAt: '2026-08-17T08:06:00Z', payload: { text, displayName: 'jhonny', edgeAgentLabel: 'edge-agent' } });
@@ -16,5 +16,18 @@ describe('answersFor (FR-022)', () => {
   it('two answers accumulate; earlier findings never answer later questions', () => {
     const m = answersFor([find(1, '@jhonny early'), ask(2), find(3, '@Jhonny: one'), find(4, '@jhonny, two')]);
     expect(m.get(2)?.map((a) => a.seq)).toEqual([3, 4]);
+  });
+});
+
+describe('attachAutoReplies (FR-021)', () => {
+  const q = { seq: 1, type: 'chat.message', payload: { text: 'what is the issue?', displayName: 'jhonny' } };
+  const denied = { seq: 2, type: 'agent.query', payload: { denied: true } };
+  const reply = { seq: 3, type: 'agent.message', payload: { text: 'Re: …', disclosedAsTemplated: true, inReplyToSeq: 1 } };
+  const real = { seq: 4, type: 'agent.message', payload: { text: 'a synthesized answer' } };
+  it('moves the templated reply directly under its question, keeps the rest in order', () => {
+    expect(attachAutoReplies([q, denied, reply, real]).map((e) => e.seq)).toEqual([1, 3, 2, 4]);
+  });
+  it('an orphan reply stays at the end; non-templated replies are untouched', () => {
+    expect(attachAutoReplies([denied, reply, real]).map((e) => e.seq)).toEqual([2, 4, 3]);
   });
 });

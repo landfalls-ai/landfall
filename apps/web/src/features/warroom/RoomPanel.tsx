@@ -30,6 +30,8 @@ interface RoomPanelProps {
   admittedClaimSeqs?: Set<number>;
   /** #253: claims an enabled admission gate would have held. Badge only. */
   shadowExcludedSeqs?: Set<number>;
+  /** Feature 20260817-095429 (FR-018). */
+  onMarkApplied?: (sourceSeq: number) => void;
 }
 
 export function RoomPanel({
@@ -47,6 +49,7 @@ export function RoomPanel({
   onFlag,
   admittedClaimSeqs,
   shadowExcludedSeqs,
+  onMarkApplied,
 }: RoomPanelProps): React.ReactElement {
   const collapsed = useWarroomStore((s) => s.roomCollapsed);
   const toggleRoom = useWarroomStore((s) => s.toggleRoom);
@@ -111,7 +114,7 @@ export function RoomPanel({
         onPointerCancel={endResize}
       />
       <PresenceStrip presence={presence} agentActive={investigation === 'running'} />
-      <CrewFilter presence={presence} summary={summary} />
+      <CrewFilter presence={presence} summary={summary} events={events} />
       <ChatStream
         events={events}
         investigation={investigation}
@@ -123,6 +126,7 @@ export function RoomPanel({
         onFlag={onFlag}
         admittedClaimSeqs={admittedClaimSeqs}
         shadowExcludedSeqs={shadowExcludedSeqs}
+        onMarkApplied={onMarkApplied}
       />
       <Composer onSend={onSend} sending={sending} />
     </section>

@@ -53,3 +53,37 @@ export function answersFor(events: readonly AnswerEventLike[]): Map<number, Answ
   }
   return out;
 }
+
+/**
+ * FR-021: a template auto-reply (`agent.message` with `disclosedAsTemplated`
+ * and an `inReplyToSeq`) is placed DIRECTLY under the question it answers,
+ * even when the diagnosis agent's query rows landed between the two on the
+ * timeline (Landfall 51: question, then "denied · logs", then the reply).
+ * Presentation-only reordering; every other row keeps timeline order.
+ */
+export function attachAutoReplies<E extends AnswerEventLike>(events: readonly E[]): E[] {
+  const replies = new Map<number, E[]>();
+  const rest: E[] = [];
+  for (const e of events) {
+    const p = e.payload ?? {};
+    if (e.type === 'agent.message' && p.disclosedAsTemplated === true && typeof p.inReplyToSeq === 'number') {
+      const list = replies.get(p.inReplyToSeq) ?? [];
+      list.push(e);
+      replies.set(p.inReplyToSeq, list);
+      continue;
+    }
+    rest.push(e);
+  }
+  if (replies.size === 0) return [...events];
+  const out: E[] = [];
+  for (const e of rest) {
+    out.push(e);
+    if (typeof e.seq === 'number' && replies.has(e.seq)) {
+      out.push(...(replies.get(e.seq) as E[]));
+      replies.delete(e.seq);
+    }
+  }
+  // A reply whose question is not in the visible feed keeps its own place at the end.
+  for (const list of replies.values()) out.push(...list);
+  return out;
+}
