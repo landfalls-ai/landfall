@@ -12,7 +12,7 @@
 // proves the endpoint is reachable at all (FR-008: a caller awaiting
 // connect() on an unreachable endpoint gets a rejected promise, not a
 // half-working object that fails confusingly on first real use).
-import { Logger } from '@nestjs/common';
+import { Logger, type OnModuleDestroy } from '@nestjs/common';
 import { credentials, loadPackageDefinition, type ServiceError } from '@grpc/grpc-js';
 import { loadSync } from '@grpc/proto-loader';
 import {
@@ -98,12 +98,21 @@ function toFailure(e: unknown): GrpcFailure {
   return { message: e instanceof Error ? e.message : String(e) };
 }
 
-export class GrpcContextDriver implements ContextDriver {
+export class GrpcContextDriver implements ContextDriver, OnModuleDestroy {
   readonly name = 'grpc';
   private readonly logger = new Logger(GrpcContextDriver.name);
   private cachedCapabilities?: DriverCapabilities;
 
   private constructor(private readonly client: RawGrpcClient) {}
+
+  /** Closes the underlying gRPC channel — NestJS calls this automatically on
+   * shutdown for any provider instance implementing OnModuleDestroy,
+   * including a value returned from a useFactory (found by a post-merge
+   * Fable review: nothing was closing this channel before). Also callable
+   * directly by a test harness that constructs a driver outside DI. */
+  onModuleDestroy(): void {
+    this.client.close();
+  }
 
   /** The ONLY way to obtain a working instance — performs the one real RPC
    * (GetCapabilities) that both proves the endpoint is reachable (FR-008)
@@ -137,10 +146,19 @@ export class GrpcContextDriver implements ContextDriver {
   }
 
   async append(scope: ContextScope, event: DriverEvent, idempotencyKey: string, expectedSeq?: number): Promise<AppendResult> {
+    // Wire-encoding happens OUTSIDE the try block, deliberately (found by a
+    // post-merge Fable review): a local, deterministic failure here — e.g. a
+    // payload that cannot be JSON.stringify'd, a circular reference or a
+    // BigInt — must propagate as ITSELF, never as `ContextDriverUnavailableError`
+    // (a request that never left this process was not "unreachable"; FR-007's
+    // refused-vs-unreached distinction only makes sense for requests the
+    // driver actually attempted to send). Only the RPC call itself is guarded
+    // by fromGrpcFailure's mapping.
+    const wireEvent = toWireEvent(event);
     try {
       const res = await call<{ seq: number; version: number }>(this.client, 'Append', {
         scope: toWireScope(scope),
-        event: toWireEvent(event),
+        event: wireEvent,
         idempotency_key: idempotencyKey,
         expected_seq: expectedSeq,
       });
@@ -151,16 +169,21 @@ export class GrpcContextDriver implements ContextDriver {
   }
 
   async read(scope: ContextScope, opts?: { sinceSeq?: number; types?: readonly string[] }): Promise<DriverEvent[]> {
+    let wireEvents: WireEvent[];
     try {
       const res = await call<{ events: WireEvent[] }>(this.client, 'Read', {
         scope: toWireScope(scope),
         since_seq: opts?.sinceSeq,
         types: opts?.types?.length ? [...opts.types] : undefined,
       });
-      return res.events.map(fromWireEvent);
+      wireEvents = res.events;
     } catch (e) {
       throw fromGrpcFailure(toFailure(e), scope);
     }
+    // Decoding happens OUTSIDE the try (same reasoning as append() above): a
+    // malformed payload_json in the RESPONSE is a local decode failure, not
+    // a transport failure, and must not be mislabeled as one.
+    return wireEvents.map(fromWireEvent);
   }
 
   async head(scope: ContextScope): Promise<HeadResult> {
