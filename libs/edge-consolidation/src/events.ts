@@ -56,6 +56,11 @@ export function contributionEvent(
   switch (kind) {
     case 'finding':
       return { type: EDGE_EVENT_TYPES.finding, payload: { ...payload, text: String(body.text ?? ''), resource: body.resource, provenance: body.provenance } };
+    case 'note':
+      // Same event type as a finding (readers unchanged) plus the note marker.
+      // Deliberately NOT `payload.kind`, which base() already uses for the
+      // participant kind (member/guest/agent).
+      return { type: EDGE_EVENT_TYPES.finding, payload: { ...payload, text: String(body.text ?? ''), resource: body.resource, provenance: body.provenance, contributionKind: 'note' } };
     case 'query':
       return { type: EDGE_EVENT_TYPES.query, payload: { ...payload, source: body.source, operation: body.operation, resource: body.resource } };
     case 'hypothesis':

@@ -106,6 +106,45 @@ export async function appendIncidentEvent(
   return fetchJson(`${incidentPath(slug, id)}/events`, { method: 'POST', body: input });
 }
 
+// Feature 20260817-095429 (war-room review fixes): the human-only decision
+// events, as thin wrappers over the ONE append path. Resolution/reopen ride the
+// `status.changed` event the backbone already folds (`projectState`), the
+// header clock already freezes on (`lib/incidentEnd.ts`), and the server already
+// emails a resolved notice for; pins and applied-externally are additive
+// events folded client-side (features/warroom/pins.ts, remediationStatus.ts).
+// The server refuses all of these from an edge/guest principal (403) and
+// stamps the acting member's displayName onto them.
+
+export function resolveIncident(slug: string, id: string, expectedSeq: number, note?: string): Promise<TimelineEvent> {
+  const payload: Record<string, unknown> = { status: 'resolved' };
+  if (note && note.trim()) payload.note = note.trim();
+  return appendIncidentEvent(slug, id, { type: 'status.changed', expectedSeq, payload });
+}
+
+export function reopenIncident(slug: string, id: string, expectedSeq: number): Promise<TimelineEvent> {
+  return appendIncidentEvent(slug, id, { type: 'status.changed', expectedSeq, payload: { status: 'open' } });
+}
+
+export function pinWidget(slug: string, id: string, expectedSeq: number, sourceSeq: number): Promise<TimelineEvent> {
+  return appendIncidentEvent(slug, id, { type: 'widget.pinned', expectedSeq, payload: { sourceSeq } });
+}
+
+export function unpinWidget(slug: string, id: string, expectedSeq: number, sourceSeq: number): Promise<TimelineEvent> {
+  return appendIncidentEvent(slug, id, { type: 'widget.unpinned', expectedSeq, payload: { sourceSeq } });
+}
+
+export function markAppliedExternally(
+  slug: string,
+  id: string,
+  expectedSeq: number,
+  sourceSeq: number,
+  note?: string,
+): Promise<TimelineEvent> {
+  const payload: Record<string, unknown> = { sourceSeq };
+  if (note && note.trim()) payload.note = note.trim();
+  return appendIncidentEvent(slug, id, { type: 'remediation.applied-externally', expectedSeq, payload });
+}
+
 export async function getIncidentState(slug: string, id: string): Promise<IncidentState> {
   return fetchJson(`${incidentPath(slug, id)}/state`);
 }
