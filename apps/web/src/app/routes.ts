@@ -34,7 +34,10 @@
 // query params for exactly this reason.
 
 export type Route =
-  | { kind: 'warroom' | 'postmortem' | 'comms' | 'status'; slug: string; incident: string }
+  // Feature 20260817-095429: `sub` (a humanActorId) selects a teammate's
+  // sub-investigation so the view is linkable and survives a reload.
+  | { kind: 'warroom'; slug: string; incident: string; sub: string | null }
+  | { kind: 'postmortem' | 'comms' | 'status'; slug: string; incident: string }
   | { kind: 'integrations' | 'org' | 'security'; slug: string }
   | { kind: 'accept-invite' }
   | { kind: 'reset-password'; token: string | null }
@@ -64,7 +67,7 @@ export function parseRoute(): Route {
   const p = new URLSearchParams(window.location.search);
   const slug = p.get('slug') ?? '';
   const incident = p.get('incident') ?? '';
-  if (p.get('warroom')) return { kind: 'warroom', slug, incident };
+  if (p.get('warroom')) return { kind: 'warroom', slug, incident, sub: p.get('sub') };
   if (p.get('integrations')) return { kind: 'integrations', slug };
   if (p.get('security')) return { kind: 'security', slug };
   if (p.get('org')) return { kind: 'org', slug };
@@ -109,7 +112,8 @@ function q(params: Record<string, string>): string {
 /** Internal link builders — the only place app URLs are assembled. */
 export const href = {
   org: (slug: string) => q({ org: '1', slug }),
-  warroom: (slug: string, incident: string) => q({ warroom: '1', slug, incident }),
+  warroom: (slug: string, incident: string, sub?: string | null) =>
+    q(sub ? { warroom: '1', slug, incident, sub } : { warroom: '1', slug, incident }),
   integrations: (slug: string) => q({ integrations: '1', slug }),
   security: (slug: string) => q({ security: '1', slug }),
   postmortem: (slug: string, incident: string) => q({ postmortem: '1', slug, incident }),

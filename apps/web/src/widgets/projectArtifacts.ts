@@ -19,6 +19,10 @@ export interface ArtifactVM {
   displayName: string;
   initials: string;
   kind: ParticipantKind;
+  /** Feature 20260817-095429 (FR-001): the uploading session's agent label,
+   * when the artifact came through an edge agent (`artifact.shared` payloads
+   * carry it since feature 025). */
+  edgeAgentLabel?: string;
   sharedAt: string;
   /** Server path of the safe-fetch open endpoint (API_BASE + auth added at fetch time). */
   openUrl: string;
@@ -59,6 +63,7 @@ export function projectArtifacts(
         displayName: String(p.displayName ?? 'Someone'),
         initials: String(p.initials ?? '??'),
         kind: (p.kind as ParticipantKind) ?? 'member',
+        edgeAgentLabel: typeof p.edgeAgentLabel === 'string' && p.edgeAgentLabel ? p.edgeAgentLabel : undefined,
         sharedAt: String(p.at ?? e.occurredAt ?? ''),
         openUrl: `/o/${slug}/incidents/${incident}/artifacts/${artifactId}/open`,
       });

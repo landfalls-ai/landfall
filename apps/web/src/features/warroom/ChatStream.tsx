@@ -3,9 +3,11 @@
 // sub-tab narrows it to one member's own trail (US3). Auto-scrolls on append.
 import React, { useEffect, useMemo, useRef } from 'react';
 import type { IncidentEvent } from '../../api';
-import { renderMessage } from './messageRenderers';
-import { deriveRemediationStatus } from './remediationStatus';
+import { renderMessage, renderQueryGroup } from './messageRenderers';
+import { deriveAppliedExternally, deriveRemediationStatus } from './remediationStatus';
 import { useWarroomStore } from './state/warroomStore';
+import { groupChatRows, isQueryGroup } from './coalesceQueries';
+import { answersFor, attachAutoReplies } from './answers';
 
 const EDGE_STREAM = ['edge.participant.joined', 'edge.finding', 'edge.query', 'edge.hypothesis', 'edge.action.proposed', 'edge.widget'];
 
@@ -33,7 +35,9 @@ export function filterChatEvents(events: IncidentEvent[], subTab: string, admitt
     const isEdge = EDGE_STREAM.includes(e.type);
     const isRemediation = e.type.startsWith('remediation.');
     const isChat = e.type === 'chat.message';
-    if (!isAgentChat && !isEdge && !isRemediation && !isChat) return false;
+    // Feature 20260817-095429: pin/unpin system lines (FR-014).
+    const isPin = e.type === 'widget.pinned' || e.type === 'widget.unpinned';
+    if (!isAgentChat && !isEdge && !isRemediation && !isChat && !isPin) return false;
     if (subTab !== 'all') {
       return (
         (isEdge || isRemediation) &&
@@ -80,6 +84,8 @@ interface ChatStreamProps {
    * shadow every claim is admitted, so these rows are all present in the feed —
    * this only badges them. Empty in every mode but shadow. */
   shadowExcludedSeqs?: Set<number>;
+  /** Feature 20260817-095429 (FR-018): record a proposal as applied outside the room. */
+  onMarkApplied?: (sourceSeq: number) => void;
 }
 
 export function ChatStream({
@@ -93,6 +99,7 @@ export function ChatStream({
   onFlag,
   admittedClaimSeqs,
   shadowExcludedSeqs,
+  onMarkApplied,
 }: ChatStreamProps): React.ReactElement {
   const subTab = useWarroomStore((s) => s.subTab);
   const flashWidget = useWarroomStore((s) => s.flashWidget);
@@ -101,6 +108,17 @@ export function ChatStream({
   // is incident-wide, not per-member, so a proposal's status must resolve the
   // same regardless of which sub-investigation trail is currently in view.
   const remediationStatus = useMemo(() => deriveRemediationStatus(events), [events]);
+  // Feature 20260817-095429: applied-externally records (FR-018) and
+  // question → answer links (FR-022), both folds over the FULL list.
+  const appliedExternally = useMemo(() => deriveAppliedExternally(events), [events]);
+  const answers = useMemo(() => answersFor(events), [events]);
+  const jumpTo = (seq: number): void => {
+    const el = streamRef.current?.querySelector(`[data-seq="${seq}"]`);
+    if (!el) return;
+    el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    el.classList.add('wr-row--flash');
+    setTimeout(() => el.classList.remove('wr-row--flash'), 1200);
+  };
   // feature 029: quarantined items leave the MAIN feed (hide-not-delete; they
   // live in the "under review" area of the VettingPanel) so wrong context can no
   // longer mislead the room.
@@ -130,7 +148,11 @@ export function ChatStream({
           )}
         </div>
       )}
-      {chatEvents.map((e, i) => {
+      {groupChatRows(attachAutoReplies(chatEvents)).map((row, i) => {
+        // Feature 20260817-095429 (FR-005): a run of agent.query rows is one
+        // expandable line; everything else renders as before.
+        if (isQueryGroup(row)) return renderQueryGroup(row);
+        const e = row;
         const seq = e.seq ?? i;
         const message = renderMessage(e, seq, {
           onApprove,
@@ -138,6 +160,10 @@ export function ChatStream({
           approvePendingId,
           remediationStatus,
           onFlashWidget: flashWidget,
+          appliedExternally,
+          onMarkApplied,
+          answers,
+          onJumpTo: jumpTo,
         });
         // #253 shadow mode: the row is HERE, and stays here — the badge says
         // what an enabled gate would have done, in the subjunctive, so an
@@ -148,16 +174,22 @@ export function ChatStream({
           </span>
         ) : null;
         if (!onFlag || !FLAGGABLE.has(e.type) || e.seq == null) {
-          if (!shadowBadge) return message;
+          if (!shadowBadge) {
+            return (
+              <div key={`row-${seq}`} data-seq={e.seq} className="wr-row">
+                {message}
+              </div>
+            );
+          }
           return (
-            <div key={`sh-${seq}`} className="wr-flaggable">
+            <div key={`sh-${seq}`} data-seq={e.seq} className="wr-flaggable">
               {message}
               {shadowBadge}
             </div>
           );
         }
         return (
-          <div key={`fw-${seq}`} className="wr-flaggable">
+          <div key={`fw-${seq}`} data-seq={e.seq} className="wr-flaggable">
             {message}
             {shadowBadge}
             <button

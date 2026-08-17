@@ -31,8 +31,12 @@ export const EDGE_EVENT_TYPES = {
 
 export type EdgeEventType = (typeof EDGE_EVENT_TYPES)[keyof typeof EDGE_EVENT_TYPES];
 
-/** The contribution kinds an edge agent may post (maps to the event types above). */
-export type ContributionKind = 'finding' | 'query' | 'hypothesis' | 'action' | 'widget';
+/** The contribution kinds an edge agent may post (maps to the event types above).
+ * Feature 20260817-095429: `note` is stored as the SAME `edge.finding` event
+ * type as a finding, with an additive `contributionKind: 'note'` marker, so every
+ * existing reader keeps working and the room can stop counting notes as findings. */
+export const CONTRIBUTION_KINDS = ['finding', 'note', 'query', 'hypothesis', 'action', 'widget'] as const;
+export type ContributionKind = (typeof CONTRIBUTION_KINDS)[number];
 
 /**
  * The widget types an edge agent may contribute to its sub-investigation

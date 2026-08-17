@@ -1,4 +1,4 @@
-import { deriveRemediationStatus } from './remediationStatus';
+import { deriveAppliedExternally, deriveRemediationStatus } from './remediationStatus';
 import type { IncidentEvent } from '../../api';
 
 function ev(seq: number, type: string, payload: Record<string, unknown>): IncidentEvent {
@@ -62,5 +62,26 @@ describe('deriveRemediationStatus (#1034)', () => {
     const status = deriveRemediationStatus(events);
     expect(status.get('rem-fast')).toEqual({ version: 'va', stage: 'approved' });
     expect(status.get('rem-mit')).toEqual({ version: 'vb', stage: 'executed' });
+  });
+});
+
+describe('deriveAppliedExternally (feature 20260817-095429, FR-018)', () => {
+  const ev = (seq: number, type: string, payload: Record<string, unknown>) =>
+    ({ seq, type, payload, occurredAt: '2026-08-17T07:22:00Z' }) as unknown as IncidentEvent;
+  it('keys by sourceSeq, names the member, keeps the first of repeats', () => {
+    const m = deriveAppliedExternally([
+      ev(1, 'edge.action.proposed', { description: 'raise threshold' }),
+      ev(5, 'remediation.applied-externally', { sourceSeq: 1, note: 'pup monitors update', displayName: 'jhonny' }),
+      ev(6, 'remediation.applied-externally', { sourceSeq: 1, displayName: 'someone else' }),
+    ]);
+    expect(m.get(1)).toMatchObject({ by: 'jhonny', note: 'pup monitors update', seq: 5 });
+    expect(m.size).toBe(1);
+  });
+  it('a record naming a remediationId also flips that remediation stage', () => {
+    const s = deriveRemediationStatus([
+      ev(1, 'remediation.proposed', { remediationId: 'r1', version: 'v1' }),
+      ev(2, 'remediation.applied-externally', { sourceSeq: 1, remediationId: 'r1', version: 'v1' }),
+    ]);
+    expect(s.get('r1')).toEqual({ version: 'v1', stage: 'applied-externally' });
   });
 });

@@ -2,6 +2,7 @@ import {
   BadRequestException,
   Body,
   Controller,
+  ForbiddenException,
   Get,
   HttpCode,
   Param,
@@ -14,6 +15,7 @@ import {
 import { PoliciesGuard, RequirePermission } from '@landfall/auth';
 import {
   AppendEventSchema,
+  isHumanOnlyEventType,
   ListIncidentsQuerySchema,
   type AppendEvent,
   type IncidentState,
@@ -96,6 +98,13 @@ export class IncidentsController {
     @Body(new ZodValidationPipe(AppendEventSchema)) body: AppendEvent,
     @Req() req: SessionRequest,
   ): Promise<TimelineEvent> {
+    // Feature 20260817-095429: resolution / pin / applied-externally are human
+    // decisions. An edge- or guest-scoped principal (feature 021/024 share
+    // ticket) reaches this route for its own incident, so "no MCP tool exposes
+    // it" is not enough — refuse the human-only types here, default-deny.
+    if (req.user?.edge && isHumanOnlyEventType(body.type)) {
+      throw new ForbiddenException('human-only event type');
+    }
     return this.incidents.appendEvent(slug, id, body, req.user!.sub);
   }
 
