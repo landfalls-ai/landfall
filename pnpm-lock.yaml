@@ -427,6 +427,8 @@ importers:
         specifier: ^3.23.0
         version: 3.25.76
 
+  libs/cxi: {}
+
   libs/dashboard-engine:
     dependencies:
       '@landfall/signals':

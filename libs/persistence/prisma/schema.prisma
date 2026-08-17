@@ -171,6 +171,8 @@ model Organization {
   voiceRecordings  VoiceRecording[]
   /// feature 054: Org Memory — the append-only source of truth + its projection.
   orgMemoryEvents  OrgMemoryEvent[]
+  /// feature 117: the CXI Postgres driver's append-idempotency dedup index.
+  contextAppendIdempotency ContextAppendIdempotency[]
   orgMemoryEntries OrgMemoryEntry[]
   /// story #207: derived Opsgenie alert → incident index. Droppable/rebuildable.
   opsgenieAlertLinks OpsgenieAlertLink[]
@@ -910,6 +912,30 @@ model VoiceRecording {
   @@index([tenantId, incidentId])
   @@index([expiresAt])
   @@map("voice_recordings")
+}
+
+/// Feature 117 (CXI-1): append-idempotency mapping for the CXI Postgres
+/// driver (FR-004). A dedup index only — never a source of truth for
+/// incident content, which stays `TimelineEvent`. Tenant-scoped, RLS-
+/// protected, same shape as `VoiceRecording`/`OrgMemoryEvent` (a new small
+/// table rather than widening `timeline_events`, which every domain shares).
+/// `incidentId` is a PLAIN scalar column with no Prisma relation — the same
+/// choice `VoiceRecording` already made (see its own comment above); the real
+/// FK is added via raw SQL in the migration. `tenantId` DOES carry the full
+/// Organization relation, also matching `VoiceRecording`.
+model ContextAppendIdempotency {
+  id             String   @id @default(uuid(7)) @db.Uuid
+  tenantId       String   @map("tenant_id") @db.Uuid
+  incidentId     String   @map("incident_id") @db.Uuid
+  idempotencyKey String   @map("idempotency_key")
+  seq            BigInt
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  organization Organization @relation(fields: [tenantId], references: [id])
+
+  @@unique([incidentId, idempotencyKey])
+  @@index([tenantId])
+  @@map("context_append_idempotency")
 }
 
 /// Feature 054 (Org Memory): the append-only SOURCE OF TRUTH for an
