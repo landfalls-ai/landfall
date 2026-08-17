@@ -42,7 +42,13 @@ export function useHumanEvent(
         }
       }
     },
-    onSettled: () => queryClient.invalidateQueries({ queryKey: eventsKey(slug, incident) }),
+    onSettled: () => {
+      void queryClient.invalidateQueries({ queryKey: eventsKey(slug, incident) });
+      // The header pill / LIVE marker / Status page read the projected state
+      // (`useIncidentMeta`), a separate cache: a resolve must refresh it too, or
+      // the pill keeps saying "open" until a reload (seen live on Landfall 51).
+      void queryClient.invalidateQueries({ queryKey: ['incident-state', slug, incident] });
+    },
   });
   return {
     run: (fn) => mutation.mutateAsync(fn).then(() => undefined, () => undefined),
