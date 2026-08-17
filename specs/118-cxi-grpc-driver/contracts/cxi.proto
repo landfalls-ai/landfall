@@ -10,8 +10,13 @@ syntax = "proto3";
 
 package cxi.v1;
 
-import "google/protobuf/struct.proto";
 import "google/protobuf/empty.proto";
+
+// Field/option conventions (research.md R3/R6, corrected post-review from an
+// earlier draft): `keepCase: true` at the @grpc/proto-loader layer means the
+// snake_case field names below ARE the JS property names on both sides —
+// libs/cxi/src/grpc/*-codec.ts modules translate to/from ContextDriver's own
+// camelCase TypeScript shapes explicitly, once, in one shared place.
 
 // ---- shared shapes (data-model.md) ----------------------------------------
 
@@ -30,7 +35,12 @@ message DriverEvent {
   optional string actor_type = 3; // 'human' | 'system' — validated app-side, not proto-enforced
   optional string actor_id = 4;
   optional string occurred_at = 5; // ISO 8601
-  google.protobuf.Struct payload = 6; // research.md R3 — not a JSON string
+  // A JSON-stringified Record<string, unknown> — deliberately NOT
+  // google.protobuf.Struct (research.md R3, corrected post-review: Struct is
+  // lossy for arbitrary JS values — Date/Buffer/BigInt/NaN/undefined have no
+  // representation — and is not actually cheaper than one JSON.stringify).
+  // Codec: libs/cxi/src/grpc/payload-codec.ts.
+  string payload_json = 6;
 }
 
 message PresenceRecord {
