@@ -96,7 +96,20 @@ export function runContextDriverConformance(getHarness: () => Promise<Conformanc
       const scope = await freshScope();
 
       const first = await driver.append(scope, human(2), `cond-${Math.random()}`);
+      // first.seq is now STALE — the log has already moved past it (this IS
+      // the event at that seq). The correct next expectedSeq is first.seq+1;
+      // passing first.seq itself is what "stale" means here.
       await expect(driver.append(scope, human(3), `cond-2-${Math.random()}`, first.seq)).rejects.toMatchObject({ name: 'ContextDriverConflictError' });
+    });
+
+    it('a CORRECT expectedSeq (head + 1) is accepted — added post-merge (Fable review): the rejection test above alone cannot distinguish a driver that honors expectedSeq from one that rejects every conditional append', async () => {
+      const { driver, freshScope } = await harness();
+      if (!driver.capabilities().logConditionalAppend) return;
+      const scope = await freshScope();
+
+      const first = await driver.append(scope, human(2), `cond-ok-${Math.random()}`);
+      const second = await driver.append(scope, human(3), `cond-ok-2-${Math.random()}`, first.seq + 1);
+      expect(second.seq).toBe(first.seq + 1);
     });
 
     it("head().seq/version never decrease across calls and are unaffected by setPresence()", async () => {

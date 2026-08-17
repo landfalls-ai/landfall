@@ -165,11 +165,14 @@ export class PostgresContextDriver implements ContextDriver, OnModuleDestroy {
     if (!match) throw new ContextDriverNotFoundError(scope);
   }
 
-  async read(scope: ContextScope, opts?: { sinceSeq?: number }): Promise<DriverEvent[]> {
+  async read(scope: ContextScope, opts?: { sinceSeq?: number; types?: readonly string[] }): Promise<DriverEvent[]> {
     await this.verifyScope(scope);
     let rows: Awaited<ReturnType<IncidentsService['getTimelineByTenant']>>;
     try {
-      rows = await this.incidents.getTimelineByTenant(scope.tenantId, scope.incidentId);
+      // types pushed down as a WHERE clause (research.md R13) — an
+      // optimization only, never a behavior change: identical to filtering
+      // the unfiltered result client-side, just cheaper.
+      rows = await this.incidents.getTimelineByTenant(scope.tenantId, scope.incidentId, undefined, opts?.types);
     } catch (e) {
       // getTimelineByTenant throws NotFoundException for an unknown/cross-
       // tenant incidentId (assertIncidentExists, inside withTenant/RLS) —
@@ -194,6 +197,23 @@ export class PostgresContextDriver implements ContextDriver, OnModuleDestroy {
 
   // ---- durable append (research.md R3) ----
 
+  /**
+   * Named limitation (Fable review, research.md R13), not a bug in THIS
+   * feature's own caller: `appendEventInTx`'s other post-commit effects —
+   * `resolvedNotice` (the incident-resolved email, only ever produced for a
+   * `status.changed` event) and the `chat.message` displayName stamp (only
+   * ever applied by `appendEvent`'s own wrapper, never by `appendEventInTx`
+   * directly) — are silently NOT reproduced here. Harmless today because
+   * this driver is wired only from `EdgeService`, whose own append() only
+   * ever sends `edge.*` types (R1/R11) — never `status.changed` or
+   * `chat.message`. A FUTURE caller appending either type through this
+   * "generic-looking" contract would silently lose both effects; this is
+   * recorded here rather than guarded in code, because a hardcoded
+   * `edge.*`-prefix check inside a driver that is meant to be storage-
+   * agnostic would be the wrong layer to own EdgeService's own event
+   * vocabulary — the guard belongs at the call site if a future feature
+   * ever adds one.
+   */
   async append(scope: ContextScope, event: DriverEvent, idempotencyKey: string, expectedSeq?: number): Promise<AppendResult> {
     for (let attempt = 0; attempt < MAX_APPEND_ATTEMPTS; attempt += 1) {
       try {
@@ -241,7 +261,10 @@ export class PostgresContextDriver implements ContextDriver, OnModuleDestroy {
 
         const nextSeqRow = await tx.timelineEvent.aggregate({ where: { incidentId: scope.incidentId }, _max: { seq: true } });
         const nextSeq = nextSeqRow._max.seq === null || nextSeqRow._max.seq === undefined ? 0 : Number(nextSeqRow._max.seq) + 1;
-        const seqToUse = typeof expectedSeq === 'number' ? expectedSeq : nextSeq;
+        // expectedSeq, when supplied, must equal nextSeq exactly — any other
+        // value is a stale conditional-append conflict. This is a check, not
+        // a choice: `seq` below is always nextSeq by the time it's used
+        // (expectedSeq itself is only ever nextSeq if this line doesn't throw).
         if (typeof expectedSeq === 'number' && expectedSeq !== nextSeq) {
           throw new ContextDriverConflictError(scope, expectedSeq);
         }
@@ -250,19 +273,25 @@ export class PostgresContextDriver implements ContextDriver, OnModuleDestroy {
           tx,
           scope.tenantId,
           scope.incidentId,
-          { type: event.type, expectedSeq: seqToUse, payload: event.payload },
+          { type: event.type, expectedSeq: nextSeq, payload: event.payload },
           'human',
           event.actorId ?? '',
         );
 
-        const seq = appended.seq ?? seqToUse;
-        // ON CONFLICT DO UPDATE ... RETURNING (never DO NOTHING + a separate
-        // re-read — that idiom can return nothing under REPEATABLE READ,
-        // research.md R3) — unreachable in the conflicting case in practice
-        // (the advisory lock already prevented a second transaction from
-        // reaching this point before the first committed); kept as defense
-        // in depth, the same "belt and suspenders" posture timeline_events'
-        // own UNIQUE(incident_id, seq) constraint already provides.
+        const seq = appended.seq ?? nextSeq;
+        // Correctness here rests ENTIRELY on the advisory lock above, not on
+        // this statement: it has no RETURNING (a bare $executeRaw discards
+        // any result), and ON CONFLICT DO UPDATE here is a no-op write (the
+        // key is set to its own conflicting value) — it does NOT reconcile
+        // `seq` to whichever row actually won a race. That's fine ONLY
+        // because the lock already makes this branch unreachable: a second
+        // transaction sharing this (incidentId, idempotencyKey) cannot reach
+        // this INSERT until the first has committed and its row is visible
+        // to the SELECT near the top of this function, which returns early.
+        // Kept as defense-in-depth against a corrupted/bypassed lock, the
+        // same "belt and suspenders" posture timeline_events' own
+        // UNIQUE(incident_id, seq) constraint already provides — not as a
+        // second correctness mechanism in its own right.
         await tx.$executeRaw`INSERT INTO context_append_idempotency (id, tenant_id, incident_id, idempotency_key, seq)
           VALUES (gen_random_uuid(), ${scope.tenantId}::uuid, ${scope.incidentId}::uuid, ${idempotencyKey}, ${seq})
           ON CONFLICT (incident_id, idempotency_key) DO UPDATE SET idempotency_key = EXCLUDED.idempotency_key`;

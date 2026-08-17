@@ -13,7 +13,7 @@
 // ONE call per logical write, generating a fresh idempotency key per
 // operation (join/leave/contribute) that the driver reuses across ITS OWN
 // internal retries.
-import { BadRequestException, forwardRef, Inject, Injectable } from '@nestjs/common';
+import { BadRequestException, ConflictException, forwardRef, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import {
   contributionEvent,
@@ -26,7 +26,7 @@ import {
   type ParticipantKind,
 } from '@landfall/edge-consolidation';
 import { PrismaService } from '@landfall/persistence';
-import { ContextDriverNotFoundError, type ContextDriver, type ContextScope } from '@landfall/cxi';
+import { ContextDriverConflictError, ContextDriverNotFoundError, type ContextDriver, type ContextScope } from '@landfall/cxi';
 import { IncidentsService } from '../incidents/incidents.service';
 import { RealtimePublisher } from '../realtime/realtime.publisher';
 import { RoomStateService } from './room-state.port';
@@ -254,7 +254,12 @@ export class EdgeService {
     if (!agentInstanceId) throw new BadRequestException('agentInstanceId required');
     let events: Awaited<ReturnType<ContextDriver['read']>>;
     try {
-      events = await this.contextDriver.read({ tenantId, incidentId });
+      // Type-filtered (research.md R13, Fable review): restores 116's own
+      // targeted-query optimization — grant() runs on EVERY heartbeat/
+      // contribute, so loading the full timeline here (as an earlier draft
+      // of this method did) reintroduced exactly the read-cost problem
+      // feature 116's own D5 decision existed to fix.
+      events = await this.contextDriver.read({ tenantId, incidentId }, { types: ['edge.participant.joined'] });
     } catch (e) {
       // A genuinely unknown incident: the driver throws ContextDriverNotFoundError
       // where the old raw Prisma query simply returned []. Preserve the
@@ -294,6 +299,21 @@ export class EdgeService {
    */
   private async append(tenantId: string, incidentId: string, type: string, payload: Record<string, unknown>, actorId: string): Promise<void> {
     const scope: ContextScope = { tenantId, incidentId };
-    await this.contextDriver.append(scope, { type, payload, actorId }, randomUUID());
+    try {
+      await this.contextDriver.append(scope, { type, payload, actorId }, randomUUID());
+    } catch (e) {
+      // Translate the driver's plain-Error types back to the NestJS
+      // exceptions every caller here (join/leave/contribute) had before this
+      // feature — an untranslated ContextDriverNotFoundError/ConflictError
+      // is not an HttpException, so it would otherwise surface as an
+      // unhandled 500 instead of the 404/409 this codebase's own callers
+      // (and, e.g., the CLI's error-message parsing) already expect. Found
+      // by review (a real regression, not caught by this feature's own
+      // tests — join() has no preceding grant() call, so nothing exercised
+      // an unknown-incident join before this fix).
+      if (e instanceof ContextDriverNotFoundError) throw new NotFoundException(`Incident not found: ${incidentId}`);
+      if (e instanceof ContextDriverConflictError) throw new ConflictException('could not append edge event after retries');
+      throw e;
+    }
   }
 }

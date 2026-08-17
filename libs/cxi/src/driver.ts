@@ -41,9 +41,14 @@ export interface ContextDriver {
    * calls (e.g. a per-key lock held for the whole check-then-write operation),
    * never by a plain check-then-write-then-reconcile ordering (research.md R3
    * documents the exact race that shape produces). `expectedSeq`, when
-   * supplied and the driver declares `logConditionalAppend`, MUST be rejected
-   * with `ContextDriverConflictError` if stale. Throws `ContextDriverNotFoundError`
-   * for a scope whose incidentId does not exist under scope.tenantId.
+   * supplied and the driver declares `logConditionalAppend`, is the seq THIS
+   * event must land at — i.e. `head(scope).seq + 1` at call time, NOT the
+   * seq of an event the caller already saw (documented explicitly post-merge,
+   * Fable review — an earlier version of this doc left the semantics
+   * implicit and undertested). A value other than the current `head.seq + 1`
+   * MUST be rejected with `ContextDriverConflictError`. Throws
+   * `ContextDriverNotFoundError` for a scope whose incidentId does not exist
+   * under scope.tenantId.
    */
   append(scope: ContextScope, event: DriverEvent, idempotencyKey: string, expectedSeq?: number): Promise<AppendResult>;
 
@@ -52,12 +57,22 @@ export interface ContextDriver {
    * driver whose scope receives events from write paths other than this
    * driver's own `append()`, e.g. the Postgres driver in production, will
    * show gaps; that is correct, not a defect — contracts doc, research.md
-   * R1/R6). `opts.sinceSeq` supplied ⇒ only `seq > sinceSeq`. Throws
-   * `ContextDriverNotFoundError` for an unknown/cross-tenant scope — reserving
-   * an empty array for a scope that genuinely exists with zero (or zero new)
-   * events (research.md R9; preserves feature 116's existing 404 behavior).
+   * R1/R6). `opts.sinceSeq` supplied ⇒ only `seq > sinceSeq`. `opts.types`
+   * supplied ⇒ only events whose `type` is in the list — an OPTIMIZATION
+   * hint, not a behavioral change: `read(scope, {types: ['x']})` MUST return
+   * exactly the same events as `read(scope)` filtered to `type === 'x'`
+   * client-side, just cheaper for a driver that can push the filter down
+   * (Postgres: a WHERE clause; in-memory: an Array.filter either way). Added
+   * post-merge (Fable review, research.md R13) to restore feature 116's own
+   * targeted-query optimization for EdgeService.grant()'s join-grant check,
+   * which R12c's driver-routing fix had accidentally widened into a full-
+   * timeline read on every heartbeat/contribute. Throws
+   * `ContextDriverNotFoundError` for an unknown/cross-tenant scope —
+   * reserving an empty array for a scope that genuinely exists with zero (or
+   * zero matching) events (research.md R9; preserves feature 116's existing
+   * 404 behavior).
    */
-  read(scope: ContextScope, opts?: { sinceSeq?: number }): Promise<DriverEvent[]>;
+  read(scope: ContextScope, opts?: { sinceSeq?: number; types?: readonly string[] }): Promise<DriverEvent[]>;
 
   /** How current the durable log is — version/freshness only, never touched by
    * a presence write (FR-006/FR-007). Same NotFound behavior as `read()`. */
