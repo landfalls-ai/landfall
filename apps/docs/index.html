@@ -10,7 +10,16 @@
     />
     <meta name="theme-color" content="#001141" />
     <meta name="robots" content="index, follow" />
-    <link rel="canonical" href="https://docs.landfalls.ai/" />
+    <!-- NO static rel=canonical here, deliberately. CloudFront's SPA fallback
+         serves this one file for every route, so a hardcoded canonical of
+         https://docs.landfalls.ai/ made all 12 pages declare themselves
+         duplicates of the homepage: Google was told the Datadog guide, the
+         quickstart, and every other page were the same document and should
+         not be indexed separately. The canonical (and title/description) is
+         now set per route at runtime by src/head.ts, driven from the page
+         registry in src/nav.ts. A wrong canonical is worse than none, so if
+         head.ts ever breaks, leave this absent rather than restoring it. -->
+
 
     <!-- Open Graph / Twitter — #1305-adjacent finding: this page had NO social
          card at all, so link-preview crawlers (Slack, WhatsApp, iMessage) fell
@@ -54,7 +63,10 @@
          favicon fetcher checks that exact path independently of these <link>
          tags, and without it the SPA's catch-all route serves index.html for
          /favicon.ico instead of an icon (see marketing/index.html's fuller
-         note, 2026-08-11). -->
+         note, 2026-08-11). Re-synced byte-identical from marketing/public/
+         2026-08-17: this app had silently kept the pre-Beacon mountain mark
+         after PR #1936 refreshed only the marketing set, so "same assets"
+         had quietly stopped being true. -->
     <link rel="icon" href="/favicon.ico" sizes="any" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png" />

@@ -7,7 +7,7 @@ export function AwsDoc(): React.ReactElement {
       <h1>Connecting AWS to Landfall</h1>
       <p className="lead">
         Landfall reads your AWS telemetry (CloudWatch metrics and logs, resource state) while
-        its investigation agent works an incident. The recommended path hands over{' '}
+        Beacon, its diagnosis agent, works an incident. The recommended path hands over{' '}
         <strong>no key at all</strong>: you create a read-only IAM role in your account with our
         ready-made module, Landfall assumes it at read time, and deleting the role revokes
         everything instantly.
@@ -200,7 +200,7 @@ aws cloudformation describe-stacks --stack-name landfall-onboarding \\
       <h2>Multiple accounts</h2>
       <p className="lead">
         Connect as many AWS accounts as you like: each shows up as its own named connection, and
-        the investigation agent addresses reads to a specific one. Two shapes:
+        Beacon addresses reads to a specific one. Two shapes:
       </p>
       <ul>
         <li>
@@ -220,7 +220,7 @@ aws cloudformation describe-stacks --stack-name landfall-onboarding \\
         </li>
       </ul>
 
-      <h2>What the investigation agent does with the connection</h2>
+      <h2>What Beacon does with the connection</h2>
       <p className="lead">
         When an incident opens, the agent's working context is built from{' '}
         <em>everything your organization has connected</em>: every source, every connection,

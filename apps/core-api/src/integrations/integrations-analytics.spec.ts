@@ -1,0 +1,111 @@
+// integrations-analytics.spec.ts: 2026-08-17 activation instrumentation.
+//
+// `integration.connected` is THE activation signal for an incident-response
+// product, and nothing fired anywhere before this. The rules under test:
+//   - fired only after a successful save (a refused config emits nothing)
+//   - attributed to the acting administrator when the caller supplies one
+//   - suppressed for the platform's own demo-sandbox seed
+//   - `auth_mode` normalized to the closed 'keys' | 'role' vocabulary
+//
+// Uses the registry's own 'mock' provider (not in VERIFY_BEFORE_SAVE), so no
+// network is ever touched.
+import { IntegrationsService } from './integrations.service';
+
+interface Captured {
+  userId: string | null;
+  event: string;
+  props: Record<string, unknown>;
+}
+
+function build() {
+  const captured: Captured[] = [];
+  const analytics = {
+    enabled: true,
+    capture: (userId: string | null, event: string, props: Record<string, unknown>) =>
+      captured.push({ userId, event, props }),
+  };
+  const saved: unknown[] = [];
+  const store = {
+    list: () => Promise.resolve([]),
+    save: (tenantId: string, row: unknown) => {
+      saved.push({ tenantId, row });
+      return Promise.resolve(undefined);
+    },
+    remove: () => Promise.resolve(undefined),
+  };
+  // resolveTenantIdBySlug goes through $queryRaw (the SECURITY DEFINER
+  // resolver), one fake answer is all it needs.
+  const prisma = { $queryRaw: () => Promise.resolve([{ id: 'tenant-1' }]) };
+  const mailer = {};
+  const config = {};
+  // The AWS adapter only needs to be registrable here; 'mock' is the provider
+  // under test.
+  const awsAdapter = { id: 'aws', name: 'AWS', capabilities: [], configSchema: { fields: [] } };
+  const service = new IntegrationsService(
+    prisma as never,
+    store as never,
+    mailer as never,
+    config as never,
+    awsAdapter as never,
+    analytics as never,
+  );
+  return { service, captured, saved };
+}
+
+describe('IntegrationsService activation analytics (2026-08-17)', () => {
+  it('fires integration.connected, attributed, after a successful configure', async () => {
+    const { service, captured, saved } = build();
+    await service.configure(
+      'landfall',
+      'mock',
+      { apiKey: 'k' },
+      { actorUserId: 'admin-1' },
+    );
+    expect(saved).toHaveLength(1);
+    expect(captured).toEqual([
+      {
+        userId: 'admin-1',
+        event: 'integration.connected',
+        props: { provider: 'mock', auth_mode: 'keys' },
+      },
+    ]);
+  });
+
+  it('normalizes auth_mode to role only when the config actually says role', async () => {
+    const { service, captured } = build();
+    await service.configure(
+      'landfall',
+      'mock',
+      { apiKey: 'k', authMode: 'role' },
+      { actorUserId: 'admin-1' },
+    );
+    expect(captured[0].props).toEqual({ provider: 'mock', auth_mode: 'role' });
+  });
+
+  it('emits anonymously when no actor was resolvable (a direct Keycloak bearer)', async () => {
+    const { service, captured } = build();
+    await service.configure('landfall', 'mock', { apiKey: 'k' }, { actorUserId: null });
+    expect(captured[0].userId).toBeNull();
+  });
+
+  it('emits nothing for the platform-seeded demo sandbox', async () => {
+    const { service, captured, saved } = build();
+    await service.configure(
+      'landfall',
+      'mock',
+      { apiKey: 'k' },
+      { label: 'Starter sandbox', seededByPlatform: true },
+    );
+    expect(saved).toHaveLength(1); // the connection itself still persists
+    expect(captured).toEqual([]); // but activation is not credited
+  });
+
+  it('emits nothing when validation refuses the config before any save', async () => {
+    const { service, captured, saved } = build();
+    await service
+      .configure('landfall', 'mock', {}, { actorUserId: 'admin-1' })
+      .catch(() => undefined);
+    expect(saved).toEqual([]);
+    expect(captured).toEqual([]);
+  });
+});

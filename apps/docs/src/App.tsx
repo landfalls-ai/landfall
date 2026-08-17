@@ -13,6 +13,8 @@ import { AlertWebhooksDoc } from './pages/integrations/AlertWebhooks';
 import { ManagerConnectorDoc } from './pages/integrations/ManagerConnector';
 import { Privacy } from './pages/Privacy';
 import { track } from './analytics/client';
+import { PAGES } from './nav';
+import { syncHead } from './head';
 
 // No router dependency (apps/marketing has none either, by the same minimalist choice) — this
 // is a handful of static content pages, not an app with dynamic navigation state. CloudFront's
@@ -34,8 +36,20 @@ const ROUTES: Record<string, () => React.ReactElement> = {
   '/privacy': () => <Privacy />,
 };
 
-export function App(): React.ReactElement {
-  const path = window.location.pathname.replace(/\/+$/, '') || '/';
+interface AppProps {
+  /**
+   * The route to render, normalized like NORMALIZE_PATH below. Passed only by
+   * the build-time prerenderer (src/entry-prerender.tsx), where there is no
+   * `window` to read; the browser entry (main.tsx) renders `<App />` with no
+   * prop and the location is read here, exactly as before prerendering
+   * existed. Reading `window` lazily (only when the prop is absent) is what
+   * lets this component run under `renderToString` in plain Node.
+   */
+  path?: string;
+}
+
+export function App({ path: pathProp }: AppProps = {}): React.ReactElement {
+  const path = pathProp ?? (window.location.pathname.replace(/\/+$/, '') || '/');
   const Page = ROUTES[path] ?? ROUTES['/'];
 
   // Feature 102 (FR-018): record the ROUTE PATTERN, never `window.location`.
@@ -46,6 +60,15 @@ export function App(): React.ReactElement {
   const route = ROUTES[path] ? path : '/';
   React.useEffect(() => {
     track('docs.page_viewed', { route });
+    // Per-route <title>/description/canonical/JSON-LD (head.ts). `route` is
+    // the matched key, same guarantee as the analytics line above: drawn from
+    // the fixed set, so the canonical can never echo an arbitrary path. The
+    // registry lookup cannot miss ('/' is always in PAGES), but degrade to a
+    // no-op rather than crash the whole app over head metadata if it ever does.
+    const page = PAGES.find((p) => p.path === route);
+    if (page) {
+      syncHead(route, page.title, page.description);
+    }
   }, [route]);
 
   return (

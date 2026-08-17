@@ -62,6 +62,17 @@ jobs:
           node-version: 22
           cache: pnpm
 
+      # `nx` lives in node_modules, so this job needs the install too. Without
+      # it, `pnpm nx` below resolved to nothing and this workflow failed on
+      # EVERY run from the day it was added (verified 2026-08-17: ten
+      # consecutive failures across six branches, none of them related to the
+      # code being pushed). The whole Tier-1 gate was silently dead, and
+      # `lint-and-typecheck` never ran because it keys off this job's output.
+      # --ignore-scripts because this job only needs nx's project graph, never a
+      # built artifact, and postinstall scripts are the slow part.
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile --ignore-scripts
+
       # Detect which projects were actually touched by this push, relative to
       # the base branch (dev). If nothing was touched, we can skip the full job.
       - name: Detect affected projects
@@ -71,8 +82,19 @@ jobs:
           # Fetch the base branch to compare against
           git fetch origin dev:dev 2>/dev/null || true
 
-          # Get affected projects as JSON array
-          AFFECTED=$(pnpm nx show projects --affected --base=origin/dev --exclude='*-e2e' --json 2>/dev/null || echo '[]')
+          # `|| echo '[]'` alone was NOT a safe fallback here, and that is what
+          # turned a missing dependency into a hard failure rather than a
+          # graceful skip: pnpm writes its own "Command not found" diagnostic to
+          # STDOUT, so it landed inside $AFFECTED, and a multi-line value
+          # written to $GITHUB_OUTPUT without a heredoc delimiter is an
+          # "Invalid format" error. Capturing stdout separately and validating
+          # that it actually parses as JSON keeps a broken toolchain loud in the
+          # log while still emitting a well-formed output.
+          AFFECTED=$(pnpm nx show projects --affected --base=origin/dev --exclude='*-e2e' --json 2>/dev/null) || AFFECTED=''
+          if ! echo "$AFFECTED" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{if(!Array.isArray(JSON.parse(s)))process.exit(1)}catch{process.exit(1)}})'; then
+            echo "::warning::could not determine affected projects; falling back to running everything"
+            AFFECTED=''
+          fi
 
           # Check if we have any affected projects
           if [ "$AFFECTED" = "[]" ] || [ -z "$AFFECTED" ]; then

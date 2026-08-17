@@ -61,12 +61,17 @@ describe('event-name drift guard (plan.md Complexity Tracking)', () => {
     }
   });
 
-  it('the lib declares the 9-event browser canon (data-model.md §1)', () => {
-    expect(lib).toHaveLength(9);
+  // 9 → 12 (2026-08-17): `onboarding.skipped` renamed to `session.resumed`
+  // and the guided-demo trio (`demo.step_completed`/`demo.completed`/
+  // `demo.skipped`) added.
+  it('the lib declares the 12-event browser canon', () => {
+    expect(lib).toHaveLength(12);
   });
 
-  it('the lib declares the 13-event server canon (data-model.md §1)', () => {
-    expect(server).toHaveLength(13);
+  // 13 → 15 (2026-08-17): `integration.connected` and `edge_agent.joined`
+  // added (activation instrumentation).
+  it('the lib declares the 15-event server canon', () => {
+    expect(server).toHaveLength(15);
   });
 
   it('apps/web matches the lib browser canon exactly (same set, same order)', () => {

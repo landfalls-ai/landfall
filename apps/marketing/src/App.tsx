@@ -1,6 +1,15 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Brand, LinkButton, Card, Badge } from './ds';
-import { APP_URL, DOCS_URL, CLI_REPO_URL, DISCORD_URL, CONTACT_EMAIL, PRIVACY_URL } from './config';
+import {
+  APP_URL,
+  DOCS_URL,
+  CLI_REPO_URL,
+  DISCORD_URL,
+  CONTACT_EMAIL,
+  PRIVACY_URL,
+  X_URL,
+  ONE_LINER,
+} from './config';
 import { track, decorateCtaHref, parseUtmParams, referrerHost, classifyDevice } from './analytics/client';
 import type { CtaId, LandingSection } from './analytics/events';
 import beaconMascot from './assets/sprites/beacon-mascot.svg';
@@ -8,10 +17,18 @@ import iconStorm from './assets/sprites/icon-storm.svg';
 import iconShip from './assets/sprites/icon-ship.svg';
 import iconSun from './assets/sprites/icon-sun.svg';
 import voyageAnimation from './assets/voyage-storm-to-shore.gif';
+import mapFragmented from './assets/figures-catalogue/map-fragmented.svg';
+import mapTogether from './assets/figures-catalogue/map-together.svg';
+import mapReefRoute from './assets/figures-catalogue/map-reef-route.svg';
+import grandbo from './assets/figures-catalogue/grandbo.svg';
 
-/** The four sections the golden-path `landing.section_viewed` funnel step
- * tracks (data-model.md §5) — each must carry a matching `id` in the JSX below. */
-const SECTION_IDS: LandingSection[] = ['hero', 'voyage', 'features', 'cta'];
+/** The five sections the golden-path `landing.section_viewed` funnel step
+ * tracks (data-model.md §5) — each must carry a matching `id` in the JSX below.
+ *
+ * `problem` is new. The section existed before but carried no `id`, so the one
+ * section the page's own meta description promises was the one section the
+ * funnel could not see. */
+const SECTION_IDS: LandingSection[] = ['hero', 'problem', 'voyage', 'features', 'cta'];
 
 /**
  * `APP_URL?start=create` — carries the visitor's intent across the CTA so
@@ -44,13 +61,13 @@ const STAGES = [
     n: '01',
     icon: iconStorm,
     title: 'Triggered',
-    body: 'Alert fires. Severity is set. The beacon lights, and the room assembles with the right people and context in seconds.',
+    body: 'Alert fires. Severity is set. Beacon lights up, and the room assembles with the right people and context in seconds.',
   },
   {
     n: '02',
     icon: iconShip,
     title: 'Converge',
-    body: 'Agents and crew meet on one live context. The agent investigates out loud, narrating findings and building the charts and logs that back them up.',
+    body: 'Agents and crew meet on one live context. Beacon investigates out loud, narrating findings and building the charts and logs that back them up.',
   },
   {
     n: '03',
@@ -62,7 +79,7 @@ const STAGES = [
     n: '04',
     icon: iconSun,
     title: 'Landfall',
-    body: 'All-clear. The mission report closes the loop: a timeline that becomes the postmortem and the next runbook.',
+    body: 'All-clear. The timeline compiles itself into the postmortem, and the postmortem into the next runbook.',
   },
 ];
 
@@ -99,7 +116,7 @@ const MEMORY_STEPS = [
   {
     n: '02',
     title: 'Remember',
-    body: "The next similar incident's agent checks that history first: a citation to the prior incident, never a guess.",
+    body: 'Next time something similar breaks, Beacon checks Grandbo first: a citation to the prior incident, never a guess.',
   },
   {
     n: '03',
@@ -120,11 +137,11 @@ const FEATURES = [
   },
   {
     title: 'Generative canvas',
-    body: 'A live dashboard the agent builds as it investigates. Anyone in the room can reshape it with a prompt.',
+    body: 'The canvas is a live dashboard Beacon builds as it investigates. Anyone in the room can reshape it with a prompt.',
   },
   {
     title: 'Multi-agent crew',
-    body: 'A diagnosis agent surfaces ranked hypotheses with evidence attached; specialists join for security, comms, and on-call paging.',
+    body: 'Beacon, the diagnosis agent, surfaces ranked hypotheses with evidence attached; specialists join for security, comms, and on-call paging.',
   },
   {
     title: 'Approval-gated remediation',
@@ -132,7 +149,7 @@ const FEATURES = [
   },
   {
     title: 'Bring your own agent',
-    body: "The landfall CLI and MCP Edge Bridge give your own coding agent live, incident-scoped context. It's still your agent, just no longer investigating alone.",
+    body: "The landfall CLI and MCP Edge Bridge give the coding agent you already use live, incident-scoped context. Your agent keeps being your agent; it just stops investigating alone.",
   },
   {
     title: 'The brief, from your phone',
@@ -150,6 +167,24 @@ const FEATURES = [
 
 export function App(): React.ReactElement {
   const viewedSections = useRef<Set<string>>(new Set());
+
+  // CTA hrefs start undecorated and gain `?lf_v=` only after mount. This page
+  // is prerendered (scripts/prerender.mjs) and hydrated, and hydration
+  // requires the first client render to match the server markup byte for
+  // byte; the ephemeral visitor id is minted client-side in initAnalytics()
+  // (deliberately never persisted or server-known, feature 038), so a
+  // render-time decorateCtaHref() call would put an id in every CTA href that
+  // the build-time render could not have had: a guaranteed attribute mismatch
+  // on every CTA, which React does not repair. Deferring decoration to an
+  // effect keeps both renders identical and matches decorateCtaHref's own
+  // pre-init behavior (no id yet: href unchanged). Cost: a click in the
+  // milliseconds before the effect runs loses only the lf_v visit-merge
+  // breadcrumb, never the navigation.
+  const [visitorIdReady, setVisitorIdReady] = useState(false);
+  useEffect(() => {
+    setVisitorIdReady(true);
+  }, []);
+  const ctaHref = (href: string): string => (visitorIdReady ? decorateCtaHref(href) : href);
 
   // Once per page load — a route pattern, host-only referrer, coarse device
   // bucket, and only the three allowlisted UTM keys. Never a full URL, never
@@ -204,7 +239,7 @@ export function App(): React.ReactElement {
               Discord
             </a>
             <LinkButton
-              href={decorateCtaHref(APP_URL)}
+              href={ctaHref(APP_URL)}
               variant="outline"
               small
               onClick={() => onCtaClick('nav_signin')}
@@ -212,7 +247,7 @@ export function App(): React.ReactElement {
               Sign in
             </LinkButton>
             <LinkButton
-              href={decorateCtaHref(CREATE_ORG_URL)}
+              href={ctaHref(CREATE_ORG_URL)}
               variant="primary"
               small
               onClick={() => onCtaClick('nav_signup')}
@@ -224,23 +259,31 @@ export function App(): React.ReactElement {
       </header>
 
       <main>
-        {/* ---- Hero ---- */}
+        {/* ---- Hero ----
+            Leads with the problem, not the brand metaphor. The title tag, the
+            meta description, the X bio and both X posts all open on context
+            fragmentation in the agent era; the page used to open on "Every
+            incident is a voyage", so a visitor who clicked BECAUSE of the
+            description landed on a different pitch. The voyage metaphor still
+            earns its keep further down, in the sections where it explains
+            something rather than replacing the explanation. */}
         <section className="lf-hero lf-scan" id="hero">
           <div className="lf-container lf-hero-grid">
             <div>
               <div className="lf-badge-row">
-                <Badge>Storm → Shore</Badge>
-                <Badge>One crew</Badge>
-                <Badge>Low MTTR</Badge>
+                <Badge>One shared context</Badge>
+                <Badge>Humans and agents</Badge>
+                <Badge>Open-source CLI</Badge>
               </div>
-              <h1 className="lf-h1">Every incident is a voyage.</h1>
+              <h1 className="lf-h1">Five agents. Zero shared context.</h1>
               <p className="lf-lead lf-lead--onDark">
-                Real-time incident management as a co-op voyage. Agents and humans crew the same
-                ship, from the first alert to the all-clear.
+                Every responder now brings their own AI agent, and each one investigates alone.
+                Landfall is the one live war room they all work from, from the first alert to the
+                all-clear.
               </p>
               <div className="lf-hero-cta">
                 <LinkButton
-                  href={decorateCtaHref(CREATE_ORG_URL)}
+                  href={ctaHref(CREATE_ORG_URL)}
                   variant="primary"
                   onDark
                   onClick={() => onCtaClick('hero_primary')}
@@ -275,25 +318,57 @@ export function App(): React.ReactElement {
         </section>
 
         {/* ---- The problem: incident context fragmentation ---- */}
-        <section className="lf-section">
+        <section className="lf-section" id="problem">
           <div className="lf-container">
             <div className="lf-eyebrow">The problem</div>
-            <h2 className="lf-h2">Incidents scatter your context.</h2>
+            <h2 className="lf-h2">AI didn&apos;t fix fragmentation. It multiplied it.</h2>
             <p className="lf-intro">
-              An incident fires, and within minutes there&apos;s a Slack channel, a Teams thread, a
-              Zoom bridge, and everyone paged in from wherever they are. Each person, and each
-              person&apos;s AI agent, shares what they find the only way they can: pasted into
-              whichever tool they&apos;re already in. The status page you send up the chain is a
-              snapshot someone typed by hand, already stale by the time it&apos;s read. The
-              postmortem afterward is archaeology, reconstructing what actually happened from
-              screenshots and DMs scattered across four different tools.
+              Incident response used to fragment across people. Now it fragments across people{' '}
+              <em>and their agents</em>. An alert fires and within minutes there&apos;s a Slack
+              channel, a Teams thread, a Zoom bridge, and five responders each reaching for their
+              own coding harness. Every one of those agents investigates in its own private context
+              window, and everything it learns gets shared the only way it can be: pasted into chat
+              as a Markdown dump, screenshotted, forwarded in a DM.
             </p>
+
+            <div className="lf-figure-pair">
+              <figure className="lf-figure">
+                <img
+                  src={mapFragmented}
+                  alt="A pixel-art sea chart with five differently coloured ships on tangled, crossing dotted routes, all heading for the same marked island with no coordination between them."
+                  width={168}
+                  height={120}
+                  loading="lazy"
+                  decoding="async"
+                />
+                <figcaption>
+                  <span className="lf-fig-label lf-fig-label--now">Today</span>
+                  Five responders, five investigations, five sets of findings. Nobody can see the
+                  other four.
+                </figcaption>
+              </figure>
+              <figure className="lf-figure">
+                <img
+                  src={mapTogether}
+                  alt="The same pixel-art sea chart redrawn: the five colours are now crew aboard a single ship following one clear route to the marked island."
+                  width={168}
+                  height={120}
+                  loading="lazy"
+                  decoding="async"
+                />
+                <figcaption>
+                  <span className="lf-fig-label lf-fig-label--next">With Landfall</span>
+                  One war room. Every human and every agent working from the same live context.
+                </figcaption>
+              </figure>
+            </div>
+
             <div className="lf-grid lf-grid-3">
               <Card raised>
-                <h3 className="lf-card-title">A crew of silos</h3>
+                <h3 className="lf-card-title">The state lives nowhere</h3>
                 <p className="lf-card-body">
                   Two engineers chase the same hypothesis without knowing it. An agent reasons from
-                  a graph someone pasted minutes ago.
+                  a graph someone pasted twenty minutes ago.
                 </p>
               </Card>
               <Card raised>
@@ -312,132 +387,21 @@ export function App(): React.ReactElement {
               </Card>
             </div>
             <p className="lf-intro lf-vet-note">
-              In the agent era, context sharing <em>is</em> the coordination problem. Landfall makes
-              it the product: one live war room every human and agent works from.
+              The answer isn&apos;t more agents. It&apos;s one room they share. In the agent era,
+              context sharing <em>is</em> the coordination problem, and Landfall makes it the
+              product.
             </p>
           </div>
         </section>
 
-        {/* ---- The name ---- */}
-        <section className="lf-section">
+        {/* ---- How it works: four stages ---- */}
+        <section className="lf-section lf-section--sea" id="voyage">
           <div className="lf-container">
-            <div className="lf-eyebrow">The name</div>
-            <h2 className="lf-h2">Two landfalls, one voyage.</h2>
-            <p className="lf-intro">
-              Landfall is the moment a storm hits the coast, and the moment a sailor first sights
-              land after a long crossing. Impact and arrival, start and finish. The whole product
-              lives between those two beats.
-            </p>
-            <div className="lf-grid lf-grid-2">
-              <Card className="lf-card--storm" raised>
-                <img src={iconStorm} alt="" className="lf-card-icon" />
-                <div className="lf-eyebrow lf-eyebrow--onDark">The storm&apos;s landfall</div>
-                <h3 className="lf-card-title">Incident triggered</h3>
-                <p className="lf-card-body">
-                  The first moment of impact. An alert fires, severity is set, the clock starts.
-                  Landfall meets the operator here: steady, already mobilising the crew.
-                </p>
-              </Card>
-              <Card className="lf-card--shore" raised>
-                <img src={iconSun} alt="" className="lf-card-icon" />
-                <div className="lf-eyebrow lf-eyebrow--onDark">The sailor&apos;s landfall</div>
-                <h3 className="lf-card-title">Incident resolved</h3>
-                <p className="lf-card-body">
-                  Sighting the shore after a long crossing. The fix lands, the sea calms, and
-                  Landfall closes the loop with a clear mission report of what happened and why.
-                </p>
-              </Card>
-            </div>
-          </div>
-        </section>
-
-        {/* ---- One chart, verified by the crew ---- */}
-        <section className="lf-section">
-          <div className="lf-container">
-            <div className="lf-eyebrow">Shared context</div>
-            <h2 className="lf-h2">One chart for the whole crew.</h2>
-            <p className="lf-intro">
-              Every finding lands on the same shared chart, from a human or an agent. But nothing
-              reaches the rest of the crew until the crew trusts it.
-            </p>
-            <div className="lf-grid lf-grid-4">
-              {VETTING_STEPS.map((v) => (
-                <Card key={v.n} raised>
-                  <span className="lf-step-n">Step {v.n}</span>
-                  <h3 className="lf-card-title">{v.title}</h3>
-                  <p className="lf-card-body">{v.body}</p>
-                </Card>
-              ))}
-            </div>
-            <p className="lf-intro lf-vet-note">
-              So a stale reading from one dashboard, or a wrong guess from an agent, never quietly
-              becomes &quot;the truth&quot; for the rest of the crew.
-            </p>
-          </div>
-        </section>
-
-        {/* ---- Org memory (feature 054) ---- */}
-        <section className="lf-section">
-          <div className="lf-container">
-            <div className="lf-eyebrow">Institutional memory</div>
-            <h2 className="lf-h2">The chart remembers every reef.</h2>
-            <p className="lf-intro">
-              A ship&apos;s chart marks the reefs it has already struck, so the next crew through
-              those waters doesn&apos;t hit them blind. Landfall keeps the same kind of chart for
-              your organization: what broke before, what actually fixed it, and what turned out to
-              be a wrong guess. Corroborated, never raw chatter, and on hand for every incident
-              after it.
-            </p>
-            <div className="lf-grid lf-grid-4">
-              {MEMORY_STEPS.map((m) => (
-                <Card key={m.n} raised>
-                  <span className="lf-step-n">Step {m.n}</span>
-                  <h3 className="lf-card-title">{m.title}</h3>
-                  <p className="lf-card-body">{m.body}</p>
-                </Card>
-              ))}
-            </div>
-            <p className="lf-intro lf-vet-note">
-              So the tenth time a service flakes under load, the crew isn&apos;t starting from a
-              blank chart.
-            </p>
-          </div>
-        </section>
-
-        {/* ---- Meet Beacon ---- */}
-        <section className="lf-section lf-section--sea">
-          <div className="lf-container lf-beacon-grid">
-            <div>
-              <div className="lf-eyebrow lf-eyebrow--onDark">Your crew</div>
-              <h2 className="lf-h2 lf-h2--onDark">Meet Beacon.</h2>
-              <p className="lf-lead lf-lead--onDark">
-                Every incident needs a guide. In Landfall, that&apos;s the diagnosis agent, the
-                crew member that investigates out loud, narrates what it finds, and lights the way
-                to a fix. Beacon carries that idea into the brand: the friendly signal that keeps
-                everyone oriented through the storm.
-              </p>
-              <div className="lf-transcript">
-                <span className="lf-data lf-muted">Diagnosis Agent · 14:34</span>
-                <p className="lf-data">
-                  CloudFront E123, 5xx at 6.2%. Origin ALB has 2/6 unhealthy targets since the
-                  14:32 deploy.
-                </p>
-              </div>
-            </div>
-            <div className="lf-beacon-portrait">
-              <img src={beaconMascot} alt="Beacon" className="lf-bob" />
-            </div>
-          </div>
-        </section>
-
-        {/* ---- Four stages ---- */}
-        <section className="lf-section lf-section--voyage" id="voyage">
-          <div className="lf-container">
-            <div className="lf-eyebrow lf-eyebrow--onDark">The voyage</div>
+            <div className="lf-eyebrow lf-eyebrow--onDark">How it works</div>
             <h2 className="lf-h2 lf-h2--onDark">Four stages, storm to shore.</h2>
             <p className="lf-intro lf-intro--onDark">
-              The incident lifecycle is the game. Every stage moves from dark, choppy water toward
-              calm shore, on Landfall, in the room, and in the report.
+              One room, opened by the alert and closed by the all-clear. Every stage moves from
+              dark, choppy water toward calm shore: on Landfall, in the room, and in the report.
             </p>
             <div className="lf-voyage-anim">
               <img
@@ -464,10 +428,127 @@ export function App(): React.ReactElement {
           </div>
         </section>
 
+        {/* ---- Vetting ----
+            Heading deliberately plain. It used to read "One chart for the whole
+            crew", which put a metaphor on the one feature that is about trust
+            rather than navigation, and made "chart" mean three different things
+            within two screens of scroll (vetted context, org memory, and the
+            actual data-viz charts on the canvas). */}
+        <section className="lf-section">
+          <div className="lf-container">
+            <div className="lf-eyebrow">Shared context</div>
+            <h2 className="lf-h2">Nothing becomes the truth until the room agrees.</h2>
+            <p className="lf-intro">
+              Every finding lands in the same shared context, from a human or an agent. But nothing
+              reaches the rest of the crew until the crew trusts it.
+            </p>
+            <div className="lf-grid lf-grid-4">
+              {VETTING_STEPS.map((v) => (
+                <Card key={v.n} raised>
+                  <span className="lf-step-n">Step {v.n}</span>
+                  <h3 className="lf-card-title">{v.title}</h3>
+                  <p className="lf-card-body">{v.body}</p>
+                </Card>
+              ))}
+            </div>
+            <p className="lf-intro lf-vet-note">
+              So a stale reading from one dashboard, or a wrong guess from an agent, never quietly
+              becomes &quot;the truth&quot; for the rest of the crew.
+            </p>
+          </div>
+        </section>
+
+        {/* ---- Org memory (feature 054) ---- */}
+        <section className="lf-section">
+          <div className="lf-container">
+            <div className="lf-memory-grid">
+              <div>
+                <div className="lf-eyebrow">Institutional memory</div>
+                <h2 className="lf-h2">Meet Grandbo.</h2>
+                <p className="lf-intro">
+                  Grandbo is your organization&apos;s second brain: the crew member who has seen
+                  this before and will tell you so. Every incident that closes leaves her
+                  something, and the next crew through the same waters doesn&apos;t hit the reef
+                  blind.
+                </p>
+                <p className="lf-intro" style={{ marginBottom: 0 }}>
+                  What broke before, what actually fixed it, and what turned out to be a wrong
+                  guess. Corroborated, never raw chatter, and on hand for every incident after it.
+                </p>
+              </div>
+              <div className="lf-memory-portrait">
+                <img
+                  src={grandbo}
+                  alt="Grandbo, Landfall's pixel-art institutional-memory mascot: a grandmother in a tactical vest and headband, a knitting needle through her bun, arms folded."
+                  width={44}
+                  height={78}
+                  loading="lazy"
+                  decoding="async"
+                />
+              </div>
+            </div>
+            <div className="lf-grid lf-grid-4">
+              {MEMORY_STEPS.map((m) => (
+                <Card key={m.n} raised>
+                  <span className="lf-step-n">Step {m.n}</span>
+                  <h3 className="lf-card-title">{m.title}</h3>
+                  <p className="lf-card-body">{m.body}</p>
+                </Card>
+              ))}
+            </div>
+            <figure className="lf-figure lf-figure--wide">
+              <img
+                src={mapReefRoute}
+                alt="The same pixel-art sea chart, now with charted rocks and hazard markers, and a single ship on a route that bends around them instead of sailing over them blind."
+                width={168}
+                height={120}
+                loading="lazy"
+                decoding="async"
+              />
+              <figcaption>
+                Grandbo&apos;s chart: the reefs are marked because you already struck them. So the
+                tenth time a service flakes under load, the crew isn&apos;t starting from a blank
+                chart.
+              </figcaption>
+            </figure>
+          </div>
+        </section>
+
+        {/* ---- Meet Beacon ---- */}
+        <section className="lf-section lf-section--sea">
+          <div className="lf-container lf-beacon-grid">
+            <div>
+              <div className="lf-eyebrow lf-eyebrow--onDark">Your crew</div>
+              <h2 className="lf-h2 lf-h2--onDark">Meet Beacon.</h2>
+              <p className="lf-lead lf-lead--onDark">
+                Every incident needs a guide, and Beacon is yours. Beacon is Landfall&apos;s
+                diagnosis agent: the crew member that investigates out loud, narrates what it
+                finds, and lights the way to a fix. You will see the name in the room, on every
+                finding it posts.
+              </p>
+              <p className="lf-lead lf-lead--onDark">
+                Beacon works alongside your own agent, it doesn&apos;t replace it. Beacon runs in
+                the room; the coding agent on your laptop joins the same room over MCP and keeps
+                its own local context.
+              </p>
+              <div className="lf-transcript">
+                <span className="lf-data lf-muted">Beacon · 14:34</span>
+                <p className="lf-data">
+                  CloudFront E123, 5xx at 6.2%. Origin ALB has 2/6 unhealthy targets since the
+                  14:32 deploy.
+                </p>
+              </div>
+            </div>
+            <div className="lf-beacon-portrait">
+              <img src={beaconMascot} alt="Beacon, Landfall's pixel lighthouse mascot" className="lf-bob" />
+            </div>
+          </div>
+        </section>
+
         {/* ---- Features ---- */}
         <section className="lf-section" id="features">
           <div className="lf-container">
-            <div className="lf-eyebrow">What&apos;s in the hold</div>
+            <div className="lf-eyebrow">What you get</div>
             <h2 className="lf-h2">Everything the crew needs.</h2>
             <div className="lf-grid lf-grid-3">
               {FEATURES.map((f) => (
@@ -480,29 +561,8 @@ export function App(): React.ReactElement {
           </div>
         </section>
 
-        {/* ---- Built for / why now ---- */}
-        <section className="lf-section lf-section--sky">
-          <div className="lf-container lf-split">
-            <div>
-              <div className="lf-eyebrow">Built for</div>
-              <p className="lf-split-body">
-                SREs, on-call engineers, and incident responders, plus the service owners,
-                stakeholders, and security teams who get pulled into the incident.
-              </p>
-            </div>
-            <div>
-              <div className="lf-eyebrow">Why now</div>
-              <p className="lf-split-body">
-                AI agents are finally good enough to investigate inside the conversation itself,
-                and to generate an incident-specific dashboard on the fly, instead of a canned
-                template.
-              </p>
-            </div>
-          </div>
-        </section>
-
         {/* ---- Bring your own agent (open-source CLI) ---- */}
-        <section className="lf-section lf-section--sea" id="byoa">
+        <section className="lf-section lf-section--voyage" id="byoa">
           <div className="lf-container lf-byoa-grid">
             <div>
               <div className="lf-eyebrow lf-eyebrow--onDark">Bring your own agent</div>
@@ -534,6 +594,64 @@ export function App(): React.ReactElement {
           </div>
         </section>
 
+        {/* ---- The name ----
+            Moved down. It is pure brand etymology with no product claim, and it
+            used to sit between the problem and the first answer to it, which
+            interrupted the one sequence that has to land. Here it reads as a
+            payoff for someone already interested. */}
+        <section className="lf-section">
+          <div className="lf-container">
+            <div className="lf-eyebrow">The name</div>
+            <h2 className="lf-h2">Two landfalls, one voyage.</h2>
+            <p className="lf-intro">
+              Landfall is the moment a storm hits the coast, and the moment a sailor first sights
+              land after a long crossing. Impact and arrival, start and finish. The whole product
+              lives between those two beats.
+            </p>
+            <div className="lf-grid lf-grid-2">
+              <Card className="lf-card--storm" raised>
+                <img src={iconStorm} alt="" className="lf-card-icon" />
+                <div className="lf-eyebrow lf-eyebrow--onDark">The storm&apos;s landfall</div>
+                <h3 className="lf-card-title">Incident triggered</h3>
+                <p className="lf-card-body">
+                  The first moment of impact. An alert fires, severity is set, the clock starts.
+                  Landfall meets the operator here: steady, already mobilising the crew.
+                </p>
+              </Card>
+              <Card className="lf-card--shore" raised>
+                <img src={iconSun} alt="" className="lf-card-icon" />
+                <div className="lf-eyebrow lf-eyebrow--onDark">The sailor&apos;s landfall</div>
+                <h3 className="lf-card-title">Incident resolved</h3>
+                <p className="lf-card-body">
+                  Sighting the shore after a long crossing. The fix lands, the sea calms, and
+                  Landfall closes the loop with a clear postmortem of what happened and why.
+                </p>
+              </Card>
+            </div>
+          </div>
+        </section>
+
+        {/* ---- Built for / why now ---- */}
+        <section className="lf-section lf-section--sky">
+          <div className="lf-container lf-split">
+            <div>
+              <div className="lf-eyebrow">Built for</div>
+              <p className="lf-split-body">
+                SREs, on-call engineers, and incident responders, plus the service owners,
+                stakeholders, and security teams who get pulled into the incident.
+              </p>
+            </div>
+            <div>
+              <div className="lf-eyebrow">Why now</div>
+              <p className="lf-split-body">
+                Every responder already has an AI agent, and every one of those agents holds its
+                own private slice of the incident. The coordination problem moved, and nothing was
+                built for where it moved to.
+              </p>
+            </div>
+          </div>
+        </section>
+
         {/* ---- Final CTA ---- */}
         <section className="lf-section lf-cta lf-scan" id="cta">
           <div className="lf-container lf-cta-inner">
@@ -542,7 +660,7 @@ export function App(): React.ReactElement {
               Create your organization and invite your crew: the first war room is minutes away.
             </p>
             <LinkButton
-              href={decorateCtaHref(CREATE_ORG_URL)}
+              href={ctaHref(CREATE_ORG_URL)}
               variant="primary"
               onDark
               onClick={() => onCtaClick('footer_cta')}
@@ -556,10 +674,13 @@ export function App(): React.ReactElement {
       <footer className="lf-footer">
         <div className="lf-container lf-footer-row">
           <Brand surface="deep-sea" size={18} />
-          <span className="lf-muted">Real-time incident management as a co-op voyage.</span>
+          <span className="lf-muted">{ONE_LINER}</span>
           <nav className="lf-footer-links">
             <a href={DOCS_URL}>Docs</a>
             <a href={CLI_REPO_URL}>GitHub</a>
+            <a href={X_URL} target="_blank" rel="noreferrer">
+              X
+            </a>
             <a href={DISCORD_URL} target="_blank" rel="noreferrer">
               Discord
             </a>

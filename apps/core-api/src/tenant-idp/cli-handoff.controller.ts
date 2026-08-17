@@ -32,6 +32,7 @@ import { Body, Controller, HttpCode, HttpException, HttpStatus, Post, Req, UseGu
 import { Throttle } from '@nestjs/throttler';
 import { SessionAuthGuard, type SessionRequest } from '../onboarding/session-auth.guard';
 import { MeService } from '../onboarding/me.service';
+import { AnalyticsService } from '../analytics/analytics.service';
 import { TenantAuthService } from './tenant-auth.service';
 import { CliHandoffGrantService } from './cli-handoff-grant.service';
 
@@ -41,6 +42,7 @@ export class CliHandoffController {
     private readonly auth: TenantAuthService,
     private readonly me: MeService,
     private readonly grants: CliHandoffGrantService,
+    private readonly analytics: AnalyticsService,
   ) {}
 
   /**
@@ -68,6 +70,18 @@ export class CliHandoffController {
       inheritedTid: req.user!.tid,
       inheritedAmr: req.user!.amr,
     });
+
+    // 2026-08-17 analytics fix: `landfall login` is the CLI-adoption signal
+    // and previously emitted nothing. One event per handoff, HERE and not in
+    // the poll route below, push and poll are two pickup paths for the SAME
+    // login, so emitting in both would double-count Safari users. No paired
+    // `signin.attempted`: the credential attempt was the browser sign-in this
+    // session came from, and that branch already counts it. A handoff that
+    // fails is a server error, not a credential failure. Attributed via the
+    // already-resolved account id; `userId` is null only when the subject
+    // could not be resolved to an account, in which case anonymous is more
+    // honest than pseudonymizing a non-account subject.
+    this.analytics.capture(userId, 'signin.succeeded', { method: 'cli' });
 
     // Feature 105: store a redeemable grant alongside the push-flow response
     // above — best-effort, never throws, never changes what's returned here.

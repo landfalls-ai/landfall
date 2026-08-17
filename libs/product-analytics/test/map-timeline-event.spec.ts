@@ -56,6 +56,41 @@ describe('mapTimelineEvent', () => {
     expect(out?.event).toBe('widget.rendered');
   });
 
+  describe('edge.participant.joined (2026-08-17, activation instrumentation)', () => {
+    it("records a member's edge agent joining, attributed to the operating person", () => {
+      const out = mapTimelineEvent(
+        ev({ type: 'edge.participant.joined', actorType: 'human', actorId: 'user-7' }),
+        CTX,
+      );
+      expect(out).toEqual({
+        event: 'edge_agent.joined',
+        props: { is_demo: false },
+        userId: 'user-7',
+      });
+    });
+
+    it('carries the demo flag through', () => {
+      const out = mapTimelineEvent(
+        ev({ type: 'edge.participant.joined', actorType: 'human' }),
+        { ...CTX, isDemo: true },
+      );
+      expect(out?.props).toEqual({ is_demo: true });
+    });
+
+    it('never carries the display name or label from the join payload', () => {
+      const out = mapTimelineEvent(
+        ev({
+          type: 'edge.participant.joined',
+          actorType: 'human',
+          payload: { displayName: 'Ada Lovelace', edgeAgentLabel: 'adas-laptop', kind: 'member' },
+        }),
+        CTX,
+      );
+      expect(JSON.stringify(out)).not.toContain('Ada');
+      expect(JSON.stringify(out)).not.toContain('laptop');
+    });
+  });
+
   describe('status.changed', () => {
     it('records a resolution with a banded duration', () => {
       const out = mapTimelineEvent(

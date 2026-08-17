@@ -30,7 +30,10 @@ export const EVENT_NAMES = [
   // App (apps/web) — pseudonymous, post-load.
   'signup.started',
   'onboarding.step_viewed',
-  'onboarding.skipped',
+  'session.resumed',
+  'demo.step_completed',
+  'demo.completed',
+  'demo.skipped',
   'warroom.opened',
   'postmortem.viewed',
 ] as const;
@@ -39,11 +42,22 @@ export type EventName = (typeof EVENT_NAMES)[number];
 
 export type SignupMethod = 'password' | 'magic_link' | 'oauth' | 'invitation';
 
+/** The guided-demo wizard's two connection steps (feature 036). Emitted by
+ * apps/web only; carried here so the shared `EventName` union never diverges. */
+export type DemoStep = 'localstack' | 'agent';
+
 /** Marketing CTA identifiers. */
 export type CtaId = 'nav_signin' | 'nav_signup' | 'hero_primary' | 'hero_secondary' | 'hero_docs' | 'footer_cta';
 
-/** Marketing landing-page section identifiers. */
-export type LandingSection = 'hero' | 'voyage' | 'features' | 'cta';
+/** Marketing landing-page section identifiers.
+ *
+ * `problem` was added when the landing page was reordered to lead with the
+ * context-fragmentation story instead of the brand metaphor. That section
+ * existed before but carried no `id`, so the funnel could not see the one
+ * section the page's own meta description promises. PR #1933 had added the
+ * id and PR #1935's revert removed it again along with the illustration it
+ * was reverting; this restores it deliberately. */
+export type LandingSection = 'hero' | 'problem' | 'voyage' | 'features' | 'cta';
 
 /** Per-event allowed property shape — the compile-time half of the redaction
  * guarantee; `EVENT_PROPS` below is the runtime half. */
@@ -56,14 +70,21 @@ export interface EventPropsMap {
     utm_medium?: string;
     utm_campaign?: string;
   };
-  'landing.section_viewed': { section: 'hero' | 'voyage' | 'features' | 'cta' };
+  'landing.section_viewed': { section: LandingSection };
   'landing.cta_clicked': {
     cta: 'nav_signin' | 'nav_signup' | 'hero_primary' | 'hero_secondary' | 'hero_docs' | 'footer_cta';
   };
   'docs.page_viewed': { route: string };
   'signup.started': { method: SignupMethod };
-  'onboarding.step_viewed': { step: string; index: number };
-  'onboarding.skipped': { steps_completed: number };
+  // No properties: the onboarding sequence has exactly one step today, so a
+  // `step`/`index` property would be a constant masquerading as a dimension.
+  'onboarding.step_viewed': Record<string, never>;
+  // A returning session routed straight into its organization (formerly the
+  // misnamed `onboarding.skipped`).
+  'session.resumed': Record<string, never>;
+  'demo.step_completed': { step: DemoStep };
+  'demo.completed': Record<string, never>;
+  'demo.skipped': { steps_completed: number };
   'warroom.opened': { is_demo: boolean };
   // No properties. Whether the incident was synthetic is not available on the
   // postmortem page's own query, and writing `is_demo: false` there would be a
@@ -81,8 +102,11 @@ export const EVENT_PROPS: Record<EventName, readonly string[]> = {
   'landing.cta_clicked': ['cta'],
   'docs.page_viewed': ['route'],
   'signup.started': ['method'],
-  'onboarding.step_viewed': ['step', 'index'],
-  'onboarding.skipped': ['steps_completed'],
+  'onboarding.step_viewed': [],
+  'session.resumed': [],
+  'demo.step_completed': ['step'],
+  'demo.completed': [],
+  'demo.skipped': ['steps_completed'],
   'warroom.opened': ['is_demo'],
   'postmortem.viewed': [],
 };

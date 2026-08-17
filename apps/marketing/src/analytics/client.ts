@@ -15,7 +15,7 @@ import { EVENT_PROPS, type AllowedProps, type EventName } from './events';
 export interface AnalyticsConfig {
   /** `VITE_POSTHOG_KEY`. A complete no-op (no SDK init, no network) when absent. */
   key?: string;
-  /** `VITE_POSTHOG_HOST`, e.g. `https://eu.i.posthog.com`. */
+  /** `VITE_POSTHOG_HOST`, e.g. `https://us.i.posthog.com`. */
   host?: string;
   /** dev/test posture: allowlist/UUID violations THROW instead of dropping. */
   dev?: boolean;

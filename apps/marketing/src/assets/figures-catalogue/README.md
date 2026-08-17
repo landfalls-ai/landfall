@@ -1,10 +1,33 @@
 # Figures catalogue
 
-Candidate marketing illustrations, held here on purpose, **not wired into
-`App.tsx` or any page**. Nothing in this directory is imported by any
-component — verified with `grep` before every commit that touches it. This
-is a holding area while final placement is decided, not a live asset
-pipeline.
+Marketing illustrations. **This directory is no longer purely a holding area:
+as of 2026-08-17 four of the five pieces are wired into `App.tsx`.** Placement
+was decided when the landing page was reordered to lead with the
+context-fragmentation story rather than the brand metaphor, which is the change
+these pieces were drawn for in the first place (PR #1933 shipped that copy with
+a different illustration, PR #1935 reverted the whole commit because that
+illustration failed review, and this set was drawn as its replacement).
+
+Currently placed:
+
+- `map-fragmented.svg` + `map-together.svg` — the paired before/after in the
+  `#problem` section, exactly the use they were designed for.
+- `map-reef-route.svg` — the org-memory section, under the four steps, captioned
+  with that section's closing line. It is the one illustration on the page that
+  restates its own heading ("The chart remembers every reef") literally.
+- `grandbo.svg` — the org-memory section's portrait column, personifying
+  institutional memory. This was the placement suggested below and it held up in
+  review.
+
+Still unplaced, and still genuinely a candidate rather than a decision:
+
+- `storm-defiant-sailor.svg` — reads muddled at the sizes this page uses
+  (the mast and rope do not resolve at portrait scale the way Beacon and Grandbo
+  do), so it was left out rather than shrunk until it was noise. The hero and the
+  "Triggered" stage icon are both still open as homes if it gets a revision.
+
+Anything added here in future starts unplaced. Check `grep` before assuming a
+file in this directory is unused.
 
 All pieces use the same technique as every sprite in `../sprites/`: one
 `<rect>` per pixel, `shape-rendering="crispEdges"`, flat fills only, colors
@@ -69,9 +92,13 @@ pirate-crew illustration) shipped to `dev` briefly (PR #1933) and was
 reverted after review — it read as a poor fit for the site's design
 system once live, not just in isolation. Not carried into this catalogue;
 if it's wanted again it's recoverable from git history
-(`9114292d0913c1687729a34afc4c78f16a67c99a`). `../sprites/fleet-scattered.svg`
-/ `fleet-together.svg` / `chart-reef-route.svg` were a mechanical (non-Fable)
-recolor of the existing ship icon, tried as a lower-risk middle ground
-before the maps direction was chosen; superseded by the maps above and
-left in place unused rather than deleted, since they were never wired
-into any page either.
+(`9114292d0913c1687729a34afc4c78f16a67c99a`).
+
+`../sprites/fleet-scattered.svg` / `fleet-together.svg` /
+`chart-reef-route.svg` were a mechanical (non-Fable) recolor of the existing
+ship icon, tried as a lower-risk middle ground before the maps direction was
+chosen. They sat uncommitted and unreferenced for three days and were
+**deleted on 2026-08-17**, once the maps they were a hedge against were
+actually placed. They were never committed, so there is no git history to
+recover them from; they were a five-minute mechanical recolor and
+reproducing one would be cheaper than reviving it.

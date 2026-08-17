@@ -113,6 +113,63 @@ describe('AnalyticsService', () => {
       });
       expect(sent[0].distinctId).toBeNull();
     });
+
+    // 2026-08-17: the distinct_id itself is asserted UUID-free, not just the
+    // properties: a raw id AS the person was exactly the hole found live
+    // (one third of events carried a UUID or the literal "anonymous" person).
+    // The derivation makes this true by construction (whatever comes in is
+    // HMAC-hashed or dropped), and this pins that construction down.
+    it('no caller input can make the distinct_id UUID-shaped', () => {
+      const sent: Sent[] = [];
+      const svc = service(sent);
+      const UUID_RE = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
+      const inputs = [
+        '11111111-2222-3333-4444-555555555555', // an account id
+        '01a0004a-53be-73f2-98af-3b6aa546b6e2', // a UUIDv7 entity id
+        'guest:0191b2c3-d4e5-7f60-8a1b-2c3d4e5f6a7b', // a guest marker
+        null, // no person at all
+      ];
+      for (const input of inputs) {
+        svc.capture(input, 'signin.succeeded', { method: 'password' });
+      }
+      for (const s of sent) {
+        if (s.distinctId !== null) {
+          expect(s.distinctId).toMatch(/^lf_[0-9a-f]{16}$/);
+          expect(s.distinctId).not.toMatch(UUID_RE);
+        }
+      }
+    });
+
+    it('an unsaltable configuration yields no identified event at all', () => {
+      // With no salt the service is disabled entirely, so a raw id can never
+      // leak through a missing-salt derivation path.
+      const svc = new AnalyticsService(
+        { analyticsIdSalt: undefined, productAnalytics: { key: 'phc_test' } } as never,
+      );
+      expect(svc.enabled).toBe(false);
+    });
+  });
+
+  // 2026-08-17 activation events ride the same chokepoint as everything else.
+  describe('the 2026-08-17 activation events', () => {
+    it('integration.connected keeps provider and auth_mode, drops the rest', () => {
+      const sent: Sent[] = [];
+      service(sent).capture('user-1', 'integration.connected', {
+        provider: 'aws',
+        auth_mode: 'role',
+        label: 'Production account', // free text a caller might be tempted to add
+      } as never);
+      expect(sent[0].props).toEqual({ provider: 'aws', auth_mode: 'role' });
+    });
+
+    it('edge_agent.joined keeps is_demo and nothing else', () => {
+      const sent: Sent[] = [];
+      service(sent).capture('user-1', 'edge_agent.joined', {
+        is_demo: false,
+        displayName: 'Ada Lovelace',
+      } as never);
+      expect(sent[0].props).toEqual({ is_demo: false });
+    });
   });
 
   describe('inertness and safety', () => {

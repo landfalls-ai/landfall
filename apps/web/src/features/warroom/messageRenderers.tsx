@@ -5,7 +5,7 @@
 // bubbles are informational (propose-only).
 import React from 'react';
 import { AgentMark, Button, SourceBadge } from '../../ds';
-import { fmtTime, initials, participantName } from '../../lib/format';
+import { AGENT_NAME, fmtTime, initials, participantName } from '../../lib/format';
 import type { IncidentEvent } from '../../api';
 import { agentColor } from './agentColor';
 import type { AppliedExternally, RemediationStatus } from './remediationStatus';
@@ -36,7 +36,7 @@ export function AgentBubble({
       <AgentMark avatar />
       <div className="wr-msg-main">
         <div className="wr-msg-meta">
-          <b>Diagnosis Agent</b>
+          <b>{AGENT_NAME}</b>
           {time ? ` · ${time}` : ''}
         </div>
         <div className="wr-bubble">{children}</div>
@@ -137,7 +137,7 @@ function HumanBubble({
 /** Feature 20260817-095429 (FR-006/FR-021): a reply the system produced from
  * a fixed template with NO model call (`chat-reaction.service.ts` stamps
  * `disclosedAsTemplated: true`). Rendered as a compact automatic line under
- * the question — never as the Diagnosis Agent's own words. */
+ * the question — never as Beacon's own words. */
 function AutoReplyLine({ text, provenance, time }: { text: string; provenance: string[]; time?: string }): React.ReactElement {
   return (
     <div className="wr-autoreply" title="Generated from a fixed template — no model was involved">

@@ -51,3 +51,30 @@ export function participantName(p: {
   if (p.edgeAgentLabel && p.edgeAgentLabel.trim()) return p.edgeAgentLabel.trim();
   return p.kind === 'guest' ? 'Guest' : p.kind === 'agent' ? 'Agent' : 'Investigator';
 }
+
+/**
+ * The platform diagnosis agent's display name, everywhere a person reads it.
+ *
+ * The agent is **Beacon** (operator decision, 2026-08-17). It used to render as
+ * the literal string "Diagnosis Agent", hardcoded separately in four
+ * components, while the marketing site simultaneously introduced Beacon as the
+ * agent's persona and the product never used the word. Two names for one
+ * teammate, split by which surface you happened to be looking at.
+ *
+ * This is a DISPLAY name only. Nothing about the actor model changes: the
+ * timeline's `agent.*` event family, `actorType: 'agent'`, and every internal
+ * identifier are untouched, because renaming those would rewrite event history
+ * for a cosmetic gain. Anything reading the timeline still sees exactly what it
+ * saw before.
+ *
+ * `AGENT_ROLE` exists for the surfaces where a first-time reader needs to know
+ * what Beacon *is*. Use `AGENT_NAME` alone once the room has established it
+ * (chat bubbles, the typing indicator), and pair it with the role on
+ * first-encounter surfaces.
+ */
+export const AGENT_NAME = 'Beacon';
+
+/** What Beacon is, for surfaces where the name alone would not tell a
+ * first-time reader anything. Deliberately lowercase: it is a role, not a
+ * second name. */
+export const AGENT_ROLE = 'diagnosis agent';

@@ -59,11 +59,28 @@ describe('event ownership (feature 102, research R4)', () => {
     expect(EVENT_OWNER[name as keyof typeof EVENT_OWNER]).toBe('server');
   });
 
-  // The two events feature 102 deleted as duplicates of `org.created`.
-  it.each(['onboarding.step_completed', 'onboarding.completed'])(
+  // The two events feature 102 deleted as duplicates of `org.created`, plus
+  // `onboarding.skipped` (2026-08-17): renamed to `session.resumed` because it
+  // fired on every returning-user app load, so its count measured returning
+  // sessions, not onboarding abandonment.
+  it.each(['onboarding.step_completed', 'onboarding.completed', 'onboarding.skipped'])(
     '%s no longer exists in any canon',
     (name) => {
       expect(EVENT_NAMES as readonly string[]).not.toContain(name);
+    },
+  );
+
+  // The 2026-08-17 activation events are server-owned by construction.
+  it.each(['integration.connected', 'edge_agent.joined'])('%s is server-owned', (name) => {
+    expect(EVENT_OWNER[name as keyof typeof EVENT_OWNER]).toBe('server');
+  });
+
+  // The guided-demo wizard trio is browser-owned: the wizard's progress as
+  // seen from the tab that renders it.
+  it.each(['demo.step_completed', 'demo.completed', 'demo.skipped', 'session.resumed'])(
+    '%s is browser-owned',
+    (name) => {
+      expect(EVENT_OWNER[name as keyof typeof EVENT_OWNER]).toBe('browser');
     },
   );
 });

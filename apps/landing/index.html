@@ -4,6 +4,14 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 
+    <!-- NOTE (2026-08-17): this app is NOT deployed anywhere. It appears in no
+         deploy workflow and no Terraform environment; landfalls.ai is served by
+         `apps/marketing`, which replaced this splash screen. The only remaining
+         reference to it is a CI path filter in .github/workflows/ci.yml.
+         Its copy is therefore unreachable, so it was deliberately left OUT of the
+         one-liner unification pass (see README.md) rather than updated: editing
+         text no user can reach would hide the fact that this app is vestigial.
+         Deleting it is a real cleanup, but a separate decision from that pass. -->
     <title>Landfall — AI-Native Incident Response &amp; War Rooms</title>
     <meta
       name="description"

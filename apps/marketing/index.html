@@ -81,9 +81,38 @@
         "logo": "https://landfalls.ai/icon-512.png",
         "description": "Landfall replaces incident response fragmented across chat threads, tools, and each responder's own AI agent with one live, shared war room for humans and AI.",
         "sameAs": [
+          "https://github.com/landfalls-ai",
           "https://github.com/landfalls-ai/landfall-cli",
           "https://x.com/landfallsai"
         ]
+      }
+    </script>
+
+    <!-- SoftwareApplication. Google only renders a rich result for this type
+         when an aggregateRating is present, and there is no honest rating to
+         give yet, so none is claimed; the markup still helps Google resolve
+         Landfall as a product entity rather than only an organization. The
+         free offer is real: per feature 043's packaging split, only the
+         tenant IdP connection and SCIM are premium. -->
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "SoftwareApplication",
+        "name": "Landfall",
+        "applicationCategory": "DeveloperApplication",
+        "operatingSystem": "Web",
+        "url": "https://landfalls.ai/",
+        "description": "Real-time incident response, where humans and AI agents work the same incident in one live war room.",
+        "offers": {
+          "@type": "Offer",
+          "price": "0",
+          "priceCurrency": "USD"
+        },
+        "publisher": {
+          "@type": "Organization",
+          "name": "Landfall",
+          "url": "https://landfalls.ai/"
+        }
       }
     </script>
     <script type="application/ld+json">
@@ -98,8 +127,20 @@
 
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <!-- Four families, but only the weights this page actually renders. It used
+         to request 10 variants (Silkscreen 400+700, Plex Sans 400+500+600+700,
+         Plex Mono 400+500+600) on one render-blocking request; a grep of every
+         CSS file and every component found no `font-weight: 500`, no
+         `font-weight: 600`, and no `<strong>`/`<b>` anywhere in this app, so six
+         of those ten were downloaded and never drawn.
+         Silkscreen keeps 700 because h1-h5 set `--font-display` without setting
+         a weight, so they inherit the UA default of bold and genuinely need the
+         real 700 face rather than a synthesized one. Plex Sans and Plex Mono
+         keep 400 only, which is every weight this app asks either of them for.
+         Note apps/docs is NOT the same: its base.css sets `font-weight: 600` and
+         its guide pages use `<strong>`, so do not copy this list over there. -->
     <link
-      href="https://fonts.googleapis.com/css2?family=Press+Start+2P&family=Silkscreen:wght@400;700&family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap"
+      href="https://fonts.googleapis.com/css2?family=Press+Start+2P&family=Silkscreen:wght@400;700&family=IBM+Plex+Sans:wght@400&family=IBM+Plex+Mono:wght@400&display=swap"
       rel="stylesheet"
     />
   </head>
