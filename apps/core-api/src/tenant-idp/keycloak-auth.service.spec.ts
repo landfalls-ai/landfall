@@ -131,6 +131,16 @@ function harness(options: HarnessOptions = {}) {
     mint: () => Promise.resolve({ refreshToken: 'refresh-token', expiresAt: new Date() }),
   };
 
+  // 2026-08-17: the sign-in analytics emitters. Captured for assertion so the
+  // suite can prove attempted/succeeded/failed fire with method 'keycloak'.
+  const captured: Array<{ userId: string | null; event: string; props: Record<string, unknown> }> =
+    [];
+  const analytics = {
+    enabled: true,
+    capture: (userId: string | null, event: string, props: Record<string, unknown>) =>
+      captured.push({ userId, event, props }),
+  };
+
   const branches = new OrgSignInService(prisma as never, config as never, audit as never);
   const service = new KeycloakAuthService(
     prisma as never,
@@ -141,9 +151,10 @@ function harness(options: HarnessOptions = {}) {
     sessions as never,
     branches,
     cliRefresh as never,
+    analytics as never,
   );
 
-  return { service, created, oidcCalls, state };
+  return { service, created, oidcCalls, state, captured };
 }
 
 describe('KeycloakAuthService.metadata', () => {
@@ -247,5 +258,36 @@ describe('KeycloakAuthService.callback', () => {
     await expect(
       service.callback({ slug: 'landfall', code: 'auth-code', state: 'state-handle' }),
     ).rejects.toMatchObject({ response: { error: 'authentication_failed' } });
+  });
+
+  // 2026-08-17 analytics fix: the Keycloak branch previously emitted no
+  // signin.* events at all, so a personnel sign-in was invisible to the very
+  // question feature 102 exists to answer.
+  describe('sign-in analytics (2026-08-17)', () => {
+    it('records attempted then succeeded, attributed, on a successful callback', async () => {
+      const { service, captured } = await started();
+      await service.callback({ slug: 'landfall', code: 'auth-code', state: 'state-handle' });
+      expect(captured).toEqual([
+        { userId: null, event: 'signin.attempted', props: { method: 'keycloak' } },
+        { userId: 'user-1', event: 'signin.succeeded', props: { method: 'keycloak' } },
+      ]);
+    });
+
+    it('records an anonymous failure, with the reason coarsened, on a refusal', async () => {
+      const { service, captured } = await started({ membershipStatus: 'invited' });
+      await service
+        .callback({ slug: 'landfall', code: 'auth-code', state: 'state-handle' })
+        .catch(() => undefined);
+      expect(captured).toEqual([
+        { userId: null, event: 'signin.attempted', props: { method: 'keycloak' } },
+        { userId: null, event: 'signin.failed', props: { method: 'keycloak', reason: 'not_a_member' } },
+      ]);
+    });
+
+    it('records a failure even when there is no state to attribute a tenant to', async () => {
+      const { service, captured } = harness({});
+      await service.callback({ slug: 'landfall', code: 'auth-code' }).catch(() => undefined);
+      expect(captured.map((c) => c.event)).toEqual(['signin.attempted', 'signin.failed']);
+    });
   });
 });

@@ -51,12 +51,26 @@ export const SERVER_EVENT_NAMES = [
   // browser hardcoded `dry_run: true` and `count: 1` at the call site.
   'agent_action.approved',
   'invite.sent',
+  // Activation (2026-08-17 analytics fix). For an incident-response product,
+  // connecting a telemetry source is the moment a signup becomes a user, and
+  // an edge agent joining a war room is the product's core differentiator in
+  // use, neither was recorded anywhere before this.
+  'integration.connected',
+  'edge_agent.joined',
 ] as const;
 
 export type ServerEventName = (typeof SERVER_EVENT_NAMES)[number];
 
-/** How a person authenticated or registered. */
-export type AuthMethod = 'password' | 'magic_link' | 'oauth' | 'invitation' | 'oidc' | 'keycloak';
+/** How a person authenticated or registered. `cli` is the `landfall login`
+ * browser handoff (feature 103), the CLI-adoption signal. */
+export type AuthMethod =
+  | 'password'
+  | 'magic_link'
+  | 'oauth'
+  | 'invitation'
+  | 'oidc'
+  | 'keycloak'
+  | 'cli';
 
 /** Why a sign-in was refused. INTERNAL: recorded here, never returned to a
  * client. Returning it would turn the analytics vocabulary into the
@@ -100,6 +114,13 @@ export interface ServerEventPropsMap {
     dry_run: boolean;
   };
   'invite.sent': { count: number };
+  // `provider` is a registry id ('aws', 'datadog', ...), a closed server-side
+  // vocabulary, never user input. `auth_mode` is normalized to the two values
+  // the AWS adapter defines; every static-credential provider is 'keys'.
+  'integration.connected': { provider: string; auth_mode: 'keys' | 'role' };
+  // Folded from the timeline's own `edge.participant.joined`, zero UI call
+  // sites, same as every other war-room event (see map-timeline-event.ts).
+  'edge_agent.joined': { is_demo: boolean };
 }
 
 export type AllowedServerProps<E extends ServerEventName> = ServerEventPropsMap[E];
@@ -122,4 +143,6 @@ export const SERVER_EVENT_PROPS: Record<ServerEventName, readonly string[]> = {
   'widget.rendered': ['is_demo'],
   'agent_action.approved': ['track', 'dry_run'],
   'invite.sent': ['count'],
+  'integration.connected': ['provider', 'auth_mode'],
+  'edge_agent.joined': ['is_demo'],
 };

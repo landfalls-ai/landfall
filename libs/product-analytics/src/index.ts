@@ -12,6 +12,7 @@ export {
   type CtaId,
   type LandingSection,
   type SignupMethod,
+  type DemoStep,
   type RemediationTrackKind,
 } from './events';
 // Feature 102 — the server-emitted half of the canon, and who owns what.

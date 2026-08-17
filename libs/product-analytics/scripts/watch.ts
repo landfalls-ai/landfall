@@ -38,7 +38,12 @@ async function main(): Promise<number> {
     return 0;
   }
 
-  const host = process.env.POSTHOG_HOST ?? 'https://eu.i.posthog.com';
+  // US cloud is the default because that is where the live project actually
+  // lives (project 536427 on us.i.posthog.com, confirmed 2026-08-17 against
+  // the PostHog UI and the repo's own VITE_POSTHOG_HOST). The old default was
+  // eu.i.posthog.com, so an operator running the documented invocation without
+  // setting POSTHOG_HOST queried the wrong region with a US project id.
+  const host = process.env.POSTHOG_HOST ?? 'https://us.i.posthog.com';
   let thresholds;
   try {
     thresholds = loadThresholds();

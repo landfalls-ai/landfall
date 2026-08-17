@@ -37,7 +37,7 @@ describe('initAnalytics — no-op when unconfigured', () => {
 
   it('track() sends nothing (no SDK call at all) when analytics was never enabled', () => {
     initAnalytics({});
-    track('onboarding.skipped', { steps_completed: 1 });
+    track('demo.skipped', { steps_completed: 1 });
     expect(mockPosthog.capture).not.toHaveBeenCalled();
   });
 
@@ -50,11 +50,11 @@ describe('initAnalytics — no-op when unconfigured', () => {
 
 describe('initAnalytics — configured', () => {
   it('calls posthog.init with the strict cookieless config when a key is present', () => {
-    initAnalytics({ key: 'phc_test', host: 'https://eu.i.posthog.com' });
+    initAnalytics({ key: 'phc_test', host: 'https://us.i.posthog.com' });
     expect(mockPosthog.init).toHaveBeenCalledWith(
       'phc_test',
       expect.objectContaining({
-        api_host: 'https://eu.i.posthog.com',
+        api_host: 'https://us.i.posthog.com',
         persistence: 'memory',
         autocapture: false,
         capture_pageview: false,
@@ -72,8 +72,8 @@ describe('track() — the allowlist chokepoint', () => {
   });
 
   it('sends only allowlisted properties', () => {
-    track('onboarding.skipped', { steps_completed: 3 });
-    expect(mockPosthog.capture).toHaveBeenCalledWith('onboarding.skipped', { steps_completed: 3 });
+    track('demo.skipped', { steps_completed: 2 });
+    expect(mockPosthog.capture).toHaveBeenCalledWith('demo.skipped', { steps_completed: 2 });
   });
 
   it('drops an unlisted property silently in production mode', () => {
@@ -89,19 +89,22 @@ describe('track() — the allowlist chokepoint', () => {
     );
   });
 
+  // `demo.step_completed` here rather than `onboarding.step_viewed`: the
+  // 2026-08-17 fix removed the latter's `step`/`index` props (constants
+  // masquerading as dimensions), and this pair needs an allowlisted string
+  // key to prove the value check on.
   it('drops a UUID-shaped value silently in production mode', () => {
     initAnalytics({ key: 'phc_test', dev: false });
-    track('onboarding.step_viewed', {
+    track('demo.step_completed', {
       step: '8f3c1a2b-4d5e-4f60-9a1b-2c3d4e5f6a7b',
-      index: 1,
-    });
-    expect(mockPosthog.capture).toHaveBeenCalledWith('onboarding.step_viewed', { index: 1 });
+    } as never);
+    expect(mockPosthog.capture).toHaveBeenCalledWith('demo.step_completed', {});
   });
 
   it('throws in dev/test mode on a UUID-shaped value', () => {
     initAnalytics({ key: 'phc_test', dev: true });
     expect(() =>
-      track('onboarding.step_viewed', { step: '8f3c1a2b-4d5e-4f60-9a1b-2c3d4e5f6a7b', index: 1 }),
+      track('demo.step_completed', { step: '8f3c1a2b-4d5e-4f60-9a1b-2c3d4e5f6a7b' } as never),
     ).toThrow(/UUID-shaped/);
   });
 });
@@ -117,6 +120,15 @@ describe('identify()', () => {
     initAnalytics({ key: 'phc_test' });
     identify(null);
     identify(undefined);
+    expect(mockPosthog.identify).not.toHaveBeenCalled();
+  });
+
+  // 2026-08-17: the chokepoint itself refuses a raw UUID as the person.
+  // Callers that skip shouldIdentify() (OnboardingFlow identifies straight
+  // from its own /me response) get the same guarantee.
+  it('refuses to identify with a UUID-shaped id', () => {
+    initAnalytics({ key: 'phc_test' });
+    identify('8f3c1a2b-4d5e-4f60-9a1b-2c3d4e5f6a7b');
     expect(mockPosthog.identify).not.toHaveBeenCalled();
   });
 });

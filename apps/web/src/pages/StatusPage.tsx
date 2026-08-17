@@ -9,7 +9,7 @@ import { DocShell } from '../features/shared/DocShell';
 import { useIncidentMeta } from '../features/warroom/hooks/useIncidentMeta';
 import { useElapsed } from '../lib/useElapsed';
 import { incidentEndedAt, isEndedStatus } from '../lib/incidentEnd';
-import { fmtDuration, fmtTime } from '../lib/format';
+import { AGENT_NAME, fmtDuration, fmtTime } from '../lib/format';
 import { attributionFromPayload, attributionLabel } from '../lib/attribution';
 import { countFindings, isNote } from '../lib/findings';
 import { formatIncidentDisplayId } from '../lib/incidentDisplayId';
@@ -74,7 +74,7 @@ export function StatusPage({
       // feature 024: attribute by the resolved name, never the raw humanActorId.
       // Feature 20260817-095429 (FR-001): through the ONE shared helper, so this
       // page reads "jhonny · edge-agent" exactly like the chat does.
-      const who = isEdge ? attributionLabel(attributionFromPayload(p)) : 'Diagnosis Agent';
+      const who = isEdge ? attributionLabel(attributionFromPayload(p)) : AGENT_NAME;
       const kind = e.type.includes('hypothesis') ? 'hypothesis' : isNote(p) ? 'note' : 'finding';
       const text = String(p.text ?? p.statement ?? '');
       return { seq: e.seq, at: e.occurredAt, who, kind, text };

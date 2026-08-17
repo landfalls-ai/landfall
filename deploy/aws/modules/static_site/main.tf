@@ -113,6 +113,15 @@ resource "aws_cloudfront_distribution" "site" {
     # part of the baseline bot/traffic-abuse mitigation — repeat/bot crawling serves from edge
     # cache instead of hitting S3 on every request).
     cache_policy_id = "658327ea-f89d-4fab-a63d-7e88639e58f6"
+
+    # AWS managed "SecurityHeadersPolicy": adds HSTS, X-Content-Type-Options: nosniff,
+    # X-Frame-Options: SAMEORIGIN, Referrer-Policy, and X-XSS-Protection at zero cost, the same
+    # managed-policy-over-hand-rolled choice as the cache policy above. This module fronts every
+    # static site (dev web+docs, prod web+marketing), all HTTPS-only SPAs already behind
+    # redirect-to-https, and none is ever framed cross-origin, so one shared policy is correct
+    # for all of them; if a future site needs to be embeddable, that is the moment this becomes
+    # a per-site variable rather than a constant.
+    response_headers_policy_id = "67f7725c-6f97-4210-82d7-5512b31e9d03"
   }
 
   # SPA fallback: any 404 from S3 (client-side route) serves index.html instead.

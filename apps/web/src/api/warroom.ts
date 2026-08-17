@@ -4,7 +4,7 @@ import { API_BASE, authHeaders, fetchJson, fetchVoid, incidentPath, parseError }
 
 // --- diagnosis ------------------------------------------------------------
 
-/** Kick off the server-side Diagnosis Agent run. */
+/** Kick off the server-side run of Beacon, the diagnosis agent. */
 export async function startDiagnosis(slug: string, incident: string): Promise<void> {
   await fetchVoid(`${incidentPath(slug, incident)}/diagnose`, { method: 'POST' });
 }

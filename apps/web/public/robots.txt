@@ -1,0 +1,21 @@
+# app.landfalls.ai is a signed-in product: every deep route below / is a private
+# war room (or leads into one), and none of it should ever appear in a search
+# result. But the HOMEPAGE must stay crawlable: Google only fetches a favicon
+# for a host it can crawl at least one page of, and before this file existed
+# the host had no robots.txt at all (CloudFront's SPA fallback served index.html
+# with a 200 for /robots.txt), so crawlers saw HTML where they expected rules.
+#
+# This is Google's documented "homepage only" pattern: Allow the root ($ anchors
+# the match to exactly "/"), the icon files, and /assets/ (the hashed JS/CSS
+# bundles: Googlebot renders the page, and blocking the bundles would leave it
+# rendering an empty <div id="root"> and possibly never fetching the favicon),
+# then Disallow everything else.
+User-agent: *
+Allow: /$
+Allow: /favicon.ico
+Allow: /favicon.svg
+Allow: /favicon-32.png
+Allow: /icon-512.png
+Allow: /apple-touch-icon.png
+Allow: /assets/
+Disallow: /

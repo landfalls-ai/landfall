@@ -39,9 +39,15 @@ import {
  * count of one, so they were synonyms for it that added a stage to the funnel
  * while carrying no information.
  *
- * `onboarding.step_viewed` and `onboarding.skipped` are deliberately KEPT:
- * reaching the organization-creation step, and abandoning it, are real facts
- * that `org.created` does not express.
+ * The 2026-08-17 analytics fix RENAMED `onboarding.skipped` to
+ * `session.resumed`: live data showed the event fired on every returning-user
+ * app load that routed straight into an existing organization, so its count
+ * measured returning sessions, not onboarding abandonment (42 "skips" against
+ * 9 signups in the same window). The renamed event says what actually
+ * happened; genuine onboarding abandonment is now funnel arithmetic
+ * (`onboarding.step_viewed` minus `org.created`) rather than a mislabeled
+ * event. The same fix added the guided-demo trio (`demo.*`): the wizard's
+ * progress as observed from the tab that renders it.
  */
 export const BROWSER_EVENT_NAMES = [
   // Marketing site (apps/marketing) — anonymous, pre-signup
@@ -51,10 +57,16 @@ export const BROWSER_EVENT_NAMES = [
   // Documentation site (apps/docs) — anonymous; the install entry point (080)
   'docs.page_viewed',
   // App (apps/web) — pseudonymous, post-load. Only browser-observable facts:
-  // an intent to submit, and two reads that leave no timeline trace.
+  // an intent to submit, the app-shell routing decision on load, guided-demo
+  // wizard progress, and two reads that leave no timeline trace.
+  // NOTE: no apostrophes in comments inside this array literal, the
+  // event-names drift guard extracts names with a quote-level regex.
   'signup.started',
   'onboarding.step_viewed',
-  'onboarding.skipped',
+  'session.resumed',
+  'demo.step_completed',
+  'demo.completed',
+  'demo.skipped',
   'warroom.opened',
   'postmortem.viewed',
 ] as const;
@@ -74,6 +86,12 @@ export type LandingSection = 'hero' | 'voyage' | 'features' | 'cta';
 
 /** How a person signed up/in (data-model.md §5). */
 export type SignupMethod = 'password' | 'magic_link' | 'oauth' | 'invitation';
+
+/** The guided-demo wizard's two connection steps (feature 036's wizard):
+ * pointing the customer's own `aws` CLI at the hosted LocalStack sandbox, and
+ * joining their own coding agent to the room. A closed enum, not free text, so
+ * the property can never carry anything a person typed. */
+export type DemoStep = 'localstack' | 'agent';
 
 /** Remediation track kind, mirrored from `@landfall/dual-track`'s
  * `RemediationTrackKind` — deliberately NOT imported (Decision 10); `'other'`
@@ -100,8 +118,21 @@ export interface BrowserEventPropsMap {
   'landing.cta_clicked': { cta: CtaId };
   'docs.page_viewed': { route: string };
   'signup.started': { method: SignupMethod };
-  'onboarding.step_viewed': { step: string; index: number };
-  'onboarding.skipped': { steps_completed: number };
+  // No properties. The onboarding sequence has exactly ONE step today
+  // (create-org), so a `step`/`index` property would be a constant masquerading
+  // as a dimension, the exact defect class feature 102 removed (`is_demo:
+  // false`, `count: 1`, ...). Re-add `step` when a second step exists and the
+  // property can actually vary.
+  'onboarding.step_viewed': Record<string, never>;
+  // No properties. Fired when a signed-in visitor is routed straight into an
+  // existing organization on app load, a returning session, which is all this
+  // path ever was (it used to be misnamed `onboarding.skipped`).
+  'session.resumed': Record<string, never>;
+  'demo.step_completed': { step: DemoStep };
+  'demo.completed': Record<string, never>;
+  // `steps_completed` is computed from the wizard's actual connection state at
+  // the moment of skipping (0, 1 or 2), never a literal.
+  'demo.skipped': { steps_completed: number };
   'warroom.opened': { is_demo: boolean };
   // No properties. Whether the incident was synthetic is not available on the
   // postmortem page's own query, and writing `is_demo: false` there would be a
@@ -123,8 +154,11 @@ export const BROWSER_EVENT_PROPS: Record<BrowserEventName, readonly string[]> = 
   'landing.cta_clicked': ['cta'],
   'docs.page_viewed': ['route'],
   'signup.started': ['method'],
-  'onboarding.step_viewed': ['step', 'index'],
-  'onboarding.skipped': ['steps_completed'],
+  'onboarding.step_viewed': [],
+  'session.resumed': [],
+  'demo.step_completed': ['step'],
+  'demo.completed': [],
+  'demo.skipped': ['steps_completed'],
   'warroom.opened': ['is_demo'],
   'postmortem.viewed': [],
 };

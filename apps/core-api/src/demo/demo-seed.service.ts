@@ -129,7 +129,11 @@ export class DemoSeedService {
         secretAccessKey: sandbox.secretAccessKey,
         provenance: 'starter-sandbox',
       },
-      { label: 'Starter sandbox' },
+      // `seededByPlatform` (2026-08-17): this is the platform's own write, not
+      // a customer connecting telemetry, so it must not fire the
+      // `integration.connected` activation event: counting it would credit
+      // every signup with activation automatically.
+      { label: 'Starter sandbox', seededByPlatform: true },
     );
   }
 

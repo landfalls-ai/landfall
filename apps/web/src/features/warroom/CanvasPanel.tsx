@@ -4,7 +4,7 @@ import React, { useEffect } from 'react';
 import { AgentMark, Button, Card, Chip, SectionLabel, BackButton } from '../../ds';
 import { WidgetCard, WidgetBody, ArtifactCard, type WidgetVM, type ArtifactVM } from '../../widgets';
 import type { IncidentEvent } from '../../api';
-import { fmtTime } from '../../lib/format';
+import { AGENT_NAME, fmtTime } from '../../lib/format';
 import { attributionLabel } from '../../lib/attribution';
 import { isNote } from '../../lib/findings';
 import { IncidentSubTabs } from '../shared/IncidentSubTabs';
@@ -90,7 +90,7 @@ function HypothesisCard({ events }: { events: IncidentEvent[] }): React.ReactEle
         </div>
       )}
       <div className="wg-provenance" style={{ marginTop: 10 }}>
-        ✦ raised by the Diagnosis Agent{latest.occurredAt ? ` · ${fmtTime(latest.occurredAt)}` : ''}
+        ✦ raised by {AGENT_NAME}{latest.occurredAt ? ` · ${fmtTime(latest.occurredAt)}` : ''}
       </div>
     </Card>
   );

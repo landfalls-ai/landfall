@@ -21,7 +21,8 @@ export interface AnalyticsConfig {
    * network) when this is absent — the default in local dev/CI/any build
    * that forgot to set it (contracts/analytics-events.md §1). */
   key?: string;
-  /** `VITE_POSTHOG_HOST`, e.g. `https://eu.i.posthog.com`. */
+  /** `VITE_POSTHOG_HOST`, e.g. `https://us.i.posthog.com` (the live project
+   * is on PostHog US cloud, confirmed 2026-08-17). */
   host?: string;
   /** dev/test posture: violations of the allowlist/UUID rule THROW instead
    * of silently dropping (contracts/analytics-events.md §2). */
@@ -128,6 +129,12 @@ function adoptAndStripLfV(): void {
  */
 export function identify(distinctId: string | null | undefined): void {
   if (!enabled || !distinctId) return;
+  // 2026-08-17: the UUID refusal moved INTO the chokepoint (it used to live
+  // only in identifyDecision.ts's shouldIdentify, which not every caller goes
+  // through: OnboardingFlow now identifies directly from its own /me
+  // response). A raw UUID as the PERSON is the exact leak the lf_ pseudonym
+  // design exists to prevent, so no caller can be allowed to do it.
+  if (UUID_RE.test(distinctId)) return;
   posthog.identify(distinctId);
   // Only meaningful when the two differ: aliasing an id to itself is noise,
   // and re-aliasing on a later call would repeat work already done.

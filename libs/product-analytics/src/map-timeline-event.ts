@@ -88,10 +88,30 @@ export function mapTimelineEvent(
       };
 
     case 'agent.finding':
+      // Deliberately unattributed: `agent.finding` is appended by the PLATFORM
+      // diagnosis agent (actorType 'agent'), which no single person operates:
+      // there is no account id here to pseudonymize, and inventing one from the
+      // agent instance would create analytics "people" who are software (see
+      // humanId's own comment). An edge agent's findings arrive as
+      // `edge.finding` with a real human actor and are a different event family.
       return {
         event: 'agent.finding_posted',
         props: { is_demo: ctx.isDemo },
         userId: null,
+      };
+
+    // A member's (or guest's) edge agent joined the war room, the product's
+    // core differentiator in actual use (2026-08-17 analytics fix). The join is
+    // appended with actorType 'human' and actorId = humanActorId (see
+    // edge.service.ts's append path), so attribution rides the same humanId()
+    // rule as chat. A guest's actorId is a `guest:<uuid>` marker, not an
+    // account id; the emitter pseudonymizes it like any other id, yielding a
+    // stable per-guest pseudonym and never a raw identifier.
+    case 'edge.participant.joined':
+      return {
+        event: 'edge_agent.joined',
+        props: { is_demo: ctx.isDemo },
+        userId: humanId(event),
       };
 
     case 'agent.widget.rendered':

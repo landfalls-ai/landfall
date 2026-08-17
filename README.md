@@ -2,9 +2,17 @@
 
 <img src="./docs/assets/voyage-storm-to-shore.gif" alt="A ship sailing through a storm to shore" width="100%" />
 
-**Landfall** (situation room) — an agentic, conversation-first incident-response platform. This repo is the monorepo for the platform; see [`PRODUCT_PLAN.md`](./PRODUCT_PLAN.md) for the product vision and [`specs/001-base-infrastructure/`](./specs/001-base-infrastructure/) for the current spec, plan, and tasks.
+**Landfall** (situation room) — real-time incident response, where humans and AI agents work the same incident in one live war room. This repo is the monorepo for the platform; see [`PRODUCT_PLAN.md`](./PRODUCT_PLAN.md) for the product vision and [`specs/001-base-infrastructure/`](./specs/001-base-infrastructure/) for the current spec, plan, and tasks.
 
 > Naming: the platform is **Landfall**; a single per-incident workspace inside it is a **war room**.
+>
+> That sentence above is the **canonical one-liner**, and it is deliberately the
+> same words used on the marketing site (`apps/marketing/src/config.ts`,
+> `ONE_LINER`), in its `<title>`/`<meta>`/JSON-LD, and on the docs index. Six
+> different one-line descriptions of Landfall were in production simultaneously
+> until 2026-08-17, which meant a reader who touched two surfaces met two
+> different products. New copy should start from this sentence rather than
+> inventing a seventh. Note "incident **response**", not "management".
 
 ## What the base platform does
 

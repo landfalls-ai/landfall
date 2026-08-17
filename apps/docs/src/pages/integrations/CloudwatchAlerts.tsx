@@ -12,7 +12,7 @@ export function CloudwatchAlertsDoc(): React.ReactElement {
         <h1>Firing CloudWatch alarms into Landfall</h1>
         <p className="lead">
           This page is about opening incidents automatically the moment a CloudWatch alarm fires,
-          not about reading telemetry. If you want the investigation agent to query CloudWatch
+          not about reading telemetry. If you want Beacon, Landfall's diagnosis agent, to query CloudWatch
           metrics and logs once an incident already exists, see{' '}
           <a href="/integrations/aws">Connecting AWS to Landfall</a> instead; the two are
           independent and most teams eventually set up both.

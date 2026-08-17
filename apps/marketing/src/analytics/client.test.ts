@@ -72,11 +72,11 @@ describe('initAnalytics — no-op when unconfigured', () => {
 
 describe('initAnalytics — configured', () => {
   it('calls posthog.init with the strict cookieless config', () => {
-    initAnalytics({ key: 'phc_test', host: 'https://eu.i.posthog.com' });
+    initAnalytics({ key: 'phc_test', host: 'https://us.i.posthog.com' });
     expect(mockPosthog.init).toHaveBeenCalledWith(
       'phc_test',
       expect.objectContaining({
-        api_host: 'https://eu.i.posthog.com',
+        api_host: 'https://us.i.posthog.com',
         persistence: 'memory',
         autocapture: false,
         capture_pageview: false,

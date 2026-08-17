@@ -25,6 +25,13 @@
 import React from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { getDemoStatus, confirmDemoLocalstack, finishDemo } from '../../api';
+import { track } from '../../analytics/client';
+import {
+  justCompleted,
+  newlyCompletedSteps,
+  stepsCompleted,
+  type DemoConnectionState,
+} from './demoProgress';
 import { ConnectLocalStackStep } from './ConnectLocalStackStep';
 import { ConnectAgentStep } from './ConnectAgentStep';
 import './demo-wizard.css';
@@ -58,6 +65,30 @@ export function DemoWizard({
   const bothConnected = Boolean(
     demo && demo.connection.localstackConfirmed && demo.connection.agentConnected,
   );
+
+  // ── Demo funnel analytics (2026-08-17) ──────────────────────────────────
+  // The wizard's own poll is the one place its progress is observable from
+  // the tab that renders it, so the transitions are read off successive poll
+  // results. Only transitions OBSERVED in this mount fire (see
+  // demoProgress.ts for the exact rules and why). An already-done step on
+  // mount is never re-announced. A step completed with the tab closed goes
+  // unrecorded: an accepted undercount for a browser-owned event, and the
+  // server-owned `edge_agent.joined` still covers the agent half durably.
+  const prevConnectionRef = React.useRef<DemoConnectionState | null>(null);
+  React.useEffect(() => {
+    if (!demo || demo.status === 'archived') return;
+    const current: DemoConnectionState = {
+      localstackConfirmed: demo.connection.localstackConfirmed,
+      agentConnected: demo.connection.agentConnected,
+    };
+    for (const step of newlyCompletedSteps(prevConnectionRef.current, current)) {
+      track('demo.step_completed', { step });
+    }
+    if (justCompleted(prevConnectionRef.current, current)) {
+      track('demo.completed', {});
+    }
+    prevConnectionRef.current = current;
+  }, [demo]);
   const visible =
     !dismissed &&
     !statusQuery.isLoading &&
@@ -88,6 +119,15 @@ export function DemoWizard({
     setSkipping(true);
     try {
       await finishDemo(slug, demo.incidentId, 'skipped');
+      // Recorded only once the server actually archived the demo, with the
+      // truthful step count at that moment, never a literal (the old
+      // `onboarding.skipped` hardcoded `steps_completed: 0`).
+      track('demo.skipped', {
+        steps_completed: stepsCompleted({
+          localstackConfirmed: demo.connection.localstackConfirmed,
+          agentConnected: demo.connection.agentConnected,
+        }),
+      });
     } finally {
       setSkipping(false);
       setDismissed(true);

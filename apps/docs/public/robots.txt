@@ -1,2 +1,5 @@
 User-agent: *
 Allow: /
+
+# Generated from src/nav.ts by scripts/gen-sitemap.mjs at build time.
+Sitemap: https://docs.landfalls.ai/sitemap.xml

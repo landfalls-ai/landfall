@@ -14,7 +14,12 @@
     "build": {
       "executor": "nx:run-commands",
       "options": {
-        "command": "vite build",
+        "commands": [
+          "vite build",
+          "vite build -c vite.ssr.config.ts",
+          "node scripts/prerender.mjs"
+        ],
+        "parallel": false,
         "cwd": "apps/marketing"
       }
     },

@@ -31,6 +31,7 @@ import { PrismaService, withTenant, resolveTenantIdBySlug } from '@landfall/pers
 import { AppConfigService } from '@landfall/config';
 import { integrationStaleEmail } from '@landfall/email-templates';
 import { MailerService } from '../onboarding/mailer.service';
+import { AnalyticsService } from '../analytics/analytics.service';
 import { CONFIG_STORE } from './config-store.token';
 import { DEFAULT_CONNECTION_ID, assertConnectionId } from './secrets-backend.port';
 
@@ -132,6 +133,9 @@ export class IntegrationsService {
     // adapter — both must agree on what a valid AWS connection is, and on how a
     // role connection turns into short-lived credentials.
     private readonly awsAdapter: AwsIntegrationAdapter,
+    // 2026-08-17: the activation emitter (`integration.connected`). Provided by
+    // the global AnalyticsModule, so no module import is needed.
+    private readonly analytics: AnalyticsService,
   ) {
     this.registry.register(this.awsAdapter);
   }
@@ -202,7 +206,19 @@ export class IntegrationsService {
     slug: string,
     id: string,
     config: IntegrationConfigValues,
-    options: { connectionId?: string; label?: string } = {},
+    options: {
+      connectionId?: string;
+      label?: string;
+      /** 2026-08-17: the acting administrator's account id, for analytics
+       * attribution only, never persisted, never authorization. Null/absent
+       * degrades to an anonymous event, never an error. */
+      actorUserId?: string | null;
+      /** True on the platform's own writes (the demo sandbox seed on org
+       * creation). Suppresses the `integration.connected` activation event:
+       * an auto-seeded sandbox is not a customer connecting telemetry, and
+       * counting it would credit every signup with activation. */
+      seededByPlatform?: boolean;
+    } = {},
   ) {
     const adapter = this.registry.get(id);
     if (!adapter) throw new BadRequestException(`unknown integration "${id}"`);
@@ -256,6 +272,19 @@ export class IntegrationsService {
       secrets,
       configuredAt: new Date().toISOString(),
     });
+
+    // 2026-08-17 activation instrumentation. Fired only AFTER the save, and,
+    // for the telemetry/cloud providers, after the provider itself verified the
+    // credential above, so this counts genuine connections, never attempts.
+    // `auth_mode` is normalized to the AWS adapter's closed vocabulary (every
+    // static-credential provider is 'keys'), so no free text can ride it.
+    if (!options.seededByPlatform) {
+      this.analytics.capture(options.actorUserId ?? null, 'integration.connected', {
+        provider: id,
+        auth_mode: config?.['authMode'] === 'role' ? 'role' : 'keys',
+      });
+    }
+
     return { integrationId: id, connectionId, label: options.label, configured: true, secretKeys: Object.keys(secrets) };
   }
 
