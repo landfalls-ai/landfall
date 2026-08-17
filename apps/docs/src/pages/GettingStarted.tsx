@@ -195,7 +195,7 @@ export function GettingStarted(): React.ReactElement {
             <div className="dc-cap">Integrations</div>
             <div className="dc-title">Connect telemetry</div>
             <div className="dc-desc">
-              Give the agent crew something to see: start with Coralogix.
+              Give Beacon something to see: start with Coralogix.
             </div>
           </a>
         </div>
