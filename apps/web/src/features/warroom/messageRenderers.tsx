@@ -8,7 +8,11 @@ import { AgentMark, Button, SourceBadge } from '../../ds';
 import { fmtTime, initials, participantName } from '../../lib/format';
 import type { IncidentEvent } from '../../api';
 import { agentColor } from './agentColor';
-import type { RemediationStatus } from './remediationStatus';
+import type { AppliedExternally, RemediationStatus } from './remediationStatus';
+import { attributionFromPayload, attributionLabel } from '../../lib/attribution';
+import { isNote } from '../../lib/findings';
+import type { AnswerRef } from './answers';
+import type { QueryGroup } from './coalesceQueries';
 
 /** Wraps agent-authored content: ✦ avatar, meta line, well bubble. */
 export function AgentBubble({
@@ -75,14 +79,20 @@ function JoinLine({ who, color, time }: { who: string; color: string; time?: str
   );
 }
 
-/** A human chat message — right-aligned, accent-tinted. */
+/** A human chat message — right-aligned, accent-tinted. Feature
+ * 20260817-095429 (FR-022): when a later edge contribution answers this
+ * asker by name, "answered by {name}" links to it. */
 function HumanBubble({
   who,
   time,
+  answers,
+  onJumpTo,
   children,
 }: {
   who: string;
   time?: string;
+  answers?: AnswerRef[];
+  onJumpTo?: (seq: number) => void;
   children: React.ReactNode;
 }): React.ReactElement {
   return (
@@ -94,8 +104,93 @@ function HumanBubble({
           {time ? ` · ${time}` : ''}
         </div>
         <div className="wr-bubble wr-bubble--human">{children}</div>
+        {answers && answers.length > 0 && (
+          <div className="wr-answered-by">
+            {answers.map((a) => (
+              <button
+                key={a.seq}
+                type="button"
+                className="wr-answered-link"
+                onClick={() => onJumpTo?.(a.seq)}
+                title="Jump to the answer"
+              >
+                ↳ answered by {attributionLabel({ displayName: a.displayName, edgeAgentLabel: a.edgeAgentLabel })}
+                {a.occurredAt ? ` · ${fmtTime(a.occurredAt)}` : ''}
+              </button>
+            ))}
+          </div>
+        )}
       </div>
     </div>
+  );
+}
+
+/** Feature 20260817-095429 (FR-006/FR-021): a reply the system produced from
+ * a fixed template with NO model call (`chat-reaction.service.ts` stamps
+ * `disclosedAsTemplated: true`). Rendered as a compact automatic line under
+ * the question — never as the Diagnosis Agent's own words. */
+function AutoReplyLine({ text, provenance, time }: { text: string; provenance: string[]; time?: string }): React.ReactElement {
+  return (
+    <div className="wr-autoreply" title="Generated from a fixed template — no model was involved">
+      <span className="wr-autoreply-tag">auto-reply · no model</span>
+      <span className="wr-autoreply-text">{text}</span>
+      {(provenance.length > 0 || time) && (
+        <span className="wr-autoreply-meta">
+          {provenance.length > 0 ? `based on: ${provenance.join(', ')}` : ''}
+          {time ? `${provenance.length > 0 ? ' · ' : ''}${time}` : ''}
+        </span>
+      )}
+    </div>
+  );
+}
+
+/** One denied/allowed query line — source/operation named (spec 079 carries the
+ * triple), so a denial reads "cloudwatch/filterLogEvents · logs" and not just
+ * the model's guessed resource. */
+function queryLine(p: Record<string, unknown>): React.ReactNode {
+  const src = String(p.source ?? '');
+  const op = String(p.operation ?? '');
+  const res = String(p.resource ?? '');
+  const via = src || op ? `${src}${op ? `/${op}` : ''}` : '';
+  if (p.denied) {
+    return (
+      <>
+        ⛔ denied {via ? <span className="wr-mono">{via}</span> : null}{via ? ' · ' : ''}
+        <span className="wr-mono">{res}</span>
+      </>
+    );
+  }
+  return (
+    <>
+      🔎 Investigating <b>{res}</b>{' '}
+      <span className="ds-muted">via {via}</span>
+    </>
+  );
+}
+
+/** Feature 20260817-095429 (FR-005): a run of consecutive agent.query events
+ * as ONE expandable row. Native <details>: no state, keyboard-friendly. */
+export function renderQueryGroup(group: QueryGroup<IncidentEvent>): React.ReactElement {
+  const allDenied = group.denied === group.total;
+  return (
+    <details key={`qg-${group.firstSeq}`} className={`wr-querygroup${allDenied ? ' wr-querygroup--denied' : ''}`}>
+      <summary>
+        {allDenied ? '⛔' : '🔎'} {group.total} {group.total === 1 ? 'query' : 'queries'}
+        {group.denied > 0 ? ` · ${group.denied} denied` : ''}
+        <span className="wr-querygroup-hint">show</span>
+      </summary>
+      <div className="wr-querygroup-body">
+        {group.events.map((e, i) => {
+          const p = e.payload as Record<string, unknown>;
+          return (
+            <div key={e.seq ?? i} data-seq={e.seq} className={`wr-queryline${p.denied ? ' wr-queryline--denied' : ''}`}>
+              <SourceBadge sourceId={p.denied ? undefined : (p.source as string)} />
+              {queryLine(p)}
+            </div>
+          );
+        })}
+      </div>
+    </details>
   );
 }
 
@@ -117,6 +212,46 @@ interface RenderContext {
   /** Latest lifecycle stage per remediationId, folded from the timeline. */
   remediationStatus: Map<string, RemediationStatus>;
   onFlashWidget: (widgetId: string) => void;
+  /** Feature 20260817-095429: sourceSeq → applied-externally record (FR-018). */
+  appliedExternally?: Map<number, AppliedExternally>;
+  /** Record that a proposal was applied outside the room (human only). */
+  onMarkApplied?: (sourceSeq: number) => void;
+  /** questionSeq → answers addressed to the asker by name (FR-022). */
+  answers?: Map<number, AnswerRef[]>;
+  onJumpTo?: (seq: number) => void;
+}
+
+/** "Mark applied externally" control + the resulting label, shared by the three
+ * proposal bubble shapes. */
+function AppliedExternallyMark({
+  seq,
+  ctx,
+}: {
+  seq: number | undefined;
+  ctx: RenderContext;
+}): React.ReactElement | null {
+  if (seq == null) return null;
+  const rec = ctx.appliedExternally?.get(seq);
+  if (rec) {
+    return (
+      <div className="wr-applied-externally">
+        ✓ applied externally by <b>{rec.by}</b>
+        {rec.note ? `: ${rec.note}` : ''}
+        {rec.at ? ` · ${fmtTime(rec.at)}` : ''}
+      </div>
+    );
+  }
+  if (!ctx.onMarkApplied) return null;
+  return (
+    <button
+      type="button"
+      className="wr-mark-applied"
+      onClick={() => ctx.onMarkApplied?.(seq)}
+      title="Record that this was applied outside the war room (for example by hand, or with another tool)"
+    >
+      Mark applied externally
+    </button>
+  );
 }
 
 /** Renders one timeline event as a chat entry (null = not part of the stream). */
@@ -137,7 +272,7 @@ export function renderMessage(
       const actor = String(e.actorId ?? 'you');
       const who = stamped ?? (/^[0-9a-f-]{20,}$/i.test(actor) ? `member ${actor.slice(0, 8)}` : actor);
       return (
-        <HumanBubble key={key} who={who} time={time}>
+        <HumanBubble key={key} who={who} time={time} answers={ctx.answers?.get(e.seq ?? -1)} onJumpTo={ctx.onJumpTo}>
           {String(p.text ?? '')}
         </HumanBubble>
       );
@@ -153,22 +288,20 @@ export function renderMessage(
       // action log — with the source badge so which integration it relies on
       // is visible at a glance, same as a widget's own badge.
       return (
-        <div key={key} className={`wr-queryline${p.denied ? ' wr-queryline--denied' : ''}`}>
+        <div key={key} data-seq={e.seq} className={`wr-queryline${p.denied ? ' wr-queryline--denied' : ''}`}>
           <SourceBadge sourceId={p.denied ? undefined : (p.source as string)} />
-          {p.denied ? (
-            <>⛔ denied · {String(p.resource)}</>
-          ) : (
-            <>
-              🔎 Investigating <b>{String(p.resource)}</b>{' '}
-              <span className="ds-muted">via {String(p.source)}/{String(p.operation)}</span>
-            </>
-          )}
+          {queryLine(p as Record<string, unknown>)}
         </div>
       );
 
     case 'agent.message': {
       // feature 026: the system agent's chat reply to a human question.
       const prov = (p.provenance as string[] | undefined) ?? [];
+      // Feature 20260817-095429 (FR-006): a template-built reply is disclosed
+      // as such, in a compact line, not dressed as the agent's own words.
+      if (p.disclosedAsTemplated === true) {
+        return <AutoReplyLine key={key} text={String(p.text ?? '')} provenance={prov} time={time} />;
+      }
       return (
         <AgentBubble key={key} time={time}>
           {String(p.text)}
@@ -254,6 +387,7 @@ export function renderMessage(
             Propose-only — promoted proposals appear below as approvable remediations. The agent
             never executes unattended. ✦
           </div>
+          <AppliedExternallyMark seq={e.seq} ctx={ctx} />
         </AgentBubble>
       );
 
@@ -300,11 +434,17 @@ export function renderMessage(
       // re-proposal (new version, same remediationId) must show a fresh
       // "Approve" again, never inherit an older version's status.
       const current = ctx.remediationStatus.get(rid);
-      const mine = current && current.version === ver ? current.stage : null;
+      const externally = e.seq != null && ctx.appliedExternally?.has(e.seq);
+      const mine = externally ? 'applied-externally' : current && current.version === ver ? current.stage : null;
       return (
         <AgentBubble key={key} time={time}>
           <div className="wr-proposal-label">
-            Remediation proposed <span className="needs">· needs human approval</span>
+            Remediation proposed{' '}
+            {mine === 'applied-externally' ? (
+              <span className="ds-muted">· applied externally</span>
+            ) : (
+              <span className="needs">· needs human approval</span>
+            )}
           </div>
           <div style={{ margin: '5px 0' }}>{String(p.description)}</div>
           <div className="wr-dryrun">$ dry-run · {String(p.dryRunPreview ?? '')}</div>
@@ -353,7 +493,34 @@ export function renderMessage(
           )}
           {mine === 'executed' && <div className="wr-approval-note">✓ Approved and executed — see below.</div>}
           {mine === 'failed' && <div className="wr-approval-note">Approved, but execution failed — see below.</div>}
+          {(mine === null || mine === 'applied-externally') && <AppliedExternallyMark seq={e.seq} ctx={ctx} />}
         </AgentBubble>
+      );
+    }
+
+    // Feature 20260817-095429 (FR-018): the record itself, as a system line.
+    case 'remediation.applied-externally': {
+      const by = typeof p.displayName === 'string' && p.displayName ? p.displayName : 'a member';
+      const src = typeof p.sourceSeq === 'number' ? p.sourceSeq : null;
+      return (
+        <SystemLine key={key} tone="accent">
+          ✓ {by} recorded that {src != null ? `proposal #${src}` : 'a proposal'} was applied externally
+          {p.note ? `: ${String(p.note)}` : ''}
+          {time ? ` · ${time}` : ''}
+        </SystemLine>
+      );
+    }
+
+    // Feature 20260817-095429 (FR-014): pin / unpin as system lines.
+    case 'widget.pinned':
+    case 'widget.unpinned': {
+      const by = typeof p.displayName === 'string' && p.displayName ? p.displayName : 'a member';
+      const src = typeof p.sourceSeq === 'number' ? p.sourceSeq : null;
+      return (
+        <SystemLine key={key} tone="accent">
+          ▦ {by} {e.type === 'widget.pinned' ? 'pinned' : 'unpinned'} widget{src != null ? ` #${src}` : ''}{' '}
+          {e.type === 'widget.pinned' ? 'to' : 'from'} the shared canvas{time ? ` · ${time}` : ''}
+        </SystemLine>
       );
     }
 
@@ -385,15 +552,11 @@ export function renderMessage(
   // feature 006 — edge-agent contributions (colored per participant, 022)
   if (e.type.startsWith('edge.')) {
     // feature 024: attribute by the resolved display name — never the raw id.
-    const name = participantName({
-      displayName: p.displayName != null ? String(p.displayName) : undefined,
-      edgeAgentLabel: p.edgeAgentLabel != null ? String(p.edgeAgentLabel) : undefined,
-      kind: p.kind != null ? String(p.kind) : undefined,
-    });
+    // Feature 20260817-095429 (FR-001): through the ONE shared helper.
+    const attr = attributionFromPayload(p as Record<string, unknown>);
+    const name = participantName(attr);
     const guestTag = p.kind === 'guest' ? ' (guest)' : '';
-    const who = `${name}${guestTag}${
-      p.edgeAgentLabel ? ` · ${String(p.edgeAgentLabel)}` : ''
-    }`;
+    const who = attributionLabel(attr);
     const color = agentColor(p.humanActorId ? String(p.humanActorId) : undefined);
     if (e.type === 'edge.participant.joined') {
       return <JoinLine key={key} who={`${name}${guestTag}`} color={color} time={time} />;
@@ -408,8 +571,10 @@ export function renderMessage(
       );
     }
     if (e.type === 'edge.finding') {
+      // Feature 20260817-095429 (FR-020): a note is a note, not a finding.
+      const note = isNote(p as Record<string, unknown>);
       return (
-        <EdgeBubble key={key} who={who} label="finding" time={time} color={color}>
+        <EdgeBubble key={key} who={who} label={note ? 'note' : 'finding'} time={time} color={color}>
           {String(p.text)}
         </EdgeBubble>
       );
@@ -431,11 +596,20 @@ export function renderMessage(
     }
     if (e.type === 'edge.action.proposed') {
       return (
-        <EdgeBubble key={key} who={who} label="proposed remediation · needs approval" time={time} color={color}>
+        <EdgeBubble
+          key={key}
+          who={who}
+          label={e.seq != null && ctx.appliedExternally?.has(e.seq) ? 'proposed remediation · applied externally' : 'proposed remediation · needs approval'}
+          time={time}
+          color={color}
+        >
           <div style={{ marginBottom: 6 }}>{String(p.description)}</div>
-          <div className="wr-approval-note">
-            Propose-only — promote to a remediation proposal to approve + execute. ◆
-          </div>
+          {!(e.seq != null && ctx.appliedExternally?.has(e.seq)) && (
+            <div className="wr-approval-note">
+              Propose-only — promote to a remediation proposal to approve + execute. ◆
+            </div>
+          )}
+          <AppliedExternallyMark seq={e.seq} ctx={ctx} />
         </EdgeBubble>
       );
     }

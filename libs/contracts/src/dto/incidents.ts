@@ -17,6 +17,25 @@ export const AppendEventSchema = z.object({
 });
 export type AppendEvent = z.infer<typeof AppendEventSchema>;
 
+/**
+ * Feature 20260817-095429 (war-room review fixes): timeline event types only a
+ * HUMAN member session may append. Resolution, pinning a teammate's widget to
+ * the shared canvas, and recording that a proposal was applied outside the
+ * room are human decisions (Constitution Principle V); the server refuses them
+ * from an edge/guest-scoped principal and stamps the acting member's display
+ * name onto them (same as `chat.message`, #1305) so the room can name who acted.
+ */
+export const HUMAN_ONLY_EVENT_TYPES = [
+  'status.changed',
+  'widget.pinned',
+  'widget.unpinned',
+  'remediation.applied-externally',
+] as const;
+export type HumanOnlyEventType = (typeof HUMAN_ONLY_EVENT_TYPES)[number];
+export function isHumanOnlyEventType(type: string): type is HumanOnlyEventType {
+  return (HUMAN_ONLY_EVENT_TYPES as readonly string[]).includes(type);
+}
+
 export const TimelineEventSchema = z.object({
   id: z.string().uuid().optional(),
   incidentId: z.string().uuid().optional(),

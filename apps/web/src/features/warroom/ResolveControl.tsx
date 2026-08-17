@@ -1,0 +1,88 @@
+// ResolveControl — feature 20260817-095429 (FR-007/FR-008). The one human
+// control that ends (or reopens) an incident. It appends the `status.changed`
+// event the backbone already folds, `lib/incidentEnd.ts` already freezes the
+// clock on, and the server already emails a resolved notice for: before this
+// component NOTHING in the web app sent that event, so every incident stayed
+// "open" with a ticking clock (Landfall 51: 14 h after its fix). Rendered in
+// the war-room header and on the Status page from the same hook
+// (`hooks/useResolveIncident.ts`). Human-only by construction: no MCP tool,
+// and the server refuses the event from an edge/guest principal.
+import React from 'react';
+import { Button } from '../../ds';
+import { isEndedStatus } from '../../lib/incidentEnd';
+
+export interface ResolveControlProps {
+  status: string | null | undefined;
+  /** #1132: an archived (finished demo) room offers neither control. */
+  archived?: boolean;
+  pending?: boolean;
+  /** Already a human sentence (409 → "changed by someone else, refreshed"). */
+  error?: string | null;
+  onResolve: (note?: string) => void;
+  onReopen: () => void;
+  compact?: boolean;
+}
+
+export function ResolveControl({
+  status,
+  archived = false,
+  pending = false,
+  error,
+  onResolve,
+  onReopen,
+  compact = false,
+}: ResolveControlProps): React.ReactElement | null {
+  const [open, setOpen] = React.useState(false);
+  const [note, setNote] = React.useState('');
+  if (archived) return null;
+  const ended = isEndedStatus(status);
+  return (
+    <span className="wr-resolve">
+      {ended ? (
+        <Button variant="outline" small={compact} disabled={pending} onClick={onReopen} title="Reopen this incident">
+          {pending ? 'Reopening…' : '↺ Reopen'}
+        </Button>
+      ) : (
+        <Button
+          variant="primary"
+          small={compact}
+          disabled={pending}
+          onClick={() => setOpen((v) => !v)}
+          title="Mark this incident resolved"
+        >
+          {pending ? 'Resolving…' : '✓ Resolve'}
+        </Button>
+      )}
+      {error && <span className="wr-resolve-error" role="alert">{error}</span>}
+      {open && !ended && (
+        <div className="wr-resolve-pop" role="dialog" aria-label="Resolve incident">
+          <b>Mark this incident resolved?</b>
+          <span className="ds-muted">The clock stops, the room stops presenting itself as live, and participants are notified.</span>
+          <textarea
+            placeholder="Optional note (what fixed it)"
+            value={note}
+            onChange={(e) => setNote(e.target.value)}
+            maxLength={500}
+          />
+          <div className="wr-resolve-actions">
+            <Button variant="outline" small onClick={() => setOpen(false)}>
+              Not yet
+            </Button>
+            <Button
+              variant="primary"
+              small
+              disabled={pending}
+              onClick={() => {
+                onResolve(note.trim() || undefined);
+                setOpen(false);
+                setNote('');
+              }}
+            >
+              Confirm resolve
+            </Button>
+          </div>
+        </div>
+      )}
+    </span>
+  );
+}

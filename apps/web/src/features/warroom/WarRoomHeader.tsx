@@ -98,6 +98,9 @@ interface WarRoomHeaderProps {
   /** Reveal the panel holding the pending item. Absent ⇒ the badge is inert
    * (still informative, but not a lie about being clickable). */
   onOpenAttention?: () => void;
+  /** Feature 20260817-095429 (FR-007): the Resolve / Reopen control, rendered
+   * next to the status pill. Human-only; see ResolveControl. */
+  resolveSlot?: React.ReactNode;
 }
 
 /** The count, capped so a pathological number cannot reflow the header. */
@@ -264,6 +267,7 @@ export function WarRoomHeader({
   votesNeeded = 0,
   onOpenAttention,
   startError = null,
+  resolveSlot,
 }: WarRoomHeaderProps): React.ReactElement {
   const elapsed = useElapsed(openedAt, endedAt);
 
@@ -293,6 +297,7 @@ export function WarRoomHeader({
           <StatusDot tone={statusTone(status)} /> {status}
         </span>
       )}
+      {resolveSlot}
       {elapsed !== null && (
         <div className="wr-stat">
           <div className="wr-stat-label">Elapsed</div>

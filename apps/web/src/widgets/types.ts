@@ -74,6 +74,19 @@ export interface WidgetVM {
    * widget stops claiming "signed ✓ · live" for a claim that got flagged
    * wrong and quarantined. Absent/empty means no such dependency is tracked. */
   sourceSeqs?: number[];
+  /**
+   * Feature 20260817-095429: for an edge (sub-investigation) widget, the seq
+   * of the `edge.widget` event this card renders (the identity a pin refers
+   * to), the contributor's attribution fields (never the raw id), and any
+   * earlier versions the same contributor posted under the same title
+   * (superseded, newest first). Absent on diagnosis-agent widgets.
+   */
+  sourceSeq?: number;
+  humanActorId?: string;
+  attribution?: { displayName?: string; edgeAgentLabel?: string; kind?: string };
+  versions?: WidgetVM[];
+  /** Feature 20260817-095429: this edge widget is pinned to the shared canvas. */
+  pinned?: boolean;
 }
 
 /** Adapter: dashboard-stream widget → view-model. */

@@ -9,10 +9,14 @@ import { DocShell } from '../features/shared/DocShell';
 import { useIncidentMeta } from '../features/warroom/hooks/useIncidentMeta';
 import { useElapsed } from '../lib/useElapsed';
 import { incidentEndedAt, isEndedStatus } from '../lib/incidentEnd';
-import { fmtDuration, fmtTime, participantName } from '../lib/format';
+import { fmtDuration, fmtTime } from '../lib/format';
+import { attributionFromPayload, attributionLabel } from '../lib/attribution';
+import { countFindings, isNote } from '../lib/findings';
 import { formatIncidentDisplayId } from '../lib/incidentDisplayId';
 import { useOrgName } from '../features/org/useOrgName';
 import { joinDisplay } from './onCallJoinDisplay';
+import { ResolveControl } from '../features/warroom/ResolveControl';
+import { useResolveIncident } from '../features/warroom/hooks/useResolveIncident';
 
 export function StatusPage({
   slug,
@@ -52,6 +56,12 @@ export function StatusPage({
   const elapsed = useElapsed(detectedAt, endedAt);
   const resolved = isEndedStatus(meta.status);
   const sent = (messages ?? []).filter((m) => m.sent);
+  // Feature 20260817-095429 (FR-007): the same Resolve / Reopen control the
+  // war-room header has, from the same hook.
+  const resolveCtl = useResolveIncident(slug, incident);
+  // FR-004/FR-020: the room's ONE finding count (notes excluded), shared with
+  // the war room's status-widget overlay so the two never disagree.
+  const findingCount = countFindings(events ?? []);
 
   // Live investigation feed (022): findings + hypotheses from EVERY participant —
   // the central diagnosis agent and each member's edge agent — newest first.
@@ -62,19 +72,10 @@ export function StatusPage({
       const p = e.payload as Record<string, unknown>;
       const isEdge = e.type.startsWith('edge.');
       // feature 024: attribute by the resolved name, never the raw humanActorId.
-      const who = isEdge
-        ? [
-            participantName({
-              displayName: p.displayName != null ? String(p.displayName) : undefined,
-              edgeAgentLabel: p.edgeAgentLabel != null ? String(p.edgeAgentLabel) : undefined,
-              kind: p.kind != null ? String(p.kind) : undefined,
-            }),
-            p.kind === 'guest' ? '(guest)' : null,
-          ]
-            .filter(Boolean)
-            .join(' ')
-        : 'Diagnosis Agent';
-      const kind = e.type.includes('hypothesis') ? 'hypothesis' : 'finding';
+      // Feature 20260817-095429 (FR-001): through the ONE shared helper, so this
+      // page reads "jhonny · edge-agent" exactly like the chat does.
+      const who = isEdge ? attributionLabel(attributionFromPayload(p)) : 'Diagnosis Agent';
+      const kind = e.type.includes('hypothesis') ? 'hypothesis' : isNote(p) ? 'note' : 'finding';
       const text = String(p.text ?? p.statement ?? '');
       return { seq: e.seq, at: e.occurredAt, who, kind, text };
     })
@@ -116,6 +117,16 @@ export function StatusPage({
               <StatusDot tone={statusTone(meta.status)} /> {meta.status}
             </b>
             {sent.length > 0 && <> · {sent.length} update(s) published</>}
+            {'  '}
+            <ResolveControl
+              status={meta.status}
+              archived={meta.status === 'archived'}
+              pending={resolveCtl.pending}
+              error={resolveCtl.error}
+              onResolve={resolveCtl.resolve}
+              onReopen={resolveCtl.reopen}
+              compact
+            />
           </p>
         )}
       </div>
@@ -147,10 +158,10 @@ export function StatusPage({
           <div className="sp-tile-value">{sent.length}</div>
           <div className="sp-tile-sub">approved &amp; published</div>
         </div>
-        {findings.length > 0 && (
+        {findingCount > 0 && (
           <div className="sp-tile">
             <SectionLabel>Findings</SectionLabel>
-            <div className="sp-tile-value">{findings.length}</div>
+            <div className="sp-tile-value">{findingCount}</div>
             <div className="sp-tile-sub">from all investigators</div>
           </div>
         )}
@@ -193,7 +204,7 @@ export function StatusPage({
                 <span className="doc-row-time">{f.at ? fmtTime(f.at) : f.kind}</span>
                 <span style={{ flex: 1, minWidth: 220 }}>
                   <span className="doc-prose">
-                    {f.kind === 'hypothesis' ? '? ' : '◆ '}
+                    {f.kind === 'hypothesis' ? '? ' : f.kind === 'note' ? '◇ ' : '◆ '}
                     {f.text}
                   </span>
                   <span className="sp-update-attr" style={{ display: 'block' }}>

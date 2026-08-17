@@ -2,13 +2,16 @@
 // card and the live agent-activity lane, all folded from real timeline events.
 import React, { useEffect } from 'react';
 import { AgentMark, Button, Card, Chip, SectionLabel, BackButton } from '../../ds';
-import { WidgetCard, type WidgetVM, type ArtifactVM } from '../../widgets';
+import { WidgetCard, WidgetBody, ArtifactCard, type WidgetVM, type ArtifactVM } from '../../widgets';
 import type { IncidentEvent } from '../../api';
-import { fmtTime, participantName } from '../../lib/format';
-import { ArtifactList } from './ArtifactList';
+import { fmtTime } from '../../lib/format';
+import { attributionLabel } from '../../lib/attribution';
+import { isNote } from '../../lib/findings';
 import { IncidentSubTabs } from '../shared/IncidentSubTabs';
 import { useWarroomStore } from './state/warroomStore';
 import { otherInvestigators, type OtherInvestigatorGroup } from './otherInvestigators';
+import { CanvasWall, type WallItem } from './CanvasWall';
+import { CardActions } from './CardActions';
 
 // Feature 048 framed `Status page` / `Postmortem` / `Comms` as views OF this
 // incident (sub-tabs beside the canvas), not places you leave it to reach.
@@ -93,13 +96,24 @@ function HypothesisCard({ events }: { events: IncidentEvent[] }): React.ReactEle
   );
 }
 
-function AgentActivityCard({ events }: { events: IncidentEvent[] }): React.ReactElement | null {
+function AgentActivityCard({
+  events,
+  investigation,
+}: {
+  events: IncidentEvent[];
+  investigation: 'idle' | 'running' | 'concluded' | 'gaveup';
+}): React.ReactElement | null {
   const queries = events.filter((e) => e.type === 'agent.query').slice(-14);
   if (!queries.length) return null;
+  // Feature 20260817-095429 (FR-003): "live" is a claim about a run in
+  // progress — the label used to be hardcoded, and Landfall 51's canvas said
+  // "live" eight hours after the run gave up.
+  const live = investigation === 'running';
   return (
-    <Card rail="success" style={{ flex: '1.5 1 360px' }}>
+    <Card rail={live ? 'success' : undefined} style={{ flex: '1.5 1 360px' }}>
       <SectionLabel>
-        Agent activity · <span style={{ color: 'var(--gn)' }}>live</span>
+        Agent activity ·{' '}
+        <span style={{ color: live ? 'var(--gn)' : 'var(--t3)' }}>{live ? 'live' : 'ended'}</span>
       </SectionLabel>
       <div className="wr-lane">
         {queries.map((e, i) => {
@@ -110,7 +124,7 @@ function AgentActivityCard({ events }: { events: IncidentEvent[] }): React.React
               className={`wr-lane-line ${p.denied ? 'wr-lane-line--denied' : 'wr-lane-line--ok'}`}
             >
               {p.denied
-                ? `⛔ denied ${String(p.resource ?? '')}`
+                ? `⛔ denied ${p.source || p.operation ? `${String(p.source ?? '')}/${String(p.operation ?? '')} · ` : ''}${String(p.resource ?? '')}`
                 : `✓ ${String(p.source ?? '')}/${String(p.operation ?? '')} · ${String(p.resource ?? '')}`}
             </div>
           );
@@ -137,7 +151,7 @@ export interface SubInvestigation {
 function trailLine(e: IncidentEvent): string {
   const p = e.payload as Record<string, unknown>;
   switch (e.type) {
-    case 'edge.finding': return `◆ finding — ${String(p.text ?? '')}`;
+    case 'edge.finding': return `${isNote(p) ? '◇ note' : '◆ finding'} — ${String(p.text ?? '')}`;
     case 'edge.hypothesis': return `? hypothesis — ${String(p.statement ?? '')}`;
     case 'edge.query': return `✓ queried ${String(p.source ?? '')}/${String(p.operation ?? '')} · ${String(p.resource ?? '')}`;
     case 'edge.action.proposed': return `◇ proposed — ${String(p.description ?? '')} (needs approval)`;
@@ -181,7 +195,7 @@ function OtherInvestigatorsSection({ groups }: { groups: OtherInvestigatorGroup[
     <Card style={{ flex: '1.5 1 360px' }}>
       <SectionLabel>Other investigators found</SectionLabel>
       {groups.map((g) => {
-        const who = `${participantName(g)}${g.kind === 'guest' ? ' (guest)' : ''}${g.edgeAgentLabel ? ` · ${g.edgeAgentLabel}` : ''}`;
+        const who = attributionLabel(g);
         return (
           <div key={g.humanActorId} className="wr-other-investigator">
             <div className="wr-other-investigator-name">{who}</div>
@@ -225,6 +239,13 @@ interface CanvasPanelProps {
    * through to WidgetCard so a widget echoing a debunked hypothesis/finding
    * stops claiming "signed ✓ · live". */
   quarantinedSeqs?: Set<number>;
+  /** Feature 20260817-095429 (FR-014): edge widgets pinned to the shared
+   * canvas (already folded + supersession-resolved by the page). */
+  pinnedWidgets?: WidgetVM[];
+  onPin?: (sourceSeq: number) => void;
+  onUnpin?: (sourceSeq: number) => void;
+  /** An unknown `?sub=` landed here: say so once (FR-013 edge case). */
+  subNotice?: string | null;
 }
 
 export function CanvasPanel({
@@ -241,6 +262,10 @@ export function CanvasPanel({
   archived = false,
   startError = null,
   quarantinedSeqs,
+  pinnedWidgets = [],
+  onPin,
+  onUnpin,
+  subNotice = null,
 }: CanvasPanelProps): React.ReactElement {
   const flashWidgetId = useWarroomStore((s) => s.flashWidgetId);
   const clearFlash = useWarroomStore((s) => s.clearFlash);
@@ -254,10 +279,49 @@ export function CanvasPanel({
     return () => clearTimeout(h);
   }, [flashWidgetId, clearFlash]);
 
+  // Feature 20260817-095429 (FR-015/FR-016): every card in the wall is a
+  // sortable item; expand/pin actions live in the card head.
+  const widgetItem = (w: WidgetVM, extra?: React.ReactNode): WallItem => ({
+    id: w.id,
+    render: (chrome) => (
+      <WidgetCard
+        key={w.id}
+        widget={w}
+        flash={flashWidgetId === w.id}
+        quarantinedSeqs={quarantinedSeqs}
+        chrome={chrome}
+        actions={
+          <CardActions title={w.title} expanded={() => <div className="wg-body"><WidgetBody widget={w} /></div>}>
+            {extra}
+          </CardActions>
+        }
+      />
+    ),
+  });
+  const artifactItem = (a: ArtifactVM): WallItem => ({
+    id: `artifact-${a.artifactId}`,
+    render: (chrome) => <ArtifactCard key={a.artifactId} artifact={a} chrome={chrome} />,
+  });
+  const pinAction = (w: WidgetVM): React.ReactNode => {
+    if (w.sourceSeq == null) return null;
+    if (w.pinned) {
+      return onUnpin ? (
+        <button type="button" className="wg-action" title="Remove from the shared canvas" onClick={() => onUnpin(w.sourceSeq as number)}>
+          unpin
+        </button>
+      ) : null;
+    }
+    return onPin ? (
+      <button type="button" className="wg-action" title="Show this widget on the shared canvas for everyone" onClick={() => onPin(w.sourceSeq as number)}>
+        ⌖ pin to canvas
+      </button>
+    ) : null;
+  };
+
   // Sub-investigation mode (022): one member's dashboard + trail.
   if (sub) {
     // feature 024: name the investigator, never show the raw humanActorId.
-    const who = `${participantName(sub)}${sub.kind === 'guest' ? ' (guest)' : ''}${sub.edgeAgentLabel ? ` · ${sub.edgeAgentLabel}` : ''}`;
+    const who = attributionLabel(sub);
     // feature 115 (US3): everyone else's edge.* activity, cross-referenced
     // on this same focused view — excludes the diagnosis agent by
     // construction (otherInvestigators only reads edge.* events).
@@ -279,22 +343,25 @@ export function CanvasPanel({
           {/* Feature 031 US4: the shared back control, always top-right. */}
           <BackButton onBack={onExitSub} label="Back to the shared canvas" />
         </div>
-        <div className="wr-wall">
-          {sub.widgets.length === 0 && (
-            <div className="wr-wall-empty">
-              <div>
-                No dashboard yet.
-                <small>Their agent adds widgets here with post_widget.</small>
+        <CanvasWall
+          slug={slug}
+          incident={incident}
+          scope={`sub:${sub.humanActorId}`}
+          items={[...sub.widgets.map((w) => widgetItem(w, pinAction(w))), ...sub.artifacts.map(artifactItem)]}
+          before={
+            sub.widgets.length === 0 ? (
+              <div className="wr-wall-empty">
+                <div>
+                  No dashboard yet.
+                  <small>Their agent adds widgets here with post_widget.</small>
+                </div>
               </div>
-            </div>
-          )}
-          {sub.widgets.map((w) => (
-            <WidgetCard key={w.id} widget={w} quarantinedSeqs={quarantinedSeqs} />
-          ))}
-          <ArtifactList artifacts={sub.artifacts} />
+            ) : null
+          }
+        >
           <SubInvestigationTrail sub={sub} />
           <OtherInvestigatorsSection groups={others} />
-        </div>
+        </CanvasWall>
       </main>
     );
   }
@@ -303,7 +370,8 @@ export function CanvasPanel({
   // projected widget) already counts as content, so the "Canvas is empty"
   // placeholder clears the moment the first widget starts (031 follow-up).
   const building = events.some((e) => e.type === 'agent.widget.requested' || e.type === 'agent.widget.executed');
-  const hasContent = widgets.length > 0 || artifacts.length > 0 || building;
+  const hasContent = widgets.length > 0 || artifacts.length > 0 || pinnedWidgets.length > 0 || building;
+  const total = widgets.length + pinnedWidgets.length;
   return (
     <main className="wr-canvas">
       <IncidentSubTabs slug={slug} incident={incident} active="canvas" />
@@ -313,77 +381,88 @@ export function CanvasPanel({
         </span>
         {hasContent && (
           <span className="wr-canvas-count">
-            {widgets.length} widget{widgets.length === 1 ? '' : 's'}
+            {total} widget{total === 1 ? '' : 's'}
+            {pinnedWidgets.length > 0 ? ` · ${pinnedWidgets.length} pinned` : ''}
           </span>
         )}
       </div>
-      <div className="wr-wall">
-        {extra}
-        {!hasContent && (
-          <div className="wr-wall-empty">
-            {/* Feature 048 — the empty canvas IS the onboarding surface: it used
-                to just describe what would eventually happen while the one
-                action that makes it happen sat in a collapsed drawer on the
-                other side of the screen. Same handler as the header's button;
-                once an investigation starts this becomes a status line instead
-                of disappearing outright, so the empty wall still explains
-                itself. */}
-            <div>
-              <div className="wr-wall-empty-title">
-                {archived && investigation === 'idle' ? 'This incident is archived.' : 'Nothing here yet.'}
-              </div>
-              {archived && investigation === 'idle' ? (
-                // #1132: a skipped guided demo lands here — say what happened
-                // and what to do next instead of offering a CTA on a closed room.
-                <small>
-                  {events.some((e) => e.type === 'demo.marked')
-                    ? 'The guided demo was skipped or finished — replay it from Home to watch the agent investigate.'
-                    : 'Declare a new incident to start an investigation.'}
-                </small>
-              ) : (
-                <small>Start the investigation and the agent builds this as it works.</small>
-              )}
-              {investigation === 'idle' && !archived && (
-                <div className="wr-wall-empty-cta">
-                  <Button variant="primary" onClick={onStart}>
-                    ▶ Start investigation
-                  </Button>
-                  {startError && (
-                    <div className="wr-start-error" role="alert">
-                      {startError}
+      {subNotice && <div className="wr-sub-notice">{subNotice}</div>}
+      <CanvasWall
+        slug={slug}
+        incident={incident}
+        scope="shared"
+        items={[
+          ...widgets.map((w) => widgetItem(w)),
+          ...pinnedWidgets.map((w) => widgetItem(w, pinAction(w))),
+          ...artifacts.map(artifactItem),
+        ]}
+        before={
+          <>
+            {extra}
+            {!hasContent && (
+              <div className="wr-wall-empty">
+                {/* Feature 048 — the empty canvas IS the onboarding surface: it used
+                    to just describe what would eventually happen while the one
+                    action that makes it happen sat in a collapsed drawer on the
+                    other side of the screen. Same handler as the header's button;
+                    once an investigation starts this becomes a status line instead
+                    of disappearing outright, so the empty wall still explains
+                    itself. */}
+                <div>
+                  <div className="wr-wall-empty-title">
+                    {archived && investigation === 'idle' ? 'This incident is archived.' : 'Nothing here yet.'}
+                  </div>
+                  {archived && investigation === 'idle' ? (
+                    // #1132: a skipped guided demo lands here — say what happened
+                    // and what to do next instead of offering a CTA on a closed room.
+                    <small>
+                      {events.some((e) => e.type === 'demo.marked')
+                        ? 'The guided demo was skipped or finished — replay it from Home to watch the agent investigate.'
+                        : 'Declare a new incident to start an investigation.'}
+                    </small>
+                  ) : (
+                    <small>Start the investigation and the agent builds this as it works.</small>
+                  )}
+                  {investigation === 'idle' && !archived && (
+                    <div className="wr-wall-empty-cta">
+                      <Button variant="primary" onClick={onStart}>
+                        ▶ Start investigation
+                      </Button>
+                      {startError && (
+                        <div className="wr-start-error" role="alert">
+                          {startError}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                  {investigation === 'running' && (
+                    <div className="wr-wall-empty-status">
+                      <AgentMark /> Agent investigating…
+                    </div>
+                  )}
+                  {investigation === 'concluded' && (
+                    <div className="wr-wall-empty-status">✓ Investigation complete</div>
+                  )}
+                  {investigation === 'gaveup' && (
+                    // #1304: honest ending + the retry the header also offers.
+                    <div className="wr-wall-empty-cta">
+                      <div className="wr-wall-empty-status">
+                        Investigation ended — no root cause found.
+                      </div>
+                      <Button variant="outline" onClick={onStart}>
+                        ↻ Investigate again
+                      </Button>
                     </div>
                   )}
                 </div>
-              )}
-              {investigation === 'running' && (
-                <div className="wr-wall-empty-status">
-                  <AgentMark /> Agent investigating…
-                </div>
-              )}
-              {investigation === 'concluded' && (
-                <div className="wr-wall-empty-status">✓ Investigation complete</div>
-              )}
-              {investigation === 'gaveup' && (
-                // #1304: honest ending + the retry the header also offers.
-                <div className="wr-wall-empty-cta">
-                  <div className="wr-wall-empty-status">
-                    Investigation ended — no root cause found.
-                  </div>
-                  <Button variant="outline" onClick={onStart}>
-                    ↻ Investigate again
-                  </Button>
-                </div>
-              )}
-            </div>
-          </div>
-        )}
-        {widgets.map((w) => (
-          <WidgetCard key={w.id} widget={w} flash={flashWidgetId === w.id} quarantinedSeqs={quarantinedSeqs} />
-        ))}
-        <ArtifactList artifacts={artifacts} />
+              </div>
+            )}
+          </>
+        }
+      >
         <HypothesisCard events={events} />
-        <AgentActivityCard events={events} />
-      </div>
+        <AgentActivityCard events={events} investigation={investigation} />
+      </CanvasWall>
     </main>
   );
 }

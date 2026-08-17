@@ -5,6 +5,7 @@ import React from 'react';
 import type { WidgetVM } from './types';
 import { ChartBody, LogViewBody, StatBody, TableBody, TimelineBody } from './bodies';
 import { SourceBadge } from '../ds';
+import { attributionLabel } from '../lib/attribution';
 
 /** #1045: the data source this widget's content came from — the diagnosis
  * agent's real widget-build path (diagnosis.service.ts's buildAndRenderWidget)
@@ -112,6 +113,17 @@ function flexFor(type: string): string {
   }
 }
 
+/**
+ * Feature 20260817-095429: optional chrome injected by the sortable wall
+ * (`CanvasWall`): a drag handle in the head, root style/attrs, a resize grip.
+ * Absent when the card renders outside a wall (tests, expand overlay).
+ */
+export interface WidgetCardChrome {
+  handle?: React.HTMLAttributes<HTMLElement> & { ref?: React.Ref<HTMLElement> };
+  card?: { style?: React.CSSProperties; className?: string; ref?: (el: HTMLElement | null) => void; [k: `data-${string}`]: string | undefined };
+  grip?: React.ReactNode;
+}
+
 interface WidgetCardProps {
   widget: WidgetVM;
   /** Re-triggers the wrGlow flash (chat "widget added" chips target cards). */
@@ -119,24 +131,69 @@ interface WidgetCardProps {
   /** #1033: seqs flagged wrong and quarantined (feature 029) — a widget whose
    * sourceSeqs intersects this stops claiming "signed ✓ · live". */
   quarantinedSeqs?: Set<number>;
+  /** Feature 20260817-095429: actions rendered in the head (expand, pin…). */
+  actions?: React.ReactNode;
+  chrome?: WidgetCardChrome;
 }
 
-export function WidgetCard({ widget, flash, quarantinedSeqs }: WidgetCardProps): React.ReactElement {
+/** The body plus (for edge widgets) the older versions, for the expand overlay. */
+export function WidgetBody({ widget }: { widget: WidgetVM }): React.ReactElement {
+  return <>{body(widget)}</>;
+}
+
+/** Feature 20260817-095429 (FR-001): edge widgets name their contributor via the
+ * shared attribution helper; agent widgets keep the "executed · from" line. */
+function provenanceLine(w: WidgetVM): React.ReactNode {
+  if (w.attribution) return <>✦ shared by {attributionLabel(w.attribution)}</>;
+  if (w.resource) return <>✦ executed · from: {w.resource}</>;
+  return null;
+}
+
+export function WidgetCard({ widget, flash, quarantinedSeqs, actions, chrome }: WidgetCardProps): React.ReactElement {
   const failed = widget.status === 'failed';
   const quarantined = isQuarantinedWidget(widget, quarantinedSeqs);
+  const { style: chromeStyle, className: chromeClass, ref: chromeRef, ...chromeData } = chrome?.card ?? {};
+  const HandleTag = 'button' as const;
+  const versions = widget.versions ?? [];
   return (
     <div
-      className={`wg-card${failed ? ' wg-card--failed' : ''}${flash ? ' wg-card--flash' : ''}`}
-      style={{ flex: flexFor(widget.type) }}
+      className={`wg-card${failed ? ' wg-card--failed' : ''}${flash ? ' wg-card--flash' : ''}${chromeClass ? ` ${chromeClass}` : ''}`}
+      style={{ flex: flexFor(widget.type), ...chromeStyle }}
       data-widget-id={widget.id}
+      ref={chromeRef}
+      {...chromeData}
     >
       <div className="wg-head">
+        {chrome?.handle && (
+          <HandleTag type="button" {...(chrome.handle as React.ButtonHTMLAttributes<HTMLButtonElement>)}>
+            ⠿
+          </HandleTag>
+        )}
         <span className="wg-title">{widget.title}</span>
+        {widget.pinned && <span className="wg-pinned" title="Pinned to the shared canvas">pinned</span>}
         <SourceBadge sourceId={widgetSource(widget)} />
         {statusBadge(widget, quarantined)}
+        {actions}
       </div>
       <div className="wg-body">{body(widget)}</div>
-      {widget.resource && <div className="wg-provenance">✦ executed · from: {widget.resource}</div>}
+      {versions.length > 0 && (
+        <details className="wg-versions">
+          <summary>
+            {versions.length} previous version{versions.length === 1 ? '' : 's'}
+          </summary>
+          {versions.map((v) => (
+            <div key={v.id} className="wg-version">
+              <div className="wg-version-meta">
+                #{v.sourceSeq}
+                {v.attribution ? ` · ${attributionLabel(v.attribution)}` : ''}
+              </div>
+              {body(v)}
+            </div>
+          ))}
+        </details>
+      )}
+      {provenanceLine(widget) && <div className="wg-provenance">{provenanceLine(widget)}</div>}
+      {chrome?.grip}
     </div>
   );
 }

@@ -11,11 +11,19 @@
 // `WarRoomHeader` instead, and the drawer that used to contain them is deleted.
 import React from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { getMe, getAccessToken, startDiagnosis } from '../api';
-import { projectArtifacts, projectEdgeWidgets, projectWidgets } from '../widgets';
+import { getMe, getAccessToken, startDiagnosis, markAppliedExternally, pinWidget, unpinWidget } from '../api';
+import { projectArtifacts, projectEdgeWidgets, projectWidgets, findEdgeWidgetBySeq, type WidgetVM } from '../widgets';
+import { overlayFindingCount } from '../widgets/statusOverlay';
+import { countFindings } from '../lib/findings';
 import { WarRoomHeader } from '../features/warroom/WarRoomHeader';
 import { formatIncidentDisplayId } from '../lib/incidentDisplayId';
-import { incidentEndedAt } from '../lib/incidentEnd';
+import { incidentEndedAt, isEndedStatus } from '../lib/incidentEnd';
+import { href } from '../app/routes';
+import { projectInvestigators } from '../features/warroom/investigators';
+import { pinnedWidgetSeqs } from '../features/warroom/pins';
+import { ResolveControl } from '../features/warroom/ResolveControl';
+import { useResolveIncident } from '../features/warroom/hooks/useResolveIncident';
+import { useHumanEvent } from '../features/warroom/hooks/useHumanEvent';
 import { RoomPanel } from '../features/warroom/RoomPanel';
 import { CanvasPanel, type SubInvestigation } from '../features/warroom/CanvasPanel';
 import { VettingPanel } from '../features/warroom/VettingPanel';
@@ -43,9 +51,12 @@ import '../features/warroom/warroom.css';
 export function WarRoomPage({
   slug,
   incident,
+  initialSub = null,
 }: {
   slug: string;
   incident: string;
+  /** Feature 20260817-095429 (FR-013): `?sub=<humanActorId>` from the URL. */
+  initialSub?: string | null;
 }): React.ReactElement {
   const events = useIncidentEvents(slug, incident);
   // Feature 102 (FR-011). One of only two war-room facts the browser still
@@ -90,6 +101,27 @@ export function WarRoomPage({
   const voice = useVoice(slug, incident);
   const subTab = useWarroomStore((s) => s.subTab);
   const setSubTab = useWarroomStore((s) => s.setSubTab);
+  // Feature 20260817-095429 (FR-013): the selected sub-investigation lives in
+  // the URL too, so it is linkable and survives a reload. Read once on mount;
+  // mirror every change back without a navigation.
+  React.useEffect(() => {
+    if (initialSub) setSubTab(initialSub);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialSub]);
+  React.useEffect(() => {
+    const target = href.warroom(slug, incident, subTab !== 'all' ? subTab : null);
+    const current = `${window.location.pathname}${window.location.search}`;
+    if (current !== target) window.history.replaceState(window.history.state, '', target);
+  }, [slug, incident, subTab]);
+  // Feature 20260817-095429 (FR-007/FR-014/FR-018): the human decision events.
+  const resolveCtl = useResolveIncident(slug, incident);
+  const humanEvent = useHumanEvent(slug, incident);
+  const onPin = (sourceSeq: number): void => void humanEvent.run((seq) => pinWidget(slug, incident, seq, sourceSeq));
+  const onUnpin = (sourceSeq: number): void => void humanEvent.run((seq) => unpinWidget(slug, incident, seq, sourceSeq));
+  const onMarkApplied = (sourceSeq: number): void => {
+    const note = window.prompt('Applied outside the war room — add a short note (optional):') ?? '';
+    void humanEvent.run((seq) => markAppliedExternally(slug, incident, seq, sourceSeq, note.trim() || undefined));
+  };
   const [shareOpen, setShareOpen] = React.useState(false);
   const [shareIncidentOpen, setShareIncidentOpen] = React.useState(false);
   const [connectAssistantOpen, setConnectAssistantOpen] = React.useState(false);
@@ -115,24 +147,49 @@ export function WarRoomPage({
   // understands the problem and calls add_widget. Feature-005 live re-resolve
   // keeps each agent widget's data fresh per viewer. Stale `failed`/`no-data`
   // widgets are hidden so the canvas stays clean — only building + rendered show.
-  const widgets = useLiveWidgets(slug, incident, projected).filter(
-    (w) => w.status === 'rendered' || w.status === 'pending',
-  );
+  // Feature 20260817-095429 (FR-004): the room's ONE finding count, overlaid
+  // on the diagnosis agent's status widget so it agrees with the Status page.
+  const findingCount = countFindings(events);
+  const widgets = useLiveWidgets(slug, incident, projected)
+    .filter((w) => w.status === 'rendered' || w.status === 'pending')
+    .map((w) => overlayFindingCount(w, findingCount));
+  // Feature 20260817-095429 (FR-014): sub-investigation widgets pinned to the
+  // shared canvas — event-sourced (`widget.pinned`/`unpinned`), resolved
+  // through supersession so a pin follows the widget's latest version.
+  const allEdgeWidgets = projectEdgeWidgets(events);
+  const pinnedSeqs = pinnedWidgetSeqs(events);
+  const pinnedWidgets: WidgetVM[] = (() => {
+    const out: WidgetVM[] = [];
+    for (const seq of pinnedSeqs) {
+      const w = findEdgeWidgetBySeq(allEdgeWidgets, seq);
+      if (w && w.status === 'rendered' && !out.some((o) => o.id === w.id)) out.push({ ...w, pinned: true });
+    }
+    return out;
+  })();
+  const isPinned = (w: WidgetVM): boolean =>
+    w.sourceSeq != null && (pinnedSeqs.has(w.sourceSeq) || (w.versions ?? []).some((v) => v.sourceSeq != null && pinnedSeqs.has(v.sourceSeq)));
 
   // Shared artifacts (feature 025): folded live from `artifact.shared` events.
   const artifacts = projectArtifacts(events, slug, incident);
 
   // Sub-investigation (022): clicking a participant shows THEIR dashboard + trail.
   const SUB_TRAIL = ['edge.finding', 'edge.hypothesis', 'edge.query', 'edge.action.proposed', 'edge.widget'];
-  const subPresence = presence.find((p) => p.humanActorId === subTab);
+  // Feature 20260817-095429 (FR-012): the roster is folded from the timeline
+  // and refined by live presence, so a disconnected investigator's
+  // sub-investigation stays reachable (and nameable) after they leave.
+  const roster = projectInvestigators(events, presence, Date.now());
+  const subEntry = roster.find((p) => p.humanActorId === subTab);
+  const subNotice = subTab !== 'all' && !subEntry ? 'That investigator has not contributed to this incident; showing the shared canvas.' : null;
   const sub: SubInvestigation | null =
-    subTab !== 'all'
+    subTab !== 'all' && subEntry
       ? {
           humanActorId: subTab,
-          edgeAgentLabel: subPresence?.edgeAgentLabel,
-          displayName: subPresence?.displayName,
-          kind: subPresence?.kind,
-          widgets: projectEdgeWidgets(events, subTab).filter((w) => w.status === 'rendered'),
+          edgeAgentLabel: subEntry.edgeAgentLabel,
+          displayName: subEntry.displayName,
+          kind: subEntry.kind as SubInvestigation['kind'],
+          widgets: projectEdgeWidgets(events, subTab)
+            .filter((w) => w.status === 'rendered')
+            .map((w) => ({ ...w, pinned: isPinned(w) })),
           trail: events.filter(
             (e) =>
               SUB_TRAIL.includes(e.type) &&
@@ -205,7 +262,9 @@ export function WarRoomPage({
   // reads as contradictory, and an enabled "Start investigation" invites a
   // click that the demo gate (#1048) now refuses anyway.
   const archived = meta.status === 'archived';
-  const closedLike = archived || meta.status === 'resolved' || meta.status === 'closed';
+  // Feature 20260817-095429: every ended status (lib/incidentEnd.ts) turns
+  // the LIVE marker off, not just resolved/closed.
+  const closedLike = archived || isEndedStatus(meta.status);
 
   // The human-readable incident id (never a raw uuid — identity guardrail,
   // feature 024). `resolvedDisplayId` is for surfaces that need a string right
@@ -248,6 +307,17 @@ export function WarRoomPage({
             selfMonitoring={meta.selfMonitoring}
             votesNeeded={attention.counts.total}
             onOpenAttention={onOpenAttention}
+            resolveSlot={
+              <ResolveControl
+                status={meta.status}
+                archived={archived}
+                pending={resolveCtl.pending}
+                error={resolveCtl.error}
+                onResolve={resolveCtl.resolve}
+                onReopen={resolveCtl.reopen}
+                compact
+              />
+            }
           />
           <div className="wr-body">
             <RoomPanel
@@ -265,6 +335,7 @@ export function WarRoomPage({
               onFlag={onFlag}
               admittedClaimSeqs={admission.admittedSeqs}
               shadowExcludedSeqs={admission.shadowExcludedSeqs}
+              onMarkApplied={onMarkApplied}
             />
             <CanvasPanel
               slug={slug}
@@ -279,6 +350,10 @@ export function WarRoomPage({
               onStart={onStart}
               startError={startError}
               quarantinedSeqs={vetting.quarantinedSeqs}
+              pinnedWidgets={pinnedWidgets}
+              onPin={onPin}
+              onUnpin={onUnpin}
+              subNotice={subNotice}
               extra={
                 <>
                   {/* #1241/#996: the guided-demo instructions are a canvas

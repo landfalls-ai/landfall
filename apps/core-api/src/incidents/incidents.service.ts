@@ -14,11 +14,12 @@ import {
 } from '@landfall/persistence';
 import { OpenFgaService } from '@landfall/auth';
 import { OutboxService, type DomainEvent } from '@landfall/events';
-import type {
-  ActorType,
-  AppendEvent,
-  IncidentState as IncidentStateDto,
-  TimelineEvent as TimelineEventDto,
+import {
+  isHumanOnlyEventType,
+  type ActorType,
+  type AppendEvent,
+  type IncidentState as IncidentStateDto,
+  type TimelineEvent as TimelineEventDto,
 } from '@landfall/contracts';
 import { randomUUID } from 'node:crypto';
 import {
@@ -247,7 +248,10 @@ export class IncidentsService {
     // any client-supplied value is overwritten so a sender cannot label a
     // message with someone else's name. (`users` is a global table — this is
     // not a tenant-scoped read, so no RLS concern.)
-    if (dto.type === 'chat.message') {
+    // Feature 20260817-095429: the same stamp on the human-only decision events
+    // (resolve/reopen, pin/unpin, applied-externally) so their system lines can
+    // name who acted without a second lookup.
+    if (dto.type === 'chat.message' || isHumanOnlyEventType(dto.type)) {
       const user = await this.prisma.user
         .findUnique({ where: { id: actor }, select: { displayName: true, email: true } })
         .catch(() => null);

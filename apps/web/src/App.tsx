@@ -139,7 +139,7 @@ function orgShellPage(
   switch (route.kind) {
     case 'warroom':
       return {
-        page: <WarRoomPage slug={route.slug} incident={route.incident} />,
+        page: <WarRoomPage slug={route.slug} incident={route.incident} initialSub={route.sub} />,
         slug: route.slug,
         edgeIncident: { slug: route.slug, incident: route.incident },
       };

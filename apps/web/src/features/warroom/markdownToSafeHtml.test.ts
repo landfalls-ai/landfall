@@ -1,4 +1,4 @@
-import { markdownToHtml } from './markdownToSafeHtml';
+import { markdownToHtml, wrapMarkdownDocument } from './markdownToSafeHtml';
 
 describe('markdownToHtml (feature 115, US1, SC-001)', () => {
   it('renders a heading with actual formatting, not literal "#" characters', () => {
@@ -30,5 +30,21 @@ describe('markdownToHtml (feature 115, US1, SC-001)', () => {
   it('produces a plain HTML string — never React markup, never a live DOM node', () => {
     const html = markdownToHtml('# Title');
     expect(typeof html).toBe('string');
+  });
+});
+
+describe('wrapMarkdownDocument (feature 20260817-095429, FR-002)', () => {
+  it('declares UTF-8 and keeps non-ASCII text intact', () => {
+    const doc = wrapMarkdownDocument(markdownToHtml('Incident Report — core-api · café 🚨'));
+    expect(doc).toContain('<meta charset="utf-8">');
+    expect(doc).toContain('Incident Report — core-api · café 🚨');
+    expect(doc).not.toContain('â€');
+  });
+  it('carries an inline base stylesheet and no script or external reference', () => {
+    const doc = wrapMarkdownDocument('<p>x</p>');
+    expect(doc).toContain('<style>');
+    expect(doc).toContain('font:14px/1.6');
+    expect(doc).not.toContain('<script');
+    expect(doc).not.toMatch(/https?:\/\//);
   });
 });

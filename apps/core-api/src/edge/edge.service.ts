@@ -16,6 +16,7 @@
 import { BadRequestException, ConflictException, forwardRef, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import {
+  CONTRIBUTION_KINDS as EDGE_CONTRIBUTION_KINDS,
   contributionEvent,
   describe as describeActivity,
   joinedEvent,
@@ -32,7 +33,8 @@ import { RealtimePublisher } from '../realtime/realtime.publisher';
 import { RoomStateService } from './room-state.port';
 import { CONTEXT_DRIVER } from './context-driver.token';
 
-const CONTRIBUTION_KINDS: ReadonlySet<string> = new Set(['finding', 'query', 'hypothesis', 'action', 'widget']);
+// Feature 20260817-095429: the set now comes from the lib (adds `note`).
+const CONTRIBUTION_KINDS: ReadonlySet<string> = new Set(EDGE_CONTRIBUTION_KINDS);
 
 @Injectable()
 export class EdgeService {

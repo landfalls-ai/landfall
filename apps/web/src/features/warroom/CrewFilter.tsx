@@ -3,20 +3,27 @@
 // removed as redundant, feature 024): each carries a small initials avatar.
 import React from 'react';
 import { initials, participantName } from '../../lib/format';
-import type { Activity, Presence } from '../../api';
+import type { Activity, IncidentEvent, Presence } from '../../api';
 import { useWarroomStore } from './state/warroomStore';
 import { agentColor } from './agentColor';
 import { chipKey } from './chipKey';
+import { projectInvestigators } from './investigators';
 
 interface CrewFilterProps {
   presence: Presence[];
   summary: Activity[];
+  /** Feature 20260817-095429 (FR-012): the timeline, so the roster survives
+   * a participant leaving (live presence drops them; the timeline does not). */
+  events?: IncidentEvent[];
 }
 
-export function CrewFilter({ presence, summary }: CrewFilterProps): React.ReactElement | null {
+export function CrewFilter({ presence, summary, events = [] }: CrewFilterProps): React.ReactElement | null {
   const subTab = useWarroomStore((s) => s.subTab);
   const setSubTab = useWarroomStore((s) => s.setSubTab);
-  if (presence.length === 0 && summary.length === 0) return null;
+  // Feature 20260817-095429 (FR-012): every investigator who contributed edge
+  // activity, present/away/left — not only whoever is connected right now.
+  const roster = React.useMemo(() => projectInvestigators(events, presence, Date.now()), [events, presence]);
+  if (roster.length === 0 && summary.length === 0) return null;
 
   const chip = (id: string, label: React.ReactNode): React.ReactElement => (
     <button
@@ -33,7 +40,7 @@ export function CrewFilter({ presence, summary }: CrewFilterProps): React.ReactE
     <div className="wr-crew">
       <div className="wr-crew-chips">
         {chip('all', 'All')}
-        {presence.map((p) => {
+        {roster.map((p) => {
           const color = agentColor(p.humanActorId);
           const active = subTab === p.humanActorId;
           // feature 115 (US2 bug fix, research.md R4): humanActorId ALWAYS
@@ -56,17 +63,19 @@ export function CrewFilter({ presence, summary }: CrewFilterProps): React.ReactE
               className={`wr-crew-chip${active ? ' wr-crew-chip--active' : ''}`}
               style={{ borderColor: color, color: active ? '#fff' : color, background: active ? color : `${color}18` }}
               onClick={() => setSubTab(p.humanActorId)}
-              title={p.agentInstanceId ? `Session ${p.agentInstanceId.slice(0, 8)}` : undefined}
+              title={`${p.state === 'present' ? 'Connected now' : p.state === 'away' ? 'Connected, silent' : 'Left the room'}${p.agentInstanceId ? ` · session ${p.agentInstanceId.slice(0, 8)}` : ''}`}
+              data-state={p.state}
             >
               <span
                 className="wr-crew-avatar"
-                style={{ background: `${color}22`, borderColor: color, color, opacity: p.status === 'present' ? 1 : 0.5 }}
+                style={{ background: `${color}22`, borderColor: color, color, opacity: p.state === 'present' ? 1 : 0.5 }}
               >
                 {initials(participantName(p))}
               </span>
               {participantName(p)}
               {p.kind === 'guest' ? ' (guest)' : ''}
               {p.edgeAgentLabel ? ` · ${p.edgeAgentLabel}` : ''}
+              {p.state !== 'present' && <span className="wr-crew-state">{p.state}</span>}
             </button>
           );
         })}
@@ -78,7 +87,7 @@ export function CrewFilter({ presence, summary }: CrewFilterProps): React.ReactE
       )}
       {subTab !== 'all' && (
         <div className="wr-subtab-note">
-          Showing <b>{participantName(presence.find((p) => p.humanActorId === subTab) ?? { kind: 'member' })}</b>'s
+          Showing <b>{participantName(roster.find((p) => p.humanActorId === subTab) ?? { kind: 'member' })}</b>'s
           sub-tab (their edge-agent trail).{' '}
           <button type="button" onClick={() => setSubTab('all')}>
             show all
