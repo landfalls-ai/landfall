@@ -36,10 +36,16 @@ export class CxiGrpcServerProcess {
   ) {}
 
   /** Spawns the real server process, waits for its socket file to appear
-   * (proof the gRPC server is bound and listening), and returns a handle. */
-  static async start(env: Record<string, string> = {}): Promise<CxiGrpcServerProcess> {
-    const socketPath = resolve(tmpdir(), `cxi-grpc-test-${randomUUID()}.sock`);
-    const endpoint = `unix://${socketPath}`;
+   * (proof the gRPC server is bound and listening), and returns a handle.
+   * `socketPath`, when supplied, lets a caller restart a server at the SAME
+   * path a client already has a channel open against — the recovery-after-
+   * restart scenario spec.md's own Edge Cases names ("a transient outage
+   * must not require a core-api restart"), otherwise untestable since every
+   * default-path spawn would otherwise get a fresh, never-before-seen
+   * endpoint. */
+  static async start(env: Record<string, string> = {}, socketPath?: string): Promise<CxiGrpcServerProcess> {
+    const resolvedSocketPath = socketPath ?? resolve(tmpdir(), `cxi-grpc-test-${randomUUID()}.sock`);
+    const endpoint = `unix://${resolvedSocketPath}`;
 
     const child = spawn(
       'pnpm',
@@ -56,7 +62,7 @@ export class CxiGrpcServerProcess {
       },
     );
 
-    const proc = new CxiGrpcServerProcess(child, endpoint, socketPath);
+    const proc = new CxiGrpcServerProcess(child, endpoint, resolvedSocketPath);
     child.stdout.on('data', (chunk: Buffer) => proc.stdout.push(chunk.toString('utf8')));
     child.stderr.on('data', (chunk: Buffer) => proc.stderr.push(chunk.toString('utf8')));
 
@@ -76,6 +82,14 @@ export class CxiGrpcServerProcess {
       if (existsSync(this.socketPath)) return;
       await new Promise((r) => setTimeout(r, 100));
     }
+    // Found by Fable review (post-merge): without this, a slow boot on a
+    // loaded CI machine both fails the suite AND orphans a live server
+    // process — one still holding the tmpdir socket, a Postgres connection,
+    // and (EventsModule starts it unconditionally) a running
+    // OutboxRelayWorker that keeps relaying against the ephemeral test
+    // database for the rest of the container's life, able to interfere with
+    // later specs in the same run.
+    await this.stop();
     throw new Error(
       `cxi-grpc-server socket did not appear at ${this.socketPath} within ${timeoutMs}ms.\n` +
         `stdout:\n${this.stdout.join('')}\nstderr:\n${this.stderr.join('')}`,

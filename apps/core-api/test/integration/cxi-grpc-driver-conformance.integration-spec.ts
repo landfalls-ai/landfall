@@ -9,7 +9,13 @@
 // spec, suite unmodified" — the ONLY option consistent with SC-002).
 import request from 'supertest';
 import { randomUUID } from 'node:crypto';
-import { runContextDriverConformance, type ConformanceHarness } from '@landfall/cxi';
+import {
+  runContextDriverConformance,
+  ContextDriverConflictError,
+  ContextDriverNotFoundError,
+  ContextDriverUnavailableError,
+  type ConformanceHarness,
+} from '@landfall/cxi';
 import type { ContextScope } from '@landfall/cxi';
 import { startStack, type IntegrationStack } from './bootstrap';
 import { onboardUser } from './flows';
@@ -49,6 +55,10 @@ describe('GrpcContextDriver conformance (feature 118, CXI-2) — a real, separat
   }, 180_000);
 
   afterAll(async () => {
+    // driver isn't DI-managed here (constructed directly, not resolved from
+    // a NestJS container), so nothing calls onModuleDestroy() automatically
+    // — a post-merge Fable review found the channel was never closed.
+    driver?.onModuleDestroy();
     await grpcServer?.stop();
     await stack?.app?.close();
   });
@@ -80,11 +90,15 @@ describe('GrpcContextDriver conformance (feature 118, CXI-2) — a real, separat
 
   runContextDriverConformance(() => harness);
 
+  // SC-004 requires the concrete error CLASS, verified via `instanceof` —
+  // NOT a matching `.name` string (spec.md's own wording, and tasks.md's own
+  // T029 record claimed this was already true here; a post-merge Fable
+  // review found the shipped code still used `.name` — fixed for real below).
   it('a genuinely unknown incident id is refused by append/read/head, over the wire (SC-004)', async () => {
     const scope: ContextScope = { tenantId: orgA.id, incidentId: randomUUID() };
-    await expect(driver.read(scope)).rejects.toMatchObject({ name: 'ContextDriverNotFoundError' });
-    await expect(driver.head(scope)).rejects.toMatchObject({ name: 'ContextDriverNotFoundError' });
-    await expect(driver.append(scope, { type: 'edge.finding', payload: { text: 'x' } }, randomUUID())).rejects.toMatchObject({ name: 'ContextDriverNotFoundError' });
+    await expect(driver.read(scope)).rejects.toBeInstanceOf(ContextDriverNotFoundError);
+    await expect(driver.head(scope)).rejects.toBeInstanceOf(ContextDriverNotFoundError);
+    await expect(driver.append(scope, { type: 'edge.finding', payload: { text: 'x' } }, randomUUID())).rejects.toBeInstanceOf(ContextDriverNotFoundError);
   }, 30_000);
 
   it('a stale conditional-append is refused as ContextDriverConflictError, over the wire (spec.md AS3.1)', async () => {
@@ -100,7 +114,7 @@ describe('GrpcContextDriver conformance (feature 118, CXI-2) — a real, separat
     await driver.append(scope, { type: 'edge.finding', payload: { text: 'first' } }, randomUUID(), nextSeq);
     await expect(
       driver.append(scope, { type: 'edge.finding', payload: { text: 'stale' } }, randomUUID(), nextSeq),
-    ).rejects.toMatchObject({ name: 'ContextDriverConflictError' });
+    ).rejects.toBeInstanceOf(ContextDriverConflictError);
   }, 30_000);
 
   it('capabilities() reports the SAME shape as the in-process driver — the wire form changes nothing about them', () => {
@@ -114,6 +128,36 @@ describe('GrpcContextDriver conformance (feature 118, CXI-2) — a real, separat
 
     const incidentId = await openIncident(orgA.slug, tokenA);
     const scope: ContextScope = { tenantId: orgA.id, incidentId };
-    await expect(shortLivedDriver.read(scope)).rejects.toMatchObject({ name: 'ContextDriverUnavailableError' });
+    await expect(shortLivedDriver.read(scope)).rejects.toBeInstanceOf(ContextDriverUnavailableError);
+    shortLivedDriver.onModuleDestroy();
   }, 30_000);
+
+  it('recovers WITHOUT a core-api restart once the server process comes back at the SAME socket path (spec.md Edge Cases: "a transient outage must not require a core-api restart")', async () => {
+    // Reuse a fixed socket path across two spawns — mirrors what an operator
+    // restarting the real server would do (same CXI_ENDPOINT), rather than a
+    // brand-new one, so the client channel genuinely has to recover from a
+    // TRANSIENT_FAILURE against a path it already resolved once.
+    const socketPath = `/tmp/cxi-grpc-restart-test-${randomUUID()}.sock`;
+    const endpoint = `unix://${socketPath}`;
+
+    const firstServer = await CxiGrpcServerProcess.start({}, socketPath);
+    const recoveringDriver = await GrpcContextDriver.connect(endpoint);
+    const incidentId = await openIncident(orgA.slug, tokenA);
+    const scope: ContextScope = { tenantId: orgA.id, incidentId };
+    await recoveringDriver.head(scope); // succeeds against the first instance
+
+    await firstServer.stop();
+    await expect(recoveringDriver.head(scope)).rejects.toBeInstanceOf(ContextDriverUnavailableError);
+
+    const secondServer = await CxiGrpcServerProcess.start({}, socketPath);
+    try {
+      // No new GrpcContextDriver constructed — the SAME client channel from
+      // before the outage must recover on its own once the endpoint is live
+      // again, which is the whole point of this test.
+      await expect(recoveringDriver.head(scope)).resolves.toMatchObject({ seq: expect.any(Number) });
+    } finally {
+      recoveringDriver.onModuleDestroy();
+      await secondServer.stop();
+    }
+  }, 60_000);
 });

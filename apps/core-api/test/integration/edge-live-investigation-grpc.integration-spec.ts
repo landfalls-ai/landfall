@@ -33,6 +33,7 @@ describe('edge live investigation over the CXI-2 gRPC driver (feature 118) — c
 
   let stack: RealtimeStack;
   let grpcServer: CxiGrpcServerProcess | undefined;
+  let grpcClient: GrpcContextDriver | undefined;
   let mainWindow: Socket | undefined;
   let token: string;
   let orgId: string;
@@ -64,6 +65,7 @@ describe('edge live investigation over the CXI-2 gRPC driver (feature 118) — c
 
   afterAll(async () => {
     mainWindow?.disconnect();
+    grpcClient?.onModuleDestroy(); // closes the gRPC channel — not DI-managed here
     await grpcServer?.stop();
     await stack?.stop();
   });
@@ -94,7 +96,7 @@ describe('edge live investigation over the CXI-2 gRPC driver (feature 118) — c
 
     // ---- the write: a GrpcContextDriver client talking to the REAL spawned
     // server process — never through appA/appB's own in-process driver.
-    const grpcClient = await GrpcContextDriver.connect(grpcServer!.endpoint);
+    grpcClient = await GrpcContextDriver.connect(grpcServer!.endpoint);
     const findingText = `origin pool unhealthy — via gRPC driver ${randomUUID()}`;
     await grpcClient.append(
       { tenantId: orgId, incidentId },
