@@ -4,18 +4,29 @@
 // no-bare-slug-org-reads.spec.ts, signals/sc010-no-bespoke-wiring.spec.ts,
 // diagnosis/diagnosis-scope.structural.spec.ts).
 //
-// Two independent properties:
-//  1. Nothing outside room-state.port.ts touches the `presence:` Redis key
-//     namespace — a second file writing/reading that namespace would be a
-//     second, undocumented implementation of presence.
-//  2. `EdgeModule` provides exactly one `RoomStateService` — no DI-token/
-//     interface indirection, no runtime-selectable second provider (spec.md
-//     FR-011 explicitly forbids both in this feature).
+// Feature 117 (CXI-1) re-homed the ACTUAL presence storage from
+// room-state.port.ts into postgres-context-driver.ts (the driver behind the
+// new ContextDriver seam) — the ONE-OWNER property is preserved, just
+// re-pointed at the new owner, per plan.md's Project Structure (this file is
+// explicitly listed there as MODIFIED, its guarded property unchanged).
+//
+// Three properties:
+//  1. Nothing outside postgres-context-driver.ts touches the `presence:`
+//     Redis key namespace — a second file writing/reading that namespace
+//     would be a second, undocumented implementation of presence.
+//  2. `EdgeModule` provides exactly one `RoomStateService` — that class
+//     itself is STILL injected directly, never behind its own DI token; 117
+//     did not add indirection to RoomStateService, only to what it reads
+//     FROM (the driver).
+//  3. `EdgeModule` binds the `CONTEXT_DRIVER` token to exactly one
+//     implementation (`PostgresContextDriver`) — the DELIBERATE, feature-117
+//     indirection, and the ENTIRE point of this feature (FR-014: no runtime
+//     selection — exactly one binding, always the same one, in code).
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 
 const SRC_ROOT = join(__dirname, '..');
-const OWNER_FILE = 'edge/room-state.port.ts';
+const OWNER_FILE = 'edge/postgres-context-driver.ts';
 
 function tsFilesUnder(dir: string): string[] {
   const out: string[] = [];
@@ -35,8 +46,8 @@ function stripComments(src: string): string {
     .join('\n');
 }
 
-describe('room-state.port.ts is the ONE presence touchpoint (FR-011)', () => {
-  it('no file other than room-state.port.ts references the `presence:` Redis key namespace', () => {
+describe('postgres-context-driver.ts is the ONE presence touchpoint (FR-011, re-homed by feature 117)', () => {
+  it('no file other than postgres-context-driver.ts references the `presence:` Redis key namespace', () => {
     const offenders: string[] = [];
     for (const file of tsFilesUnder(SRC_ROOT)) {
       const rel = file.slice(SRC_ROOT.length + 1);
@@ -52,12 +63,22 @@ describe('room-state.port.ts is the ONE presence touchpoint (FR-011)', () => {
     expect(/presence:\$\{|['"`]presence:/.test('const key = `slo:burn-rate:${tenantId}:${sloId}`;')).toBe(false);
   });
 
-  it('EdgeModule provides exactly one RoomStateService, never a second or a DI-token indirection', () => {
+  it('EdgeModule provides exactly one RoomStateService, itself never behind a DI token', () => {
     const code = stripComments(readFileSync(join(SRC_ROOT, 'edge/edge.module.ts'), 'utf8'));
     const occurrences = code.match(/RoomStateService/g) ?? [];
     // one in the import, one in the providers array — never a token/useClass/
     // useFactory pair, which would show up as additional occurrences.
     expect(occurrences.length).toBe(2);
     expect(code).not.toMatch(/ROOM_STATE(_PORT)?['"]?\s*,/); // no injection-token name anywhere
+  });
+
+  it('EdgeModule binds CONTEXT_DRIVER to exactly one implementation (feature 117, FR-014 — no runtime selection)', () => {
+    const code = stripComments(readFileSync(join(SRC_ROOT, 'edge/edge.module.ts'), 'utf8'));
+    expect(code).toMatch(/provide:\s*CONTEXT_DRIVER\s*,\s*useExisting:\s*PostgresContextDriver/);
+    // never a second candidate implementation wired into the same module
+    // (InMemoryContextDriver is test-only — overridden per-TestingModule,
+    // asserted structurally absent from production wiring here).
+    expect(code).not.toMatch(/InMemoryContextDriver/);
+    expect(code).not.toMatch(/process\.env\.CONTEXT_DRIVER/); // no env-var runtime selection
   });
 });

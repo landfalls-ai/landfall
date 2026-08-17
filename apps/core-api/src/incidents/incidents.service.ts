@@ -275,7 +275,112 @@ export class IncidentsService {
     return this.appendInternal(slug, incidentId, dto, 'system', actorId);
   }
 
-  /** Shared append core for {@link appendEvent} / {@link appendSystemEvent}. */
+  /**
+   * Transaction-scoped append core (feature 117, research.md R2/R3): the
+   * actual existence check, insert, refold, and outbox enqueue — takes an
+   * ALREADY-OPEN transaction and a resolved `tenantId`, never a slug. Exists
+   * so `PostgresContextDriver.append()` can make its OWN idempotency-table
+   * work (a separate small table this insert knows nothing about) atomic
+   * with this insert, inside ONE `withTenant` transaction it opens itself —
+   * calling the public, slug-based `appendEvent()` would have opened a
+   * SECOND, independent transaction with a real crash-between-them window
+   * (research.md R2's own incident-and-fix narrative). `appendInternal`
+   * below is now a thin wrapper over this: open one transaction, commit,
+   * then run the post-commit effects — every existing caller of the public
+   * `appendEvent()`/`appendSystemEvent()` keeps its exact current behavior,
+   * unaffected by this split.
+   */
+  async appendEventInTx(
+    tx: DbClient,
+    tenantId: string,
+    incidentId: string,
+    dto: AppendEvent,
+    actorType: ActorType,
+    actorId: string,
+  ): Promise<{ event: TimelineEventDto; resolvedNotice: ResolvedNotice | null }> {
+    const existing = await tx.incident.findUnique({
+      where: { id: incidentId },
+      select: { id: true, number: true, status: true },
+    });
+    if (!existing) {
+      throw new NotFoundException(`Incident not found: ${incidentId}`);
+    }
+
+    // Feature 031: stamp the stable per-org number into the `incident.opened`
+    // payload so the id is event-sourced/replayable (Principle IV). Callers
+    // need not know the number — it is authoritative on the incident row.
+    const payload: Record<string, unknown> =
+      dto.type === 'incident.opened'
+        ? { ...dto.payload, number: existing.number }
+        : dto.payload;
+
+    const created = await tx.timelineEvent.create({
+      data: {
+        tenantId,
+        incidentId,
+        seq: BigInt(dto.expectedSeq),
+        type: dto.type,
+        actorType,
+        actorId,
+        payload: payload as Prisma.InputJsonValue,
+      },
+    });
+
+    // Refresh both derived projections by refolding the full stream
+    // (including the event just appended) — authoritative from the stream.
+    const { state, rows } = await this.refreshProjections(tx, incidentId, tenantId);
+
+    // A HUMAN decided this incident is resolved (Principle V — status
+    // changes only ever arrive as explicit `status.changed` appends); the
+    // email is a notification of that decision, on the open→resolved
+    // TRANSITION only. `existing.status` is the fold as of BEFORE this
+    // event (the previous refresh wrote it), so a repeat resolved append
+    // is not a transition and sends nothing.
+    let resolvedNotice: ResolvedNotice | null = null;
+    if (
+      dto.type === 'status.changed' &&
+      !isResolvedStatus(existing.status) &&
+      isResolvedStatus(state.status)
+    ) {
+      const participants = new Set<string>();
+      const humanActorIds = new Set<string>();
+      for (const row of rows) {
+        if (row.actorType === 'system') continue;
+        participants.add(`${row.actorType}:${row.actorId}`);
+        if (row.actorType === 'human') humanActorIds.add(row.actorId);
+      }
+      const first = rows[0]?.occurredAt ?? null;
+      const last = rows[rows.length - 1]?.occurredAt ?? null;
+      resolvedNotice = {
+        number: existing.number,
+        title: state.title ?? null,
+        severity: state.severity ?? null,
+        durationMs: first && last ? last.getTime() - first.getTime() : null,
+        participantCount: participants.size,
+        humanActorIds: [...humanActorIds],
+      };
+    }
+
+    const event: DomainEvent = {
+      id: randomUUID(),
+      tenantId,
+      type: dto.type,
+      streamKey: `incident:${incidentId}`,
+      seq: dto.expectedSeq,
+      actorType,
+      actorId,
+      payload: { incidentId, ...payload },
+      occurredAt: created.occurredAt.toISOString(),
+    };
+    await this.outbox.enqueue(tx, event);
+
+    return { event: this.toTimelineDto(created), resolvedNotice };
+  }
+
+  /** Shared append core for {@link appendEvent} / {@link appendSystemEvent} —
+   * a thin wrapper over {@link appendEventInTx}: resolve the org, open ONE
+   * transaction, commit, then run the post-commit effects (realtime,
+   * resolved-email) exactly as before this feature's split. */
   private async appendInternal(
     slug: string,
     incidentId: string,
@@ -286,92 +391,11 @@ export class IncidentsService {
     const org = await this.resolveOrg(slug);
     const tenantId = org.id;
 
-    // Set inside the transaction when THIS append is the one that moved the
-    // incident from unresolved to resolved (the fold's own vocabulary);
-    // consumed after commit. Detected on the transition — a second resolved
-    // append changes nothing and sends nothing.
-    let resolvedNotice: ResolvedNotice | null = null;
-
-    let appended: TimelineEventDto;
+    let result: { event: TimelineEventDto; resolvedNotice: ResolvedNotice | null };
     try {
-      appended = await withTenant(this.prisma, tenantId, async (tx) => {
-        const existing = await tx.incident.findUnique({
-          where: { id: incidentId },
-          select: { id: true, number: true, status: true },
-        });
-        if (!existing) {
-          throw new NotFoundException(`Incident not found: ${incidentId}`);
-        }
-
-        // Feature 031: stamp the stable per-org number into the `incident.opened`
-        // payload so the id is event-sourced/replayable (Principle IV). Callers
-        // need not know the number — it is authoritative on the incident row.
-        const payload: Record<string, unknown> =
-          dto.type === 'incident.opened'
-            ? { ...dto.payload, number: existing.number }
-            : dto.payload;
-
-        const created = await tx.timelineEvent.create({
-          data: {
-            tenantId,
-            incidentId,
-            seq: BigInt(dto.expectedSeq),
-            type: dto.type,
-            actorType,
-            actorId,
-            payload: payload as Prisma.InputJsonValue,
-          },
-        });
-
-        // Refresh both derived projections by refolding the full stream
-        // (including the event just appended) — authoritative from the stream.
-        const { state, rows } = await this.refreshProjections(tx, incidentId, tenantId);
-
-        // A HUMAN decided this incident is resolved (Principle V — status
-        // changes only ever arrive as explicit `status.changed` appends); the
-        // email is a notification of that decision, on the open→resolved
-        // TRANSITION only. `existing.status` is the fold as of BEFORE this
-        // event (the previous refresh wrote it), so a repeat resolved append
-        // is not a transition and sends nothing.
-        if (
-          dto.type === 'status.changed' &&
-          !isResolvedStatus(existing.status) &&
-          isResolvedStatus(state.status)
-        ) {
-          const participants = new Set<string>();
-          const humanActorIds = new Set<string>();
-          for (const row of rows) {
-            if (row.actorType === 'system') continue;
-            participants.add(`${row.actorType}:${row.actorId}`);
-            if (row.actorType === 'human') humanActorIds.add(row.actorId);
-          }
-          const first = rows[0]?.occurredAt ?? null;
-          const last = rows[rows.length - 1]?.occurredAt ?? null;
-          resolvedNotice = {
-            number: existing.number,
-            title: state.title ?? null,
-            severity: state.severity ?? null,
-            durationMs: first && last ? last.getTime() - first.getTime() : null,
-            participantCount: participants.size,
-            humanActorIds: [...humanActorIds],
-          };
-        }
-
-        const event: DomainEvent = {
-          id: randomUUID(),
-          tenantId,
-          type: dto.type,
-          streamKey: `incident:${incidentId}`,
-          seq: dto.expectedSeq,
-          actorType,
-          actorId,
-          payload: { incidentId, ...payload },
-          occurredAt: created.occurredAt.toISOString(),
-        };
-        await this.outbox.enqueue(tx, event);
-
-        return this.toTimelineDto(created);
-      });
+      result = await withTenant(this.prisma, tenantId, (tx) =>
+        this.appendEventInTx(tx, tenantId, incidentId, dto, actorType, actorId),
+      );
     } catch (error) {
       if (
         error instanceof Prisma.PrismaClientKnownRequestError &&
@@ -385,15 +409,15 @@ export class IncidentsService {
     // Fan out the committed event to realtime subscribers (US8, FR-033/FR-034).
     // Best-effort: the publisher swallows its own errors, so a realtime failure
     // never fails the append that already committed.
-    this.realtime.publishIncidentEvent(tenantId, incidentId, appended);
+    this.realtime.publishIncidentEvent(tenantId, incidentId, result.event);
 
     // After commit, best-effort: the notification can never fail (or roll
     // back) the append that already happened.
-    if (resolvedNotice) {
-      await this.sendIncidentResolvedEmails(org.name, slug, incidentId, resolvedNotice);
+    if (result.resolvedNotice) {
+      await this.sendIncidentResolvedEmails(org.name, slug, incidentId, result.resolvedNotice);
     }
 
-    return appended;
+    return result.event;
   }
 
   /**
@@ -452,7 +476,22 @@ export class IncidentsService {
     throughSeq?: number,
   ): Promise<TimelineEventDto[]> {
     const tenantId = await this.resolveTenantId(slug);
+    return this.getTimelineByTenant(tenantId, incidentId, throughSeq);
+  }
 
+  /**
+   * Transaction-opening, tenantId-keyed read core (feature 117, research.md
+   * R2/R9) — what {@link getTimeline} becomes a thin slug-resolving wrapper
+   * over. Exists because `ContextDriver.read()`/`head()` only ever have a
+   * resolved `ContextScope{tenantId, incidentId}` (FR-013 — the driver never
+   * resolves a slug itself), and preserves `getTimeline`'s existing
+   * `assertIncidentExists` 404 for both callers identically.
+   */
+  async getTimelineByTenant(
+    tenantId: string,
+    incidentId: string,
+    throughSeq?: number,
+  ): Promise<TimelineEventDto[]> {
     const rows = await withTenant(this.prisma, tenantId, async (tx) => {
       await this.assertIncidentExists(tx, incidentId);
       return this.loadTimeline(tx, incidentId, throughSeq);
