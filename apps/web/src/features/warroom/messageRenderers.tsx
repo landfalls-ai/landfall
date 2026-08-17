@@ -14,6 +14,15 @@ import { isNote } from '../../lib/findings';
 import type { AnswerRef } from './answers';
 import type { QueryGroup } from './coalesceQueries';
 
+/** The server stamps `displayName` from the user's profile, falling back to
+ * the email (#1305). For a room line, the local part reads as a name; the
+ * domain does not. Never an id. */
+export function friendlyName(name: string): string {
+  const t = name.trim();
+  const at = t.indexOf('@');
+  return at > 0 && !/\s/.test(t) ? t.slice(0, at) : t;
+}
+
 /** Wraps agent-authored content: ✦ avatar, meta line, well bubble. */
 export function AgentBubble({
   time,
@@ -270,7 +279,7 @@ export function renderMessage(
       // events that genuinely carry no name (pre-fix history).
       const stamped = typeof p.displayName === 'string' && p.displayName.trim() ? p.displayName.trim() : null;
       const actor = String(e.actorId ?? 'you');
-      const who = stamped ?? (/^[0-9a-f-]{20,}$/i.test(actor) ? `member ${actor.slice(0, 8)}` : actor);
+      const who = friendlyName(stamped ?? (/^[0-9a-f-]{20,}$/i.test(actor) ? `member ${actor.slice(0, 8)}` : actor));
       return (
         <HumanBubble key={key} who={who} time={time} answers={ctx.answers?.get(e.seq ?? -1)} onJumpTo={ctx.onJumpTo}>
           {String(p.text ?? '')}
@@ -500,7 +509,7 @@ export function renderMessage(
 
     // Feature 20260817-095429 (FR-018): the record itself, as a system line.
     case 'remediation.applied-externally': {
-      const by = typeof p.displayName === 'string' && p.displayName ? p.displayName : 'a member';
+      const by = typeof p.displayName === 'string' && p.displayName ? friendlyName(p.displayName) : 'a member';
       const src = typeof p.sourceSeq === 'number' ? p.sourceSeq : null;
       return (
         <SystemLine key={key} tone="accent">
@@ -511,10 +520,30 @@ export function renderMessage(
       );
     }
 
+    // Feature 20260817-095429 (FR-009): resolution / reopen as a system line,
+    // so the room's own record shows who ended it and why.
+    case 'status.changed': {
+      const by = typeof p.displayName === 'string' && p.displayName ? p.displayName : null;
+      const status = String(p.status ?? '');
+      if (!status) return null;
+      const verb = /^(resolved|closed|mitigated|recovered|done)$/i.test(status)
+        ? `marked this incident ${status}`
+        : status === 'open'
+          ? 'reopened this incident'
+          : `set the status to ${status}`;
+      return (
+        <SystemLine key={key} tone={status === 'open' ? 'warning' : 'success'}>
+          {status === 'open' ? '↺' : '✓'} {by ? `${friendlyName(by)} ` : ''}{verb}
+          {p.note ? `: ${String(p.note)}` : ''}
+          {time ? ` · ${time}` : ''}
+        </SystemLine>
+      );
+    }
+
     // Feature 20260817-095429 (FR-014): pin / unpin as system lines.
     case 'widget.pinned':
     case 'widget.unpinned': {
-      const by = typeof p.displayName === 'string' && p.displayName ? p.displayName : 'a member';
+      const by = typeof p.displayName === 'string' && p.displayName ? friendlyName(p.displayName) : 'a member';
       const src = typeof p.sourceSeq === 'number' ? p.sourceSeq : null;
       return (
         <SystemLine key={key} tone="accent">

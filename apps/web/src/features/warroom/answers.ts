@@ -26,21 +26,30 @@ function mentions(text: string, name: string): boolean {
   return boundary === '' || /[\s.,:;!?)\]]/.test(boundary);
 }
 
+/** The names an asker can be addressed by: the stamped display name and, when
+ * that is an email (#1305's fallback), its local part ("jhonny@x.y" → "jhonny"). */
+export function askerNames(displayName: string): string[] {
+  const t = displayName.trim();
+  if (!t) return [];
+  const at = t.indexOf('@');
+  return at > 0 && !/\s/.test(t) ? [t, t.slice(0, at)] : [t];
+}
+
 /** questionSeq → answers (edge findings/notes addressed to that asker), oldest first. */
 export function answersFor(events: readonly AnswerEventLike[]): Map<number, AnswerRef[]> {
   const out = new Map<number, AnswerRef[]>();
-  const questions: Array<{ seq: number; name: string }> = [];
+  const questions: Array<{ seq: number; names: string[] }> = [];
   for (const e of events) {
     if (e.type === 'chat.message' && typeof e.seq === 'number') {
-      const name = typeof e.payload?.displayName === 'string' ? e.payload.displayName.trim() : '';
-      if (name) questions.push({ seq: e.seq, name });
+      const names = askerNames(typeof e.payload?.displayName === 'string' ? e.payload.displayName : '');
+      if (names.length) questions.push({ seq: e.seq, names });
       continue;
     }
     if (e.type !== 'edge.finding' || typeof e.seq !== 'number') continue;
     const text = typeof e.payload?.text === 'string' ? e.payload.text : '';
     if (!text.trimStart().startsWith('@')) continue;
     for (const q of questions) {
-      if (q.seq >= e.seq || !mentions(text, q.name)) continue;
+      if (q.seq >= e.seq || !q.names.some((n) => mentions(text, n))) continue;
       const list = out.get(q.seq) ?? [];
       list.push({
         seq: e.seq,
@@ -64,13 +73,35 @@ export function answersFor(events: readonly AnswerEventLike[]): Map<number, Answ
 export function attachAutoReplies<E extends AnswerEventLike>(events: readonly E[]): E[] {
   const replies = new Map<number, E[]>();
   const rest: E[] = [];
+  const questionSeqs = new Set(events.filter((e) => e.type === 'chat.message' && typeof e.seq === 'number').map((e) => e.seq as number));
   for (const e of events) {
     const p = e.payload ?? {};
-    if (e.type === 'agent.message' && p.disclosedAsTemplated === true && typeof p.inReplyToSeq === 'number') {
-      const list = replies.get(p.inReplyToSeq) ?? [];
-      list.push(e);
-      replies.set(p.inReplyToSeq, list);
-      continue;
+    if (e.type === 'agent.message' && p.disclosedAsTemplated === true) {
+      // Prefer the stamped seq; when it does not name a question in this feed
+      // (a numeric string, or a seq that fell out of view), fall back to the
+      // template's own quoted question: `Re: "<question>" — …`.
+      let target: number | null = null;
+      const raw = p.inReplyToSeq;
+      const n = typeof raw === 'number' ? raw : typeof raw === 'string' && /^\d+$/.test(raw) ? Number(raw) : NaN;
+      if (Number.isFinite(n) && questionSeqs.has(n)) target = n;
+      if (target === null) {
+        const m = /^Re:\s*"([^"]{1,120})"/.exec(String(p.text ?? ''));
+        if (m) {
+          const quoted = m[1];
+          for (let i = events.length - 1; i >= 0; i -= 1) {
+            const q = events[i];
+            if (q.type !== 'chat.message' || typeof q.seq !== 'number' || q.seq >= (e.seq ?? Infinity)) continue;
+            const qt = String(q.payload?.text ?? '').trim().replace(/\s+/g, ' ').slice(0, 120);
+            if (qt === quoted) { target = q.seq; break; }
+          }
+        }
+      }
+      if (target !== null) {
+        const list = replies.get(target) ?? [];
+        list.push(e);
+        replies.set(target, list);
+        continue;
+      }
     }
     rest.push(e);
   }
@@ -83,7 +114,5 @@ export function attachAutoReplies<E extends AnswerEventLike>(events: readonly E[
       replies.delete(e.seq);
     }
   }
-  // A reply whose question is not in the visible feed keeps its own place at the end.
-  for (const list of replies.values()) out.push(...list);
   return out;
 }

@@ -27,7 +27,20 @@ describe('attachAutoReplies (FR-021)', () => {
   it('moves the templated reply directly under its question, keeps the rest in order', () => {
     expect(attachAutoReplies([q, denied, reply, real]).map((e) => e.seq)).toEqual([1, 3, 2, 4]);
   });
-  it('an orphan reply stays at the end; non-templated replies are untouched', () => {
-    expect(attachAutoReplies([denied, reply, real]).map((e) => e.seq)).toEqual([2, 4, 3]);
+  it('an orphan reply keeps its own place; non-templated replies are untouched', () => {
+    expect(attachAutoReplies([denied, reply, real]).map((e) => e.seq)).toEqual([2, 3, 4]);
+  });
+});
+
+describe('email-shaped asker names and quoted-question fallback (follow-up)', () => {
+  it('@jhonny answers a question asked as jhonny@landfalls.ai', () => {
+    const m = answersFor([ask(1, 'jhonny@landfalls.ai'), find(2, '@jhonny re "what is the issue?"')]);
+    expect(m.get(1)?.map((a) => a.seq)).toEqual([2]);
+  });
+  it('an auto-reply whose inReplyToSeq is missing snaps under the question it quotes', () => {
+    const q = { seq: 1, type: 'chat.message', payload: { text: 'what is the issue ?', displayName: 'jhonny@landfalls.ai' } };
+    const denied = { seq: 2, type: 'agent.query', payload: { denied: true } };
+    const reply = { seq: 3, type: 'agent.message', payload: { text: 'Re: "what is the issue ?" — still gathering signal', disclosedAsTemplated: true } };
+    expect(attachAutoReplies([q, denied, reply]).map((e) => e.seq)).toEqual([1, 3, 2]);
   });
 });

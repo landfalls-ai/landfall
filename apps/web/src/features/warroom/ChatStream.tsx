@@ -37,7 +37,9 @@ export function filterChatEvents(events: IncidentEvent[], subTab: string, admitt
     const isChat = e.type === 'chat.message';
     // Feature 20260817-095429: pin/unpin system lines (FR-014).
     const isPin = e.type === 'widget.pinned' || e.type === 'widget.unpinned';
-    if (!isAgentChat && !isEdge && !isRemediation && !isChat && !isPin) return false;
+    // FR-009: resolution / reopen show in the feed as system lines.
+    const isStatus = e.type === 'status.changed';
+    if (!isAgentChat && !isEdge && !isRemediation && !isChat && !isPin && !isStatus) return false;
     if (subTab !== 'all') {
       return (
         (isEdge || isRemediation) &&
