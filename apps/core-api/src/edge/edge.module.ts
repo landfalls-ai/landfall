@@ -21,6 +21,8 @@ import { JoinBeforeCreateResolver } from './join-before-create.resolver';
 import { ProvisionalSweepService } from './provisional-sweep.service';
 import { AdmissionGateService } from '../vetting/admission-gate.service';
 import { RoomStateService } from './room-state.port';
+import { PostgresContextDriver } from './postgres-context-driver';
+import { CONTEXT_DRIVER } from './context-driver.token';
 
 @Module({
   // `forwardRef` on TriggersModule: EdgeModule → TriggersModule closes a
@@ -65,8 +67,17 @@ import { RoomStateService } from './room-state.port';
     // Feature 116 (FR-011): the ONE class that touches Redis for presence and
     // composes the war-room context frame — see room-state.port.ts's own header.
     // Provided here only, never exported: room-state-exclusivity.structural.spec.ts
-    // asserts nothing else in this app constructs a presence-shaped Redis client.
+    // asserts nothing else in this app constructs a presence-shaped Redis client
+    // (feature 117: the guard now points at postgres-context-driver.ts instead —
+    // RoomStateService itself no longer touches Redis directly, see that file).
     RoomStateService,
+    // Feature 117 (CXI-1, research.md R7): PostgresContextDriver is the ONE
+    // production implementation, bound at compile time — no environment
+    // variable, no runtime selection (FR-014). A test overrides the
+    // CONTEXT_DRIVER token directly (e.g. with InMemoryContextDriver), never
+    // through a production-reachable path.
+    PostgresContextDriver,
+    { provide: CONTEXT_DRIVER, useExisting: PostgresContextDriver },
   ],
   exports: [EdgeService, EdgeShareService],
 })
