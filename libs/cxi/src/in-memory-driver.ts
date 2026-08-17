@@ -74,11 +74,13 @@ export class InMemoryContextDriver implements ContextDriver {
   }
 
   // eslint-disable-next-line @typescript-eslint/require-await
-  async read(scope: ContextScope, opts?: { sinceSeq?: number }): Promise<DriverEvent[]> {
+  async read(scope: ContextScope, opts?: { sinceSeq?: number; types?: readonly string[] }): Promise<DriverEvent[]> {
     const s = this.requireScope(scope);
     const since = opts?.sinceSeq;
-    if (typeof since !== 'number') return [...s.events];
-    return s.events.filter((e) => (e.seq ?? -1) > since);
+    const types = opts?.types;
+    let events = typeof since === 'number' ? s.events.filter((e) => (e.seq ?? -1) > since) : [...s.events];
+    if (types && types.length) events = events.filter((e) => types.includes(e.type));
+    return events;
   }
 
   // eslint-disable-next-line @typescript-eslint/require-await

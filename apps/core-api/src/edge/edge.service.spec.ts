@@ -3,9 +3,9 @@
 // event; `join()`/`leave()` are unaffected (FR-002). Feature 117: durable
 // appends now go through the injected ContextDriver (a single call per
 // logical write, no more hand-rolled nextSeq()/retry in this class).
-import { BadRequestException } from '@nestjs/common';
+import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
 import { EdgeService } from './edge.service';
-import type { ContextDriver } from '@landfall/cxi';
+import { ContextDriverConflictError, ContextDriverNotFoundError, type ContextDriver } from '@landfall/cxi';
 
 function makeService() {
   const joinRow = {
@@ -81,5 +81,19 @@ describe('EdgeService.join — durable append goes through the ContextDriver (fe
     // left in this class (the driver's own attemptAppend() loop is a SEPARATE
     // concern, exercised by postgres-context-driver.spec.ts).
     expect(contextDriver.append).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('EdgeService.append — driver errors translated back to HTTP-appropriate exceptions (Fable review finding 1)', () => {
+  it('ContextDriverNotFoundError (an unknown/cross-tenant incident) becomes NotFoundException, not an unhandled 500', async () => {
+    const { svc, contextDriver } = makeService();
+    (contextDriver.append as jest.Mock).mockRejectedValueOnce(new ContextDriverNotFoundError({ tenantId: 't', incidentId: 'inc-1' }));
+    await expect(svc.join('acme', 'inc-1', 'h1', 'Claude Code')).rejects.toBeInstanceOf(NotFoundException);
+  });
+
+  it('ContextDriverConflictError (retries exhausted) becomes ConflictException, not an unhandled 500', async () => {
+    const { svc, contextDriver } = makeService();
+    (contextDriver.append as jest.Mock).mockRejectedValueOnce(new ContextDriverConflictError({ tenantId: 't', incidentId: 'inc-1' }, 3));
+    await expect(svc.join('acme', 'inc-1', 'h1', 'Claude Code')).rejects.toBeInstanceOf(ConflictException);
   });
 });
