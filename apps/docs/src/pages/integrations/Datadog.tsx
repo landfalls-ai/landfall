@@ -13,7 +13,7 @@ export function DatadogDoc(): React.ReactElement {
       </p>
       <ul>
         <li>
-          <strong>As a source</strong> — the investigation agent queries your Datadog metrics and
+          <strong>As a source</strong> — Beacon, Landfall's diagnosis agent, queries your Datadog metrics and
           logs while it works an incident. Two keys and your site.
         </li>
         <li>
@@ -333,7 +333,7 @@ export function DatadogDoc(): React.ReactElement {
       {/* ---------------------------------------------------------------- */}
       <h2 id="result">What it looks like when both are connected</h2>
       <p className="lead">
-        The monitor alerts, the incident opens on its own, and the investigation agent starts
+        The monitor alerts, the incident opens on its own, and Beacon starts
         working — querying back into the same telemetry the alert came from.
       </p>
       <figure>

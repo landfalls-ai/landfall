@@ -57,7 +57,7 @@ export const PAGES: DocPage[] = [
     section: 'Integrations',
     title: 'Connect AWS to Landfall · Landfall Docs',
     description:
-      'Let Landfall’s investigation agent read your CloudWatch metrics, logs, and resource state through a read-only IAM role you create with a ready-made module and can revoke instantly, with no key handed over.',
+      'Let Beacon, Landfall’s diagnosis agent, read your CloudWatch metrics, logs, and resource state through a read-only IAM role you create with a ready-made module and can revoke instantly, with no key handed over.',
   },
   {
     path: '/integrations/coralogix',
@@ -65,7 +65,7 @@ export const PAGES: DocPage[] = [
     section: 'Integrations',
     title: 'Connect Coralogix to Landfall · Landfall Docs',
     description:
-      'Connect Landfall to Coralogix in two steps, creating one API key scoped for the job and pasting it in, so the investigation agent can read your telemetry during an incident.',
+      'Connect Landfall to Coralogix in two steps, creating one API key scoped for the job and pasting it in, so Beacon, the Landfall diagnosis agent, can read your telemetry during an incident.',
   },
   {
     path: '/integrations/datadog',
@@ -73,7 +73,7 @@ export const PAGES: DocPage[] = [
     section: 'Integrations',
     title: 'Connect Datadog to Landfall · Landfall Docs',
     description:
-      'Connect Datadog in two independent directions: as a source the investigation agent queries for metrics and logs, and as a trigger that opens a Landfall incident the moment a monitor alerts.',
+      'Connect Datadog in two independent directions: as a source Beacon, the diagnosis agent, queries for metrics and logs, and as a trigger that opens a Landfall incident the moment a monitor alerts.',
   },
   {
     path: '/integrations/pagerduty',

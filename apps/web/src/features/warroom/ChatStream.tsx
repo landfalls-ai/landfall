@@ -3,6 +3,7 @@
 // sub-tab narrows it to one member's own trail (US3). Auto-scrolls on append.
 import React, { useEffect, useMemo, useRef } from 'react';
 import type { IncidentEvent } from '../../api';
+import { AGENT_NAME } from '../../lib/format';
 import { renderMessage, renderQueryGroup } from './messageRenderers';
 import { deriveAppliedExternally, deriveRemediationStatus } from './remediationStatus';
 import { useWarroomStore } from './state/warroomStore';
@@ -204,7 +205,7 @@ export function ChatStream({
         );
       })}
       {investigation === 'running' && (
-        <div className="wr-typing">✦ Diagnosis Agent is investigating…</div>
+        <div className="wr-typing">✦ {AGENT_NAME} is investigating…</div>
       )}
     </div>
   );

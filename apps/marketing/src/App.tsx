@@ -61,13 +61,13 @@ const STAGES = [
     n: '01',
     icon: iconStorm,
     title: 'Triggered',
-    body: 'Alert fires. Severity is set. The beacon lights, and the room assembles with the right people and context in seconds.',
+    body: 'Alert fires. Severity is set. Beacon lights up, and the room assembles with the right people and context in seconds.',
   },
   {
     n: '02',
     icon: iconShip,
     title: 'Converge',
-    body: 'Agents and crew meet on one live context. The agent investigates out loud, narrating findings and building the charts and logs that back them up.',
+    body: 'Agents and crew meet on one live context. Beacon investigates out loud, narrating findings and building the charts and logs that back them up.',
   },
   {
     n: '03',
@@ -116,7 +116,7 @@ const MEMORY_STEPS = [
   {
     n: '02',
     title: 'Remember',
-    body: "The next similar incident's agent checks that history first: a citation to the prior incident, never a guess.",
+    body: 'Next time something similar breaks, Beacon checks Grandbo first: a citation to the prior incident, never a guess.',
   },
   {
     n: '03',
@@ -137,11 +137,11 @@ const FEATURES = [
   },
   {
     title: 'Generative canvas',
-    body: 'The canvas is a live dashboard the diagnosis agent builds as it investigates. Anyone in the room can reshape it with a prompt.',
+    body: 'The canvas is a live dashboard Beacon builds as it investigates. Anyone in the room can reshape it with a prompt.',
   },
   {
     title: 'Multi-agent crew',
-    body: 'A diagnosis agent surfaces ranked hypotheses with evidence attached; specialists join for security, comms, and on-call paging.',
+    body: 'Beacon, the diagnosis agent, surfaces ranked hypotheses with evidence attached; specialists join for security, comms, and on-call paging.',
   },
   {
     title: 'Approval-gated remediation',
@@ -464,19 +464,22 @@ export function App(): React.ReactElement {
             <div className="lf-memory-grid">
               <div>
                 <div className="lf-eyebrow">Institutional memory</div>
-                <h2 className="lf-h2">The chart remembers every reef.</h2>
+                <h2 className="lf-h2">Meet Grandbo.</h2>
+                <p className="lf-intro">
+                  Grandbo is your organization&apos;s second brain: the crew member who has seen
+                  this before and will tell you so. Every incident that closes leaves her
+                  something, and the next crew through the same waters doesn&apos;t hit the reef
+                  blind.
+                </p>
                 <p className="lf-intro" style={{ marginBottom: 0 }}>
-                  A ship&apos;s chart marks the reefs it has already struck, so the next crew
-                  through those waters doesn&apos;t hit them blind. Landfall keeps the same kind of
-                  chart for your organization: what broke before, what actually fixed it, and what
-                  turned out to be a wrong guess. Corroborated, never raw chatter, and on hand for
-                  every incident after it.
+                  What broke before, what actually fixed it, and what turned out to be a wrong
+                  guess. Corroborated, never raw chatter, and on hand for every incident after it.
                 </p>
               </div>
               <div className="lf-memory-portrait">
                 <img
                   src={grandbo}
-                  alt="Grandbo, a pixel-art grandmother in a tactical vest and headband with a knitting needle through her bun, arms folded."
+                  alt="Grandbo, Landfall's pixel-art institutional-memory mascot: a grandmother in a tactical vest and headband, a knitting needle through her bun, arms folded."
                   width={44}
                   height={78}
                   loading="lazy"
@@ -503,8 +506,9 @@ export function App(): React.ReactElement {
                 decoding="async"
               />
               <figcaption>
-                So the tenth time a service flakes under load, the crew isn&apos;t starting from a
-                blank chart.
+                Grandbo&apos;s chart: the reefs are marked because you already struck them. So the
+                tenth time a service flakes under load, the crew isn&apos;t starting from a blank
+                chart.
               </figcaption>
             </figure>
           </div>
@@ -517,18 +521,18 @@ export function App(): React.ReactElement {
               <div className="lf-eyebrow lf-eyebrow--onDark">Your crew</div>
               <h2 className="lf-h2 lf-h2--onDark">Meet Beacon.</h2>
               <p className="lf-lead lf-lead--onDark">
-                Every incident needs a guide. In Landfall, that&apos;s the diagnosis agent, the crew
-                member that investigates out loud, narrates what it finds, and lights the way to a
-                fix. Beacon carries that idea into the brand: the friendly signal that keeps
-                everyone oriented through the storm.
+                Every incident needs a guide, and Beacon is yours. Beacon is Landfall&apos;s
+                diagnosis agent: the crew member that investigates out loud, narrates what it
+                finds, and lights the way to a fix. You will see the name in the room, on every
+                finding it posts.
               </p>
               <p className="lf-lead lf-lead--onDark">
-                It works alongside your own agent, it doesn&apos;t replace it. Landfall&apos;s
-                diagnosis agent runs in the room; the coding agent on your laptop joins the same
-                room over MCP and keeps its own local context.
+                Beacon works alongside your own agent, it doesn&apos;t replace it. Beacon runs in
+                the room; the coding agent on your laptop joins the same room over MCP and keeps
+                its own local context.
               </p>
               <div className="lf-transcript">
-                <span className="lf-data lf-muted">Diagnosis Agent · 14:34</span>
+                <span className="lf-data lf-muted">Beacon · 14:34</span>
                 <p className="lf-data">
                   CloudFront E123, 5xx at 6.2%. Origin ALB has 2/6 unhealthy targets since the
                   14:32 deploy.
