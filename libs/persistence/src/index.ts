@@ -17,6 +17,10 @@ export {
   resolveOrgByOpsgenieSecretHash,
   type ResolvedIngestOrg,
 } from './tenant/resolve-ingest-secret';
+export {
+  resolveGithubInstallation,
+  type ResolvedGithubInstallation,
+} from './tenant/resolve-github-installation';
 export { orgByTenantId } from './tenant/org-by-tenant-id';
 export {
   seedDefaultRoles,

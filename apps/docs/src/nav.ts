@@ -10,7 +10,7 @@ export interface DocPage {
   /** Sidebar + prev/next label. */
   label: string;
   /** Sidebar group heading, in the reading order leading docs sites use. */
-  section: 'Get started' | 'Integrations' | 'Reference' | 'Legal';
+  section: 'Get started' | 'Integrations' | 'Triggering integrations' | 'Architecture' | 'Reference' | 'Legal';
   /**
    * The browser-tab / search-result <title>, set per route by head.ts.
    * Derived from the page's own <h1>, with the site name as a suffix so
@@ -108,6 +108,30 @@ export const PAGES: DocPage[] = [
       'Point Claude or ChatGPT at your Landfall organization and ask in plain language what is burning now, what happened last month, and what is waiting on a decision, through a strictly read-only remote MCP connector.',
   },
   {
+    path: '/integrations/github',
+    label: 'GitHub',
+    section: 'Integrations',
+    title: 'Connect GitHub to Landfall · Landfall Docs',
+    description:
+      'Install one platform-level GitHub App on your organization so Beacon, the investigator agent, can search code, read commits and pull requests, and trace an incident to the change that caused it.',
+  },
+  {
+    path: '/triggering/github',
+    label: 'GitHub',
+    section: 'Triggering integrations',
+    title: 'GitHub opens a war room · Landfall Docs',
+    description:
+      'Which GitHub events — code scanning, Dependabot, secret scanning, and deploy-critical workflow failures — open a Landfall incident automatically, and how redeliveries are deduplicated.',
+  },
+  {
+    path: '/architecture/integrations',
+    label: 'Integrations architecture',
+    section: 'Architecture',
+    title: 'Integrations architecture · Landfall Docs',
+    description:
+      'The one shared model behind every Landfall integration: the connector framework, dynamic agent access with no per-provider code, and the incident-triggering pipeline, with GitHub as the worked example.',
+  },
+  {
     path: '/cli',
     label: 'landfall CLI',
     section: 'Reference',
@@ -125,7 +149,13 @@ export const PAGES: DocPage[] = [
   },
 ];
 
-export const SECTIONS: DocPage['section'][] = ['Get started', 'Integrations', 'Reference'];
+export const SECTIONS: DocPage['section'][] = [
+  'Get started',
+  'Integrations',
+  'Triggering integrations',
+  'Architecture',
+  'Reference',
+];
 
 export const GITHUB_ORG_URL = 'https://github.com/landfalls-ai';
 export const CLI_REPO_URL = 'https://github.com/landfalls-ai/landfall-cli';

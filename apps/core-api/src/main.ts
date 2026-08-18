@@ -15,6 +15,10 @@ import {
   OG_WEBHOOK_BODY_LIMIT,
   isOpsgenieWebhookRequest,
 } from './triggers/opsgenie-body-limit';
+import {
+  GITHUB_WEBHOOK_BODY_LIMIT,
+  isGithubWebhookRequest,
+} from './triggers/github-body-limit';
 
 async function bootstrap() {
   initTelemetry('core-api');
@@ -48,6 +52,16 @@ async function bootstrap() {
   app.useBodyParser('json', {
     limit: OG_WEBHOOK_BODY_LIMIT,
     type: isOpsgenieWebhookRequest,
+  });
+
+  // The public, unauthenticated GitHub App webhook route (feature 20260818,
+  // GitHub source-control integration) — same treatment as PagerDuty/Opsgenie
+  // above and for the same reason. One route, platform-wide, no `:slug` (a
+  // GitHub App has exactly one webhook URL — research D8(a)); see
+  // `triggers/github-body-limit.ts`.
+  app.useBodyParser('json', {
+    limit: GITHUB_WEBHOOK_BODY_LIMIT,
+    type: isGithubWebhookRequest,
   });
 
   // Every other route: raise the JSON body limit so a shared artifact near the

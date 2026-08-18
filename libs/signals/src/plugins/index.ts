@@ -13,3 +13,8 @@ export {
   CoralogixPlugin,
   type CoralogixPluginConfig,
 } from './coralogix/coralogix.plugin';
+// Feature 20260818: GitHub — the first source-control plugin (US2/US3).
+export {
+  GithubPlugin,
+  type GithubPluginConfig,
+} from './github/github.plugin';

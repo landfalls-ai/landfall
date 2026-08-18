@@ -14,7 +14,7 @@
 
 import { Module } from '@nestjs/common';
 import { PluginRegistry } from '@landfall/signals';
-import { AwsIntegrationAdapter, type ConfigStore } from '@landfall/integrations';
+import { AwsIntegrationAdapter, GithubAppAuth, type ConfigStore } from '@landfall/integrations';
 import { IntegrationsModule } from '../integrations/integrations.module';
 import { CONFIG_STORE } from '../integrations/config-store.token';
 import { TenantCredentialResolver } from './tenant-credential-resolver';
@@ -25,9 +25,9 @@ import { TenantPluginRegistry } from './tenant-plugin-registry';
   providers: [
     {
       provide: TenantCredentialResolver,
-      useFactory: (store: ConfigStore, aws: AwsIntegrationAdapter) =>
-        new TenantCredentialResolver(store, aws),
-      inject: [CONFIG_STORE, AwsIntegrationAdapter],
+      useFactory: (store: ConfigStore, aws: AwsIntegrationAdapter, githubAppAuth: GithubAppAuth) =>
+        new TenantCredentialResolver(store, aws, Date.now, githubAppAuth),
+      inject: [CONFIG_STORE, AwsIntegrationAdapter, GithubAppAuth],
     },
     TenantPluginRegistry,
     // The substitution. Every existing consumer injects `PluginRegistry` and is

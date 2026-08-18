@@ -1,0 +1,205 @@
+import React from 'react';
+
+export function IntegrationsArchitectureDoc(): React.ReactElement {
+  return (
+    <div className="content-narrow">
+      <div className="eyebrow">Architecture</div>
+      <h1>Integrations architecture</h1>
+      <p className="lead">
+        Every integration Landfall ships — AWS, Datadog, Coralogix, PagerDuty, GitHub, and
+        whatever comes after — is built on one shared model, not a parallel one-off per provider.
+        This page describes that model once; each integration's own setup guide links back here
+        for the shared parts, using <strong>GitHub</strong> as the worked example throughout.
+      </p>
+
+      <h2 id="why-one-page">Why this is one page, not one per integration</h2>
+      <p>
+        A connected system the investigator agent can't dynamically see, or that can't itself
+        raise an incident, is a second-class integration — it undermines both the "agent crew
+        investigates in the conversation" premise and the "any signal can start a war room"
+        premise the platform is built on. So every integration is held to the same four
+        requirements: a documented setup guide with real screenshots, automatic agent access with
+        no per-provider code, the ability to open an incident, and — this page — one current,
+        shared description of how all of that actually works, updated as integrations are added
+        rather than forked into a new document each time.
+      </p>
+
+      <h2 id="connector-framework">The connector framework</h2>
+      <p>
+        Every provider — a telemetry source, a cloud account, a comms/paging provider, a
+        source-control provider — implements the same small contract:
+      </p>
+      <ul>
+        <li>
+          <strong>
+            <span className="mono">IntegrationAdapter</span>
+          </strong>{' '}
+          — declares the provider's id, its config schema (which fields are secret, which
+          aren't), and a <span className="mono">verify()</span> that checks a set of credentials
+          actually authenticate before anything is saved. A credential that can't authenticate is
+          refused, not silently stored as "configured."
+        </li>
+        <li>
+          <strong>
+            <span className="mono">ConfigStore</span>
+          </strong>{' '}
+          — the durable, per-tenant, RLS-protected record of what's connected: non-secret fields
+          (org login, installation id, account id) live in Postgres; secret values live in a
+          separate secrets backend and are never returned to any client, ever.
+        </li>
+        <li>
+          <strong>
+            <span className="mono">SecretsBackend</span>
+          </strong>{' '}
+          — AWS Secrets Manager in every real environment (LocalStack locally/in CI). Most
+          providers store a per-tenant secret here. GitHub is the one structural exception: see{' '}
+          <a href="#one-platform-app">below</a>.
+        </li>
+      </ul>
+      <p>
+        Adding a provider means implementing this contract, not inventing a new connection model.
+        GitHub's adapter is the same shape as AWS's or Datadog's; only what it stores and how it
+        authenticates differ.
+      </p>
+
+      <h2 id="one-platform-app">GitHub's shape: one platform App, not a per-tenant secret</h2>
+      <p>
+        Most providers ask each tenant for their own API key or role — an independent secret per
+        organization. A GitHub App works differently by GitHub's own design: Landfall registers{' '}
+        <strong>one</strong> App at the platform level (an App id and a private key), and each
+        organization <em>installs</em> that App, choosing which repositories it can see.
+        Landfall's <span className="mono">ConfigStore</span> row for a GitHub connection holds only
+        two non-secret, tenant-identifying fields — the org login and the installation id — never
+        a credential. At call time, a platform-level component signs a JWT with the App's private
+        key, exchanges it for a short-lived (about one hour) access token scoped to that one
+        installation, and caches it in memory until shortly before it expires. No installation
+        token is ever persisted; a process restart just means the next call re-mints one.
+      </p>
+      <p>
+        This is why GitHub's setup guide has no "paste your API key here" step — see{' '}
+        <a href="/integrations/github">Connecting GitHub</a>.
+      </p>
+
+      <h2 id="agent-access">Dynamic agent access — no per-provider agent code</h2>
+      <p>
+        The investigator agent doesn't have a hardcoded list of "sources it knows about." It reads
+        one thing: <span className="mono">ctx.scope.capabilities</span>, built fresh for every
+        investigation from the tenant's actually-configured connections. The moment a connection
+        exists — GitHub or otherwise — three things happen automatically, with zero source-specific
+        agent code:
+      </p>
+      <ol>
+        <li>
+          It's listed by the signals service's plugin catalog for that tenant, alongside every
+          other connected source.
+        </li>
+        <li>
+          It's folded into <span className="mono">ctx.scope.capabilities</span>, carrying its
+          real operation descriptors — for GitHub, that's search/read-file/list-commits/diff/
+          blame/correlate-deploy, each with its own parameter shape.
+        </li>
+        <li>
+          It's given a generic <span className="mono">{'{source}'}/query</span> scope-resource key
+          by the same widening step every connected, non-canonical source goes through — GitHub
+          gets no special case here at all.
+        </li>
+      </ol>
+      <p>
+        In plain terms: connecting GitHub doesn't require shipping a new agent tool or a new
+        prompt. The agent's existing generic query mechanism just gains a new source to query,
+        exactly the way it gained AWS, Datadog, or Coralogix — a genuinely new integration widens
+        what the agent can reach without widening the agent's own code.
+      </p>
+
+      <h2 id="incident-triggering">The incident-triggering model</h2>
+      <p>
+        A source that can only be <em>queried</em> during an investigation is half an integration
+        — the platform's other premise is that any signal can open the investigation in the first
+        place. Every trigger source, GitHub included, goes through the same pipeline
+        (<span className="mono">libs/triggers</span>):
+      </p>
+      <ol>
+        <li>
+          <strong>Signature verification first.</strong> A dedicated guard checks the delivery's
+          signature before anything else runs — an unverified delivery never reaches parsing, let
+          alone incident creation.
+        </li>
+        <li>
+          <strong>Uniform rejection.</strong> A bad signature and a signature that's valid but
+          names a tenant that isn't actually connected get the <em>identical</em> refusal from the
+          outside. The distinct reason is recorded only in an internal audit trail — never in the
+          response — so the endpoint can't be used to enumerate which organizations are connected.
+        </li>
+        <li>
+          <strong>Normalize → resolve entity/severity.</strong> The provider-specific payload
+          becomes the same shared trigger shape every source produces, with severity derived from
+          that provider's own native severity field where one exists.
+        </li>
+        <li>
+          <strong>
+            <span className="mono">externalRef</span> dedup.
+          </strong>{' '}
+          Before creating an incident, the delivery's own identifier (a GitHub delivery id and
+          alert/run id, a PagerDuty incident id, …) is checked against existing incidents. A
+          match means "already handled" — accepted and ignored, never a second incident. This is
+          the same mechanism PagerDuty and Opsgenie already use, not a new one built for GitHub.
+        </li>
+      </ol>
+      <p>
+        See <a href="/triggering/github">Triggering Integrations → GitHub</a> for the event types
+        GitHub routes through this pipeline, and how the deploy-critical-workflow opt-in keeps a
+        flaky CI run from opening a war room on its own.
+      </p>
+
+      <h2 id="read-only">Read-only is enforced at the credential, not by convention</h2>
+      <p>
+        For every integration on this platform, "the agent only reads" is not a prompt instruction
+        — it's a property of the credential itself. GitHub's App has no write scope at all in its
+        registration; there is no code path capable of issuing a write call, because the token
+        GitHub issues literally cannot perform one. The same bar applies across every provider:
+        the credential can't write, so there's nothing relying on application-layer discipline
+        alone to keep it that way.
+      </p>
+
+      <h2 id="summary">In one sentence, per integration</h2>
+      <div className="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Integration</th>
+              <th>Credential shape</th>
+              <th>Can trigger?</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>AWS</td>
+              <td>Per-tenant IAM role (no keys)</td>
+              <td>Yes — CloudWatch alarm → SNS → webhook</td>
+            </tr>
+            <tr>
+              <td>Datadog</td>
+              <td>Per-tenant API + application key</td>
+              <td>Yes — monitor alert webhook</td>
+            </tr>
+            <tr>
+              <td>Coralogix</td>
+              <td>Per-tenant API key</td>
+              <td>Yes — alert webhook</td>
+            </tr>
+            <tr>
+              <td>PagerDuty</td>
+              <td>Per-tenant read-only API key + webhook</td>
+              <td>Yes — incident.triggered/escalated/resolved</td>
+            </tr>
+            <tr>
+              <td>GitHub</td>
+              <td>One platform App; per-tenant installation id only</td>
+              <td>Yes — security alerts + deploy-critical workflow failures</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}

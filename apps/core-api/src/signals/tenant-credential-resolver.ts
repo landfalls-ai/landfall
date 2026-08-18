@@ -22,6 +22,7 @@
 import { Injectable } from '@nestjs/common';
 import {
   AwsIntegrationAdapter,
+  GithubAppAuth,
   readAwsConnection,
   resolveConnection,
   describeResolution,
@@ -47,6 +48,12 @@ export const SOURCE_TO_INTEGRATION: Readonly<Record<string, string>> = {
   cloudwatch: 'aws',
   datadog: 'datadog',
   coralogix: 'coralogix',
+  // Feature 20260818: GitHub — the first source-control (not telemetry)
+  // source through this same seam. Its "credential" is the connection's
+  // installationId, resolved against the platform-level GithubAppAuth
+  // (research D2) rather than a per-tenant secret, but it's threaded through
+  // this exact map like every other source (review finding M2).
+  github: 'github',
 };
 
 /** The reverse of {@link SOURCE_TO_INTEGRATION}. */
@@ -156,6 +163,12 @@ export class TenantCredentialResolver {
     private readonly store: ConfigStore,
     private readonly aws: AwsIntegrationAdapter,
     private readonly now: () => number = Date.now,
+    // Feature 20260818: optional (not a positional-arg break for the several
+    // spec files that construct this class directly without exercising
+    // `github`) — `buildRegistry()`'s github arm refuses cleanly when absent
+    // rather than throwing, the same posture `resolve()` already has for any
+    // other misconfiguration.
+    private readonly githubAppAuth?: GithubAppAuth,
   ) {}
 
   private static key(
@@ -389,6 +402,23 @@ export class TenantCredentialResolver {
             apiBase: coralogixApiBase(config),
             apiKey,
           },
+        }),
+      };
+    }
+
+    if (source === 'github') {
+      const installationId = typeof config.installationId === 'string' ? config.installationId.trim() : '';
+      if (!installationId) return { reason: 'invalid-config: github connection has no installationId' };
+      if (!this.githubAppAuth) {
+        // The platform App itself isn't wired into this resolver instance —
+        // never crash the caller for a deployment-level gap; refuse the same
+        // way an unconfigured connection refuses.
+        return { reason: 'invalid-config: platform GitHub App auth is not available' };
+      }
+      const auth = this.githubAppAuth;
+      return {
+        registry: createPluginRegistry({
+          github: { getInstallationToken: () => auth.installationToken(installationId) },
         }),
       };
     }

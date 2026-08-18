@@ -11,6 +11,9 @@ import { AwsDoc } from './pages/integrations/Aws';
 import { CloudwatchAlertsDoc } from './pages/integrations/CloudwatchAlerts';
 import { AlertWebhooksDoc } from './pages/integrations/AlertWebhooks';
 import { ManagerConnectorDoc } from './pages/integrations/ManagerConnector';
+import { GithubDoc } from './pages/integrations/Github';
+import { GithubTriggeringDoc } from './pages/triggering/Github';
+import { IntegrationsArchitectureDoc } from './pages/architecture/Integrations';
 import { Privacy } from './pages/Privacy';
 import { track } from './analytics/client';
 import { PAGES } from './nav';
@@ -33,6 +36,9 @@ const ROUTES: Record<string, () => React.ReactElement> = {
   '/integrations/cloudwatch-alerts': () => <CloudwatchAlertsDoc />,
   '/integrations/alert-webhooks': () => <AlertWebhooksDoc />,
   '/integrations/manager-connector': () => <ManagerConnectorDoc />,
+  '/integrations/github': () => <GithubDoc />,
+  '/triggering/github': () => <GithubTriggeringDoc />,
+  '/architecture/integrations': () => <IntegrationsArchitectureDoc />,
   '/privacy': () => <Privacy />,
 };
 
