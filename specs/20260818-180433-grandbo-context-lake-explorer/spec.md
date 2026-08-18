@@ -11,6 +11,14 @@ Feature 054 (Org Memory) already does the hard part: it extracts corroborated fa
 
 This is a discoverability and interaction epic on top of already-shipped, already-trustworthy data. It does not touch extraction, corroboration, or quarantine — those rules are 054's and stay exactly as they are.
 
+## Clarifications
+
+### Session 2026-08-18
+
+- Q: Story 4's "cited in" backlinks — should this include only the investigating agent's automatic citations (054 Story 2), or also human Q&A in chat (054 Story 3, "has this happened before?")? → A: Agent investigation citations only. Note (per review of `apps/core-api/src/org-memory/org-memory-read.service.ts`, feature 054 R14): both the diagnosis agent (Story 2) and the chat-reactive lookup (Story 3) call through the *same* shared `OrgMemoryReadService.findRelevant()` read seam ("no story below implements a second one"). Recording a citation therefore cannot live inside that shared method without capturing both consumers — it must be written at the diagnosis-agent call site specifically (`diagnosis.service.ts`), not the shared read service, to keep this epic's scope to investigation citations only. This is planning guidance, not a spec-level requirement change.
+- Q: Story 2's search/filter/group — is client-side filtering over the org's already-loaded entries sufficient, or does it need a server-side search endpoint (pagination, indexed query)? → A: Client-side filtering over the full entry list already returned by the existing admin/list read path (`OrgMemoryReadService.listAllForAdmin` / `listActiveEntries`) — no new paginated or indexed backend search endpoint in this epic.
+- Q: Story 3's manual-entry form — how does an admin pick the entry's subject? → A: Pick `subject_type` from feature 054's existing fixed enum (`service` / `dependency` / `alert_pattern` / `vendor` / `runbook` / `other`) plus a free-text `subject_key`, reusing 054's existing `(subject_type, subject_key)` vocabulary rather than introducing a new one.
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Grandbo gets a first-class home (Priority: P1)
@@ -72,7 +80,7 @@ As an org member reading a Grandbo entry, I want to see which incidents it came 
 
 **Why this priority**: High value for building trust in the feature, but it is read-only enrichment of entries Stories 1–2 already display — nothing else in the epic depends on it existing first.
 
-**Independent Test**: Open an entry that was extracted from one incident and has since been cited by the investigating agent during a later, different incident (per feature 054 Story 2's citation behavior). Verify the entry shows both its source incident(s) and a separate "cited in" list of the later incident(s), each linking back to that incident. Verify an entry that has never been cited since extraction shows only its source, with no fabricated or placeholder "cited in" content.
+**Independent Test**: Open an entry that was extracted from one incident and has since been cited by the investigating agent during a later, different incident (per feature 054 Story 2's citation behavior — investigation citations only, not chat Q&A; see Clarifications). Verify the entry shows both its source incident(s) and a separate "cited in" list of the later incident(s), each linking back to that incident. Verify an entry that has never been cited since extraction shows only its source, with no fabricated or placeholder "cited in" content.
 
 **Acceptance Scenarios**:
 
@@ -103,12 +111,12 @@ As an org member reading a Grandbo entry, I want to see which incidents it came 
 - **FR-007**: The system MUST NOT surface `deleted` entries through search, filter, or grouping, consistent with 054 FR-014/015's existing exclusion of deleted entries from retrieval.
 - **FR-008**: The default (no search/filter applied) view MUST group entries by subject rather than presenting a single flat chronological list.
 - **FR-009**: A search or filter that matches no entries MUST show an explicit "nothing matches" state, distinguishable from an organization having no memory at all.
-- **FR-010**: The system MUST let an org admin manually create a new memory entry (title, summary, subject) directly from the Grandbo page.
+- **FR-010**: The system MUST let an org admin manually create a new memory entry (title, summary, subject) directly from the Grandbo page. The subject MUST be entered as feature 054's existing `subject_type` (a choice among `service` / `dependency` / `alert_pattern` / `vendor` / `runbook` / `other`) plus a free-text `subject_key`, reusing 054's existing vocabulary rather than a new one, so manually-added entries group correctly alongside extracted entries under Story 2's by-subject view.
 - **FR-011**: A manually-created entry MUST be visibly labeled with its provenance ("added by <name>") in a way that is never visually or textually indistinguishable from an extracted entry's "extracted from incident <id>" provenance.
 - **FR-012**: A non-admin org member MUST NOT be presented with the add-entry action, and the underlying write capability MUST refuse the request server-side regardless of what the client sends — mirroring 054 FR-013's existing non-admin refusal for edit/delete.
 - **FR-013**: A manually-created entry MUST be subject to the same edit/delete/audit behavior (054 FR-012/FR-014) as an extracted entry once created.
 - **FR-014**: Each Grandbo entry MUST display its source: the incident(s) it was extracted from (054's existing `source_incident_ids`), or its manually-added provenance (Story 3) when it has no source incident.
-- **FR-015**: The system MUST record, for each memory entry, which later incidents' investigations cited it (per 054 Story 2's existing agent-citation behavior), and the Grandbo page MUST display that list ("used in" / "cited in") per entry, linking to each cited incident.
+- **FR-015**: The system MUST record, for each memory entry, which later incidents' investigations cited it — scoped strictly to the investigating (diagnosis) agent's automatic citations (054 Story 2), never the chat-reactive "has this happened before?" lookup (054 Story 3) — and the Grandbo page MUST display that list ("used in" / "cited in") per entry, linking to each cited incident.
 - **FR-016**: An entry never cited since creation MUST show an honestly empty "cited in" section — never a fabricated or placeholder citation.
 - **FR-017**: The "cited in" list for any entry MUST include only incidents belonging to the same organization as the entry, consistent with 054's existing tenant isolation (FR-005).
 - **FR-018**: All of the above MUST continue to enforce every trust rule feature 054 already established: only corroborated facts are admitted as fact, quarantined content is never surfaced, and organization memory (including search results, groupings, and citation backlinks) is strictly tenant-isolated with no cross-organization leakage under any access path introduced by this epic.
@@ -139,3 +147,5 @@ As an org member reading a Grandbo entry, I want to see which incidents it came 
 - A manually-added entry defaults to `established` confidence and `active` status, since it is a direct, attributed human assertion rather than an extraction — consistent with how 054 already treats an admin's correction of an existing entry as trusted content.
 - "Admin" for the purposes of Story 3's add-entry gate is the same RBAC+CASL admin check 054 Story 6 already uses for edit/delete (054 R11) — no new permission tier is introduced.
 - The existing marketing-site "Grandbo" branding/voice (referenced in the epic's problem statement) is assumed already-approved copy/tone this epic's in-product UI should match, not a new brand decision this spec makes.
+- Search, filter, and grouping (Story 2) operate over entries already returned by the existing read paths (`OrgMemoryReadService.listAllForAdmin` / `listActiveEntries`) — client-side filtering, no new paginated or indexed backend search endpoint introduced by this epic.
+- This epic's name and branding borrow the "context lake" vocabulary used elsewhere in this codebase for a different subsystem (`docs/architecture/context-scaling-roadmap.md`, feature 117's CXI context-driver interface, which is scoped to the war-room's live `ContextFrame`/presence surface). Grandbo's actual data store remains feature 054's `org_memory_entries`/`org_memory_events` tables — a separate, already-existing, event-sourced Postgres store unrelated to CXI. This epic does not touch CXI, does not depend on it, and does not migrate Org Memory onto it.
