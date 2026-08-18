@@ -8,7 +8,7 @@ new `stage: string | null` field to `IncidentState`, following the exact same pu
 every other field already uses (`severity.changed` → `severity` is the closest precedent: a single
 event type, folded by simple override, no cross-field interaction).
 
-**Finding**: `incident-events.ts` (315 lines, read in full) is a small, pure, dependency-light
+**Finding**: `incident-events.ts` (316 lines, read in full) is a small, pure, dependency-light
 reducer: `INCIDENT_EVENT_TYPES` (a const array), `IncidentState` (a flat interface), `applyEvent`
 (a switch statement, one case per type, unknown types ignored — forward-compatible), and
 `projectState` (a fold). `status` is a free string with only `resolved`/`closed` treated as
@@ -107,9 +107,11 @@ capability being one the plugin registry actually wires up, not merely "connecte
 ## R6: Where per-tenant configuration like this already lives
 
 **Decision**: Persist workflow configuration as a `Json?` column on `Organization`
-(`workflowConfig`), following the exact precedent already set by `ssoConfig`/the admission-gate
-JSON blob referenced at `schema.prisma:103-105` — "tenant CONFIGURATION, not incident-timeline
-truth... a plain mutable column... rather than an event or a table of its own."
+(`workflowConfig`), following the exact precedent already set by `ssoConfig` and the admission-gate
+JSON blob (`schema.prisma:103-110`) — the "tenant CONFIGURATION, not incident-timeline truth... a
+plain mutable column... rather than an event or a table of its own" reasoning is spelled out
+verbatim in the comment on `onCallHandoffWarningMinutes` at `schema.prisma:88-90`, immediately
+above the admission-gate field it also applies to.
 
 **Finding**: `Organization` (schema.prisma, read in full around this area) already carries several
 precedented examples of exactly this shape: a boolean flag + a `Json?` blob for structured settings

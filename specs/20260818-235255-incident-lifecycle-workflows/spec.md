@@ -105,22 +105,34 @@ than silently absent.
 depends on User Story 1's configuration surface distinguishing "query" steps from "action" steps —
 correctly gated automation over the existing approval mechanism, not a new one.
 
-**Independent Test**: With a Mitigate-stage action step configured against a connected
-ticketing-capable integration, reaching that stage creates a pending approval visible to a human,
-and nothing is written to the external system until it's approved.
+**Honest scope note (added during planning, senior review S8)**: this platform has zero
+ticketing-capable integrations today (FR-013 — Jira/Monday.com are separately tracked, not built
+here). So what actually ships in this pass is the generic action-step *contract* — a real,
+tested, approval-gated proposal path any ticketing adapter can plug into the moment one exists —
+plus its honest unavailable/disabled state (AC4 below) in the settings UI. AC1–3 describe the
+contract's behavior and are verified by unit/contract tests calling the proposal path directly,
+not by an in-product click-through against a real ticketing integration, since none exists to
+click through to yet.
+
+**Independent Test**: `RemediationService.proposeAsSystem(...)` called directly with a
+workflow-shaped input creates a pending, human-visible proposal attributed to the workflow (not a
+human actor), and nothing is written to any external system regardless of approval, until a real
+write adapter for that `actionType` exists.
 
 **Acceptance Scenarios**:
 
 1. **Given** a Mitigate-stage action step is configured, **When** an incident reaches Mitigate,
-   **Then** a proposal is created and surfaced for human approval — no external write happens yet.
+   **Then** a proposal is created and surfaced for human approval, attributed to the workflow step
+   — no external write happens yet.
 2. **Given** a human approves the proposal, **When** approval is granted, **Then** the action
-   executes through the existing approval-gated execution path and the outcome is recorded on the
-   timeline.
+   executes through the existing approval-gated execution path (today: the platform's existing
+   simulation adapter, honestly labeled as simulated — see plan.md) and the outcome is recorded on
+   the timeline.
 3. **Given** a human never approves, **When** the incident continues past Mitigate, **Then** the
    proposal remains visible as pending — never silently expires into an unattended execution.
-4. **Given** no ticketing-capable integration is connected to the org, **When** an admin configures
-   this step type, **Then** the step is shown as unavailable/needs-connection rather than offered
-   as if it would work.
+4. **Given** no ticketing-capable integration is connected to the org (true for every org today,
+   per FR-013), **When** an admin opens the Mitigate stage's action-step configuration, **Then**
+   the step type is shown as unavailable/needs-connection rather than offered as if it would work.
 
 ---
 
@@ -136,18 +148,23 @@ already exist in the platform (Scribe's postmortem drafting, feature 054's org m
 requiring new integration work — lower implementation risk than Story 3, but depends on Stories 1/2
 existing first.
 
-**Independent Test**: With a Landfall-stage postmortem-draft step enabled, an incident reaching
-Landfall produces a postmortem draft exactly as if triggered by its existing mechanism.
+**Independent Test**: With the Landfall-stage postmortem prompt enabled, an incident reaching
+Landfall surfaces its postmortem draft prominently, without a human having to know to go look for
+it.
 
-**Acceptance Scenarios**:
+**Acceptance Scenarios** (revised during planning — the platform's postmortem draft is already
+computed on demand, not something a step "creates"; see plan.md's Senior Design Review, finding
+S7):
 
-1. **Given** the Landfall stage has the postmortem-draft step enabled, **When** an incident reaches
-   Landfall, **Then** a postmortem draft is created the same way the platform's existing
-   postmortem-drafting mechanism already produces one.
-2. **Given** the org-memory update step is enabled, **When** an incident reaches Landfall, **Then**
-   whatever the platform's existing corroboration/extraction pipeline would eventually produce for
-   this incident is not bypassed or duplicated by this step — it is, at most, a trigger for that
-   existing pipeline to run promptly rather than a second, parallel writer of memory.
+1. **Given** the Landfall stage has the postmortem prompt enabled, **When** an incident reaches
+   Landfall, **Then** the UI surfaces/links the postmortem draft the platform's existing
+   on-demand mechanism already computes — this step changes discovery, not generation; there is no
+   new "draft created" event.
+2. **Given** an incident reaches Landfall, **Then** the org's existing org-memory
+   corroboration/extraction pipeline runs exactly as it already does today, regardless of any
+   setting in this feature — this is stated as always-true informational text in the settings UI,
+   not a configurable step, because this feature must not gain the ability to gate a pipeline it
+   does not own (FR-012).
 
 ---
 
@@ -169,7 +186,9 @@ without needing API/curl access.
 
 1. **Given** the org settings area, **When** an admin navigates to it, **Then** a "Workflows"
    destination is present alongside the existing settings sections (General, Members, Security,
-   Billing, Memory, Integrations).
+   Billing — Memory and Integrations moved out of Settings into their own dedicated rail
+   destinations in earlier features and are not part of this list; verified fresh against
+   `OrgDashboardPage.tsx` during planning, corrected from an earlier draft of this spec).
 2. **Given** the four-stage view, **When** an admin toggles a step, **Then** the change is saved
    immediately or via an explicit save action consistent with how other settings screens in this
    app already behave (matching existing UX convention, not inventing a new one).

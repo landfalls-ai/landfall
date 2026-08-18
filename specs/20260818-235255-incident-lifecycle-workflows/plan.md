@@ -26,7 +26,7 @@ execute against until those two separately-tracked epics land.
 **Project Type**: Web application (existing monorepo apps) — no new project
 **Performance Goals**: N/A beyond "fire-and-forget, non-blocking" (FR-007) — step execution must never add latency to the stage-advance HTTP response
 **Constraints**: An action step MUST NEVER execute without a recorded human approval (Principle V, SC-003); an org with no configuration MUST see zero behavior change (FR-014); this feature MUST NOT implement a Jira/Monday adapter (FR-013)
-**Scale/Scope**: 4 fixed stages, an unbounded but small (per-org, admin-curated) step list per stage; today's 10 real integration adapters, of which 4 are agent-readable (query-step-eligible) and 0 are ticketing-capable (action-step-eligible until Jira/Monday land)
+**Scale/Scope**: 4 fixed stages, an unbounded but small (per-org, admin-curated) step list per stage; today's 11 real integration adapters, of which 4 are agent-readable (query-step-eligible) and 0 are ticketing-capable (action-step-eligible until Jira/Monday land)
 
 ## Constitution Check
 
@@ -62,6 +62,60 @@ execute against until those two separately-tracked epics land.
   out of scope per FR-013). Nothing here is a "telemetry source, cloud account type, comms/paging
   provider, auth provider" being added or materially changed.
 
+## Senior Design Review (constitution v1.3.0, 2026-08-19)
+
+Reviewed by a more capable model (Opus) against real source. **First pass: NOT PASS — 7 must-fix
+findings**, all now fixed (see the corrected data-model.md, contracts/workflow-api.md, and the
+Source Code list above, which carry the fixes inline):
+
+1. **`SimulationWriteAdapter` always matches, it never "fails cleanly with no adapter"** — the
+   first draft's entire safety rationale for deferring Jira/Monday (research.md R4) was built on a
+   mechanism that doesn't exist. **Fixed**: data-model.md's corrected section explains the real,
+   still-safe mechanism (the platform's existing dry-run-by-default simulation) and requires the
+   UI to label it honestly rather than imply a real write.
+2. **The "resolved-email hook" call-site precedent was wrong** — that effect is `await`ed
+   post-commit in `appendInternal`, not fire-and-forget inside `appendEventInTx`, and a second
+   append path (`PostgresContextDriver`) doesn't reach it at all. **Fixed**: contracts.md now names
+   the exact, correct call site and makes the workflow-runner call genuinely un-awaited.
+3. **Wrong "terminal status" constant cited** — `TERMINAL_INCIDENT_STATUSES` (2 members) vs the
+   actually-used `isResolvedStatus`/`DEFAULT_RESOLVED_STATUSES` (5 members, what org-memory
+   extraction and the resolved-email hook both really key off). **Fixed**: data-model.md now cites
+   `isResolvedStatus` throughout.
+4. **Two hardcoded web wiring points were missing** — `ChatStream.tsx`'s event-type allowlist and
+   `messageRenderers.tsx`'s render switch both silently drop any event type not explicitly listed.
+   **Fixed**: both added to the Source Code list.
+5. **No "ticketing capability" exists** — the validation rule assumed a `Capability` union member
+   that isn't there, and adding one would be an undisclosed third union widening. **Fixed**:
+   data-model.md's validation section is rewritten around what's actually checkable today (a
+   `WriteAdapter`'s own `supports()`), honestly stating that no `actionType` reads as
+   "ticketing-capable" until a real adapter exists — consistent with, not contradicting, FR-013.
+6. **`QueryStepConfig` couldn't address the real query surface** — missing the required `operation`
+   parameter `SignalsService.invoke` needs, and conflating `Provider.id` with the signals `source`
+   vocabulary (`aws` vs `cloudwatch`). **Fixed**: `operation` added, sourced from the plugin's own
+   live `operations()` list (a new `GET .../workflow-config/operations` endpoint); the
+   `integrationId`↔`source` translation made explicit via the existing `INTEGRATION_TO_SOURCE` map.
+7. **`RemediationService.propose()`'s actual signature contradicts FR-006** — it requires and
+   stamps a human actor unconditionally; `origin: 'workflow'` alone would not stop a workflow
+   proposal from being recorded and displayed as a human's own action. **Fixed**: a new
+   `proposeAsSystem` method, added to the Source Code list, mirroring the existing
+   `appendSystemEvent` human/system split this codebase already uses everywhere else.
+
+**Should-fix findings, addressed**: the exact `human-only-events.spec.ts` assertion (S1); an
+OCC-guarded idempotency marker mirroring `OrgMemoryExtractionService`'s own solved version of the
+same double-run problem (S2); the `stage` field's relationship to Landfall reconciled as an OR at
+the runner, not a fold-time rewrite (S3); the RLS tenant-scoping requirement made explicit (S6);
+`RemediationController`'s duplicate inline origin type kept in sync (S9); a new, distinct
+`workflow.finding` event type rather than silently reusing `agent.finding`/`edge.finding`, whose
+existing consumers this feature must not perturb (S10).
+
+**Should-fix findings, addressed by revising the spec** (not the plan) — see spec.md's own
+revision: US5 AC1's stale settings-section list corrected to match `OrgDashboardPage.tsx`'s real
+current sections (S4); US4 AC1 reworded to match what's actually built — a surfaced prompt, not a
+"draft is created" claim (S7); US3 reworded to state plainly that, absent a real ticketing
+adapter, what ships is the generic contract plus its disabled/unavailable state — its own
+Independent Test is unexercisable in-product until Jira/Monday land (S8), which is consistent with
+FR-013, not a contradiction of it.
+
 ## Project Structure
 
 ### Documentation (this feature)
@@ -77,24 +131,37 @@ specs/20260818-235255-incident-lifecycle-workflows/
 apps/core-api/src/incidents/
 ├── incident-events.ts              # MODIFIED — 'stage.changed' event type + IncidentState.stage + fold case
 ├── incident-events.spec.ts         # MODIFIED — new cases for the stage fold
+├── incidents.service.ts            # MODIFIED — appendInternal gains a genuine fire-and-forget call
+│                                    #   into WorkflowStepRunnerService, placed AFTER the existing
+│                                    #   awaited resolved-email block (not inside appendEventInTx,
+│                                    #   which has no side effects and a second caller,
+│                                    #   PostgresContextDriver, that doesn't reach post-commit
+│                                    #   effects at all — corrected per senior review M2); reuses the
+│                                    #   already-computed "did status newly become resolved" boolean
+│                                    #   (isResolvedStatus-based, :351-352) rather than a second check
 
 libs/contracts/src/dto/incidents.ts # MODIFIED — 'stage.changed' added to HUMAN_ONLY_EVENT_TYPES
+libs/contracts/test/human-only-events.spec.ts
+                                      # MODIFIED — the exact 4-member list assertion becomes 5 (senior review S1)
 
 libs/remediation/src/types.ts       # MODIFIED — RemediationOrigin gains 'workflow'
+apps/core-api/src/remediation/remediation.service.ts
+                                      # MODIFIED — new proposeAsSystem(slug, incidentId, systemActorId,
+                                      #   input) method, mirroring IncidentsService.appendSystemEvent's
+                                      #   actorType:'system' path — the existing propose() unconditionally
+                                      #   stamps actorType:'human' and cannot be reused as-is for a
+                                      #   workflow-originated proposal (senior review M7)
+apps/core-api/src/remediation/remediation.controller.ts
+                                      # MODIFIED — its own inline `origin?: 'war-room' | 'edge'` type
+                                      #   kept in sync with the widened RemediationOrigin (senior review S9)
 
 apps/core-api/src/workflows/         # NEW module
-├── workflow-config.controller.ts    # NEW — GET/PUT /o/:slug/workflow-config, admin-gated
-├── workflow-config.service.ts       # NEW — validate + read/write Organization.workflowConfig
+├── workflow-config.controller.ts    # NEW — GET/PUT /o/:slug/workflow-config + GET .../operations, admin-gated
+├── workflow-config.service.ts       # NEW — validate + read/write Organization.workflowConfig (tenant-scoped resolver, senior review S6)
 ├── workflow-config.types.ts         # NEW — WorkflowConfig/StageConfig/QueryStepConfig/ActionStepConfig/LandfallStageConfig
-├── workflow-step-runner.service.ts  # NEW — fire-and-forget: filter steps by stage+scope, run query/action steps
+├── workflow-step-runner.service.ts  # NEW — fire-and-forget: filter steps by stage+scope, run query/action steps, OCC-guarded idempotency marker (senior review S2, mirrors OrgMemoryExtractionService's started/completed pattern)
 ├── workflow-step-runner.service.spec.ts # NEW
 └── workflows.module.ts              # NEW
-
-apps/core-api/src/incidents/incidents.service.ts
-                                      # MODIFIED — after a stage.changed append (or a status.changed
-                                      # append landing on a terminal status), fire-and-forget call
-                                      # into WorkflowStepRunnerService — same call site shape as the
-                                      # existing inline resolved-email hook
 
 libs/persistence/prisma/schema.prisma
                                       # MODIFIED — Organization.workflowConfig Json? (one new nullable column)
@@ -104,10 +171,19 @@ libs/persistence/prisma/migrations/<ts>_workflow_config/
 apps/web/src/features/workflows/     # NEW
 ├── WorkflowSettings.tsx             # NEW — the 4-stage config screen (User Story 5)
 ├── useWorkflowConfig.ts             # NEW — load/save hook, mirrors useIntegrations.ts's shape
-├── WorkflowSettings.test.tsx        # NEW (renderToStaticMarkup, no jsdom — this codebase's established convention for interactive-form components, per Grandbo's own recorded T023/T024/T032 gap)
+├── WorkflowSettings.test.tsx        # NEW (renderToStaticMarkup, no jsdom — this codebase's established convention)
 apps/web/src/features/warroom/
-├── StageControl.tsx                 # NEW — the stage-advance human control, same shape/precedent as ResolveControl.tsx
+├── StageControl.tsx                 # NEW — the stage-advance human control, mirrors ResolveControl.tsx (real, 89-line, props-driven precedent, confirmed by senior review)
 ├── StageControl.test.tsx            # NEW
+├── ChatStream.tsx                   # MODIFIED — filterChatEvents' hardcoded allowlist (:23-51) gains
+│                                     #   'stage.changed' and 'workflow.finding', or both event types are
+│                                     #   silently dropped from the room's own feed (senior review M4)
+├── messageRenderers.tsx             # MODIFIED — the event-type switch (fallthrough `return null`,
+│                                     #   :303-631) gains render cases for the same two types (M4)
+apps/web/src/lib/findings.ts         # MODIFIED — decide, explicitly, whether workflow.finding counts
+│                                     #   toward the existing finding-count surfaces (w-status overlay,
+│                                     #   Status page) or is deliberately excluded — not left implicit
+│                                     #   (senior review S10)
 apps/web/src/pages/OrgDashboardPage.tsx
                                       # MODIFIED — SettingsSection gains 'workflows'; SETTINGS_SECTIONS gains the entry
 ```
