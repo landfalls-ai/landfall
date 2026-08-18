@@ -107,4 +107,48 @@ describe('GithubAppAuth (feature 20260818)', () => {
     await auth.installationToken('inst-2');
     expect(calls).toBe(5);
   });
+
+  describe('installationAccount (T013)', () => {
+    it('resolves the org/user login an installation belongs to, via the App JWT (not an installation token)', async () => {
+      let calledUrl = '';
+      let calledAuth = '';
+      const fetchImpl: GithubFetch = (async (url: string, init?: RequestInit) => {
+        calledUrl = url;
+        calledAuth = (init?.headers as Record<string, string>)?.Authorization ?? '';
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ account: { login: 'landfalls-ai' } }),
+        } as Response;
+      }) as unknown as GithubFetch;
+      const auth = new GithubAppAuth(fakeConfig(true), () => 1_000_000, fetchImpl);
+
+      const result = await auth.installationAccount('154672421');
+      expect(result).toEqual({ login: 'landfalls-ai' });
+      expect(calledUrl).toBe('https://api.github.com/app/installations/154672421');
+      expect(calledAuth).toMatch(/^Bearer /);
+      // A real signed JWT, not an installation token — proven by shape (3 dot-separated parts).
+      expect(calledAuth.replace('Bearer ', '').split('.')).toHaveLength(3);
+    });
+
+    it('throws rather than silently minting when the platform App is not configured', async () => {
+      await expect(new GithubAppAuth(fakeConfig(false)).installationAccount('42')).rejects.toThrow(
+        /not configured/,
+      );
+    });
+
+    it('throws when GitHub refuses the lookup', async () => {
+      const fetchImpl: GithubFetch = (async () =>
+        ({ ok: false, status: 404, json: async () => ({}) }) as Response) as unknown as GithubFetch;
+      const auth = new GithubAppAuth(fakeConfig(true), () => 1_000_000, fetchImpl);
+      await expect(auth.installationAccount('42')).rejects.toThrow(/HTTP 404/);
+    });
+
+    it('throws when GitHub returns no account login (malformed/unexpected response)', async () => {
+      const fetchImpl: GithubFetch = (async () =>
+        ({ ok: true, status: 200, json: async () => ({}) }) as Response) as unknown as GithubFetch;
+      const auth = new GithubAppAuth(fakeConfig(true), () => 1_000_000, fetchImpl);
+      await expect(auth.installationAccount('42')).rejects.toThrow(/no account login/);
+    });
+  });
 });

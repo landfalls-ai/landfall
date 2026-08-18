@@ -42,6 +42,9 @@ function build() {
   // provider under test.
   const awsAdapter = { id: 'aws', name: 'AWS', capabilities: [], configSchema: { fields: [] } };
   const githubAdapter = { id: 'github', name: 'GitHub', capabilities: [], configSchema: { fields: [] } };
+  // Feature 20260818 (T013): a bare stand-in — nothing in this file's test
+  // cases touches the GitHub install-callback path.
+  const githubAppAuth = {};
   const service = new IntegrationsService(
     prisma as never,
     store as never,
@@ -49,6 +52,7 @@ function build() {
     config as never,
     awsAdapter as never,
     githubAdapter as never,
+    githubAppAuth as never,
     analytics as never,
   );
   return { service, captured, saved };

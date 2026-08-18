@@ -2,7 +2,7 @@
 // admins list providers and run a provider health check with wizard-entered config;
 // the UI shows connected ✓ (approve) / failed ✗ (deny). Real APIs are only reached
 // with the user's own config at request time — never by the autopilot.
-import { Body, Controller, Delete, Get, HttpCode, Param, Post, Query, Req, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Param, Patch, Post, Query, Req, UseGuards } from '@nestjs/common';
 import { PoliciesGuard, RequirePermission } from '@landfall/auth';
 import { SessionAuthGuard, type SessionRequest } from '../onboarding/session-auth.guard';
 import { IntegrationsService } from './integrations.service';
@@ -119,6 +119,24 @@ export class IntegrationsController {
       label: body.label,
       actorUserId: analyticsActor(req),
     });
+  }
+
+  /**
+   * Feature 20260818 (research D11): a merge-preserving partial update to a
+   * connection's non-secret config — never a whole-config overwrite. See
+   * `IntegrationsService.patchConfig`'s own comment for why `configure()`
+   * cannot safely serve this (it would drop `installationId`/`orgLogin` for a
+   * caller that only wants to update `repoMappings`).
+   */
+  @Patch(':id/connections/:connectionId/config')
+  @HttpCode(200)
+  patchConfig(
+    @Param('slug') slug: string,
+    @Param('id') id: string,
+    @Param('connectionId') connectionId: string,
+    @Body() body: Record<string, unknown>,
+  ) {
+    return this.integrations.patchConfig(slug, id, connectionId, body);
   }
 
   /**

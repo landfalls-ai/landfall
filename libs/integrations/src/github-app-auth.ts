@@ -145,6 +145,45 @@ export class GithubAppAuth {
   }
 
   /**
+   * The GitHub account (org or user) an installation belongs to — used ONLY by
+   * the install-callback flow (`GithubInstallationController`, T013) to learn
+   * `orgLogin` for a freshly-created `installationId` before anything is
+   * persisted. Authenticated with the App's own JWT (`GET
+   * /app/installations/{id}` is an App-level endpoint, not an
+   * installation-scoped one) rather than an installation token — there is no
+   * installation token yet to reuse at this point in the flow, and minting
+   * one just to immediately discard it would be wasted work.
+   */
+  async installationAccount(installationId: string): Promise<{ login: string }> {
+    if (!this.enabled) {
+      throw new Error(
+        'GitHub App is not configured (GITHUB_APP_ID/GITHUB_APP_PRIVATE_KEY/GITHUB_APP_WEBHOOK_SECRET)',
+      );
+    }
+    const app = this.config.githubApp;
+    const jwt = signAppJwt(app.appId, app.privateKey, this.now());
+    const r = await this.fetchImpl(
+      `https://api.github.com/app/installations/${encodeURIComponent(installationId)}`,
+      {
+        headers: {
+          Authorization: `Bearer ${jwt}`,
+          Accept: 'application/vnd.github+json',
+          'X-GitHub-Api-Version': '2022-11-28',
+        },
+      },
+    );
+    if (!r.ok) {
+      throw new Error(`GitHub installation lookup failed: HTTP ${r.status}`);
+    }
+    const body = (await r.json()) as { account?: { login?: string } };
+    const login = body.account?.login;
+    if (!login) {
+      throw new Error('GitHub installation lookup returned no account login');
+    }
+    return { login };
+  }
+
+  /**
    * Drop a cached token for one installation — called on disconnect/uninstall
    * (research D8's `installation.deleted` handling) so nothing continues
    * serving a token GitHub may have already invalidated. GitHub would reject

@@ -22,6 +22,7 @@ import {
   GcpIntegrationAdapter,
   SlackIntegrationAdapter,
   GithubIntegrationAdapter,
+  GithubAppAuth,
   partitionSecrets,
   validateConfig,
   type ConfigStore,
@@ -139,6 +140,13 @@ export class IntegrationsService {
     // `GithubAppAuth` the adapter's verify() uses, both resolved from the one
     // platform-level App registration (research D2).
     private readonly githubAdapter: GithubIntegrationAdapter,
+    // Feature 20260818 (T013): the install-callback flow
+    // (`GithubInstallationController`) needs the App-level JWT to resolve an
+    // `installationId` to its owning org login BEFORE any connection exists to
+    // read a token from — the adapter's own `verify()` only runs against an
+    // already-configured connection. Same singleton instance as the adapter's
+    // and the signals path's, wired via the module's `useFactory` (research D2).
+    private readonly githubAppAuth: GithubAppAuth,
     // 2026-08-17: the activation emitter (`integration.connected`). Provided by
     // the global AnalyticsModule, so no module import is needed.
     private readonly analytics: AnalyticsService,
@@ -156,6 +164,22 @@ export class IntegrationsService {
     );
     if (!org) throw new NotFoundException(`Organization not found: ${slug}`);
     return org.id;
+  }
+
+  /**
+   * Feature 20260818 (T013): a public door onto the same slug→tenantId
+   * resolution `tenantId()` already does — `GithubInstallationController`
+   * needs it to mint `state` for a tenant before any GitHub connection
+   * exists (the durable tenant id is what `state` binds to, not the slug;
+   * see that controller's own header comment). Deliberately just a thin
+   * wrapper rather than making `tenantId()` itself public: every OTHER
+   * caller in this file is a slug-scoped route already covered by
+   * `IntegrationsController`'s class-level admin guard, so keeping the
+   * private name signals "internal to this service" for those, while this
+   * one path is a genuine external contract.
+   */
+  async resolveTenantId(slug: string): Promise<string> {
+    return this.tenantId(slug);
   }
 
   /** Provider listing merged with per-tenant configured status + health freshness (NO secret values).
@@ -227,6 +251,30 @@ export class IntegrationsService {
       seededByPlatform?: boolean;
     } = {},
   ) {
+    const tenantId = await this.tenantId(slug);
+    return this.configureForTenant(tenantId, id, config, options);
+  }
+
+  /**
+   * The tenant-id-scoped core of `configure()` — everything past slug
+   * resolution. Extracted (feature 20260818, T013) so
+   * `configureGithubFromCallback()` can share this exact validate → verify →
+   * partition → store path from a tenant id it already holds (the verified
+   * `state`'s payload), without re-resolving a slug it was never given and
+   * was never meant to see — the install callback is deliberately NOT
+   * slug-scoped (see `GithubInstallationController`'s header comment).
+   */
+  private async configureForTenant(
+    tenantId: string,
+    id: string,
+    config: IntegrationConfigValues,
+    options: {
+      connectionId?: string;
+      label?: string;
+      actorUserId?: string | null;
+      seededByPlatform?: boolean;
+    } = {},
+  ) {
     const adapter = this.registry.get(id);
     if (!adapter) throw new BadRequestException(`unknown integration "${id}"`);
     const v = validateConfig(adapter.configSchema, config ?? {});
@@ -238,8 +286,6 @@ export class IntegrationsService {
     } catch (e) {
       throw new BadRequestException((e as Error).message);
     }
-
-    const tenantId = await this.tenantId(slug);
 
     // FR-009: the Datadog cap. A scoping choice, so the refusal says so — an
     // administrator hitting it should learn it is a product decision they can ask
@@ -293,6 +339,76 @@ export class IntegrationsService {
     }
 
     return { integrationId: id, connectionId, label: options.label, configured: true, secretKeys: Object.keys(secrets) };
+  }
+
+  /**
+   * Feature 20260818 (T013): resolve an `installationId` to the GitHub
+   * account (org login) it belongs to. Called from the install callback
+   * BEFORE anything is persisted — this is how the callback learns
+   * `orgLogin` without trusting a client-supplied value (data-model.md §1's
+   * validation rule: `installationId`/`orgLogin` are written only from a
+   * verified GitHub response, never from client input).
+   */
+  async fetchInstallationOrgLogin(installationId: string): Promise<string> {
+    const { login } = await this.githubAppAuth.installationAccount(installationId);
+    return login;
+  }
+
+  /**
+   * Feature 20260818 (T013): the install callback's write path.
+   * `installationId`/`orgLogin` come from `GithubInstallationController`
+   * ONLY — the verified `state` proves which tenant, and `orgLogin` was just
+   * resolved above from GitHub itself, never from the client. Reuses
+   * `configureForTenant()`'s validate → verify → store path unchanged: the
+   * `github` adapter's `verify()` calls `GET /installation/repositories`
+   * with a real installation token, so this doubles as confirmation the
+   * installation is actually reachable before the connection is recorded as
+   * configured.
+   */
+  async configureGithubFromCallback(
+    tenantId: string,
+    config: { installationId: string; orgLogin: string },
+  ) {
+    return this.configureForTenant(tenantId, 'github', config, {});
+  }
+
+  /**
+   * Feature 20260818 (research D11, review finding W5): a MERGE-PRESERVING
+   * partial update to a connection's non-secret config — `repoMappings`, the
+   * incident-trigger rule fields, or any future additive field a provider's
+   * config grows beyond its formal `configSchema`.
+   *
+   * WHY THIS EXISTS SEPARATELY FROM `configure()`: `configure()` builds a
+   * brand-new stored entry from exactly the config the caller sent — it does
+   * NOT merge with what's already stored. A client that only wants to update
+   * `repoMappings` cannot re-send secret values (they are never returned to
+   * any client, by design), so calling `configure()` with just
+   * `{ repoMappings: [...] }` would silently drop `installationId`/`orgLogin`
+   * and, for a `VERIFY_BEFORE_SAVE` provider, fail the pre-save health check
+   * against an now-incomplete config. This method reads the stored entry,
+   * shallow-merges `partial` into its `nonSecrets`, and re-saves everything
+   * else — secrets, `secretKeys`, `configuredAt`, health history — untouched.
+   *
+   * Deliberately generic (not GitHub-specific): any provider whose config
+   * grows fields beyond its `configSchema` gets the same safe update path.
+   */
+  async patchConfig(
+    slug: string,
+    id: string,
+    connectionId: string,
+    partial: IntegrationConfigValues,
+  ): Promise<ConnectionView> {
+    const tenantId = await this.tenantId(slug);
+    const existing = await this.store.get(tenantId, id, connectionId);
+    if (!existing?.configured) {
+      throw new NotFoundException(`no configured "${id}" connection "${connectionId}" for this organization`);
+    }
+    const merged = { ...existing.nonSecrets, ...partial };
+    await this.store.save(tenantId, {
+      ...existing,
+      nonSecrets: merged,
+    });
+    return toConnectionView({ ...existing, nonSecrets: merged });
   }
 
   /**

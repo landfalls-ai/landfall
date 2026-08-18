@@ -10,6 +10,7 @@ import { AwsIntegrationAdapter, GithubAppAuth, GithubIntegrationAdapter } from '
 import { SessionAuthGuard } from '../onboarding/session-auth.guard';
 import { MailerService } from '../onboarding/mailer.service';
 import { IntegrationsController } from './integrations.controller';
+import { GithubInstallationController } from './github-installation.controller';
 import { IntegrationsService } from './integrations.service';
 import { CONFIG_STORE } from './config-store.token';
 import { PrismaConfigStore } from './prisma-config-store';
@@ -31,7 +32,13 @@ function secretsBackendFactory(config: AppConfigService): SecretsBackend {
 }
 
 @Module({
-  controllers: [IntegrationsController],
+  // Feature 20260818 (T013): GithubInstallationController is a SEPARATE
+  // controller from IntegrationsController — it is deliberately NOT under
+  // `@Controller('o/:slug/integrations')` because its callback route
+  // (`GET /o/callback/github/install`) is GitHub's own fixed, platform-wide
+  // Setup URL and cannot be slug-scoped (see that controller's header
+  // comment and research D8(a)).
+  controllers: [IntegrationsController, GithubInstallationController],
   providers: [
     IntegrationsService,
     SessionAuthGuard,
