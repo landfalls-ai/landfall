@@ -479,7 +479,68 @@ Same `nav.ts` `DocPage['section']` **and** `SECTIONS` array widening as D8's "Do
 note covers this too — `'Architecture'` joins `'Triggering integrations'` as the second new value,
 added in the same edit, in both places.
 
-## D10 — NEW: one generic `query_signal_source` diagnosis-agent tool, closing the dynamic-agent-access gap for every plugin, not just GitHub
+## D10 — RETRACTED: no new tool is needed at all — the live diagnosis agent's existing mechanism is already fully generic
+
+**This decision is wrong and is kept here, struck through in spirit, for the same reason the
+research-pass corrections above are kept rather than silently rewritten — so the mistake and its
+fix are both on the record.**
+
+The original D10 (below, preserved) proposed building a new `query_signal_source` tool because the
+only agent-facing schemas checked at the time were `libs/contracts/src/dto/agent.ts`'s Zod DTOs —
+which turned out to be a validation/event-payload layer, not the live agent's actual tool
+execution path. Reading the real path — `libs/diagnosis-agent/src/tools.mjs` (`query_metric`'s
+actual `{source, operation, resource, params}` signature), `guards.mjs` (`inScope`/`canDiscover`,
+driven entirely by `ctx.scope.capabilities` — no hardcoded source list anywhere), and
+`apps/core-api/src/diagnosis/live-data.ts`/`opening-context.ts` (`buildLiveScope()` builds
+`ctx.scope.capabilities` from `SignalsService.listPlugins(tenantId)` — the *same* per-tenant
+listing `TenantCredentialResolver` already serves once a source is registered;
+`widenResourcesForConfiguredSources()` gives every *non-canonical* connected source a generic
+`${source}/query` scope-resource key with **zero source-specific code**) — shows the entire
+mechanism is already exactly what D10 set out to build, and has been since feature 051/079/112.
+
+**What this actually means for GitHub**: the moment a tenant has a `github` connection (T007-T008)
+and `TenantCredentialResolver`/`PluginRegistry` know about it (T009-T011 — all already done, before
+this correction was even written), `github` is automatically:
+- listed in `SignalsService.listPlugins(tenantId)`,
+- folded into `ctx.scope.capabilities` by `buildLiveScope()`, carrying its real
+  `OperationDescriptor`s (search/read/diff/blame/correlate) verbatim,
+- given the scope-resource key `github/query` by `widenResourcesForConfiguredSources()`,
+- reachable by the live agent's existing `query_metric` tool (misleadingly named — it is generic:
+  `source`/`operation`/`resource`/`params`) the instant the model names `source: 'github'`,
+  `resource: 'github/query'`, and whatever `params` the operation needs (`query`, `owner`, `repo`,
+  `path`, `ref`, …, per that operation's own `OperationDescriptor.params` hints, taught to the model
+  verbatim in the opening prompt's capability list),
+- and gated by `offers(source)` in `buildLiveDataPorts` — the source-configured check that is
+  already the platform's real "capability gate," not a new `source:read` grant layer.
+
+**No code change is needed anywhere in this path for GitHub specifically.** FR-021 is satisfied by
+work this feature's Foundational phase already did (T007-T011), not by anything new. `data-model.md`'s
+"Capability model addition" (a proposed new `source:read` capability distinct from `signal:read`) is
+retracted for the same reason — there is no such per-capability grant layer in the live path to add
+a new value to; the real, already-binding gate is "is this source in `ctx.scope.capabilities` at
+all," which is exactly `offers(source)`/`listPlugins()`, unchanged.
+
+**Why the mandatory senior review (constitution v1.3.0) didn't catch this either**: the review
+verified the *design's* citations against source and correctly found `get_signal_catalog`/
+`query_signals` (the edge-bridge MCP names D3 originally cited) don't exist — but it didn't
+independently go looking for what *does* reach the live diagnosis agent, because nothing in the
+plan pointed it at `libs/diagnosis-agent/` at all (the plan's own file list never named that
+directory). This is a second-order lesson beyond v1.3.0's first one: a review that verifies every
+citation in a plan is still bounded by which files the plan thought to cite — it does not by itself
+discover a simpler solution the plan never considered. That gap is what caught this correction:
+implementing T012 required actually reading the live tool-dispatch code to wire a new tool into it,
+and reading it revealed the new tool was unnecessary. Recorded as a possible future refinement to
+the v1.3.0 review instructions (not made here, to avoid scope-creeping a constitution amendment onto
+a documentation fix): a review pass could be asked to also search for whether an existing mechanism
+already solves what a plan proposes to build, not only whether the plan's own citations hold up.
+
+**Original decision, preserved for the record (do not build this):**
+
+> Add one new tool to the diagnosis agent's existing capability-scoped tool set
+> (`libs/contracts/src/dto/agent.ts`, alongside `query_metric`/`discover_metrics`/
+> `discover_log_groups`): `query_signal_source`, input `{ source: string, operation: string, params:
+> Record<string, unknown> }`, routed generically through `SignalsService` to
+> `PluginRegistry.invoke(source, operation, params, ctx)`.
 
 **Decision**: Add one new tool to the diagnosis agent's existing capability-scoped tool set
 (`libs/contracts/src/dto/agent.ts`, alongside `query_metric`/`discover_metrics`/
@@ -496,27 +557,6 @@ tool-capability-scoping mechanism at `/speckit.tasks` time rather than asserted 
 was itself caught overclaiming a mechanism from a design doc once already (D3), so this decision
 deliberately does not repeat that mistake by naming a guard class that hasn't been verified to
 exist.
-
-**Rationale**: This is the piece that makes FR-021 ("connecting GitHub makes the agent capable, no
-GitHub-specific code") literally true, rather than aspirationally true. It is deliberately generic —
-not a GitHub tool — so `cloudwatch`/`datadog`/`coralogix` become reachable through normal
-conversational agent use the same moment `github` does, which is a genuine, if incidental, platform
-improvement: today those three are only reachable via the fixed `query_metric`/discovery tools or
-through generated widget code, not through an open `{source, operation, params}` call. Building this
-generically, once, is squarely in scope for a feature whose own constitution amendment requires
-dynamic agent access — the alternative (a GitHub-only tool) would violate that same amendment's
-intent even while nominally satisfying its letter.
-
-**Alternatives considered**:
-- Widening `QueryMetricInputSchema.resource` from a string to `Record<string, unknown>` in place,
-  instead of adding a new tool. Rejected — this is a breaking change to an existing, presumably
-  already-relied-upon schema and its call sites; an additive new tool is strictly safer.
-- Scoping this decision out of the current feature entirely (leave FR-021 as a "documented as not
-  yet true" gap, like the incident-triggering rollout gap in D8). Rejected — unlike triggering
-  (which is explicitly scoped as going-forward-only in the constitution amendment), dynamic agent
-  access is core to *this* feature's own stated purpose (an investigator agent that can browse
-  code), so shipping GitHub read access the agent still can't conversationally reach would not
-  actually satisfy this feature's own User Story 2.
 
 ## D11 — NEW: repo-mapping and trigger-rule edits use a merge-preserving partial update, not a whole-config PUT
 

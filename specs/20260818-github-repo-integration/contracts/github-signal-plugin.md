@@ -47,12 +47,16 @@ resolves `fromSha`/`toSha` via `listCommits` bounded by that window on the mappe
 branch before calling `compare`. This spec does not define how a deploy marker is produced
 upstream (spec Assumptions) — only how the plugin consumes one once available.
 
-## Thin read path (agent-facing — corrected, research D3/D10)
+## Thin read path (agent-facing — corrected twice, research D3/D10)
 
 The original version of this section cited `get_signal_catalog`/`query_signals` as existing
 edge-bridge MCP tools. They are not — that citation was to `EDGE_AGENT_INTEGRATION.md` §9.1, a
-design document for a not-yet-built MCP surface. What is actually reachable today, and what this
-feature routes GitHub through:
+design document for a not-yet-built MCP surface. A first correction pass then proposed building a
+new `query_signal_source` tool to close the gap — but reading the *live* diagnosis-agent tool code
+while implementing it (`libs/diagnosis-agent/src/{tools,guards}.mjs`, `apps/core-api/src/diagnosis/
+{live-data,opening-context}.ts`) found that gap doesn't exist either: the mechanism this contract
+needed was already built, generically, by features 051/079/112. What is actually reachable today,
+and what carries `github` through it with **no code change to any of these three surfaces**:
 
 ```
 GET  /o/:slug/plugins                                     # lists 'github' alongside 'datadog'/
@@ -63,32 +67,30 @@ GET  /o/:slug/plugins                                     # lists 'github' along
                                                             #   generic, no GitHub-specific code)
 
 POST /o/:slug/incidents/:id/plugins/:source/invoke         # { operation, params } → RawResult
-                                                            #   (same controller — already generic)
+                                                            #   (same controller — already generic;
+                                                            #   this is also what generated
+                                                            #   dashboard-widget code already calls
+                                                            #   through signals-data-proxy)
 
-query_signal_source (NEW, research D10)                    # { source: 'github', operation, params }
+query_metric (the diagnosis agent's EXISTING tool)         # { source, operation, resource, params }
                                                             #   → RawResult, for the conversational
-                                                            #   investigator agent specifically —
-                                                            #   the diagnosis agent's existing tools
-                                                            #   (query_metric/discover_metrics/
-                                                            #   discover_log_groups) have a fixed
-                                                            #   single-`resource`-string shape that
-                                                            #   cannot carry GitHub's multi-field
-                                                            #   params, so this feature adds ONE new,
-                                                            #   deliberately generic tool rather than
-                                                            #   a GitHub-specific one — every other
-                                                            #   plugin (cloudwatch/datadog/coralogix)
-                                                            #   becomes conversationally reachable
-                                                            #   through it too, not just github.
+                                                            #   investigator agent — despite its name,
+                                                            #   this tool is already fully generic
+                                                            #   (libs/diagnosis-agent/src/tools.mjs);
+                                                            #   `resource` for github is the scope key
+                                                            #   `github/query`, minted automatically by
+                                                            #   `widenResourcesForConfiguredSources()`
+                                                            #   the moment github is a configured
+                                                            #   source — zero github-specific code
 ```
 
-Generated dashboard-widget code already reaches any registered plugin generically today via
-`signals-data-proxy` and `WidgetRequestSchema`'s `{ source, operation, resource }` shape — that path
-needed no new tool, only the plugin registration and the four wiring points named in research D3.
-No GitHub-specific route or tool is introduced anywhere in this list — `query_signal_source` is the
-one genuinely new addition, and it is provider-agnostic. Requires the `source:read` capability
-(`data-model.md` "Capability model addition") in addition to whatever gates the underlying
-endpoint/tool generally — a session without `source:read` sees every other connected source in
-`GET /o/:slug/plugins` except `github`, exactly like it would for any other ungranted source.
+Every one of these three paths reaches `github` the moment the connection + plugin wiring
+(`github-connection-lifecycle.md`, T007-T011) is in place — none of them needed a single line of
+GitHub-specific code, which is the strongest possible form of "dynamic agent access" the constitution
+asks for. `SignalsService.listPlugins(tenantId)` is the one shared root all three paths read from.
+No capability grant beyond "is this source configured for this tenant" exists or is needed — see
+`data-model.md`'s retracted "Capability model addition" section for the full account of why an
+earlier pass proposed one anyway.
 
 ## Rate limits (research D12)
 

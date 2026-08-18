@@ -85,9 +85,11 @@ identifiers.
 ## Independence from code-browsing access
 
 Enabling `enabledEventTypes` requires a `github` connection to exist (§1 of `data-model.md`), but
-is otherwise independent of whether `source:read` code-browsing is granted to agents for that
-connection — an admin may enable triggering without browsing, or browsing without triggering (spec
-edge case). The webhook endpoint itself never calls back into the `SourcePlugin`/browsing path;
+is otherwise independent of whether the agent's code-browsing access to that connection is actually
+exercised — an admin may enable triggering without browsing, or browsing without triggering (spec
+edge case); there is no separate grant to toggle either way, since both ride the same connection
+existing (`offers(source)`, research D10). The webhook endpoint itself never calls back into the
+`SourcePlugin`/browsing path;
 it only reads the payload GitHub already pushed.
 
 ## Read-only guarantee

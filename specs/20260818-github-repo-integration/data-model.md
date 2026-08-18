@@ -217,22 +217,22 @@ an incident. `similarity.ts` is a human-facing ranking aid, not a dedup mechanis
 on here. Flows through the existing entity-resolution/severity/incident-creation pipeline otherwise
 unchanged (FR-019).
 
-## Capability model addition
+## Capability model addition — RETRACTED (research D10)
 
-FR-003/FR-004: a new default-deny capability, `source:read`, distinct from whatever gates today's
-telemetry reads — source code is materially more sensitive than metrics/log telemetry (it can
-contain secrets-adjacent logic, proprietary algorithms, embedded tokens), so it is not silently
-bundled into an existing telemetry grant. **Where this is actually enforced, corrected**: the
-`EDGE_AGENT_INTEGRATION.md` §7.4 capability model this was originally cited against (`signal:read`
-alongside a `source:read`) is a design document for the not-yet-built edge-agent MCP surface, not
-live code — today's real read paths (`GET/POST .../plugins`, and D10's new `query_signal_source`
-diagnosis-agent tool) have no fine-grained per-capability grant layer at all, only session
-membership. This feature is the first to add one: a `source:read` check gating specifically the
-`github` source at whichever of those call sites is confirmed live at `/speckit.tasks` time (see
-research D10) — deliberately not asserted more precisely here than that, since this document was
-itself caught over-claiming an unverified mechanism once already in this pass. There is no
-corresponding `source:write` capability anywhere in the model (research D6) — enforced at the
-GitHub App's own granted permission set, not just at this capability layer.
+The originally-proposed new default-deny `source:read` capability is retracted. Implementing T012
+required reading the live diagnosis agent's actual tool-dispatch code (`libs/diagnosis-agent/src/
+{tools,guards}.mjs`, `apps/core-api/src/diagnosis/{live-data,opening-context}.ts`), which
+does not have — and does not need — a per-capability grant layer keyed by capability name at all.
+The real, already-live gate is `offers(source)` (`live-data.ts`): a source reaches the agent's scope
+if and only if `SignalsService.listPlugins(tenantId)` lists it, which is exactly "this tenant has a
+configured connection for it" — precisely what `TenantCredentialResolver`'s existing per-source
+wiring (`data-model.md`'s own §"Capability model addition" neighbor sections, T009-T011) already
+governs, with no new capability name needed on top. `EDGE_AGENT_INTEGRATION.md` §7.4's `source:read`/
+`signal:read` capability model remains a design document for the not-yet-built edge-agent MCP
+surface, unrelated to the live diagnosis-agent path this feature actually reaches.
+
+There is no `source:write` capability anywhere in the model (research D6, unaffected by this
+retraction) — enforced at the GitHub App's own granted permission set, not at any capability layer.
 
 ## 9. The one migration: `landfall_resolve_github_installation` (research D13)
 
