@@ -647,3 +647,67 @@ callback knows where to send the browser back to without a second lookup.
 for one callback); having the WEB APP poll for connection status instead of a redirect (rejected —
 more moving parts than the standard OAuth-callback-redirect shape already used elsewhere in this
 same codebase, for no benefit).
+
+## D15 — NEW, found live investigating a real incident: `repoMappings` is wired one-way — the diagnosis agent has no way to learn a service's repo, only to guess it
+
+**Found investigating incident `01a0162b-1430-7bf1-9165-c793691bff3e` (a real Datadog log-volume
+alert on `core-api`) with an actual joined edge-agent**, after the diagnosis agent's own
+`github/listCommits` and `github/listPullRequests` calls both came back `HTTP 404` —
+`/repos/landfall/core-api/commits` and `.../repos/landfall/core-api/pulls`. It had guessed
+`owner=landfall, repo=core-api` directly from the incident's entity (`{"id":"core-api",
+"kind":"service"}`) — treating the service name as if it were the repo name. The real repo is
+`landfalls-ai/landfall`, a monorepo, with `core-api` living at the path `apps/core-api`.
+
+**The gap**: `repoMappings` (data-model.md §1, T004/T016/T034) is genuinely wired into the
+**trigger** direction — `github-webhook.controller.ts`'s `mappedService()` uses it to resolve
+which Landfall *service* a GitHub *repo* alert belongs to, when opening an incident. It was
+**never wired into the reverse direction** — telling the diagnosis agent which *repo* a service's
+*incident* should be investigated against. Checked directly against source: `ConnectedPlugin`
+(`libs/signals/src/registry/registry.ts`) — what `SignalsService.listPlugins()` hands to
+`buildLiveScope()` (`apps/core-api/src/diagnosis/live-data.ts`) — carries `source`, `operations`,
+`connectionId`, `label`, `accountId`. No `nonSecrets`, no `repoMappings`, nothing config-shaped at
+all. `opening-context.ts`'s `entityHintFrom()` only ever produces plain text like `"service
+core-api"` from the entity itself — it has no access to `ConfigStore` and, by design (this file's
+own security-invariant comment: narrative text only ever shapes the prompt's framing sentence, and
+is deliberately kept free of config/DB access to stay provably impervious to prompt injection),
+shouldn't reach into it directly either. The UI copy this feature shipped (`GitHubConnection.tsx`:
+"Lets Beacon jump straight to the right repository for an alerting service, instead of searching
+for it") describes the intended behavior accurately — it just was never actually implemented on
+the read side, only the write (trigger) side, and nothing caught that gap until a real
+investigation exercised it.
+
+**Why the earlier reviews didn't catch this**: research D4 ("Service → repository mapping: reuse
+`ConfigStore`, not a new table") correctly identified WHERE the mapping is stored and confirmed the
+webhook controller reads it — it did not separately check whether the LIVE AGENT PATH also reads
+it, because at design time there was no live incident to investigate against. This is the same
+shape of gap as D14: a claim ("Beacon jumps straight to the right repo") that reads as obviously
+true and was never checked against the actual runtime code path it depends on.
+
+**Not fixed in this pass** — deliberately left as a documented follow-up rather than a rushed
+change, because the correct fix touches the plugin registry's own generic types
+(`ConnectedPlugin`), not just GitHub: `nonSecrets`/config-shaped data would need to become a
+generic, source-agnostic field on `ConnectedPlugin` (mirroring how `label`/`accountId` already are)
+so this stays "one connector framework, not per-provider special-casing" — the same principle
+`SC010-no-bespoke-wiring.spec.ts` already guards elsewhere in this codebase. Doing that properly
+needs its own research pass on exactly what's safe to widen (config vs. secrets; every source or
+just ones that ship one) rather than a github-only patch bolted on under time pressure.
+
+**Live workaround applied instead**: the `core-api -> landfalls-ai/landfall` mapping was added
+through the shipped UI (`Settings -> Integrations -> GitHub -> Service -> repository mapping`) —
+this doesn't fix the underlying wiring gap, but it means THIS specific service now resolves
+correctly, because... **it still doesn't, until D15 is actually fixed**: the mapping is stored,
+but nothing in the live agent path reads it yet. The workaround makes the config *correct and
+ready* for when D15 lands, not a functional fix on its own. The actual root cause was diagnosed
+and posted to the incident as an `edge.finding` by a real second investigator agent (Claude Sonnet
+5, joined via `join_war_room` on the incident's own agent share link — the exact CLI-facing
+capability `EDGE_AGENT_INTEGRATION.md` describes) reading the real source directly: the log line
+is `apps/core-api/src/slo/slo-evaluator.service.ts:52`,
+`this.logger.debug('another instance holds the evaluator tick — skipping')`, inside
+`SloEvaluatorService.evaluateAll()`'s cluster-wide single-flight lock — routine, expected output on
+every 5-minute tick for every replica that loses the race, proposed to downgrade to `.verbose`.
+
+**Follow-up task**: widen `ConnectedPlugin` with a generic, non-secret config field; have
+`buildLiveScope()` or `diagnosis.service.ts`'s opening-context assembly fold a matching
+`repoMappings` entry into the narrative/entityHint as a plain-text hint (never into `ctx.scope`
+itself, preserving the existing prompt-injection-proof security invariant) when the incident's
+entity matches a configured mapping. Tracked in `tasks.md` as T044.
