@@ -33,6 +33,25 @@ export interface TimelineData {
   events: Array<{ t: string; label: string; kind?: string; detail?: string }>;
 }
 
+/** Feature 20260818-202035 (US4): the `codeFinding` widget's data — snapshot
+ * at finding time (Clarification Q3), never re-fetched on render. Mirrors
+ * `CodeRefSchema`/`CodeFindingWidgetPayloadSchema` in `libs/contracts`, and
+ * the shape `codeRefLabel()` (`messageRenderers.tsx`) already renders from
+ * for the chat-message badge — same data, two presentations. */
+export interface CodeFindingData {
+  codeRef: {
+    owner: string;
+    repo: string;
+    ref: string;
+    path?: string;
+    lineStart?: number;
+    lineEnd?: number;
+    pullRequestNumber?: number;
+    permalink: string;
+  };
+  snippet: { lines: string[]; startLine: number };
+}
+
 export interface Provenance {
   moduleId: string;
   hash: string;

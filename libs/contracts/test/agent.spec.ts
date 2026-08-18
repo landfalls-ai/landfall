@@ -5,11 +5,13 @@ import {
   AddWidgetInputSchema,
   AgentEventTypeSchema,
   AgentFindingPayloadSchema,
+  CodeFindingWidgetPayloadSchema,
   CodeRefSchema,
   DiscoverMetricsInputSchema,
   PostFindingInputSchema,
   RaiseHypothesisInputSchema,
   WidgetRequestSchema,
+  WidgetTypeSchema,
 } from '../src';
 
 describe('agent contracts (feature 014)', () => {
@@ -79,5 +81,25 @@ describe('agent contracts (feature 014)', () => {
     expect(CodeRefSchema.safeParse(base).success).toBe(true);
     expect(CodeRefSchema.safeParse({ ...base, provider: 'gitlab' }).success).toBe(false);
     expect(CodeRefSchema.safeParse({ ...base, permalink: 'not-a-url' }).success).toBe(false);
+  });
+
+  // Feature 20260818-202035 (US4, T023/T028)
+  it('WidgetTypeSchema accepts the new codeFinding member alongside the existing types', () => {
+    expect(WidgetTypeSchema.safeParse('codeFinding').success).toBe(true);
+    expect(WidgetTypeSchema.safeParse('chart').success).toBe(true);
+    expect(WidgetTypeSchema.safeParse('pie').success).toBe(false);
+  });
+
+  it('CodeFindingWidgetPayloadSchema requires codeRef + a snippet + the source finding seq', () => {
+    const codeRef = { provider: 'github', owner: 'acme', repo: 'checkout', ref: 'a1b2c3d', permalink: 'https://github.com/acme/checkout/commit/a1b2c3d' };
+    expect(
+      CodeFindingWidgetPayloadSchema.safeParse({
+        codeRef,
+        snippet: { lines: ['const x = 1;', 'const y = 2;'], startLine: 41 },
+        findingSeq: 7,
+      }).success,
+    ).toBe(true);
+    expect(CodeFindingWidgetPayloadSchema.safeParse({ codeRef, findingSeq: 7 }).success).toBe(false); // no snippet
+    expect(CodeFindingWidgetPayloadSchema.safeParse({ snippet: { lines: [], startLine: 1 }, findingSeq: 7 }).success).toBe(false); // no codeRef
   });
 });

@@ -122,6 +122,17 @@ export function buildTools(ctx, ports) {
     name: 'add_widget',
     description: 'Add a dashboard widget that visualizes a finding. The dashboard engine compiles + sandboxes it.',
     inputSchema: z.object({
+      // Feature 20260818-202035 (US4): deliberately NOT widened to include
+      // 'codeFinding' — corrected mid-implementation from the original T024
+      // task description. This tool's whole contract is "visualize a scope
+      // RESOURCE" (isScopedResource check, buildWidgetSpec's query-driven
+      // codegen pipeline) — a codeFinding widget has no queryable resource,
+      // only a code snippet, so accepting the value here would let a model
+      // pair widgetType:'codeFinding' with an unrelated scope resource and
+      // silently produce a bogus metric-query widget spec through this path.
+      // codeFinding widgets are produced entirely outside this tool (T027,
+      // the edge-consolidation → core-api finding path) — see
+      // contracts/codefinding-widget.md.
       widgetType: z.enum(['chart', 'stat', 'table', 'logView', 'timeline']),
       title: z.string(),
       resource: z.string().describe('a scope resource to visualize'),

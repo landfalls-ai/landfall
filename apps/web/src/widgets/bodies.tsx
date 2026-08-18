@@ -2,9 +2,10 @@
 // contract is validated server-side and treated as untrusted display strings
 // here (no dangerouslySetInnerHTML anywhere).
 import React from 'react';
-import { Badge } from '../ds';
+import { Badge, SourceBadge } from '../ds';
 import { Sparkline, type SparkSeries } from './Sparkline';
-import type { ChartData, LogViewData, StatData, TableData, TimelineData } from './types';
+import type { ChartData, CodeFindingData, LogViewData, StatData, TableData, TimelineData } from './types';
+import { codeRefLabel } from '../features/warroom/messageRenderers';
 
 /** Muted series palette for secondary chart lines. */
 const SECONDARY = 'var(--t3)';
@@ -145,6 +146,47 @@ export function LogViewBody({ data }: { data: Record<string, unknown> | null }):
         );
       })}
       {log?.truncated && <div className="wg-truncated">…truncated</div>}
+    </div>
+  );
+}
+
+/**
+ * Feature 20260818-202035 (US4, T025): the code-finding widget — a code
+ * snippet with line numbers plus a commit-pinned permalink, reusing
+ * `codeRefLabel()` (`messageRenderers.tsx`) so this widget and the existing
+ * chat-message codeRef badge render identical link text for the same
+ * `codeRef` — same data, two presentations. The snippet is a SNAPSHOT
+ * (Clarification Q3): rendered from `data` as given, never re-fetched —
+ * this component makes no network call of its own.
+ */
+export function CodeFindingBody({ data }: { data: Record<string, unknown> | null }): React.ReactElement {
+  const finding = data as CodeFindingData | null;
+  const codeRef = finding?.codeRef;
+  const snippet = finding?.snippet;
+  if (!codeRef || !snippet || !Array.isArray(snippet.lines) || !snippet.lines.length) {
+    return <div className="wg-empty">No snippet captured for this finding.</div>;
+  }
+  return (
+    <div className="wg-codefinding">
+      <pre className="wg-codefinding-snippet">
+        <code>
+          {snippet.lines.map((line, i) => (
+            <div key={i} className="wg-codefinding-line">
+              <span className="wg-codefinding-lineno">{snippet.startLine + i}</span>
+              <span className="wg-codefinding-linetext">{line}</span>
+            </div>
+          ))}
+        </code>
+      </pre>
+      <a
+        className="wr-mono wr-coderef-badge"
+        href={codeRef.permalink}
+        target="_blank"
+        rel="noopener noreferrer"
+        title={`${codeRef.owner}/${codeRef.repo} @ ${codeRef.ref.slice(0, 12)}`}
+      >
+        <SourceBadge sourceId="github" /> {codeRefLabel(codeRef)}
+      </a>
     </div>
   );
 }

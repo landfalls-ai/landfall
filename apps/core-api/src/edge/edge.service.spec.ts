@@ -84,6 +84,60 @@ describe('EdgeService.join — durable append goes through the ContextDriver (fe
   });
 });
 
+describe('EdgeService.contribute — codeFinding widget emission (feature 20260818-202035, US4, T027/T028)', () => {
+  it('a finding with BOTH codeRef and snippet emits the widget.requested + widget.executed pair, in addition to the finding itself', async () => {
+    const { svc, contextDriver } = makeService();
+    const codeRef = { provider: 'github', owner: 'acme', repo: 'checkout', ref: 'a1b2c3d', path: 'src/checkout.ts', lineStart: 41, permalink: 'https://github.com/acme/checkout/blob/a1b2c3d/src/checkout.ts#L41' };
+    const snippet = { lines: ['const x = 1;', 'const y = 2;'], startLine: 41 };
+
+    await svc.contribute('acme', 'inc-1', 'h1', 'a1', 'finding', { text: 'found it', codeRef, snippet });
+
+    const calls = (contextDriver.append as jest.Mock).mock.calls;
+    expect(calls).toHaveLength(3); // finding + widget.requested + widget.executed
+    expect(calls[0][1].type).toBe('edge.finding');
+    expect(calls[1][1].type).toBe('agent.widget.requested');
+    expect(calls[1][1].payload.widgetType).toBe('codeFinding');
+    expect(calls[2][1].type).toBe('agent.widget.executed');
+    expect(calls[2][1].payload.type).toBe('codeFinding');
+    expect(calls[2][1].payload.status).toBe('rendered');
+    expect((calls[2][1].payload.data as { codeRef: unknown; snippet: unknown }).codeRef).toEqual(codeRef);
+    expect((calls[2][1].payload.data as { codeRef: unknown; snippet: unknown }).snippet).toEqual(snippet);
+  });
+
+  it('a finding with codeRef but NO snippet produces no widget — graceful, not broken (the CLI-side snippet-supplying half is a follow-up)', async () => {
+    const { svc, contextDriver } = makeService();
+    const codeRef = { provider: 'github', owner: 'acme', repo: 'checkout', ref: 'a1b2c3d', permalink: 'https://github.com/acme/checkout/commit/a1b2c3d' };
+
+    await svc.contribute('acme', 'inc-1', 'h1', 'a1', 'finding', { text: 'found it', codeRef });
+
+    expect((contextDriver.append as jest.Mock).mock.calls).toHaveLength(1); // finding only
+  });
+
+  it('a finding with neither codeRef nor snippet is unaffected (FR-012: no widget for a finding with no codeRef)', async () => {
+    const { svc, contextDriver } = makeService();
+    await svc.contribute('acme', 'inc-1', 'h1', 'a1', 'finding', { text: 'origin pool unhealthy' });
+    expect((contextDriver.append as jest.Mock).mock.calls).toHaveLength(1);
+  });
+
+  it('a malformed snippet (missing lines/startLine) does not throw and produces no widget', async () => {
+    const { svc, contextDriver } = makeService();
+    const codeRef = { provider: 'github', owner: 'acme', repo: 'checkout', ref: 'a1b2c3d', permalink: 'https://github.com/acme/checkout/commit/a1b2c3d' };
+    await svc.contribute('acme', 'inc-1', 'h1', 'a1', 'finding', { text: 'found it', codeRef, snippet: { lines: 'not-an-array' } });
+    expect((contextDriver.append as jest.Mock).mock.calls).toHaveLength(1);
+  });
+
+  it('a widget-emission failure never fails the finding itself (best-effort)', async () => {
+    const { svc, contextDriver } = makeService();
+    const codeRef = { provider: 'github', owner: 'acme', repo: 'checkout', ref: 'a1b2c3d', permalink: 'https://github.com/acme/checkout/commit/a1b2c3d' };
+    const snippet = { lines: ['x'], startLine: 1 };
+    (contextDriver.append as jest.Mock)
+      .mockResolvedValueOnce({ seq: 1, version: 1 }) // the finding itself succeeds
+      .mockRejectedValueOnce(new Error('widget append boom')); // widget.requested fails
+
+    await expect(svc.contribute('acme', 'inc-1', 'h1', 'a1', 'finding', { text: 'found it', codeRef, snippet })).resolves.toEqual({ ok: true, type: 'edge.finding' });
+  });
+});
+
 describe('EdgeService.append — driver errors translated back to HTTP-appropriate exceptions (Fable review finding 1)', () => {
   it('ContextDriverNotFoundError (an unknown/cross-tenant incident) becomes NotFoundException, not an unhandled 500', async () => {
     const { svc, contextDriver } = makeService();

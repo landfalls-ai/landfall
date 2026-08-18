@@ -7,7 +7,13 @@
 import { z } from 'zod';
 
 // ---- shared vocab ----
-export const WidgetTypeSchema = z.enum(['chart', 'stat', 'table', 'logView', 'timeline']);
+// Feature 20260818-202035 (US4, T023): 'codeFinding' added. NOTE (senior
+// review finding 5): this schema is NOT what's enforced at runtime — the
+// actual, hand-duplicated copy the diagnosis-agent engine validates its own
+// tool calls against is libs/diagnosis-agent/src/tools.mjs's own z.enum
+// (see T024, widened in lockstep). This file is kept in sync as the
+// documented/typed contract, not the enforcement point.
+export const WidgetTypeSchema = z.enum(['chart', 'stat', 'table', 'logView', 'timeline', 'codeFinding']);
 export type WidgetTypeDto = z.infer<typeof WidgetTypeSchema>;
 
 export const WidgetTransformSchema = z.enum(['passthrough', 'clamp-negative', 'last-value', 'rate']);
@@ -45,6 +51,23 @@ export const CodeRefSchema = z.object({
   permalink: z.string().url(),
 });
 export type CodeRefDto = z.infer<typeof CodeRefSchema>;
+
+/**
+ * Feature 20260818-202035 (US4, T023): the `codeFinding` widget's payload —
+ * the `agent.widget.executed` event's `data` field for this widget type.
+ * Reuses `CodeRefSchema` verbatim (not duplicated). `snippet` is captured at
+ * finding time, per the spec's Clarification session Q3 — never re-fetched
+ * on render (contracts/codefinding-widget.md).
+ */
+export const CodeFindingWidgetPayloadSchema = z.object({
+  codeRef: CodeRefSchema,
+  snippet: z.object({
+    lines: z.array(z.string()),
+    startLine: z.number().int().positive(),
+  }),
+  findingSeq: z.number().int(),
+});
+export type CodeFindingWidgetPayloadDto = z.infer<typeof CodeFindingWidgetPayloadSchema>;
 
 export const PostFindingInputSchema = z.object({
   text: z.string().min(1),
