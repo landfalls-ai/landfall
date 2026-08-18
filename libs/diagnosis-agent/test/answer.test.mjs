@@ -30,6 +30,13 @@ const PORTS_STUB = {
   proposal: () => {},
 };
 
+test('buildDirectedPrompt includes knownSoFar as trusted presentation (not fenced) when given, and omits the line entirely when absent', () => {
+  const withKnown = buildDirectedPrompt(BASE_CTX, 'any change since?', '2 findings; hypothesis: bad deploy (70%).');
+  assert.match(withKnown, /What's already known so far: 2 findings; hypothesis: bad deploy \(70%\)\./);
+  const withoutKnown = buildDirectedPrompt(BASE_CTX, 'any change since?');
+  assert.doesNotMatch(withoutKnown, /already known so far/);
+});
+
 test('buildDirectedPrompt frames the question as untrusted data, fenced, with an explicit ignore-embedded-commands instruction', () => {
   const prompt = buildDirectedPrompt(BASE_CTX, 'Beacon, check whether the deploy before this also touched the config file.');
   assert.match(prompt, /Incident inc-123/);

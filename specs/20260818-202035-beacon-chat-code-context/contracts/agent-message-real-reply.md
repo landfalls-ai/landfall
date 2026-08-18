@@ -12,8 +12,8 @@ interface AgentMessagePayload {
   provenance?: string[];   // what the answer draws on — a real turn populates this with genuine citations
   inReplyToSeq?: number;   // the chat.message seq this answers — already read by apps/web/src/features/warroom/answers.ts:85
   at: string;
-  synthesized: boolean;         // additive field, both call sites already stamp it — real turns set this false
-  disclosedAsTemplated: boolean; // additive field, both call sites already stamp it — real turns set this false
+  synthesized: boolean;         // CORRECTED (implementation-time finding): true means model-generated — real turns set this TRUE (was previously always false, template-only)
+  disclosedAsTemplated: boolean; // real turns set this false; stays true on the surviving template paths (FR-007 honest-failure, FR-003 over-budget deferral)
 }
 ```
 
@@ -24,8 +24,8 @@ interface AgentMessagePayload {
 
 ## Producer-side invariant (enforced at append time, not just schema-valid)
 
-`synthesized === false` (a genuine turn) ⇒ `provenance.length >= 1`, EXCEPT the FR-007 honest-failure-message case, which may legitimately have nothing to cite. A real agent turn that produced no new evidence at all but is NOT reporting failure is a contradiction for this feature (FR-006) and MUST NOT be appended that way.
+`synthesized === true` (a genuine turn) ⇒ `provenance.length >= 1`. The FR-007 honest-failure-message case is NOT a `synthesized:true` event at all — it is a canned system notice (`synthesized: false, disclosedAsTemplated: true`), same shape as the pre-existing template path, so it is exempt from this rule by construction, not by exception.
 
-## A7 eval compatibility (new consideration this correction surfaces)
+## A7 eval compatibility (corrected — implementation-time finding)
 
-`libs/incident-sim/src/assertions/a7-templated-disclosure.ts:16` is an existing regression eval assertion keyed on `synthesized === false` marking the non-templated-disclosure case. This feature is the FIRST time that value becomes reachable in production code (previously always `true`). Implementation MUST re-run the incident-sim suite this assertion belongs to and confirm A7 still passes with real `synthesized:false` events flowing through it — not assume it does because the field already existed.
+`libs/incident-sim/src/assertions/a7-templated-disclosure.ts` filters for `payloadOf(e).synthesized === false` (the TEMPLATE case) and requires `disclosedAsTemplated === true` on every such event — it says nothing about `synthesized:true` events, which are outside its scope entirely. This feature's real replies (`synthesized:true`) are therefore never inspected by A7 at all; what A7 continues to guard is that the SURVIVING templated paths (the FR-007 honest-failure notice, the new FR-003 over-budget deferral notice) still correctly carry `disclosedAsTemplated:true`. Implementation MUST still re-run the incident-sim suite this assertion belongs to and confirm A7 stays green — not because real replies are newly in scope for it, but to confirm the templated paths weren't accidentally broken by this rewrite.

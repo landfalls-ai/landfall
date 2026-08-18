@@ -16,7 +16,7 @@ export interface DiagnosisEngine {
   answerDirectedMessage: (
     ctx: unknown,
     ports: unknown,
-    opts: { model: unknown; cancelSignal?: AbortSignal; question: string },
+    opts: { model: unknown; cancelSignal?: AbortSignal; question: string; knownSoFar?: string },
   ) => Promise<{ text: string; result: unknown; wallMs: number }>;
   // 079: the scope is a per-source capability catalog (see live-data.ts's
   // ScopeCapability) — the fixture scenario carries the same shape.

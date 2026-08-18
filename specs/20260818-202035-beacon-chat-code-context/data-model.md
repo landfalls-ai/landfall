@@ -14,14 +14,14 @@ Not a new event type or a new field set — a new *reachable value* on the exist
 | `provenance` | `string[]` (optional) | **already exists**, already means "what the answer draws on" — this feature's real turns populate it with genuine tool-result citations instead of the fixed `['incident timeline']`/status-widget strings the template path uses |
 | `inReplyToSeq` | number (optional) | **already exists**, already read by `apps/web/src/features/warroom/answers.ts:85` to attach a reply to its question — no change needed |
 | `at` | string | timestamp — unchanged |
-| `synthesized` | boolean (additive, already stamped by both existing call sites) | **`false`** for every real reply this feature produces — this is the actual, already-wired disclosure flag; `libs/incident-sim/src/assertions/a7-templated-disclosure.ts:16` already asserts on this field, so a real turn must set it correctly or fail the existing A7 regression eval |
-| `disclosedAsTemplated` | boolean (additive, already stamped) | `false` for a real turn (was always `true` before this feature) |
+| `synthesized` | boolean (additive, already stamped by both existing call sites) | **`true`** for every real reply this feature produces — CORRECTED (implementation-time finding): the field means "assembled by the model", not the reverse; `a7-templated-disclosure.ts` filters for `synthesized === false` (the TEMPLATE case) and requires `disclosedAsTemplated === true` on those — a `synthesized:true` event is outside A7's scope entirely, not something A7 asserts on |
+| `disclosedAsTemplated` | boolean (additive, already stamped) | `false` for a real turn (was always `true` before this feature, and stays `true` for the surviving templated paths — the FR-007 honest-failure notice and the FR-003 over-budget deferral notice, both still legitimate `synthesized:false` template renders) |
 
 **Correction**: the original draft's `groundedIn` and `respondingTo` fields do not exist and are NOT introduced — `provenance` and `inReplyToSeq` are the real, already-wired equivalents and are reused verbatim.
 
 **Sub-investigation attribution (US3, corrected)**: no new field is needed. Per `research.md` D5, `filterChatEvents` (`apps/web/src/features/warroom/ChatStream.tsx:23-49`) already keys its `subTab` filter on `payload.humanActorId` — a real reply produced for a sub-investigation-scoped question is attributed to the SAME `humanActorId` the source `chat.message` carried (no new field on `agent.message` required); `filterChatEvents` itself must be widened (see Requirements below) to admit `agent.message`/`chat.message` rows into a non-`'all'` tab at all, since today it excludes both entirely.
 
-**Validation rules**: `synthesized === false` ⇒ `provenance` MUST be non-empty (a genuine turn always cites something, per FR-006) — the FR-007 honest-failure-message case is the one legitimate exception (a failed turn may have nothing to cite).
+**Validation rules**: `synthesized === true` ⇒ `provenance` MUST be non-empty (a genuine turn always cites something, per FR-006) — the FR-007 honest-failure-message case stays `synthesized: false` (it is a template notice, not a failed model turn) and so is not subject to this rule at all.
 
 **Lifecycle**: append-only, unchanged.
 

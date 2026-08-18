@@ -97,8 +97,11 @@ export function isRunActive(timeline: readonly RunLifecycleRow[]): boolean {
 }
 
 /** Room events the agent may read back via read_room_activity (022) — what other
- * investigators published. Presence plumbing/heartbeats are noise and excluded. */
-const ROOM_ACTIVITY_TYPES = new Set([
+ * investigators published. Presence plumbing/heartbeats are noise and excluded.
+ * Exported (feature 20260818-202035, T006) so ChatReactionService's own
+ * `room.updates` port stays byte-identical to this one rather than risking a
+ * second, drifting copy of the same literal set. */
+export const ROOM_ACTIVITY_TYPES = new Set([
   'edge.finding',
   'edge.hypothesis',
   'edge.query',
