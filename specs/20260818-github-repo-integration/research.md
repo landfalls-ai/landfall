@@ -598,3 +598,52 @@ this — `PluginRegistry.invoke()`'s generic catch-into-`partial` behavior is re
 *not crashing*, but silently swallowing rate-limit-specific information would make the agent retry
 in a loop against a limit it cannot see, which is a worse outcome than the generic case this pattern
 handles well for a one-off provider failure.
+
+## D14 — NEW (found live, post-ship, connecting the real `landfall` tenant): the install-callback route was unreachable — `SessionAuthGuard` cannot be satisfied by a browser redirect
+
+**This is the same "keep the mistake visible" norm D10/D13 already established.** T013 shipped
+`GET /o/callback/github/install` behind `@UseGuards(SessionAuthGuard)`, on the explicit written
+assumption (this controller's own now-corrected header comment) that "this route ... still carries
+the Landfall session cookie from step 1 (a same-origin, top-level navigation)". That assumption was
+never checked against how this app's session actually works, and it is wrong: Landfall has **no
+cookie-based session at all** — `SessionAuthGuard.extractBearerToken()`
+(`session-auth.guard.ts:295`) reads only an `Authorization: Bearer` header, and `apps/web/src/api/
+client.ts` stores the session token in `localStorage`, attaching it only to `fetch`/`XHR` calls the
+app's own JS makes. A browser's plain top-level GET navigation — exactly what GitHub's Setup URL
+redirect is — can never carry that header. The guard was therefore unconditionally unsatisfiable on
+this route: every real install, for every tenant, forever, would have hit a 401
+`{"error":"authentication_failed"}` — discovered live, first time an admin actually tried to connect
+GitHub through the shipped UI, after the feature had already merged (PR #1951) and been deployed.
+
+**Why the mandatory senior review (constitution v1.3.0) didn't catch this either**: that review
+checked reuse claims against live source for the mechanisms this feature *reused* (D1-D9's
+corrections), but this particular sentence was checked as a **plausible-sounding architectural
+assumption about session transport**, not verified against the concrete guard implementation it
+actually runs behind. The lesson generalizes past this one bug: a claim of the shape "X will carry
+credential Y across boundary Z" needs the SAME "read the actual code" bar as a reuse claim, even when
+it isn't phrased as one.
+
+**The fix**: the route is now genuinely unguarded — no session check of any kind. This is not a
+weakening; it is recognizing that the signed `state` parameter (already present, already verified,
+already HMAC'd with `authSessionSecret`) **is** the authorization proof, exactly the way it is on
+every other OAuth-style callback in this codebase (`tenant-auth.controller.ts`'s SSO callback is the
+same shape and has never carried a session guard). `state` can only have been minted by
+`installUrl`, which IS `SessionAuthGuard` + admin-permission-gated — forging a valid `state` requires
+`authSessionSecret`, not a browser session. The redundant guard was not an extra layer of real
+security; it was a second, independently-wrong check layered on top of the one that actually
+mattered.
+
+**Bundled into the same fix, discovered while making the callback usable**: the callback returned
+raw JSON (`{status, integrationId, connectionId}`) directly to the browser on every outcome — on a
+real GitHub redirect, an admin would see an unstyled JSON blob instead of landing back on the
+Integrations page. Fixed to `302` redirect to `${WEB_BASE_URL}/?slug=<slug>&tab=integrations&github=
+<connected|pending|error>`, mirroring `tenant-auth.controller.ts`'s own SSO-callback redirect
+pattern exactly. `state`'s payload gained a base64url-encoded `slug` field (cosmetic — the redirect
+target only, never the authorization decision, which stays on `tenantId` + the HMAC alone) so the
+callback knows where to send the browser back to without a second lookup.
+
+**Alternatives considered**: adding a cookie-based session specifically for this one route
+(rejected — introduces a second session transport into an app that has deliberately had exactly one,
+for one callback); having the WEB APP poll for connection status instead of a redirect (rejected —
+more moving parts than the standard OAuth-callback-redirect shape already used elsewhere in this
+same codebase, for no benefit).
