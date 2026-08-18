@@ -154,9 +154,9 @@ Existing monorepo: `apps/core-api/src` (NestJS backend), `apps/web/src` (React S
 
 ### Implementation for User Story 5
 
-- [ ] T036 [US5] Add a filtered audit view (`source = 'github'`) of `SignalsService`'s existing invoke-audit records, surfaced in `GitHubConnection.tsx`'s settings page — reusing the audit trail every `SignalsService`-routed plugin invocation already produces (data-model.md §6), not a parallel logging path.
+- [X] T036 [US5] Add a filtered audit view (`source = 'github'`) of `SignalsService`'s existing invoke-audit records, surfaced in `GitHubConnection.tsx`'s settings page — reusing the audit trail every `SignalsService`-routed plugin invocation already produces (data-model.md §6), not a parallel logging path.
 - [X] T037 [US5] Confirm the existing `health-freshness.ts` stale-notify sweep correctly picks up `'github'` connections with no source-specific change needed (it's generic over any `IntegrationAdapter`); add a targeted test if the sweep has any provider-specific branch that would silently exclude `github`.
-- [ ] T038 [P] [Tests] [US5] Test that the audit view only shows entries for calls that went through `SignalsService` (T012/T018 wiring), and does not silently miss `github` invocations if a future call site were added that bypassed it — a regression guard for the audit-completeness requirement (data-model.md §6).
+- [X] T038 [P] [Tests] [US5] Test that the audit view only shows entries for calls that went through `SignalsService` (T012/T018 wiring), and does not silently miss `github` invocations if a future call site were added that bypassed it — a regression guard for the audit-completeness requirement (data-model.md §6).
 
 **Checkpoint**: Governance and audit are visible and trustworthy (`quickstart.md` §5).
 

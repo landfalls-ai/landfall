@@ -1,17 +1,18 @@
-// GitHubConnection.tsx — feature 20260818 (T016/T034): the GitHub provider's
-// own detail pane, rendered by IntegrationsPanel.tsx INSTEAD OF the generic
-// ProviderDetail form. GitHub can't use that generic config-schema form the
-// way every other provider does — there is no key or secret to type in.
-// Connecting is a real GitHub-hosted redirect (T013's install-url), and
-// repository access is scoped by GitHub's own install UI, not a field here
-// (research D2's "Repo selection" note) — this pane only ever DISPLAYS what
-// was granted, plus the two things that ARE this app's own config: the
-// service→repo mapping and the incident-trigger rule (T034).
+// GitHubConnection.tsx — feature 20260818 (T016/T034/T036): the GitHub
+// provider's own detail pane, rendered by IntegrationsPanel.tsx INSTEAD OF
+// the generic ProviderDetail form. GitHub can't use that generic
+// config-schema form the way every other provider does — there is no key or
+// secret to type in. Connecting is a real GitHub-hosted redirect (T013's
+// install-url), and repository access is scoped by GitHub's own install UI,
+// not a field here (research D2's "Repo selection" note) — this pane only
+// ever DISPLAYS what was granted, plus the two things that ARE this app's
+// own config: the service→repo mapping and the incident-trigger rule (T034).
 import React, { useState } from 'react';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AgentMark, Button, LinkButton, SectionLabel, StatusDot, Toggle } from '../../ds';
 import type { Provider } from '../../api';
-import { DOCS_BASE, getGithubInstallUrl, patchConnectionConfig, removeConnection } from '../../api';
+import { DOCS_BASE, getGithubInstallUrl, listAudit, patchConnectionConfig, removeConnection } from '../../api';
+import { filterGithubAuditEntries } from './githubAuditFilter';
 
 const CONNECTION_ID = 'default';
 
@@ -81,6 +82,18 @@ export function GitHubConnection({ provider, slug }: { provider: Provider; slug:
     mutationFn: () => removeConnection(slug, 'github', CONNECTION_ID),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['integrations', slug] }),
   });
+
+  // T036: reuses the tenant's existing GET /o/:slug/audit — the SAME trail
+  // every SignalsService-routed invocation (and the incident-trigger
+  // webhook) already writes to — filtered client-side to this connection's
+  // own entries (githubAuditFilter.ts, T038). Not fetched until connected;
+  // there is nothing to show before that.
+  const auditQuery = useQuery({
+    queryKey: ['integrations', slug, 'github', 'audit'],
+    queryFn: () => listAudit(slug),
+    enabled: connected,
+  });
+  const githubAuditEntries = filterGithubAuditEntries(auditQuery.data ?? []).slice(0, 10);
 
   const connect = async (): Promise<void> => {
     setConnecting(true);
@@ -288,6 +301,42 @@ export function GitHubConnection({ provider, slug }: { provider: Provider; slug:
                 >
                   + Add workflow
                 </Button>
+              </div>
+            )}
+          </div>
+
+          <div className="integ-section">
+            <SectionLabel>Recent activity</SectionLabel>
+            <p style={{ margin: '4px 0 8px', fontSize: 13, color: 'var(--ds-text-secondary, #666)' }}>
+              The agent's actual reads through this connection, and any incident this connection
+              opened — from your organization's own audit log, filtered to GitHub.
+            </p>
+            {auditQuery.isLoading ? (
+              <div style={{ fontSize: 13, color: 'var(--ds-text-secondary, #666)' }}>Loading…</div>
+            ) : githubAuditEntries.length === 0 ? (
+              <div style={{ fontSize: 13, color: 'var(--ds-text-secondary, #666)' }}>
+                No GitHub activity recorded yet.
+              </div>
+            ) : (
+              <div className="table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>When</th>
+                      <th>Action</th>
+                      <th>Outcome</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {githubAuditEntries.map((e, i) => (
+                      <tr key={e.id ?? i}>
+                        <td className="mono">{e.occurredAt ? new Date(e.occurredAt).toLocaleString() : '—'}</td>
+                        <td className="mono">{e.targetId ?? e.action ?? '—'}</td>
+                        <td>{e.outcome === 'denied' ? '✗ denied' : '✓ allowed'}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
               </div>
             )}
           </div>
