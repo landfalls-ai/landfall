@@ -87,6 +87,43 @@ An org admin or security owner reviews which repositories are connected, what pe
 
 ---
 
+### User Story 6 - A critical GitHub signal opens an incident (Priority: P2)
+
+A critical, tenant-configured GitHub event — a code-scanning, secret-scanning, or Dependabot
+security alert, or a failed deploy-critical workflow run — opens a new Landfall incident on its
+own, the same way a Datadog or PagerDuty alert does today, so a code-originated problem can be the
+*first* signal into the room rather than something only discoverable once another source has
+already opened one.
+
+**Why this priority**: Every integration this platform connects MUST be able to raise an incident
+from its own signal, not supply read-only context alone — this is now a Definition-of-Done
+requirement for any integration (see the platform's binding integration-requirements policy).
+Parallel in priority to Story 3, and independent of Stories 1-2 (an admin could in principle enable
+incident-triggering without also enabling code-browsing, or vice versa).
+
+**Independent Test**: Deliver a qualifying GitHub webhook event (e.g. a code-scanning alert) for a
+connected repo, with no other integration involved; confirm a new incident is created, correctly
+attributed to that repository/service, with the original GitHub event preserved as its opening
+context.
+
+**Acceptance Scenarios**:
+
+1. **Given** a connected repo with incident-triggering enabled, **When** GitHub delivers a
+   qualifying event (a critical code-scanning alert, a secret-scanning alert, or a Dependabot
+   critical/high-severity alert), **Then** Landfall opens a new incident referencing the affected
+   repository/service and includes the original alert as its opening context.
+2. **Given** a connected repo's deploy-critical workflow run completes with a failing conclusion,
+   **When** GitHub delivers that event, **Then** Landfall opens a new incident, or appends to an
+   already-open matching incident for that service, rather than creating a duplicate.
+3. **Given** a GitHub webhook delivery whose signature does not match the tenant's configured
+   webhook secret, **When** it is received, **Then** it is rejected and never creates or appends to
+   any incident.
+4. **Given** a GitHub event that does not match any of the tenant's configured trigger rules,
+   **When** it is received, **Then** it is accepted and ignored — no incident is created and no
+   error is surfaced back to GitHub.
+
+---
+
 ### Edge Cases
 
 - What happens when the incident's alerting service has no repository mapped to it? The agent has no code-search entry point and must say so plainly; infrastructure/observability investigation continues unaffected.
@@ -96,6 +133,8 @@ An org admin or security owner reviews which repositories are connected, what pe
 - What happens when a repository is disconnected or the GitHub app is uninstalled mid-incident? Further access fails cleanly and visibly rather than silently returning stale data.
 - What happens when two different incidents are open concurrently against the same connected org? Repository access is scoped to the tenant, not to a single incident, and must behave correctly for both at once.
 - What happens if an agent (or a prompt found in incident data) attempts to make the agent write, comment, or push to a connected repository? This must be impossible — access is read-only at the credential level, not just by agent convention.
+- What happens when a burst of related GitHub events arrives for the same underlying issue (the same alert re-delivered, or many workflow runs failing at once)? Must not create a flood of duplicate incidents — same deduplication/similarity behavior already applied to other trigger sources.
+- What happens when a tenant has GitHub connected for code-browsing but has not enabled incident-triggering (or vice versa)? Each capability is independently controllable; disabling one must not disable the other.
 
 ## Requirements *(mandatory)*
 
@@ -116,7 +155,13 @@ An org admin or security owner reviews which repositories are connected, what pe
 - **FR-013**: System MUST degrade gracefully when GitHub is unreachable, rate-limited, or access has been revoked upstream — informing the war room rather than failing the wider investigation.
 - **FR-014**: System MUST leave infrastructure/observability-only investigation fully functional for tenants that have not connected GitHub, and for incidents whose alerting service has no repository mapping.
 - **FR-015**: System MUST present source-control findings as a distinct, visibly-labeled category alongside existing infrastructure findings on the shared incident timeline/dashboard.
-- **FR-016**: System MUST publish a customer-facing setup guide for connecting a GitHub organization (required permissions, how to select repositories, how to map services to repos) on the public docs site, consistent with every other externally-facing integration.
+- **FR-016**: System MUST publish a customer-facing setup guide for connecting a GitHub organization (required permissions, how to select repositories, how to map services to repos) on the public docs site, **including an annotated screenshot walkthrough of the connection flow**, consistent with every other externally-facing integration.
+- **FR-017**: System MUST let an admin configure which GitHub event types (at minimum: code-scanning alerts, secret-scanning alerts, Dependabot alerts, and failed critical workflow runs) are permitted to open an incident for a connected repository — independently of whether code-browsing access (FR-003) is enabled for that repository.
+- **FR-018**: System MUST verify the authenticity of every inbound GitHub webhook delivery (signature verification against a per-tenant secret) before treating it as a trigger, and MUST reject — without creating or modifying any incident — a delivery that fails verification.
+- **FR-019**: System MUST route a qualifying GitHub event through the same incident-creation, entity-resolution, and deduplication pipeline used by the platform's other trigger sources, so a GitHub-originated incident behaves identically to one originated by any other connected source once created.
+- **FR-020**: System MUST publish a dedicated "Triggering Integrations → GitHub" section on the public docs site describing exactly which GitHub event types can open an incident and how to configure the webhook, distinct from the connection setup guide (FR-016).
+- **FR-021**: System MUST expose GitHub's read/query operations (FR-003, FR-006, FR-007) to the investigator agent through the platform's existing dynamic signal-discovery mechanism, such that connecting GitHub makes the agent capable of using it with no agent-side code change specific to GitHub.
+- **FR-022**: System MUST keep the docs site's single, shared "Integrations Architecture" page current to describe GitHub's connector, dynamic agent-access, and incident-triggering model, rather than publishing a separate, parallel architecture description for it.
 
 ### Key Entities *(include if feature involves data)*
 
@@ -125,6 +170,7 @@ An org admin or security owner reviews which repositories are connected, what pe
 - **Service-to-Repo Mapping**: The association between an alerting service/component name and the repository(ies) most likely to contain its code.
 - **Source-Control Finding**: An incident-timeline entry produced by an agent that references a specific GitHub artifact (commit, PR, file, or line) via a link, distinguished from infrastructure findings.
 - **Code Access Audit Entry**: A record of one agent access to a connected repository — action type, repository, incident, acting agent, and timestamp.
+- **Incident-Trigger Rule**: Tenant-scoped configuration of which GitHub event types are permitted to open an incident for a given connected repository, and the webhook secret used to verify deliveries.
 
 ## Success Criteria *(mandatory)*
 
@@ -136,6 +182,9 @@ An org admin or security owner reviews which repositories are connected, what pe
 - **SC-004**: Zero unattended writes to any connected repository occur across all incidents, verified via the audit trail.
 - **SC-005**: When a deploy marker is available for the affected service, the agent identifies the commits included in that deploy within 2 minutes of starting the lookup.
 - **SC-006**: Disconnecting the GitHub integration revokes all agent access within 1 minute, with no further code access possible afterward.
+- **SC-007**: A qualifying critical GitHub event (e.g. a code-scanning alert) results in a new, correctly-attributed incident within 1 minute of GitHub delivering the webhook, with zero required human action to create it.
+- **SC-008**: Zero incidents are ever created from a GitHub webhook delivery that fails signature verification, verified via the rejection audit trail.
+- **SC-009**: A newly connected tenant's investigator agent can enumerate and use GitHub's read operations immediately after connection completes, with no separate agent deployment, configuration, or code change.
 
 ## Assumptions
 
@@ -145,4 +194,6 @@ An org admin or security owner reviews which repositories are connected, what pe
 - Deploy markers (a commit SHA and/or timestamp per deploy) are assumed to already exist or be derivable from existing alerting/CI signals; this spec does not define how deploy markers themselves are produced.
 - This feature reuses Landfall's existing per-tenant integration/connector pattern and its existing human-approval model for remediation — it introduces a new read-only data source, not a new trust or approval model.
 - Code content and diffs pulled from GitHub are treated as incident-scoped investigation context, subject to the same data-handling and retention expectations as other incident evidence (logs, metrics) already pulled into a war room.
-- Creating or writing to GitHub Issues, comments, or any other GitHub write surface is explicitly out of scope; this feature is read-only end to end.
+- Creating or writing to GitHub Issues, comments, or any other GitHub write surface is explicitly out of scope; this feature is read-only end to end — including the incident-triggering path, which only *reads* GitHub's webhook deliveries and never writes back to GitHub.
+- Incident-triggering (User Story 6) is a going-forward Definition-of-Done requirement for every integration (this platform's binding integration-requirements policy), not evidence that every existing integration already has one — several do not yet, and bringing them into compliance is separate, already-tracked backlog work, not part of this feature.
+- The GitHub App installation additionally requests the minimum read scopes needed for the trigger event types in FR-017 (e.g. read access to code-scanning/secret-scanning/Dependabot alerts, and to Actions/workflow runs) — still no write scope, consistent with the rest of this spec's read-only constraint.

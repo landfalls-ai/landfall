@@ -35,4 +35,13 @@
   in the source request had a reasonable, low-risk default (GitHub.com only, manual service-to-repo mapping,
   read-only end to end, reuse of the existing per-tenant connector and approval-gate patterns) that is recorded
   in the spec's Assumptions section rather than blocking on a question.
-- Ready for `/speckit.clarify` (optional, given no markers remain) or directly `/speckit.plan`.
+- **Re-validated 2026-08-18** after the spec grew User Story 6 (incident-triggering) plus FR-016's
+  screenshot requirement and FR-017–FR-022, driven by the constitution's v1.2.0 "Integration
+  requirements" amendment (binding on every integration, not GitHub-specific). All items still
+  pass: the new requirements are testable (signature-verification rejection, event-type routing,
+  dedup, docs-page existence) and technology-agnostic at the success-criteria level (SC-007–SC-009).
+  Still zero [NEEDS CLARIFICATION] markers — the curated trigger event-type list and the
+  deploy-critical-workflow opt-in are recorded as reasonable defaults in Assumptions, not open
+  questions.
+- Ready for `/speckit.clarify` (optional, given no markers remain) or directly `/speckit.plan`
+  (plan.md already updated in the same pass to match).
