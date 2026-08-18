@@ -3,14 +3,40 @@
 // 4), correct one (also resolves a conflict back to `active`), or delete one.
 // Admin-gated exactly like every other admin-only mutation surface in this
 // platform (contracts/admin-api.md) — no new permission tier (R11).
-import { Body, Controller, Delete, Get, HttpCode, NotFoundException, Param, Patch, UseGuards, Req } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, NotFoundException, Param, Patch, Post, UseGuards, Req } from '@nestjs/common';
 import { PoliciesGuard, RequirePermission } from '@landfall/auth';
 import { resolveTenantIdBySlug, PrismaService } from '@landfall/persistence';
-import { CorrectMemoryEntrySchema, type CorrectMemoryEntry } from '@landfall/contracts';
+import { computeTags } from '@landfall/org-memory';
+import { CorrectMemoryEntrySchema, CreateMemoryEntrySchema, type CorrectMemoryEntry, type CreateMemoryEntry } from '@landfall/contracts';
 import { SessionAuthGuard, type SessionRequest } from '../onboarding/session-auth.guard';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { OrgMemoryReadService } from './org-memory-read.service';
 import { OrgMemoryRepository } from './org-memory.repository';
+
+/** Grandbo epic (Story 3, research.md R12) — resolves an acting admin's real
+ * display name, never `SessionUser.displayName` (Keycloak-token-only,
+ * `undefined` for a native session — senior review M4). Deliberately
+ * reimplements just the two-branch lookup `MeService.findUser()` already does
+ * directly against `PrismaService`, rather than importing `OnboardingModule`
+ * for `MeService` itself — that import closes a real cycle
+ * (`OrganizationsModule` -> `DemoModule` -> `DiagnosisModule` ->
+ * `OrgMemoryModule` -> `OnboardingModule` -> `OrganizationsModule`), caught
+ * live by the integration suite when first tried (see `org-memory.module.ts`). */
+async function resolveActorDisplayName(prisma: PrismaService, sub: string, issuer?: string): Promise<string> {
+  const user =
+    issuer === 'keycloak'
+      ? await prisma.userIdentity.findFirst({ where: { provider: 'keycloak', subject: sub }, select: { user: true } }).then((i) => i?.user ?? null).catch(() => null)
+      : // LANDFALL-MINTED-SUBJECT: `sub` here is `req.user.sub` on the admin-
+        // gated `POST /o/:slug/memory` route — a credential Landfall itself
+        // minted (native, tenant-OIDC, or an API key, per the identical
+        // reasoning `me.service.ts`'s own marker states), so it IS our own
+        // `User.id` and was never attacker-chosen. `identity-lookup-shape.
+        // spec.ts` requires this marker on every site that resolves a
+        // subject as a primary key.
+        await prisma.user.findUnique({ where: { id: sub } }).catch(() => null);
+  const displayName = user?.displayName?.trim();
+  return displayName || user?.email || sub;
+}
 
 @Controller('o/:slug/memory')
 @UseGuards(SessionAuthGuard, PoliciesGuard)
@@ -28,6 +54,31 @@ export class OrgMemoryAdminController {
     const tenantId = await this.resolveTenantId(slug);
     const entries = await this.read.listAllForAdmin(tenantId);
     return { entries };
+  }
+
+  /** POST /o/:slug/memory — Grandbo epic Story 3: an admin's direct,
+   * manually-authored entry. `tags` computed here (not in the repository —
+   * research.md R11) via the same pure `computeTags()` extraction already
+   * uses, so the entry is retrievable by every existing consumer on the same
+   * footing as an extracted one. `createdByName` resolved via `MeService`
+   * (research.md R12 — never `req.user.displayName`, which is Keycloak-only
+   * and would be `undefined` for a native session). */
+  @Post()
+  async create(
+    @Param('slug') slug: string,
+    @Body(new ZodValidationPipe(CreateMemoryEntrySchema)) body: CreateMemoryEntry,
+    @Req() req: SessionRequest,
+  ) {
+    const tenantId = await this.resolveTenantId(slug);
+    const actorUserId = req.user!.sub;
+    const actorName = await resolveActorDisplayName(this.prisma, actorUserId, req.user!.issuer);
+    const tags = computeTags([body.title, body.summary, body.subjectKey].join(' '));
+    return this.repo.createManual(
+      tenantId,
+      { subjectType: body.subjectType, subjectKey: body.subjectKey, title: body.title, summary: body.summary, tags },
+      actorUserId,
+      actorName,
+    );
   }
 
   /** PATCH /o/:slug/memory/:entryId — correct; also resolves a conflict. */

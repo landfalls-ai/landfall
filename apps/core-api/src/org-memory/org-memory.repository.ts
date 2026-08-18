@@ -34,6 +34,7 @@ function toMemoryEntry(row: {
   status: string;
   revision: number;
   sourceIncidentIds: string[];
+  createdByName?: string | null;
   createdAt: Date;
   updatedAt: Date;
 }): MemoryEntry {
@@ -48,6 +49,13 @@ function toMemoryEntry(row: {
     status: row.status as MemoryEntryStatus,
     revision: row.revision,
     sourceIncidentIds: row.sourceIncidentIds,
+    // Grandbo epic (Story 3): present only on a manually-created entry.
+    // Deliberately NOT `createdByUserId` here — that column is server-side
+    // only, never part of the `MemoryEntry` shape any consumer sees
+    // (research.md R13, senior review S6 — avoids leaking a raw user id
+    // through the broader-scoped Edge Bridge route, which spreads whatever
+    // this function returns verbatim).
+    ...(row.createdByName ? { createdByName: row.createdByName } : {}),
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
   };
@@ -82,6 +90,20 @@ export class OrgMemoryRepository {
   async listAll(tenantId: string): Promise<MemoryEntry[]> {
     const rows = await withTenant(this.prisma, tenantId, (tx) =>
       tx.orgMemoryEntry.findMany({ where: { tenantId }, orderBy: { updatedAt: 'desc' } }),
+    );
+    return rows.map(toMemoryEntry);
+  }
+
+  /** Grandbo epic (Story 1/2, research.md R14): every entry a MEMBER (not
+   * just an admin) may browse — `active`/`conflicted`/`downgraded`, never
+   * `deleted` (FR-007). A deliberate, spec-documented (FR-006) widening of
+   * read visibility beyond `listActive()`'s "eligible as established fact"
+   * set: conflicted/downgraded stay inspectable, just never presented as
+   * settled fact — this is the read Grandbo's general page uses; `listAll()`
+   * above (including `deleted`) stays the Story 6 admin-audit-only view. */
+  async listVisible(tenantId: string): Promise<MemoryEntry[]> {
+    const rows = await withTenant(this.prisma, tenantId, (tx) =>
+      tx.orgMemoryEntry.findMany({ where: { tenantId, status: { not: 'deleted' } }, orderBy: { updatedAt: 'desc' } }),
     );
     return rows.map(toMemoryEntry);
   }
@@ -278,6 +300,84 @@ export class OrgMemoryRepository {
     if (!status) throw new NotFoundException();
     const seq = await this.appendEventWithRetry(tenantId, entryId, 'memory.entry.deleted', `user:${actorUserId}`, null, null, {});
     await withTenant(this.prisma, tenantId, (tx) => tx.orgMemoryEntry.update({ where: { id: entryId }, data: { status, revision: seq } }));
+  }
+
+  /** Grandbo epic (Story 3) — an admin's direct, manually-authored entry.
+   * Deliberately bypasses `applyWrite`/`MemoryWrite` entirely (research.md
+   * R8): `correct()`/`delete()` above already established the precedent that
+   * a direct admin action isn't routed through the extraction fold, because
+   * it has no `sourceClaimRef` to carry. `tags` MUST be supplied by the
+   * caller — this method does not compute them (that's `computeTags()`,
+   * called at the controller layer per research.md R11, since it's a pure
+   * `@landfall/org-memory` function with no I/O, not something this
+   * persistence-layer method should own) — an empty `tags` array here would
+   * silently reproduce the M2 finding (an entry `matchRelevantEntries()` can
+   * never return). `actorName` must already be resolved by the caller (this
+   * method does not itself look up the `User` row — research.md R12). */
+  async createManual(
+    tenantId: string,
+    input: { subjectType: string; subjectKey: string; title: string; summary: string; tags: string[] },
+    actorUserId: string,
+    actorName: string,
+  ): Promise<MemoryEntry> {
+    const entryId = randomUUID();
+    await this.appendEventWithRetry(tenantId, entryId, 'memory.entry.created', `user:${actorUserId}`, null, null, {
+      title: input.title,
+      summary: input.summary,
+      confidence: 'established',
+      subjectType: input.subjectType,
+      subjectKey: input.subjectKey,
+      tags: input.tags,
+    });
+    const row = await withTenant(this.prisma, tenantId, (tx) =>
+      tx.orgMemoryEntry.create({
+        data: {
+          id: entryId,
+          tenantId,
+          subjectType: input.subjectType,
+          subjectKey: input.subjectKey,
+          tags: input.tags,
+          title: input.title,
+          summary: input.summary,
+          confidence: 'established',
+          status: 'active',
+          revision: 1,
+          sourceIncidentIds: [],
+          createdByUserId: actorUserId,
+          createdByName: actorName,
+        },
+      }),
+    );
+    return toMemoryEntry(row);
+  }
+
+  /** Grandbo epic (Story 4) — record that `entryId` was consulted and
+   * matched by the diagnosis agent's `query_org_memory` tool call while
+   * working `citingIncidentId` (research.md R4's operational definition of
+   * "cited"). Idempotent per `(tenantId, entryId, citingIncidentId)` —
+   * calling this twice for the same triple (e.g. two overlapping-topic tool
+   * calls in one investigation) records one row, not two. */
+  async recordCitation(tenantId: string, entryId: string, citingIncidentId: string): Promise<void> {
+    await withTenant(this.prisma, tenantId, (tx) =>
+      tx.orgMemoryCitation.upsert({
+        where: { tenantId_entryId_citingIncidentId: { tenantId, entryId, citingIncidentId } },
+        create: { tenantId, entryId, citingIncidentId },
+        update: {},
+      }),
+    );
+  }
+
+  /** Grandbo epic (Story 4) — every incident that has cited `entryId`,
+   * newest first. */
+  async listCitations(tenantId: string, entryId: string): Promise<Array<{ citingIncidentId: string; citedAt: Date }>> {
+    const rows = await withTenant(this.prisma, tenantId, (tx) =>
+      tx.orgMemoryCitation.findMany({
+        where: { tenantId, entryId },
+        orderBy: { citedAt: 'desc' },
+        select: { citingIncidentId: true, citedAt: true },
+      }),
+    );
+    return rows;
   }
 
   /** Idempotency check for extraction (R3): has this incident already been

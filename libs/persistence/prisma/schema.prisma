@@ -174,6 +174,8 @@ model Organization {
   /// feature 117: the CXI Postgres driver's append-idempotency dedup index.
   contextAppendIdempotency ContextAppendIdempotency[]
   orgMemoryEntries OrgMemoryEntry[]
+  /// Grandbo epic: which later incidents' investigations cited a memory entry.
+  orgMemoryCitations OrgMemoryCitation[]
   /// story #207: derived Opsgenie alert → incident index. Droppable/rebuildable.
   opsgenieAlertLinks OpsgenieAlertLink[]
 
@@ -1017,6 +1019,17 @@ model OrgMemoryEntry {
   /// authoritative list is still the event log.
   sourceIncidentIds String[] @map("source_incident_ids")
 
+  /// Grandbo epic (Story 3): set only on a manually-created entry. Never
+  /// exposed on the `MemoryEntry` API/DTO shape — server-side only, used to
+  /// resolve `createdByName` at write time and for a possible future admin
+  /// audit need (research.md R13, senior review S6). `null` for every
+  /// extracted entry.
+  createdByUserId String? @map("created_by_user_id") @db.Uuid
+  /// Grandbo epic (Story 3): resolved from the `User` row at creation time
+  /// (research.md R12, senior review M4 — never `SessionUser.displayName`,
+  /// which is Keycloak-only). Part of the `MemoryEntry` wire shape.
+  createdByName String? @map("created_by_name")
+
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
 
@@ -1026,6 +1039,39 @@ model OrgMemoryEntry {
   @@index([tenantId, subjectType, subjectKey])
   @@index([tenantId, status])
   @@map("org_memory_entries")
+}
+
+/// Grandbo epic (Story 4, spec.md's Citation Record): records that a
+/// specific memory entry was consulted and incorporated by the investigating
+/// diagnosis agent while working a specific later incident — distinct from
+/// `OrgMemoryEntry.sourceIncidentIds` (where the knowledge came FROM); this is
+/// where it was USED. Append-only, tenant-scoped, same RLS shape as
+/// `OrgMemoryEvent` (data-model.md, research.md R2). `entryId`/
+/// `citingIncidentId` are soft references — no Prisma relation — matching
+/// `OrgMemoryEvent.sourceIncidentId`'s own established choice for this exact
+/// module (never enforced via FK, see 0030's migration).
+model OrgMemoryCitation {
+  id       String @id @default(uuid(7)) @db.Uuid
+  tenantId String @map("tenant_id") @db.Uuid
+
+  /// The OrgMemoryEntry that was cited. Soft reference.
+  entryId String @map("entry_id") @db.Uuid
+  /// The later incident whose investigation cited it. Soft reference.
+  citingIncidentId String @map("citing_incident_id") @db.Uuid
+
+  /// When the diagnosis agent's query_org_memory tool call matched this
+  /// entry (research.md R4's operational definition of "cited").
+  citedAt DateTime @default(now()) @map("cited_at") @db.Timestamptz(6)
+
+  organization Organization @relation(fields: [tenantId], references: [id])
+
+  /// A single incident citing the same entry more than once (e.g. two
+  /// overlapping-topic tool calls in one investigation) is recorded once,
+  /// not duplicated (data-model.md).
+  @@unique([tenantId, entryId, citingIncidentId])
+  @@index([tenantId])
+  @@index([tenantId, entryId])
+  @@map("org_memory_citations")
 }
 
 // ---------------------------------------------------------------------------

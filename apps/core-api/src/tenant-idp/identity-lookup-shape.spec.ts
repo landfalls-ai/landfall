@@ -132,6 +132,13 @@ describe('identity lookup shape (feature 043, INV-1)', () => {
       .sort();
     expect(marked).toEqual([
       'apps/core-api/src/onboarding/me.service.ts',
+      // Grandbo epic (Story 3, research.md R12): resolves the acting admin's
+      // display name for a manually-created entry's "added by <name>"
+      // provenance, without importing OnboardingModule (a real cycle — see
+      // org-memory.module.ts's own comment). Same LANDFALL-MINTED-SUBJECT
+      // reasoning as me.service.ts, reviewed and justified here per this
+      // test's own stated purpose (a third site is a decision, not a drift).
+      'apps/core-api/src/org-memory/org-memory-admin.controller.ts',
       'apps/core-api/src/tenant-idp/identity-resolver.service.ts',
     ]);
   });

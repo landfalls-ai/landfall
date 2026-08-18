@@ -45,8 +45,9 @@ import { isRailExpanded, setRailExpanded } from './railWidth';
 import './shell.css';
 
 /** Which rail destination is currently open. `App.tsx` derives it from the
- * route (`shell/railSection.ts`). */
-export type RailSection = 'home' | 'incidents' | 'integrations' | 'settings' | null;
+ * route (`shell/railSection.ts`). Grandbo epic: `'grandbo'` added — a
+ * dedicated, top-level destination (FR-001), not a Settings sub-tab. */
+export type RailSection = 'home' | 'incidents' | 'integrations' | 'settings' | 'grandbo' | null;
 
 interface AppRailProps {
   /** The organization this screen belongs to. */
@@ -153,6 +154,14 @@ export function AppRail({ slug, orgName, section = null }: AppRailProps): React.
           label="Settings"
           glyph="⚙"
           active={section === 'settings'}
+        />
+        {/* Grandbo epic (FR-001): a dedicated top-level destination, not a
+         * Settings sub-tab — org memory's new branded home. */}
+        <RailLink
+          href={`${href.org(slug)}&tab=grandbo`}
+          label="Grandbo"
+          glyph="◈"
+          active={section === 'grandbo'}
         />
       </div>
 
