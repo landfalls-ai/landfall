@@ -757,6 +757,22 @@
   gap: 6px;
   margin-top: 8px;
 }
+/* Feature 20260818-202035 (US2, T014, FR-005): persistent chat-guidance line. */
+.wr-composer-guidance {
+  margin-top: 8px;
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--t3);
+}
+.wr-composer-guidance b {
+  color: var(--t2);
+}
+.wr-composer-guidance code {
+  font-family: inherit;
+  background: var(--wl);
+  border-radius: 4px;
+  padding: 1px 4px;
+}
 
 /* ---- canvas ---- */
 .wr-canvas {

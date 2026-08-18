@@ -63,9 +63,9 @@
 
 ### Implementation for User Story 2
 
-- [ ] T014 [US2] Add in-room guidance (FR-005) — a first-run hint or persistent short copy in the war room (`apps/web/src/features/warroom/*`, exact placement a UI decision within this task) explaining how to address Beacon directly, and separately clarifying that Grandbo/Org Memory is a different, non-chat surface Beacon cites from, not a second chat participant.
-- [ ] T015 [P] [US2] Unit tests specifically for the spec's own corrected Independent Test example (extends T005 if that coverage is already sufficient, otherwise adds the missing case): a mid-sentence, non-question "Beacon" mention with no `@agent` does not trigger a real turn.
-- [ ] T016 [US2] Manual: run `quickstart.md`'s US2 scenarios.
+- [X] T014 [US2] Added persistent guidance line to `apps/web/src/features/warroom/Composer.tsx` (+ `warroom.css`'s `.wr-composer-guidance`) explaining how to address Beacon directly, distinguishing it from the org's cross-incident memory. **Implementation-time finding**: named it "Org Memory," not "Grandbo" — grep confirmed "Grandbo" appears nowhere else on this branch; that rebrand epic (`specs/20260818-180433-grandbo-context-lake-explorer`) has not merged to `dev` yet, so shipping the name here first would reference UI that doesn't exist in the live product. That epic's own scope is the right place to update this copy once it lands. Also updated the composer's placeholder text and "try:" hint chips to model a leading-token "Beacon" address.
+- [X] T015 [P] [US2] Already satisfied by T005's `reaction-policy.spec.ts` addition ("does NOT react to a mid-sentence 'Beacon' mention that is not the leading token") — matches the spec's own corrected Independent Test example exactly. No additional test needed.
+- [ ] T016 [US2] Manual: run `quickstart.md`'s US2 scenarios. Deferred, same reason as T013 (needs a running dev server + browser session).
 
 **Checkpoint**: US1 + US2 together are the MVP — both P1, independently testable, and this is the point at which the original two live-reproduced bugs (silent non-answer, name-mention ignored) are both closed.
 
