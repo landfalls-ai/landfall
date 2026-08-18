@@ -5,7 +5,9 @@
       "Bash(/Users/pickjonathan/WorkSpace/landfall/scripts/paperclip:*)",
       "Bash(curl:*)",
       "Bash(env)",
-      "Bash(env:*)"
+      "Bash(env:*)",
+      "Bash(gh api -X DELETE repos/landfalls-ai/landfall-cli/issues/comments/*)",
+      "Bash(gh api -X DELETE repos/landfalls-ai/landfall-cli)"
     ],
     "additionalDirectories": [
       "/Users/pickjonathan/.paperclip/instances/default/companies/587e8e7a-a54a-4b40-af0d-50b058c61b93",
