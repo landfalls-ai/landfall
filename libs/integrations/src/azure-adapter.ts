@@ -19,6 +19,8 @@ export class AzureIntegrationAdapter implements IntegrationAdapter {
   readonly id = 'azure';
   readonly name = 'Microsoft Azure';
   readonly capabilities = ['cloud'] as const;
+  // Feature 20260818 (US4): apps/docs/src/pages/integrations/Azure.tsx.
+  readonly docsPath = 'integrations/azure';
   readonly configSchema = {
     fields: [
       { key: 'tenantId', label: 'Directory (tenant) ID', type: 'text' as const, required: true, help: 'Entra ID tenant GUID' },

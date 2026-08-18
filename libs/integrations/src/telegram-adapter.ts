@@ -6,6 +6,8 @@ export class TelegramIntegrationAdapter implements IntegrationAdapter {
   readonly id = 'telegram';
   readonly name = 'Telegram';
   readonly capabilities = ['chat'] as const;
+  // Feature 20260818 (US4): apps/docs/src/pages/integrations/Telegram.tsx.
+  readonly docsPath = 'integrations/telegram';
   readonly configSchema = {
     fields: [
       { key: 'botToken', label: 'Bot token', type: 'secret' as const, required: true, help: 'Token from @BotFather' },

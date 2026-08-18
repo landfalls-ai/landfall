@@ -7,6 +7,10 @@ export class OpsgenieIntegrationAdapter implements IntegrationAdapter {
   readonly id = 'opsgenie';
   readonly name = 'Opsgenie';
   readonly capabilities = ['paging'] as const;
+  // Feature 20260818 (US4): apps/docs/src/pages/integrations/Opsgenie.tsx —
+  // narrates both this read connection and the already-shipped (feature 052)
+  // POST /triggers/opsgenie trigger webhook in one page.
+  readonly docsPath = 'integrations/opsgenie';
   readonly configSchema = {
     fields: [
       { key: 'apiKey', label: 'API key (GenieKey)', type: 'secret' as const, required: true, help: 'Opsgenie API integration key' },

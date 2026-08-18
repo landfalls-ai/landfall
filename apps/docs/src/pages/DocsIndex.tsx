@@ -109,6 +109,20 @@ export function DocsIndex(): React.ReactElement {
             accounts.
           </div>
         </a>
+        <a className="doc-card" href="/integrations/azure">
+          <div className="dc-cap">Integrations · Cloud</div>
+          <div className="dc-title">Azure</div>
+          <div className="dc-desc">
+            Register a read-only app registration and connect it to your Landfall organization.
+          </div>
+        </a>
+        <a className="doc-card" href="/integrations/gcp">
+          <div className="dc-cap">Integrations · Cloud</div>
+          <div className="dc-title">Google Cloud</div>
+          <div className="dc-desc">
+            Create a read-only service-account key and connect it to your Landfall organization.
+          </div>
+        </a>
         <a className="doc-card" href="/integrations/coralogix">
           <div className="dc-cap">Integrations · Telemetry</div>
           <div className="dc-title">Coralogix</div>
@@ -131,6 +145,30 @@ export function DocsIndex(): React.ReactElement {
             Read who is on shift, and open a war room automatically when PagerDuty triggers an
             incident.
           </div>
+        </a>
+        <a className="doc-card" href="/integrations/opsgenie">
+          <div className="dc-cap">Integrations · On-call</div>
+          <div className="dc-title">Opsgenie</div>
+          <div className="dc-desc">
+            Read what's paging, and open a war room automatically when an Opsgenie alert fires.
+          </div>
+        </a>
+        <a className="doc-card" href="/integrations/slack">
+          <div className="dc-cap">Integrations · Chat</div>
+          <div className="dc-title">Slack</div>
+          <div className="dc-desc">
+            Post incident updates into a dedicated channel, with responders mentioned directly.
+          </div>
+        </a>
+        <a className="doc-card" href="/integrations/teams">
+          <div className="dc-cap">Integrations · Chat</div>
+          <div className="dc-title">Microsoft Teams</div>
+          <div className="dc-desc">Post incident updates into a channel via an Incoming Webhook.</div>
+        </a>
+        <a className="doc-card" href="/integrations/telegram">
+          <div className="dc-cap">Integrations · Chat</div>
+          <div className="dc-title">Telegram</div>
+          <div className="dc-desc">Post incident updates to a chat through a bot you create.</div>
         </a>
         <a className="doc-card" href="/integrations/cloudwatch-alerts">
           <div className="dc-cap">Integrations · Alerting</div>
@@ -160,6 +198,14 @@ export function DocsIndex(): React.ReactElement {
           <div className="dc-desc">
             Install one platform-level GitHub App so Beacon can search code, read commits and
             PRs, and trace an incident to the change that caused it.
+          </div>
+        </a>
+        <a className="doc-card" href="/triggering/github">
+          <div className="dc-cap">Triggering integrations</div>
+          <div className="dc-title">GitHub opens a war room</div>
+          <div className="dc-desc">
+            Which GitHub events open an incident automatically, and how redeliveries are
+            deduplicated.
           </div>
         </a>
         <a className="doc-card" href="/architecture/integrations">

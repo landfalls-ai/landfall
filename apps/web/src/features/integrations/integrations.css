@@ -57,6 +57,19 @@
   grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
   gap: 12px;
 }
+/* Feature 20260818 (US1) — one heading + grid per capability-shape group
+ * (context sources / paging & on-call / chat / source control), replacing
+ * the single flat grid. */
+.integ-group + .integ-group {
+  margin-top: 22px;
+}
+.integ-group-label {
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-size: 13px;
+  color: var(--t2);
+  margin: 0 0 10px;
+}
 .integ-card {
   background: var(--sf);
   border: 1px solid var(--hair);
