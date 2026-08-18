@@ -55,12 +55,19 @@ export function contributionEvent(
   const payload = { ...base(actor, at) };
   switch (kind) {
     case 'finding':
-      return { type: EDGE_EVENT_TYPES.finding, payload: { ...payload, text: String(body.text ?? ''), resource: body.resource, provenance: body.provenance } };
+      // Feature 20260818: `codeRef` (a GitHub commit/PR/file/line reference)
+      // passes through when the caller supplies one, same additive-and-
+      // optional shape as `libs/contracts/src/dto/agent.ts`'s
+      // `AgentFindingPayloadSchema` — this is the edge-bridge's own writer
+      // for the identical `edge.finding` event type, and needed the same
+      // explicit pass-through (this switch whitelists fields deliberately;
+      // it does not spread `body`, so an unlisted field is silently dropped).
+      return { type: EDGE_EVENT_TYPES.finding, payload: { ...payload, text: String(body.text ?? ''), resource: body.resource, provenance: body.provenance, codeRef: body.codeRef } };
     case 'note':
       // Same event type as a finding (readers unchanged) plus the note marker.
       // Deliberately NOT `payload.kind`, which base() already uses for the
       // participant kind (member/guest/agent).
-      return { type: EDGE_EVENT_TYPES.finding, payload: { ...payload, text: String(body.text ?? ''), resource: body.resource, provenance: body.provenance, contributionKind: 'note' } };
+      return { type: EDGE_EVENT_TYPES.finding, payload: { ...payload, text: String(body.text ?? ''), resource: body.resource, provenance: body.provenance, codeRef: body.codeRef, contributionKind: 'note' } };
     case 'query':
       return { type: EDGE_EVENT_TYPES.query, payload: { ...payload, source: body.source, operation: body.operation, resource: body.resource } };
     case 'hypothesis':

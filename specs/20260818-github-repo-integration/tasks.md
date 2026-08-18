@@ -116,10 +116,10 @@ Existing monorepo: `apps/core-api/src` (NestJS backend), `apps/web/src` (React S
 
 ### Implementation for User Story 4
 
-- [ ] T024 [US4] Add the optional `codeRef` field (`{ provider: 'github', owner, repo, ref, path?, lineStart?, lineEnd?, pullRequestNumber?, permalink }`) to `PostFindingInputSchema` and `AgentFindingPayloadSchema` in `libs/contracts/src/dto/agent.ts` — additive, does **not** touch `text`/`resource` (research D5, review finding M7: these schemas whitelist fields; an unlisted `codeRef` would be silently dropped without this task).
-- [ ] T025 [US4] Update `contributionEvent()`'s `'finding'`/`'note'` arms in `libs/edge-consolidation/src/events.ts` to explicitly pass `body.codeRef` through into the built event payload (same reason as T024 — the function does not spread the caller's full body).
-- [ ] T026 [US4] Render a distinct source-control-finding badge (with the permalink) alongside infra findings in the war room timeline, `apps/web/src/features/warroom/...` (FR-015).
-- [ ] T027 [P] [Tests] [US4] Tests confirming a finding posted with `codeRef` round-trips through `PostFindingInputSchema`/`AgentFindingPayloadSchema` and through `contributionEvent()` without being dropped (a regression test for exactly the review's M7 finding).
+- [X] T024 [US4] Added the optional `CodeRefSchema` (`{ provider: 'github', owner, repo, ref, path?, lineStart?, lineEnd?, pullRequestNumber?, permalink }`) and wired it into `PostFindingInputSchema` and `AgentFindingPayloadSchema` in `libs/contracts/src/dto/agent.ts` — additive, does **not** touch `text`/`resource` (research D5, review finding M7).
+- [X] T025 [US4] Updated `contributionEvent()`'s `'finding'`/`'note'` arms in `libs/edge-consolidation/src/events.ts` to explicitly pass `body.codeRef` through into the built event payload.
+- [ ] T026 [US4] Render a distinct source-control-finding badge (with the permalink) alongside infra findings in the war room timeline, `apps/web/src/features/warroom/...` (FR-015). **Not started** — needs the existing finding-rendering component located and its current infra-finding styling understood first.
+- [X] T027 [P] [Tests] [US4] Tests confirming a finding posted with `codeRef` round-trips through `PostFindingInputSchema`/`AgentFindingPayloadSchema` (`libs/contracts/test/agent.spec.ts`, +2 tests) and through `contributionEvent()` without being dropped (`libs/edge-consolidation/test/code-ref.spec.ts`, new file, 3 tests) — a direct regression guard for the review's M7 finding. All green; `contracts`/`edge-consolidation`/`core-api`/`web` typecheck clean.
 
 **Checkpoint**: Source-control findings are indistinguishable in trustworthiness from infra findings — permalinked and visibly labeled (`quickstart.md` §4).
 

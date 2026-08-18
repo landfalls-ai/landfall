@@ -23,9 +23,33 @@ export const QueryMetricInputSchema = z.object({
 export const DiscoverMetricsInputSchema = z.object({ source: z.string().min(1), namespace: z.string().optional() });
 export const DiscoverLogGroupsInputSchema = z.object({ source: z.string().min(1), prefix: z.string().optional() });
 
+/**
+ * Feature 20260818 (GitHub source-control integration): pins a finding to a
+ * specific GitHub artifact (commit/PR/file/line). Optional and additive —
+ * absent for infrastructure findings, present for source-control ones
+ * (spec FR-008/FR-015). `permalink` is pinned to `ref` (a commit SHA), not a
+ * branch, so it stays valid even if the branch moves on (spec SC-003); it can
+ * still 404 if the commit itself is later force-pushed away, which is why a
+ * finding's own `text`/`resource` remain authoritative regardless of whether
+ * the link still resolves — this field is provenance, not the source of truth.
+ */
+export const CodeRefSchema = z.object({
+  provider: z.literal('github'),
+  owner: z.string().min(1),
+  repo: z.string().min(1),
+  ref: z.string().min(1), // commit SHA the finding is anchored to
+  path: z.string().optional(),
+  lineStart: z.number().int().positive().optional(),
+  lineEnd: z.number().int().positive().optional(),
+  pullRequestNumber: z.number().int().positive().optional(),
+  permalink: z.string().url(),
+});
+export type CodeRefDto = z.infer<typeof CodeRefSchema>;
+
 export const PostFindingInputSchema = z.object({
   text: z.string().min(1),
   resource: z.string().min(1), // must cite a scoped resource (provenance, enforced by the guard)
+  codeRef: CodeRefSchema.optional(),
 });
 
 export const AddWidgetInputSchema = z.object({
@@ -60,7 +84,11 @@ export type AgentEventType = z.infer<typeof AgentEventTypeSchema>;
 export const AgentQueryPayloadSchema = z.object({
   source: z.string().optional(), operation: z.string().optional(), resource: z.string().optional(), denied: z.boolean().optional(),
 });
-export const AgentFindingPayloadSchema = z.object({ text: z.string(), resource: z.string() });
+export const AgentFindingPayloadSchema = z.object({
+  text: z.string(),
+  resource: z.string(),
+  codeRef: CodeRefSchema.optional(), // feature 20260818 — see PostFindingInputSchema's own comment
+});
 export const AgentHypothesisPayloadSchema = z.object({
   statement: z.string(), confidence: z.number().min(0).max(1), evidence: z.array(z.string()).default([]),
 });
