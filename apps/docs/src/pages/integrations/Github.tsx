@@ -216,6 +216,17 @@ export function GithubDoc(): React.ReactElement {
         service falls back to the repository search the agent already has access to — mapping
         just makes the very first correlation immediate instead of a search.
       </p>
+      <p>
+        A short time after connecting, Landfall also attempts this automatically: it looks at your
+        organization&apos;s own recent incident history for services with no mapping yet, and
+        checks each one against the repositories this installation can see. A confident, exact
+        name match is applied immediately; anything less certain is shown with a{' '}
+        <strong>needs confirmation</strong> badge and a one-click <strong>Confirm</strong> action
+        in the same settings page — it is never silently treated as authoritative, and it never
+        overwrites a mapping you entered by hand. If nothing in your incident history matches yet,
+        or the connection has no accessible repositories, nothing is written — enter mappings
+        manually in the meantime.
+      </p>
 
       <h2 id="what-the-agent-can-do">What the investigator agent can do once connected</h2>
       <p>
