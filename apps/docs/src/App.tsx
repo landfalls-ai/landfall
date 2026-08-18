@@ -8,6 +8,12 @@ import { CoralogixDoc } from './pages/integrations/Coralogix';
 import { DatadogDoc } from './pages/integrations/Datadog';
 import { PagerDutyDoc } from './pages/integrations/PagerDuty';
 import { AwsDoc } from './pages/integrations/Aws';
+import { AzureDoc } from './pages/integrations/Azure';
+import { GcpDoc } from './pages/integrations/Gcp';
+import { OpsgenieDoc } from './pages/integrations/Opsgenie';
+import { SlackDoc } from './pages/integrations/Slack';
+import { TeamsDoc } from './pages/integrations/Teams';
+import { TelegramDoc } from './pages/integrations/Telegram';
 import { CloudwatchAlertsDoc } from './pages/integrations/CloudwatchAlerts';
 import { AlertWebhooksDoc } from './pages/integrations/AlertWebhooks';
 import { ManagerConnectorDoc } from './pages/integrations/ManagerConnector';
@@ -33,6 +39,12 @@ const ROUTES: Record<string, () => React.ReactElement> = {
   '/integrations/datadog': () => <DatadogDoc />,
   '/integrations/pagerduty': () => <PagerDutyDoc />,
   '/integrations/aws': () => <AwsDoc />,
+  '/integrations/azure': () => <AzureDoc />,
+  '/integrations/gcp': () => <GcpDoc />,
+  '/integrations/opsgenie': () => <OpsgenieDoc />,
+  '/integrations/slack': () => <SlackDoc />,
+  '/integrations/teams': () => <TeamsDoc />,
+  '/integrations/telegram': () => <TelegramDoc />,
   '/integrations/cloudwatch-alerts': () => <CloudwatchAlertsDoc />,
   '/integrations/alert-webhooks': () => <AlertWebhooksDoc />,
   '/integrations/manager-connector': () => <ManagerConnectorDoc />,

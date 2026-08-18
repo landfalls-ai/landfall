@@ -189,6 +189,33 @@ existing `features/integrations` (web) and `pages/integrations` (docs) directori
 established per-feature/per-page file pattern already in both, and reuses `nav.ts`'s existing
 `'Triggering integrations'`/`'Architecture'` sections rather than adding new ones.
 
+## Implementation Status (2026-08-18)
+
+**CODE COMPLETE, 28/30 tasks done.** All four user stories shipped on branch
+`20260818-225602-integrations-nav-docs` (worktree: main checkout, detached from `origin/dev`).
+Verified: `apps/web` 42/42 suites / 257/257 tests (9 new, `integrationGroups.test.ts`); `libs/integrations`
+16/16 suites / 105/105 tests, unaffected by the 9 adapters' one-line `docsPath` additions; clean `tsc`
+for `web`/`docs`/`integrations`; clean `docs` build — prerender wrote 21/21 routes, `gen-sitemap.mjs`
+wrote 21/21 URLs. Directly re-verified the exact M1 failure mode is fixed: grepped each new page's
+prerendered output for its own `<h1>` (not the homepage's) — all six pass — and confirmed
+`nav.ts`'s 21 paths and `App.tsx`'s 21 `ROUTES` keys are byte-identical sets (T030). Confirmed via
+the prerendered `cloudwatch-alerts` page's JSON-LD breadcrumb and `prevnext` nav that it now sits
+under "Triggering integrations" with GitHub/alert-webhooks as its array neighbors, not crossing
+back into "Integrations" (the specific M5 failure this feature exists to fix).
+
+Honest gaps, recorded rather than glossed over — same class as the Grandbo and GitHub-integration
+features' own recorded gaps:
+- **T020 (screenshot capture)**: needs a real configured dev/staging org per provider (Azure, GCP,
+  Opsgenie, Slack, Teams, Telegram); not done this pass. All six guides ship with real `<figure>`
+  markup and clearly-labeled placeholder `src`/`alt` text ("Placeholder... Real screenshot
+  pending") rather than fabricated or omitted imagery.
+- **T029 (live quickstart.md walkthrough)**: not run against an actual running dev server/browser
+  session. Substituted with equivalent build-time verification (prerendered HTML inspection,
+  route-set diff, JSON-LD breadcrumb/prevnext inspection) covering every claim quickstart.md makes
+  except the literal in-app grouping UI and provider-detail "Setup docs" link, which are verified
+  by `integrationGroups.test.ts` + a direct read of `ProviderDetail.tsx`'s existing render logic
+  rather than a live click-through.
+
 ## Complexity Tracking
 
 > No unjustified Constitution Check violations. The four scoping decisions above are recorded

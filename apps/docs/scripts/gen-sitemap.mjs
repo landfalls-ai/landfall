@@ -23,7 +23,10 @@ const navSource = readFileSync(join(here, '..', 'src', 'nav.ts'), 'utf8');
 const distDir = join(here, '..', 'dist');
 
 // Today's page count. A build that finds fewer than this fails.
-const EXPECTED_MIN = 12;
+// Feature 20260818 (US4, T009): raised from 12 to 21 — 15 real pages already
+// existed (this constant had gone stale since the GitHub integration feature
+// added 3 without raising it) + 6 new pages from this feature.
+const EXPECTED_MIN = 21;
 const ORIGIN = 'https://docs.landfalls.ai';
 
 // Match only the registry entries' own `path:` properties. Anchoring on the

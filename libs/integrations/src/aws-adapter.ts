@@ -203,6 +203,9 @@ export class AwsIntegrationAdapter implements IntegrationAdapter {
   readonly id = 'aws';
   readonly name = 'AWS (CloudWatch)';
   readonly capabilities = ['telemetry', 'cloud'] as const;
+  // Feature 20260818 (US3): the guide was already published (apps/docs/src/pages/integrations/Aws.tsx)
+  // but this field was simply never set, so ProviderDetail.tsx's "Setup docs" link never rendered.
+  readonly docsPath = 'integrations/aws';
   readonly configSchema = {
     fields: [
       {

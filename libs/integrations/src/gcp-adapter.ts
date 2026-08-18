@@ -39,6 +39,8 @@ export class GcpIntegrationAdapter implements IntegrationAdapter {
   readonly id = 'gcp';
   readonly name = 'Google Cloud';
   readonly capabilities = ['cloud'] as const;
+  // Feature 20260818 (US4): apps/docs/src/pages/integrations/Gcp.tsx.
+  readonly docsPath = 'integrations/gcp';
   readonly configSchema = {
     fields: [
       { key: 'serviceAccountJson', label: 'Service account key (JSON)', type: 'secret' as const, required: true, help: 'Paste the full service-account JSON key (contains client_email + private_key)' },

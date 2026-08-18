@@ -33,13 +33,13 @@ No blocking prerequisite shared by all four stories — each is independently im
 
 ### Tests for User Story 1
 
-- [ ] T001 [P] [US1] Unit test `groupIntegrations()` in `apps/web/src/features/integrations/integrationGroups.test.ts` — covers: each capability-shape mapping (telemetry/cloud/source-control → context-source, paging/oncall-read → paging, chat → chat); a provider with capabilities spanning two groups appears in both; every input provider appears in at least one output group (the FR-002/edge-case invariant); output group order is fixed (context-source, paging, chat, source-control) regardless of input order; a group with zero matching providers is omitted from the output.
+- [x] T001 [P] [US1] Unit test `groupIntegrations()` in `apps/web/src/features/integrations/integrationGroups.test.ts` — covers: each capability-shape mapping (telemetry/cloud/source-control → context-source, paging/oncall-read → paging, chat → chat); a provider with capabilities spanning two groups appears in both; every input provider appears in at least one output group (the FR-002/edge-case invariant); output group order is fixed (context-source, paging, chat, source-control) regardless of input order; a group with zero matching providers is omitted from the output.
 
 ### Implementation for User Story 1
 
-- [ ] T002 [US1] Create `groupIntegrations(providers: Provider[]): IntegrationGroup[]` in `apps/web/src/features/integrations/integrationGroups.ts` per the exact contract in `contracts/integration-groups.md` and the mapping table in `data-model.md` — pure function, no side effects, never throws.
-- [ ] T003 [US1] Modify `apps/web/src/features/integrations/IntegrationsPanel.tsx`: replace the single `.integ-grid` over `providers.map(...)` with `groupIntegrations(providers)`, rendering one labeled sub-heading + `.integ-grid` per returned group (labels: "Context sources", "Paging & on-call", "Chat", "Source control"). Keep `CatalogCard`, selection state, and the `ProviderDetail` panel wiring unchanged — only the grouping/rendering of the catalog list changes.
-- [ ] T004 [US1] Add CSS for the new group sub-headings in `apps/web/src/features/integrations/integrations.css`, matching the existing `.integ-*` naming/visual convention (no new design system component).
+- [x] T002 [US1] Create `groupIntegrations(providers: Provider[]): IntegrationGroup[]` in `apps/web/src/features/integrations/integrationGroups.ts` per the exact contract in `contracts/integration-groups.md` and the mapping table in `data-model.md` — pure function, no side effects, never throws.
+- [x] T003 [US1] Modify `apps/web/src/features/integrations/IntegrationsPanel.tsx`: replace the single `.integ-grid` over `providers.map(...)` with `groupIntegrations(providers)`, rendering one labeled sub-heading + `.integ-grid` per returned group (labels: "Context sources", "Paging & on-call", "Chat", "Source control"). Keep `CatalogCard`, selection state, and the `ProviderDetail` panel wiring unchanged — only the grouping/rendering of the catalog list changes.
+- [x] T004 [US1] Add CSS for the new group sub-headings in `apps/web/src/features/integrations/integrations.css`, matching the existing `.integ-*` naming/visual convention (no new design system component).
 
 **Checkpoint**: User Story 1 is fully functional and independently testable — the Integrations tab shows grouped providers, `integrationGroups.test.ts` passes, nothing else in the app changed.
 
@@ -53,9 +53,9 @@ No blocking prerequisite shared by all four stories — each is independently im
 
 ### Implementation for User Story 3
 
-- [ ] T005 [P] [US3] Add `readonly docsPath = 'integrations/aws';` to `libs/integrations/src/aws-adapter.ts`.
-- [ ] T006 [P] [US3] Add `readonly docsPath = 'integrations/datadog';` to `libs/integrations/src/datadog-adapter.ts`.
-- [ ] T007 [P] [US3] Add `readonly docsPath = 'integrations/pagerduty';` to `libs/integrations/src/pagerduty-adapter.ts`.
+- [x] T005 [P] [US3] Add `readonly docsPath = 'integrations/aws';` to `libs/integrations/src/aws-adapter.ts`.
+- [x] T006 [P] [US3] Add `readonly docsPath = 'integrations/datadog';` to `libs/integrations/src/datadog-adapter.ts`.
+- [x] T007 [P] [US3] Add `readonly docsPath = 'integrations/pagerduty';` to `libs/integrations/src/pagerduty-adapter.ts`.
 
 **Checkpoint**: User Stories 1 and 3 both work independently. AWS/Datadog/PagerDuty each show a working "Setup docs" link in the app.
 
@@ -69,7 +69,7 @@ No blocking prerequisite shared by all four stories — each is independently im
 
 ### Implementation for User Story 2
 
-- [ ] T008 [US2] In `apps/docs/src/nav.ts`: change the `CloudWatch alerts` (`/integrations/cloudwatch-alerts`) and `Datadog & Coralogix alerts` (`/integrations/alert-webhooks`) entries' `section` from `'Integrations'` to `'Triggering integrations'`, **and** physically move both entries in the `PAGES` array to sit adjacent to the `/triggering/github` entry (see data-model.md's "Target array order" for the exact position) — do not change either entry's `path`, `label`, `title`, or `description`.
+- [x] T008 [US2] In `apps/docs/src/nav.ts`: change the `CloudWatch alerts` (`/integrations/cloudwatch-alerts`) and `Datadog & Coralogix alerts` (`/integrations/alert-webhooks`) entries' `section` from `'Integrations'` to `'Triggering integrations'`, **and** physically move both entries in the `PAGES` array to sit adjacent to the `/triggering/github` entry (see data-model.md's "Target array order" for the exact position) — do not change either entry's `path`, `label`, `title`, or `description`.
 
 **Checkpoint**: User Stories 1, 3, and 2 all work independently. Docs sidebar and prev/next agree; no URL changed.
 
@@ -83,27 +83,27 @@ No blocking prerequisite shared by all four stories — each is independently im
 
 ### Implementation for User Story 4
 
-- [ ] T009 [US4] Raise `EXPECTED_MIN` from `12` to `21` in `apps/docs/scripts/gen-sitemap.mjs` (15 real pages today + 6 new = 21) — mechanical floor-check update, not a new mechanism (research.md R6).
-- [ ] T010 [P] [US4] Write `apps/docs/src/pages/integrations/Azure.tsx` following the `Aws.tsx`/`Coralogix.tsx` pattern: what Azure integration is for, how to connect it (matching `azure-adapter.ts`'s real `configSchema` fields), what Landfall does with the connection, an annotated-screenshot walkthrough (`<figure><img src="/images/azure/..."><figcaption>`, real assets — see T020), and a closing link to `/architecture/integrations`.
-- [ ] T011 [P] [US4] Write `apps/docs/src/pages/integrations/Gcp.tsx`, same pattern, against `gcp-adapter.ts`'s real `configSchema`.
-- [ ] T012 [P] [US4] Write `apps/docs/src/pages/integrations/Opsgenie.tsx`, same pattern, against `opsgenie-adapter.ts`'s real `configSchema` — **this guide additionally narrates Opsgenie's already-shipped trigger webhook** (`POST /triggers/opsgenie`, feature 052) in the same page (PagerDuty's existing combined-page shape), per spec.md's Assumptions — do not split into a separate `/triggering/opsgenie` page in this feature.
-- [ ] T013 [P] [US4] Write `apps/docs/src/pages/integrations/Slack.tsx`, same pattern, against `slack-adapter.ts`'s real `configSchema`.
-- [ ] T014 [P] [US4] Write `apps/docs/src/pages/integrations/Teams.tsx`, same pattern, against `teams-adapter.ts`'s real `configSchema`.
-- [ ] T015 [P] [US4] Write `apps/docs/src/pages/integrations/Telegram.tsx`, same pattern, against `telegram-adapter.ts`'s real `configSchema`.
-- [ ] T016 [US4] In `apps/docs/src/nav.ts`: add six `PAGES` entries (`path`, `label`, `section: 'Integrations'`, `title`, `description`), positioned within the `Integrations` run per data-model.md's target array order (Azure/GCP next to AWS; Opsgenie next to PagerDuty; Slack/Teams/Telegram together). Depends on T010–T015 existing (component names needed for T017).
-- [ ] T017 [US4] In `apps/docs/src/App.tsx`: add six imports + six `ROUTES` entries, one per new page from T010–T015 — the required second registry (FR-008, research.md R7). Depends on T010–T015.
-- [ ] T018 [US4] Add six cards to `apps/docs/src/pages/DocsIndex.tsx` for the new guides, consistent with the existing integration cards; drive-by fix while touching this file — also add the still-missing card for the pre-existing `/triggering/github` page (noted but not required by any FR; small, same-file consistency fix).
-- [ ] T019 [US4] Update `apps/docs/src/pages/architecture/Integrations.tsx`'s per-integration summary table: add six new rows (Azure, GCP, Opsgenie, Slack, Teams, Telegram) with **honest, per-provider** trigger status — Opsgenie "Yes" (`POST /triggers/opsgenie`, feature 052), the other five "No" — per FR-014; add a fourth column (or footnote) for agent-read/dynamic-discovery access per FR-015, applied honestly to all rows including the pre-existing five (only AWS/Datadog/Coralogix/GitHub are actually registered in `libs/signals/src/proxy/proxy.ts`'s plugin registry — PagerDuty's existing row does not get agent-read "yes" either).
+- [x] T009 [US4] Raise `EXPECTED_MIN` from `12` to `21` in `apps/docs/scripts/gen-sitemap.mjs` (15 real pages today + 6 new = 21) — mechanical floor-check update, not a new mechanism (research.md R6).
+- [x] T010 [P] [US4] Write `apps/docs/src/pages/integrations/Azure.tsx` following the `Aws.tsx`/`Coralogix.tsx` pattern: what Azure integration is for, how to connect it (matching `azure-adapter.ts`'s real `configSchema` fields), what Landfall does with the connection, an annotated-screenshot walkthrough (`<figure><img src="/images/azure/..."><figcaption>`, real assets — see T020), and a closing link to `/architecture/integrations`.
+- [x] T011 [P] [US4] Write `apps/docs/src/pages/integrations/Gcp.tsx`, same pattern, against `gcp-adapter.ts`'s real `configSchema`.
+- [x] T012 [P] [US4] Write `apps/docs/src/pages/integrations/Opsgenie.tsx`, same pattern, against `opsgenie-adapter.ts`'s real `configSchema` — **this guide additionally narrates Opsgenie's already-shipped trigger webhook** (`POST /triggers/opsgenie`, feature 052) in the same page (PagerDuty's existing combined-page shape), per spec.md's Assumptions — do not split into a separate `/triggering/opsgenie` page in this feature.
+- [x] T013 [P] [US4] Write `apps/docs/src/pages/integrations/Slack.tsx`, same pattern, against `slack-adapter.ts`'s real `configSchema`.
+- [x] T014 [P] [US4] Write `apps/docs/src/pages/integrations/Teams.tsx`, same pattern, against `teams-adapter.ts`'s real `configSchema`.
+- [x] T015 [P] [US4] Write `apps/docs/src/pages/integrations/Telegram.tsx`, same pattern, against `telegram-adapter.ts`'s real `configSchema`.
+- [x] T016 [US4] In `apps/docs/src/nav.ts`: add six `PAGES` entries (`path`, `label`, `section: 'Integrations'`, `title`, `description`), positioned within the `Integrations` run per data-model.md's target array order (Azure/GCP next to AWS; Opsgenie next to PagerDuty; Slack/Teams/Telegram together). Depends on T010–T015 existing (component names needed for T017).
+- [x] T017 [US4] In `apps/docs/src/App.tsx`: add six imports + six `ROUTES` entries, one per new page from T010–T015 — the required second registry (FR-008, research.md R7). Depends on T010–T015.
+- [x] T018 [US4] Add six cards to `apps/docs/src/pages/DocsIndex.tsx` for the new guides, consistent with the existing integration cards; drive-by fix while touching this file — also add the still-missing card for the pre-existing `/triggering/github` page (noted but not required by any FR; small, same-file consistency fix).
+- [x] T019 [US4] Update `apps/docs/src/pages/architecture/Integrations.tsx`'s per-integration summary table: add six new rows (Azure, GCP, Opsgenie, Slack, Teams, Telegram) with **honest, per-provider** trigger status — Opsgenie "Yes" (`POST /triggers/opsgenie`, feature 052), the other five "No" — per FR-014; add a fourth column (or footnote) for agent-read/dynamic-discovery access per FR-015, applied honestly to all rows including the pre-existing five (only AWS/Datadog/Coralogix/GitHub are actually registered in `libs/signals/src/proxy/proxy.ts`'s plugin registry — PagerDuty's existing row does not get agent-read "yes" either).
 
 **Known manual-verification gap** (recorded, not silently glossed over — same class as prior features' honest gaps): T020 (screenshot capture) needs a real configured dev/staging org per provider and is not automatable in this pass; each guide (T010–T015) should ship with the `<figure>` markup in place and a clearly-marked placeholder `src` until real screenshots are captured, rather than blocking the guide's text/structure/links on asset capture.
 
 - [ ] T020 [US4] Capture real annotated screenshots for Azure/GCP/Opsgenie/Slack/Teams/Telegram (configure each in a dev/staging org, capture the wizard + "Configured" state, following the existing `/images/<provider>/*.jpg` convention under `apps/docs/public/images/`) and wire the real `src` into T010–T015's `<figure>` markup. Depends on T010–T015.
-- [ ] T021 [P] [US4] Add `readonly docsPath = 'integrations/azure';` to `libs/integrations/src/azure-adapter.ts`.
-- [ ] T022 [P] [US4] Add `readonly docsPath = 'integrations/gcp';` to `libs/integrations/src/gcp-adapter.ts`.
-- [ ] T023 [P] [US4] Add `readonly docsPath = 'integrations/opsgenie';` to `libs/integrations/src/opsgenie-adapter.ts`.
-- [ ] T024 [P] [US4] Add `readonly docsPath = 'integrations/slack';` to `libs/integrations/src/slack-adapter.ts`.
-- [ ] T025 [P] [US4] Add `readonly docsPath = 'integrations/teams';` to `libs/integrations/src/teams-adapter.ts`.
-- [ ] T026 [P] [US4] Add `readonly docsPath = 'integrations/telegram';` to `libs/integrations/src/telegram-adapter.ts`.
+- [x] T021 [P] [US4] Add `readonly docsPath = 'integrations/azure';` to `libs/integrations/src/azure-adapter.ts`.
+- [x] T022 [P] [US4] Add `readonly docsPath = 'integrations/gcp';` to `libs/integrations/src/gcp-adapter.ts`.
+- [x] T023 [P] [US4] Add `readonly docsPath = 'integrations/opsgenie';` to `libs/integrations/src/opsgenie-adapter.ts`.
+- [x] T024 [P] [US4] Add `readonly docsPath = 'integrations/slack';` to `libs/integrations/src/slack-adapter.ts`.
+- [x] T025 [P] [US4] Add `readonly docsPath = 'integrations/teams';` to `libs/integrations/src/teams-adapter.ts`.
+- [x] T026 [P] [US4] Add `readonly docsPath = 'integrations/telegram';` to `libs/integrations/src/telegram-adapter.ts`.
 
 **Checkpoint**: All four user stories independently functional. `EXPECTED_MIN` (T009) should land before or alongside T016 so the sitemap floor never goes stale mid-story.
 
@@ -111,10 +111,10 @@ No blocking prerequisite shared by all four stories — each is independently im
 
 ## Phase 7: Polish & Cross-Cutting Concerns
 
-- [ ] T027 Run `pnpm nx build docs` and confirm a clean build with the sitemap floor (21) passing.
-- [ ] T028 Run `pnpm nx test web` and confirm `integrationGroups.test.ts` (T001) is green alongside the existing suite (no regression).
+- [x] T027 Run `pnpm nx build docs` and confirm a clean build with the sitemap floor (21) passing.
+- [x] T028 Run `pnpm nx test web` and confirm `integrationGroups.test.ts` (T001) is green alongside the existing suite (no regression).
 - [ ] T029 Walk `quickstart.md` end to end against a local dev server: app-side grouping (US1), AWS/Datadog/PagerDuty docs links (US3), docs re-sectioning + prev/next (US2), all six new guides + architecture table (US4).
-- [ ] T030 Route-list diff: confirm zero existing docs page URLs changed (SC-005) and that both `nav.ts`'s `PAGES` and `App.tsx`'s `ROUTES` gained exactly the same six new paths (SC-004, FR-008) — the check this feature's senior review exists to make automatic-by-habit rather than assumed.
+- [x] T030 Route-list diff: confirm zero existing docs page URLs changed (SC-005) and that both `nav.ts`'s `PAGES` and `App.tsx`'s `ROUTES` gained exactly the same six new paths (SC-004, FR-008) — the check this feature's senior review exists to make automatic-by-habit rather than assumed.
 
 ---
 

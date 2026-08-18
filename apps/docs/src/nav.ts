@@ -60,6 +60,22 @@ export const PAGES: DocPage[] = [
       'Let Beacon, Landfall’s diagnosis agent, read your CloudWatch metrics, logs, and resource state through a read-only IAM role you create with a ready-made module and can revoke instantly, with no key handed over.',
   },
   {
+    path: '/integrations/azure',
+    label: 'Azure',
+    section: 'Integrations',
+    title: 'Connect Azure to Landfall · Landfall Docs',
+    description:
+      'Let Landfall read your Azure resource state through a single app registration (service principal) you create and scope yourself — a tenant ID, client ID, and client secret, nothing else.',
+  },
+  {
+    path: '/integrations/gcp',
+    label: 'Google Cloud',
+    section: 'Integrations',
+    title: 'Connect Google Cloud to Landfall · Landfall Docs',
+    description:
+      'Let Landfall read your GCP resource state through a single read-only service-account key you create and scope yourself.',
+  },
+  {
     path: '/integrations/coralogix',
     label: 'Coralogix',
     section: 'Integrations',
@@ -84,20 +100,36 @@ export const PAGES: DocPage[] = [
       'Connect PagerDuty in two independent directions: on-call reading so the war room knows who is on shift, and a webhook trigger that opens a Landfall war room the moment a PagerDuty incident fires.',
   },
   {
-    path: '/integrations/cloudwatch-alerts',
-    label: 'CloudWatch alerts',
+    path: '/integrations/opsgenie',
+    label: 'Opsgenie',
     section: 'Integrations',
-    title: 'CloudWatch alerts into Landfall incidents · Landfall Docs',
+    title: 'Connect Opsgenie to Landfall · Landfall Docs',
     description:
-      'Open Landfall incidents automatically the moment a CloudWatch alarm fires, by forwarding the alarm’s SNS notification through a small Lambda to Landfall’s trigger webhook.',
+      'Connect Opsgenie in two independent directions: an API key so Landfall knows what’s paging, and an action webhook that opens a Landfall war room the moment an Opsgenie alert fires.',
   },
   {
-    path: '/integrations/alert-webhooks',
-    label: 'Datadog & Coralogix alerts',
+    path: '/integrations/slack',
+    label: 'Slack',
     section: 'Integrations',
-    title: 'Datadog and Coralogix alert webhooks · Landfall Docs',
+    title: 'Connect Slack to Landfall · Landfall Docs',
     description:
-      'Open Landfall incidents automatically the moment a Datadog monitor or a Coralogix alert fires, independent of whether the agent can also query that tool’s telemetry.',
+      'Post incident updates into a dedicated Slack channel per incident, with responders mentioned directly when their email matches a Slack account — Landfall never reads your workspace’s message history.',
+  },
+  {
+    path: '/integrations/teams',
+    label: 'Microsoft Teams',
+    section: 'Integrations',
+    title: 'Connect Microsoft Teams to Landfall · Landfall Docs',
+    description:
+      'Post incident updates into a Microsoft Teams channel through a simple Incoming Webhook — Landfall never reads your workspace’s message history.',
+  },
+  {
+    path: '/integrations/telegram',
+    label: 'Telegram',
+    section: 'Integrations',
+    title: 'Connect Telegram to Landfall · Landfall Docs',
+    description:
+      'Post incident updates to a Telegram chat through a bot you create with @BotFather — Landfall never reads your message history.',
   },
   {
     path: '/integrations/manager-connector',
@@ -114,6 +146,29 @@ export const PAGES: DocPage[] = [
     title: 'Connect GitHub to Landfall · Landfall Docs',
     description:
       'Install one platform-level GitHub App on your organization so Beacon, the investigator agent, can search code, read commits and pull requests, and trace an incident to the change that caused it.',
+  },
+  {
+    // Feature 20260818 (US2): moved here from 'Integrations' — this page has
+    // always described a trigger mechanism, it just predates the
+    // 'Triggering integrations' section (added by the concurrent GitHub
+    // feature). URL unchanged; only section + array position (for prev/next,
+    // see FR-006) moved.
+    path: '/integrations/cloudwatch-alerts',
+    label: 'CloudWatch alerts',
+    section: 'Triggering integrations',
+    title: 'CloudWatch alerts into Landfall incidents · Landfall Docs',
+    description:
+      'Open Landfall incidents automatically the moment a CloudWatch alarm fires, by forwarding the alarm’s SNS notification through a small Lambda to Landfall’s trigger webhook.',
+  },
+  {
+    // Feature 20260818 (US2): moved here from 'Integrations', same reason as
+    // CloudWatch alerts above.
+    path: '/integrations/alert-webhooks',
+    label: 'Datadog & Coralogix alerts',
+    section: 'Triggering integrations',
+    title: 'Datadog and Coralogix alert webhooks · Landfall Docs',
+    description:
+      'Open Landfall incidents automatically the moment a Datadog monitor or a Coralogix alert fires, independent of whether the agent can also query that tool’s telemetry.',
   },
   {
     path: '/triggering/github',
