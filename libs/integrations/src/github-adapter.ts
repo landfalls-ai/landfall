@@ -10,7 +10,7 @@
 // token and confirm GitHub actually honors it, exactly like every other
 // adapter's verify() proves its (differently-shaped) credential works before
 // the connection is persisted.
-import type { HealthResult, IntegrationAdapter, IntegrationConfigValues, VerifyContext } from './types';
+import type { HealthResult, IntegrationAdapter, IntegrationConfigSchema, IntegrationConfigValues, VerifyContext } from './types';
 import type { GithubAppAuth } from './github-app-auth';
 
 /**
@@ -22,7 +22,13 @@ export class GithubIntegrationAdapter implements IntegrationAdapter {
   readonly id = 'github';
   readonly name = 'GitHub';
   readonly capabilities = ['source-control'] as const;
-  readonly configSchema = {
+  // Explicitly typed as IntegrationConfigSchema (unlike most adapters in this
+  // file's neighborhood, which get away with inference) because BOTH fields
+  // here are 'text' — with no other literal in the array, TS would otherwise
+  // infer `type: 'text'` rather than the interface's real
+  // `'text'|'secret'|'url'|'select'` union at every call site, including in
+  // tests asserting "no secret field" (github-adapter.spec.ts).
+  readonly configSchema: IntegrationConfigSchema = {
     fields: [
       {
         key: 'orgLogin',
