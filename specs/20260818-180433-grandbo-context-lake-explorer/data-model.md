@@ -8,12 +8,24 @@ Migration `0042_org_memory_citations_and_manual`.
 
 | Column | Type | Notes |
 |---|---|---|
-| `created_by_user_id` | uuid, nullable | Set only on a manually-created entry (Story 3). `null` for every extracted entry — `sourceIncidentIds.length > 0` is the existing, sufficient signal that an entry came from extraction; this column is the signal for the opposite case. |
-| `created_by_name` | text, nullable | Denormalized display label at creation time (`SessionUser.displayName ?? .email`) — same "resolve once at write time, never join later" choice `org_memory_events.actor` already makes for `user:<id>` vs `system:*`. Never joined against a live user table, so it reflects the name AS OF creation (acceptable: an org member's display name changing later doesn't retroactively need to rewrite historical provenance, same tradeoff every other actor-attribution field in this codebase already accepts). |
+| `created_by_user_id` | uuid, nullable | Set only on a manually-created entry (Story 3). `null` for every extracted entry — `sourceIncidentIds.length > 0` is the existing, sufficient signal that an entry came from extraction; this column is the signal for the opposite case. **Server-side only** (research.md R13, senior review S6) — never included in the `MemoryEntry` API/DTO shape, so it never reaches a client, including the broader-scoped Edge Bridge route. Used only for the one-time name resolution below and for a possible future admin audit need. |
+| `created_by_name` | text, nullable | Resolved from the `User` row at creation time (research.md R12, senior review M4 fix — **not** `SessionUser.displayName`, which is Keycloak-token-only and `undefined` for a native session, which would have rendered as a raw email address for most admins). Same "resolve once at write time, never re-join later" choice `org_memory_events.actor` already makes for `user:<id>` vs `system:*` — reflects the name AS OF creation, same tradeoff every other actor-attribution field in this codebase already accepts. This IS part of the `MemoryEntry` wire shape (name only, never the id). |
 
 Provenance display rule (FR-011): an entry is "extracted from incident `<id>`" when `sourceIncidentIds.length >
-0`; it is "added by `<name>`" when `createdByUserId` is set (mutually exclusive by construction — `createManual()`
-never sets `sourceIncidentIds`, and extraction's `applyWrite()` never sets `createdByUserId`).
+0`; it is "added by `<name>`" when `createdByName` is set (mutually exclusive by construction — `createManual()`
+never sets `sourceIncidentIds`, and extraction's `applyWrite()` never sets `createdByUserId`/`createdByName`).
+The frontend renders it through the existing shared `attributionLabel()` helper (`apps/web/src/lib/attribution.ts`),
+not a bespoke string (research.md R13).
+
+## `org_memory_entries.tags` — no schema change, new write-time behavior for manual entries
+
+Not a new column (`tags` already exists — feature 054). **Fix (senior review M2, must-fix)**: `createManual()`
+MUST compute and persist `tags` via the existing `computeTags()` pure function
+(`@landfall/org-memory`), exactly as extraction's `applyWrite()` already does — omitted from the original
+draft. Without this, a manually-created entry has `tags: []` and `matchRelevantEntries()`
+(`libs/org-memory/src/relevance.ts`, tag-overlap-only scoring) can never return it, making it permanently
+unreachable by the diagnosis agent, the chat lookup, or the MCP tool — and therefore permanently uncitable,
+contradicting spec.md Story 4 acceptance scenario 5. See research.md R11.
 
 ## `org_memory_events` — no schema change, new `event_type` value
 
@@ -43,6 +55,27 @@ once, not duplicated; `recordCitation()` is an upsert-on-conflict-do-nothing, no
 the (entry, incident) relationship, not a count of how many times one investigation queried it. A dedup'd
 unique pair is what Story 4's UI ("used in" list, linking to each cited incident) actually needs to render;
 call-level granularity would be extra data nothing in this epic's scope reads.
+
+**Why a new table and not one more `org_memory_events` row**: considered and rejected — see research.md R16
+(senior review S8): `org_memory_events` allocates a per-entry monotonic `seq` via a read-then-insert-with-retry
+loop, which a citation (no revision semantics, potentially frequent, many-per-entry) would needlessly contend
+on alongside genuine content revisions.
+
+**API shape (senior review S9 fix)**: `citing_incident_id` is exposed over the wire as a `{ incidentId,
+incidentDisplayId }` pair — the raw id for building a link, the display id (`toIncidentDisplayIds()`, already
+used elsewhere in this module) for the human-readable label — never the display id alone (which cannot be
+linked) and never the raw id alone (which cannot be read). `org_memory_entries.sourceIncidentIds`, exposed
+through the new member-facing entries route (below), is corrected to the same paired shape for consistency —
+the original draft left it as a bare raw-id array on that route while converting citations to display-id-only,
+an inconsistent pair of provenance formats on one entry card.
+
+## Read visibility (senior review M1 fix, research.md R14) — no schema change, new query shape
+
+`org_memory_entries` gains no new status value, but this epic changes who may **read** which statuses:
+`active`/`conflicted`/`downgraded` become readable by any org member (previously admin-view-only in practice,
+since the only entries-list route was admin-gated); `deleted` stays excluded from every non-admin-audit read
+path, unchanged (FR-007). This is a new query (`listVisible(tenantId)`: `WHERE tenant_id = $1 AND status !=
+'deleted'`), not a new column — see spec.md FR-006's amended text for the product-level rationale.
 
 ## Key Entities (spec.md cross-reference, resolved)
 

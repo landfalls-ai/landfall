@@ -30,9 +30,38 @@ what `ports.orgMemory.query` already produces; the tool is a thin pass-through, 
 side-effect is written by the **port implementation** (`diagnosis.service.ts`, trusted server code), never by
 the model deciding to call a second "cite" tool.
 
+## Registration order (senior review S7 fix, must-fix)
+
+`buildTools()`'s return array is destructured **positionally** by `libs/diagnosis-agent/test/tools.test.mjs`
+in nine separate places (e.g. `const [, , queryMetric] = buildTools(...)`). `query_org_memory` MUST be
+**appended to the end** of the returned array (after `propose_remediation`), never inserted alongside the
+other read tools (`query_metric`, `discover_metrics`, `discover_log_groups`) even though that grouping would
+read more naturally — inserting earlier silently shifts every later index and fails nine existing tests in a
+way that looks unrelated to this change. `TOOL_NAMES` (a separate, named-not-positional array) has no such
+constraint and can list it wherever reads best.
+
+## System-prompt step (senior review M3 fix, must-fix)
+
+`libs/diagnosis-agent/src/system-prompt.mjs` is a numbered playbook that names every existing tool explicitly
+by name at its own step — a tool absent from it is, by this codebase's own established pattern, a tool the
+model has no instructed reason to ever call. The original draft of this contract listed only `tools.mjs` and
+its test as needing changes; `system-prompt.mjs` MUST also change, or `query_org_memory` ships technically
+callable but practically unused, and Story 4's citation table stays empty — the exact failure this tool exists
+to prevent (see research.md R4's "Alternatives considered" #2). Add a step, suggested placement after
+telemetry investigation and before the hypothesis step: *"Before raising your hypothesis, call
+`query_org_memory` to check whether this organization's own memory has relevant prior history — cite it in
+your hypothesis's evidence if it's relevant, note honestly if there's nothing on record."*
+
+Confirmed safe for existing recorded evals: `cassette.mjs` records/replays only the model's
+`streamAggregated()` stream (raw events + return value) — it never inspects `SYSTEM_PROMPT` or the tool set at
+replay time, so a prompt change (like a tool-set change) cannot break a previously-recorded cassette.
+
 ## Citation side effect (in `ports.orgMemory.query`, not the tool wrapper)
 
-`diagnosis.service.ts`'s existing `ports.orgMemory.query` callback (line ~381) is extended:
+`diagnosis.service.ts`'s existing `ports.orgMemory.query` callback (line ~381) is extended. `DiagnosisService`
+gains a new constructor-injected `OrgMemoryRepository` (available once `OrgMemoryModule` exports it — S5 fix
+above; `DiagnosisModule` already imports `OrgMemoryModule`, so this is a one-line constructor addition, not a
+new module-graph edge):
 
 ```ts
 orgMemory: {

@@ -11,7 +11,10 @@ Manual verification for all four stories, against `pnpm nx serve core-api` + `pn
 3. Open Settings → confirm there is no "Org Memory" tab there anymore.
 4. Edit an entry's title, confirm it saves (same as today's `OrgMemoryPanel` behavior). Delete an entry with
    the confirm-then-delete flow, confirm it disappears.
-5. As a non-admin member, confirm edit/delete controls are absent and a direct `PATCH`/`DELETE` call 403s.
+5. As a non-admin member, confirm the page itself loads (via the new member-gated `GET .../entries` route —
+   this used to be admin-only and would have 403'd before the senior-review fix), edit/delete/add controls
+   are absent (driven by the response's `canAdminister: false`), and a direct `PATCH`/`DELETE`/`POST` call
+   403s regardless of what the client shows.
 6. In a brand-new org with zero entries, confirm a branded empty state (not a bare line) appears.
 
 ## Story 2 — search/filter/group

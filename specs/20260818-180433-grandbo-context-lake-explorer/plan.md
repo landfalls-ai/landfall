@@ -16,6 +16,16 @@ is **never actually exposed as a callable tool** to the live Strands diagnosis a
 not include it. Story 4 is a no-op forever unless this epic also wires org memory into the agent's real tool
 set — see research.md R4 for the fix and its scope justification.
 
+**Revised after the constitution's mandatory senior design review** (2026-08-18, source-verified against this
+worktree by a more-capable-model pass — see "Senior Design Review" section below): 4 must-fix and 5 should-fix
+findings were raised and are all resolved in this revision, most consequentially — the entries list was
+previously admin-only with no member read path at all, which would have 403'd every non-admin the moment
+Stories 1/2 shipped (fixed by a new member-gated `GET .../entries` route, research.md R14); a manually-created
+entry would have shipped with no `tags`, making it permanently unreachable by search, the diagnosis agent, or
+citation (fixed, research.md R11); "added by \<name\>" would have rendered as a raw email address for most
+admins on a native (non-Keycloak) session (fixed, research.md R12); and the new tool would have been callable
+but never actually invoked because `SYSTEM_PROMPT` was never updated to mention it (fixed, research.md R15).
+
 ## Technical Context
 
 **Language/Version**: TypeScript (NestJS 10 backend, React 18 frontend); the diagnosis agent's tool layer is
@@ -50,7 +60,12 @@ backend endpoints, 1 new diagnosis-agent tool wiring, a relocated + extended fro
   table reuse 054's existing `withTenant`/RLS pattern verbatim (R2 in research.md) — same `FORCE ROW LEVEL
   SECURITY` + `tenant_id = current_setting('app.tenant_id', true)::uuid` shape as `org_memory_events`. The new
   manual-create endpoint reuses the exact admin-only `RequirePermission('admin', ...)` guard chain
-  `OrgMemoryAdminController` already uses for correct/delete — no new permission tier. PASS.
+  `OrgMemoryAdminController` already uses for correct/delete — no new permission tier. The new member-gated
+  read route (R14, senior review M1 fix) widens WHO within a tenant may read `conflicted`/`downgraded`
+  entries (any member, not just an admin) — this is a deliberate, spec-documented (FR-006) intra-tenant
+  product decision, not a cross-tenant boundary change: RLS/tenant isolation is identical either way, `deleted`
+  stays excluded from every non-admin-audit path (FR-007), and mutation (create/edit/delete) stays exclusively
+  admin-gated, unchanged. PASS.
 - **III. Built for Scale & Statelessness**: No new stateful service; citations are written through the same
   stateless NestJS request path as every other org-memory write. PASS.
 - **IV. Event-Sourced Truth & Immutable Auditability**: A manual entry's creation is one more
@@ -99,36 +114,55 @@ libs/persistence/prisma/
 └── migrations/0042_org_memory_citations_and_manual/ # new migration
 
 libs/org-memory/src/
-├── types.ts        # + createdByUserId/createdByName on MemoryEntry; + Citation types
-└── index.ts         # export new pure helpers if any (citation shaping is trivial — likely none needed)
+├── types.ts        # + createdByName (NOT createdByUserId — R13) on MemoryEntry; + Citation types
+└── index.ts         # computeTags already exported — createManual() reuses it (R11), no new pure helper
 
 apps/core-api/src/org-memory/
-├── org-memory.repository.ts        # + createManual(), + recordCitation(), + listCitations()
-├── org-memory-admin.controller.ts  # + POST /o/:slug/memory (Story 3)
-└── org-memory-citation.controller.ts (new, or fold into admin/summary controller — see research.md R3)
+├── org-memory.repository.ts          # + createManual() (incl. tags via computeTags(), name resolved
+│                                         # from User — R12), + recordCitation(), + listCitations(),
+│                                         # + listVisible() (non-deleted, member read — R14)
+├── org-memory-admin.controller.ts    # + POST /o/:slug/memory (Story 3); existing admin GET unchanged
+├── org-memory-summary.controller.ts  # + GET /o/:slug/memory/entries (member-gated, R14), +
+│                                         # GET /o/:slug/memory/:entryId/citations (R3)
+└── org-memory.module.ts              # exports: [OrgMemoryReadService, OrgMemoryRepository] (R16/S5 —
+                                          # was OrgMemoryReadService only)
 
 libs/diagnosis-agent/src/
-├── tools.mjs         # + query_org_memory tool (wires ports.orgMemory.query — currently dead wiring)
-├── runner.mjs         # no change expected
-└── test/tools.test.mjs # TOOL_NAMES assertion updated (required by the test's own design)
+├── tools.mjs           # + query_org_memory tool, APPENDED to the end of buildTools()'s return array
+│                          # (never inserted mid-array — R16/S7, breaks 9 positionally-destructured tests)
+├── system-prompt.mjs   # + a numbered step instructing the model to call query_org_memory (R15/M3 —
+│                          # required, not optional: an unmentioned tool is empirically an uncalled one)
+├── runner.mjs           # no change expected
+└── test/tools.test.mjs  # TOOL_NAMES assertion updated (9 tools now; required by the test's own design)
 
 apps/core-api/src/diagnosis/
-└── diagnosis.service.ts  # ports.orgMemory gains a citation callback the tool calls on a hit
+└── diagnosis.service.ts  # + OrgMemoryRepository injected (now exported — R16/S5); ports.orgMemory.query
+                             # extended with a fire-and-forget recordCitation() call per match
 
 apps/web/src/
 ├── features/grandbo/                  # new — relocated + extended from features/org-memory/
-│   ├── GrandboPage.tsx                # was OrgMemoryPanel.tsx; search/filter/group added
-│   ├── GrandboEntryDetail.tsx         # new — Story 4's source + cited-in backlinks
+│   ├── GrandboPage.tsx                # was OrgMemoryPanel.tsx; search/filter/group + canAdminister-
+│   │                                     # driven add/edit/delete visibility (R14) added
+│   ├── GrandboEntryDetail.tsx         # new — Story 4's source + cited-in backlinks, both as
+│   │                                     # {incidentId, incidentDisplayId} pairs (R16/S9)
 │   ├── AddMemoryEntryForm.tsx         # new — Story 3
-│   ├── useGrandbo.ts                  # was useOrgMemory.ts; + create mutation, + citations query
+│   ├── useGrandbo.ts                  # was useOrgMemory.ts; calls the new member GET .../entries route
+│   │                                     # (R14) + create mutation + citations query
 │   └── GrandboPage.test.tsx
+├── lib/attribution.ts   # reused, not modified — GrandboEntryDetail renders createdByName through the
+│                           # existing attributionLabel() (R13), not a bespoke string
 ├── shell/
 │   ├── AppRail.tsx        # + RailLink for Grandbo
 │   └── railSection.ts     # + 'grandbo' RailSection mapping
-├── pages/OrgDashboardPage.tsx  # 'memory' SettingsSection removed; tab set gains 'grandbo' (or a
-│                                 # dedicated route — see research.md R5 for the chosen approach)
-└── api/org-memory.ts       # + createMemoryEntry(), + getMemoryEntryCitations()
+├── pages/OrgDashboardPage.tsx  # 'memory' SettingsSection removed; tab set gains 'grandbo' (R5)
+└── api/org-memory.ts       # MemoryEntry interface gains createdByName + typed sourceIncidents pairs
+                              # (NOT createdByUserId — R13); + createMemoryEntry(), + getMemoryEntryCitations(),
+                              # + listVisibleMemoryEntries() (calls the new member route, R14)
 ```
+
+Also touched: `apps/core-api/src/org-memory/org-memory.repository.ts`'s `toMemoryEntry` mapper and
+`libs/org-memory/src/types.ts`'s `MemoryEntry` — the two other of the three independent places this shape is
+declared (senior review N11; `apps/web/src/api/org-memory.ts` above is the third).
 
 **Structure Decision**: Existing monorepo layout, no new app/lib. Backend changes stay inside
 `apps/core-api/src/org-memory/` (054's existing module) plus one small, additive change to
@@ -136,6 +170,28 @@ apps/web/src/
 Frontend work relocates `apps/web/src/features/org-memory/` to `apps/web/src/features/grandbo/` (rename, not a
 rewrite — R6) and touches the two rail/nav files that own top-level navigation (`shell/AppRail.tsx`,
 `shell/railSection.ts`) plus `pages/OrgDashboardPage.tsx`.
+
+## Senior Design Review (constitution v1.3.0 gate)
+
+Performed 2026-08-18 by a more-capable-model pass (Opus) against this worktree's actual source, per the
+constitution's binding requirement. Verdict: did not pass as originally drafted — 4 must-fix, 5 should-fix, 3
+nits. All are resolved in this revision (research.md R11-R16, and the corresponding edits to spec.md,
+data-model.md, and both contracts files). Nothing was deferred.
+
+| # | Severity | Finding | Resolution |
+|---|---|---|---|
+| M1 | must-fix | Entries list was admin-only; no member read path existed, so a non-admin visiting the new member-facing rail destination would 403 on load | New member-gated `GET /o/:slug/memory/entries` route (R14) |
+| M2 | must-fix | `createManual()` set no `tags`, making a manual entry permanently unreachable by search/agent/citation | `createManual()` computes `tags` via the existing `computeTags()` (R11) |
+| M3 | must-fix | `SYSTEM_PROMPT` never updated, so the model would have no instructed reason to call the new tool | Added a numbered `SYSTEM_PROMPT` step (R15) |
+| M4 | must-fix | "added by \<name\>" sourced from `SessionUser.displayName`, which is Keycloak-only and `undefined` for a native session — would render as a raw email | Resolve the name from the `User` row instead (R12) |
+| S5 | should-fix | `OrgMemoryRepository` not exported from `OrgMemoryModule`; the citation-write snippet couldn't compile | Added to `exports` (R16) |
+| S6 | should-fix | `createdByUserId` would leak through the Edge-Bridge whole-entry-spread route | Kept server-side only; only `createdByName` crosses the wire, rendered via the existing `attributionLabel()` (R13) |
+| S7 | should-fix | New tool inserted mid-array would break 9 positionally-destructured tests | Tool is appended to the end of `buildTools()`'s return array (R16) |
+| S8 | should-fix | New-table decision's "reuse the append-only log" framing was in tension with putting citations in a second table, with the real alternative unweighed | Alternative (reusing `org_memory_events`) added with rejection rationale — per-entry `seq` contention (R2, R16) |
+| S9 | should-fix | Citations returned as display-id-only (unlinkable); sources returned as raw-id-only (unlabelable) — inconsistent | Both now `{incidentId, incidentDisplayId}` pairs (R16, data-model.md) |
+| N10 | nit | Overstated "every rail destination is `?tab=`" (integrations/security have dedicated route kinds); `&tab=` not `?tab=` | Wording corrected (R5) |
+| N11 | nit | `MemoryEntry`'s shape is independently declared in 3 places, not just the web API client | All 3 now listed (R6, plan.md Project Structure) |
+| N12 | nit | Marketing site still says "Org Memory," not "Grandbo" | Noted as an accepted, out-of-scope gap (spec.md Assumptions) |
 
 ## Complexity Tracking
 
