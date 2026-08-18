@@ -5,7 +5,7 @@
 // verify(); the framework itself holds none. This module is pure — no real API
 // calls; provider adapters implement `verify` against their real API in later waves.
 
-export type Capability = 'paging' | 'chat' | 'telemetry' | 'cloud' | 'oncall-read';
+export type Capability = 'paging' | 'chat' | 'telemetry' | 'cloud' | 'oncall-read' | 'source-control';
 
 /** A single wizard field. `secret` values are stored via the vault path, never echoed. */
 export interface ConfigField {

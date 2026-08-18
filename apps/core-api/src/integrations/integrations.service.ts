@@ -21,6 +21,7 @@ import {
   AzureIntegrationAdapter,
   GcpIntegrationAdapter,
   SlackIntegrationAdapter,
+  GithubIntegrationAdapter,
   partitionSecrets,
   validateConfig,
   type ConfigStore,
@@ -65,7 +66,7 @@ const EGRESS_FLAG_ID = 'oncall-egress';
  * be a larger blast radius than the requirement asked for. Recorded as a
  * deliberate narrowing in research.md D7.
  */
-const VERIFY_BEFORE_SAVE = new Set(['aws', 'datadog', 'coralogix', 'azure', 'gcp']);
+const VERIFY_BEFORE_SAVE = new Set(['aws', 'datadog', 'coralogix', 'azure', 'gcp', 'github']);
 
 /**
  * FR-009, resolved by the operator: "for now let's start with one integration of
@@ -133,11 +134,17 @@ export class IntegrationsService {
     // adapter — both must agree on what a valid AWS connection is, and on how a
     // role connection turns into short-lived credentials.
     private readonly awsAdapter: AwsIntegrationAdapter,
+    // Feature 20260818: GitHub — injected for the same reason AWS is: the
+    // signals path (`libs/signals/src/plugins/github`) needs the SAME
+    // `GithubAppAuth` the adapter's verify() uses, both resolved from the one
+    // platform-level App registration (research D2).
+    private readonly githubAdapter: GithubIntegrationAdapter,
     // 2026-08-17: the activation emitter (`integration.connected`). Provided by
     // the global AnalyticsModule, so no module import is needed.
     private readonly analytics: AnalyticsService,
   ) {
     this.registry.register(this.awsAdapter);
+    this.registry.register(this.githubAdapter);
   }
 
   /** Resolve strictly: an unknown slug is a 404, never a fabricated pseudo-tenant

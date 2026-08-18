@@ -38,15 +38,17 @@ function build() {
   const prisma = { $queryRaw: () => Promise.resolve([{ id: 'tenant-1' }]) };
   const mailer = {};
   const config = {};
-  // The AWS adapter only needs to be registrable here; 'mock' is the provider
-  // under test.
+  // The AWS/GitHub adapters only need to be registrable here; 'mock' is the
+  // provider under test.
   const awsAdapter = { id: 'aws', name: 'AWS', capabilities: [], configSchema: { fields: [] } };
+  const githubAdapter = { id: 'github', name: 'GitHub', capabilities: [], configSchema: { fields: [] } };
   const service = new IntegrationsService(
     prisma as never,
     store as never,
     mailer as never,
     config as never,
     awsAdapter as never,
+    githubAdapter as never,
     analytics as never,
   );
   return { service, captured, saved };

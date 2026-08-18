@@ -19,6 +19,12 @@ export * from './gcp-adapter';
 // Feature 046: AWS/CloudWatch, the 11th provider — and the first telemetry source
 // an organization can express as its own rather than as process-wide env config.
 export * from './aws-adapter';
+// Feature 20260818: GitHub — the first provider whose credential is a single
+// platform-level App registration rather than an independent per-tenant
+// secret (research D2). `GithubAppAuth` mints/caches installation tokens;
+// `GithubIntegrationAdapter` is the ordinary IntegrationAdapter port on top.
+export * from './github-app-auth';
+export * from './github-adapter';
 export * from './config-store';
 // Feature 046 (FR-023): deterministic, fail-closed connection resolution.
 export * from './connection-resolver';
