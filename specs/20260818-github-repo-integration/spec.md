@@ -33,7 +33,7 @@ An investigator agent working an active incident searches code, reads file conte
 
 **Acceptance Scenarios**:
 
-1. **Given** a war room open on an incident whose service has a connected, mapped repository, **When** the agent searches for a symbol, function name, or error string taken from the alert, **Then** it returns matching files and line locations from that repository.
+1. **Given** a war room open on an incident whose service has a connected, mapped repository, **When** the agent searches for a symbol, function name, or error string taken from the alert, **Then** it returns matching files from that repository, and can retrieve the specific matching lines within a matched file as a follow-up step.
 2. **Given** a specific file path in a connected repository, **When** the agent requests that file's contents, **Then** it receives the file contents (current or at a specified commit/ref).
 3. **Given** a service mapped to a repository, **When** the agent lists recent commits or pull requests for that repository, **Then** it receives a time-ordered list with author, message, and timestamp for each.
 
@@ -115,7 +115,7 @@ context.
 2. **Given** a connected repo's deploy-critical workflow run completes with a failing conclusion,
    **When** GitHub delivers that event, **Then** Landfall opens a new incident, or appends to an
    already-open matching incident for that service, rather than creating a duplicate.
-3. **Given** a GitHub webhook delivery whose signature does not match the tenant's configured
+3. **Given** a GitHub webhook delivery whose signature does not match the platform's configured
    webhook secret, **When** it is received, **Then** it is rejected and never creates or appends to
    any incident.
 4. **Given** a GitHub event that does not match any of the tenant's configured trigger rules,
@@ -141,7 +141,7 @@ context.
 ### Functional Requirements
 
 - **FR-001**: System MUST allow a tenant admin to connect a GitHub organization to their Landfall tenant through an authorization flow scoped to that organization.
-- **FR-002**: System MUST let the admin choose which specific repositories within a connected org are made available to investigator agents, rather than implicitly exposing every repo in the org.
+- **FR-002**: System MUST let the admin choose which specific repositories within a connected org are made available to investigator agents (via GitHub's own installation-scoping controls, which Landfall reflects and displays rather than re-implementing), rather than agents implicitly having access to repositories the admin never granted.
 - **FR-003**: System MUST give investigator agents read-only access to connected repositories: code search, file content retrieval, commit history, pull request listing/detail, diffs, and line-level blame.
 - **FR-004**: System MUST NOT allow an agent, under any circumstance, to write, comment, push, merge, or otherwise modify a connected repository.
 - **FR-005**: System MUST let an admin map an alerting service/component to the repository(ies) most likely to contain its code, so agents can go directly to the relevant repository instead of searching the whole org.
@@ -157,11 +157,14 @@ context.
 - **FR-015**: System MUST present source-control findings as a distinct, visibly-labeled category alongside existing infrastructure findings on the shared incident timeline/dashboard.
 - **FR-016**: System MUST publish a customer-facing setup guide for connecting a GitHub organization (required permissions, how to select repositories, how to map services to repos) on the public docs site, **including an annotated screenshot walkthrough of the connection flow**, consistent with every other externally-facing integration.
 - **FR-017**: System MUST let an admin configure which GitHub event types (at minimum: code-scanning alerts, secret-scanning alerts, Dependabot alerts, and failed critical workflow runs) are permitted to open an incident for a connected repository — independently of whether code-browsing access (FR-003) is enabled for that repository.
-- **FR-018**: System MUST verify the authenticity of every inbound GitHub webhook delivery (signature verification against a per-tenant secret) before treating it as a trigger, and MUST reject — without creating or modifying any incident — a delivery that fails verification.
-- **FR-019**: System MUST route a qualifying GitHub event through the same incident-creation, entity-resolution, and deduplication pipeline used by the platform's other trigger sources, so a GitHub-originated incident behaves identically to one originated by any other connected source once created.
-- **FR-020**: System MUST publish a dedicated "Triggering Integrations → GitHub" section on the public docs site describing exactly which GitHub event types can open an incident and how to configure the webhook, distinct from the connection setup guide (FR-016).
-- **FR-021**: System MUST expose GitHub's read/query operations (FR-003, FR-006, FR-007) to the investigator agent through the platform's existing dynamic signal-discovery mechanism, such that connecting GitHub makes the agent capable of using it with no agent-side code change specific to GitHub.
+- **FR-018**: System MUST verify the authenticity of every inbound GitHub webhook delivery (signature verification against the platform's own GitHub App webhook secret — a GitHub App has one webhook and one secret, shared across every tenant's installations, not a secret per tenant) before treating it as a trigger, resolving which tenant a verified delivery belongs to from the delivery's own installation identifier, and MUST reject — without creating or modifying any incident — a delivery that fails signature verification or names an installation no tenant has connected, surfacing both failure kinds identically (not distinguishably) to the sender.
+- **FR-019**: System MUST route a qualifying GitHub event through the same incident-creation, entity-resolution, severity-resolution, and deduplication pipeline used by the platform's other trigger sources — including that source's own explicit duplicate-delivery check (the mechanism every existing trigger source already uses, each with a source-specific identifier) — so a GitHub-originated incident behaves identically to one originated by any other connected source once created, and a redelivered or retried GitHub event never creates a second incident.
+- **FR-020**: System MUST publish a dedicated "Triggering Integrations → GitHub" section on the public docs site describing exactly which GitHub event types can open an incident and how the platform-level webhook is set up, distinct from the connection setup guide (FR-016).
+- **FR-021**: System MUST expose GitHub's read/query operations (FR-003, FR-006, FR-007) to the investigator agent through a generic, provider-agnostic discovery-and-invoke mechanism — reachable identically for GitHub and for every other connected source — such that connecting GitHub makes the agent capable of using it with no agent-side code change specific to GitHub. Where the platform does not yet have such a mechanism for a given access path (e.g. the investigator agent's own conversational tool-calling, as opposed to generated dashboard-widget code, which already has one), building the missing generic mechanism is in scope for this feature rather than a GitHub-specific workaround.
 - **FR-022**: System MUST keep the docs site's single, shared "Integrations Architecture" page current to describe GitHub's connector, dynamic agent-access, and incident-triggering model, rather than publishing a separate, parallel architecture description for it.
+- **FR-023**: System MUST redact a `secret_scanning_alert` event's payload before it is persisted to any incident timeline — retaining the secret type, repository, and alert URL, and dropping the matched-secret location and any token fragment — since an incident timeline is readable by every room participant, including guests.
+- **FR-024**: System MUST let a tenant grant code-browsing access (FR-003) and incident-triggering access (FR-017) independently, including granting the underlying GitHub App read scopes for security-alert/Actions data only when incident-triggering is actually enabled for that connection.
+- **FR-025**: System MUST surface a GitHub rate-limit or throttling response distinctly from a permissions or not-found failure in whatever it returns to the caller (agent or generated widget code), including when the limit will reset if GitHub reports one, so a caller can wait rather than retry immediately into the same limit.
 
 ### Key Entities *(include if feature involves data)*
 
@@ -170,7 +173,7 @@ context.
 - **Service-to-Repo Mapping**: The association between an alerting service/component name and the repository(ies) most likely to contain its code.
 - **Source-Control Finding**: An incident-timeline entry produced by an agent that references a specific GitHub artifact (commit, PR, file, or line) via a link, distinguished from infrastructure findings.
 - **Code Access Audit Entry**: A record of one agent access to a connected repository — action type, repository, incident, acting agent, and timestamp.
-- **Incident-Trigger Rule**: Tenant-scoped configuration of which GitHub event types are permitted to open an incident for a given connected repository, and the webhook secret used to verify deliveries.
+- **Incident-Trigger Rule**: Tenant-scoped configuration of which GitHub event types are permitted to open an incident for a given connected repository. (The webhook secret itself is a single, platform-level value shared across tenants, not part of this per-tenant record — see Assumptions.)
 
 ## Success Criteria *(mandatory)*
 
@@ -178,13 +181,13 @@ context.
 
 - **SC-001**: A tenant admin can connect a GitHub organization and select which repositories to expose to agents in under 5 minutes, without engineering assistance.
 - **SC-002**: During an incident whose service has a connected, mapped repository, the investigator agent surfaces at least one specific commit/PR/file reference without any human needing to manually look it up in GitHub themselves.
-- **SC-003**: 100% of agent-authored source-control findings include a working link to a specific GitHub commit, PR, file, or line — never a vague reference to "the code."
-- **SC-004**: Zero unattended writes to any connected repository occur across all incidents, verified via the audit trail.
+- **SC-003**: 100% of agent-authored source-control findings include a well-formed link to a specific GitHub commit, PR, file, or line, pinned to an immutable commit SHA — never a vague reference to "the code." (The link itself may later 404 if the referenced commit is force-pushed away on GitHub's side, which is outside this platform's control — see the corresponding edge case; the finding remains self-describing via its captured SHA and text regardless.)
+- **SC-004**: Across a security review of the GitHub App's requested permissions, zero write scopes are present — confirming, structurally, that an unattended write is not merely unobserved but impossible.
 - **SC-005**: When a deploy marker is available for the affected service, the agent identifies the commits included in that deploy within 2 minutes of starting the lookup.
-- **SC-006**: Disconnecting the GitHub integration revokes all agent access within 1 minute, with no further code access possible afterward.
+- **SC-006**: Disconnecting the GitHub integration, or GitHub-side uninstallation being delivered as a webhook event, revokes all agent access within about a minute, with no further code access possible afterward.
 - **SC-007**: A qualifying critical GitHub event (e.g. a code-scanning alert) results in a new, correctly-attributed incident within 1 minute of GitHub delivering the webhook, with zero required human action to create it.
-- **SC-008**: Zero incidents are ever created from a GitHub webhook delivery that fails signature verification, verified via the rejection audit trail.
-- **SC-009**: A newly connected tenant's investigator agent can enumerate and use GitHub's read operations immediately after connection completes, with no separate agent deployment, configuration, or code change.
+- **SC-008**: Zero incidents are ever created from a GitHub webhook delivery that fails signature verification or names an unconnected installation, verified via the rejection audit trail.
+- **SC-009**: A newly connected tenant's investigator agent can enumerate and use GitHub's read operations within about a minute of connection completing (bounded by the platform's existing credential-cache refresh interval), with no separate agent deployment, configuration, or code change.
 
 ## Assumptions
 
@@ -196,4 +199,7 @@ context.
 - Code content and diffs pulled from GitHub are treated as incident-scoped investigation context, subject to the same data-handling and retention expectations as other incident evidence (logs, metrics) already pulled into a war room.
 - Creating or writing to GitHub Issues, comments, or any other GitHub write surface is explicitly out of scope; this feature is read-only end to end — including the incident-triggering path, which only *reads* GitHub's webhook deliveries and never writes back to GitHub.
 - Incident-triggering (User Story 6) is a going-forward Definition-of-Done requirement for every integration (this platform's binding integration-requirements policy), not evidence that every existing integration already has one — several do not yet, and bringing them into compliance is separate, already-tracked backlog work, not part of this feature.
-- The GitHub App installation additionally requests the minimum read scopes needed for the trigger event types in FR-017 (e.g. read access to code-scanning/secret-scanning/Dependabot alerts, and to Actions/workflow runs) — still no write scope, consistent with the rest of this spec's read-only constraint.
+- The GitHub App installation additionally requests the minimum read scopes needed for the trigger event types in FR-017 (e.g. read access to code-scanning/secret-scanning/Dependabot alerts, and to Actions/workflow runs), requested as an install-time-optional permission set so a tenant can decline them while still using code-browsing (FR-024) — still no write scope, consistent with the rest of this spec's read-only constraint.
+- **Credential shape is platform-level, not per-tenant** (corrected during planning, research D2): a GitHub App is authenticated with a single App private key shared across every tenant that installs it, plus a per-tenant, non-secret installation identifier — not an independent secret per tenant the way every other integration in this platform works. This is a deliberate, load-bearing assumption the plan reasons about explicitly (see `plan.md`'s Constitution Check), not an oversight.
+- Connecting the App pulls in a small family of GitHub client dependencies (the `@octokit/*` packages plus their JWT-signing dependency), not a single package — flagged for whoever adds them, since this repo has no automated dependency-update tooling (no Renovate/Dependabot config) to track a new family going forward.
+- GitHub's own API limits (an installation-wide request cap, and a separate, much tighter cap specifically on code search) are real operational constraints this feature's "graceful degradation" (FR-013/FR-025) must surface distinctly, not paper over with a generic error.

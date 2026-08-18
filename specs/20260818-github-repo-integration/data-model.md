@@ -15,19 +15,31 @@ every other provider (AWS, Datadog, …) already uses.
 | `integrationId` | `'github'` | Fixed adapter id. |
 | `connectionId` | `string` | Feature 046 multi-connection id; defaults to `'default'`, may be more than one per tenant (research D1). |
 | `label` | `string?` | Admin-supplied display name (e.g. "Product org", "Infra org") — required once a tenant has >1 GitHub connection. |
-| `orgLogin` | `string` | The connected GitHub organization's login/slug. |
-| `installationId` | `string` (secret-adjacent, non-secret) | The GitHub App installation id — identifies the install, not itself a credential. |
-| `installationTokenRef` | secret reference | Opaque pointer into `SecretsBackend`; the short-lived installation access token (or the refresh material to mint one) — never a DB column, never returned by any read API (mirrors `partitionSecrets` in the existing framework). |
-| `repoMappings` | `{ service: string; owner: string; repo: string }[]` | FR-005 — additive config alongside the connection (research D4). Admin-curated. |
+| `orgLogin` | `string` | The connected GitHub organization's login/slug. Non-secret. |
+| `installationId` | `string` (non-secret) | The GitHub App installation id. **Written only from the verified GitHub install callback** (an `installation_id` + a Landfall-minted `state` parameter checked on return) — never accepted from a client-supplied config body (research D2's isolation-surface correction). Not itself a credential; it is the pointer a platform-level App-auth component uses to mint a short-lived installation token on demand. |
+| `repoMappings` | `{ service: string; owner: string; repo: string }[]` | FR-005 — additive config alongside the connection (research D4). Admin-curated. Edited only through the merge-preserving update in research D11 — never a whole-config overwrite. |
 | `status` | `'connected' \| 'failed' \| 'disconnected'` | Standard `HealthResult.status` shape. |
 | `lastVerifiedAt` | `string (RFC3339)?` | Set by `verify()`, reused for the existing health-freshness/stale-notify machinery (`health-freshness.ts`). |
 | `docsPath` | `'integrations/github'` | FR-016 — links the connection UI to its setup guide. |
 
+**No per-tenant credential is stored on this row at all** (research D2, revised from the original
+design): there is no `installationTokenRef` field. The credential that can actually authenticate to
+GitHub — the App's private key — is a single **platform-level** secret in `SecretsBackend`, shared
+across every tenant's connections, injected into the adapter/plugin rather than looked up per
+tenant. `installationId` is the only tenant-identifying value on this row, and it is non-secret by
+itself (it grants nothing without the platform key). This is a genuinely different isolation shape
+than every other provider in `libs/integrations` (which each store an independent per-tenant
+secret) — see the Constitution Check row in `plan.md` for how this is reasoned about explicitly
+rather than asserted away.
+
 **Validation rules** (enforced in `verify()`, matching `VERIFY_BEFORE_SAVE` treatment given to
-AWS/Datadog/Coralogix/Azure/GCP — research D1):
+AWS/Datadog/Coralogix/Azure/GCP — research D1; `'github'` must be added to that literal `Set` in
+`apps/core-api/src/integrations/integrations.service.ts`):
 - `orgLogin` must resolve to a real GitHub org the installation actually covers (`GET
   /installation/repositories` includes at least one repo, or the org lookup succeeds) before the
   connection is persisted — a credential that cannot authenticate is refused at configuration time.
+- `installationId` is accepted only from the verified install-callback flow described above; a
+  `configure()` call attempting to set or change it any other way is rejected.
 - `repoMappings` entries must each reference a repository the installation is actually scoped to;
   a mapping naming a repo outside the installation's granted repos is rejected (cannot silently
   create an access path wider than what GitHub itself granted).
@@ -79,12 +91,18 @@ Every operation is `RawResult`-wrapped (GitHub's native REST/GraphQL response, u
 tenant-scoped via `TenantContext` (optionally `connectionId`-scoped when a tenant has more than one
 GitHub connection — same ambiguity rule as multi-account AWS, research D1), and degrades gracefully
 per `PluginRegistry.invoke()` (a GitHub outage/rate-limit returns `partial: true` + `error`, never a
-thrown exception — satisfies FR-013).
+thrown exception — satisfies FR-013). Per research D12: `searchCode` returns file-level matches
+only — no line number — so locating a specific line is a `searchCode` followed by a
+`getFileContents` + local text search, not a single call; and a rate-limited `RawResult.error`
+additionally carries whatever `x-ratelimit-remaining`/`x-ratelimit-reset`/`retry-after` GitHub
+returned, so a caller can distinguish "wait and retry" from "not accessible."
 
 ## 5. Source-Control Finding *(spec: "Source-Control Finding")*
 
-An ordinary `finding.published` timeline event (feature 029's `ContextItemKind: 'finding'`) whose
-payload carries one additive, optional field (research D5):
+An ordinary `agent.finding` (diagnosis agent) or `edge.finding` (edge bridge — `EDGE_EVENT_TYPES.
+finding = 'edge.finding'`) timeline event — **not** `finding.published`, a name that does not exist
+anywhere in this codebase (research D5's correction). Its payload carries one additive, optional
+field:
 
 ```ts
 interface CodeRef {
@@ -96,14 +114,27 @@ interface CodeRef {
   lineStart?: number;
   lineEnd?: number;
   pullRequestNumber?: number;
-  permalink: string;         // resolved https://github.com/... URL, captured at post time
+  permalink: string;         // resolved https://github.com/... URL, pinned to the commit SHA above
+                              // (not a branch ref, so it stays valid even if the branch moves on;
+                              // it can still 404 if the commit itself is later force-pushed away —
+                              // see spec.md's edge case, unchanged by this)
 }
 ```
 
-`payload.codeRef?: CodeRef` on the existing finding payload. Absent for infrastructure findings;
-present for source-control findings, which is exactly what FR-015 ("distinct, visibly-labeled
-category… on the shared timeline") keys off of for display, and what FR-008/SC-003 ("100% of
-agent-authored source-control findings include a working link") validate against.
+`payload.codeRef?: CodeRef`. **This does not arrive for free** — both authoring paths whitelist
+their payload fields today and would silently drop an unlisted `codeRef` (research D5). Three
+explicit, additive schema edits are required, named in `plan.md`'s Project Structure:
+`PostFindingInputSchema` and `AgentFindingPayloadSchema` (`libs/contracts/src/dto/agent.ts`) each
+gain an optional `codeRef`, and `contributionEvent()`'s `'finding'`/`'note'` arms
+(`libs/edge-consolidation/src/events.ts`) must explicitly pass `body.codeRef` through instead of
+only `text`/`resource`/`provenance`. Once those three land, every *reader* of a finding (vetting
+quorum/tally, timeline rendering, the manager brief) needs no change — they're generic today.
+
+Absent for infrastructure findings; present for source-control findings, which is exactly what
+FR-015 ("distinct, visibly-labeled category… on the shared timeline") keys off of for display, and
+what FR-008 validates against. SC-003 is restated (see `spec.md`) as "a well-formed permalink
+pinned to an immutable commit SHA" rather than "a working link," since link *resolution* depends on
+GitHub-side history the finding itself doesn't control (the force-push edge case).
 
 A code-fix **proposal** (FR-009) is the existing `propose_action` shape, similarly carrying an
 optional `codeRef` naming the file/line it targets — it remains a proposal record only; nothing in
@@ -111,12 +142,18 @@ this feature adds a code-execution or write path.
 
 ## 6. Code Access Audit Entry *(spec: "Code Access Audit Entry")*
 
-Not a new audit subsystem — every `PluginRegistry.invoke()` call is already logged with `(source,
-operation, params, tenantId, actorId, timestamp)` for provenance/audit/replay (see
-`contracts/signals-query.md`: "Every `invoke` is tenant-scoped… and audited"). For `source:
-'github'`, this existing audit record *is* the Code Access Audit Entry the spec's FR-012 and User
-Story 5 describe — surfaced to the admin as a filtered view (`source = 'github'`) of the same
-audit trail every other plugin invocation already produces, not a parallel logging path.
+Not a new audit subsystem, but **not automatically every call either** — audit recording lives in
+`SignalsService.recordInvoke` (`apps/core-api/src/signals/signals.service.ts`) and the widget-data
+controller's own recording, not inside `PluginRegistry.invoke()` itself; a handful of existing
+direct-registry callers (`slo-evaluator.service.ts`, `live-metrics.service.ts`, the incident
+watcher) bypass both (research D3's correction). For `source: 'github'`, every call path this
+feature adds — the widget-data proxy and D10's new `query_signal_source` agent tool — goes through
+`SignalsService`, so it is captured `(source, operation, params, tenantId, actorId, timestamp)` for
+provenance/audit/replay by construction. This is the spec's FR-012/User Story 5 Code Access Audit
+Entry — a filtered view (`source = 'github'`) of the same audit trail every other plugin invocation
+through `SignalsService` already produces. **Requirement, not just description**: the `github`
+plugin must never grow a call site that reaches `PluginRegistry` directly, bypassing
+`SignalsService` — doing so would silently create an unaudited code-access path, defeating FR-012.
 
 | Field | Type | Notes |
 |---|---|---|
@@ -137,33 +174,58 @@ connection it belongs to" reasoning as `repoMappings` (D4).
 |---|---|---|
 | `enabledEventTypes` | `('code_scanning_alert' \| 'secret_scanning_alert' \| 'dependabot_alert' \| 'workflow_run_failed')[]` | FR-017 — which event types are permitted to open an incident. Empty by default (opt-in; connecting GitHub for code-browsing does not by itself enable triggering). |
 | `deployCriticalWorkflows` | `{ owner: string; repo: string; workflowFile: string }[]` | Which workflow files count as "deploy-critical" for `workflow_run_failed` — a routine CI lint workflow failing is not incident-worthy; a tenant names the ones that are. |
-| `webhookSecretRef` | secret reference | Opaque pointer into `SecretsBackend`; the shared secret GitHub signs webhook deliveries with (`X-Hub-Signature-256`). Generated by Landfall at connection time, given to GitHub during webhook setup — never a Landfall-chosen weak default. |
+
+**No per-tenant webhook secret exists** (research D8, corrected): a GitHub App has exactly one
+webhook URL and one webhook secret, both configured once on the App at platform level — GitHub
+cannot be told to call a per-tenant URL or sign with a per-tenant secret. The webhook secret is a
+platform-scoped `SecretsBackend` entry (the same tier as D2's App private key), not a field on this
+row. What ties an inbound, verified delivery to a tenant is `installation.id` in the payload,
+looked up against `github` connections' `installationId` (§1) — the field removed here.
 
 **Validation rules**:
 - `deployCriticalWorkflows` entries must reference a repo already in the connection's granted
   scope (data-model.md §1) — cannot mark a workflow "deploy-critical" in a repo the installation
   was never granted.
-- A webhook delivery with a missing or non-matching signature is rejected before any of the above
-  is consulted (FR-018) — signature verification is a precondition, not a fallback check.
+- Both fields are edited only through the merge-preserving update in research D11.
+- A webhook delivery with a missing or non-matching signature is rejected, against the platform
+  App secret, before any tenant/rule lookup happens at all (FR-018) — signature verification is a
+  precondition, not a fallback check, and (per research D8(c)) an unresolvable installation gets the
+  **same** uniform 401 as a bad signature, never a distinguishing 404.
 
 ## 8. GitHub Trigger Event (transient, not persisted)
 
-A `CanonicalTrigger` (`libs/triggers`) with `source: 'github'` — the additive `TriggerSource` union
-member this feature introduces (research D8), following the exact precedent of `pagerduty` being
-added to that same union. Not a new shape: `entity` (the affected service, resolved via the
-existing `repoMappings`/service-mapping data when available, else the raw `owner/repo`),
-`severity` (derived from the GitHub alert's own severity for security-alert types; a fixed
-elevated severity for `workflow_run_failed`, since GitHub does not grade workflow-failure
-severity itself), `title`, `signal` (the specific alert/workflow name), `receivedAt`, `raw` (the
-verified webhook payload, retained for provenance). Flows through the existing
-similarity/dedup/incident-creation pipeline unchanged (FR-019).
+A `NormalizedTrigger`/`CanonicalTrigger`-shaped record with `source: 'github'` added to
+`TriggerSourceSchema` (`libs/contracts/src/trigger-events.ts`) — **not** `libs/triggers/src/types.ts`'s
+`TriggerSource` union, which is a separate, narrower vocabulary that does not type the actual
+`incident.triggered` payload (research D8(b) corrects this; the two vocabularies' disagreement is
+already tracked as story #320). Fields: `entity` (the affected service, resolved via the existing
+`repoMappings`/service-mapping data when available, else the raw `owner/repo`), `severity` (a new
+arm added to the per-source if-chain in `apps/core-api/src/triggers/resolve.ts`, whose own comments
+already flag a missing arm as a repeat mistake — derived from the GitHub alert's own severity for
+security-alert types; a fixed elevated severity for `workflow_run_failed`), `title`, `signal` (the
+specific alert/workflow name), `receivedAt`, `raw` (the verified webhook payload — **redacted**
+before persistence for `secret_scanning_alert`, per research D6/W1: secret type, repo, and alert
+URL retained; matched-secret location/fragment fields dropped), and a new
+`externalRef: { system: 'github', deliveryId: string, id: string }` field on the resulting
+`incident.triggered` payload — the actual deduplication mechanism (research D8(c)): the controller
+performs the same JSONB `externalRef` lookup `PagerDutyWebhookService` already does before creating
+an incident. `similarity.ts` is a human-facing ranking aid, not a dedup mechanism, and is not relied
+on here. Flows through the existing entity-resolution/severity/incident-creation pipeline otherwise
+unchanged (FR-019).
 
 ## Capability model addition
 
-FR-003/FR-004: a new default-deny MCP capability, `source:read`, distinct from the existing
-`signal:read` (§7.4 of `EDGE_AGENT_INTEGRATION.md`) — source code is materially more sensitive than
-metrics/log telemetry (it can contain secrets-adjacent logic, proprietary algorithms, embedded
-tokens), so it is not silently bundled into an existing telemetry grant; a session must be issued
-`source:read` explicitly to reach the `github` plugin at all. There is no corresponding
-`source:write` capability anywhere in the model (research D6) — enforced at the GitHub App's own
-granted permission set, not just at this capability layer.
+FR-003/FR-004: a new default-deny capability, `source:read`, distinct from whatever gates today's
+telemetry reads — source code is materially more sensitive than metrics/log telemetry (it can
+contain secrets-adjacent logic, proprietary algorithms, embedded tokens), so it is not silently
+bundled into an existing telemetry grant. **Where this is actually enforced, corrected**: the
+`EDGE_AGENT_INTEGRATION.md` §7.4 capability model this was originally cited against (`signal:read`
+alongside a `source:read`) is a design document for the not-yet-built edge-agent MCP surface, not
+live code — today's real read paths (`GET/POST .../plugins`, and D10's new `query_signal_source`
+diagnosis-agent tool) have no fine-grained per-capability grant layer at all, only session
+membership. This feature is the first to add one: a `source:read` check gating specifically the
+`github` source at whichever of those call sites is confirmed live at `/speckit.tasks` time (see
+research D10) — deliberately not asserted more precisely here than that, since this document was
+itself caught over-claiming an unverified mechanism once already in this pass. There is no
+corresponding `source:write` capability anywhere in the model (research D6) — enforced at the
+GitHub App's own granted permission set, not just at this capability layer.

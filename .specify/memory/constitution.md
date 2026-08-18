@@ -1,4 +1,44 @@
 <!--
+SYNC IMPACT REPORT (v1.3.0, 2026-08-18)
+Version change: 1.2.0 → 1.3.0
+Bump rationale: MINOR — new requirement added under Development Workflow & Quality Gates
+(operator directive, 2026-08-18, same day as v1.2.0, raised immediately after the first
+real use of a senior review on the GitHub source-control integration feature): a
+**mandatory, source-verified senior design review** of `spec.md`+`plan.md` (and
+`research.md`/`data-model.md`/`contracts/` when present), by a more capable model than the
+one that authored them, before `/speckit-tasks` proceeds. The review must verify the plan's
+reuse/mechanism claims against the actual source rather than only checking internal
+consistency, and every finding it raises must be fixed or explicitly, visibly deferred with
+a recorded reason before proceeding.
+Why this is binding rather than a suggestion: its first real run, the same day, against this
+same feature's spec+plan, found seven must-fix errors that were each internally consistent
+and confidently written, and each simply wrong against the live source — a cited
+agent-discovery mechanism that was only ever a design document, not shipped code; a
+credential model that didn't match how the third-party auth provider actually works; a
+webhook design that assumed a delivery topology the provider doesn't support; a reference to
+the wrong one of two same-named types; a cited deduplication mechanism that was actually an
+unrelated ranking function; an event name that didn't exist anywhere in the codebase, paired
+with a false "the payload is open, the field arrives for free" assumption that would have
+silently dropped every instance of the feature's own central data; and four hardcoded
+wiring points the plan never mentioned needing to touch. None of these would have been
+caught by re-reading the plan for internal consistency, because it always read as
+consistent — only a second, skeptical pass that actually opened the referenced source files
+caught them. No principle added/removed/redefined — this lands as a Definition-of-Done gate
+under the existing Development Workflow & Quality Gates section, the same shape v1.1.0 and
+v1.2.0 used.
+Templates & docs reviewed for consistency (v1.3.0):
+  ✅ .specify/templates/plan-template.md — Constitution Check gate picks this up from this
+     file; no structural edit required, though a plan author should expect a review pass
+     between /speckit-plan and /speckit-tasks going forward.
+  ✅ CLAUDE.md — SDD workflow section updated in the same commit to name this as a step
+     between plan and tasks.
+  ✅ specs/20260818-github-repo-integration/{spec,plan,research,data-model,contracts/*}.md —
+     already carries the corrections this review produced, as the feature that prompted the
+     amendment.
+Deferred: this constitution does not name a specific model or tool for the review — model
+identity changes over time and the constitution should not need amending every time it does.
+"a more capable model than the one that authored the plan" is the durable criterion.
+
 SYNC IMPACT REPORT (v1.2.0, 2026-08-18)
 Version change: 1.1.0 → 1.2.0
 Bump rationale: MINOR — materially expanded guidance: the single "Integration documentation"
@@ -198,6 +238,21 @@ specs, authoritative contracts, and continuous evals.
   against these principles and justifies any deviation in a Complexity Tracking table.
 - **Review gates**: spec and plan are reviewed before proceeding; unresolved high-impact
   ambiguities are clarified (`/speckit-clarify`) before planning.
+- **Mandatory senior design review** (v1.3.0, operator directive 2026-08-18): before
+  `/speckit-tasks` proceeds, `spec.md` and `plan.md` (and `research.md`/`data-model.md`/
+  `contracts/` when present) MUST be reviewed by a model more capable than the one that authored
+  them, explicitly instructed to verify the plan's reuse and mechanism claims against the actual
+  source — not only to check internal consistency, which a confidently-wrong plan can pass while
+  still being wrong. Every finding the review raises MUST be fixed, or explicitly and visibly
+  deferred with a recorded reason, before proceeding. This is not optional polish: its first run
+  (2026-08-18, the GitHub source-control integration feature) found seven must-fix errors — a
+  cited agent-discovery mechanism that was only a design document, not shipped code; a credential
+  model that didn't match how the real third-party auth works; a webhook design assuming a
+  delivery topology the provider doesn't support; a reference to the wrong one of two
+  same-named types; a cited dedup mechanism that was actually an unrelated ranking function; a
+  nonexistent event name paired with a false "the payload is open" assumption that would have
+  silently dropped the feature's own central data; and four unlisted hardcoded wiring points —
+  none of which an internal-consistency read alone caught.
 - **Definition of Done**: acceptance scenarios pass; contracts updated; authorization + audit
   cover the new action surface; observability (health/metrics/traces) present; CI green.
 - **Integration requirements** (v1.2.0, operator directive 2026-08-18): a feature that adds or
@@ -245,4 +300,4 @@ This constitution supersedes other practices where they conflict.
 - **Runtime guidance**: `CLAUDE.md` and per-feature `plan.md` provide the operational,
   day-to-day development guidance consistent with this constitution.
 
-**Version**: 1.2.0 | **Ratified**: 2026-07-21 | **Last Amended**: 2026-08-18
+**Version**: 1.3.0 | **Ratified**: 2026-07-21 | **Last Amended**: 2026-08-18

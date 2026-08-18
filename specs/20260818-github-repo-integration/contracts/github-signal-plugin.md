@@ -16,7 +16,7 @@ Datadog.
 
 | `operation` | `params` | `raw` shape (GitHub API called) |
 |---|---|---|
-| `searchCode` | `{ query: string, owner?, repo? }` | GitHub code search (`GET /search/code`, scoped by `org:` / `repo:` qualifier built from `owner`/`repo`). |
+| `searchCode` | `{ query: string, owner?, repo? }` | GitHub code search (`GET /search/code`, scoped by `org:` / `repo:` qualifier built from `owner`/`repo`). **File-level only — no line number** (research D12): `raw` includes `text_matches` fragments, not a line index. Locating a specific line is `searchCode` (find the file) followed by `getFileContents` + local text search (find the line) — two calls, not one. |
 | `getFileContents` | `{ owner, repo, path, ref? }` | `GET /repos/{owner}/{repo}/contents/{path}` (`ref` defaults to the repo's default branch). |
 | `listCommits` | `{ owner, repo, path?, since?, until?, sha? }` | `GET /repos/{owner}/{repo}/commits`. |
 | `listPullRequests` | `{ owner, repo, state?, sort? }` | `GET /repos/{owner}/{repo}/pulls`. |
@@ -47,20 +47,58 @@ resolves `fromSha`/`toSha` via `listCommits` bounded by that window on the mappe
 branch before calling `compare`. This spec does not define how a deploy marker is produced
 upstream (spec Assumptions) — only how the plugin consumes one once available.
 
-## Thin read path (agent-facing, no new tool names — research D3)
+## Thin read path (agent-facing — corrected, research D3/D10)
 
-The plugin is reached through the **existing** edge-bridge tools:
+The original version of this section cited `get_signal_catalog`/`query_signals` as existing
+edge-bridge MCP tools. They are not — that citation was to `EDGE_AGENT_INTEGRATION.md` §9.1, a
+design document for a not-yet-built MCP surface. What is actually reachable today, and what this
+feature routes GitHub through:
 
 ```
-get_signal_catalog          # lists 'github' alongside 'datadog'/'cloudwatch'/... once connected,
-                             # with its operations() descriptors
-query_signals                # { source: 'github', operation, params } → RawResult
+GET  /o/:slug/plugins                                     # lists 'github' alongside 'datadog'/
+                                                            #   'cloudwatch'/... once connected,
+                                                            #   with its operations() descriptors
+                                                            #   (apps/core-api/src/signals/
+                                                            #   signals.controller.ts — already
+                                                            #   generic, no GitHub-specific code)
+
+POST /o/:slug/incidents/:id/plugins/:source/invoke         # { operation, params } → RawResult
+                                                            #   (same controller — already generic)
+
+query_signal_source (NEW, research D10)                    # { source: 'github', operation, params }
+                                                            #   → RawResult, for the conversational
+                                                            #   investigator agent specifically —
+                                                            #   the diagnosis agent's existing tools
+                                                            #   (query_metric/discover_metrics/
+                                                            #   discover_log_groups) have a fixed
+                                                            #   single-`resource`-string shape that
+                                                            #   cannot carry GitHub's multi-field
+                                                            #   params, so this feature adds ONE new,
+                                                            #   deliberately generic tool rather than
+                                                            #   a GitHub-specific one — every other
+                                                            #   plugin (cloudwatch/datadog/coralogix)
+                                                            #   becomes conversationally reachable
+                                                            #   through it too, not just github.
 ```
 
-No new MCP tool is introduced for reading. Requires the `source:read` capability (`data-model.md`
-"Capability model addition") in addition to whatever scope already gates `query_signals` generally
-— a session with `signal:read` but not `source:read` sees every other connected source in
-`get_signal_catalog` except `github`.
+Generated dashboard-widget code already reaches any registered plugin generically today via
+`signals-data-proxy` and `WidgetRequestSchema`'s `{ source, operation, resource }` shape — that path
+needed no new tool, only the plugin registration and the four wiring points named in research D3.
+No GitHub-specific route or tool is introduced anywhere in this list — `query_signal_source` is the
+one genuinely new addition, and it is provider-agnostic. Requires the `source:read` capability
+(`data-model.md` "Capability model addition") in addition to whatever gates the underlying
+endpoint/tool generally — a session without `source:read` sees every other connected source in
+`GET /o/:slug/plugins` except `github`, exactly like it would for any other ungranted source.
+
+## Rate limits (research D12)
+
+GitHub App installations get roughly 5,000 REST requests/hour, but `searchCode` carries its own,
+much tighter ~30 requests/minute limit — a 403 from either is not distinguishable from a plain
+permissions failure by status code alone. `invoke()` MUST read GitHub's rate-limit response headers
+(`x-ratelimit-remaining`, `x-ratelimit-reset`, `retry-after` when present) and include them in the
+`RawResult.error` string (or an additive `rateLimited` field alongside `partial`/`error`) rather
+than a bare "request failed" message, so a caller can distinguish "wait and retry" from "not
+accessible" and avoid retrying straight into the limit.
 
 ## Read-only guarantee
 

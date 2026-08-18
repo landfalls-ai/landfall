@@ -26,8 +26,9 @@ own grant exactly.
 1. Open (or start) a war room on an incident referencing `checkout-service`.
 2. Ask the investigator agent to look for a specific error string or function name from the
    alert's stack trace.
-3. Confirm the agent's response cites real file paths / line numbers from the mapped repo, not a
-   generic "I don't have access to your code" answer.
+3. Confirm the agent's response cites real file paths from the mapped repo (and, as a follow-up
+   step, the specific matching line within a file — code search itself returns file-level matches
+   only, per research D12), not a generic "I don't have access to your code" answer.
 4. Ask for recent commits or open PRs on that repo; confirm real, current data comes back
    (author, message, timestamp).
 
@@ -48,11 +49,12 @@ own grant exactly.
 
 1. Have the agent post a finding based on what it found above.
 2. In the war room timeline, confirm the finding is visibly labeled as a source-control finding
-   (distinct from infra findings) and its GitHub link resolves to the exact commit/PR/file/line.
+   (distinct from infra findings) and carries a well-formed link pinned to the exact commit
+   SHA/PR/file/line it's based on.
 3. Have the agent propose a code fix; confirm it's recorded as a proposal (not executed) and names
    the exact file/line.
 
-**Expect**: the link works and is specific — never a vague "see the code" reference (SC-003).
+**Expect**: the link is specific and SHA-pinned — never a vague "see the code" reference (SC-003).
 
 ## 5. Governance and revocation (User Story 5)
 
@@ -71,7 +73,9 @@ of any kind appear in the audit trail (SC-004).
 1. As the admin, on the connection's settings, enable incident-triggering for
    `code_scanning_alert` on your test repo (leave other event types off).
 2. From GitHub, trigger a qualifying event (e.g. create a test code-scanning alert, or use
-   GitHub's webhook redelivery/test-ping tooling against the configured endpoint).
+   GitHub's webhook redelivery tooling against the App's one platform-wide webhook endpoint,
+   `POST /triggers/github` — not a per-tenant URL; the delivery's `installation.id` is what ties it
+   back to your tenant).
 3. Confirm a new incident appears in Landfall within about a minute, correctly attributed to the
    repo/service, with the original GitHub alert visible as its opening context — with no human
    having created it.
