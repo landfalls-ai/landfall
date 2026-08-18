@@ -251,7 +251,7 @@ importers:
         version: 6.0.3
       landfall-cli:
         specifier: github:landfalls-ai/landfall-cli#v0.1.1
-        version: https://codeload.github.com/landfalls-ai/landfall-cli/tar.gz/f43c478ed102a68f91e4852a7bf063fe88c6124a
+        version: https://codeload.github.com/landfalls-ai/landfall-cli/tar.gz/f9309b33424210f6b0ec4a870f098df05ea79cac
       socket.io-client:
         specifier: ^4.7.5
         version: 4.8.3
@@ -6186,8 +6186,8 @@ packages:
     resolution: {integrity: sha512-dhG34DXATL5hSxJbIexCft8FChFXtmskoZYnoPWjXQuebWYCNkVeV3KkGegCK9CP1oswI/vQibS2GY7Em/sJJA==}
     engines: {node: '>= 8'}
 
-  landfall-cli@https://codeload.github.com/landfalls-ai/landfall-cli/tar.gz/f43c478ed102a68f91e4852a7bf063fe88c6124a:
-    resolution: {tarball: https://codeload.github.com/landfalls-ai/landfall-cli/tar.gz/f43c478ed102a68f91e4852a7bf063fe88c6124a}
+  landfall-cli@https://codeload.github.com/landfalls-ai/landfall-cli/tar.gz/f9309b33424210f6b0ec4a870f098df05ea79cac:
+    resolution: {tarball: https://codeload.github.com/landfalls-ai/landfall-cli/tar.gz/f9309b33424210f6b0ec4a870f098df05ea79cac}
     version: 0.1.1
     engines: {node: '>=22'}
     hasBin: true
@@ -15300,7 +15300,7 @@ snapshots:
 
   klona@2.0.6: {}
 
-  landfall-cli@https://codeload.github.com/landfalls-ai/landfall-cli/tar.gz/f43c478ed102a68f91e4852a7bf063fe88c6124a:
+  landfall-cli@https://codeload.github.com/landfalls-ai/landfall-cli/tar.gz/f9309b33424210f6b0ec4a870f098df05ea79cac:
     dependencies:
       socket.io-client: 4.8.3
     transitivePeerDependencies:
