@@ -23,6 +23,9 @@ import { WebhookRejectionAudit } from './webhook-rejection-audit';
 import { OpsgenieWebhookController } from './opsgenie-webhook.controller';
 import { OpsgenieWebhookGuard } from './opsgenie-webhook.guard';
 import { OpsgenieLinkService } from './opsgenie-link.service';
+import { GithubWebhookController } from './github-webhook.controller';
+import { GithubWebhookSignatureGuard } from './github-webhook-signature.guard';
+import { GithubTriggerService } from './github.service';
 
 /**
  * Trigger gateway module (feature 002, US1). Turns automated (ingest-token) and
@@ -62,6 +65,12 @@ import { OpsgenieLinkService } from './opsgenie-link.service';
     // because the guard's only way to resolve a tenant is a stored secret hash
     // and no organization has one by default.
     OpsgenieWebhookController,
+    // Feature 20260818 (US6). Registering the controller is what makes
+    // `POST /triggers/github` exist. Unlike PagerDuty/Opsgenie this route is
+    // inert until the PLATFORM (not a tenant) has a GitHub App configured at
+    // all — `GithubAppAuth.enabled` — since the webhook secret it verifies
+    // against is `AppConfigService.githubApp`, not a per-tenant secret.
+    GithubWebhookController,
   ],
   providers: [
     TriggersService,
@@ -74,6 +83,8 @@ import { OpsgenieLinkService } from './opsgenie-link.service';
     WebhookRejectionAudit,
     OpsgenieWebhookGuard,
     OpsgenieLinkService,
+    GithubWebhookSignatureGuard,
+    GithubTriggerService,
   ],
   // Exported for EdgeModule's join-before-create resolver (story #192, task
   // #235), which opens a provisional incident through the SAME ingest path

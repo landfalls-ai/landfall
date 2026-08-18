@@ -1,4 +1,78 @@
 <!--
+SYNC IMPACT REPORT (v1.3.0, 2026-08-18)
+Version change: 1.2.0 → 1.3.0
+Bump rationale: MINOR — new requirement added under Development Workflow & Quality Gates
+(operator directive, 2026-08-18, same day as v1.2.0, raised immediately after the first
+real use of a senior review on the GitHub source-control integration feature): a
+**mandatory, source-verified senior design review** of `spec.md`+`plan.md` (and
+`research.md`/`data-model.md`/`contracts/` when present), by a more capable model than the
+one that authored them, before `/speckit-tasks` proceeds. The review must verify the plan's
+reuse/mechanism claims against the actual source rather than only checking internal
+consistency, and every finding it raises must be fixed or explicitly, visibly deferred with
+a recorded reason before proceeding.
+Why this is binding rather than a suggestion: its first real run, the same day, against this
+same feature's spec+plan, found seven must-fix errors that were each internally consistent
+and confidently written, and each simply wrong against the live source — a cited
+agent-discovery mechanism that was only ever a design document, not shipped code; a
+credential model that didn't match how the third-party auth provider actually works; a
+webhook design that assumed a delivery topology the provider doesn't support; a reference to
+the wrong one of two same-named types; a cited deduplication mechanism that was actually an
+unrelated ranking function; an event name that didn't exist anywhere in the codebase, paired
+with a false "the payload is open, the field arrives for free" assumption that would have
+silently dropped every instance of the feature's own central data; and four hardcoded
+wiring points the plan never mentioned needing to touch. None of these would have been
+caught by re-reading the plan for internal consistency, because it always read as
+consistent — only a second, skeptical pass that actually opened the referenced source files
+caught them. No principle added/removed/redefined — this lands as a Definition-of-Done gate
+under the existing Development Workflow & Quality Gates section, the same shape v1.1.0 and
+v1.2.0 used.
+Templates & docs reviewed for consistency (v1.3.0):
+  ✅ .specify/templates/plan-template.md — Constitution Check gate picks this up from this
+     file; no structural edit required, though a plan author should expect a review pass
+     between /speckit-plan and /speckit-tasks going forward.
+  ✅ CLAUDE.md — SDD workflow section updated in the same commit to name this as a step
+     between plan and tasks.
+  ✅ specs/20260818-github-repo-integration/{spec,plan,research,data-model,contracts/*}.md —
+     already carries the corrections this review produced, as the feature that prompted the
+     amendment.
+Deferred: this constitution does not name a specific model or tool for the review — model
+identity changes over time and the constitution should not need amending every time it does.
+"a more capable model than the one that authored the plan" is the durable criterion.
+
+SYNC IMPACT REPORT (v1.2.0, 2026-08-18)
+Version change: 1.1.0 → 1.2.0
+Bump rationale: MINOR — materially expanded guidance: the single "Integration documentation"
+bullet is widened into a four-part "Integration requirements" bullet set under Development
+Workflow & Quality Gates (operator directive, 2026-08-18, raised while planning the GitHub
+source-control integration feature, generalized to apply to every integration going forward):
+(1) the existing docs-site setup guide requirement now explicitly requires a visual walkthrough
+(annotated screenshots), not text alone; (2) a NEW requirement that an integration's read/query
+surface MUST be exposed to agents through the platform's existing dynamic discovery mechanism
+(the signal/plugin catalog) rather than hardcoded per-provider agent logic — an integration an
+agent cannot dynamically discover is not Done; (3) a NEW requirement that every integration MUST
+support triggering an incident, documented in a dedicated subsection of a "Triggering
+Integrations" docs area; (4) a NEW requirement for one maintained, current "Integrations
+Architecture" page on the docs site describing the shared connector/plugin/agent-access/
+incident-triggering model, updated (not forked) as each integration is added. No principle
+added/removed/redefined — all four land as Definition-of-Done gates under the existing
+Development Workflow & Quality Gates section, in the same spirit as v1.1.0's addition.
+Templates & docs reviewed for consistency (v1.2.0):
+  ✅ .specify/templates/spec-template.md — FRs already express documentation/capability
+     requirements; no structural change needed.
+  ✅ .specify/templates/plan-template.md — Constitution Check gate picks the new items up
+     from this file; no edit required.
+  ✅ CLAUDE.md — engineering-foundations section updated in the same commit to mirror
+     this requirement.
+  ✅ specs/20260818-github-repo-integration/{spec,plan,research,data-model}.md — the
+     in-flight GitHub integration feature that prompted this amendment is updated in the
+     same commit to satisfy all four items itself, as the first feature built under it.
+Known gap, recorded rather than silently ignored: item (3) is a going-forward Definition-of-Done
+gate, not a retroactive rewrite — several existing integrations (AWS, Azure, GCP, Slack, Teams,
+Telegram) do not currently have an incident-triggering path, and `TriggerSource`
+(`libs/triggers`) does not yet cover every already-connected provider (a reconciliation already
+tracked as story #320). Bringing existing integrations into compliance is a separate backlog
+item, not blocked on or by this amendment.
+
 SYNC IMPACT REPORT (v1.1.0, 2026-08-10)
 Version change: 1.0.0 → 1.1.0
 Bump rationale: MINOR — materially expanded guidance: new "Integration documentation"
@@ -164,14 +238,50 @@ specs, authoritative contracts, and continuous evals.
   against these principles and justifies any deviation in a Complexity Tracking table.
 - **Review gates**: spec and plan are reviewed before proceeding; unresolved high-impact
   ambiguities are clarified (`/speckit-clarify`) before planning.
+- **Mandatory senior design review** (v1.3.0, operator directive 2026-08-18): before
+  `/speckit-tasks` proceeds, `spec.md` and `plan.md` (and `research.md`/`data-model.md`/
+  `contracts/` when present) MUST be reviewed by a model more capable than the one that authored
+  them, explicitly instructed to verify the plan's reuse and mechanism claims against the actual
+  source — not only to check internal consistency, which a confidently-wrong plan can pass while
+  still being wrong. Every finding the review raises MUST be fixed, or explicitly and visibly
+  deferred with a recorded reason, before proceeding. This is not optional polish: its first run
+  (2026-08-18, the GitHub source-control integration feature) found seven must-fix errors — a
+  cited agent-discovery mechanism that was only a design document, not shipped code; a credential
+  model that didn't match how the real third-party auth works; a webhook design assuming a
+  delivery topology the provider doesn't support; a reference to the wrong one of two
+  same-named types; a cited dedup mechanism that was actually an unrelated ranking function; a
+  nonexistent event name paired with a false "the payload is open" assumption that would have
+  silently dropped the feature's own central data; and four unlisted hardcoded wiring points —
+  none of which an internal-consistency read alone caught.
 - **Definition of Done**: acceptance scenarios pass; contracts updated; authorization + audit
   cover the new action surface; observability (health/metrics/traces) present; CI green.
-- **Integration documentation**: a feature that adds or materially changes an externally-facing
-  integration (a telemetry source, a cloud account type, a comms/paging provider, an auth
-  provider) is NOT Done until the public docs site carries its customer-facing setup guide —
-  page, route, and navigation/index entry — and the feature's spec MUST carry that guide as an
-  explicit functional requirement. A capability a customer cannot discover and self-serve is not
-  shipped.
+- **Integration requirements** (v1.2.0, operator directive 2026-08-18): a feature that adds or
+  materially changes an externally-facing integration (a telemetry source, a cloud account type, a
+  comms/paging provider, an auth provider, a source-control provider, …) is NOT Done unless ALL
+  FOUR of the following hold, each carried as an explicit functional requirement in the feature's
+  spec:
+  1. **Dedicated setup documentation.** The public docs site carries its own customer-facing setup
+     guide — page, route, navigation/index entry — with a **visual walkthrough (annotated
+     screenshots)** of the connection flow, not text instructions alone. A capability a customer
+     cannot discover, see, and self-serve is not shipped.
+  2. **Dynamic agent access.** The integration's read/query surface MUST be exposed to the
+     investigator agent through the platform's existing dynamic discovery mechanism (the
+     signal/plugin catalog an agent enumerates at runtime) — never hardcoded per-provider agent
+     logic or a special-cased tool. An agent must gain the capability automatically the moment the
+     integration is connected, with no agent-side code change required per provider.
+  3. **Incident triggering.** The integration MUST be able to open an incident from its own signal
+     (an alert, a webhook, a critical event) — not read-only-observe alone — documented in its own
+     subsection of a dedicated "Triggering Integrations" area of the docs site.
+  4. **Architecture documentation.** The docs site maintains one current "Integrations
+     Architecture" page describing the shared connector/plugin/agent-access/incident-triggering
+     model; adding an integration updates this shared page rather than forking a parallel
+     description of the same architecture.
+
+  **Rationale**: this platform's core differentiator is the agent crew investigating *in the
+  conversation* (Principle I) across whatever the organization has connected — a connected system
+  the agent cannot dynamically see, or that cannot itself raise an incident, is a second-class
+  integration that undermines both the "agentic core" and the "any signal can start a war room"
+  premises the product is built on.
 - **Buy-vs-build evidence**: any infrastructure capability introduced MUST cite the OSS/provider
   evaluation in `research.md` (Principle I).
 
@@ -190,4 +300,4 @@ This constitution supersedes other practices where they conflict.
 - **Runtime guidance**: `CLAUDE.md` and per-feature `plan.md` provide the operational,
   day-to-day development guidance consistent with this constitution.
 
-**Version**: 1.1.0 | **Ratified**: 2026-07-21 | **Last Amended**: 2026-08-10
+**Version**: 1.3.0 | **Ratified**: 2026-07-21 | **Last Amended**: 2026-08-18

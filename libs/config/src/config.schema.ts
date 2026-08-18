@@ -354,6 +354,26 @@ export const configSchema = z.object({
   /** unix:///path/to/socket (the CSI CSI_ENDPOINT convention) or a documented
    *  TCP alternative. Required, and only meaningful, when CONTEXT_DRIVER=grpc. */
   CXI_ENDPOINT: z.string().default(''),
+
+  // Feature 20260818 — GitHub source-control integration. A GitHub App is a
+  // SINGLE, platform-level registration (unlike every other provider in
+  // `libs/integrations`, which each store an independent per-tenant secret —
+  // see specs/20260818-github-repo-integration/research.md D2): one App ID +
+  // private key signs JWTs and mints short-lived (~1h), per-installation
+  // access tokens on demand; `installationId` is the only tenant-identifying
+  // value, and it is not itself a credential. Empty ⇒ the `github`
+  // IntegrationAdapter/SourcePlugin/webhook route are not usable (adapter
+  // `verify()` fails closed; `GithubModule` does not mount the webhook
+  // controller) — same "absence is the kill switch" posture as SELFMON_ENABLED.
+  GITHUB_APP_ID: z.string().default(''),
+  /** PEM-encoded App private key. Never logged, never returned by any read API. */
+  GITHUB_APP_PRIVATE_KEY: z.string().default(''),
+  /** The App's single webhook signing secret (GitHub sends one `X-Hub-Signature-256`
+   *  per delivery, verified against this — never a per-tenant secret; research D8). */
+  GITHUB_APP_WEBHOOK_SECRET: z.string().default(''),
+  /** Public slug GitHub redirects to after an App install
+   *  (`https://github.com/apps/<slug>/installations/new`). */
+  GITHUB_APP_SLUG: z.string().default(''),
 });
 
 /** Fully parsed + validated configuration shape. */

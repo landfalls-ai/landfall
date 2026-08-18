@@ -74,6 +74,16 @@ export const TriggerSourceSchema = z.enum([
   // `grafana`, on `cloudwatch`, and on the severity vocabulary itself
   // (`SEV-1` vs `sev1`).
   'coralogix',
+  // Feature 20260818 (GitHub source-control integration, US6, research D8(b)).
+  // A critical GitHub signal (code-scanning/secret-scanning/Dependabot alert,
+  // failed deploy-critical workflow run) reaches the SAME public webhook shape
+  // as PagerDuty/Opsgenie's own controllers, stamped here rather than on the
+  // OTHER `TriggerSource` union (`libs/triggers/src/types.ts`) — this is the
+  // vocabulary that actually types `incident.triggered`, confirmed against
+  // `NormalizedTrigger.source`'s own import in
+  // `apps/core-api/src/triggers/triggers.types.ts`. Additive, same as
+  // `coralogix` above — no existing payload is invalidated.
+  'github',
 ]);
 export type TriggerSource = z.infer<typeof TriggerSourceSchema>;
 
@@ -125,7 +135,10 @@ export const IncidentTriggeredPayloadSchema = z.object({
    *             credential with a different blast radius: it admits Opsgenie
    *             action payloads only, never the general ingest surface.
    */
-  ingest: z.enum(['token', 'session', 'sns', 'pagerduty', 'opsgenie']),
+  // Feature 20260818 (US6): 'github' added alongside the others — the same
+  // additive z.enum widening as TriggerSourceSchema above; every existing
+  // `incident.triggered` payload still validates unchanged.
+  ingest: z.enum(['token', 'session', 'sns', 'pagerduty', 'opsgenie', 'github']),
   /**
    * Story #206 / task #238 — WHICH external record this incident mirrors.
    *

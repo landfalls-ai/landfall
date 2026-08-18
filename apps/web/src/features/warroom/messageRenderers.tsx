@@ -14,6 +14,33 @@ import { isNote } from '../../lib/findings';
 import type { AnswerRef } from './answers';
 import type { QueryGroup } from './coalesceQueries';
 
+/**
+ * Feature 20260818 (T026): a compact, human-readable label for a finding's
+ * `codeRef` — `owner/repo` plus, when present, the file path and line range
+ * or PR number. The permalink itself (pinned to the commit SHA, not a
+ * branch — spec SC-003) is what the badge links to; this text is only what
+ * a reader sees before clicking.
+ */
+export function codeRefLabel(ref: {
+  owner: string;
+  repo: string;
+  path?: string;
+  lineStart?: number;
+  lineEnd?: number;
+  pullRequestNumber?: number;
+}): string {
+  let label = `${ref.owner}/${ref.repo}`;
+  if (ref.path) {
+    label += `:${ref.path}`;
+    if (ref.lineStart) {
+      label += ref.lineEnd && ref.lineEnd !== ref.lineStart ? `#L${ref.lineStart}-${ref.lineEnd}` : `#L${ref.lineStart}`;
+    }
+  } else if (ref.pullRequestNumber) {
+    label += ` #${ref.pullRequestNumber}`;
+  }
+  return label;
+}
+
 /** The server stamps `displayName` from the user's profile, falling back to
  * the email (#1305). For a room line, the local part reads as a name; the
  * domain does not. Never an id. */
@@ -323,12 +350,34 @@ export function renderMessage(
       );
     }
 
-    case 'agent.finding':
+    case 'agent.finding': {
+      // Feature 20260818 (T026, FR-015): a finding carrying a `codeRef`
+      // (source-control provenance, distinct from `resource`'s telemetry
+      // pointer) gets its own badge + a permalink to the exact commit/file/
+      // line the agent cites — so "somewhere in the repo" is always a link
+      // you can open, never a description to go re-find yourself.
+      const codeRef = p.codeRef as unknown as
+        | { owner: string; repo: string; ref: string; path?: string; lineStart?: number; lineEnd?: number; pullRequestNumber?: number; permalink: string }
+        | undefined;
       return (
         <AgentBubble key={key} time={time}>
           <b>✦ Finding</b> <span className="wr-mono">[{String(p.resource)}]</span> {String(p.text)}
+          {codeRef && (
+            <div style={{ marginTop: 6 }}>
+              <a
+                className="wr-mono wr-coderef-badge"
+                href={codeRef.permalink}
+                target="_blank"
+                rel="noopener noreferrer"
+                title={`${codeRef.owner}/${codeRef.repo} @ ${codeRef.ref.slice(0, 12)}`}
+              >
+                <SourceBadge sourceId="github" /> {codeRefLabel(codeRef)}
+              </a>
+            </div>
+          )}
         </AgentBubble>
       );
+    }
 
     // feature 034: an ADMITTED claim. It only reaches the feed at all once it has
     // earned admission (ChatStream filters on the admitted set) — so by the time

@@ -4,6 +4,8 @@ import {
   AGENT_TOOL_INPUT_SCHEMAS,
   AddWidgetInputSchema,
   AgentEventTypeSchema,
+  AgentFindingPayloadSchema,
+  CodeRefSchema,
   DiscoverMetricsInputSchema,
   PostFindingInputSchema,
   RaiseHypothesisInputSchema,
@@ -50,5 +52,32 @@ describe('agent contracts (feature 014)', () => {
     expect(WidgetRequestSchema.safeParse({ widgetId: 'w1', type: 'chart', title: 't', request: { query: { source: 'cloudwatch', operation: 'getMetricData', resource: 'r' }, transform: 'passthrough' } }).success).toBe(true);
     expect(AgentEventTypeSchema.safeParse('agent.widget.executed').success).toBe(true);
     expect(AgentEventTypeSchema.safeParse('agent.nope').success).toBe(false);
+  });
+
+  // Feature 20260818 (GitHub source-control integration): codeRef is optional
+  // and additive on both the tool input and the resulting timeline payload —
+  // a regression guard for review finding M7 (both schemas whitelist fields;
+  // an earlier design assumed codeRef would ride along "for free" and it
+  // would in fact have been silently dropped without these two fields).
+  it('post_finding accepts an optional codeRef pinning a GitHub commit/PR/file/line', () => {
+    const validRef = {
+      provider: 'github',
+      owner: 'acme',
+      repo: 'checkout',
+      ref: 'a1b2c3d',
+      path: 'src/checkout.ts',
+      lineStart: 42,
+      permalink: 'https://github.com/acme/checkout/blob/a1b2c3d/src/checkout.ts#L42',
+    };
+    expect(PostFindingInputSchema.safeParse({ text: 'x', resource: 'r' }).success).toBe(true); // still optional
+    expect(PostFindingInputSchema.safeParse({ text: 'x', resource: 'r', codeRef: validRef }).success).toBe(true);
+    expect(AgentFindingPayloadSchema.safeParse({ text: 'x', resource: 'r', codeRef: validRef }).success).toBe(true);
+  });
+
+  it('codeRef rejects a non-github provider and a non-URL permalink', () => {
+    const base = { provider: 'github', owner: 'acme', repo: 'checkout', ref: 'a1b2c3d', permalink: 'https://github.com/acme/checkout/commit/a1b2c3d' };
+    expect(CodeRefSchema.safeParse(base).success).toBe(true);
+    expect(CodeRefSchema.safeParse({ ...base, provider: 'gitlab' }).success).toBe(false);
+    expect(CodeRefSchema.safeParse({ ...base, permalink: 'not-a-url' }).success).toBe(false);
   });
 });

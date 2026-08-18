@@ -1,0 +1,370 @@
+// GitHubConnection.tsx — feature 20260818 (T016/T034/T036): the GitHub
+// provider's own detail pane, rendered by IntegrationsPanel.tsx INSTEAD OF
+// the generic ProviderDetail form. GitHub can't use that generic
+// config-schema form the way every other provider does — there is no key or
+// secret to type in. Connecting is a real GitHub-hosted redirect (T013's
+// install-url), and repository access is scoped by GitHub's own install UI,
+// not a field here (research D2's "Repo selection" note) — this pane only
+// ever DISPLAYS what was granted, plus the two things that ARE this app's
+// own config: the service→repo mapping and the incident-trigger rule (T034).
+import React, { useState } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { AgentMark, Button, LinkButton, SectionLabel, StatusDot, Toggle } from '../../ds';
+import type { Provider } from '../../api';
+import { DOCS_BASE, getGithubInstallUrl, listAudit, patchConnectionConfig, removeConnection } from '../../api';
+import { filterGithubAuditEntries } from './githubAuditFilter';
+
+const CONNECTION_ID = 'default';
+
+interface RepoMapping {
+  service: string;
+  owner: string;
+  repo: string;
+}
+
+interface DeployCriticalWorkflow {
+  owner: string;
+  repo: string;
+  workflowFile: string;
+}
+
+const EVENT_TYPES: Array<{ key: string; label: string; help: string }> = [
+  { key: 'code_scanning_alert', label: 'Code scanning alert', help: 'A critical code-scanning finding opens an incident.' },
+  { key: 'secret_scanning_alert', label: 'Secret scanning alert', help: 'A detected leaked secret opens an incident (location redacted from the timeline).' },
+  { key: 'dependabot_alert', label: 'Dependabot alert', help: 'A critical dependency vulnerability opens an incident.' },
+  { key: 'workflow_run_failed', label: 'Deploy-critical workflow failure', help: 'A failed run of a workflow you mark below opens an incident.' },
+];
+
+function parseRepoMappings(raw: unknown): RepoMapping[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.filter(
+    (r): r is RepoMapping =>
+      !!r && typeof r === 'object' && typeof (r as RepoMapping).service === 'string',
+  );
+}
+
+function parseDeployCritical(raw: unknown): DeployCriticalWorkflow[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.filter(
+    (r): r is DeployCriticalWorkflow =>
+      !!r && typeof r === 'object' && typeof (r as DeployCriticalWorkflow).workflowFile === 'string',
+  );
+}
+
+export function GitHubConnection({ provider, slug }: { provider: Provider; slug: string }): React.ReactElement {
+  const queryClient = useQueryClient();
+  const nonSecrets = provider.nonSecrets ?? {};
+  const orgLogin = typeof nonSecrets.orgLogin === 'string' ? nonSecrets.orgLogin : null;
+  const installationId = typeof nonSecrets.installationId === 'string' ? nonSecrets.installationId : null;
+  const connected = provider.configured && !!installationId;
+
+  const [repoMappings, setRepoMappings] = useState<RepoMapping[]>(() => parseRepoMappings(nonSecrets.repoMappings));
+  const [deployCritical, setDeployCritical] = useState<DeployCriticalWorkflow[]>(() =>
+    parseDeployCritical(nonSecrets.deployCriticalWorkflows),
+  );
+  const [enabledEventTypes, setEnabledEventTypes] = useState<Set<string>>(
+    () => new Set(Array.isArray(nonSecrets.enabledEventTypes) ? (nonSecrets.enabledEventTypes as string[]) : []),
+  );
+  const [connecting, setConnecting] = useState(false);
+  const [connectError, setConnectError] = useState<string | null>(null);
+
+  const saveMutation = useMutation({
+    mutationFn: () =>
+      patchConnectionConfig(slug, 'github', CONNECTION_ID, {
+        repoMappings,
+        enabledEventTypes: Array.from(enabledEventTypes),
+        deployCriticalWorkflows: deployCritical,
+      }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['integrations', slug] }),
+  });
+
+  const disconnectMutation = useMutation({
+    mutationFn: () => removeConnection(slug, 'github', CONNECTION_ID),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['integrations', slug] }),
+  });
+
+  // T036: reuses the tenant's existing GET /o/:slug/audit — the SAME trail
+  // every SignalsService-routed invocation (and the incident-trigger
+  // webhook) already writes to — filtered client-side to this connection's
+  // own entries (githubAuditFilter.ts, T038). Not fetched until connected;
+  // there is nothing to show before that.
+  const auditQuery = useQuery({
+    queryKey: ['integrations', slug, 'github', 'audit'],
+    queryFn: () => listAudit(slug),
+    enabled: connected,
+  });
+  const githubAuditEntries = filterGithubAuditEntries(auditQuery.data ?? []).slice(0, 10);
+
+  const connect = async (): Promise<void> => {
+    setConnecting(true);
+    setConnectError(null);
+    try {
+      const url = await getGithubInstallUrl(slug);
+      window.location.href = url; // real top-level nav to GitHub's own install flow
+    } catch (e) {
+      setConnectError((e as Error).message);
+      setConnecting(false);
+    }
+  };
+
+  const toggleEventType = (key: string): void => {
+    setEnabledEventTypes((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  };
+
+  return (
+    <aside className="integ-detail">
+      <div className="integ-detail-head">
+        <span className="integ-logo integ-logo--lg">{provider.name.charAt(0)}</span>
+        <div>
+          <div className="integ-detail-name">{provider.name}</div>
+          <div className="integ-detail-sub">Source control · read-only</div>
+        </div>
+        <span
+          className={`integ-status${connected ? ' integ-status--on' : ''}`}
+          style={{ marginLeft: 'auto', fontSize: 11.5 }}
+        >
+          <StatusDot tone={connected ? 'success' : 'neutral'} />
+          {connected ? 'Connected' : 'Not connected'}
+        </span>
+      </div>
+
+      <div className="integ-section">
+        <div className="integ-section-head">
+          <SectionLabel>Connect GitHub</SectionLabel>
+          {provider.docsPath && (
+            <LinkButton href={`${DOCS_BASE}/${provider.docsPath}`} target="_blank" rel="noopener" variant="ghost" small>
+              Setup docs ↗
+            </LinkButton>
+          )}
+        </div>
+
+        {!connected ? (
+          <>
+            <p style={{ margin: '4px 0 12px', color: 'var(--ds-text-secondary, #666)' }}>
+              Installs Landfall's one platform-level GitHub App on your organization. You choose
+              which repositories it can see on GitHub's own install screen — nothing to configure
+              here beforehand.
+            </p>
+            <Button variant="primary" onClick={() => void connect()} disabled={connecting}>
+              {connecting ? 'Redirecting to GitHub…' : 'Connect GitHub'}
+            </Button>
+            {connectError && (
+              <div className="integ-health integ-health--bad" style={{ marginTop: 8 }}>
+                {connectError}
+              </div>
+            )}
+          </>
+        ) : (
+          <div className="table-wrap">
+            <table>
+              <tbody>
+                <tr>
+                  <th>Organization</th>
+                  <td className="mono">{orgLogin ?? '—'}</td>
+                </tr>
+                <tr>
+                  <th>Installation</th>
+                  <td className="mono">{installationId}</td>
+                </tr>
+                <tr>
+                  <th>Repository access</th>
+                  <td>
+                    Set on GitHub — manage it from your organization's App settings, not here.
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+
+      {connected && (
+        <>
+          <div className="integ-section">
+            <SectionLabel>Service → repository mapping</SectionLabel>
+            <p style={{ margin: '4px 0 8px', fontSize: 13, color: 'var(--ds-text-secondary, #666)' }}>
+              Lets Beacon jump straight to the right repository for an alerting service, instead
+              of searching for it. An unmapped service still works — the agent falls back to
+              repository search.
+            </p>
+            {repoMappings.map((m, i) => (
+              <div key={i} className="integ-form" style={{ gridTemplateColumns: '1fr 1fr 1fr auto', marginBottom: 6 }}>
+                <input
+                  className="ds-input"
+                  placeholder="service name"
+                  value={m.service}
+                  onChange={(e) =>
+                    setRepoMappings((rows) => rows.map((r, j) => (j === i ? { ...r, service: e.target.value } : r)))
+                  }
+                />
+                <input
+                  className="ds-input"
+                  placeholder="owner"
+                  value={m.owner}
+                  onChange={(e) =>
+                    setRepoMappings((rows) => rows.map((r, j) => (j === i ? { ...r, owner: e.target.value } : r)))
+                  }
+                />
+                <input
+                  className="ds-input"
+                  placeholder="repo"
+                  value={m.repo}
+                  onChange={(e) =>
+                    setRepoMappings((rows) => rows.map((r, j) => (j === i ? { ...r, repo: e.target.value } : r)))
+                  }
+                />
+                <Button variant="ghost" small onClick={() => setRepoMappings((rows) => rows.filter((_, j) => j !== i))}>
+                  Remove
+                </Button>
+              </div>
+            ))}
+            <Button
+              variant="outline"
+              small
+              onClick={() => setRepoMappings((rows) => [...rows, { service: '', owner: orgLogin ?? '', repo: '' }])}
+            >
+              + Add mapping
+            </Button>
+          </div>
+
+          <div className="integ-section">
+            <SectionLabel>Incident triggering</SectionLabel>
+            <p style={{ margin: '4px 0 8px', fontSize: 13, color: 'var(--ds-text-secondary, #666)' }}>
+              Which GitHub events open a Landfall incident directly. See{' '}
+              <a href={`${DOCS_BASE}/triggering/github`} target="_blank" rel="noopener">
+                Triggering Integrations → GitHub
+              </a>{' '}
+              for exactly what each does.
+            </p>
+            {EVENT_TYPES.map((et) => (
+              <label key={et.key} style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 8 }}>
+                <Toggle
+                  checked={enabledEventTypes.has(et.key)}
+                  onChange={() => toggleEventType(et.key)}
+                />
+                <span>
+                  <strong>{et.label}</strong>
+                  <div style={{ fontSize: 12, color: 'var(--ds-text-secondary, #666)' }}>{et.help}</div>
+                </span>
+              </label>
+            ))}
+
+            {enabledEventTypes.has('workflow_run_failed') && (
+              <div style={{ marginTop: 8 }}>
+                <SectionLabel>Deploy-critical workflows</SectionLabel>
+                <p style={{ margin: '4px 0 8px', fontSize: 13, color: 'var(--ds-text-secondary, #666)' }}>
+                  Only a failed run of a workflow listed here opens an incident — an unlisted
+                  workflow can fail as often as it likes without one.
+                </p>
+                {deployCritical.map((w, i) => (
+                  <div key={i} className="integ-form" style={{ gridTemplateColumns: '1fr 1fr 1fr auto', marginBottom: 6 }}>
+                    <input
+                      className="ds-input"
+                      placeholder="owner"
+                      value={w.owner}
+                      onChange={(e) =>
+                        setDeployCritical((rows) => rows.map((r, j) => (j === i ? { ...r, owner: e.target.value } : r)))
+                      }
+                    />
+                    <input
+                      className="ds-input"
+                      placeholder="repo"
+                      value={w.repo}
+                      onChange={(e) =>
+                        setDeployCritical((rows) => rows.map((r, j) => (j === i ? { ...r, repo: e.target.value } : r)))
+                      }
+                    />
+                    <input
+                      className="ds-input"
+                      placeholder=".github/workflows/deploy.yml"
+                      value={w.workflowFile}
+                      onChange={(e) =>
+                        setDeployCritical((rows) =>
+                          rows.map((r, j) => (j === i ? { ...r, workflowFile: e.target.value } : r)),
+                        )
+                      }
+                    />
+                    <Button variant="ghost" small onClick={() => setDeployCritical((rows) => rows.filter((_, j) => j !== i))}>
+                      Remove
+                    </Button>
+                  </div>
+                ))}
+                <Button
+                  variant="outline"
+                  small
+                  onClick={() => setDeployCritical((rows) => [...rows, { owner: orgLogin ?? '', repo: '', workflowFile: '' }])}
+                >
+                  + Add workflow
+                </Button>
+              </div>
+            )}
+          </div>
+
+          <div className="integ-section">
+            <SectionLabel>Recent activity</SectionLabel>
+            <p style={{ margin: '4px 0 8px', fontSize: 13, color: 'var(--ds-text-secondary, #666)' }}>
+              The agent's actual reads through this connection, and any incident this connection
+              opened — from your organization's own audit log, filtered to GitHub.
+            </p>
+            {auditQuery.isLoading ? (
+              <div style={{ fontSize: 13, color: 'var(--ds-text-secondary, #666)' }}>Loading…</div>
+            ) : githubAuditEntries.length === 0 ? (
+              <div style={{ fontSize: 13, color: 'var(--ds-text-secondary, #666)' }}>
+                No GitHub activity recorded yet.
+              </div>
+            ) : (
+              <div className="table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>When</th>
+                      <th>Action</th>
+                      <th>Outcome</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {githubAuditEntries.map((e, i) => (
+                      <tr key={e.id ?? i}>
+                        <td className="mono">{e.occurredAt ? new Date(e.occurredAt).toLocaleString() : '—'}</td>
+                        <td className="mono">{e.targetId ?? e.action ?? '—'}</td>
+                        <td>{e.outcome === 'denied' ? '✗ denied' : '✓ allowed'}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+
+          <div className="integ-actions">
+            <Button variant="primary" onClick={() => void saveMutation.mutateAsync()} disabled={saveMutation.isPending}>
+              {saveMutation.isPending ? 'Saving…' : 'Save mapping & triggers'}
+            </Button>
+            <Button
+              variant="outline"
+              onClick={() => void disconnectMutation.mutateAsync()}
+              disabled={disconnectMutation.isPending}
+            >
+              {disconnectMutation.isPending ? 'Disconnecting…' : 'Disconnect'}
+            </Button>
+            {saveMutation.isSuccess && <span className="integ-health integ-health--ok">✓ saved</span>}
+            {saveMutation.isError && (
+              <span className="integ-health integ-health--bad">{(saveMutation.error as Error).message}</span>
+            )}
+          </div>
+        </>
+      )}
+
+      <div className="integ-note">
+        <AgentMark /> The moment this connection exists, Beacon automatically gains code search,
+        file/commit/PR reads, diff, and blame for every repository GitHub granted — no separate
+        switch. The App has no write scope at all: nothing here can push, merge, or comment.
+      </div>
+    </aside>
+  );
+}

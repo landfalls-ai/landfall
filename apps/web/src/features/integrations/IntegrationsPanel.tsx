@@ -14,6 +14,7 @@ import { StatusDot } from '../../ds';
 import type { Provider } from '../../api';
 import { useIntegrations } from './useIntegrations';
 import { ProviderDetail, capabilityLabel } from './ProviderDetail';
+import { GitHubConnection } from './GitHubConnection';
 import { ApiErrorNotice, SkeletonLines } from '../org/apiErrors';
 import './integrations.css';
 
@@ -97,13 +98,21 @@ export function IntegrationsPanel({ slug }: { slug: string }): React.ReactElemen
             )}
           </div>
         </div>
-        {selected && (
-          <ProviderDetail
-            provider={selected}
-            onTest={(config) => test(selected.id, config)}
-            onSave={(config) => save(selected.id, config)}
-            saving={saving}
-          />
+        {selected && selected.id === 'github' ? (
+          // GitHub has no key/secret to type into the generic form — it's a
+          // real GitHub-hosted install redirect (T013), so it gets its own
+          // detail pane rather than the schema-driven ProviderDetail every
+          // other provider uses (feature 20260818, T016).
+          <GitHubConnection provider={selected} slug={slug} />
+        ) : (
+          selected && (
+            <ProviderDetail
+              provider={selected}
+              onTest={(config) => test(selected.id, config)}
+              onSave={(config) => save(selected.id, config)}
+              saving={saving}
+            />
+          )
         )}
       </div>
     </div>

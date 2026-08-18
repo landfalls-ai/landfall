@@ -6,7 +6,7 @@
 // backing service (best-effort from the payload hints). Severity is derived from
 // the source's priority/state/threshold. Pure + deterministic — no I/O.
 
-import { coralogixSeverity, pdSeverity } from '@landfall/triggers';
+import { coralogixSeverity, githubSeverity, pdSeverity } from '@landfall/triggers';
 import type {
   NormalizedTrigger,
   ResolvedEntity,
@@ -215,6 +215,24 @@ function resolveSeverity(trigger: NormalizedTrigger): {
     return {
       // Vocabulary translation only (`SEV-2` → `sev2`), identical to what the
       // `pagerduty` arm does with `pdSeverity`'s output.
+      severity: mapped.severity.toLowerCase().replace('-', ''),
+      basis: mapped.basis,
+    };
+  }
+
+  // Feature 20260818 (GitHub source-control integration, US6). The mapping
+  // table lives in `@landfall/triggers` (`githubSeverity`) for the same reason
+  // `pdSeverity`/`coralogixSeverity` do — the pure fixture-tested normalizer
+  // and this resolution path must never disagree about what a GitHub
+  // `critical` alert means. This arm is not optional polish, per the exact
+  // pattern the `edge-investigation`/`opsgenie`/`coralogix` notes above
+  // record having already been a real, live bug three times: without it a
+  // GitHub trigger falls through to the `cloudwatch` default below and is
+  // stamped `basis: "cloudwatch state=ALARM"` — false provenance, on a
+  // timeline whose whole contract is that nothing is unsourced (Constitution IV).
+  if (trigger.source === 'github') {
+    const mapped = githubSeverity(priority);
+    return {
       severity: mapped.severity.toLowerCase().replace('-', ''),
       basis: mapped.basis,
     };

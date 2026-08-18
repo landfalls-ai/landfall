@@ -4,6 +4,7 @@ describe('sourceMeta (#1045)', () => {
   it('resolves a known source to its display label + glyph', () => {
     expect(sourceMeta('cloudwatch')).toEqual({ id: 'cloudwatch', label: 'AWS CloudWatch', glyph: 'AWS' });
     expect(sourceMeta('datadog')).toEqual({ id: 'datadog', label: 'Datadog', glyph: 'DD' });
+    expect(sourceMeta('github')).toEqual({ id: 'github', label: 'GitHub', glyph: 'GH' });
   });
 
   it('falls back honestly for an unknown-but-present source id', () => {

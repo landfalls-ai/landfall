@@ -545,6 +545,33 @@ export class AppConfigService {
     const endpoint = this.get('CXI_ENDPOINT').trim();
     return { driver: this.get('CONTEXT_DRIVER'), cxiEndpoint: endpoint ? endpoint : undefined };
   }
+
+  /**
+   * Feature 20260818 — the ONE platform-level GitHub App registration, shared
+   * across every tenant's installation (research D2). `enabled` is true only
+   * when all three of appId/privateKey/webhookSecret are non-empty — a
+   * partially-configured App is treated as not configured at all, never a
+   * degraded-but-usable state (same fail-closed posture as `mcpGateway`'s
+   * `tokenSecret` check).
+   */
+  get githubApp(): {
+    enabled: boolean;
+    appId: string;
+    privateKey: string;
+    webhookSecret: string;
+    appSlug: string;
+  } {
+    const appId = this.get('GITHUB_APP_ID').trim();
+    const privateKey = this.get('GITHUB_APP_PRIVATE_KEY');
+    const webhookSecret = this.get('GITHUB_APP_WEBHOOK_SECRET');
+    return {
+      enabled: appId.length > 0 && privateKey.trim().length > 0 && webhookSecret.trim().length > 0,
+      appId,
+      privateKey,
+      webhookSecret,
+      appSlug: this.get('GITHUB_APP_SLUG').trim(),
+    };
+  }
 }
 
 /**
