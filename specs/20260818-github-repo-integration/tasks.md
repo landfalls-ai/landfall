@@ -1,0 +1,238 @@
+---
+
+description: "Task list for GitHub Source Control Integration"
+
+---
+
+# Tasks: GitHub Source Control Integration
+
+**Input**: Design documents from `/specs/20260818-github-repo-integration/`
+**Prerequisites**: plan.md, spec.md, research.md, data-model.md, contracts/, quickstart.md — all present and senior-reviewed (constitution v1.3.0 gate passed 2026-08-18).
+
+**Tests**: Included. `plan.md`'s Testing section and Constitution Principle VII (test-backed delivery) call for them explicitly — unit tests for the adapter/plugin/guard against injected/mocked clients (never the real GitHub API in CI), plus the webhook guard's synthetic-signed-payload suite mirroring `pagerduty-signature.guard.spec.ts`.
+
+**Organization**: Tasks are grouped by user story (spec.md's US1–US6) to enable independent implementation and testing of each.
+
+## Format: `[ID] [P?] [Story] Description`
+
+- **[P]**: Can run in parallel (different files, no dependencies)
+- **[Story]**: Which user story this task belongs to (US1–US6)
+- File paths are exact, per `plan.md`'s Project Structure (already corrected by the mandatory senior review — every path below was verified to exist or to be the right place to add a new one).
+
+## Path Conventions
+
+Existing monorepo: `apps/core-api/src` (NestJS backend), `apps/web/src` (React SPA), `apps/docs/src` (docs site), `libs/*/src` (shared libraries). No new project.
+
+---
+
+## Phase 1: Setup
+
+**Purpose**: Dependencies and the one Capability-union edit every story's admin-facing surface needs.
+
+- [ ] T001 Add the GitHub App client dependency family — `@octokit/app`, `@octokit/auth-app`, `@octokit/rest`, `@octokit/graphql` — to the `package.json` hosting `libs/integrations`/`libs/signals` (same per-lib placement as `@datadog/datadog-api-client`; research D2). Note in the PR description that this repo has no Renovate/Dependabot config to auto-track the new family.
+- [ ] T002 [P] Add `'source-control'` to the `Capability` union in `libs/integrations/src/types.ts` (additive; confirmed low-risk against `IntegrationRegistry.describe()`'s plain membership filter — research D1/review W6).
+
+**Checkpoint**: Dependencies installed, `Capability` union widened.
+
+---
+
+## Phase 2: Foundational (Blocking Prerequisites)
+
+**Purpose**: Shared plumbing every user story's implementation calls into. Per the corrected credential/webhook model (research D2, D8) and the review's M1–M2 findings, this is larger than a typical "wire one adapter" foundation — it's where the platform-level auth and the four hardcoded signal-source switches live.
+
+**⚠️ CRITICAL**: No user story implementation should be considered done until this phase is complete; US1 and US2 in particular cannot function without it.
+
+- [ ] T003 Create the platform-level GitHub App auth component, `libs/integrations/src/github-app-auth.ts`: signs a JWT with the App's private key, exchanges it for an installation access token scoped to a given `installationId`, and caches the token in memory keyed by `installationId` until shortly before its ~1-hour GitHub-imposed expiry. Injected into (not owned by) both the adapter (T007) and the plugin (T013) — research D2.
+- [ ] T004 [P] Add the two platform-level `SecretsBackend` entries this feature needs — the GitHub App ID + private key, and the App's single webhook secret — to whatever config/bootstrap path registers platform-scoped secrets (distinct from every existing per-tenant entry). Document the two new env/config keys.
+- [ ] T005 Create `apps/core-api/src/triggers/github-webhook.controller.ts` (route: `POST /triggers/github` — one route, platform-wide, no `:slug`) with `apps/core-api/src/triggers/github-webhook-signature.guard.ts` (HMAC-SHA256 `X-Hub-Signature-256` verification against T004's platform webhook secret) and `apps/core-api/src/triggers/github-body-limit.ts` (mirrors `pagerduty-body-limit.ts`). At this stage: signature verification, `installation.id` → tenant lookup (uniform 401 for both a bad signature and an unresolvable installation — never a distinguishing 404, per `pagerduty-signature.guard.ts`'s anti-enumeration invariant), and a `ping` event ack-and-ignore. Event-type routing is added later by US1 (T011) and US6 (T026).
+- [ ] T006 [P] [Tests] Unit tests for the webhook guard in `apps/core-api/src/triggers/github-webhook-signature.guard.spec.ts`: valid signature passes; missing/bad signature → uniform 401; valid signature + unknown `installation.id` → the *same* uniform 401 (not 404); `ping` → 200, no side effects. Mirrors `pagerduty-signature.guard.spec.ts`'s structure.
+- [ ] T007 Create `libs/integrations/src/github-adapter.ts` (`IntegrationAdapter`): `id: 'github'`, `configSchema` with exactly `{ orgLogin, installationId }` (no secret field — research D2), `docsPath: 'integrations/github'`, `verify()` using T003 to confirm the installation can call `GET /installation/repositories`.
+- [ ] T008 Register `GithubIntegrationAdapter` in `apps/core-api/src/integrations/integrations.service.ts`; add `'github'` to the literal `VERIFY_BEFORE_SAVE` `Set` (research D1). Do **not** add `'github'` to `SINGLE_CONNECTION_PROVIDERS`.
+- [ ] T009 [P] Create `libs/signals/src/plugins/github/github.plugin.ts` (`SourcePlugin`) skeleton: `source: 'github'`, `operations()` returning descriptors for all eight operations from `contracts/github-signal-plugin.md` (implementations land per-story in T017/T020), `invoke()` using T003 for auth, checking the requested `owner`/`repo` is within the connection's granted scope before calling GitHub, and surfacing `x-ratelimit-remaining`/`x-ratelimit-reset`/`retry-after` in `RawResult.error` when throttled (research D12).
+- [ ] T010 Export the plugin from `libs/signals/src/plugins/index.ts`; wire `'github'` into `SignalsProxyConfig`/`createPluginRegistry()` in `libs/signals/src/proxy/proxy.ts` (review finding M2).
+- [ ] T011 Wire `'github'` into `apps/core-api/src/signals/tenant-credential-resolver.ts`: add it to `SOURCE_TO_INTEGRATION`, `INTEGRATION_TO_SOURCE`, and the `buildRegistry()` if-chain — "the ONLY place the two vocabularies meet," per the file's own comment (review finding M2). Without this, `github` is never offered to a tenant and the widget-data reuse benefit silently doesn't work.
+- [ ] T012 Add the new `query_signal_source` diagnosis-agent tool input schema — `{ source: string, operation: string, params: Record<string, unknown> }` — to `libs/contracts/src/dto/agent.ts`, alongside (not replacing) `query_metric`/`discover_metrics`/`discover_log_groups`, routed through `SignalsService` to `PluginRegistry.invoke()` so it inherits existing audit recording (research D10). Confirm and wire whatever capability/permission check gates the diagnosis agent's existing tools, adding a `source:read` check specifically for the `github` source at that same layer (data-model.md "Capability model addition"; deliberately confirmed against the real mechanism at this task rather than asserted earlier in planning).
+
+**Checkpoint**: Platform auth, webhook receiving infra, the adapter, and the plugin's full wiring (all four hardcoded switches) exist. User story implementation can begin.
+
+---
+
+## Phase 3: User Story 1 - Connect a GitHub org to the tenant (Priority: P1) 🎯 MVP (part 1)
+
+**Goal**: An org admin connects their GitHub org and controls which repos investigator agents can see.
+
+**Independent Test**: Admin completes the install flow and selects repos; connection dashboard shows `connected` status and the exact granted repo list, without any incident involved.
+
+### Implementation for User Story 1
+
+- [ ] T013 [US1] Create `apps/core-api/src/integrations/github-installation.controller.ts`: an endpoint that mints and stores a `state` value and redirects to GitHub's App-install URL, and a callback endpoint that verifies the returned `state`, captures `installation_id` + `orgLogin`, and calls `IntegrationsService.configure()` with them (research D2's isolation-surface mitigation: `installationId` is accepted from nowhere else).
+- [ ] T014 [US1] Add a merge-preserving partial-update endpoint, `PATCH /o/:slug/integrations/github/connections/:connectionId/config`, in `apps/core-api/src/integrations/integrations.controller.ts` — reads the stored config, applies only the fields present in the request body (`repoMappings` and, later, the incident-trigger rule fields from US6), re-saves the merged result. Never a whole-config overwrite (research D11, review finding W5).
+- [ ] T015 [US1] Route `installation.deleted` and `installation_repositories.removed` events in `github-webhook.controller.ts` (T005) to a connection-state transition: set the matching connection to `disconnected` and evict its cached token from T003's cache — not an incident trigger (research D8, review finding W4).
+- [ ] T016 [P] [US1] Build `apps/web/src/features/settings/integrations/GitHubConnection.tsx`: start-connection button (hits T013), connection status, the granted repo list (read-only display — GitHub's own install UI is the actual scoping control, per research D2's "Repo selection" note), disconnect button, and a service→repo mapping editor (calls T014's PATCH endpoint).
+- [ ] T017 [P] [Tests] [US1] Unit tests for `github-adapter.spec.ts` (`verify()` success/failure/unreachable cases, mirroring `datadog-adapter.spec.ts`'s structure) and for the install-callback `state` verification in `github-installation.controller.spec.ts` (valid state, missing state, mismatched state).
+
+**Checkpoint**: An admin can connect a GitHub org, see its granted repos, map services to repos, and disconnect — fully independently testable per `quickstart.md` §1.
+
+---
+
+## Phase 4: User Story 2 - Agent searches and reads code during an incident (Priority: P1) 🎯 MVP (part 2)
+
+**Goal**: The investigator agent searches code, reads files, and reviews commits/PRs on a mapped repo.
+
+**Independent Test**: With a repo connected and mapped, ask the agent to look at the code during an incident; its response includes real file/commit/PR content.
+
+### Implementation for User Story 2
+
+- [ ] T018 [US2] Implement `searchCode`, `getFileContents`, `listCommits`, `listPullRequests` in `github.plugin.ts` (T009) against the real GitHub REST endpoints per `contracts/github-signal-plugin.md`. `searchCode` returns file-level matches only (no line number — research D12); document this in the operation's own `OperationDescriptor` hint text so a caller doesn't expect a line number from this call alone.
+- [ ] T019 [US2] Confirm/finish the `source:read` capability gate from T012 actually blocks `github` reads for a session without it, and that a session without `source:read` sees every other connected source in the plugin listing except `github`.
+- [ ] T020 [P] [Tests] [US2] Unit tests for `github.plugin.spec.ts` covering `searchCode`/`getFileContents`/`listCommits`/`listPullRequests` against an injected/mocked HTTP client (never the real GitHub API), including the out-of-scope-repo refusal and a simulated rate-limit response asserting `RawResult.error` carries the rate-limit info (research D12).
+
+**Checkpoint**: MVP complete — US1 + US2 together deliver the feature's core requested capability (`quickstart.md` §1–2) and can be demoed/deployed.
+
+---
+
+## Phase 5: User Story 3 - Agent traces a deploy/alert to the causing commit (Priority: P2)
+
+**Goal**: The agent identifies the commits/PRs in a deploy and can diff/blame them.
+
+**Independent Test**: Given a deploy marker, ask the agent what changed; it returns commits/PRs and a diff; blame on an implicated line returns commit/author/PR.
+
+### Implementation for User Story 3
+
+- [ ] T021 [US3] Implement `getPullRequest`, `diffCommit`, `correlateDeploy` in `github.plugin.ts` per `contracts/github-signal-plugin.md` (REST). `correlateDeploy` resolves timestamp-only inputs to SHAs via `listCommits` before calling `compare`, per the contract.
+- [ ] T022 [US3] Implement `getBlame` in `github.plugin.ts` via GitHub's GraphQL `repository.object(...).blame` (no REST equivalent — the reason `@octokit/graphql` is in T001's dependency list).
+- [ ] T023 [P] [Tests] [US3] Unit tests for `getPullRequest`/`diffCommit`/`correlateDeploy`/`getBlame` against injected/mocked REST and GraphQL clients.
+
+**Checkpoint**: Deploy-to-commit correlation and blame work independently (`quickstart.md` §3).
+
+---
+
+## Phase 6: User Story 4 - Findings link directly to GitHub artifacts (Priority: P2)
+
+**Goal**: A code-related finding carries a working, SHA-pinned link to the exact commit/PR/file/line and is visibly distinct from infra findings.
+
+**Independent Test**: Agent posts a finding; it's labeled as source-control, links to the exact GitHub artifact, and a proposed fix is recorded as a proposal only.
+
+### Implementation for User Story 4
+
+- [ ] T024 [US4] Add the optional `codeRef` field (`{ provider: 'github', owner, repo, ref, path?, lineStart?, lineEnd?, pullRequestNumber?, permalink }`) to `PostFindingInputSchema` and `AgentFindingPayloadSchema` in `libs/contracts/src/dto/agent.ts` — additive, does **not** touch `text`/`resource` (research D5, review finding M7: these schemas whitelist fields; an unlisted `codeRef` would be silently dropped without this task).
+- [ ] T025 [US4] Update `contributionEvent()`'s `'finding'`/`'note'` arms in `libs/edge-consolidation/src/events.ts` to explicitly pass `body.codeRef` through into the built event payload (same reason as T024 — the function does not spread the caller's full body).
+- [ ] T026 [US4] Render a distinct source-control-finding badge (with the permalink) alongside infra findings in the war room timeline, `apps/web/src/features/warroom/...` (FR-015).
+- [ ] T027 [P] [Tests] [US4] Tests confirming a finding posted with `codeRef` round-trips through `PostFindingInputSchema`/`AgentFindingPayloadSchema` and through `contributionEvent()` without being dropped (a regression test for exactly the review's M7 finding).
+
+**Checkpoint**: Source-control findings are indistinguishable in trustworthiness from infra findings — permalinked and visibly labeled (`quickstart.md` §4).
+
+---
+
+## Phase 7: User Story 6 - A critical GitHub signal opens an incident (Priority: P2)
+
+**Goal**: A qualifying GitHub security/workflow event opens (or correctly dedupes against) an incident on its own.
+
+**Independent Test**: Deliver a qualifying webhook event for a connected repo; a new, correctly-attributed incident appears with no human action; a redelivery does not create a second one.
+
+### Implementation for User Story 6
+
+- [ ] T028 [US6] Add `'github'` to `TriggerSourceSchema` in `libs/contracts/src/trigger-events.ts` — **not** `libs/triggers/src/types.ts`'s separate `TriggerSource` union, which does not type `incident.triggered` (research D8(b), review finding M5).
+- [ ] T029 [US6] Add the `'github'` severity-resolution arm to the per-source if-chain in `apps/core-api/src/triggers/resolve.ts` (the file's own comments flag a missing arm here as a repeat mistake — review finding M5).
+- [ ] T030 [US6] Add the `github → NormalizedTrigger` mapping in `apps/core-api/src/triggers/normalize.ts`: `entity` from `repoMappings` when available else raw `owner/repo`; `title`/`signal` from the alert/workflow name; and stamp `externalRef: { system: 'github', deliveryId: <X-GitHub-Delivery>, id: <alert node_id | workflow_run id> }` on the resulting `incident.triggered` payload (research D8(c)).
+- [ ] T031 [US6] Route `code_scanning_alert`, `secret_scanning_alert`, `dependabot_alert` (create/reopen, above the configured severity floor), and `workflow_run` (`completed`/`conclusion: 'failure'`, matching a `deployCriticalWorkflows` entry) in `github-webhook.controller.ts` (T005) to T030's normalization, gated by the connection's `enabledEventTypes`. Every other event type (`push`, `pull_request`, etc.) stays accepted-and-ignored.
+- [ ] T032 [US6] Before creating an incident, run the same JSONB `externalRef` lookup `PagerDutyWebhookService` already performs (`apps/core-api/src/triggers/pagerduty.service.ts`) against `incident.triggered`'s `externalRef`, scoped to `system: 'github'` — a match means "already handled," accepted (200) and ignored (research D8(c), review finding M6: `similarity.ts` is a ranking aid, not a dedup mechanism, and is not used here).
+- [ ] T033 [US6] Redact `secret_scanning_alert` payloads before persisting `raw` onto the incident timeline: retain secret type, repo, and alert URL; drop matched-secret location/fragment fields (research D6/W1, spec FR-023).
+- [ ] T034 [P] [US6] Extend `GitHubConnection.tsx` (T016) with the incident-trigger rule UI: `enabledEventTypes` toggles and `deployCriticalWorkflows` entries, saved through T014's merge-preserving PATCH. Confirm the GitHub App requests the security-alert/Actions read scopes only when triggering is enabled for that connection (FR-024).
+- [ ] T035 [P] [Tests] [US6] Unit tests for `normalize.ts`'s github mapping (`externalRef` stamping, entity resolution) and an integration-style test for the dedup lookup (T032): first delivery creates an incident, an identical redelivery does not create a second one.
+
+**Checkpoint**: GitHub can open an incident on its own, correctly deduplicated and severity-resolved, independent of whether code-browsing is enabled (`quickstart.md` §6).
+
+---
+
+## Phase 8: User Story 5 - Admin governs and audits GitHub access (Priority: P3)
+
+**Goal**: An admin sees exact repo scope, confirms read-only access, and reviews a code-access audit trail.
+
+**Independent Test**: Admin opens connection settings outside any incident and sees repo scope, read-only confirmation, and a log of recent code-access events.
+
+### Implementation for User Story 5
+
+- [ ] T036 [US5] Add a filtered audit view (`source = 'github'`) of `SignalsService`'s existing invoke-audit records, surfaced in `GitHubConnection.tsx`'s settings page — reusing the audit trail every `SignalsService`-routed plugin invocation already produces (data-model.md §6), not a parallel logging path.
+- [ ] T037 [US5] Confirm the existing `health-freshness.ts` stale-notify sweep correctly picks up `'github'` connections with no source-specific change needed (it's generic over any `IntegrationAdapter`); add a targeted test if the sweep has any provider-specific branch that would silently exclude `github`.
+- [ ] T038 [P] [Tests] [US5] Test that the audit view only shows entries for calls that went through `SignalsService` (T012/T018 wiring), and does not silently miss `github` invocations if a future call site were added that bypassed it — a regression guard for the audit-completeness requirement (data-model.md §6).
+
+**Checkpoint**: Governance and audit are visible and trustworthy (`quickstart.md` §5).
+
+---
+
+## Phase 9: Polish & Cross-Cutting — Docs (constitution v1.2.0 Integration requirements)
+
+**Purpose**: The four mandatory integration-requirements items (constitution v1.2.0) this feature must satisfy in full.
+
+- [ ] T039 [P] `apps/docs/src/pages/integrations/Github.tsx` — screenshotted connection setup guide (FR-016): App permissions, install/repo-selection walkthrough, service→repo mapping.
+- [ ] T040 [P] `apps/docs/src/pages/triggering/Github.tsx` — "Triggering Integrations → GitHub" section (FR-020): exactly which event types can open an incident, the platform-level webhook (no per-tenant setup needed, unlike a per-repo webhook), the deploy-critical-workflow opt-in.
+- [ ] T041 `apps/docs/src/pages/architecture/Integrations.tsx` — the shared "Integrations Architecture" page (FR-022, research D9): connector framework, dynamic agent-access model (including `query_signal_source`), incident-triggering model, using GitHub as the worked example. First integration to create this page.
+- [ ] T042 `apps/docs/src/nav.ts` — register all three pages; widen **both** `DocPage['section']` (add `'Triggering integrations'`, `'Architecture'`) **and** the separate `SECTIONS` render-order array (`nav.ts` — consumed by `Layout.tsx`'s sidebar; the union alone type-checks a page but does not render it, review finding W6).
+- [ ] T043 Run `quickstart.md` end to end against a real (or LocalStack-simulated) GitHub org and tenant; record any deviation found back into this feature's artifacts rather than silently working around it.
+
+---
+
+## Dependencies & Execution Order
+
+### Phase Dependencies
+
+- **Setup (Phase 1)**: No dependencies.
+- **Foundational (Phase 2)**: Depends on Setup. **BLOCKS all user stories** — in particular, T003 (App auth) blocks US1's T013/T014 and US2/US3's plugin work; T005 (webhook infra) blocks US1's T015 and all of US6.
+- **User Stories (Phase 3–8)**: All depend on Foundational. Priority order is P1 (US1, US2) → P2 (US3, US4, US6) → P3 (US5), but only US2/US3 have a hard dependency on US1 having produced a real connection to test against — US4 and US6 are implementable in parallel with US2/US3 since they touch disjoint files (finding schemas; trigger pipeline), though testing them meaningfully still wants a live US1 connection.
+- **Polish/Docs (Phase 9)**: T039–T041 can start as soon as their subject matter exists (T039 after US1, T040 after US6, T041 any time — it's a synthesis of the whole design and can be drafted from `research.md`/`contracts/` directly). T042 depends on T039–T041 existing. T043 depends on everything.
+
+### User Story Dependencies
+
+- **US1 (P1)**: Depends only on Foundational.
+- **US2 (P1)**: Depends on Foundational; needs a real US1 connection to test against, but its own code (T018–T020) touches different files than US1's.
+- **US3 (P2)**: Depends on Foundational + US2's plugin skeleton (T009) existing; adds operations to the same `github.plugin.ts` file, so sequence after US2's T018 to avoid merge conflicts on that file, even though the two stories are otherwise independent.
+- **US4 (P2)**: Depends on Foundational only — the schema edits (T024/T025) don't need US1/US2/US3 to exist, though a meaningful end-to-end test does.
+- **US6 (P2)**: Depends on Foundational (specifically T004's platform webhook secret, T005's webhook controller) and on US1's connection model existing (`installationId` lookup) — does **not** depend on US2/US3's plugin work at all (independence is a spec requirement, FR-024/edge case).
+- **US5 (P3)**: Depends on US2 (there must be `SignalsService`-routed invocations to audit) and US1 (a connection settings page to surface the view in).
+
+### Parallel Opportunities
+
+- T002 (Capability union) is parallel to T001 (dependency install).
+- T004 (secrets registration) is parallel to T003 (App-auth component) — both needed before T007/T009 can be meaningfully tested, but can be built concurrently.
+- T009 (plugin skeleton) is parallel to T007/T008 (adapter) — different files.
+- Within US1: T016 (admin UI) is parallel to T013–T015 (backend).
+- Within US6: T034 (UI) is parallel to T028–T033 (backend).
+- T039/T040 (docs pages) are parallel to each other and to most backend implementation once their subject matter is stable enough to document.
+- All `[Tests]`-labeled tasks within a phase are parallel to each other (different spec files) but sequenced after their corresponding implementation task in the same phase.
+
+---
+
+## Implementation Strategy
+
+### MVP First (User Stories 1 + 2)
+
+1. Phase 1 (Setup) → Phase 2 (Foundational) → Phase 3 (US1) → Phase 4 (US2).
+2. **STOP and VALIDATE** against `quickstart.md` §1–2: an admin can connect GitHub and the agent can browse code in a live incident.
+3. This alone satisfies the feature's originally-requested core capability (spec's own framing: "not just infrastructure/observability data").
+
+### Incremental Delivery
+
+1. Setup + Foundational → Foundation ready.
+2. US1 → US2 → **MVP**, demoable.
+3. US3 (deploy correlation) → richer investigation.
+4. US4 (linked findings) → the investigation becomes an actionable, auditable incident record.
+5. US6 (incident-triggering) → GitHub becomes a first-class alert source, not just a read target — required for constitution v1.2.0 compliance, independent of US2–US4.
+6. US5 (governance/audit) → security/compliance sign-off surface.
+7. Phase 9 (docs) → constitution v1.2.0's four mandatory items, satisfiable incrementally alongside the stories they document.
+
+### Constitution Compliance Checkpoints
+
+- After US1+US2 (MVP): FR-021's dynamic-agent-access requirement is satisfiable end to end (T012's `query_signal_source` tool exists and reaches `github`).
+- After US6: FR-017–FR-020/FR-023–FR-025's incident-triggering requirement is satisfied.
+- After Phase 9: FR-016/FR-020/FR-022's docs requirements (screenshots, triggering section, architecture page) are satisfied — this feature is not Done (per constitution v1.2.0) until Phase 9 completes, even if every user story already works.
+
+---
+
+## Notes
+
+- [P] tasks touch different files with no dependency on an incomplete task.
+- [Story] labels map every implementation task to the user story it delivers, per spec.md.
+- File paths and the mechanisms they implement were corrected by the mandatory senior design review (constitution v1.3.0) before this task list was generated — see `research.md`'s revision note and `plan.md`'s Project Structure for the full account of what changed and why.
+- Commit after each task or logical group; verify tests fail before implementing them, then pass after.
+- Stop at any Checkpoint to validate a story independently before continuing.
