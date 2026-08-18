@@ -37,6 +37,10 @@ import {
   CoralogixPlugin,
   type CoralogixPluginConfig,
 } from '../plugins/coralogix/coralogix.plugin';
+import {
+  GithubPlugin,
+  type GithubPluginConfig,
+} from '../plugins/github/github.plugin';
 
 /**
  * Source credentials the proxy resolves from config (never exposed to callers).
@@ -47,6 +51,11 @@ export interface SignalsProxyConfig {
   aws?: AwsPluginConfig;
   datadog?: DatadogPluginConfig;
   coralogix?: CoralogixPluginConfig;
+  // Feature 20260818: GitHub — `getInstallationToken` closes over the
+  // platform-level `GithubAppAuth` + the connection's `installationId`
+  // (@landfall/integrations); this plugin never receives credential
+  // material directly, only the ability to mint a token on demand.
+  github?: GithubPluginConfig;
 }
 
 /**
@@ -59,5 +68,6 @@ export function createPluginRegistry(config: SignalsProxyConfig): PluginRegistry
   if (config.aws) registry.register(new CloudWatchPlugin(config.aws));
   if (config.datadog) registry.register(new DatadogPlugin(config.datadog));
   if (config.coralogix) registry.register(new CoralogixPlugin(config.coralogix));
+  if (config.github) registry.register(new GithubPlugin(config.github));
   return registry;
 }

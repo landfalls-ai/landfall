@@ -3,7 +3,11 @@
 Every entity below is either an **existing** Landfall structure being reused as-is, or an
 **additive** extension to one (per `research.md` D1–D5). None require a new database table; all
 persistence rides on the existing tenant-scoped, RLS-protected `ConfigStore` (secrets via
-`SecretsBackend`) and the existing append-only incident timeline. No migration is introduced.
+`SecretsBackend`) and the existing append-only incident timeline. **Revised during implementation
+(research D13)**: one narrow migration IS introduced — a `SECURITY DEFINER` Postgres function
+resolving a webhook's `installation.id` to a tenant, mirroring the existing
+`landfall_resolve_tenant_by_slug` pattern. No table's shape changes and no new table is added; see
+§9 below.
 
 ## 1. GitHub Connection *(spec: "GitHub Connection")*
 
@@ -229,3 +233,39 @@ research D10) — deliberately not asserted more precisely here than that, since
 itself caught over-claiming an unverified mechanism once already in this pass. There is no
 corresponding `source:write` capability anywhere in the model (research D6) — enforced at the
 GitHub App's own granted permission set, not just at this capability layer.
+
+## 9. The one migration: `landfall_resolve_github_installation` (research D13)
+
+A `SECURITY DEFINER` SQL function, added by a real migration, structurally identical to the
+existing `landfall_resolve_tenant_by_slug` (migration `0006_app_role`):
+
+```sql
+CREATE OR REPLACE FUNCTION landfall_resolve_github_installation(p_installation_id text)
+RETURNS TABLE(tenant_id uuid, connection_id text)
+LANGUAGE sql SECURITY DEFINER STABLE AS $$
+  SELECT tenant_id, connection_id
+  FROM integration_configs
+  WHERE integration_id = 'github'
+    AND non_secrets ->> 'installationId' = p_installation_id
+  LIMIT 1
+$$;
+
+CREATE INDEX IF NOT EXISTS integration_configs_github_installation_id
+  ON integration_configs ((non_secrets ->> 'installationId'))
+  WHERE integration_id = 'github';
+```
+
+Table/column names confirmed against the real `integration_configs` Prisma model
+(`libs/persistence/prisma/schema.prisma:813`): `tenant_id`, `integration_id`, `connection_id`,
+`non_secrets` (`Json`, exactly `partitionSecrets()`'s non-secret output — `installationId` lives at
+its top level per `data-model.md` §1). Runs as the table owner, so it sees past RLS, but exposes
+only `(tenant_id, connection_id)` for a given `installationId` — nothing else about the row,
+matching the slug resolver's narrow-exposure property exactly. The partial functional index keeps
+the lookup indexed rather than a sequential scan (scoped `WHERE integration_id = 'github'` so it
+costs nothing for every other provider's rows), since this runs on every webhook delivery.
+
+**The same fallback `resolveTenantIdBySlug` uses is required here too**: dev/CI provision the
+schema via `prisma db push`, which never runs raw-SQL migrations, so this function will not exist
+there and every connection there runs as a superuser regardless (RLS not in force). The Node-side
+caller must catch Postgres `42883 undefined_function` and fall back to a direct, unscoped query for
+that case only — any other error must propagate rather than being treated as "not found."

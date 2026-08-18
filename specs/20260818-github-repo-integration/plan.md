@@ -70,7 +70,12 @@ and one platform-level webhook-secret entry, in addition to the per-tenant entri
 provider adds), and `libs/triggers`/`apps/core-api/src/triggers` (webhook ingestion, signature
 guards, entity/severity resolution, the `externalRef`-lookup dedup pattern) — no new infra
 dependency.
-**Storage**: No new table and no migration. Non-secret connection config (`orgLogin`,
+**Storage**: **Revised during implementation (research D13) — one migration, not zero.** No new
+table and no shape change to any existing table, but the webhook's `installation.id → tenant`
+resolution needs a narrow `SECURITY DEFINER` Postgres function (`landfall_resolve_github_installation`),
+mirroring migration `0006_app_role`'s existing `landfall_resolve_tenant_by_slug` exactly — the same
+kind of pre-tenant, cross-tenant-boundary lookup, needed because (unlike PagerDuty/Opsgenie) a
+GitHub App's webhook carries no per-tenant URL to resolve a tenant from first. Non-secret connection config (`orgLogin`,
 `installationId`, `repoMappings`, the incident-trigger rule) lives in the existing
 `integration_configs` table (feature 041, `ConfigStore`). **No per-tenant credential is stored at
 all** (research D2) — the GitHub App private key and the webhook secret are each a single
@@ -93,8 +98,9 @@ is dominated by GitHub API round-trips, not Landfall-side processing). No new SL
 **Constraints**: Read-only end-to-end, enforced at the GitHub App permission grant, not only in
 application code (research D6). Tenant isolation (Constitution Principle II) now rests on
 `installationId` correctness rather than an independent per-tenant secret — see the Constitution
-Check row below for how that's reasoned about rather than asserted away. Zero migrations (constraint
-carried over from this repo's recent delivery norm).
+Check row below for how that's reasoned about rather than asserted away. One narrow migration
+(research D13) rather than zero — a `SECURITY DEFINER` resolver function, not a schema change to
+any existing table.
 **Scale/Scope**: Bounded by a tenant's own GitHub org size; code search/history calls are scoped to
 the connection's granted repos (never "search all of GitHub"), paginated per GitHub's own API
 limits (research D12: an installation-wide ~5,000/hour cap and code search's separate, much
