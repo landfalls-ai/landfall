@@ -23,6 +23,7 @@ locals {
     aws_region        = var.aws_region
     deploy_keycloak   = var.deploy_keycloak
     keycloak_hostname = var.keycloak_hostname
+    bedrock_model_id  = var.bedrock_model_id
     # Feature 20260812-010632 (US3, T037): ARTIFACTS_BUCKET was NEVER wired
     # into the running instance's environment at all — libs/config's
     # `AppConfigService.artifacts.bucket` reads this and, unset, resolved to
@@ -47,6 +48,7 @@ locals {
     deploy_keycloak      = var.deploy_keycloak
     expose_postgres_port = var.expose_postgres_port # feature 044
     containerized_db     = var.containerized_db
+    bedrock_model_id     = var.bedrock_model_id
     core_api_image       = "${aws_ecr_repository.app["core-api"].repository_url}:latest"
     sandbox_worker_image = "${aws_ecr_repository.app["sandbox-worker"].repository_url}:latest"
     keycloak_image       = var.deploy_keycloak ? "${aws_ecr_repository.keycloak[0].repository_url}:latest" : ""
