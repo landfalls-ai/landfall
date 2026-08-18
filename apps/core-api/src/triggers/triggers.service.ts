@@ -38,7 +38,12 @@ export type IngestPath =
   // Story #207. A per-organization shared secret presented by that org's own
   // Opsgenie webhook — a third kind of proof again, distinct from `token` (the
   // general ingest surface) and from `pagerduty` (an HMAC over the body).
-  | 'opsgenie';
+  | 'opsgenie'
+  // Feature 20260818 (US6). A platform-level (not per-tenant) HMAC over the
+  // body, verified against the GitHub App's own webhook secret — a fourth
+  // kind of proof, distinct from `pagerduty`'s per-tenant HMAC because the
+  // tenant is resolved AFTER verification here (research D8(a)).
+  | 'github';
 
 /**
  * The trigger gateway (feature 002, US1).
@@ -204,6 +209,22 @@ export class TriggersService {
     externalRef: ExternalTriggerRef,
   ): Promise<TriggerResult> {
     return this.ingest(normalized, org, 'pagerduty', 'pagerduty', true, externalRef);
+  }
+
+  /**
+   * Seed an incident from a signature-verified GitHub App webhook delivery
+   * (feature 20260818, US6). Same shape as {@link ingestPagerDuty} exactly —
+   * same incident creation, same two seed events with provenance, same audit
+   * entry — with the `externalRef` a redelivery is deduplicated by
+   * (research D8(c)). `GithubWebhookService` owns the dedup lookup that reads
+   * this reference back; this method only writes it.
+   */
+  async ingestGithub(
+    normalized: NormalizedTrigger,
+    org: TriggerOrg,
+    externalRef: ExternalTriggerRef,
+  ): Promise<TriggerResult> {
+    return this.ingest(normalized, org, 'github', 'github', true, externalRef);
   }
 
   /**

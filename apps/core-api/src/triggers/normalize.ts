@@ -9,6 +9,7 @@
 import { UnprocessableEntityException } from '@nestjs/common';
 import type { ManualTrigger } from '@landfall/contracts';
 import { normalizePagerDuty, type PdWebhookEvent } from '@landfall/triggers';
+import type { GithubTriggerEventType } from './github-webhook.types';
 import type {
   NormalizedOpsgenieAction,
   NormalizedTrigger,
@@ -90,6 +91,93 @@ export function normalizePagerDutyTrigger(event: PdWebhookEvent): NormalizedTrig
       ? `${canonical.title} (escalation policy: ${data.escalationPolicySummary})`
       : canonical.title,
     rawPayload: canonical.raw,
+  };
+}
+
+// --- GitHub (feature 20260818, US6) ------------------------------------------
+
+/** GitHub's own alert-severity vocabulary lives at different paths per event
+ * type — read defensively, nothing is assumed present (this sits behind a
+ * public, HMAC-verified-but-otherwise-untrusted-shape endpoint, same posture
+ * `normalizeOpsgenie`'s own comment documents). */
+function githubAlertSeverity(body: Record<string, unknown>, eventType: GithubTriggerEventType): string | undefined {
+  const alert = asRecord(body.alert);
+  if (eventType === 'code_scanning_alert') {
+    const rule = asRecord(alert.rule);
+    return str(rule, 'security_severity_level') ?? str(rule, 'severity');
+  }
+  if (eventType === 'dependabot_alert') {
+    const advisory = asRecord(alert.security_advisory);
+    return str(advisory, 'severity');
+  }
+  // secret_scanning_alert carries no native severity field at all — a leaked
+  // secret is inherently high-severity regardless (githubSeverity's fixed
+  // floor for workflow_run failures does the same thing for the same reason:
+  // some GitHub event shapes just don't carry a graded signal).
+  return eventType === 'secret_scanning_alert' ? 'critical' : undefined;
+}
+
+/**
+ * A verified GitHub webhook delivery (one of the four curated trigger event
+ * types) → the gateway's {@link NormalizedTrigger} (feature 20260818, US6).
+ *
+ * Same second-hop shape as `normalizePagerDutyTrigger`: everything judgemental
+ * (severity vocabulary translation) lives in `@landfall/triggers`'s
+ * `githubSeverity`, fixture-tested there; this only re-expresses the delivery
+ * in the shape `resolveTrigger`/`TriggersService.ingest` already consume, so a
+ * GitHub-originated incident opens through the SAME path as every other
+ * trigger source.
+ *
+ * `entityService` is resolved by the CALLER (`github-webhook.controller.ts`,
+ * from the connection's `repoMappings`) rather than here, because that
+ * resolution needs the connection's stored config — an I/O-shaped read this
+ * function stays free of, matching every other normalizer in this file being
+ * pure. `entityHints: ['service:<name>']` is exactly what `resolveEntity`
+ * already looks for (the same convention `normalizePagerDutyTrigger` uses), so
+ * no resolution rule had to learn about GitHub. Absent a mapping, the raw
+ * `owner/repo` is used instead — still informative, just not pre-linked to a
+ * named service.
+ */
+export function normalizeGithubTrigger(
+  eventType: GithubTriggerEventType,
+  body: Record<string, unknown>,
+  entityService: string | undefined,
+): NormalizedTrigger {
+  const repository = asRecord(body.repository);
+  const repoFullName = str(repository, 'full_name') ?? 'unknown/unknown';
+  const now = new Date().toISOString();
+
+  if (eventType === 'workflow_run_failed') {
+    const run = asRecord(body.workflow_run);
+    const name = str(run, 'name') ?? 'workflow';
+    return {
+      source: 'github',
+      title: `${repoFullName}: deploy-critical workflow "${name}" failed`,
+      occurredAt: str(run, 'updated_at') ?? now,
+      entityHints: entityService ? [`service:${entityService}`] : [`service:${repoFullName}`],
+      severityHints: {}, // githubSeverity's fixed workflow_run floor — no native priority to carry
+      rawSummary: `${repoFullName}: "${name}" (${str(run, 'html_url') ?? 'no url'})`,
+      rawPayload: body,
+    };
+  }
+
+  const alert = asRecord(body.alert);
+  const severity = githubAlertSeverity(body, eventType);
+  const label =
+    eventType === 'code_scanning_alert'
+      ? 'code scanning alert'
+      : eventType === 'secret_scanning_alert'
+        ? 'secret scanning alert'
+        : 'Dependabot alert';
+
+  return {
+    source: 'github',
+    title: `${repoFullName}: ${label}${severity ? ` (${severity})` : ''}`,
+    occurredAt: str(alert, 'created_at') ?? now,
+    entityHints: entityService ? [`service:${entityService}`] : [`service:${repoFullName}`],
+    severityHints: severity ? { priority: severity } : {},
+    rawSummary: `${repoFullName}: ${label} #${str(alert, 'number') ?? '?'} (${str(alert, 'html_url') ?? 'no url'})`,
+    rawPayload: body,
   };
 }
 
