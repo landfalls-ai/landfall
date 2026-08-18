@@ -1,0 +1,197 @@
+# Tasks: Beacon Real-Time Chat & Code-Context Investigator
+
+**Input**: Design documents from `specs/20260818-202035-beacon-chat-code-context/` (spec.md, plan.md, research.md, data-model.md, contracts/, quickstart.md — all post-senior-review revisions)
+**Tests**: included. Constitution Principle VII requires test-backed delivery and "scenarios double as evals"; this feature also touches `libs/incident-sim`'s existing A7 assertion directly, so its own regression coverage is load-bearing, not optional polish.
+
+## Format: `[ID] [P?] [Story] Description`
+
+- **[P]**: Can run in parallel (different files, no dependencies)
+- **[Story]**: Which user story this task belongs to
+- Every file path below is cited against the plan's Project Structure, itself corrected against real source by the senior design review — no task here invents a file/mechanism the review didn't verify.
+
+---
+
+## Phase 1: Setup
+
+- [ ] T001 Confirm local test/build commands for every touched project before starting: `pnpm nx test core-api`, `pnpm nx test web`, `libs/diagnosis-agent`'s own `node:test` run, `pnpm nx test contracts`, `pnpm nx test signals`, and `libs/incident-sim`'s scenario-eval command (locate via its own `package.json`) — this feature is unusual in spanning an NX-built TS project set AND a separately-run ESM `.mjs` package, confirmed distinct by the senior review (research D1/D4); know both before Phase 2.
+
+---
+
+## Phase 2: Foundational (Blocking Prerequisites)
+
+**Purpose**: shared mechanisms every user story depends on. **US1 and US3 cannot be implemented correctly without T002; US1 and US2 cannot be implemented correctly without T003.**
+
+- [ ] T002 [P] Build a Redis-backed shared rate window in `apps/core-api/src/diagnosis/shared-rate-window.ts`, replicating the exact rolling-60s algorithm `ChatReactionService.rateOk()`/`markReacted()` currently implement in-process (`chat-reaction.service.ts:411-421`), but keyed in Redis (already a `core-api` dependency, `ioredis`) rather than the local `Map`. Support two key shapes: `incidentId` alone (FR-003, main room) and `(incidentId, humanActorId)` (FR-009, per sub-investigation) — see `data-model.md`'s "Directed-Turn Rate Window" section and `research.md` D2 for the exact gap this closes (Constitution Principle III).
+- [ ] T003 [P] Widen and narrow `apps/core-api/src/diagnosis/reaction-policy.ts`: add a new, separately-testable check recognizing "Beacon" as the message's leading token (optionally followed by `:` or `,`) per FR-004, AND expose a distinct `isDirectedAddress()` (or similarly named) predicate — leading-token "Beacon" OR literal `@agent` substring ONLY — used to gate the REAL-agent-turn path per the senior-review-corrected FR-002. The existing `isQuestionOrMention()` (bare question / interrogative-word gate) stays as-is for now but MUST NOT independently gate a real (costed) LLM turn — see `research.md` finding 14 and `spec.md`'s second Clarifications entry for the exact rationale.
+- [ ] T004 [P] Add a new export to `libs/diagnosis-agent/src/index.mjs` (alongside the existing `buildModel`/`buildTools`/`runInvestigation`): a bounded, single-tool-loop entry point for answering one directed chat message (e.g. `answerDirectedMessage`) — distinct from `runInvestigation`'s multi-phase, `withRunStartLock`-guarded full investigation (`diagnosis.service.ts:193,684`). Confirm via `esm-loader.ts:6-29` exactly what surface `core-api` already loads and extend that contract, don't invent a parallel loading path. This is the real engine-side work research D1 identified as missing from the original plan.
+- [ ] T005 [P] Unit tests for T003's matcher: leading-token "Beacon" match (with `:`/`,` variants), mid-sentence "Beacon" non-match, `@agent` unaffected, and — the specific regression the senior review's finding 13/14 exists to prevent — a bare question with none of the explicit forms present does NOT satisfy `isDirectedAddress()`. Extend the existing `reaction-policy.spec.ts`, don't replace it.
+
+**Checkpoint**: shared rate window, corrected matcher, and the engine's new entry point all exist and are unit-tested in isolation before any user story wires them together.
+
+---
+
+## Phase 3: User Story 1 - A direct question to Beacon gets a real answer (Priority: P1) 🎯 MVP (with US2)
+
+**Goal**: A message passing the narrowed directed-at-Beacon gate gets a genuine, tool-using LLM reply grounded in fresh evidence, not a template.
+
+**Independent Test**: per spec.md's own Independent Test for US1 — ask a follow-up requiring new evidence, confirm a freshly-grounded reply; confirm ordinary chat and over-rate-budget bursts behave per FR-002/FR-003.
+
+**Depends on**: Phase 2 (T002 rate window, T003 matcher, T004 engine entry point).
+
+### Implementation for User Story 1
+
+- [ ] T006 [US1] Rewrite `ChatReactionService.react()` (`chat-reaction.service.ts:173`) to call T004's new engine entry point instead of building the fixed-slot string template — REUSE the method's existing upstream evidence assembly (`buildLiveDataPorts`, `admittedOnly`/`excludeQuarantined`/`shadowExclusions`, `AdmissionService`, all confirmed real by the senior review, `research.md` D1) as the model's starting context, then let the engine's new bounded tool-loop go look at anything further it needs.
+- [ ] T007 [US1] Wire T002's shared rate window into `chat-reaction.service.ts`, replacing the in-process `rateOk()`/`markReacted()` calls (depends on T002, T006).
+- [ ] T008 [US1] Ensure every real-turn `agent.message` append sets `synthesized: false`, `disclosedAsTemplated: false`, and a non-empty `provenance` array citing genuine tool-result sources (reusing the EXISTING fields per `contracts/agent-message-real-reply.md` — no new fields) (depends on T006).
+- [ ] T009 [US1] Implement the FR-007 honest-failure path: on engine failure/timeout, append `agent.message` with `synthesized:false`, `disclosedAsTemplated:false`, an honest failure text, and `provenance` legitimately empty (the one allowed exception per the contract's producer-side invariant) (depends on T006).
+- [ ] T010 [US1] Frontend (`apps/web/src/features/warroom/messageRenderers.tsx`): style/attribute a `synthesized:false` reply distinctly from the legacy `disclosedAsTemplated:true` template badge, and render its `provenance` entries (the existing "based on: …" line, `messageRenderers.tsx:334-348`) so FR-006 is visibly satisfied, not just true in the data.
+- [ ] T011 [P] [US1] Unit tests (`chat-reaction.service.spec.ts`): real-turn dispatch happens only when `isDirectedAddress()` passes; rate-window enforcement defers/coalesces over-budget requests without silent drops; honest-failure path appends the expected payload shape.
+- [ ] T012 [US1] Re-run `libs/incident-sim`'s A7 assertion (`a7-templated-disclosure.ts:16`) against real `synthesized:false` events flowing through the corrected path — confirm it passes; this is the first time that value is reachable in production code, per `research.md` D1/finding 3, so this is a real check, not a formality.
+- [ ] T013 [US1] Manual: run `quickstart.md`'s US1 scenarios against a real incident.
+
+**Checkpoint**: US1 fully functional and independently testable, with US2's matcher (Phase 2/4) already gating it correctly.
+
+---
+
+## Phase 4: User Story 2 - Addressing Beacon by its own name works (Priority: P1)
+
+**Goal**: The leading-token "Beacon" address reliably reaches the agent, and the room explains how, distinguishing it from Grandbo/Org Memory.
+
+**Independent Test**: per spec.md — send a leading-token "Beacon" message, confirm it triggers a reply the same as `@agent`; send a mid-sentence, non-question, non-`@agent` mention, confirm no real turn; find and read the in-room guidance.
+
+**Depends on**: Phase 2 (T003's matcher already implements FR-004's core rule — this phase's own work is primarily FR-005's user-facing guidance and its own dedicated test coverage).
+
+### Implementation for User Story 2
+
+- [ ] T014 [US2] Add in-room guidance (FR-005) — a first-run hint or persistent short copy in the war room (`apps/web/src/features/warroom/*`, exact placement a UI decision within this task) explaining how to address Beacon directly, and separately clarifying that Grandbo/Org Memory is a different, non-chat surface Beacon cites from, not a second chat participant.
+- [ ] T015 [P] [US2] Unit tests specifically for the spec's own corrected Independent Test example (extends T005 if that coverage is already sufficient, otherwise adds the missing case): a mid-sentence, non-question "Beacon" mention with no `@agent` does not trigger a real turn.
+- [ ] T016 [US2] Manual: run `quickstart.md`'s US2 scenarios.
+
+**Checkpoint**: US1 + US2 together are the MVP — both P1, independently testable, and this is the point at which the original two live-reproduced bugs (silent non-answer, name-mention ignored) are both closed.
+
+---
+
+## Phase 5: User Story 3 - Beacon is reachable inside a sub-investigation (Priority: P2)
+
+**Goal**: The same directed-reply path works inside a `?sub=<humanActorId>` sub-investigation view, scoped to that investigator's own trail.
+
+**Independent Test**: per spec.md — address Beacon inside an open sub-investigation, confirm a scoped, freshly-grounded reply appears filterable into that same trail.
+
+**Depends on**: Phase 3 (US1's engine entry point and reply-producing path must exist first) and Phase 2 (T002's `(incidentId, humanActorId)` rate-window key).
+
+### Implementation for User Story 3
+
+- [ ] T017 [US3] Widen `filterChatEvents()` (`apps/web/src/features/warroom/ChatStream.tsx:23-49`) so a non-`'all'` `subTab` also admits `agent.message` and `chat.message` rows matching that tab's `humanActorId` — confirmed by the senior review that NEITHER is admitted today (only `isEdge`/`isRemediation` rows are), so this is a real behavior change, not a tagging exercise.
+- [ ] T018 [US3] Build the sub-investigation chat compose surface (new UI, `apps/web/src/features/warroom/*`) — confirmed genuinely new by the senior review, not an extension of an existing compose box.
+- [ ] T019 [US3] Scope the evidence-assembly step (T006's reused pipeline) to the sub-investigation's own `humanActorId` trail when a directed message originates from a sub-investigation view, per FR-008's "without leaking into or pulling from the parent room's separate findings."
+- [ ] T020 [US3] Wire T002's `(incidentId, humanActorId)` rate-window key into the sub-investigation reply path for FR-009's independent-per-sub-investigation budget (depends on T002, T019).
+- [ ] T021 [P] [US3] Unit/integration tests: a sub-investigation-scoped reply is attributed correctly, filterable via T017's widened filter, doesn't leak parent-room-only findings, and consumes its own rate budget independently of the main room's.
+- [ ] T022 [US3] Manual: run `quickstart.md`'s US3 scenario.
+
+**Checkpoint**: US1, US2, US3 all independently functional.
+
+---
+
+## Phase 6: User Story 4 - A dedicated widget for a code-level finding (Priority: P2)
+
+**Goal**: A finding carrying a `codeRef` gets a dedicated `codeFinding` canvas widget (snippet + lines + permalink), snapshot-at-finding-time.
+
+**Independent Test**: per spec.md — post a finding with a `codeRef` (edge path, per research D4's confirmed current producer), confirm a distinct widget renders; post one with no `codeRef`, confirm no widget.
+
+**Depends on**: Phase 2 only (independent of US1/US2/US3's chat work).
+
+### Implementation for User Story 4
+
+- [ ] T023 [P] [US4] `libs/contracts/src/dto/agent.ts`: `WidgetTypeSchema` (`:10`) += `'codeFinding'`; add `CodeFindingWidgetPayloadSchema` per `contracts/codefinding-widget.md`.
+- [ ] T024 [P] [US4] `libs/diagnosis-agent/src/tools.mjs:125`: widen the ACTUALLY-ENFORCED, hand-duplicated widget-type enum += `'codeFinding'` — confirmed by the senior review that T023 alone is inert without this.
+- [ ] T025 [P] [US4] New `apps/web/src/widgets/bodies/CodeFindingBody.tsx`, rendering the snippet with line numbers and a permalink built the same way `messageRenderers.tsx`'s `codeRefLabel()` (`:24`) already does for the chat-message badge, so both presentations render identically for the same `codeRef`.
+- [ ] T026 [US4] `apps/web/src/widgets/WidgetCard.tsx`: add `case 'codeFinding': return <CodeFindingBody data={w.data} />;` to the `body()` switch (`:88-101`) — confirmed genuinely simple, no `WidgetTypeDto` coupling exists to fight (depends on T025).
+- [ ] T027 [US4] Wire a `codeFinding` widget request/executed pair (skipping the codegen/validate/sign stages, going straight to `executed` like the existing static status widget) whenever an incoming `codeRef`-carrying finding lands via the edge path (`libs/edge-consolidation/src/events.ts:65,70` is the confirmed current producer) — the diagnosis-agent engine itself does not yet emit `codeRef` findings, so this task scopes to the edge-consolidation → widget path only, per `research.md` D4's honest scoping.
+- [ ] T028 [P] [US4] Unit tests: a `codeRef`-carrying finding produces exactly one `codeFinding` widget with the correct snippet/lines/permalink; a finding with no `codeRef` produces none.
+- [ ] T029 [US4] Manual: run `quickstart.md`'s US4 scenario.
+
+**Checkpoint**: US1-US4 all independently functional.
+
+---
+
+## Phase 7: User Story 5 - GitHub connecting triggers an automatic repo-to-service mapping (Priority: P3)
+
+**Goal**: A read-only mapping pass runs automatically on GitHub connect, writes the authoritative mapping into the connection's `ConfigStore`, and mirrors a citable summary into Org Memory.
+
+**Independent Test**: per spec.md — connect GitHub for an org with a known service and no manual mapping; confirm the pass runs unprompted, confirms/flags results correctly, and a later investigation resolves the mapped repo on the first try.
+
+**Depends on**: Phase 2 only. **T030 is a decision task and MUST complete (and be recorded) before T031 onward** — the senior review found "the organization's known services" names an entity that doesn't exist in the schema (`research.md` D6/finding 10), and this is not safe to guess mid-implementation.
+
+### Implementation for User Story 5
+
+- [ ] T030 [US5] **Decision task, not code**: resolve and record (append to `research.md`'s D6 section) exactly what "the organization's known services" enumerates from, given no `Service` entity exists in `libs/persistence/prisma/schema.prisma`. The leading candidate already recorded (distinct `entity.id` values of kind `'service'` observed across the tenant's own incident history) should be confirmed feasible (check what read path already exists for incident entities) or replaced with a better one — but the decision must be written down before T032 depends on it.
+- [ ] T031 [US5] New `libs/signals/src/plugins/github/github.plugin.ts` operation (e.g. `listInstallationRepositories`), backed by the SAME internal GitHub App installation-token client `IntegrationsService.fetchInstallationOrgLogin()` already uses (confirmed live-working this session, `GET /installation/repositories`) — confirmed genuinely new plugin surface by the senior review, not reuse of an existing repo-browsing operation.
+- [ ] T032 [US5] New `apps/core-api/src/diagnosis/github-repo-mapping.service.ts`: a read-only pass using T030's service source and T031's new operation, confidence-scoring candidate owner/repo matches, and writing results via `IntegrationsService.patchConfig()` (confirmed real, merge-preserving) into the connection's existing `repoMappings` array with the new `provenance`/`status`/`confidence` fields per `contracts/repo-mapping-automatic.md`. MUST check for an existing `provenance:'manual'` (or legacy provenance-less) entry per `service` and skip rather than overwrite (FR-016).
+- [ ] T033 [US5] Wire the trigger: `GithubInstallationController`'s callback success path (`github-installation.controller.ts:184`, confirmed real) kicks off T032's pass fire-and-forget, after the redirect is issued.
+- [ ] T034 [US5] Write the Org Memory citable mirror (`apps/core-api/src/org-memory/org-memory.repository.ts`) using the fields `OrgMemoryEntry` already has — `subjectType:'service'`, `subjectKey`, `tags:[owner,repo]`, `title`/`summary`, and `confidence: 'established'|'unconfirmed'` mapped from `status` (the EXISTING enum, confirmed to already fit — no migration).
+- [ ] T035 [US5] `libs/signals/src/registry/registry.ts:31-40`: `ConnectedPlugin` += `contextHint?: string`; assemble it in `apps/core-api/src/signals/tenant-plugin-registry.ts`'s `listFor()` (`:88`, confirmed the real assembly point, not the base `PluginRegistry.list()`).
+- [ ] T036 [US5] Widen `opening-context.ts`'s `deriveOpeningNarrative()` signature (`:71`, confirmed pure/timeline-rows-only today) to accept an optional hints parameter, and widen its caller `DiagnosisService.loadOpeningNarrative()`/`startRun()` (`diagnosis.service.ts:182-190,330-337`) to fetch `TenantPluginRegistry.listFor()`'s result and pass any `contextHint` through — **explicitly never assigned into `ctx.scope`**, preserving the confirmed-real prompt-injection-proof invariant (`opening-context.ts:15-21`).
+- [ ] T037 [US5] Frontend (`apps/web/src/features/integrations/GitHubConnection.tsx`): surface automatic mapping results (`confirmed` and `pending-confirmation`, visually distinct per FR-015/SC-008) alongside the existing manual mapping UI.
+- [ ] T038 [P] [US5] Unit/integration tests: T032's write path (including the FR-016 no-overwrite check), T034's mirror entry shape, and — a genuine security test, not a formality — that `ctx.scope` never contains `contextHint` text regardless of what a malicious/malformed `contextHint` string contains (the invariant T036 exists to preserve).
+- [ ] T039 [US5] Manual: run `quickstart.md`'s US5 scenario against a real GitHub connection.
+
+**Checkpoint**: all five user stories independently functional.
+
+---
+
+## Phase 8: Polish & Cross-Cutting Concerns
+
+- [ ] T040 [P] Docs: short addendum to the existing GitHub setup guide (shipped in `specs/20260818-github-repo-integration`) describing the automatic mapping step (constitution v1.2.0 integration-requirements gate, item 1).
+- [ ] T041 [P] Docs: update the existing "Integrations Architecture" shared page (not fork it) to mention automatic mapping alongside manual (gate item 4).
+- [ ] T042 Full regression sweep: `core-api`, `web`, `libs/diagnosis-agent` (`node:test`), `libs/contracts`, `libs/signals`, `libs/incident-sim` suites all green; clean `tsc` across every touched project.
+- [ ] T043 Run `quickstart.md` end-to-end against a real incident and a real GitHub connection — this feature's own origin story was a live investigation surfacing these exact bugs, so a real end-to-end pass (not only unit tests) is the appropriate closing verification, matching the precedent set by the GitHub-integration feature's own T043.
+- [ ] T044 Update `CLAUDE.md`'s Active plan status line to CODE COMPLETE with final task/test counts.
+
+---
+
+## Dependencies & Execution Order
+
+### Phase Dependencies
+
+- **Setup (Phase 1)**: no dependencies.
+- **Foundational (Phase 2)**: depends on Setup. BLOCKS US1 (needs T002, T003, T004) and US3 (needs T002); US2's core rule (T003) is delivered here, with US2's own phase adding only its user-facing/test work; US4 and US5 do not depend on Phase 2's specific tasks beyond Setup.
+- **US1 (Phase 3) + US2 (Phase 4)**: the MVP, both P1. US1 functionally depends on US2's matcher (T003, Phase 2) — this is the one cross-story dependency the spec itself calls out ("US1's gate depends on this"). Recommended order: Phase 2 → Phase 3 → Phase 4, though T014 (US2's in-room guidance) has no code dependency on US1 and could run in parallel with Phase 3.
+- **US3 (Phase 5)**: depends on Phase 3 (needs the real-turn reply path to exist before scoping it into a sub-investigation) and T002.
+- **US4 (Phase 6)**: independent of US1/US2/US3 — depends only on Setup. Can run fully in parallel with Phases 3-5.
+- **US5 (Phase 7)**: independent of US1/US2/US3/US4 — depends only on Setup and its own T030 decision task. Can run fully in parallel with every other phase.
+- **Polish (Phase 8)**: depends on all desired user stories being complete.
+
+### Parallel Opportunities
+
+- T002, T003, T004, T005 (Phase 2) can all run in parallel — different files, no interdependency among them.
+- US4 (Phase 6) and US5 (Phase 7) can each run entirely in parallel with US1/US2/US3 and with each other, once Setup is done — they touch disjoint files.
+- Within US1: T011, T012 (tests) can run parallel to each other once T006-T009 land.
+- Within US5: T031 and T035 can run in parallel (disjoint files); T030 must complete before T032; T036 depends on T035.
+
+---
+
+## Implementation Strategy
+
+### MVP First (US1 + US2)
+
+1. Phase 1 (Setup) → Phase 2 (Foundational).
+2. Phase 3 (US1) then Phase 4 (US2) — or T014 in parallel with Phase 3, since it has no code dependency on it.
+3. **STOP and VALIDATE**: run `quickstart.md`'s US1 and US2 scenarios against a real incident — this closes the exact two bugs that motivated this feature.
+4. Deploy/demo if ready; this is a legitimate, independently shippable increment per the spec's own Assumptions section.
+
+### Incremental Delivery
+
+1. Setup + Foundational → foundation ready.
+2. US1 + US2 → MVP, closes the original live-reproduced bugs → demo.
+3. US3 → sub-investigation reachability → demo.
+4. US4 → code-finding widget (parallelizable with US3) → demo.
+5. US5 → automatic repo mapping (parallelizable with US3/US4) → demo, closes research D15 for real.
+6. Polish → docs, full regression, CODE COMPLETE.
+
+---
+
+## Notes
+
+- Every file path/line citation above was corrected against real source by the constitution v1.3.0 mandatory senior design review (see `plan.md`'s "Senior Design Review" section) — none are carried over unverified from the original draft.
+- T030 is a decision task deliberately placed before T031-T039 so US5's foundation isn't guessed mid-implementation, per the review's finding 10.
+- Commit after each task or logical group; stop at any Checkpoint to validate a story independently before continuing.
