@@ -107,7 +107,11 @@ branded empty state.
       `canAdminister` (previously rendered unconditionally per 054's "no client-side admin check" comment —
       this epic tightens that for the add-entry action per FR-020/R14, and it's consistent to do the same
       for edit/delete's visibility now that the flag exists, though the server-side 403 stays the real gate
-      either way).
+      either way). **Deliberate decision, not a spec requirement** (`/speckit-analyze` finding F1 — no FR
+      asks for this specifically): reusing the same `canAdminister` flag FR-020 already requires fetching
+      keeps the page internally consistent (one admin-gated add button, not add-gated-but-edit/delete-not),
+      at no extra cost since the flag is already on the response. If this proves undesirable, it is safe to
+      drop without affecting any other task.
 - [ ] T018 [US1] Add a branded empty state to `GrandboPage.tsx` for zero entries (FR-004) — reuse/relocate
       the existing "this fills in as incidents close" copy from `OrgMemoryPanel.tsx`, restyled per whatever
       the Grandbo brand treatment is (marketing site's existing Grandbo copy/visual language, per spec.md
@@ -295,6 +299,15 @@ influence-visible Grandbo — is live.
       `OrgDashboardPage.tsx` imports it).
 - [ ] T059 Delete the old `apps/web/src/features/org-memory/OrgMemoryPanel.test.tsx` if T015's `git mv` did
       not already carry it to `GrandboPage.test.tsx` (confirm no duplicate/orphaned test file remains).
+- [ ] T060 [P] [US3] Integration test (added by `/speckit-analyze`, finding E1 — FR-013 had no explicit
+      coverage): a manually-created entry (T034) can subsequently be `PATCH`ed and `DELETE`d through the
+      existing admin endpoints exactly like an extracted entry — same 200/204, same event-sourced audit
+      trail (`memory.entry.corrected`/`memory.entry.deleted` with `actor: 'user:<id>'`).
+- [ ] T061 [P] [US4] Integration test (added by `/speckit-analyze`, finding E2 — FR-022 had no explicit
+      coverage): `GET /o/:slug/incidents/:incidentId/memory` (the Edge-Bridge history route,
+      `OrgMemoryIncidentHistoryController`) never includes `createdByUserId` anywhere in its response for a
+      manually-created entry, even though it includes `createdByName` — asserting T006's shared mapper
+      actually holds on this specific, broader-scoped route, not just the routes this epic added.
 
 ---
 
