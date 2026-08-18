@@ -35,6 +35,7 @@ function actualTools() {
     hypothesis: noop,
     widget: noop,
     proposal: noop,
+    orgMemory: { query: async () => ({ entries: [] }) },
   };
   return buildTools(ctx, ports);
 }
@@ -43,7 +44,7 @@ test('T026 zero-write: the tool set has NO write/execute tool (agents propose, n
   // exactly the known capability-scoped set
   assert.deepEqual([...TOOL_NAMES].sort(), [
     'add_widget', 'discover_log_groups', 'discover_metrics', 'post_finding',
-    'propose_remediation', 'query_metric', 'raise_hypothesis', 'read_room_activity',
+    'propose_remediation', 'query_metric', 'query_org_memory', 'raise_hypothesis', 'read_room_activity',
   ]);
   // no tool name implies a state-changing / external write
   const offenders = TOOL_NAMES.filter((n) => FORBIDDEN.test(n));
@@ -326,4 +327,49 @@ test('079 (FR-004): query_metric\'s schema text names no concrete provider opera
   assert.doesNotMatch(text, /getMetricStatistics/);
   assert.doesNotMatch(text, /filterLogEvents/);
   assert.doesNotMatch(text, /datadog|coralogix|cloudwatch/i);
+});
+
+// ---------------------------------------------------------------------------
+// Grandbo epic (research.md R4): query_org_memory — fixes the previously-dead
+// ports.orgMemory.query wiring. Read-only, best-effort, never a new failure
+// mode (FR-008).
+// ---------------------------------------------------------------------------
+
+test('Grandbo/R4: query_org_memory passes ctx + topic through to ports.orgMemory.query and returns its result verbatim', async () => {
+  let received;
+  const entries = [{ subjectKey: 'checkout', title: 'Checkout flakiness', summary: 'x', confidence: 'established', sourceIncidentIds: ['inc-1'] }];
+  const ports = {
+    data: { query: async () => ({}) },
+    narrate: () => {}, finding: () => {}, hypothesis: () => {}, widget: () => {}, proposal: () => {},
+    orgMemory: { query: async (c, topic) => { received = { c, topic }; return { entries }; } },
+  };
+  const ctx = ctxWithScope('cloudfront/5xxErrorRate');
+  const queryOrgMemory = buildTools(ctx, ports).find((t) => t.name === 'query_org_memory');
+
+  const result = await queryOrgMemory.invoke({ topic: 'checkout timeouts' });
+
+  assert.equal(received.c, ctx);
+  assert.equal(received.topic, 'checkout timeouts');
+  assert.deepEqual(JSON.parse(result), { entries });
+});
+
+test('Grandbo/R4: query_org_memory degrades to an empty result, never a thrown error, when ports.orgMemory is absent', async () => {
+  const ports = {
+    data: { query: async () => ({}) },
+    narrate: () => {}, finding: () => {}, hypothesis: () => {}, widget: () => {}, proposal: () => {},
+    // no `orgMemory` key at all — the fixture/eval scenario path, or any
+    // caller that predates this port (mirrors ports.room's own `if
+    // (!ports.room)` guard in read_room_activity above).
+  };
+  const queryOrgMemory = buildTools(ctxWithScope('cloudfront/5xxErrorRate'), ports).find((t) => t.name === 'query_org_memory');
+
+  const result = await queryOrgMemory.invoke({ topic: 'anything' });
+
+  assert.deepEqual(JSON.parse(result), { entries: [] });
+});
+
+test('Grandbo/R4: query_org_memory is appended last — every existing positional destructure (index 2 = query_metric) is unaffected', () => {
+  const names = actualTools().map((t) => t.name);
+  assert.equal(names[2], 'query_metric');
+  assert.equal(names[names.length - 1], 'query_org_memory');
 });

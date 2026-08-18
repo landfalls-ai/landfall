@@ -172,7 +172,42 @@ export function buildTools(ctx, ports) {
     },
   });
 
-  return [discover_metrics, discover_log_groups, query_metric, read_room_activity, post_finding, add_widget, raise_hypothesis, propose_remediation];
+  // Grandbo epic (research.md R4): this organization's own institutional
+  // memory (feature 054) — best-effort, never a mandatory step (FR-008: an
+  // absent/slow/erroring lookup must look identical to "nothing on record",
+  // never an error). `ports.orgMemory.query` already wraps this in its own
+  // timeout; a match here is what the app layer (diagnosis.service.ts)
+  // records as a citation (R4's operational definition of "cited") — this
+  // tool wrapper itself is a thin, read-only pass-through, no write path.
+  const query_org_memory = tool({
+    name: 'query_org_memory',
+    description:
+      "Look up this organization's own institutional memory (prior incidents' corroborated findings) for a " +
+      'topic. Best-effort — absence or failure means nothing is on record, never an error. If you incorporate ' +
+      'a returned entry into your findings or hypothesis, you are citing it: that is recorded automatically.',
+    inputSchema: z.object({ topic: z.string() }),
+    callback: async (i) => {
+      if (!ports.orgMemory) return JSON.stringify({ entries: [] });
+      const raw = await ports.orgMemory.query(ctx, i.topic);
+      return JSON.stringify(raw);
+    },
+  });
+
+  // query_org_memory is APPENDED last, not inserted alongside the other read
+  // tools above — `test/tools.test.mjs` destructures this array
+  // POSITIONALLY in nine places; inserting earlier would silently shift
+  // every later index (research.md R16/S7).
+  return [
+    discover_metrics,
+    discover_log_groups,
+    query_metric,
+    read_room_activity,
+    post_finding,
+    add_widget,
+    raise_hypothesis,
+    propose_remediation,
+    query_org_memory,
+  ];
 }
 
 // The exact capability-scoped tool set (feature 004, Constitution V). This is the
@@ -187,4 +222,5 @@ export const TOOL_NAMES = Object.freeze([
   'add_widget',          // internal (drives feature-003 engine, read-only data)
   'raise_hypothesis',    // narrate (timeline)
   'propose_remediation', // PROPOSE-ONLY — a human approves; the agent cannot execute
+  'query_org_memory',    // read (organizational memory — Grandbo epic, research.md R4)
 ]);

@@ -1,6 +1,15 @@
 // org-memory.module.ts — feature 054. `PrismaService`/`NatsEventBus` come from
 // the `@Global` PersistenceModule/EventsModule; only IncidentsModule (timeline
 // append/read) and VettingModule (the effective admission gate) are imported.
+// Grandbo epic: deliberately does NOT import OnboardingModule for `MeService`
+// — that closes a real cycle (OrganizationsModule -> DemoModule ->
+// DiagnosisModule -> OrgMemoryModule -> OnboardingModule ->
+// OrganizationsModule, caught live by the integration suite: "the module at
+// index [2] of the OrgMemoryModule imports array is undefined"). Instead,
+// `resolveActorDisplayName()` in `org-memory-admin.controller.ts` replicates
+// just the two-branch (native vs Keycloak) `User` lookup `MeService.
+// getProfile()` already does, directly against `PrismaService` (already
+// injected here) — same correctness (R12), zero new module edge.
 import { Module } from '@nestjs/common';
 import { IncidentsModule } from '../incidents/incidents.module';
 import { VettingModule } from '../vetting/vetting.module';
@@ -25,6 +34,10 @@ import { OrgMemoryIncidentHistoryController, OrgMemorySummaryController } from '
   // OrgMemoryReadService is the one read seam diagnosis.service.ts and
   // chat-reaction.service.ts plug into (ports.orgMemory / chat lookup), and
   // the one the MCP gateway's IncidentReader delegates to.
-  exports: [OrgMemoryReadService],
+  // OrgMemoryRepository is ALSO exported (Grandbo epic, research.md R16/S5 —
+  // was ReadService only): diagnosis.service.ts needs it directly for the
+  // citation write, which is a write path the shared read seam deliberately
+  // never exposes.
+  exports: [OrgMemoryReadService, OrgMemoryRepository],
 })
 export class OrgMemoryModule {}

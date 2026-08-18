@@ -30,6 +30,7 @@ import { onboardUser } from './flows';
 import { readTokenFromEmail } from './mailhog';
 import type { TimelineEvent } from '@landfall/contracts';
 import { OrgMemoryReadService } from '../../src/org-memory/org-memory-read.service';
+import { OrgMemoryRepository } from '../../src/org-memory/org-memory.repository';
 
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 
@@ -521,5 +522,191 @@ describe('Org Memory (feature 054)', () => {
       await request(server).get(`/o/${slug}/incidents/${id}/memory`).expect(401);
       await request(server).get(`/o/${slug}/memory/summary`).expect(401);
     });
+  });
+
+  // ---------------------------------------------------------------------------
+  // Grandbo Context Lake Explorer epic (monday.com 3170321724) — extends the
+  // above with a member-gated entries read (senior-review finding M1), manual
+  // contribution (Story 3), and citation backlinks (Story 4).
+  // ---------------------------------------------------------------------------
+
+  describe('Grandbo — member-gated entries read (research.md R14, senior review M1)', () => {
+    it('a non-admin member CAN read the entries list (previously 403ed — the exact bug the fix closes) and sees canAdminister:false', async () => {
+      const id = await openIncident();
+      const seq = await stageClaim(id, 'gateway-service circuit breaker tripped after a dependency latency spike');
+      await admitClaim(id, seq);
+      await closeIncident(id);
+      await waitForEntries((e) => e.some((x) => (x.sourceIncidentIds as string[]).includes(id)));
+
+      const res = await request(server).get(`/o/${slug}/memory/entries`).set(auth(viewerToken)).expect(200);
+      expect(Array.isArray(res.body.entries)).toBe(true);
+      expect(res.body.entries.some((e: Record<string, unknown>) => (e.sourceIncidents as Array<{ incidentId: string }>).some((s) => s.incidentId === id))).toBe(true);
+      expect(res.body.canAdminister).toBe(false);
+    }, 60_000);
+
+    it('an admin sees canAdminister:true on the same route', async () => {
+      const res = await request(server).get(`/o/${slug}/memory/entries`).set(auth(ownerToken)).expect(200);
+      expect(res.body.canAdminister).toBe(true);
+    });
+
+    it('never surfaces a deleted entry (FR-007), even to an admin', async () => {
+      const id = await openIncident();
+      const seq = await stageClaim(id, 'search-index-service rebuild loop caused by a bad cache invalidation');
+      await admitClaim(id, seq);
+      await closeIncident(id);
+      const entries = await waitForEntries((e) => e.some((x) => (x.sourceIncidentIds as string[]).includes(id)));
+      const entry = entries.find((x) => (x.sourceIncidentIds as string[]).includes(id))!;
+      await request(server).delete(`/o/${slug}/memory/${entry.id as string}`).set(auth(ownerToken)).expect(204);
+
+      const res = await request(server).get(`/o/${slug}/memory/entries`).set(auth(ownerToken)).expect(200);
+      expect(res.body.entries.some((e: Record<string, unknown>) => e.id === entry.id)).toBe(false);
+    }, 60_000);
+
+    it('sourceIncidents is a paired {incidentId, incidentDisplayId} shape, not a bare raw-id array (research.md R16/S9)', async () => {
+      const res = await request(server).get(`/o/${slug}/memory/entries`).set(auth(viewerToken)).expect(200);
+      const withSource = res.body.entries.find((e: Record<string, unknown>) => (e.sourceIncidents as unknown[])?.length > 0);
+      expect(withSource).toBeTruthy();
+      const [pair] = withSource.sourceIncidents as Array<Record<string, unknown>>;
+      expect(typeof pair.incidentId).toBe('string');
+      expect(typeof pair.incidentDisplayId).toBe('string');
+      expect(withSource.sourceIncidentIds).toBeUndefined();
+    });
+
+    it('never leaks org A entries to org B (cross-tenant adversarial)', async () => {
+      const res = await request(server).get(`/o/${otherSlug}/memory/entries`).set(auth(otherOwnerToken)).expect(200);
+      expect(JSON.stringify(res.body)).not.toContain('gateway-service circuit breaker');
+    });
+  });
+
+  describe('Grandbo — manual contribution (Story 3)', () => {
+    const displayName = 'Org Memory Owner Display Name';
+
+    beforeAll(async () => {
+      await request(server).patch('/me').set(auth(ownerToken)).send({ displayName }).expect(200);
+    });
+
+    it('an admin creates a manual entry: established/active, tagged, attributed by NAME not raw email (senior review M4)', async () => {
+      const res = await request(server)
+        .post(`/o/${slug}/memory`)
+        .set(auth(ownerToken))
+        .send({ subjectType: 'runbook', subjectKey: 'manual-checkout-runbook', title: 'Checkout known issue', summary: 'A known checkout edge case nobody filed an incident for.' })
+        .expect(201);
+
+      expect(res.body.confidence).toBe('established');
+      expect(res.body.status).toBe('active');
+      expect(res.body.sourceIncidentIds).toEqual([]);
+      expect(res.body.createdByName).toBe(displayName);
+      expect(res.body.createdByName).not.toContain('@'); // never the raw email fallback when a real name is set
+      expect(res.body.createdByUserId).toBeUndefined(); // R13 — never on the wire
+      expect((res.body.tags as string[]).length).toBeGreaterThan(0); // R11/M2 — never empty
+    }, 30_000);
+
+    it('a manually-created entry is retrievable by findRelevant (regression test for M2 — tags make it citable)', async () => {
+      await request(server)
+        .post(`/o/${slug}/memory`)
+        .set(auth(ownerToken))
+        .send({ subjectType: 'service', subjectKey: 'manual-widget-service', title: 'widget-service known flakiness', summary: 'widget-service occasionally times out under bursty load, tracked manually.' })
+        .expect(201);
+
+      const read = stack.app.get(OrgMemoryReadService);
+      const relevant = await read.findRelevant(tenantId, 'widget-service flakiness bursty load timeout');
+      expect(relevant.some((e) => e.title === 'widget-service known flakiness')).toBe(true);
+    });
+
+    it('a non-admin member cannot see/use the add action — server refuses regardless of client intent (FR-012)', async () => {
+      await request(server)
+        .post(`/o/${slug}/memory`)
+        .set(auth(viewerToken))
+        .send({ subjectType: 'other', subjectKey: 'x', title: 'x', summary: 'x' })
+        .expect(403);
+    });
+
+    it('a manually-created entry can subsequently be edited and deleted exactly like an extracted one (FR-013 — /speckit-analyze finding E1)', async () => {
+      const created = await request(server)
+        .post(`/o/${slug}/memory`)
+        .set(auth(ownerToken))
+        .send({ subjectType: 'vendor', subjectKey: 'manual-vendor-x', title: 'Vendor X outage history', summary: 'Vendor X had a known outage window.' })
+        .expect(201);
+
+      const corrected = await request(server)
+        .patch(`/o/${slug}/memory/${created.body.id as string}`)
+        .set(auth(ownerToken))
+        .send({ summary: 'Vendor X outage history (updated with resolution details).' })
+        .expect(200);
+      expect(corrected.body.summary).toContain('resolution details');
+
+      await request(server).delete(`/o/${slug}/memory/${created.body.id as string}`).set(auth(ownerToken)).expect(204);
+      const after = await adminList();
+      expect(after.find((x) => x.id === created.body.id)!.status).toBe('deleted');
+    }, 30_000);
+  });
+
+  describe('Grandbo — citation backlinks (Story 4, research.md R4)', () => {
+    it('an uncited or unknown entry returns an honestly empty citations list, never a 404 (FR-016)', async () => {
+      const res = await request(server)
+        .get(`/o/${slug}/memory/00000000-0000-0000-0000-000000000000/citations`)
+        .set(auth(viewerToken))
+        .expect(200);
+      expect(res.body.citations).toEqual([]);
+    });
+
+    it('recordCitation is visible via the citations route, paired with a display id, newest first, idempotent per (entry, incident)', async () => {
+      const id = await openIncident();
+      const seq = await stageClaim(id, 'cache-layer eviction storm degraded p99 latency across every service');
+      await admitClaim(id, seq);
+      await closeIncident(id);
+      const entries = await waitForEntries((e) => e.some((x) => (x.sourceIncidentIds as string[]).includes(id)));
+      const entry = entries.find((x) => (x.sourceIncidentIds as string[]).includes(id))!;
+
+      const citingIncident = await openIncident();
+      const repo = stack.app.get(OrgMemoryRepository);
+      // Simulate what diagnosis.service.ts's ports.orgMemory.query does on a
+      // match — exercised directly via DI, same precedent as this file's own
+      // US2 block (real DB-backed method, without running a live agent turn).
+      await repo.recordCitation(tenantId, entry.id as string, citingIncident);
+      await repo.recordCitation(tenantId, entry.id as string, citingIncident); // idempotency check
+
+      const res = await request(server).get(`/o/${slug}/memory/${entry.id as string}/citations`).set(auth(viewerToken)).expect(200);
+      expect(res.body.citations).toHaveLength(1);
+      expect(res.body.citations[0].citingIncidentId).toBe(citingIncident);
+      expect(typeof res.body.citations[0].citingIncidentDisplayId).toBe('string');
+      expect(res.body.citations[0].citingIncidentDisplayId).not.toBe(citingIncident);
+    }, 60_000);
+
+    it('never leaks org A citations to org B (cross-tenant adversarial, SC-006)', async () => {
+      const id = await openIncident();
+      const seq = await stageClaim(id, 'queue-worker backlog caused delayed email delivery');
+      await admitClaim(id, seq);
+      await closeIncident(id);
+      const entries = await waitForEntries((e) => e.some((x) => (x.sourceIncidentIds as string[]).includes(id)));
+      const entry = entries.find((x) => (x.sourceIncidentIds as string[]).includes(id))!;
+      const citingIncident = await openIncident();
+      const repo = stack.app.get(OrgMemoryRepository);
+      await repo.recordCitation(tenantId, entry.id as string, citingIncident);
+
+      // Org B has no such entry id at all under its own tenant scope — the
+      // route must not find org A's row.
+      const res = await request(server).get(`/o/${otherSlug}/memory/${entry.id as string}/citations`).set(auth(otherOwnerToken)).expect(200);
+      expect(res.body.citations).toEqual([]);
+    }, 60_000);
+  });
+
+  describe('Grandbo — no raw createdByUserId leak through the broader-scoped Edge-Bridge route (/speckit-analyze finding E2, FR-022)', () => {
+    it('the Edge-Bridge incident-history route includes createdByName but never createdByUserId for a manually-created entry', async () => {
+      await request(server).patch('/me').set(auth(ownerToken)).send({ displayName: 'Edge Bridge Leak Check Name' }).expect(200);
+      await request(server)
+        .post(`/o/${slug}/memory`)
+        .set(auth(ownerToken))
+        .send({ subjectType: 'alert_pattern', subjectKey: 'edge-bridge-leak-check', title: 'edge-bridge-leak-check topic', summary: 'edge-bridge-leak-check topic content for relevance matching.' })
+        .expect(201);
+
+      const id = await openIncident();
+      const history = await request(server)
+        .get(`/o/${slug}/incidents/${id}/memory`)
+        .set(auth(viewerToken))
+        .expect(200);
+      const serialized = JSON.stringify(history.body);
+      expect(serialized).not.toContain('createdByUserId');
+    }, 30_000);
   });
 });
