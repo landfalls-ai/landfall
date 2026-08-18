@@ -54,11 +54,17 @@ export interface IntegrationGroup {
 
 A provider with multiple capabilities spanning groups (e.g. PagerDuty: `paging` + `oncall-read`,
 both map to the same `paging` group so it appears once there) appears once per **distinct group**
-its capabilities map to. No provider in the current 10 spans more than one group — verified: AWS
-(`telemetry,cloud`), Azure (`cloud`), GCP (`cloud`), Coralogix (`telemetry`), Datadog (`telemetry`),
-PagerDuty (`paging,oncall-read`), Opsgenie (`paging`), Slack/Teams/Telegram/mock (`chat`), GitHub
+its capabilities map to. **Corrected count** (senior review M4): 12 adapters are registered in
+`apps/core-api/src/integrations/integrations.service.ts`, not 10 — 11 real + `mock`. No real
+provider spans more than one group — verified exact capability arrays: AWS (`telemetry,cloud`),
+Azure (`cloud`), GCP (`cloud`), Coralogix (`telemetry`), Datadog (`telemetry`), PagerDuty
+(`paging,oncall-read`), Opsgenie (`paging`), Slack/Teams/Telegram (`chat`), GitHub
 (`source-control`) — but the function must not assume this stays true, so a provider whose
-capabilities map to two *different* groups appears in both, per FR-003's edge case.
+capabilities map to two *different* groups appears in both, per FR-003's edge case. `mock`
+(`capabilities: ['chat']`) is not filtered out by the app today and will render in the `chat`
+group like any other `chat`-capable provider — that's pre-existing, unrelated behavior; this
+feature does not add filtering for it, only excludes it from Success Criteria counts and docs
+(spec.md Assumptions).
 
 **Validation rule**: every provider MUST appear in at least one group (edge case in spec.md); a
 capability value that maps to no known group is a defensive no-op today (none exist) but the
@@ -69,15 +75,58 @@ than vanishing (documented in the function's own comment, tested).
 
 ## DocPage (existing, `apps/docs/src/nav.ts`)
 
-Unchanged shape. Changes are data-only:
+Unchanged shape. Changes are data-only, but include **array position**, not just `section`
+(senior review M5: prev/next is array-order-based and section-blind — see `research.md` R8).
 
-- `CloudWatch alerts` (`/integrations/cloudwatch-alerts`) and `Datadog & Coralogix alerts`
-  (`/integrations/alert-webhooks`): `section` changes from `'Integrations'` to
-  `'Triggering integrations'`. No other field changes.
-- Six new entries added, `section: 'Integrations'`:
-  `/integrations/azure`, `/integrations/gcp`, `/integrations/opsgenie`, `/integrations/slack`,
-  `/integrations/teams`, `/integrations/telegram` — each with its own `label`/`title`/
-  `description` following the existing pattern (see `research.md` R4).
+**Target array order** (Get started pages unchanged; only the `Integrations` →
+`Triggering integrations` run is affected):
+
+```
+Get started:              /, /getting-started, /claude-code                    (unchanged)
+Integrations:              /integrations/aws
+                            /integrations/azure                                 (NEW)
+                            /integrations/gcp                                   (NEW)
+                            /integrations/coralogix
+                            /integrations/datadog
+                            /integrations/pagerduty
+                            /integrations/opsgenie                              (NEW)
+                            /integrations/slack                                 (NEW)
+                            /integrations/teams                                 (NEW)
+                            /integrations/telegram                              (NEW)
+                            /integrations/manager-connector
+                            /integrations/github
+Triggering integrations:   /integrations/cloudwatch-alerts     (MOVED here, section + position)
+                            /integrations/alert-webhooks        (MOVED here, section + position)
+                            /triggering/github
+Architecture:               /architecture/integrations                          (unchanged)
+Reference:                  /cli                                                (unchanged)
+Legal:                      /privacy                                            (unchanged)
+```
+
+New/cloud providers (Azure, GCP) sit next to AWS; new paging provider (Opsgenie) sits next to
+PagerDuty; new chat providers (Slack, Teams, Telegram) sit together — grouping thematically
+similar entries within the section run, matching the existing organic (not strictly alphabetical)
+ordering already present. `CloudWatch alerts`/`Datadog & Coralogix alerts` keep their existing
+`path` (FR-007) — only `section` and array position change.
+
+## App.tsx ROUTES registry (existing, `apps/docs/src/App.tsx`)
+
+A second, separately-maintained `Record<string, () => React.ReactElement>` — found by senior
+review (M1/R7), not part of the original design. Every path added to `nav.ts`'s `PAGES` under
+`Integrations` in this feature (6 new) MUST get a matching `ROUTES` entry + import, or it silently
+renders the homepage body under the new URL/title/canonical instead of failing the build.
+
+## Architecture page summary table (existing, `apps/docs/src/pages/architecture/Integrations.tsx`)
+
+Currently a `Integration | Credential shape | Can trigger?` table with 5 rows (AWS, Datadog,
+Coralogix, PagerDuty, GitHub, all "Yes"). This feature:
+- Adds 6 rows (Azure, GCP, Opsgenie, Slack, Teams, Telegram) with **honest, verified** trigger
+  status (FR-014) — Opsgenie "Yes" (`POST /triggers/opsgenie`, feature 052), the other five "No."
+- Adds a 4th column (or footnote) for agent-read/dynamic-discovery access (FR-015), since the
+  page's own prose claims universal automatic agent access that isn't true even for the
+  pre-existing PagerDuty row (verified: `libs/signals/src/proxy/proxy.ts` registers only
+  AWS/Datadog/Coralogix/GitHub plugins) — the new column states this honestly for every row, not
+  only the six new ones.
 
 ## IntegrationAdapter (existing, `libs/integrations/src/types.ts`)
 

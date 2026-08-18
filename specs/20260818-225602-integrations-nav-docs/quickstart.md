@@ -14,13 +14,17 @@
 
 1. In the same Integrations tab, open AWS, Datadog, PagerDuty — confirm each now shows a "view
    docs" link (previously silently absent).
-2. Open Azure, GCP, Opsgenie, Slack, Teams, Telegram — confirm each also shows a "view docs" link
+2. Open Azure, GCP, Opsgenie, Slack, Teams, Telegram — confirm each also shows a "Setup docs" link
    once its guide is written.
 3. `pnpm nx build docs` (or `apps/docs`'s build target) — confirms the site builds and
-   `scripts/gen-sitemap.mjs`'s route-count floor still passes with the six new pages counted.
-4. Visit each new `/integrations/<provider>` route locally and confirm: the page renders, the
-   sidebar highlights it under "Integrations," prev/next footer links to its neighbors, and it
-   links to `/architecture/integrations`.
+   `scripts/gen-sitemap.mjs`'s route-count floor (raised to 21) still passes.
+4. Visit each new `/integrations/<provider>` route locally and confirm: the page renders (**not**
+   the homepage — this is the specific failure mode a missing `App.tsx` `ROUTES` entry produces,
+   silently, with a green build), the sidebar highlights it under "Integrations," prev/next footer
+   links to its actual neighbors within the Integrations run (not across a section boundary), and
+   it links to `/architecture/integrations`.
+5. Visit `/integrations/cloudwatch-alerts` and `/integrations/alert-webhooks` and confirm their
+   prev/next neighbors are now other `Triggering integrations` pages, not `Integrations` pages.
 
 ## Docs re-sectioning (User Story 2)
 

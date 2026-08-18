@@ -54,10 +54,13 @@ opsgenie-adapter.ts:   no docsPath        — no docs page exists
 slack-adapter.ts:      no docsPath        — no docs page exists
 teams-adapter.ts:      no docsPath        — no docs page exists
 telegram-adapter.ts:   no docsPath        — no docs page exists
+mock-adapter.ts:       no docsPath        — test/demo fixture, out of scope, see spec.md Assumptions
 ```
-Of 10 real adapters, 2 already have working links (Coralogix, GitHub — GitHub just landed same-day
-via the concurrent feature). 3 have a published guide with no link (the User Story 3 bug fix). 6
-have neither (User Story 4).
+**Corrected count (senior review M4)**: `apps/core-api/src/integrations/integrations.service.ts`
+registers **12** adapters, not 10 — the 11 above plus `mock`. Of the 11 real adapters, 2 already
+have working links (Coralogix, GitHub — GitHub just landed same-day via the concurrent feature). 3
+have a published guide with no link (the User Story 3 bug fix). 6 have neither (User Story 4).
+`mock` is excluded from every count in this feature (test/demo fixture, never documented).
 
 **Rationale**: The link mechanism (`ProviderDetail.tsx` renders `provider.docsPath && <a
 href={`${DOCS_BASE}/${provider.docsPath}`}>`) is unconditional and already correct — nothing to
@@ -69,18 +72,26 @@ build here, only data to fill in.
 capabilities (`telemetry`, `cloud`, `source-control`) vs paging/on-call (`paging`, `oncall-read`)
 vs `chat`. Do not attempt a "trigger" group of providers, since no capability encodes that.
 
-**Finding (verified against `libs/integrations/src/types.ts` and `libs/triggers/src/types.ts`)**:
+**Finding (verified against `libs/integrations/src/types.ts` and `libs/contracts/src/trigger-events.ts`)**:
 `Capability = 'paging' | 'chat' | 'telemetry' | 'cloud' | 'oncall-read' | 'source-control'`. None
-of these means "can open an incident." Separately, `TriggerSource = 'datadog' | 'coralogix' |
-'grafana' | 'pagerduty'` — a completely different, narrower enum used by `libs/triggers`, not
-exposed on `IntegrationAdapter`/`Provider` at all. Opsgenie has `capabilities = ['paging']` (same
-as part of PagerDuty's set) but is **not** in `TriggerSource` and is **not** in the architecture
-page's per-integration table — confirming "paging-capable" and "can trigger" are unrelated facts
-in this codebase today, not two views of the same thing. Additionally, CloudWatch alerts and the
-Datadog/Coralogix alert-webhooks docs pages describe a **generic webhook URL** a tenant points a
-third-party alerting rule at — this isn't configured through any `Provider` row in
-`IntegrationsPanel.tsx` at all, so there is no provider-level "this is a trigger" fact to group by
-even if one wanted to.
+of these means "can open an incident." Separately, there are actually **two, disagreeing**
+trigger-source enums in this codebase — a fact this research initially missed by citing only one
+(corrected after senior review, finding M3): `libs/triggers/src/types.ts`'s narrower
+`TriggerSource` (`'datadog' | 'coralogix' | 'grafana' | 'pagerduty'`, serving feature 011's
+preview dispatcher only) and `libs/contracts/src/trigger-events.ts`'s `TriggerSourceSchema`
+(`'datadog' | 'cloudwatch' | 'manual' | 'edge-investigation' | 'pagerduty' | 'opsgenie' |
+'coralogix' | 'github'`), which is the one that actually types `incident.triggered` — confirmed
+via `NormalizedTrigger.source`'s own import in `apps/core-api/src/triggers/triggers.types.ts`. The
+file itself carries a comment warning against citing the other one. Under the **correct** enum,
+Opsgenie (`capabilities = ['paging']`, same as part of PagerDuty's set) genuinely does trigger
+(`POST /triggers/opsgenie`, feature 052) — it was only missing from the narrower enum and from the
+architecture page's table, not actually incapable. Neither enum is exposed on
+`IntegrationAdapter`/`Provider` at all, and CloudWatch alerts / the Datadog/Coralogix
+alert-webhooks docs pages describe a **generic webhook URL** a tenant points a third-party
+alerting rule at — not configured through any `Provider` row in `IntegrationsPanel.tsx` — so there
+remains no provider-level "this is a trigger" `Capability` fact to group providers by in the app,
+which is why the app-side grouping (R3's Decision) stays capability-shape-only rather than
+source/trigger.
 
 **Rationale**: A "Trigger" provider-group built from real data would today contain nothing (no
 `Capability` value maps to it), which would either be an empty, confusing section or would require
@@ -126,6 +137,49 @@ schema-driven form) is generic and already renders correctly for Azure/GCP/Opsge
 Telegram today (their `configSchema` fields already exist in each adapter) — so screenshot capture
 is mechanical (configure each provider once in a dev/staging org, capture the wizard + the
 resulting "Configured" state), not blocked on any other change in this feature.
+
+## R7: `apps/docs/src/App.tsx` is a second registry `nav.ts` does not drive (found by senior review, M1)
+
+**Decision**: Every new docs page needs an `App.tsx` `ROUTES` entry in addition to its `nav.ts`
+entry — the two are separately maintained today.
+
+**Finding**: `App.tsx:27-43` hand-maintains `const ROUTES: Record<string, () => React.ReactElement>`,
+one import + one literal key per page, and routes with `ROUTES[path] ?? ROUTES['/']` (`:59`) — a
+plain object lookup with a silent fallback to the homepage, not an error, on a miss. `nav.ts`'s
+`PAGES.find(...)` (used at `App.tsx:74`, confirmed by reading the surrounding code) drives only
+head metadata (title/description/canonical/JSON-LD via `syncHead`), not which component renders.
+`scripts/prerender.mjs` iterates `PAGES` (not `ROUTES`) to decide what to prerender, so a page
+present in `nav.ts` but missing from `ROUTES` prerenders successfully — with the **homepage's
+body** under the new page's URL, title, and canonical tag — and passes the build's only sanity
+check (`body.includes('<h1')`, which the homepage trivially satisfies). This is silent, not loud,
+failure: exactly the class of "unlisted hardcoded wiring point" the constitution's v1.3.0
+amendment names as the kind of error only a source-verified review catches.
+
+**Rationale**: `nav.ts`'s own header comment claims "one list, many consumers" — true for sidebar/
+prev-next/head/sitemap, but not for routing, which is `App.tsx`'s separate responsibility. This
+plan's tasks must treat "add a docs page" as always meaning two file edits (`nav.ts` + `App.tsx`)
+plus the new page component, not one.
+
+## R8: Prev/next order and the architecture table's real content (found by senior review, M5/S1)
+
+**Finding — ordering**: `PrevNext.tsx` computes `PAGES.findIndex(p => p.path === path)` then walks
+`PAGES[i-1]`/`PAGES[i+1]` — plain array-index neighbors, with no awareness of `section` at all.
+`Layout.tsx`'s sidebar, by contrast, groups by `section` via `SECTIONS.map(...)` +
+`PAGES.filter(p => p.section === section)`. These are two different derivations from the same
+array, and they only agree when array order and section grouping happen to match — which they do
+today, but would stop being true the moment a page's `section` changes without its array position
+also changing. `nav.ts`'s own header ("prev/next footer navigation follows array order... the
+reading order leading docs sites use") documents that array order is *supposed* to equal section
+order; FR-006 is what keeps that true through this feature's changes.
+
+**Finding — architecture table's real content**: `apps/docs/src/pages/architecture/
+Integrations.tsx`'s summary table (`:165-201`) has exactly 5 rows today (AWS, Datadog, Coralogix,
+PagerDuty, GitHub), all marked "Yes" for triggering, in a `Integration | Credential shape | Can
+trigger?` shape. The page's own prose (`:20-24`, `:86-93`) asserts *every* integration gets
+automatic agent access the moment it's connected — not true for PagerDuty even among the 5 rows
+already listed (confirmed: `libs/signals/src/proxy/proxy.ts`'s `createPluginRegistry` only
+registers AWS/Datadog/Coralogix/GitHub plugins). FR-015 exists because adding 6 more rows without
+correcting this makes the false-by-omission claim worse, not better.
 
 ## R6: Testing approach
 

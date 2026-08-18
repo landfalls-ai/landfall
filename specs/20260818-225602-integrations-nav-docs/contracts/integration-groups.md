@@ -33,9 +33,16 @@ export function groupIntegrations(providers: Provider[]): IntegrationGroup[];
 
 ## Contract: docs page registry additions (`apps/docs/src/nav.ts`)
 
-Not a network contract — a data contract every consumer of `PAGES` (sidebar, `App.tsx` routing,
-`head.ts`, `scripts/gen-sitemap.mjs`) already relies on. This feature adds 6 entries and edits the
-`section` field of 2 existing entries; it does not change `DocPage`'s shape, so every existing
-consumer keeps working unchanged (verified in research.md R1/R6). Each new entry MUST have a
-unique `path`, and its `path` MUST match the guide's actual route/file so `App.tsx`'s
-`PAGES.find((p) => p.path === route)` resolves it.
+Not a network contract — a data contract every consumer of `PAGES` (sidebar, `head.ts`,
+`scripts/gen-sitemap.mjs`, and prev/next — see the ordering note below) already relies on. This
+feature adds 6 entries and edits the `section` field **and array position** of 2 existing entries
+(see data-model.md and research.md R8 for why position matters, not just section); it does not
+change `DocPage`'s shape, so every existing consumer keeps working unchanged.
+
+**Correction (senior review M1/R7)**: `PAGES.find((p) => p.path === route)` in `App.tsx` drives
+only per-page `<head>` metadata (`syncHead`), **not routing**. Routing is a *separate*,
+hand-maintained `Record<string, () => React.ReactElement>` called `ROUTES` in the same file. A
+`path` present in `PAGES` but missing from `ROUTES` does not error — it silently falls back to
+rendering the homepage under the new page's URL. Every new `path` from this feature therefore
+needs a matching `ROUTES` entry too; that is a second, required part of this contract, not an
+implementation detail `nav.ts` alone covers.
