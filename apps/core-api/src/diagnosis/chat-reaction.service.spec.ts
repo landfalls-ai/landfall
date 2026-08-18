@@ -78,14 +78,18 @@ function makeDeps() {
   return { svc, incidents, events, config, rateWindow };
 }
 
-const humanChatEvent = (text: string, seq = 0): DomainEvent =>
+// actorId (top-level), not payload.humanActorId, is the real field a plain
+// human chat.message carries its sender in — see chat-reaction.service.ts's
+// own comment on the same real distinction found on the frontend side.
+const humanChatEvent = (text: string, seq = 0, actorId = 'user-1'): DomainEvent =>
   ({
     seq,
     streamKey: 'incident:inc-1',
     tenantId: 'tenant-1',
     type: 'chat.message',
     actorType: 'human',
-    payload: { text, humanActorId: 'user-1' },
+    actorId,
+    payload: { text },
   }) as unknown as DomainEvent;
 
 describe('ChatReactionService — US1 real-turn dispatch (feature 20260818-202035)', () => {
@@ -138,6 +142,33 @@ describe('ChatReactionService — US1 real-turn dispatch (feature 20260818-20203
     expect(reply).toBeDefined();
     expect(reply?.payload.disclosedAsTemplated).toBe(true);
     expect(reply?.payload.synthesized).toBe(false);
+  });
+
+  it('FR-009: a per-actor rate gate is checked in addition to the incident-wide one (T020) — over the PER-ACTOR budget alone still defers, even though the shared incident budget has room', async () => {
+    const { svc, events, rateWindow } = makeDeps();
+    (rateWindow.tryAcquire as jest.Mock).mockImplementation(async (scope: string) =>
+      // shared incident-wide key admits; the per-actor key (contains ':') does not.
+      !scope.includes(':'),
+    );
+
+    await (svc as unknown as { onEvent(e: DomainEvent): Promise<void> }).onEvent(humanChatEvent('Beacon, check X', 0));
+
+    expect(mockAnswerDirectedMessage).not.toHaveBeenCalled();
+    const reply = events.find((e) => e.type === 'agent.message');
+    expect(reply?.payload.disclosedAsTemplated).toBe(true); // deferred, not answered
+  });
+
+  it('T019: when the asker has their own edge.* contributions on this incident, the engine call\'s knownSoFar highlights them specifically', async () => {
+    mockAnswerDirectedMessage.mockResolvedValue({ text: 'answer', result: {}, wallMs: 1 });
+    const { svc, incidents } = makeDeps();
+    // Seed the timeline with an edge contribution from THIS asker (user-1).
+    await incidents.appendSystemEvent('acme', 'inc-1', { type: 'edge.finding', expectedSeq: 0, payload: { text: 'found a stale cache entry', humanActorId: 'user-1' } }, 'edge-agent-1');
+
+    await (svc as unknown as { onEvent(e: DomainEvent): Promise<void> }).onEvent(humanChatEvent('Beacon, what have I found so far?', 1));
+
+    expect(mockAnswerDirectedMessage).toHaveBeenCalledTimes(1);
+    const call = mockAnswerDirectedMessage.mock.calls[0][2] as { knownSoFar?: string };
+    expect(call.knownSoFar).toContain('found a stale cache entry');
   });
 
   it('at-most-once: a second delivery of the same source seq does not call the engine twice', async () => {

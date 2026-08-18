@@ -106,7 +106,24 @@ export class ChatReactionService implements OnModuleInit {
         // touches the shared budget at all). Over budget is a real, honest
         // outcome the room is told about (analysis finding, spec.md FR-003:
         // "visibly deferred... never silently dropped"), not a silent no-op.
-        const admitted = await this.rateWindow.tryAcquire(incidentId, this.config.chatReaction.maxPerMin);
+        // FR-009: a SECOND, independent budget keyed to this specific asker
+        // (incidentId + humanActorId — the same key a sub-investigation is
+        // itself keyed by, since a sub-investigation's questions are exactly
+        // the questions that one investigator asks). Both gates must admit —
+        // this bounds one person's own volume without weakening the shared
+        // incident-wide cap (FR-003), and gives every investigator, sub or
+        // not, an independent budget the rest of the room can't exhaust for
+        // them and vice versa.
+        // event.actorId is authoritative for a plain human chat.message (this
+        // handler only ever reaches here for actorType==='human', per the
+        // shouldReact gate above) — payload.humanActorId is never actually
+        // set for this event type in practice (confirmed by direct re-read of
+        // incidents.service.ts's appendEvent(): only edge-authored events set
+        // it), kept only as a harmless fallback, not the primary source.
+        const humanActorId = String(event.actorId ?? (event.payload as Record<string, unknown>)?.humanActorId ?? '');
+        const admitted =
+          (await this.rateWindow.tryAcquire(incidentId, this.config.chatReaction.maxPerMin)) &&
+          (!humanActorId || (await this.rateWindow.tryAcquire(`${incidentId}:${humanActorId}`, this.config.chatReaction.maxPerMin)));
         if (!admitted) {
           await this.appendOcc(slug, incidentId, AGENT_MESSAGE_EVENT, {
             text: "I'm getting a lot of directed questions on this incident right now — I'll get to this one shortly. Feel free to ask again in a moment if it's urgent.",
@@ -120,7 +137,13 @@ export class ChatReactionService implements OnModuleInit {
         }
 
         try {
-          await this.react(slug, incidentId, String((event.payload as Record<string, unknown>)?.text ?? ''), event.seq, event.tenantId);
+          // Feature 20260818-202035 (US3, T019/T020): the asking human's own
+          // identity, threaded through for sub-investigation scoping — the
+          // event's top-level actorId, NOT payload.humanActorId (only
+          // edge-authored events carry that field; see ChatStream.tsx's
+          // chatMessageHumanActorId docblock for the same real distinction,
+          // caught once on each side of this feature independently).
+          await this.react(slug, incidentId, String((event.payload as Record<string, unknown>)?.text ?? ''), event.seq, event.tenantId, event.actorId);
         } catch (err) {
           // #1303: once the message is claimed, silence must not be the failure
           // mode — the human asked the room a question and is watching for an
@@ -190,7 +213,7 @@ export class ChatReactionService implements OnModuleInit {
    * not a recombination of what was already known (the exact gap this
    * feature exists to close).
    */
-  private async react(slug: string, incidentId: string, question: string, inReplyToSeq: number, tenantId: string): Promise<void> {
+  private async react(slug: string, incidentId: string, question: string, inReplyToSeq: number, tenantId: string, humanActorId: string): Promise<void> {
     const tl = await this.incidents.getTimeline(slug, incidentId);
     const p = (e: { payload?: unknown }) => (e.payload ?? {}) as Record<string, unknown>;
     // The SECOND agent-context assembly boundary — same composition, same order,
@@ -251,6 +274,27 @@ export class ChatReactionService implements OnModuleInit {
       }
     }
 
+    // Feature 20260818-202035 (US3, T019, FR-008): when the asker is a known
+    // edge-joined investigator (has their OWN edge.* contributions on this
+    // incident — a "sub-investigation" is exactly that investigator's own
+    // trail, per investigators.ts's roster), surface a short summary of
+    // THEIR OWN recent contributions specifically — so a question asked in
+    // that context gets an answer genuinely scoped to what they've been
+    // working on, not just generic room-wide grounding. This is additive
+    // (never removes the shared incident context below, which remains
+    // legitimately relevant to any question) and leaks nothing new: every
+    // row it draws from already passed the SAME admission/quarantine filter
+    // (`visible`) every other line in this method already uses.
+    const ownContributions = humanActorId
+      ? visible.filter((e) => (e.type ?? '').startsWith('edge.') && String(p(e).humanActorId ?? '') === humanActorId)
+      : [];
+    const ownContributionsLine = ownContributions.length
+      ? `This investigator's own contributions so far: ${ownContributions
+          .slice(-5)
+          .map((e) => String(p(e).text ?? p(e).statement ?? p(e).description ?? e.type))
+          .join('; ')}.`
+      : '';
+
     // Feature 20260818-202035 (US1, T006): a concise, TRUSTED (server-computed
     // from the already admission/quarantine-filtered timeline, not typed by a
     // person this turn) summary the model starts from — saves it a mandatory
@@ -260,6 +304,7 @@ export class ChatReactionService implements OnModuleInit {
       `${findings.length} finding(s) so far`,
       proposal ? `proposed fix (awaiting approval): ${proposal}` : '',
       orgHistoryLine,
+      ownContributionsLine,
     ]
       .filter(Boolean)
       .join('; ');

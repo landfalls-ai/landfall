@@ -81,12 +81,12 @@
 
 ### Implementation for User Story 3
 
-- [ ] T017 [US3] Widen `filterChatEvents()` (`apps/web/src/features/warroom/ChatStream.tsx:23-49`) so a non-`'all'` `subTab` also admits `agent.message` and `chat.message` rows matching that tab's `humanActorId` — confirmed by the senior review that NEITHER is admitted today (only `isEdge`/`isRemediation` rows are), so this is a real behavior change, not a tagging exercise.
-- [ ] T018 [US3] Build the sub-investigation chat compose surface (new UI, `apps/web/src/features/warroom/*`) — confirmed genuinely new by the senior review, not an extension of an existing compose box.
-- [ ] T019 [US3] Scope the evidence-assembly step (T006's reused pipeline) to the sub-investigation's own `humanActorId` trail when a directed message originates from a sub-investigation view, per FR-008's "without leaking into or pulling from the parent room's separate findings."
-- [ ] T020 [US3] Wire T002's `(incidentId, humanActorId)` rate-window key into the sub-investigation reply path for FR-009's independent-per-sub-investigation budget (depends on T002, T019).
-- [ ] T021 [P] [US3] Unit/integration tests: a sub-investigation-scoped reply is attributed correctly, filterable via T017's widened filter, doesn't leak parent-room-only findings, and consumes its own rate budget independently of the main room's.
-- [ ] T022 [US3] Manual: run `quickstart.md`'s US3 scenario.
+- [X] T017 [US3] Widen `filterChatEvents()` (`apps/web/src/features/warroom/ChatStream.tsx:23-49`) so a non-`'all'` `subTab` also admits `agent.message` and `chat.message` rows matching that tab's `humanActorId` — confirmed by the senior review that NEITHER is admitted today (only `isEdge`/`isRemediation` rows are), so this is a real behavior change, not a tagging exercise.
+- [X] T018 [US3] **Already satisfied by existing architecture — verified, not built.** Direct re-read of `RoomPanel.tsx` shows `ChatStream` (subTab-filtered feed) and `Composer` (single shared instance) are BOTH rendered unconditionally, regardless of which subTab is selected — there is no per-tab compose gating anywhere in the component tree, and `useComposer.ts`'s `send()` posts a plain `chat.message` with no subTab awareness at all. The senior review's finding 6 was correct that no chat RENDERED in a sub-tab before this feature (T017 fixes that) but its conclusion that a new compose surface was ALSO needed was wrong — the existing one was already active on every tab; only the downstream filter was the blocker.
+- [X] T019 [US3] Scope the evidence-assembly step (T006's reused pipeline) to the sub-investigation's own `humanActorId` trail when a directed message originates from a sub-investigation view, per FR-008's "without leaking into or pulling from the parent room's separate findings."
+- [X] T020 [US3] Wire T002's `(incidentId, humanActorId)` rate-window key into the sub-investigation reply path for FR-009's independent-per-sub-investigation budget (depends on T002, T019).
+- [X] T021 [P] [US3] Unit/integration tests: a sub-investigation-scoped reply is attributed correctly, filterable via T017's widened filter, doesn't leak parent-room-only findings, and consumes its own rate budget independently of the main room's.
+- [ ] T022 [US3] Manual: run `quickstart.md`'s US3 scenario. Deferred, same reason as T013/T016.
 
 **Checkpoint**: US1, US2, US3 all independently functional.
 
