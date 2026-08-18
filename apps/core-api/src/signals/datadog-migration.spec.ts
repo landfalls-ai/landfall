@@ -33,7 +33,7 @@ const PRE_046_ROW: StoredIntegrationWithSecrets = {
 function build() {
   const store = new InMemoryConfigStore();
   const resolver = new TenantCredentialResolver(store, new AwsIntegrationAdapter());
-  return { store, resolver, registry: new TenantPluginRegistry(resolver) };
+  return { store, resolver, registry: new TenantPluginRegistry(resolver, store) };
 }
 
 describe('datadogApiBase — derived, never a new field to fill in (FR-009)', () => {

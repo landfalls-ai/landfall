@@ -94,6 +94,93 @@ test('answerDirectedMessage returns the model\'s final text and forwards cancelS
   assert.equal(text, ANSWER);
 });
 
+// Feature 20260818-202035 (US5, T045, analysis finding M2): a scenario-style
+// test proving the MECHANICAL chain (contextHint reaches the prompt → the
+// model can read it → its tool call carries the correct owner/repo → the
+// port receives it) works end to end. This is NOT a claim that a real LLM
+// reliably follows the hint — that stays a genuine, acknowledged prompt-
+// following outcome (research.md D6/data-model.md), not something a
+// deterministic test can prove. What this test demonstrates is that the
+// WIRING is correct: if the model does read and use the hint (this fake one
+// deliberately does, by inspecting the rendered prompt for the exact hint
+// text), the resulting tool call is scoped correctly all the way through.
+test('20260818-202035 (US5, T045): a model that reads the contextHint calls query_metric with the hinted owner/repo, proving the full contextHint -> prompt -> tool call -> port chain', async () => {
+  const ctxWithHint = {
+    ...BASE_CTX,
+    scope: {
+      capabilities: [
+        {
+          source: 'github',
+          operations: [{ operation: 'searchCode', description: 'Code search.', params: {} }],
+          contextHint: "Known service→repository mappings for this organization's connected GitHub: checkout → acme/checkout.",
+        },
+      ],
+      resources: ['github/query'],
+    },
+  };
+  let capturedQuery = null;
+  const ports = {
+    data: { query: async (_c, i) => { capturedQuery = i; return { ok: true }; } },
+    narrate: () => {},
+    finding: () => {},
+    hypothesis: () => {},
+    widget: () => {},
+    proposal: () => {},
+  };
+
+  class HintReadingModel extends Model {
+    turn = 0;
+    updateConfig() {}
+    getConfig() {
+      return {};
+    }
+    async *stream(messages) {
+      this.turn += 1;
+      if (this.turn === 1) {
+        // Inspect whatever shape the SDK passes — robust to Message class
+        // internals by stringifying rather than asserting an exact structure.
+        const sawHint = JSON.stringify(messages).includes('acme/checkout');
+        if (!sawHint) throw new Error('test setup error: the model never saw the contextHint in its prompt');
+        // Simulate the model choosing to call query_metric with the hinted
+        // owner/repo — a real query_metric call in this engine takes
+        // source/operation/resource, not owner/repo directly, so this uses
+        // resource shaped the way a GitHub-scoped read would (github/query
+        // plus params carrying owner/repo, matching query_metric's own
+        // generic params contract, tools.mjs).
+        yield { type: 'modelMessageStartEvent', role: 'assistant' };
+        yield { type: 'modelContentBlockStartEvent', start: { type: 'toolUseStart', name: 'query_metric', toolUseId: 't1' } };
+        yield {
+          type: 'modelContentBlockDeltaEvent',
+          delta: { type: 'toolUseInputDelta', input: JSON.stringify({ source: 'github', operation: 'searchCode', resource: 'github/query', params: { owner: 'acme', repo: 'checkout' } }) },
+        };
+        yield { type: 'modelContentBlockStopEvent' };
+        // 'toolUse', not 'endTurn' — confirmed directly against the SDK's own
+        // agent.js: the agent loop only executes a tool call when the model's
+        // stopReason is literally 'toolUse' (:1012). An 'endTurn' here (an
+        // earlier attempt) parses fine but the loop simply never calls the tool.
+        yield { type: 'modelMessageStopEvent', stopReason: 'toolUse' };
+        return;
+      }
+      // Second turn: after the tool result comes back, the agent loop calls
+      // stream() again for the next model turn — a model that kept repeating
+      // the same tool call here would loop forever (confirmed the hard way:
+      // an earlier, stateless version of this fake model hung indefinitely).
+      // A real model concludes; this one does too, with a short final answer.
+      yield { type: 'modelMessageStartEvent', role: 'assistant' };
+      yield { type: 'modelContentBlockStartEvent' };
+      yield { type: 'modelContentBlockDeltaEvent', delta: { type: 'textDelta', text: 'Checked acme/checkout as hinted.' } };
+      yield { type: 'modelContentBlockStopEvent' };
+      yield { type: 'modelMessageStopEvent', stopReason: 'endTurn' };
+    }
+  }
+
+  await answerDirectedMessage(ctxWithHint, ports, { model: new HintReadingModel(), question: 'Beacon, check the checkout service' });
+
+  assert.ok(capturedQuery, 'query_metric was never called');
+  assert.equal(capturedQuery.params.owner, 'acme');
+  assert.equal(capturedQuery.params.repo, 'checkout');
+});
+
 test('answerDirectedMessage: an already-aborted cancelSignal stops the run before any model call, same cooperative-cancellation contract as runInvestigation (R1)', async () => {
   class NeverCalledModel extends Model {
     updateConfig() {}

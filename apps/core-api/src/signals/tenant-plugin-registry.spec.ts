@@ -41,7 +41,7 @@ function awsEntryWithKeyId(connectionId: string): StoredIntegrationWithSecrets {
 function build(now: () => number = Date.now) {
   const store = new InMemoryConfigStore();
   const resolver = new TenantCredentialResolver(store, new AwsIntegrationAdapter(), now);
-  return { store, resolver, registry: new TenantPluginRegistry(resolver) };
+  return { store, resolver, registry: new TenantPluginRegistry(resolver, store) };
 }
 
 const CTX = (tenantId: string, connectionId?: string) => ({
@@ -220,6 +220,7 @@ describe('capability set follows configuration (FR-033/FR-034)', () => {
     // A second resolver over the same durable store, as a second replica would be.
     const cold = new TenantPluginRegistry(
       new TenantCredentialResolver(store, new AwsIntegrationAdapter()),
+      store,
     );
     expect((await cold.listFor(ORG_A)).map((p) => p.source)).toEqual(['cloudwatch']);
   });
