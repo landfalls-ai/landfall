@@ -113,8 +113,13 @@ export class GithubWebhookController {
       const run = (body.workflow_run ?? {}) as Record<string, unknown>;
       const repository = (body.repository ?? {}) as Record<string, unknown>;
       if (action !== 'completed' || run.conclusion !== 'failure') return undefined;
-      const path = typeof run.path === 'string' ? run.path : '';
-      const workflowFile = path.split('/').pop() ?? path;
+      // The FULL repo-relative path GitHub itself sends (e.g.
+      // `.github/workflows/deploy.yml`) — matched verbatim against what an
+      // admin entered in the deploy-critical-workflows UI/docs, which both
+      // ask for that same full path. Matching on the basename alone would
+      // let a workflow in an unrelated directory that happens to share a
+      // filename silently qualify as deploy-critical.
+      const workflowFile = typeof run.path === 'string' ? run.path : '';
       const owner = String((repository.owner as Record<string, unknown> | undefined)?.login ?? '');
       const repo = String(repository.name ?? '');
       const isDeployCritical = (config.deployCriticalWorkflows ?? []).some(
@@ -148,23 +153,29 @@ export class GithubWebhookController {
   /**
    * `installation.deleted` / `installation_repositories.removed` — evicts the
    * cached token immediately (research D8) rather than waiting for the next
-   * health check. Does not itself flip the connection's `status` in
-   * `ConfigStore` here — that write belongs to `IntegrationsService`, which
-   * owns every other transition of that field; this only clears the
-   * in-memory credential cache so no further call is served a token GitHub
-   * may have already invalidated.
+   * health check, so nothing continues being served a token GitHub may have
+   * already invalidated. Also records the connection as `failed` via
+   * `ConfigStore.recordHealth()` — the SAME generic mechanism `health-
+   * freshness.ts` already uses for every provider (T037: it is pure and
+   * provider-agnostic, no source-specific branch to add one for). This is
+   * deliberately not a bespoke "disconnected" flag: `ConfigStore`'s port has
+   * no such field, and inventing one for GitHub alone would be exactly the
+   * per-provider special-casing the architecture doc's dynamic-access model
+   * argues against. The dashboard already surfaces a `failed` health status
+   * as "failing" without any GitHub-specific rendering.
    */
-  private handleConnectionState(
-    org: { connectionId: string },
+  private async handleConnectionState(
+    org: { id: string; connectionId: string },
     eventType: string,
     body: Record<string, unknown>,
     _config: GithubConnectionConfig,
-  ): Record<string, unknown> {
+  ): Promise<Record<string, unknown>> {
     const installation = (body.installation ?? {}) as Record<string, unknown>;
     const installationId = String(installation.id ?? '');
     if (installationId) {
       this.githubAppAuth.evict(installationId);
     }
+    await this.store.recordHealth(org.id, 'github', org.connectionId, 'failed', new Date().toISOString());
     return { status: 'acknowledged', eventType, connectionId: org.connectionId };
   }
 }
