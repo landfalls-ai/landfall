@@ -1,5 +1,7 @@
 # CXI: a driver interface for context sharing (the Kubernetes CSI pattern, applied)
 
+**This is the original design proposal, written before any of it was built. CXI-1 and CXI-2 have since shipped, and shipped smaller and different in specific ways than proposed here — see `cxi-as-built.md` in this same directory for the current, code-verified reference (exact interfaces, the two drivers' actual mechanics, the real gRPC bug found and fixed, what's deployed where, and a full drift table against this document). Keep reading this one for the CSI analogy and the buy-vs-build case (§§1–2); for anything else, treat `cxi-as-built.md` as authoritative.**
+
 Date: 2026-08-15. Companion to `context-sharing-architecture.md` (the "context frame" plan). This document answers one question: can Landfall abstract its context-sharing mechanism the way Kubernetes abstracts storage, so the application asks for "context" and a pluggable driver decides how it is stored, indexed, streamed and served, and so the same mechanism can be used by other products?
 
 Short answer: yes, and Kubernetes already worked out most of the hard rules. The trick is to copy the *shape* of CSI (a thin, capability-negotiated, idempotent driver contract with policy kept out of it and a conformance suite next to it), not its storage semantics.
