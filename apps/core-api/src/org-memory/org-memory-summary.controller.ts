@@ -4,10 +4,10 @@
 // every other Edge-Bridge-reachable route already uses. Two controllers in one
 // file, same pattern as `declared-intent.controller.ts`'s member/admin split,
 // here it's incident-scoped vs. org-scoped instead (contracts/edge-bridge-tool.md).
-import { Controller, Get, NotFoundException, Param, UseGuards } from '@nestjs/common';
-import { PoliciesGuard, RequirePermission } from '@landfall/auth';
+import { Controller, Get, NotFoundException, Param, Req, UseGuards } from '@nestjs/common';
+import { PoliciesGuard, RequirePermission, OpenFgaService } from '@landfall/auth';
 import { orgByTenantId, resolveTenantIdBySlug, PrismaService } from '@landfall/persistence';
-import { SessionAuthGuard } from '../onboarding/session-auth.guard';
+import { SessionAuthGuard, type SessionRequest } from '../onboarding/session-auth.guard';
 import { IncidentsService } from '../incidents/incidents.service';
 import { OrgMemoryReadService } from './org-memory-read.service';
 import { toIncidentDisplayIds } from './display-ids';
@@ -64,11 +64,73 @@ export class OrgMemorySummaryController {
   constructor(
     private readonly prisma: PrismaService,
     private readonly read: OrgMemoryReadService,
+    private readonly openfga: OpenFgaService,
   ) {}
 
   @Get('summary')
   async summary(@Param('slug') slug: string) {
     const tenantId = await requireTenantId(this.prisma, slug);
     return this.read.getSummary(tenantId);
+  }
+
+  /** GET /o/:slug/memory/entries — Grandbo epic (Story 1/2, research.md
+   * R14): every non-`deleted` entry, member-readable (the class-level guard
+   * above already requires `member`, so no admin gate is missing here — this
+   * route is the fix for the finding that no member read of the entries list
+   * existed before this epic). `canAdminister` is computed explicitly (not
+   * via a guard) so the client can decide whether to render Story 3's
+   * add-entry action and the edit/delete controls (FR-020) — it is never
+   * used to skip the real server-side 403 those mutation routes still
+   * enforce independently. Source incidents are returned as
+   * `{incidentId, incidentDisplayId}` pairs (research.md R16/S9), the same
+   * conversion the Edge-Bridge history route below already applies. */
+  @Get('entries')
+  async entries(@Param('slug') slug: string, @Req() req: SessionRequest) {
+    const { id: tenantId, name: orgName } = await requireTenant(this.prisma, slug);
+    const rows = await this.read.listVisibleForMember(tenantId);
+    const rawIds = [...new Set(rows.flatMap((e) => e.sourceIncidentIds))];
+    const displayIds = await toIncidentDisplayIds(this.prisma, tenantId, orgName, rawIds).catch(() => rawIds);
+    const displayIdOf = new Map(rawIds.map((id, i) => [id, displayIds[i] ?? id]));
+    // Explicit field list, NOT `...e` — `sourceIncidentIds` (raw) is
+    // deliberately replaced by `sourceIncidents` (paired), never sent
+    // alongside it (research.md R16/S9's whole point is one consistent,
+    // linkable shape, not a redundant raw id sitting next to it).
+    const entries = rows.map((e) => ({
+      id: e.id,
+      subjectType: e.subjectType,
+      subjectKey: e.subjectKey,
+      tags: e.tags,
+      title: e.title,
+      summary: e.summary,
+      confidence: e.confidence,
+      status: e.status,
+      revision: e.revision,
+      sourceIncidents: e.sourceIncidentIds.map((id) => ({ incidentId: id, incidentDisplayId: displayIdOf.get(id) ?? id })),
+      ...(e.createdByName ? { createdByName: e.createdByName } : {}),
+      createdAt: e.createdAt,
+      updatedAt: e.updatedAt,
+    }));
+    const canAdminister = await this.openfga.check(this.openfga.userSubject(req.user!.sub), 'admin', this.openfga.orgObject(tenantId));
+    return { entries, canAdminister };
+  }
+
+  /** GET /o/:slug/memory/:entryId/citations — Grandbo epic (Story 4).
+   * Absence (unknown/uncited entryId) is `{ citations: [] }`, never a 404 —
+   * matches this module's existing "absence looks like nothing on record"
+   * convention (FR-016). */
+  @Get(':entryId/citations')
+  async citations(@Param('slug') slug: string, @Param('entryId') entryId: string) {
+    const { id: tenantId, name: orgName } = await requireTenant(this.prisma, slug);
+    const rows = await this.read.getCitations(tenantId, entryId);
+    const rawIds = [...new Set(rows.map((r) => r.citingIncidentId))];
+    const displayIds = await toIncidentDisplayIds(this.prisma, tenantId, orgName, rawIds).catch(() => rawIds);
+    const displayIdOf = new Map(rawIds.map((id, i) => [id, displayIds[i] ?? id]));
+    return {
+      citations: rows.map((r) => ({
+        citingIncidentId: r.citingIncidentId,
+        citingIncidentDisplayId: displayIdOf.get(r.citingIncidentId) ?? r.citingIncidentId,
+        citedAt: r.citedAt.toISOString(),
+      })),
+    };
   }
 }
