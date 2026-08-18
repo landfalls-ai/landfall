@@ -59,7 +59,13 @@ aws ssm get-parameters-by-path \
   echo "AWS_REGION=${aws_region}"
   echo "DIAGNOSIS_DATA_SOURCE=live"
   echo "LANDFALL_AGENT_PROVIDER=bedrock"
-  echo "BEDROCK_MODEL_ID=us.anthropic.claude-haiku-4-5-20251001-v1:0"
+  # Cosmetic/documentation only — docker-compose.yml.tftpl's explicit `environment:`
+  # block always overrides this value for the actual running container (compose
+  # `environment` beats `env_file`). Kept in sync via the same `bedrock_model_id`
+  # variable so `.env` never again drifts from what's really running (2026-08-18:
+  # this used to be hand-duplicated and drifted — this file said Haiku while
+  # docker-compose.yml.tftpl silently kept overriding it back to Nova Lite).
+  echo "BEDROCK_MODEL_ID=${bedrock_model_id}"
   # Feature 20260812-010632 (US3, T037): previously never set anywhere,
   # confirmed live — libs/config's AppConfigService.artifacts.bucket has
   # been resolving to an empty string on every real AWS deployment.

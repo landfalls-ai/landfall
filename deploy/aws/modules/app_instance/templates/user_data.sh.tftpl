@@ -68,10 +68,17 @@ aws ssm get-parameters-by-path \
   echo "AWS_REGION=${aws_region}"
   echo "DIAGNOSIS_DATA_SOURCE=live"
   echo "LANDFALL_AGENT_PROVIDER=bedrock"
-  # Must match the model/inference-profile the instance's IAM role is actually scoped to
-  # (app_instance/variables.tf's bedrock_model_arns) — kept explicit here rather than
-  # relying solely on model.mjs's own default, so the two can't silently drift apart.
-  echo "BEDROCK_MODEL_ID=us.anthropic.claude-haiku-4-5-20251001-v1:0"
+  # 2026-08-18: BEDROCK_MODEL_ID deliberately does NOT get echoed here, unlike
+  # render-env.sh.tftpl's copy. This script's rendered output is embedded directly
+  # in `user_data`, which forces a full EC2 instance replace on any change
+  # (`user_data_replace_on_change = true`, main.tf) — for dev's containerized
+  # Postgres (no separate EBS volume) that means destroying the database on every
+  # future model switch, for a value docker-compose.yml.tftpl's explicit
+  # `environment:` block was always going to override anyway (compose
+  # `environment` beats `env_file`). The container's real .env still gets a
+  # value at boot from render-env.sh.tftpl, which is SSM-fetched and re-run on
+  # every redeploy without touching the instance — this file only needs the
+  # OTHER env-identifying values that genuinely belong at first-boot.
   # T037: mirrors render-env.sh.tftpl's copy — see that file for the finding.
   echo "ARTIFACTS_BUCKET=${artifacts_bucket}"
 %{ if deploy_keycloak ~}

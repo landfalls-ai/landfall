@@ -66,20 +66,58 @@ variable "bedrock_model_arns" {
     Specific Bedrock model/inference-profile ARN(s) the diagnosis agent may invoke —
     research.md Decision 13. Never a wildcard resource.
 
-    Switched from us.anthropic.claude-haiku-4-5-20251001-v1:0 to Nova Lite
-    (amazon.nova-lite-v1:0) — same "cheap and fast is the right default" reasoning
-    (this runs on every demo-org creation and every manual re-diagnose in a
-    budget-capped evaluation environment, 035's $200 cap), but ~17-30x cheaper than
-    Haiku with its own separate Bedrock quota bucket, since extended thinking isn't
-    a requirement for this workload. Confirmed via `aws bedrock list-foundation-models`
-    that Nova Lite supports ON_DEMAND directly (unlike the newer Claude models this
-    project used before, it needs no cross-region inference profile) — a single
-    foundation-model ARN in this account's region is sufficient.
+    Switched back from Nova Lite (amazon.nova-lite-v1:0) to Claude Haiku 4.5
+    (2026-08-18, operator request) — more capable than Nova Lite for this
+    workload, at ~17-30x the per-token cost (still covered by 035's $200
+    combined budget cap; watch it if demo-org-creation/re-diagnose volume grows).
+    Access confirmed live via a real `aws bedrock-runtime invoke-model` call
+    against `us.anthropic.claude-haiku-4-5-20251001-v1:0` before this switch —
+    the account has already accepted Anthropic's EULA for this model (Decision
+    13's manual model-access step), so no console action is needed.
+
+    Unlike Nova Lite, Claude models on Bedrock in this region are ON_DEMAND only
+    through a cross-region inference profile, not the bare foundation-model ARN
+    (confirmed via `aws bedrock list-foundation-models` /
+    `aws bedrock get-inference-profile`). The "us." profile fronts three regional
+    foundation models (us-east-1, us-east-2, us-west-2) and IAM authorizes each
+    hop separately — the profile ARN alone is not sufficient, all four ARNs below
+    are required or InvokeModel fails with AccessDenied.
+
+    Kept adjacent to `bedrock_model_id` below on purpose: switching models means
+    changing both together (the id the app actually invokes, and the ARNs IAM
+    allows it to invoke) — never widen this to a wildcard to avoid that pairing.
   EOT
   type        = list(string)
   default = [
-    "arn:aws:bedrock:us-east-1::foundation-model/amazon.nova-lite-v1:0",
+    "arn:aws:bedrock:us-east-1:692539599137:inference-profile/us.anthropic.claude-haiku-4-5-20251001-v1:0",
+    "arn:aws:bedrock:us-east-1::foundation-model/anthropic.claude-haiku-4-5-20251001-v1:0",
+    "arn:aws:bedrock:us-east-2::foundation-model/anthropic.claude-haiku-4-5-20251001-v1:0",
+    "arn:aws:bedrock:us-west-2::foundation-model/anthropic.claude-haiku-4-5-20251001-v1:0",
   ]
+}
+
+variable "bedrock_model_id" {
+  description = <<-EOT
+    The Bedrock model/inference-profile id the diagnosis agent actually invokes
+    (BEDROCK_MODEL_ID). 2026-08-18: this used to require editing model.mjs,
+    diagnosis.service.ts, and three .tftpl templates by hand across two repos'
+    worth of app code + infra config to switch models — this variable is the
+    single source of truth instead. Rendered into docker-compose.yml.tftpl
+    (the value that actually wins at container runtime) and render-env.sh.tftpl
+    (.env, cosmetic/documentation only — compose's explicit `environment:`
+    always overrides it). Deliberately NOT rendered into user_data.sh.tftpl:
+    that file is baked into the instance's `user_data`, which forces a full
+    EC2 replace on any change (`user_data_replace_on_change = true`) — for a
+    containerized-DB environment with no separate EBS volume (dev), that means
+    destroying Postgres on every future model switch for a value docker-compose
+    was going to override anyway. See that template's own comment.
+
+    Must be changed together with `bedrock_model_arns` above (different model
+    families need different ARNs) — but neither app code nor any other
+    template needs to change.
+  EOT
+  type        = string
+  default     = "us.anthropic.claude-haiku-4-5-20251001-v1:0"
 }
 
 variable "aws_region" {

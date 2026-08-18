@@ -78,10 +78,13 @@ services:
     env_file: [.env]
     environment:
       PORT: "3001"
-      # Overrides .env's stale value (compose `environment` beats `env_file`). Set here and
-      # NOT in user_data, which is part of the instance replace hash — see main.tf.
-      # Must stay in lockstep with `bedrock_model_arns` or Bedrock fails with AccessDenied.
-      BEDROCK_MODEL_ID: "amazon.nova-lite-v1:0"
+      # Overrides .env's value (compose `environment` beats `env_file`, so this is the one
+      # that actually wins at runtime). Set here and NOT in user_data.sh.tftpl, which is
+      # part of the instance replace hash — see main.tf's `bedrock_model_id` comment for why.
+      # Must stay in lockstep with `bedrock_model_arns` (variables.tf) or Bedrock fails with
+      # AccessDenied — switching models is now just editing that variable's default (or
+      # passing an override from envs/<env>/main.tf), nothing in this file needs to change.
+      BEDROCK_MODEL_ID: "${bedrock_model_id}"
       # No OTLP collector runs in this environment, so the SDK was retrying a dead
       # localhost:4318 every ~30s and writing a full stack trace each time — ~5 MB/day,
       # roughly 15% of the 34 MB/day log-ingest alarm budget, spent on an error nobody
