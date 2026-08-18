@@ -313,6 +313,70 @@ CloudWatch is where the `awslogs` driver's delivery is guaranteed, so it is the 
 both durable and confirmed. Use CloudWatch for anything that matters: an incident, a support
 question, or any query spanning more than "is it up right now".
 
+### Adding a new platform secret to an already-running environment (issue #943's pattern, worked example)
+
+Follow this whenever a feature needs a new SSM-backed value read by `render-env.sh.tftpl` (a new
+`variable` in `envs/{dev,prod}/variables.tf`, added to `module.secrets`'s `secrets = {...}` map in
+`main.tf`) — the GitHub App platform credential (feature 20260818, research D2) is the worked
+example this section documents.
+
+1. **Add the Terraform variable + wire it into `module.secrets`**, same shape every other secret in
+   that file uses. Update `terraform.tfvars.example` (commit it) and your own `terraform.tfvars`
+   (gitignored, never commit it).
+2. **`git fetch && git log --oneline HEAD..origin/dev`** first — if you're behind, `app_source_revision`
+   will look stale and an untargeted apply will trigger a local image build/push regardless of what
+   you actually changed (the top-level CLAUDE.md warning, restated here because this runbook is
+   where you'll actually be running the command).
+3. **Plan `module.secrets` in isolation FIRST**: `terraform plan -target='module.secrets'`. It
+   should show only new/changed `aws_ssm_parameter.this[...]` resources — `0 to destroy`. If it
+   shows anything touching `module.app_instance`, stop and read point 5 below before going further.
+4. **Apply that same targeted scope**: `terraform apply -target='module.secrets'`. This only writes
+   SSM parameters — no compute impact, always safe on its own.
+5. **Roll the new value out to the ALREADY-RUNNING instance.** The normal path is
+   `terraform apply -target='module.app_instance.null_resource.redeploy_compose'` (CLAUDE.md's own
+   documented pattern: re-renders `.env` from SSM and restarts the compose stack via SSM Run
+   Command — no local Docker, no image build/push). **But check the plan first**
+   (`terraform plan -target=...` on that same target) — `redeploy_compose` `depends_on`
+   `aws_instance.app`, so if the instance ITSELF has a pending, unrelated diff (see the ⚠️ below),
+   targeting `redeploy_compose` drags the instance into the plan too, and applying it would replace
+   the instance — for `dev`'s containerized Postgres (no separate EBS volume) that means destroying
+   the database. If the plan shows `aws_instance.app must be replaced`, **do not apply it**. Instead:
+   - Base64-encode `render-env.sh.tftpl`, rendered with this environment's real
+     `environment`/`aws_region`/`bedrock_model_id`/`artifacts_bucket` values (read them off the
+     instance's OWN currently-rendered `user_data` in the plan diff you just produced in step 3/5 if
+     you're unsure — it's right there in the JSON, unredacted for anything non-secret).
+   - Send it directly via `aws ssm send-command --document-name AWS-RunShellScript` using the SAME
+     command sequence `deploy/aws/modules/app_instance/main.tf`'s `local.redeploy_commands` builds
+     (render `.env` → re-fetch `docker-compose.yml`/`Caddyfile` from the `/landfall-compose/*`
+     namespace → ECR login → `docker compose pull` → the containerized-Postgres bootstrap line, if
+     `containerized_db = true` → `docker compose up -d --remove-orphans` → `openfga migrate` →
+     `docker image prune -af`). This is exactly what `deploy/aws/scripts/redeploy-compose.sh` does;
+     you're just invoking the same AWS CLI calls it would, directly, bypassing the one Terraform
+     resource whose dependency graph is currently unsafe to touch.
+   - Poll `aws ssm get-command-invocation` until `Status` is `Success`, then confirm from the
+     `StandardErrorContent` (`docker compose`'s own progress output lands there) that only the
+     STATELESS services (`core-api`, `sandbox-worker`, `openfga`) show `Recreate`/`Recreated` —
+     `postgres` and `caddy` should stay `Running` throughout, never recreated.
+   - Terraform's own state for `module.secrets` is already correct (step 4 used real `terraform
+     apply`). Nothing about the manual SSM Run Command step needs "importing" into state — it isn't
+     a Terraform-managed resource. `redeploy_compose`'s own trigger hash will simply be stale until
+     `aws_instance.app`'s pending diff is separately resolved; that's expected, not drift to chase.
+
+⚠️ **Known issue, live on `dev` as of 2026-08-18, found via this exact runbook**: `terraform plan`
+against `dev` shows `module.app_instance.aws_instance.app must be replaced`, from a genuine
+`user_data.sh.tftpl` content change (2026-08-18's `BEDROCK_MODEL_ID` removal, T037 — a real, already-
+merged, correctly-motivated fix) that was never rolled out via an actual instance replacement. Two
+`Warning: Failed to decode resource from state` messages accompany it (`aws_instance.app`'s
+`cpu_core_count`, `aws_eip.app`'s `vpc`) — an AWS provider schema drift against whatever version last
+successfully applied this state, likely compounding the diff. **Do not `terraform apply` this
+without a target on `dev` until this is investigated and deliberately resolved** — an untargeted
+apply, or any apply that pulls `aws_instance.app` into scope, would destroy dev's containerized
+Postgres (no separate EBS volume backs it). This is exactly the class of failure
+`render-env.sh.tftpl`'s own header comment and `user_data.sh.tftpl`'s BEDROCK_MODEL_ID fix both
+exist to prevent — the prevention held (nothing has actually replaced the instance), but the
+underlying diff itself is still open and needs a deliberate, planned instance replacement (or a
+provider-state reconciliation) to close out, not an accidental one via an unrelated `-target`.
+
 ### Logs (feature 039)
 
 Every non-`localstack` container ships stdout/stderr to CloudWatch Logs via Docker's built-in

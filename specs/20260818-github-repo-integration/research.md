@@ -598,3 +598,116 @@ this — `PluginRegistry.invoke()`'s generic catch-into-`partial` behavior is re
 *not crashing*, but silently swallowing rate-limit-specific information would make the agent retry
 in a loop against a limit it cannot see, which is a worse outcome than the generic case this pattern
 handles well for a one-off provider failure.
+
+## D14 — NEW (found live, post-ship, connecting the real `landfall` tenant): the install-callback route was unreachable — `SessionAuthGuard` cannot be satisfied by a browser redirect
+
+**This is the same "keep the mistake visible" norm D10/D13 already established.** T013 shipped
+`GET /o/callback/github/install` behind `@UseGuards(SessionAuthGuard)`, on the explicit written
+assumption (this controller's own now-corrected header comment) that "this route ... still carries
+the Landfall session cookie from step 1 (a same-origin, top-level navigation)". That assumption was
+never checked against how this app's session actually works, and it is wrong: Landfall has **no
+cookie-based session at all** — `SessionAuthGuard.extractBearerToken()`
+(`session-auth.guard.ts:295`) reads only an `Authorization: Bearer` header, and `apps/web/src/api/
+client.ts` stores the session token in `localStorage`, attaching it only to `fetch`/`XHR` calls the
+app's own JS makes. A browser's plain top-level GET navigation — exactly what GitHub's Setup URL
+redirect is — can never carry that header. The guard was therefore unconditionally unsatisfiable on
+this route: every real install, for every tenant, forever, would have hit a 401
+`{"error":"authentication_failed"}` — discovered live, first time an admin actually tried to connect
+GitHub through the shipped UI, after the feature had already merged (PR #1951) and been deployed.
+
+**Why the mandatory senior review (constitution v1.3.0) didn't catch this either**: that review
+checked reuse claims against live source for the mechanisms this feature *reused* (D1-D9's
+corrections), but this particular sentence was checked as a **plausible-sounding architectural
+assumption about session transport**, not verified against the concrete guard implementation it
+actually runs behind. The lesson generalizes past this one bug: a claim of the shape "X will carry
+credential Y across boundary Z" needs the SAME "read the actual code" bar as a reuse claim, even when
+it isn't phrased as one.
+
+**The fix**: the route is now genuinely unguarded — no session check of any kind. This is not a
+weakening; it is recognizing that the signed `state` parameter (already present, already verified,
+already HMAC'd with `authSessionSecret`) **is** the authorization proof, exactly the way it is on
+every other OAuth-style callback in this codebase (`tenant-auth.controller.ts`'s SSO callback is the
+same shape and has never carried a session guard). `state` can only have been minted by
+`installUrl`, which IS `SessionAuthGuard` + admin-permission-gated — forging a valid `state` requires
+`authSessionSecret`, not a browser session. The redundant guard was not an extra layer of real
+security; it was a second, independently-wrong check layered on top of the one that actually
+mattered.
+
+**Bundled into the same fix, discovered while making the callback usable**: the callback returned
+raw JSON (`{status, integrationId, connectionId}`) directly to the browser on every outcome — on a
+real GitHub redirect, an admin would see an unstyled JSON blob instead of landing back on the
+Integrations page. Fixed to `302` redirect to `${WEB_BASE_URL}/?slug=<slug>&tab=integrations&github=
+<connected|pending|error>`, mirroring `tenant-auth.controller.ts`'s own SSO-callback redirect
+pattern exactly. `state`'s payload gained a base64url-encoded `slug` field (cosmetic — the redirect
+target only, never the authorization decision, which stays on `tenantId` + the HMAC alone) so the
+callback knows where to send the browser back to without a second lookup.
+
+**Alternatives considered**: adding a cookie-based session specifically for this one route
+(rejected — introduces a second session transport into an app that has deliberately had exactly one,
+for one callback); having the WEB APP poll for connection status instead of a redirect (rejected —
+more moving parts than the standard OAuth-callback-redirect shape already used elsewhere in this
+same codebase, for no benefit).
+
+## D15 — NEW, found live investigating a real incident: `repoMappings` is wired one-way — the diagnosis agent has no way to learn a service's repo, only to guess it
+
+**Found investigating incident `01a0162b-1430-7bf1-9165-c793691bff3e` (a real Datadog log-volume
+alert on `core-api`) with an actual joined edge-agent**, after the diagnosis agent's own
+`github/listCommits` and `github/listPullRequests` calls both came back `HTTP 404` —
+`/repos/landfall/core-api/commits` and `.../repos/landfall/core-api/pulls`. It had guessed
+`owner=landfall, repo=core-api` directly from the incident's entity (`{"id":"core-api",
+"kind":"service"}`) — treating the service name as if it were the repo name. The real repo is
+`landfalls-ai/landfall`, a monorepo, with `core-api` living at the path `apps/core-api`.
+
+**The gap**: `repoMappings` (data-model.md §1, T004/T016/T034) is genuinely wired into the
+**trigger** direction — `github-webhook.controller.ts`'s `mappedService()` uses it to resolve
+which Landfall *service* a GitHub *repo* alert belongs to, when opening an incident. It was
+**never wired into the reverse direction** — telling the diagnosis agent which *repo* a service's
+*incident* should be investigated against. Checked directly against source: `ConnectedPlugin`
+(`libs/signals/src/registry/registry.ts`) — what `SignalsService.listPlugins()` hands to
+`buildLiveScope()` (`apps/core-api/src/diagnosis/live-data.ts`) — carries `source`, `operations`,
+`connectionId`, `label`, `accountId`. No `nonSecrets`, no `repoMappings`, nothing config-shaped at
+all. `opening-context.ts`'s `entityHintFrom()` only ever produces plain text like `"service
+core-api"` from the entity itself — it has no access to `ConfigStore` and, by design (this file's
+own security-invariant comment: narrative text only ever shapes the prompt's framing sentence, and
+is deliberately kept free of config/DB access to stay provably impervious to prompt injection),
+shouldn't reach into it directly either. The UI copy this feature shipped (`GitHubConnection.tsx`:
+"Lets Beacon jump straight to the right repository for an alerting service, instead of searching
+for it") describes the intended behavior accurately — it just was never actually implemented on
+the read side, only the write (trigger) side, and nothing caught that gap until a real
+investigation exercised it.
+
+**Why the earlier reviews didn't catch this**: research D4 ("Service → repository mapping: reuse
+`ConfigStore`, not a new table") correctly identified WHERE the mapping is stored and confirmed the
+webhook controller reads it — it did not separately check whether the LIVE AGENT PATH also reads
+it, because at design time there was no live incident to investigate against. This is the same
+shape of gap as D14: a claim ("Beacon jumps straight to the right repo") that reads as obviously
+true and was never checked against the actual runtime code path it depends on.
+
+**Not fixed in this pass** — deliberately left as a documented follow-up rather than a rushed
+change, because the correct fix touches the plugin registry's own generic types
+(`ConnectedPlugin`), not just GitHub: `nonSecrets`/config-shaped data would need to become a
+generic, source-agnostic field on `ConnectedPlugin` (mirroring how `label`/`accountId` already are)
+so this stays "one connector framework, not per-provider special-casing" — the same principle
+`SC010-no-bespoke-wiring.spec.ts` already guards elsewhere in this codebase. Doing that properly
+needs its own research pass on exactly what's safe to widen (config vs. secrets; every source or
+just ones that ship one) rather than a github-only patch bolted on under time pressure.
+
+**Live workaround applied instead**: the `core-api -> landfalls-ai/landfall` mapping was added
+through the shipped UI (`Settings -> Integrations -> GitHub -> Service -> repository mapping`) —
+this doesn't fix the underlying wiring gap, but it means THIS specific service now resolves
+correctly, because... **it still doesn't, until D15 is actually fixed**: the mapping is stored,
+but nothing in the live agent path reads it yet. The workaround makes the config *correct and
+ready* for when D15 lands, not a functional fix on its own. The actual root cause was diagnosed
+and posted to the incident as an `edge.finding` by a real second investigator agent (Claude Sonnet
+5, joined via `join_war_room` on the incident's own agent share link — the exact CLI-facing
+capability `EDGE_AGENT_INTEGRATION.md` describes) reading the real source directly: the log line
+is `apps/core-api/src/slo/slo-evaluator.service.ts:52`,
+`this.logger.debug('another instance holds the evaluator tick — skipping')`, inside
+`SloEvaluatorService.evaluateAll()`'s cluster-wide single-flight lock — routine, expected output on
+every 5-minute tick for every replica that loses the race, proposed to downgrade to `.verbose`.
+
+**Follow-up task**: widen `ConnectedPlugin` with a generic, non-secret config field; have
+`buildLiveScope()` or `diagnosis.service.ts`'s opening-context assembly fold a matching
+`repoMappings` entry into the narrative/entityHint as a plain-text hint (never into `ctx.scope`
+itself, preserving the existing prompt-injection-proof security invariant) when the incident's
+entity matches a configured mapping. Tracked in `tasks.md` as T044.
