@@ -56,6 +56,9 @@ export class PagerDutyIntegrationAdapter implements IntegrationAdapter {
   readonly name = 'PagerDuty';
   // 028: add the read-only `oncall-read` capability alongside `paging`.
   readonly capabilities = ['paging', 'oncall-read'] as const;
+  // Feature 20260818 (US3): the guide was already published (apps/docs/src/pages/integrations/PagerDuty.tsx)
+  // but this field was simply never set, so ProviderDetail.tsx's "Setup docs" link never rendered.
+  readonly docsPath = 'integrations/pagerduty';
   readonly configSchema = {
     fields: [
       { key: 'apiToken', label: 'REST API token', type: 'secret' as const, required: true, help: 'PagerDuty REST API token (read access)' },

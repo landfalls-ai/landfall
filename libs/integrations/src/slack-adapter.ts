@@ -65,6 +65,8 @@ export class SlackIntegrationAdapter implements IntegrationAdapter {
   readonly id = 'slack';
   readonly name = 'Slack';
   readonly capabilities = ['chat'] as const;
+  // Feature 20260818 (US4): apps/docs/src/pages/integrations/Slack.tsx.
+  readonly docsPath = 'integrations/slack';
   readonly configSchema = {
     fields: [
       { key: 'botToken', label: 'Bot User OAuth token (xoxb-…)', type: 'secret' as const, required: true, help: 'Slack app bot token with chat:write, users:read.email, channels:manage' },

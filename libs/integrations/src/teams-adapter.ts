@@ -8,6 +8,8 @@ export class TeamsIntegrationAdapter implements IntegrationAdapter {
   readonly id = 'teams';
   readonly name = 'Microsoft Teams';
   readonly capabilities = ['chat'] as const;
+  // Feature 20260818 (US4): apps/docs/src/pages/integrations/Teams.tsx.
+  readonly docsPath = 'integrations/teams';
   readonly configSchema = {
     fields: [
       { key: 'webhookUrl', label: 'Incoming webhook URL', type: 'secret' as const, required: true, help: 'Teams channel incoming-webhook URL (a health check posts a test message)' },

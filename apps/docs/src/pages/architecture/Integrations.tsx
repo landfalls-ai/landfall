@@ -162,12 +162,22 @@ export function IntegrationsArchitectureDoc(): React.ReactElement {
       </p>
 
       <h2 id="summary">In one sentence, per integration</h2>
+      <p>
+        {/* Feature 20260818 (US4, FR-015): this table used to imply every listed integration gets
+            automatic agent access, per this page's own "the moment a connection exists" claim
+            above — not true even for PagerDuty here. The Agent-readable column makes that honest
+            for every row, not only the six added below. */}
+        "Agent-readable" means the investigator agent can query this source today, through the
+        dynamic discovery mechanism described above — not every configurable integration is wired
+        into it yet.
+      </p>
       <div className="table-wrap">
         <table>
           <thead>
             <tr>
               <th>Integration</th>
               <th>Credential shape</th>
+              <th>Agent-readable?</th>
               <th>Can trigger?</th>
             </tr>
           </thead>
@@ -175,26 +185,67 @@ export function IntegrationsArchitectureDoc(): React.ReactElement {
             <tr>
               <td>AWS</td>
               <td>Per-tenant IAM role (no keys)</td>
+              <td>Yes</td>
               <td>Yes — CloudWatch alarm → SNS → webhook</td>
+            </tr>
+            <tr>
+              <td>Azure</td>
+              <td>Per-tenant app registration (tenant/client id + secret)</td>
+              <td>No</td>
+              <td>No</td>
+            </tr>
+            <tr>
+              <td>Google Cloud</td>
+              <td>Per-tenant service-account key</td>
+              <td>No</td>
+              <td>No</td>
             </tr>
             <tr>
               <td>Datadog</td>
               <td>Per-tenant API + application key</td>
+              <td>Yes</td>
               <td>Yes — monitor alert webhook</td>
             </tr>
             <tr>
               <td>Coralogix</td>
               <td>Per-tenant API key</td>
+              <td>Yes</td>
               <td>Yes — alert webhook</td>
             </tr>
             <tr>
               <td>PagerDuty</td>
               <td>Per-tenant read-only API key + webhook</td>
+              <td>No</td>
               <td>Yes — incident.triggered/escalated/resolved</td>
+            </tr>
+            <tr>
+              <td>Opsgenie</td>
+              <td>Per-tenant API key + webhook shared secret</td>
+              <td>No</td>
+              <td>Yes — POST /triggers/opsgenie (Create/Acknowledge/Close)</td>
+            </tr>
+            <tr>
+              <td>Slack</td>
+              <td>Per-tenant bot OAuth token</td>
+              <td>No — outbound notification channel only</td>
+              <td>No</td>
+            </tr>
+            <tr>
+              <td>Microsoft Teams</td>
+              <td>Per-tenant incoming webhook URL</td>
+              <td>No — outbound notification channel only</td>
+              <td>No</td>
+            </tr>
+            <tr>
+              <td>Telegram</td>
+              <td>Per-tenant bot token</td>
+              <td>No — outbound notification channel only</td>
+              <td>No</td>
             </tr>
             <tr>
               <td>GitHub</td>
               <td>One platform App; per-tenant installation id only</td>
+              <td>Yes</td>
               <td>Yes — security alerts + deploy-critical workflow failures</td>
             </tr>
           </tbody>
