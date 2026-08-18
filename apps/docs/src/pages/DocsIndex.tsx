@@ -154,6 +154,22 @@ export function DocsIndex(): React.ReactElement {
             organization has learned, read-only, from your phone.
           </div>
         </a>
+        <a className="doc-card" href="/integrations/github">
+          <div className="dc-cap">Integrations · Source control</div>
+          <div className="dc-title">GitHub</div>
+          <div className="dc-desc">
+            Install one platform-level GitHub App so Beacon can search code, read commits and
+            PRs, and trace an incident to the change that caused it.
+          </div>
+        </a>
+        <a className="doc-card" href="/architecture/integrations">
+          <div className="dc-cap">Architecture</div>
+          <div className="dc-title">Integrations architecture</div>
+          <div className="dc-desc">
+            The one shared connector, agent-access, and incident-triggering model behind every
+            integration.
+          </div>
+        </a>
         <a className="doc-card" href={CLI_REPO_URL} rel="noreferrer">
           <div className="dc-cap">Open source</div>
           <div className="dc-title">GitHub ↗</div>
