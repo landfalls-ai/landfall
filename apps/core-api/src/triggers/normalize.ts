@@ -118,6 +118,38 @@ function githubAlertSeverity(body: Record<string, unknown>, eventType: GithubTri
 }
 
 /**
+ * Redacts a `secret_scanning_alert` payload before it becomes `rawPayload` on
+ * `incident.triggered` — which lands on an incident timeline every room
+ * participant (including guests) can read (research D6/W1, spec FR-023).
+ * Retains the secret TYPE, the repo, and the alert URL (enough for a human to
+ * go act on it in GitHub); drops everything that could describe WHERE the
+ * secret was found — GitHub's `alert.locations_url` and any location detail
+ * a future payload shape might add. Structurally conservative: an allow-list
+ * of fields to KEEP, not a deny-list of fields to strip, so a GitHub payload
+ * shape neither this function nor its author anticipated is redacted by
+ * default rather than accidentally let through.
+ */
+function redactSecretScanningPayload(body: Record<string, unknown>): Record<string, unknown> {
+  const alert = asRecord(body.alert);
+  const repository = asRecord(body.repository);
+  return {
+    action: body.action,
+    alert: {
+      number: alert.number,
+      html_url: alert.html_url,
+      state: alert.state,
+      secret_type: alert.secret_type,
+      secret_type_display_name: alert.secret_type_display_name,
+      created_at: alert.created_at,
+      updated_at: alert.updated_at,
+      // Deliberately NOT included: locations_url, resolution_comment, or any
+      // other field that could describe where the secret is or was.
+    },
+    repository: { full_name: repository.full_name },
+  };
+}
+
+/**
  * A verified GitHub webhook delivery (one of the four curated trigger event
  * types) → the gateway's {@link NormalizedTrigger} (feature 20260818, US6).
  *
@@ -177,7 +209,7 @@ export function normalizeGithubTrigger(
     entityHints: entityService ? [`service:${entityService}`] : [`service:${repoFullName}`],
     severityHints: severity ? { priority: severity } : {},
     rawSummary: `${repoFullName}: ${label} #${str(alert, 'number') ?? '?'} (${str(alert, 'html_url') ?? 'no url'})`,
-    rawPayload: body,
+    rawPayload: eventType === 'secret_scanning_alert' ? redactSecretScanningPayload(body) : body,
   };
 }
 

@@ -44,7 +44,7 @@ function signed(body: unknown, secret = SECRET) {
   return { raw, header: `sha256=${createHmac('sha256', secret).update(raw, 'utf8').digest('hex')}` };
 }
 
-function makeRequest(overrides: Partial<GithubWebhookRequest> & { rawBody?: string; header?: string; event?: string; delivery?: string } = {}): GithubWebhookRequest {
+function makeRequest(overrides: { rawBody?: string; header?: string; event?: string; delivery?: string } = {}): GithubWebhookRequest {
   const body = overrides.rawBody ?? JSON.stringify({ installation: { id: 42 } });
   return {
     headers: {
