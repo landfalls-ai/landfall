@@ -7,8 +7,18 @@
 // reskinned, not rebuilt (FR-002/R6). New: client-side search/filter/group
 // (Story 2, R7), manual add gated on `canAdminister` (Story 3, R14/FR-020),
 // and an expandable per-entry detail showing source + "used in" (Story 4).
+//
+// Brand pass (2026-08-19): the page named after the character finally shows
+// her. `grandbo.svg` is copied verbatim from
+// apps/marketing/src/assets/figures-catalogue/ — apps/web cannot import across
+// another Vite app's `src/` boundary, so a byte-identical copy is the
+// established route (see AuthBrandHeader.tsx:1-21 / feature 103 research R5).
+// The placement mirrors the one the marketing site already uses and that
+// already passed review there: Grandbo as the personification of institutional
+// memory (figures-catalogue/README.md:18-20, App.tsx:462-489).
 import React, { useMemo, useState } from 'react';
-import { Badge, Button } from '../../ds';
+import { Badge, Button, SectionLabel } from '../../ds';
+import grandboFigure from '../../assets/figures-catalogue/grandbo.svg';
 import { ApiErrorNotice, SkeletonLines } from '../org/apiErrors';
 import { useGrandbo } from './useGrandbo';
 import { AddMemoryEntryForm } from './AddMemoryEntryForm';
@@ -179,12 +189,30 @@ export function GrandboPage({ slug }: { slug: string }): React.ReactElement {
 
   return (
     <div className="card">
-      <h1>Grandbo</h1>
-      <p className="muted">
-        What this organization has learned across past incidents — extracted only from corroborated findings,
-        never raw chatter, plus whatever an admin has added by hand. A downgraded entry stays visible: knowing
-        a wrong conclusion was later corrected is itself worth keeping.
-      </p>
+      <div className="ds-figurehead">
+        <div className="ds-figurehead-text">
+          {/* Same eyebrow the marketing site's org-memory section leads with
+              (apps/marketing/src/App.tsx:466) — reused wording, not new copy. */}
+          <SectionLabel className="ds-label--eyebrow" style={{ display: 'block' }}>
+            Institutional memory
+          </SectionLabel>
+          <h1 style={{ marginTop: 6 }}>Grandbo</h1>
+          <p className="muted" style={{ marginBottom: 0 }}>
+            What this organization has learned across past incidents — extracted only from corroborated findings,
+            never raw chatter, plus whatever an admin has added by hand. A downgraded entry stays visible: knowing
+            a wrong conclusion was later corrected is itself worth keeping.
+          </p>
+        </div>
+        <img
+          src={grandboFigure}
+          alt="Grandbo, Landfall's pixel-art institutional-memory mascot: a grandmother in a tactical vest and headband, a knitting needle through her bun, arms folded."
+          className="ds-figurehead-figure"
+          width={44}
+          height={78}
+          loading="lazy"
+          decoding="async"
+        />
+      </div>
 
       {entries.length === 0 ? (
         <p className="muted small">Nothing recorded yet — this fills in as incidents close.</p>

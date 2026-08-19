@@ -44,8 +44,27 @@
   transition: width 160ms ease;
 }
 
-/* ---- org monogram ---- */
+/* ---- org identity: monogram mark + full name ----
+   The button used to BE the monogram (a 34px accent square). It is now the
+   same mark+label pair a `.rail-link` is, so the org reads by name and not
+   only by two initials — and so both rail widths are handled by the one
+   mechanism that already existed, not a second one. The accent fill moved
+   from the button onto `.rail-org-mark`. */
 .rail-org {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex-direction: column;
+  width: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+  margin-bottom: 8px;
+  color: var(--t3);
+}
+
+.rail-org-mark {
   width: 34px;
   height: 34px;
   flex: 0 0 34px;
@@ -57,15 +76,30 @@
   font-size: 12px;
   font-weight: 700;
   letter-spacing: 0.02em;
-  cursor: pointer;
   display: flex;
   align-items: center;
   justify-content: center;
-  margin-bottom: 8px;
+  transition: background 120ms ease;
 }
 
-.rail-org:hover {
+.rail-org:hover .rail-org-mark {
   background: var(--ac2-hover);
+}
+
+.rail-org:hover .rail-org-name {
+  color: var(--t1);
+}
+
+/* A fixed-width rail can never grow to fit a long org name, so the name
+   truncates. Same ellipsis idiom the app already uses for unbounded titles
+   (e.g. `.wr-title` in warroom.css). */
+.rail-org-name {
+  max-width: 100%;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
 }
 
 /* ---- nav ---- */
@@ -101,10 +135,36 @@
   color: var(--t1);
 }
 
-.rail-glyph {
-  font-size: 15px;
-  line-height: 1;
+/* The destination's mark. A fixed 20px box whatever sits in it — a drawn
+   `RailIcons` glyph, or Beacon's / Grandbo's sprite crop — so every row aligns
+   on the same optical centre regardless of the artwork's own aspect ratio. */
+.rail-mark {
   flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+}
+
+.rail-icon {
+  display: block;
+  width: 20px;
+  height: 20px;
+}
+
+/* The character motifs — Grandbo's head crop (33x28) and Beacon's lamp crop
+   (10x14) — are pixel art, not stroked glyphs, and their aspect ratios differ
+   in opposite directions. Sizing by HEIGHT is what makes them comparable: each
+   one's cap-to-base run is 20px, the same vertical run the drawn icons occupy,
+   so all five rows carry the same optical weight. Width then falls where the
+   art puts it — Grandbo overflows the 20px box slightly, Beacon under-fills it
+   — and `.rail-mark` centres either one. Edges stay hard. */
+.rail-icon--figure {
+  width: auto;
+  height: 20px;
+  max-width: none;
+  image-rendering: pixelated;
 }
 
 .rail-label {
@@ -126,9 +186,25 @@
   padding: 9px 10px;
 }
 
+/* The org button follows the links into the row layout, at the same gap and
+   inset, so the monogram column-aligns with the destination icons below it. */
+.rail--expanded .rail-org {
+  width: 100%;
+  flex-direction: row;
+  justify-content: flex-start;
+  gap: 12px;
+  padding: 0 10px;
+}
+
 .rail--expanded .rail-label {
   font-size: 13px;
   font-weight: 500;
+}
+
+.rail--expanded .rail-org-name {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--t1);
 }
 
 .rail-foot {
@@ -236,6 +312,22 @@
 
   .rail-org {
     margin-bottom: 0;
+    width: auto;
+  }
+
+  /* The bottom bar has no horizontal room to spare — five destinations plus
+     the account icon already fill it — so the org reverts to its monogram
+     here. The name is still on the button's `title` and its screen-reader
+     label, so nothing is actually lost. */
+  .rail--expanded .rail-org {
+    width: auto;
+    flex-direction: column;
+    padding: 0;
+    gap: 0;
+  }
+
+  .rail-org-name {
+    display: none;
   }
 
   .rail-nav {

@@ -232,6 +232,66 @@ button.ds-chip:hover {
   text-transform: uppercase;
   color: var(--t3);
 }
+/* Opt-in modifier carrying the docs site's eyebrow marker (`.eyebrow::before`,
+   apps/docs/src/ds/base.css:322) into the product UI. Deliberately a modifier
+   and not a change to `.ds-label` itself: every existing eyebrow in the war
+   room (CANVAS, INCIDENT KPIS, …) is chrome and must stay bare — this is only
+   for the two pages that are *about* a brand character. No new font, no new
+   token; the glyph is one character in the existing display face. */
+.ds-label--eyebrow::before {
+  content: '\25b8';
+  margin-right: 5px;
+}
+
+/* ---- Branded page head (figure + text) ----
+   Ported from the docs site's `.docs-hero` (apps/docs/src/ds/base.css:281-306)
+   — same shape, same `image-rendering: pixelated`, same column-reverse
+   collapse — but drawn entirely from apps/web's own tokens, so the layout
+   idiom is shared with marketing/docs while the palette stays this app's.
+   The figure itself is the only place the marketing palette appears: the
+   Carbon colors are baked into the sprite's own <rect> fills, not introduced
+   into tokens.css.
+
+   Reserved for surfaces that personify a named Landfall character (Grandbo,
+   Beacon). It is NOT a general page header — incident and war-room surfaces
+   stay quiet and functional. */
+.ds-figurehead {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 24px;
+  /* Owns its own trailing space: the intro paragraph inside it drops
+     `.muted`'s bottom margin so the text column and the figure stay top-
+     aligned against the same baseline. */
+  margin-bottom: 20px;
+}
+.ds-figurehead-text {
+  min-width: 0;
+  flex: 1;
+}
+.ds-figurehead-figure {
+  flex: none;
+  /* Sized by HEIGHT, unlike the docs original's fixed width: the two figures
+     have very different aspect ratios (Beacon 14x18, Grandbo 44x78), so a
+     shared width makes Grandbo tower over the card while Beacon looks small.
+     A shared height gives them the same visual weight in the same slot. */
+  height: 118px;
+  width: auto;
+  /* Fine pixel art: without this the browser's default smoothing blurs it
+     into a near-solid mass below native size (same reason and same property
+     as `.auth-brand-animation` in styles.css). */
+  image-rendering: pixelated;
+  margin-top: 2px;
+}
+@media (max-width: 640px) {
+  .ds-figurehead {
+    flex-direction: column-reverse;
+    gap: 12px;
+  }
+  .ds-figurehead-figure {
+    height: 84px;
+  }
+}
 
 /* ---- Card ---- */
 .ds-card {
@@ -310,6 +370,20 @@ button.ds-chip:hover {
   border: 1px solid var(--acbd);
   font-size: 13px;
   flex: none;
+  /* The mascot is drawn to the circle's edge; without this his base spills
+     out of the avatar. */
+  overflow: hidden;
+}
+
+/* Beacon inside the chat avatar. Sized so the WHOLE mascot fits inside the
+   26px disc — at 20px wide his 14x18 aspect makes him 25.7px tall, which the
+   circle clips at the lamp, and the lamp is the half that reads as a
+   lighthouse. 17px keeps the lamp, the banding and the base all inside. */
+.ds-agentmark-figure {
+  width: 17px;
+  height: auto;
+  display: block;
+  image-rendering: pixelated;
 }
 
 /* ---- Form fields (shared by onboarding/integrations forms) ---- */

@@ -9,10 +9,17 @@
 // by any member, but only an admin's Save actually persists (a 403 on save
 // surfaces as a normal error, same as every other admin-gated write in this
 // app when a non-admin somehow reaches the control).
+//
+// Brand pass (2026-08-19): the page that configures Beacon now shows him,
+// using the sprite already vendored into this app for the sign-in header
+// (AuthBrandHeader.tsx:20) — no new asset, no cross-app import. Same
+// `.ds-figurehead` treatment as GrandboPage, so the two character-named
+// surfaces read as a pair rather than two one-off decorations.
 import React, { useCallback, useEffect, useState } from 'react';
 import { getAgentDefinition, putAgentDefinition, type AgentDefinitionView } from '../api';
-import { Button } from '../ds';
+import { Button, SectionLabel } from '../ds';
 import { humanizeApiError } from '../features/org/apiErrors';
+import beaconMascot from '../assets/sprites/beacon-mascot.svg';
 
 export function BeaconSettings({ slug }: { slug: string }): React.ReactElement {
   const [view, setView] = useState<AgentDefinitionView | null>(null);
@@ -61,15 +68,29 @@ export function BeaconSettings({ slug }: { slug: string }): React.ReactElement {
 
   return (
     <div className="card">
-      <h1>Beacon</h1>
-      <p className="muted">
-        Beacon is Landfall's investigating agent. You can add your own investigation guidance below
-        — house terminology, which systems matter most, tone — and it runs alongside the default
-        instructions on every future investigation for this organization. This surface controls
-        <b> tone and guidance only</b>. It cannot grant Beacon access to new tools or data, and it
-        cannot let it skip the human approval step before any change — those are fixed, and nothing
-        here can affect them.
-      </p>
+      <div className="ds-figurehead">
+        <div className="ds-figurehead-text">
+          <SectionLabel className="ds-label--eyebrow" style={{ display: 'block' }}>
+            Investigating agent
+          </SectionLabel>
+          <h1 style={{ marginTop: 6 }}>Beacon</h1>
+          <p className="muted" style={{ marginBottom: 0 }}>
+            Beacon is Landfall's investigating agent. You can add your own investigation guidance below
+            — house terminology, which systems matter most, tone — and it runs alongside the default
+            instructions on every future investigation for this organization. This surface controls
+            <b> tone and guidance only</b>. It cannot grant Beacon access to new tools or data, and it
+            cannot let it skip the human approval step before any change — those are fixed, and nothing
+            here can affect them.
+          </p>
+        </div>
+        <img
+          src={beaconMascot}
+          alt="Beacon, Landfall's pixel lighthouse mascot"
+          className="ds-figurehead-figure"
+          loading="lazy"
+          decoding="async"
+        />
+      </div>
 
       <h2 style={{ marginTop: 16, fontSize: 14 }}>Default instructions</h2>
       <p className="muted small">What Beacon does for every organization, unless customized below.</p>
