@@ -4,6 +4,7 @@ import { tool } from '@strands-agents/sdk';
 import { z } from 'zod';
 import { buildWidgetSpec } from './codegen.mjs';
 import { inScope as inScopeGuard, isScopedResource, canDiscover } from './guards.mjs';
+import { buildGithubPermalink } from './github-permalink.mjs';
 
 export function buildTools(ctx, ports) {
   const inScope = (s, o, r) => inScopeGuard(ctx, s, o, r);
@@ -90,17 +91,61 @@ export function buildTools(ctx, ports) {
     },
   });
 
+  // Feature 20260819 follow-up: closes research.md D4's documented gap —
+  // codeRef+snippet used to be producible ONLY via the edge-consolidation
+  // contribution path (edge.service.ts), never from this tool, so a
+  // code-level finding from a live investigation or a directed chat reply
+  // had no way to become a dedicated codeFinding widget and could only ever
+  // be described in prose (observed live: a directed-chat reply pasting an
+  // entire decoded file into one giant chat paragraph instead of surfacing
+  // it as a widget).
   const post_finding = tool({
     name: 'post_finding',
-    description: 'Post a finding with the resource it came from (provenance required).',
+    description:
+      'Post a finding with the resource it came from (provenance required). Do NOT paste a code ' +
+      "snippet into your chat text or this finding's own `text` field — when the finding is about " +
+      'a specific piece of code you just read via a github tool call, include codeRef + snippet here ' +
+      'instead: it renders as a dedicated code-finding widget on the canvas with a permalink back to ' +
+      'the exact file/line on GitHub, which is what a reader actually wants, not a wall of code in ' +
+      'the conversation.',
     inputSchema: z.object({
       text: z.string(),
       resource: z.string().describe('the scope resource this finding is based on'),
+      codeRef: z
+        .object({
+          owner: z.string().describe('the GitHub org/owner, from the github tool call you just made'),
+          repo: z.string(),
+          ref: z.string().describe('the commit SHA you read the file at, if known (from listCommits/diffCommit); the branch name otherwise'),
+          path: z.string().optional(),
+          lineStart: z.number().int().positive().optional().describe('the first line of the snippet below'),
+          lineEnd: z.number().int().positive().optional().describe('the last line, if the snippet spans more than one line'),
+          pullRequestNumber: z.number().int().positive().optional(),
+        })
+        .optional()
+        .describe('include together with snippet when this finding is about specific code you read via a github tool'),
+      snippet: z
+        .object({
+          lines: z.array(z.string()).describe('the exact source lines, in order, starting at startLine — copy them verbatim, do not paraphrase'),
+          startLine: z.number().int().positive(),
+        })
+        .optional()
+        .describe('the exact code lines this finding is about — required alongside codeRef to render a code-finding widget'),
     }),
     callback: (i) => {
       if (!isScopedResource(ctx, i.resource)) return 'REJECTED: finding must cite a real queried resource.';
-      ports.finding(i);
-      return 'ok';
+      if (!i.codeRef !== !i.snippet) {
+        // both or neither — a codeRef with no snippet (or vice versa) can't
+        // render a widget, so reject rather than silently posting a
+        // text-only finding the model thought had become a widget.
+        return 'REJECTED: codeRef and snippet must be given together, or not at all.';
+      }
+      const payload = { text: i.text, resource: i.resource };
+      if (i.codeRef && i.snippet) {
+        payload.codeRef = { provider: 'github', ...i.codeRef, permalink: buildGithubPermalink(i.codeRef) };
+        payload.snippet = i.snippet;
+      }
+      ports.finding(payload);
+      return payload.codeRef ? 'ok — posted, and added a code-finding widget to the canvas' : 'ok';
     },
   });
 

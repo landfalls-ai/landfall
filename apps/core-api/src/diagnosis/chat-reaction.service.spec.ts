@@ -171,6 +171,40 @@ describe('ChatReactionService — US1 real-turn dispatch (feature 20260818-20203
     expect(call.knownSoFar).toContain('found a stale cache entry');
   });
 
+  it('feature 20260819 follow-up: a codeRef+snippet finding from a directed reply also lands a codeFinding widget on the canvas', async () => {
+    const codeRef = { provider: 'github', owner: 'acme', repo: 'checkout', ref: 'a1b2c3d', path: 'src/checkout.ts', lineStart: 41, permalink: 'https://github.com/acme/checkout/blob/a1b2c3d/src/checkout.ts#L41' };
+    const snippet = { lines: ['const x = 1;'], startLine: 41 };
+    mockAnswerDirectedMessage.mockImplementation(async (_ctx, ports) => {
+      ports.finding({ text: 'missing check', resource: 'github/query', codeRef, snippet });
+      return { text: 'see the code-finding widget below', result: {}, wallMs: 1 };
+    });
+    const { svc, events } = makeDeps();
+
+    await (svc as unknown as { onEvent(e: DomainEvent): Promise<void> }).onEvent(humanChatEvent('Beacon, show me the guard code', 0));
+
+    const finding = events.find((e) => e.type === 'agent.finding');
+    expect(finding?.payload.codeRef).toEqual(codeRef);
+    const requested = events.find((e) => e.type === 'agent.widget.requested' && e.payload.widgetType === 'codeFinding');
+    const executed = events.find((e) => e.type === 'agent.widget.executed' && e.payload.type === 'codeFinding');
+    const findingSeq = finding?.seq;
+    expect(requested?.payload).toEqual({ widgetId: `w-codefinding-${findingSeq}`, widgetType: 'codeFinding', title: 'acme/checkout:src/checkout.ts' });
+    expect(executed?.payload).toEqual({ widgetId: `w-codefinding-${findingSeq}`, type: 'codeFinding', status: 'rendered', data: { codeRef, snippet, findingSeq } });
+  });
+
+  it('feature 20260819 follow-up: a finding with no codeRef/snippet produces no codeFinding widget (unchanged behavior)', async () => {
+    mockAnswerDirectedMessage.mockImplementation(async (_ctx, ports) => {
+      ports.finding({ text: 'error rate spiked', resource: 'cloudwatch/query' });
+      return { text: 'answer', result: {}, wallMs: 1 };
+    });
+    const { svc, events } = makeDeps();
+
+    await (svc as unknown as { onEvent(e: DomainEvent): Promise<void> }).onEvent(humanChatEvent('Beacon, what changed?', 0));
+
+    // A no-data status widget still lands (unrelated, pre-existing behavior)
+    // — only a codeFinding widget must be absent here.
+    expect(events.find((e) => e.type === 'agent.widget.requested' && e.payload.widgetType === 'codeFinding')).toBeUndefined();
+  });
+
   it('at-most-once: a second delivery of the same source seq does not call the engine twice', async () => {
     mockAnswerDirectedMessage.mockResolvedValue({ text: 'answer', result: {}, wallMs: 1 });
     const { svc } = makeDeps();
