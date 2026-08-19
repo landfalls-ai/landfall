@@ -51,6 +51,88 @@ function roleForLevel(level: unknown): 'primary' | 'secondary' | 'other' {
   return 'other';
 }
 
+// ---------------------------------------------------------------------------
+// Story #212 (epic #193, P0-3): read-only GET /schedules + GET /escalation_policies.
+// Both follow readOnCall's exact contract above: injectable client, fail-closed
+// token guard before any call, throw (never fabricate) on a transport/HTTP error.
+// Neither ever writes to PagerDuty. Deliberately flat, libs/integrations-local
+// shapes — NOT libs/oncall's ScheduleResolution/ScheduleShift (already shipped,
+// different shapes; libs/integrations cannot and must not import @landfall/oncall).
+// ---------------------------------------------------------------------------
+
+/** One shift on a PagerDuty schedule — a flat, adapter-local shape (see header note). */
+export interface PdScheduleShift {
+  responders: OnCallReadResponder[];
+  startsAt: string; // ISO8601, passed through verbatim
+  endsAt: string;
+}
+
+export type PdScheduleOutcome = 'resolved' | 'no-coverage' | 'lookup-failed';
+
+export interface PdScheduleResult {
+  scheduleId: string;
+  outcome: PdScheduleOutcome;
+  current: PdScheduleShift | null;
+  next: PdScheduleShift | null;
+}
+
+export interface ScheduleQuery {
+  scheduleIds: string[];
+  /** Horizon for the "next" shift lookahead; a caller-supplied default is applied if absent. */
+  sinceIso?: string;
+  untilIso?: string;
+}
+
+export interface PdEscalationLevel {
+  level: number; // 1-based, ascending — renumbered over non-empty rules only
+  responders: OnCallReadResponder[];
+  /** Set when this level's responders were resolved from a single
+   * `schedule_reference` target — lets a caller fetch the FULL current+next shift
+   * detail (with boundary timing) for this level via `readSchedules`, which this
+   * level's own `responders` alone don't carry (no shift start/end here). Absent
+   * for a `user_reference`-only level or a level with more than one schedule. */
+  scheduleId?: string;
+}
+
+export interface PdEscalationPolicyResult {
+  policyId: string;
+  levels: PdEscalationLevel[];
+}
+
+export interface EscalationPolicyQuery {
+  policyIds: string[];
+}
+
+interface PdRenderedScheduleEntry {
+  start?: unknown;
+  end?: unknown;
+  user?: Record<string, unknown>;
+}
+
+/** Merge a newly-seen responder into an already-started "current" shift (multiple
+ * rendered entries can cover the same instant), or start a fresh one. */
+function mergeCurrentShift(existing: PdScheduleShift | undefined, responder: OnCallReadResponder, startsAt: string, endsAt: string): PdScheduleShift {
+  if (existing === undefined) return { responders: [responder], startsAt, endsAt };
+  return { responders: existing.responders.concat([responder]), startsAt: existing.startsAt, endsAt: existing.endsAt };
+}
+
+/** Map a raw pdjs schedule-entry `user` the same way readOnCall maps `oc.user`. */
+function toShiftResponder(user: Record<string, unknown> | undefined): OnCallReadResponder | undefined {
+  if (!user) return undefined;
+  const id = String(user.id ?? '');
+  if (!id) return undefined;
+  return {
+    id,
+    name: String(user.summary ?? user.name ?? id),
+    email: typeof user.email === 'string' ? user.email : undefined,
+    // A schedule shift has no escalation level of its own — always 'primary'.
+    role: 'primary',
+    escalationPolicyRef: '',
+  };
+}
+
+const DEFAULT_SCHEDULE_HORIZON_MS = 14 * 24 * 60 * 60 * 1000; // 14 days
+
 export class PagerDutyIntegrationAdapter implements IntegrationAdapter {
   readonly id = 'pagerduty';
   readonly name = 'PagerDuty';
@@ -70,6 +152,13 @@ export class PagerDutyIntegrationAdapter implements IntegrationAdapter {
       // feature flag, because a flag that can be on while the secret is unset
       // would only mean "the route exists and rejects everything".
       { key: 'webhookSecret', label: 'Webhook v3 signing secret', type: 'secret' as const, required: false, help: 'Shown once when you create the PagerDuty webhook subscription; used to verify inbound X-PagerDuty-Signature' },
+      // Epic #193 (P0-3) reachability closure (plan.md CLOSED DECISION,
+      // specs/20260819-121322-oncall-context-room): there is no
+      // incident->service->escalation-policy mapping anywhere in the platform, so
+      // without an org-level default the room/sweep/brief surfaces this feature adds
+      // would be unreachable except by a manual API call. Optional — unset behaves
+      // exactly like "PagerDuty not configured" for those surfaces.
+      { key: 'escalationPolicyIds', label: 'Default escalation policy IDs (comma-separated)', type: 'text' as const, required: false, help: "Used for the war room's on-call/handoff context and the manager brief. Find a policy's id in its PagerDuty URL: app.pagerduty.com/escalation_policies/<id>." },
     ],
   };
 
@@ -132,5 +221,120 @@ export class PagerDutyIntegrationAdapter implements IntegrationAdapter {
 
     const responders = [...byUser.values()];
     return { responders, outcome: responders.length ? 'resolved' : 'no-oncall' };
+  }
+
+  /**
+   * READ-ONLY schedule resolution (story #212). One `GET /schedules/{id}` per
+   * requested schedule id, filtered by `since`/`until`. Never writes. Throws on
+   * transport/HTTP error so the caller can record an honest `lookup-failed` — it
+   * must NOT fabricate a shift.
+   */
+  async readSchedules(config: IntegrationConfigValues, q: ScheduleQuery, ctx: VerifyContext): Promise<PdScheduleResult[]> {
+    const token = String(config.apiToken ?? '');
+    if (!token) throw new Error('apiToken required');
+
+    const now = new Date(ctx.nowMs ?? Date.now());
+    const client = this.clientFactory(token);
+    const results: PdScheduleResult[] = [];
+
+    for (const scheduleId of q.scheduleIds) {
+      const since = q.sinceIso ?? now.toISOString();
+      const until = q.untilIso ?? new Date(now.getTime() + DEFAULT_SCHEDULE_HORIZON_MS).toISOString();
+      const res = await client.get(`/schedules/${scheduleId}`, { data: { since, until } });
+      if (res?.ok === false) throw new Error(`PagerDuty GET /schedules HTTP ${res.status ?? 'error'}`);
+
+      const body = (res?.data ?? {}) as { schedule?: { final_schedule?: { rendered_schedule_entries?: PdRenderedScheduleEntry[] } } };
+      const entries = Array.isArray(body?.schedule?.final_schedule?.rendered_schedule_entries)
+        ? (body.schedule!.final_schedule!.rendered_schedule_entries as PdRenderedScheduleEntry[])
+        : [];
+
+      let current: PdScheduleShift | undefined;
+      let next: PdScheduleShift | undefined;
+      let nextStartMs = Infinity;
+      for (const entry of entries) {
+        const startMs = Date.parse(String(entry.start ?? ''));
+        const endMs = Date.parse(String(entry.end ?? ''));
+        if (!Number.isFinite(startMs) || !Number.isFinite(endMs)) continue;
+        const responder = toShiftResponder(entry.user);
+        if (!responder) continue;
+        const startsAtIso = new Date(startMs).toISOString();
+        const endsAtIso = new Date(endMs).toISOString();
+
+        if (startMs <= now.getTime() && now.getTime() < endMs) {
+          current = mergeCurrentShift(current, responder, startsAtIso, endsAtIso);
+        }
+        if (startMs >= now.getTime() && startMs < nextStartMs) {
+          next = { responders: [responder], startsAt: startsAtIso, endsAt: endsAtIso };
+          nextStartMs = startMs;
+        }
+      }
+
+      results.push({
+        scheduleId,
+        outcome: current || next ? 'resolved' : 'no-coverage',
+        current: current ?? null,
+        next: next ?? null,
+      });
+    }
+
+    return results;
+  }
+
+  /**
+   * READ-ONLY escalation policy resolution (story #212). One
+   * `GET /escalation_policies/{id}` per requested policy id, resolving each level's
+   * targets to named responders — `user_reference` directly, `schedule_reference`
+   * via the current shift `readSchedules` would compute. Never writes. Levels with
+   * zero resolved responders are dropped, then the remainder renumbered 1..N (matches
+   * `buildEscalationChain`'s own renumbering contract in `libs/oncall/src/escalation.ts`).
+   */
+  async readEscalationPolicy(config: IntegrationConfigValues, q: EscalationPolicyQuery, ctx: VerifyContext): Promise<PdEscalationPolicyResult[]> {
+    const token = String(config.apiToken ?? '');
+    if (!token) throw new Error('apiToken required');
+
+    const now = new Date(ctx.nowMs ?? Date.now());
+    const client = this.clientFactory(token);
+    const results: PdEscalationPolicyResult[] = [];
+
+    for (const policyId of q.policyIds) {
+      const res = await client.get(`/escalation_policies/${policyId}`);
+      if (res?.ok === false) throw new Error(`PagerDuty GET /escalation_policies HTTP ${res.status ?? 'error'}`);
+
+      const body = (res?.data ?? {}) as { escalation_policy?: { escalation_rules?: Array<Record<string, unknown>> } };
+      const rules = Array.isArray(body?.escalation_policy?.escalation_rules) ? body.escalation_policy!.escalation_rules! : [];
+
+      const rawLevels: PdEscalationLevel[] = [];
+      for (const rule of rules) {
+        const targets = Array.isArray(rule.targets) ? (rule.targets as Array<Record<string, unknown>>) : [];
+        const responders: OnCallReadResponder[] = [];
+        const scheduleIdsSeen: string[] = [];
+        for (const target of targets) {
+          const type = String(target.type ?? '');
+          if (type === 'user_reference') {
+            const id = String(target.id ?? '');
+            if (!id) continue;
+            responders.push({ id, name: String(target.summary ?? id), role: 'other', escalationPolicyRef: policyId });
+          } else if (type === 'schedule_reference') {
+            const scheduleId = String(target.id ?? '');
+            if (!scheduleId) continue;
+            scheduleIdsSeen.push(scheduleId);
+            const [scheduleResult] = await this.readSchedules(config, { scheduleIds: [scheduleId] }, { ...ctx, nowMs: now.getTime() });
+            const currentResponders = scheduleResult?.current?.responders ?? [];
+            for (const r of currentResponders) responders.push({ ...r, escalationPolicyRef: policyId });
+          }
+          // any other/unknown target type is skipped, not thrown
+        }
+        if (responders.length > 0) {
+          // scheduleId is only set when the level resolves to exactly one schedule
+          // — a caller can then fetch full current+next shift timing for it.
+          const scheduleId = scheduleIdsSeen.length === 1 ? scheduleIdsSeen[0] : undefined;
+          rawLevels.push({ level: rawLevels.length + 1, responders, ...(scheduleId ? { scheduleId } : {}) });
+        }
+      }
+
+      results.push({ policyId, levels: rawLevels });
+    }
+
+    return results;
   }
 }

@@ -1,0 +1,190 @@
+// oncall-schedule.spec.ts (story #212/#213, epic #193 P0-3) — OnCallService's
+// schedule-resolution + live-handoff-warning read path, in isolation. The
+// Testcontainers suite proves this against a real Postgres; what belongs here is
+// the org-default-vs-explicit-ids fallback, the honest no-coverage/lookup-failed
+// branches, and the handoff-warning derivation — same spirit as oncall-ack.spec.ts.
+import { ConflictException } from '@nestjs/common';
+import type { CommsService } from '../comms/comms.service';
+import type { EdgeShareService } from '../edge/edge-share.service';
+import type { IncidentsService } from '../incidents/incidents.service';
+import type { IntegrationsService } from '../integrations/integrations.service';
+import type { AckTicketService } from './ack-ticket.service';
+import { OnCallService } from './oncall.service';
+
+jest.mock('@landfall/persistence', () => ({
+  ...jest.requireActual('@landfall/persistence'),
+  resolveTenantIdBySlug: jest.fn(),
+  orgByTenantId: jest.fn(),
+}));
+// eslint-disable-next-line @typescript-eslint/no-var-requires
+const persistence = require('@landfall/persistence');
+
+const SLUG = 'acme';
+const INCIDENT = '0199a0f0-0000-7000-8000-0000000000c1';
+const TENANT_ID = '11111111-1111-4111-8111-111111111111';
+
+interface FakeEvent { seq: number; type: string; payload: Record<string, unknown> }
+
+function fakeIncidents(initial: FakeEvent[] = []) {
+  const timeline = [...initial];
+  return {
+    service: {
+      async getTimeline() {
+        return timeline.map((e) => ({ ...e, occurredAt: undefined }));
+      },
+      async appendSystemEvent(_slug: string, _id: string, dto: { type: string; expectedSeq: number; payload: Record<string, unknown> }) {
+        const next = timeline.length ? Math.max(...timeline.map((e) => e.seq)) + 1 : 0;
+        if (dto.expectedSeq !== next) throw new ConflictException('seq taken');
+        timeline.push({ seq: next, type: dto.type, payload: dto.payload });
+        return {} as never;
+      },
+      async getState() {
+        return { state: { status: 'open' } };
+      },
+    } as unknown as IncidentsService,
+    timeline,
+  };
+}
+
+function makeService(
+  fake: ReturnType<typeof fakeIncidents>,
+  integrations: Partial<IntegrationsService>,
+  warningMinutes: number | null = null,
+): OnCallService {
+  persistence.resolveTenantIdBySlug.mockResolvedValue(TENANT_ID);
+  persistence.orgByTenantId.mockResolvedValue({ onCallHandoffWarningMinutes: warningMinutes });
+  return new OnCallService(
+    fake.service,
+    // `mapResponders` (private, used by `resolveSchedule`) always calls
+    // `isRealEgress` — default it to simulation (false) unless a test overrides it.
+    { isRealEgress: jest.fn().mockResolvedValue(false), ...integrations } as unknown as IntegrationsService,
+    undefined as unknown as CommsService,
+    undefined as unknown as EdgeShareService,
+    undefined as unknown as AckTicketService,
+    {} as never,
+  );
+}
+
+const SCHEDULE_RESULT = [
+  {
+    scheduleId: 'SCHED1',
+    outcome: 'resolved' as const,
+    current: { responders: [{ id: 'r1', name: 'Dana', role: 'primary' as const, escalationPolicyRef: '' }], startsAt: '2026-08-19T08:00:00.000Z', endsAt: '2026-08-19T16:00:00.000Z' },
+    next: { responders: [{ id: 'r2', name: 'Ravi', role: 'primary' as const, escalationPolicyRef: '' }], startsAt: '2026-08-19T16:00:00.000Z', endsAt: '2026-08-20T00:00:00.000Z' },
+  },
+];
+
+describe('OnCallService.resolveSchedule', () => {
+  it('uses the org default when no arg is supplied', async () => {
+    const fake = fakeIncidents();
+    const readEscalationPolicy = jest.fn().mockResolvedValue([{ policyId: 'POLICY1', levels: [{ level: 1, responders: [], scheduleId: 'SCHED1' }] }]);
+    const readSchedules = jest.fn().mockResolvedValue(SCHEDULE_RESULT);
+    const pagerDutyDefaultEscalationPolicyIds = jest.fn().mockResolvedValue(['POLICY1']);
+    const svc = makeService(fake, { readEscalationPolicy, readSchedules, pagerDutyDefaultEscalationPolicyIds });
+
+    const res = await svc.resolveSchedule(SLUG, INCIDENT);
+    expect(pagerDutyDefaultEscalationPolicyIds).toHaveBeenCalledWith(SLUG);
+    expect(readEscalationPolicy).toHaveBeenCalledWith(SLUG, { policyIds: ['POLICY1'] });
+    expect(readSchedules).toHaveBeenCalledWith(SLUG, { scheduleIds: ['SCHED1'] });
+    expect(res.outcome).toBe('resolved');
+    expect(res.current?.responders[0].displayName).toBe('Dana');
+    expect(res.next?.responders[0].displayName).toBe('Ravi');
+  });
+
+  it('an explicit arg overrides the org default', async () => {
+    const fake = fakeIncidents();
+    const readEscalationPolicy = jest.fn().mockResolvedValue([{ policyId: 'POLICY2', levels: [{ level: 1, responders: [], scheduleId: 'SCHED1' }] }]);
+    const readSchedules = jest.fn().mockResolvedValue(SCHEDULE_RESULT);
+    const pagerDutyDefaultEscalationPolicyIds = jest.fn();
+    const svc = makeService(fake, { readEscalationPolicy, readSchedules, pagerDutyDefaultEscalationPolicyIds });
+
+    await svc.resolveSchedule(SLUG, INCIDENT, { escalationPolicyIds: ['POLICY2'] });
+    expect(pagerDutyDefaultEscalationPolicyIds).not.toHaveBeenCalled();
+    expect(readEscalationPolicy).toHaveBeenCalledWith(SLUG, { policyIds: ['POLICY2'] });
+  });
+
+  it('no org default and no arg → honest no-coverage, no PagerDuty call', async () => {
+    const fake = fakeIncidents();
+    const readEscalationPolicy = jest.fn();
+    const pagerDutyDefaultEscalationPolicyIds = jest.fn().mockResolvedValue(undefined);
+    const svc = makeService(fake, { readEscalationPolicy, pagerDutyDefaultEscalationPolicyIds });
+
+    const res = await svc.resolveSchedule(SLUG, INCIDENT);
+    expect(res.outcome).toBe('no-coverage');
+    expect(res.current).toBeNull();
+    expect(readEscalationPolicy).not.toHaveBeenCalled();
+  });
+
+  it('PagerDuty not configured (undefined from integrations) → honest lookup-failed', async () => {
+    const fake = fakeIncidents();
+    const readEscalationPolicy = jest.fn().mockResolvedValue(undefined);
+    const pagerDutyDefaultEscalationPolicyIds = jest.fn().mockResolvedValue(['POLICY1']);
+    const svc = makeService(fake, { readEscalationPolicy, pagerDutyDefaultEscalationPolicyIds });
+
+    const res = await svc.resolveSchedule(SLUG, INCIDENT);
+    expect(res.outcome).toBe('lookup-failed');
+  });
+
+  it('a policy with no schedule-backed level → honest no-coverage', async () => {
+    const fake = fakeIncidents();
+    const readEscalationPolicy = jest.fn().mockResolvedValue([{ policyId: 'POLICY1', levels: [{ level: 1, responders: [{ id: 'r9', name: 'Static', role: 'other', escalationPolicyRef: '' }] }] }]);
+    const pagerDutyDefaultEscalationPolicyIds = jest.fn().mockResolvedValue(['POLICY1']);
+    const svc = makeService(fake, { readEscalationPolicy, pagerDutyDefaultEscalationPolicyIds });
+
+    const res = await svc.resolveSchedule(SLUG, INCIDENT);
+    expect(res.outcome).toBe('no-coverage');
+    expect(res.detail).toMatch(/no schedule-backed level/);
+  });
+
+  it('adapter throw → honest lookup-failed, never fabricated', async () => {
+    const fake = fakeIncidents();
+    const readEscalationPolicy = jest.fn().mockRejectedValue(new Error('PagerDuty GET /escalation_policies HTTP 500'));
+    const pagerDutyDefaultEscalationPolicyIds = jest.fn().mockResolvedValue(['POLICY1']);
+    const svc = makeService(fake, { readEscalationPolicy, pagerDutyDefaultEscalationPolicyIds });
+
+    const res = await svc.resolveSchedule(SLUG, INCIDENT);
+    expect(res.outcome).toBe('lookup-failed');
+    expect(res.detail).toMatch(/HTTP 500/);
+  });
+});
+
+describe('OnCallService.getScheduleResolution', () => {
+  it('handoffWarning is present when the boundary is inside the org window', async () => {
+    const built = {
+      seq: 0,
+      type: 'oncall.schedule.resolved',
+      payload: {
+        lookupSeq: 0,
+        outcome: 'resolved',
+        scheduleRef: 'SCHED1',
+        current: { responders: [{ responderId: 'r1', displayName: 'Dana', slackReachable: 'unmatched', role: 'primary', escalationPolicyRef: '', provenance: {} }], startsAt: '2026-08-19T08:00:00.000Z', endsAt: new Date(Date.now() + 5 * 60_000).toISOString() },
+        next: { responders: [{ responderId: 'r2', displayName: 'Ravi', slackReachable: 'unmatched', role: 'primary', escalationPolicyRef: '', provenance: {} }], startsAt: new Date(Date.now() + 5 * 60_000).toISOString(), endsAt: '2026-08-20T00:00:00.000Z' },
+        query: 'q',
+        at: '2026-08-19T09:00:00.000Z',
+      },
+    };
+    const fake = fakeIncidents([built]);
+    const svc = makeService(fake, {}, 30);
+
+    const { resolution, handoffWarning } = await svc.getScheduleResolution(SLUG, INCIDENT);
+    expect(resolution.outcome).toBe('resolved');
+    expect(handoffWarning).not.toBeNull();
+    expect(handoffWarning?.outgoing.responderId).toBe('r1');
+    expect(handoffWarning?.incoming.responderId).toBe('r2');
+  });
+
+  it('handoffWarning is null with no resolution data', async () => {
+    const fake = fakeIncidents([]);
+    const svc = makeService(fake, {}, 30);
+    const { resolution, handoffWarning } = await svc.getScheduleResolution(SLUG, INCIDENT);
+    expect(resolution.outcome).toBe('no-coverage');
+    expect(handoffWarning).toBeNull();
+  });
+
+  it('falls back to the 30-minute default when the org has not set a window', async () => {
+    const fake = fakeIncidents([]);
+    const svc = makeService(fake, {}, null);
+    const { handoffWarning } = await svc.getScheduleResolution(SLUG, INCIDENT);
+    expect(handoffWarning).toBeNull(); // no resolution either way — asserts no throw on a null org value
+  });
+});

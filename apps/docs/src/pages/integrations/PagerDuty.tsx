@@ -130,6 +130,21 @@ export function PagerDutyDoc(): React.ReactElement {
             that cannot authenticate is refused rather than saved.
           </p>
         </li>
+        <li>
+          <h3>Optional: set a default escalation policy for schedule &amp; handoff context</h3>
+          <p>
+            Landfall's war room can show <strong>who is on call now, who is next, and a
+            heads-up before a shift changes mid-incident</strong> — but only once it knows
+            which escalation policy to read (the platform has no automatic way to map an
+            incident to a PagerDuty service). In the same{' '}
+            <span className="mono">Settings → Integrations → PagerDuty</span> form, paste one or
+            more escalation policy ids into <strong>Default escalation policy IDs</strong>{' '}
+            (comma-separated for more than one). You'll find a policy's id in its own PagerDuty
+            URL — <span className="mono">app.pagerduty.com/escalation_policies/&lt;id&gt;</span>.
+            Leaving this unset simply means the on-call/handoff section of the room stays absent,
+            the same as before this setting existed.
+          </p>
+        </li>
       </ol>
 
       <div className="callout warn">
