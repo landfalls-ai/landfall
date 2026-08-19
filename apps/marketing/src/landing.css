@@ -312,6 +312,19 @@
   height: auto;
 }
 
+/* "DBO" picked out inside "Grandbo": mono (matches .lf-data, the site's
+ * existing convention for metrics/ids) plus an underline, no fill/chip, so
+ * it reads as an accent rather than a badge. */
+.lf-name-mark {
+  font-family: var(--font-mono);
+  font-weight: 600;
+  color: var(--signal);
+  text-decoration: underline;
+  text-decoration-color: var(--signal);
+  text-decoration-thickness: 3px;
+  text-underline-offset: 4px;
+}
+
 /* ---- Meet Beacon ---- */
 .lf-beacon-grid {
   display: grid;
