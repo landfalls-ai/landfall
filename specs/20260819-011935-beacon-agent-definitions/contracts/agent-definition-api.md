@@ -2,27 +2,44 @@
 
 ## `GET /o/:slug/agent-definition`
 
-Admin-gated (`RequirePermission('admin', {objectType: 'organization', param: 'slug'})`, same bar
-as `workflow-config`/org-memory admin/SSO config). Returns
-`{defaultInstructions, hardRules, orgInstructions}` per data-model.md's `AgentDefinitionView` —
-`defaultInstructions`/`hardRules` are literally `BASE_INSTRUCTIONS`/`HARD_RULES` from
-`system-prompt.mjs`, never re-typed or paraphrased server-side (FR-001's "not a paraphrase"
-requirement holds at the API layer, not just the UI layer). `orgInstructions` is `null` when never
-customized. Never 404s.
+**Corrected (senior review M2)**: member-gated, not admin-gated — the first draft's admin-only GET
+directly contradicted FR-001/SC-001's "any org member" language, and `OrgDashboardPage.tsx` has no
+client-side role gate on the Settings tab at all, so a non-admin member would have hit a bare 403.
+`@Controller('o/:slug/agent-definition')` `@UseGuards(SessionAuthGuard, PoliciesGuard)`
+`@RequirePermission('member', {objectType: 'organization', param: 'slug'})` on the `GET` handler
+specifically — mirrors `ScribeController`'s own `'member'`-level read gate ("any org member may
+work an incident").
+
+Returns `{defaultInstructions, hardRules, orgInstructions}` — `defaultInstructions`/`hardRules` are
+literally `BASE_INSTRUCTIONS`/`HARD_RULES` re-exported from `libs/diagnosis-agent/src/index.mjs`
+(data-model.md), read via `loadDiagnosisEngine()`, never re-typed into the TypeScript controller
+(the exact wrong turn FR-001 forbids). `orgInstructions` is `null` when never customized. Never
+404s.
 
 ## `PUT /o/:slug/agent-definition`
 
-Body: `{orgInstructions: string | null}`. Same admin gate. Validation: trims whitespace; empty
-string is normalized to `null` (revert semantics, spec's Edge Cases); a non-null value longer than
-the length bound (research.md R5) is a 400. Persists to `Organization.agentInstructions`, tenant-
-scoped write (`withTenant`, same RLS discipline as every other org-settings write this session's
-features have used).
+`RequirePermission('admin', ...)` on this handler specifically — different gate level from `GET` on
+the same controller, both declared per-method (the shared decorator-on-class shape the first draft
+implied doesn't fit once read and write need different levels).
+
+Body validated via `SetAgentInstructionsSchema` (`libs/contracts`, `ZodValidationPipe` — the real,
+merged validation precedent every other settings PUT in this codebase uses, `SetGuestJoinSchema`/
+`SetSsoConfigSchema`). `.max(2000)` (data-model.md's corrected, measurement-based bound) rejects
+with 400 rather than truncating. `null` (or empty-after-trim, normalized server-side) = revert.
+Persists to `Organization.agentInstructions`, tenant-scoped write (`withTenant`).
 
 ## `runInvestigation`'s new optional parameter
 
-Not a network contract — an internal library contract `diagnosis.service.ts` depends on.
-`runInvestigation(ctx, ports, {model, cancelSignal, orgInstructions})` — `orgInstructions` is
-optional and additive; every existing call site is unaffected. `diagnosis.service.ts` reads
-`Organization.agentInstructions` (tenant-scoped, `orgByTenantId`) at the same point it already
-resolves `tenantId` (`:276`) and passes it straight through — no new resolution mechanism, reusing
-the tenant id already in scope at that call site.
+Not a network contract — an internal library contract. `runInvestigation(ctx, ports, {model,
+cancelSignal, orgInstructions})` (data-model.md's corrected `DiagnosisEngine` interface in
+`esm-loader.ts`) — `orgInstructions` is optional and additive; every existing call site
+(`diagnosis.service.ts`, `runner.test.mjs`, `scenario.mjs`'s fixture path) is unaffected.
+`diagnosis.service.ts` reads `Organization.agentInstructions` via `orgByTenantId` at the point
+`tenantId` is already resolved (`:276`) — a genuinely new query (there is no pre-fetched `org` row
+in scope there to read a field off of, corrected from the first draft's implication that this was
+free), accepted as a real but small cost: the run itself takes minutes of model calls and already
+performs several DB reads at this stage (`buildLiveScope`, org memory, timeline). A transient
+failure on this one read degrades safely (falls back to `undefined` → the unmodified default
+prompt, the safe direction) via `orgByTenantId`'s existing swallow-and-return-`null` behavior — a
+`logger.warn` is added at this call site specifically so that silent degradation is at least
+visible in logs, not silently invisible.
