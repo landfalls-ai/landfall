@@ -43,6 +43,7 @@ import {
   type OnCallResponder,
   type ScheduleResolution,
 } from '@landfall/oncall';
+import type { PdScheduleResult, PdScheduleShift } from '@landfall/integrations';
 import { COMMS_EVENT_TYPES, draftedEvent } from '@landfall/comms';
 import { PrismaService, orgByTenantId, resolveTenantIdBySlug } from '@landfall/persistence';
 import { IncidentsService } from '../incidents/incidents.service';
@@ -226,71 +227,129 @@ export class OnCallService {
    */
   async resolveSchedule(slug: string, incidentId: string, args?: { escalationPolicyIds?: string[] }): Promise<ScheduleResolution> {
     const at = new Date().toISOString();
-    const policyIds = args?.escalationPolicyIds?.length
-      ? args.escalationPolicyIds
-      : await this.integrations.pagerDutyDefaultEscalationPolicyIds(slug).catch(() => undefined);
-
     let resolution: Omit<ScheduleResolution, 'lookupSeq'>;
-    if (!policyIds || policyIds.length === 0) {
-      resolution = {
-        outcome: 'no-coverage',
-        scheduleRef: '',
-        current: null,
-        next: null,
-        query: '',
-        at,
-        detail: 'no default escalation policy configured for this organization',
-      };
-    } else {
-      const query = `GET /escalation_policies?${policyIds.map((id) => `ids[]=${id}`).join('&')}`;
-      try {
+    // Everything that can throw — including resolving the org's DEFAULT
+    // escalation policy ids, which reads through `configWithSecrets` and is
+    // deliberately allowed to throw on a genuine secrets-backend outage — lives
+    // inside this ONE try, so any such failure lands in the catch below as an
+    // honest `lookup-failed` rather than being swallowed into a false
+    // "not configured" `no-coverage` (PR review finding: a bare
+    // `.catch(() => undefined)` on the default-lookup used to sit OUTSIDE this
+    // protection and mislabel a real outage as "no default configured").
+    let query = '';
+    try {
+      const policyIds = args?.escalationPolicyIds?.length ? args.escalationPolicyIds : await this.integrations.pagerDutyDefaultEscalationPolicyIds(slug);
+
+      if (!policyIds || policyIds.length === 0) {
+        resolution = {
+          outcome: 'no-coverage',
+          scheduleRef: '',
+          current: null,
+          next: null,
+          query: '',
+          at,
+          detail: 'no default escalation policy configured for this organization',
+        };
+      } else {
+        query = `GET /escalation_policies?${policyIds.map((id) => `ids[]=${id}`).join('&')}`;
         const policies = await this.integrations.readEscalationPolicy(slug, { policyIds });
         if (!policies) {
           resolution = { outcome: 'lookup-failed', scheduleRef: '', current: null, next: null, query, at, detail: 'pagerduty not configured for tenant' };
         } else {
-          // Earliest schedule-backed level, in policy order (spec.md Clarification:
-          // one merged picture — the single most time-urgent boundary, not an
-          // exhaustive per-schedule breakdown).
-          let scheduleId: string | undefined;
+          // Every schedule id feeding the earliest escalation LEVEL that has at
+          // least one (spec.md Clarification: one merged picture per level — the
+          // single most time-urgent boundary across whichever schedules feed
+          // that level, not an exhaustive per-schedule breakdown, and not a
+          // level with no schedule coverage at all skipped in favor of a
+          // lower-priority one that happens to resolve to a single schedule).
+          let scheduleIds: string[] = [];
           for (const policy of policies) {
-            const withSchedule = policy.levels.find((l) => l.scheduleId);
-            if (withSchedule?.scheduleId) {
-              scheduleId = withSchedule.scheduleId;
+            const levelScheduleIds = policy.levels.find((l) => l.scheduleIds?.length)?.scheduleIds;
+            if (levelScheduleIds?.length) {
+              scheduleIds = levelScheduleIds;
               break;
             }
           }
-          if (!scheduleId) {
+          if (scheduleIds.length === 0) {
             resolution = { outcome: 'no-coverage', scheduleRef: '', current: null, next: null, query, at, detail: 'configured escalation policy has no schedule-backed level' };
           } else {
-            const scheduleResults = await this.integrations.readSchedules(slug, { scheduleIds: [scheduleId] });
-            const scheduleResult = scheduleResults?.[0];
-            if (!scheduleResult) {
-              resolution = { outcome: 'lookup-failed', scheduleRef: scheduleId, current: null, next: null, query, at, detail: 'pagerduty not configured for tenant' };
-            } else {
-              const current = scheduleResult.current
-                ? { responders: await this.mapResponders(slug, scheduleResult.current.responders, query), startsAt: scheduleResult.current.startsAt, endsAt: scheduleResult.current.endsAt }
-                : null;
-              const next = scheduleResult.next
-                ? { responders: await this.mapResponders(slug, scheduleResult.next.responders, query), startsAt: scheduleResult.next.startsAt, endsAt: scheduleResult.next.endsAt }
-                : null;
-              resolution = {
-                outcome: scheduleResult.outcome === 'resolved' ? 'resolved' : 'no-coverage',
-                scheduleRef: scheduleId,
-                current,
-                next,
-                query,
-                at,
-              };
-            }
+            const scheduleResults = await this.integrations.readSchedules(slug, { scheduleIds });
+            resolution = await this.mergeScheduleResults(slug, scheduleIds, scheduleResults, query, at);
           }
         }
-      } catch (e) {
-        resolution = { outcome: 'lookup-failed', scheduleRef: '', current: null, next: null, query, at, detail: (e as Error).message };
       }
+    } catch (e) {
+      resolution = { outcome: 'lookup-failed', scheduleRef: '', current: null, next: null, query, at, detail: (e as Error).message };
     }
 
     const lookupSeq = await this.appendScheduleResolvedEvent(slug, incidentId, resolution);
     return { ...resolution, lookupSeq };
+  }
+
+  /**
+   * Merge every schedule feeding one escalation level into a single
+   * `ScheduleResolution` (spec.md Clarification — "one merged picture", the
+   * same de-dupe-by-responder posture `readOnCall` already has for a
+   * multi-level policy, applied here across a level's multiple schedules
+   * instead). `current` is the union of every schedule's current responders;
+   * `next` is the schedule whose next shift starts SOONEST — the single most
+   * time-urgent boundary, since that's what a handoff warning needs.
+   */
+  private async mergeScheduleResults(
+    slug: string,
+    scheduleIds: string[],
+    scheduleResults: PdScheduleResult[] | undefined,
+    query: string,
+    at: string,
+  ): Promise<Omit<ScheduleResolution, 'lookupSeq'>> {
+    const scheduleRef = scheduleIds.join(',');
+    if (!scheduleResults) {
+      return { outcome: 'lookup-failed', scheduleRef, current: null, next: null, query, at, detail: 'pagerduty not configured for tenant' };
+    }
+
+    // "current" is the DE-DUPED responder set across every schedule feeding this
+    // level (spec.md Clarification) — who is on call right now, full stop.
+    const seenIds = new Set<string>();
+    const mergedCurrentRaw: PdScheduleShift['responders'] = [];
+    for (const result of scheduleResults) {
+      for (const r of result.current?.responders ?? []) {
+        if (seenIds.has(r.id)) continue;
+        seenIds.add(r.id);
+        mergedCurrentRaw.push(r);
+      }
+    }
+
+    // The handoff boundary (and who it hands off TO) has to come from ONE
+    // schedule, not a blend — pairing an endsAt from one schedule with a
+    // responder from another would report a fabricated handoff. Pick the
+    // schedule whose CURRENT shift ends soonest: the single most time-urgent
+    // boundary across whichever schedules feed this level (spec.md
+    // Clarification), and use THAT schedule's own next shift, which is the one
+    // actually starting at that boundary.
+    let urgent: PdScheduleResult | undefined;
+    for (const result of scheduleResults) {
+      if (!result.current) continue;
+      if (!urgent?.current || Date.parse(result.current.endsAt) < Date.parse(urgent.current.endsAt)) {
+        urgent = result;
+      }
+    }
+
+    const anyResolved = scheduleResults.some((r) => r.outcome === 'resolved');
+    const current = urgent?.current && mergedCurrentRaw.length
+      ? { responders: await this.mapResponders(slug, mergedCurrentRaw, query), startsAt: urgent.current.startsAt, endsAt: urgent.current.endsAt }
+      : null;
+    const next = urgent?.next
+      ? { responders: await this.mapResponders(slug, urgent.next.responders, query), startsAt: urgent.next.startsAt, endsAt: urgent.next.endsAt }
+      : null;
+
+    return {
+      outcome: anyResolved ? 'resolved' : 'no-coverage',
+      scheduleRef,
+      current,
+      next,
+      query,
+      at,
+    };
   }
 
   /** OCC append of `oncall.schedule.resolved`; lookupSeq is set to the landing seq
@@ -362,11 +421,6 @@ export class OnCallService {
       }
     }
     throw new ConflictException('could not record handoff after retries');
-  }
-
-  /** Whether this incident is still open (public — the sweep needs it too). */
-  async incidentIsOpen(slug: string, incidentId: string): Promise<boolean> {
-    return this.isOpen(slug, incidentId);
   }
 
   /**

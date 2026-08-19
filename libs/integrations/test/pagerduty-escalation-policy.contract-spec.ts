@@ -68,10 +68,10 @@ describe('PagerDuty readEscalationPolicy (story #212, epic #193 P0-3, @pagerduty
     const [res] = await a.readEscalationPolicy({ apiToken: 'tok' }, { policyIds: ['POLICY1'] }, { tenantId: 't' });
     expect(res.levels).toHaveLength(1);
     expect(res.levels[0].responders[0]).toMatchObject({ id: 'PUSER9', name: 'On Schedule', escalationPolicyRef: 'POLICY1' });
-    expect(res.levels[0].scheduleId).toBe('SCHED1');
+    expect(res.levels[0].scheduleIds).toEqual(['SCHED1']);
   });
 
-  it('a pure user_reference level carries no scheduleId', async () => {
+  it('a pure user_reference level carries no scheduleIds', async () => {
     const pd = fakePd({
       '/escalation_policies/POLICY1': {
         ok: true,
@@ -80,7 +80,35 @@ describe('PagerDuty readEscalationPolicy (story #212, epic #193 P0-3, @pagerduty
     });
     const a = new PagerDutyIntegrationAdapter(pd.factory);
     const [res] = await a.readEscalationPolicy({ apiToken: 'tok' }, { policyIds: ['POLICY1'] }, { tenantId: 't' });
-    expect(res.levels[0].scheduleId).toBeUndefined();
+    expect(res.levels[0].scheduleIds).toBeUndefined();
+  });
+
+  it('a level fed by MULTIPLE schedule_reference targets carries every schedule id (PR review finding: a split/follow-the-sun level must not be silently dropped)', async () => {
+    const pd = fakePd({
+      '/escalation_policies/POLICY1': {
+        ok: true,
+        data: {
+          escalation_policy: {
+            escalation_rules: [
+              { targets: [{ type: 'schedule_reference', id: 'SCHED-DAY' }, { type: 'schedule_reference', id: 'SCHED-NIGHT' }] },
+            ],
+          },
+        },
+      },
+      '/schedules/SCHED-DAY': {
+        ok: true,
+        data: { schedule: { final_schedule: { rendered_schedule_entries: [{ start: '2000-01-01T00:00:00Z', end: '2999-01-01T00:00:00Z', user: { id: 'PUSER-DAY', summary: 'Day Shift' } }] } } },
+      },
+      '/schedules/SCHED-NIGHT': {
+        ok: true,
+        data: { schedule: { final_schedule: { rendered_schedule_entries: [{ start: '2000-01-01T00:00:00Z', end: '2999-01-01T00:00:00Z', user: { id: 'PUSER-NIGHT', summary: 'Night Shift' } }] } } },
+      },
+    });
+    const a = new PagerDutyIntegrationAdapter(pd.factory);
+    const [res] = await a.readEscalationPolicy({ apiToken: 'tok' }, { policyIds: ['POLICY1'] }, { tenantId: 't' });
+    expect(res.levels).toHaveLength(1);
+    expect(res.levels[0].scheduleIds).toEqual(['SCHED-DAY', 'SCHED-NIGHT']);
+    expect(res.levels[0].responders.map((r) => r.id).sort()).toEqual(['PUSER-DAY', 'PUSER-NIGHT']);
   });
 
   it('unknown target type is skipped, not thrown; empty rules yield no level', async () => {

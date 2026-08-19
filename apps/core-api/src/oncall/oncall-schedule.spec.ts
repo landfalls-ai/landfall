@@ -77,7 +77,7 @@ const SCHEDULE_RESULT = [
 describe('OnCallService.resolveSchedule', () => {
   it('uses the org default when no arg is supplied', async () => {
     const fake = fakeIncidents();
-    const readEscalationPolicy = jest.fn().mockResolvedValue([{ policyId: 'POLICY1', levels: [{ level: 1, responders: [], scheduleId: 'SCHED1' }] }]);
+    const readEscalationPolicy = jest.fn().mockResolvedValue([{ policyId: 'POLICY1', levels: [{ level: 1, responders: [], scheduleIds: ['SCHED1'] }] }]);
     const readSchedules = jest.fn().mockResolvedValue(SCHEDULE_RESULT);
     const pagerDutyDefaultEscalationPolicyIds = jest.fn().mockResolvedValue(['POLICY1']);
     const svc = makeService(fake, { readEscalationPolicy, readSchedules, pagerDutyDefaultEscalationPolicyIds });
@@ -93,7 +93,7 @@ describe('OnCallService.resolveSchedule', () => {
 
   it('an explicit arg overrides the org default', async () => {
     const fake = fakeIncidents();
-    const readEscalationPolicy = jest.fn().mockResolvedValue([{ policyId: 'POLICY2', levels: [{ level: 1, responders: [], scheduleId: 'SCHED1' }] }]);
+    const readEscalationPolicy = jest.fn().mockResolvedValue([{ policyId: 'POLICY2', levels: [{ level: 1, responders: [], scheduleIds: ['SCHED1'] }] }]);
     const readSchedules = jest.fn().mockResolvedValue(SCHEDULE_RESULT);
     const pagerDutyDefaultEscalationPolicyIds = jest.fn();
     const svc = makeService(fake, { readEscalationPolicy, readSchedules, pagerDutyDefaultEscalationPolicyIds });
@@ -125,6 +125,21 @@ describe('OnCallService.resolveSchedule', () => {
     expect(res.outcome).toBe('lookup-failed');
   });
 
+  it('PR review finding (blocking) — a genuine secrets-backend REJECTION from pagerDutyDefaultEscalationPolicyIds must become lookup-failed, NEVER the false "not configured" no-coverage', async () => {
+    const fake = fakeIncidents();
+    const readEscalationPolicy = jest.fn();
+    const pagerDutyDefaultEscalationPolicyIds = jest.fn().mockRejectedValue(new Error('secrets backend unreachable'));
+    const svc = makeService(fake, { readEscalationPolicy, pagerDutyDefaultEscalationPolicyIds });
+
+    const res = await svc.resolveSchedule(SLUG, INCIDENT);
+    expect(res.outcome).toBe('lookup-failed');
+    expect(res.detail).toBe('secrets backend unreachable');
+    // The real fix under test: this must NOT be the "no default configured"
+    // detail a swallowed error used to fall through to.
+    expect(res.detail).not.toMatch(/no default escalation policy configured/);
+    expect(readEscalationPolicy).not.toHaveBeenCalled();
+  });
+
   it('a policy with no schedule-backed level → honest no-coverage', async () => {
     const fake = fakeIncidents();
     const readEscalationPolicy = jest.fn().mockResolvedValue([{ policyId: 'POLICY1', levels: [{ level: 1, responders: [{ id: 'r9', name: 'Static', role: 'other', escalationPolicyRef: '' }] }] }]);
@@ -145,6 +160,51 @@ describe('OnCallService.resolveSchedule', () => {
     const res = await svc.resolveSchedule(SLUG, INCIDENT);
     expect(res.outcome).toBe('lookup-failed');
     expect(res.detail).toMatch(/HTTP 500/);
+  });
+
+  it('PR review finding (blocking) — a level fed by MULTIPLE schedules is merged (de-duped current, most-urgent-boundary next), never skipped in favor of a lower-priority single-schedule level', async () => {
+    const fake = fakeIncidents();
+    // Level 1 is a split/follow-the-sun team backed by TWO schedules; level 2 is
+    // a lower-priority, single-schedule secondary team. The correct answer uses
+    // level 1 (the earliest level with ANY schedule coverage), not level 2.
+    const readEscalationPolicy = jest.fn().mockResolvedValue([
+      {
+        policyId: 'POLICY1',
+        levels: [
+          { level: 1, responders: [], scheduleIds: ['SCHED-DAY', 'SCHED-NIGHT'] },
+          { level: 2, responders: [], scheduleIds: ['SCHED-SECONDARY'] },
+        ],
+      },
+    ]);
+    const readSchedules = jest.fn().mockResolvedValue([
+      {
+        scheduleId: 'SCHED-DAY',
+        outcome: 'resolved',
+        current: { responders: [{ id: 'day', name: 'Day Person', role: 'primary', escalationPolicyRef: '' }], startsAt: '2026-08-19T08:00:00.000Z', endsAt: '2026-08-19T20:00:00.000Z' },
+        next: { responders: [{ id: 'day2', name: 'Next Day Person', role: 'primary', escalationPolicyRef: '' }], startsAt: '2026-08-19T20:00:00.000Z', endsAt: '2026-08-20T08:00:00.000Z' },
+      },
+      {
+        scheduleId: 'SCHED-NIGHT',
+        outcome: 'resolved',
+        // This schedule's CURRENT shift ends SOONER than SCHED-DAY's — it is the
+        // more time-urgent boundary and must be the one the merge reports.
+        current: { responders: [{ id: 'night', name: 'Night Person', role: 'primary', escalationPolicyRef: '' }], startsAt: '2026-08-19T08:00:00.000Z', endsAt: '2026-08-19T16:00:00.000Z' },
+        next: { responders: [{ id: 'night2', name: 'Next Night Person', role: 'primary', escalationPolicyRef: '' }], startsAt: '2026-08-19T16:00:00.000Z', endsAt: '2026-08-20T08:00:00.000Z' },
+      },
+    ]);
+    const svc = makeService(fake, { readEscalationPolicy, readSchedules });
+
+    const res = await svc.resolveSchedule(SLUG, INCIDENT, { escalationPolicyIds: ['POLICY1'] });
+
+    expect(readSchedules).toHaveBeenCalledWith(SLUG, { scheduleIds: ['SCHED-DAY', 'SCHED-NIGHT'] });
+    expect(res.outcome).toBe('resolved');
+    // current: the DE-DUPED union of both schedules' current responders.
+    expect(res.current?.responders.map((r) => r.displayName).sort()).toEqual(['Day Person', 'Night Person']);
+    // next/boundary: paired with the schedule whose current shift ends SOONEST
+    // (SCHED-NIGHT, 16:00), not a blended or arbitrary one.
+    expect(res.current?.endsAt).toBe('2026-08-19T16:00:00.000Z');
+    expect(res.next?.responders[0].displayName).toBe('Next Night Person');
+    expect(res.next?.startsAt).toBe('2026-08-19T16:00:00.000Z');
   });
 });
 

@@ -92,39 +92,68 @@ export class OnCallHandoffSweepService {
   }
 
   /**
-   * Re-check ONE incident's already-recorded schedule resolution (not a fresh
-   * live PagerDuty read — the room's own on-demand resolve owns keeping that
-   * current; this sweep's only job is noticing a recorded boundary has passed)
-   * and record the handoff if it has, and if the incident is still open
-   * (FR-007 — no handoff is recorded for an incident that closed first).
+   * Re-check ONE incident's already-recorded schedule resolution against `now`,
+   * and if its current shift's boundary has passed, RE-RESOLVE LIVE (a real
+   * PagerDuty read via `OnCallService.resolveSchedule`, same call the room's own
+   * mount makes) to learn who is actually on call now, and record the handoff.
+   *
+   * PR review finding, fixed here: the room only refreshes the recorded snapshot
+   * on mount (no polling), so relying solely on that stale snapshot's `next`
+   * field meant this sweep could only ever notice the FIRST boundary after
+   * whatever a human last opened the room to — a second boundary crossing later
+   * in a long-open incident's life (Alice→Bob, then Bob→Carol) was silently
+   * never recorded, contradicting FR-006/spec.md Edge Case #5. Re-resolving
+   * live on every tick where the previously-recorded boundary has passed means
+   * each tick's "before" state is whatever the PREVIOUS tick (or the room)
+   * actually recorded, not a single memoized first snapshot — so a long-open
+   * incident's rotation is followed one boundary at a time, tick after tick,
+   * for as long as the incident stays open.
+   *
+   * (Residual, honestly recorded limitation: if MORE than one boundary passes
+   * between two consecutive sweep ticks — e.g. an unusually short rotation
+   * against the default 10-minute cadence — only the transition from the last
+   * recorded state to the current live state is recorded; an intermediate
+   * hop in between is not separately reconstructed. `ScheduleResolution` only
+   * ever carries one level of lookahead, `current`/`next`, so there is no
+   * "next after next" to chain through without a live read at each step, which
+   * is exactly what this fix now does at the cadence the cron runs.)
    */
   private async sweepIncident(slug: string, incidentId: string, now: Date): Promise<void> {
-    const isOpen = await this.oncall.incidentIsOpen(slug, incidentId);
+    // `isOpen` is public on `OnCallService` (widened by sibling PR #191 for
+    // `EscalationSweepService`'s own use) — reuse it directly rather than
+    // keeping this feature's own redundant `incidentIsOpen()` wrapper.
+    const isOpen = await this.oncall.isOpen(slug, incidentId);
     if (!isOpen) return;
 
-    const { resolution } = await this.oncall.getScheduleResolution(slug, incidentId);
-    if (resolution.outcome !== 'resolved' || !resolution.current || !resolution.next) return;
+    const before = await this.oncall.getScheduleResolution(slug, incidentId);
+    if (before.resolution.outcome !== 'resolved' || !before.resolution.current) return;
 
-    const endsAtMs = Date.parse(resolution.current.endsAt);
+    const endsAtMs = Date.parse(before.resolution.current.endsAt);
     // An unparseable or still-future boundary is left alone — same "guessing is
     // worse than waiting" posture `provisional-sweep.service.ts` takes for a
     // malformed deadline.
     if (!Number.isFinite(endsAtMs) || endsAtMs > now.getTime()) return;
 
-    const outgoing = resolution.current.responders[0];
-    const incoming = resolution.next.responders[0];
-    if (!outgoing || !incoming) return;
+    const outgoing = before.resolution.current.responders[0];
+    if (!outgoing) return;
 
-    const handoffAt = resolution.current.endsAt;
-    const idempotencyKey = handoffIdempotencyKey(incidentId, resolution.scheduleRef, handoffAt);
+    // The boundary has passed — re-resolve LIVE to see who is on call now
+    // (never trust `before.resolution.next`: PagerDuty is the source of truth
+    // for who is actually on shift at this instant, not a memoized guess).
+    const after = await this.oncall.resolveSchedule(slug, incidentId);
+    const incoming = after.current?.responders[0];
+    if (!incoming) return;
+
+    const handoffAt = before.resolution.current.endsAt;
+    const idempotencyKey = handoffIdempotencyKey(incidentId, before.resolution.scheduleRef, handoffAt);
     const { recorded } = await this.oncall.appendHandoffIfAbsent(slug, incidentId, {
-      scheduleRef: resolution.scheduleRef,
+      scheduleRef: before.resolution.scheduleRef,
       outgoingResponderId: outgoing.responderId,
       outgoingDisplayName: outgoing.displayName,
       incomingResponderId: incoming.responderId,
       incomingDisplayName: incoming.displayName,
       handoffAt,
-      sourceLookupSeq: resolution.lookupSeq,
+      sourceLookupSeq: before.resolution.lookupSeq,
       idempotencyKey,
     });
     if (recorded) {

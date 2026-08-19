@@ -86,12 +86,16 @@ export interface ScheduleQuery {
 export interface PdEscalationLevel {
   level: number; // 1-based, ascending — renumbered over non-empty rules only
   responders: OnCallReadResponder[];
-  /** Set when this level's responders were resolved from a single
-   * `schedule_reference` target — lets a caller fetch the FULL current+next shift
-   * detail (with boundary timing) for this level via `readSchedules`, which this
-   * level's own `responders` alone don't carry (no shift start/end here). Absent
-   * for a `user_reference`-only level or a level with more than one schedule. */
-  scheduleId?: string;
+  /** EVERY schedule id that fed this level's responders (one entry per distinct
+   * `schedule_reference` target — a split/follow-the-sun level commonly has more
+   * than one). Lets a caller fetch the FULL current+next shift detail (with
+   * boundary timing) for this level via `readSchedules`, which this level's own
+   * `responders` alone don't carry (no shift start/end here). Absent/empty for a
+   * `user_reference`-only level. Corrected from an earlier single-`scheduleId`
+   * field (PR review finding): that shape silently dropped any level fed by more
+   * than one schedule, since a caller doing `.find(l => l.scheduleId)` would
+   * skip a real, schedule-backed level in favor of a lower-priority one. */
+  scheduleIds?: string[];
 }
 
 export interface PdEscalationPolicyResult {
@@ -325,10 +329,7 @@ export class PagerDutyIntegrationAdapter implements IntegrationAdapter {
           // any other/unknown target type is skipped, not thrown
         }
         if (responders.length > 0) {
-          // scheduleId is only set when the level resolves to exactly one schedule
-          // — a caller can then fetch full current+next shift timing for it.
-          const scheduleId = scheduleIdsSeen.length === 1 ? scheduleIdsSeen[0] : undefined;
-          rawLevels.push({ level: rawLevels.length + 1, responders, ...(scheduleId ? { scheduleId } : {}) });
+          rawLevels.push({ level: rawLevels.length + 1, responders, ...(scheduleIdsSeen.length ? { scheduleIds: scheduleIdsSeen } : {}) });
         }
       }
 

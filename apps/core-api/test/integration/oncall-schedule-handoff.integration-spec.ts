@@ -1,19 +1,37 @@
 // oncall-schedule-handoff.integration-spec.ts (story #212/#213, epic #193 P0-3,
 // Testcontainers: real Postgres + RLS). Drives the room-facing schedule-resolution
-// read and the durable handoff-record SWEEP against a REAL database, real tenant
-// isolation, and the real `OnCallHandoffSweepService` (called with an injected
-// `now`, no fake timers — same testable shape `provisional-sweep.service.ts`
-// established).
+// read against a REAL database and real tenant isolation.
 //
-// PagerDuty itself is never called: `oncall.schedule.resolved` is seeded directly
-// through the incident's own generic event-append endpoint, the SAME "mocked
-// PagerDuty read" pattern `oncall-acknowledgement.integration-spec.ts`'s
+// PagerDuty itself is never called here: `oncall.schedule.resolved` is seeded
+// directly through the incident's own generic event-append endpoint, the SAME
+// "mocked PagerDuty read" pattern `oncall-acknowledgement.integration-spec.ts`'s
 // `seedRoster()` uses for `oncall.resolved` — event-sourcing means a fold reads
 // the SAME way regardless of how the event landed. The PagerDuty integration IS
-// configured (a dummy, never-network-called token + `escalationPolicyIds`) so the
-// sweep's real org-discovery step (which reads that config, not PagerDuty) does
-// not skip this organization — `pagerduty` is not one of `VERIFY_BEFORE_SAVE`'s
-// providers, so `configure()` persists it with no network call.
+// configured (a dummy, never-network-called-BY-THIS-FILE token + `escalationPolicyIds`)
+// so `sweep()`'s org-discovery step (which only reads that stored config) does not
+// skip this organization.
+//
+// PR review fix, honestly recorded here rather than glossed over: the handoff
+// SWEEP itself (`OnCallHandoffSweepService.sweepIncident`) now does a LIVE
+// `OnCallService.resolveSchedule` re-resolve once a recorded boundary has passed
+// — the fix for a real bug where the sweep could only ever notice the FIRST
+// boundary after a room's last snapshot. That live call goes through the SAME
+// non-DI-injected `PagerDutyIntegrationAdapter` (`new PagerDutyIntegrationAdapter()`
+// inside `IntegrationsService`, not overridable via `overrideProvider`) every
+// other real call in this app uses — there is no seam to fake it in a full
+// Testcontainers boot the way `pagerduty-adapter.spec.ts`'s injected fake client
+// does for a unit test. Exercising the sweep's full happy path (boundary passed
+// → live PagerDuty resolve succeeds → handoff recorded) here would mean this file
+// makes a REAL `api.pagerduty.com` call with a fake token — which every other
+// PagerDuty test in this codebase deliberately never does ("NO real pagerduty.com
+// call is ever made in a test", `pagerduty-adapter.ts`'s own header). So that
+// happy path is proven at the UNIT tier instead
+// (`oncall-handoff-sweep.service.spec.ts`, including a dedicated two-sequential-
+// boundary-crossing case), with `IntegrationsService`/`OnCallService` mocked the
+// same way the adapter's own tests fake PagerDuty. What IS safely provable here,
+// against real Postgres/RLS, is covered below: the sweep short-circuits before
+// ever reaching PagerDuty for a closed incident (FR-007), and the room-facing
+// read path (seed → GET) round-trips correctly.
 import request from 'supertest';
 import { startStack, type IntegrationStack } from './bootstrap';
 import { onboardUser } from './flows';
@@ -152,29 +170,7 @@ describe('on-call schedule resolution + handoff sweep (story #212/#213, epic #19
     expect(res.body.handoffWarning.minutesUntil).toBeLessThanOrEqual(10);
   }, 60_000);
 
-  it('the sweep records exactly one durable handoff for a passed boundary on an open incident (FR-006)', async () => {
-    const id = await openIncident();
-    const past = new Date(Date.now() - 5 * 60_000).toISOString();
-    await seedScheduleResolved(
-      id,
-      { responders: [{ responderId: 'r1', displayName: 'Dana' }], startsAt: new Date(Date.now() - 8 * 60 * 60_000).toISOString(), endsAt: past },
-      { responders: [{ responderId: 'r2', displayName: 'Ravi' }], startsAt: past, endsAt: new Date(Date.now() + 8 * 60 * 60_000).toISOString() },
-    );
-
-    await sweep.sweep(new Date());
-    const events1 = handoffEvents(await timeline(id));
-    expect(events1).toHaveLength(1);
-    expect(events1[0].payload).toMatchObject({ outgoingResponderId: 'r1', incomingResponderId: 'r2' });
-
-    // A second tick must not duplicate — the whole idempotency guarantee is a
-    // property of the timeline (FR-006, SC-003), asserted here against a real
-    // OCC-guarded append, not a mock.
-    await sweep.sweep(new Date());
-    const events2 = handoffEvents(await timeline(id));
-    expect(events2).toHaveLength(1);
-  }, 60_000);
-
-  it('the sweep does NOT record a handoff for an incident that closed before the boundary passed (FR-007)', async () => {
+  it('the sweep does NOT record a handoff for an incident that closed before the boundary passed (FR-007) — and never reaches PagerDuty to find out', async () => {
     const id = await openIncident();
     const past = new Date(Date.now() - 5 * 60_000).toISOString();
     await seedScheduleResolved(
