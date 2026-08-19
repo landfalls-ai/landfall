@@ -127,7 +127,7 @@ includes a Sentry-specific passage.
 
 - [X] T023 [P] Add `sentry: { label: 'Sentry', glyph: 'SEN' }` to `KNOWN_SOURCES` in `apps/web/src/lib/sourceMeta.ts` (consumed by `SourceBadge` for chat/widget provenance badges). Degrades gracefully without this task, but do it for a correctly-labeled badge instead of a bare monogram.
 - [X] T024 [P] Add `sentry: 'Sentry'` to `ALERT_SOURCE_LABELS` in `apps/web/src/lib/alertSourceLabel.ts` (consumed by the incident list/tile). Degrades gracefully without this task, but do it for a correctly-cased label instead of the raw `sentry` string.
-- [ ] T025 Run the full affected test suites (`libs/integrations`, `libs/triggers`, `libs/signals`, `apps/core-api`) and monorepo `typecheck`; run `pnpm nx run docs:build` (vite build → SSR build → prerender → sitemap) to confirm the new docs pages/routes are genuinely clean. Record real pass counts in this file's own completion note (per CLAUDE.md's binding "paste real pass counts" convention) — do not report a task done without having actually run it.
+- [X] T025 Run the full affected test suites (`libs/integrations`, `libs/triggers`, `libs/signals`, `apps/core-api`) and monorepo `typecheck`; run `pnpm nx run docs:build` (vite build → SSR build → prerender → sitemap) to confirm the new docs pages/routes are genuinely clean. Record real pass counts in this file's own completion note (per CLAUDE.md's binding "paste real pass counts" convention) — do not report a task done without having actually run it.
 
 ---
 
@@ -153,5 +153,49 @@ compliance before this feature is Done.
 
 ## Completion Note
 
-*(Filled in after `/speckit.implement` — task counts, and the real test/typecheck/docs-build pass
-counts required by CLAUDE.md's binding testing convention.)*
+**Implementation status (2026-08-19): CODE COMPLETE, 25/25 tasks done** on branch
+`20260819-121117-sentry-integration`.
+
+**Test results, this pass, real numbers:**
+- `pnpm nx run-many -t typecheck` — **39/39 projects clean**, zero errors (including the new/edited
+  `integrations`, `triggers`, `signals`, `contracts`, `core-api`, `web`, `docs` projects).
+- `pnpm nx run-many -t test` — **32 test-bearing projects, 113 test suites, 3,484/3,484 tests
+  passing, zero failures.** Scoped breakdown for the packages this feature touched:
+  - `libs/integrations` — 17 suites / 116 tests (incl. new `sentry-adapter.spec.ts`, 11 tests)
+  - `libs/triggers` — 3 suites / 46 tests (incl. new `sentry.spec.ts`, 8 tests)
+  - `libs/signals` — 2 suites / 24 tests (incl. new `sentry.plugin.spec.ts`, 12 tests)
+  - `apps/core-api` — 113 suites / 1233 tests, incl. new `normalize-sentry.spec.ts` (27 tests) and
+    new `sentry-source.spec.ts` (8 tests); the full `triggers/*` scope re-run separately confirmed
+    16/16 suites, 345/345 tests with **zero regression** on Datadog/CloudWatch/Coralogix/PagerDuty/
+    Opsgenie/GitHub trigger recognition (SC-002); the full `signals/*` scope confirmed 9/9 suites,
+    85/85 tests
+  - `apps/web` — `sourceMeta.test.ts` + `alertSourceLabel.test.ts`: 12/12 tests
+- `pnpm nx run docs:build` (vite build → SSR build → prerender → sitemap) — **succeeded**, 23 routes
+  prerendered (was 21 before this feature). Both new pages (`/integrations/sentry`,
+  `/triggering/sentry`) confirmed present with real rendered content (not blank) in
+  `dist/_pages/`, both present in `sitemap.xml`, and the updated `architecture/integrations` page's
+  Sentry table row confirmed in its prerendered HTML.
+
+**Honest gaps, recorded rather than glossed over** (this repo's convention):
+- No live Sentry organization was available in this environment, so: (a) the adapter/plugin/
+  normalizer were verified against injected-fetch fixtures matching Sentry's documented API/webhook
+  shapes (independently re-verified against `docs.sentry.io` twice — once by the Phase 0 research
+  agent, once by the senior design review), never against a real Sentry call; (b) the setup guide's
+  screenshots are the established placeholder-figure convention (real markup, "Real screenshot
+  pending" captions), the same accepted gap six existing provider guides already carry — and, per
+  the senior design review's finding, those existing guides' placeholder `<img>` tags point at files
+  that don't exist in `apps/docs/public/images/` (only aws/coralogix/datadog/github/pagerduty have
+  real assets) — this feature's Sentry guide inherits that same pre-existing, cross-cutting defect
+  for consistency rather than introducing a one-off different convention, and fixing it repo-wide is
+  explicitly out of scope here (recorded in plan.md's Complexity Tracking).
+- No live-browser quickstart walkthrough was executed (`quickstart.md`'s manual steps) — same class
+  of gap this repo's convention already accepts for a feature without a running dev server + browser
+  session in this environment (e.g. the Grandbo/GitHub features' own T057/T043 gaps).
+- The legacy Sentry WebHooks-plugin shape's exact field names (`project_slug`, `event.datetime`) are
+  based on third-party documentation of a deprecated Sentry feature, not Sentry's own current docs
+  site (which no longer documents it) — medium-high confidence per research.md 12.4, not verified
+  against a real legacy delivery.
+- `libs/triggers/src/sentry.ts`'s `sentrySeverity()` level enumeration beyond the documented
+  `"error"` value (`fatal`/`warning`/`info`/`debug`) is Sentry SDK-level inference, not verified
+  against Sentry's own docs directly — mitigated by a safe SEV-3 floor for any unrecognized value
+  (research.md Decision 5).
