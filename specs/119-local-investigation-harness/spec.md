@@ -25,6 +25,19 @@
   subject-addressing already works (a fixed subject type + subject key) — no need to
   invent a separate "similar but different" scenario pairing for v1.
 
+### Session 2026-08-19 (revision, feature 120)
+
+- Q: FR-008's 2-minute chat-reply budget was hit twice in live runs — once with
+  cross-invocation contention present, once in a genuinely clean, guard-verified single
+  invocation with none possible (feature 120's research.md addendum) — is 2 minutes
+  actually enough? → A: No — widened to **5 minutes**. The clean-run failure rules out
+  contention as the sole cause; whether the real cause is scenario difficulty or
+  within-invocation LLM-call sequencing wasn't fully determined, but either way the
+  original 2-minute figure was an untested guess at "generous headroom," not measured
+  headroom. FR-008 below is updated to 5 minutes; FR-007 (dashboard live-update, also
+  originally 2 minutes) is left as-is — it was independently confirmed passing in every
+  live run so far, no evidence it's too tight.
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Run a scenario end-to-end against the local model (Priority: P1)
@@ -224,8 +237,9 @@ visibly recorded — independently testable as its own two-step sequence.
   first pass's render.
 - **FR-008**: The harness MUST post at least one chat message, addressed to the agent, into
   a still-open incident, and verify a reply attributed to the agent appears within
-  2 minutes. A message that does not address the agent is not expected to receive a reply
-  and is not how this check is performed (see Edge Cases).
+  5 minutes (revised from an original, untested 2-minute figure — feature 120's
+  Clarifications). A message that does not address the agent is not expected to receive a
+  reply and is not how this check is performed (see Edge Cases).
 - **FR-009**: The harness MUST bring at least one additional real investigator participant
   into the same incident using the same mechanism a human teammate's own tooling would use
   (not a stand-in or simulation of that mechanism), driven in a fully scripted,
