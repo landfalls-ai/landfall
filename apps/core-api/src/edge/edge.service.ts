@@ -13,10 +13,11 @@
 // ONE call per logical write, generating a fresh idempotency key per
 // operation (join/leave/contribute) that the driver reuses across ITS OWN
 // internal retries.
-import { BadRequestException, ConflictException, forwardRef, Inject, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, forwardRef, Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import {
   CONTRIBUTION_KINDS as EDGE_CONTRIBUTION_KINDS,
+  EDGE_EVENT_TYPES,
   contributionEvent,
   describe as describeActivity,
   joinedEvent,
@@ -38,6 +39,8 @@ const CONTRIBUTION_KINDS: ReadonlySet<string> = new Set(EDGE_CONTRIBUTION_KINDS)
 
 @Injectable()
 export class EdgeService {
+  private readonly logger = new Logger(EdgeService.name);
+
   constructor(
     private readonly incidents: IncidentsService,
     private readonly prisma: PrismaService,
@@ -137,11 +140,74 @@ export class EdgeService {
     const tenantId = await this.incidents.resolveTenantId(slug);
     const actor = await this.grant(tenantId, incidentId, humanActorId, agentInstanceId);
     const ev = contributionEvent(actor, new Date().toISOString(), kind as ContributionKind, body);
-    await this.append(tenantId, incidentId, ev.type, ev.payload, humanActorId);
+    const findingSeq = await this.append(tenantId, incidentId, ev.type, ev.payload, humanActorId);
+    // Feature 20260818-202035 (US4, T027): a codeRef-carrying finding (today
+    // ONLY produced via this edge-consolidation path — the diagnosis-agent
+    // engine does not yet emit codeRef findings, per research.md D4's honest
+    // scoping) gets a dedicated codeFinding canvas widget, distinct from the
+    // existing chat-message badge. Skips the codegen/validate/sign pipeline
+    // entirely (there is no query to execute — a snapshot, not live data),
+    // going straight from requested to executed, same shortcut the static
+    // status widget already takes.
+    if (ev.type === EDGE_EVENT_TYPES.finding && ev.payload['codeRef'] && ev.payload['snippet']) {
+      await this.emitCodeFindingWidget(
+        tenantId,
+        incidentId,
+        humanActorId,
+        findingSeq,
+        ev.payload['codeRef'] as Record<string, unknown>,
+        ev.payload['snippet'] as Record<string, unknown>,
+      );
+    }
     // Feature 116: the SAME description text projectActivitySummary's own fold
     // has always derived for this event type — see describeActivity's header.
     await this.touchPresence(tenantId, incidentId, actor, describeActivity(ev.type, ev.payload));
     return { ok: true, type: ev.type };
+  }
+
+  /**
+   * Feature 20260818-202035 (US4, T027): best-effort — a widget-emission
+   * failure must never fail the finding itself (the finding is the durable
+   * record; the widget is a presentation of it, per contracts/codefinding-
+   * widget.md). `snippet` comes from the CALLER (the edge agent), not a
+   * server-side GitHub fetch — a joined edge agent already has the file open
+   * locally when it constructs a `codeRef` (it read the file to build the
+   * line numbers in the first place), so asking it to also supply the
+   * snippet text is free for it and avoids a second GitHub API round trip,
+   * new rate-limit exposure, and a new SignalsService dependency on this
+   * service for what the caller can trivially provide. Captured once, at
+   * finding time (Clarification Q3) — never re-fetched by the widget on
+   * render. The MCP tool surface that would let a real edge client actually
+   * SEND a `snippet` field is CLI-side work, out of scope for this monorepo
+   * PR per the established two-PR rhythm (CLAUDE.md) — this method is ready
+   * for it the moment that lands; until then, a finding with a codeRef but
+   * no snippet simply produces no widget (graceful, not broken).
+   */
+  private async emitCodeFindingWidget(
+    tenantId: string,
+    incidentId: string,
+    humanActorId: string,
+    findingSeq: number,
+    codeRef: Record<string, unknown>,
+    snippet: Record<string, unknown>,
+  ): Promise<void> {
+    try {
+      if (!Array.isArray(snippet['lines']) || typeof snippet['startLine'] !== 'number') return; // malformed — no widget rather than a broken one
+      const owner = String(codeRef['owner'] ?? '');
+      const repo = String(codeRef['repo'] ?? '');
+      const path = codeRef['path'] ? String(codeRef['path']) : '';
+      const widgetId = `w-codefinding-${findingSeq}`;
+      await this.append(tenantId, incidentId, 'agent.widget.requested', { widgetId, widgetType: 'codeFinding', title: `${owner}/${repo}${path ? `:${path}` : ''}` }, humanActorId);
+      await this.append(
+        tenantId,
+        incidentId,
+        'agent.widget.executed',
+        { widgetId, type: 'codeFinding', status: 'rendered', data: { codeRef, snippet, findingSeq } },
+        humanActorId,
+      );
+    } catch (e) {
+      this.logger.warn(`codeFinding widget emission failed for finding seq ${findingSeq}: ${(e as Error).message}`);
+    }
   }
 
   /**
@@ -299,10 +365,16 @@ export class EdgeService {
    * per call is correct — there is no outer retry here that would need the
    * SAME key reused across attempts.
    */
-  private async append(tenantId: string, incidentId: string, type: string, payload: Record<string, unknown>, actorId: string): Promise<void> {
+  private async append(tenantId: string, incidentId: string, type: string, payload: Record<string, unknown>, actorId: string): Promise<number> {
     const scope: ContextScope = { tenantId, incidentId };
     try {
-      await this.contextDriver.append(scope, { type, payload, actorId }, randomUUID());
+      // Feature 20260818-202035 (US4, T027): widened from Promise<void> to
+      // return the landed seq — contribute() below needs its own finding's
+      // seq to attribute a codeFinding widget back to it (findingSeq).
+      // Purely additive: the other two call sites (join/leave) already just
+      // `await this.append(...)` without capturing a return value.
+      const result = await this.contextDriver.append(scope, { type, payload, actorId }, randomUUID());
+      return result.seq;
     } catch (e) {
       // Translate the driver's plain-Error types back to the NestJS
       // exceptions every caller here (join/leave/contribute) had before this

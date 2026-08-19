@@ -29,7 +29,7 @@ function awsConnection(connectionId: string): StoredIntegrationWithSecrets {
 function build() {
   const store = new InMemoryConfigStore();
   const resolver = new TenantCredentialResolver(store, new AwsIntegrationAdapter());
-  const registry = new TenantPluginRegistry(resolver);
+  const registry = new TenantPluginRegistry(resolver, store);
   const tokens = new WidgetTokenService(SECRET);
   const invoked: Array<{ tenantId: string; connectionId?: string }> = [];
   // Record what the registry was asked for, without making a network call.

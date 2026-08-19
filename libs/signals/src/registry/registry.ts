@@ -37,6 +37,18 @@ export interface ConnectedPlugin {
   label?: string;
   /** For a management-account connection: the member account this entry reaches. */
   accountId?: string;
+  /**
+   * Feature 20260818-202035 (US5, T035, closing research D15/T044): a
+   * short, TRUSTED, server-computed plain-text hint about this connection —
+   * e.g. GitHub's known service→repo mappings — folded into the diagnosis
+   * agent's opening prompt NARRATIVE only (`opening-context.ts`'s
+   * `deriveOpeningNarrative`), never into `ctx.scope` itself. Generic by
+   * design (not GitHub-specific) so any future plugin can populate the same
+   * slot. Assembled per-connection in `TenantPluginRegistry.listFor()`, not
+   * the base `PluginRegistry.list()` (which has no per-tenant config to draw
+   * a hint from).
+   */
+  contextHint?: string;
 }
 
 /** Extract a human-readable message from an unknown thrown value. */

@@ -1,0 +1,184 @@
+// chat-reaction.service.spec.ts — feature 20260818-202035 (US1, T011). Offline
+// unit coverage of the rewritten react()/onEvent() dispatch logic: real-turn
+// dispatch happens only via the (now-narrowed, T003) directed-address gate;
+// the rate window's over-budget path visibly defers rather than silently
+// dropping (FR-003); a real turn's text becomes a synthesized:true reply
+// (corrected polarity — see reaction-events' AgentMessagePayload and
+// a7-templated-disclosure.ts); an empty model turn is the FR-007 honest-miss.
+//
+// No Nest DI container (matches this codebase's own established pattern —
+// see demo-connection.service.spec.ts — of constructing the plain class
+// directly with hand-built fakes, not `Test.createTestingModule`).
+// `@landfall/persistence`'s `orgByTenantId` and `./esm-loader`'s
+// `loadDiagnosisEngine` are module-mocked; every other dependency is a
+// hand-built fake with an in-memory event log faithfully replicating
+// `appendSystemEvent`'s optimistic-concurrency semantics.
+import { ChatReactionService } from './chat-reaction.service';
+import type { NatsEventBus, DomainEvent } from '@landfall/events';
+import type { IncidentsService } from '../incidents/incidents.service';
+import type { PrismaService } from '@landfall/persistence';
+import type { AppConfigService } from '@landfall/config';
+import type { SignalsService } from '../signals/signals.service';
+import type { AdmissionService } from '../vetting/admission.service';
+import type { OrgMemoryReadService } from '../org-memory/org-memory-read.service';
+import type { SharedRateWindow } from './shared-rate-window';
+
+jest.mock('@landfall/persistence', () => ({
+  orgByTenantId: jest.fn(async () => ({ slug: 'acme', name: 'Acme' })),
+}));
+
+const mockAnswerDirectedMessage = jest.fn();
+jest.mock('./esm-loader', () => ({
+  loadDiagnosisEngine: jest.fn(async () => ({
+    buildModel: () => ({}),
+    answerDirectedMessage: mockAnswerDirectedMessage,
+    SCENARIO: { ctx: { scope: { resources: [] } } },
+  })),
+}));
+
+interface FakeEvent {
+  seq: number;
+  type: string;
+  payload: Record<string, unknown>;
+}
+
+function makeFakeIncidents() {
+  const events: FakeEvent[] = [];
+  const incidents = {
+    getTimeline: jest.fn(async () => events.map((e) => ({ ...e }))),
+    appendSystemEvent: jest.fn(async (_slug: string, _id: string, dto: { type: string; expectedSeq: number; payload: Record<string, unknown> }) => {
+      if (events.some((e) => e.seq === dto.expectedSeq)) {
+        const { ConflictException } = await import('@nestjs/common');
+        throw new ConflictException('seq taken');
+      }
+      events.push({ seq: dto.expectedSeq, type: dto.type, payload: dto.payload });
+      return { seq: dto.expectedSeq, type: dto.type, payload: dto.payload };
+    }),
+    getState: jest.fn(async () => ({ state: { status: 'open' } })),
+  } as unknown as IncidentsService;
+  return { incidents, events };
+}
+
+function makeDeps() {
+  const { incidents, events } = makeFakeIncidents();
+  const bus = { subscribe: jest.fn() } as unknown as NatsEventBus;
+  const prisma = {} as unknown as PrismaService;
+  const config = {
+    chatReaction: { enabled: true, maxPerMin: 6, mention: '@agent' },
+    diagnosisRunTimeoutMs: 30_000,
+  } as unknown as AppConfigService;
+  const signals = {
+    listPlugins: jest.fn(async () => []),
+    resolveTenant: jest.fn(async () => ({ tenantId: 'tenant-1', actorId: 'diagnosis-agent' })),
+  } as unknown as SignalsService;
+  const admission = { effectiveGate: jest.fn(async () => ({ gateEnabled: false })) } as unknown as AdmissionService;
+  const orgMemory = { findRelevant: jest.fn(async () => []) } as unknown as OrgMemoryReadService;
+  const rateWindow = { tryAcquire: jest.fn(async () => true) } as unknown as SharedRateWindow;
+  const svc = new ChatReactionService(bus, incidents, prisma, config, signals, admission, orgMemory, rateWindow);
+  return { svc, incidents, events, config, rateWindow };
+}
+
+// actorId (top-level), not payload.humanActorId, is the real field a plain
+// human chat.message carries its sender in — see chat-reaction.service.ts's
+// own comment on the same real distinction found on the frontend side.
+const humanChatEvent = (text: string, seq = 0, actorId = 'user-1'): DomainEvent =>
+  ({
+    seq,
+    streamKey: 'incident:inc-1',
+    tenantId: 'tenant-1',
+    type: 'chat.message',
+    actorType: 'human',
+    actorId,
+    payload: { text },
+  }) as unknown as DomainEvent;
+
+describe('ChatReactionService — US1 real-turn dispatch (feature 20260818-202035)', () => {
+  beforeEach(() => {
+    mockAnswerDirectedMessage.mockReset();
+  });
+
+  it('does NOT call the engine for a message that fails the directed-address gate (bare question, no "Beacon"/@agent)', async () => {
+    const { svc } = makeDeps();
+    await (svc as unknown as { onEvent(e: DomainEvent): Promise<void> }).onEvent(humanChatEvent('is checkout healthy?', 0));
+    expect(mockAnswerDirectedMessage).not.toHaveBeenCalled();
+  });
+
+  it('calls the engine for a leading-token "Beacon" address, and posts the reply as synthesized:true, disclosedAsTemplated:false', async () => {
+    mockAnswerDirectedMessage.mockResolvedValue({ text: 'Yes — the deploy at 14:02 also touched config.yaml.', result: {}, wallMs: 5 });
+    const { svc, events } = makeDeps();
+
+    await (svc as unknown as { onEvent(e: DomainEvent): Promise<void> }).onEvent(humanChatEvent('Beacon, did the deploy touch the config file?', 0));
+
+    expect(mockAnswerDirectedMessage).toHaveBeenCalledTimes(1);
+    const reply = events.find((e) => e.type === 'agent.message');
+    expect(reply).toBeDefined();
+    expect(reply?.payload.text).toBe('Yes — the deploy at 14:02 also touched config.yaml.');
+    expect(reply?.payload.synthesized).toBe(true);
+    expect(reply?.payload.disclosedAsTemplated).toBe(false);
+    expect(reply?.payload.inReplyToSeq).toBe(0);
+  });
+
+  it('FR-007: an empty model turn (no final text) becomes an honest-miss reply, synthesized:false, disclosedAsTemplated:true — never silence', async () => {
+    mockAnswerDirectedMessage.mockResolvedValue({ text: '', result: {}, wallMs: 5 });
+    const { svc, events } = makeDeps();
+
+    await (svc as unknown as { onEvent(e: DomainEvent): Promise<void> }).onEvent(humanChatEvent('Beacon, check something obscure', 0));
+
+    const reply = events.find((e) => e.type === 'agent.message');
+    expect(reply).toBeDefined();
+    expect(reply?.payload.synthesized).toBe(false);
+    expect(reply?.payload.disclosedAsTemplated).toBe(true);
+    expect(String(reply?.payload.text)).not.toBe('');
+  });
+
+  it('FR-003: over the shared rate budget, posts a visible deferral notice instead of calling the engine — never silently dropped', async () => {
+    const { svc, events, rateWindow } = makeDeps();
+    (rateWindow.tryAcquire as jest.Mock).mockResolvedValue(false);
+
+    await (svc as unknown as { onEvent(e: DomainEvent): Promise<void> }).onEvent(humanChatEvent('Beacon, check X', 0));
+
+    expect(mockAnswerDirectedMessage).not.toHaveBeenCalled();
+    const reply = events.find((e) => e.type === 'agent.message');
+    expect(reply).toBeDefined();
+    expect(reply?.payload.disclosedAsTemplated).toBe(true);
+    expect(reply?.payload.synthesized).toBe(false);
+  });
+
+  it('FR-009: a per-actor rate gate is checked in addition to the incident-wide one (T020) — over the PER-ACTOR budget alone still defers, even though the shared incident budget has room', async () => {
+    const { svc, events, rateWindow } = makeDeps();
+    (rateWindow.tryAcquire as jest.Mock).mockImplementation(async (scope: string) =>
+      // shared incident-wide key admits; the per-actor key (contains ':') does not.
+      !scope.includes(':'),
+    );
+
+    await (svc as unknown as { onEvent(e: DomainEvent): Promise<void> }).onEvent(humanChatEvent('Beacon, check X', 0));
+
+    expect(mockAnswerDirectedMessage).not.toHaveBeenCalled();
+    const reply = events.find((e) => e.type === 'agent.message');
+    expect(reply?.payload.disclosedAsTemplated).toBe(true); // deferred, not answered
+  });
+
+  it('T019: when the asker has their own edge.* contributions on this incident, the engine call\'s knownSoFar highlights them specifically', async () => {
+    mockAnswerDirectedMessage.mockResolvedValue({ text: 'answer', result: {}, wallMs: 1 });
+    const { svc, incidents } = makeDeps();
+    // Seed the timeline with an edge contribution from THIS asker (user-1).
+    await incidents.appendSystemEvent('acme', 'inc-1', { type: 'edge.finding', expectedSeq: 0, payload: { text: 'found a stale cache entry', humanActorId: 'user-1' } }, 'edge-agent-1');
+
+    await (svc as unknown as { onEvent(e: DomainEvent): Promise<void> }).onEvent(humanChatEvent('Beacon, what have I found so far?', 1));
+
+    expect(mockAnswerDirectedMessage).toHaveBeenCalledTimes(1);
+    const call = mockAnswerDirectedMessage.mock.calls[0][2] as { knownSoFar?: string };
+    expect(call.knownSoFar).toContain('found a stale cache entry');
+  });
+
+  it('at-most-once: a second delivery of the same source seq does not call the engine twice', async () => {
+    mockAnswerDirectedMessage.mockResolvedValue({ text: 'answer', result: {}, wallMs: 1 });
+    const { svc } = makeDeps();
+    const event = humanChatEvent('Beacon, check X', 0);
+
+    await (svc as unknown as { onEvent(e: DomainEvent): Promise<void> }).onEvent(event);
+    await (svc as unknown as { onEvent(e: DomainEvent): Promise<void> }).onEvent(event); // redelivery, same seq
+
+    expect(mockAnswerDirectedMessage).toHaveBeenCalledTimes(1);
+  });
+});

@@ -8,6 +8,16 @@ export interface DiagnosisEngine {
   // 112-diagnosis-run-scope-fix (R1): cancelSignal is optional so the
   // fixture/eval path (which never passes one) is byte-identical to before.
   runInvestigation: (ctx: unknown, ports: unknown, opts: { model: unknown; cancelSignal?: AbortSignal }) => Promise<unknown>;
+  // Feature 20260818-202035 (T004): the bounded, single-turn Q&A entry point
+  // ChatReactionService.react() calls instead of runInvestigation's full,
+  // withRunStartLock-guarded multi-phase run. `text` is the model's own final
+  // answer (may be empty — see answer.mjs's own docblock on the FR-007
+  // honest-failure obligation this places on the caller).
+  answerDirectedMessage: (
+    ctx: unknown,
+    ports: unknown,
+    opts: { model: unknown; cancelSignal?: AbortSignal; question: string; knownSoFar?: string },
+  ) => Promise<{ text: string; result: unknown; wallMs: number }>;
   // 079: the scope is a per-source capability catalog (see live-data.ts's
   // ScopeCapability) — the fixture scenario carries the same shape.
   SCENARIO: {

@@ -1,0 +1,71 @@
+// ChatStream.filterChatEvents.spec.ts — feature 20260818-202035 (US3, T017/T021).
+// Pure-function coverage (no React, no jsdom — matches this codebase's own
+// established convention for non-interactive logic, e.g. answers.ts's own
+// test suite) of the widened sub-tab filter: a directed question asked from
+// within a sub-investigation, and Beacon's real reply to it, must both now
+// render there — confirmed by the senior review that NEITHER did before this
+// feature (only isEdge/isRemediation rows were admitted to a non-'all' tab).
+import { filterChatEvents } from './ChatStream';
+import type { IncidentEvent } from '../../api';
+
+// Feature 20260818-202035 (T017, real bug caught during implementation): a
+// plain human chat.message carries its sender in the top-level `actorId`
+// field, NOT `payload.humanActorId` (that field is edge-authored-events
+// only) — see ChatStream.tsx's `chatMessageHumanActorId` docblock.
+const humanChat = (seq: number, actorId: string, text = 'hi'): IncidentEvent => ({
+  seq,
+  type: 'chat.message',
+  actorId,
+  payload: { text },
+});
+
+const agentReply = (seq: number, inReplyToSeq: number, text = 'reply'): IncidentEvent => ({
+  seq,
+  type: 'agent.message',
+  payload: { text, inReplyToSeq, synthesized: true, disclosedAsTemplated: false },
+});
+
+const edgeFinding = (seq: number, humanActorId: string): IncidentEvent => ({
+  seq,
+  type: 'edge.finding',
+  payload: { text: 'found something', humanActorId },
+});
+
+describe('filterChatEvents — sub-tab visibility (feature 20260818-202035, US3)', () => {
+  it('the "all" tab shows everything, unchanged from before', () => {
+    const events = [humanChat(0, 'user-1'), agentReply(1, 0), edgeFinding(2, 'user-2')];
+    expect(filterChatEvents(events, 'all').map((e) => e.seq)).toEqual([0, 1, 2]);
+  });
+
+  it('a non-"all" sub-tab now admits the matching humanActorId\'s own chat.message rows (previously excluded entirely)', () => {
+    const events = [humanChat(0, 'user-1'), humanChat(1, 'user-2')];
+    expect(filterChatEvents(events, 'user-1').map((e) => e.seq)).toEqual([0]);
+  });
+
+  it("a non-\"all\" sub-tab now admits Beacon's real reply, resolved via inReplyToSeq to the source question's humanActorId (previously excluded entirely)", () => {
+    const events = [humanChat(0, 'user-1'), agentReply(1, 0), humanChat(2, 'user-2'), agentReply(3, 2)];
+    expect(filterChatEvents(events, 'user-1').map((e) => e.seq)).toEqual([0, 1]);
+    expect(filterChatEvents(events, 'user-2').map((e) => e.seq)).toEqual([2, 3]);
+  });
+
+  it('does NOT leak a reply to a DIFFERENT investigator\'s question into this tab (FR-008: no cross-trail leakage)', () => {
+    const events = [humanChat(0, 'user-1'), agentReply(1, 0)];
+    expect(filterChatEvents(events, 'user-2')).toEqual([]);
+  });
+
+  it('an agent.message with no resolvable source question (inReplyToSeq points nowhere) is excluded from every specific tab, not defaulted into one', () => {
+    const events = [agentReply(0, 999)]; // 999 does not exist
+    expect(filterChatEvents(events, 'user-1')).toEqual([]);
+    expect(filterChatEvents(events, 'all')).toHaveLength(1); // still visible in the unfiltered feed
+  });
+
+  it('regression guard: a chat.message with humanActorId only on payload (the wrong field this test caught) does NOT match — actorId is authoritative', () => {
+    const wrongShape: IncidentEvent = { seq: 0, type: 'chat.message', payload: { text: 'hi', humanActorId: 'user-1' } }; // no top-level actorId
+    expect(filterChatEvents([wrongShape], 'user-1')).toEqual([]);
+  });
+
+  it('existing edge/remediation sub-tab filtering is unchanged', () => {
+    const events = [edgeFinding(0, 'user-1'), edgeFinding(1, 'user-2')];
+    expect(filterChatEvents(events, 'user-1').map((e) => e.seq)).toEqual([0]);
+  });
+});

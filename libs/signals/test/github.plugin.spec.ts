@@ -18,7 +18,7 @@ function config(token = 'itok-abc'): GithubPluginConfig {
 }
 
 describe('GithubPlugin (feature 20260818)', () => {
-  it('advertises all 8 operations', () => {
+  it('advertises all 9 operations (feature 20260818-202035, US5, T031: +listInstallationRepositories)', () => {
     const ops = new GithubPlugin(config()).operations().map((o) => o.operation);
     expect(ops).toEqual([
       'searchCode',
@@ -29,7 +29,36 @@ describe('GithubPlugin (feature 20260818)', () => {
       'diffCommit',
       'getBlame',
       'correlateDeploy',
+      'listInstallationRepositories',
     ]);
+  });
+
+  it('listInstallationRepositories: raw pass-through against GET /installation/repositories, paginated', async () => {
+    let capturedUrl = '';
+    const fetchImpl = (async (url: string) => {
+      capturedUrl = url;
+      return jsonResponse(200, { total_count: 2, repositories: [{ full_name: 'acme/checkout' }, { full_name: 'acme/billing' }] });
+    }) as unknown as typeof fetch;
+    const plugin = new GithubPlugin(config(), fetchImpl);
+
+    const result = await plugin.invoke('listInstallationRepositories', {}, { tenantId: 't', actorId: 'a' });
+
+    expect(result.source).toBe('github');
+    expect(capturedUrl).toBe('https://api.github.com/installation/repositories?per_page=100');
+    expect((result.raw as { repositories: unknown[] }).repositories).toHaveLength(2);
+  });
+
+  it('listInstallationRepositories: forwards an explicit page param', async () => {
+    let capturedUrl = '';
+    const fetchImpl = (async (url: string) => {
+      capturedUrl = url;
+      return jsonResponse(200, { total_count: 0, repositories: [] });
+    }) as unknown as typeof fetch;
+    const plugin = new GithubPlugin(config(), fetchImpl);
+
+    await plugin.invoke('listInstallationRepositories', { page: 2 }, { tenantId: 't', actorId: 'a' });
+
+    expect(capturedUrl).toContain('page=2');
   });
 
   it('searchCode: raw pass-through, query scoped to owner/repo', async () => {

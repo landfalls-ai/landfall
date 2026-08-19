@@ -20,6 +20,38 @@ const EDGE_STREAM = ['edge.participant.joined', 'edge.finding', 'edge.query', 'e
  * INTO the feed and `claim.demoted` return it to staging, both within the
  * realtime window and with no separate list to keep in sync.
  */
+/**
+ * Feature 20260818-202035 (US3, T017): which `humanActorId` a plain human
+ * `chat.message` belongs to. **Not** `payload.humanActorId` — verified by
+ * direct re-read of `incidents.service.ts`'s `appendEvent()` that a
+ * web-composer chat message never gets that field set at all (only
+ * edge-authored events do, via a separate append path in `edge.service.ts`).
+ * The real, always-populated field for a plain human message is the event's
+ * own top-level `actorId` (`toTimelineDto`, `incidents.service.ts:915`) —
+ * confirmed to live in the SAME identity space edge join's `humanActorId`
+ * does (`edge-share.service.ts:176`: `humanActorId: sub`, the same JWT
+ * subject `incidents.controller.ts`'s `appendEvent` passes as `actorId`).
+ */
+function chatMessageHumanActorId(e: IncidentEvent): string {
+  return String(e.actorId ?? '');
+}
+
+/**
+ * Which `humanActorId` an `agent.message` reply belongs to, for sub-tab
+ * filtering — resolved via its `inReplyToSeq` link to the human `chat.message`
+ * that asked it, NOT a new field on the reply's own payload (the reply's
+ * payload shape stays exactly what US1 already ships; see
+ * contracts/agent-message-real-reply.md's "zero new fields" decision). A
+ * reply with no resolvable source question (e.g. the FR-003 over-budget
+ * deferral notice, which still carries `inReplyToSeq` pointing at the message
+ * that triggered it) resolves the same way.
+ */
+function humanActorIdForSeq(events: readonly IncidentEvent[], seq: number | undefined): string {
+  if (typeof seq !== 'number') return '';
+  const source = events.find((e) => e.seq === seq && e.type === 'chat.message');
+  return source ? chatMessageHumanActorId(source) : '';
+}
+
 export function filterChatEvents(events: IncidentEvent[], subTab: string, admittedClaimSeqs?: Set<number>): IncidentEvent[] {
   return events.filter((e) => {
     if (e.type === 'claim.staged') {
@@ -42,10 +74,25 @@ export function filterChatEvents(events: IncidentEvent[], subTab: string, admitt
     const isStatus = e.type === 'status.changed';
     if (!isAgentChat && !isEdge && !isRemediation && !isChat && !isPin && !isStatus) return false;
     if (subTab !== 'all') {
-      return (
-        (isEdge || isRemediation) &&
-        String((e.payload as { humanActorId?: string }).humanActorId ?? '') === subTab
-      );
+      if (isEdge || isRemediation) {
+        return String((e.payload as { humanActorId?: string }).humanActorId ?? '') === subTab;
+      }
+      // Feature 20260818-202035 (US3, T017, senior-review finding 6): a
+      // sub-investigation tab used to admit NEITHER a human's own chat
+      // messages NOR Beacon's replies to them — confirmed by direct re-read
+      // that only isEdge/isRemediation rows passed here, so a directed
+      // question asked from within a sub-investigation, and its real reply,
+      // both rendered nowhere. `chat.message` rows resolve their own
+      // humanActorId directly; `agent.message`(-shaped, i.e. isAgentChat)
+      // replies resolve it via `inReplyToSeq`.
+      if (isChat) {
+        return chatMessageHumanActorId(e) === subTab;
+      }
+      if (e.type === 'agent.message') {
+        const inReplyToSeq = (e.payload as { inReplyToSeq?: number } | undefined)?.inReplyToSeq;
+        return humanActorIdForSeq(events, inReplyToSeq) === subTab;
+      }
+      return false;
     }
     return true;
   });

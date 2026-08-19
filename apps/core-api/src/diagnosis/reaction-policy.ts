@@ -20,6 +20,13 @@ export function isIncidentOpen(status: string | null | undefined): boolean {
  * Whether a chat message is directed at the agent — a question (ends with '?'
  * or an interrogative opener) or an explicit @-mention. Text is inspected only
  * as untrusted data; nothing here executes or trusts it.
+ *
+ * Feature 20260818-202035 (T003): NO LONGER what `shouldReact()` gates on —
+ * see `isDirectedAddress()` below and its docblock for why. Kept, exported,
+ * and still unit-tested here because it is a real, independently meaningful
+ * predicate (and the broader of the two), in case a future surface wants the
+ * looser match; it is simply no longer the thing that authorizes a real,
+ * costed LLM call.
  */
 export function isQuestionOrMention(text: string, mention = '@agent'): boolean {
   const t = String(text ?? '').trim();
@@ -30,10 +37,37 @@ export function isQuestionOrMention(text: string, mention = '@agent'): boolean {
 }
 
 /**
+ * Feature 20260818-202035 (T003, US2 FR-004, and the senior-review-corrected
+ * FR-002): whether a chat message EXPLICITLY addresses the agent — either its
+ * own branded name ("Beacon") as the message's leading token (optionally
+ * followed by ':' or ',', e.g. "Beacon, check X" / "Beacon: do Y"), or the
+ * literal `@agent` substring. Deliberately narrower than `isQuestionOrMention`
+ * above: a bare question ("is this still failing?") or an interrogative-opener
+ * sentence no longer qualifies on its own. This is the actual, corrected
+ * decision from analysis finding C1/spec.md's second Clarifications entry —
+ * `isQuestionOrMention`'s broad match was found, live, to already fire on most
+ * ordinary room questions, which would have turned this feature's "real,
+ * costed LLM call" into an unbounded-in-practice trigger if left as the gate.
+ *
+ * A mid-sentence "Beacon" (not the leading token) does NOT count — e.g. "I
+ * think Beacon already covers this" does not match, matching the spec's own
+ * corrected Independent Test example.
+ */
+export function isDirectedAddress(text: string, mention = '@agent'): boolean {
+  const t = String(text ?? '').trim();
+  if (!t) return false;
+  if (t.toLowerCase().includes(mention.toLowerCase())) return true;
+  return /^beacon\s*[:,]?\s+/i.test(t) || /^beacon$/i.test(t);
+}
+
+/**
  * The single loop-safe gate: react ONLY to a human-authored chat.message, in an
- * OPEN incident, that is a question or @-mention. Everything else — the agent's
- * own `agent.message`, other agents'/edge contributions, and system/timeline
- * events — returns false, so a reaction can never trigger another reaction.
+ * OPEN incident, that EXPLICITLY addresses the agent. Everything else — the
+ * agent's own `agent.message`, other agents'/edge contributions, system/
+ * timeline events, and (as of feature 20260818-202035) an ordinary bare
+ * question not explicitly addressed to Beacon — returns false, so a reaction
+ * can never trigger another reaction and a real LLM turn can never be entered
+ * by anything less than an explicit address.
  */
 export function shouldReact(
   event: ReactableEvent,
@@ -44,5 +78,5 @@ export function shouldReact(
   if (event.actorType !== 'human') return false; // loop guard: humans only
   if (!isIncidentOpen(incidentStatus)) return false; // lifecycle gate
   const text = event.payload && typeof event.payload === 'object' ? String((event.payload as Record<string, unknown>).text ?? '') : '';
-  return isQuestionOrMention(text, mention);
+  return isDirectedAddress(text, mention);
 }

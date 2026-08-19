@@ -96,7 +96,7 @@ const stsFactory: StsClientFactory = () => ({
 function build() {
   const store = new InMemoryConfigStore();
   const resolver = new TenantCredentialResolver(store, new AwsIntegrationAdapter(stsFactory));
-  return { store, resolver, registry: new TenantPluginRegistry(resolver) };
+  return { store, resolver, registry: new TenantPluginRegistry(resolver, store) };
 }
 
 /** Resolve, patch the transport, then invoke — so the assertion is on the wire. */
