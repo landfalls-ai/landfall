@@ -15,7 +15,9 @@ const config: Config = {
   testMatch: ['<rootDir>/src/**/*.test.ts', '<rootDir>/src/**/*.test.tsx'],
   moduleNameMapper: {
     '\\.css$': '<rootDir>/test/style-stub.js',
-    '\\.(svg|gif|png|jpe?g)$': '<rootDir>/test/file-stub.js',
+    // `.ico` is here because Microsoft publishes the Teams product mark ONLY
+    // as an .ico (see assets/brands/README.md) and it is vendored as published.
+    '\\.(svg|gif|png|jpe?g|ico)$': '<rootDir>/test/file-stub.js',
   },
   transform: {
     '^.+\\.tsx?$': ['ts-jest', { tsconfig: '<rootDir>/tsconfig.spec.json' }],
