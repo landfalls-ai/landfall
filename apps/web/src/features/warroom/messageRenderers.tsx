@@ -602,6 +602,53 @@ export function renderMessage(
       );
     }
 
+    // Feature 20260818 (incident-lifecycle-workflows, senior review M4): a
+    // human-advanced lifecycle stage as a system line, same shape as
+    // status.changed above.
+    case 'stage.changed': {
+      const stage = String(p.stage ?? '');
+      if (!stage) return null;
+      const label = stage === 'landfall' ? 'Landfall' : stage.charAt(0).toUpperCase() + stage.slice(1);
+      return (
+        <SystemLine key={key} tone="accent">
+          → Advanced to {label}
+          {/* User Story 4 (research.md R3): the postmortem draft is already
+              on-demand/pull-based — this only points at the existing
+              Postmortem tab, not a new generation call. */}
+          {stage === 'landfall' && ' — see the Postmortem tab for a draft'}
+          {time ? ` · ${time}` : ''}
+        </SystemLine>
+      );
+    }
+
+    // Feature 20260818 (incident-lifecycle-workflows, senior review M4/S10):
+    // a workflow-configured query step's outcome — deliberately its own
+    // event type, not agent.finding/edge.finding (findings.ts).
+    case 'workflow.finding': {
+      const raw = e.payload as { stage?: string; integrationId?: string; operation?: string; error?: string; unavailable?: boolean };
+      const where = raw.integrationId ? `${raw.integrationId} · ${raw.operation ?? ''}` : String(raw.operation ?? '');
+      if (raw.unavailable) {
+        return (
+          <SystemLine key={key} tone="warning">
+            ⚠ Workflow step ({where}) skipped — not connected{time ? ` · ${time}` : ''}
+          </SystemLine>
+        );
+      }
+      if (raw.error) {
+        return (
+          <SystemLine key={key} tone="danger">
+            Workflow step ({where}) failed: {raw.error}
+            {time ? ` · ${time}` : ''}
+          </SystemLine>
+        );
+      }
+      return (
+        <SystemLine key={key} tone="success">
+          ⚡ Workflow step ({where}) ran{time ? ` · ${time}` : ''}
+        </SystemLine>
+      );
+    }
+
     case 'remediation.approved':
       return (
         <SystemLine key={key} tone="accent">

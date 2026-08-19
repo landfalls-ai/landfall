@@ -193,6 +193,46 @@ apps/web/src/pages/OrgDashboardPage.tsx
 feature directory, following the established per-feature-directory convention used throughout both
 apps (e.g. `org-memory`, `integrations`).
 
+## Implementation Status (2026-08-19)
+
+**CODE COMPLETE, 31/32 tasks done.** All five user stories shipped on branch
+`20260818-235255-incident-lifecycle-workflows`, off `origin/dev`.
+
+**One real architectural correction found during implementation, beyond the senior review's own
+findings**: T010 as written (a direct fire-and-forget call from `IncidentsService.appendInternal`
+into `WorkflowStepRunnerService`) would have required `WorkflowsModule` to import `IncidentsModule`
+while `IncidentsModule` would need to import `WorkflowsModule` back — a circular module dependency,
+exactly the class of mistake `module-exports.spec.ts` (and the Grandbo feature's own recorded
+`OnboardingModule` cycle) exist to catch. `OrgMemoryExtractionService` had already solved this
+identical shape of problem — react to an incident event without the incident module knowing the
+reactor exists — by subscribing to the event bus (`NatsEventBus.subscribe('landfall.events.*.incident.*',
+...)`) rather than being directly injected. `WorkflowStepRunnerService` now follows that exact,
+precedented shape instead: `incidents.service.ts` is completely untouched, and every appended
+event (confirmed: `OutboxService.enqueue` runs unconditionally inside `appendEventInTx`) already
+reaches the runner's subscription with zero new wiring. Recorded in tasks.md's T010 and this
+service's own header comment, not silently substituted.
+
+**A second, smaller correction**: `IncidentsService.getState()` returns `@landfall/contracts`'s
+`IncidentState` — a thin `{incidentId?, throughSeq?, state?}` envelope — a different type from
+this module's own richly-typed `IncidentState`/`LifecycleStage`-carrying projection, despite the
+identical name (caught by `tsc`, not by re-reading — the same class of same-named-type collision
+this session's other feature (integrations-nav-docs) hit once already with `TriggerSource`). Fixed
+by projecting the timeline directly with `projectState()` inside `WorkflowStepRunnerService`
+rather than depending on the mismatched contract type.
+
+Verified: `core-api` 106/106 suites / 1152/1152 tests (26 new: `incident-events.spec.ts` +4,
+`human-only-events.spec.ts` updated, `remediation-propose-as-system.spec.ts` +3,
+`workflow-step-runner.spec.ts` +12, `workflow-config.spec.ts` +7, `module-exports.spec.ts` +1
+module); `web` 44/44 suites / 260/260 tests (12 new: `StageControl.test.tsx` +5,
+`messageRenderers.test.tsx` +6, `WorkflowSettings.test.tsx` +1); clean `tsc` for
+`core-api`/`web`/`contracts`/`remediation`/`persistence`; clean Prisma client regeneration (one
+additive `workflow_config JSONB` column, migration `0043_workflow_config`, no backfill).
+
+Honest gap: T032 (a live walkthrough of `quickstart.md` against a real dev server / deployed org,
+including a real approved action-step execution against the platform's dry-run simulation
+adapter) was not run — same class of gap the last several features in this repo have all recorded
+rather than glossed over.
+
 ## Complexity Tracking
 
 No unjustified Constitution Check violations. One additive schema column, two additive union

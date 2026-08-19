@@ -17,6 +17,15 @@ export function isFindingEvent(e: FindingLike): boolean {
   return false;
 }
 
+// Feature 20260818 (incident-lifecycle-workflows), senior review S10: a
+// workflow-configured query step posts its own, DELIBERATELY DISTINCT event
+// type — 'workflow.finding' — precisely so it does NOT fall into either branch
+// above and silently inflate this count. Recorded here as a deliberate
+// exclusion, not an oversight: this counter is load-bearing for the Status
+// page tile and the w-status overlay, both of which mean "agent/edge
+// findings" specifically. A workflow step's own outcome is a different kind
+// of thing and gets its own attribution in the room, not folded into this one.
+
 export function countFindings(events: readonly FindingLike[]): number {
   return events.reduce((n, e) => (isFindingEvent(e) ? n + 1 : n), 0);
 }

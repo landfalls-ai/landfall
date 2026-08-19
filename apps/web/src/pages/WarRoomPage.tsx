@@ -23,6 +23,8 @@ import { projectInvestigators } from '../features/warroom/investigators';
 import { pinnedWidgetSeqs } from '../features/warroom/pins';
 import { ResolveControl } from '../features/warroom/ResolveControl';
 import { useResolveIncident } from '../features/warroom/hooks/useResolveIncident';
+import { StageControl } from '../features/warroom/StageControl';
+import { useAdvanceStage } from '../features/warroom/hooks/useAdvanceStage';
 import { useHumanEvent } from '../features/warroom/hooks/useHumanEvent';
 import { RoomPanel } from '../features/warroom/RoomPanel';
 import { CanvasPanel, type SubInvestigation } from '../features/warroom/CanvasPanel';
@@ -115,6 +117,8 @@ export function WarRoomPage({
   }, [slug, incident, subTab]);
   // Feature 20260817-095429 (FR-007/FR-014/FR-018): the human decision events.
   const resolveCtl = useResolveIncident(slug, incident);
+  // Feature 20260818 (incident-lifecycle-workflows): lifecycle stage advance.
+  const stageCtl = useAdvanceStage(slug, incident);
   const humanEvent = useHumanEvent(slug, incident);
   const onPin = (sourceSeq: number): void => void humanEvent.run((seq) => pinWidget(slug, incident, seq, sourceSeq));
   const onUnpin = (sourceSeq: number): void => void humanEvent.run((seq) => unpinWidget(slug, incident, seq, sourceSeq));
@@ -308,15 +312,25 @@ export function WarRoomPage({
             votesNeeded={attention.counts.total}
             onOpenAttention={onOpenAttention}
             resolveSlot={
-              <ResolveControl
-                status={meta.status}
-                archived={archived}
-                pending={resolveCtl.pending}
-                error={resolveCtl.error}
-                onResolve={resolveCtl.resolve}
-                onReopen={resolveCtl.reopen}
-                compact
-              />
+              <>
+                <StageControl
+                  stage={meta.stage}
+                  archived={archived}
+                  pending={stageCtl.pending}
+                  error={stageCtl.error}
+                  onAdvance={stageCtl.advance}
+                  compact
+                />
+                <ResolveControl
+                  status={meta.status}
+                  archived={archived}
+                  pending={resolveCtl.pending}
+                  error={resolveCtl.error}
+                  onResolve={resolveCtl.resolve}
+                  onReopen={resolveCtl.reopen}
+                  compact
+                />
+              </>
             }
           />
           <div className="wr-body">

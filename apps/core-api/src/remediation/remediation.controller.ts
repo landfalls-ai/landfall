@@ -12,6 +12,14 @@ interface ProposeBody {
   params?: Record<string, unknown>;
   description: string;
   dryRunPreview: string;
+  // Feature 20260818 (incident-lifecycle-workflows): RemediationOrigin (the
+  // shared lib type) also has 'workflow' now, but this HTTP-submitted body
+  // deliberately does NOT accept it — 'workflow' is stamped only by
+  // RemediationService.proposeAsSystem, called internally by
+  // WorkflowStepRunnerService, never by a public request. Widening this DTO
+  // to match would let any caller with propose access mislabel a proposal's
+  // origin metadata; keeping it narrower here is the correct "kept in sync"
+  // fix, not an oversight (senior review S9).
   origin?: 'war-room' | 'edge';
   agentInstanceId?: string;
   // feature 027: optional dual-track tag + track metadata (carried verbatim onto

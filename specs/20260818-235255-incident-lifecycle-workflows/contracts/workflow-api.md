@@ -30,21 +30,34 @@ from any other string, since `SimulationWriteAdapter.supports()` matches everyth
 `POST /o/:slug/incidents/:id/events` with `{type: 'stage.changed', payload: {stage: 'converging'}}`.
 `'stage.changed'` is on `HUMAN_ONLY_EVENT_TYPES` — inherits the existing edge/guest 403 gate.
 
-## Step execution — corrected call site (senior review M2)
+## Step execution — corrected TWICE: first at senior review (M2), then again during implementation
 
-**Not** inside `appendEventInTx` (that method runs inside an open transaction and performs no
-side effects today — the resolved-email dispatch happens after commit, in `appendInternal`, and
-is `await`ed, not fire-and-forget). The real, correct call site: `IncidentsService.appendInternal`,
-**after** the existing (awaited) resolved-email block, as a genuine fire-and-forget (no `await`,
-errors caught and logged, never surfacing to the HTTP response or affecting `appendInternal`'s
-return value):
+Senior review M2 corrected the original plan's claim that the resolved-email hook's call site was
+a reusable fire-and-forget precedent (it isn't — that dispatch is `await`ed, inside
+`appendInternal`, post-commit). The fix proposed at that point was still a **direct call from
+`IncidentsService`**, just moved to the right spot.
+
+**That direct-call design was itself superseded during implementation.** `WorkflowsModule` needs
+`IncidentsService` (to read timelines and append system events), and a direct call would require
+`IncidentsModule` to import `WorkflowsModule` right back — a circular module dependency
+`module-exports.spec.ts` exists specifically to catch. `OrgMemoryExtractionService` had already
+solved this exact class of problem for the exact same reason (react to an incident event, without
+the incident module knowing the reactor exists): it subscribes to the event bus instead of being
+injected. `WorkflowStepRunnerService` follows that precedent:
 
 ```ts
-// after: if (result.resolvedNotice) { await this.sendIncidentResolvedEmails(...); }
-this.workflowRunner
-  .runStage(slug, incidentId, effectiveStage(result.event, result.priorStatus /* see below */))
-  .catch((err) => this.logger.warn(`workflow step run failed to start: ${err.message}`));
+// workflow-step-runner.service.ts
+async onModuleInit(): Promise<void> {
+  await this.bus.subscribe('landfall.events.*.incident.*', (e) => this.onEvent(e));
+}
 ```
+
+`incidents.service.ts` is untouched — every appended event already reaches this subject
+unconditionally (`OutboxService.enqueue`, called inside `appendEventInTx` regardless of event
+type), so `stage.changed` and a resolved-landing `status.changed` both arrive at this subscription
+with zero new wiring on the incidents side. `effectiveStage()` (below) replaces the
+`result.event`/`result.priorStatus` shape this section originally sketched — it's computed from
+the `DomainEvent` the bus delivers, not threaded through `appendInternal`'s return value.
 
 Two append paths reach `appendEventInTx` today: the public `appendEvent`/`appendInternal` path,
 and `PostgresContextDriver.attemptAppend` (`apps/edge/postgres-context-driver.ts:272`), which
