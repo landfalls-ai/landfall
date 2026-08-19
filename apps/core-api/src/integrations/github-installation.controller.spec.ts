@@ -42,13 +42,20 @@ function fakeRes() {
   return { redirect: redirect as (status: number, url: string) => void, _redirect: redirect };
 }
 
+/** Feature 20260818-202035 (US5, T033): the automatic mapping pass — a
+ * fire-and-forget dependency of `callback()`, irrelevant to every test in
+ * this file (all pre-date T033), so a bare jest.fn() stand-in is enough. */
+function fakeRepoMapping() {
+  return { run: jest.fn() } as unknown as import('./github-repo-mapping.service').GithubRepoMappingService;
+}
+
 describe('GithubInstallationController (feature 20260818, T013)', () => {
   describe('installUrl', () => {
     it('mints a GitHub install URL carrying a signed state, for the resolved tenant', async () => {
       const integrations = {
         resolveTenantId: jest.fn().mockResolvedValue(TENANT_ID),
       } as unknown as IntegrationsService;
-      const controller = new GithubInstallationController(fakeConfig(), integrations);
+      const controller = new GithubInstallationController(fakeConfig(), integrations, fakeRepoMapping());
 
       const { url } = await controller.installUrl('acme');
 
@@ -60,7 +67,7 @@ describe('GithubInstallationController (feature 20260818, T013)', () => {
 
     it('refuses when the platform GitHub App is not configured', async () => {
       const integrations = { resolveTenantId: jest.fn() } as unknown as IntegrationsService;
-      const controller = new GithubInstallationController(fakeConfig({ enabled: false }), integrations);
+      const controller = new GithubInstallationController(fakeConfig({ enabled: false }), integrations, fakeRepoMapping());
 
       await expect(controller.installUrl('acme')).rejects.toThrow(BadRequestException);
       expect(integrations.resolveTenantId).not.toHaveBeenCalled();
@@ -69,7 +76,7 @@ describe('GithubInstallationController (feature 20260818, T013)', () => {
 
   describe('callback', () => {
     async function mintState(config: AppConfigService, integrations: IntegrationsService, slug = 'acme') {
-      const installer = new GithubInstallationController(config, integrations);
+      const installer = new GithubInstallationController(config, integrations, fakeRepoMapping());
       const { url } = await installer.installUrl(slug);
       return new URL(url).searchParams.get('state')!;
     }
@@ -86,7 +93,7 @@ describe('GithubInstallationController (feature 20260818, T013)', () => {
       } as unknown as IntegrationsService;
       const config = fakeConfig();
       const state = await mintState(config, integrations, 'landfall');
-      const controller = new GithubInstallationController(config, integrations);
+      const controller = new GithubInstallationController(config, integrations, fakeRepoMapping());
       const res = fakeRes();
 
       await controller.callback('154672421', 'install', state, res);
@@ -105,7 +112,7 @@ describe('GithubInstallationController (feature 20260818, T013)', () => {
       } as unknown as IntegrationsService;
       const config = fakeConfig();
       const state = await mintState(config, integrations);
-      const controller = new GithubInstallationController(config, integrations);
+      const controller = new GithubInstallationController(config, integrations, fakeRepoMapping());
       const res = fakeRes();
 
       await controller.callback('154672421', 'install', state, res);
@@ -125,7 +132,7 @@ describe('GithubInstallationController (feature 20260818, T013)', () => {
       } as unknown as IntegrationsService;
       const config = fakeConfig();
       const state = await mintState(config, integrations, 'acme-corp');
-      const controller = new GithubInstallationController(config, integrations);
+      const controller = new GithubInstallationController(config, integrations, fakeRepoMapping());
       const res = fakeRes();
 
       await controller.callback('1', 'install', state, res);
@@ -144,7 +151,7 @@ describe('GithubInstallationController (feature 20260818, T013)', () => {
       } as unknown as IntegrationsService;
       const config = fakeConfig();
       const state = await mintState(config, integrations, 'landfall');
-      const controller = new GithubInstallationController(config, integrations);
+      const controller = new GithubInstallationController(config, integrations, fakeRepoMapping());
       const res = fakeRes();
 
       await controller.callback('154672421', 'install', state, res);
@@ -166,7 +173,7 @@ describe('GithubInstallationController (feature 20260818, T013)', () => {
         { ...forgedConfig, authSessionSecret: 'a-totally-different-secret' } as AppConfigService,
         integrations,
       );
-      const controller = new GithubInstallationController(forgedConfig, integrations);
+      const controller = new GithubInstallationController(forgedConfig, integrations, fakeRepoMapping());
 
       await expect(controller.callback('154672421', 'install', state, fakeRes())).rejects.toThrow(
         BadRequestException,
@@ -175,7 +182,7 @@ describe('GithubInstallationController (feature 20260818, T013)', () => {
     });
 
     it('rejects a malformed/expired state', async () => {
-      const controller = new GithubInstallationController(fakeConfig(), {} as unknown as IntegrationsService);
+      const controller = new GithubInstallationController(fakeConfig(), {} as unknown as IntegrationsService, fakeRepoMapping());
       const expired = Buffer.from(
         `${TENANT_ID}.${Buffer.from('acme').toString('base64url')}.deadbeef.1.${'0'.repeat(64)}`,
         'utf8',
@@ -187,7 +194,7 @@ describe('GithubInstallationController (feature 20260818, T013)', () => {
     });
 
     it('rejects a well-formed but old-shape state (pre-fix 4-part payload, no slug) — never silently misparses it', async () => {
-      const controller = new GithubInstallationController(fakeConfig(), {} as unknown as IntegrationsService);
+      const controller = new GithubInstallationController(fakeConfig(), {} as unknown as IntegrationsService, fakeRepoMapping());
       const payload = `${TENANT_ID}.deadbeef.${Date.now() + 60_000}`;
       const sig = createHmac('sha256', SECRET).update(payload).digest('hex');
       const oldShapeState = Buffer.from(`${payload}.${sig}`, 'utf8').toString('base64url');
@@ -198,7 +205,7 @@ describe('GithubInstallationController (feature 20260818, T013)', () => {
     });
 
     it('rejects a missing state', async () => {
-      const controller = new GithubInstallationController(fakeConfig(), {} as unknown as IntegrationsService);
+      const controller = new GithubInstallationController(fakeConfig(), {} as unknown as IntegrationsService, fakeRepoMapping());
       await expect(controller.callback(undefined, 'install', undefined, fakeRes())).rejects.toThrow(
         BadRequestException,
       );
@@ -211,7 +218,7 @@ describe('GithubInstallationController (feature 20260818, T013)', () => {
       } as unknown as IntegrationsService;
       const config = fakeConfig();
       const state = await mintState(config, integrations);
-      const controller = new GithubInstallationController(config, integrations);
+      const controller = new GithubInstallationController(config, integrations, fakeRepoMapping());
 
       await expect(controller.callback(undefined, 'install', state, fakeRes())).rejects.toThrow(
         BadRequestException,
@@ -227,7 +234,7 @@ describe('GithubInstallationController (feature 20260818, T013)', () => {
       } as unknown as IntegrationsService;
       const config = fakeConfig();
       const state = await mintState(config, integrations, 'landfall');
-      const controller = new GithubInstallationController(config, integrations);
+      const controller = new GithubInstallationController(config, integrations, fakeRepoMapping());
       const res = fakeRes();
 
       await controller.callback('42', 'request', state, res);

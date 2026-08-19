@@ -43,6 +43,7 @@ import { AppConfigService } from '@landfall/config';
 import { PoliciesGuard, RequirePermission } from '@landfall/auth';
 import { SessionAuthGuard } from '../onboarding/session-auth.guard';
 import { IntegrationsService } from './integrations.service';
+import { GithubRepoMappingService } from './github-repo-mapping.service';
 
 /** How long a mint-to-callback round trip is allowed to take. A GitHub App
  * install is a synchronous, single browser flow — a human clicking through
@@ -123,6 +124,7 @@ export class GithubInstallationController {
   constructor(
     private readonly config: AppConfigService,
     private readonly integrations: IntegrationsService,
+    private readonly repoMapping: GithubRepoMappingService,
   ) {}
 
   @Get('o/:slug/integrations/github/install-url')
@@ -182,6 +184,11 @@ export class GithubInstallationController {
         orgLogin,
       });
       res.redirect(302, this.integrationsPageUrl(slug, 'connected'));
+      // Feature 20260818-202035 (US5, T033): fire-and-forget, AFTER the
+      // redirect is issued — read-only, best-effort (GithubRepoMappingService
+      // never throws to its caller), so a slow or failing mapping pass can
+      // never delay or break the connection flow that just succeeded.
+      void this.repoMapping.run(slug, tenantId);
     } catch {
       // A verified, legitimate admin still needs to land somewhere sensible
       // if GitHub's own installation lookup or the save itself fails (e.g. a

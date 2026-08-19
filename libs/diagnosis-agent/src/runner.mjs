@@ -99,7 +99,21 @@ export function renderScope(ctx) {
         return `  - ${o.operation}: ${o.description}${params ? ` [params — ${params}]` : ''}`;
       })
       .join('\n');
-    return `- ${c.source}${where ? ` (${where})` : ''}:\n${ops}`;
+    // Feature 20260818-202035 (US5, T036, closing research D15/T044):
+    // `contextHint` (e.g. GitHub's known service→repo mappings) is TRUSTED,
+    // server-computed config — the SAME trust class every other field this
+    // function already renders (connectionId/label/accountId/operations), so
+    // it belongs here, alongside them, NOT folded into the opening
+    // narrative's untrusted-data fence. This is also why no change was
+    // needed anywhere else: `ctx.scope.capabilities` already flows from
+    // `TenantPluginRegistry.listFor()` (T035) through `buildLiveScope`
+    // unchanged, so this one line is the complete fix — corrected mid-
+    // implementation from the original, more complex plan (widening
+    // opening-context.ts's deriveOpeningNarrative and threading a new
+    // parameter through diagnosis.service.ts), once actually reading this
+    // function showed a much simpler, already-correct place for it to live.
+    const hint = c.contextHint ? `\n  (${c.contextHint})` : '';
+    return `- ${c.source}${where ? ` (${where})` : ''}:\n${ops}${hint}`;
   });
 
   return (

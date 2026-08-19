@@ -102,6 +102,19 @@ export class GithubPlugin implements SourcePlugin {
           toTimestamp: 'optional ISO8601, used when toSha is absent',
         },
       },
+      {
+        // Feature 20260818-202035 (US5, T031): enumerate what repositories
+        // this installation actually has access to — the starting point the
+        // automatic repo→service mapping pass (github-repo-mapping.service.ts)
+        // needs, which none of the operations above provide (all require an
+        // owner+repo already known). Backed by the SAME GitHub endpoint
+        // (`GET /installation/repositories`) `github-adapter.ts`'s own
+        // connection-verify step already calls successfully — not new API
+        // integration risk, just a new operation exposing it generically.
+        operation: 'listInstallationRepositories',
+        description: "This GitHub App installation's accessible repositories (paginated by GitHub, up to 100 per call).",
+        params: { page: 'optional, default 1' },
+      },
     ];
   }
 
@@ -132,6 +145,8 @@ export class GithubPlugin implements SourcePlugin {
         return this.correlateDeploy(params);
       case 'getBlame':
         return this.getBlame(params);
+      case 'listInstallationRepositories':
+        return this.githubFetch(`/installation/repositories?per_page=100${params.page ? `&page=${enc(params.page)}` : ''}`);
       default:
         throw new Error(`Unknown github operation: ${operation}`);
     }

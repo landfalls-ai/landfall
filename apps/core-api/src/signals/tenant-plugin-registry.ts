@@ -23,7 +23,7 @@
 // Subclassing `PluginRegistry` (rather than merely satisfying its shape) is
 // deliberate: consumers inject it by CLASS, which is the Nest DI token.
 
-import { Injectable, Logger } from '@nestjs/common';
+import { Inject, Injectable, Logger } from '@nestjs/common';
 import {
   PluginRegistry,
   type ConnectedPlugin,
@@ -31,13 +31,18 @@ import {
   type SourcePlugin,
   type TenantContext,
 } from '@landfall/signals';
+import type { ConfigStore } from '@landfall/integrations';
+import { CONFIG_STORE } from '../integrations/config-store.token';
 import { TenantCredentialResolver } from './tenant-credential-resolver';
 
 @Injectable()
 export class TenantPluginRegistry extends PluginRegistry {
   private readonly logger = new Logger(TenantPluginRegistry.name);
 
-  constructor(private readonly resolver: TenantCredentialResolver) {
+  constructor(
+    private readonly resolver: TenantCredentialResolver,
+    @Inject(CONFIG_STORE) private readonly store: ConfigStore,
+  ) {
     super();
   }
 
@@ -91,11 +96,18 @@ export class TenantPluginRegistry extends PluginRegistry {
     for (const connection of connections) {
       const resolved = await this.resolver.resolve(tenantId, connection.source, connection.connectionId);
       if (resolved.status !== 'ok') continue;
+      // Feature 20260818-202035 (US5, T035): assembled ONCE per connection
+      // (not per plugin/member-account fan-out below) — a plain, best-effort
+      // read; any failure degrades to no hint, never a thrown error, matching
+      // this method's existing graceful-degradation posture for everything
+      // else in it.
+      const contextHint = await this.contextHintFor(tenantId, connection.source, connection.connectionId);
       for (const plugin of resolved.registry.list()) {
         listed.push({
           ...plugin,
           connectionId: connection.connectionId,
           ...(connection.label ? { label: connection.label } : {}),
+          ...(contextHint ? { contextHint } : {}),
         });
         for (const member of resolved.memberAccounts ?? []) {
           listed.push({
@@ -103,11 +115,34 @@ export class TenantPluginRegistry extends PluginRegistry {
             connectionId: connection.connectionId,
             accountId: member.accountId,
             ...(member.label ? { label: member.label } : connection.label ? { label: connection.label } : {}),
+            ...(contextHint ? { contextHint } : {}),
           });
         }
       }
     }
     return listed;
+  }
+
+  /**
+   * Feature 20260818-202035 (US5, T035): GitHub-specific today (the only
+   * source with a mapping worth hinting at), but the field itself
+   * (`ConnectedPlugin.contextHint`) is generic — a future source can populate
+   * the same slot without touching this method's shape. Read-only, best-
+   * effort: any failure (unconfigured, malformed config, store error)
+   * degrades to no hint, never a thrown error.
+   */
+  private async contextHintFor(tenantId: string, source: string, connectionId: string): Promise<string | undefined> {
+    if (source !== 'github') return undefined;
+    try {
+      const entry = await this.store.get(tenantId, source, connectionId);
+      const mappings = (entry?.nonSecrets as { repoMappings?: Array<{ service: string; owner: string; repo: string }> } | undefined)?.repoMappings;
+      if (!Array.isArray(mappings) || !mappings.length) return undefined;
+      const pairs = mappings.map((m) => `${m.service} → ${m.owner}/${m.repo}`).join(', ');
+      return `Known service→repository mappings for this organization's connected GitHub: ${pairs}.`;
+    } catch (e) {
+      this.logger.debug(`contextHint unavailable for ${source}/${connectionId}: ${(e as Error).message}`);
+      return undefined;
+    }
   }
 
   /**

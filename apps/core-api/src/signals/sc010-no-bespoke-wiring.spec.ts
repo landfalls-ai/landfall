@@ -66,12 +66,18 @@ describe('SC-010 — the five missed paths are per-organization with NO bespoke 
 
   it.each(SC010_PATHS)('%s reaches the provider with a REAL tenant in context — which is what the substitution consumes', (path) => {
     const src = code(path);
-    // Either it invokes the registry directly, or it goes through SignalsService,
-    // which does. Both carry a `TenantContext` with a resolved tenantId; that
-    // argument is the whole mechanism.
+    // Either it invokes the registry directly, or it goes through SignalsService
+    // (a direct `.invoke`/`.resolveTenant`/`.resolveContext` call, OR the
+    // established `buildLiveDataPorts(this.signals, tenant, incidentId)`
+    // idiom `diagnosis.service.ts`'s own startRun() already uses — feature
+    // 20260818-202035 (US1) brought chat-reaction.service.ts onto the SAME
+    // idiom, replacing its own prior literal `this.signals.resolveTenant(...)`
+    // call, which is why this pattern needed adding here). All carry a real,
+    // per-tenant `TenantContext`; that argument is the whole mechanism.
     const invokesRegistry = /registry\.invoke\(/.test(src);
     const invokesViaSignals = /signals\.(invoke|resolveTenant|resolveContext)\(/.test(src);
-    expect(invokesRegistry || invokesViaSignals).toBe(true);
+    const invokesViaLiveDataPorts = /buildLiveDataPorts\(this\.signals/.test(src);
+    expect(invokesRegistry || invokesViaSignals || invokesViaLiveDataPorts).toBe(true);
     expect(src).toMatch(/tenantId|resolveTenant|resolveContext|ctx\b/);
   });
 

@@ -62,12 +62,18 @@ export function contributionEvent(
       // for the identical `edge.finding` event type, and needed the same
       // explicit pass-through (this switch whitelists fields deliberately;
       // it does not spread `body`, so an unlisted field is silently dropped).
-      return { type: EDGE_EVENT_TYPES.finding, payload: { ...payload, text: String(body.text ?? ''), resource: body.resource, provenance: body.provenance, codeRef: body.codeRef } };
+      // Feature 20260818-202035 (US4, T027): `snippet` passes through the
+      // same way, alongside `codeRef` — a joined edge agent already has the
+      // file open locally when it builds a `codeRef`, so it can supply the
+      // snippet text directly rather than the server re-fetching it from
+      // GitHub. Optional: a codeRef with no snippet still lands as a normal
+      // finding, just without a codeFinding widget (core-api's edge.service.ts).
+      return { type: EDGE_EVENT_TYPES.finding, payload: { ...payload, text: String(body.text ?? ''), resource: body.resource, provenance: body.provenance, codeRef: body.codeRef, snippet: body.snippet } };
     case 'note':
       // Same event type as a finding (readers unchanged) plus the note marker.
       // Deliberately NOT `payload.kind`, which base() already uses for the
       // participant kind (member/guest/agent).
-      return { type: EDGE_EVENT_TYPES.finding, payload: { ...payload, text: String(body.text ?? ''), resource: body.resource, provenance: body.provenance, codeRef: body.codeRef, contributionKind: 'note' } };
+      return { type: EDGE_EVENT_TYPES.finding, payload: { ...payload, text: String(body.text ?? ''), resource: body.resource, provenance: body.provenance, codeRef: body.codeRef, snippet: body.snippet, contributionKind: 'note' } };
     case 'query':
       return { type: EDGE_EVENT_TYPES.query, payload: { ...payload, source: body.source, operation: body.operation, resource: body.resource } };
     case 'hypothesis':

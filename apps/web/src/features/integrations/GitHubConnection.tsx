@@ -20,6 +20,12 @@ interface RepoMapping {
   service: string;
   owner: string;
   repo: string;
+  /** Feature 20260818-202035 (US5, T037): present only on an entry the
+   * automatic mapping pass wrote. Absent (undefined) means manually entered —
+   * always treated as confirmed, exactly as before this feature. */
+  provenance?: 'manual' | 'automatic';
+  status?: 'confirmed' | 'pending-confirmation';
+  confidence?: number;
 }
 
 interface DeployCriticalWorkflow {
@@ -35,12 +41,20 @@ const EVENT_TYPES: Array<{ key: string; label: string; help: string }> = [
   { key: 'workflow_run_failed', label: 'Deploy-critical workflow failure', help: 'A failed run of a workflow you mark below opens an incident.' },
 ];
 
-function parseRepoMappings(raw: unknown): RepoMapping[] {
+/** Exported (feature 20260818-202035, T038) purely so its own test file can
+ * import it directly rather than duplicating the logic. */
+export function parseRepoMappings(raw: unknown): RepoMapping[] {
   if (!Array.isArray(raw)) return [];
-  return raw.filter(
-    (r): r is RepoMapping =>
-      !!r && typeof r === 'object' && typeof (r as RepoMapping).service === 'string',
-  );
+  return raw
+    .filter((r): r is Record<string, unknown> => !!r && typeof r === 'object' && typeof (r as RepoMapping).service === 'string')
+    .map((r) => ({
+      service: String(r.service),
+      owner: String(r.owner ?? ''),
+      repo: String(r.repo ?? ''),
+      ...(r.provenance === 'automatic' ? { provenance: 'automatic' as const } : {}),
+      ...(r.status === 'pending-confirmation' || r.status === 'confirmed' ? { status: r.status } : {}),
+      ...(typeof r.confidence === 'number' ? { confidence: r.confidence } : {}),
+    }));
 }
 
 function parseDeployCritical(raw: unknown): DeployCriticalWorkflow[] {
@@ -192,37 +206,76 @@ export function GitHubConnection({ provider, slug }: { provider: Provider; slug:
               of searching for it. An unmapped service still works — the agent falls back to
               repository search.
             </p>
-            {repoMappings.map((m, i) => (
-              <div key={i} className="integ-form" style={{ gridTemplateColumns: '1fr 1fr 1fr auto', marginBottom: 6 }}>
-                <input
-                  className="ds-input"
-                  placeholder="service name"
-                  value={m.service}
-                  onChange={(e) =>
-                    setRepoMappings((rows) => rows.map((r, j) => (j === i ? { ...r, service: e.target.value } : r)))
-                  }
-                />
-                <input
-                  className="ds-input"
-                  placeholder="owner"
-                  value={m.owner}
-                  onChange={(e) =>
-                    setRepoMappings((rows) => rows.map((r, j) => (j === i ? { ...r, owner: e.target.value } : r)))
-                  }
-                />
-                <input
-                  className="ds-input"
-                  placeholder="repo"
-                  value={m.repo}
-                  onChange={(e) =>
-                    setRepoMappings((rows) => rows.map((r, j) => (j === i ? { ...r, repo: e.target.value } : r)))
-                  }
-                />
-                <Button variant="ghost" small onClick={() => setRepoMappings((rows) => rows.filter((_, j) => j !== i))}>
-                  Remove
-                </Button>
-              </div>
-            ))}
+            {repoMappings.map((m, i) => {
+              // Feature 20260818-202035 (US5, T037, FR-015/SC-008): an
+              // unconfirmed automatic mapping MUST never look like a
+              // human-confirmed one — a distinct badge + inline Confirm
+              // action, never silently indistinguishable.
+              const pending = m.provenance === 'automatic' && m.status === 'pending-confirmation';
+              const confirmedAuto = m.provenance === 'automatic' && m.status !== 'pending-confirmation';
+              return (
+                <div
+                  key={i}
+                  className="integ-form"
+                  style={{
+                    gridTemplateColumns: pending ? '1fr 1fr 1fr auto auto' : '1fr 1fr 1fr auto',
+                    marginBottom: 6,
+                    alignItems: 'center',
+                  }}
+                >
+                  <input
+                    className="ds-input"
+                    placeholder="service name"
+                    value={m.service}
+                    onChange={(e) =>
+                      setRepoMappings((rows) => rows.map((r, j) => (j === i ? { ...r, service: e.target.value } : r)))
+                    }
+                  />
+                  <input
+                    className="ds-input"
+                    placeholder="owner"
+                    value={m.owner}
+                    onChange={(e) =>
+                      setRepoMappings((rows) => rows.map((r, j) => (j === i ? { ...r, owner: e.target.value } : r)))
+                    }
+                  />
+                  <div>
+                    <input
+                      className="ds-input"
+                      placeholder="repo"
+                      value={m.repo}
+                      onChange={(e) =>
+                        setRepoMappings((rows) => rows.map((r, j) => (j === i ? { ...r, repo: e.target.value } : r)))
+                      }
+                    />
+                    {confirmedAuto && (
+                      <div style={{ fontSize: 11, color: 'var(--ds-text-secondary, #666)', marginTop: 2 }}>
+                        auto-mapped{typeof m.confidence === 'number' ? ` · ${Math.round(m.confidence * 100)}% match` : ''}
+                      </div>
+                    )}
+                    {pending && (
+                      <div style={{ fontSize: 11, color: 'var(--ds-warning, #b45309)', marginTop: 2 }}>
+                        ⚑ needs confirmation{typeof m.confidence === 'number' ? ` · ${Math.round(m.confidence * 100)}% match` : ''}
+                      </div>
+                    )}
+                  </div>
+                  {pending && (
+                    <Button
+                      variant="outline"
+                      small
+                      onClick={() =>
+                        setRepoMappings((rows) => rows.map((r, j) => (j === i ? { ...r, status: 'confirmed' } : r)))
+                      }
+                    >
+                      Confirm
+                    </Button>
+                  )}
+                  <Button variant="ghost" small onClick={() => setRepoMappings((rows) => rows.filter((_, j) => j !== i))}>
+                    Remove
+                  </Button>
+                </div>
+              );
+            })}
             <Button
               variant="outline"
               small

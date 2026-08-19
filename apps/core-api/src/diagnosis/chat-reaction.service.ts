@@ -9,13 +9,17 @@ import { AppConfigService } from '@landfall/config';
 import { orgByTenantId, PrismaService } from '@landfall/persistence';
 import { NatsEventBus, type DomainEvent } from '@landfall/events';
 import { IncidentsService } from '../incidents/incidents.service';
+import { ROOM_ACTIVITY_TYPES } from './diagnosis.service';
 import { SignalsService } from '../signals/signals.service';
 import { shouldReact } from './reaction-policy';
-import { buildLiveDataPorts } from './live-data';
+import { buildLiveDataPorts, buildLiveScope, capabilitySources } from './live-data';
+import { loadDiagnosisEngine } from './esm-loader';
+import { deriveOpeningNarrative, deriveLiveResources } from './opening-context';
+import { withDeadline } from './run-deadline';
+import { SharedRateWindow } from './shared-rate-window';
 import {
   AGENT_MESSAGE_EVENT,
   AGENT_REACTION_EVENT,
-  resourceForQuestion,
 } from './reaction-events';
 import { STATUS_WIDGET_ID, STATUS_WIDGET_TITLE, STATUS_WIDGET_TYPE, statusWidgetLines, statusWidgetSourceSeqs, type InvestigationStatus } from './status-widget';
 import { planRemediationRefresh } from './remediation-widget';
@@ -39,20 +43,6 @@ async function withTimeout<T>(p: Promise<T>, ms: number, fallback: T): Promise<T
  * a normal reply with no memory reference, never a wrong answer. */
 const HISTORY_QUESTION_RE = /\b(happened|seen|occurred?)\b.*\b(before|previously|again|prior)\b|\bhistory\b/i;
 
-/** Defensive summary of a raw read-only signals result (metric or logs). */
-function summarizeSignal(resource: string, raw: unknown): string {
-  const r = (raw && typeof raw === 'object' ? ((raw as Record<string, unknown>).raw ?? raw) : raw) as Record<string, unknown> | undefined;
-  const dps = (r?.['Datapoints'] ?? r?.['datapoints']) as Array<Record<string, unknown>> | undefined;
-  if (Array.isArray(dps) && dps.length) {
-    const last = dps[dps.length - 1];
-    const v = last?.['Average'] ?? last?.['Maximum'] ?? last?.['value'];
-    return `${resource} latest ≈ ${typeof v === 'number' ? Math.round(v * 100) / 100 : String(v)}`;
-  }
-  const events = (r?.['events'] ?? r?.['logEvents']) as unknown[] | undefined;
-  if (Array.isArray(events)) return `${resource}: ${events.length} recent log event(s)`;
-  if (r?.['error']) return `${resource}: ${String(r['error'])}`;
-  return `${resource}: data retrieved`;
-}
 /** Wildcard subject for every tenant's incident events (streamKey `incident:{id}`). */
 const INCIDENT_SUBJECT = 'landfall.events.*.incident.*';
 
@@ -61,8 +51,6 @@ export class ChatReactionService implements OnModuleInit {
   private readonly logger = new Logger(ChatReactionService.name);
   /** Incidents with a reaction currently in flight (one at a time each). */
   private readonly inFlight = new Set<string>();
-  /** incidentId → timestamps (ms) of recent reactions, for the per-minute cap. */
-  private readonly recent = new Map<string, number[]>();
 
   constructor(
     private readonly bus: NatsEventBus,
@@ -72,6 +60,12 @@ export class ChatReactionService implements OnModuleInit {
     private readonly signals: SignalsService,
     private readonly admission: AdmissionService,
     private readonly orgMemory: OrgMemoryReadService,
+    // Feature 20260818-202035 (T002/T007): the cross-instance-safe replacement
+    // for the in-process `recent` Map this file used to keep — see
+    // shared-rate-window.ts's own docblock for why that was a real
+    // Constitution Principle III gap once a "reaction" became a real, costed
+    // LLM call instead of a free template render.
+    private readonly rateWindow: SharedRateWindow,
   ) {}
 
   async onModuleInit(): Promise<void> {
@@ -98,16 +92,58 @@ export class ChatReactionService implements OnModuleInit {
 
       const status = await this.incidentStatus(slug, incidentId);
       if (!shouldReact(event, status, this.config.chatReaction.mention)) return;
-      if (!this.rateOk(incidentId) || this.inFlight.has(incidentId)) return;
+      if (this.inFlight.has(incidentId)) return;
 
       this.inFlight.add(incidentId);
       try {
         // at-most-once: claim this source message via an event-sourced marker.
         const claimed = await this.claim(slug, incidentId, event.seq, String((event.payload as Record<string, unknown>)?.humanActorId ?? ''));
         if (!claimed) return; // another replica/delivery already handled it
-        this.markReacted(incidentId);
+
+        // FR-003: the rate check happens AFTER claim() succeeds, not before —
+        // so budget is only spent on a message this instance actually commits
+        // to handling (a message another replica already claimed never
+        // touches the shared budget at all). Over budget is a real, honest
+        // outcome the room is told about (analysis finding, spec.md FR-003:
+        // "visibly deferred... never silently dropped"), not a silent no-op.
+        // FR-009: a SECOND, independent budget keyed to this specific asker
+        // (incidentId + humanActorId — the same key a sub-investigation is
+        // itself keyed by, since a sub-investigation's questions are exactly
+        // the questions that one investigator asks). Both gates must admit —
+        // this bounds one person's own volume without weakening the shared
+        // incident-wide cap (FR-003), and gives every investigator, sub or
+        // not, an independent budget the rest of the room can't exhaust for
+        // them and vice versa.
+        // event.actorId is authoritative for a plain human chat.message (this
+        // handler only ever reaches here for actorType==='human', per the
+        // shouldReact gate above) — payload.humanActorId is never actually
+        // set for this event type in practice (confirmed by direct re-read of
+        // incidents.service.ts's appendEvent(): only edge-authored events set
+        // it), kept only as a harmless fallback, not the primary source.
+        const humanActorId = String(event.actorId ?? (event.payload as Record<string, unknown>)?.humanActorId ?? '');
+        const admitted =
+          (await this.rateWindow.tryAcquire(incidentId, this.config.chatReaction.maxPerMin)) &&
+          (!humanActorId || (await this.rateWindow.tryAcquire(`${incidentId}:${humanActorId}`, this.config.chatReaction.maxPerMin)));
+        if (!admitted) {
+          await this.appendOcc(slug, incidentId, AGENT_MESSAGE_EVENT, {
+            text: "I'm getting a lot of directed questions on this incident right now — I'll get to this one shortly. Feel free to ask again in a moment if it's urgent.",
+            provenance: ['incident timeline'],
+            inReplyToSeq: event.seq,
+            at: new Date().toISOString(),
+            synthesized: false,
+            disclosedAsTemplated: true, // a genuine system notice, not an investigative answer
+          }).catch(() => undefined);
+          return;
+        }
+
         try {
-          await this.react(slug, incidentId, String((event.payload as Record<string, unknown>)?.text ?? ''), event.seq, event.tenantId);
+          // Feature 20260818-202035 (US3, T019/T020): the asking human's own
+          // identity, threaded through for sub-investigation scoping — the
+          // event's top-level actorId, NOT payload.humanActorId (only
+          // edge-authored events carry that field; see ChatStream.tsx's
+          // chatMessageHumanActorId docblock for the same real distinction,
+          // caught once on each side of this feature independently).
+          await this.react(slug, incidentId, String((event.payload as Record<string, unknown>)?.text ?? ''), event.seq, event.tenantId, event.actorId);
         } catch (err) {
           // #1303: once the message is claimed, silence must not be the failure
           // mode — the human asked the room a question and is watching for an
@@ -165,12 +201,19 @@ export class ChatReactionService implements OnModuleInit {
   }
 
   /**
-   * Answer-from-state (feature 026 US1): summarize the incident's current
-   * findings/hypothesis/proposal into a grounded reply, post it as `agent.message`,
-   * and refresh the w-status widget. (Running read-only tools on demand — US2 — is
-   * a follow-up; this reply never fabricates and always cites provenance.)
+   * Feature 20260818-202035 (US1, T006): a genuine, tool-using LLM turn
+   * answering the directed question — replacing the fixed-slot string
+   * template feature 026 originally built here. Reuses this method's own
+   * long-established evidence-assembly pipeline (admission/quarantine
+   * filtering, findings/hypothesis/proposal extraction) to build a concise
+   * `knownSoFar` summary the model starts from, then calls the diagnosis
+   * engine's bounded single-turn entry point (`answerDirectedMessage`,
+   * libs/diagnosis-agent/src/answer.mjs) with real, capability-scoped tools —
+   * so a question requiring genuinely new evidence gets a genuinely new look,
+   * not a recombination of what was already known (the exact gap this
+   * feature exists to close).
    */
-  private async react(slug: string, incidentId: string, question: string, inReplyToSeq: number, tenantId: string): Promise<void> {
+  private async react(slug: string, incidentId: string, question: string, inReplyToSeq: number, tenantId: string, humanActorId: string): Promise<void> {
     const tl = await this.incidents.getTimeline(slug, incidentId);
     const p = (e: { payload?: unknown }) => (e.payload ?? {}) as Record<string, unknown>;
     // The SECOND agent-context assembly boundary — same composition, same order,
@@ -210,34 +253,6 @@ export class ChatReactionService implements OnModuleInit {
       ...new Set(findings.map((f) => String(p(f).resource ?? '')).filter(Boolean)),
     ];
 
-    // US2 (feature 026): when the question asks to CHECK current state, run the
-    // ONE read-only signals read the resource maps to (fixed by the map, not the
-    // model), report it as a finding + inline. Graceful degrade → answer from state.
-    let freshLine = '';
-    const resource = resourceForQuestion(question);
-    if (resource) {
-      try {
-        const tenant = await this.signals.resolveTenant(slug, AGENT_ACTOR);
-        const raw = await buildLiveDataPorts(this.signals, tenant, incidentId).query(null, { resource });
-        const summary = summarizeSignal(resource, raw);
-        freshLine = `Live check — ${summary}.`;
-        // #1103: a failed read (RawResult.partial+.error, or the port's bare
-        // `{ error }` refusal) still gets reported to the human — but flagged,
-        // so remediation-widget.ts's findingSignals() can never treat "the
-        // query didn't work" as evidence for an actionable remediation.
-        const toolError = Boolean(raw && typeof raw === 'object' && (raw as Record<string, unknown>).error);
-        await this.appendOcc(slug, incidentId, 'agent.finding', {
-          text: `Live read of ${resource}: ${summary}`,
-          resource,
-          provenance: { source: 'cloudwatch', resource },
-          ...(toolError ? { toolError: true } : {}),
-        });
-        if (!provenance.includes(resource)) provenance.push(resource);
-      } catch (err) {
-        this.logger.warn(`live read of ${resource} failed (answering from state): ${(err as Error).message}`);
-      }
-    }
-
     // Feature 054 (Story 3, FR-009): "has this happened before?" grounded in
     // this organization's own memory — a cited answer, or an honest "nothing
     // on record", never a fabricated one. Best-effort, same as ports.orgMemory
@@ -259,31 +274,155 @@ export class ChatReactionService implements OnModuleInit {
       }
     }
 
-    const q = question.trim().replace(/\s+/g, ' ').slice(0, 120);
-    const parts = [
-      `Re: "${q}" —`,
-      freshLine,
-      orgHistoryLine,
-      hypothesis ? `current hypothesis${confidence}: ${hypothesis}` : 'still gathering signal — no confirmed hypothesis yet',
-      `${findings.length} finding(s) so far.`,
-      proposal ? `Proposed fix (needs approval): ${proposal}` : '',
-      'Ask me to dig into a specific signal, e.g. "@agent check the ALB now".',
-    ].filter(Boolean);
+    // Feature 20260818-202035 (US3, T019, FR-008): when the asker is a known
+    // edge-joined investigator (has their OWN edge.* contributions on this
+    // incident — a "sub-investigation" is exactly that investigator's own
+    // trail, per investigators.ts's roster), surface a short summary of
+    // THEIR OWN recent contributions specifically — so a question asked in
+    // that context gets an answer genuinely scoped to what they've been
+    // working on, not just generic room-wide grounding. This is additive
+    // (never removes the shared incident context below, which remains
+    // legitimately relevant to any question) and leaks nothing new: every
+    // row it draws from already passed the SAME admission/quarantine filter
+    // (`visible`) every other line in this method already uses.
+    const ownContributions = humanActorId
+      ? visible.filter((e) => (e.type ?? '').startsWith('edge.') && String(p(e).humanActorId ?? '') === humanActorId)
+      : [];
+    const ownContributionsLine = ownContributions.length
+      ? `This investigator's own contributions so far: ${ownContributions
+          .slice(-5)
+          .map((e) => String(p(e).text ?? p(e).statement ?? p(e).description ?? e.type))
+          .join('; ')}.`
+      : '';
 
-    await this.appendOcc(slug, incidentId, AGENT_MESSAGE_EVENT, {
-      text: parts.join(' '),
-      provenance: provenance.length ? provenance : ['incident timeline'],
-      inReplyToSeq,
-      at: new Date().toISOString(),
-      // Feature 20260812-010632 (US1/US3, T004): `parts` above is a fixed-slot
-      // string template with NO model call — additive field, data-model.md §9.
-      // (Both AGENT_MESSAGE_EVENT call sites in this file are template-based;
-      // the task's "one call site" framing undercounted the honest-miss path
-      // above, which is equally non-synthesized and now flagged the same way.)
-      synthesized: false,
-      // T034/FR-014: see the other call site's identical comment.
-      disclosedAsTemplated: true,
-    });
+    // Feature 20260818-202035 (US1, T006): a concise, TRUSTED (server-computed
+    // from the already admission/quarantine-filtered timeline, not typed by a
+    // person this turn) summary the model starts from — saves it a mandatory
+    // first read_room_activity round trip for context this method already has.
+    const knownSoFar = [
+      hypothesis ? `current hypothesis${confidence}: ${hypothesis}` : 'no confirmed hypothesis yet',
+      `${findings.length} finding(s) so far`,
+      proposal ? `proposed fix (awaiting approval): ${proposal}` : '',
+      orgHistoryLine,
+      ownContributionsLine,
+    ]
+      .filter(Boolean)
+      .join('; ');
+
+    const tenant = { tenantId, actorId: AGENT_ACTOR };
+    const live = buildLiveDataPorts(this.signals, tenant, incidentId);
+    const liveScope = await buildLiveScope(this.signals, tenant);
+    const openingNarrative = deriveOpeningNarrative(quarantineFiltered as unknown as { type?: string; actorType?: string; payload?: Record<string, unknown> | null }[]);
+    const engine = await loadDiagnosisEngine();
+    const ctx = {
+      tenantId,
+      incidentId,
+      entityHint: openingNarrative.entityHint,
+      scope: {
+        capabilities: liveScope.capabilities,
+        resources: deriveLiveResources(capabilitySources(liveScope.capabilities), engine.SCENARIO.ctx.scope.resources),
+      },
+    };
+
+    // Every tool call the model makes narrates to the SAME agent.query timeline
+    // shape diagnosis.service.ts's own full-investigation ports use, so a
+    // directed reply's evidence trail looks identical on the timeline whether
+    // it came from a full run or a single directed question.
+    const toolProvenance: string[] = [...provenance];
+    const ports = {
+      data: { query: live.query },
+      ...(live.discover ? { discover: live.discover } : {}),
+      room: {
+        updates: async (_c: unknown, sinceSeq: number) =>
+          visible
+            .filter((e) => (e.seq ?? -1) > sinceSeq && ROOM_ACTIVITY_TYPES.has(e.type ?? ''))
+            .slice(-50)
+            .map((e) => {
+              const ep = p(e);
+              return {
+                seq: e.seq,
+                type: e.type,
+                who: [ep['humanActorId'], ep['edgeAgentLabel']].filter(Boolean).join(' · ') || undefined,
+                text: String(ep['text'] ?? ep['statement'] ?? ep['description'] ?? ep['title'] ?? ep['resource'] ?? ''),
+                ...((e as { staged?: boolean }).staged ? { staged: true } : {}),
+              };
+            }),
+      },
+      narrate: (e: { kind: string; source?: string; operation?: string; resource?: string; error?: string }) => {
+        if (e.kind === 'query' && e.resource && !toolProvenance.includes(e.resource)) toolProvenance.push(e.resource);
+        this.appendOcc(slug, incidentId, 'agent.query', {
+          source: e.source,
+          operation: e.operation,
+          resource: e.resource,
+          ...(e.kind === 'denied' ? { denied: true } : {}),
+          ...(e.kind === 'query-failed' ? { failed: true, error: e.error } : {}),
+        }).catch((err: Error) => this.logger.warn(`agent.query append failed: ${err.message}`));
+      },
+      finding: (f: Record<string, unknown>) => {
+        const resource = typeof f.resource === 'string' ? f.resource : undefined;
+        if (resource && !toolProvenance.includes(resource)) toolProvenance.push(resource);
+        this.appendOcc(slug, incidentId, 'agent.finding', f).catch((err: Error) => this.logger.warn(`agent.finding append failed: ${err.message}`));
+      },
+      // A directed chat turn intentionally does NOT run the full codegen →
+      // validate → sign → sandbox-execute pipeline `DiagnosisService.
+      // buildAndRenderWidget` uses for a full investigation's widgets — that
+      // pipeline is a Nest-DI-graph-scoped private method on that other
+      // service, not something this lighter-weight turn should duplicate or
+      // half-reimplement. If the model calls add_widget anyway, it gets an
+      // honest 'no-data' widget (the SAME status WidgetCard.tsx already
+      // renders as "No data for the incident window.") rather than either a
+      // fabricated result or a silently swallowed request — never claim data
+      // that was never actually fetched.
+      widget: (w: { widgetId: string; type: string; title: string }) => {
+        this.appendOcc(slug, incidentId, 'agent.widget.requested', { widgetId: w.widgetId, widgetType: w.type, title: w.title }).catch(() => undefined);
+        this.appendOcc(slug, incidentId, 'agent.widget.executed', {
+          widgetId: w.widgetId,
+          type: w.type,
+          status: 'no-data',
+          data: { note: 'Widgets from a direct chat reply are not rendered with live data yet — ask a full investigation to build this one.' },
+        }).catch((err: Error) => this.logger.warn(`agent.widget.executed append failed: ${err.message}`));
+      },
+      hypothesis: (h: Record<string, unknown>) => {
+        this.appendOcc(slug, incidentId, 'agent.hypothesis.raised', h).catch((err: Error) => this.logger.warn(`agent.hypothesis.raised append failed: ${err.message}`));
+      },
+      proposal: (pr: Record<string, unknown>) => {
+        this.appendOcc(slug, incidentId, 'agent.remediation.proposed', pr).catch((err: Error) => this.logger.warn(`agent.remediation.proposed append failed: ${err.message}`));
+      },
+    };
+
+    const deadline = new AbortController();
+    const { text } = await withDeadline(
+      engine.answerDirectedMessage(ctx, ports, { model: engine.buildModel(), cancelSignal: deadline.signal, question, knownSoFar }),
+      this.config.diagnosisRunTimeoutMs,
+      deadline,
+    );
+
+    if (text) {
+      // FR-001/FR-006: a genuine, model-synthesized reply — synthesized:true
+      // is the corrected polarity (a7-templated-disclosure.ts filters on
+      // synthesized===false as the TEMPLATE case; this is the opposite).
+      await this.appendOcc(slug, incidentId, AGENT_MESSAGE_EVENT, {
+        text,
+        provenance: toolProvenance.length ? toolProvenance : ['incident timeline'],
+        inReplyToSeq,
+        at: new Date().toISOString(),
+        synthesized: true,
+        disclosedAsTemplated: false,
+      });
+    } else {
+      // FR-007: the model produced no final text (cancelled, tool-only turn,
+      // or a genuine dead end) — an honest miss, not silence. This IS the
+      // template-shaped notice case (synthesized:false), same contract as
+      // the pre-existing honest-miss path in onEvent's catch block.
+      await this.appendOcc(slug, incidentId, AGENT_MESSAGE_EVENT, {
+        text: "I looked into that but couldn't put together a clear answer — try rephrasing, or ask me to check a specific signal.",
+        provenance: ['incident timeline'],
+        inReplyToSeq,
+        at: new Date().toISOString(),
+        synthesized: false,
+        disclosedAsTemplated: true,
+      });
+    }
 
     await this.upsertStatus(slug, incidentId, {
       phase: prop ? 'awaiting approval' : hypothesis ? 'hypothesis formed' : 'investigating',
@@ -406,18 +545,6 @@ export class ChatReactionService implements OnModuleInit {
     } catch {
       return null; // unknown incident → don't react
     }
-  }
-
-  private rateOk(incidentId: string): boolean {
-    const now = Date.now();
-    const win = (this.recent.get(incidentId) ?? []).filter((t) => now - t < 60_000);
-    this.recent.set(incidentId, win);
-    return win.length < this.config.chatReaction.maxPerMin;
-  }
-  private markReacted(incidentId: string): void {
-    const win = this.recent.get(incidentId) ?? [];
-    win.push(Date.now());
-    this.recent.set(incidentId, win);
   }
 
   /** Append with optimistic-concurrency retry (system actor = the agent). */

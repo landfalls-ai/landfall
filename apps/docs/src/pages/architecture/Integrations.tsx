@@ -110,6 +110,17 @@ export function IntegrationsArchitectureDoc(): React.ReactElement {
         exactly the way it gained AWS, Datadog, or Coralogix — a genuinely new integration widens
         what the agent can reach without widening the agent's own code.
       </p>
+      <p>
+        Each capability entry can also carry a short, trusted <span className="mono">contextHint</span>{' '}
+        — plain text, assembled server-side from the tenant's own connection config, never from
+        alert or chat text — folded into the agent's opening framing alongside the operation list.
+        GitHub is the first source to use this slot: it carries the organization's own
+        service→repository mapping, so the agent starts an investigation already knowing which
+        repository a service lives in instead of guessing from the service's name. Like every
+        other field here, it only ever shapes the prompt's framing — it cannot widen{' '}
+        <span className="mono">ctx.scope</span> itself, so a hostile or malformed hint can change
+        what the agent is told, never what it's allowed to query.
+      </p>
 
       <h2 id="incident-triggering">The incident-triggering model</h2>
       <p>

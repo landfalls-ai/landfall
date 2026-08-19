@@ -9,9 +9,11 @@ import { AppConfigService } from '@landfall/config';
 import { AwsIntegrationAdapter, GithubAppAuth, GithubIntegrationAdapter } from '@landfall/integrations';
 import { SessionAuthGuard } from '../onboarding/session-auth.guard';
 import { MailerService } from '../onboarding/mailer.service';
+import { IncidentsModule } from '../incidents/incidents.module';
 import { IntegrationsController } from './integrations.controller';
 import { GithubInstallationController } from './github-installation.controller';
 import { IntegrationsService } from './integrations.service';
+import { GithubRepoMappingService } from './github-repo-mapping.service';
 import { CONFIG_STORE } from './config-store.token';
 import { PrismaConfigStore } from './prisma-config-store';
 import { SecretsBackend } from './secrets-backend.port';
@@ -32,6 +34,22 @@ function secretsBackendFactory(config: AppConfigService): SecretsBackend {
 }
 
 @Module({
+  // Feature 20260818-202035 (US5, T032): IncidentsModule is a safe, direct
+  // import (nothing in its own chain imports IntegrationsModule back).
+  // SignalsModule is deliberately NOT imported here — SignalsModule →
+  // TenantSignalsModule → IntegrationsModule already exists, confirmed by
+  // direct re-read, so importing it back would close a genuine 3-module
+  // cycle. A first attempt used forwardRef() on both ends (this codebase's
+  // own established pattern for a real circular dependency, e.g.
+  // edge.service.ts's RoomStateService) but app-module-graph.spec.ts still
+  // failed to compile the real DI graph — the cycle here runs through THREE
+  // modules (SignalsModule → TenantSignalsModule → IntegrationsModule →
+  // SignalsModule), not two, and forwardRef on just one edge wasn't enough.
+  // Rather than chase forwardRef placement across every edge,
+  // GithubRepoMappingService avoids the dependency entirely: it calls
+  // GithubAppAuth directly (already a plain, non-circular provider in THIS
+  // module) instead of going through SignalsService/TenantPluginRegistry.
+  imports: [IncidentsModule],
   // Feature 20260818 (T013): GithubInstallationController is a SEPARATE
   // controller from IntegrationsController — it is deliberately NOT under
   // `@Controller('o/:slug/integrations')` because its callback route
@@ -41,6 +59,7 @@ function secretsBackendFactory(config: AppConfigService): SecretsBackend {
   controllers: [IntegrationsController, GithubInstallationController],
   providers: [
     IntegrationsService,
+    GithubRepoMappingService,
     SessionAuthGuard,
     // MailerService provided directly rather than importing OnboardingModule:
     // OnboardingModule → OrganizationsModule → DemoModule → THIS module is an

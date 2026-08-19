@@ -3,7 +3,7 @@
 // provenance footer ("✦ executed · from: …").
 import React from 'react';
 import type { WidgetVM } from './types';
-import { ChartBody, LogViewBody, StatBody, TableBody, TimelineBody } from './bodies';
+import { ChartBody, CodeFindingBody, LogViewBody, StatBody, TableBody, TimelineBody } from './bodies';
 import { SourceBadge } from '../ds';
 import { attributionLabel } from '../lib/attribution';
 
@@ -96,6 +96,8 @@ function body(w: WidgetVM): React.ReactElement | null {
       return <LogViewBody data={w.data} />;
     case 'timeline':
       return <TimelineBody data={w.data} />;
+    case 'codeFinding':
+      return <CodeFindingBody data={w.data} />;
     default:
       return <div className="wg-failed">Unknown widget type: {w.type}</div>;
   }
