@@ -1,0 +1,9 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "outDir": "../../dist/out-tsc",
+    "module": "commonjs",
+    "moduleResolution": "node"
+  },
+  "include": ["local-harness/**/*.ts", "test/local-harness/**/*.ts"]
+}

@@ -5,9 +5,26 @@
   "projectType": "library",
   "targets": {
     "lint": { "executor": "nx:run-commands", "options": { "command": "echo \"lint diagnosis-agent (placeholder)\"" } },
+    "typecheck": {
+      "executor": "nx:run-commands",
+      "options": { "command": "tsc -p libs/diagnosis-agent/tsconfig.lib.json --noEmit" }
+    },
     "test": { "executor": "nx:run-commands", "options": { "command": "node --test 'libs/diagnosis-agent/test/**/*.test.mjs'" } },
     "live": { "executor": "nx:run-commands", "options": { "command": "node libs/diagnosis-agent/live-session.mjs" } },
     "smoke": { "executor": "nx:run-commands", "options": { "command": "node libs/diagnosis-agent/smoke.mjs" } },
-    "eval": { "executor": "nx:run-commands", "options": { "command": "node libs/diagnosis-agent/eval.mjs live" } }
+    "eval": { "executor": "nx:run-commands", "options": { "command": "node libs/diagnosis-agent/eval.mjs live" } },
+    "local-harness": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "ts-node --project libs/diagnosis-agent/tsconfig.lib.json -r tsconfig-paths/register libs/diagnosis-agent/local-harness/index.ts"
+      }
+    },
+    "test:local-harness": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "node -r ts-node/register -r tsconfig-paths/register --test 'libs/diagnosis-agent/test/local-harness/**/*.test.ts'",
+        "env": { "TS_NODE_PROJECT": "libs/diagnosis-agent/tsconfig.lib.json" }
+      }
+    }
   }
 }
