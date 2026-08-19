@@ -137,10 +137,23 @@ verified outcome — not re-documented as still-open.
   instead of fewer, richer ones. Same reasoning as above — a change to the shared
   product mechanism, not this harness. Recommend investigating together with the
   `LIVE_RESOURCES` fix above, since both concern the same code path.
-- **Org-memory citation reliability rate** (T006): not established — one clean run
-  didn't call `query_org_memory` at all; the mechanism is confirmed real but its
-  real-world reliability (how often a model actually follows that instruction) needs
-  several more clean runs to measure, not attempted further this pass.
+- **Org-memory citation reliability rate** (T006): not established — 0/2 clean runs
+  called `query_org_memory` at all; the mechanism is confirmed real but its real-world
+  reliability (how often a model actually follows that instruction) needs several more
+  clean runs to measure, not attempted further this pass.
+- **Widget-creation should retry until success, not give up on first failure**
+  (operator-raised): the agent should know what widget kinds/resources it can actually
+  build from (closing the loop with the `LIVE_RESOURCES` finding above — an agent that
+  actually knows what's queryable is also positioned to retry a failed widget build
+  correctly instead of abandoning it) and keep attempting a failed widget creation until
+  it succeeds, rather than leaving a `agent.widget.failed` event as the end state. Same
+  reasoning as the two items above: this is Beacon's core widget-building pipeline
+  (`apps/core-api/src/diagnosis/diagnosis.service.ts`'s `buildAndRenderWidget`), shared
+  by every deployment — not local-harness-specific, not fixed here. Recommend bundling
+  with the `LIVE_RESOURCES` and "larger data chunks per query" items above into one
+  dedicated follow-up feature covering Beacon's core investigation/widget-building loop,
+  since all three concern the same code path and were all found via this pass's real
+  live runs.
 
 ## Phase 5: Polish
 
