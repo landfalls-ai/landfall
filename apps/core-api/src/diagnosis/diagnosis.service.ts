@@ -23,6 +23,7 @@ import { AdmissionService } from '../vetting/admission.service';
 import { OrgMemoryReadService } from '../org-memory/org-memory-read.service';
 import { OrgMemoryRepository } from '../org-memory/org-memory.repository';
 import { withDeadline } from './run-deadline';
+import { buildCodeFindingWidgetEvents } from './code-finding-widget-events';
 
 const AGENT_ACTOR = 'diagnosis-agent';
 
@@ -463,7 +464,28 @@ export class DiagnosisService {
             // discarded, marked rather than silently dropped.
             const resource = typeof f.resource === 'string' ? f.resource : undefined;
             const payload = resource && erroredResources.has(resource) ? { ...f, toolError: true } : f;
-            enqueue('agent.finding', payload);
+            // Feature 20260819 follow-up (closes research.md D4's documented
+            // gap): a codeRef+snippet finding also produces a dedicated
+            // codeFinding canvas widget. Needs the finding's OWN landed seq
+            // (for the widget's data.findingSeq + a stable widgetId), so
+            // this chains directly onto `queue` — the same pattern the
+            // hypothesis port below uses to capture its own seq — instead of
+            // the simpler enqueue() helper above, which discards the
+            // append's result.
+            queue = queue
+              .then(() => this.append(slug, incidentId, 'agent.finding', payload))
+              .then((findingSeq) => {
+                const codeRef = payload['codeRef'] as Record<string, unknown> | undefined;
+                const snippet = payload['snippet'] as Record<string, unknown> | undefined;
+                if (!codeRef || !snippet) return undefined;
+                const evs = buildCodeFindingWidgetEvents(findingSeq, codeRef, snippet);
+                if (!evs) return undefined;
+                return this.append(slug, incidentId, 'agent.widget.requested', evs.requested).then(() =>
+                  this.append(slug, incidentId, 'agent.widget.executed', evs.executed),
+                );
+              })
+              .then(() => undefined)
+              .catch((e) => this.logger.warn(`append agent.finding/codeFinding-widget: ${(e as Error).message}`));
             emitStatus();
           },
           // feature 005: realize the widget through the engine (codegen → validate →

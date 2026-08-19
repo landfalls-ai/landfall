@@ -33,6 +33,7 @@ import { IncidentsService } from '../incidents/incidents.service';
 import { RealtimePublisher } from '../realtime/realtime.publisher';
 import { RoomStateService } from './room-state.port';
 import { CONTEXT_DRIVER } from './context-driver.token';
+import { buildCodeFindingWidgetEvents } from '../diagnosis/code-finding-widget-events';
 
 // Feature 20260817-095429: the set now comes from the lib (adds `note`).
 const CONTRIBUTION_KINDS: ReadonlySet<string> = new Set(EDGE_CONTRIBUTION_KINDS);
@@ -141,10 +142,13 @@ export class EdgeService {
     const actor = await this.grant(tenantId, incidentId, humanActorId, agentInstanceId);
     const ev = contributionEvent(actor, new Date().toISOString(), kind as ContributionKind, body);
     const findingSeq = await this.append(tenantId, incidentId, ev.type, ev.payload, humanActorId);
-    // Feature 20260818-202035 (US4, T027): a codeRef-carrying finding (today
-    // ONLY produced via this edge-consolidation path — the diagnosis-agent
-    // engine does not yet emit codeRef findings, per research.md D4's honest
-    // scoping) gets a dedicated codeFinding canvas widget, distinct from the
+    // Feature 20260818-202035 (US4, T027; widened by the feature 20260819
+    // follow-up that closes research.md D4's documented gap — the live
+    // diagnosis-agent's own post_finding tool call can now ALSO produce a
+    // codeRef-carrying finding, via diagnosis.service.ts/chat-reaction.
+    // service.ts's own ports.finding wiring, sharing this same
+    // buildCodeFindingWidgetEvents helper). A codeRef-carrying finding here
+    // gets a dedicated codeFinding canvas widget, distinct from the
     // existing chat-message badge. Skips the codegen/validate/sign pipeline
     // entirely (there is no query to execute — a snapshot, not live data),
     // going straight from requested to executed, same shortcut the static
@@ -192,19 +196,10 @@ export class EdgeService {
     snippet: Record<string, unknown>,
   ): Promise<void> {
     try {
-      if (!Array.isArray(snippet['lines']) || typeof snippet['startLine'] !== 'number') return; // malformed — no widget rather than a broken one
-      const owner = String(codeRef['owner'] ?? '');
-      const repo = String(codeRef['repo'] ?? '');
-      const path = codeRef['path'] ? String(codeRef['path']) : '';
-      const widgetId = `w-codefinding-${findingSeq}`;
-      await this.append(tenantId, incidentId, 'agent.widget.requested', { widgetId, widgetType: 'codeFinding', title: `${owner}/${repo}${path ? `:${path}` : ''}` }, humanActorId);
-      await this.append(
-        tenantId,
-        incidentId,
-        'agent.widget.executed',
-        { widgetId, type: 'codeFinding', status: 'rendered', data: { codeRef, snippet, findingSeq } },
-        humanActorId,
-      );
+      const evs = buildCodeFindingWidgetEvents(findingSeq, codeRef, snippet);
+      if (!evs) return; // malformed snippet — no widget rather than a broken one
+      await this.append(tenantId, incidentId, 'agent.widget.requested', evs.requested, humanActorId);
+      await this.append(tenantId, incidentId, 'agent.widget.executed', evs.executed, humanActorId);
     } catch (e) {
       this.logger.warn(`codeFinding widget emission failed for finding seq ${findingSeq}: ${(e as Error).message}`);
     }

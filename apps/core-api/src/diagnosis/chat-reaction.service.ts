@@ -29,6 +29,7 @@ import { logShadowExclusions } from '../vetting/shadow-report';
 import { AdmissionService } from '../vetting/admission.service';
 import { OrgMemoryReadService } from '../org-memory/org-memory-read.service';
 import { toIncidentDisplayIds } from '../org-memory/display-ids';
+import { buildCodeFindingWidgetEvents } from './code-finding-widget-events';
 
 const AGENT_ACTOR = 'diagnosis-agent';
 
@@ -361,7 +362,24 @@ export class ChatReactionService implements OnModuleInit {
       finding: (f: Record<string, unknown>) => {
         const resource = typeof f.resource === 'string' ? f.resource : undefined;
         if (resource && !toolProvenance.includes(resource)) toolProvenance.push(resource);
-        this.appendOcc(slug, incidentId, 'agent.finding', f).catch((err: Error) => this.logger.warn(`agent.finding append failed: ${err.message}`));
+        // Feature 20260819 follow-up (closes research.md D4's documented
+        // gap): a codeRef+snippet finding — now producible from a directed
+        // chat reply's own post_finding tool call, not just a full
+        // investigation — also gets a dedicated codeFinding canvas widget,
+        // the SAME shortcut (no codegen pipeline) diagnosis.service.ts's
+        // own finding port and edge.service.ts's contribute() both use.
+        this.appendOcc(slug, incidentId, 'agent.finding', f)
+          .then((findingSeq) => {
+            const codeRef = f['codeRef'] as Record<string, unknown> | undefined;
+            const snippet = f['snippet'] as Record<string, unknown> | undefined;
+            if (!codeRef || !snippet) return undefined;
+            const evs = buildCodeFindingWidgetEvents(findingSeq, codeRef, snippet);
+            if (!evs) return undefined;
+            return this.appendOcc(slug, incidentId, 'agent.widget.requested', evs.requested).then(() =>
+              this.appendOcc(slug, incidentId, 'agent.widget.executed', evs.executed),
+            );
+          })
+          .catch((err: Error) => this.logger.warn(`agent.finding/codeFinding-widget append failed: ${err.message}`));
       },
       // A directed chat turn intentionally does NOT run the full codegen →
       // validate → sign → sandbox-execute pipeline `DiagnosisService.
@@ -547,18 +565,25 @@ export class ChatReactionService implements OnModuleInit {
     }
   }
 
-  /** Append with optimistic-concurrency retry (system actor = the agent). */
-  private async appendOcc(slug: string, incidentId: string, type: string, payload: Record<string, unknown>): Promise<void> {
+  /** Append with optimistic-concurrency retry (system actor = the agent).
+   * Returns the seq the event landed at — feature 20260819 follow-up needs
+   * it (a codeRef+snippet finding's own landed seq feeds the codeFinding
+   * widget's data.findingSeq + a stable widgetId), same reason
+   * diagnosis.service.ts's own `append` returns it. Widened from `void`;
+   * every pre-existing caller either `.catch()`s or discards the resolved
+   * value, so this is additive. */
+  private async appendOcc(slug: string, incidentId: string, type: string, payload: Record<string, unknown>): Promise<number> {
     for (let attempt = 0; attempt < 6; attempt++) {
       const tl = await this.incidents.getTimeline(slug, incidentId);
       const expectedSeq = tl.length ? Math.max(...tl.map((e) => e.seq ?? 0)) + 1 : 0;
       try {
         await this.incidents.appendSystemEvent(slug, incidentId, { type, expectedSeq, payload }, AGENT_ACTOR);
-        return;
+        return expectedSeq;
       } catch (e) {
         if (e instanceof ConflictException) continue;
         throw e;
       }
     }
+    throw new ConflictException(`could not append ${type} after retries`);
   }
 }

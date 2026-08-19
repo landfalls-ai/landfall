@@ -373,3 +373,78 @@ test('Grandbo/R4: query_org_memory is appended last — every existing positiona
   assert.equal(names[2], 'query_metric');
   assert.equal(names[names.length - 1], 'query_org_memory');
 });
+
+// ---------------------------------------------------------------------------
+// Feature 20260819 follow-up (closes research.md D4's documented gap):
+// post_finding's optional codeRef + snippet fields — lets the live agent
+// (both a full investigation and a directed chat reply, since both share
+// buildTools verbatim) produce a codeFinding canvas widget itself, instead
+// of a code-level finding only ever being describable as chat prose.
+// ---------------------------------------------------------------------------
+
+const CODE_REF_INPUT = { owner: 'acme', repo: 'checkout', ref: 'a1b2c3d', path: 'src/checkout.ts', lineStart: 41, lineEnd: 43 };
+const SNIPPET_INPUT = { lines: ['const x = 1;', 'const y = 2;', 'return x + y;'], startLine: 41 };
+
+test('post_finding with codeRef + snippet: ports.finding receives a real, provider-stamped codeRef with a server-computed permalink', async () => {
+  let received;
+  const ports = {
+    data: { query: async () => ({}) },
+    narrate: () => {}, finding: (f) => { received = f; }, hypothesis: () => {}, widget: () => {}, proposal: () => {},
+  };
+  const postFinding = buildTools(ctxWithScope('github/query'), ports).find((t) => t.name === 'post_finding');
+
+  const result = await postFinding.invoke({ text: 'missing expiration check', resource: 'github/query', codeRef: CODE_REF_INPUT, snippet: SNIPPET_INPUT });
+
+  assert.match(result, /code-finding widget/);
+  assert.equal(received.text, 'missing expiration check');
+  assert.deepEqual(received.snippet, SNIPPET_INPUT);
+  assert.equal(received.codeRef.provider, 'github');
+  assert.equal(received.codeRef.owner, 'acme');
+  assert.equal(received.codeRef.permalink, 'https://github.com/acme/checkout/blob/a1b2c3d/src/checkout.ts#L41-L43');
+});
+
+test('post_finding without codeRef/snippet: unchanged text-only finding, no codeRef/snippet field at all', async () => {
+  let received;
+  const ports = {
+    data: { query: async () => ({}) },
+    narrate: () => {}, finding: (f) => { received = f; }, hypothesis: () => {}, widget: () => {}, proposal: () => {},
+  };
+  const postFinding = buildTools(ctxWithScope('cloudfront/5xxErrorRate'), ports).find((t) => t.name === 'post_finding');
+
+  const result = await postFinding.invoke({ text: 'error rate spiked', resource: 'cloudfront/5xxErrorRate' });
+
+  assert.equal(result, 'ok');
+  assert.deepEqual(received, { text: 'error rate spiked', resource: 'cloudfront/5xxErrorRate' });
+  assert.ok(!('codeRef' in received));
+  assert.ok(!('snippet' in received));
+});
+
+test('post_finding rejects codeRef given without snippet (and vice versa) rather than posting a finding the model thinks became a widget', async () => {
+  let called = false;
+  const ports = {
+    data: { query: async () => ({}) },
+    narrate: () => {}, finding: () => { called = true; }, hypothesis: () => {}, widget: () => {}, proposal: () => {},
+  };
+  const postFinding = buildTools(ctxWithScope('github/query'), ports).find((t) => t.name === 'post_finding');
+
+  const onlyCodeRef = await postFinding.invoke({ text: 'x', resource: 'github/query', codeRef: CODE_REF_INPUT });
+  const onlySnippet = await postFinding.invoke({ text: 'x', resource: 'github/query', snippet: SNIPPET_INPUT });
+
+  assert.match(onlyCodeRef, /^REJECTED:/);
+  assert.match(onlySnippet, /^REJECTED:/);
+  assert.equal(called, false);
+});
+
+test('post_finding still enforces the pre-existing scoped-resource guard for a codeRef finding', async () => {
+  let called = false;
+  const ports = {
+    data: { query: async () => ({}) },
+    narrate: () => {}, finding: () => { called = true; }, hypothesis: () => {}, widget: () => {}, proposal: () => {},
+  };
+  const postFinding = buildTools(ctxWithScope('github/query'), ports).find((t) => t.name === 'post_finding');
+
+  const result = await postFinding.invoke({ text: 'x', resource: 'not-in-scope', codeRef: CODE_REF_INPUT, snippet: SNIPPET_INPUT });
+
+  assert.match(result, /^REJECTED:/);
+  assert.equal(called, false);
+});
