@@ -63,6 +63,13 @@ interface ResyncPayload {
  */
 @WebSocketGateway({
   namespace: '/realtime',
+  // Hardening pass (issue #171): this decorator's `cors` option is evaluated
+  // at class-definition time, before any injector exists, so it cannot read
+  // AppConfigService and cannot express the real allow-list. `origin: true`
+  // here is only ever a fallback default — `RedisIoAdapter.createIOServer`
+  // (the actual, reachable seam) unconditionally overrides `options.cors`
+  // with the config-driven allow-list before the server is constructed, so
+  // this value is never what a client actually sees in a deployed server.
   cors: { origin: true },
 })
 export class RealtimeGateway implements OnGatewayInit, OnGatewayConnection {

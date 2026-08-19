@@ -9,6 +9,12 @@
     "@landfall/config": "workspace:*",
     "@landfall/dashboard-engine": "workspace:*",
     "@landfall/observability": "workspace:*",
-    "@landfall/signals": "workspace:*"
+    "@landfall/signals": "workspace:*",
+    "helmet": "^8.0.0"
+  },
+  "devDependencies": {
+    "@nestjs/testing": "^11.0.0",
+    "supertest": "^7.0.0",
+    "@types/supertest": "^6.0.0"
   }
 }

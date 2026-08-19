@@ -4,6 +4,7 @@
 // bound here to the trusted incident context. Model = local Ollama/Qwen (dev).
 import { ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { AppConfigService } from '@landfall/config';
+import { withSpan, markActiveSpanError, setActiveSpanAttribute } from '@landfall/observability';
 import { PrismaService, orgByTenantId, resolveTenantIdBySlug } from '@landfall/persistence';
 import type { TimelineEvent as TimelineEventDto } from '@landfall/contracts';
 import { IncidentsService } from '../incidents/incidents.service';
@@ -275,9 +276,23 @@ export class DiagnosisService {
     emitStatus();
     emitRemediation();
 
-    void (async () => {
+    // Hardening pass (issue #167, FR-008): wraps the REAL investigation body,
+    // not `startRun` itself — `startRun` returns in milliseconds while this
+    // task runs for up to `DIAGNOSIS_RUN_TIMEOUT_MS` (default 2 minutes), so a
+    // span around `startRun` would measure only setup. `tenant.id` is set once
+    // resolved below rather than passed up front, since it is not known until
+    // this task itself runs. `markActiveSpanError` is called from the existing
+    // `catch` (which swallows a failed/timed-out run into an
+    // `agent.run.gaveup` timeline append rather than rethrowing) because
+    // `withSpan`'s own error-recording only fires when the wrapped function
+    // itself rejects — it never would here, so without this explicit call the
+    // span would be long but always marked OK.
+    void withSpan(
+      'diagnosis.run',
+      async () => {
       try {
         const tenantId = await this.resolveTenantId(slug);
+        setActiveSpanAttribute('tenant.id', tenantId);
         const engine = await loadDiagnosisEngine();
         const { buildModel, runInvestigation, SCENARIO } = engine;
         // Feature 20260819 (Org-Editable Agent Definitions, "Beacon"): a
@@ -548,9 +563,14 @@ export class DiagnosisService {
         status.phase = 'gave up';
         enqueue('agent.run.gaveup', { error: (e as Error).message });
         emitStatus();
+        // See the docblock above `withSpan(` — this must run before the
+        // error is swallowed, or the span reports success on a failed run.
+        markActiveSpanError(e);
       }
       await queue;
-    })();
+      },
+      { 'incident.id': incidentId },
+    );
 
     return { status: 'started', incidentId };
   }

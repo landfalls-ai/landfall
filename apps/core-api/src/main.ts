@@ -4,9 +4,12 @@ import { NestFactory } from '@nestjs/core';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import helmet from 'helmet';
 import { createLogger, initTelemetry } from '@landfall/observability';
+import { AppConfigService } from '@landfall/config';
 import { AppModule } from './app.module';
 import { setupOpenApi } from './openapi';
 import { RedisIoAdapter } from './realtime/redis-io.adapter';
+import { buildCorsOriginCheck, toOrigin } from './cors/cors-allow-list';
+import { mcpOAuthCors } from './cors/mcp-oauth-cors';
 import {
   PD_WEBHOOK_BODY_LIMIT,
   isPagerDutyWebhookRequest,
@@ -83,8 +86,27 @@ async function bootstrap() {
     }),
   );
 
-  // Allow the SPA (served cross-origin in dev) to call the API.
-  app.enableCors({ origin: true, credentials: true });
+  // Hardening pass (issue #171): the MCP gateway's public OAuth surface
+  // (discovery/DCR/token/revoke) must stay reachable from any origin,
+  // WITHOUT credentials, regardless of the narrowed allow-list below —
+  // mounted BEFORE enableCors so it is not shadowed by it.
+  app.use(mcpOAuthCors());
+
+  // Hardening pass (issue #171): replaces `origin: true` (reflect-any-origin)
+  // with an explicit allow-list built from WEB_BASE_URL (the SPA's own
+  // origin) and PUBLIC_BASE_URL (the API's own public origin — covers the
+  // API-hosted OpenAPI UI, not a second front-end origin). Any
+  // http://localhost:*/http://127.0.0.1:* origin is additionally allowed
+  // outside production, so a Vite dev server that landed on a non-default
+  // port (Vite increments past 5173 when it's taken) is not locked out.
+  const appConfig = app.get(AppConfigService);
+  const corsAllowedOrigins = [toOrigin(appConfig.webBaseUrl), toOrigin(appConfig.publicBaseUrl)];
+  app.enableCors({
+    origin: buildCorsOriginCheck(corsAllowedOrigins, {
+      allowLocalhostInDev: process.env.NODE_ENV !== 'production',
+    }),
+    credentials: true,
+  });
 
   // The OpenAPI document, when `OPENAPI_DOCS_ENABLED=true` (task #407). Mounted
   // after helmet and CORS so the UI inherits the same headers as everything
@@ -115,7 +137,13 @@ async function bootstrap() {
   // final raise lands on an empty listener set and takes the default exit.
   app.enableShutdownHooks();
 
-  const port = process.env.PORT ?? 3001;
+  // Hardening pass (issue #166): read through AppConfigService (reachable
+  // here, after NestFactory.create) so a malformed PORT fails schema
+  // validation at boot instead of reaching app.listen() as NaN. The literal
+  // fallback (3001) is core-api's own historical default, unchanged — the
+  // shared schema deliberately does not supply one (sandbox-worker's default
+  // differs; see libs/config/src/config.schema.ts's PORT comment).
+  const port = appConfig.port ?? 3001;
   await app.listen(port);
 }
 

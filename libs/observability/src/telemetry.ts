@@ -5,6 +5,7 @@ import {
   trace,
   Tracer,
 } from '@opentelemetry/api';
+import { validate } from '@landfall/config';
 
 let currentServiceName: string | undefined;
 let sdkRef: import('@opentelemetry/sdk-node').NodeSDK | undefined;
@@ -17,9 +18,32 @@ let shutdownHooksRegistered = false;
  */
 const DEFAULT_OTLP_ENDPOINT = 'http://localhost:4318';
 
+/**
+ * Hardening pass (issue #166): `initTelemetry` runs as the FIRST statement of
+ * each service's `bootstrap()`, before `NestFactory.create` — so it cannot use
+ * `AppConfigService` (DI does not exist yet). What it CAN do is call
+ * `libs/config`'s own exported `validate(process.env)` directly (no Nest
+ * dependency), which is what this function does — a single source of truth
+ * for the key names/defaults/enum, shared with the schema every other service
+ * reads. `@landfall/config` has no dependency on `@landfall/observability`, so
+ * this is a new, acyclic package edge (research.md R3).
+ *
+ * IMPORTANT: this reads the validated value for OUR OWN decision-making below
+ * — it deliberately does NOT delete, rewrite, or otherwise normalize
+ * `process.env`. In the `'none'` branch, `traceExporter` is simply omitted
+ * from `NodeSDK`'s options, at which point the OpenTelemetry SDK itself reads
+ * `process.env.OTEL_TRACES_EXPORTER` to decide not to export. If this function
+ * ever stopped leaving that variable set in `process.env`, the SDK's own
+ * default (OTLP) would reassert itself and the exporter retry loop closed in
+ * feature 040 T008 would come straight back.
+ */
+function readTelemetryConfig() {
+  return validate(process.env);
+}
+
 /** True when telemetry is explicitly disabled via `OTEL_SDK_DISABLED=true`. */
 function isDisabled(): boolean {
-  return String(process.env.OTEL_SDK_DISABLED ?? '').toLowerCase() === 'true';
+  return readTelemetryConfig().OTEL_SDK_DISABLED === 'true';
 }
 
 /**
@@ -80,8 +104,9 @@ export function initTelemetry(serviceName: string): void {
       W3CBaggagePropagator,
     } = require('@opentelemetry/core') as typeof import('@opentelemetry/core');
 
+    const telemetryConfig = readTelemetryConfig();
     const endpoint = (
-      process.env.OTEL_EXPORTER_OTLP_ENDPOINT ?? DEFAULT_OTLP_ENDPOINT
+      telemetryConfig.OTEL_EXPORTER_OTLP_ENDPOINT ?? DEFAULT_OTLP_ENDPOINT
     ).replace(/\/+$/, '');
 
     const sdk = new NodeSDK({
@@ -102,7 +127,7 @@ export function initTelemetry(serviceName: string): void {
       // no collector: dev has none, and its core-api was retrying OTLP against a
       // dead localhost:4318 every ~30s, writing a full stack trace each time
       // (~5 MB/day, ~15% of the 34 MB/day log-ingest alarm budget).
-      ...(String(process.env.OTEL_TRACES_EXPORTER ?? '').toLowerCase() === 'none'
+      ...(telemetryConfig.OTEL_TRACES_EXPORTER === 'none'
         ? {}
         : {
             traceExporter: new OTLPTraceExporter({
@@ -123,8 +148,8 @@ export function initTelemetry(serviceName: string): void {
 
     sdk.start();
     sdkRef = sdk;
-    const tracesOff = String(process.env.OTEL_TRACES_EXPORTER ?? '').toLowerCase() === 'none';
-    const metricsOff = String(process.env.OTEL_METRICS_EXPORTER ?? '').toLowerCase() === 'none';
+    const tracesOff = telemetryConfig.OTEL_TRACES_EXPORTER === 'none';
+    const metricsOff = telemetryConfig.OTEL_METRICS_EXPORTER === 'none';
     diag.debug(
       `[telemetry] OpenTelemetry SDK started for ${serviceName} → ` +
         `traces=${tracesOff ? 'none (recording, not exported)' : `${endpoint}/v1/traces`}, ` +

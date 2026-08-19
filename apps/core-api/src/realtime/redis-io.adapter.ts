@@ -4,6 +4,7 @@ import { createAdapter } from '@socket.io/redis-adapter';
 import { AppConfigService } from '@landfall/config';
 import { Redis } from 'ioredis';
 import type { Server, ServerOptions } from 'socket.io';
+import { buildCorsOriginCheck, toOrigin } from '../cors/cors-allow-list';
 
 /**
  * Socket.IO adapter backed by the Redis (Valkey) pub/sub adapter (US8, T076).
@@ -49,8 +50,37 @@ export class RedisIoAdapter extends IoAdapter {
     this.logger.log('Socket.IO Redis adapter connected');
   }
 
+  /**
+   * Hardening pass (issue #171, FR-017): applies the SAME CORS allow-list as
+   * `main.ts`'s REST `enableCors` (`cors-allow-list.ts`'s `buildCorsOriginCheck`),
+   * rather than the `@WebSocketGateway({ cors })` decorator's own `origin: true`
+   * — the decorator's `cors` option is evaluated at class-definition time,
+   * before any injector exists, so it genuinely cannot read `AppConfigService`
+   * (the same constraint as the three feature-flag modules in Story 1). This
+   * method already reaches `AppConfigService` via the application context
+   * (see `connectToRedis` above), and Nest merges the decorator's own options
+   * into `options` before calling `createIOServer`, so overriding `cors` here
+   * wins over the decorator's wider default.
+   */
   override createIOServer(port: number, options?: ServerOptions): Server {
-    const server = super.createIOServer(port, options) as Server;
+    const config = this.app.get(AppConfigService);
+    const allowedOrigins = [toOrigin(config.webBaseUrl), toOrigin(config.publicBaseUrl)];
+    // `options` is optional (Nest supplies it once the decorator's own config
+    // is merged in; `path` and the rest of `ServerOptions`' required-looking
+    // fields are actually filled with defaults by the underlying Socket.IO
+    // `Server` constructor at runtime regardless of what's present here) — the
+    // cast reflects that this is a partial override, not a from-scratch
+    // options object.
+    const mergedOptions = {
+      ...options,
+      cors: {
+        origin: buildCorsOriginCheck(allowedOrigins, {
+          allowLocalhostInDev: process.env.NODE_ENV !== 'production',
+        }),
+        credentials: true,
+      },
+    } as ServerOptions;
+    const server = super.createIOServer(port, mergedOptions) as Server;
     if (this.adapterConstructor) {
       server.adapter(this.adapterConstructor);
     }

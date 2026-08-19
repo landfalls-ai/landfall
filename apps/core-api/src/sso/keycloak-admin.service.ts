@@ -1,5 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { AppConfigService } from '@landfall/config';
+import { tracedFetch } from '@landfall/observability';
 
 /** The OIDC settings brokered into Keycloak for an organization. */
 export interface OrgOidcConfig {
@@ -69,14 +70,14 @@ export class KeycloakAdminService {
 
       // PUT updates an existing instance; a 404 means it does not exist yet, so
       // fall back to POST to create it.
-      const updateRes = await fetch(`${base}/${encodeURIComponent(alias)}`, {
+      const updateRes = await tracedFetch(`${base}/${encodeURIComponent(alias)}`, {
         method: 'PUT',
         headers: this.jsonAuthHeaders(token),
         body: JSON.stringify(representation),
       });
 
       if (updateRes.status === 404) {
-        const createRes = await fetch(base, {
+        const createRes = await tracedFetch(base, {
           method: 'POST',
           headers: this.jsonAuthHeaders(token),
           body: JSON.stringify(representation),
@@ -115,7 +116,7 @@ export class KeycloakAdminService {
       client_secret: clientSecret,
     });
 
-    const res = await fetch(
+    const res = await tracedFetch(
       `${url}/realms/${realm}/protocol/openid-connect/token`,
       {
         method: 'POST',
