@@ -47,10 +47,10 @@ export function AzureDoc(): React.ReactElement {
                 <div className="dot3" />
                 <div className="url">portal.azure.com/#view/Microsoft_AAD_RegisteredApps</div>
               </div>
-              <img
-                src="/images/azure/app-registrations-todo.jpg"
-                alt="Placeholder: Entra ID's App registrations page. Real screenshot pending."
-              />
+              <div className="screenshot-pending">
+                <span className="icon">🖼</span>
+                <span className="label">Entra ID's App registrations page.</span>
+              </div>
             </div>
             <figcaption>Screenshot pending — see this guide's tracked follow-up.</figcaption>
           </figure>
