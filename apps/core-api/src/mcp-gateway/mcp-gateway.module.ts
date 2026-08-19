@@ -22,6 +22,7 @@
 import { Module, type DynamicModule } from '@nestjs/common';
 import { ScheduleModule } from '@nestjs/schedule';
 import { AuditModule } from '@landfall/observability';
+import { validatedFlag } from '@landfall/config';
 import { IncidentsModule } from '../incidents/incidents.module';
 import { VettingModule } from '../vetting/vetting.module';
 import { OrgMemoryModule } from '../org-memory/org-memory.module';
@@ -38,7 +39,12 @@ import { SessionAuthGuard } from '../onboarding/session-auth.guard';
 @Module({})
 export class McpGatewayModule {
   static register(): DynamicModule {
-    const enabled = process.env.MCP_GATEWAY_ENABLED === 'true';
+    // Hardening pass (issue #166): reads the schema-validated result instead of
+    // an unvalidated raw process.env comparison. Still resolved at module-
+    // composition time (`AppConfigService` cannot be injected here — see
+    // `validatedFlag`'s docblock) — this is a validation/typo-safety
+    // improvement, not a switch to DI.
+    const enabled = validatedFlag('MCP_GATEWAY_ENABLED');
     return {
       module: McpGatewayModule,
       imports: enabled

@@ -39,7 +39,7 @@ import type { Server } from 'node:http';
 import type { INestApplication } from '@nestjs/common';
 import { SchedulerRegistry } from '@nestjs/schedule';
 import { ThrottlerStorage } from '@nestjs/throttler';
-import type { ThrottlerStorageService } from '@nestjs/throttler';
+import { RedisThrottlerStorage } from '../../src/rate-limit/redis-throttler-storage';
 import { Prisma, type PrismaService } from '@landfall/persistence';
 import { startStack, type IntegrationStack } from './bootstrap';
 import { onboardUser } from './flows';
@@ -53,14 +53,20 @@ import { assertUniformRejection } from './support/uniform-rejection';
  * bucket regardless of `X-Forwarded-For` (which only the guard's own audit
  * aggregation reads). The file has grown well past 60 requests, so whichever
  * blocks happen to run last start drawing 429s for reasons of file ORDER, not
- * behavior. Draining the in-memory throttle bucket between blocks keeps each
- * block's verdicts about its own requests. Test-side only — the route's
- * production throttle is untouched, and T023's cold/warm cost accounting is
- * unaffected (its buckets are the guard's own, keyed by X-Forwarded-For).
+ * behavior. Draining the throttle bucket between blocks keeps each block's
+ * verdicts about its own requests. Test-side only — the route's production
+ * throttle is untouched, and T023's cold/warm cost accounting is unaffected
+ * (its buckets are the guard's own, keyed by X-Forwarded-For).
+ *
+ * Hardening pass (issue #170): the throttler storage is now Redis-backed
+ * (`RedisThrottlerStorage`), which has no `.storage` Map to `.clear()` — each
+ * booted app instance already gets its own random namespace under
+ * `NODE_ENV=test`, so draining is now "delete every key under THIS instance's
+ * own namespace".
  */
-function drainRouteThrottle(app: INestApplication): void {
-  const storage = app.get<ThrottlerStorageService>(ThrottlerStorage as never, { strict: false });
-  storage.storage.clear();
+async function drainRouteThrottle(app: INestApplication): Promise<void> {
+  const storage = app.get<RedisThrottlerStorage>(ThrottlerStorage as never, { strict: false });
+  await storage.clearNamespace();
 }
 
 const SLUG = 'opsgenie-ingest-org';
@@ -1157,7 +1163,7 @@ describe('story #207 US1 — an Opsgenie alert opens (or attaches to) one war ro
 
     let resumeSweeps: () => void;
 
-    beforeAll(() => {
+    beforeAll(async () => {
       // Same reason T023 quiesces them: a scheduled sweep firing mid-assertion
       // appends events that have nothing to do with the delivery being
       // measured, and a "zero new rows" claim would then fail occasionally for
@@ -1169,7 +1175,7 @@ describe('story #207 US1 — an Opsgenie alert opens (or attaches to) one war ro
       // against the 60/min bucket every delivery in this FILE shares, and T011
       // (#427) added four more. A 429 here would fail an assertion about
       // audit-trail content for a reason that is really about file order.
-      drainRouteThrottle(stack.app);
+      await drainRouteThrottle(stack.app);
     });
 
     afterAll(() => {
@@ -1365,8 +1371,8 @@ describe('story #207 US1 — an Opsgenie alert opens (or attaches to) one war ro
     // running quickstart.md's own documented suite command end to end (#406):
     // every case here passes in isolation and four of them fail in the whole-
     // file run. T022/T024 already drain for exactly this reason.
-    beforeAll(() => {
-      drainRouteThrottle(stack.app);
+    beforeAll(async () => {
+      await drainRouteThrottle(stack.app);
     });
 
     /** An action delivery that carries Opsgenie's own timestamp. */
@@ -1500,8 +1506,8 @@ describe('story #207 US1 — an Opsgenie alert opens (or attaches to) one war ro
   describe('authenticated deliveries this story does not act on', () => {
     // #1166 sweep follow-through: the #1133/#1154 merges grew this file past
     // its shared 60/min route budget again — drain, as T022/T024 already do.
-    beforeAll(() => {
-      drainRouteThrottle(stack.app);
+    beforeAll(async () => {
+      await drainRouteThrottle(stack.app);
     });
 
     // `og-alert-noop-0001` is deliberately never `Create`d anywhere in this
@@ -1613,8 +1619,8 @@ describe('story #207 US1 — an Opsgenie alert opens (or attaches to) one war ro
 
     // #1162: this block runs after ~60 same-bucket deliveries — drain the
     // route throttle so its verdicts are about authentication, not file order.
-    beforeAll(() => {
-      drainRouteThrottle(stack.app);
+    beforeAll(async () => {
+      await drainRouteThrottle(stack.app);
     });
     let otherSecret: string;
 
@@ -1806,8 +1812,8 @@ describe('story #207 US1 — an Opsgenie alert opens (or attaches to) one war ro
   describe('T024 (US3) — an authenticated odd body is accepted, never retried', () => {
     // #1162: same as T022 — drain the shared route-throttle bucket so a 202
     // verdict is about the body, not about how many tests ran before this one.
-    beforeAll(() => {
-      drainRouteThrottle(stack.app);
+    beforeAll(async () => {
+      await drainRouteThrottle(stack.app);
     });
     // Opsgenie retries a non-2xx delivery with backoff and eventually disables
     // the webhook integration outright. So a body that authenticated but does

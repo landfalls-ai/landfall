@@ -11,7 +11,7 @@
 
 import { DynamicModule, Module } from '@nestjs/common';
 import { ScheduleModule } from '@nestjs/schedule';
-import { AppConfigService } from '@landfall/config';
+import { AppConfigService, validatedFlag } from '@landfall/config';
 import { AuditModule } from '@landfall/observability';
 import { OnboardingModule } from '../onboarding/onboarding.module';
 import { IntegrationsModule } from '../integrations/integrations.module';
@@ -58,7 +58,8 @@ function secretsBackendFactory(config: AppConfigService): SecretsBackend {
 @Module({})
 export class TenantIdpModule {
   static register(): DynamicModule {
-    const enabled = process.env['TENANT_IDP_ENABLED'] === 'true';
+    // Hardening pass (issue #166): schema-validated read, not raw process.env.
+    const enabled = validatedFlag('TENANT_IDP_ENABLED');
     return {
       module: TenantIdpModule,
       // ScheduleModule.forRoot() — feature 105: this module needs its OWN

@@ -10,6 +10,7 @@
 // (These three properties are precisely why `sns-validator` could not be used as
 // the crypto core: its cert fetch is a private closure with no timeout, no size
 // cap, and a module-level cache that never evicts — research.md Decision 4.1.)
+import { tracedFetch } from '@landfall/observability';
 
 /** Fetches a PEM for `url`. Injectable so tests never touch the network. */
 export type CertFetcher = (url: string) => Promise<string>;
@@ -85,7 +86,7 @@ export class CertCache {
  * hostile-but-allow-listed response cannot exhaust memory.
  */
 export const fetchCertificate: CertFetcher = async (url: string) => {
-  const response = await fetch(url, {
+  const response = await tracedFetch(url, {
     signal: AbortSignal.timeout(CERT_TIMEOUT_MS),
     redirect: 'error', // a redirect would escape the anchored-host check
   });

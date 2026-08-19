@@ -38,6 +38,8 @@ export {
   extractTraceContext,
   tracedFetch,
   withSpan,
+  markActiveSpanError,
+  setActiveSpanAttribute,
 } from './propagation';
 export { TraceContextMiddleware } from './trace-context.middleware';
 

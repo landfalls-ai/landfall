@@ -344,6 +344,19 @@ importers:
       '@nestjs/platform-express':
         specifier: ^11.0.0
         version: 11.1.28(@nestjs/common@11.1.28(reflect-metadata@0.2.2)(rxjs@7.8.1))(@nestjs/core@11.1.28)
+      helmet:
+        specifier: ^8.0.0
+        version: 8.3.0
+    devDependencies:
+      '@nestjs/testing':
+        specifier: ^11.0.0
+        version: 11.1.28(@nestjs/common@11.1.28(reflect-metadata@0.2.2)(rxjs@7.8.1))(@nestjs/core@11.1.28)(@nestjs/microservices@11.2.1)(@nestjs/platform-express@11.1.28)
+      '@types/supertest':
+        specifier: ^6.0.0
+        version: 6.0.3
+      supertest:
+        specifier: ^7.0.0
+        version: 7.2.2
 
   apps/web:
     dependencies:
@@ -538,6 +551,9 @@ importers:
 
   libs/observability:
     dependencies:
+      '@landfall/config':
+        specifier: workspace:*
+        version: link:../config
       '@landfall/persistence':
         specifier: workspace:*
         version: link:../persistence
@@ -625,6 +641,9 @@ importers:
 
   libs/self-monitoring:
     dependencies:
+      '@landfall/observability':
+        specifier: workspace:*
+        version: link:../observability
       zod:
         specifier: ^3.23.0
         version: 3.25.76

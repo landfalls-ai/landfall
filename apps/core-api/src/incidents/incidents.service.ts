@@ -32,6 +32,7 @@ import {
   type OrgMetrics,
 } from '@landfall/org-metrics';
 import { AppConfigService } from '@landfall/config';
+import { withSpan } from '@landfall/observability';
 import { AnalyticsService } from '../analytics/analytics.service';
 import { incidentResolvedEmail } from '@landfall/email-templates';
 import { MailerService } from '../onboarding/mailer.service';
@@ -300,6 +301,26 @@ export class IncidentsService {
    * unaffected by this split.
    */
   async appendEventInTx(
+    tx: DbClient,
+    tenantId: string,
+    incidentId: string,
+    dto: AppendEvent,
+    actorType: ActorType,
+    actorId: string,
+  ): Promise<{ event: TimelineEventDto; resolvedNotice: ResolvedNotice | null }> {
+    // Hardening pass (issue #167, FR-007): this is the single seam every
+    // timeline-append path passes through — including PostgresContextDriver's
+    // own append (its docblock records calling this directly to keep the CXI
+    // idempotency write in the same transaction), so wrapping it here covers
+    // both.
+    return withSpan(
+      'incidents.appendEventInTx',
+      async () => this.appendEventInTxImpl(tx, tenantId, incidentId, dto, actorType, actorId),
+      { 'incident.id': incidentId, 'tenant.id': tenantId },
+    );
+  }
+
+  private async appendEventInTxImpl(
     tx: DbClient,
     tenantId: string,
     incidentId: string,
