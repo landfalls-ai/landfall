@@ -5,9 +5,15 @@
 import { HUMAN_ONLY_EVENT_TYPES, isHumanOnlyEventType } from '../src';
 
 describe('HUMAN_ONLY_EVENT_TYPES', () => {
-  it('names resolution, pin/unpin, and applied-externally', () => {
+  it('names resolution, pin/unpin, applied-externally, and stage advance', () => {
     expect([...HUMAN_ONLY_EVENT_TYPES].sort()).toEqual(
-      ['remediation.applied-externally', 'status.changed', 'widget.pinned', 'widget.unpinned'].sort(),
+      [
+        'remediation.applied-externally',
+        'stage.changed',
+        'status.changed',
+        'widget.pinned',
+        'widget.unpinned',
+      ].sort(),
     );
   });
   it('classifies types', () => {

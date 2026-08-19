@@ -16,7 +16,18 @@ export const INCIDENT_EVENT_TYPES = [
   'demo.marked',
   'selfmon.marked',
   'edge.provisional',
+  'stage.changed',
 ] as const;
+
+/**
+ * Feature 20260818 (incident-lifecycle-workflows): the four fixed lifecycle stages a workflow
+ * configuration can attach steps to — deliberately a SEPARATE axis from `status` (open/resolved/
+ * closed/...), not a replacement. An incident's `stage` can sit at `'triggered'`/`'converging'`/
+ * `'mitigating'` independent of whether it's still open; reaching Landfall is NOT driven by this
+ * field alone (see `stage.changed`'s fold comment below) — it's an OR against `isResolvedStatus`
+ * in `incidents.service.ts`, resolved by the workflow step runner, not rewritten here.
+ */
+export type LifecycleStage = 'triggered' | 'converging' | 'mitigating' | 'landfall';
 
 /** Union of the recognized incident timeline event types. */
 export type IncidentEventType = (typeof INCIDENT_EVENT_TYPES)[number];
@@ -112,6 +123,13 @@ export interface IncidentState {
    * resolved to no specific entity.
    */
   alertEntity: { kind: string; id: string } | null;
+  /**
+   * Feature 20260818 (incident-lifecycle-workflows): the incident's lifecycle stage, folded from
+   * `stage.changed` events exactly like `severity` folds from `severity.changed` — a simple
+   * override, no cross-field interaction. `null` until the first `stage.changed` append, read as
+   * "not yet advanced past Triggered" (mirrors how `status: null` already reads as `'open'`).
+   */
+  stage: LifecycleStage | null;
 }
 
 /** Minimal shape the fold needs from a timeline event (order by `seq`). */
@@ -135,6 +153,7 @@ export function emptyState(): IncidentState {
     alertSource: null,
     alertContext: null,
     alertEntity: null,
+    stage: null,
   };
 }
 
@@ -272,6 +291,16 @@ export function applyEvent(
           readBoolean(event.payload, 'provisional') ?? state.provisional,
         provisionalUntil:
           readString(event.payload, 'provisionalUntil') ?? state.provisionalUntil,
+      };
+    // Feature 20260818 (incident-lifecycle-workflows) — same simple-override shape as
+    // `severity.changed`. A malformed/missing `stage` payload leaves the prior value, never
+    // resets to null (the stream may carry a `stage.changed` written by older code with a
+    // superset of stages this reducer doesn't recognize yet — forward-compatible by construction,
+    // same as every other case in this switch).
+    case 'stage.changed':
+      return {
+        ...state,
+        stage: (readString(event.payload, 'stage') as LifecycleStage | null) ?? state.stage,
       };
     default:
       return state;

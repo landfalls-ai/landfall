@@ -1,6 +1,11 @@
 // Incident event backbone: create, timeline append/read, projected state.
 import { fetchJson, incidentPath, orgPath } from './client';
 
+/** Feature 20260818 (incident-lifecycle-workflows): mirrors the core-api
+ * `LifecycleStage` union (`apps/core-api/src/incidents/incident-events.ts`) —
+ * a separate axis from `status`, not a replacement. */
+export type LifecycleStage = 'triggered' | 'converging' | 'mitigating' | 'landfall';
+
 /** An incident row (denormalized read-model projected from its timeline). */
 export interface Incident {
   id: string;
@@ -63,6 +68,9 @@ export interface IncidentState {
     alertContext?: string | null;
     /** The entity the alert resolved to, e.g. `{kind: "service", id: "checkout-service"}`. */
     alertEntity?: { kind: string; id: string } | null;
+    /** Feature 20260818 (incident-lifecycle-workflows): a separate axis from
+     * `status`, not a replacement — see StageControl.tsx/useIncidentMeta.ts. */
+    stage?: LifecycleStage | null;
     [key: string]: unknown;
   };
 }
@@ -123,6 +131,13 @@ export function resolveIncident(slug: string, id: string, expectedSeq: number, n
 
 export function reopenIncident(slug: string, id: string, expectedSeq: number): Promise<TimelineEvent> {
   return appendIncidentEvent(slug, id, { type: 'status.changed', expectedSeq, payload: { status: 'open' } });
+}
+
+// Feature 20260818 (incident-lifecycle-workflows): advancing an incident's
+// lifecycle stage is a human decision too, same shape as resolve/reopen
+// above — the server refuses it from an edge/guest principal (403).
+export function advanceStage(slug: string, id: string, expectedSeq: number, stage: string): Promise<TimelineEvent> {
+  return appendIncidentEvent(slug, id, { type: 'stage.changed', expectedSeq, payload: { stage } });
 }
 
 export function pinWidget(slug: string, id: string, expectedSeq: number, sourceSeq: number): Promise<TimelineEvent> {

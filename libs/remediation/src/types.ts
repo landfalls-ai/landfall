@@ -4,7 +4,12 @@
 // default adapter. All state is a projection of the incident timeline.
 
 export type RemediationStatus = 'proposed' | 'approved' | 'executing' | 'executed' | 'failed';
-export type RemediationOrigin = 'war-room' | 'edge';
+// Feature 20260818 (incident-lifecycle-workflows): 'workflow' — a proposal
+// created automatically by a configured lifecycle-stage action step, never by
+// a human in the war room or an edge principal. Additive widening only: no
+// existing payload is invalidated (same reasoning this codebase's other
+// additive union changes, e.g. TriggerSourceSchema, already document).
+export type RemediationOrigin = 'war-room' | 'edge' | 'workflow';
 
 /** Minimal timeline event shape the reducer reads (subset of TimelineEventDto). */
 export interface RemediationEvent {

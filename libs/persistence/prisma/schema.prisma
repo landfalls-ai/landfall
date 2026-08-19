@@ -108,6 +108,15 @@ model Organization {
   // A stored value can never weaken the gate: clampToFloor runs again inside
   // decideAdmission (FR-029, defense in depth).
   admissionPolicy Json?    @map("admission_policy")
+  // feature 20260818 (incident-lifecycle-workflows): per-org configuration of
+  // which connected integrations get queried/proposed-against automatically
+  // at each of the four lifecycle stages (Triggered/Converge/Mitigate/
+  // Landfall) — see WorkflowConfig in apps/core-api/src/workflows. Same
+  // precedent as admissionPolicy directly above: tenant CONFIGURATION, not
+  // incident-timeline truth, so a plain mutable column rather than an event
+  // or a table of its own. NULL ⇒ unconfigured, incident behavior unchanged
+  // (FR-014) — never backfilled to an empty-but-present object.
+  workflowConfig Json?    @map("workflow_config")
   // ── feature 043: per-tenant OIDC federation ────────────────────────────────
   /// Slice 5. When true, members of this org MUST authenticate through its own
   /// provider; password sign-in is refused for them. Settable ONLY when the
