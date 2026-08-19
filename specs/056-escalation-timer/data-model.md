@@ -222,10 +222,14 @@ export type StandingApprovalStatus =
   | { valid: false; reason: 'no-approval' | 'approval-revoked' | 'approval-version-mismatch' };
 
 /** Is this paged responder still outstanding past the org's timeout, as of `now`?
- * Pure — research.md R3. */
+ * Pure — research.md R3. `sentAt` (renamed from an earlier, ambiguous `pagedAt` —
+ * analyze-pass fix, 2026-08-19) is DELIBERATELY the page's send timestamp
+ * (`comms.message.sent`'s `at`), never its draft timestamp (FR-007a) — a page that
+ * was only drafted, not sent (e.g. a `canSend` refusal), must not silently start
+ * the escalation countdown for that responder. */
 export function isOutstandingPastTimeout(
   join: JoinStatus,
-  pagedAt: string,
+  sentAt: string,
   timeoutMinutes: number,
   now: Date,
 ): boolean;

@@ -134,8 +134,8 @@ apps/core-api/src/oncall/
 apps/core-api/test/integration/
 └── oncall-escalation.integration-spec.ts   # NEW — Testcontainers: escalate-on-timeout (fallback list), no-escalate-on-ack/join, late-ack race, exhaustion (once, not twice), refused-without-standing-approval, approve→escalates, revoke-mid-chain→refuses, edit-config→auto-invalidates, restart-safety, overlapping-sweep-idempotency, freeze-on-close, reconfigured-timeout
 
-apps/web/src/.../timeline/ (or wherever the room feed's event-type renderer lives — confirm exact path at task start)
-└── messageRenderers.tsx (or equivalent)   # EXTEND — 3 new render-case entries: oncall.escalation.paged / .exhausted / .refused (research.md R13, FR-011b)
+apps/web/src/features/warroom/
+└── messageRenderers.tsx   # EXTEND — 3 new render-case entries: oncall.escalation.paged / .exhausted / .refused (research.md R13, FR-011b; path confirmed via /speckit.analyze pass, 2026-08-19)
 
 libs/persistence/prisma/
 ├── schema.prisma                 # EXTEND — Organization gains escalationTimeoutMinutes/escalationFallbackResponders columns; NEW OnCallEscalationApproval model + its back-relation on Organization

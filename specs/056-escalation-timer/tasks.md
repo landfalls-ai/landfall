@@ -69,11 +69,15 @@ Single project (NestJS monorepo) — `libs/oncall/src/`, `apps/core-api/src/onca
       `EscalationRoundState`, `StandingApprovalPort`, `EscalationPolicyPort`, or
       `AlwaysRefuseApprovalPort` — none of these match the shipped `EscalationStep`/`EscalationOutcome`/
       `EscalationChainSource` union, which is reused as-is.
-- [ ] T005 [P] Implement `isOutstandingPastTimeout(join, pagedAt, timeoutMinutes, now)` in new file
+- [ ] T005 [P] Implement `isOutstandingPastTimeout(join, sentAt, timeoutMinutes, now)` in new file
       `libs/oncall/src/escalation-outstanding.ts` (research.md R3 — pure, no I/O, `now` passed
-      explicitly). Unit tests first in `libs/oncall/test/escalation-outstanding.spec.ts`: past-timeout
-      + not-joined → true; acked-before-timeout → false; joined-present → false; boundary-exact →
-      false; boundary-just-past → true.
+      explicitly). `sentAt` MUST be the page's SEND timestamp, not its draft timestamp (FR-007a,
+      data-model.md) — the caller (T019) is responsible for passing the `comms.message.sent` event's
+      `at`, never `comms.message.drafted`'s. Unit tests first in
+      `libs/oncall/test/escalation-outstanding.spec.ts`: past-timeout + not-joined → true;
+      acked-before-timeout → false; joined-present → false; boundary-exact → false;
+      boundary-just-past → true; a drafted-but-never-sent page (no `comms.message.sent` event for
+      that responder/round) → false, never outstanding (FR-007a regression case).
 - [ ] T006 [P] Implement `escalationPolicyVersionOf(config: EscalationConfig): string` in new file
       `libs/oncall/src/escalation-approval.ts` (research.md R7 — DJB2 hash, mirrors
       `libs/comms/src/messages.ts`'s `versionOf` exactly). Unit tests first in
@@ -192,8 +196,13 @@ a valid standing approval granted, verify the next fallback-list responder is ac
 - [ ] T018 [US1] Implement the send-path helper in `apps/core-api/src/oncall/oncall.service.ts` (or a
       new focused helper file if `oncall.service.ts` is getting large): given a responder + level +
       round, call `CommsService.draft()` with an explicit `escalationIdempotencyKey(...)` override
-      (NOT the key `buildPagingNotification` would default to — collision risk, research.md R9),
-      then `CommsService.approve(messageId, approvedBy: <approval's granting actorUserId>)`, then
+      (NOT the key `buildPagingNotification` would default to — collision risk, research.md R9) AND
+      the FR-009 extra payload fields data-model.md specifies (`escalationLevel`, `chainRef: {source,
+      policyRef?}`, `standingApprovalVersion`) passed through `draft()`'s `extra` argument the same
+      way feature 028's paging already threads `idempotencyKey`/`responderId`/`dashboardUrl`
+      (`comms.service.ts:85-95`) — these three fields are NOT optional additions, they are what
+      FR-009 requires be recorded and what T026's frontend renderer will read. Then
+      `CommsService.approve(messageId, approvedBy: <approval's granting actorUserId>)`, then
       `CommsService.send(messageId)`. On any `canSend` refusal, record it on the timeline rather than
       swallowing it. Depends on: T010.
 - [ ] T019 [US1] Implement `EscalationSweepService` in `apps/core-api/src/oncall/escalation-sweep.service.ts`:
@@ -239,7 +248,11 @@ for another, verify resolution picks the right source for each.
       stays `undefined` and every org escalates via its fallback list (US1 already fully functional
       standalone). Catch `readEscalationPolicy`'s thrown errors and record an honest `lookup-failed`
       timeline note (FR-014) — this outcome is NOT representable inside `EscalationOutcome`, so it's
-      handled at this call site, not inside `libs/oncall`. Depends on: T019.
+      handled at this call site, not inside `libs/oncall`. When a PD lookup fails AND a fallback list
+      IS configured, resolution proceeds via the fallback list per FR-005, but the timeline note MUST
+      mark this as a failure-triggered substitution (e.g. `reason: 'pd-lookup-failed'`) — distinct
+      from the ordinary "org has no PD policy configured at all" fallback case, which carries no such
+      flag (FR-005/FR-014's honesty requirement). Depends on: T019.
 - [ ] T023 [US2] Integration test addition in `oncall-escalation.integration-spec.ts`: PD-unconfigured
       org still escalates via fallback list (unblocked today, already covered by T017); neither
       configured → `no-chain` recorded honestly (unblocked today); PD-configured org escalates via
@@ -266,11 +279,12 @@ loud `oncall.escalation.exhausted` event, AND render it visibly in the room feed
       ARRAY, e.g. `[1,2]`, not a count); repeated/overlapping sweep ticks after exhaustion → still
       exactly one. Depends on: T024.
 - [ ] T026 [US3, FR-011b, research.md R13] Add render-case entries for `oncall.escalation.paged`,
-      `oncall.escalation.exhausted`, and `oncall.escalation.refused` to the room feed's timeline
-      event renderer (confirm the exact file at task-start — the existing `messageRenderers`-shaped
-      component that currently falls through to an unrendered generic case for every `oncall.*`
-      type). Each renders a short human-readable summary line (e.g. "Escalated to Level 2 (Sam
-      Okafor) — no answer from Level 1"). Depends on: T024, T003.
+      `oncall.escalation.exhausted`, and `oncall.escalation.refused` to
+      `apps/web/src/features/warroom/messageRenderers.tsx` (path confirmed via `/speckit.analyze`,
+      2026-08-19 — the file currently falls through to an unrendered generic case for every
+      `oncall.*` type). Each renders a short human-readable summary line (e.g. "Escalated to Level 2
+      (Sam Okafor) — no answer from Level 1"). Extend `messageRenderers.test.tsx` with cases for all
+      three new render entries. Depends on: T024, T003.
 
 **Checkpoint**: US1+US2+US3+US4 — the full P1 scope — functional; escalation is never silently
 swallowed (running out of chain, PD lookup failure, missing config, or missing approval all produce

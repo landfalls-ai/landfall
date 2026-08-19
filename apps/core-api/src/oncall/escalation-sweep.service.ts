@@ -1,0 +1,217 @@
+// escalation-sweep.service.ts — the periodic "notice silence" tick (feature
+// 056, epic #191 "P0-2"). Reads every tenant with a plausibly-open incident,
+// derives "outstanding past timeout" purely from the timeline (FR-002/FR-007),
+// and — only when a valid standing approval exists (Constitution Principle V,
+// plan.md's Constitution Check) — drafts, approves, and sends the next-level
+// page via the already-shipped chain-resolution logic
+// (`buildEscalationChain`/`resolveNextEscalation`, `libs/oncall/src/escalation.ts`).
+//
+// No escalation-timer state is ever held only in process memory: every fact
+// this service acts on is re-derived from the timeline (or from
+// `organizations`/`oncall_escalation_approvals`, both read fresh) on every
+// tick, so a restart or a different replica recomputes the identical answer
+// (Principle III, research.md R1).
+import { ConflictException, Injectable, Logger } from '@nestjs/common';
+import { Cron, CronExpression } from '@nestjs/schedule';
+import { PrismaService, orgByTenantId, withTenant } from '@landfall/persistence';
+import {
+  ONCALL_EVENT_TYPES,
+  buildEscalationChain,
+  escalationExhaustedEvent,
+  escalationRefusedEvent,
+  isOutstandingPastTimeout,
+  resolveNextEscalation,
+  type EscalationConfig,
+  type FallbackResponder,
+  type OnCallEvent,
+  type OnCallResponder,
+  type StandingApprovalStatus,
+} from '@landfall/oncall';
+import { IncidentsService } from '../incidents/incidents.service';
+import { OnCallService } from './oncall.service';
+import { EscalationConfigService } from './escalation-config.service';
+import { EscalationApprovalService } from './escalation-approval.service';
+
+const SWEEP_ACTOR = 'escalation-sweep';
+
+@Injectable()
+export class EscalationSweepService {
+  private readonly logger = new Logger(EscalationSweepService.name);
+
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly incidents: IncidentsService,
+    private readonly oncall: OnCallService,
+    private readonly config: EscalationConfigService,
+    private readonly approvals: EscalationApprovalService,
+  ) {}
+
+  /**
+   * Every 60 seconds (research.md R1 — `CronExpression.EVERY_MINUTE`, no
+   * custom cron string). Under N replicas, N ticks run; that is harmless —
+   * every action below is at-most-once via the timeline itself (the
+   * idempotency key for a page, an existing-event check for
+   * exhaustion/refusal), the same posture `selfmon-reconcile.service.ts`
+   * already documents for this exact class of periodic job. A tick-level
+   * Redis lock is a cost optimization to add later, not a correctness
+   * requirement (research.md R1 addendum).
+   */
+  @Cron(CronExpression.EVERY_MINUTE)
+  async sweep(): Promise<void> {
+    const tenantIds = await this.prisma.$queryRaw<Array<{ tenant_id: string }>>`
+      SELECT * FROM landfall_list_open_incident_tenant_ids()
+    `;
+    for (const { tenant_id: tenantId } of tenantIds) {
+      try {
+        await this.sweepTenant(tenantId);
+      } catch (e) {
+        // One tenant's failure must never stop the sweep for every other
+        // tenant (Principle III — statelessness/isolation under load).
+        this.logger.error(`escalation sweep failed for tenant ${tenantId}: ${(e as Error).message}`);
+      }
+    }
+  }
+
+  private async sweepTenant(tenantId: string): Promise<void> {
+    const org = await orgByTenantId(this.prisma, tenantId, { slug: true });
+    if (!org?.slug) return;
+    const slug = org.slug;
+
+    // Re-enter RLS (withTenant) for the real per-incident read, per
+    // research.md R1/R2 — the SECURITY DEFINER discovery function above only
+    // narrowed which tenants to look at, it never returned row data.
+    const incidentRows = await withTenant(this.prisma, tenantId, (tx) =>
+      tx.incident.findMany({
+        where: { tenantId, OR: [{ status: null }, { status: { notIn: ['resolved', 'closed'] } }] },
+        select: { id: true },
+      }),
+    );
+    if (incidentRows.length === 0) return;
+
+    // Read config + approval status ONCE per tenant per tick, not once per
+    // incident — both are cheap tenant-scoped reads and every incident in
+    // this tenant shares the same answer.
+    const config = await this.config.getByTenantId(tenantId);
+    const approvalStatus = await this.approvals.getStatusByTenantId(tenantId);
+
+    for (const { id: incidentId } of incidentRows) {
+      try {
+        await this.sweepIncident(slug, incidentId, config, approvalStatus);
+      } catch (e) {
+        this.logger.error(`escalation sweep failed for incident ${incidentId} (tenant ${tenantId}): ${(e as Error).message}`);
+      }
+    }
+  }
+
+  private async sweepIncident(
+    slug: string,
+    incidentId: string,
+    config: EscalationConfig,
+    approvalStatus: StandingApprovalStatus,
+  ): Promise<void> {
+    // FR-012: never evaluate/escalate an incident that is not OPEN. This is
+    // the AUTHORITATIVE check — the SECURITY DEFINER function's narrowing by
+    // `Incident.status` (a read-model projection column) is only a cheap
+    // pre-filter (research.md R1).
+    if (!(await this.oncall.isOpen(slug, incidentId))) return;
+
+    const { resolution, joinStates, sentAtByResponder } = await this.oncall.assembleJoinState(slug, incidentId);
+    if (resolution.outcome !== 'resolved' || resolution.responders.length === 0) return; // no active paging round at all
+
+    const now = new Date();
+    const outstanding = joinStates.filter((js) => {
+      const sentAt = sentAtByResponder.get(js.responderId);
+      if (!sentAt) return false; // never actually SENT (FR-007a) -- never outstanding
+      return isOutstandingPastTimeout(js.join, sentAt, config.timeoutMinutes, now);
+    });
+    if (outstanding.length === 0) return; // nobody has gone silent past the timeout yet
+
+    const timeline = await this.oncall.timeline(slug, incidentId);
+    const roundEvents = timeline as OnCallEvent[]; // structurally compatible: {seq?, type, occurredAt?, payload}
+
+    const chain = buildEscalationChain({
+      // PD-policy branch: `[BLOCKED: #212]` — `policyLevels` stays `undefined`
+      // until story #212 (specs/058-pd-schedules-escalation) lands. Every org
+      // escalates via its fallback list today; wiring the real adapter here
+      // is a one-line change with zero change to `libs/oncall`
+      // (`buildEscalationChain` already accepts `policyLevels`).
+      orgFallback: config.fallbackResponders.map(widenFallbackResponder),
+    });
+
+    const step = resolveNextEscalation(chain, roundEvents, resolution.lookupSeq);
+    const at = new Date().toISOString();
+
+    if (step.outcome === 'no-chain') return; // FR-006/FR-018: honest no-op, nothing to page with
+
+    if (step.outcome === 'chain-exhausted') {
+      const already = timeline.some(
+        (e) =>
+          e.type === ONCALL_EVENT_TYPES.escalationExhausted &&
+          Number((e.payload as Record<string, unknown>)?.resolutionSeq) === resolution.lookupSeq,
+      );
+      if (already) return; // FR-011: at most once per round
+      const ev = escalationExhaustedEvent(resolution.lookupSeq, step.attemptedLevels, step.chainSource, step.policyRef || undefined, at);
+      await this.appendSystem(slug, incidentId, ev.type, ev.payload);
+      return;
+    }
+
+    // step.outcome === 'next-level'
+    if (!approvalStatus.valid) {
+      const already = timeline.some(
+        (e) =>
+          e.type === ONCALL_EVENT_TYPES.escalationRefused &&
+          Number((e.payload as Record<string, unknown>)?.resolutionSeq) === resolution.lookupSeq &&
+          (e.payload as Record<string, unknown>)?.reason === approvalStatus.reason,
+      );
+      if (already) return; // don't spam an identical refusal every tick
+      const ev = escalationRefusedEvent(resolution.lookupSeq, approvalStatus.reason, at);
+      await this.appendSystem(slug, incidentId, ev.type, ev.payload);
+      return; // NEVER treated as chain-exhausted (FR-009) — refusal short-circuits here.
+    }
+
+    for (const responder of step.responders) {
+      await this.oncall.sendEscalationPage(slug, incidentId, {
+        responder,
+        level: step.level!,
+        resolutionSeq: resolution.lookupSeq,
+        chainSource: step.chainSource,
+        policyRef: step.policyRef,
+        approvedByUserId: approvalStatus.approvedByUserId,
+        standingApprovalVersion: approvalStatus.version,
+      });
+    }
+  }
+
+  private async appendSystem(slug: string, incidentId: string, type: string, payload: Record<string, unknown>): Promise<void> {
+    for (let attempt = 0; attempt < 6; attempt++) {
+      const tl = await this.incidents.getTimeline(slug, incidentId);
+      const expectedSeq = tl.length ? Math.max(...tl.map((e) => e.seq ?? 0)) + 1 : 0;
+      try {
+        await this.incidents.appendSystemEvent(slug, incidentId, { type, expectedSeq, payload }, SWEEP_ACTOR);
+        return;
+      } catch (e) {
+        if (e instanceof ConflictException) continue;
+        throw e;
+      }
+    }
+    throw new ConflictException('could not append escalation event after retries');
+  }
+}
+
+/** Admin-entered fallback responder -> full `OnCallResponder`, the same
+ * widening `OnCallService.mapResponders()` does for PagerDuty-sourced
+ * responders (research.md R2/R4). Simulation-shaped: no real Slack lookup for
+ * a fallback-list entry — an email, when present, is a clearly-simulated DM
+ * target, matching `mapResponders`' own simulation branch. */
+function widenFallbackResponder(r: FallbackResponder): OnCallResponder {
+  return {
+    responderId: r.responderId,
+    displayName: r.displayName,
+    email: r.email,
+    slackHandle: r.email,
+    slackReachable: r.email ? 'reachable' : 'unmatched',
+    role: 'other',
+    escalationPolicyRef: '',
+    provenance: { lookupSeq: -1, query: 'org-fallback' },
+  };
+}
