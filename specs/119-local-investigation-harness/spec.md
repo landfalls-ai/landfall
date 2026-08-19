@@ -5,6 +5,26 @@
 **Status**: Draft
 **Input**: User description: "Local Investigation & Validation Harness — a repeatable, on-demand local dev flow that runs diverse incident scenarios through the Diagnosis Agent ("Beacon") on a local model instead of the cloud provider, so engineers can debug real agent behavior offline. It must: (1) run multiple distinct incident scenarios through Beacon end-to-end via the real API, each materialized through the existing local simulation engine; (2) validate that the war-room canvas actually renders the expected widgets for each scenario and that widgets actually update live when the agent is asked to reshape the canvas; (3) validate that posting a chat message in the war room produces a real chat-reactive agent reply within a bounded wait; (4) onboard one or more additional "investigator" participants into the same war room via the real edge-agent join mechanism and confirm two-way context sharing; (5) validate that org memory captured from one investigation is actually cited by a later, related investigation, and that citation is visible in the org-memory UI. Runs on demand, reports pass/fail per check, never touches real third-party credentials or the live production org — all signal sources are local. Internal engineering/validation tooling, not a customer-facing feature."
 
+## Clarifications
+
+### Session 2026-08-19
+
+- Q: What time budget should each "bounded wait" in this spec actually use? → A: Full
+  investigation (User Story 1 / FR-005): up to 10 minutes — matches the real, already-
+  observed local-model behavior this session (a standalone run concluded in ~5 minutes;
+  the same investigation driven through the real API needed the full 10-minute ceiling
+  once to fully land its hypothesis, proposal, and widgets). Single-turn checks — dashboard
+  live-update after a reshape request (User Story 2 / FR-007) and chat reply (User Story 3
+  / FR-008) — up to 2 minutes each, generous headroom for local-model cold-start variance
+  on a single tool-light turn without inheriting the full investigation's budget.
+- Q: For User Story 5 (org-memory carry-forward), what makes the second investigation
+  "related" to the first? → A: The second run uses the *same scenario* as the first
+  (same underlying cause, re-materialized as a fresh incident). This is the simplest,
+  fully deterministic way to guarantee the org-memory entry's subject actually matches
+  what the second investigation is looking at, and mirrors how org memory's own
+  subject-addressing already works (a fixed subject type + subject key) — no need to
+  invent a separate "similar but different" scenario pairing for v1.
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Run a scenario end-to-end against the local model (Priority: P1)
@@ -176,15 +196,15 @@ visibly recorded — independently testable as its own two-step sequence.
   configured for local development, not the cloud-hosted model used in deployed
   environments.
 - **FR-005**: The harness MUST wait for the investigation to reach a terminal state
-  (concluded, gave up, or failed) within a bounded time budget appropriate to a locally-run
-  model, and MUST report which of those three occurred.
+  (concluded, gave up, or failed) within 10 minutes, and MUST report which of those three
+  occurred.
 - **FR-006**: The harness MUST verify that the incident's dashboard contains the kinds of
   visual elements expected for the scenario that ran, not merely that some non-zero number
   of elements exist.
 - **FR-007**: The harness MUST verify that asking for the dashboard to be updated (after
-  initial investigation) actually produces a new or changed element within a bounded wait.
+  initial investigation) actually produces a new or changed element within 2 minutes.
 - **FR-008**: The harness MUST post at least one chat message into the incident and verify
-  a reply attributed to the agent appears within a bounded wait.
+  a reply attributed to the agent appears within 2 minutes.
 - **FR-009**: The harness MUST bring at least one additional real investigator participant
   into the same incident using the same mechanism a human teammate's own tooling would use
   (not a stand-in or simulation of that mechanism).
@@ -192,7 +212,7 @@ visibly recorded — independently testable as its own two-step sequence.
   findings the primary investigation already produced.
 - **FR-011**: The harness MUST verify that a contribution made by the additional
   investigator becomes visible in the incident's shared record.
-- **FR-012**: The harness MUST verify, across two related investigations run in sequence,
+- **FR-012**: The harness MUST verify, across two runs of the same scenario in sequence,
   that something captured into org memory by the first is actually drawn on by the second.
 - **FR-013**: The harness MUST verify that the org-memory record shows the second
   investigation's use of the first investigation's captured knowledge, not merely that
