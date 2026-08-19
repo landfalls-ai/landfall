@@ -7,15 +7,25 @@ AWS-to-LocalStack connection, the ingest token, and the `landfall-cli` binary), 
 mechanisms that don't do what they imply on current `dev` (research.md R2a, R3, R7). Both
 are corrected below.
 
-## A real constraint found running this live (2026-08-19, T038)
+## A real constraint found running this live (2026-08-19, T038; enforced 2026-08-19, feature 120)
 
 **Run one harness invocation at a time.** A local Ollama instance serves one inference at
 a time; two concurrent `local-harness` invocations (or one invocation overlapping with a
-manual debugging session hitting the same model) starve each other — observed live as an
-investigation that took 381s alone taking over 600s (timing out) when a second invocation
-ran concurrently, and a chat-reply check failing at the same ~121s mark in two different
-runs for the same underlying reason. Not a harness defect — an operational constraint of
-sharing one local model.
+manual debugging session hitting the same model) starve each other. **This is now
+enforced, not just documented**: the harness refuses to start a second concurrent
+invocation (a PID-lockfile guard, `libs/diagnosis-agent/local-harness/lock.ts`, feature
+120) — it fails immediately with a clear message naming the already-running process,
+rather than silently degrading both runs. A crashed/killed prior run's stale lock is
+reclaimed automatically, so it never permanently blocks the next run.
+
+**A second, deeper finding this exposed (feature 120)**: even a genuinely clean,
+guard-verified single invocation can still fail to converge — this turned out to be a
+real local-model-capability limit on certain scenario shapes, not contention. See
+`specs/120-harness-findings-fix/research.md` for the full investigation: `qwen3.8`
+(the original local default) got stuck in a non-converging query-repeat loop on
+`cache-stampede` in 3/3 real attempts, while `qwen3-coder:30b` converged cleanly in 82s
+on the same scenario. **The local default model is now `qwen3-coder:30b`**, not `qwen3.8`
+(`.env`'s `OLLAMA_MODEL`) — see `CLAUDE.md`'s "Debug Beacon locally" section.
 
 ## Prerequisites (the harness fails fast, per FR-016, if these aren't met)
 

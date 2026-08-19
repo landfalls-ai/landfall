@@ -106,10 +106,18 @@ end-to-end via direct source reading (feature 119 research.md R5 — the tool is
 the write path is real, the read path is real). Whether a *given* investigation actually
 calls `query_org_memory` is inherently probabilistic — an LLM choosing to follow one
 instruction among several, not a deterministic guarantee this harness's design assumed.
-**One clean run's fail therefore doesn't prove a defect, the same way one pass wouldn't
-prove the mechanism works** — establishing a real reliability rate would need several more
-clean runs, each 5-10+ minutes, which is a genuine time cost beyond what's practical to
-keep spending in one sitting.
+
+**Strengthened, 2026-08-19**: a SECOND independent clean run (`queue-backlog`'s own
+org-memory sequence, also `qwen3-coder:30b`) failed the identical way — `query_org_memory`
+absent from all 49 real timeline events, confirmed by the same direct check. **0/2 real
+clean attempts actually cited**, both for the same confirmed reason (the tool call never
+happened, not a tag mismatch). Two independent data points on the same model is stronger
+evidence than one, though still not a large enough sample to state a precise reliability
+rate — but it moves this from "an open question" to "a real, likely-systemic pattern worth
+a dedicated look" (e.g. is `query_org_memory`'s instruction actually reaching the model in
+the exact turn where it matters, or is it getting crowded out by everything else in
+`SYSTEM_PROMPT` by the time the model is ready to conclude?). Not root-caused further in
+this pass — flagged as the highest-priority item for a future one.
 
 Also newly found while reading this timeline, unrelated to org-memory: **8 of the run's 20
 `agent.query` calls failed** trying to read a `cloudfront/errorlogs` log group that
