@@ -16,6 +16,7 @@ import { useIntegrations } from './useIntegrations';
 import { ProviderDetail, capabilityLabel } from './ProviderDetail';
 import { GitHubConnection } from './GitHubConnection';
 import { groupIntegrations } from './integrationGroups';
+import { ProviderLogo } from './ProviderLogo';
 import { ApiErrorNotice, SkeletonLines } from '../org/apiErrors';
 import './integrations.css';
 
@@ -36,7 +37,7 @@ function CatalogCard({
       onClick={onSelect}
     >
       <div className="integ-card-top">
-        <span className="integ-logo">{provider.name.charAt(0)}</span>
+        <ProviderLogo id={provider.id} name={provider.name} />
         <div style={{ minWidth: 0 }}>
           <div className="integ-name">{provider.name}</div>
           <div className="integ-kind">{provider.capabilities.map(capabilityLabel).join(' · ')}</div>

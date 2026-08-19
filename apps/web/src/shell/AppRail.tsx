@@ -42,6 +42,8 @@ import { useOrgName } from '../features/org/useOrgName';
 import { ProfileSettings } from '../features/settings/ProfileSettings';
 import { OrgSwitcher } from './OrgSwitcher';
 import { isRailExpanded, setRailExpanded } from './railWidth';
+import { HomeIcon, IncidentsIcon, IntegrationsIcon, SettingsIcon } from './RailIcons';
+import grandboMark from '../assets/figures-catalogue/grandbo-mark.svg';
 import './shell.css';
 
 /** Which rail destination is currently open. `App.tsx` derives it from the
@@ -74,11 +76,13 @@ function monogram(name: string): string {
 interface RailLinkProps {
   href: string;
   label: string;
-  glyph: string;
+  /** The destination's mark. A drawn icon (`RailIcons`) for every functional
+   * destination; Grandbo passes her own portrait motif instead. */
+  icon: React.ReactNode;
   active: boolean;
 }
 
-function RailLink({ href: to, label, glyph, active }: RailLinkProps): React.ReactElement {
+function RailLink({ href: to, label, icon, active }: RailLinkProps): React.ReactElement {
   return (
     <a
       className={`rail-link${active ? ' rail-link--active' : ''}`}
@@ -87,9 +91,7 @@ function RailLink({ href: to, label, glyph, active }: RailLinkProps): React.Reac
       aria-current={active ? 'page' : undefined}
       title={label}
     >
-      <span className="rail-glyph" aria-hidden="true">
-        {glyph}
-      </span>
+      <span className="rail-mark">{icon}</span>
       <span className="rail-label">{label}</span>
     </a>
   );
@@ -124,6 +126,13 @@ export function AppRail({ slug, orgName, section = null }: AppRailProps): React.
         <span className="ds-sr-only">{expanded ? 'Collapse sidebar' : 'Expand sidebar'}</span>
       </button>
 
+      {/* The org identity, not just its initials. Structurally the same
+       * mark + `.rail-label` pair every `RailLink` uses, so it inherits the
+       * rail's existing collapsed/expanded behaviour rather than inventing a
+       * second mechanism: the monogram stays the compact mark (it is what
+       * reads at 56px), and the full name rides beside/below it as a label.
+       * Long names truncate — `.rail-org-name` — instead of widening the
+       * rail, which is a fixed `--rail-width`. */}
       <button
         type="button"
         className="rail-org"
@@ -131,37 +140,62 @@ export function AppRail({ slug, orgName, section = null }: AppRailProps): React.
         aria-haspopup="dialog"
         title={`${name} — switch organization`}
       >
-        <span aria-hidden="true">{monogram(name)}</span>
+        <span className="rail-org-mark" aria-hidden="true">
+          {monogram(name)}
+        </span>
+        <span className="rail-label rail-org-name" aria-hidden="true">
+          {name}
+        </span>
         <span className="ds-sr-only">{name} — switch organization</span>
       </button>
 
+      {/* Settings sits LAST: it is the org's configuration drawer, not a
+       * day-to-day destination, so it belongs after the things people
+       * actually navigate between during an incident. */}
       <div className="rail-nav">
-        <RailLink href={href.org(slug)} label="Home" glyph="⌂" active={section === 'home'} />
+        <RailLink href={href.org(slug)} label="Home" icon={<HomeIcon />} active={section === 'home'} />
         <RailLink
           href={`${href.org(slug)}&tab=incidents`}
           label="Incidents"
-          glyph="⚠"
+          icon={<IncidentsIcon />}
           active={section === 'incidents'}
         />
         <RailLink
           href={`${href.org(slug)}&tab=integrations`}
           label="Integrations"
-          glyph="⇄"
+          icon={<IntegrationsIcon />}
           active={section === 'integrations'}
+        />
+        {/* Grandbo epic (FR-001): a dedicated top-level destination, not a
+         * Settings sub-tab — org memory's new branded home.
+         *
+         * Alone among the destinations this carries a portrait, not a drawn
+         * icon: it is the one nav entry named after a character rather than a
+         * function, and the rail is where that character should be visible.
+         * `grandbo-mark.svg` is a head crop of the full figure, not the figure
+         * scaled down — the catalogue README records that the full figures
+         * "read muddled" at icon sizes, and a 33x28 crop keeps roughly one art
+         * pixel per device pixel here instead of dissolving. */}
+        <RailLink
+          href={`${href.org(slug)}&tab=grandbo`}
+          label="Grandbo"
+          icon={
+            <img
+              src={grandboMark}
+              alt=""
+              className="rail-icon rail-icon--figure"
+              width={33}
+              height={28}
+              aria-hidden="true"
+            />
+          }
+          active={section === 'grandbo'}
         />
         <RailLink
           href={`${href.org(slug)}&tab=settings`}
           label="Settings"
-          glyph="⚙"
+          icon={<SettingsIcon />}
           active={section === 'settings'}
-        />
-        {/* Grandbo epic (FR-001): a dedicated top-level destination, not a
-         * Settings sub-tab — org memory's new branded home. */}
-        <RailLink
-          href={`${href.org(slug)}&tab=grandbo`}
-          label="Grandbo"
-          glyph="◈"
-          active={section === 'grandbo'}
         />
       </div>
 

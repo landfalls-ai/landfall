@@ -116,6 +116,18 @@
   border-radius: 12px;
   font-size: 20px;
 }
+/* The brand mark inside the slot. The slot's own size, radius, background and
+   border are unchanged — only its contents swapped (letter → logo), so a card
+   with a mark and a card still on the monogram fallback line up exactly. */
+.integ-logo-mark {
+  width: 20px;
+  height: 20px;
+  display: block;
+}
+.integ-logo--lg .integ-logo-mark {
+  width: 26px;
+  height: 26px;
+}
 .integ-name {
   font-family: var(--font-display);
   font-weight: 600;

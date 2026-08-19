@@ -5,6 +5,7 @@ import React, { useState } from 'react';
 import { AgentMark, Button, LinkButton, SectionLabel, StatusDot } from '../../ds';
 import type { ConfigField, Health, Provider } from '../../api';
 import { DOCS_BASE } from '../../api';
+import { ProviderLogo } from './ProviderLogo';
 
 const CAP_LABEL: Record<string, string> = {
   paging: 'Paging',
@@ -85,7 +86,7 @@ export function ProviderDetail({
   return (
     <aside className="integ-detail" key={provider.id}>
       <div className="integ-detail-head">
-        <span className="integ-logo integ-logo--lg">{provider.name.charAt(0)}</span>
+        <ProviderLogo id={provider.id} name={provider.name} large />
         <div>
           <div className="integ-detail-name">{provider.name}</div>
           <div className="integ-detail-sub">

@@ -1,0 +1,103 @@
+// RailIcons — the rail's navigation iconography.
+//
+// ── WHY THESE EXIST ───────────────────────────────────────────────────────
+//
+// The rail used to render its destinations as bare Unicode glyphs
+// (`⌂ ⚠ ⇄ ⚙ ◈`). Those are five characters from five different Unicode blocks,
+// resolved from whatever font on the user's machine happens to carry each one
+// — so they arrive at five different optical weights and cap heights, and on
+// macOS `⚠` and `⚙` are liable to be substituted from the emoji font and land
+// as full-color pictographs in an otherwise monochrome rail. That is the
+// mismatch this replaces: not "the wrong symbols" but "no shared drawing".
+//
+// Before adding these, the rest of `apps/web/src/ds` was checked for an
+// existing icon primitive to reuse. There is none: the design system draws its
+// marks either as CSS shapes (`.ds-dot`), as typographic monograms
+// (`UserIcon`, `SourceBadge`, `.rail-org`), or as single characters
+// (`AgentMark`'s ✦). `Sparkline.tsx` is the only inline SVG in the whole app,
+// and it is a chart, not an icon. So there was nothing to extend — these are
+// drawn to match the system's *existing line language* instead: a single
+// 1.5px `currentColor` stroke on a 20x20 box, no fills, round caps and joins,
+// which is the same weight as the hairline borders and 1px rules the rest of
+// the product UI is built from, and inherits the rail's own active/hover
+// colors for free.
+//
+// Deliberately scoped to the rail rather than promoted into `ds/`: one
+// consumer is not yet a design-system primitive. If a second surface needs
+// icons, this file is the thing to move and generalize — not to copy.
+import React from 'react';
+
+/** Shared geometry. Every icon is one 20x20 stroked box, no fills. */
+function Glyph({ children }: { children: React.ReactNode }): React.ReactElement {
+  return (
+    <svg
+      className="rail-icon"
+      viewBox="0 0 20 20"
+      width="20"
+      height="20"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.5"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      focusable="false"
+    >
+      {children}
+    </svg>
+  );
+}
+
+export function HomeIcon(): React.ReactElement {
+  return (
+    <Glyph>
+      <path d="M3 9.6 10 3.8l7 5.8" />
+      <path d="M5.4 8.4v7.8h9.2V8.4" />
+    </Glyph>
+  );
+}
+
+/** Incidents — the warning triangle the old `⚠` was reaching for, drawn. */
+export function IncidentsIcon(): React.ReactElement {
+  return (
+    <Glyph>
+      <path d="M10 4.2 17 16.4H3Z" />
+      <path d="M10 9v3.1" />
+      <path d="M10 14.6h.01" />
+    </Glyph>
+  );
+}
+
+/** Integrations — the two-way exchange the old `⇄` meant: data in, data out. */
+export function IntegrationsIcon(): React.ReactElement {
+  return (
+    <Glyph>
+      <path d="M4 7.4h11" />
+      <path d="m12.6 5 2.4 2.4-2.4 2.4" />
+      <path d="M16 12.6H5" />
+      <path d="m7.4 10.2-2.4 2.4 2.4 2.4" />
+    </Glyph>
+  );
+}
+
+/**
+ * Settings — sliders, not a gear.
+ *
+ * A gear is the more conventional signifier, but an 8-tooth gear at 20px with
+ * a 1.5px stroke collapses into a blob, and legibility at rail size is the
+ * actual complaint being fixed here. Sliders also describe what this screen
+ * literally is: a panel of toggles and fields (guest join, admission gate,
+ * members, SSO, billing, workflows, Beacon).
+ */
+export function SettingsIcon(): React.ReactElement {
+  return (
+    <Glyph>
+      <path d="M3.6 6h12.8" />
+      <path d="M3.6 10h12.8" />
+      <path d="M3.6 14h12.8" />
+      <circle cx="7.6" cy="6" r="1.8" />
+      <circle cx="12.8" cy="10" r="1.8" />
+      <circle cx="6.8" cy="14" r="1.8" />
+    </Glyph>
+  );
+}

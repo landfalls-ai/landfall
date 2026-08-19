@@ -370,6 +370,20 @@ button.ds-chip:hover {
   border: 1px solid var(--acbd);
   font-size: 13px;
   flex: none;
+  /* The mascot is drawn to the circle's edge; without this his base spills
+     out of the avatar. */
+  overflow: hidden;
+}
+
+/* Beacon inside the chat avatar. Sized so the WHOLE mascot fits inside the
+   26px disc — at 20px wide his 14x18 aspect makes him 25.7px tall, which the
+   circle clips at the lamp, and the lamp is the half that reads as a
+   lighthouse. 17px keeps the lamp, the banding and the base all inside. */
+.ds-agentmark-figure {
+  width: 17px;
+  height: auto;
+  display: block;
+  image-rendering: pixelated;
 }
 
 /* ---- Form fields (shared by onboarding/integrations forms) ---- */
