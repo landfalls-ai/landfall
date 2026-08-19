@@ -68,3 +68,33 @@ function with no Nest or network dependency, it is directly unit-testable withou
 server. Unit tests MUST cover all four branches above, including the production-vs-dev localhost
 branch, since that is the one behavior this feature could otherwise regress silently between
 environments.
+
+## MCP OAuth surface carve-out (added after the senior design review)
+
+`buildCorsOriginCheck` itself does **not** need to know about this — it is applied as a narrower,
+separate exemption, not folded into the general allow-list's logic.
+
+**Why this exists**: `McpGatewayController` exposes a public OAuth surface for arbitrary
+third-party MCP client software — `.well-known/oauth-authorization-server`,
+`.well-known/oauth-protected-resource/*`, `mcp/register`, `mcp/token`, `mcp/revoke`
+(`apps/core-api/src/mcp-gateway/mcp-gateway.controller.ts:129, :149-161, :180, :190, :195`). There
+is no CORS handling anywhere else in the codebase for these routes (grep for `Access-Control-`
+returns nothing), so today they are reachable cross-origin from arbitrary MCP client code only
+because of the app-wide `origin: true`. This traffic does not use cookies — MCP clients authenticate
+with bearer tokens obtained *through* this very flow — so it needs "any origin" but explicitly
+**not** "any origin with credentials".
+
+**Implementation**: mount a small, explicitly-scoped CORS handler ahead of the general
+`app.enableCors(...)` call, matching only these five route paths, with `origin: true, credentials:
+false`. In Express (the platform `core-api` runs on), this is legitimately expressible as
+`app.use('/.well-known', cors({ origin: true, credentials: false }))` plus the same for the three
+`mcp/...` paths, or as a single path-matching middleware mounted before the general CORS handler —
+either shape is acceptable as long as: (a) it precedes the general `enableCors` call so it isn't
+shadowed by the narrower allow-list, and (b) `credentials` stays `false` on this specific exemption
+even though the general policy sets `credentials: true`, since the general policy's credentialed
+promise must not extend to a wildcard-origin surface.
+
+**Non-goal**: this is not a general "some routes are exempt from CORS" mechanism — it is scoped
+narrowly to these five named, already-public, already-uncredentialed routes. A future route needing
+similar treatment is a new, deliberate decision, not an extension of this carve-out's pattern by
+default.

@@ -791,3 +791,270 @@ itself is untested by construction.
 | R18 | FR-017 | The `@WebSocketGateway({cors})` decorator cannot read config; `RedisIoAdapter.createIOServer` can, and is the only one of the two that any existing test exercises. |
 | R19 | FR-018 | `helmet` is **not** a dependency of `apps/sandbox-worker` and must be added. core-api's CSP/CORP relaxations are SPA/Socket.IO-specific and must **not** be copied. |
 | R0 | scope | A sixth app exists (`apps/docs`) that spec.md never names. Verified it makes no runtime API calls, so no allow-list entry is required. |
+
+---
+
+## Senior Design Review Corrections (Opus, 2026-08-19)
+
+The constitution v1.3.0-mandated senior design review (a separate, more capable model instructed
+to verify this plan's reuse/mechanism claims against live source, not just internal consistency)
+found 5 must-fix, 6 should-fix, and 6 nit findings against the draft of spec.md/plan.md/
+data-model.md/contracts/*.md that existed at that point. All 17 are resolved directly in
+spec.md/plan.md/data-model.md/contracts/*.md/quickstart.md; this section is the historical record
+of what was found and independently re-verified, kept alongside R0–R20 rather than folded silently
+into them, since these are corrections to *this plan's own design*, not to the original GitHub
+issues' text.
+
+Notably, the reviewer independently re-verified roughly 25 of R0–R20's own file:line citations by
+reading those files itself and found them accurate — R0, R1, R3, R4's decorator sites, R6, R7, R9,
+R11, R12, R14's class shape, R16, R17, R18, and R19 all held up under a second, skeptical read. The
+17 findings below are a different class of error: three contradicted the *installed packages'
+actual runtime behavior* rather than this codebase's own source (`@nestjs/config`'s
+`ConfigService.get` snapshot semantics, `@nestjs/throttler`'s global-guard/decorator interaction,
+and Jest-plus-shared-Redis test isolation), and one contradicted the exact control flow of the code
+it proposed wrapping (the diagnosis IIFE's error-swallowing catch).
+
+### §1 (must-fix) — `AppConfigService` is boot-frozen, not live-mutable
+
+**What was claimed**: FR-003/AS-3/SC-002 (pre-review) said the MCP rate limit would be "resolved
+live, per request... verifiable by an integration test that changes the configured limit and
+observes the guard enforce the new value without a process restart."
+
+**What's actually true**: `libs/config/src/app-config.service.ts:15` calls
+`this.config.get(key, { infer: true })`. In the installed `@nestjs/config@4.0.4`,
+`ConfigService.get` (`dist/config.service.js:99-119`) resolves via `getFromInternalConfig` →
+`getFromValidatedEnv` (`:170-173`, reading `internalConfig[VALIDATED_ENV_PROPNAME]` — the object
+zod produced **once at boot**) → only then `process.env`. Because this repo uses `validate` (not
+`load`) at `app-config.module.ts:21`, every `AppConfigService` accessor returns the boot-time
+snapshot; `process.env` is never consulted for a key the schema declares.
+
+**Resolution**: FR-003/AS-3/SC-002 restated to the real, achievable benefit — the limit is now
+schema-validated and DI-testable, not that it becomes live-mutable. The only seam that could make it
+mutable (`ConfigService.set(...)`, which writes `internalConfig` ahead of the validated-env
+snapshot in read order) is noted as available but out of scope for this pass.
+
+### §2 (must-fix) — The global `ThrottlerGuard` double-enforces the MCP routes' stale decorator constant
+
+**What was claimed**: research.md's original R4 "second-order finding" framed the two-guard
+situation on MCP routes as a cost of *two Redis round trips per request* — a performance note, not
+a correctness one.
+
+**What's actually true**: `app.module.ts:158` registers `ThrottlerGuard` globally via `APP_GUARD`.
+`throttler.guard.js`'s `canActivate` reads route metadata via
+`this.reflector.getAllAndOverride(...)`, so the **global** guard also picks up
+`mcp-gateway.controller.ts:319, :327, :335`'s `@Throttle({ default: { limit: MCP_RATE_LIMIT, ttl:
+MCP_RATE_TTL_MS } })` — the same unvalidated, import-time-frozen constant FR-003 exists to stop
+relying on — keyed by `req.ip` rather than by MCP subject. The effective limit on an MCP route
+becomes `min(stale-constant-per-IP, live-config-per-subject)`: any *increase* to
+`MCP_GATEWAY_RATE_LIMIT` via config is invisible, because the global guard still blocks at the old
+number first.
+
+**Resolution**: new FR-003a — the MCP routes get their own named throttler (distinct from
+`default`) and are exempted from the global default throttler via a `@SkipThrottle({ default: true
+})`-equivalent, so `McpThrottlerGuard` becomes the only guard enforcing a limit on them.
+`mcp-gateway.controller.ts` added to plan.md's Project Structure (it was absent from the original
+file list despite being the file FR-003's own fix requires touching).
+
+### §3 (must-fix) — The test-isolation discriminator was the wrong granularity
+
+**What was claimed**: FR-015 (pre-review) and contracts/throttler-storage.md §4 scoped the shared
+store's test-isolation fix to "a per-test-run key prefix," framed as solving bleed "between separate
+CI runs."
+
+**What's actually true**: there are ~48 route-level `@Throttle` decorators across
+`apps/core-api/src`, keyed by socket address. `apps/core-api/src/auth/auth.controller.ts:32`
+throttles `POST /auth/register` at 5 requests per 15 minutes. `apps/core-api/test/integration/
+flows.ts:23`'s `onboardUser` helper posts to exactly that route, and roughly 85 integration spec
+files call `onboardUser`. Each file boots its own Nest app today, so each gets an independent
+budget from the in-memory `Map`. A **per-run** prefix would merge all 85 files into one shared
+`AuthController-register` key — the 6th registration call anywhere in the entire suite 429s, and
+`onboardUser` throws for every file after it. This is a suite-wide regression, not a two-file
+tuning risk, and gets the blast radius backwards from what "bleed between CI runs" suggests.
+
+**Resolution**: FR-015/SC-008/contracts/throttler-storage.md corrected to a **per-booted-application-
+instance** discriminator — generated once inside the storage's own constructor (e.g. `randomUUID()`
+at instantiation), not derived from `process.pid` (Jest reuses one worker process across many spec
+files) or any run-level value. The SC-005 multi-instance test explicitly overrides this default by
+constructing both its instances' storage with the same explicit prefix, rather than relying on (or
+being defeated by) the default per-instance isolation.
+
+### §4 (must-fix) — Wrapping the diagnosis IIFE alone does not let a failed run be recorded as failed
+
+**What was claimed**: R8's original recommendation — wrap the inner IIFE body, not `startRun`
+itself — was correct about *duration*, and claimed this "lets `withSpan`'s error path record the
+failure, since the `try` at `:279` is inside it."
+
+**What's actually true**: `apps/core-api/src/diagnosis/diagnosis.service.ts:278-279` opens
+`void (async () => { try {`, and `:546-551`'s `catch (e)` logs, sets `status.phase = 'gave up'`,
+appends `agent.run.gaveup` to the timeline, and emits status — it does **not** rethrow.
+`libs/observability/src/propagation.ts:123-145`'s `withSpan` only marks a span errored from its
+*own* catch, which only fires if the wrapped `fn` rejects. Because the diagnosis IIFE's catch
+swallows rather than rethrows, `withSpan`'s catch is never reached — a run that times out or throws
+produces a span that is long (correct duration, R8's actual contribution) but **always marked OK**,
+which is the exact defect R8 correctly diagnosed in the *alternative* it rejected (wrapping
+`startRun` itself), reintroduced by its own replacement.
+
+**Resolution**: FR-008 corrected to require both changes together — wrap the IIFE body for duration,
+AND have the existing `:546` catch explicitly call `trace.getActiveSpan()?.recordException(e)` +
+`setStatus({ code: SpanStatusCode.ERROR, message: e.message })` before it swallows the error into
+the timeline append. Neither change alone satisfies the story's own stated purpose.
+
+### §5 (must-fix) — `McpThrottlerGuard`'s new constructor needs exact parameter-decorator re-application
+
+**What was claimed**: R14's original note said a new constructor "must re-declare and forward the
+three base parameters, or storage injection silently breaks" — framed as a storage-specific,
+silent-failure risk.
+
+**What's actually true**: `@nestjs/throttler`'s `@InjectThrottlerOptions()`/
+`@InjectThrottlerStorage()` are parameter decorators recorded against the **base class
+constructor**. A subclass declaring its own constructor gets its own `design:paramtypes` with none
+of that inherited metadata — `ThrottlerModuleOptions` is a type-only union and `ThrottlerStorage` is
+a `unique symbol` token, neither resolvable as a runtime type on its own. The actual failure mode is
+a hard boot-time error (`Nest can't resolve dependencies of McpThrottlerGuard (?, ?, Reflector,
+AppConfigService)`), not a silent one, and it blocks boot entirely — not just storage.
+
+Verified separately as safe while investigating this: `handleRequest` receives `getTracker` already
+bound inside its `requestProps` argument (`ThrottlerGuard.onModuleInit` binds
+`this.getTracker.bind(this)`), so spreading `{ ...requestProps, limit }` into
+`super.handleRequest(...)` does not disturb `McpThrottlerGuard`'s existing `getTracker` override —
+the two overrides are independent and this part of the original design was sound.
+
+**Resolution**: FR-003 and contracts/throttler-storage.md now state the exact required constructor
+shape (`@InjectThrottlerOptions()`, `@InjectThrottlerStorage()`, `Reflector`, then
+`AppConfigService`, forwarding the first three to `super()`).
+
+### §6 (should-fix) — R2's ordering claim was backwards, though the chosen mechanism still works
+
+**What was claimed**: R2 said "`register()` runs before `ConfigModule` has done anything, in tests
+as much as in production."
+
+**What's actually true**: `@nestjs/config@4.0.4`'s `ConfigModule.static async forRoot(options)`
+synchronously (before its first `await`) loads `.env`, calls `options.validate(config)`, and calls
+`assignVariablesToProcess(validatedConfig)` — writing every validated key and schema default into
+`process.env` for keys not already present. `AppConfigModule.forRoot()` is placed first in
+`app.module.ts:53`'s `imports` array, ahead of the three `register()` calls. So `ConfigModule` has,
+in fact, already run — including writing defaults back into `process.env` — by the time the three
+feature-flag modules are evaluated.
+
+**Why the mechanism still works despite the wrong reasoning**: the achievable benefit of routing
+through `validate()` was never "values wouldn't otherwise be validated" (they already are, via
+`forRoot`'s own `validate` call, which runs first and would throw before `register()` is ever
+reached) — it's TypeScript key-name typo-safety and a strongly-typed return, on top of validation
+that was already happening either way.
+
+**Resolution**: this ordering is now recorded as a load-bearing invariant — `AppConfigModule.forRoot()`
+must stay the first import in `AppModule`, or `.env`-only flag values (not already in the OS
+environment) would stop reaching these three modules' raw `process.env` reads. Not a note that
+changes the implementation, but one that would have misled a future contributor "fixing" the import
+order without understanding why it matters.
+
+### §7 (should-fix) — Two missing dependency-edge files, and a self-contradiction on `cert.ts`
+
+**What was found**: `libs/observability/package.json` (currently `@nestjs/common`, `@nestjs/terminus`,
+the OTel packages, `@landfall/persistence` — no `@landfall/config`) gains a dependency the moment
+`telemetry.ts` imports `validate` (FR-005). `libs/self-monitoring/package.json` (currently `zod`
+only) gains `@landfall/observability` the moment `cert.ts:88` uses `tracedFetch` (FR-009). Neither
+file was in plan.md's Project Structure. Separately, plan.md listed `cert.ts` as edited **and**
+annotated it "(via the existing injectable binding)" — R10's *alternative* mechanism, which avoids
+editing `cert.ts` at all by wrapping the binding site in `selfmon.module.ts` instead. The plan
+contradicted itself on which of the two it meant.
+
+**Resolution**: both `package.json` files added to plan.md's Project Structure. The plan commits to
+the direct-edit approach (not the binding-site wrapper) — wrapping at the binding site would mean
+reimplementing `cert.ts`'s timeout/redirect-error behavior a second time outside the file that owns
+it, for the sole purpose of avoiding one small, acyclic, already-legal dependency edge.
+
+### §8 (should-fix) — A second `ThrottlerGuard` subclass was never mentioned
+
+**What was found**: `apps/core-api/src/edge/session-throttle.guard.ts:30`'s `SessionThrottlerGuard`
+(`export class SessionThrottlerGuard extends ThrottlerGuard`, used at
+`apps/core-api/src/edge/declared-intent.controller.ts:59`) has the identical "overrides only
+`getTracker`" shape `McpThrottlerGuard` had before this feature's FR-003 change. FR-012 and the
+original R14 enumerated only `McpThrottlerGuard`.
+
+**Resolution**: `SessionThrottlerGuard` noted in FR-012 and Project Structure. It requires no code
+change — it inherits the shared storage and fail-open behavior automatically, same as
+`McpThrottlerGuard` would if FR-003 weren't separately adding a `handleRequest` override to it — but
+this is now a verified, stated fact rather than an unstated one.
+
+### §9 (should-fix) — Fixed-window vs. sliding-window semantics were overstated as equivalent
+
+**What was claimed**: contracts/throttler-storage.md §1 (pre-review) said the new storage returns
+state "exactly as the default in-memory implementation does semantically (just shared across
+processes)."
+
+**What's actually true**: `throttler.service.js`'s default is a **per-hit sliding window** — each
+hit schedules its own `setTimeout(ttl)` decrement, so budget recovers gradually and a burst crossing
+a window boundary is capped near `limit`. A naive `INCR` + `PEXPIRE` implementation is a **fixed
+window** — a client can send close to `2× limit` requests spanning a boundary, and the two
+integration spec files' burst-tolerance comments were tuned against the old sliding-window
+behavior.
+
+**Resolution**: documented as a deliberate, accepted simplification (not silently absorbed) in
+contracts/throttler-storage.md's new Semantics section and plan.md's Complexity Tracking — a true
+distributed sliding window would need a sorted-set-per-hit scheme or a Lua script, meaningfully more
+code than the one-method interface this pass's storage exists to satisfy. FR-015's rewrite of the
+two spec files now explicitly includes re-verifying their burst-tolerance thresholds against the
+new fixed-window behavior, not just swapping the drain mechanism.
+
+### §10 (should-fix) — CORS narrowing's blast radius was checked against in-repo SPAs only
+
+**What was found**: R0 correctly verified `apps/docs`/`apps/marketing`/`apps/landing` make no
+runtime API calls, but nothing checked who else depends on `origin: true` + `credentials: true`
+today. `McpGatewayController` exposes a public OAuth surface for third-party MCP client software —
+`.well-known/oauth-authorization-server`, `.well-known/oauth-protected-resource/*`, `mcp/register`,
+`mcp/token`, `mcp/revoke` — with no CORS handling anywhere else in the tree (a grep for
+`Access-Control-` returns nothing). These routes are reachable cross-origin today only because of
+`origin: true`, and browser-hosted MCP clients do call them cross-origin during OAuth
+discovery/dynamic client registration/token exchange — none of which uses cookies.
+
+**Resolution**: a scoped, explicitly uncredentialed (`credentials: false`) CORS exemption for these
+five specific routes, mounted ahead of the general `enableCors` call, so it isn't shadowed by the
+narrower allow-list — FR-016 correction, contracts/cors-allow-list.md's new "MCP OAuth surface
+carve-out" section, Complexity Tracking, and quickstart.md's added verification step. Framed
+explicitly as a narrow, named exemption, not a general "some routes skip CORS" mechanism.
+
+### §11 (should-fix) — `skipIf` needed a non-HTTP execution-context guard
+
+**What was found**: `throttler.guard.js`'s `canActivate` calls `skipIf?.(context)` for every
+guarded call the global `APP_GUARD` reaches, including `RealtimeGateway`'s WebSocket
+`@SubscribeMessage` handlers (`realtime.gateway.ts:160, :189, :209`), not HTTP requests only. A
+naive path-matching `skipIf` (`context.switchToHttp().getRequest().path === ...`) would throw on a
+WS-context call, where nothing throws today.
+
+**Resolution**: contracts/throttler-storage.md and FR-015a now specify
+`if (context.getType() !== 'http') return false;` as the first line of the `skipIf` implementation.
+
+### Nits (§12–§17), all resolved
+
+- **§12** — `data-model.md`'s and `contracts/cors-allow-list.md`'s `buildCorsOriginCheck` signatures
+  had drifted to two incompatible shapes. Resolved: `data-model.md` aligned to the contract's
+  (correct, directly-testable) shape.
+- **§13** — "Six call sites" undercounted; the real total across both rewritten test files is eight
+  (`mcp-connector.integration-spec.ts` lines 814, 1046, 1226; `opsgenie-ingest.integration-spec.ts`
+  lines 1172, 1369, 1504, 1617, 1810). Resolved everywhere the count appeared, with the full
+  enumeration.
+- **§14** — `quickstart.md` curled `/api/whoami`, a route that belonged to the already-removed
+  `apps/gateway`. Resolved: replaced with `/health/live`, which exists on `core-api` today.
+- **§15** — `tsconfig.base.json`'s `noUnusedLocals: true` will turn the rewritten test files'
+  now-unused `ThrottlerStorageService` type imports into typecheck errors, not warnings. Noted for
+  the implementing task.
+- **§16** — `PORT=''` would silently coerce to `0` under a bare `z.coerce.number()`. Resolved:
+  `.positive()` added to the schema (FR-001, data-model.md).
+- **§17** — The storage's provider lifecycle (constructing it inside the `forRootAsync` factory
+  rather than as a separate provider is load-bearing for both `onModuleDestroy` teardown and the
+  test helpers' `app.get(ThrottlerStorage, ...)` resolution) was implicit. Resolved: made explicit
+  in contracts/throttler-storage.md's new "Provider lifecycle" section.
+
+### What the review verified as correct (not re-litigated)
+
+`validate()`'s standalone callability and every schema key having a default or being `.optional()`;
+`withSpan`'s and `tracedFetch`'s current signatures; `appendEventInTx` as the correct seam,
+including its exact two callers; `ThrottlerModuleOptions`'s object form genuinely accepting
+`storage`/`skipIf` in the actually-installed 6.5.0 (checked directly, not taken on research.md's
+word); `RedisIoAdapter.createIOServer`'s CORS-merge precedence over the decorator (the concern that
+the decorator might win instead was investigated directly against `IoAdapter.create`'s behavior and
+found unfounded); `sandbox-worker`'s complete absence of `helmet` as both an app.use call and a
+dependency; `getTracer()`'s safety pre-`initTelemetry`; R3's full OTEL analysis, hazard, and
+AWS-deployment-reality citations; the `observability -> config` dependency edge's acyclicity; and
+the Principle I buy-vs-build evaluation for the hand-written `ThrottlerStorage`.

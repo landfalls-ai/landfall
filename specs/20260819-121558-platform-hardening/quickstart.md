@@ -75,17 +75,26 @@ curl -s -o /dev/null -w '%{http_code}\n' http://localhost:3001/health/live (repe
 ## Manual verification (Story 4 — CORS/helmet)
 
 ```bash
+# NOTE: apps/gateway (and its /whoami demo route) no longer exists — use core-api's own
+# root route or /health/live, which are the routes that actually exist on core-api.
+
 # From an origin NOT in the allow-list:
-curl -i -H "Origin: https://evil.example.com" http://localhost:3001/api/whoami
+curl -i -H "Origin: https://evil.example.com" http://localhost:3001/health/live
 # Expect: no Access-Control-Allow-Origin header echoing evil.example.com back.
 
 # From the configured WEB_BASE_URL origin:
-curl -i -H "Origin: http://localhost:5173" http://localhost:3001/api/whoami
+curl -i -H "Origin: http://localhost:5173" http://localhost:3001/health/live
 # Expect: Access-Control-Allow-Origin: http://localhost:5173 present.
 
 # From a Vite dev server that landed on a different port (NODE_ENV != production):
-curl -i -H "Origin: http://localhost:5177" http://localhost:3001/api/whoami
+curl -i -H "Origin: http://localhost:5177" http://localhost:3001/health/live
 # Expect: still allowed (the dev-mode localhost carve-out).
+
+# MCP OAuth discovery surface (must stay reachable from any origin, uncredentialed):
+curl -i -H "Origin: https://some-third-party-mcp-client.example.com" \
+  http://localhost:3001/.well-known/oauth-authorization-server
+# Expect: Access-Control-Allow-Origin present (wildcard-equivalent), but
+# Access-Control-Allow-Credentials absent — unlike the general allow-list's credentialed responses.
 
 # sandbox-worker headers:
 curl -i http://localhost:3005/health/live

@@ -13,7 +13,7 @@ config-schema change.
 
 | Key | Type | Default | New / Changed | Notes |
 |---|---|---|---|---|
-| `PORT` | `z.coerce.number().int().optional()` | *(none — stays optional)* | New | Deliberately optional, not defaulted in the shared schema, because `core-api` (live default 3001) and `sandbox-worker` (live default 3005) disagree. Each `main.ts` keeps its own literal fallback; the schema's job is validation only (a non-numeric value fails boot), not supplying the default. See research.md R1. |
+| `PORT` | `z.coerce.number().int().positive().optional()` | *(none — stays optional)* | New | Deliberately optional, not defaulted in the shared schema, because `core-api` (live default 3001) and `sandbox-worker` (live default 3005) disagree. Each `main.ts` keeps its own literal fallback; the schema's job is validation only (a non-numeric **or non-positive** value fails boot — plain `z.coerce.number()` would silently coerce `PORT=''` to `0` and defeat SC-001; caught by the senior design review). |
 | `OTEL_SDK_DISABLED` | `z.string().default('false')` | `'false'` | New | Matches the house string-flag pattern (`VOICE_AUDIO_ENABLED`, `SELFMON_ENABLED`) — read as `=== 'true'` at the call site, not a `z.boolean()`. |
 | `OTEL_TRACES_EXPORTER` | `z.enum(['otlp', 'none']).default('otlp')` | `'otlp'` | New | `telemetry.ts` only distinguishes `'none'` from everything else; `'otlp'` is included as the one other value that is both meaningful and actually deployed (AWS sets `'none'` on every environment today — see research.md R3). An unsupported value (`console`, `zipkin`, a typo) is a deliberate hard boot failure, not silently tolerated — the fail-loud trade this feature's Clarifications chose. |
 | `OTEL_METRICS_EXPORTER` | `z.enum(['otlp', 'none']).default('none')` | `'none'` | New (optional to include) | Documentation/consistency only — `telemetry.ts` never constructs a metric reader, so this key has **no functional effect** in this codebase today. Included in the schema so it is discoverable and validated like its sibling, not because it changes behavior. |
@@ -56,27 +56,45 @@ interface ThrottlerStorage {
 
 Backed by a lazily-connected `ioredis` client (`AppConfigService.redisUrl`), using Redis
 `INCR`/`PEXPIRE`-family commands keyed by `<prefix>:<key>` where `<prefix>` is a fixed namespace in
-production and a per-test-run value under `NODE_ENV === 'test'` (see contracts/throttler-storage.md
-and spec.md FR-015). On any Redis error, `increment` catches and returns a synthetic "not blocked"
-`ThrottlerStorageRecord` (`{ totalHits: 0, timeToExpire: ttl / 1000, isBlocked: false,
-timeToBlockExpire: 0 }`) and logs a warning — the fail-open contract FR-013 requires, implemented
-once, inherited by every guard that uses this storage (the global `ThrottlerGuard` and
-`McpThrottlerGuard`).
+production and, under `NODE_ENV === 'test'`, a value generated **once per storage instance**
+(constructor-time, e.g. `randomUUID()`), not per CI run — see contracts/throttler-storage.md and
+spec.md FR-015 for why per-run is the wrong granularity (each of the ~85 integration spec files
+that boot their own `AppModule` needs its own independent budget, the same isolation the old
+in-memory `Map` gave them for free). On any Redis error, `increment` catches and returns a
+synthetic "not blocked" `ThrottlerStorageRecord` (`{ totalHits: 0, timeToExpire: ttl / 1000,
+isBlocked: false, timeToBlockExpire: 0 }`) and logs a warning — the fail-open contract FR-013
+requires, implemented once, inherited by every guard that uses this storage (the global
+`ThrottlerGuard`, `McpThrottlerGuard`, and `SessionThrottlerGuard`).
+
+This implementation is a **fixed-window** counter (`INCR` + `PEXPIRE`), a deliberate simplification
+from the default in-memory `ThrottlerStorageService`'s per-hit **sliding-window** behavior (each hit
+schedules its own decrement). This is an accepted, documented semantic change, not an oversight —
+see contracts/throttler-storage.md's "Semantics" section for why, and note it means the two
+integration spec files' burst-tolerance comments (tuned against sliding-window behavior) need
+re-verification as part of FR-015's rewrite, not just a mechanical rekey.
 
 ### CORS allow-list function (`apps/core-api/src/cors/cors-allow-list.ts`)
 
 ```ts
 function buildCorsOriginCheck(
-  config: Pick<AppConfigService, 'webBaseUrl' | 'publicBaseUrl'>,
-  nodeEnv: string,
+  allowedOrigins: readonly string[],
+  opts: { allowLocalhostInDev: boolean },
 ): (origin: string | undefined, callback: (err: Error | null, allow?: boolean) => void) => void
 ```
 
-A pure function of config + `NODE_ENV`, returning the `origin` callback shape both
-`app.enableCors({ origin })` and a `cors.origin` server option accept. No network I/O, no Nest
-dependency — directly unit-testable, and shared by both `main.ts`'s `enableCors` call and
+(Signature corrected to match `contracts/cors-allow-list.md` — the authoritative version — after
+the senior design review found this file and the contract had drifted to two incompatible
+signatures. `allowedOrigins` is pre-built by each call site from `AppConfigService.webBaseUrl` +
+`.publicBaseUrl`; the function itself takes plain data, not the config service, which is what
+keeps it directly unit-testable with no Nest dependency.)
+
+A pure function of already-resolved origins + a dev-mode flag, returning the `origin` callback
+shape both `app.enableCors({ origin })` and a `cors.origin` server option accept. No network I/O,
+no Nest dependency — directly unit-testable, and shared by both `main.ts`'s `enableCors` call and
 `RedisIoAdapter.createIOServer`'s `options.cors.origin`, so the REST and WebSocket allow-lists
-cannot drift apart (see contracts/cors-allow-list.md).
+cannot drift apart (see contracts/cors-allow-list.md, which also covers the `McpGatewayController`
+public-OAuth-routes carve-out this function does not itself need to know about — that exemption is
+applied separately, scoped to those specific routes only).
 
 ### `withSpan` (extended, not new — `libs/observability/src/propagation.ts`)
 
