@@ -43,3 +43,36 @@ a second diagnose pass in the same invocation, independent of which scenario ran
 Widening it is a real candidate fix, but changes a value the operator explicitly
 clarified once already (feature 119's spec.md Clarifications) — not changed here
 without checking in, per that same discipline.
+
+## Update: widening alone didn't fix it — a real, different root cause found
+
+Operator-confirmed: widened `chat-reply` from 2 to 5 minutes. Re-ran `cache-stampede`
+clean a third time. Both `investigation-concluded` (600771ms) and `chat-reply` (302014ms,
+~100.7% of its new budget — same near-exact-ceiling pattern as the old budget's ~100.6%)
+failed again. **This rules out (b) as the root cause of `cache-stampede` specifically** —
+pulling the incident's real timeline (43 events) showed the agent genuinely stuck: 6
+repeat queries of `deploy/changes`, 14 of generic `cloudwatch/query`, never reaching
+`raise_hypothesis`. This is the exact "repeats queries without ever calling hypothesis()"
+pathology `withDeadline`/`DIAGNOSIS_RUN_TIMEOUT_MS` exists to catch (and does catch it) —
+the real question is why THIS scenario triggers it reliably (3/3) while
+`db-pool-exhaustion` converged cleanly on its first attempt. `chat-reply`'s own timeout is
+downstream of this: the investigation's in-flight LLM call doesn't appear to release the
+single-slot local Ollama server (`llama-server --np 1`, confirmed via `ps`) promptly on
+client-side abort, so a chat reply queued behind it inherits the same wait regardless of
+its own budget — explaining the "always ~100.6-100.7% of its own budget" pattern at BOTH
+budget sizes tried.
+
+**Operator-directed next step**: test whether this is `cache-stampede`'s scenario design
+or Qwen3.8's specific capability, using the stronger locally-pulled `qwen3-coder:30b`
+(no cloud, no new credentials, no deploy — same LocalStack/local-only setup, only the
+`OLLAMA_MODEL` served by the already-running local core-api changed). Real result recorded
+here once the run completes, whichever way it goes — not cherry-picked.
+
+**Also raised, correctly identified as bigger than this pass's scope**: "query larger
+chunks of data per tool call" — i.e., whether Beacon's own core querying/tool-result
+density (in `libs/diagnosis-agent`'s tool implementations, used by every deployment —
+Bedrock/Claude in production too, not just this harness) contributes to the local model
+needing many small round-trips instead of fewer, richer ones. Not attempted in this pass:
+that's a change to the product's shared investigation mechanism, not this harness's own
+scenarios/checks/lockfile scope (plan.md). Recorded here as a real, worth-tracking
+follow-up recommendation for a separate feature, not silently dropped.
