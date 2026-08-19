@@ -53,6 +53,27 @@ Files added this pass: `.specify/autopilot/{state.json,token-circuit-breaker.sh,
 
 **Run/verify quickly:** `pnpm install && pnpm dev:up && pnpm nx run persistence:db:generate && pnpm nx serve core-api` (see `README.md`). Tests: `pnpm test` (unit) and `pnpm nx run-many -t test:integration` (Testcontainers).
 
+**Debug Beacon locally against a real local model (feature 119):** the diagnosis agent
+runs against local Ollama by default in dev (`OLLAMA_MODEL`/`OLLAMA_BASE_URL` in `.env`,
+`LANDFALL_AGENT_PROVIDER` unset/`ollama`) — no cloud credentials needed. To run a
+repeatable local investigation and watch it live: `pnpm dev:up`, `ollama serve` with a
+pulled model, `pnpm nx serve core-api`/`web`, then either open the app and declare an
+incident (real UI, real war room), or drive it headlessly with
+`pnpm nx run diagnosis-agent:local-harness -- --scenario=<key>` (`--list-scenarios` to see
+what's available) — a repeatable harness that creates a real incident, triggers Beacon, and
+checks the investigation/dashboard/chat/multi-investigator-collaboration/org-memory paths
+all actually work, not just that the process didn't crash. **Run one invocation at a time**
+— a local Ollama instance serves one inference at a time, so concurrent invocations starve
+each other (observed live: an investigation that took 381s alone exceeded a 600s timeout
+running concurrently with a second invocation). Full guide:
+`specs/119-local-investigation-harness/quickstart.md`. To join a live war room as an
+additional investigator **yourself** (Claude Code, not the harness's own scripted check),
+use the real `landfall` MCP tools already available in-session
+(`mcp__landfall__join_war_room` etc.) directly — don't spawn a separate `landfall serve`
+process to simulate yourself; that mechanism is for the harness's own deterministic,
+non-LLM collaboration check (`libs/diagnosis-agent/local-harness/mcp-investigator.ts`), not
+for a real Claude session that's already a real MCP client.
+
 **AWS `dev`/`prod` Terraform applies — never build/push images locally.** `deploy/aws/modules/app_instance`'s `null_resource.build_push_app` will run a real local `docker build` + ECR push (network- and Docker-daemon-heavy) the moment any `terraform apply` sees `app_source_revision` (last commit touching `apps/`+`libs/`) drift from state — which happens on almost every apply once `origin/dev` has moved past the local checkout, even for an apply that only touches Terraform/SSM config. **Don't let that happen implicitly:**
 - If the only goal is to add/change SSM parameters (`module.secrets`) and roll them out to an already-running instance, run `terraform apply -target='module.app_instance.null_resource.redeploy_compose'` — it re-renders `.env` from SSM and restarts the compose stack entirely via AWS SSM Run Command on the box itself (no local Docker, no image build/push, minimal bandwidth). Confirm first with `terraform plan -target=...` that the plan is *only* that resource.
 - Real application code changes belong in a PR merged to `dev` — `deploy-aws-dev.yml` builds/pushes images and redeploys on that push. It is deliberately a *lightweight* redeploy: it does **not** re-render `.env` from SSM (a routine code deploy changes no SSM parameter), so a new/changed secret still needs the targeted `terraform apply` above to actually reach the running container.
