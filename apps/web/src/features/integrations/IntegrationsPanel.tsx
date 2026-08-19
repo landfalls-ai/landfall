@@ -15,6 +15,7 @@ import type { Provider } from '../../api';
 import { useIntegrations } from './useIntegrations';
 import { ProviderDetail, capabilityLabel } from './ProviderDetail';
 import { GitHubConnection } from './GitHubConnection';
+import { groupIntegrations } from './integrationGroups';
 import { ApiErrorNotice, SkeletonLines } from '../org/apiErrors';
 import './integrations.css';
 
@@ -85,16 +86,27 @@ export function IntegrationsPanel({ slug }: { slug: string }): React.ReactElemen
             ) : providers.length === 0 ? (
               <div className="integ-placeholder">No integrations available.</div>
             ) : (
-              <div className="integ-grid">
-                {providers.map((p) => (
-                  <CatalogCard
-                    key={p.id}
-                    provider={p}
-                    selected={selected?.id === p.id}
-                    onSelect={() => setSelectedId(p.id)}
-                  />
-                ))}
-              </div>
+              // Feature 20260818 (US1): grouped by capability shape instead of
+              // one flat grid, so an admin can tell at a glance what each
+              // connected system is for. Not a "data source vs trigger" split
+              // — no Capability value means "can open an incident" (see
+              // integrationGroups.ts's header comment) — so this groups by
+              // what the provider's capabilities actually say about it.
+              groupIntegrations(providers).map((group) => (
+                <div key={group.key} className="integ-group">
+                  <h2 className="integ-group-label">{group.label}</h2>
+                  <div className="integ-grid">
+                    {group.providers.map((p) => (
+                      <CatalogCard
+                        key={p.id}
+                        provider={p}
+                        selected={selected?.id === p.id}
+                        onSelect={() => setSelectedId(p.id)}
+                      />
+                    ))}
+                  </div>
+                </div>
+              ))
             )}
           </div>
         </div>

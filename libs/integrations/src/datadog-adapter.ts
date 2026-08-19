@@ -9,6 +9,9 @@ export class DatadogIntegrationAdapter implements IntegrationAdapter {
   readonly id = 'datadog';
   readonly name = 'Datadog';
   readonly capabilities = ['telemetry'] as const;
+  // Feature 20260818 (US3): the guide was already published (apps/docs/src/pages/integrations/Datadog.tsx)
+  // but this field was simply never set, so ProviderDetail.tsx's "Setup docs" link never rendered.
+  readonly docsPath = 'integrations/datadog';
   readonly configSchema = {
     fields: [
       { key: 'apiKey', label: 'API key', type: 'secret' as const, required: true, help: 'Datadog API key (DD-API-KEY)' },

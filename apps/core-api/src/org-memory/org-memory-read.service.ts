@@ -34,4 +34,16 @@ export class OrgMemoryReadService {
   async listAllForAdmin(tenantId: string): Promise<MemoryEntry[]> {
     return this.repo.listAll(tenantId);
   }
+
+  /** Grandbo epic (Story 1/2, research.md R14) — every entry a member (not
+   * just an admin) may browse: `active`/`conflicted`/`downgraded`, never
+   * `deleted`. */
+  async listVisibleForMember(tenantId: string): Promise<MemoryEntry[]> {
+    return this.repo.listVisible(tenantId);
+  }
+
+  /** Grandbo epic (Story 4) — every incident that has cited this entry. */
+  async getCitations(tenantId: string, entryId: string): Promise<Array<{ citingIncidentId: string; citedAt: Date }>> {
+    return this.repo.listCitations(tenantId, entryId);
+  }
 }

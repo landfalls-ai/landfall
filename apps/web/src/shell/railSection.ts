@@ -11,6 +11,7 @@ const TAB_SECTION: Record<string, RailSection> = {
   incidents: 'incidents',
   integrations: 'integrations',
   settings: 'settings',
+  grandbo: 'grandbo',
 };
 
 export function railSectionFor(route: Route): RailSection {

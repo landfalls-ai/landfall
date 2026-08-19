@@ -21,6 +21,7 @@ import { deriveOpeningNarrative, deriveLiveResources, type OpeningNarrative } fr
 import { logShadowExclusions, type ShadowBoundary } from '../vetting/shadow-report';
 import { AdmissionService } from '../vetting/admission.service';
 import { OrgMemoryReadService } from '../org-memory/org-memory-read.service';
+import { OrgMemoryRepository } from '../org-memory/org-memory.repository';
 import { withDeadline } from './run-deadline';
 
 const AGENT_ACTOR = 'diagnosis-agent';
@@ -121,6 +122,11 @@ export class DiagnosisService {
     private readonly config: AppConfigService,
     private readonly admission: AdmissionService,
     private readonly orgMemory: OrgMemoryReadService,
+    // Grandbo epic (research.md R4/R16-S5): the repository, not just the read
+    // seam — citations are a write the shared OrgMemoryReadService
+    // deliberately never exposes (it's the one seam every READ-only consumer
+    // shares; a write belongs to whichever specific caller performs it).
+    private readonly orgMemoryRepo: OrgMemoryRepository,
   ) {}
 
   /**
@@ -383,15 +389,30 @@ export class DiagnosisService {
           orgMemory: {
             query: async (_c: unknown, topic: string) =>
               withTimeout(
-                this.orgMemory.findRelevant(tenantId, topic).then((entries) => ({
-                  entries: entries.map((e) => ({
-                    subjectKey: e.subjectKey,
-                    title: e.title,
-                    summary: e.summary,
-                    confidence: e.confidence,
-                    sourceIncidentIds: e.sourceIncidentIds,
-                  })),
-                })),
+                this.orgMemory.findRelevant(tenantId, topic).then((entries) => {
+                  // Grandbo epic (Story 4, research.md R4): record a citation
+                  // for every entry this lookup matched — "cited" is
+                  // operationally defined as "the diagnosis agent's
+                  // query_org_memory tool call matched this entry", not a
+                  // deeper parse of whether the model's final prose mentions
+                  // it (no such mechanism exists in this codebase; see R4's
+                  // rationale). Fire-and-forget, exactly like FR-008 already
+                  // requires of the read itself: never awaited before the
+                  // tool's own response, and a write failure here must never
+                  // surface to the agent or degrade the investigation.
+                  void Promise.allSettled(
+                    entries.map((e) => this.orgMemoryRepo.recordCitation(tenantId, e.id, incidentId).catch(() => undefined)),
+                  );
+                  return {
+                    entries: entries.map((e) => ({
+                      subjectKey: e.subjectKey,
+                      title: e.title,
+                      summary: e.summary,
+                      confidence: e.confidence,
+                      sourceIncidentIds: e.sourceIncidentIds,
+                    })),
+                  };
+                }),
                 this.config.orgMemoryQueryTimeoutMs,
                 { entries: [] as Array<{ subjectKey: string; title: string; summary: string; confidence: string; sourceIncidentIds: string[] }> },
               ),

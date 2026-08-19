@@ -58,15 +58,15 @@ import { ApiErrorNotice, SkeletonLines } from '../features/org/apiErrors';
 import { IntegrationsPanel } from '../features/integrations/IntegrationsPanel';
 import { SecurityPanel } from '../features/settings/SecurityPanel';
 import { GuestJoinConfig } from '../admin/GuestJoinConfig';
-import { OrgMemoryPanel } from '../features/org-memory/OrgMemoryPanel';
+import { GrandboPage } from '../features/grandbo/GrandboPage';
 import { AdmissionPolicyConfig } from '../admin/AdmissionPolicyConfig';
 import { Billing } from '../billing/Billing';
 import { handleLinkClick, navigate } from '../app/navigate';
 import '../shell/shell.css';
 import '../features/org/org.css';
 
-type Tab = 'overview' | 'incidents' | 'integrations' | 'settings';
-const TAB_IDS: Tab[] = ['overview', 'incidents', 'integrations', 'settings'];
+type Tab = 'overview' | 'incidents' | 'integrations' | 'settings' | 'grandbo';
+const TAB_IDS: Tab[] = ['overview', 'incidents', 'integrations', 'settings', 'grandbo'];
 
 /** The top bar's section title. The rail is the ONE navigation (feature 048
  * follow-up): this page no longer renders its own duplicate tab row, so the
@@ -76,6 +76,9 @@ const TAB_TITLE: Record<Tab, string> = {
   incidents: 'Incidents',
   integrations: 'Integrations',
   settings: 'Settings',
+  // Grandbo epic (FR-001): a dedicated top-level tab, branded — not "Org
+  // Memory" (that name stays only as the internal/054 terminology).
+  grandbo: 'Grandbo',
 };
 
 // The rail's active-section mapping for `?tab=…` lives in
@@ -86,15 +89,15 @@ function readTabFromUrl(): Tab {
   return TAB_IDS.some((t) => t === requested) ? (requested as Tab) : 'overview';
 }
 
-type SettingsSection = 'general' | 'members' | 'security' | 'billing' | 'memory';
+type SettingsSection = 'general' | 'members' | 'security' | 'billing';
 const SETTINGS_SECTIONS: Array<{ id: SettingsSection; label: string }> = [
   { id: 'general', label: 'General' },
   { id: 'members', label: 'Members' },
   { id: 'security', label: 'Security & SSO' },
   { id: 'billing', label: 'Billing' },
-  // Feature 054 (Story 6): admin-only view/correct/delete of org memory. No
-  // client-side admin check — renders for any member, server 403s (R12).
-  { id: 'memory', label: 'Org Memory' },
+  // Feature 054's "memory" tab lived here (Story 6). Grandbo epic (FR-003):
+  // relocated to its own top-level `grandbo` tab — this content has exactly
+  // one home now, not two.
 ];
 
 function Stat({
@@ -476,6 +479,8 @@ export function OrgDashboardPage({ slug }: { slug: string }): React.ReactElement
 
             {tab === 'integrations' && <IntegrationsPanel slug={slug} />}
 
+            {tab === 'grandbo' && <GrandboPage slug={slug} />}
+
             {tab === 'settings' && (
               <>
                 <nav className="od-tabs" style={{ marginBottom: 16 }}>
@@ -538,7 +543,6 @@ export function OrgDashboardPage({ slug }: { slug: string }): React.ReactElement
                   ))}
                 {settingsSection === 'security' && <SecurityPanel slug={slug} />}
                 {settingsSection === 'billing' && <Billing slug={slug} />}
-                {settingsSection === 'memory' && <OrgMemoryPanel slug={slug} />}
               </>
             )}
           </div>

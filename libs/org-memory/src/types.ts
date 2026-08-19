@@ -71,7 +71,17 @@ export type MemoryWrite =
       sourceClaimRef: SourceClaimRef;
     };
 
-/** The current-state projection row (data-model.md `org_memory_entries`). */
+/** The current-state projection row (data-model.md `org_memory_entries`).
+ *
+ * `sourceIncidentIds` stays a bare raw-id array here, unchanged from feature
+ * 054 — this is the internal/core shape every existing consumer (diagnosis
+ * agent, chat lookup, MCP tool, extraction) already reads. The Grandbo
+ * epic's member-facing routes pair each id with a display id for
+ * linking+labeling (research.md R16/S9), but that pairing is a
+ * response-shaping concern for those specific routes (see
+ * `apps/core-api/src/org-memory/org-memory-summary.controller.ts`), not a
+ * change to this shared core type — widening it here would ripple into
+ * every internal consumer that has no use for a display id at all. */
 export interface MemoryEntry {
   id: string;
   subjectType: MemorySubjectType;
@@ -83,6 +93,9 @@ export interface MemoryEntry {
   status: MemoryEntryStatus;
   revision: number;
   sourceIncidentIds: string[];
+  /** Grandbo epic (Story 3): set only on a manually-created entry — never
+   * `createdByUserId` (research.md R13, that stays server-side only). */
+  createdByName?: string;
   createdAt: string;
   updatedAt: string;
 }
