@@ -6,20 +6,33 @@
 //
 // ── WHERE THE ARTWORK COMES FROM ──────────────────────────────────────────
 //
-// These are real third-party trademarks, so they are ADOPTED, never drawn
-// here: `simple-icons` (CC0-1.0, the maintained brand-icon set) is the source
-// of every mark below. Nothing in this file is a hand-made interpretation of
-// a company's logo, and nothing should ever become one.
+// These are real third-party trademarks, so every mark is ADOPTED from the
+// holder (or from a set the holder permits), never drawn, traced or
+// approximated here. Two sources, in two shapes:
 //
-// ── WHY ONLY SOME PROVIDERS HAVE ONE ──────────────────────────────────────
+//   1. `simple-icons` (CC0-1.0) — monochrome single-path data. Colored by the
+//      luminance rule below so it survives both themes.
+//   2. A file vendored into `../../assets/brands/`, straight from the
+//      company's own published asset. Rendered as-is, in the brand's real
+//      colors — the luminance rule does not apply, there is no single path to
+//      recolor. See that directory's README for each file's source URL and
+//      the exact terms it is used under.
 //
-// simple-icons v16 does NOT carry AWS, Azure, Microsoft Teams, or Slack — all
-// four were removed from the set at their trademark holders' request — and it
-// has never carried Coralogix. That is a licensing fact, not a lookup bug, and
-// it is not something to route around by pulling a deliberately outdated
-// release or by redrawing the mark. Those providers keep the letter monogram
-// until someone makes an explicit decision to license their official brand
-// assets under each holder's own brand guidelines.
+// ── WHY SOME PROVIDERS STILL HAVE NO MARK ─────────────────────────────────
+//
+// AWS, Microsoft Azure, Microsoft Teams and Slack keep the letter monogram
+// because each holder's own published policy forbids this specific use:
+// AWS says a third party describing an integration should use "plain text
+// only (no logos)"; Microsoft says its "logos, app and product icons ...
+// can never be used without an express license"; Slack restricts brand assets
+// in a third-party product UI and requires a specific written license. Those
+// are the same four brands `simple-icons` removed at the holders' request, so
+// the CC0 gap and the policy are one fact, not two.
+//
+// That is a licensing position, not a lookup failure, and it is not something
+// to route around with an outdated release, an unofficial mirror, or a
+// redraw. `../../assets/brands/README.md` records the quotes, the source URLs
+// and the route to unblock each one.
 //
 // So the mapping is deliberately partial, and the monogram is a real fallback
 // rather than an error path: `mock` (the template adapter, not a brand) and
@@ -34,14 +47,16 @@ import {
   siTelegram,
   type SimpleIcon,
 } from 'simple-icons';
+import coralogixIcon from '../../assets/brands/coralogix-icon.png';
 
 /**
  * Provider id (`IntegrationAdapter.id` — `libs/integrations/src/*-adapter.ts`,
- * e.g. `aws-adapter.ts:203`) → brand mark. Keyed off the id, not the display
- * name, because that is what `Provider.id` carries through the API.
+ * e.g. `aws-adapter.ts:203`) → single-path brand mark from `simple-icons`.
+ * Keyed off the id, not the display name, because that is what `Provider.id`
+ * carries through the API.
  *
- * Intentionally absent, see the note above: `aws`, `azure`, `teams`, `slack`,
- * `coralogix` (licensing), and `mock` (not a brand).
+ * Intentionally absent, see the note above: `aws`, `azure`, `teams`, `slack`
+ * (each holder's policy forbids it) and `mock` (not a brand).
  */
 const BRAND_ICONS: Readonly<Record<string, SimpleIcon>> = {
   datadog: siDatadog,
@@ -50,6 +65,15 @@ const BRAND_ICONS: Readonly<Record<string, SimpleIcon>> = {
   opsgenie: siOpsgenie,
   pagerduty: siPagerduty,
   telegram: siTelegram,
+};
+
+/**
+ * Provider id → a mark vendored from the holder's own published asset, used
+ * verbatim in the brand's real colors. Provenance and terms per file:
+ * `../../assets/brands/README.md`.
+ */
+const BRAND_IMAGES: Readonly<Record<string, { src: string; title: string }>> = {
+  coralogix: { src: coralogixIcon, title: 'Coralogix' },
 };
 
 /**
@@ -100,24 +124,35 @@ export function ProviderLogo({
   large?: boolean;
 }): React.ReactElement {
   const cls = large ? 'integ-logo integ-logo--lg' : 'integ-logo';
-  const icon = BRAND_ICONS[id];
 
-  // No mark for this provider: the original letter monogram, unchanged.
-  if (!icon) {
-    return <span className={cls}>{name.charAt(0)}</span>;
+  const icon = BRAND_ICONS[id];
+  if (icon) {
+    return (
+      <span className={cls}>
+        <svg
+          className="integ-logo-mark"
+          role="img"
+          aria-label={`${icon.title} logo`}
+          viewBox="0 0 24 24"
+          xmlns="http://www.w3.org/2000/svg"
+        >
+          <path d={icon.path} fill={fillFor(icon)} />
+        </svg>
+      </span>
+    );
   }
 
-  return (
-    <span className={cls}>
-      <svg
-        className="integ-logo-mark"
-        role="img"
-        aria-label={`${icon.title} logo`}
-        viewBox="0 0 24 24"
-        xmlns="http://www.w3.org/2000/svg"
-      >
-        <path d={icon.path} fill={fillFor(icon)} />
-      </svg>
-    </span>
-  );
+  // A vendored asset: same slot, same box, but the brand's own artwork and
+  // colors — nothing to recolor and nothing we are permitted to recolor.
+  const image = BRAND_IMAGES[id];
+  if (image) {
+    return (
+      <span className={cls}>
+        <img className="integ-logo-mark" src={image.src} alt={`${image.title} logo`} />
+      </span>
+    );
+  }
+
+  // No mark for this provider: the original letter monogram, unchanged.
+  return <span className={cls}>{name.charAt(0)}</span>;
 }

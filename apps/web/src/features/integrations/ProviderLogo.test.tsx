@@ -1,8 +1,13 @@
-// ProviderLogo.test.tsx — the two things worth pinning: that a mapped brand
-// renders its adopted mark, and that an UNmapped one (a future provider, the
-// `mock` template adapter, or any brand simple-icons cannot carry for
-// licensing reasons) degrades to the original letter monogram instead of
-// rendering broken markup.
+// ProviderLogo.test.tsx — the three things worth pinning: that each of the two
+// mark shapes renders (simple-icons path data, and a file vendored from a
+// holder's own asset), and that an UNmapped provider — a future one, the
+// `mock` template adapter, or a brand whose holder forbids this use — degrades
+// to the original letter monogram instead of rendering broken markup.
+//
+// The monogram cases are deliberately NOT "not implemented yet" placeholders:
+// AWS, Azure, Teams and Slack are there because each holder's published policy
+// forbids showing their mark here (assets/brands/README.md). If someone later
+// wires one of them up, this test should fail and make them re-read that file.
 import { renderToStaticMarkup } from 'react-dom/server';
 import { ProviderLogo } from './ProviderLogo';
 
@@ -10,7 +15,7 @@ const render = (id: string, name: string, large?: boolean): string =>
   renderToStaticMarkup(<ProviderLogo id={id} name={name} large={large} />);
 
 describe('ProviderLogo', () => {
-  it('renders the adopted brand mark for a mapped provider', () => {
+  it('renders the adopted simple-icons mark for a mapped provider', () => {
     const html = render('github', 'GitHub');
     expect(html).toContain('<svg');
     expect(html).toContain('aria-label="GitHub logo"');
@@ -18,9 +23,21 @@ describe('ProviderLogo', () => {
     expect(html).not.toContain('>G</span>');
   });
 
+  it('renders a vendored brand asset as an image, in its own colors', () => {
+    const html = render('coralogix', 'Coralogix');
+    expect(html).toContain('<img');
+    expect(html).toContain('alt="Coralogix logo"');
+    expect(html).toContain('class="integ-logo-mark"');
+    // No recoloring: the luminance rule applies only to single-path data.
+    expect(html).not.toContain('fill=');
+    expect(html).not.toContain('>C</span>');
+  });
+
   it.each([
     ['mock', 'Mock Provider', 'M'],
     ['aws', 'AWS', 'A'],
+    ['azure', 'Microsoft Azure', 'M'],
+    ['teams', 'Microsoft Teams', 'M'],
     ['slack', 'Slack', 'S'],
     ['some-future-provider', 'Zeta', 'Z'],
   ])('falls back to the letter monogram for %s', (id, name, letter) => {

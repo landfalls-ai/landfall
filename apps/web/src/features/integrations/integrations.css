@@ -118,11 +118,18 @@
 }
 /* The brand mark inside the slot. The slot's own size, radius, background and
    border are unchanged — only its contents swapped (letter → logo), so a card
-   with a mark and a card still on the monogram fallback line up exactly. */
+   with a mark and a card still on the monogram fallback line up exactly.
+   Applies to both mark shapes: an inline <svg> built from simple-icons path
+   data, and an <img> vendored from a holder's own asset.
+
+   `object-fit: contain` is not cosmetic — several brand guidelines (see
+   assets/brands/README.md) forbid altering a logo's proportions, and this
+   guarantees a non-square asset letterboxes rather than stretching. */
 .integ-logo-mark {
   width: 20px;
   height: 20px;
   display: block;
+  object-fit: contain;
 }
 .integ-logo--lg .integ-logo-mark {
   width: 26px;
