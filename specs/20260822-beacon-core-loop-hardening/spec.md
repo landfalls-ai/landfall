@@ -5,6 +5,18 @@
 **Status**: Draft
 **Input**: User description: "A dedicated follow-up bundling six real, evidenced findings surfaced during feature 119/120's live local-harness runs and live browser verification — all sharing the same core investigation/widget/chat code path, affecting every deployment (Bedrock/Claude in production too, not just the local harness): (1) a stale resource catalog offers scenario-irrelevant resources as discoverable regardless of what actually exists for the running incident, wasting tool calls on guaranteed failures and likely contributing to non-convergence. (2) the agent should know in advance what it can actually build from the resources that exist, rather than discovering failure after attempting. (3) widget creation should retry until success rather than leaving a failed widget as an end state, and should proactively build the metric-specific chart widgets relevant to its own stated hypothesis — confirmed live: a real investigation concluded 'database connection pool exhaustion' with 75% confidence but never rendered a chart of that metric. (4) whether richer per-call tool results would reduce the many-small-round-trips pattern observed driving smaller models into non-convergence loops. (5) org-memory citation reliability — 0/3 clean runs ever had the org-memory tool actually called during a related second investigation despite an explicit instruction to do so; the mechanism itself (citation write/read, and automatic extraction on incident resolve) is confirmed real, but whether an investigation actually consults it is unreliable. (6) a plain, undirected human chat message in an active war room got zero response and no visible cue why, which reads as the agent ignoring them."
 
+## Clarifications
+
+### Session 2026-08-19
+
+- Q: Story 3 (org-memory reliability, FR-006/SC-004) — should the fix guarantee org memory
+  gets consulted, or just make it more likely? → A: Enforce it deterministically — the
+  agent cannot reach a concluded hypothesis without a org-memory consultation having
+  happened first in that run, not merely a tuned probability.
+- Q: Story 4 (chat acknowledgment, FR-008/SC-005) — how should the "not directed at Beacon"
+  signal be shown? → A: A UI-only hint visible to the sender (e.g. an inline indicator on
+  their own message) — not a new durable timeline event.
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - The agent only pursues resources that actually exist for this incident (Priority: P1)
@@ -88,11 +100,15 @@ materially improves versus the 0/3 baseline.
 
 **Acceptance Scenarios**:
 
-1. **Given** an org-memory entry exists on a subject relevant to a new investigation,
-   **When** that investigation runs, **Then** it consults org memory before concluding, in
-   a clear majority of runs (not merely "capable of doing so").
+1. **Given** any investigation reaches the point of concluding a hypothesis, **When** it
+   does so, **Then** an org-memory consultation has already happened earlier in that same
+   run — enforced as a required step, not merely a likely one.
 2. **Given** an investigation did consult org memory, **When** it finds a relevant prior
    entry, **Then** that entry is cited and visible to anyone reviewing the new incident.
+3. **Given** org memory has nothing relevant for the current investigation's subject,
+   **When** the required consultation step runs, **Then** it still completes (returning
+   "nothing relevant found") and the investigation proceeds — the enforcement guarantees
+   the step happens, not that it finds something.
 
 ---
 
@@ -116,9 +132,10 @@ reply followed, or that the message did get a reply where appropriate.
 **Acceptance Scenarios**:
 
 1. **Given** an active investigation and a plain chat message not directed at Beacon by
-   name, **When** the message is posted, **Then** the sender has some visible way to
-   understand that the message wasn't treated as addressed to Beacon (rather than no
-   feedback at all).
+   name, **When** the message is posted, **Then** the sender sees a visible, immediate
+   indicator on their own message explaining it wasn't treated as addressed to Beacon
+   (rather than no feedback at all) — a UI-level cue to the sender, not a new entry in the
+   incident's own durable timeline.
 2. **Given** a plain message is nonetheless clearly a question or comment about the
    investigation itself, **When** it's posted during an active investigation, **Then** the
    system's behavior toward it (reply vs. no reply, and why) is consistent and
@@ -190,15 +207,17 @@ else constant.
 - **FR-005**: Widget-build retries MUST be bounded — the agent MUST stop and visibly record
   the failure once a reasonable attempt limit is reached, rather than retrying indefinitely
   against a resource that cannot supply what's needed.
-- **FR-006**: The org-memory consultation step MUST be re-examined and changed so that a
-  materially higher share of related investigations actually perform it before concluding,
-  measured against the current baseline of 0 out of 3 real clean runs.
+- **FR-006**: The org-memory consultation step MUST be enforced as a required step of every
+  investigation before it can reach a concluded hypothesis — not merely made more likely —
+  against the current baseline of 0 out of 3 real clean runs performing it at all.
 - **FR-007**: When an investigation does consult org memory and finds a relevant prior
   entry, that entry MUST be cited and visible on the new incident, per the existing
-  citation mechanism.
+  citation mechanism. When it finds nothing relevant, the required step MUST still
+  complete and the investigation MUST proceed rather than stall.
 - **FR-008**: A plain chat message posted during an active investigation that is not
-  addressed to Beacon by name MUST result in some visible signal to the sender about why no
-  full reply followed, rather than no feedback at all.
+  addressed to Beacon by name MUST result in a visible UI-level indicator on that message,
+  shown to its sender, explaining why no full reply followed — not a new entry in the
+  incident's own durable timeline, and not no feedback at all.
 - **FR-009**: The distinction between "directed at Beacon" and "not directed at Beacon"
   MUST remain consistent and documented after this change — loosening or clarifying the
   gate must not cause the agent to react to unrelated chatter during an active
@@ -231,12 +250,12 @@ else constant.
   investigation concludes, in every such run.
 - **SC-003**: A widget build failure is retried at least once before being recorded as a
   final failure, in every observed case where the underlying resource is real.
-- **SC-004**: Across at least 5 real clean related-investigation-pair runs, org memory is
-  actually consulted before concluding in a clear majority (at least 3 of 5) — a material,
-  measured improvement over the 0-of-3 baseline.
+- **SC-004**: Across at least 5 real clean investigation runs, org memory is actually
+  consulted before concluding in 100% of them — an enforced guarantee, not a probabilistic
+  improvement over the 0-of-3 baseline.
 - **SC-005**: A plain, undirected chat message posted during an active investigation
-  results in a visible signal to the sender in 100% of observed cases, verified via a real
-  posted message, not only a code read.
+  results in a visible UI indicator on the sender's own message in 100% of observed cases,
+  verified via a real posted message, not only a code read.
 - **SC-006**: A real, recorded before/after comparison of round-trip counts under two
   different tool-result data densities exists for at least one scenario, with its
   conclusion (whichever way it goes) documented.
@@ -250,13 +269,15 @@ else constant.
   current environment (LocalStack locally, real cloud in deployed environments) actually
   has wired up — this feature does not change how resources get wired up, only how
   accurately the agent is told what's available.
-- Story 3's "materially higher share" (FR-006/SC-004) is a reliability improvement, not a
-  claim of a deterministic guarantee — an LLM choosing whether to follow one instruction
-  among several remains probabilistic in nature even after this fix.
-- Story 4's fix (FR-008/009) is scoped to the acknowledgment/visibility gap, not a
-  redesign of when Beacon fully replies versus stays silent — the underlying design
-  decision that not every message should interrupt an in-progress investigation is not
-  itself being revisited here.
+- Story 3's fix (FR-006/SC-004) is a deterministic enforcement, not a prompt-tuning nudge
+  (Clarifications, 2026-08-19) — the mechanism must guarantee the consultation step
+  happens (e.g. by structurally requiring it before a conclusion can be reached), not just
+  make it more likely. This raises engineering cost versus a prompt-only fix but removes
+  the probabilistic uncertainty the 0-of-3 baseline exposed.
+- Story 4's fix (FR-008/009) is a UI-only, sender-visible indicator, not a new durable
+  timeline event (Clarifications, 2026-08-19) — it is scoped to the acknowledgment/
+  visibility gap, not a redesign of when Beacon fully replies versus stays silent, and it
+  does not add a new event type to the incident's own event-sourced record.
 - Story 5 (FR-010) is explicitly allowed to conclude "no material difference" — this
   feature does not commit in advance to changing tool-result density, only to measuring
   whether it should.
