@@ -110,6 +110,16 @@ export interface Scenario {
   key: string;
   entity: EntityRef;
   phases: PhaseSpec[];
+  /** The scenario's known-true cause (feature 119, data-model.md). Used by the local
+   * investigation harness to assert Beacon's hypothesis is substantively correct, not
+   * merely present — a scenario author states the ground truth once, here, rather than
+   * the harness re-deriving it from the phase data. */
+  rootCause?: string;
+  /** The widget kinds (e.g. 'chart', 'stat', 'timeline', 'logView') the local
+   * investigation harness expects an investigation of this scenario to produce (feature
+   * 119, FR-006). Optional — a scenario without this opts out of the widget-shape check,
+   * it doesn't fail it. */
+  expectedWidgetKinds?: string[];
 }
 
 /** The resolved time window a phase occupied during a run. */

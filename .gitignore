@@ -55,3 +55,7 @@ deploy/aws/modules/*/lambda.zip
 
 # Playwright visual-tour output — regenerate with `playwright test tour`
 apps/web/test/e2e/__screenshots__/
+
+# Local investigation harness (feature 119) — cached session credential +
+# per-run reports; a Bearer JWT must never be git-tracked (research.md R7)
+libs/diagnosis-agent/local-harness/.runs/

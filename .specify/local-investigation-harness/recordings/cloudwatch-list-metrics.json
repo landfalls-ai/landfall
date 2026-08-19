@@ -1,0 +1,420 @@
+{
+    "Metrics": [
+        {
+            "Namespace": "AWS/EBS",
+            "MetricName": "VolumeIOPSExceededCheck",
+            "Dimensions": [
+                {
+                    "Name": "VolumeId",
+                    "Value": "vol-0806a3ae7150bd73d"
+                },
+                {
+                    "Name": "InstanceId",
+                    "Value": "i-0041cd4435a2889c0"
+                }
+            ]
+        },
+        {
+            "Namespace": "AWS/EC2",
+            "MetricName": "CPUUtilization",
+            "Dimensions": [
+                {
+                    "Name": "InstanceId",
+                    "Value": "i-0041cd4435a2889c0"
+                }
+            ]
+        },
+        {
+            "Namespace": "AWS/EBS",
+            "MetricName": "VolumeAvgWriteLatency",
+            "Dimensions": [
+                {
+                    "Name": "VolumeId",
+                    "Value": "vol-0806a3ae7150bd73d"
+                },
+                {
+                    "Name": "InstanceId",
+                    "Value": "i-0041cd4435a2889c0"
+                }
+            ]
+        },
+        {
+            "Namespace": "AWS/EBS",
+            "MetricName": "VolumeAvgThroughput",
+            "Dimensions": [
+                {
+                    "Name": "VolumeId",
+                    "Value": "vol-0806a3ae7150bd73d"
+                },
+                {
+                    "Name": "InstanceId",
+                    "Value": "i-0041cd4435a2889c0"
+                }
+            ]
+        },
+        {
+            "Namespace": "AWS/EBS",
+            "MetricName": "VolumeAvgWriteLatency",
+            "Dimensions": [
+                {
+                    "Name": "VolumeId",
+                    "Value": "vol-00b14f6acab8f9982"
+                },
+                {
+                    "Name": "InstanceId",
+                    "Value": "i-0041cd4435a2889c0"
+                }
+            ]
+        },
+        {
+            "Namespace": "AWS/EC2",
+            "MetricName": "CPUCreditUsage",
+            "Dimensions": [
+                {
+                    "Name": "InstanceId",
+                    "Value": "i-0041cd4435a2889c0"
+                }
+            ]
+        },
+        {
+            "Namespace": "AWS/EC2",
+            "MetricName": "EBSByteBalance%",
+            "Dimensions": [
+                {
+                    "Name": "InstanceId",
+                    "Value": "i-0041cd4435a2889c0"
+                }
+            ]
+        },
+        {
+            "Namespace": "AWS/EC2",
+            "MetricName": "InstanceEBSThroughputExceededCheck",
+            "Dimensions": [
+                {
+                    "Name": "InstanceId",
+                    "Value": "i-0041cd4435a2889c0"
+                }
+            ]
+        },
+        {
+            "Namespace": "AWS/EC2",
+            "MetricName": "InstanceEBSIOPSExceededCheck",
+            "Dimensions": [
+                {
+                    "Name": "InstanceId",
+                    "Value": "i-0041cd4435a2889c0"
+                }
+            ]
+        },
+        {
+            "Namespace": "AWS/EC2",
+            "MetricName": "StatusCheckFailed_System",
+            "Dimensions": [
+                {
+                    "Name": "InstanceId",
+                    "Value": "i-0041cd4435a2889c0"
+                }
+            ]
+        },
+        {
+            "Namespace": "AWS/EC2",
+            "MetricName": "StatusCheckFailed",
+            "Dimensions": [
+                {
+                    "Name": "InstanceId",
+                    "Value": "i-0041cd4435a2889c0"
+                }
+            ]
+        },
+        {
+            "Namespace": "AWS/EC2",
+            "MetricName": "CPUSurplusCreditsCharged",
+            "Dimensions": [
+                {
+                    "Name": "InstanceId",
+                    "Value": "i-0041cd4435a2889c0"
+                }
+            ]
+        },
+        {
+            "Namespace": "AWS/EC2",
+            "MetricName": "EBSReadBytes",
+            "Dimensions": [
+                {
+                    "Name": "InstanceId",
+                    "Value": "i-0041cd4435a2889c0"
+                }
+            ]
+        },
+        {
+            "Namespace": "AWS/EBS",
+            "MetricName": "VolumeStalledIOCheck",
+            "Dimensions": [
+                {
+                    "Name": "VolumeId",
+                    "Value": "vol-0806a3ae7150bd73d"
+                },
+                {
+                    "Name": "InstanceId",
+                    "Value": "i-0041cd4435a2889c0"
+                }
+            ]
+        },
+        {
+            "Namespace": "AWS/EBS",
+            "MetricName": "VolumeThroughputExceededCheck",
+            "Dimensions": [
+                {
+                    "Name": "VolumeId",
+                    "Value": "vol-00b14f6acab8f9982"
+                },
+                {
+                    "Name": "InstanceId",
+                    "Value": "i-0041cd4435a2889c0"
+                }
+            ]
+        },
+        {
+            "Namespace": "AWS/EC2",
+            "MetricName": "CPUSurplusCreditBalance",
+            "Dimensions": [
+                {
+                    "Name": "InstanceId",
+                    "Value": "i-0041cd4435a2889c0"
+                }
+            ]
+        },
+        {
+            "Namespace": "AWS/EC2",
+            "MetricName": "NetworkPacketsIn",
+            "Dimensions": [
+                {
+                    "Name": "InstanceId",
+                    "Value": "i-0041cd4435a2889c0"
+                }
+            ]
+        },
+        {
+            "Namespace": "AWS/EC2",
+            "MetricName": "EBSIOBalance%",
+            "Dimensions": [
+                {
+                    "Name": "InstanceId",
+                    "Value": "i-0041cd4435a2889c0"
+                }
+            ]
+        },
+        {
+            "Namespace": "AWS/EC2",
+            "MetricName": "EBSWriteBytes",
+            "Dimensions": [
+                {
+                    "Name": "InstanceId",
+                    "Value": "i-0041cd4435a2889c0"
+                }
+            ]
+        },
+        {
+            "Namespace": "AWS/EC2",
+            "MetricName": "NetworkIn",
+            "Dimensions": [
+                {
+                    "Name": "InstanceId",
+                    "Value": "i-0041cd4435a2889c0"
+                }
+            ]
+        },
+        {
+            "Namespace": "AWS/EC2",
+            "MetricName": "NetworkPacketsOut",
+            "Dimensions": [
+                {
+                    "Name": "InstanceId",
+                    "Value": "i-0041cd4435a2889c0"
+                }
+            ]
+        },
+        {
+            "Namespace": "AWS/EBS",
+            "MetricName": "VolumeAvgThroughput",
+            "Dimensions": [
+                {
+                    "Name": "VolumeId",
+                    "Value": "vol-00b14f6acab8f9982"
+                },
+                {
+                    "Name": "InstanceId",
+                    "Value": "i-0041cd4435a2889c0"
+                }
+            ]
+        },
+        {
+            "Namespace": "AWS/EC2",
+            "MetricName": "CPUCreditBalance",
+            "Dimensions": [
+                {
+                    "Name": "InstanceId",
+                    "Value": "i-0041cd4435a2889c0"
+                }
+            ]
+        },
+        {
+            "Namespace": "AWS/EBS",
+            "MetricName": "VolumeStalledIOCheck",
+            "Dimensions": [
+                {
+                    "Name": "VolumeId",
+                    "Value": "vol-00b14f6acab8f9982"
+                },
+                {
+                    "Name": "InstanceId",
+                    "Value": "i-0041cd4435a2889c0"
+                }
+            ]
+        },
+        {
+            "Namespace": "AWS/EBS",
+            "MetricName": "VolumeAvgIOPS",
+            "Dimensions": [
+                {
+                    "Name": "VolumeId",
+                    "Value": "vol-00b14f6acab8f9982"
+                },
+                {
+                    "Name": "InstanceId",
+                    "Value": "i-0041cd4435a2889c0"
+                }
+            ]
+        },
+        {
+            "Namespace": "AWS/EBS",
+            "MetricName": "VolumeAvgReadLatency",
+            "Dimensions": [
+                {
+                    "Name": "VolumeId",
+                    "Value": "vol-00b14f6acab8f9982"
+                },
+                {
+                    "Name": "InstanceId",
+                    "Value": "i-0041cd4435a2889c0"
+                }
+            ]
+        },
+        {
+            "Namespace": "AWS/EBS",
+            "MetricName": "VolumeAvgIOPS",
+            "Dimensions": [
+                {
+                    "Name": "VolumeId",
+                    "Value": "vol-0806a3ae7150bd73d"
+                },
+                {
+                    "Name": "InstanceId",
+                    "Value": "i-0041cd4435a2889c0"
+                }
+            ]
+        },
+        {
+            "Namespace": "AWS/EBS",
+            "MetricName": "VolumeThroughputExceededCheck",
+            "Dimensions": [
+                {
+                    "Name": "VolumeId",
+                    "Value": "vol-0806a3ae7150bd73d"
+                },
+                {
+                    "Name": "InstanceId",
+                    "Value": "i-0041cd4435a2889c0"
+                }
+            ]
+        },
+        {
+            "Namespace": "AWS/EC2",
+            "MetricName": "StatusCheckFailed_Instance",
+            "Dimensions": [
+                {
+                    "Name": "InstanceId",
+                    "Value": "i-0041cd4435a2889c0"
+                }
+            ]
+        },
+        {
+            "Namespace": "AWS/EC2",
+            "MetricName": "MetadataNoToken",
+            "Dimensions": [
+                {
+                    "Name": "InstanceId",
+                    "Value": "i-0041cd4435a2889c0"
+                }
+            ]
+        },
+        {
+            "Namespace": "AWS/EC2",
+            "MetricName": "NetworkOut",
+            "Dimensions": [
+                {
+                    "Name": "InstanceId",
+                    "Value": "i-0041cd4435a2889c0"
+                }
+            ]
+        },
+        {
+            "Namespace": "AWS/EBS",
+            "MetricName": "VolumeAvgReadLatency",
+            "Dimensions": [
+                {
+                    "Name": "VolumeId",
+                    "Value": "vol-0806a3ae7150bd73d"
+                },
+                {
+                    "Name": "InstanceId",
+                    "Value": "i-0041cd4435a2889c0"
+                }
+            ]
+        },
+        {
+            "Namespace": "AWS/EBS",
+            "MetricName": "VolumeIOPSExceededCheck",
+            "Dimensions": [
+                {
+                    "Name": "VolumeId",
+                    "Value": "vol-00b14f6acab8f9982"
+                },
+                {
+                    "Name": "InstanceId",
+                    "Value": "i-0041cd4435a2889c0"
+                }
+            ]
+        },
+        {
+            "Namespace": "AWS/EC2",
+            "MetricName": "StatusCheckFailed_AttachedEBS",
+            "Dimensions": [
+                {
+                    "Name": "InstanceId",
+                    "Value": "i-0041cd4435a2889c0"
+                }
+            ]
+        },
+        {
+            "Namespace": "AWS/EC2",
+            "MetricName": "EBSWriteOps",
+            "Dimensions": [
+                {
+                    "Name": "InstanceId",
+                    "Value": "i-0041cd4435a2889c0"
+                }
+            ]
+        },
+        {
+            "Namespace": "AWS/EC2",
+            "MetricName": "EBSReadOps",
+            "Dimensions": [
+                {
+                    "Name": "InstanceId",
+                    "Value": "i-0041cd4435a2889c0"
+                }
+            ]
+        }
+    ]
+}

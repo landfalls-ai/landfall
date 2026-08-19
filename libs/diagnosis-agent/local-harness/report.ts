@@ -1,0 +1,97 @@
+// report.ts — Check/Report types and rendering for the local investigation harness
+// (feature 119, T007/T008). Field shape reused from @landfall/incident-sim's
+// PitfallAssertion/HarnessRun convention (research.md R10) rather than invented in
+// parallel — the same monorepo already has one "pure pass/fail with evidence"
+// convention for a harness run's checks; this feature adds new domain-specific
+// checks in that same shape, not a second incompatible one.
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+// Note: this local-harness/ subtree's own package.json overrides the parent's
+// "type": "module" back to CommonJS — see bootstrap.ts's comment.
+
+/** One independently pass/fail-able validation performed during a run
+ * (data-model.md's `Check` entity). Field names/shape mirror
+ * `@landfall/incident-sim`'s `PitfallAssertion` (`verdict`, `evidence`, `shortfall`)
+ * plus two additions this feature needs that library doesn't: `durationMs` (timeout
+ * diagnosis) and `genuineEvidence` (FR-018 anti-vacuity — see README below). */
+export interface Check {
+  id: string;
+  verdict: 'pass' | 'fail';
+  evidence: { seq?: number; dbRow?: { table: string; id: string } };
+  /** Human-readable reason on `fail`; `null` on `pass`. */
+  shortfall: string | null;
+  durationMs: number;
+  /**
+   * FR-018 (anti-vacuity): true only if this Check observed genuine, scenario-specific
+   * agent-produced evidence, not merely the absence of an error. A Check MUST NOT be
+   * constructed with `verdict: 'pass'` and `genuineEvidence: false` — see
+   * `assertGenuine` below, which enforces this at construction time rather than
+   * leaving it to each check author to remember.
+   */
+  genuineEvidence: boolean;
+}
+
+/** One execution of the harness against one scenario (data-model.md's `Run` entity). */
+export interface Run {
+  runId: string;
+  orgSlug: string;
+  incidentId: string;
+  scenarioKey: string;
+  startedAt: string;
+  endedAt?: string;
+  checks: Check[];
+}
+
+/** Construct a Check, enforcing FR-018: a `pass` verdict requires `genuineEvidence:
+ * true`. Call sites that would otherwise report a vacuous pass MUST fail instead —
+ * this function is the single place that invariant is enforced, so no individual
+ * check implementation can silently skip it. */
+export function makeCheck(input: Omit<Check, 'verdict'> & { verdict: Check['verdict'] }): Check {
+  if (input.verdict === 'pass' && !input.genuineEvidence) {
+    return {
+      ...input,
+      verdict: 'fail',
+      shortfall: `reported as passing but no genuine scenario-specific evidence was observed (FR-018 anti-vacuity guard) — original shortfall: ${input.shortfall ?? 'none given'}`,
+    };
+  }
+  return input;
+}
+
+const CHECK_NAMES: Record<string, string> = {
+  'investigation-concluded': 'investigation reached a terminal state',
+  'dashboard-widgets-match-scenario': 'dashboard shows scenario-appropriate widgets',
+  'dashboard-live-update': 'a second investigation pass produces new widgets',
+  'chat-reply': 'a directed chat message gets a real agent reply',
+  'investigator-reads-findings': 'a joined investigator can read prior findings',
+  'investigator-contribution-visible': "a joined investigator's contribution is visible back on the incident",
+  'org-memory-cited': 'a second investigation cites the first entry',
+  'org-memory-citation-visible': 'the citation record is visible via the API',
+};
+
+/** Render the ledger format quickstart.md describes — mirrors
+ * `@landfall/incident-sim`'s `formatLedger` convention (research.md R10). */
+export function formatLedger(checks: Check[]): string {
+  return checks
+    .map((c) => {
+      const status = c.verdict === 'pass' ? 'PASS' : 'FAIL';
+      const suffix = c.shortfall ? `  (${c.shortfall})` : '';
+      const name = CHECK_NAMES[c.id] ?? c.id;
+      return `${c.id} ${name}: ${status} [${c.durationMs}ms]${suffix}`;
+    })
+    .join('\n');
+}
+
+/** Write a Run's report to `.runs/<runId>/report.json`, gitignored (research.md R7 —
+ * never a git-tracked path; this directory is excluded via `.gitignore`). */
+export function writeReport(run: Run): string {
+  const dir = join(__dirname, '.runs', run.runId);
+  mkdirSync(dir, { recursive: true });
+  const path = join(dir, 'report.json');
+  writeFileSync(path, JSON.stringify(run, null, 2), 'utf8');
+  return path;
+}
+
+/** True if every Check in the run passed. */
+export function allPassed(run: Run): boolean {
+  return run.checks.every((c) => c.verdict === 'pass');
+}
