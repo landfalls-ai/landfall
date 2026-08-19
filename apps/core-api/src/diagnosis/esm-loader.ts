@@ -7,7 +7,18 @@ export interface DiagnosisEngine {
   buildModel: () => unknown;
   // 112-diagnosis-run-scope-fix (R1): cancelSignal is optional so the
   // fixture/eval path (which never passes one) is byte-identical to before.
-  runInvestigation: (ctx: unknown, ports: unknown, opts: { model: unknown; cancelSignal?: AbortSignal }) => Promise<unknown>;
+  // Feature 20260819 (Beacon): orgInstructions is likewise optional and
+  // additive — omitting it is byte-identical to before this feature (FR-004).
+  runInvestigation: (
+    ctx: unknown,
+    ports: unknown,
+    opts: { model: unknown; cancelSignal?: AbortSignal; orgInstructions?: string },
+  ) => Promise<unknown>;
+  // Feature 20260819 (Beacon): the real default instructions/security rules,
+  // re-exported verbatim from the lib so the NestJS controller never re-types
+  // them (FR-001's "not a paraphrase" requirement holds at the API layer).
+  BASE_INSTRUCTIONS: string;
+  HARD_RULES: string;
   // Feature 20260818-202035 (T004): the bounded, single-turn Q&A entry point
   // ChatReactionService.react() calls instead of runInvestigation's full,
   // withRunStartLock-guarded multi-phase run. `text` is the model's own final

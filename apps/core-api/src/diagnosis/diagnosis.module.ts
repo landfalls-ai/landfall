@@ -15,14 +15,19 @@ import { DiagnosisController } from './diagnosis.controller';
 import { DiagnosisService } from './diagnosis.service';
 import { ChatReactionService } from './chat-reaction.service';
 import { SharedRateWindow } from './shared-rate-window';
+// Feature 20260819 (Org-Editable Agent Definitions, "Beacon"): needs no new
+// module import — AgentDefinitionService only depends on the global
+// PrismaService and the ESM dynamic import already used by DiagnosisService.
+import { AgentDefinitionController } from './agent-definition.controller';
+import { AgentDefinitionService } from './agent-definition.service';
 
 @Module({
   imports: [IncidentsModule, DashboardsModule, SignalsModule, VettingModule, OrgMemoryModule],
-  controllers: [DiagnosisController],
+  controllers: [DiagnosisController, AgentDefinitionController],
   // ChatReactionService (feature 026) subscribes to incident events on the global
   // NATS bus at init and reacts to human chat questions. SharedRateWindow
   // (feature 20260818-202035, T002) is its cross-instance-safe rate limiter.
-  providers: [DiagnosisService, ChatReactionService, SessionAuthGuard, SharedRateWindow],
+  providers: [DiagnosisService, ChatReactionService, AgentDefinitionService, SessionAuthGuard, SharedRateWindow],
   exports: [DiagnosisService],
 })
 export class DiagnosisModule {}
