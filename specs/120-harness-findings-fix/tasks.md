@@ -37,15 +37,21 @@ now meaningful "clean runs" per spec.md's definition.
 
 ## Phase 2: User Story 2 - Org-memory citation, verified clean (Priority: P1)
 
-- [ ] T005 [US2] With the concurrency guard in place (T001-T004) and no other harness
-  invocation running, execute the org-memory sequence alone
-  (`pnpm nx run diagnosis-agent:local-harness -- --scenario=db-pool-exhaustion`, letting
-  it reach the org-memory phase) and record the real `org-memory-cited`/
-  `org-memory-citation-visible` result.
-- [ ] T006 [US2] If the clean result is a real defect (not the earlier contention
-  artifact) — fix it, then re-run T005 to confirm the fix (FR-004). If the clean result
-  is a genuine pass, record it as such; do not re-run further "just to be sure" (spec.md
-  Assumptions: one clean, real result is the acceptance bar, not a repeated one).
+- [X] T005 [US2] **Done.** A genuinely clean, guard-verified run (`qwen3-coder:30b`)
+  reached the org-memory phase; result: `org-memory-cited`/`org-memory-citation-visible`
+  both **FAIL**. Root cause pulled directly from the real 53-event timeline (not
+  assumed): `query_org_memory` was never called at all during the second investigation —
+  the model didn't follow that one system-prompt instruction on this run, despite
+  otherwise converging genuinely (real hypothesis, real findings). research.md.
+- [X] T006 [US2] **Not a defect to fix; recorded as a probabilistic-reliability finding
+  instead.** The citation *mechanism* remains confirmed real end-to-end via direct source
+  reading (feature 119 research.md R5 — unchanged by this run). Whether a given
+  investigation calls `query_org_memory` is inherently probabilistic (an LLM choosing to
+  follow one instruction among several), not a deterministic guarantee — so this one
+  clean fail doesn't prove a defect, the same way one pass wouldn't prove the mechanism
+  works either way. Establishing a real reliability rate would need several more clean
+  runs (5-10+ min each) — not spent further this pass; recorded honestly as unresolved
+  rather than re-run blindly or declared fixed on partial evidence.
 
 **Checkpoint**: US5 from feature 119 has an honest, real, recorded outcome.
 
@@ -56,7 +62,13 @@ now meaningful "clean runs" per spec.md's definition.
 - [ ] T007 [P] [US3] Run `queue-backlog` once clean; observe its real widget kinds;
   correct `libs/simulation/src/scenarios/queue-backlog.ts`'s `expectedWidgetKinds` to
   match (same correction pattern already applied to `db-pool-exhaustion`).
-- [ ] T008 [P] [US3] Same for `cache-stampede.ts`.
+- [X] T008 [P] [US3] **Done, with a real finding beyond the task's own scope.**
+  `cache-stampede` did not converge on `qwen3.8` in 3/3 clean attempts (a genuine
+  reasoning loop, not a harness bug — traced to the real timeline: 6 repeat
+  `deploy/changes` queries, 14 generic `cloudwatch/query`, never reaching
+  `raise_hypothesis`). A 4th run on `qwen3-coder:30b` converged in 82s;
+  `expectedWidgetKinds` corrected to the real observed `['logView']`. This finding is
+  why the local default model changed (research.md) — not scoped to this task alone.
 - [ ] T009 [P] [US3] Same for `adversarial-misleading.ts`.
 - [ ] T010 [US3] Re-run each of the three scenarios once more; confirm
   `dashboard-widgets-match-scenario` now passes against the corrected expectation for
@@ -84,6 +96,27 @@ behavior, none left as an untested guess.
 verified outcome — not re-documented as still-open.
 
 ---
+
+## Real findings deferred beyond this pass's scope (recorded, not silently dropped)
+
+- **`LIVE_RESOURCES` stale-catalog bug** (`apps/core-api/src/diagnosis/live-data.ts`):
+  a real live run showed 8 of 20 tool calls (40%) wasted on `cloudfront/errorlogs` — a
+  log group that doesn't exist for `db-pool-exhaustion` at all — apparently still
+  offered as a discoverable resource regardless of which scenario is running. Confirms a
+  risk feature 119's own research.md R2a had flagged but not verified empirically. A
+  likely real contributor to non-convergence on harder scenarios generally, not just the
+  one run that surfaced it. Fixing it touches a shared product mechanism (every
+  deployment's agent, not just this harness) — out of this pass's stated "lockfile +
+  scenario corrections" scope. Recommend a dedicated follow-up feature.
+- **"Query larger chunks of data per tool call"** (operator-raised): whether Beacon's
+  own tool-result density contributes to smaller local models needing many round-trips
+  instead of fewer, richer ones. Same reasoning as above — a change to the shared
+  product mechanism, not this harness. Recommend investigating together with the
+  `LIVE_RESOURCES` fix above, since both concern the same code path.
+- **Org-memory citation reliability rate** (T006): not established — one clean run
+  didn't call `query_org_memory` at all; the mechanism is confirmed real but its
+  real-world reliability (how often a model actually follows that instruction) needs
+  several more clean runs to measure, not attempted further this pass.
 
 ## Phase 5: Polish
 

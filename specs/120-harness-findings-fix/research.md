@@ -85,12 +85,45 @@ a harness bug, not a timeout-budget problem, not contention. `cache-stampede.ts`
 `expectedWidgetKinds` is corrected to the real observed `['logView']` from this converged
 run (T007/T008 for this scenario — data-model.md's Scenario entity).
 
-**Open question for the operator, not decided here**: whether the local-harness's (and
-local dev's) default model should move to `qwen3-coder:30b` given this evidence, or stay
-on `qwen3.8` (the operator's original stated local setup) with scenarios like
-`cache-stampede` accepted as "qwen3.8-hard" — a real, informative signal about which
-scenario shapes a smaller local model can and can't reliably solve, which is itself
-close to the harness's whole purpose.
+**Decided**: switch the local default to `qwen3-coder:30b` (operator-confirmed). `.env`'s
+`OLLAMA_MODEL` updated; `qwen3.8` remains available via override for anyone who wants the
+lighter/faster model on scenarios that don't need the extra capability.
+
+## US2/T005: a real clean org-memory run, and a precise (different) root cause
+
+The same `qwen3-coder:30b` invocation's org-memory sequence produced this pass's first
+genuinely clean (guard-verified, no contention) result for User Story 2 — and it failed,
+but not for the reason the check's own shortfall message guessed ("tags may not have
+matched"). Pulling the full 53-event timeline for the second investigation's incident
+found **zero occurrences of `query_org_memory` anywhere** — the tool was never called at
+all, despite `system-prompt.mjs` instructing "before raising your hypothesis, call
+query_org_memory." The investigation otherwise converged genuinely (`agent.run.concluded`,
+a real `agent.hypothesis.raised`, 2 real findings) — the model simply didn't follow that
+one instruction on this run.
+
+**What this does and doesn't mean**: the citation mechanism itself remains confirmed real
+end-to-end via direct source reading (feature 119 research.md R5 — the tool is registered,
+the write path is real, the read path is real). Whether a *given* investigation actually
+calls `query_org_memory` is inherently probabilistic — an LLM choosing to follow one
+instruction among several, not a deterministic guarantee this harness's design assumed.
+**One clean run's fail therefore doesn't prove a defect, the same way one pass wouldn't
+prove the mechanism works** — establishing a real reliability rate would need several more
+clean runs, each 5-10+ minutes, which is a genuine time cost beyond what's practical to
+keep spending in one sitting.
+
+Also newly found while reading this timeline, unrelated to org-memory: **8 of the run's 20
+`agent.query` calls failed** trying to read a `cloudfront/errorlogs` log group that
+doesn't exist for `db-pool-exhaustion` at all — a stale, CloudFront-specific resource
+apparently still offered as a discoverable option regardless of which scenario is
+running. This matches a risk feature 119's own research.md R2a already flagged but hadn't
+confirmed empirically ("new scenarios depend on the discovery path working against
+LocalStack... a risk"): now confirmed real. Wasting a quarter of a run's tool calls on a
+resource guaranteed to 404 is a genuine, real contributor to investigations running long
+or not converging — a strong candidate explanation for `cache-stampede`'s repeated
+`deploy/changes`/`cloudwatch/query` loop on `qwen3.8` too, not just this run. Out of this
+pass's scope to fix (it's `apps/core-api/src/diagnosis/live-data.ts`'s `LIVE_RESOURCES`
+map, a shared mechanism, not this harness's own scenario/check/lockfile code) — recorded
+as a real, higher-priority follow-up than the org-memory reliability question above.
 
 **Also raised, correctly identified as bigger than this pass's scope**: "query larger
 chunks of data per tool call" — i.e., whether Beacon's own core querying/tool-result

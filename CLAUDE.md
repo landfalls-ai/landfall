@@ -55,10 +55,16 @@ Files added this pass: `.specify/autopilot/{state.json,token-circuit-breaker.sh,
 
 **Debug Beacon locally against a real local model (feature 119):** the diagnosis agent
 runs against local Ollama by default in dev (`OLLAMA_MODEL`/`OLLAMA_BASE_URL` in `.env`,
-`LANDFALL_AGENT_PROVIDER` unset/`ollama`) — no cloud credentials needed. To run a
-repeatable local investigation and watch it live: `pnpm dev:up`, `ollama serve` with a
-pulled model, `pnpm nx serve core-api`/`web`, then either open the app and declare an
-incident (real UI, real war room), or drive it headlessly with
+`LANDFALL_AGENT_PROVIDER` unset/`ollama`) — no cloud credentials needed. **Default local
+model is `qwen3-coder:30b`, not a smaller/lighter tag** (feature 120, 2026-08-19,
+operator-confirmed): a real head-to-head on the identical `cache-stampede` scenario showed
+a smaller `qwen3.8` model stuck in a non-converging query-repeat loop 3/3 attempts (600s+
+timeout each), while `qwen3-coder:30b` converged cleanly in 82s — a genuine model-capability
+gap on harder, multi-signal-correlation scenarios, not a harness or timeout defect. Override
+`OLLAMA_MODEL` for a lighter/faster model on scenarios that don't need the extra reasoning
+depth. To run a repeatable local investigation and watch it live: `pnpm dev:up`, `ollama
+serve` with a pulled model, `pnpm nx serve core-api`/`web`, then either open the app and
+declare an incident (real UI, real war room), or drive it headlessly with
 `pnpm nx run diagnosis-agent:local-harness -- --scenario=<key>` (`--list-scenarios` to see
 what's available) — a repeatable harness that creates a real incident, triggers Beacon, and
 checks the investigation/dashboard/chat/multi-investigator-collaboration/org-memory paths
