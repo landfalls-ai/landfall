@@ -54,6 +54,9 @@ export const SOURCE_TO_INTEGRATION: Readonly<Record<string, string>> = {
   // (research D2) rather than a per-tenant secret, but it's threaded through
   // this exact map like every other source (review finding M2).
   github: 'github',
+  // Feature 20260819-121117: Sentry — a plain per-tenant bearer token, same
+  // shape as datadog/coralogix.
+  sentry: 'sentry',
 };
 
 /** The reverse of {@link SOURCE_TO_INTEGRATION}. */
@@ -95,6 +98,19 @@ export function coralogixApiBase(config: Record<string, unknown>): string {
   if (override) return override;
   const domain = typeof config.domain === 'string' ? config.domain.trim() : '';
   return `https://api.${domain}`;
+}
+
+/**
+ * Feature 20260819-121117: mirrors {@link datadogApiBase}/{@link
+ * coralogixApiBase}'s override-wins shape exactly. Sentry Cloud
+ * (`https://sentry.io`) is the default; a self-hosted origin is an explicit
+ * override, matching `SentryIntegrationAdapter`'s own `verify()` derivation
+ * (they agree by construction). Trailing slash stripped so a self-hosted
+ * `https://sentry.acme.com/` cannot produce a doubled `//api/0/...`.
+ */
+export function sentryApiBase(config: Record<string, unknown>): string {
+  const override = typeof config.apiBase === 'string' ? config.apiBase.trim() : '';
+  return (override || 'https://sentry.io').replace(/\/+$/, '');
 }
 
 /** A successful resolution: one source, one connection, one credentialed registry. */
@@ -419,6 +435,24 @@ export class TenantCredentialResolver {
       return {
         registry: createPluginRegistry({
           github: { getInstallationToken: () => auth.installationToken(installationId) },
+        }),
+      };
+    }
+
+    if (source === 'sentry') {
+      const authToken = typeof config.authToken === 'string' ? config.authToken.trim() : '';
+      const orgSlug = typeof config.orgSlug === 'string' ? config.orgSlug.trim() : '';
+      if (!authToken) return { reason: 'invalid-config: sentry connection has no authToken' };
+      if (!orgSlug) return { reason: 'invalid-config: sentry connection has no orgSlug' };
+      const projectSlug = typeof config.projectSlug === 'string' ? config.projectSlug.trim() : '';
+      return {
+        registry: createPluginRegistry({
+          sentry: {
+            apiBase: sentryApiBase(config),
+            authToken,
+            orgSlug,
+            ...(projectSlug ? { defaultProjectSlug: projectSlug } : {}),
+          },
         }),
       };
     }

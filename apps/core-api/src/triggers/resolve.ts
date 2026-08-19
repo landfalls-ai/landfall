@@ -6,7 +6,7 @@
 // backing service (best-effort from the payload hints). Severity is derived from
 // the source's priority/state/threshold. Pure + deterministic — no I/O.
 
-import { coralogixSeverity, githubSeverity, pdSeverity } from '@landfall/triggers';
+import { coralogixSeverity, githubSeverity, pdSeverity, sentrySeverity } from '@landfall/triggers';
 import type {
   NormalizedTrigger,
   ResolvedEntity,
@@ -232,6 +232,26 @@ function resolveSeverity(trigger: NormalizedTrigger): {
   // timeline whose whole contract is that nothing is unsourced (Constitution IV).
   if (trigger.source === 'github') {
     const mapped = githubSeverity(priority);
+    return {
+      severity: mapped.severity.toLowerCase().replace('-', ''),
+      basis: mapped.basis,
+    };
+  }
+
+  // Feature 20260819-121117 (Sentry integration). The mapping table lives in
+  // `@landfall/triggers` (`sentrySeverity`) for the same reason
+  // `pdSeverity`/`coralogixSeverity`/`githubSeverity` do — the pure,
+  // fixture-tested normalizer and this resolution path must never disagree
+  // about what a Sentry `fatal`/`error` level means. This arm is NOT optional
+  // polish: per the exact pattern the `edge-investigation`/`opsgenie`/
+  // `coralogix`/`github` notes above record as a real, live bug already
+  // caught FOUR separate times, omitting it would fall a Sentry trigger
+  // through to the `cloudwatch` default below and stamp it with the false
+  // `basis: "cloudwatch state=ALARM"` — provenance that is simply wrong, on a
+  // timeline whose whole contract is that nothing is unsourced
+  // (Constitution IV). Sentry would be the fifth.
+  if (trigger.source === 'sentry') {
+    const mapped = sentrySeverity(priority);
     return {
       severity: mapped.severity.toLowerCase().replace('-', ''),
       basis: mapped.basis,
