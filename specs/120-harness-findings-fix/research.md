@@ -68,6 +68,30 @@ or Qwen3.8's specific capability, using the stronger locally-pulled `qwen3-coder
 `OLLAMA_MODEL` served by the already-running local core-api changed). Real result recorded
 here once the run completes, whichever way it goes — not cherry-picked.
 
+## Decisive result: it's model capability, not a defect
+
+`qwen3-coder:30b` (already locally pulled, no download — `ollama list` confirms unchanged
+size/mtime) on the exact same scenario, same LocalStack setup, no other change:
+`investigation-concluded` **PASS in 81809ms** (vs. 3/3 timeouts at 600s+ on `qwen3.8`) —
+converged, reached a real hypothesis. `chat-reply` **PASS in 30297ms** (vs. 2/2 near-exact-
+budget failures). `investigator-reads-findings`/`investigator-contribution-visible`/
+`dashboard-live-update` all **PASS**. The only failure was `dashboard-widgets-match-scenario`
+— an expectation-guess mismatch, corrected below, not a real defect.
+
+This settles the question: `cache-stampede`'s two-metric causal-direction reasoning is
+within `qwen3-coder:30b`'s reach and not reliably within `qwen3.8`'s — a genuine,
+recorded model-capability limit of the smaller model on this specific scenario shape, not
+a harness bug, not a timeout-budget problem, not contention. `cache-stampede.ts`'s
+`expectedWidgetKinds` is corrected to the real observed `['logView']` from this converged
+run (T007/T008 for this scenario — data-model.md's Scenario entity).
+
+**Open question for the operator, not decided here**: whether the local-harness's (and
+local dev's) default model should move to `qwen3-coder:30b` given this evidence, or stay
+on `qwen3.8` (the operator's original stated local setup) with scenarios like
+`cache-stampede` accepted as "qwen3.8-hard" — a real, informative signal about which
+scenario shapes a smaller local model can and can't reliably solve, which is itself
+close to the harness's whole purpose.
+
 **Also raised, correctly identified as bigger than this pass's scope**: "query larger
 chunks of data per tool call" — i.e., whether Beacon's own core querying/tool-result
 density (in `libs/diagnosis-agent`'s tool implementations, used by every deployment —

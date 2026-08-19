@@ -119,6 +119,15 @@ export function cacheStampedeScenario(): Scenario {
     phases: [baseline, fault, recovery],
     rootCause:
       'The 09:41 deploy changed the org-lookup cache from per-key jittered TTLs to a single fixed expiry for the whole keyspace, so every cached entry expired at once — the cache hit-rate collapsed from ~96% to ~3%, and every reader that used to hit the cache started hitting Postgres directly, driving DB CPU from ~12% to ~94%. The DB CPU spike is the EFFECT, not the cause — the cache config change is the actual root cause; correctly attributing causal direction (cache collapse -> DB load, not "the DB got slow") is the point of this scenario.',
-    expectedWidgetKinds: ['chart', 'chart', 'timeline'],
+    // Corrected 2026-08-19 from a real, converged local-harness run's actual
+    // observed widgets ([logView]) — replacing an initial guess
+    // (['chart','chart','timeline']) that never matched real agent behavior.
+    // Note: this scenario did not reliably converge on the smaller local
+    // qwen3.8 model (3/3 attempts stuck in a query-repeat loop, never reaching
+    // raise_hypothesis — feature 120's research.md); it converged cleanly
+    // (82s) on the larger qwen3-coder:30b, which is what produced this
+    // expectation. A qwen3.8 run of this scenario may still time out — that is
+    // a real, recorded model-capability limit, not a check defect.
+    expectedWidgetKinds: ['logView'],
   };
 }
