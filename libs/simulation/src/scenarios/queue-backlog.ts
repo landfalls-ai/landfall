@@ -116,6 +116,9 @@ export function queueBacklogScenario(): Scenario {
     phases: [baseline, fault, recovery],
     rootCause:
       `The ${refs.consumerName} NATS consumer stopped acknowledging messages (no crash, no deploy, no error logged beyond the stall itself — a hung/blocked consumer), so its pending-message count climbed from a baseline of ~3 to over 4000 and downstream freshness fell over 300s behind. There is no deploy event correlated with the onset — the agent must conclude from the lag pattern alone, not a nearby change record.`,
+    // Confirmed 2026-08-19 against a real, converged local-harness run
+    // (qwen3-coder:30b, 82s, 6/6 checks passed real): the original guess matched
+    // observed behavior exactly, no correction needed.
     expectedWidgetKinds: ['chart', 'chart'],
   };
 }

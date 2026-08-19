@@ -59,9 +59,10 @@ now meaningful "clean runs" per spec.md's definition.
 
 ## Phase 3: User Story 3 - Correct the remaining guessed widget expectations (Priority: P2)
 
-- [ ] T007 [P] [US3] Run `queue-backlog` once clean; observe its real widget kinds;
-  correct `libs/simulation/src/scenarios/queue-backlog.ts`'s `expectedWidgetKinds` to
-  match (same correction pattern already applied to `db-pool-exhaustion`).
+- [X] T007 [P] [US3] **Done.** Real clean run (qwen3-coder:30b, 82s): **6/6 checks
+  passed**, including `dashboard-widgets-match-scenario` — the original guess
+  (`[chart, chart]`) already matched real observed behavior, confirmed rather than
+  corrected.
 - [X] T008 [P] [US3] **Done, with a real finding beyond the task's own scope.**
   `cache-stampede` did not converge on `qwen3.8` in 3/3 clean attempts (a genuine
   reasoning loop, not a harness bug — traced to the real timeline: 6 repeat
