@@ -218,7 +218,7 @@ Verified: `libs/diagnosis-agent` 48/48 tests (`node:test`, including 8 new in
 diff-based verification that neither file was touched); `core-api` 104/104 suites / 1132/1132 tests
 (9 new, `agent-definition.spec.ts`); `web` 43/43 suites / 258/258 tests (2 new,
 `BeaconSettings.test.tsx`); clean `tsc` for `core-api`/`web`/`contracts`/`persistence`; one
-additive `agent_instructions TEXT` column (migration `0043_agent_instructions`, no backfill).
+additive `agent_instructions TEXT` column (migration `0044_agent_instructions`, no backfill).
 Directly re-verified the split correctness live (not just via the test suite): ran the actual
 `composeSystemPrompt` output and confirmed `HARD_RULES` excludes the style note and
 `composeSystemPrompt(undefined) === SYSTEM_PROMPT` exactly.
