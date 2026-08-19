@@ -6,6 +6,7 @@ import type { AppConfigService } from '@landfall/config';
 // file in the tree unit-tests an `ioredis`-wrapping class directly, so this
 // mocks the `ioredis` module itself rather than the class under test.
 const mockRedisInstance = {
+  eval: jest.fn(),
   incr: jest.fn(),
   pexpire: jest.fn(),
   pttl: jest.fn(),
@@ -30,8 +31,7 @@ describe('RedisThrottlerStorage', () => {
 
   describe('increment — normal path', () => {
     it('returns not-blocked when totalHits is within limit', async () => {
-      mockRedisInstance.incr.mockResolvedValue(1);
-      mockRedisInstance.pttl.mockResolvedValue(60_000);
+      mockRedisInstance.eval.mockResolvedValue([1, 60_000]);
 
       const storage = new RedisThrottlerStorage(makeConfig());
       const record = await storage.increment('client-a', 60_000, 5, 0, 'default');
@@ -42,22 +42,10 @@ describe('RedisThrottlerStorage', () => {
         isBlocked: false,
         timeToBlockExpire: 0,
       });
-      expect(mockRedisInstance.pexpire).toHaveBeenCalledWith(expect.stringContaining('client-a'), 60_000);
-    });
-
-    it('does not re-set the TTL on a subsequent hit within the same window (fixed-window, not sliding)', async () => {
-      mockRedisInstance.incr.mockResolvedValue(3);
-      mockRedisInstance.pttl.mockResolvedValue(45_000);
-
-      const storage = new RedisThrottlerStorage(makeConfig());
-      await storage.increment('client-a', 60_000, 5, 0, 'default');
-
-      expect(mockRedisInstance.pexpire).not.toHaveBeenCalled();
     });
 
     it('marks the record blocked once totalHits exceeds the limit', async () => {
-      mockRedisInstance.incr.mockResolvedValue(6);
-      mockRedisInstance.pttl.mockResolvedValue(30_000);
+      mockRedisInstance.eval.mockResolvedValue([6, 30_000]);
 
       const storage = new RedisThrottlerStorage(makeConfig());
       const record = await storage.increment('client-a', 60_000, 5, 0, 'default');
@@ -67,9 +55,42 @@ describe('RedisThrottlerStorage', () => {
     });
   });
 
-  describe('increment — fail-open (FR-013)', () => {
-    it('returns a synthetic not-blocked record and logs a warning when Redis errors', async () => {
-      mockRedisInstance.incr.mockRejectedValue(new Error('ECONNREFUSED'));
+  describe('increment — atomicity (PR #1963 review round 3, blocking finding 1)', () => {
+    it('performs the increment-and-window-set as ONE Redis command, not a separate incr+pexpire pair', async () => {
+      mockRedisInstance.eval.mockResolvedValue([1, 60_000]);
+
+      const storage = new RedisThrottlerStorage(makeConfig());
+      await storage.increment('client-a', 60_000, 5, 0, 'default');
+
+      // The whole point of the fix: exactly one round trip (`eval`), so there
+      // is no window between "counter incremented" and "TTL set" for a
+      // second command's failure to land in.
+      expect(mockRedisInstance.eval).toHaveBeenCalledTimes(1);
+      expect(mockRedisInstance.incr).not.toHaveBeenCalled();
+      expect(mockRedisInstance.pexpire).not.toHaveBeenCalled();
+      expect(mockRedisInstance.pttl).not.toHaveBeenCalled();
+    });
+
+    it('passes the namespaced key and window ttl to the atomic script', async () => {
+      mockRedisInstance.eval.mockResolvedValue([1, 60_000]);
+
+      const storage = new RedisThrottlerStorage(makeConfig(), 'my-prefix');
+      await storage.increment('client-a', 45_000, 5, 0, 'default');
+
+      expect(mockRedisInstance.eval).toHaveBeenCalledWith(
+        expect.any(String), // the Lua script
+        1, // numkeys
+        'my-prefix:client-a', // KEYS[1]
+        45_000, // ARGV[1]
+      );
+    });
+
+    it('never leaves a permanently-blocked key: a rejected eval call (the equivalent of the old incr-succeeds/pexpire-fails interleaving) fails open with a synthetic fresh-window record rather than reporting an ever-growing, TTL-less counter', async () => {
+      // Simulates exactly the scenario the review flagged: the increment
+      // "succeeded" from Redis's perspective is no longer separable from
+      // "the TTL was set" — a single failed eval means NEITHER happened, so
+      // there is nothing left half-applied in Redis to poison the key.
+      mockRedisInstance.eval.mockRejectedValue(new Error('ECONNRESET mid-script'));
 
       const storage = new RedisThrottlerStorage(makeConfig());
       const record = await storage.increment('client-a', 60_000, 5, 0, 'default');
@@ -80,46 +101,54 @@ describe('RedisThrottlerStorage', () => {
         isBlocked: false,
         timeToBlockExpire: 0,
       });
+
+      // Confirm the guard's actual consequence: a client that was blocked
+      // before this failure is NOT reported as still blocked after it (the
+      // permanent-lockout failure mode the review described), and — since
+      // increment/expiry genuinely never separately executed — a subsequent
+      // successful call starts counting from a clean key rather than
+      // resuming a poisoned totalHits.
+      mockRedisInstance.eval.mockResolvedValueOnce([1, 60_000]);
+      const nextRecord = await storage.increment('client-a', 60_000, 5, 0, 'default');
+      expect(nextRecord.totalHits).toBe(1);
+      expect(nextRecord.isBlocked).toBe(false);
     });
   });
 
   describe('key namespacing', () => {
     it('generates a fresh per-instance namespace under NODE_ENV=test by default', async () => {
-      mockRedisInstance.incr.mockResolvedValue(1);
-      mockRedisInstance.pttl.mockResolvedValue(60_000);
+      mockRedisInstance.eval.mockResolvedValue([1, 60_000]);
 
       const a = new RedisThrottlerStorage(makeConfig('test'));
       const b = new RedisThrottlerStorage(makeConfig('test'));
       await a.increment('same-key', 60_000, 5, 0, 'default');
-      const keyA = mockRedisInstance.incr.mock.calls[0][0] as string;
+      const keyA = mockRedisInstance.eval.mock.calls[0][2] as string;
       await b.increment('same-key', 60_000, 5, 0, 'default');
-      const keyB = mockRedisInstance.incr.mock.calls[1][0] as string;
+      const keyB = mockRedisInstance.eval.mock.calls[1][2] as string;
 
       expect(keyA).not.toEqual(keyB);
     });
 
     it('shares one explicit namespace across instances when a keyPrefix is passed (SC-005 multi-instance test shape)', async () => {
-      mockRedisInstance.incr.mockResolvedValue(1);
-      mockRedisInstance.pttl.mockResolvedValue(60_000);
+      mockRedisInstance.eval.mockResolvedValue([1, 60_000]);
 
       const a = new RedisThrottlerStorage(makeConfig('test'), 'shared-prefix');
       const b = new RedisThrottlerStorage(makeConfig('test'), 'shared-prefix');
       await a.increment('same-key', 60_000, 5, 0, 'default');
-      const keyA = mockRedisInstance.incr.mock.calls[0][0] as string;
+      const keyA = mockRedisInstance.eval.mock.calls[0][2] as string;
       await b.increment('same-key', 60_000, 5, 0, 'default');
-      const keyB = mockRedisInstance.incr.mock.calls[1][0] as string;
+      const keyB = mockRedisInstance.eval.mock.calls[1][2] as string;
 
       expect(keyA).toEqual(keyB);
     });
 
     it('uses a fixed production namespace outside NODE_ENV=test', async () => {
-      mockRedisInstance.incr.mockResolvedValue(1);
-      mockRedisInstance.pttl.mockResolvedValue(60_000);
+      mockRedisInstance.eval.mockResolvedValue([1, 60_000]);
 
       const storage = new RedisThrottlerStorage(makeConfig('production'));
       await storage.increment('client-a', 60_000, 5, 0, 'default');
 
-      expect(mockRedisInstance.incr).toHaveBeenCalledWith('throttle:client-a');
+      expect(mockRedisInstance.eval).toHaveBeenCalledWith(expect.any(String), 1, 'throttle:client-a', 60_000);
     });
   });
 

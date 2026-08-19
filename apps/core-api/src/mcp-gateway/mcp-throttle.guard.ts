@@ -6,12 +6,10 @@
 // bucket key (decoded, NOT trusted for authorization — the service still fully
 // verifies the token before returning any data), so an unverifiable token falls
 // back to an IP bucket.
-import { Injectable } from '@nestjs/common';
+import { Inject, Injectable } from '@nestjs/common';
 import {
-  InjectThrottlerOptions,
   InjectThrottlerStorage,
   ThrottlerGuard,
-  type ThrottlerModuleOptions,
   type ThrottlerRequest,
   type ThrottlerStorage,
 } from '@nestjs/throttler';
@@ -33,21 +31,66 @@ export const MCP_RATE_TTL_MS = 60_000;
 @Injectable()
 export class McpThrottlerGuard extends ThrottlerGuard {
   /**
-   * Hardening pass (issue #166, FR-003): a subclass constructor does NOT
-   * inherit `@InjectThrottlerOptions()`/`@InjectThrottlerStorage()`'s
-   * parameter-decorator metadata from the base class — omitting this
-   * re-application is a hard boot-time DI failure ("Nest can't resolve
-   * dependencies of McpThrottlerGuard"), not a silent bug (research.md's
-   * Senior Design Review Corrections §5). All three base parameters MUST be
-   * forwarded to `super()` unchanged.
+   * PR #1963 review round 3 (blocking finding 2b): this guard deliberately
+   * does NOT inject `@InjectThrottlerOptions()` (the shared, `@Global()`
+   * `THROTTLER_OPTIONS` value `app.module.ts`'s `ThrottlerModule.forRootAsync`
+   * provides) and instead builds its OWN, self-contained options object here,
+   * containing only the `mcp` named throttler.
+   *
+   * Why: `@nestjs/throttler`'s `ThrottlerModule` is decorated `@Global()`
+   * (verified against the installed 6.5.0 source,
+   * `throttler.module.js`), so there is exactly ONE `THROTTLER_OPTIONS`
+   * value visible application-wide — a second `ThrottlerModule.forRootAsync`
+   * import scoped to `McpGatewayModule` would not create an isolated,
+   * module-local registration the way a non-global dynamic module would; it
+   * would just be a second provider for the same global token, which Nest
+   * does not merge or scope per-importer. The original fix (FR-003a) instead
+   * left `mcp` registered in the ONE global `THROTTLER_OPTIONS` array
+   * (`app.module.ts`) and tried to exempt these routes from the global
+   * `APP_GUARD`'s enforcement of it via `@SkipThrottle({ default: true })` —
+   * but `@SkipThrottle` metadata is keyed per throttler NAME
+   * (`THROTTLER_SKIP + namedThrottler.name`), so skipping `default` does
+   * nothing to `mcp`, and the global `APP_GUARD` (a plain `ThrottlerGuard`,
+   * IP-tracked, reading the frozen `MCP_RATE_LIMIT` decorator value) kept
+   * enforcing `mcp` in addition to this guard — the double-enforcement the
+   * fix was supposed to remove, just relocated from `default` to `mcp`.
+   *
+   * The actual fix has two parts, verified against `throttler.guard.js`'s
+   * `onModuleInit`/`canActivate`: (1) `app.module.ts`'s global
+   * `THROTTLER_OPTIONS` no longer lists `mcp` at all, so the global
+   * `APP_GUARD`'s own `this.throttlers` never contains an `mcp` entry to
+   * iterate — it is a complete no-op on these routes once `default` is
+   * skipped; (2) THIS guard supplies its own throttlers array directly to
+   * `super()`, independent of the global registration, so its own
+   * `canActivate()` loop still has `mcp` to enforce regardless of what the
+   * global guard knows about. `@InjectThrottlerStorage()` is still injected
+   * and forwarded — the shared Redis-backed storage is exactly what SHOULD be
+   * reused (distributed counting must still work), only the per-guard
+   * THROTTLER OPTIONS (which throttlers exist, and this guard's own
+   * `getTracker`/`handleRequest` overrides below) are guard-local.
+   *
+   * `@Inject(Reflector)` is explicit (not left to bare type-based inference)
+   * because it MUST be — empirically confirmed while adding this test
+   * coverage: with exactly one other constructor parameter carrying an
+   * explicit param decorator (`@InjectThrottlerStorage()` above) and
+   * `reflector` left to resolve purely from `design:paramtypes`, Nest's DI
+   * resolves it to the WRONG value entirely (the storage instance, not a
+   * `Reflector`) in this codebase's actual reflect-metadata/ts-jest setup —
+   * verified by a real HTTP round trip through a booted app, not just a
+   * `moduleRef.get()` identity check. Explicitly decorating every
+   * constructor parameter sidesteps whatever `design:paramtypes` quirk
+   * causes that misalignment.
    */
   constructor(
-    @InjectThrottlerOptions() options: ThrottlerModuleOptions,
     @InjectThrottlerStorage() storage: ThrottlerStorage,
-    reflector: Reflector,
+    @Inject(Reflector) reflector: Reflector,
     private readonly config: AppConfigService,
   ) {
-    super(options, storage, reflector);
+    super(
+      { throttlers: [{ name: 'mcp', limit: MCP_RATE_LIMIT, ttl: MCP_RATE_TTL_MS }] },
+      storage,
+      reflector,
+    );
   }
 
   protected override async getTracker(req: Record<string, unknown>): Promise<string> {

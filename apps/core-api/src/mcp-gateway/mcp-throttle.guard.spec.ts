@@ -1,16 +1,20 @@
 // mcp-throttle.guard.spec.ts — hardening pass (issue #166, FR-003).
 //
-// Two things this test exists specifically to catch, both found by the
-// constitution v1.3.0 senior design review against the FIRST draft of this
-// guard: (1) a subclass constructor does NOT inherit
-// @InjectThrottlerOptions()/@InjectThrottlerStorage()'s parameter-decorator
+// Three things this test exists specifically to catch: (1) a subclass
+// constructor does NOT inherit @InjectThrottlerStorage()'s parameter-decorator
 // metadata from the base ThrottlerGuard class — omitting the re-application
 // is a hard boot-time DI failure, not a silent bug, so this constructs the
 // guard through Nest's real DI container (Test.createTestingModule), not
 // `new McpThrottlerGuard(...)` directly, specifically so a missing decorator
 // would surface the same way it would in production; (2) handleRequest MUST
 // resolve `limit` from AppConfigService.mcpGateway.rateLimit, live, not the
-// frozen MCP_RATE_LIMIT module constant.
+// frozen MCP_RATE_LIMIT module constant; (3) since PR #1963 review round 3
+// (blocking finding 2b), the guard's throttlers array is now self-contained
+// — built directly in its own constructor, NOT sourced from
+// @InjectThrottlerOptions() / the shared @Global() THROTTLER_OPTIONS value —
+// so it works correctly regardless of what (if anything) is registered
+// globally. See mcp-throttle-double-enforcement.spec.ts for the direct
+// regression test against the double-enforcement bug this fixed.
 import { Test } from '@nestjs/testing';
 import { ThrottlerModule, ThrottlerGuard } from '@nestjs/throttler';
 import { McpThrottlerGuard } from './mcp-throttle.guard';

@@ -2,9 +2,10 @@
 // Wires the shared foundations every service inherits (config + health/observability).
 import { Module, ExecutionContext } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
-import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
+import { ThrottlerModule } from '@nestjs/throttler';
 import { AppConfigModule, AppConfigService } from '@landfall/config';
 import { RedisThrottlerStorage } from './rate-limit/redis-throttler-storage';
+import { AppThrottlerGuard } from './app-throttler.guard';
 import { AuthModule } from '@landfall/auth';
 import { EventsModule } from '@landfall/events';
 import { AuditModule } from '@landfall/observability';
@@ -64,16 +65,31 @@ import { WorkflowsModule } from './workflows/workflows.module';
     // (`RedisThrottlerStorage`) instead of the default in-process `Map`, so the
     // budget is consistent across replicas and survives a deploy. Fail-open on
     // a Redis error lives inside the storage itself (FR-013), so both this
-    // global guard and `McpThrottlerGuard` inherit it automatically.
+    // global guard and `McpThrottlerGuard`/`SessionThrottlerGuard` inherit it
+    // automatically.
     //
-    // A second, named `mcp` throttler is declared here for FR-003a: the MCP
-    // gateway's own routes are exempted from THIS `default` throttler
-    // (`@SkipThrottle({ default: true })` on `McpGatewayController`) and use
-    // `mcp` instead, so the global guard's decorator-metadata read no longer
-    // silently caps the MCP guard's own config-driven limit (research.md's
-    // Senior Design Review Corrections §2). The `mcp` entry's `limit`/`ttl`
-    // values are placeholders — `McpThrottlerGuard.handleRequest` (FR-003)
-    // overrides `limit` per request from `AppConfigService.mcpGateway.rateLimit`.
+    // PR #1963 review round 3 (blocking finding 2b, corrects the FR-003a
+    // fix's first attempt): this `throttlers` array deliberately holds ONLY
+    // `default`. An earlier version also registered a named `mcp` throttler
+    // here so `McpGatewayController`'s routes could use it instead of
+    // `default` (`@SkipThrottle({ default: true })` + `@Throttle({ mcp:
+    // {...} })`) — but `@nestjs/throttler`'s `ThrottlerModule` is `@Global()`
+    // (verified against the installed 6.5.0 source), so there is exactly ONE
+    // `THROTTLER_OPTIONS` value application-wide, and `@SkipThrottle` is keyed
+    // PER THROTTLER NAME (`THROTTLER_SKIP + name`) — skipping `default` did
+    // nothing to an `mcp` entry registered HERE, so this global guard (plain
+    // `ThrottlerGuard`, IP-tracked, reading the frozen `MCP_RATE_LIMIT`
+    // decorator constant) kept enforcing `mcp` on those routes ALONGSIDE
+    // `McpThrottlerGuard`'s own, correct, identity-tracked, live-config-driven
+    // enforcement — the double-enforcement FR-003a was supposed to remove,
+    // just relocated from the `default` bucket to the `mcp` one. The actual
+    // fix: `mcp` isn't registered globally at all, so this guard's own
+    // `canActivate()` loop never has an `mcp` entry to iterate on those routes
+    // (`default` is skipped there, so the loop is a complete no-op); the
+    // MCP-specific enforcement now lives entirely in `McpThrottlerGuard`'s own,
+    // self-contained throttler options (see that guard's constructor docblock)
+    // — reusing this SAME `RedisThrottlerStorage` instance for the actual
+    // Redis-backed counting, just with its own separate throttler config.
     //
     // `skipIf` exempts the health-liveness/readiness probes (FR-015a) so a load
     // balancer or kubelet source address never shares its budget with real
@@ -83,10 +99,7 @@ import { WorkflowsModule } from './workflows/workflows.module';
     ThrottlerModule.forRootAsync({
       inject: [AppConfigService],
       useFactory: (config: AppConfigService) => ({
-        throttlers: [
-          { name: 'default', ttl: 60000, limit: 300 },
-          { name: 'mcp', ttl: 60000, limit: config.mcpGateway.rateLimit },
-        ],
+        throttlers: [{ name: 'default', ttl: 60000, limit: 300 }],
         storage: new RedisThrottlerStorage(config),
         skipIf: (context: ExecutionContext) => {
           if (context.getType() !== 'http') return false;
@@ -191,6 +204,10 @@ import { WorkflowsModule } from './workflows/workflows.module';
     ApiKeysModule,
   ],
   controllers: [AppController],
-  providers: [{ provide: APP_GUARD, useClass: ThrottlerGuard }],
+  // Hardening pass (issue #170), PR #1963 review round 3 (blocking finding
+  // 2a): `AppThrottlerGuard` — not the bare `ThrottlerGuard` — so the global
+  // guard's tracker is WS-aware and doesn't collapse every tenant's realtime
+  // traffic onto one shared bucket (see that guard's own docblock).
+  providers: [{ provide: APP_GUARD, useClass: AppThrottlerGuard }],
 })
 export class AppModule {}

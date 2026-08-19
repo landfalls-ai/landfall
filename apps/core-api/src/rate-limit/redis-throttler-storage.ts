@@ -15,9 +15,31 @@
 // of its own around the storage call, so an unhandled Redis error would
 // otherwise surface as a 500 on every request.
 //
-// Semantics: this is a FIXED-WINDOW counter (INCR + PEXPIRE), not the default
-// in-memory storage's per-hit SLIDING window. A deliberate, documented
-// simplification — see contracts/throttler-storage.md's Semantics section.
+// Semantics: this is a FIXED-WINDOW counter, not the default in-memory
+// storage's per-hit SLIDING window. A deliberate, documented simplification —
+// see contracts/throttler-storage.md's Semantics section.
+//
+// PR #1963 review round 3 (blocking finding 1): the increment-and-window-set
+// MUST be one atomic Redis operation, not two sequential commands. A separate
+// `INCR` followed by a separate `PEXPIRE` has a real partial-failure window —
+// if `INCR` succeeds (returns 1, a fresh window) and the connection then drops
+// before `PEXPIRE` runs, the whole call falls into the fail-open catch below
+// and reports "not blocked" for THAT request, but the key it just incremented
+// is left in Redis with `totalHits=1` and NO TTL. Every later hit increments
+// it further; the `if (totalHits === 1)` guard a two-step version would need
+// never fires again, so the TTL is never retried and the key never expires —
+// once `totalHits` exceeds `limit`, that tracker is PERMANENTLY blocked until
+// someone deletes the key by hand. That is the exact opposite of fail-open.
+// `SharedRateWindow` (`apps/core-api/src/diagnosis/shared-rate-window.ts`),
+// which this class is modeled on, already avoids this by doing its
+// check-and-acquire as a single atomic Lua script (`TRY_ACQUIRE_SCRIPT`); this
+// class now does the same — `INCREMENT_SCRIPT` below is one `EVAL` call that
+// increments, conditionally sets the TTL, and reads the remaining TTL back,
+// all inside Redis's own single-command atomicity guarantee. A network
+// failure can still happen (as with any single Redis command, including
+// `SharedRateWindow`'s own script), but there is no longer a WINDOW between
+// "the counter moved" and "the TTL was set" for a second failure to land in —
+// either the whole script ran, or none of it did.
 import { Injectable, Logger, OnModuleDestroy } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import { Redis } from 'ioredis';
@@ -50,6 +72,28 @@ interface ThrottlerStorageRecord {
  * budget (research.md's Senior Design Review Corrections §3).
  */
 const PRODUCTION_NAMESPACE = 'throttle';
+
+/**
+ * Atomic fixed-window increment. KEYS[1] = the namespaced counter key.
+ * ARGV[1] = window size in ms.
+ *
+ * Increments the counter; on the FIRST hit of a fresh window (current === 1)
+ * sets its expiry in the SAME script invocation, so there is no gap between
+ * "the counter now reflects this hit" and "the key has a TTL" for a
+ * connection drop to land in. Returns both the new count and the key's
+ * remaining TTL (ms) in one round trip, so `increment()` below needs no
+ * second command to compute `timeToExpire`.
+ */
+const INCREMENT_SCRIPT = `
+local key = KEYS[1]
+local windowMs = tonumber(ARGV[1])
+local current = redis.call("incr", key)
+if current == 1 then
+  redis.call("pexpire", key, windowMs)
+end
+local remaining = redis.call("pttl", key)
+return {current, remaining}
+`;
 
 @Injectable()
 export class RedisThrottlerStorage implements ThrottlerStorage, OnModuleDestroy {
@@ -116,14 +160,15 @@ export class RedisThrottlerStorage implements ThrottlerStorage, OnModuleDestroy 
   }
 
   /**
-   * Fixed-window increment. Fail-open (FR-013): any Redis error is caught
-   * here — not left to propagate into `ThrottlerGuard.handleRequest`, which
-   * has no handling of its own — and answered with a synthetic "not blocked,
-   * fresh window" record, logged as a warning. An incident-response tool
-   * locking responders out of a war room because Redis blipped is a worse
-   * failure than a temporary lapse in rate limiting; the MCP connector and SNS
-   * trigger endpoint both retain their own Redis-independent defenses
-   * (registration/webhook-guard checks) during such a lapse.
+   * Atomic fixed-window increment (see `INCREMENT_SCRIPT` above). Fail-open
+   * (FR-013): any Redis error — including a failure inside the Lua script's
+   * own execution — is caught here, not left to propagate into
+   * `ThrottlerGuard.handleRequest`, which has no handling of its own — and
+   * answered with a synthetic "not blocked, fresh window" record, logged as a
+   * warning. Because the increment and the TTL are one atomic operation, a
+   * caught error here means the whole script did not durably apply (or its
+   * result never reached us) — there is no partial state to clean up, unlike
+   * the two-step version this replaces.
    */
   async increment(
     key: string,
@@ -134,15 +179,13 @@ export class RedisThrottlerStorage implements ThrottlerStorage, OnModuleDestroy 
   ): Promise<ThrottlerStorageRecord> {
     try {
       const redisKey = this.redisKey(key);
-      const totalHits = await this.redis.incr(redisKey);
-      if (totalHits === 1) {
-        // First hit in this window — set the window's expiry. A subsequent
-        // hit inside the same window must NOT reset it (fixed-window, not
-        // sliding), so this only runs once per window.
-        await this.redis.pexpire(redisKey, ttl);
-      }
-      const pttl = await this.redis.pttl(redisKey);
-      const timeToExpire = Math.max(0, pttl) / 1000;
+      const [totalHits, remainingMs] = (await this.redis.eval(
+        INCREMENT_SCRIPT,
+        1,
+        redisKey,
+        ttl,
+      )) as [number, number];
+      const timeToExpire = Math.max(0, remainingMs) / 1000;
       return {
         totalHits,
         timeToExpire,
