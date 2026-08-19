@@ -42,8 +42,9 @@ import { useOrgName } from '../features/org/useOrgName';
 import { ProfileSettings } from '../features/settings/ProfileSettings';
 import { OrgSwitcher } from './OrgSwitcher';
 import { isRailExpanded, setRailExpanded } from './railWidth';
-import { HomeIcon, IncidentsIcon, IntegrationsIcon, SettingsIcon } from './RailIcons';
+import { HomeIcon, IntegrationsIcon, SettingsIcon } from './RailIcons';
 import grandboMark from '../assets/figures-catalogue/grandbo-mark.svg';
+import beaconMark from '../assets/sprites/beacon-mark.svg';
 import './shell.css';
 
 /** Which rail destination is currently open. `App.tsx` derives it from the
@@ -76,8 +77,9 @@ function monogram(name: string): string {
 interface RailLinkProps {
   href: string;
   label: string;
-  /** The destination's mark. A drawn icon (`RailIcons`) for every functional
-   * destination; Grandbo passes her own portrait motif instead. */
+  /** The destination's mark. A drawn icon (`RailIcons`) for the destinations
+   * that are purely functional (Home, Integrations, Settings); Incidents and
+   * Grandbo pass a cropped fragment of their character's sprite instead. */
   icon: React.ReactNode;
   active: boolean;
 }
@@ -154,10 +156,40 @@ export function AppRail({ slug, orgName, section = null }: AppRailProps): React.
        * actually navigate between during an incident. */}
       <div className="rail-nav">
         <RailLink href={href.org(slug)} label="Home" icon={<HomeIcon />} active={section === 'home'} />
+        {/* Incidents is Beacon's lamp, not a warning triangle.
+         *
+         * The triangle was a generic hazard sign — every product's "something
+         * is wrong" glyph, saying nothing about who works the incident here.
+         * Beacon is the Diagnosis Agent (`libs/diagnosis-agent`), the character
+         * that actually investigates one, and a lighthouse lamp is literally
+         * what a beacon signals with — so the destination now shows the thing
+         * that lights up when there is something to look at.
+         *
+         * Same derivation as Grandbo's motif below: `beacon-mark.svg` is a
+         * 10x14 CROP of `beacon-mascot.svg`'s own pixel grid (top-left origin
+         * x=2,y=0 of the 14x18 figure) — lamp, lantern roof, face, and two
+         * tower bands — not the whole figure scaled down. The full figure would
+         * put its 2-row lamp under a single device pixel here; the crop keeps
+         * ~1.4 CSS px per art pixel in the 20px mark box.
+         *
+         * The crop height was picked by looking, not by arithmetic. Ending at
+         * the lantern (10x10) or after one band (10x12) reads as a face with a
+         * stray red underline — the band looks detached. Two bands is the point
+         * where it resolves into a striped tower and the whole mark reads as a
+         * lighthouse; a third (10x16) starts squeezing the lamp and face. */}
         <RailLink
           href={`${href.org(slug)}&tab=incidents`}
           label="Incidents"
-          icon={<IncidentsIcon />}
+          icon={
+            <img
+              src={beaconMark}
+              alt=""
+              className="rail-icon rail-icon--figure"
+              width={10}
+              height={14}
+              aria-hidden="true"
+            />
+          }
           active={section === 'incidents'}
         />
         <RailLink
@@ -169,9 +201,9 @@ export function AppRail({ slug, orgName, section = null }: AppRailProps): React.
         {/* Grandbo epic (FR-001): a dedicated top-level destination, not a
          * Settings sub-tab — org memory's new branded home.
          *
-         * Alone among the destinations this carries a portrait, not a drawn
-         * icon: it is the one nav entry named after a character rather than a
-         * function, and the rail is where that character should be visible.
+         * One of the two destinations carrying a portrait rather than a drawn
+         * icon (Incidents/Beacon is the other): it is named after a character,
+         * and the rail is where that character should be visible.
          * `grandbo-mark.svg` is a head crop of the full figure, not the figure
          * scaled down — the catalogue README records that the full figures
          * "read muddled" at icon sizes, and a 33x28 crop keeps roughly one art

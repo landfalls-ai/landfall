@@ -29,17 +29,26 @@ describe('AppRail destinations', () => {
 
   it('draws each functional destination as a stroked icon, not a Unicode glyph', () => {
     const html = render();
-    // Four RailIcons glyphs (Home/Incidents/Integrations/Settings). Grandbo is
-    // an <img>, so it is deliberately not counted here.
-    expect(html.match(/class="rail-icon"/g)).toHaveLength(4);
+    // Three RailIcons glyphs (Home/Integrations/Settings). Incidents and
+    // Grandbo are <img> sprite crops, so they are deliberately not counted
+    // here — they match `rail-icon rail-icon--figure`, not a bare `rail-icon`.
+    expect(html.match(/class="rail-icon"/g)).toHaveLength(3);
     expect(html).toContain('stroke="currentColor"');
     for (const glyph of ['⌂', '⚠', '⇄', '⚙', '◈']) {
       expect(html).not.toContain(glyph);
     }
   });
 
-  it('gives Grandbo the portrait motif rather than a drawn icon', () => {
-    expect(render()).toContain('rail-icon--figure');
+  it('gives Incidents and Grandbo sprite crops rather than drawn icons', () => {
+    const html = render();
+    expect(html.match(/rail-icon--figure/g)).toHaveLength(2);
+    // `moduleNameMapper` collapses every asset import to one stub string, so
+    // the two crops cannot be told apart by `src`. Their intrinsic sizes can,
+    // and those ARE the thing worth pinning: each is a crop of its mascot's
+    // pixel grid, so a regression to the whole figure changes them. Beacon's
+    // lamp is 10x14 out of a 14x18 mascot; Grandbo's head is 33x28.
+    expect(html).toContain('width="10" height="14"');
+    expect(html).toContain('width="33" height="28"');
   });
 
   it('marks the active destination', () => {

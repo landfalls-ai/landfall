@@ -136,8 +136,8 @@
 }
 
 /* The destination's mark. A fixed 20px box whatever sits in it — a drawn
-   `RailIcons` glyph or Grandbo's portrait — so every row aligns on the same
-   optical centre regardless of the artwork's own aspect ratio. */
+   `RailIcons` glyph, or Beacon's / Grandbo's sprite crop — so every row aligns
+   on the same optical centre regardless of the artwork's own aspect ratio. */
 .rail-mark {
   flex: 0 0 auto;
   display: flex;
@@ -153,10 +153,13 @@
   height: 20px;
 }
 
-/* Grandbo's head crop is wider than it is tall (33x28) and is pixel art, not
-   a stroked glyph: size it by height so it carries the same optical weight as
-   the drawn icons, let it overflow the 20px box slightly on the horizontal,
-   and keep its edges hard. */
+/* The character motifs — Grandbo's head crop (33x28) and Beacon's lamp crop
+   (10x14) — are pixel art, not stroked glyphs, and their aspect ratios differ
+   in opposite directions. Sizing by HEIGHT is what makes them comparable: each
+   one's cap-to-base run is 20px, the same vertical run the drawn icons occupy,
+   so all five rows carry the same optical weight. Width then falls where the
+   art puts it — Grandbo overflows the 20px box slightly, Beacon under-fills it
+   — and `.rail-mark` centres either one. Edges stay hard. */
 .rail-icon--figure {
   width: auto;
   height: 20px;

@@ -25,6 +25,15 @@
 // Deliberately scoped to the rail rather than promoted into `ds/`: one
 // consumer is not yet a design-system primitive. If a second surface needs
 // icons, this file is the thing to move and generalize — not to copy.
+//
+// ── WHY INCIDENTS IS NOT HERE ─────────────────────────────────────────────
+//
+// There WAS an `IncidentsIcon` (a drawn warning triangle, the shape the old
+// `⚠` was reaching for). It is gone: Incidents now carries Beacon's lamp
+// (`assets/sprites/beacon-mark.svg`, wired in `AppRail.tsx`), the same
+// crop-a-fragment-of-the-mascot technique Grandbo's rail motif uses. Deleted
+// rather than left exported-and-unused, so this file keeps describing exactly
+// what the rail draws.
 import React from 'react';
 
 /** Shared geometry. Every icon is one 20x20 stroked box, no fills. */
@@ -53,17 +62,6 @@ export function HomeIcon(): React.ReactElement {
     <Glyph>
       <path d="M3 9.6 10 3.8l7 5.8" />
       <path d="M5.4 8.4v7.8h9.2V8.4" />
-    </Glyph>
-  );
-}
-
-/** Incidents — the warning triangle the old `⚠` was reaching for, drawn. */
-export function IncidentsIcon(): React.ReactElement {
-  return (
-    <Glyph>
-      <path d="M10 4.2 17 16.4H3Z" />
-      <path d="M10 9v3.1" />
-      <path d="M10 14.6h.01" />
     </Glyph>
   );
 }

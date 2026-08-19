@@ -34,6 +34,15 @@
 // redraw. `../../assets/brands/README.md` records the quotes, the source URLs
 // and the route to unblock each one.
 //
+// A second pass then checked each holder's NARROWER, listing-specific policy
+// (Slack Marketplace, the Teams store icon spec, AWS Partner/Marketplace) on
+// the theory that a marketplace showing third-party listings must sanction a
+// small mark somewhere. It does not: those specs govern the icon a third party
+// SUPPLIES for its own app, not permission to display the platform's mark. The
+// two icon sets that are genuinely self-serve (Azure Architecture Icons, AWS
+// Architecture Icons) are licensed for diagrams and documentation only. Same
+// README, "Round 2" section, per brand.
+//
 // So the mapping is deliberately partial, and the monogram is a real fallback
 // rather than an error path: `mock` (the template adapter, not a brand) and
 // any provider added in future with no entry here land on it too.
