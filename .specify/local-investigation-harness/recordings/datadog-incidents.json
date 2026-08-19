@@ -1,0 +1,54 @@
+{
+  "status": "success",
+  "data": {
+    "attributes": {
+      "facets": {
+        "fields": [],
+        "impact": [
+          {
+            "count": 0,
+            "name": "none"
+          }
+        ],
+        "time_to_detect": [
+          {
+            "aggregates": {
+              "max": null,
+              "min": null
+            },
+            "name": "time_to_detect"
+          }
+        ],
+        "time_to_repair": [
+          {
+            "aggregates": {
+              "max": null,
+              "min": null
+            },
+            "name": "time_to_repair"
+          }
+        ],
+        "time_to_resolve": [
+          {
+            "aggregates": {
+              "max": null,
+              "min": null
+            },
+            "name": "time_to_resolve"
+          }
+        ]
+      },
+      "incidents": [],
+      "total": 0
+    },
+    "relationships": {
+      "incidents_relationship": {
+        "data": []
+      }
+    },
+    "type": "incidents_search_results"
+  },
+  "metadata": {
+    "note": "This envelope (status/data/metadata) only appears in agent mode. If you are writing a script the user will run outside this agent session, append --no-agent so the output format matches what they will see."
+  }
+}

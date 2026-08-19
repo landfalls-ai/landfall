@@ -1,0 +1,13 @@
+{
+  "from_date": 1787139240000,
+  "group_by": [],
+  "message": "",
+  "query": "avg:system.cpu.idle{*}",
+  "res_type": "time_series",
+  "resp_version": 1,
+  "series": [],
+  "status": "ok",
+  "times": [],
+  "to_date": 1787160840000,
+  "values": []
+}

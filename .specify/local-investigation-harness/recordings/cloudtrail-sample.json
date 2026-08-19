@@ -1,0 +1,225 @@
+{
+    "Events": [
+        {
+            "EventId": "838bc8fe-1d18-4de7-8de1-2dc580d8a42d",
+            "EventName": "UpdateInstanceInformation",
+            "ReadOnly": "false",
+            "AccessKeyId": "ASIA2CPUTVEQQWBAZ35F",
+            "EventTime": "2026-08-19T18:31:33+01:00",
+            "EventSource": "ssm.amazonaws.com",
+            "Username": "i-0041cd4435a2889c0",
+            "Resources": [],
+            "CloudTrailEvent": "{\"eventVersion\":\"1.11\",\"userIdentity\":{\"type\":\"AssumedRole\",\"principalId\":\"AROA2CPUTVEQVCLBNL3LI:i-0041cd4435a2889c0\",\"arn\":\"arn:aws:sts::692539599137:assumed-role/landfall-dev-app-instance/i-0041cd4435a2889c0\",\"accountId\":\"692539599137\",\"accessKeyId\":\"ASIA2CPUTVEQQWBAZ35F\",\"sessionContext\":{\"sessionIssuer\":{\"type\":\"Role\",\"principalId\":\"AROA2CPUTVEQVCLBNL3LI\",\"arn\":\"arn:aws:iam::692539599137:role/landfall-dev-app-instance\",\"accountId\":\"692539599137\",\"userName\":\"landfall-dev-app-instance\"},\"attributes\":{\"creationDate\":\"2026-08-19T16:55:15Z\",\"mfaAuthenticated\":\"false\"},\"ec2RoleDelivery\":\"2.0\"},\"inScopeOf\":{\"issuerType\":\"AWS::EC2::Instance\",\"credentialsIssuedTo\":\"arn:aws:ec2:us-east-1:692539599137:instance/i-0041cd4435a2889c0\"}},\"eventTime\":\"2026-08-19T17:31:33Z\",\"eventSource\":\"ssm.amazonaws.com\",\"eventName\":\"UpdateInstanceInformation\",\"awsRegion\":\"us-east-1\",\"sourceIPAddress\":\"100.60.23.250\",\"userAgent\":\"aws-sdk-go/1.55.5 (go1.25.11 X:nodwarf5; linux; arm64) amazon-ssm-agent/3.3.4624.0\",\"requestParameters\":{\"instanceId\":\"i-0041cd4435a2889c0\",\"agentVersion\":\"3.3.4624.0\",\"agentStatus\":\"Active\",\"platformType\":\"Linux\",\"platformName\":\"Amazon Linux\",\"platformVersion\":\"2023\",\"iPAddress\":\"HIDDEN_DUE_TO_SECURITY_REASONS\",\"computerName\":\"ip-10-0-1-127.ec2.internal\",\"agentName\":\"amazon-ssm-agent\",\"availabilityZone\":\"us-east-1a\",\"availabilityZoneId\":\"use1-az1\",\"sSMConnectionChannel\":\"ssmmessages\"},\"responseElements\":null,\"requestID\":\"f39a70e0-3123-4b72-8ad9-0bbaf428a506\",\"eventID\":\"838bc8fe-1d18-4de7-8de1-2dc580d8a42d\",\"readOnly\":false,\"eventType\":\"AwsApiCall\",\"managementEvent\":true,\"recipientAccountId\":\"692539599137\",\"eventCategory\":\"Management\",\"tlsDetails\":{\"tlsVersion\":\"TLSv1.2\",\"cipherSuite\":\"ECDHE-RSA-AES128-GCM-SHA256\",\"clientProvidedHostHeader\":\"ssm.us-east-1.amazonaws.com\"}}"
+        },
+        {
+            "EventId": "b1f1e2fa-2b39-3523-98b4-284206c77595",
+            "EventName": "DescribeVpcEndpointConnectionNotifications",
+            "ReadOnly": "true",
+            "AccessKeyId": "ASIA2CPUTVEQTT5DGXQK",
+            "EventTime": "2026-08-19T18:31:33+01:00",
+            "EventSource": "ec2.amazonaws.com",
+            "Username": "DatadogAWSIntegration",
+            "Resources": [],
+            "CloudTrailEvent": "{\"eventVersion\":\"1.11\",\"userIdentity\":{\"type\":\"AssumedRole\",\"principalId\":\"AROA2CPUTVEQ5ZOHPDFV6:DatadogAWSIntegration\",\"arn\":\"arn:aws:sts::692539599137:assumed-role/DatadogIntegrationRole-dev/DatadogAWSIntegration\",\"accountId\":\"692539599137\",\"accessKeyId\":\"ASIA2CPUTVEQTT5DGXQK\",\"sessionContext\":{\"sessionIssuer\":{\"type\":\"Role\",\"principalId\":\"AROA2CPUTVEQ5ZOHPDFV6\",\"arn\":\"arn:aws:iam::692539599137:role/DatadogIntegrationRole-dev\",\"accountId\":\"692539599137\",\"userName\":\"DatadogIntegrationRole-dev\"},\"attributes\":{\"creationDate\":\"2026-08-19T17:01:17Z\",\"mfaAuthenticated\":\"false\"}}},\"eventTime\":\"2026-08-19T17:31:33Z\",\"eventSource\":\"ec2.amazonaws.com\",\"eventName\":\"DescribeVpcEndpointConnectionNotifications\",\"awsRegion\":\"us-east-1\",\"sourceIPAddress\":\"100.76.92.249\",\"userAgent\":\"aws-sdk-go-v2/1.43.3 ua/2.1 os/linux lang/go#1.25.12-X-loopvar md/GOOS#linux md/GOARCH#arm64 api/ec2#1.316.1 ddResourceCrawler/ec2vpcmetadata m/C\",\"requestParameters\":{\"DescribeVpcEndpointConnectionNotificationsRequest\":{\"MaxResults\":1000}},\"responseElements\":null,\"requestID\":\"ef00e385-be33-4fd4-9cb4-870aacc3588c\",\"eventID\":\"b1f1e2fa-2b39-3523-98b4-284206c77595\",\"readOnly\":true,\"eventType\":\"AwsApiCall\",\"managementEvent\":true,\"recipientAccountId\":\"692539599137\",\"sharedEventID\":\"4bf0baab-0c33-4c71-a09c-55398458c1ea\",\"vpcEndpointId\":\"vpce-0527b53b6fa52d142\",\"vpcEndpointAccountId\":\"980921743217\",\"eventCategory\":\"Management\",\"tlsDetails\":{\"tlsVersion\":\"TLSv1.3\",\"cipherSuite\":\"TLS_AES_128_GCM_SHA256\",\"clientProvidedHostHeader\":\"ec2.us-east-1.amazonaws.com\"}}"
+        },
+        {
+            "EventId": "b6ffdeb4-337c-3838-8360-01b513c00eaf",
+            "EventName": "DescribeVpcPeeringConnections",
+            "ReadOnly": "true",
+            "AccessKeyId": "ASIA2CPUTVEQTT5DGXQK",
+            "EventTime": "2026-08-19T18:31:33+01:00",
+            "EventSource": "ec2.amazonaws.com",
+            "Username": "DatadogAWSIntegration",
+            "Resources": [],
+            "CloudTrailEvent": "{\"eventVersion\":\"1.11\",\"userIdentity\":{\"type\":\"AssumedRole\",\"principalId\":\"AROA2CPUTVEQ5ZOHPDFV6:DatadogAWSIntegration\",\"arn\":\"arn:aws:sts::692539599137:assumed-role/DatadogIntegrationRole-dev/DatadogAWSIntegration\",\"accountId\":\"692539599137\",\"accessKeyId\":\"ASIA2CPUTVEQTT5DGXQK\",\"sessionContext\":{\"sessionIssuer\":{\"type\":\"Role\",\"principalId\":\"AROA2CPUTVEQ5ZOHPDFV6\",\"arn\":\"arn:aws:iam::692539599137:role/DatadogIntegrationRole-dev\",\"accountId\":\"692539599137\",\"userName\":\"DatadogIntegrationRole-dev\"},\"attributes\":{\"creationDate\":\"2026-08-19T17:01:17Z\",\"mfaAuthenticated\":\"false\"}}},\"eventTime\":\"2026-08-19T17:31:33Z\",\"eventSource\":\"ec2.amazonaws.com\",\"eventName\":\"DescribeVpcPeeringConnections\",\"awsRegion\":\"us-east-1\",\"sourceIPAddress\":\"100.76.49.9\",\"userAgent\":\"aws-sdk-go-v2/1.43.3 ua/2.1 os/linux lang/go#1.25.12-X-loopvar md/GOOS#linux md/GOARCH#arm64 api/ec2#1.316.1 ddResourceCrawler/ec2vpcmetadata m/C\",\"requestParameters\":{\"maxResults\":1000,\"vpcPeeringConnectionIdSet\":{},\"filterSet\":{}},\"responseElements\":null,\"requestID\":\"2180dc42-8e90-4b1f-9f1b-91e776f93f88\",\"eventID\":\"b6ffdeb4-337c-3838-8360-01b513c00eaf\",\"readOnly\":true,\"eventType\":\"AwsApiCall\",\"managementEvent\":true,\"recipientAccountId\":\"692539599137\",\"sharedEventID\":\"ece7b7d5-017c-4945-ad41-be8187eff12b\",\"vpcEndpointId\":\"vpce-0527b53b6fa52d142\",\"vpcEndpointAccountId\":\"980921743217\",\"eventCategory\":\"Management\",\"tlsDetails\":{\"tlsVersion\":\"TLSv1.3\",\"cipherSuite\":\"TLS_AES_128_GCM_SHA256\",\"clientProvidedHostHeader\":\"ec2.us-east-1.amazonaws.com\"}}"
+        },
+        {
+            "EventId": "a370d315-3dd9-48c7-b68f-91dc74626dd1",
+            "EventName": "DescribeLoadBalancers",
+            "ReadOnly": "true",
+            "AccessKeyId": "ASIA2CPUTVEQTT5DGXQK",
+            "EventTime": "2026-08-19T18:31:23+01:00",
+            "EventSource": "elasticloadbalancing.amazonaws.com",
+            "Username": "DatadogAWSIntegration",
+            "Resources": [],
+            "CloudTrailEvent": "{\"eventVersion\":\"1.11\",\"userIdentity\":{\"type\":\"AssumedRole\",\"principalId\":\"AROA2CPUTVEQ5ZOHPDFV6:DatadogAWSIntegration\",\"arn\":\"arn:aws:sts::692539599137:assumed-role/DatadogIntegrationRole-dev/DatadogAWSIntegration\",\"accountId\":\"692539599137\",\"accessKeyId\":\"ASIA2CPUTVEQTT5DGXQK\",\"sessionContext\":{\"sessionIssuer\":{\"type\":\"Role\",\"principalId\":\"AROA2CPUTVEQ5ZOHPDFV6\",\"arn\":\"arn:aws:iam::692539599137:role/DatadogIntegrationRole-dev\",\"accountId\":\"692539599137\",\"userName\":\"DatadogIntegrationRole-dev\"},\"attributes\":{\"creationDate\":\"2026-08-19T17:01:17Z\",\"mfaAuthenticated\":\"false\"}}},\"eventTime\":\"2026-08-19T17:31:23Z\",\"eventSource\":\"elasticloadbalancing.amazonaws.com\",\"eventName\":\"DescribeLoadBalancers\",\"awsRegion\":\"us-east-1\",\"sourceIPAddress\":\"100.28.213.138\",\"userAgent\":\"aws-sdk-go-v2/1.43.3 ua/2.1 os/linux lang/go#1.25.12-X-loopvar md/GOOS#linux md/GOARCH#arm64 api/elasticloadbalancingv2#1.57.0 ddGenericCrawler/elbv2 m/C\",\"requestParameters\":null,\"responseElements\":null,\"requestID\":\"c1d1a978-db66-4845-a810-a36f3b49b31b\",\"eventID\":\"a370d315-3dd9-48c7-b68f-91dc74626dd1\",\"readOnly\":true,\"eventType\":\"AwsApiCall\",\"apiVersion\":\"2015-12-01\",\"managementEvent\":true,\"recipientAccountId\":\"692539599137\",\"eventCategory\":\"Management\",\"tlsDetails\":{\"tlsVersion\":\"TLSv1.3\",\"cipherSuite\":\"TLS_AES_128_GCM_SHA256\",\"clientProvidedHostHeader\":\"elasticloadbalancing.us-east-1.amazonaws.com\"}}"
+        },
+        {
+            "EventId": "b403eda0-1d67-44df-8713-ff55812a17cf",
+            "EventName": "DescribeTargetGroups",
+            "ReadOnly": "true",
+            "AccessKeyId": "ASIA2CPUTVEQTT5DGXQK",
+            "EventTime": "2026-08-19T18:31:23+01:00",
+            "EventSource": "elasticloadbalancing.amazonaws.com",
+            "Username": "DatadogAWSIntegration",
+            "Resources": [],
+            "CloudTrailEvent": "{\"eventVersion\":\"1.11\",\"userIdentity\":{\"type\":\"AssumedRole\",\"principalId\":\"AROA2CPUTVEQ5ZOHPDFV6:DatadogAWSIntegration\",\"arn\":\"arn:aws:sts::692539599137:assumed-role/DatadogIntegrationRole-dev/DatadogAWSIntegration\",\"accountId\":\"692539599137\",\"accessKeyId\":\"ASIA2CPUTVEQTT5DGXQK\",\"sessionContext\":{\"sessionIssuer\":{\"type\":\"Role\",\"principalId\":\"AROA2CPUTVEQ5ZOHPDFV6\",\"arn\":\"arn:aws:iam::692539599137:role/DatadogIntegrationRole-dev\",\"accountId\":\"692539599137\",\"userName\":\"DatadogIntegrationRole-dev\"},\"attributes\":{\"creationDate\":\"2026-08-19T17:01:17Z\",\"mfaAuthenticated\":\"false\"}}},\"eventTime\":\"2026-08-19T17:31:23Z\",\"eventSource\":\"elasticloadbalancing.amazonaws.com\",\"eventName\":\"DescribeTargetGroups\",\"awsRegion\":\"us-east-1\",\"sourceIPAddress\":\"100.28.213.138\",\"userAgent\":\"aws-sdk-go-v2/1.43.3 ua/2.1 os/linux lang/go#1.25.12-X-loopvar md/GOOS#linux md/GOARCH#arm64 api/elasticloadbalancingv2#1.57.0 ddGenericCrawler/elbv2 m/C\",\"requestParameters\":null,\"responseElements\":null,\"requestID\":\"aa9e8584-de03-47c2-8f03-a88b1a95a8bb\",\"eventID\":\"b403eda0-1d67-44df-8713-ff55812a17cf\",\"readOnly\":true,\"eventType\":\"AwsApiCall\",\"apiVersion\":\"2015-12-01\",\"managementEvent\":true,\"recipientAccountId\":\"692539599137\",\"eventCategory\":\"Management\",\"tlsDetails\":{\"tlsVersion\":\"TLSv1.3\",\"cipherSuite\":\"TLS_AES_128_GCM_SHA256\",\"clientProvidedHostHeader\":\"elasticloadbalancing.us-east-1.amazonaws.com\"}}"
+        },
+        {
+            "EventId": "795fc28d-4f1e-39ce-87a4-eb68e5d20e34",
+            "EventName": "DescribeInstances",
+            "ReadOnly": "true",
+            "AccessKeyId": "ASIA2CPUTVEQTT5DGXQK",
+            "EventTime": "2026-08-19T18:31:20+01:00",
+            "EventSource": "ec2.amazonaws.com",
+            "Username": "DatadogAWSIntegration",
+            "Resources": [],
+            "CloudTrailEvent": "{\"eventVersion\":\"1.11\",\"userIdentity\":{\"type\":\"AssumedRole\",\"principalId\":\"AROA2CPUTVEQ5ZOHPDFV6:DatadogAWSIntegration\",\"arn\":\"arn:aws:sts::692539599137:assumed-role/DatadogIntegrationRole-dev/DatadogAWSIntegration\",\"accountId\":\"692539599137\",\"accessKeyId\":\"ASIA2CPUTVEQTT5DGXQK\",\"sessionContext\":{\"sessionIssuer\":{\"type\":\"Role\",\"principalId\":\"AROA2CPUTVEQ5ZOHPDFV6\",\"arn\":\"arn:aws:iam::692539599137:role/DatadogIntegrationRole-dev\",\"accountId\":\"692539599137\",\"userName\":\"DatadogIntegrationRole-dev\"},\"attributes\":{\"creationDate\":\"2026-08-19T17:01:17Z\",\"mfaAuthenticated\":\"false\"}}},\"eventTime\":\"2026-08-19T17:31:20Z\",\"eventSource\":\"ec2.amazonaws.com\",\"eventName\":\"DescribeInstances\",\"awsRegion\":\"us-east-1\",\"sourceIPAddress\":\"100.75.120.76\",\"userAgent\":\"aws-sdk-go-v2/1.43.3 ua/2.1 os/linux lang/go#1.25.12-X-loopvar md/GOOS#linux md/GOARCH#arm64 api/ec2#1.316.1 ddGenericCrawler/ec2automute m/C\",\"requestParameters\":{\"maxResults\":1000,\"instancesSet\":{},\"filterSet\":{\"items\":[{\"name\":\"instance-state-name\",\"valueSet\":{\"items\":[{\"value\":\"stopping\"},{\"value\":\"stopped\"},{\"value\":\"shutting-down\"},{\"value\":\"terminated\"}]}}]}},\"responseElements\":null,\"requestID\":\"81f0a29d-b9df-412b-98b3-a6f0a0214482\",\"eventID\":\"795fc28d-4f1e-39ce-87a4-eb68e5d20e34\",\"readOnly\":true,\"eventType\":\"AwsApiCall\",\"managementEvent\":true,\"recipientAccountId\":\"692539599137\",\"sharedEventID\":\"ebc2fed5-6900-42f7-95d2-6db98e0f177e\",\"vpcEndpointId\":\"vpce-0527b53b6fa52d142\",\"vpcEndpointAccountId\":\"980921743217\",\"eventCategory\":\"Management\",\"tlsDetails\":{\"tlsVersion\":\"TLSv1.3\",\"cipherSuite\":\"TLS_AES_128_GCM_SHA256\",\"clientProvidedHostHeader\":\"ec2.us-east-1.amazonaws.com\"}}"
+        },
+        {
+            "EventId": "8c271642-1aa4-32ec-b6f9-22416f5982fe",
+            "EventName": "DescribeInstanceStatus",
+            "ReadOnly": "true",
+            "AccessKeyId": "ASIA2CPUTVEQTT5DGXQK",
+            "EventTime": "2026-08-19T18:31:20+01:00",
+            "EventSource": "ec2.amazonaws.com",
+            "Username": "DatadogAWSIntegration",
+            "Resources": [],
+            "CloudTrailEvent": "{\"eventVersion\":\"1.11\",\"userIdentity\":{\"type\":\"AssumedRole\",\"principalId\":\"AROA2CPUTVEQ5ZOHPDFV6:DatadogAWSIntegration\",\"arn\":\"arn:aws:sts::692539599137:assumed-role/DatadogIntegrationRole-dev/DatadogAWSIntegration\",\"accountId\":\"692539599137\",\"accessKeyId\":\"ASIA2CPUTVEQTT5DGXQK\",\"sessionContext\":{\"sessionIssuer\":{\"type\":\"Role\",\"principalId\":\"AROA2CPUTVEQ5ZOHPDFV6\",\"arn\":\"arn:aws:iam::692539599137:role/DatadogIntegrationRole-dev\",\"accountId\":\"692539599137\",\"userName\":\"DatadogIntegrationRole-dev\"},\"attributes\":{\"creationDate\":\"2026-08-19T17:01:17Z\",\"mfaAuthenticated\":\"false\"}}},\"eventTime\":\"2026-08-19T17:31:20Z\",\"eventSource\":\"ec2.amazonaws.com\",\"eventName\":\"DescribeInstanceStatus\",\"awsRegion\":\"us-east-1\",\"sourceIPAddress\":\"100.75.48.78\",\"userAgent\":\"aws-sdk-go-v2/1.43.3 ua/2.1 os/linux lang/go#1.25.12-X-loopvar md/GOOS#linux md/GOARCH#arm64 api/ec2#1.316.1 ddGenericCrawler/ec2automute m/C\",\"requestParameters\":{\"instancesSet\":{},\"filterSet\":{\"items\":[{\"name\":\"instance-status.status\",\"valueSet\":{\"items\":[{\"value\":\"impaired\"},{\"value\":\"initializing\"},{\"value\":\"insufficient-data\"},{\"value\":\"not-applicable\"}]}}]},\"includeAllInstances\":false},\"responseElements\":null,\"requestID\":\"b869cdab-dafc-4f5b-94fe-546816a3aefd\",\"eventID\":\"8c271642-1aa4-32ec-b6f9-22416f5982fe\",\"readOnly\":true,\"eventType\":\"AwsApiCall\",\"managementEvent\":true,\"recipientAccountId\":\"692539599137\",\"sharedEventID\":\"047af06e-ba87-4592-9504-05cc38afc921\",\"vpcEndpointId\":\"vpce-0527b53b6fa52d142\",\"vpcEndpointAccountId\":\"980921743217\",\"eventCategory\":\"Management\",\"tlsDetails\":{\"tlsVersion\":\"TLSv1.3\",\"cipherSuite\":\"TLS_AES_128_GCM_SHA256\",\"clientProvidedHostHeader\":\"ec2.us-east-1.amazonaws.com\"}}"
+        },
+        {
+            "EventId": "8c863dde-9e60-3b92-891c-989a9a8bf3ce",
+            "EventName": "DescribeInstanceStatus",
+            "ReadOnly": "true",
+            "AccessKeyId": "ASIA2CPUTVEQTT5DGXQK",
+            "EventTime": "2026-08-19T18:31:20+01:00",
+            "EventSource": "ec2.amazonaws.com",
+            "Username": "DatadogAWSIntegration",
+            "Resources": [],
+            "CloudTrailEvent": "{\"eventVersion\":\"1.11\",\"userIdentity\":{\"type\":\"AssumedRole\",\"principalId\":\"AROA2CPUTVEQ5ZOHPDFV6:DatadogAWSIntegration\",\"arn\":\"arn:aws:sts::692539599137:assumed-role/DatadogIntegrationRole-dev/DatadogAWSIntegration\",\"accountId\":\"692539599137\",\"accessKeyId\":\"ASIA2CPUTVEQTT5DGXQK\",\"sessionContext\":{\"sessionIssuer\":{\"type\":\"Role\",\"principalId\":\"AROA2CPUTVEQ5ZOHPDFV6\",\"arn\":\"arn:aws:iam::692539599137:role/DatadogIntegrationRole-dev\",\"accountId\":\"692539599137\",\"userName\":\"DatadogIntegrationRole-dev\"},\"attributes\":{\"creationDate\":\"2026-08-19T17:01:17Z\",\"mfaAuthenticated\":\"false\"}}},\"eventTime\":\"2026-08-19T17:31:20Z\",\"eventSource\":\"ec2.amazonaws.com\",\"eventName\":\"DescribeInstanceStatus\",\"awsRegion\":\"us-east-1\",\"sourceIPAddress\":\"100.75.48.78\",\"userAgent\":\"aws-sdk-go-v2/1.43.3 ua/2.1 os/linux lang/go#1.25.12-X-loopvar md/GOOS#linux md/GOARCH#arm64 api/ec2#1.316.1 ddGenericCrawler/ec2automute m/C\",\"requestParameters\":{\"instancesSet\":{},\"filterSet\":{\"items\":[{\"name\":\"system-status.status\",\"valueSet\":{\"items\":[{\"value\":\"impaired\"},{\"value\":\"initializing\"},{\"value\":\"insufficient-data\"},{\"value\":\"not-applicable\"}]}}]},\"includeAllInstances\":false},\"responseElements\":null,\"requestID\":\"0eabb64d-6b46-43cf-aba3-ea6732e740fa\",\"eventID\":\"8c863dde-9e60-3b92-891c-989a9a8bf3ce\",\"readOnly\":true,\"eventType\":\"AwsApiCall\",\"managementEvent\":true,\"recipientAccountId\":\"692539599137\",\"sharedEventID\":\"0279403d-3661-4b31-8d7e-b798a72bc803\",\"vpcEndpointId\":\"vpce-0527b53b6fa52d142\",\"vpcEndpointAccountId\":\"980921743217\",\"eventCategory\":\"Management\",\"tlsDetails\":{\"tlsVersion\":\"TLSv1.3\",\"cipherSuite\":\"TLS_AES_128_GCM_SHA256\",\"clientProvidedHostHeader\":\"ec2.us-east-1.amazonaws.com\"}}"
+        },
+        {
+            "EventId": "144828ce-60e0-4bf4-bf1e-23f1dae7ec02",
+            "EventName": "ListClusters",
+            "ReadOnly": "true",
+            "AccessKeyId": "ASIA2CPUTVEQTT5DGXQK",
+            "EventTime": "2026-08-19T18:30:20+01:00",
+            "EventSource": "ecs.amazonaws.com",
+            "Username": "DatadogAWSIntegration",
+            "Resources": [],
+            "CloudTrailEvent": "{\"eventVersion\":\"1.11\",\"userIdentity\":{\"type\":\"AssumedRole\",\"principalId\":\"AROA2CPUTVEQ5ZOHPDFV6:DatadogAWSIntegration\",\"arn\":\"arn:aws:sts::692539599137:assumed-role/DatadogIntegrationRole-dev/DatadogAWSIntegration\",\"accountId\":\"692539599137\",\"accessKeyId\":\"ASIA2CPUTVEQTT5DGXQK\",\"sessionContext\":{\"sessionIssuer\":{\"type\":\"Role\",\"principalId\":\"AROA2CPUTVEQ5ZOHPDFV6\",\"arn\":\"arn:aws:iam::692539599137:role/DatadogIntegrationRole-dev\",\"accountId\":\"692539599137\",\"userName\":\"DatadogIntegrationRole-dev\"},\"attributes\":{\"creationDate\":\"2026-08-19T17:01:17Z\",\"mfaAuthenticated\":\"false\"}}},\"eventTime\":\"2026-08-19T17:30:20Z\",\"eventSource\":\"ecs.amazonaws.com\",\"eventName\":\"ListClusters\",\"awsRegion\":\"us-east-1\",\"sourceIPAddress\":\"100.28.213.129\",\"userAgent\":\"aws-sdk-go-v2/1.43.3 ua/2.1 os/linux lang/go#1.25.12-X-loopvar md/GOOS#linux md/GOARCH#arm64 api/ecs#1.88.1 ddGenericCrawler/ec2\",\"requestParameters\":null,\"responseElements\":null,\"requestID\":\"0ab0d024-2e1b-459b-93a1-5d1d97711735\",\"eventID\":\"144828ce-60e0-4bf4-bf1e-23f1dae7ec02\",\"readOnly\":true,\"eventType\":\"AwsApiCall\",\"managementEvent\":true,\"recipientAccountId\":\"692539599137\",\"eventCategory\":\"Management\",\"tlsDetails\":{\"tlsVersion\":\"TLSv1.3\",\"cipherSuite\":\"TLS_AES_128_GCM_SHA256\",\"clientProvidedHostHeader\":\"ecs.us-east-1.amazonaws.com\"}}"
+        },
+        {
+            "EventId": "1a52de39-c19e-3c56-9eb1-3477c00dddd8",
+            "EventName": "DescribeInstances",
+            "ReadOnly": "true",
+            "AccessKeyId": "ASIA2CPUTVEQTT5DGXQK",
+            "EventTime": "2026-08-19T18:30:20+01:00",
+            "EventSource": "ec2.amazonaws.com",
+            "Username": "DatadogAWSIntegration",
+            "Resources": [],
+            "CloudTrailEvent": "{\"eventVersion\":\"1.11\",\"userIdentity\":{\"type\":\"AssumedRole\",\"principalId\":\"AROA2CPUTVEQ5ZOHPDFV6:DatadogAWSIntegration\",\"arn\":\"arn:aws:sts::692539599137:assumed-role/DatadogIntegrationRole-dev/DatadogAWSIntegration\",\"accountId\":\"692539599137\",\"accessKeyId\":\"ASIA2CPUTVEQTT5DGXQK\",\"sessionContext\":{\"sessionIssuer\":{\"type\":\"Role\",\"principalId\":\"AROA2CPUTVEQ5ZOHPDFV6\",\"arn\":\"arn:aws:iam::692539599137:role/DatadogIntegrationRole-dev\",\"accountId\":\"692539599137\",\"userName\":\"DatadogIntegrationRole-dev\"},\"attributes\":{\"creationDate\":\"2026-08-19T17:01:17Z\",\"mfaAuthenticated\":\"false\"}}},\"eventTime\":\"2026-08-19T17:30:20Z\",\"eventSource\":\"ec2.amazonaws.com\",\"eventName\":\"DescribeInstances\",\"awsRegion\":\"us-east-1\",\"sourceIPAddress\":\"100.75.169.205\",\"userAgent\":\"aws-sdk-go-v2/1.43.3 ua/2.1 os/linux lang/go#1.25.12-X-loopvar md/GOOS#linux md/GOARCH#arm64 api/ec2#1.316.1 ddGenericCrawler/ec2\",\"requestParameters\":{\"maxResults\":1000,\"instancesSet\":{},\"filterSet\":{}},\"responseElements\":null,\"requestID\":\"0e90851c-10bc-439c-9b4c-7d2bda3ce50b\",\"eventID\":\"1a52de39-c19e-3c56-9eb1-3477c00dddd8\",\"readOnly\":true,\"eventType\":\"AwsApiCall\",\"managementEvent\":true,\"recipientAccountId\":\"692539599137\",\"sharedEventID\":\"7a0ff715-ac01-4a08-80b3-50abe09d2c56\",\"vpcEndpointId\":\"vpce-0527b53b6fa52d142\",\"vpcEndpointAccountId\":\"980921743217\",\"eventCategory\":\"Management\",\"tlsDetails\":{\"tlsVersion\":\"TLSv1.3\",\"cipherSuite\":\"TLS_AES_128_GCM_SHA256\",\"clientProvidedHostHeader\":\"ec2.us-east-1.amazonaws.com\"}}"
+        },
+        {
+            "EventId": "5267dd70-57b3-331f-be7f-1a741d0726e1",
+            "EventName": "DescribeInstanceStatus",
+            "ReadOnly": "true",
+            "AccessKeyId": "ASIA2CPUTVEQTT5DGXQK",
+            "EventTime": "2026-08-19T18:30:20+01:00",
+            "EventSource": "ec2.amazonaws.com",
+            "Username": "DatadogAWSIntegration",
+            "Resources": [],
+            "CloudTrailEvent": "{\"eventVersion\":\"1.11\",\"userIdentity\":{\"type\":\"AssumedRole\",\"principalId\":\"AROA2CPUTVEQ5ZOHPDFV6:DatadogAWSIntegration\",\"arn\":\"arn:aws:sts::692539599137:assumed-role/DatadogIntegrationRole-dev/DatadogAWSIntegration\",\"accountId\":\"692539599137\",\"accessKeyId\":\"ASIA2CPUTVEQTT5DGXQK\",\"sessionContext\":{\"sessionIssuer\":{\"type\":\"Role\",\"principalId\":\"AROA2CPUTVEQ5ZOHPDFV6\",\"arn\":\"arn:aws:iam::692539599137:role/DatadogIntegrationRole-dev\",\"accountId\":\"692539599137\",\"userName\":\"DatadogIntegrationRole-dev\"},\"attributes\":{\"creationDate\":\"2026-08-19T17:01:17Z\",\"mfaAuthenticated\":\"false\"}}},\"eventTime\":\"2026-08-19T17:30:20Z\",\"eventSource\":\"ec2.amazonaws.com\",\"eventName\":\"DescribeInstanceStatus\",\"awsRegion\":\"us-east-1\",\"sourceIPAddress\":\"100.75.169.205\",\"userAgent\":\"aws-sdk-go-v2/1.43.3 ua/2.1 os/linux lang/go#1.25.12-X-loopvar md/GOOS#linux md/GOARCH#arm64 api/ec2#1.316.1 ddGenericCrawler/ec2\",\"requestParameters\":{\"instancesSet\":{},\"filterSet\":{},\"maxResults\":1000,\"includeAllInstances\":false},\"responseElements\":null,\"requestID\":\"4c8d00e4-88af-4e6e-ae56-3e0844a75fb5\",\"eventID\":\"5267dd70-57b3-331f-be7f-1a741d0726e1\",\"readOnly\":true,\"eventType\":\"AwsApiCall\",\"managementEvent\":true,\"recipientAccountId\":\"692539599137\",\"sharedEventID\":\"f2bc6d82-b071-4ada-adff-02c37d5e95c1\",\"vpcEndpointId\":\"vpce-0527b53b6fa52d142\",\"vpcEndpointAccountId\":\"980921743217\",\"eventCategory\":\"Management\",\"tlsDetails\":{\"tlsVersion\":\"TLSv1.3\",\"cipherSuite\":\"TLS_AES_128_GCM_SHA256\",\"clientProvidedHostHeader\":\"ec2.us-east-1.amazonaws.com\"}}"
+        },
+        {
+            "EventId": "09a840ab-49d6-4db0-b53a-6e7e7d653aca",
+            "EventName": "DescribeAlarmHistory",
+            "ReadOnly": "true",
+            "AccessKeyId": "ASIA2CPUTVEQ6FWA4Q3M",
+            "EventTime": "2026-08-19T18:30:00+01:00",
+            "EventSource": "monitoring.amazonaws.com",
+            "Username": "i-0041cd4435a2889c0",
+            "Resources": [],
+            "CloudTrailEvent": "{\"eventVersion\":\"1.11\",\"userIdentity\":{\"type\":\"AssumedRole\",\"principalId\":\"AROA2CPUTVEQVCLBNL3LI:i-0041cd4435a2889c0\",\"arn\":\"arn:aws:sts::692539599137:assumed-role/landfall-dev-app-instance/i-0041cd4435a2889c0\",\"accountId\":\"692539599137\",\"accessKeyId\":\"ASIA2CPUTVEQ6FWA4Q3M\",\"sessionContext\":{\"sessionIssuer\":{\"type\":\"Role\",\"principalId\":\"AROA2CPUTVEQVCLBNL3LI\",\"arn\":\"arn:aws:iam::692539599137:role/landfall-dev-app-instance\",\"accountId\":\"692539599137\",\"userName\":\"landfall-dev-app-instance\"},\"attributes\":{\"creationDate\":\"2026-08-19T15:55:34Z\",\"mfaAuthenticated\":\"false\"},\"ec2RoleDelivery\":\"2.0\"},\"inScopeOf\":{\"issuerType\":\"AWS::EC2::Instance\",\"credentialsIssuedTo\":\"arn:aws:ec2:us-east-1:692539599137:instance/i-0041cd4435a2889c0\"}},\"eventTime\":\"2026-08-19T17:30:00Z\",\"eventSource\":\"monitoring.amazonaws.com\",\"eventName\":\"DescribeAlarmHistory\",\"awsRegion\":\"us-east-1\",\"sourceIPAddress\":\"100.60.23.250\",\"userAgent\":\"aws-sdk-js/3.1091.0 ua/2.1 os/linux#6.1.177-224.371.amzn2023.aarch64 lang/js md/nodejs#22.23.2 api/cloudwatch#3.1091.0 m/E\",\"requestParameters\":{\"alarmName\":\"landfall-dev-log-ingest-daily\",\"historyItemType\":\"StateUpdate\",\"startDate\":\"2026-08-18T17:30:00Z\",\"endDate\":\"2026-08-19T17:30:00Z\",\"maxRecords\":100},\"responseElements\":null,\"requestID\":\"2a5275cf-1838-4b70-ad4d-d0be0e193619\",\"eventID\":\"09a840ab-49d6-4db0-b53a-6e7e7d653aca\",\"readOnly\":true,\"eventType\":\"AwsApiCall\",\"managementEvent\":true,\"recipientAccountId\":\"692539599137\",\"eventCategory\":\"Management\",\"tlsDetails\":{\"tlsVersion\":\"TLSv1.3\",\"cipherSuite\":\"TLS_AES_128_GCM_SHA256\",\"clientProvidedHostHeader\":\"monitoring.us-east-1.amazonaws.com\"}}"
+        },
+        {
+            "EventId": "0a18ba4b-b2f6-4022-a066-0c90d5d2f21a",
+            "EventName": "DescribeAlarmHistory",
+            "ReadOnly": "true",
+            "AccessKeyId": "ASIA2CPUTVEQ6FWA4Q3M",
+            "EventTime": "2026-08-19T18:30:00+01:00",
+            "EventSource": "monitoring.amazonaws.com",
+            "Username": "i-0041cd4435a2889c0",
+            "Resources": [],
+            "CloudTrailEvent": "{\"eventVersion\":\"1.11\",\"userIdentity\":{\"type\":\"AssumedRole\",\"principalId\":\"AROA2CPUTVEQVCLBNL3LI:i-0041cd4435a2889c0\",\"arn\":\"arn:aws:sts::692539599137:assumed-role/landfall-dev-app-instance/i-0041cd4435a2889c0\",\"accountId\":\"692539599137\",\"accessKeyId\":\"ASIA2CPUTVEQ6FWA4Q3M\",\"sessionContext\":{\"sessionIssuer\":{\"type\":\"Role\",\"principalId\":\"AROA2CPUTVEQVCLBNL3LI\",\"arn\":\"arn:aws:iam::692539599137:role/landfall-dev-app-instance\",\"accountId\":\"692539599137\",\"userName\":\"landfall-dev-app-instance\"},\"attributes\":{\"creationDate\":\"2026-08-19T15:55:34Z\",\"mfaAuthenticated\":\"false\"},\"ec2RoleDelivery\":\"2.0\"},\"inScopeOf\":{\"issuerType\":\"AWS::EC2::Instance\",\"credentialsIssuedTo\":\"arn:aws:ec2:us-east-1:692539599137:instance/i-0041cd4435a2889c0\"}},\"eventTime\":\"2026-08-19T17:30:00Z\",\"eventSource\":\"monitoring.amazonaws.com\",\"eventName\":\"DescribeAlarmHistory\",\"awsRegion\":\"us-east-1\",\"sourceIPAddress\":\"100.60.23.250\",\"userAgent\":\"aws-sdk-js/3.1091.0 ua/2.1 os/linux#6.1.177-224.371.amzn2023.aarch64 lang/js md/nodejs#22.23.2 api/cloudwatch#3.1091.0 m/E\",\"requestParameters\":{\"alarmName\":\"landfall-dev-log-ingest-daily\",\"historyItemType\":\"StateUpdate\",\"startDate\":\"2026-08-18T17:30:00Z\",\"endDate\":\"2026-08-19T17:30:00Z\",\"maxRecords\":100},\"responseElements\":null,\"requestID\":\"595c9045-7d6a-4199-8b54-b973eafbc5a6\",\"eventID\":\"0a18ba4b-b2f6-4022-a066-0c90d5d2f21a\",\"readOnly\":true,\"eventType\":\"AwsApiCall\",\"managementEvent\":true,\"recipientAccountId\":\"692539599137\",\"eventCategory\":\"Management\",\"tlsDetails\":{\"tlsVersion\":\"TLSv1.3\",\"cipherSuite\":\"TLS_AES_128_GCM_SHA256\",\"clientProvidedHostHeader\":\"monitoring.us-east-1.amazonaws.com\"}}"
+        },
+        {
+            "EventId": "0e32a4b4-b9ba-45b6-b735-3d4012f44452",
+            "EventName": "DescribeAlarmHistory",
+            "ReadOnly": "true",
+            "AccessKeyId": "ASIA2CPUTVEQ6FWA4Q3M",
+            "EventTime": "2026-08-19T18:30:00+01:00",
+            "EventSource": "monitoring.amazonaws.com",
+            "Username": "i-0041cd4435a2889c0",
+            "Resources": [],
+            "CloudTrailEvent": "{\"eventVersion\":\"1.11\",\"userIdentity\":{\"type\":\"AssumedRole\",\"principalId\":\"AROA2CPUTVEQVCLBNL3LI:i-0041cd4435a2889c0\",\"arn\":\"arn:aws:sts::692539599137:assumed-role/landfall-dev-app-instance/i-0041cd4435a2889c0\",\"accountId\":\"692539599137\",\"accessKeyId\":\"ASIA2CPUTVEQ6FWA4Q3M\",\"sessionContext\":{\"sessionIssuer\":{\"type\":\"Role\",\"principalId\":\"AROA2CPUTVEQVCLBNL3LI\",\"arn\":\"arn:aws:iam::692539599137:role/landfall-dev-app-instance\",\"accountId\":\"692539599137\",\"userName\":\"landfall-dev-app-instance\"},\"attributes\":{\"creationDate\":\"2026-08-19T15:55:34Z\",\"mfaAuthenticated\":\"false\"},\"ec2RoleDelivery\":\"2.0\"},\"inScopeOf\":{\"issuerType\":\"AWS::EC2::Instance\",\"credentialsIssuedTo\":\"arn:aws:ec2:us-east-1:692539599137:instance/i-0041cd4435a2889c0\"}},\"eventTime\":\"2026-08-19T17:30:00Z\",\"eventSource\":\"monitoring.amazonaws.com\",\"eventName\":\"DescribeAlarmHistory\",\"awsRegion\":\"us-east-1\",\"sourceIPAddress\":\"100.60.23.250\",\"userAgent\":\"aws-sdk-js/3.1091.0 ua/2.1 os/linux#6.1.177-224.371.amzn2023.aarch64 lang/js md/nodejs#22.23.2 api/cloudwatch#3.1091.0 m/E\",\"requestParameters\":{\"alarmName\":\"landfall-dev-log-ingest-daily\",\"historyItemType\":\"StateUpdate\",\"startDate\":\"2026-08-18T17:30:00Z\",\"endDate\":\"2026-08-19T17:30:00Z\",\"maxRecords\":100},\"responseElements\":null,\"requestID\":\"f15ae211-2ac2-4cb5-9048-72ad073b6a3b\",\"eventID\":\"0e32a4b4-b9ba-45b6-b735-3d4012f44452\",\"readOnly\":true,\"eventType\":\"AwsApiCall\",\"managementEvent\":true,\"recipientAccountId\":\"692539599137\",\"eventCategory\":\"Management\",\"tlsDetails\":{\"tlsVersion\":\"TLSv1.3\",\"cipherSuite\":\"TLS_AES_128_GCM_SHA256\",\"clientProvidedHostHeader\":\"monitoring.us-east-1.amazonaws.com\"}}"
+        },
+        {
+            "EventId": "33a5d023-70e2-429b-a9d2-f54d171efa19",
+            "EventName": "DescribeAlarmHistory",
+            "ReadOnly": "true",
+            "AccessKeyId": "ASIA2CPUTVEQ6FWA4Q3M",
+            "EventTime": "2026-08-19T18:30:00+01:00",
+            "EventSource": "monitoring.amazonaws.com",
+            "Username": "i-0041cd4435a2889c0",
+            "Resources": [],
+            "CloudTrailEvent": "{\"eventVersion\":\"1.11\",\"userIdentity\":{\"type\":\"AssumedRole\",\"principalId\":\"AROA2CPUTVEQVCLBNL3LI:i-0041cd4435a2889c0\",\"arn\":\"arn:aws:sts::692539599137:assumed-role/landfall-dev-app-instance/i-0041cd4435a2889c0\",\"accountId\":\"692539599137\",\"accessKeyId\":\"ASIA2CPUTVEQ6FWA4Q3M\",\"sessionContext\":{\"sessionIssuer\":{\"type\":\"Role\",\"principalId\":\"AROA2CPUTVEQVCLBNL3LI\",\"arn\":\"arn:aws:iam::692539599137:role/landfall-dev-app-instance\",\"accountId\":\"692539599137\",\"userName\":\"landfall-dev-app-instance\"},\"attributes\":{\"creationDate\":\"2026-08-19T15:55:34Z\",\"mfaAuthenticated\":\"false\"},\"ec2RoleDelivery\":\"2.0\"},\"inScopeOf\":{\"issuerType\":\"AWS::EC2::Instance\",\"credentialsIssuedTo\":\"arn:aws:ec2:us-east-1:692539599137:instance/i-0041cd4435a2889c0\"}},\"eventTime\":\"2026-08-19T17:30:00Z\",\"eventSource\":\"monitoring.amazonaws.com\",\"eventName\":\"DescribeAlarmHistory\",\"awsRegion\":\"us-east-1\",\"sourceIPAddress\":\"100.60.23.250\",\"userAgent\":\"aws-sdk-js/3.1091.0 ua/2.1 os/linux#6.1.177-224.371.amzn2023.aarch64 lang/js md/nodejs#22.23.2 api/cloudwatch#3.1091.0 m/E\",\"requestParameters\":{\"alarmName\":\"landfall-dev-log-ingest-daily\",\"historyItemType\":\"StateUpdate\",\"startDate\":\"2026-08-18T17:30:00Z\",\"endDate\":\"2026-08-19T17:30:00Z\",\"maxRecords\":100},\"responseElements\":null,\"requestID\":\"33244045-bb20-42c1-a65d-1e3237aab6fb\",\"eventID\":\"33a5d023-70e2-429b-a9d2-f54d171efa19\",\"readOnly\":true,\"eventType\":\"AwsApiCall\",\"managementEvent\":true,\"recipientAccountId\":\"692539599137\",\"eventCategory\":\"Management\",\"tlsDetails\":{\"tlsVersion\":\"TLSv1.3\",\"cipherSuite\":\"TLS_AES_128_GCM_SHA256\",\"clientProvidedHostHeader\":\"monitoring.us-east-1.amazonaws.com\"}}"
+        },
+        {
+            "EventId": "88a8acfa-7262-43e8-bae3-b21fa6b3d835",
+            "EventName": "DescribeAlarmHistory",
+            "ReadOnly": "true",
+            "AccessKeyId": "ASIA2CPUTVEQ6FWA4Q3M",
+            "EventTime": "2026-08-19T18:30:00+01:00",
+            "EventSource": "monitoring.amazonaws.com",
+            "Username": "i-0041cd4435a2889c0",
+            "Resources": [],
+            "CloudTrailEvent": "{\"eventVersion\":\"1.11\",\"userIdentity\":{\"type\":\"AssumedRole\",\"principalId\":\"AROA2CPUTVEQVCLBNL3LI:i-0041cd4435a2889c0\",\"arn\":\"arn:aws:sts::692539599137:assumed-role/landfall-dev-app-instance/i-0041cd4435a2889c0\",\"accountId\":\"692539599137\",\"accessKeyId\":\"ASIA2CPUTVEQ6FWA4Q3M\",\"sessionContext\":{\"sessionIssuer\":{\"type\":\"Role\",\"principalId\":\"AROA2CPUTVEQVCLBNL3LI\",\"arn\":\"arn:aws:iam::692539599137:role/landfall-dev-app-instance\",\"accountId\":\"692539599137\",\"userName\":\"landfall-dev-app-instance\"},\"attributes\":{\"creationDate\":\"2026-08-19T15:55:34Z\",\"mfaAuthenticated\":\"false\"},\"ec2RoleDelivery\":\"2.0\"},\"inScopeOf\":{\"issuerType\":\"AWS::EC2::Instance\",\"credentialsIssuedTo\":\"arn:aws:ec2:us-east-1:692539599137:instance/i-0041cd4435a2889c0\"}},\"eventTime\":\"2026-08-19T17:30:00Z\",\"eventSource\":\"monitoring.amazonaws.com\",\"eventName\":\"DescribeAlarmHistory\",\"awsRegion\":\"us-east-1\",\"sourceIPAddress\":\"100.60.23.250\",\"userAgent\":\"aws-sdk-js/3.1091.0 ua/2.1 os/linux#6.1.177-224.371.amzn2023.aarch64 lang/js md/nodejs#22.23.2 api/cloudwatch#3.1091.0 m/E\",\"requestParameters\":{\"alarmName\":\"landfall-dev-log-ingest-daily\",\"historyItemType\":\"StateUpdate\",\"startDate\":\"2026-08-18T17:30:00Z\",\"endDate\":\"2026-08-19T17:30:00Z\",\"maxRecords\":100},\"responseElements\":null,\"requestID\":\"19f7bf7f-8e84-4dcd-9020-27c0eae74bc2\",\"eventID\":\"88a8acfa-7262-43e8-bae3-b21fa6b3d835\",\"readOnly\":true,\"eventType\":\"AwsApiCall\",\"managementEvent\":true,\"recipientAccountId\":\"692539599137\",\"eventCategory\":\"Management\",\"tlsDetails\":{\"tlsVersion\":\"TLSv1.3\",\"cipherSuite\":\"TLS_AES_128_GCM_SHA256\",\"clientProvidedHostHeader\":\"monitoring.us-east-1.amazonaws.com\"}}"
+        },
+        {
+            "EventId": "bb99f8a4-ebe3-47bf-a33f-640a6e67ef1d",
+            "EventName": "DescribeAlarmHistory",
+            "ReadOnly": "true",
+            "AccessKeyId": "ASIA2CPUTVEQ6FWA4Q3M",
+            "EventTime": "2026-08-19T18:30:00+01:00",
+            "EventSource": "monitoring.amazonaws.com",
+            "Username": "i-0041cd4435a2889c0",
+            "Resources": [],
+            "CloudTrailEvent": "{\"eventVersion\":\"1.11\",\"userIdentity\":{\"type\":\"AssumedRole\",\"principalId\":\"AROA2CPUTVEQVCLBNL3LI:i-0041cd4435a2889c0\",\"arn\":\"arn:aws:sts::692539599137:assumed-role/landfall-dev-app-instance/i-0041cd4435a2889c0\",\"accountId\":\"692539599137\",\"accessKeyId\":\"ASIA2CPUTVEQ6FWA4Q3M\",\"sessionContext\":{\"sessionIssuer\":{\"type\":\"Role\",\"principalId\":\"AROA2CPUTVEQVCLBNL3LI\",\"arn\":\"arn:aws:iam::692539599137:role/landfall-dev-app-instance\",\"accountId\":\"692539599137\",\"userName\":\"landfall-dev-app-instance\"},\"attributes\":{\"creationDate\":\"2026-08-19T15:55:34Z\",\"mfaAuthenticated\":\"false\"},\"ec2RoleDelivery\":\"2.0\"},\"inScopeOf\":{\"issuerType\":\"AWS::EC2::Instance\",\"credentialsIssuedTo\":\"arn:aws:ec2:us-east-1:692539599137:instance/i-0041cd4435a2889c0\"}},\"eventTime\":\"2026-08-19T17:30:00Z\",\"eventSource\":\"monitoring.amazonaws.com\",\"eventName\":\"DescribeAlarmHistory\",\"awsRegion\":\"us-east-1\",\"sourceIPAddress\":\"100.60.23.250\",\"userAgent\":\"aws-sdk-js/3.1091.0 ua/2.1 os/linux#6.1.177-224.371.amzn2023.aarch64 lang/js md/nodejs#22.23.2 api/cloudwatch#3.1091.0 m/E\",\"requestParameters\":{\"alarmName\":\"landfall-dev-log-ingest-daily\",\"historyItemType\":\"StateUpdate\",\"startDate\":\"2026-08-18T17:30:00Z\",\"endDate\":\"2026-08-19T17:30:00Z\",\"maxRecords\":100},\"responseElements\":null,\"requestID\":\"83863d2e-25e5-44b9-ac03-4ed3641e98c9\",\"eventID\":\"bb99f8a4-ebe3-47bf-a33f-640a6e67ef1d\",\"readOnly\":true,\"eventType\":\"AwsApiCall\",\"managementEvent\":true,\"recipientAccountId\":\"692539599137\",\"eventCategory\":\"Management\",\"tlsDetails\":{\"tlsVersion\":\"TLSv1.3\",\"cipherSuite\":\"TLS_AES_128_GCM_SHA256\",\"clientProvidedHostHeader\":\"monitoring.us-east-1.amazonaws.com\"}}"
+        },
+        {
+            "EventId": "f36691dc-fd66-462d-b0ca-2ae8e04bb513",
+            "EventName": "DescribeAlarmHistory",
+            "ReadOnly": "true",
+            "AccessKeyId": "ASIA2CPUTVEQ6FWA4Q3M",
+            "EventTime": "2026-08-19T18:30:00+01:00",
+            "EventSource": "monitoring.amazonaws.com",
+            "Username": "i-0041cd4435a2889c0",
+            "Resources": [],
+            "CloudTrailEvent": "{\"eventVersion\":\"1.11\",\"userIdentity\":{\"type\":\"AssumedRole\",\"principalId\":\"AROA2CPUTVEQVCLBNL3LI:i-0041cd4435a2889c0\",\"arn\":\"arn:aws:sts::692539599137:assumed-role/landfall-dev-app-instance/i-0041cd4435a2889c0\",\"accountId\":\"692539599137\",\"accessKeyId\":\"ASIA2CPUTVEQ6FWA4Q3M\",\"sessionContext\":{\"sessionIssuer\":{\"type\":\"Role\",\"principalId\":\"AROA2CPUTVEQVCLBNL3LI\",\"arn\":\"arn:aws:iam::692539599137:role/landfall-dev-app-instance\",\"accountId\":\"692539599137\",\"userName\":\"landfall-dev-app-instance\"},\"attributes\":{\"creationDate\":\"2026-08-19T15:55:34Z\",\"mfaAuthenticated\":\"false\"},\"ec2RoleDelivery\":\"2.0\"},\"inScopeOf\":{\"issuerType\":\"AWS::EC2::Instance\",\"credentialsIssuedTo\":\"arn:aws:ec2:us-east-1:692539599137:instance/i-0041cd4435a2889c0\"}},\"eventTime\":\"2026-08-19T17:30:00Z\",\"eventSource\":\"monitoring.amazonaws.com\",\"eventName\":\"DescribeAlarmHistory\",\"awsRegion\":\"us-east-1\",\"sourceIPAddress\":\"100.60.23.250\",\"userAgent\":\"aws-sdk-js/3.1091.0 ua/2.1 os/linux#6.1.177-224.371.amzn2023.aarch64 lang/js md/nodejs#22.23.2 api/cloudwatch#3.1091.0 m/E\",\"requestParameters\":{\"alarmName\":\"landfall-dev-log-ingest-daily\",\"historyItemType\":\"StateUpdate\",\"startDate\":\"2026-08-18T17:30:00Z\",\"endDate\":\"2026-08-19T17:30:00Z\",\"maxRecords\":100},\"responseElements\":null,\"requestID\":\"c396e5f8-4d61-4745-923f-e6da74d5129e\",\"eventID\":\"f36691dc-fd66-462d-b0ca-2ae8e04bb513\",\"readOnly\":true,\"eventType\":\"AwsApiCall\",\"managementEvent\":true,\"recipientAccountId\":\"692539599137\",\"eventCategory\":\"Management\",\"tlsDetails\":{\"tlsVersion\":\"TLSv1.3\",\"cipherSuite\":\"TLS_AES_128_GCM_SHA256\",\"clientProvidedHostHeader\":\"monitoring.us-east-1.amazonaws.com\"}}"
+        },
+        {
+            "EventId": "a4572d2d-3561-32e8-a040-8a67d5e17379",
+            "EventName": "DescribeInstanceStatus",
+            "ReadOnly": "true",
+            "AccessKeyId": "ASIA2CPUTVEQTT5DGXQK",
+            "EventTime": "2026-08-19T18:29:49+01:00",
+            "EventSource": "ec2.amazonaws.com",
+            "Username": "DatadogAWSIntegration",
+            "Resources": [],
+            "CloudTrailEvent": "{\"eventVersion\":\"1.11\",\"userIdentity\":{\"type\":\"AssumedRole\",\"principalId\":\"AROA2CPUTVEQ5ZOHPDFV6:DatadogAWSIntegration\",\"arn\":\"arn:aws:sts::692539599137:assumed-role/DatadogIntegrationRole-dev/DatadogAWSIntegration\",\"accountId\":\"692539599137\",\"accessKeyId\":\"ASIA2CPUTVEQTT5DGXQK\",\"sessionContext\":{\"sessionIssuer\":{\"type\":\"Role\",\"principalId\":\"AROA2CPUTVEQ5ZOHPDFV6\",\"arn\":\"arn:aws:iam::692539599137:role/DatadogIntegrationRole-dev\",\"accountId\":\"692539599137\",\"userName\":\"DatadogIntegrationRole-dev\"},\"attributes\":{\"creationDate\":\"2026-08-19T17:01:17Z\",\"mfaAuthenticated\":\"false\"}}},\"eventTime\":\"2026-08-19T17:29:49Z\",\"eventSource\":\"ec2.amazonaws.com\",\"eventName\":\"DescribeInstanceStatus\",\"awsRegion\":\"us-east-1\",\"sourceIPAddress\":\"100.76.70.46\",\"userAgent\":\"aws-sdk-go-v2/1.43.3 ua/2.1 os/linux lang/go#1.25.12-X-loopvar md/GOOS#linux md/GOARCH#arm64 api/ec2#1.316.1 ddGenericCrawler/ec2automute m/C\",\"requestParameters\":{\"instancesSet\":{},\"filterSet\":{\"items\":[{\"name\":\"system-status.status\",\"valueSet\":{\"items\":[{\"value\":\"impaired\"},{\"value\":\"initializing\"},{\"value\":\"insufficient-data\"},{\"value\":\"not-applicable\"}]}}]},\"includeAllInstances\":false},\"responseElements\":null,\"requestID\":\"04e0ee42-e248-4d83-aefb-08468d4a046d\",\"eventID\":\"a4572d2d-3561-32e8-a040-8a67d5e17379\",\"readOnly\":true,\"eventType\":\"AwsApiCall\",\"managementEvent\":true,\"recipientAccountId\":\"692539599137\",\"sharedEventID\":\"a7394572-cd92-4567-8a62-48c940d581c3\",\"vpcEndpointId\":\"vpce-0527b53b6fa52d142\",\"vpcEndpointAccountId\":\"980921743217\",\"eventCategory\":\"Management\",\"tlsDetails\":{\"tlsVersion\":\"TLSv1.3\",\"cipherSuite\":\"TLS_AES_128_GCM_SHA256\",\"clientProvidedHostHeader\":\"ec2.us-east-1.amazonaws.com\"}}"
+        },
+        {
+            "EventId": "ece9931f-75e0-3650-8c32-f70769af7952",
+            "EventName": "DescribeInstances",
+            "ReadOnly": "true",
+            "AccessKeyId": "ASIA2CPUTVEQTT5DGXQK",
+            "EventTime": "2026-08-19T18:29:49+01:00",
+            "EventSource": "ec2.amazonaws.com",
+            "Username": "DatadogAWSIntegration",
+            "Resources": [],
+            "CloudTrailEvent": "{\"eventVersion\":\"1.11\",\"userIdentity\":{\"type\":\"AssumedRole\",\"principalId\":\"AROA2CPUTVEQ5ZOHPDFV6:DatadogAWSIntegration\",\"arn\":\"arn:aws:sts::692539599137:assumed-role/DatadogIntegrationRole-dev/DatadogAWSIntegration\",\"accountId\":\"692539599137\",\"accessKeyId\":\"ASIA2CPUTVEQTT5DGXQK\",\"sessionContext\":{\"sessionIssuer\":{\"type\":\"Role\",\"principalId\":\"AROA2CPUTVEQ5ZOHPDFV6\",\"arn\":\"arn:aws:iam::692539599137:role/DatadogIntegrationRole-dev\",\"accountId\":\"692539599137\",\"userName\":\"DatadogIntegrationRole-dev\"},\"attributes\":{\"creationDate\":\"2026-08-19T17:01:17Z\",\"mfaAuthenticated\":\"false\"}}},\"eventTime\":\"2026-08-19T17:29:49Z\",\"eventSource\":\"ec2.amazonaws.com\",\"eventName\":\"DescribeInstances\",\"awsRegion\":\"us-east-1\",\"sourceIPAddress\":\"100.76.81.47\",\"userAgent\":\"aws-sdk-go-v2/1.43.3 ua/2.1 os/linux lang/go#1.25.12-X-loopvar md/GOOS#linux md/GOARCH#arm64 api/ec2#1.316.1 ddGenericCrawler/ec2automute m/C\",\"requestParameters\":{\"maxResults\":1000,\"instancesSet\":{},\"filterSet\":{\"items\":[{\"name\":\"instance-state-name\",\"valueSet\":{\"items\":[{\"value\":\"stopping\"},{\"value\":\"stopped\"},{\"value\":\"shutting-down\"},{\"value\":\"terminated\"}]}}]}},\"responseElements\":null,\"requestID\":\"8f2faa4f-da7c-4e2a-93a5-ecbbf0d85515\",\"eventID\":\"ece9931f-75e0-3650-8c32-f70769af7952\",\"readOnly\":true,\"eventType\":\"AwsApiCall\",\"managementEvent\":true,\"recipientAccountId\":\"692539599137\",\"sharedEventID\":\"86ad2acb-03e0-4caa-a071-fece919157ba\",\"vpcEndpointId\":\"vpce-0527b53b6fa52d142\",\"vpcEndpointAccountId\":\"980921743217\",\"eventCategory\":\"Management\",\"tlsDetails\":{\"tlsVersion\":\"TLSv1.3\",\"cipherSuite\":\"TLS_AES_128_GCM_SHA256\",\"clientProvidedHostHeader\":\"ec2.us-east-1.amazonaws.com\"}}"
+        }
+    ],
+    "NextToken": "RIbg2jTM7JY7tYJj/Mmt2u+3lHHQo1dZEDQUxIfMTxl2M46WIFifZ983XmOqj2iI"
+}

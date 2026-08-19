@@ -1,4 +1,42 @@
 <!--
+SYNC IMPACT REPORT (v1.4.0, 2026-08-19)
+Version change: 1.3.0 → 1.4.0
+Bump rationale: MINOR — materially expanded guidance: a 5th item added to the existing
+"Integration requirements" bullet set under Development Workflow & Quality Gates (operator
+directive, 2026-08-19, prompted directly by the local-investigation-harness feature,
+specs/119-local-investigation-harness): every integration (new or materially changed) MUST
+also be **locally runnable without real third-party credentials** — a local mock/simulated
+signal source a developer can exercise offline — seeded, wherever a real capture is
+feasible, from real captured traffic/log structure (a one-time, read-only recording against
+the real connected account, replayed thereafter) rather than a hand-guessed schema. No
+principle added/removed/redefined — lands as a Definition-of-Done gate under the existing
+section, same shape as v1.1.0/v1.2.0/v1.3.0.
+Why this is binding rather than a suggestion: the session that raised this directive had to
+reconstruct this exact pattern ad hoc, with no prior standing requirement to follow — real,
+read-only captures against a highly-privileged live Datadog session and real AWS dev-account
+access, gated case-by-case through the permission classifier, for capability that should
+have been planned for from the integration's own Definition of Done. Without this gate, an
+integration a developer cannot exercise locally either goes untested between releases, or
+forces repeated risky credential-bearing testing against real third-party accounts — both
+of which the local-investigation-harness feature exists specifically to avoid for the agent's
+own investigation behavior, and which should generalize to every integration, not just the
+ones a harness happens to be built for.
+Templates & docs reviewed for consistency (v1.4.0):
+  ✅ .specify/templates/plan-template.md — Constitution Check gate picks the new item up
+     generically from this file; no structural edit required.
+  ✅ specs/119-local-investigation-harness/{spec,plan,research}.md — the feature that
+     prompted this amendment already satisfies it in substance (real read-only
+     AWS/Datadog/Coralogix/PagerDuty integration inventory captured, LocalStack/mockserver
+     replay design) though it predates the gate formally existing; no retroactive edit
+     required since it's internal tooling, not itself a new externally-facing integration
+     (Constitution Check in that plan already marked the whole v1.2.0/v1.4.0 integration
+     gate N/A for that reason).
+Known gap, recorded rather than silently ignored: like v1.2.0's item 3, this is a
+going-forward Definition-of-Done gate, not a retroactive rewrite — existing integrations
+(AWS, Datadog, Coralogix, PagerDuty, GitHub, and others) do not all currently have a local
+mock/replay path or a captured real-structure recording; bringing them into compliance is
+separate backlog work, not blocked on or by this amendment.
+
 SYNC IMPACT REPORT (v1.3.0, 2026-08-18)
 Version change: 1.2.0 → 1.3.0
 Bump rationale: MINOR — new requirement added under Development Workflow & Quality Gates
@@ -276,12 +314,26 @@ specs, authoritative contracts, and continuous evals.
      Architecture" page describing the shared connector/plugin/agent-access/incident-triggering
      model; adding an integration updates this shared page rather than forking a parallel
      description of the same architecture.
+  5. **Local runnability** (v1.4.0, operator directive 2026-08-19). The integration MUST be
+     exercisable **locally, offline, without real third-party credentials** — a local
+     mock/simulated signal source a developer can run against instead of the real provider.
+     That local source MUST be seeded from real captured traffic/log structure wherever a real
+     capture is feasible: a one-time, read-only recording taken against the real connected
+     account (never a write/mutating call, never a credential committed to source), replayed
+     thereafter — not a hand-guessed schema, since a guessed shape can silently drift from what
+     the provider's real API actually returns. A local mock/replay path that was never grounded
+     in a real capture is acceptable only when no real account access exists to capture from.
 
   **Rationale**: this platform's core differentiator is the agent crew investigating *in the
   conversation* (Principle I) across whatever the organization has connected — a connected system
   the agent cannot dynamically see, or that cannot itself raise an incident, is a second-class
   integration that undermines both the "agentic core" and the "any signal can start a war room"
-  premises the product is built on.
+  premises the product is built on. Item 5 extends this to development itself: an integration a
+  developer cannot exercise without live third-party credentials either goes untested between
+  releases or forces repeated credential-bearing testing against real accounts — the same tension
+  the local-investigation-harness feature (specs/119-local-investigation-harness) exists to
+  resolve for the agent's own behavior, generalized to every integration rather than left for each
+  feature to rediscover on its own.
 - **Buy-vs-build evidence**: any infrastructure capability introduced MUST cite the OSS/provider
   evaluation in `research.md` (Principle I).
 
@@ -300,4 +352,4 @@ This constitution supersedes other practices where they conflict.
 - **Runtime guidance**: `CLAUDE.md` and per-feature `plan.md` provide the operational,
   day-to-day development guidance consistent with this constitution.
 
-**Version**: 1.3.0 | **Ratified**: 2026-07-21 | **Last Amended**: 2026-08-18
+**Version**: 1.4.0 | **Ratified**: 2026-07-21 | **Last Amended**: 2026-08-19
