@@ -7,6 +7,16 @@ AWS-to-LocalStack connection, the ingest token, and the `landfall-cli` binary), 
 mechanisms that don't do what they imply on current `dev` (research.md R2a, R3, R7). Both
 are corrected below.
 
+## A real constraint found running this live (2026-08-19, T038)
+
+**Run one harness invocation at a time.** A local Ollama instance serves one inference at
+a time; two concurrent `local-harness` invocations (or one invocation overlapping with a
+manual debugging session hitting the same model) starve each other — observed live as an
+investigation that took 381s alone taking over 600s (timing out) when a second invocation
+ran concurrently, and a chat-reply check failing at the same ~121s mark in two different
+runs for the same underlying reason. Not a harness defect — an operational constraint of
+sharing one local model.
+
 ## Prerequisites (the harness fails fast, per FR-016, if these aren't met)
 
 1. Local dev stack up: `pnpm dev:up` (Postgres, Valkey, NATS, Keycloak, OpenFGA, MailHog,

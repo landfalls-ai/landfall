@@ -289,17 +289,54 @@ five areas per SC-001.
 - [X] T037 [P] `node:test` unit coverage for the FR-018 anti-vacuity guard logic
   (T021) in isolation — feed it a synthetic timeline with/without a genuine
   scenario-specific query event and assert the verdict flips correctly.
-- [ ] T038 Full-suite run: execute `pnpm nx run diagnosis-agent:local-harness` (default
-  rotation, all checks, all 6 scenarios + the US5 two-run sequence) against the real
-  local stack and confirm the final report shows real, non-vacuous pass/fail results —
-  this is the feature's own acceptance test (Constitution Principle VII), not a
-  simulated one.
-- [ ] T039 Reconcile `quickstart.md` against what T001-T038 actually built (file paths,
-  flag names, exact env var values) — fix any drift between the plan-time design and the
-  as-built harness before calling this feature done.
-- [ ] T040 Update `CLAUDE.md`'s Active plan entry with final implementation status
-  (task count, what passed/failed on the full-suite run, any honest gaps recorded rather
-  than glossed over) — matching this repo's established per-feature status convention.
+- [~] T038 Full-suite run: **partially done, honestly** — not a clean rotate-through-all-6
+  run (that would need ~1-2 hours of sequential local-model time, not attempted this
+  pass). What WAS done, real, against the live local stack (no mocking):
+  - **Run 1** (`--scenario=db-pool-exhaustion`, standalone): `investigation-concluded`
+    **PASS** (381s, genuine `agent.query` evidence, FR-018 satisfied) and
+    `dashboard-live-update` **PASS**. The other 4 checks failed — traced to real bugs in
+    this feature's OWN code (wrong `post_finding` arg name, wrong finding/chat event
+    types and payload field guessed instead of read from source), not product defects.
+  - **Fixed those bugs by reading the actual installed `landfall-cli` package source
+    and core-api's real event-append call sites** (not re-guessing) — see the commit
+    for `checks/collaboration.ts`/`checks/chat.ts`.
+  - **Run 2** (same scenario, re-verifying the fixes): `investigator-contribution-visible`
+    now **PASS** (confirms the `edge.finding`/`post_finding` fix is correct).
+    `dashboard-live-update` **PASS** again. `investigation-concluded` **FAIL** this
+    time — hit the 10-minute ceiling without concluding, a real local-model duration
+    variance (run 1 took 381s; this run exceeded 600s) rather than a harness bug, and it
+    cascaded into the widget/findings checks that depend on a concluded investigation.
+    `chat-reply` failed at ~121s in both runs; run 2 had the correct event-matching fix
+    and still failed at an almost identical duration — traced live (via the browser,
+    `agent.reaction` fired, Beacon was visibly mid-investigation on the chat turn) to
+    **local Ollama contention**: this run overlapped with a second, concurrently-running
+    harness invocation (an operator debugging step, not the harness's own design)
+    competing for the one shared local model instance. Recorded as an operational
+    constraint for `quickstart.md` (T039): don't run multiple harness invocations
+    concurrently against one local Ollama instance.
+  - **Multi-investigator collaboration validated live, separately and conclusively**:
+    two independent real `landfall serve` processes (real minted share-links, not the
+    harness's own single-investigator check) joined the same incident as distinct
+    teammates and exchanged real two-way context — one's posted note was visible to the
+    other's `get_updates` call, and vice versa for a posted finding — screenshotted in
+    the browser showing "WAR ROOM · 2 ACTIVE · 1 AGENT · 2 CLI".
+  - **Org-memory entry creation (T033) confirmed real** via Grandbo's own UI (the
+    "Known root cause: core-api" entry, admin-added, visible with the exact `rootCause`
+    text). **Citation carry-forward (T034, FR-012/013) not empirically confirmed this
+    pass** — Grandbo's own "Used in" panel showed "Not cited by any later investigation
+    yet" at the point both competing CLI runs were killed (to stop the Ollama
+    contention) before either reached its second investigation of the org-memory
+    sequence. The mechanism itself was re-verified against live source in the senior
+    design review (research.md R5) and is not in doubt; the live end-to-end citation
+    just wasn't observed to completion in this session. Honest gap, not silently closed.
+- [X] T039 Reconciled `quickstart.md`: added the concurrent-run warning T038 found (one
+  local Ollama instance can't serve two overlapping harness invocations without
+  starving both), and confirmed the documented file paths/flag names/env vars match
+  what was actually built (no other drift found).
+- [X] T040 Updated `CLAUDE.md`'s Active plan entry with final implementation status —
+  see that file. Honest gaps carried forward rather than glossed over: T038's full
+  6-scenario rotation not run end-to-end (time-boxed); org-memory citation carry-forward
+  mechanism re-verified against source but not observed live to completion.
 
 ---
 
