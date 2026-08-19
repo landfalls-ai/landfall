@@ -108,7 +108,7 @@ behavior, none left as an untested guess.
   loosening any check. `chat-reply`'s early failures → traced to the same underlying
   investigation non-convergence, not an independent bug — budget widened as a real,
   reasonable improvement regardless. `org-memory-cited`/`org-memory-citation-visible`
-  (0/2 real attempts) → traced to `query_org_memory` never being called, a real,
+  (0/3 real attempts) → traced to `query_org_memory` never being called, a real,
   specific, still-open finding — NOT fixed this pass (see "Real findings deferred"
   below: root-causing why the model skips that instruction needs more investigation
   than this pass's remaining scope), but explicitly not glossed over either.

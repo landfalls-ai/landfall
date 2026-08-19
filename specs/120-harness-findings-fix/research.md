@@ -109,15 +109,20 @@ instruction among several, not a deterministic guarantee this harness's design a
 
 **Strengthened, 2026-08-19**: a SECOND independent clean run (`queue-backlog`'s own
 org-memory sequence, also `qwen3-coder:30b`) failed the identical way — `query_org_memory`
-absent from all 49 real timeline events, confirmed by the same direct check. **0/2 real
-clean attempts actually cited**, both for the same confirmed reason (the tool call never
-happened, not a tag mismatch). Two independent data points on the same model is stronger
-evidence than one, though still not a large enough sample to state a precise reliability
-rate — but it moves this from "an open question" to "a real, likely-systemic pattern worth
-a dedicated look" (e.g. is `query_org_memory`'s instruction actually reaching the model in
-the exact turn where it matters, or is it getting crowded out by everything else in
-`SYSTEM_PROMPT` by the time the model is ready to conclude?). Not root-caused further in
-this pass — flagged as the highest-priority item for a future one.
+absent from all 49 real timeline events, confirmed by the same direct check. Then a
+**THIRD** (`adversarial-misleading`'s own sequence): also absent, from all 44 real
+timeline events. **0/3 real clean attempts actually cited**, all three for the same
+confirmed reason (the tool call never happened, not a tag mismatch — the check's own
+generic shortfall message guessed wrong every time). Three independent data points on the
+same model, same finding every time, is strong evidence of a systemic pattern, not a
+fluke — moving this from "an open question" to the single highest-priority real finding
+this whole pass surfaced. Plausible causes not yet distinguished: `query_org_memory`'s
+instruction ("before raising your hypothesis, call query_org_memory") may be getting
+crowded out by everything else in `SYSTEM_PROMPT` by the time the model is ready to
+conclude, or the instruction's phrasing/placement may simply not be salient enough for
+this class of local model to reliably act on. Not root-caused further in this pass —
+flagged as the top item for a dedicated follow-up, likely alongside the `LIVE_RESOURCES`
+and widget-retry findings below since all concern the same core investigation loop.
 
 Also newly found while reading this timeline, unrelated to org-memory: **8 of the run's 20
 `agent.query` calls failed** trying to read a `cloudfront/errorlogs` log group that
