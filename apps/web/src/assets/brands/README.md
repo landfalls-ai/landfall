@@ -12,8 +12,49 @@ does not go in — the provider falls back to its letter monogram instead, which
 `ProviderLogo.tsx` treats as a real path, not an error state.
 
 Retrieved 2026-08-19. Re-check terms before adding to this directory; brand
-policies change, and three of the four blocked entries below changed within
-the last few years.
+policies change, and three of the four entries that were blocked for two
+rounds changed within the last few years.
+
+---
+
+## Round 3 (2026-08-19): the product owner's fair-use determination
+
+AWS, Azure, Teams and Slack sat on the monogram through rounds 1 and 2. The
+product owner then made the call the closing note of this file had been holding
+open, verbatim:
+
+> "I'm not going to use those icons to represent my application, Landfall. I
+> want to use those icons as internal integration [indicators] to the third
+> party services. It's not implying those third party services use my
+> application — it's the other way around. So I think it's allowed."
+
+That is a real distinction, not a workaround, and re-reading the blocking
+language against it shows why: nearly all of it governs using someone else's
+mark **to stand for you**. AWS scopes "Powered by AWS" to identifying *your own
+content* as running on AWS. Slack says don't use a Slack asset *"as a substitute
+for your own"* logo. Microsoft says don't use its product icons *"to represent
+your product or service."* None of those describes a row in a catalog whose
+entire job is to name the third-party service being connected.
+
+**The determination is the product owner's to make and they made it. Two things
+follow, and both are binding on future changes here:**
+
+1. **Scope.** It covers the integrations catalog's logo slot — a mark
+   identifying the service that row is about. It does **not** extend to
+   Landfall's own listings, landing pages, marketing, co-branded assets, or
+   anything implying endorsement or partnership. Those are the uses the
+   guidelines actually forbid, and they remain off the table.
+2. **Sourcing discipline is unchanged.** "Allowed to show it" never became
+   "allowed to make one". Every file below is the holder's own published asset,
+   **byte-identical to its source** (`shasum -a 256` checked against the
+   original before committing), renamed only. No redraw, no recolor, no crop, no
+   re-export, and nothing from a third-party icon mirror — the mirrors that turn
+   up first for these four brands (icon aggregators, SVG dumps) are exactly what
+   this rule exists to keep out.
+
+The per-brand policy research from rounds 1 and 2 is kept below unchanged. It is
+still the accurate record of what each holder's guidelines say; what changed is
+the reading of which use those guidelines are about.
 
 ---
 
@@ -46,16 +87,119 @@ the last few years.
   than a derivative of ours.
 - **Upgrade path:** if Coralogix ever publishes an icon-only SVG, swap it in.
 
+### `aws-icon.svg` — Amazon Web Services
+
+- **Source:** `AWS-Cloud-logo_32.svg`, from `Architecture-Group-Icons_07312026/`
+  inside the official **AWS Architecture Icons** asset package —
+  `https://aws.amazon.com/architecture/icons/` → "Icon package", direct link
+  `https://d1.awsstatic.com/onedam/marketing-channels/website/public/shared/architecture-icon-release/Icon-package_07312026.5846e92413caa21490223536cc97f1269e44fa92.zip`
+  (self-serve, no login, no account).
+- **File:** 6,364-byte SVG, copied out of the package unmodified. The AWS logo
+  (wordmark + smile) in white on the brand's own `#242F3E` square.
+- **Why this file:** it is the *general AWS mark*, deliberately not a
+  service-specific icon (`Arch_Amazon-EC2_32.svg` and friends are the wrong
+  claim — the row is "AWS", not "EC2"), and not the `AWS-Cloud_32.svg` group
+  frame, which is a diagram container rather than the logo. The package also
+  ships an inverted `AWS-Cloud-logo_32_Dark.svg` (navy logo on white) for dark
+  surfaces; the base file was chosen because its self-contained dark square
+  reads on both of this app's themes without needing to swap files.
+- **Explicitly NOT used:** the "Powered by AWS" logo. It is the easiest AWS
+  asset to get (ungated, direct PNGs at `https://aws.amazon.com/co-marketing/`)
+  and it is the wrong one: Trademark Guidelines §3(a) scopes it to identifying
+  *your own* content or software as running on AWS. Putting it on an AWS
+  integration row would assert something the licence does not grant — a
+  different claim from the one the fair-use determination above covers, so it
+  stays out regardless of framing.
+
+### `azure-icon.svg` — Microsoft Azure
+
+- **Source:** `Icons/other/10018-icon-service-Azure-A.svg`, from the official
+  **Azure architecture icons** package —
+  `https://learn.microsoft.com/en-us/azure/architecture/icons/`, direct zip
+  `https://arch-center.azureedge.net/icons/Azure_Public_Service_Icons_V24.zip`
+  (self-serve, no login).
+- **File:** 2,036-byte SVG, copied out of the package unmodified. The Azure "A"
+  in its own blue gradients, transparent background.
+- **Why this file:** the *general Azure product mark*, not one of the ~700
+  service icons in the same package (`Virtual-Machine`, `Storage-Accounts`, …).
+  The package ships Microsoft's terms with it as
+  `Azure_Public_Service_Icons/Microsoft_Terms_of_Use.pdf`, whose text matches
+  the web page exactly: *"Microsoft permits the use of these icons in
+  architectural diagrams, training materials, or documentation… Microsoft
+  reserves all other rights."* Round 2 read that as excluding this slot, on the
+  reading that the catalog represents Landfall; under the determination above it
+  is the third-party service being named. Recorded plainly so the next reader
+  sees both the terms and the call, rather than only the conclusion.
+- **Rendering note:** the file carries `<linearGradient>` defs with generated
+  ids. It is loaded via `<img src>`, not inlined, so those ids stay in their own
+  document and cannot collide with the page. Keep it that way.
+
+### `slack-icon.svg` — Slack
+
+- **Source:** `https://docs.slack.dev/img/logos/slack-logo.svg` — the Slack mark
+  as published on Slack's **own developer documentation site** (the same asset
+  directory `https://api.slack.com/` serves; both declare
+  `/img/logos/favicon.ico` as their icon).
+- **File:** 869-byte SVG, byte-identical to the URL above. The Slack
+  hash/clover mark in the four brand colours, icon-only — no wordmark.
+- **Why this source:** it is the icon-only, developer-platform-hosted mark that
+  rounds 1 and 2 could not find. Slack's consumer brand routes are all gated or
+  wordmark-only: the Brand Center (`https://brand.slackhq.com/`) and the media
+  kit's asset library (`https://salesforce.widencollective.com/c/yn6bxnam`) both
+  require login (verified, both render a sign-in), and `https://slack.com/`'s
+  own favicon is only 32x32 (`https://a.slack-edge.com/e6a93c1/img/icons/favicon-32.png`,
+  the sibling sizes 404). The docs-site SVG is Slack-hosted, resolution-free and
+  icon-only, so it is strictly the better of the two available official files.
+
+### `teams-icon.ico` — Microsoft Teams
+
+- **Source:**
+  `https://teams.public.onecdn.static.microsoft/evergreen-assets/icons/microsoft_teams_logo_refresh_v2025.ico`
+  — the Microsoft Teams web app's own favicon, on Microsoft's own CDN, declared
+  on `https://teams.microsoft.com/` as
+  `<link rel="shortcut icon" id="teams-favicon" href="…">`. Same provenance
+  pattern as the Coralogix entry: the holder's own standalone icon-only use of
+  its mark.
+- **File:** 63,174-byte `.ico`, byte-identical to the URL above. It contains
+  eight embedded PNGs (256, 64, 48, 40, 32, 24, 20, 16 px).
+- **Why an `.ico` and not a PNG or SVG:** because that is the only format
+  Microsoft publishes it in at a reachable URL. `.png` and `.svg` siblings at
+  the same CDN path 404 (checked). Extracting the embedded 256px PNG would give
+  a nicer file, but it would be a file Microsoft never published — so the
+  container is vendored as-is instead, which is what "unmodified" has to mean
+  here. Browsers decode `.ico` in `<img>` fine, and Vite already treats it as an
+  asset type; `apps/web/jest.config.ts` needed `ico` added to its asset-stub
+  mapper, which is the only plumbing this cost.
+- **Also checked and rejected as sources:** the Microsoft 365 architecture icons
+  package (`https://go.microsoft.com/fwlink/?linkid=869455`) — downloaded and
+  searched; it is a generic UI-symbol set (`Chat.svg`, `People.svg`, a "Teams
+  Purple" *styling* folder) and contains no Teams product logo. The Azure
+  package above contains no Teams icon either. Every SVG that search engines
+  surface for "Microsoft Teams icon SVG" is a third-party mirror
+  (icon aggregators, SVG dumps), which the sourcing rule at the top of this file
+  excludes.
+
 ---
 
-## Deliberately NOT vendored
+## Deliberately NOT vendored — superseded, kept as the research record
 
-Four providers stay on the letter-monogram fallback. In every case this is the
-trademark holder's own written policy forbidding exactly this use — not an
-asset we failed to find, and not something to work around by pulling the mark
-from an unofficial mirror, an icon set that carries it without permission, or
-a redraw. These are also precisely the brands `simple-icons` removed at the
-holders' request, which is the same policy showing up in a second place.
+**Everything from here down predates the Round 3 determination above.** All four
+brands in this section now HAVE marks; the section is kept because the policy
+research in it is accurate and worth not re-doing, and because it records what
+each holder's guidelines actually say. Read it as "what the guidelines say",
+not as "what this repo does".
+
+*(As written in Round 1:)* Four providers stay on the letter-monogram fallback.
+In every case this is the trademark holder's own written policy forbidding
+exactly this use — not an asset we failed to find, and not something to work
+around by pulling the mark from an unofficial mirror, an icon set that carries
+it without permission, or a redraw. These are also precisely the brands
+`simple-icons` removed at the holders' request, which is the same policy showing
+up in a second place.
+
+The clause that outlived this section is the last one: **no mirrors, no icon
+sets carrying the mark without permission, no redraws.** That still binds, and
+all four Round 3 files satisfy it.
 
 ### AWS (`aws`)
 
@@ -268,19 +412,32 @@ Marketplace"-style marks for our own listing, not an AWS mark identifying the
 AWS integration in our catalog. So the APN route answers a different question
 than the one this file is about.
 
-### Net effect on the code
+### Net effect on the code, as of Round 2
 
-`ProviderLogo.tsx` is unchanged this round. `aws`, `azure`, `teams` and `slack`
-keep the letter monogram, now for a better-evidenced reason: not merely "the
-general trademark page says no", but "the narrower, listing-specific policy was
-found and read, and it says no too, or costs a business relationship".
+`ProviderLogo.tsx` was unchanged that round. `aws`, `azure`, `teams` and `slack`
+kept the letter monogram, for a better-evidenced reason than before: not merely
+"the general trademark page says no", but "the narrower, listing-specific policy
+was found and read, and it says no too, or costs a business relationship".
+
+**Superseded in Round 3** — see the top of this file. What that research got
+right is that none of these holders offers a *licence* covering a third-party
+product surface. What it did not settle, because it is not a research question,
+is which use the licence language is aimed at. That was the product owner's call
+and they made it.
 
 ---
 
-## A note on nominative fair use
+## A note on nominative fair use — RESOLVED
 
 Showing a vendor's logo to truthfully identify a real, working integration is
 a use many products rely on, and there is a reasonable argument it is
 permissible regardless of the guidelines above. That argument is a decision for
 the product owner and their counsel to make explicitly — it is not one to make
-silently by committing the file. Until it is made, the monogram stands.
+silently by committing the file.
+
+**It was made explicitly on 2026-08-19**, quoted at the top of this file, and
+the four marks were vendored on that basis. This note stays because it records
+*why* the marks are here: a deliberate, attributable determination about a
+specific use, not a drift in what the guidelines were read to say. Anyone
+widening that use — a marketing page, a partner listing, a co-branded asset —
+is outside what was decided and needs a fresh decision, not this one.

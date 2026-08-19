@@ -4,10 +4,16 @@
 // `mock` template adapter, or a brand whose holder forbids this use — degrades
 // to the original letter monogram instead of rendering broken markup.
 //
-// The monogram cases are deliberately NOT "not implemented yet" placeholders:
-// AWS, Azure, Teams and Slack are there because each holder's published policy
-// forbids showing their mark here (assets/brands/README.md). If someone later
-// wires one of them up, this test should fail and make them re-read that file.
+// AWS, Azure, Teams and Slack USED to be monogram cases here, pinned that way
+// because each holder's published policy was read as forbidding this use. The
+// product owner's 2026-08-19 nominative-fair-use determination (quoted in
+// assets/brands/README.md) settled that the policies govern using a mark to
+// represent Landfall, which this slot does not do. All four now have vendored
+// marks, so they moved into the vendored-asset case below.
+//
+// The remaining monogram cases stay deliberate: `mock` is the template adapter
+// rather than a brand, and an unknown id must degrade to a letter instead of
+// rendering broken markup.
 import { renderToStaticMarkup } from 'react-dom/server';
 import { ProviderLogo } from './ProviderLogo';
 
@@ -34,11 +40,21 @@ describe('ProviderLogo', () => {
   });
 
   it.each([
+    ['aws', 'AWS', 'Amazon Web Services'],
+    ['azure', 'Microsoft Azure', 'Microsoft Azure'],
+    ['slack', 'Slack', 'Slack'],
+    ['teams', 'Microsoft Teams', 'Microsoft Teams'],
+  ])('renders the vendored holder-published mark for %s', (id, name, title) => {
+    const html = render(id, name);
+    expect(html).toContain('<img');
+    expect(html).toContain(`alt="${title} logo"`);
+    // Never the monogram, and never recolored — these are used verbatim.
+    expect(html).not.toContain(`>${name.charAt(0)}</span>`);
+    expect(html).not.toContain('fill=');
+  });
+
+  it.each([
     ['mock', 'Mock Provider', 'M'],
-    ['aws', 'AWS', 'A'],
-    ['azure', 'Microsoft Azure', 'M'],
-    ['teams', 'Microsoft Teams', 'M'],
-    ['slack', 'Slack', 'S'],
     ['some-future-provider', 'Zeta', 'Z'],
   ])('falls back to the letter monogram for %s', (id, name, letter) => {
     const html = render(id, name);

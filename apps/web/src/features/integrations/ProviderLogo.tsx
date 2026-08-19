@@ -18,34 +18,31 @@
 //      recolor. See that directory's README for each file's source URL and
 //      the exact terms it is used under.
 //
-// ── WHY SOME PROVIDERS STILL HAVE NO MARK ─────────────────────────────────
+// ── THE AWS / AZURE / TEAMS / SLACK MARKS ─────────────────────────────────
 //
-// AWS, Microsoft Azure, Microsoft Teams and Slack keep the letter monogram
-// because each holder's own published policy forbids this specific use:
-// AWS says a third party describing an integration should use "plain text
-// only (no logos)"; Microsoft says its "logos, app and product icons ...
-// can never be used without an express license"; Slack restricts brand assets
-// in a third-party product UI and requires a specific written license. Those
-// are the same four brands `simple-icons` removed at the holders' request, so
-// the CC0 gap and the policy are one fact, not two.
+// These four had no mark for two rounds. The blocking language found then was
+// real, but re-reading it showed it is aimed at a DIFFERENT use: AWS scopes
+// "Powered by AWS" to identifying your own content as running on AWS, Slack
+// says don't use a Slack asset "as a substitute for your own" logo, Microsoft
+// says don't use its icons "to represent your product or service". All three
+// govern using someone else's mark to stand for YOU.
 //
-// That is a licensing position, not a lookup failure, and it is not something
-// to route around with an outdated release, an unofficial mirror, or a
-// redraw. `../../assets/brands/README.md` records the quotes, the source URLs
-// and the route to unblock each one.
+// This slot is the opposite direction. The mark identifies the third-party
+// service the row is about — "this row is AWS, and you have connected it" —
+// and never Landfall. The product owner made that nominative-fair-use call
+// explicitly; it is theirs to make, and it is recorded verbatim in
+// `../../assets/brands/README.md`. Do not re-litigate it here, and do not
+// extend it: it covers this catalog row and nothing else. Using any of these
+// marks on a Landfall listing, landing page, or co-branded asset is the case
+// the guidelines actually forbid, and is still off the table.
 //
-// A second pass then checked each holder's NARROWER, listing-specific policy
-// (Slack Marketplace, the Teams store icon spec, AWS Partner/Marketplace) on
-// the theory that a marketplace showing third-party listings must sanction a
-// small mark somewhere. It does not: those specs govern the icon a third party
-// SUPPLIES for its own app, not permission to display the platform's mark. The
-// two icon sets that are genuinely self-serve (Azure Architecture Icons, AWS
-// Architecture Icons) are licensed for diagrams and documentation only. Same
-// README, "Round 2" section, per brand.
+// Every file is the holder's OWN published asset, byte-identical to its
+// source, renamed only. Nothing is redrawn, recolored, cropped or traced, and
+// nothing comes from a third-party icon mirror. Sources per file in the README.
 //
-// So the mapping is deliberately partial, and the monogram is a real fallback
-// rather than an error path: `mock` (the template adapter, not a brand) and
-// any provider added in future with no entry here land on it too.
+// The monogram stays a real fallback rather than an error path: `mock` (the
+// template adapter, not a brand) and any provider added in future with no
+// entry here land on it.
 import React from 'react';
 import {
   siDatadog,
@@ -56,7 +53,11 @@ import {
   siTelegram,
   type SimpleIcon,
 } from 'simple-icons';
+import awsIcon from '../../assets/brands/aws-icon.svg';
+import azureIcon from '../../assets/brands/azure-icon.svg';
 import coralogixIcon from '../../assets/brands/coralogix-icon.png';
+import slackIcon from '../../assets/brands/slack-icon.svg';
+import teamsIcon from '../../assets/brands/teams-icon.ico';
 
 /**
  * Provider id (`IntegrationAdapter.id` — `libs/integrations/src/*-adapter.ts`,
@@ -64,8 +65,9 @@ import coralogixIcon from '../../assets/brands/coralogix-icon.png';
  * Keyed off the id, not the display name, because that is what `Provider.id`
  * carries through the API.
  *
- * Intentionally absent, see the note above: `aws`, `azure`, `teams`, `slack`
- * (each holder's policy forbids it) and `mock` (not a brand).
+ * Intentionally absent: `aws`, `azure`, `teams` and `slack` — the four brands
+ * `simple-icons` removed at the holders' request, so they come from
+ * `BRAND_IMAGES` below instead — and `mock`, which is not a brand at all.
  */
 const BRAND_ICONS: Readonly<Record<string, SimpleIcon>> = {
   datadog: siDatadog,
@@ -82,7 +84,11 @@ const BRAND_ICONS: Readonly<Record<string, SimpleIcon>> = {
  * `../../assets/brands/README.md`.
  */
 const BRAND_IMAGES: Readonly<Record<string, { src: string; title: string }>> = {
+  aws: { src: awsIcon, title: 'Amazon Web Services' },
+  azure: { src: azureIcon, title: 'Microsoft Azure' },
   coralogix: { src: coralogixIcon, title: 'Coralogix' },
+  slack: { src: slackIcon, title: 'Slack' },
+  teams: { src: teamsIcon, title: 'Microsoft Teams' },
 };
 
 /**
