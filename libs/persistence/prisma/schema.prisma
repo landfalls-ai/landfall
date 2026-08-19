@@ -89,6 +89,14 @@ model Organization {
   /// mutable column on `organizations` (same precedent as guestJoinEnabled /
   /// edgeAutoAttachEnabled) rather than an event or a table of its own.
   onCallHandoffWarningMinutes Int? @map("on_call_handoff_warning_minutes")
+  /// Feature 20260819 (Org-Editable Agent Definitions, "Beacon"): an org's
+  /// custom investigation guidance, layered alongside — never instead of —
+  /// the Diagnosis Agent's fixed default instructions and security rules
+  /// (libs/diagnosis-agent/src/system-prompt.mjs's composeSystemPrompt).
+  /// NULL means never customized (the byte-identical-to-default case, not an
+  /// empty string) — same tenant-configuration precedent as
+  /// onCallHandoffWarningMinutes directly above.
+  agentInstructions String? @map("agent_instructions")
   triggerIngestTokenHash String? @map("trigger_ingest_token_hash")
   /// Story #207: SHA-256 hash of the shared secret this organization's Opsgenie
   /// webhook integration presents on every call (custom header), mirroring

@@ -62,6 +62,19 @@ export const SetGuestJoinSchema = z.object({ guestJoinEnabled: z.boolean() });
 export type SetGuestJoin = z.infer<typeof SetGuestJoinSchema>;
 
 /**
+ * Feature 20260819 (Org-Editable Agent Definitions, "Beacon"): an org's custom
+ * Diagnosis Agent investigation guidance. `null` (or empty/whitespace-only,
+ * normalized server-side) reverts to the default. 2000 chars is a measured
+ * bound, not a guess — see specs/20260819-011935-beacon-agent-definitions/
+ * research.md R5 (the default system prompt itself is ~2,634 chars, and it is
+ * resent on every turn of a multi-turn investigation).
+ */
+export const SetAgentInstructionsSchema = z.object({
+  orgInstructions: z.string().trim().max(2000).nullable(),
+});
+export type SetAgentInstructions = z.infer<typeof SetAgentInstructionsSchema>;
+
+/**
  * Per-org enterprise OIDC SSO configuration (US4/T048). The `clientSecret` is
  * accepted on write and persisted server-side but is never echoed back.
  */

@@ -1,10 +1,14 @@
 // The bounded investigation runner: assemble the Strands agent with the scoped
 // tools and drive one investigation, streaming events to the narration port.
 import { Agent } from '@strands-agents/sdk';
-import { SYSTEM_PROMPT } from './system-prompt.mjs';
+import { composeSystemPrompt } from './system-prompt.mjs';
 import { buildTools } from './tools.mjs';
 
-export async function runInvestigation(ctx, ports, { model, cancelSignal }) {
+// Feature 20260819 (Beacon): orgInstructions is optional and additive — every
+// existing caller that omits it gets composeSystemPrompt(undefined), which
+// returns the original SYSTEM_PROMPT literal unchanged (byte-identical,
+// FR-004). No existing call site's behavior changes.
+export async function runInvestigation(ctx, ports, { model, cancelSignal, orgInstructions }) {
   // T054 (Polish, feature 20260812-010632, incidental pitfall P7): the SDK's
   // `AgentPrinter` defaults ON (`config?.printer ?? true` in
   // `@strands-agents/sdk`'s `agent.js`) and streams raw text deltas AND
@@ -17,7 +21,7 @@ export async function runInvestigation(ctx, ports, { model, cancelSignal }) {
   // read it. `printer: false` is the SDK's own documented off-switch
   // (`agent.js`'s own JSDoc example) — the investigation's real behavior is
   // untouched; only this side-channel print stream stops.
-  const agent = new Agent({ model, systemPrompt: SYSTEM_PROMPT, tools: buildTools(ctx, ports), printer: false });
+  const agent = new Agent({ model, systemPrompt: composeSystemPrompt(orgInstructions), tools: buildTools(ctx, ports), printer: false });
   const prompt = buildOpeningPrompt(ctx);
   const started = Date.now();
   // R1 (112-diagnosis-run-scope-fix): forward the caller's cancelSignal into
