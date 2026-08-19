@@ -1,0 +1,180 @@
+---
+
+description: "Task list for Platform Hardening: config validation, tracing wiring, distributed rate limiting, CORS/helmet"
+
+---
+
+# Tasks: Platform Hardening — Config Validation, CORS/Helmet, Distributed Rate Limiting, Tracing Wiring
+
+**Input**: Design documents from `specs/20260819-121558-platform-hardening/`
+**Prerequisites**: plan.md, spec.md, research.md (21 decisions + 17 senior-design-review corrections), data-model.md, contracts/throttler-storage.md, contracts/cors-allow-list.md, quickstart.md
+
+**Tests**: Included per this repo's own testing convention (bare-construction-with-mocks for single Nest services, real Testcontainers-shaped integration specs) — not full TDD, but every new/changed unit of behavior gets a real test, matching the explicit completion bar for this feature.
+
+**Organization**: Grouped by user story (Story 1 = issue #166, Story 2 = #167, Story 3 = #170, Story 4 = #171), except for the shared `ThrottlerModule`/`RedisThrottlerStorage` infrastructure both Story 1's MCP-guard fix and Story 3 depend on, which is Foundational (see plan.md's Project Structure and research.md §2/§3 for why this coupling is real, not organizational sloppiness).
+
+## Format: `[ID] [P?] [Story] Description`
+
+- **[P]**: Can run in parallel (different files, no unmet dependency)
+- **[Story]**: US1 (#166), US2 (#167), US3 (#170), US4 (#171)
+- File paths are relative to the repo root
+
+---
+
+## Phase 1: Setup
+
+- [ ] T001 Add `helmet` (`^8.0.0`, matching `apps/core-api/package.json`'s range) to `apps/sandbox-worker/package.json` dependencies, then run `pnpm install` to update `pnpm-lock.yaml` (needed by US4, done early since it's an isolated, zero-risk dependency add)
+
+---
+
+## Phase 2: Foundational (blocks US1's MCP-guard tasks and all of US3)
+
+**Purpose**: The shared Redis-backed `ThrottlerStorage` and `ThrottlerModule.forRootAsync` wiring that US1's FR-003/FR-003a (MCP guard + controller) and US3's remaining FRs both build on. See research.md §2/§3 and plan.md's Project Structure for why this is a real cross-story dependency, not an artificial grouping.
+
+**⚠️ CRITICAL**: T002–T007 must be complete before T0xx (US1's MCP-guard tasks) or any US3 task begins.
+
+- [ ] T002 Implement `RedisThrottlerStorage` in `apps/core-api/src/rate-limit/redis-throttler-storage.ts`: satisfies `@nestjs/throttler`'s `ThrottlerStorage` interface (`increment(key, ttl, limit, blockDuration, throttlerName)`); lazy-connects an `ioredis` client from `AppConfigService.redisUrl` using the exact `SharedRateWindow`/`SloBurnRateCache` idiom (`lazyConnect: true`, `maxRetriesPerRequest: 2`, an `error` listener that logs rather than throws, `onModuleDestroy` calling `client.quit()` inside try/catch); implements a **fixed-window** counter (`INCR`+`PEXPIRE`) per `contracts/throttler-storage.md`'s Semantics section (explicitly not a sliding window — documented as a deliberate simplification in a code comment); catches every Redis error inside `increment` and returns the fail-open synthetic record `{ totalHits: 0, timeToExpire: ttl / 1000, isBlocked: false, timeToBlockExpire: 0 }` with a `logger.warn` (FR-013); keys as `<prefix>:<key>` where `<prefix>` is a fixed production constant, or — under `NODE_ENV === 'test'` — a value generated once via `randomUUID()` inside the constructor unless an explicit `keyPrefix` constructor argument is supplied (FR-015's per-instance-not-per-run correction; the explicit-override path is what SC-005's multi-instance test uses to force two instances onto one shared prefix)
+- [ ] T003 [P] Unit tests for `RedisThrottlerStorage` in `apps/core-api/src/rate-limit/redis-throttler-storage.spec.ts`: bare-construction-with-mocked-`ioredis`-client idiom (this repo's established single-service pattern); cover a normal `increment` call, a Redis-error fail-open path (asserts the synthetic not-blocked record + a warn log), the default per-instance random-prefix behavior under `NODE_ENV=test`, and the explicit `keyPrefix` override
+- [ ] T004 In `apps/core-api/src/app.module.ts`, convert `ThrottlerModule.forRoot([{ ttl: 60000, limit: 300 }])` to `ThrottlerModule.forRootAsync({ imports: [AppConfigModule], inject: [AppConfigService], useFactory: (config) => ({ throttlers: [{ ttl: 60000, limit: 300 }], storage: new RedisThrottlerStorage(config), skipIf: (context) => {...} }) })`; the `skipIf` MUST check `context.getType() !== 'http'` and return `false` immediately for non-HTTP contexts (so `RealtimeGateway`'s WebSocket `@SubscribeMessage` handlers, also reached by the global `APP_GUARD`, are never passed to `req.path` matching) before matching `req.path === '/health/live' || req.path === '/health/ready'` (FR-015a)
+- [ ] T005 [P] Add or extend an integration spec asserting `ThrottlerModule`'s wiring: `/health/live`/`/health/ready` never 429 under repeated requests; a non-HTTP-reachable guard path (if testable via the existing realtime integration harness) does not throw from `skipIf`
+- [ ] T006 In `apps/core-api/src/mcp-gateway/mcp-gateway.controller.ts`, give the three MCP routes (`:319, :327, :335` today) their own named throttler distinct from `default` (e.g. `@Throttle({ mcp: { limit: MCP_RATE_LIMIT, ttl: MCP_RATE_TTL_MS } })`) and exempt them from the global default throttler (`@SkipThrottle({ default: true })`), and add the corresponding `mcp` entry to the `throttlers` array in T004's `forRootAsync` factory — closes the double-guard gap where the global `ThrottlerGuard` was independently re-enforcing the same stale decorator constant (FR-003a, research.md §2)
+- [ ] T007 [P] Integration test asserting FR-003a: with a deliberately raised `MCP_GATEWAY_RATE_LIMIT` config value, an MCP route's effective enforced limit matches the new configured value — not capped by the old global-guard behavior (regression test for the exact bug §2 found)
+
+**Checkpoint**: Shared rate-limit infrastructure exists; US1's MCP-guard tasks and all of US3 can now proceed.
+
+---
+
+## Phase 3: User Story 1 — Config validation catches operator mistakes at boot (Priority: P1) — issue #166
+
+**Goal**: `PORT` and the two functionally-meaningful `OTEL_*` variables are schema-validated; the three feature-flag modules and the MCP rate-limit guard stop reading unvalidated `process.env`/frozen constants.
+
+**Independent Test**: Start `core-api` with `PORT=not-a-number` or `OTEL_TRACES_EXPORTER=zipkin` and confirm boot fails with a named-key validation error; confirm `mcp-gateway`/`selfmon`/`tenant-idp`'s enablement now flows through the schema's `validate()`, and the MCP guard's effective limit comes from `AppConfigService` (verified per T007 above).
+
+### Tests for User Story 1
+
+- [ ] T008 [P] [US1] Unit tests in `libs/config/src/config.schema.spec.ts` (extend existing suite): `PORT` accepts a valid positive integer, rejects `'not-a-number'`, rejects `''` (must NOT coerce to `0` — the `.positive()` fix), accepts absence (optional); `OTEL_SDK_DISABLED` accepts `'true'`/`'false'`; `OTEL_TRACES_EXPORTER` accepts `'otlp'`/`'none'`, rejects `'zipkin'`/`'console'`/other
+- [ ] T009 [P] [US1] Unit test for the shared `resolveFeatureFlag`-style helper (T011 below) in `libs/config/src/validate-flag.spec.ts` (or co-located with T011's file): confirms it returns a typed boolean from `validate(process.env)` rather than a raw string comparison, and throws/reports the same way `validate()` itself does on a malformed env
+- [ ] T010 [P] [US1] Extend `apps/core-api/src/mcp-gateway/mcp-throttle.guard.ts`'s existing spec (or create one) asserting: `handleRequest` resolves `limit` from `AppConfigService.mcpGateway.rateLimit` rather than the frozen `MCP_RATE_LIMIT` constant; the guard's constructor correctly forwards `@InjectThrottlerOptions()`/`@InjectThrottlerStorage()`/`Reflector` to `super()` (a boot-time DI smoke test — construct the guard via `Test.createTestingModule` rather than `new`, so a missing decorator surfaces as this repo's tests intend); `getTracker`'s existing override is unaffected by the new `handleRequest` override
+
+### Implementation for User Story 1
+
+- [ ] T011 [US1] Add `PORT: z.coerce.number().int().positive().optional()`, `OTEL_SDK_DISABLED: z.string().default('false')`, `OTEL_TRACES_EXPORTER: z.enum(['otlp', 'none']).default('otlp')` (and, optionally, `OTEL_METRICS_EXPORTER: z.enum(['otlp', 'none']).default('none')`, documented in its own accessor's docblock as having no functional effect in `telemetry.ts` today) to `libs/config/src/config.schema.ts`; add typed accessors (`port`, `otelSdkDisabled`, `otelTracesExporter`, optionally `otelMetricsExporter`) to `libs/config/src/app-config.service.ts`, matching the existing accessor style
+- [ ] T012 [P] [US1] Add `PORT`, `OTEL_SDK_DISABLED`, `OTEL_TRACES_EXPORTER` (and `OTEL_METRICS_EXPORTER` if included) to `.env.example`, following the file's existing `# Section` / `# explanatory sentence` / `KEY=value` convention
+- [ ] T013 [US1] In `apps/core-api/src/main.ts`, keep `process.env.PORT ?? 3001` as the literal fallback for `app.listen(...)` but read it through `AppConfigService.port ?? 3001` (DI is reachable here, after `NestFactory.create`) instead of raw `process.env`, so a malformed value still fails at the schema-validation stage rather than reaching `app.listen()` with `NaN`
+- [ ] T014 [P] [US1] Same change in `apps/sandbox-worker/src/main.ts`: `AppConfigService.port ?? 3005`
+- [ ] T015 [US1] Add a small shared helper (e.g. `libs/config/src/validate-flag.ts`, exported from `libs/config/src/index.ts`) that memoizes one call to the schema's exported `validate(process.env)` and exposes typed flag lookups, so the three modules below don't each re-parse the whole schema independently
+- [ ] T016 [P] [US1] `apps/core-api/src/mcp-gateway/mcp-gateway.module.ts`: replace `process.env.MCP_GATEWAY_ENABLED === 'true'` in `static register()` with T015's helper reading the validated `MCP_GATEWAY_ENABLED` key
+- [ ] T017 [P] [US1] `apps/core-api/src/selfmon/selfmon.module.ts`: replace `process.env.SELFMON_ENABLED === 'true'` in `static register()` with T015's helper
+- [ ] T018 [P] [US1] `apps/core-api/src/tenant-idp/tenant-idp.module.ts`: replace `process.env['TENANT_IDP_ENABLED'] === 'true'` in `static register()` with T015's helper
+- [ ] T019 [US1] `apps/core-api/src/mcp-gateway/mcp-throttle.guard.ts`: add a `handleRequest(requestProps: ThrottlerRequest)` override that spreads `{ ...requestProps, limit: this.config.mcpGateway.rateLimit }` into `super.handleRequest(...)`; update the constructor to `constructor(@InjectThrottlerOptions() options: ThrottlerModuleOptions, @InjectThrottlerStorage() storage: ThrottlerStorage, reflector: Reflector, private readonly config: AppConfigService) { super(options, storage, reflector); }` exactly per `contracts/throttler-storage.md`'s required shape (research.md §5) — depends on Phase 2 (T002–T007) for the `ThrottlerModule` wiring this guard now participates in
+- [ ] T020 [US1] `libs/observability/package.json`: add `@landfall/config` as a dependency (new, acyclic edge — research.md R3); `libs/observability/src/telemetry.ts`: read `OTEL_SDK_DISABLED`, `OTEL_TRACES_EXPORTER`, `OTEL_EXPORTER_OTLP_ENDPOINT` (and `OTEL_METRICS_EXPORTER` if schema'd) via `validate(process.env)` instead of raw `process.env`/its own duplicated `DEFAULT_OTLP_ENDPOINT` constant, while continuing to leave `process.env.OTEL_TRACES_EXPORTER` populated afterward (do not delete or rewrite it) so the OpenTelemetry SDK's own internal `'none'`-branch read still works (FR-005)
+- [ ] T021 [P] [US1] Note in the PR description / a code comment on `AppConfigModule.forRoot()`'s import position in `apps/core-api/src/app.module.ts`: it MUST stay first in `imports` (and equivalently in `apps/sandbox-worker/src/app.module.ts`), since `ConfigModule.forRoot()`'s synchronous `.env` load + `assignVariablesToProcess` must complete before `mcp-gateway`/`selfmon`/`tenant-idp`'s `static register()` calls run (research.md §6 — a real but easy-to-accidentally-break ordering invariant)
+
+**Checkpoint**: `PORT`/OTEL vars are validated at boot; the three feature-flag modules and the MCP guard read validated config; FR-003a's double-guard gap is closed (via Phase 2).
+
+---
+
+## Phase 4: User Story 3 — Rate limit means the same thing regardless of replica (Priority: P1) — issue #170
+
+**Goal**: With Phase 2's shared storage and wiring in place, close out the remaining Story 3 items: the two integration test files that reached into the old in-memory storage's internals, and the multi-instance regression test proving the core guarantee.
+
+**Independent Test**: Two `core-api` instances sharing one Redis-backed store enforce one combined budget, not double; a Redis outage fails open (logged, not 500); `/health/live`/`/health/ready` never consume budget (verified in Phase 2); `mcp-connector`/`opsgenie-ingest` integration specs pass with the new storage.
+
+### Tests for User Story 3
+
+- [ ] T022 [US3] Integration test (SC-005) in `apps/core-api/test/integration/`: boot two `core-api` instances sharing one Redis-backed `RedisThrottlerStorage`, both constructed with the **same explicit `keyPrefix`** (overriding the default per-instance random prefix, per T002/contracts/throttler-storage.md's §4 correction); drive requests split across both; assert the combined count trips the configured limit — not double it
+- [ ] T023 [P] [US3] Integration test: stop the Redis container mid-suite (or point `REDIS_URL` at an unreachable host for one spec), issue requests against a throttled route, and assert they succeed (fail-open) with a warning logged rather than a 500 — validates FR-013's actual behavior, not just the storage unit test's mock
+
+### Implementation for User Story 3
+
+- [ ] T024 [US3] Rewrite `apps/core-api/test/integration/mcp-connector.integration-spec.ts`'s `drainThrottle` helper (lines 814, 1046, 1226) to delete Redis keys matching the current test app instance's own `keyPrefix` (`SCAN` + `DEL` by pattern) instead of `storage.storage.clear()`, which no longer exists on a Redis-backed store; remove the now-unused `ThrottlerStorageService` type import (avoids a `noUnusedLocals` typecheck failure)
+- [ ] T025 [US3] Same rewrite for `apps/core-api/test/integration/opsgenie-ingest.integration-spec.ts`'s `drainRouteThrottle` helper (lines 1172, 1369, 1504, 1617, 1810)
+- [ ] T026 [US3] Re-verify both rewritten files' burst-tolerance comments/thresholds against the new **fixed-window** (not sliding-window) semantics (contracts/throttler-storage.md's Semantics section) — adjust any assertion that assumed gradual sliding-window recovery, documenting the adjustment inline
+- [ ] T027 [P] [US3] Run the full existing integration suite once against the new storage and confirm none of the ~85 spec files calling `onboardUser` (which hits the already-throttled `POST /auth/register`) regress due to cross-file rate-limit bleed — this is the concrete regression check for research.md §3's finding, not just a spot check on the two named files
+- [ ] T028 [P] [US3] Add a one-line note (code comment on `SessionThrottlerGuard` or in this PR's description) that `apps/core-api/src/edge/session-throttle.guard.ts` requires no change — it inherits the shared storage and fail-open behavior automatically, verified rather than assumed (research.md §8)
+
+**Checkpoint**: Story 3 fully closes — distributed, fail-open, tested at both the unit and multi-instance-integration level, with the two known-affected test files fixed and the broader suite confirmed unaffected.
+
+---
+
+## Phase 5: User Story 2 — A slow or failed investigation step is visible on a trace (Priority: P2) — issue #167
+
+**Goal**: `withSpan` gains attributes; `IncidentsService.appendEventInTx` and `DiagnosisService`'s real investigation task produce named, correctly-errored spans; the 6 real bare-`fetch` call sites use `tracedFetch`.
+
+**Independent Test**: Trigger a timeline append and a diagnosis run against local tracing tooling; confirm two named spans with `incident.id`/`tenant.id` attributes, and that a deliberately-failed diagnosis run's span is marked errored, not OK.
+
+### Tests for User Story 2
+
+- [ ] T029 [P] [US2] Unit test for `withSpan`'s extended signature in `libs/observability/src/propagation.spec.ts`: attributes argument (when present) reaches `tracer.startSpan`'s options; omitting it behaves exactly as before (backward compatibility)
+- [ ] T030 [P] [US2] Unit/integration test asserting `IncidentsService.appendEventInTx` produces a span named for the append operation carrying `incident.id`/`tenant.id` attributes (via a test tracer/span exporter, matching whatever local tracing test harness `libs/observability` already uses, if any — otherwise assert via a mocked/spied `withSpan`)
+- [ ] T031 [P] [US2] Unit/integration test asserting `DiagnosisService`'s investigation task produces a span, AND that a deliberately-thrown/timed-out run's span is recorded as errored (`SpanStatusCode.ERROR`) rather than OK — the regression test for research.md §4's specific finding (this is the one test in this feature that would have caught the original design's silent defect)
+- [ ] T032 [P] [US2] Unit tests confirming the 6 converted call sites now call `tracedFetch` rather than global `fetch` (mock `tracedFetch`, assert call args/shape match what each site previously passed to `fetch`)
+
+### Implementation for User Story 2
+
+- [ ] T033 [US2] Extend `withSpan` in `libs/observability/src/propagation.ts` to `withSpan<T>(name: string, fn: () => Promise<T> | T, attributes?: Record<string, string | number | boolean>): Promise<T>`, passing `attributes` into `tracer.startSpan(name, { attributes })` when present (additive, backward-compatible)
+- [ ] T034 [US2] Wrap `apps/core-api/src/incidents/incidents.service.ts`'s `appendEventInTx` body in `withSpan('incidents.appendEventInTx', () => {...}, { 'incident.id': incidentId, 'tenant.id': tenantId })`
+- [ ] T035 [US2] Wrap the detached async task body inside `apps/core-api/src/diagnosis/diagnosis.service.ts`'s `startRun` (the `void (async () => { ... })()` at `:278`, not `startRun` itself) in `withSpan('diagnosis.run', () => {...}, { 'incident.id': incidentId, 'tenant.id': tenantId })`; in that same task's existing `catch (e)` block (`:546-551`), add `trace.getActiveSpan()?.recordException(e); trace.getActiveSpan()?.setStatus({ code: SpanStatusCode.ERROR, message: e instanceof Error ? e.message : String(e) });` **before** the existing swallow-into-timeline-append logic — both changes are required together per FR-008's correction (research.md §4)
+- [ ] T036 [P] [US2] `apps/core-api/src/sso/keycloak-admin.service.ts`: convert all 3 bare `fetch(...)` calls (lines ~72, 79, 118) to `tracedFetch(...)`, preserving each call's existing `method`/`headers`/`body` options
+- [ ] T037 [P] [US2] `apps/core-api/src/selfmon/selfmon.service.ts`: convert the bare `fetch(...)` call (~line 138) to `tracedFetch(...)`, preserving `signal: AbortSignal.timeout(5_000)` and `redirect: 'error'`
+- [ ] T038 [P] [US2] `libs/self-monitoring/package.json`: add `@landfall/observability` as a dependency (new, acyclic edge); `libs/self-monitoring/src/cert.ts`: convert the bare `fetch(...)` call (~line 88) to `tracedFetch(...)`, preserving `signal`/`redirect` options
+- [ ] T039 [P] [US2] `apps/core-api/src/integrations/github-repo-mapping.service.ts`: convert the bare `fetch(...)` call (~line 167, against the GitHub API) to `tracedFetch(...)` — the genuine site issue #167 predates (research.md R9)
+
+**Checkpoint**: Two real, high-value operations produce correctly-errored spans; the 6 real outbound-HTTP call sites are traced. Honest, explicitly-recorded follow-ups (not attempted this pass): full `DashboardsEngine`/`McpGatewayController`/`SloEvaluatorService` span coverage, the `LoggerModule`/`STRUCTURED_LOGGER`/`TraceContextMiddleware` dead-code disposition, and `tracedFetch`'s incompatibility with the codebase's separate `typeof fetch`-typed injected-fetch convention (`capability-token-proxy.ts`, `github.plugin.ts`, `github-adapter.ts`) — per FR-010.
+
+---
+
+## Phase 6: User Story 4 — Only known origins drive the API with credentials; every service sends baseline headers (Priority: P1) — issue #171
+
+**Goal**: `core-api`'s REST and WebSocket CORS narrow to an explicit allow-list (with a dev-mode localhost carve-out and a scoped MCP-OAuth exemption); `sandbox-worker` gets `helmet`.
+
+**Independent Test**: A request from an unlisted origin gets no `Access-Control-Allow-Origin`; the configured `WEB_BASE_URL` origin (and any `localhost:*` origin in dev) is allowed; the MCP OAuth discovery routes remain reachable from any origin, uncredentialed; `sandbox-worker` sends baseline `helmet` headers.
+
+### Tests for User Story 4
+
+- [ ] T040 [P] [US4] Unit tests for `buildCorsOriginCheck` in `apps/core-api/src/cors/cors-allow-list.spec.ts`, covering all four branches from `contracts/cors-allow-list.md`: no `Origin` header → allow; exact allow-list match → allow; dev-mode `localhost:*`/`127.0.0.1:*` → allow only when `allowLocalhostInDev` is true; no match → `callback(null, false)` (not an `Error`)
+- [ ] T041 [P] [US4] Integration test: a request to `core-api` with `Origin: https://evil.example.com` does not receive `Access-Control-Allow-Origin: https://evil.example.com`; a request with the configured `WEB_BASE_URL` origin does
+- [ ] T042 [P] [US4] Integration test (via the existing multi-instance realtime harness, which already constructs `RedisIoAdapter` — `apps/core-api/test/integration/bootstrap.ts:314-324`): a Socket.IO connection attempt from an unlisted origin is rejected at the CORS layer; one from the allow-listed origin succeeds
+- [ ] T043 [P] [US4] Integration test: `McpGatewayController`'s `.well-known/oauth-authorization-server` (or another of the 5 exempted routes) responds with CORS headers allowing an arbitrary origin, WITHOUT `Access-Control-Allow-Credentials`
+- [ ] T044 [P] [US4] Integration/smoke test: `sandbox-worker`'s response to any request includes baseline `helmet` headers (e.g. `X-Content-Type-Options: nosniff`), where today it sends none
+
+### Implementation for User Story 4
+
+- [ ] T045 [US4] Create `apps/core-api/src/cors/cors-allow-list.ts` implementing `buildCorsOriginCheck(allowedOrigins: readonly string[], opts: { allowLocalhostInDev: boolean })` exactly per `contracts/cors-allow-list.md`'s Behavioral contract (4 branches, in the stated priority order)
+- [ ] T046 [US4] Create `apps/core-api/src/cors/mcp-oauth-cors.ts`: a small Express middleware (or `cors()`-package-based handler) scoped to `/.well-known/oauth-authorization-server`, `/.well-known/oauth-protected-resource/*`, `/mcp/register`, `/mcp/token`, `/mcp/revoke`, applying `{ origin: true, credentials: false }` — per `contracts/cors-allow-list.md`'s "MCP OAuth surface carve-out" section
+- [ ] T047 [US4] In `apps/core-api/src/main.ts`: mount T046's MCP-OAuth CORS middleware BEFORE the general `app.enableCors(...)` call (so it isn't shadowed by the narrower allow-list); replace `app.enableCors({ origin: true, credentials: true })` with `app.enableCors({ origin: buildCorsOriginCheck(allowedOrigins, { allowLocalhostInDev: process.env.NODE_ENV !== 'production' }), credentials: true })`, where `allowedOrigins` is built from `AppConfigService.webBaseUrl` and `.publicBaseUrl` (normalized to bare origins)
+- [ ] T048 [US4] In `apps/core-api/src/realtime/redis-io.adapter.ts`'s `createIOServer`, merge `{ cors: { origin: buildCorsOriginCheck(allowedOrigins, opts) } }` into `options` (same `allowedOrigins`/`opts` construction as T047, resolved via `AppConfigService` from the application context already reachable inside `connectToRedis()`) before calling `super.createIOServer(port, mergedOptions)`
+- [ ] T049 [P] [US4] `apps/sandbox-worker/src/main.ts`: add `app.use(helmet())` with **default** options (no `contentSecurityPolicy`/`crossOriginResourcePolicy` relaxation — those exist on `core-api` specifically for its SPA/Socket.IO surface, which `sandbox-worker` doesn't have)
+
+**Checkpoint**: CORS is an explicit allow-list everywhere except the deliberately-exempted MCP OAuth surface; every surviving backend service sends baseline security headers.
+
+---
+
+## Phase 7: Polish & Cross-Cutting
+
+- [ ] T050 Run `pnpm nx run-many -t typecheck` across the full monorepo; fix any fallout (expected candidates: the two rewritten integration spec files' now-unused `ThrottlerStorageService` imports per `noUnusedLocals`, per research.md §15)
+- [ ] T051 Run `pnpm nx test config`, `pnpm nx test observability`, `pnpm nx test core-api`, `pnpm nx test sandbox-worker` and record real pass counts
+- [ ] T052 Run `pnpm nx run-many -t test:integration` (Testcontainers: Postgres + Redis + NATS + OpenFGA + MailHog) and record real pass counts, paying particular attention to the ~85 `onboardUser`-calling files (T027) and the two rewritten throttle-drain files (T024/T025)
+- [ ] T053 Update this file's own checkpoint notes (or a short section at the end) with the actual test/typecheck numbers from T050–T052, per this repo's established convention of recording real regression numbers rather than a bare "tests pass" claim
+- [ ] T054 Update `CLAUDE.md`'s "Active plan" paragraph to record this feature's implementation status (CODE COMPLETE, task count, regression numbers, and an honest list of anything deferred — e.g. the fail-closed MCP/SNS differentiation, full span coverage beyond the two wrapped operations, `tracedFetch`'s `typeof fetch` incompatibility) — expect a merge-time conflict on this file and on `.specify/feature.json` against `dev`, per this task's own operator brief; that conflict is the orchestrator's to resolve at merge time, not blocking for this PR
+
+---
+
+## Dependencies & Execution Order
+
+- **Phase 1 (T001)**: no dependencies, can run any time before Phase 6.
+- **Phase 2 (T002–T007)**: no dependencies on other phases; BLOCKS US1's T019 (MCP guard) and all of Phase 4 (US3).
+- **Phase 3 (US1, T008–T021)**: T008–T018, T020, T021 have no dependency on Phase 2 and can start immediately in parallel with Phase 2; T019 depends on Phase 2 completing.
+- **Phase 4 (US3, T022–T028)**: depends entirely on Phase 2 (T002–T007).
+- **Phase 5 (US2, T029–T039)**: fully independent of Phases 2–4; can run any time.
+- **Phase 6 (US4, T040–T049)**: fully independent of Phases 2–5; T049 depends only on T001.
+- **Phase 7 (T050–T054)**: after all preceding phases.
+
+**Suggested MVP scope**: Phase 2 + Phase 3 (US1) alone is independently shippable and delivers the highest-urgency, lowest-risk story. Phases 4/5/6 can each land as separate follow-on increments if desired, though this feature bundles all four into one PR per the operator's original framing (one coordinated hardening pass, not four interleaved PRs).
+
+## Parallel execution examples
+
+- Within Phase 2: T003 (storage unit tests) can run in parallel with T004 (module wiring) once T002 lands; T005/T007 (integration tests) after T004/T006.
+- Within Phase 3: T008/T009/T010 (tests) in parallel; T012, T014, T016/T017/T018, T021 are file-disjoint and parallelizable once T011/T015/T013 land respectively.
+- Within Phase 5: T036/T037/T038/T039 (the four fetch-conversion files) are fully file-disjoint and parallelizable.
+- Within Phase 6: T045 and T046 are file-disjoint and parallelizable; T040–T044 (tests) parallelize with each other.
