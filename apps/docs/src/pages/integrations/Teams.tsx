@@ -42,10 +42,10 @@ export function TeamsDoc(): React.ReactElement {
                 <div className="dot3" />
                 <div className="url">teams.microsoft.com · Channel connectors</div>
               </div>
-              <img
-                src="/images/teams/incoming-webhook-todo.jpg"
-                alt="Placeholder: Teams channel's Incoming Webhook connector setup. Real screenshot pending."
-              />
+              <div className="screenshot-pending">
+                <span className="icon">🖼</span>
+                <span className="label">Teams channel's Incoming Webhook connector setup.</span>
+              </div>
             </div>
             <figcaption>Screenshot pending — see this guide's tracked follow-up.</figcaption>
           </figure>

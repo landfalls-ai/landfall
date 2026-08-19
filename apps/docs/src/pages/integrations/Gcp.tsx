@@ -46,10 +46,10 @@ export function GcpDoc(): React.ReactElement {
                 <div className="dot3" />
                 <div className="url">console.cloud.google.com/iam-admin/serviceaccounts</div>
               </div>
-              <img
-                src="/images/gcp/service-accounts-todo.jpg"
-                alt="Placeholder: GCP's Service Accounts page. Real screenshot pending."
-              />
+              <div className="screenshot-pending">
+                <span className="icon">🖼</span>
+                <span className="label">GCP's Service Accounts page.</span>
+              </div>
             </div>
             <figcaption>Screenshot pending — see this guide's tracked follow-up.</figcaption>
           </figure>

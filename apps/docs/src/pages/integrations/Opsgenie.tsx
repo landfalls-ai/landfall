@@ -48,10 +48,10 @@ export function OpsgenieDoc(): React.ReactElement {
                 <div className="dot3" />
                 <div className="url">app.opsgenie.com/settings/integration/add/API</div>
               </div>
-              <img
-                src="/images/opsgenie/api-integration-todo.jpg"
-                alt="Placeholder: Opsgenie's Add API Integration page. Real screenshot pending."
-              />
+              <div className="screenshot-pending">
+                <span className="icon">🖼</span>
+                <span className="label">Opsgenie's Add API Integration page.</span>
+              </div>
             </div>
             <figcaption>Screenshot pending — see this guide's tracked follow-up.</figcaption>
           </figure>
