@@ -18,6 +18,7 @@ import {
   TeamsIntegrationAdapter,
   DatadogIntegrationAdapter,
   CoralogixIntegrationAdapter,
+  SentryIntegrationAdapter,
   AzureIntegrationAdapter,
   GcpIntegrationAdapter,
   SlackIntegrationAdapter,
@@ -69,7 +70,7 @@ const EGRESS_FLAG_ID = 'oncall-egress';
  * be a larger blast radius than the requirement asked for. Recorded as a
  * deliberate narrowing in research.md D7.
  */
-const VERIFY_BEFORE_SAVE = new Set(['aws', 'datadog', 'coralogix', 'azure', 'gcp', 'github']);
+const VERIFY_BEFORE_SAVE = new Set(['aws', 'datadog', 'coralogix', 'sentry', 'azure', 'gcp', 'github']);
 
 /**
  * FR-009, resolved by the operator: "for now let's start with one integration of
@@ -124,6 +125,7 @@ export class IntegrationsService {
     .register(new TeamsIntegrationAdapter())
     .register(new DatadogIntegrationAdapter())
     .register(new CoralogixIntegrationAdapter())
+    .register(new SentryIntegrationAdapter())
     .register(new AzureIntegrationAdapter())
     .register(new GcpIntegrationAdapter());
 

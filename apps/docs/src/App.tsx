@@ -19,6 +19,8 @@ import { AlertWebhooksDoc } from './pages/integrations/AlertWebhooks';
 import { ManagerConnectorDoc } from './pages/integrations/ManagerConnector';
 import { GithubDoc } from './pages/integrations/Github';
 import { GithubTriggeringDoc } from './pages/triggering/Github';
+import { SentryDoc } from './pages/integrations/Sentry';
+import { SentryTriggeringDoc } from './pages/triggering/Sentry';
 import { IntegrationsArchitectureDoc } from './pages/architecture/Integrations';
 import { Privacy } from './pages/Privacy';
 import { track } from './analytics/client';
@@ -50,6 +52,8 @@ const ROUTES: Record<string, () => React.ReactElement> = {
   '/integrations/manager-connector': () => <ManagerConnectorDoc />,
   '/integrations/github': () => <GithubDoc />,
   '/triggering/github': () => <GithubTriggeringDoc />,
+  '/integrations/sentry': () => <SentryDoc />,
+  '/triggering/sentry': () => <SentryTriggeringDoc />,
   '/architecture/integrations': () => <IntegrationsArchitectureDoc />,
   '/privacy': () => <Privacy />,
 };

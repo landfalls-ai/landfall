@@ -43,6 +43,11 @@ export const ONCALL_EVENT_TYPES = {
    * (carried in the payload, mirroring `HandoffRecord`) is what keeps a repeated
    * sweep tick from appending a duplicate. */
   handoffOccurred: 'oncall.handoff.occurred',
+  /** An escalation would have fired but was refused because no valid standing
+   * approval existed for the org's escalation policy (feature 056/story #211,
+   * 2026-08-19). Never conflated with `escalationExhausted` — a missing approval
+   * is a configuration/governance gap, not "the chain ran out of people". */
+  escalationRefused: 'oncall.escalation.refused',
 } as const;
 
 export type OnCallEventType = (typeof ONCALL_EVENT_TYPES)[keyof typeof ONCALL_EVENT_TYPES];
@@ -98,8 +103,19 @@ export function channelMirroredEvent(
 /** `oncall.escalation.paged` — records that one chain level was paged, so the
  * escalation fold can tell where the incident already is (task #243). Carries the
  * chain source + policy reference so the timeline says WHY this person was
- * reached, not merely that they were (Principle IV). */
+ * reached, not merely that they were (Principle IV).
+ *
+ * `resolutionSeq` (added 2026-08-19, feature 056 defect fix — research.md R8):
+ * REQUIRED, first parameter, matching `escalationExhaustedEvent`'s existing
+ * shape. Without it, `attemptedEscalationLevels()`'s fold read across every
+ * paging round of an incident rather than the current one — an incident that
+ * re-pages (a new round) would see the previous round's levels as already
+ * "attempted" and `resolveNextEscalation` would resolve straight to
+ * `chain-exhausted` for a round that never actually escalated. This mirrors
+ * `acknowledgedEvent`'s own round-scoping (feature 055) — escalation must be
+ * round-scoped the same way acknowledgement already is. */
 export function escalationPagedEvent(
+  resolutionSeq: number,
   level: number,
   responderIds: string[],
   chainSource: EscalationChainSource,
@@ -108,7 +124,7 @@ export function escalationPagedEvent(
 ): BuiltEvent {
   return {
     type: ONCALL_EVENT_TYPES.escalationPaged,
-    payload: { level, responderIds, chainSource, policyRef, at },
+    payload: { resolutionSeq, level, responderIds, chainSource, policyRef, at },
   };
 }
 
@@ -208,6 +224,27 @@ export function handoffOccurredEvent(r: Omit<HandoffRecord, 'seq'>): BuiltEvent 
   };
 }
 
+/** Reason an escalation was refused rather than sent (feature 056/story #211,
+ * 2026-08-19) — always named, never a bare boolean, so a human reading the
+ * timeline knows exactly why (Principle IV). */
+export type EscalationRefusalReason = 'no-approval' | 'approval-revoked' | 'approval-version-mismatch';
+
+/** `oncall.escalation.refused` — an escalation would have fired past the
+ * timeout, but no valid standing approval existed for the org's escalation
+ * policy (feature 056/story #211). Deliberately its own event type, never
+ * folded into `escalationExhaustedEvent`'s shape — a missing/revoked/
+ * invalidated approval is a governance gap, not "every level was tried". */
+export function escalationRefusedEvent(
+  resolutionSeq: number,
+  reason: EscalationRefusalReason,
+  at: string,
+): BuiltEvent {
+  return {
+    type: ONCALL_EVENT_TYPES.escalationRefused,
+    payload: { resolutionSeq, reason, at },
+  };
+}
+
 /** Type guard: is this an `oncall.*` event this lib owns? NOT automatic — every
  * new type must be added to this chain by hand (research.md R4/senior design
  * review correction to 059's data-model.md, which claimed otherwise). */
@@ -220,6 +257,7 @@ export function isOnCallEvent(type: string): type is OnCallEventType {
     type === ONCALL_EVENT_TYPES.pageAcknowledged ||
     type === ONCALL_EVENT_TYPES.escalationExhausted ||
     type === ONCALL_EVENT_TYPES.scheduleResolved ||
-    type === ONCALL_EVENT_TYPES.handoffOccurred
+    type === ONCALL_EVENT_TYPES.handoffOccurred ||
+    type === ONCALL_EVENT_TYPES.escalationRefused
   );
 }

@@ -10,6 +10,7 @@ import {
   ONCALL_EVENT_TYPES,
   attemptedEscalationLevels,
   escalationExhaustedEvent,
+  escalationRefusedEvent,
   isOnCallEvent,
 } from '../src';
 import type { EscalationChainSource, OnCallEvent, OnCallEventType } from '../src';
@@ -102,6 +103,35 @@ describe('escalationExhaustedEvent', () => {
 
   it('round-trips through the family guard', () => {
     const built = escalationExhaustedEvent(1, [1], 'none', undefined, 't0');
+    expect(isOnCallEvent(built.type)).toBe(true);
+  });
+});
+
+describe('escalationRefusedEvent (feature 056/story #211, 2026-08-19)', () => {
+  it('builds the documented payload, and nothing else', () => {
+    const e = escalationRefusedEvent(4, 'no-approval', '2026-08-19T12:00:00.000Z');
+    expect(e.type).toBe('oncall.escalation.refused');
+    expect(e.payload).toEqual({
+      resolutionSeq: 4,
+      reason: 'no-approval',
+      at: '2026-08-19T12:00:00.000Z',
+    });
+  });
+
+  it.each(['no-approval', 'approval-revoked', 'approval-version-mismatch'] as const)(
+    'always carries a NAMED reason: %s',
+    (reason) => {
+      const e = escalationRefusedEvent(1, reason, 't0');
+      expect(e.payload.reason).toBe(reason);
+    },
+  );
+
+  it('is a distinct type from exhaustion — a refusal is never mistaken for "chain ran out"', () => {
+    expect(ONCALL_EVENT_TYPES.escalationRefused).not.toBe(ONCALL_EVENT_TYPES.escalationExhausted);
+  });
+
+  it('round-trips through the family guard', () => {
+    const built = escalationRefusedEvent(1, 'no-approval', 't0');
     expect(isOnCallEvent(built.type)).toBe(true);
   });
 });
