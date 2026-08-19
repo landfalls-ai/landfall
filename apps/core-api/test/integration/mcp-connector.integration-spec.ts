@@ -39,11 +39,11 @@ import type { AddressInfo } from 'node:net';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { ThrottlerStorage } from '@nestjs/throttler';
-import type { ThrottlerStorageService } from '@nestjs/throttler';
 import type { INestApplication } from '@nestjs/common';
 import { startStack, type IntegrationStack } from './bootstrap';
 import { onboardUser } from './flows';
 import { OrgMemoryRepository } from '../../src/org-memory/org-memory.repository';
+import { RedisThrottlerStorage } from '../../src/rate-limit/redis-throttler-storage';
 
 /**
  * Same medicine as issue #1162's opsgenie fix: the global 300/min throttle is
@@ -51,10 +51,17 @@ import { OrgMemoryRepository } from '../../src/org-memory/org-memory.repository'
  * and feature 081's additions pushed the file's total over the budget — the
  * blocks that happen to run LAST started drawing 429s for reasons of file
  * order, not behavior. Drained between blocks; production throttle untouched.
+ *
+ * Hardening pass (issue #170): the throttler storage is now Redis-backed
+ * (`RedisThrottlerStorage`), which has no `.storage` Map to `.clear()` — each
+ * booted app instance already gets its own random namespace under
+ * `NODE_ENV=test` (see `RedisThrottlerStorage`'s constructor), so draining is
+ * now "delete every key under THIS instance's own namespace", not "clear a
+ * shared in-memory Map".
  */
-function drainThrottle(app: INestApplication): void {
-  const storage = app.get<ThrottlerStorageService>(ThrottlerStorage as never, { strict: false });
-  storage.storage.clear();
+async function drainThrottle(app: INestApplication): Promise<void> {
+  const storage = app.get<RedisThrottlerStorage>(ThrottlerStorage as never, { strict: false });
+  await storage.clearNamespace();
 }
 
 jest.setTimeout(240_000);
@@ -811,7 +818,7 @@ describe('hosted manager connector (feature 042) — end to end', () => {
     let client: Client;
 
     beforeAll(async () => {
-      drainThrottle(stack.app);
+      await drainThrottle(stack.app);
       sessionC = await onboardUser(stack.app, 'manager-c@example.com');
       authC.Authorization = `Bearer ${sessionC}`;
       await request(server)
@@ -1043,7 +1050,7 @@ describe('hosted manager connector (feature 042) — end to end', () => {
     let sharedClient: ClientInfo;
 
     beforeAll(async () => {
-      drainThrottle(stack.app);
+      await drainThrottle(stack.app);
       sharedClient = await registerTestClient(baseUrl);
     });
 

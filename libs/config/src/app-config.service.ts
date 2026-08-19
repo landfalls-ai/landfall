@@ -74,6 +74,35 @@ export class AppConfigService {
     return this.get('OTEL_EXPORTER_OTLP_ENDPOINT');
   }
 
+  /** Hardening pass (issue #166). Whether the OpenTelemetry SDK is disabled entirely. */
+  get otelSdkDisabled(): boolean {
+    return this.get('OTEL_SDK_DISABLED') === 'true';
+  }
+
+  /** Hardening pass (issue #166). `telemetry.ts` distinguishes only `'none'` from
+   *  everything else — see the schema comment for why `'otlp'` is the sole other
+   *  member. */
+  get otelTracesExporter(): 'otlp' | 'none' {
+    return this.get('OTEL_TRACES_EXPORTER');
+  }
+
+  /** Hardening pass (issue #166). No functional effect in `telemetry.ts` today —
+   *  schema'd for discoverability, not because it changes behavior. */
+  get otelMetricsExporter(): 'otlp' | 'none' {
+    return this.get('OTEL_METRICS_EXPORTER');
+  }
+
+  /**
+   * Hardening pass (issue #166). Deliberately optional — `core-api` and
+   * `sandbox-worker` disagree on their own historical default (3001 vs 3005), so
+   * each `main.ts` keeps its own literal fallback rather than the schema
+   * supplying one. This accessor's only job is to let a malformed value fail
+   * validation at boot instead of reaching `app.listen()` unchecked.
+   */
+  get port(): number | undefined {
+    return this.get('PORT');
+  }
+
   get publicBaseUrl(): string {
     return this.get('PUBLIC_BASE_URL');
   }

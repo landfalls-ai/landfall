@@ -29,6 +29,7 @@
 import { Injectable, Logger, Inject } from '@nestjs/common';
 import type { ConfigStore } from '@landfall/integrations';
 import { GithubAppAuth } from '@landfall/integrations';
+import { tracedFetch } from '@landfall/observability';
 import { CONFIG_STORE } from './config-store.token';
 import { IntegrationsService } from './integrations.service';
 import { IncidentsService } from '../incidents/incidents.service';
@@ -164,7 +165,7 @@ export class GithubRepoMappingService {
    * cross-module cycle documented in this file's header comment. */
   private async installationRepos(installationId: string): Promise<GithubRepoInfo[]> {
     const token = await this.githubAppAuth.installationToken(installationId);
-    const r = await fetch(`${GITHUB_API_BASE}/installation/repositories?per_page=100`, {
+    const r = await tracedFetch(`${GITHUB_API_BASE}/installation/repositories?per_page=100`, {
       headers: {
         Authorization: `Bearer ${token}`,
         Accept: 'application/vnd.github+json',

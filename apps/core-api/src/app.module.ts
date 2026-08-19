@@ -1,9 +1,10 @@
 // core-api application root module.
 // Wires the shared foundations every service inherits (config + health/observability).
-import { Module } from '@nestjs/common';
+import { Module, ExecutionContext } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
 import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
-import { AppConfigModule } from '@landfall/config';
+import { AppConfigModule, AppConfigService } from '@landfall/config';
+import { RedisThrottlerStorage } from './rate-limit/redis-throttler-storage';
 import { AuthModule } from '@landfall/auth';
 import { EventsModule } from '@landfall/events';
 import { AuditModule } from '@landfall/observability';
@@ -58,7 +59,42 @@ import { WorkflowsModule } from './workflows/workflows.module';
     AuthModule.forRoot(),
     // Global rate limiter (T094). Generous ceiling (300 req / 60s per client)
     // so it protects against abuse without tripping the integration suite.
-    ThrottlerModule.forRoot([{ ttl: 60000, limit: 300 }]),
+    //
+    // Hardening pass (issue #170): backed by a shared, Redis-based storage
+    // (`RedisThrottlerStorage`) instead of the default in-process `Map`, so the
+    // budget is consistent across replicas and survives a deploy. Fail-open on
+    // a Redis error lives inside the storage itself (FR-013), so both this
+    // global guard and `McpThrottlerGuard` inherit it automatically.
+    //
+    // A second, named `mcp` throttler is declared here for FR-003a: the MCP
+    // gateway's own routes are exempted from THIS `default` throttler
+    // (`@SkipThrottle({ default: true })` on `McpGatewayController`) and use
+    // `mcp` instead, so the global guard's decorator-metadata read no longer
+    // silently caps the MCP guard's own config-driven limit (research.md's
+    // Senior Design Review Corrections §2). The `mcp` entry's `limit`/`ttl`
+    // values are placeholders — `McpThrottlerGuard.handleRequest` (FR-003)
+    // overrides `limit` per request from `AppConfigService.mcpGateway.rateLimit`.
+    //
+    // `skipIf` exempts the health-liveness/readiness probes (FR-015a) so a load
+    // balancer or kubelet source address never shares its budget with real
+    // traffic. Guards non-HTTP execution contexts explicitly — the same global
+    // `APP_GUARD` also reaches `RealtimeGateway`'s WebSocket `@SubscribeMessage`
+    // handlers, which have no HTTP request/path to match against.
+    ThrottlerModule.forRootAsync({
+      inject: [AppConfigService],
+      useFactory: (config: AppConfigService) => ({
+        throttlers: [
+          { name: 'default', ttl: 60000, limit: 300 },
+          { name: 'mcp', ttl: 60000, limit: config.mcpGateway.rateLimit },
+        ],
+        storage: new RedisThrottlerStorage(config),
+        skipIf: (context: ExecutionContext) => {
+          if (context.getType() !== 'http') return false;
+          const req = context.switchToHttp().getRequest();
+          return req?.path === '/health/live' || req?.path === '/health/ready';
+        },
+      }),
+    }),
     // Global events backbone — provides OutboxService for domain-event enqueue.
     EventsModule,
     // Feature 102 — server-side product analytics. Global, because a

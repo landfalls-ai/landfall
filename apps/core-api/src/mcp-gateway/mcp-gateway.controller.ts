@@ -36,7 +36,7 @@ import {
   UnauthorizedException,
   UseGuards,
 } from '@nestjs/common';
-import { Throttle } from '@nestjs/throttler';
+import { SkipThrottle, Throttle } from '@nestjs/throttler';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { AppConfigService } from '@landfall/config';
 import { PrismaService, resolveTenantIdBySlug, withTenant } from '@landfall/persistence';
@@ -316,7 +316,15 @@ export class McpGatewayController {
    */
   @All('mcp')
   @UseGuards(McpThrottlerGuard)
-  @Throttle({ default: { limit: MCP_RATE_LIMIT, ttl: MCP_RATE_TTL_MS } })
+  // Hardening pass (issue #166/#170, FR-003a): the global ThrottlerGuard was
+  // independently re-enforcing this same route's `default`-throttler decorator
+  // metadata (the frozen MCP_RATE_LIMIT constant, keyed by IP), capping the
+  // effective limit below whatever McpThrottlerGuard's live, config-driven
+  // limit allowed. Skipping `default` here and using the dedicated `mcp` named
+  // throttler instead means McpThrottlerGuard is the ONLY guard enforcing a
+  // limit on these routes (research.md's Senior Design Review Corrections §2).
+  @SkipThrottle({ default: true })
+  @Throttle({ mcp: { limit: MCP_RATE_LIMIT, ttl: MCP_RATE_TTL_MS } })
   async mcpGlobal(@Req() req: ReqLike, @Res() res: ServerResponse) {
     await this.transport(undefined, undefined, req, res);
   }
@@ -324,7 +332,15 @@ export class McpGatewayController {
   /** Organization-wide. Default-deny: 401 + `WWW-Authenticate` discovery hint. */
   @All('o/:slug/mcp')
   @UseGuards(McpThrottlerGuard)
-  @Throttle({ default: { limit: MCP_RATE_LIMIT, ttl: MCP_RATE_TTL_MS } })
+  // Hardening pass (issue #166/#170, FR-003a): the global ThrottlerGuard was
+  // independently re-enforcing this same route's `default`-throttler decorator
+  // metadata (the frozen MCP_RATE_LIMIT constant, keyed by IP), capping the
+  // effective limit below whatever McpThrottlerGuard's live, config-driven
+  // limit allowed. Skipping `default` here and using the dedicated `mcp` named
+  // throttler instead means McpThrottlerGuard is the ONLY guard enforcing a
+  // limit on these routes (research.md's Senior Design Review Corrections §2).
+  @SkipThrottle({ default: true })
+  @Throttle({ mcp: { limit: MCP_RATE_LIMIT, ttl: MCP_RATE_TTL_MS } })
   async mcp(@Param('slug') slug: string, @Req() req: ReqLike, @Res() res: ServerResponse) {
     await this.transport(slug, undefined, req, res);
   }
@@ -332,7 +348,15 @@ export class McpGatewayController {
   /** Incident-scoped (FR-033). Same code path, a narrower resource. */
   @All('o/:slug/i/:number/mcp')
   @UseGuards(McpThrottlerGuard)
-  @Throttle({ default: { limit: MCP_RATE_LIMIT, ttl: MCP_RATE_TTL_MS } })
+  // Hardening pass (issue #166/#170, FR-003a): the global ThrottlerGuard was
+  // independently re-enforcing this same route's `default`-throttler decorator
+  // metadata (the frozen MCP_RATE_LIMIT constant, keyed by IP), capping the
+  // effective limit below whatever McpThrottlerGuard's live, config-driven
+  // limit allowed. Skipping `default` here and using the dedicated `mcp` named
+  // throttler instead means McpThrottlerGuard is the ONLY guard enforcing a
+  // limit on these routes (research.md's Senior Design Review Corrections §2).
+  @SkipThrottle({ default: true })
+  @Throttle({ mcp: { limit: MCP_RATE_LIMIT, ttl: MCP_RATE_TTL_MS } })
   async mcpForIncident(
     @Param('slug') slug: string,
     @Param('number') number: string,

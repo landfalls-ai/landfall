@@ -15,6 +15,7 @@ import { Module, type DynamicModule } from '@nestjs/common';
 import { ScheduleModule } from '@nestjs/schedule';
 import { AuditModule } from '@landfall/observability';
 import { fetchCertificate } from '@landfall/self-monitoring';
+import { validatedFlag } from '@landfall/config';
 import { IncidentsModule } from '../incidents/incidents.module';
 import { SessionAuthGuard } from '../onboarding/session-auth.guard';
 import { SelfMonController } from './selfmon.controller';
@@ -26,7 +27,8 @@ import { SnsSignatureGuard, SELFMON_CERT_FETCHER } from './sns-signature.guard';
 @Module({})
 export class SelfMonitoringModule {
   static register(): DynamicModule {
-    const enabled = process.env.SELFMON_ENABLED === 'true';
+    // Hardening pass (issue #166): schema-validated read, not raw process.env.
+    const enabled = validatedFlag('SELFMON_ENABLED');
     return {
       module: SelfMonitoringModule,
       imports: enabled

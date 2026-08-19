@@ -62,6 +62,28 @@ export const configSchema = z.object({
   // OpenTelemetry — OTLP/HTTP collector base endpoint (traces → ${url}/v1/traces).
   // Points at the OpenTelemetry Collector (see deploy/observability). US9/T083.
   OTEL_EXPORTER_OTLP_ENDPOINT: z.string().default('http://localhost:4318'),
+  /** Hardening pass (issue #166): `telemetry.ts` previously read this raw from
+   *  `process.env`. `'true'` disables the SDK entirely (test bootstrap sets this). */
+  OTEL_SDK_DISABLED: z.string().default('false'),
+  /** `telemetry.ts` recognizes exactly one distinction — `'none'` vs everything
+   *  else (the `'none'` branch omits `traceExporter`, at which point the
+   *  OpenTelemetry SDK itself re-reads this var from `process.env` to decide not
+   *  to export, so validating it must not stop `telemetry.ts` from leaving it set
+   *  in `process.env`). `'none'` is the value every AWS environment sets today. */
+  OTEL_TRACES_EXPORTER: z.enum(['otlp', 'none']).default('otlp'),
+  /** Read only to compose a debug log line — `telemetry.ts` never constructs a
+   *  metric reader, so this has NO functional effect today. Schema'd for
+   *  discoverability/consistency with OTEL_TRACES_EXPORTER, not because it does
+   *  anything yet. */
+  OTEL_METRICS_EXPORTER: z.enum(['otlp', 'none']).default('none'),
+
+  /** Hardening pass (issue #166): each of the four services' own `main.ts` reads
+   *  this raw, each with its own historical default (core-api 3001, sandbox-worker
+   *  3005) — deliberately optional here rather than schema-defaulted, since one
+   *  shared default would silently move whichever service doesn't already use it.
+   *  `.positive()` matters: a bare `z.coerce.number()` would accept `PORT=''` as
+   *  `0` rather than failing validation. */
+  PORT: z.coerce.number().int().positive().optional(),
 
   // App
   PUBLIC_BASE_URL: z.string().default('http://localhost:3000'),

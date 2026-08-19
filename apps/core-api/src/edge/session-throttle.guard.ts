@@ -26,6 +26,18 @@ import { decodeJwt } from 'jose';
 export const INTENT_RATE_LIMIT = 20;
 export const INTENT_RATE_TTL_MS = 60_000;
 
+/**
+ * Hardening pass (issue #170, #166): requires NO code change here. This
+ * subclass declares no constructor of its own (only overrides `getTracker`),
+ * so it inherits `ThrottlerGuard`'s base constructor — and therefore its
+ * `@InjectThrottlerOptions()`/`@InjectThrottlerStorage()` parameter-decorator
+ * metadata — unmodified. It picks up the shared, Redis-backed
+ * `RedisThrottlerStorage` (and its fail-open behavior, FR-013) the moment
+ * `ThrottlerModule`'s options are reconfigured in `app.module.ts`, exactly
+ * the same way `McpThrottlerGuard` did before FR-003 gave it its own
+ * `handleRequest` override and constructor. Verified during the senior
+ * design review, not assumed.
+ */
 @Injectable()
 export class SessionThrottlerGuard extends ThrottlerGuard {
   protected override async getTracker(req: Record<string, unknown>): Promise<string> {

@@ -21,7 +21,7 @@ import {
   withTenant,
   type DbClient,
 } from '@landfall/persistence';
-import { AuditService } from '@landfall/observability';
+import { AuditService, tracedFetch } from '@landfall/observability';
 import {
   TRIGGER_EVENT_TYPES,
   type IncidentTriggeredPayload,
@@ -135,7 +135,7 @@ export class SelfMonService {
 
     let httpStatus: number | 'error' = 'error';
     try {
-      const response = await fetch(checked.url.toString(), {
+      const response = await tracedFetch(checked.url.toString(), {
         signal: AbortSignal.timeout(5_000),
         redirect: 'error',
       });
