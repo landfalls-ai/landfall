@@ -6,7 +6,7 @@ export function IntegrationsArchitectureDoc(): React.ReactElement {
       <div className="eyebrow">Architecture</div>
       <h1>Integrations architecture</h1>
       <p className="lead">
-        Every integration Landfall ships — AWS, Datadog, Coralogix, PagerDuty, GitHub, and
+        Every integration Landfall ships — AWS, Datadog, Coralogix, PagerDuty, GitHub, Sentry, and
         whatever comes after — is built on one shared model, not a parallel one-off per provider.
         This page describes that model once; each integration's own setup guide links back here
         for the shared parts, using <strong>GitHub</strong> as the worked example throughout.
@@ -161,6 +161,19 @@ export function IntegrationsArchitectureDoc(): React.ReactElement {
         GitHub routes through this pipeline, and how the deploy-critical-workflow opt-in keeps a
         flaky CI run from opening a war room on its own.
       </p>
+      <p>
+        The steps above describe the signature-verified family (PagerDuty, Opsgenie, GitHub), each
+        with its own dedicated webhook route and signing secret. A second family — Datadog,
+        Coralogix, CloudWatch, and Sentry — shares one route instead
+        (<span className="mono">POST /triggers</span>), authenticated by a per-tenant bearer
+        ingest token rather than a per-delivery signature, with the provider identified from the
+        body's own shape. It skips step 4 (no <span className="mono">externalRef</span> dedup — a
+        redelivery opens a second incident), and steps 1-2 are the ingest token's uniform-401
+        refusal rather than a signature check; steps 3 (normalize → resolve) are identical. See{' '}
+        <a href="/integrations/alert-webhooks">Datadog &amp; Coralogix alerts</a> or{' '}
+        <a href="/triggering/sentry">Triggering Integrations → Sentry</a> for that family's own
+        setup.
+      </p>
 
       <h2 id="read-only">Read-only is enforced at the credential, not by convention</h2>
       <p>
@@ -258,6 +271,12 @@ export function IntegrationsArchitectureDoc(): React.ReactElement {
               <td>One platform App; per-tenant installation id only</td>
               <td>Yes</td>
               <td>Yes — security alerts + deploy-critical workflow failures</td>
+            </tr>
+            <tr>
+              <td>Sentry</td>
+              <td>Per-tenant auth token (org + optional project slug)</td>
+              <td>Yes</td>
+              <td>Yes — issue-alert webhook</td>
             </tr>
           </tbody>
         </table>

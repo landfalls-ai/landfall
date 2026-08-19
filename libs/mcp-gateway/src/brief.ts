@@ -29,6 +29,7 @@ import type {
   AwaitedCorroborationView,
   AwaitingCorroborationView,
   BriefCoverage,
+  BriefOnCallSchedule,
   ClaimLike,
   ClassifiedClaim,
   FlaggedOwnContextView,
@@ -78,7 +79,17 @@ export interface BriefInput {
    * entries by the reader. Absent/empty renders a brief byte-identical to
    * before this feature (FR-010). */
   orgHistory?: readonly OrgMemoryBriefEntry[];
+  /** Story #212/#213 (epic #193 P0-3): the current/next on-call schedule
+   * resolution for this incident, plus a live handoff warning if one applies —
+   * a property of the event log (a resolved PagerDuty read), not a claim, so it
+   * is wrapped in `recordedFact()` like `severity`/`lifecycle` rather than
+   * classified. Absent renders a brief byte-identical to before this feature
+   * (FR-010) — no PagerDuty data recorded for this incident. LOCAL union type
+   * deliberately: `libs/mcp-gateway` imports nothing from `@landfall/*` and this
+   * must not be its first (senior design review finding F5). */
+  onCallSchedule?: BriefOnCallSchedule | null;
 }
+
 
 // ---------------------------------------------------------------------------
 // Deterministic formatting helpers
@@ -256,6 +267,10 @@ export function buildManagerBrief(input: BriefInput): ManagerBriefView {
     coverage: input.coverage,
     presentationRules: [...PRESENTATION_RULES],
     ...(input.orgHistory && input.orgHistory.length > 0 ? { orgHistory: [...input.orgHistory] } : {}),
+    // Story #212/#213 (epic #193 P0-3, FR-009/FR-010): absent/empty renders a
+    // brief with no `onCallSchedule` key at all — byte-identical to before this
+    // feature, same idiom as `orgHistory` above.
+    ...(input.onCallSchedule ? { onCallSchedule: recordedFact(input.onCallSchedule) } : {}),
   };
 
   return view;

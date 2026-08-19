@@ -18,6 +18,7 @@ import {
   TeamsIntegrationAdapter,
   DatadogIntegrationAdapter,
   CoralogixIntegrationAdapter,
+  SentryIntegrationAdapter,
   AzureIntegrationAdapter,
   GcpIntegrationAdapter,
   SlackIntegrationAdapter,
@@ -28,6 +29,8 @@ import {
   type ConfigStore,
   type IntegrationConfigValues,
   type StoredIntegration,
+  type PdScheduleResult,
+  type PdEscalationPolicyResult,
 } from '@landfall/integrations';
 import { PrismaService, withTenant, resolveTenantIdBySlug } from '@landfall/persistence';
 import { AppConfigService } from '@landfall/config';
@@ -67,7 +70,7 @@ const EGRESS_FLAG_ID = 'oncall-egress';
  * be a larger blast radius than the requirement asked for. Recorded as a
  * deliberate narrowing in research.md D7.
  */
-const VERIFY_BEFORE_SAVE = new Set(['aws', 'datadog', 'coralogix', 'azure', 'gcp', 'github']);
+const VERIFY_BEFORE_SAVE = new Set(['aws', 'datadog', 'coralogix', 'sentry', 'azure', 'gcp', 'github']);
 
 /**
  * FR-009, resolved by the operator: "for now let's start with one integration of
@@ -122,6 +125,7 @@ export class IntegrationsService {
     .register(new TeamsIntegrationAdapter())
     .register(new DatadogIntegrationAdapter())
     .register(new CoralogixIntegrationAdapter())
+    .register(new SentryIntegrationAdapter())
     .register(new AzureIntegrationAdapter())
     .register(new GcpIntegrationAdapter());
 
@@ -637,6 +641,50 @@ export class IntegrationsService {
     const config = await this.configWithSecrets(tenantId, 'pagerduty');
     if (!config) return undefined;
     return this.pagerDutyAdapter.readOnCall(config, q, { tenantId });
+  }
+
+  /**
+   * READ-ONLY PagerDuty schedule resolution (story #212, epic #193 P0-3). Same
+   * fail-closed contract as `readOnCall`: `undefined` when PagerDuty isn't
+   * configured for this tenant; throws on a provider/transport error.
+   */
+  async readSchedules(
+    slug: string,
+    q: { scheduleIds: string[]; sinceIso?: string; untilIso?: string },
+  ): Promise<PdScheduleResult[] | undefined> {
+    const tenantId = await this.tenantId(slug);
+    const config = await this.configWithSecrets(tenantId, 'pagerduty');
+    if (!config) return undefined;
+    return this.pagerDutyAdapter.readSchedules(config, q, { tenantId });
+  }
+
+  /**
+   * READ-ONLY PagerDuty escalation policy resolution (story #212, epic #193
+   * P0-3). Same fail-closed contract as `readOnCall`.
+   */
+  async readEscalationPolicy(
+    slug: string,
+    q: { policyIds: string[] },
+  ): Promise<PdEscalationPolicyResult[] | undefined> {
+    const tenantId = await this.tenantId(slug);
+    const config = await this.configWithSecrets(tenantId, 'pagerduty');
+    if (!config) return undefined;
+    return this.pagerDutyAdapter.readEscalationPolicy(config, q, { tenantId });
+  }
+
+  /**
+   * The org-level default escalation policy id(s) (epic #193 P0-3 reachability
+   * closure — plan.md CLOSED DECISION, `specs/20260819-121322-oncall-context-room`).
+   * `undefined` when PagerDuty isn't configured OR the org hasn't set a default —
+   * both collapse to the same "not reachable" outcome callers already handle.
+   */
+  async pagerDutyDefaultEscalationPolicyIds(slug: string): Promise<string[] | undefined> {
+    const tenantId = await this.tenantId(slug);
+    const config = await this.configWithSecrets(tenantId, 'pagerduty');
+    const raw = config?.escalationPolicyIds;
+    if (typeof raw !== 'string' || !raw.trim()) return undefined;
+    const ids = raw.split(',').map((s) => s.trim()).filter(Boolean);
+    return ids.length ? ids : undefined;
   }
 
   /** Match a responder email to a Slack user id (real egress only). undefined when

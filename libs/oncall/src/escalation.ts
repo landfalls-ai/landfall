@@ -86,11 +86,19 @@ export function buildEscalationChain(input: {
  *
  * Total and order-independent: unknown event types are ignored, a level recorded
  * twice counts once, and a malformed payload is skipped rather than throwing.
+ *
+ * `resolutionSeq` (added 2026-08-19, feature 056 defect fix — research.md R8):
+ * when supplied, only `oncall.escalation.paged` events whose payload
+ * `resolutionSeq` matches are folded — a PRIOR paging round's levels no longer
+ * count as attempted for the CURRENT round. Omitted preserves the old
+ * incident-wide fold (kept for callers, if any, that genuinely want that; the
+ * sweep — the only real caller — always supplies it).
  */
-export function attemptedEscalationLevels(events: OnCallEvent[]): number[] {
+export function attemptedEscalationLevels(events: OnCallEvent[], resolutionSeq?: number): number[] {
   const seen = new Set<number>();
   for (const e of events ?? []) {
     if (e?.type !== ONCALL_EVENT_TYPES.escalationPaged) continue;
+    if (resolutionSeq !== undefined && e.payload?.resolutionSeq !== resolutionSeq) continue;
     const level = e.payload?.level;
     if (typeof level === 'number' && Number.isInteger(level) && level > 0) {
       seen.add(level);
@@ -108,12 +116,19 @@ export function attemptedEscalationLevels(events: OnCallEvent[]): number[] {
  * out-of-order append), advancing from the maximum would silently skip level 1
  * forever. Taking the lowest gap re-offers it instead, and the caller's own
  * at-most-once key stops a genuine double-page.
+ *
+ * `resolutionSeq` (added 2026-08-19, feature 056 defect fix — research.md R8):
+ * when supplied, scopes `attemptedEscalationLevels` to the CURRENT paging round
+ * only, so a prior round's already-paged levels never make a fresh round read as
+ * `chain-exhausted` before it has escalated at all. The sweep (the only real
+ * caller) always supplies this; omitted preserves the old incident-wide fold.
  */
 export function resolveNextEscalation(
   chain: EscalationChain,
   events: OnCallEvent[] = [],
+  resolutionSeq?: number,
 ): EscalationStep {
-  const attempted = attemptedEscalationLevels(events);
+  const attempted = attemptedEscalationLevels(events, resolutionSeq);
   const attemptedSet = new Set(attempted);
   const base = {
     chainSource: chain?.source ?? ('none' as EscalationChainSource),

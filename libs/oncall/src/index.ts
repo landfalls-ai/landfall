@@ -19,6 +19,18 @@
 //     who to page next when a page goes unanswered (PagerDuty policy levels, else
 //     the per-org fallback list), with an honest chain-exhausted / no-chain result
 //     rather than a silent stop.
+//   • projectScheduleResolution / scheduleHistory — current + next on-call SHIFT
+//     (a rotation, not a point-in-time roster) folded from `oncall.schedule.resolved`
+//     (story #212/#213, epic #193 P0-3).
+//   • dueHandoffWarning / handoffIdempotencyKey / projectHandoffRecords /
+//     handoffAlreadyRecorded — the live "hands off in NN minutes" warning (derived,
+//     never persisted) and the durable `oncall.handoff.occurred` record of a shift
+//     boundary that actually happened during an open incident.
+//   • isOutstandingPastTimeout — has THIS page gone unanswered past the org's
+//     configured timeout, as of an explicitly-passed `now` (feature 056).
+//   • escalationPolicyVersionOf — the content-hash version an org's standing
+//     escalation-policy approval is bound to (feature 056/story #211); mirrors
+//     libs/comms/src/messages.ts's versionOf.
 // Nothing here performs I/O; every real send is gated by feature-009 + credential-
 // gated by feature-018, with the dry-run simulation adapter as the default.
 export * from './types';
@@ -29,3 +41,7 @@ export * from './join-state';
 export * from './paging';
 export * from './channel-mirror';
 export * from './escalation';
+export * from './schedule';
+export * from './handoff';
+export * from './escalation-outstanding';
+export * from './escalation-approval';

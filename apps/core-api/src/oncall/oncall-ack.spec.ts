@@ -11,6 +11,7 @@
 import { ConflictException, ForbiddenException, UnauthorizedException } from '@nestjs/common';
 import { ONCALL_EVENT_TYPES } from '@landfall/oncall';
 import type { AppConfigService } from '@landfall/config';
+import type { PrismaService } from '@landfall/persistence';
 import type { CommsService } from '../comms/comms.service';
 import type { EdgeShareService } from '../edge/edge-share.service';
 import type { IncidentsService } from '../incidents/incidents.service';
@@ -114,6 +115,7 @@ function serviceOver(fake: ReturnType<typeof fakeIncidents>): OnCallService {
     undefined as unknown as CommsService,
     undefined as unknown as EdgeShareService,
     ackTickets(),
+    undefined as unknown as PrismaService,
   );
 }
 

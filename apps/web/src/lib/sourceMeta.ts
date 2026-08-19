@@ -25,6 +25,7 @@ const KNOWN_SOURCES: Record<string, { label: string; glyph: string }> = {
   cloudwatch: { label: 'AWS CloudWatch', glyph: 'AWS' },
   datadog: { label: 'Datadog', glyph: 'DD' },
   github: { label: 'GitHub', glyph: 'GH' }, // feature 20260818
+  sentry: { label: 'Sentry', glyph: 'SEN' }, // feature 20260819-121117
 };
 
 /** `undefined`/empty ⇒ no source is known at all — the caller renders nothing

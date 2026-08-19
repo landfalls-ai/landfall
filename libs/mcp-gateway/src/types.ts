@@ -505,6 +505,23 @@ export interface OrgMemoryBriefEntry {
   sourceIncidentIds: readonly string[];
 }
 
+/** Story #212/#213 (epic #193 P0-3): a local, flat mirror of the room-facing
+ * on-call shapes. Deliberately NOT `@landfall/oncall`'s own
+ * `OnCallRole`/`ScheduleResolution`/`HandoffWarning` — `libs/mcp-gateway/src`
+ * imports nothing from `@landfall/*` today, and this must not be its first
+ * (senior design review finding F5, `specs/20260819-121322-oncall-context-room`). */
+export type BriefOnCallRole = 'primary' | 'secondary' | 'other';
+export interface BriefHandoffWarning {
+  outgoingDisplayName: string;
+  incomingDisplayName: string;
+  minutesUntil: number;
+}
+export interface BriefOnCallSchedule {
+  current: readonly { displayName: string; role: BriefOnCallRole }[];
+  next: readonly { displayName: string; role: BriefOnCallRole; startsAt: string }[];
+  handoffWarning?: BriefHandoffWarning;
+}
+
 /** The read window the brief actually used (FR-026). */
 export interface BriefCoverage {
   window: string;
@@ -560,6 +577,10 @@ export interface ManagerBriefView {
   /** Feature 054 (Story 4) — a distinctly labeled, attributed, read-only
    * addition. Absent when nothing is on record (FR-010). */
   orgHistory?: readonly OrgMemoryBriefEntry[];
+  /** Story #212/#213 (epic #193 P0-3) — the current/next on-call schedule
+   * resolution + live handoff warning, as a recorded fact (never model prose).
+   * Absent when no PagerDuty schedule data exists for this incident (FR-010). */
+  onCallSchedule?: Classified<BriefOnCallSchedule>;
 }
 
 /** `acknowledge_incident` result — the one write (FR-036/FR-037). */

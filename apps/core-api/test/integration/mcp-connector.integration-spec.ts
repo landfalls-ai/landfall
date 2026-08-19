@@ -353,6 +353,10 @@ describe('hosted manager connector (feature 042) — end to end', () => {
   let sessionB = '';
   const authA = { Authorization: '' };
   const authB = { Authorization: '' };
+  // Story #212/#213 (epic #193 P0-3): the raw id of the 'Acme 1' incident,
+  // needed to seed an `oncall.schedule.resolved` event directly through the
+  // generic events endpoint (the MCP surface only ever exposes the display id).
+  let acmeIncidentId = '';
 
   beforeAll(async () => {
     process.env.MCP_GATEWAY_ENABLED = 'true';
@@ -394,6 +398,7 @@ describe('hosted manager connector (feature 042) — end to end', () => {
     // a proposal awaiting approval.
     const inc = (await request(server).post(`/o/${slugA}/incidents`).set(authA).expect(201))
       .body as { id: string };
+    acmeIncidentId = inc.id;
     const ev = async (seq: number, type: string, payload: unknown) =>
       request(server)
         .post(`/o/${slugA}/incidents/${inc.id}/events`)
@@ -575,6 +580,47 @@ describe('hosted manager connector (feature 042) — end to end', () => {
       // Feature 054 (FR-010): no org memory exists for this incident yet, so the
       // brief is byte-identical to before this feature — no `orgHistory` key at all.
       expect(brief).not.toHaveProperty('orgHistory');
+      // Story #212/#213 (epic #193 P0-3, FR-010): no PagerDuty schedule data
+      // exists for this org (no integration configured) — same byte-identical
+      // guarantee, no `onCallSchedule` key at all.
+      expect(brief).not.toHaveProperty('onCallSchedule');
+    });
+
+    it('story #212/#213 (epic #193 P0-3, FR-009): once a schedule resolution is recorded, the brief exposes it as a recorded fact', async () => {
+      // Seeded directly through the generic events endpoint — the same
+      // "mocked PagerDuty read" pattern `oncall-acknowledgement.integration-spec.ts`
+      // uses for `oncall.resolved`; a fold reads the same way regardless of how
+      // the event landed (event-sourcing).
+      const tl = (await request(server).get(`/o/${slugA}/incidents/${acmeIncidentId}/events`).set(authA).expect(200)).body as Array<{ seq?: number }>;
+      const seq = tl.length ? Math.max(...tl.map((e) => e.seq ?? 0)) + 1 : 0;
+      await request(server)
+        .post(`/o/${slugA}/incidents/${acmeIncidentId}/events`)
+        .set(authA)
+        .send({
+          type: 'oncall.schedule.resolved',
+          expectedSeq: seq,
+          payload: {
+            lookupSeq: seq,
+            outcome: 'resolved',
+            scheduleRef: 'SCHED1',
+            current: {
+              responders: [{ responderId: 'r1', displayName: 'Dana Ops', slackReachable: 'unmatched', role: 'primary', escalationPolicyRef: '', provenance: {} }],
+              startsAt: new Date().toISOString(),
+              endsAt: new Date(Date.now() + 6 * 60 * 60_000).toISOString(),
+            },
+            next: null,
+            query: 'q',
+            at: new Date().toISOString(),
+          },
+        })
+        .expect(201);
+
+      const result = await client.callTool({ name: 'get_manager_brief', arguments: { incident: 'Acme 1' } });
+      const brief = toolBody(result);
+      expect(brief).toHaveProperty('onCallSchedule');
+      const onCallSchedule = brief.onCallSchedule as { confidence?: string; value?: { current?: Array<{ displayName?: string }> } };
+      expect(onCallSchedule.confidence).toBe('established');
+      expect(onCallSchedule.value?.current?.[0]?.displayName).toBe('Dana Ops');
     });
 
     it('feature 054: get_org_history returns nothing on record, never an error, for a fresh incident (FR-008 posture applied to this surface)', async () => {

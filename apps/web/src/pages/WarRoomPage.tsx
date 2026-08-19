@@ -30,6 +30,7 @@ import { RoomPanel } from '../features/warroom/RoomPanel';
 import { CanvasPanel, type SubInvestigation } from '../features/warroom/CanvasPanel';
 import { VettingPanel } from '../features/warroom/VettingPanel';
 import { StagingPanel } from '../features/warroom/StagingPanel';
+import { OnCallPanel } from '../features/warroom/OnCallPanel';
 import { useAdmission } from '../features/warroom/hooks/useAdmission';
 import { VoicePanel } from '../features/warroom/VoicePanel';
 import { AgentShareDialog } from '../features/warroom/AgentShareDialog';
@@ -374,6 +375,7 @@ export function WarRoomPage({
                       card scoped to the demo incident's own room — never a
                       floating overlay, never mounted on org-level pages. */}
                   <DemoWizard slug={slug} incidentId={incident} />
+                  <OnCallPanel slug={slug} incident={incident} />
                   <StagingPanel slug={slug} incident={incident} />
                   <VettingPanel slug={slug} incident={incident} />
                 </>

@@ -14,6 +14,7 @@ export * from './telegram-adapter';
 export * from './teams-adapter';
 export * from './datadog-adapter';
 export * from './coralogix-adapter';
+export * from './sentry-adapter';
 export * from './azure-adapter';
 export * from './gcp-adapter';
 // Feature 046: AWS/CloudWatch, the 11th provider — and the first telemetry source

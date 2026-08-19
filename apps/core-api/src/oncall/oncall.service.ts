@@ -13,31 +13,50 @@
 // egress; the PagerDuty read is read-only and skipped (honest lookup-failed) when
 // no creds are configured.
 import { ConflictException, ForbiddenException, Injectable, UnauthorizedException } from '@nestjs/common';
+import { randomUUID } from 'node:crypto';
 import {
   ONCALL_EVENT_TYPES,
   acknowledgedEvent,
   buildPagingNotification,
   channelBoundEvent,
+  dueHandoffWarning,
+  handoffOccurredEvent,
+  escalationIdempotencyKey,
+  escalationPagedEvent,
   joinStates,
   matchesResponderIdentity,
   pagingIdempotencyKey,
   projectChannelMirror,
   projectRoster,
+  projectScheduleResolution,
   resolveAckState,
   resolvedEvent,
   rosterHistory,
+  scheduleResolvedEvent,
   type AckChannel,
   type AckEventRef,
+  type HandoffRecord,
+  type HandoffWarning,
+  type EscalationChainSource,
+  type JoinState,
   type OnCallResolution,
   type OnCallResponder,
+  type ScheduleResolution,
 } from '@landfall/oncall';
-import { COMMS_EVENT_TYPES } from '@landfall/comms';
+import type { PdScheduleResult, PdScheduleShift } from '@landfall/integrations';
+import { COMMS_EVENT_TYPES, draftedEvent } from '@landfall/comms';
+import { PrismaService, orgByTenantId, resolveTenantIdBySlug } from '@landfall/persistence';
 import { IncidentsService } from '../incidents/incidents.service';
 import { IntegrationsService } from '../integrations/integrations.service';
 import { CommsService } from '../comms/comms.service';
 import { EdgeShareService } from '../edge/edge-share.service';
 import { AckTicketService } from './ack-ticket.service';
 import { presenceFromTimeline } from './oncall-presence';
+
+/** Handoff-warning window when the org hasn't set one (spec.md Clarification —
+ * no admin settings UI in this feature; `onCallHandoffWarningMinutes` was added
+ * with deliberately no SQL DEFAULT so this resolution lives in reading code). */
+const DEFAULT_HANDOFF_WARNING_MINUTES = 30;
 
 const ONCALL_ACTOR = 'oncall-service';
 
@@ -67,15 +86,26 @@ export class OnCallService {
     private readonly comms: CommsService,
     private readonly edgeShare: EdgeShareService,
     private readonly ackTickets: AckTicketService,
+    // Epic #193 P0-3: reads `Organization.onCallHandoffWarningMinutes` directly
+    // against PrismaService (PersistenceModule is @Global()) rather than adding an
+    // OrganizationsModule import edge — the same shape `agent-definition.service.ts`
+    // already established for reading org-level tenant configuration.
+    private readonly prisma: PrismaService,
   ) {}
 
-  /** Timeline as the projection input shape used by the libs/oncall folds. */
-  private async timeline(slug: string, incidentId: string) {
+  /** Timeline as the projection input shape used by the libs/oncall folds.
+   * PUBLIC (widened 2026-08-19, research.md R11) so `EscalationSweepService`
+   * can read the same timeline this service's own folds already read, rather
+   * than duplicating the fetch/shape logic. */
+  async timeline(slug: string, incidentId: string) {
     const tl = await this.incidents.getTimeline(slug, incidentId);
     return tl.map((e) => ({ seq: e.seq, type: e.type ?? '', occurredAt: e.occurredAt ?? undefined, payload: (e.payload ?? {}) as Record<string, unknown> }));
   }
 
-  private async isOpen(slug: string, incidentId: string): Promise<boolean> {
+  /** PUBLIC (widened 2026-08-19, research.md R11) — the sweep's FR-012
+   * "never escalate a closed incident" authority. Fails closed (returns
+   * `false`, i.e. "treat as not-open, don't touch it") on any read error. */
+  async isOpen(slug: string, incidentId: string): Promise<boolean> {
     try {
       const res = (await this.incidents.getState(slug, incidentId)) as { state?: { status?: string | null } };
       const status = (res?.state?.status ?? 'open').toLowerCase();
@@ -182,6 +212,217 @@ export class OnCallService {
     return projectRoster(await this.timeline(slug, incidentId));
   }
 
+  // ---- story #212/#213 (epic #193 P0-3): schedules + handoff awareness ----
+
+  /**
+   * Resolve the current on-call SCHEDULE from PagerDuty and append an honest
+   * `oncall.schedule.resolved` event (Principle IV / FR-001/FR-003). Uses
+   * `args.escalationPolicyIds` if supplied, else the org's default (FR-012 — the
+   * reachability closure this feature added, since there is no
+   * incident→service→escalation-policy mapping in the platform). Records an
+   * honest `no-coverage`/`lookup-failed` — NEVER a fabricated shift — when no
+   * policy is configured, PagerDuty isn't configured, or the configured policy
+   * has no schedule-backed level (a pure user-list policy has no shift timing to
+   * report; a recorded, honest scope boundary, not a silent gap).
+   */
+  async resolveSchedule(slug: string, incidentId: string, args?: { escalationPolicyIds?: string[] }): Promise<ScheduleResolution> {
+    const at = new Date().toISOString();
+    let resolution: Omit<ScheduleResolution, 'lookupSeq'>;
+    // Everything that can throw — including resolving the org's DEFAULT
+    // escalation policy ids, which reads through `configWithSecrets` and is
+    // deliberately allowed to throw on a genuine secrets-backend outage — lives
+    // inside this ONE try, so any such failure lands in the catch below as an
+    // honest `lookup-failed` rather than being swallowed into a false
+    // "not configured" `no-coverage` (PR review finding: a bare
+    // `.catch(() => undefined)` on the default-lookup used to sit OUTSIDE this
+    // protection and mislabel a real outage as "no default configured").
+    let query = '';
+    try {
+      const policyIds = args?.escalationPolicyIds?.length ? args.escalationPolicyIds : await this.integrations.pagerDutyDefaultEscalationPolicyIds(slug);
+
+      if (!policyIds || policyIds.length === 0) {
+        resolution = {
+          outcome: 'no-coverage',
+          scheduleRef: '',
+          current: null,
+          next: null,
+          query: '',
+          at,
+          detail: 'no default escalation policy configured for this organization',
+        };
+      } else {
+        query = `GET /escalation_policies?${policyIds.map((id) => `ids[]=${id}`).join('&')}`;
+        const policies = await this.integrations.readEscalationPolicy(slug, { policyIds });
+        if (!policies) {
+          resolution = { outcome: 'lookup-failed', scheduleRef: '', current: null, next: null, query, at, detail: 'pagerduty not configured for tenant' };
+        } else {
+          // Every schedule id feeding the earliest escalation LEVEL that has at
+          // least one (spec.md Clarification: one merged picture per level — the
+          // single most time-urgent boundary across whichever schedules feed
+          // that level, not an exhaustive per-schedule breakdown, and not a
+          // level with no schedule coverage at all skipped in favor of a
+          // lower-priority one that happens to resolve to a single schedule).
+          let scheduleIds: string[] = [];
+          for (const policy of policies) {
+            const levelScheduleIds = policy.levels.find((l) => l.scheduleIds?.length)?.scheduleIds;
+            if (levelScheduleIds?.length) {
+              scheduleIds = levelScheduleIds;
+              break;
+            }
+          }
+          if (scheduleIds.length === 0) {
+            resolution = { outcome: 'no-coverage', scheduleRef: '', current: null, next: null, query, at, detail: 'configured escalation policy has no schedule-backed level' };
+          } else {
+            const scheduleResults = await this.integrations.readSchedules(slug, { scheduleIds });
+            resolution = await this.mergeScheduleResults(slug, scheduleIds, scheduleResults, query, at);
+          }
+        }
+      }
+    } catch (e) {
+      resolution = { outcome: 'lookup-failed', scheduleRef: '', current: null, next: null, query, at, detail: (e as Error).message };
+    }
+
+    const lookupSeq = await this.appendScheduleResolvedEvent(slug, incidentId, resolution);
+    return { ...resolution, lookupSeq };
+  }
+
+  /**
+   * Merge every schedule feeding one escalation level into a single
+   * `ScheduleResolution` (spec.md Clarification — "one merged picture", the
+   * same de-dupe-by-responder posture `readOnCall` already has for a
+   * multi-level policy, applied here across a level's multiple schedules
+   * instead). `current` is the union of every schedule's current responders;
+   * `next` is the schedule whose next shift starts SOONEST — the single most
+   * time-urgent boundary, since that's what a handoff warning needs.
+   */
+  private async mergeScheduleResults(
+    slug: string,
+    scheduleIds: string[],
+    scheduleResults: PdScheduleResult[] | undefined,
+    query: string,
+    at: string,
+  ): Promise<Omit<ScheduleResolution, 'lookupSeq'>> {
+    const scheduleRef = scheduleIds.join(',');
+    if (!scheduleResults) {
+      return { outcome: 'lookup-failed', scheduleRef, current: null, next: null, query, at, detail: 'pagerduty not configured for tenant' };
+    }
+
+    // "current" is the DE-DUPED responder set across every schedule feeding this
+    // level (spec.md Clarification) — who is on call right now, full stop.
+    const seenIds = new Set<string>();
+    const mergedCurrentRaw: PdScheduleShift['responders'] = [];
+    for (const result of scheduleResults) {
+      for (const r of result.current?.responders ?? []) {
+        if (seenIds.has(r.id)) continue;
+        seenIds.add(r.id);
+        mergedCurrentRaw.push(r);
+      }
+    }
+
+    // The handoff boundary (and who it hands off TO) has to come from ONE
+    // schedule, not a blend — pairing an endsAt from one schedule with a
+    // responder from another would report a fabricated handoff. Pick the
+    // schedule whose CURRENT shift ends soonest: the single most time-urgent
+    // boundary across whichever schedules feed this level (spec.md
+    // Clarification), and use THAT schedule's own next shift, which is the one
+    // actually starting at that boundary.
+    let urgent: PdScheduleResult | undefined;
+    for (const result of scheduleResults) {
+      if (!result.current) continue;
+      if (!urgent?.current || Date.parse(result.current.endsAt) < Date.parse(urgent.current.endsAt)) {
+        urgent = result;
+      }
+    }
+
+    const anyResolved = scheduleResults.some((r) => r.outcome === 'resolved');
+    const current = urgent?.current && mergedCurrentRaw.length
+      ? { responders: await this.mapResponders(slug, mergedCurrentRaw, query), startsAt: urgent.current.startsAt, endsAt: urgent.current.endsAt }
+      : null;
+    const next = urgent?.next
+      ? { responders: await this.mapResponders(slug, urgent.next.responders, query), startsAt: urgent.next.startsAt, endsAt: urgent.next.endsAt }
+      : null;
+
+    return {
+      outcome: anyResolved ? 'resolved' : 'no-coverage',
+      scheduleRef,
+      current,
+      next,
+      query,
+      at,
+    };
+  }
+
+  /** OCC append of `oncall.schedule.resolved`; lookupSeq is set to the landing seq
+   * (mirrors `appendResolvedEvent`). */
+  private async appendScheduleResolvedEvent(slug: string, incidentId: string, resolution: Omit<ScheduleResolution, 'lookupSeq'>): Promise<number> {
+    for (let attempt = 0; attempt < 6; attempt++) {
+      const tl = await this.incidents.getTimeline(slug, incidentId);
+      const expectedSeq = tl.length ? Math.max(...tl.map((e) => e.seq ?? 0)) + 1 : 0;
+      const full: ScheduleResolution = { ...resolution, lookupSeq: expectedSeq };
+      const ev = scheduleResolvedEvent(full);
+      try {
+        await this.incidents.appendSystemEvent(slug, incidentId, { type: ev.type, expectedSeq, payload: ev.payload }, ONCALL_ACTOR);
+        return expectedSeq;
+      } catch (e) {
+        if (e instanceof ConflictException) continue;
+        throw e;
+      }
+    }
+    throw new ConflictException('could not append oncall.schedule.resolved after retries');
+  }
+
+  /**
+   * The current schedule-resolution projection (read-only), plus the live
+   * handoff warning (if any) computed from it — never persisted, always derived
+   * at read time from the org's configured window (FR-005). The client never
+   * receives the raw org config value, only this already-derived warning.
+   */
+  async getScheduleResolution(slug: string, incidentId: string): Promise<{ resolution: ScheduleResolution; handoffWarning: HandoffWarning | null }> {
+    const tl = await this.timeline(slug, incidentId);
+    const resolution = projectScheduleResolution(tl);
+    const warningMinutes = await this.handoffWarningMinutes(slug);
+    const handoffWarning = dueHandoffWarning(resolution, warningMinutes, new Date().toISOString());
+    return { resolution, handoffWarning };
+  }
+
+  /** `Organization.onCallHandoffWarningMinutes ?? 30` (research.md R7) — never a
+   * bare `organization.findUnique`, since RLS is enforced on `dev`. */
+  private async handoffWarningMinutes(slug: string): Promise<number> {
+    const tenantId = await resolveTenantIdBySlug(this.prisma, slug);
+    if (!tenantId) return DEFAULT_HANDOFF_WARNING_MINUTES;
+    const org = await orgByTenantId(this.prisma, tenantId, { onCallHandoffWarningMinutes: true });
+    return org?.onCallHandoffWarningMinutes ?? DEFAULT_HANDOFF_WARNING_MINUTES;
+  }
+
+  /**
+   * Append `oncall.handoff.occurred` for this idempotency key unless the timeline
+   * already has one (story #213, FR-006/FR-007). Mirrors `appendAckIfAbsent`'s
+   * re-check-inside-the-OCC-retry-loop shape (research.md R5): two sweep ticks
+   * racing across replicas collide on `expectedSeq`, and the loser re-reads,
+   * finds the winner's event, and returns without appending a duplicate.
+   * PUBLIC so `OnCallHandoffSweepService` (story #213, a separate provider) can
+   * call it directly rather than duplicating the OCC-retry shape.
+   */
+  async appendHandoffIfAbsent(slug: string, incidentId: string, record: Omit<HandoffRecord, 'seq'>): Promise<{ recorded: boolean }> {
+    for (let attempt = 0; attempt < 6; attempt++) {
+      const tl = await this.timeline(slug, incidentId);
+      const alreadyRecorded = tl.some(
+        (e) => e.type === ONCALL_EVENT_TYPES.handoffOccurred && (e.payload as Record<string, unknown>)?.idempotencyKey === record.idempotencyKey,
+      );
+      if (alreadyRecorded) return { recorded: false };
+      const ev = handoffOccurredEvent(record);
+      const expectedSeq = tl.length ? Math.max(...tl.map((e) => e.seq ?? 0)) + 1 : 0;
+      try {
+        await this.incidents.appendSystemEvent(slug, incidentId, { type: ev.type, expectedSeq, payload: ev.payload }, ONCALL_ACTOR);
+        return { recorded: true };
+      } catch (e) {
+        if (e instanceof ConflictException) continue; // concurrent writer — re-read + re-check
+        throw e;
+      }
+    }
+    throw new ConflictException('could not record handoff after retries');
+  }
+
   /**
    * Per-responder acknowledged / joined-present / joined-left / not-joined for the
    * live status page (feature 055, T015).
@@ -204,6 +445,59 @@ export class OnCallService {
         .map((a) => a.responderId),
     );
     return { items: joinStates(resolution.responders, presence, acked) };
+  }
+
+  /**
+   * The full assembly `EscalationSweepService` needs (feature 056, research.md
+   * R11) — a superset of {@link getJoinStates}: the roster+round (`resolution`),
+   * the same `JoinState[]` `getJoinStates` returns, AND, per responder, the
+   * timestamp their CURRENT round's page was actually SENT (never merely
+   * drafted — FR-007a: a drafted-but-unsent page must not start the
+   * escalation countdown). Correlates each responder's most recent `kind:
+   * 'page'` draft to its `comms.message.sent` event by `messageId`; a
+   * responder with no send correlated (still drafted, never sent, or never
+   * paged at all) is simply absent from `sentAtByResponder` — the caller
+   * treats that as "not outstanding" (never claims a countdown that never
+   * started).
+   */
+  async assembleJoinState(
+    slug: string,
+    incidentId: string,
+  ): Promise<{ resolution: OnCallResolution; joinStates: JoinState[]; sentAtByResponder: Map<string, string> }> {
+    const tl = await this.timeline(slug, incidentId);
+    const resolution = projectRoster(tl);
+    const presence = presenceFromTimeline(tl);
+    const acked = new Set(
+      this.ackEvents(tl)
+        .filter((a) => a.resolutionSeq === resolution.lookupSeq)
+        .map((a) => a.responderId),
+    );
+    const states = joinStates(resolution.responders, presence, acked);
+
+    const sentAtByMessageId = new Map<string, string>();
+    for (const e of tl) {
+      if (e.type !== COMMS_EVENT_TYPES.sent) continue;
+      const p = e.payload as Record<string, unknown>;
+      const messageId = String(p.messageId ?? '');
+      const at = String(p.at ?? e.occurredAt ?? '');
+      if (messageId && at) sentAtByMessageId.set(messageId, at);
+    }
+    const sentAtByResponder = new Map<string, string>();
+    for (const e of tl) {
+      if (e.type !== COMMS_EVENT_TYPES.drafted) continue;
+      const p = e.payload as Record<string, unknown>;
+      if (p.kind !== 'page') continue;
+      const responderId = String(p.responderId ?? '');
+      const messageId = String(p.messageId ?? '');
+      if (!responderId) continue;
+      const sentAt = sentAtByMessageId.get(messageId);
+      // Timeline is append-ordered, so the LAST match per responder wins —
+      // the most recent page is the one that matters for "is it outstanding".
+      if (sentAt) sentAtByResponder.set(responderId, sentAt);
+      else sentAtByResponder.delete(responderId); // a newer, still-unsent draft supersedes an older sent one
+    }
+
+    return { resolution, joinStates: states, sentAtByResponder };
   }
 
   /**
@@ -389,6 +683,143 @@ export class OnCallService {
       drafted.push({ messageId: res.messageId, responderId: responder.responderId, idempotencyKey: key });
     }
     return { drafted };
+  }
+
+  /**
+   * Draft, APPROVE, and SEND one escalation-level page (feature 056,
+   * research.md R9/FR-011a). Unlike {@link pageResponders} (which only DRAFTS
+   * the initial page for a human to click approve on), this walks the FULL
+   * feature-009 comms path — draft → approve → send — because the standing
+   * approval (`EscalationApprovalService`) is precisely what authorizes
+   * skipping the per-message human click for THIS narrow class of message
+   * (Constitution Principle V — see plan.md's Constitution Check /
+   * research.md R12). The caller (`EscalationSweepService`) MUST have already
+   * verified a valid standing approval exists before calling this.
+   *
+   * Uses `escalationIdempotencyKey`, NOT `buildPagingNotification`'s own
+   * default (plain `pagingIdempotencyKey`) — passing the default through
+   * would collide a level-1 escalation page with the ORIGINAL page to the
+   * same responder in the same round and get silently suppressed as a
+   * duplicate (research.md R9).
+   */
+  async sendEscalationPage(
+    slug: string,
+    incidentId: string,
+    args: {
+      responder: OnCallResponder;
+      level: number;
+      resolutionSeq: number;
+      chainSource: EscalationChainSource;
+      policyRef: string;
+      approvedByUserId: string;
+      standingApprovalVersion: string;
+    },
+  ): Promise<{ status: 'drafted-only' | 'sent' | 'rejected' | 'failed'; messageId: string; reason?: string }> {
+    const idempotencyKey = escalationIdempotencyKey(incidentId, args.responder.responderId, args.resolutionSeq, args.level);
+
+    const state = (await this.incidents.getState(slug, incidentId).catch(() => ({}))) as {
+      state?: { severity?: string | null; entity?: string | null; impact?: string | null };
+    };
+    const notice = {
+      severity: state?.state?.severity ?? undefined,
+      entity: state?.state?.entity ?? undefined,
+      impact: state?.state?.impact ?? undefined,
+    };
+    const share = await this.edgeShare.mint(slug, incidentId, { sub: args.approvedByUserId, email: '' });
+    const dashboardUrl = share.shareUrl;
+    const onboardingSnippet = share.instructions;
+    const ackUrl = await this.ackTickets
+      .mintAckLink(slug, incidentId, args.responder.responderId, args.resolutionSeq)
+      .catch(() => undefined);
+
+    const page = buildPagingNotification({
+      incidentId,
+      responder: args.responder,
+      resolutionSeq: args.resolutionSeq,
+      notice,
+      dashboardUrl,
+      onboardingSnippet,
+      ackUrl,
+    });
+
+    // At-most-once (FR-008/SC-002), SAFE under true concurrency — unlike
+    // `pageResponders()`'s single pre-check, this re-reads the timeline and
+    // re-checks the idempotency key on EVERY retry attempt (the exact shape
+    // `appendAckIfAbsent` already uses), so two sweep ticks racing on the
+    // SAME (incident, responder, round, level) cannot both win: the loser's
+    // `expectedSeq` OCC append fails, it re-reads, and now SEES the winner's
+    // draft and returns `drafted-only` instead of appending a duplicate.
+    // `CommsService.draft()` itself would NOT be safe here — its own retry
+    // loop only re-checks `expectedSeq`, never the idempotency key, so two
+    // concurrent callers that both passed an OUTER, one-time pre-check would
+    // otherwise both succeed in drafting a duplicate (found by
+    // oncall-escalation.integration-spec.ts's overlapping-tick test).
+    let messageId: string | undefined;
+    let version = '';
+    for (let attempt = 0; attempt < 6; attempt++) {
+      const tl = await this.timeline(slug, incidentId);
+      const existingDraft = tl.find(
+        (e) => e.type === COMMS_EVENT_TYPES.drafted && (e.payload as Record<string, unknown>)?.idempotencyKey === idempotencyKey,
+      );
+      if (existingDraft) {
+        return { status: 'drafted-only', messageId: String((existingDraft.payload as Record<string, unknown>).messageId ?? '') };
+      }
+      const candidateId = `msg-${randomUUID()}`;
+      const ev = draftedEvent(candidateId, page.channel, page.body, 'page', new Date().toISOString());
+      // FR-009: the extra payload fields an escalation page carries beyond a
+      // regular page — level, chain provenance, and the standing-approval
+      // version that authorized the automated send. Same convention feature
+      // 028's paging already uses (extra fields merged onto the drafted
+      // event's payload, never a parallel event family).
+      const payload = {
+        ...ev.payload,
+        idempotencyKey,
+        responderId: page.responderId,
+        dashboardUrl: page.dashboardUrl,
+        onboardingSnippet: page.onboardingSnippet,
+        slackReachable: args.responder.slackReachable,
+        escalationLevel: args.level,
+        chainRef: { source: args.chainSource, policyRef: args.policyRef || undefined },
+        standingApprovalVersion: args.standingApprovalVersion,
+      };
+      const expectedSeq = tl.length ? Math.max(...tl.map((e) => e.seq ?? 0)) + 1 : 0;
+      try {
+        await this.incidents.appendEvent(slug, incidentId, { type: ev.type, expectedSeq, payload }, args.approvedByUserId);
+        messageId = candidateId;
+        version = String(ev.payload.version);
+        break;
+      } catch (e) {
+        if (e instanceof ConflictException) continue; // concurrent writer — re-read + re-check
+        throw e;
+      }
+    }
+    if (!messageId) throw new ConflictException('could not draft escalation page after retries');
+
+    const approveResult = await this.comms.approve(slug, incidentId, args.approvedByUserId, messageId, version);
+    if (approveResult.status !== 'approved') {
+      return { status: 'rejected', messageId, reason: 'approve-failed' };
+    }
+    const sendResult = await this.comms.send(slug, incidentId, args.approvedByUserId, messageId);
+    if (sendResult.status !== 'sent') {
+      // A canSend refusal (or adapter failure) is recorded on the timeline by
+      // CommsService.send() itself (a `comms.message.failed` event, or the
+      // rejection reason is simply not a `sent` status) — this is defensive,
+      // not the expected path given steps above already checked the approval
+      // gate, but it must never be silently swallowed.
+      return { status: sendResult.status === 'failed' ? 'failed' : 'rejected', messageId, reason: sendResult.reason };
+    }
+
+    const pagedEvent = escalationPagedEvent(
+      args.resolutionSeq,
+      args.level,
+      [args.responder.responderId],
+      args.chainSource,
+      args.policyRef,
+      new Date().toISOString(),
+    );
+    await this.appendOcc(slug, incidentId, pagedEvent.type, pagedEvent.payload);
+
+    return { status: 'sent', messageId };
   }
 
   /**
