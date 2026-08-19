@@ -18,3 +18,8 @@ export {
   GithubPlugin,
   type GithubPluginConfig,
 } from './github/github.plugin';
+// Feature 20260819-121117: Sentry — error-telemetry read plugin.
+export {
+  SentryPlugin,
+  type SentryPluginConfig,
+} from './sentry/sentry.plugin';
