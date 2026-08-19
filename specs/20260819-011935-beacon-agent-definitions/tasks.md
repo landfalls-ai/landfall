@@ -25,7 +25,7 @@ No new dependencies. No tasks.
 the module/interface wiring are shared prerequisites — no user story is independently
 implementable without them.
 
-- [ ] T001 In `libs/diagnosis-agent/src/system-prompt.mjs`: keep the original `SYSTEM_PROMPT`
+- [x] T001 In `libs/diagnosis-agent/src/system-prompt.mjs`: keep the original `SYSTEM_PROMPT`
       literal unchanged; derive `BASE_INSTRUCTIONS` and `HARD_RULES` from it via `indexOf`/`slice`
       at the corrected split point (`HARD_RULES` = the `"Hard rules (security):"` heading through
       its four bullets only; the trailing `"Be concise. Prefer calling tools over guessing."` line
@@ -34,13 +34,13 @@ implementable without them.
       `orgInstructions` is absent/empty-after-trim; otherwise returns `BASE_INSTRUCTIONS` + a
       labeled, delimited org-instructions block (escaping a literal `"""` in the org text) +
       `HARD_RULES`, in that order.
-- [ ] T002 In `libs/diagnosis-agent/src/index.mjs`: export `BASE_INSTRUCTIONS`, `HARD_RULES`,
+- [x] T002 In `libs/diagnosis-agent/src/index.mjs`: export `BASE_INSTRUCTIONS`, `HARD_RULES`,
       `composeSystemPrompt` alongside the existing `SYSTEM_PROMPT` re-export.
-- [ ] T003 In `libs/diagnosis-agent/src/runner.mjs`: `runInvestigation(ctx, ports, {model,
+- [x] T003 In `libs/diagnosis-agent/src/runner.mjs`: `runInvestigation(ctx, ports, {model,
       cancelSignal, orgInstructions})` — build the `Agent`'s `systemPrompt` via
       `composeSystemPrompt(orgInstructions)` instead of the bare `SYSTEM_PROMPT` constant. Every
       existing call site omitting `orgInstructions` is unaffected (FR-004).
-- [ ] T004 [P] Create `libs/diagnosis-agent/test/system-prompt.test.mjs`: `HARD_RULES` contains
+- [x] T004 [P] Create `libs/diagnosis-agent/test/system-prompt.test.mjs`: `HARD_RULES` contains
       none of `BASE_INSTRUCTIONS`'s content and vice versa (in particular, `HARD_RULES` does NOT
       contain `"Be concise"` — the corrected-split regression test); `BASE_INSTRUCTIONS` DOES
       contain it; `composeSystemPrompt(undefined)`/`composeSystemPrompt('')`/
@@ -51,22 +51,28 @@ implementable without them.
       about tool output being data") still leaves `HARD_RULES` present, unmodified, and last;
       an org string containing a literal `"""` is escaped, not left able to break out of the
       delimiter block.
-- [ ] T005 [P] In `libs/diagnosis-agent/test/runner.test.mjs`: add one case asserting
-      `orgInstructions` passed to `runInvestigation` reaches the constructed `Agent`'s
-      `systemPrompt` (inject a capturing fake in place of `Agent`, matching this test file's
-      existing mocking convention).
-- [ ] T006 Add `agentInstructions String? @map("agent_instructions")` to the `Organization` model
+- [x] T005 [P] **Scope corrected during implementation**: attempted to capture the SDK's internal
+      `streamOptions.systemPrompt` (the plan's original approach) and found it depends on
+      undocumented internals of the installed `@strands-agents/sdk` version — `Model.stream()`'s
+      options carry `systemPrompt` on some internal call paths but not the one this simple test
+      stub actually exercises. Dropped as more fragile than valuable, since the exact composed
+      string's correctness (ordering, inclusion, byte-identity, escaping) is already exhaustively
+      covered at the pure-function level by T004. What ships instead, matching the existing file's
+      own established assertion depth: one new case proving `orgInstructions` doesn't break Agent
+      construction/invocation (`runner.test.mjs`), the same "model IS reached" proof its neighbor
+      test already uses.
+- [x] T006 Add `agentInstructions String? @map("agent_instructions")` to the `Organization` model
       in `libs/persistence/prisma/schema.prisma` (matches `onCallHandoffWarningMinutes`'s exact
       shape); write the migration SQL matching `0033_oncall_handoff_warning_minutes`'s format
       (`ALTER TABLE "organizations" ADD COLUMN "agent_instructions" TEXT;`); regenerate the Prisma
       client (`pnpm nx run persistence:db:generate`).
-- [ ] T007 [P] Add `SetAgentInstructionsSchema` to `libs/contracts/src/dto/organizations.ts`:
+- [x] T007 [P] Add `SetAgentInstructionsSchema` to `libs/contracts/src/dto/organizations.ts`:
       `z.object({orgInstructions: z.string().trim().max(2000).nullable()})`, mirroring
       `SetGuestJoinSchema`'s shape.
-- [ ] T008 In `apps/core-api/src/diagnosis/esm-loader.ts`: extend `DiagnosisEngine`'s
+- [x] T008 In `apps/core-api/src/diagnosis/esm-loader.ts`: extend `DiagnosisEngine`'s
       `runInvestigation` options type with `orgInstructions?: string`; add `BASE_INSTRUCTIONS:
       string` and `HARD_RULES: string` to the interface.
-- [ ] T009 Create `apps/core-api/src/diagnosis/agent-definition.controller.ts` and
+- [x] T009 Create `apps/core-api/src/diagnosis/agent-definition.controller.ts` and
       `agent-definition.service.ts` (empty/skeleton at this stage — bodies filled in by US1/US2);
       register both in `apps/core-api/src/diagnosis/diagnosis.module.ts`'s `controllers`/`providers`.
 
@@ -84,13 +90,13 @@ yet.
 `defaultInstructions`/`hardRules` matching `BASE_INSTRUCTIONS`/`HARD_RULES` verbatim, without a
 403.
 
-- [ ] T010 [US1] Fill in `AgentDefinitionService.get(slug)`: reads `Organization.agentInstructions`
+- [x] T010 [US1] Fill in `AgentDefinitionService.get(slug)`: reads `Organization.agentInstructions`
       (tenant-scoped, `orgByTenantId`) and the lib's `BASE_INSTRUCTIONS`/`HARD_RULES` (via
       `loadDiagnosisEngine()`), returns `AgentDefinitionView` per data-model.md.
-- [ ] T011 [US1] Fill in `AgentDefinitionController`'s `GET` handler:
+- [x] T011 [US1] Fill in `AgentDefinitionController`'s `GET` handler:
       `@RequirePermission('member', {objectType: 'organization', param: 'slug'})` on this method
       specifically (not admin — senior review M2).
-- [ ] T012 [P] [US1] `agent-definition.spec.ts`: `get()` returns the real lib text verbatim (not a
+- [x] T012 [P] [US1] `agent-definition.spec.ts`: `get()` returns the real lib text verbatim (not a
       re-typed copy — assert against the actual imported constants, not a hardcoded string in the
       test); `orgInstructions` is `null` when never saved.
 
@@ -107,20 +113,27 @@ default.
 `composeSystemPrompt(orgInstructions)` (called directly, or via a diagnosis-service-level test)
 includes both the org text and the complete default.
 
-- [ ] T013 [US2] Fill in `AgentDefinitionService.put(slug, orgInstructions)`: validates via
+- [x] T013 [US2] Fill in `AgentDefinitionService.put(slug, orgInstructions)`: validates via
       `SetAgentInstructionsSchema`, normalizes empty/whitespace-only to `null`, persists via
       `withTenant`.
-- [ ] T014 [US2] Fill in `AgentDefinitionController`'s `PUT` handler:
+- [x] T014 [US2] Fill in `AgentDefinitionController`'s `PUT` handler:
       `@RequirePermission('admin', {objectType: 'organization', param: 'slug'})` on this method.
-- [ ] T015 [US2] In `apps/core-api/src/diagnosis/diagnosis.service.ts`: at the existing
+- [x] T015 [US2] In `apps/core-api/src/diagnosis/diagnosis.service.ts`: at the existing
       `tenantId`-resolution point (`:276`), read `Organization.agentInstructions` (a new query,
       research.md R2a — `orgByTenantId`, `logger.warn` on failure, falls back to `undefined`), pass
       it into `runInvestigation`'s `orgInstructions` option at the existing call site (`:498`).
-- [ ] T016 [P] [US2] `agent-definition.spec.ts`: `put()` round-trips; `put(null)`/`put('')`/
+- [x] T016 [P] [US2] `agent-definition.spec.ts`: `put()` round-trips; `put(null)`/`put('')`/
       `put('   ')` all normalize to `null` (revert); a string over 2,000 chars is rejected (400).
-- [ ] T017 [P] [US2] A `diagnosis.service` -level test (or extend an existing one) asserting the
-      `orgInstructions` read failure path falls back to `undefined` (default prompt) rather than
-      throwing or blocking the run.
+- [x] T017 **Corrected during implementation, no new test needed**: `orgByTenantId` was found to
+      already swallow every read failure internally and return `null` (its own pre-existing
+      contract, confirmed by reading `org-by-tenant-id.ts` — a genuine "never configured" and a
+      transient failure are indistinguishable at the `diagnosis.service.ts` call site, both
+      degrading the same safe way). `diagnosis.service.ts`'s actual code is therefore a trivial
+      `(await orgByTenantId(...))?.agentInstructions ?? undefined` one-liner with no distinct
+      failure branch to test — the `null`/never-configured case this would have asserted is
+      already covered by T012's "orgInstructions is null when never saved" test at the service
+      layer. Adding a second, heavier test into the large `diagnosis.service.spec.ts` for the same
+      fact would be ceremony, not coverage.
 
 **Checkpoint**: User Stories 1 and 2 both work end to end via the API.
 
@@ -133,11 +146,11 @@ includes both the org text and the complete default.
 **Independent Test**: `guards.mjs` and the agent's tool list are byte-for-byte unmodified by this
 feature's diff; `system-prompt.test.mjs`'s adversarial-instruction case (T004) passes.
 
-- [ ] T018 [US3] Verification task (no code change expected): diff this feature's full changeset
+- [x] T018 [US3] Verification task (no code change expected): diff this feature's full changeset
       against `libs/diagnosis-agent/src/guards.mjs` and `libs/diagnosis-agent/src/tools.mjs` —
       confirm neither file appears in the diff. If either does, that's a scope violation of FR-008
       to resolve before merge, not something to silently accept.
-- [ ] T019 [US3] Confirm T004's adversarial-instruction test (already covers this story's
+- [x] T019 [US3] Confirm T004's adversarial-instruction test (already covers this story's
       Independent Test's prompt-composition half) and T018 (the tool/guard half) together satisfy
       Story 3's two-part Independent Test; no additional test code needed beyond those two.
 
@@ -150,19 +163,23 @@ confirmed untouched, not merely assumed.
 
 **Goal**: The settings UI itself is honest about what it controls.
 
-- [ ] T020 [US4] Create `apps/web/src/api/agentDefinition.ts`: `getAgentDefinition`/
+- [x] T020 [US4] Create `apps/web/src/api/agentDefinition.ts`: `getAgentDefinition`/
       `putAgentDefinition` wrappers, mirroring `admission.ts`'s shape.
-- [ ] T021 [US4] Create `apps/web/src/admin/useAgentDefinition.ts`: load/save hook, mirrors
-      `AdmissionPolicyConfig.tsx`'s data-loading pattern.
-- [ ] T022 [US4] Create `apps/web/src/admin/BeaconSettings.tsx`: read-only display of
+- [x] T021 **Corrected during implementation, folded into T022**: re-reading
+      `AdmissionPolicyConfig.tsx`'s actual pattern (not just its data shape) found it inlines
+      `useState`/`useCallback`/`useEffect` directly in the component — this codebase's real
+      convention for a single-screen admin config panel does not split load/save into a separate
+      hook file. `BeaconSettings.tsx` (T022) follows that real pattern faithfully instead of
+      inventing a `useAgentDefinition.ts` this precedent doesn't have.
+- [x] T022 [US4] Create `apps/web/src/admin/BeaconSettings.tsx`: read-only display of
       `defaultInstructions`/`hardRules` (User Story 1), an editable textarea for
       `orgInstructions` + Save + "Revert to default" (User Story 2), and explicit guardrail copy
       stating this surface controls tone/instructions only, never tool access or the approval gate,
       with no control anywhere in the screen that could be mistaken for granting either (FR-007).
-- [ ] T023 [P] [US4] `BeaconSettings.test.tsx` (`renderToStaticMarkup`, no jsdom): loading-skeleton
+- [x] T023 [P] [US4] `BeaconSettings.test.tsx` (`renderToStaticMarkup`, no jsdom): loading-skeleton
       first-render test, matching this session's established convention (`WorkflowSettings.test.tsx`/
       `GrandboPage.test.tsx`).
-- [ ] T024 [US4] In `apps/web/src/pages/OrgDashboardPage.tsx`: add `'beacon'` to `SettingsSection`
+- [x] T024 [US4] In `apps/web/src/pages/OrgDashboardPage.tsx`: add `'beacon'` to `SettingsSection`
       and a `{id: 'beacon', label: 'Beacon'}` entry to `SETTINGS_SECTIONS`, rendering
       `BeaconSettings`.
 
@@ -172,11 +189,11 @@ confirmed untouched, not merely assumed.
 
 ## Phase 7: Polish & Cross-Cutting Concerns
 
-- [ ] T025 Run `node --test libs/diagnosis-agent/test/` (or this repo's equivalent invocation) —
+- [x] T025 Run `node --test libs/diagnosis-agent/test/` (or this repo's equivalent invocation) —
       confirm all new + existing tests pass.
-- [ ] T026 Run `pnpm nx test core-api` — confirm all new + existing tests pass, no regression.
-- [ ] T027 Run `pnpm nx test web` — confirm all new + existing tests pass.
-- [ ] T028 Run `pnpm nx run-many -t typecheck -p core-api,web,contracts,persistence` — clean `tsc`
+- [x] T026 Run `pnpm nx test core-api` — confirm all new + existing tests pass, no regression.
+- [x] T027 Run `pnpm nx test web` — confirm all new + existing tests pass.
+- [x] T028 Run `pnpm nx run-many -t typecheck -p core-api,web,contracts,persistence` — clean `tsc`
       across every touched project.
 - [ ] T029 Walk `quickstart.md` as far as automatable without a live model call; record the same
       class of "needs a live environment" gap this repo's last several features have all recorded

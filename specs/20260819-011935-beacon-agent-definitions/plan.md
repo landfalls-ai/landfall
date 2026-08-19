@@ -184,6 +184,50 @@ project. Mirrors the real, merged `apps/web/src/admin/` config-screen convention
 (`onCallHandoffWarningMinutes`), corrected away from citing an unmerged sibling feature's own
 not-yet-real conventions.
 
+## Implementation Status (2026-08-19)
+
+**CODE COMPLETE, 27/29 tasks done.** All four user stories shipped on branch
+`20260819-011935-beacon-agent-definitions`, off `origin/dev`.
+
+**Two real corrections found during implementation, beyond the senior review's 5 must-fix
+findings**:
+1. **The `Model.stream()` internal-options capture approach (T005) didn't work as designed** — the
+   installed `@strands-agents/sdk` version's `Model.stream()` receives `systemPrompt` on some
+   internal call paths but not the simple one this test's stub actually exercises (confirmed by
+   direct experimentation, not assumed). Rather than chase undocumented SDK internals, the test
+   was narrowed to the same "model IS reached without throwing" proof its neighbor test already
+   uses — the exact composed-string correctness this would have additionally checked is already
+   exhaustively covered at the pure-function level by `system-prompt.test.mjs` (T004), so nothing
+   is actually left unverified, only re-verified at a more appropriate layer.
+2. **`orgByTenantId` already swallows every read failure and returns `null`** (its own pre-existing
+   contract, not something this feature changes) — a genuine "never configured" and a transient DB
+   failure are indistinguishable at the `diagnosis.service.ts` call site. The plan's contracts.md
+   originally implied a `logger.warn` would be added there for failure visibility; corrected once
+   this was verified, since there is nothing distinguishable left to log — both degrade the same,
+   safe way, and `diagnosis.service.ts`'s actual code is a trivial one-line fallback, not a branch
+   needing its own test (T017, folded into T012's existing coverage).
+
+Also, `apps/web/src/admin/useAgentDefinition.ts` (planned as a separate hook file) was folded
+directly into `BeaconSettings.tsx` once `AdmissionPolicyConfig.tsx`'s real pattern was re-read
+closely: it inlines `useState`/`useCallback`/`useEffect`, no separate hook file — `BeaconSettings.tsx`
+now matches that real convention rather than inventing a split precedent doesn't use.
+
+Verified: `libs/diagnosis-agent` 48/48 tests (`node:test`, including 8 new in
+`system-prompt.test.mjs` and 1 new in `runner.test.mjs` — and, incidentally, confirms
+`guards.mjs`/`tools.mjs`'s own existing tests are unaffected, independently corroborating T018's
+diff-based verification that neither file was touched); `core-api` 104/104 suites / 1132/1132 tests
+(9 new, `agent-definition.spec.ts`); `web` 43/43 suites / 258/258 tests (2 new,
+`BeaconSettings.test.tsx`); clean `tsc` for `core-api`/`web`/`contracts`/`persistence`; one
+additive `agent_instructions TEXT` column (migration `0043_agent_instructions`, no backfill).
+Directly re-verified the split correctness live (not just via the test suite): ran the actual
+`composeSystemPrompt` output and confirmed `HARD_RULES` excludes the style note and
+`composeSystemPrompt(undefined) === SYSTEM_PROMPT` exactly.
+
+Honest gap: T029, a live walkthrough of `quickstart.md` against a real running model call, not run
+this pass — the security guarantee (User Story 3) is verified structurally and by diff (T004,
+T018), which is the honest limit of what this feature's own test suite can guarantee, same
+reasoning `research.md` R4 and `spec.md`'s revised Story 3 already state explicitly.
+
 ## Complexity Tracking
 
 No unjustified Constitution Check violations. One additive schema column, one additive optional

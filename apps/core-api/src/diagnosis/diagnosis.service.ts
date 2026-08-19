@@ -4,7 +4,7 @@
 // bound here to the trusted incident context. Model = local Ollama/Qwen (dev).
 import { ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { AppConfigService } from '@landfall/config';
-import { PrismaService, resolveTenantIdBySlug } from '@landfall/persistence';
+import { PrismaService, orgByTenantId, resolveTenantIdBySlug } from '@landfall/persistence';
 import type { TimelineEvent as TimelineEventDto } from '@landfall/contracts';
 import { IncidentsService } from '../incidents/incidents.service';
 import { DashboardsEngine } from '../dashboards/dashboards.engine';
@@ -279,6 +279,17 @@ export class DiagnosisService {
         const tenantId = await this.resolveTenantId(slug);
         const engine = await loadDiagnosisEngine();
         const { buildModel, runInvestigation, SCENARIO } = engine;
+        // Feature 20260819 (Org-Editable Agent Definitions, "Beacon"): a
+        // genuinely new query (research.md R2a — there is no pre-fetched
+        // Organization row in scope here to read a field off of), accepted
+        // as small relative to this run's other DB reads and multi-minute
+        // duration. `orgByTenantId` already swallows any read failure and
+        // returns `null` (its own existing contract, not something this
+        // feature changes) — a genuine "never configured" and a transient
+        // read failure are therefore indistinguishable here, and both
+        // degrade the same, safe direction: the unmodified default prompt.
+        const orgInstructions =
+          (await orgByTenantId(this.prisma, tenantId, { agentInstructions: true }))?.agentInstructions ?? undefined;
         // Data port (022): 'live' routes reads through the credential-proxied
         // signals plugins (CloudWatch → LocalStack in dev/CTF); default stays
         // the deterministic recorded fixture.
@@ -498,7 +509,11 @@ export class DiagnosisService {
         // abandoned wait.
         const runDeadlineController = new AbortController();
         await withDeadline(
-          runInvestigation(ctx, ports, { model: buildModel(), cancelSignal: runDeadlineController.signal }),
+          runInvestigation(ctx, ports, {
+            model: buildModel(),
+            cancelSignal: runDeadlineController.signal,
+            orgInstructions,
+          }),
           this.config.diagnosisRunTimeoutMs,
           runDeadlineController,
         );

@@ -40,6 +40,9 @@ in scope there to read a field off of, corrected from the first draft's implicat
 free), accepted as a real but small cost: the run itself takes minutes of model calls and already
 performs several DB reads at this stage (`buildLiveScope`, org memory, timeline). A transient
 failure on this one read degrades safely (falls back to `undefined` → the unmodified default
-prompt, the safe direction) via `orgByTenantId`'s existing swallow-and-return-`null` behavior — a
-`logger.warn` is added at this call site specifically so that silent degradation is at least
-visible in logs, not silently invisible.
+prompt, the safe direction) via `orgByTenantId`'s existing swallow-and-return-`null` behavior.
+**Implementation note**: `orgByTenantId` already swallows any failure internally and returns
+`null` — it never rejects — so a genuine "never configured" and a transient read failure are
+indistinguishable at this call site; both degrade the same, safe way. No new logging was added
+here, since there is nothing this call site could distinguish to log beyond what `orgByTenantId`
+already decided.

@@ -240,3 +240,43 @@ test('R1: runInvestigation without a cancelSignal behaves exactly as before (no 
   }
   assert.equal(called, true);
 });
+
+// Feature 20260819 (Org-Editable Agent Definitions, "Beacon"): orgInstructions
+// must not break Agent construction/invocation — the same "model IS reached"
+// proof the existing test above uses. The exact composed-string content
+// (ordering, inclusion, byte-identity when absent, escaping) is already
+// exhaustively covered at the pure-function level in system-prompt.test.mjs;
+// attempting to also capture the SDK's internal streamOptions shape here
+// proved to depend on undocumented internals of the installed SDK version
+// (`Model.stream()`'s options do not carry `systemPrompt` on every internal
+// call path — only some) and was dropped as more fragile than valuable. What
+// matters at THIS layer is narrower and is what's actually asserted: passing
+// orgInstructions through doesn't throw before the model is reached, proving
+// runner.mjs's one-line change from `SYSTEM_PROMPT` to
+// `composeSystemPrompt(orgInstructions)` didn't break construction.
+test('orgInstructions passed to runInvestigation does not break Agent construction/invocation', async () => {
+  let called = false;
+  class RespondsOnceModel extends Model {
+    updateConfig() {}
+    getConfig() {
+      return {};
+    }
+    async *stream() {
+      called = true;
+      yield { type: 'messageStop', data: { stopReason: 'endTurn' } };
+      return {
+        message: { role: 'assistant', content: [{ type: 'textBlock', text: 'no further action needed' }] },
+        stopReason: 'endTurn',
+      };
+    }
+  }
+  try {
+    await runInvestigation(BASE_CTX, PORTS_STUB, {
+      model: new RespondsOnceModel(),
+      orgInstructions: 'Prioritize the payments service above all else.',
+    });
+  } catch {
+    // Same minimal-stub caveat as the pre-existing test above.
+  }
+  assert.equal(called, true);
+});

@@ -60,6 +60,7 @@ import { SecurityPanel } from '../features/settings/SecurityPanel';
 import { GuestJoinConfig } from '../admin/GuestJoinConfig';
 import { GrandboPage } from '../features/grandbo/GrandboPage';
 import { AdmissionPolicyConfig } from '../admin/AdmissionPolicyConfig';
+import { BeaconSettings } from '../admin/BeaconSettings';
 import { Billing } from '../billing/Billing';
 import { WorkflowSettings } from '../features/workflows/WorkflowSettings';
 import { handleLinkClick, navigate } from '../app/navigate';
@@ -90,7 +91,7 @@ function readTabFromUrl(): Tab {
   return TAB_IDS.some((t) => t === requested) ? (requested as Tab) : 'overview';
 }
 
-type SettingsSection = 'general' | 'members' | 'security' | 'billing' | 'workflows';
+type SettingsSection = 'general' | 'members' | 'security' | 'billing' | 'workflows' | 'beacon';
 const SETTINGS_SECTIONS: Array<{ id: SettingsSection; label: string }> = [
   { id: 'general', label: 'General' },
   { id: 'members', label: 'Members' },
@@ -100,6 +101,11 @@ const SETTINGS_SECTIONS: Array<{ id: SettingsSection; label: string }> = [
   // configuration, same shape as Security/Billing above — not a rail-level
   // destination (research.md R7's settings-vs-rail distinction).
   { id: 'workflows', label: 'Workflows' },
+  // Feature 20260819 (Org-Editable Agent Definitions): a dedicated
+  // destination for Beacon's default/custom instructions, not nested inside
+  // General — a first-class, discoverable settings area, matching the
+  // original ask ("org ability to control its agents definitions").
+  { id: 'beacon', label: 'Beacon' },
   // Feature 054's "memory" tab lived here (Story 6). Grandbo epic (FR-003):
   // relocated to its own top-level `grandbo` tab — this content has exactly
   // one home now, not two.
@@ -549,6 +555,7 @@ export function OrgDashboardPage({ slug }: { slug: string }): React.ReactElement
                 {settingsSection === 'security' && <SecurityPanel slug={slug} />}
                 {settingsSection === 'billing' && <Billing slug={slug} />}
                 {settingsSection === 'workflows' && <WorkflowSettings slug={slug} />}
+                {settingsSection === 'beacon' && <BeaconSettings slug={slug} />}
               </>
             )}
           </div>
