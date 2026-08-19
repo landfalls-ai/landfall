@@ -79,10 +79,10 @@ existing plugin.
 | II. Security & Multi-Tenant Isolation First | Credential is a per-tenant bearer token, stored via the existing `partitionSecrets`/secrets-manager path (research.md Decision 1/9) — no new isolation surface, unlike GitHub's platform-level App key. Tenant safety is inherited unchanged from `TenantCredentialResolver`'s existing properties: RLS-scoped `ConfigStore` reads, a tenant-id-embedded secret name, and a per-`(tenantId, integrationId, connectionId)` cache key (research.md Decision 7). The trigger path authenticates via the existing per-tenant ingest token (`IngestTokenGuard`), independent of adapter connection state, exactly as spec Clarification #2 records. Agent read access is gated by the existing `offers(source)`/`ctx.scope.capabilities` mechanism — a source reaches the agent only if the tenant actually configured it (research.md Decision 8). | **PASS** |
 | III. Built for Scale & Statelessness From Day One | `SentryPlugin` is stateless/credential-proxied, constructed fresh per resolution inside the existing 60s-TTL `TenantCredentialResolver` cache — the same shape every other plugin already uses. No new in-memory state, no new boundary shape. | **PASS** |
 | IV. Event-Sourced Truth & Immutable Auditability | `normalizeSentry`'s output flows through the same `TriggersService.ingestAutomated` → `incident.triggered` path every automated source uses; `rawPayload` preserves full provenance. **The severity-provenance arm (research.md Decision 5) is what keeps this true**: without a `sentry` arm in `resolve.ts`, a Sentry incident's `severityBasis` would falsely read `"cloudwatch state=ALARM"` — this plan treats that arm as mandatory, not optional, precisely because Constitution IV forbids an unsourced/mis-sourced timeline fact. | **PASS** |
-| V. Human-in-the-Loop for State-Changing Actions | Read-only end-to-end (`SentryPlugin` performs only `GET`s). The incident-triggering path is, as with every existing automated source (Datadog/CloudWatch/Coralogix/PagerDuty/Opsgenie/GitHub), unattended incident creation from a verified external signal — an already-established, already-accepted pattern this feature adds a fifth instance of, not a new category of unattended action. | **PASS** |
-| VI. Monorepo & Framework Discipline (NestJS) | New adapter/plugin/normalizer code lives entirely inside the existing `libs/integrations`, `libs/signals`, `libs/triggers`, and `apps/core-api/src/triggers`/`src/signals`/`src/integrations` NestJS-discipline packages; docs pages follow the existing `apps/docs` pattern. No new service, no new deployable, no frontend code (confirmed: `ProviderDetail.tsx` and `integrationGroups.ts` both already handle a new `telemetry`-capability provider generically). | **PASS** |
+| V. Human-in-the-Loop for State-Changing Actions | Read-only end-to-end (`SentryPlugin` performs only `GET`s). The incident-triggering path is, as with every existing automated source (Datadog/CloudWatch/Coralogix/PagerDuty/Opsgenie/GitHub), unattended incident creation from a verified external signal — an already-established, already-accepted pattern this feature adds a seventh instance of, not a new category of unattended action. | **PASS** |
+| VI. Monorepo & Framework Discipline (NestJS) | New adapter/plugin/normalizer code lives entirely inside the existing `libs/integrations`, `libs/signals`, `libs/triggers`, and `apps/core-api/src/triggers`/`src/signals`/`src/integrations` NestJS-discipline packages; docs pages follow the existing `apps/docs` pattern. No new service, no new deployable. The connection *form* and its capability-based *grouping* need no frontend code (`ProviderDetail.tsx`/`integrationGroups.ts` both handle a new `telemetry`-capability provider generically) — **corrected by senior design review**: two small, pre-existing per-source *display-label* maps (`apps/web/src/lib/sourceMeta.ts`, `apps/web/src/lib/alertSourceLabel.ts`) do need one entry each, cosmetic-only and each degrading gracefully without it (see Project Structure). | **PASS** |
 | VII. Spec-Driven, Test-Backed Delivery | specify → clarify → plan (Phase 0 research dispatched to a more capable model per the binding v1.3.0 process, not self-authored) → mandatory senior design review → tasks → analyze → implement. Every new file mirrors an existing, already-tested pattern (research.md Decision 10) rather than inventing test infrastructure. | **PASS** |
-| Integration requirements (v1.2.0 addendum) | All four hold as explicit FRs: (1) FR-014 — screenshotted (placeholder-figure, precedented convention — research.md Decision 11) `apps/docs` setup guide; (2) FR-012/FR-013 — Sentry reaches the live diagnosis agent through the existing, already-generic dynamic signal-catalog mechanism, verified with zero agent-side code change required (research.md Decision 8, read directly against `tools.mjs`/`guards.mjs`/`opening-context.ts`, not assumed from a sibling spec); (3) FR-005–FR-008 — incident-triggering via the existing shared `POST /triggers` multi-source pipeline, its own "Triggering Integrations → Sentry" docs page (FR-015); (4) FR-016 — the single shared "Integrations Architecture" docs page is updated (one new table row + one lead-sentence mention), not forked. None deferred. | **PASS** |
+| Integration requirements (v1.2.0 addendum) | All four hold as explicit FRs: (1) FR-014 — an `apps/docs` setup guide with screenshot-placeholder figures (the same convention six existing provider guides already use — see Complexity Tracking for one honest caveat on this precedent); (2) FR-012/FR-013 — Sentry reaches the live diagnosis agent through the existing, already-generic dynamic signal-catalog mechanism, verified with zero agent-side code change required (research.md Decision 8, read directly against `tools.mjs`/`guards.mjs`/`opening-context.ts`, and independently re-confirmed by the senior design review — not assumed from a sibling spec); (3) FR-005–FR-008 — incident-triggering via the existing shared `POST /triggers` multi-source pipeline, its own "Triggering Integrations → Sentry" docs page (FR-015); (4) FR-016 — the single shared "Integrations Architecture" docs page is updated (one new table row + one lead-sentence mention), not forked. None deferred. | **PASS, one documented deviation — see Complexity Tracking** |
 
 ## Project Structure
 
@@ -104,10 +104,11 @@ specs/20260819-121117-sentry-integration/
 ### Source Code (repository root)
 
 Existing monorepo (NestJS backend apps + React frontend apps + shared libs) — this feature adds new
-files inside existing libs/apps; it introduces no new top-level project, no new frontend code, and no
+files inside existing libs/apps; it introduces no new top-level project, no new React *component* or
+route in `apps/web` (only two one-line edits to existing display-label maps — see below), and no
 database migration. Every path below and every line-range citation was confirmed against live source
-in `research.md`; this is the complete wiring-point list (research.md's own "Summary" table),
-reproduced here as the authoritative structure for `/speckit-tasks`.
+in `research.md`; this is the complete wiring-point list (research.md's own "Summary" table, updated
+post-senior-review to 29 entries), reproduced here as the authoritative structure for `/speckit-tasks`.
 
 ```text
 libs/integrations/src/
@@ -188,6 +189,14 @@ apps/core-api/src/integrations/integrations.service.ts
                                       #   ("never partially saved"), easy to miss because it is a
                                       #   separate line from registration (research D2)
 
+apps/web/src/lib/
+├── sourceMeta.ts                     # EDIT — add `sentry: { label: 'Sentry', glyph: 'SEN' }` to
+│                                     #   KNOWN_SOURCES (senior review must-fix #1) — cosmetic only,
+│                                     #   already degrades to a plain fallback without it
+└── alertSourceLabel.ts               # EDIT — add `sentry: 'Sentry'` to ALERT_SOURCE_LABELS (senior
+                                       #   review must-fix #1) — cosmetic only, already degrades to
+                                       #   the raw lowercase source string without it
+
 apps/docs/src/
 ├── pages/integrations/Sentry.tsx    # NEW — screenshotted (placeholder-figure convention, research
 │                                     #   D11) setup guide (FR-014): auth token creation, org/project
@@ -222,11 +231,16 @@ apps/core-api/src/triggers/normalize-sentry.spec.ts  # NEW — mirrors normalize
                                                        #   `.not.toContain('cloudwatch')`) that is
                                                        #   the actual regression test for the
                                                        #   resolve.ts arm above
-libs/triggers/test/sentry.spec.ts (recommended)       # NEW — direct sentrySeverity() table test
-                                                       #   (githubSeverity has no direct-test
-                                                       #   precedent — only asserted via
-                                                       #   normalize-github.spec.ts — but a direct
-                                                       #   test is cheap and strictly better)
+libs/triggers/test/sentry.spec.ts                     # NEW, REQUIRED (promoted from "recommended"
+                                                       #   by senior design review, should-fix #10)
+                                                       #   — direct sentrySeverity() table test.
+                                                       #   githubSeverity has no direct-test
+                                                       #   precedent (only asserted indirectly via
+                                                       #   normalize-github.spec.ts), but sentrySeverity
+                                                       #   backs this feature's single highest-risk
+                                                       #   item (the resolve.ts arm) and gets its own
+                                                       #   direct coverage rather than relying solely
+                                                       #   on remembering the wiring elsewhere.
 ```
 
 **Explicitly NOT changed** (research.md, fully verified, each with its reason — repeated here so
@@ -238,26 +252,91 @@ body-parser — it rides the existing shared `POST /triggers` unchanged) ·
 vocabulary — GitHub precedent of leaving it alone) · `IncidentTriggeredPayloadSchema.ingest` (Sentry's
 ingest kind is the already-existing `'token'`) · `apps/core-api/src/signals/tenant-plugin-registry.ts`
 · `apps/core-api/src/diagnosis/opening-context.ts` · anything under `libs/diagnosis-agent/**` (Decision
-8's zero-agent-side-change finding) · anything under `apps/web/**` (Decision 9's generic-frontend
-finding) · `libs/persistence/prisma/schema.prisma` (no migration).
+8's zero-agent-side-change finding) · `apps/web/src/features/integrations/**` (Decision 9's
+generic-frontend finding — the connection form and grouping are generic; **not** the whole of
+`apps/web/**` — see the two small display-label edits above, added after senior design review) ·
+`libs/persistence/prisma/schema.prisma` (no migration).
 
 **Structure Decision**: Existing monorepo web-application structure (`apps/core-api` NestJS backend +
-`apps/web` React SPA, unmodified + `apps/docs`, shared `libs/*`). This feature is purely additive
-across a well-precedented set of existing packages — no new app, no new package, no new database
-migration, no new frontend code. It touches materially fewer files than the GitHub integration did
-(no platform-level credential, no dedicated webhook controller/guard, no repo-mapping UI) precisely
-because Sentry's credential shape (a plain per-tenant bearer token) and trigger shape (the existing
-shared, token-authenticated ingest path) are the *simpler*, already-thrice-precedented case this
-codebase's adapter/trigger/plugin seam was built for.
+`apps/web` React SPA + `apps/docs`, shared `libs/*`). This feature is purely additive across a
+well-precedented set of existing packages — no new app, no new package, no new database migration,
+no new React component or route (only two one-line edits to existing per-source display-label maps
+in `apps/web`, added after senior design review). It touches materially fewer files than the GitHub
+integration did (no platform-level credential, no dedicated webhook controller/guard, no
+repo-mapping UI) precisely because Sentry's credential shape (a plain per-tenant bearer token) and
+trigger shape (the existing shared, token-authenticated ingest path) are the *simpler*,
+already-thrice-precedented case this codebase's adapter/trigger/plugin seam was built for.
 
 ## Complexity Tracking
 
 > Fill ONLY if Constitution Check has violations that must be justified
 
-No violations. Every Constitution Check row is a plain PASS with no named new surface (contrast the
-GitHub feature's Principle II row, which had to name and justify a genuinely new platform-level
-credential surface — Sentry introduces nothing structurally new, only a fourth instance of an
-already-accepted shape). This table is intentionally empty.
+No principle *violation* — every Constitution Check row above is PASS. One item is recorded here
+because it is a genuine, deliberate deviation from the letter of the v1.2.0 Integration-requirements
+gate's item 1, not a violation of a Core Principle, and the constitution's own Governance section
+requires deviations to carry an explicit, documented justification rather than an implicit pass:
+
+| Item | Deviation | Justification |
+| --- | --- | --- |
+| v1.2.0 gate item 1: "a visual walkthrough (annotated screenshots) of the connection flow, not text instructions alone" | FR-014's setup guide uses placeholder `<figure>` markup (real `browser-frame` chrome + a captioned, alt-texted `<img>`) rather than a real, captured screenshot, because no live Sentry organization is reachable in this build environment. | This is the SAME accepted class of gap this repo has already recorded on six *existing, shipped* provider guides (`Azure.tsx`, `Gcp.tsx`, `Opsgenie.tsx`, `Slack.tsx`, `Teams.tsx`, `Telegram.tsx`) — the task's own instructions name this exact convention as pre-approved. **One honest caveat found by senior design review, inherited rather than introduced by this feature**: those six existing placeholder pages' `<img src="/images/<provider>/…jpg">` tags point at files that do not exist in `apps/docs/public/images/` (only `aws/coralogix/datadog/github/pagerduty` have real assets), so they render as a broken image today. This feature's `Sentry.tsx` follows the same established convention verbatim for consistency (a genuinely different convention for one new provider would be a worse inconsistency, not a fix), which means it inherits the same broken-`<img>` defect rather than introduces a new one. Fixing this repo-wide (either by producing real screenshots or by changing the six existing pages' markup to not emit a dead `<img>`) is out of scope for this feature and is flagged here as a pre-existing, cross-cutting gap rather than glossed over. |
+
+No Core Principle violations — every Constitution Check row above is a plain PASS with no named new
+surface (contrast the GitHub feature's Principle II row, which had to name and justify a genuinely
+new platform-level credential surface — Sentry introduces nothing structurally new, only a further
+instance of an already-accepted shape). The one table row above is a documented deviation from the
+letter of an Integration-requirements sub-item, not a principle violation, recorded per the
+constitution's Governance requirement rather than silently passed.
+
+## Senior Design Review (constitution v1.3.0)
+
+A second, more capable model reviewed `spec.md`/`plan.md`/`research.md`/`data-model.md`/`contracts/`
+against live source before `/speckit-tasks` proceeded, per the binding process. **Overall verdict:
+PASS WITH FIXES NEEDED.** Its two highest-stakes checks — the `resolve.ts` severity-arm claim (this
+plan's single highest-risk item) and the "zero agent-side special-casing" claim (constitution v1.2.0
+item 2) — were both independently re-verified against live source and found accurate. Sentry's own
+API/webhook facts were independently re-checked against `docs.sentry.io` a second time and confirmed,
+including the numeric-project-id finding that drove the FR-007 amendment.
+
+**5 must-fix, all resolved, none deferred:**
+
+1. `apps/web/**` was not fully a no-change zone — `sourceMeta.ts` and `alertSourceLabel.ts` are real,
+   pre-existing per-source display-label maps needing a `sentry` entry each. Added as wiring points
+   28-29 (research.md), reflected into plan.md's Project Structure and the "Explicitly NOT changed"
+   list, and Constitution row VI corrected.
+2. Spec US2 Acceptance Scenario 4 still promised an org-configured service mapping the feature
+   explicitly rejects (Clarification #1). Rewritten to the actual two-branch (slug / provenance-only)
+   behavior.
+3. Clarification #1 lacked the amendment marker every other amended location carries, despite being
+   superseded by the numeric-project-id finding. Marker added.
+4. The legacy webhook shape's timestamp field is very likely `datetime`, not `timestamp` (third-party
+   documentation of the deprecated legacy shape consistently uses that name); the original chain would
+   have silently missed it on every legacy-shape delivery. Fallback chain corrected in research.md
+   and data-model.md to `data.event.timestamp → event.timestamp → event.datetime → receipt time`
+   (`toIsoInstant` already parses ISO strings, so this is free).
+5. The Constitution Check rubber-stamped the v1.2.0 gate's screenshot requirement as a bare PASS, and
+   the cited placeholder-figure precedent turns out to render broken (six existing provider guides'
+   `<img>` tags point at image files that don't exist in `apps/docs/public/images/`). Constitution row
+   corrected to name the deviation; Complexity Tracking table populated with the honest caveat
+   (inherited pre-existing gap, not introduced by this feature, out of scope to fix repo-wide here).
+
+**5 should-fix, all resolved, none deferred:**
+
+6. `configuredSources()` (a separate, coarser enumeration from `listFor()`) goes `ambiguous` under
+   the deliberate multi-connection choice — pre-existing AWS/Coralogix behavior, not a new gap, but
+   FR-013 now names which enumeration the agent-facing catalog claim actually refers to.
+7. The PII rationale was attached to the wrong surface (the issue-alert webhook body carries little
+   PII; the real surface is `listIssueEvents`'s `full: 'true'` option). Assumptions, data-model.md,
+   and the signal-plugin contract all corrected/extended to name the real surface.
+8. research.md's webhook-signature decision cited an unverified third-party claim (Sentry signs a
+   "sub-object" for issue-alert hooks). Re-checked directly against Sentry's own docs this pass — the
+   documented example signs the whole body. Claim retracted; not published to the docs guide either
+   way, since this feature verifies no signature.
+9. The verify-call contract used `?detailed=0` while spec.md's Assumption omitted it. Aligned.
+10. The `sentrySeverity()` direct unit test was marked "recommended, optional" despite backing this
+    plan's single highest-risk item. Promoted to required.
+
+**Nits (11-15: line-cite off-by-ones, a "fifth"→"seventh" instance miscount, a stale comment
+cross-reference) applied where cheap; none affected a functional claim.**
 
 ## Decisions carried from Phase 0 research requiring explicit sign-off before `/speckit-tasks`
 

@@ -26,9 +26,9 @@ Concrete shape:
 
 | member | value | precedent |
 | --- | --- | --- |
-| `id` | `'sentry'` | `coralogix-adapter.ts:18` |
-| `name` | `'Sentry'` | `coralogix-adapter.ts:19` |
-| `capabilities` | `['telemetry'] as const` | `coralogix-adapter.ts:20` |
+| `id` | `'sentry'` | `coralogix-adapter.ts:17` |
+| `name` | `'Sentry'` | `coralogix-adapter.ts:18` |
+| `capabilities` | `['telemetry'] as const` | `coralogix-adapter.ts:19` |
 | `docsPath` | `'integrations/sentry'` | `coralogix-adapter.ts:20`, `datadog-adapter.ts:14` |
 | `configSchema.fields` | `authToken` (`secret`, required) · `orgSlug` (`text`, required) · `projectSlug` (`text`, optional) · `apiBase` (`url`, optional) | `datadog-adapter.ts:15-27` |
 | `verify(config, ctx)` | injected-fetch call, `try/catch` → `HealthResult` | `coralogix-adapter.ts:28-42` |
@@ -226,7 +226,7 @@ every field degrades, nothing throws, matching `normalizeOpsgenie`'s documented 
 | --- | --- |
 | `source` | literal `'sentry'` |
 | `title` | `data.event.title` → `data.event.message` → legacy top-level `message` → `data.event.culprit` → `'Sentry issue'` |
-| `occurredAt` | `data.event.timestamp` → legacy `event.timestamp` → receipt time |
+| `occurredAt` | `data.event.timestamp` → legacy `event.timestamp` → legacy `event.datetime` → receipt time |
 | `entityHints` | `service:<project slug>` — see below |
 | `severityHints.priority` | `data.event.level` → legacy top-level `level` (raw string; bucketing is `resolveSeverity`'s job, per `normalize.ts:596-598`) |
 | `rawSummary` | `title` plus `(culprit: …)` when `data.event.culprit` is present — mirrors `normalizeCoralogix`'s `"${title} (signal: ${signal})"` at `:603` |
@@ -241,6 +241,14 @@ microseconds quirk. They are module-private but in the **same file**, so `normal
 < EPOCH_SECONDS_MAX (1e11)` → `* 1000` → correct milliseconds. This is materially better than
 `normalizeDatadog`/`normalizeCoralogix`'s receipt-time fallback, because Sentry actually sends a
 usable timestamp.
+
+**Senior design review correction (must-fix #4):** the legacy WebHooks-plugin shape's `event`
+sub-object is transcribed in 12.4 below as `{ event_id, tags, ... }` with no confirmed timestamp key.
+Third-party documentation of that legacy shape consistently names the field `datetime` (an ISO-8601
+string), not `timestamp` — so a naive `event.timestamp` fallback would silently miss it on every
+legacy-shape delivery. `toIsoInstant` already parses ISO strings via its `Date.parse` branch
+(`normalize.ts:333-341` — confirmed by re-reading the function), so the fallback chain is corrected to
+`data.event.timestamp → event.timestamp → event.datetime → receipt time`, at zero additional cost.
 
 **`entityHints` — the one real tension with the spec.** Spec Clarification #1 and FR-007 commit to
 `service:<project-slug>` taken "directly from the issue's Sentry project". **Sentry's documented
@@ -563,12 +571,32 @@ The `ConfigStore` port (`libs/integrations/src/config-store.ts:36-58`) is likewi
 **This confirms the spec's Assumption** ("No new database migration is assumed necessary … this is
 confirmed or corrected during planning research"). **Confirmed, not corrected.**
 
-**Frontend also needs no bespoke work** (verified):
+**Frontend needs no bespoke *form* work** (verified):
 `apps/web/src/features/integrations/ProviderDetail.tsx` renders the connection form generically from
 the adapter's `configSchema`, and `apps/web/src/features/integrations/integrationGroups.ts:36-64`
 routes any provider declaring the `telemetry` capability into the "Context sources" group by the
 `CAPABILITY_TO_GROUP` map at line 40 (with an explicit fallback at line 64 so an unrecognized
 capability set surfaces rather than vanishing).
+
+**Senior design review correction (must-fix #1): two small display-label maps are NOT covered by the
+above and DO need a `sentry` entry.** These are cosmetic-only (both degrade gracefully to an honest
+fallback), but they are real hardcoded per-source maps the original research pass missed:
+
+- `apps/web/src/lib/sourceMeta.ts:24-28` — `KNOWN_SOURCES`, a display label + 2-3 letter glyph for a
+  signals-plugin source id, consumed by `SourceBadge` in chat/widget provenance badges. Its own doc
+  comment (`:21-23`) reads *"Add an entry here when a new plugin ships under
+  libs/signals/src/plugins/"* — the immediately-preceding signals-plugin feature (GitHub) already did
+  exactly this (`github: { label: 'GitHub', glyph: 'GH' },`). Without an entry, Sentry still renders
+  (`sourceMeta()`'s fallback at `:38-40` produces `{ label: 'sentry', glyph: 'SE' }`), just plainer
+  than a curated one. Add `sentry: { label: 'Sentry', glyph: 'SEN' }` (or similar).
+- `apps/web/src/lib/alertSourceLabel.ts:23-32` — `ALERT_SOURCE_LABELS`, a display label for
+  `incident.triggered.source` on the incident list/tile, already carrying `coralogix: 'Coralogix'`
+  from the last new-trigger-source feature. Without an entry, `alertSourceLabel()`'s fallback (`:37`)
+  renders the raw lowercase `sentry` instead of `Sentry`. Add `sentry: 'Sentry'`.
+
+(Honest note, not a blocker: `github` is itself absent from `alertSourceLabel.ts` today — the GitHub
+feature made this same omission. Not this feature's job to backfill, but worth naming so it isn't
+mistaken for a new pattern.)
 
 **Alternatives considered.** A dedicated `SentryConnection` model — rejected: it would fork the
 per-tenant secret handling, the RLS shape, the health-check history and the connection-resolution
@@ -616,10 +644,13 @@ infrastructure, no jsdom, no Testcontainers.
      `expect(r.severityBasis).not.toContain('cloudwatch')`. **This is the test that catches
      Decision 5's omission**; `normalize-github.spec.ts:67-71` is the exact precedent.
 
-4. *(recommended, optional)* a direct unit test for `sentrySeverity` under `libs/triggers/test/`.
-   Honest note: `githubSeverity` has none — only `pagerduty.spec.ts` and `triggers.spec.ts` exist
-   there — so following the precedent is acceptable, but a direct table test is cheap and strictly
-   better.
+4. **Required** (promoted from "recommended, optional" — senior design review should-fix #10): a
+   direct unit test for `sentrySeverity` under `libs/triggers/test/`. Honest note: `githubSeverity`
+   has none — only `pagerduty.spec.ts` and `triggers.spec.ts` exist there — so the precedent this
+   feature is breaking from is real, but `sentrySeverity` is the pure function behind this feature's
+   single highest-risk item (Decision 5); a cheap, direct table test is not optional polish here,
+   it is the one piece of coverage that does not depend on remembering to wire `resolve.ts`'s arm
+   correctly at the same time.
 
 5. *(recommended)* a small structural test for SC-004: build a `TenantCredentialResolver` over an
    `InMemoryConfigStore` seeded with a `sentry` connection and assert `configuredSources()` /
@@ -875,13 +906,18 @@ client secret.
 spec Clarification #2 adopted, and exactly as Datadog/CloudWatch/Coralogix already work. Recorded
 here because a reviewer will ask.
 
-**Two caveats worth carrying into the docs guide**, both documented:
-- For **issue-alert** hooks specifically, Sentry signs a **sub-object**, not the whole request body
-  (a long-standing, reported inconsistency — getsentry/sentry issue #31012). Any future signature
-  verification must account for this; it is not a normal HMAC-over-body scheme.
-- The **legacy** WebHooks plugin sends **no** `Sentry-Hook-Signature` at all. A useful field
-  diagnostic: *if deliveries arrive without that header, the user configured the legacy plugin, not
-  an Internal Integration.* Worth a sentence in the troubleshooting table.
+**One caveat worth carrying into the docs guide**, documented: the **legacy** WebHooks plugin sends
+**no** `Sentry-Hook-Signature` at all. A useful field diagnostic: *if deliveries arrive without that
+header, the user configured the legacy plugin, not an Internal Integration.* Worth a sentence in the
+troubleshooting table.
+
+**Senior design review correction (should-fix #8):** an earlier draft of this decision additionally
+claimed Sentry signs only a "sub-object" of the body for issue-alert hooks specifically, citing a
+third-party GitHub issue. Re-checked directly against
+[Sentry's own Integration Platform webhooks docs](https://docs.sentry.io/organization/integrations/integration-platform/webhooks/)
+this pass: the documented HMAC-SHA256 example signs `JSON.stringify(request.body)` — the **whole**
+body, no sub-object caveat. That claim is retracted; since Landfall does not verify this signature at
+all for this feature (see above), it should not be published as docs-site content regardless.
 
 ---
 
@@ -916,6 +952,8 @@ here because a reviewer will ask.
 | 25 | `libs/integrations/test/sentry-adapter.spec.ts` | new | mirrors `coralogix-adapter.spec.ts` |
 | 26 | `libs/signals/test/sentry.plugin.spec.ts` | new | mirrors `github.plugin.spec.ts` |
 | 27 | `apps/core-api/src/triggers/normalize-sentry.spec.ts` | new | mirrors `normalize-coralogix.spec.ts` |
+| 28 | `apps/web/src/lib/sourceMeta.ts` | `:24-28` `KNOWN_SOURCES` | add `sentry: { label: 'Sentry', glyph: 'SEN' }` **(senior review must-fix #1)** |
+| 29 | `apps/web/src/lib/alertSourceLabel.ts` | `:23-32` `ALERT_SOURCE_LABELS` | add `sentry: 'Sentry'` **(senior review must-fix #1)** |
 
 **Explicitly NOT changed** (verified, each with its reason): `libs/integrations/src/types.ts`
 (`telemetry` already exists) · `apps/core-api/src/triggers/triggers.controller.ts` /
@@ -923,7 +961,12 @@ here because a reviewer will ask.
 `libs/triggers/src/types.ts` `TRIGGER_SOURCES` (feature 011's separate vocabulary; GitHub precedent) ·
 `IncidentTriggeredPayloadSchema.ingest` (Sentry is `'token'`) ·
 `apps/core-api/src/signals/tenant-plugin-registry.ts` · `apps/core-api/src/diagnosis/opening-context.ts` ·
-`libs/diagnosis-agent/**` · `apps/web/**` · `libs/persistence/prisma/schema.prisma` (**no migration**).
+`libs/diagnosis-agent/**` · `apps/web/src/features/integrations/**` (the connection form and grouping
+are both generic) · `libs/persistence/prisma/schema.prisma` (**no migration**).
+
+**Correction (senior design review must-fix #1): `apps/web/**` as a WHOLE is NOT a no-change zone —
+items 28-29 above (`sourceMeta.ts`, `alertSourceLabel.ts`) are real, small edits.** The original
+claim was too broad; only the connection-form and grouping paths are genuinely generic.
 
 ---
 

@@ -47,6 +47,11 @@ tool. This contract documents `SentryPlugin`'s two operations.
   edge case without any Sentry-specific error handling in this plugin.
 - `dispatch()` contains only `GET` requests — structurally read-only (spec FR-011); there is no
   code path that could resolve/assign/mutate a Sentry issue.
+- **Privacy note**: `listIssueEvents` called with `full: 'true'` returns Sentry's complete event
+  payload verbatim — stack traces, breadcrumbs, and request/user context, which can include PII.
+  This is a deliberate, recorded choice (not an oversight): raw passthrough is this plugin's whole
+  contract (FR-010), and every other automated trigger/read source in this codebase already retains
+  its raw data unredacted. The docs guide's operation reference states this explicitly.
 
 ## Discovery contract (constitution v1.2.0 item 2 / spec FR-012/FR-013)
 

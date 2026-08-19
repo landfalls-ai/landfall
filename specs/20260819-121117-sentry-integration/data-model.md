@@ -86,7 +86,7 @@ since this branch sits immediately before a 422 rejection.
 | --- | --- |
 | `source` | literal `'sentry'` (new `TriggerSourceSchema` enum member) |
 | `title` | `data.event.title` → `data.event.message` → legacy `message` → `data.event.culprit` → `'Sentry issue'` |
-| `occurredAt` | `toIsoInstant(data.event.timestamp)` (reusing `normalize.ts`'s existing epoch-magnitude converter) → legacy `event.timestamp` → receipt time |
+| `occurredAt` | `toIsoInstant(data.event.timestamp)` (reusing `normalize.ts`'s existing epoch-magnitude converter, which also parses ISO strings via its `Date.parse` branch) → legacy `event.timestamp` → legacy `event.datetime` (the field name third-party docs of the legacy shape actually use) → receipt time |
 | `entityHints` | `['service:<slug>']` when a project slug is present (either shape); else `['project:<numeric-id>']` (provenance-only, matches no resolver key) when only a numeric id is present; else `[]` |
 | `severityHints.priority` | `data.event.level` → legacy top-level `level` (raw string; bucketing happens in `resolveSeverity`) |
 | `rawSummary` | title, plus `` ` (culprit: ${culprit})` `` when present |
@@ -126,3 +126,9 @@ identical to how `DatadogPluginConfig`/`CoralogixPluginConfig` are built today.
 Both return Sentry's JSON response verbatim as `RawResult.raw` (FR-010). A non-2xx response throws,
 which `PluginRegistry.invoke()` converts into the platform-wide `partial: true, error: <message>`
 envelope — the mechanism that satisfies the spec's "Sentry's own 404 surfaced verbatim" edge case.
+
+**Privacy note.** `listIssueEvents` with `full: 'true'` returns the complete Sentry event payload,
+including stack traces, breadcrumbs, and request/user context — potential PII. This is deliberately
+NOT redacted or filtered (same raw-passthrough principle as everything else in this table); see spec
+Assumptions for the recorded rationale, and the docs guide's operation reference for the
+customer-facing note.
