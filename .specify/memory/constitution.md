@@ -1,4 +1,14 @@
 <!--
+SYNC IMPACT REPORT (v1.4.1, 2026-08-19)
+Version change: 1.4.0 → 1.4.1
+Bump rationale: PATCH — non-semantic correction. The v1.4.0 report below (same day) stated
+that specs/119-local-investigation-harness/{spec,plan,research}.md already contained a
+Datadog/Coralogix/PagerDuty capture and a mockserver replay design; the feature's own
+mandatory senior design review (constitution v1.3.0's own gate, run against that feature)
+found this false — those docs only ever covered the `cloudwatch`/LocalStack path. Corrected
+in place in the v1.4.0 report's "Templates & docs reviewed" line below rather than left
+standing. No principle, section, or Definition-of-Done requirement changed.
+
 SYNC IMPACT REPORT (v1.4.0, 2026-08-19)
 Version change: 1.3.0 → 1.4.0
 Bump rationale: MINOR — materially expanded guidance: a 5th item added to the existing
@@ -25,12 +35,20 @@ Templates & docs reviewed for consistency (v1.4.0):
   ✅ .specify/templates/plan-template.md — Constitution Check gate picks the new item up
      generically from this file; no structural edit required.
   ✅ specs/119-local-investigation-harness/{spec,plan,research}.md — the feature that
-     prompted this amendment already satisfies it in substance (real read-only
-     AWS/Datadog/Coralogix/PagerDuty integration inventory captured, LocalStack/mockserver
-     replay design) though it predates the gate formally existing; no retroactive edit
-     required since it's internal tooling, not itself a new externally-facing integration
-     (Constitution Check in that plan already marked the whole v1.2.0/v1.4.0 integration
-     gate N/A for that reason).
+     prompted this amendment. **Correction (2026-08-19, senior design review)**: this
+     report originally overstated what those docs contain — they do not describe a
+     Datadog/Coralogix/PagerDuty capture or a mockserver replay design; the feature's
+     scenarios stay on the already-shipped `cloudwatch` LocalStack path only (research.md
+     R1-R2). What IS real and does substantiate this amendment: a genuine read-only
+     integration-type inventory (AWS/Coralogix/PagerDuty/Datadog, captured via
+     `secretsmanager list-secrets` names-only) sits in this session's working notes at
+     `.specify/local-investigation-harness/recordings/connected-integrations-inventory.md`
+     — real evidence the pattern this amendment codifies is achievable, not evidence this
+     particular feature already implements it end-to-end for four providers. No
+     retroactive edit to the feature's own docs is required either way, since it's
+     internal tooling, not itself a new externally-facing integration (its Constitution
+     Check marks the whole v1.2.0/v1.4.0 integration gate N/A for that reason) — item 5
+     doesn't reach a feature that adds no integration.
 Known gap, recorded rather than silently ignored: like v1.2.0's item 3, this is a
 going-forward Definition-of-Done gate, not a retroactive rewrite — existing integrations
 (AWS, Datadog, Coralogix, PagerDuty, GitHub, and others) do not all currently have a local
@@ -352,4 +370,4 @@ This constitution supersedes other practices where they conflict.
 - **Runtime guidance**: `CLAUDE.md` and per-feature `plan.md` provide the operational,
   day-to-day development guidance consistent with this constitution.
 
-**Version**: 1.4.0 | **Ratified**: 2026-07-21 | **Last Amended**: 2026-08-19
+**Version**: 1.4.1 | **Ratified**: 2026-07-21 | **Last Amended**: 2026-08-19

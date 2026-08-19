@@ -67,18 +67,19 @@ on first load but silently stops updating is a regression a quick glance would m
 technically run" check for the visual surface — high value, but depends on User Story 1
 having produced a running investigation to observe.
 
-**Independent Test**: Given a completed or in-progress investigation from Story 1, ask for
-the dashboard to be reshaped or extended and confirm something new actually appears —
-testable independently of any other story.
+**Independent Test**: Given a completed investigation from Story 1, request a second
+investigation pass on the same incident and confirm something new actually appears on the
+dashboard as a result — testable independently of any other story.
 
 **Acceptance Scenarios**:
 
 1. **Given** an investigation has produced findings, **When** the engineer checks the
    dashboard, **Then** it shows the kinds of visual elements appropriate to what was found
    (not an empty or generic dashboard).
-2. **Given** a dashboard is already showing something, **When** the engineer asks for it to
-   be updated with new information, **Then** a new or changed element appears within a
-   bounded wait, proving the update path works and not just the first render.
+2. **Given** a dashboard is already showing something from a completed investigation,
+   **When** the engineer triggers a further investigation pass on the same incident,
+   **Then** at least one new or changed dashboard element appears within a bounded wait,
+   proving the update path works and not just the first render.
 3. **Given** a dashboard element's data can't be produced, **When** the engineer inspects
    the report, **Then** that failure is called out explicitly rather than silently ignored.
 
@@ -93,16 +94,21 @@ answer from the agent, not just that the message was accepted and stored.
 silent failure to reply is a bad-enough regression to be worth its own explicit check, but
 it's independent of the dashboard/collaboration/memory checks.
 
-**Independent Test**: Post one question into a room with an investigation already
-underway or completed, and confirm a reply appears — no dependency on the other stories.
+**Independent Test**: Post one question, addressed to the agent, into a still-open room
+with an investigation already underway or completed, and confirm a reply appears — no
+dependency on the other stories.
 
 **Acceptance Scenarios**:
 
-1. **Given** an incident room exists, **When** the engineer (via the harness) posts a
-   plain-language question, **Then** a reply attributed to the agent appears in the room
-   within a bounded wait.
+1. **Given** an incident room exists and is still open (not resolved/closed), **When** the
+   engineer (via the harness) posts a plain-language question directed at the agent (e.g.
+   addressing it by name or an equivalent mention), **Then** a reply attributed to the
+   agent appears in the room within a bounded wait.
 2. **Given** no reply appears within that bounded wait, **When** the report is generated,
    **Then** this is recorded as a failed check, not silently skipped.
+3. **Given** a message posted to chat does not address the agent, **When** the engineer
+   checks the room, **Then** no reply is expected — this is correct product behavior
+   (undirected chat is intentionally not a trigger), not a check the harness performs.
 
 ---
 
@@ -178,6 +184,16 @@ visibly recorded — independently testable as its own two-step sequence.
 - What happens if two runs happen close together / overlap? Each run must be
   distinguishable from the others in its own report (its own incident, its own results) —
   runs must not silently share or overwrite each other's state.
+- What happens if a chat message is posted without addressing the agent? No reply is
+  expected — this is intended product behavior, not a failure — so the harness's own chat
+  check (FR-008) must always address the agent explicitly rather than exercising this path
+  and misreporting correct behavior as a failure.
+- What happens if a required local setting is present but pointed at the wrong mode (e.g.
+  the environment is still configured to answer from canned fixture data rather than
+  genuinely investigating the scenario)? This must be caught the same way a missing
+  dependency is (FR-016) — a check that would otherwise "pass" without the agent having
+  genuinely processed the scenario's data is treated as a harness defect, not a valid
+  result (FR-018).
 
 ## Requirements *(mandatory)*
 
@@ -200,33 +216,51 @@ visibly recorded — independently testable as its own two-step sequence.
   occurred.
 - **FR-006**: The harness MUST verify that the incident's dashboard contains the kinds of
   visual elements expected for the scenario that ran, not merely that some non-zero number
-  of elements exist.
-- **FR-007**: The harness MUST verify that asking for the dashboard to be updated (after
-  initial investigation) actually produces a new or changed element within 2 minutes.
-- **FR-008**: The harness MUST post at least one chat message into the incident and verify
-  a reply attributed to the agent appears within 2 minutes.
+  of elements exist. This MUST be checked wherever the product actually surfaces
+  agent-produced widgets, not assumed to be a single fixed location.
+- **FR-007**: The harness MUST verify that triggering a further investigation pass on an
+  incident that already completed one actually produces at least one new or changed
+  dashboard element within 2 minutes, proving the update path works and not just the
+  first pass's render.
+- **FR-008**: The harness MUST post at least one chat message, addressed to the agent, into
+  a still-open incident, and verify a reply attributed to the agent appears within
+  2 minutes. A message that does not address the agent is not expected to receive a reply
+  and is not how this check is performed (see Edge Cases).
 - **FR-009**: The harness MUST bring at least one additional real investigator participant
   into the same incident using the same mechanism a human teammate's own tooling would use
-  (not a stand-in or simulation of that mechanism).
+  (not a stand-in or simulation of that mechanism), driven in a fully scripted,
+  unattended way so it can run as part of a single harness invocation (see SC-001).
 - **FR-010**: The harness MUST verify that the additional investigator can retrieve
   findings the primary investigation already produced.
 - **FR-011**: The harness MUST verify that a contribution made by the additional
   investigator becomes visible in the incident's shared record.
 - **FR-012**: The harness MUST verify, across two runs of the same scenario in sequence,
-  that something captured into org memory by the first is actually drawn on by the second.
-- **FR-013**: The harness MUST verify that the org-memory record shows the second
-  investigation's use of the first investigation's captured knowledge, not merely that
-  both exist.
+  that the second investigation's org-memory lookup matches an entry captured from or
+  contributed after the first.
+- **FR-013**: The harness MUST verify that the org-memory record shows this match as a
+  recorded citation linking the second investigation back to the first's entry, not
+  merely that both the entry and the second investigation exist independently.
 - **FR-014**: The harness MUST produce a single report per run showing a pass/fail result
-  for each check it performed, plus enough detail (what was expected vs. observed) that a
-  failure is diagnosable without re-running.
+  for each check it performed, plus enough detail (what was expected vs. observed, and the
+  specific evidence — e.g. which event or record — behind that verdict) that a failure is
+  diagnosable without re-running.
 - **FR-015**: A failure in one check (e.g., the additional investigator failing to join)
   MUST NOT prevent the harness from attempting and reporting the remaining checks.
 - **FR-016**: The harness MUST fail fast with a specific, actionable message when a
-  required local dependency is not available, rather than hanging or producing a confusing
-  downstream error.
-- **FR-017**: Each run MUST operate on its own incident/scenario instance, so that
-  overlapping or repeated runs do not corrupt or conflate each other's results.
+  required local dependency or configuration state is not available or not set correctly
+  (including, but not limited to, the local model being unreachable, or the environment
+  still being configured to use canned fixture data instead of genuinely investigating the
+  scenario), rather than hanging, silently passing, or producing a confusing downstream
+  error.
+- **FR-017**: Each run MUST operate on its own fresh incident, so that overlapping or
+  repeated runs do not corrupt or conflate each other's results; this does not require a
+  fresh organization per run — org-memory's cross-investigation carry-forward (User Story
+  5) inherently requires two runs sharing one organization.
+- **FR-018**: Every check MUST require observing genuine, scenario-specific evidence that
+  the agent actually processed the scenario's own data (not merely the absence of an
+  error) as part of what makes it pass — a check that would report success without the
+  investigation having genuinely run against the scenario's real data is a defect in the
+  harness itself, not a valid pass.
 
 ### Key Entities
 
@@ -244,7 +278,7 @@ visibly recorded — independently testable as its own two-step sequence.
   real mechanism a teammate's own tooling uses, distinct from the primary investigating
   agent.
 - **Org-memory entry / citation**: Something an org has learned from a past investigation,
-  and the recorded fact that a later investigation actually made use of it.
+  and the recorded fact that a later investigation's org-memory lookup matched it.
 
 ## Success Criteria *(mandatory)*
 
@@ -259,9 +293,12 @@ visibly recorded — independently testable as its own two-step sequence.
   harness's report (shows as a failed check) rather than requiring a human to notice it
   by manually exploring the product.
 - **SC-004**: Re-running the harness against the same scenario twice in a row produces two
-  independent, non-conflicting results (no cross-run interference).
-- **SC-005**: When a required local dependency is missing, the engineer understands what's
-  wrong from the harness's own output alone, without needing to inspect internals first.
+  independent, non-conflicting incidents and results (no cross-run interference), even
+  when both runs share the same organization (as User Story 5 requires).
+- **SC-005**: When a required local dependency, or a configuration state that would make a
+  check pass without genuinely exercising the scenario (see FR-016/018), is missing or
+  wrong, the engineer understands what's wrong from the harness's own output alone,
+  without needing to inspect internals first.
 
 ## Assumptions
 
@@ -274,9 +311,16 @@ visibly recorded — independently testable as its own two-step sequence.
 - A local, structurally-realistic mock is an acceptable substitute for a real third-party
   telemetry provider's data during a run — the check is whether Beacon's reasoning over
   that data is correct, not whether the provider integration itself is being tested.
-- The org-memory capture step in User Story 5 may be produced automatically by the first
-  investigation or contributed directly by the engineer running the harness; either is an
-  acceptable way to get an entry into org memory for the second investigation to draw on.
+- The org-memory capture step in User Story 5 is contributed directly by the harness
+  (as the engineer's own admin action) after the first investigation, rather than relied
+  upon to happen automatically — automatic capture depends on conditions (the incident
+  reaching a resolved-like status, and content having been admitted by the room's own
+  vetting) that a single-participant automated run cannot reliably guarantee, so the
+  harness does not treat automatic capture as its primary path, though it may still occur.
+- Because organization-level memory is what carries knowledge from one investigation to
+  the next, User Story 5's two runs deliberately share one organization (unlike every
+  other story, which creates its own fresh organization per run); each still gets its own
+  fresh incident (FR-017).
 - Reports are consumed by an engineer (human or their coding agent) reading harness output
   directly; no separate dashboard or notification system for harness results is in scope.
 - This is internal engineering/validation tooling. It is not customer-facing, is not
