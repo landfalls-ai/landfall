@@ -1,12 +1,20 @@
 // oncall-escalation.integration-spec.ts — feature 056 GATE (Testcontainers:
-// real Postgres). Drives EscalationSweepService.sweep() directly (the
-// established convention for this repo's periodic sweeps — see
-// slo.integration-spec.ts's SloEvaluatorService.evaluateOne() usage) rather
-// than waiting on the real 60s cron tick. Seeds `comms.message.drafted`/
-// `.sent` events by hand (same convention oncall-paging-slack.integration-
-// spec.ts's `seedRoster()` already uses for `oncall.resolved`) with a
-// BACKDATED `sent` timestamp, so "past the timeout" is exercised
-// deterministically without real elapsed time.
+// real Postgres). Drives EscalationSweepService.sweepTenant(tenantId) directly
+// with a resolved tenant id — the established convention for this repo's
+// periodic sweeps (see slo.integration-spec.ts's SloEvaluatorService's
+// evaluateOne() vs evaluateAll() split): the integration harness applies the
+// Prisma SCHEMA via `db push` only (bootstrap.ts), never raw migration SQL,
+// so the SECURITY DEFINER tenant-discovery function
+// (`landfall_list_open_incident_tenant_ids`) that `sweep()` itself (the real
+// `@Cron` entrypoint) depends on does not exist here — `sweepTenant()` is the
+// per-tenant logic with no dependency on that function, same as
+// `evaluateOne()`. `sweep()` itself is therefore NOT covered by an automated
+// test in this suite, matching `evaluateAll()`'s own accepted gap.
+//
+// Seeds `comms.message.drafted`/`.sent` events by hand (same convention
+// oncall-paging-slack.integration-spec.ts's `seedRoster()` already uses for
+// `oncall.resolved`) with a BACKDATED `sent` timestamp, so "past the timeout"
+// is exercised deterministically without real elapsed time.
 import request from 'supertest';
 import { pagingIdempotencyKey } from '@landfall/oncall';
 import { startStack, type IntegrationStack } from './bootstrap';
@@ -19,6 +27,7 @@ describe('escalation-timer sweep (feature 056, epic #191 P0-2)', () => {
   let server: ReturnType<IntegrationStack['app']['getHttpServer']>;
   let token: string;
   let sweep: EscalationSweepService;
+  let tenantId: string;
   const slug = 'escalation-sweep-org';
 
   beforeAll(async () => {
@@ -31,6 +40,8 @@ describe('escalation-timer sweep (feature 056, epic #191 P0-2)', () => {
       .send({ name: 'Escalation Sweep Org', slug })
       .expect(201);
     sweep = stack.app.get(EscalationSweepService);
+    const org = await stack.prisma.organization.findUnique({ where: { slug }, select: { id: true } });
+    tenantId = org!.id;
   }, 180_000);
 
   afterAll(async () => {
@@ -134,7 +145,7 @@ describe('escalation-timer sweep (feature 056, epic #191 P0-2)', () => {
     await grantApproval();
     await pageAndBackdate(id, 10); // sent 10 min ago, timeout is 1 min -> outstanding
 
-    await sweep.sweep();
+    await sweep.sweepTenant(tenantId);
 
     const tl = await timeline(id);
     const paged = tl.find((e) => e.type === 'oncall.escalation.paged');
@@ -156,7 +167,7 @@ describe('escalation-timer sweep (feature 056, epic #191 P0-2)', () => {
     await grantApproval();
     await pageAndBackdate(id, 1); // sent 1 min ago, timeout is 5 min -> not yet outstanding
 
-    await sweep.sweep();
+    await sweep.sweepTenant(tenantId);
 
     const tl = await timeline(id);
     expect(count(tl, 'oncall.escalation.paged')).toBe(0);
@@ -169,7 +180,7 @@ describe('escalation-timer sweep (feature 056, epic #191 P0-2)', () => {
     const { lookupSeq } = await pageAndBackdate(id, 30);
     await append(id, 'oncall.page.acknowledged', { responderId: 'PUSER1', resolutionSeq: lookupSeq, channel: 'room', at: new Date().toISOString() });
 
-    await sweep.sweep();
+    await sweep.sweepTenant(tenantId);
 
     const tl = await timeline(id);
     expect(count(tl, 'oncall.escalation.paged')).toBe(0);
@@ -182,7 +193,7 @@ describe('escalation-timer sweep (feature 056, epic #191 P0-2)', () => {
     await pageAndBackdate(id, 30);
     await append(id, 'edge.participant.joined', { humanActorId: 'primary@example.com', agentInstanceId: 'a-primary', displayName: 'Primary Responder' });
 
-    await sweep.sweep();
+    await sweep.sweepTenant(tenantId);
 
     const tl = await timeline(id);
     expect(count(tl, 'oncall.escalation.paged')).toBe(0);
@@ -191,17 +202,25 @@ describe('escalation-timer sweep (feature 056, epic #191 P0-2)', () => {
   it('US4 fail-closed: refuses (never sends) when no valid standing approval exists, and refusal is never mistaken for exhaustion', async () => {
     const id = await openIncident();
     await setConfig(1, [{ responderId: 'PUSER2', displayName: 'Secondary Responder' }]);
-    // Deliberately NO grantApproval() call.
+    // Deliberately ensure no valid approval, regardless of what earlier tests
+    // in this file left behind (the org/approval is shared across tests in
+    // this file, per-incident state is not) — explicit revoke rather than
+    // just omitting grantApproval().
+    await revokeApproval();
     await pageAndBackdate(id, 10);
 
-    await sweep.sweep();
+    await sweep.sweepTenant(tenantId);
 
     const tl = await timeline(id);
     expect(count(tl, 'oncall.escalation.paged')).toBe(0);
     expect(count(tl, 'oncall.escalation.exhausted')).toBe(0);
     const refused = tl.find((e) => e.type === 'oncall.escalation.refused');
     expect(refused).toBeDefined();
-    expect((refused!.payload as Record<string, unknown>).reason).toBe('no-approval');
+    // 'approval-revoked' here (not 'no-approval') because the setup above
+    // explicitly revokes to guard against leaked approval state from earlier
+    // tests in this file sharing the same org — either way it's a real,
+    // named refusal reason, never treated as chain exhaustion.
+    expect((refused!.payload as Record<string, unknown>).reason).toBe('approval-revoked');
   }, 60_000);
 
   it('US4: revoking mid-round refuses the NEXT tick; re-granting lets it proceed again for the same still-outstanding round', async () => {
@@ -211,13 +230,13 @@ describe('escalation-timer sweep (feature 056, epic #191 P0-2)', () => {
     await pageAndBackdate(id, 10);
 
     await revokeApproval();
-    await sweep.sweep();
+    await sweep.sweepTenant(tenantId);
     let tl = await timeline(id);
     expect(count(tl, 'oncall.escalation.paged')).toBe(0);
     expect(tl.some((e) => e.type === 'oncall.escalation.refused')).toBe(true);
 
     await grantApproval();
-    await sweep.sweep();
+    await sweep.sweepTenant(tenantId);
     tl = await timeline(id);
     expect(count(tl, 'oncall.escalation.paged')).toBe(1); // not a permanent per-round dead end
   }, 60_000);
@@ -228,7 +247,7 @@ describe('escalation-timer sweep (feature 056, epic #191 P0-2)', () => {
     await grantApproval();
     await pageAndBackdate(id, 10);
 
-    await sweep.sweep();
+    await sweep.sweepTenant(tenantId);
 
     const tl = await timeline(id);
     expect(count(tl, 'oncall.escalation.paged')).toBe(0);
@@ -241,7 +260,7 @@ describe('escalation-timer sweep (feature 056, epic #191 P0-2)', () => {
     await grantApproval();
     await pageAndBackdate(id, 10);
 
-    await sweep.sweep(); // escalates to PUSER2 (level 1)
+    await sweep.sweepTenant(tenantId); // escalates to PUSER2 (level 1)
     let tl = await timeline(id);
     expect(count(tl, 'oncall.escalation.paged')).toBe(1);
 
@@ -263,7 +282,7 @@ describe('escalation-timer sweep (feature 056, epic #191 P0-2)', () => {
 
     // Running the sweep again immediately (no time has passed for PUSER2's
     // own page) must not exhaust or double-page.
-    await sweep.sweep();
+    await sweep.sweepTenant(tenantId);
     tl = await timeline(id);
     expect(count(tl, 'oncall.escalation.paged')).toBe(1);
     expect(count(tl, 'oncall.escalation.exhausted')).toBe(0);
@@ -275,7 +294,7 @@ describe('escalation-timer sweep (feature 056, epic #191 P0-2)', () => {
     await grantApproval();
     await pageAndBackdate(id, 10);
 
-    await Promise.all([sweep.sweep(), sweep.sweep(), sweep.sweep()]);
+    await Promise.all([sweep.sweepTenant(tenantId), sweep.sweepTenant(tenantId), sweep.sweepTenant(tenantId)]);
 
     const tl = await timeline(id);
     expect(count(tl, 'oncall.escalation.paged')).toBe(1);
@@ -288,7 +307,7 @@ describe('escalation-timer sweep (feature 056, epic #191 P0-2)', () => {
     await pageAndBackdate(id, 10);
     await append(id, 'status.changed', { status: 'resolved' });
 
-    await sweep.sweep();
+    await sweep.sweepTenant(tenantId);
 
     const tl = await timeline(id);
     expect(count(tl, 'oncall.escalation.paged')).toBe(0);
@@ -300,12 +319,16 @@ describe('escalation-timer sweep (feature 056, epic #191 P0-2)', () => {
     await grantApproval();
     await pageAndBackdate(id, 90 / 60); // sent 1.5 min ago
 
-    await sweep.sweep();
+    await sweep.sweepTenant(tenantId);
     let tl = await timeline(id);
     expect(count(tl, 'oncall.escalation.paged')).toBe(0); // 1.5 min < 200 min timeout
 
+    // Changing the config auto-invalidates the standing approval (FR-002/
+    // FR-016, by design) — re-grant so THIS tick's refusal path doesn't mask
+    // the timeout-reconfiguration behavior FR-013 is actually testing.
     await setConfig(1, [{ responderId: 'PUSER2', displayName: 'Secondary Responder' }]); // now 1 min
-    await sweep.sweep();
+    await grantApproval();
+    await sweep.sweepTenant(tenantId);
     tl = await timeline(id);
     expect(count(tl, 'oncall.escalation.paged')).toBe(1); // 1.5 min >= 1 min timeout, honored on THIS tick
   }, 60_000);

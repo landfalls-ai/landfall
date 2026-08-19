@@ -13,6 +13,7 @@
 // egress; the PagerDuty read is read-only and skipped (honest lookup-failed) when
 // no creds are configured.
 import { ConflictException, ForbiddenException, Injectable, UnauthorizedException } from '@nestjs/common';
+import { randomUUID } from 'node:crypto';
 import {
   ONCALL_EVENT_TYPES,
   acknowledgedEvent,
@@ -35,7 +36,7 @@ import {
   type OnCallResolution,
   type OnCallResponder,
 } from '@landfall/oncall';
-import { COMMS_EVENT_TYPES } from '@landfall/comms';
+import { COMMS_EVENT_TYPES, draftedEvent } from '@landfall/comms';
 import { IncidentsService } from '../incidents/incidents.service';
 import { IntegrationsService } from '../integrations/integrations.service';
 import { CommsService } from '../comms/comms.service';
@@ -486,18 +487,6 @@ export class OnCallService {
   ): Promise<{ status: 'drafted-only' | 'sent' | 'rejected' | 'failed'; messageId: string; reason?: string }> {
     const idempotencyKey = escalationIdempotencyKey(incidentId, args.responder.responderId, args.resolutionSeq, args.level);
 
-    const tl0 = await this.timeline(slug, incidentId);
-    const existing = tl0.find(
-      (e) =>
-        e.type === COMMS_EVENT_TYPES.drafted &&
-        (e.payload as Record<string, unknown>)?.idempotencyKey === idempotencyKey,
-    );
-    if (existing) {
-      // At-most-once (FR-008): a page for this exact (incident, responder,
-      // round, level) already exists — never draft a duplicate.
-      return { status: 'drafted-only', messageId: String((existing.payload as Record<string, unknown>).messageId ?? '') };
-    }
-
     const state = (await this.incidents.getState(slug, incidentId).catch(() => ({}))) as {
       state?: { severity?: string | null; entity?: string | null; impact?: string | null };
     };
@@ -523,16 +512,38 @@ export class OnCallService {
       ackUrl,
     });
 
-    // FR-009: the extra payload fields an escalation page carries beyond a
-    // regular page — level, chain provenance, and the standing-approval
-    // version that authorized the automated send.
-    const draft = await this.comms.draft(
-      slug,
-      incidentId,
-      args.approvedByUserId,
-      { channel: page.channel, body: page.body, kind: 'page' },
-      {
-        idempotencyKey, // OVERRIDES page.idempotencyKey — see method doc.
+    // At-most-once (FR-008/SC-002), SAFE under true concurrency — unlike
+    // `pageResponders()`'s single pre-check, this re-reads the timeline and
+    // re-checks the idempotency key on EVERY retry attempt (the exact shape
+    // `appendAckIfAbsent` already uses), so two sweep ticks racing on the
+    // SAME (incident, responder, round, level) cannot both win: the loser's
+    // `expectedSeq` OCC append fails, it re-reads, and now SEES the winner's
+    // draft and returns `drafted-only` instead of appending a duplicate.
+    // `CommsService.draft()` itself would NOT be safe here — its own retry
+    // loop only re-checks `expectedSeq`, never the idempotency key, so two
+    // concurrent callers that both passed an OUTER, one-time pre-check would
+    // otherwise both succeed in drafting a duplicate (found by
+    // oncall-escalation.integration-spec.ts's overlapping-tick test).
+    let messageId: string | undefined;
+    let version = '';
+    for (let attempt = 0; attempt < 6; attempt++) {
+      const tl = await this.timeline(slug, incidentId);
+      const existingDraft = tl.find(
+        (e) => e.type === COMMS_EVENT_TYPES.drafted && (e.payload as Record<string, unknown>)?.idempotencyKey === idempotencyKey,
+      );
+      if (existingDraft) {
+        return { status: 'drafted-only', messageId: String((existingDraft.payload as Record<string, unknown>).messageId ?? '') };
+      }
+      const candidateId = `msg-${randomUUID()}`;
+      const ev = draftedEvent(candidateId, page.channel, page.body, 'page', new Date().toISOString());
+      // FR-009: the extra payload fields an escalation page carries beyond a
+      // regular page — level, chain provenance, and the standing-approval
+      // version that authorized the automated send. Same convention feature
+      // 028's paging already uses (extra fields merged onto the drafted
+      // event's payload, never a parallel event family).
+      const payload = {
+        ...ev.payload,
+        idempotencyKey,
         responderId: page.responderId,
         dashboardUrl: page.dashboardUrl,
         onboardingSnippet: page.onboardingSnippet,
@@ -540,21 +551,32 @@ export class OnCallService {
         escalationLevel: args.level,
         chainRef: { source: args.chainSource, policyRef: args.policyRef || undefined },
         standingApprovalVersion: args.standingApprovalVersion,
-      },
-    );
-
-    const approveResult = await this.comms.approve(slug, incidentId, args.approvedByUserId, draft.messageId, draft.version);
-    if (approveResult.status !== 'approved') {
-      return { status: 'rejected', messageId: draft.messageId, reason: 'approve-failed' };
+      };
+      const expectedSeq = tl.length ? Math.max(...tl.map((e) => e.seq ?? 0)) + 1 : 0;
+      try {
+        await this.incidents.appendEvent(slug, incidentId, { type: ev.type, expectedSeq, payload }, args.approvedByUserId);
+        messageId = candidateId;
+        version = String(ev.payload.version);
+        break;
+      } catch (e) {
+        if (e instanceof ConflictException) continue; // concurrent writer — re-read + re-check
+        throw e;
+      }
     }
-    const sendResult = await this.comms.send(slug, incidentId, args.approvedByUserId, draft.messageId);
+    if (!messageId) throw new ConflictException('could not draft escalation page after retries');
+
+    const approveResult = await this.comms.approve(slug, incidentId, args.approvedByUserId, messageId, version);
+    if (approveResult.status !== 'approved') {
+      return { status: 'rejected', messageId, reason: 'approve-failed' };
+    }
+    const sendResult = await this.comms.send(slug, incidentId, args.approvedByUserId, messageId);
     if (sendResult.status !== 'sent') {
       // A canSend refusal (or adapter failure) is recorded on the timeline by
       // CommsService.send() itself (a `comms.message.failed` event, or the
       // rejection reason is simply not a `sent` status) — this is defensive,
       // not the expected path given steps above already checked the approval
       // gate, but it must never be silently swallowed.
-      return { status: sendResult.status === 'failed' ? 'failed' : 'rejected', messageId: draft.messageId, reason: sendResult.reason };
+      return { status: sendResult.status === 'failed' ? 'failed' : 'rejected', messageId, reason: sendResult.reason };
     }
 
     const pagedEvent = escalationPagedEvent(
@@ -567,7 +589,7 @@ export class OnCallService {
     );
     await this.appendOcc(slug, incidentId, pagedEvent.type, pagedEvent.payload);
 
-    return { status: 'sent', messageId: draft.messageId };
+    return { status: 'sent', messageId };
   }
 
   /**

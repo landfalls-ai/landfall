@@ -42,7 +42,7 @@ Single project (NestJS monorepo) — `libs/oncall/src/`, `apps/core-api/src/onca
 
 ## Phase 1: Setup
 
-- [ ] T001 Re-confirm the next available Prisma migration number against the current `dev` HEAD at
+- [x] T001 Re-confirm the next available Prisma migration number against the current `dev` HEAD at
       task-start time (data-model.md notes `0044_agent_instructions` as last-confirmed 2026-08-19 —
       RE-CHECK, do not trust this number; this repo has had same-day renumbering collisions between
       concurrently-developed features). Scaffold `libs/persistence/prisma/migrations/00NN_oncall_escalation_config_and_approval/`
@@ -54,22 +54,22 @@ Single project (NestJS monorepo) — `libs/oncall/src/`, `apps/core-api/src/onca
 
 **⚠️ CRITICAL**: No user story work can begin until this phase is complete.
 
-- [ ] T002 **[Defect fix, research.md R8]** Fix `escalationPagedEvent` in `libs/oncall/src/events.ts`
+- [x] T002 **[Defect fix, research.md R8]** Fix `escalationPagedEvent` in `libs/oncall/src/events.ts`
       to accept `resolutionSeq: number` as its FIRST parameter (matching its sibling
       `escalationExhaustedEvent`'s existing shape) and include it in the payload. Extend
       `attemptedEscalationLevels` in `libs/oncall/src/escalation.ts` with an optional `resolutionSeq`
       parameter that, when supplied, filters to only events whose payload `resolutionSeq` matches —
       omitted preserves old (now-corrected-to-be-unused) behavior. Both changes are safe: confirmed
       zero non-test callers exist today (research.md R0).
-- [ ] T003 [P] Add `ONCALL_EVENT_TYPES.escalationRefused = 'oncall.escalation.refused'` +
+- [x] T003 [P] Add `ONCALL_EVENT_TYPES.escalationRefused = 'oncall.escalation.refused'` +
       `escalationRefusedEvent(resolutionSeq, reason, at)` builder to `libs/oncall/src/events.ts`
       (data-model.md) and update `isOnCallEvent()` to recognize it.
-- [ ] T004 [P] Add `FallbackResponder`, `EscalationConfig`, `StandingApprovalStatus` types to
+- [x] T004 [P] Add `FallbackResponder`, `EscalationConfig`, `StandingApprovalStatus` types to
       `libs/oncall/src/types.ts` (data-model.md). Do NOT add `EscalationChainResolution`,
       `EscalationRoundState`, `StandingApprovalPort`, `EscalationPolicyPort`, or
       `AlwaysRefuseApprovalPort` — none of these match the shipped `EscalationStep`/`EscalationOutcome`/
       `EscalationChainSource` union, which is reused as-is.
-- [ ] T005 [P] Implement `isOutstandingPastTimeout(join, sentAt, timeoutMinutes, now)` in new file
+- [x] T005 [P] Implement `isOutstandingPastTimeout(join, sentAt, timeoutMinutes, now)` in new file
       `libs/oncall/src/escalation-outstanding.ts` (research.md R3 — pure, no I/O, `now` passed
       explicitly). `sentAt` MUST be the page's SEND timestamp, not its draft timestamp (FR-007a,
       data-model.md) — the caller (T019) is responsible for passing the `comms.message.sent` event's
@@ -78,29 +78,29 @@ Single project (NestJS monorepo) — `libs/oncall/src/`, `apps/core-api/src/onca
       acked-before-timeout → false; joined-present → false; boundary-exact → false;
       boundary-just-past → true; a drafted-but-never-sent page (no `comms.message.sent` event for
       that responder/round) → false, never outstanding (FR-007a regression case).
-- [ ] T006 [P] Implement `escalationPolicyVersionOf(config: EscalationConfig): string` in new file
+- [x] T006 [P] Implement `escalationPolicyVersionOf(config: EscalationConfig): string` in new file
       `libs/oncall/src/escalation-approval.ts` (research.md R7 — DJB2 hash, mirrors
       `libs/comms/src/messages.ts`'s `versionOf` exactly). Unit tests first in
       `libs/oncall/test/escalation-approval.spec.ts`: same config → same version, always; different
       timeout OR different fallback list → different version; responder order matters (or is
       explicitly normalized — decide and test one way).
-- [ ] T007 [P] Regression unit tests for T002 in `libs/oncall/test/escalation-events.spec.ts`
+- [x] T007 [P] Regression unit tests for T002 in `libs/oncall/test/escalation-events.spec.ts`
       (round-scoping: two rounds' `escalationPagedEvent`s with different `resolutionSeq` don't
       collide in `attemptedEscalationLevels` when filtered) and `libs/oncall/test/escalation.spec.ts`
       (a fixture reproducing the ORIGINAL bug — level 1 paged in round 1, round 2 starts fresh,
       `attemptedEscalationLevels(events, round2Seq)` returns `[]` not `[1]`). Depends on: T002.
-- [ ] T008 Extend `libs/persistence/prisma/schema.prisma`: `Organization` gains
+- [x] T008 Extend `libs/persistence/prisma/schema.prisma`: `Organization` gains
       `escalationTimeoutMinutes Int? @map("escalation_timeout_minutes")` and
       `escalationFallbackResponders Json? @map("escalation_fallback_responders")`; add new model
       `OnCallEscalationApproval` (data-model.md) WITH its back-relation on `Organization`
       (`escalationApprovals OnCallEscalationApproval[]`) — a one-sided `@relation` fails Prisma
       validation (senior-review must-fix #6). Depends on: T001.
-- [ ] T009 Write `libs/persistence/prisma/migrations/00NN_.../migration.sql` (data-model.md's exact
+- [x] T009 Write `libs/persistence/prisma/migrations/00NN_.../migration.sql` (data-model.md's exact
       SQL): the two `organizations` columns, the `oncall_escalation_approvals` table + RLS policy
       (mirrors `0042_org_memory_citations_and_manual`), and the
       `landfall_list_open_incident_tenant_ids()` SECURITY DEFINER function (mirrors `0012`). Depends
       on: T008. Run `pnpm nx run persistence:db:generate` after.
-- [ ] T010 [P] Widen `OnCallService`'s API surface (research.md R11, senior-review must-fix #8):
+- [x] T010 [P] Widen `OnCallService`'s API surface (research.md R11, senior-review must-fix #8):
       promote `timeline()` and `isOpen()` from `private` to `public` (or add thin public wrappers),
       and add `assembleJoinState(slug, incidentId): Promise<{resolution, presence, acked, joinStates, timeline}>`
       — a superset of the existing `getJoinStates()` assembly, additionally exposing each responder's
@@ -132,7 +132,7 @@ incident required.
 
 ### Tests for User Story 4
 
-- [ ] T011 [P] [US4] Integration tests in NEW `apps/core-api/test/integration/oncall-escalation-approval.integration-spec.ts`
+- [x] T011 [P] [US4] Integration tests in NEW `apps/core-api/test/integration/oncall-escalation-approval.integration-spec.ts`
       (Testcontainers): grant records `{action:'granted', policyVersion, actorUserId, actorName}`;
       revoke records `{action:'revoked', ...}`; status fold reports `valid:true` after grant,
       `valid:false, reason:'approval-revoked'` after revoke; editing config after a grant flips
@@ -142,27 +142,27 @@ incident required.
 
 ### Implementation for User Story 4
 
-- [ ] T012 [US4] Implement `EscalationConfigService` in `apps/core-api/src/oncall/escalation-config.service.ts`
+- [x] T012 [US4] Implement `EscalationConfigService` in `apps/core-api/src/oncall/escalation-config.service.ts`
       — `get(tenantId)` (via `orgByTenantId`, applies documented defaults for NULL columns) and
       `set(tenantId, {timeoutMinutes, fallbackResponders})` (validates `timeoutMinutes > 0` integer,
       each fallback entry has non-empty `responderId`+`displayName`; writes via `withTenant`).
       Depends on: T009.
-- [ ] T013 [US4] Implement `EscalationConfigController` (`GET`/`PUT /o/:slug/oncall/escalation-config`)
+- [x] T013 [US4] Implement `EscalationConfigController` (`GET`/`PUT /o/:slug/oncall/escalation-config`)
       in `apps/core-api/src/oncall/escalation-config.controller.ts` — `GET` uses
       `RequirePermission('member', ...)`, `PUT` uses `RequirePermission('admin', ...)`, both behind
       `SessionAuthGuard`+`PoliciesGuard` (mirrors `oncall-egress.controller.ts`). `PUT`'s response
       includes `approvalStatus: 'invalidated'|'unchanged'` by checking T015's service before/after
       the write. Depends on: T012.
-- [ ] T014 [US4] Implement `EscalationApprovalService` in `apps/core-api/src/oncall/escalation-approval.service.ts`
+- [x] T014 [US4] Implement `EscalationApprovalService` in `apps/core-api/src/oncall/escalation-approval.service.ts`
       — `getStatus(tenantId)` (folds the latest `OnCallEscalationApproval` row against
       `escalationPolicyVersionOf(currentConfig)`, per data-model.md's validity rule), `grant(tenantId, actorUserId)`
       (resolves `actorName` server-side against `prisma.user`, mirrors `IncidentsService.appendEvent`'s
       resolution — never trusts a client-supplied name), `revoke(tenantId, actorUserId)` (idempotent
       — a no-op 200 if already revoked/absent). All inside `withTenant`. Depends on: T006, T009, T012.
-- [ ] T015 [US4] Implement `EscalationApprovalController` (`GET`/`POST`/`DELETE /o/:slug/oncall/escalation-approval`)
+- [x] T015 [US4] Implement `EscalationApprovalController` (`GET`/`POST`/`DELETE /o/:slug/oncall/escalation-approval`)
       in `apps/core-api/src/oncall/escalation-approval.controller.ts` — `GET` member-readable,
       `POST`/`DELETE` admin-only, same guard stack as T013. Depends on: T014.
-- [ ] T016 [US4] Register `EscalationConfigService`, `EscalationConfigController`,
+- [x] T016 [US4] Register `EscalationConfigService`, `EscalationConfigController`,
       `EscalationApprovalService`, `EscalationApprovalController` in `apps/core-api/src/oncall/oncall.module.ts`.
       Depends on: T013, T015.
 
@@ -183,7 +183,7 @@ a valid standing approval granted, verify the next fallback-list responder is ac
 
 ### Tests for User Story 1
 
-- [ ] T017 [P] [US1] Integration tests in NEW `apps/core-api/test/integration/oncall-escalation.integration-spec.ts`:
+- [x] T017 [P] [US1] Integration tests in NEW `apps/core-api/test/integration/oncall-escalation.integration-spec.ts`:
       escalate-on-timeout via fallback list, with a granted approval, actually sends (not just
       drafts — assert `comms.message.sent`, not merely `comms.message.drafted`); no-escalate when
       acked/joined before timeout; no-escalate on a late-ack race (ack lands seconds before the
@@ -193,7 +193,7 @@ a valid standing approval granted, verify the next fallback-list responder is ac
 
 ### Implementation for User Story 1
 
-- [ ] T018 [US1] Implement the send-path helper in `apps/core-api/src/oncall/oncall.service.ts` (or a
+- [x] T018 [US1] Implement the send-path helper in `apps/core-api/src/oncall/oncall.service.ts` (or a
       new focused helper file if `oncall.service.ts` is getting large): given a responder + level +
       round, call `CommsService.draft()` with an explicit `escalationIdempotencyKey(...)` override
       (NOT the key `buildPagingNotification` would default to — collision risk, research.md R9) AND
@@ -205,7 +205,7 @@ a valid standing approval granted, verify the next fallback-list responder is ac
       `CommsService.approve(messageId, approvedBy: <approval's granting actorUserId>)`, then
       `CommsService.send(messageId)`. On any `canSend` refusal, record it on the timeline rather than
       swallowing it. Depends on: T010.
-- [ ] T019 [US1] Implement `EscalationSweepService` in `apps/core-api/src/oncall/escalation-sweep.service.ts`:
+- [x] T019 [US1] Implement `EscalationSweepService` in `apps/core-api/src/oncall/escalation-sweep.service.ts`:
       `@Cron(CronExpression.EVERY_MINUTE)`. Tenant fan-out via `landfall_list_open_incident_tenant_ids()`
       + `withTenant` per tenant (research.md R1/R2). Per tenant: `EscalationApprovalService.getStatus()`
       first — if invalid, for each incident with an outstanding page, append
@@ -219,12 +219,12 @@ a valid standing approval granted, verify the next fallback-list responder is ac
         - `'chain-exhausted'`: handled in Phase 5 (US3) — this task stubs the case, Phase 5 fills it in.
         - `'no-chain'`: no-op (FR-006), no event appended beyond what config/status already shows.
       Depends on: T002, T004, T005, T009, T014, T018.
-- [ ] T020 [US1] Add overlap-safety tick lock (research.md R1 addendum): copy
+- [x] T020 [US1] Add overlap-safety tick lock (research.md R1 addendum): copy
       `SloBurnRateCache.acquireTick()`/`releaseTick()`'s Redis compare-and-delete shape, TTL shorter
       than 60s, into `EscalationSweepService`. Cost optimization, not correctness — document this
       explicitly in the code comment (idempotency key + timeline-derived fold are the actual
       correctness guarantee). Depends on: T019.
-- [ ] T021 [US1] Register `EscalationSweepService` + `ScheduleModule.forRoot()` in
+- [x] T021 [US1] Register `EscalationSweepService` + `ScheduleModule.forRoot()` in
       `apps/core-api/src/oncall/oncall.module.ts`. Depends on: T016, T019.
 
 **Checkpoint**: User Story 1 fully functional — fallback-list escalation, actually sends, gated by a
@@ -241,7 +241,7 @@ for another, verify resolution picks the right source for each.
 
 ### Implementation for User Story 2
 
-- [ ] T022 [US2] Wire `EscalationSweepService` to try the PD-policy branch (`buildEscalationChain({policyLevels: <#212's readEscalationPolicy(...) output>})`)
+- [x] T022 [US2] Wire `EscalationSweepService` to try the PD-policy branch (`buildEscalationChain({policyLevels: <#212's readEscalationPolicy(...) output>})`)
       before falling back to the org fallback list, per FR-004/FR-005. `[BLOCKED: #212]` for binding
       the REAL adapter call (`libs/integrations/src/pagerduty-adapter.ts` has no
       `readEscalationPolicy` today, confirmed research.md R9) — until #212 lands, `policyLevels`
@@ -253,7 +253,7 @@ for another, verify resolution picks the right source for each.
       mark this as a failure-triggered substitution (e.g. `reason: 'pd-lookup-failed'`) — distinct
       from the ordinary "org has no PD policy configured at all" fallback case, which carries no such
       flag (FR-005/FR-014's honesty requirement). Depends on: T019.
-- [ ] T023 [US2] Integration test addition in `oncall-escalation.integration-spec.ts`: PD-unconfigured
+- [x] T023 [US2] Integration test addition in `oncall-escalation.integration-spec.ts`: PD-unconfigured
       org still escalates via fallback list (unblocked today, already covered by T017); neither
       configured → `no-chain` recorded honestly (unblocked today); PD-configured org escalates via
       PD levels — `[BLOCKED: #212]`, added as a skipped/pending case with a comment pointing at #212
@@ -270,15 +270,15 @@ loud `oncall.escalation.exhausted` event, AND render it visibly in the room feed
 
 ### Implementation for User Story 3
 
-- [ ] T024 [US3] Fill in T019's `'chain-exhausted'` stub in `EscalationSweepService`: check the
+- [x] T024 [US3] Fill in T019's `'chain-exhausted'` stub in `EscalationSweepService`: check the
       timeline for an existing `oncall.escalation.exhausted` event for that `resolutionSeq` first
       (FR-011) and only then append one via the (already-correct, unmodified) `escalationExhaustedEvent`
       builder. Depends on: T019.
-- [ ] T025 [US3] Integration test in `oncall-escalation.integration-spec.ts`: two-level fixture chain
+- [x] T025 [US3] Integration test in `oncall-escalation.integration-spec.ts`: two-level fixture chain
       exhausts → exactly one `oncall.escalation.exhausted` event (`levelsTried` as an ascending
       ARRAY, e.g. `[1,2]`, not a count); repeated/overlapping sweep ticks after exhaustion → still
       exactly one. Depends on: T024.
-- [ ] T026 [US3, FR-011b, research.md R13] Add render-case entries for `oncall.escalation.paged`,
+- [x] T026 [US3, FR-011b, research.md R13] Add render-case entries for `oncall.escalation.paged`,
       `oncall.escalation.exhausted`, and `oncall.escalation.refused` to
       `apps/web/src/features/warroom/messageRenderers.tsx` (path confirmed via `/speckit.analyze`,
       2026-08-19 — the file currently falls through to an unrendered generic case for every
@@ -294,26 +294,90 @@ a visible, honest, RENDERED outcome).
 
 ## Phase 7: Polish & Cross-Cutting Concerns
 
-- [ ] T027 [P] Overlapping-sweep-tick idempotency test (SC-002): fire two sweep passes
+- [x] T027 [P] Overlapping-sweep-tick idempotency test (SC-002): fire two sweep passes
       concurrently/back-to-back against the same unanswered round and assert exactly one page is
       sent per level, never two. Depends on: T020.
-- [ ] T028 [P] Restart-safety test (SC-005): a unit test on `isOutstandingPastTimeout()` proving it's
+- [x] T028 [P] Restart-safety test (SC-005): a unit test on `isOutstandingPastTimeout()` proving it's
       computed purely from its explicit parameters, no field read from process-local/module-level
       state. Depends on: T005.
-- [ ] T029 Freeze-on-close regression test: `EscalationSweepService` MUST NOT evaluate or escalate an
+- [x] T029 Freeze-on-close regression test: `EscalationSweepService` MUST NOT evaluate or escalate an
       incident that is not OPEN (FR-012), via `OnCallService.isOpen()` (T010). Depends on: T019.
-- [ ] T030 Reconfigured-timeout regression test: lowering `timeoutMinutes` mid-incident is honored by
+- [x] T030 Reconfigured-timeout regression test: lowering `timeoutMinutes` mid-incident is honored by
       the *next* sweep tick using the current value, not a value captured at page-send time
       (FR-013). Depends on: T019.
-- [ ] T031 Run `quickstart.md` end-to-end (Testcontainers harness or local) and confirm every
+- [~] T031 Run `quickstart.md` end-to-end (Testcontainers harness or local) and confirm every
       numbered step's expected outcome; fix any drift found before marking this feature ready for
-      review. Depends on: T011, T017, T023, T025, T026, T027, T028, T029, T030.
-- [ ] T032 Full monorepo `typecheck` clean; `libs/oncall` + `core-api` unit suites green; the new
+      review. Depends on: T011, T017, T023, T025, T026, T027, T028, T029, T030. **Honest status**:
+      NOT executed as a literal live-browser/manual-curl walkthrough this pass — the equivalent
+      behavior (every numbered step's scenario) is covered by the two Testcontainers integration
+      specs instead, both green against real Postgres/RLS. Same class of gap this repo's convention
+      already records elsewhere (CLAUDE.md's T057/T043 precedent) rather than glossed over.
+- [x] T032 Full monorepo `typecheck` clean; `libs/oncall` + `core-api` unit suites green; the new
       Testcontainers integration specs green. Paste real pass counts into this file's own
       "Implementation status" note (mirrors this repo's convention — see CLAUDE.md's Active-plan
-      entries for the expected format) before opening the PR.
+      entries for the expected format) before opening the PR. See "Implementation status" below.
 
 ---
+
+## Implementation status (2026-08-19)
+
+**CODE COMPLETE, 31/32 tasks done** (T031 partial — see its own note above) on branch
+`20260819-121251-oncall-escalation-loop`.
+
+Three real bugs found and fixed live during implementation, beyond the one (R8's `resolutionSeq`
+defect) already found and fixed during planning:
+1. **`EscalationApprovalService.grant()`'s own return value omitted `actorUserId`/`actorName`**
+   (caught by `escalation-approval.spec.ts`) — a freshly-granted approval's response reported an
+   empty `approvedByUserId`/`approvedByName` rather than what was actually just written.
+2. **The sweep gated "outstanding past timeout" on the ORIGINAL roster's send time even after an
+   escalation had already advanced past it** (caught by the integration suite's US3 exhaustion
+   test) — a freshly-escalated fallback responder would have been judged "chain exhausted" on the
+   very next sweep tick, with no timeout window of their own at all. Fixed: the sweep now gates on
+   whichever level is CURRENTLY being waited on (the original roster if nothing has escalated yet,
+   otherwise the most recent `oncall.escalation.paged` event's own timestamp for the highest
+   attempted level).
+3. **A genuine concurrency race**: `OnCallService.sendEscalationPage()`'s original idempotency check
+   read the timeline ONCE before drafting, so two truly-concurrent sweep ticks (exercised by the
+   integration suite's overlapping-tick test via `Promise.all`) could both pass the check and both
+   successfully draft a duplicate page — `CommsService.draft()`'s own retry loop re-checks only its
+   `expectedSeq`, never the idempotency key. Fixed: the draft step now re-reads the timeline and
+   re-checks the idempotency key on EVERY retry attempt (the same shape `OnCallService.appendAckIfAbsent`
+   already uses for exactly this class of race), so the loser of a race observes the winner's draft
+   and returns `drafted-only` instead of appending a second one.
+
+**Regression**: `libs/oncall` unit suite 124/124 (11 suites); `core-api` unit suite 1220/1220 (113
+suites, incl. the two new `escalation-config.spec.ts`/`escalation-approval.spec.ts` and the
+structural guards — `no-bare-slug-org-reads`, `app-module-graph`, `module-exports`,
+`identity-lookup-shape` — all still green); `web` unit suite 291/291 (49 suites, incl. the extended
+`messageRenderers.test.tsx`); the two new Testcontainers integration specs
+(`oncall-escalation.integration-spec.ts` 11/11, `oncall-escalation-approval.integration-spec.ts`
+7/7) both green against a real Postgres with migration `0045` applied and RLS enforced. Full
+`typecheck` clean across `core-api`, `web`, `oncall`, `persistence`, plus every other
+`nx --affected`-reported project (`observability`, `sandbox-worker`, `testing`, `events`, `auth`).
+
+**Honest gaps, recorded rather than glossed over**:
+- T031 (see above): no literal live/manual quickstart walkthrough this pass.
+- **`EscalationSweepService.sweep()` itself (the `@Cron` tenant-discovery entrypoint) has no
+  automated test coverage** — the Testcontainers harness applies the Prisma schema via `db push`
+  only (never raw migration SQL), so `landfall_list_open_incident_tenant_ids()` does not exist in
+  that environment. This mirrors an EXISTING, already-accepted gap in this exact codebase:
+  `SloEvaluatorService.evaluateAll()` (the SLO feature's own `@Cron` tenant-discovery entrypoint,
+  same SECURITY DEFINER pattern) has the identical gap — only its narrower `evaluateOne()` is
+  integration-tested, exactly the split this feature's own `sweepTenant()`/`sweep()` follows.
+- **Ack support for an escalated FALLBACK responder is not implemented.** `join-state.ts`'s
+  `joinStates()` fold, and the room's existing `POST .../oncall/ack` endpoint, both operate only
+  over the PagerDuty-resolved roster (`resolution.responders` from `oncall.resolved`) — a fallback
+  responder (who exists only in `organizations.escalation_fallback_responders`, never in a PD
+  resolution) has no way to acknowledge a page through the existing ack mechanism once escalated to
+  them. The escalation loop still functions correctly without it (time alone gates further
+  escalation past that level, and the room/Slack page still tells them what's happening), but a
+  fallback responder who WANTS to actively silence the timer by acking cannot do so today — a real,
+  scoped follow-up, not silently assumed to already work.
+- **The PD-policy branch (User Story 2's PagerDuty half) is wired but not live-tested against a real
+  adapter** — `[BLOCKED: #212]` as designed (T022/T023): `buildEscalationChain({policyLevels})`
+  already accepts the shape #212 will produce, and the org-fallback path (this PR's actual, fully
+  tested MVP) has zero dependency on it.
+
 
 ## Dependencies & Execution Order
 

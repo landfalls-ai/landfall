@@ -16,6 +16,7 @@ import { Cron, CronExpression } from '@nestjs/schedule';
 import { PrismaService, orgByTenantId, withTenant } from '@landfall/persistence';
 import {
   ONCALL_EVENT_TYPES,
+  attemptedEscalationLevels,
   buildEscalationChain,
   escalationExhaustedEvent,
   escalationRefusedEvent,
@@ -72,7 +73,19 @@ export class EscalationSweepService {
     }
   }
 
-  private async sweepTenant(tenantId: string): Promise<void> {
+  /**
+   * PUBLIC (mirrors `SloEvaluatorService.evaluateOne()`'s split from
+   * `evaluateAll()`): the integration-test harness applies the Prisma SCHEMA
+   * via `prisma db push` only (see `bootstrap.ts`'s `applySchema` doc
+   * comment) — it never runs raw migration SQL, so
+   * `landfall_list_open_incident_tenant_ids()` does not exist there. Tests
+   * call this method directly with a known tenant id, exercising every real
+   * per-tenant code path (config, approval status, per-incident sweep) with
+   * no dependency on that function — the same reason `evaluateOne()` is
+   * public. Only `sweep()` itself (the tenant-discovery step) is uncovered
+   * by an automated test, matching `evaluateAll()`'s own accepted gap.
+   */
+  async sweepTenant(tenantId: string): Promise<void> {
     const org = await orgByTenantId(this.prisma, tenantId, { slug: true });
     if (!org?.slug) return;
     const slug = org.slug;
@@ -118,14 +131,6 @@ export class EscalationSweepService {
     const { resolution, joinStates, sentAtByResponder } = await this.oncall.assembleJoinState(slug, incidentId);
     if (resolution.outcome !== 'resolved' || resolution.responders.length === 0) return; // no active paging round at all
 
-    const now = new Date();
-    const outstanding = joinStates.filter((js) => {
-      const sentAt = sentAtByResponder.get(js.responderId);
-      if (!sentAt) return false; // never actually SENT (FR-007a) -- never outstanding
-      return isOutstandingPastTimeout(js.join, sentAt, config.timeoutMinutes, now);
-    });
-    if (outstanding.length === 0) return; // nobody has gone silent past the timeout yet
-
     const timeline = await this.oncall.timeline(slug, incidentId);
     const roundEvents = timeline as OnCallEvent[]; // structurally compatible: {seq?, type, occurredAt?, payload}
 
@@ -137,6 +142,48 @@ export class EscalationSweepService {
       // (`buildEscalationChain` already accepts `policyLevels`).
       orgFallback: config.fallbackResponders.map(widenFallbackResponder),
     });
+
+    // "Outstanding past timeout" is gated on whichever level is CURRENTLY
+    // being waited on, not always the original roster (a bug caught by
+    // oncall-escalation.integration-spec.ts's US3 test): once level 1 has
+    // been escalated to, level 2's OWN send/page timestamp — not level 1's,
+    // long-stale one — is what must age past the timeout before advancing
+    // further. Otherwise a freshly-escalated responder would be judged
+    // "exhausted" on literally the next sweep tick, never getting their own
+    // timeout window at all.
+    const attemptedLevels = attemptedEscalationLevels(roundEvents, resolution.lookupSeq);
+    const now = new Date();
+    let outstanding: boolean;
+    if (attemptedLevels.length === 0) {
+      // Nobody has been escalated to yet — gate on the ORIGINAL roster's own
+      // outstanding status (their real ack/join state + real send time).
+      outstanding = joinStates.some((js) => {
+        const sentAt = sentAtByResponder.get(js.responderId);
+        if (!sentAt) return false; // never actually SENT (FR-007a) -- never outstanding
+        return isOutstandingPastTimeout(js.join, sentAt, config.timeoutMinutes, now);
+      });
+    } else {
+      // Someone has already been escalated to — gate on THAT level's own
+      // `oncall.escalation.paged` timestamp (recorded right after the real
+      // send succeeded — see OnCallService.sendEscalationPage). A currently-
+      // escalated fallback responder has no roster-based JoinState of their
+      // own (join-state.ts folds only the PD-resolved roster) — a known,
+      // honestly-recorded limitation (plan.md): ack support for a fallback
+      // responder is a follow-up, not implemented by this feature. Time
+      // alone gates further escalation along this path.
+      const currentLevel = Math.max(...attemptedLevels);
+      const lastPagedAt = [...timeline]
+        .reverse()
+        .find(
+          (e) =>
+            e.type === ONCALL_EVENT_TYPES.escalationPaged &&
+            Number((e.payload as Record<string, unknown>)?.resolutionSeq) === resolution.lookupSeq &&
+            Number((e.payload as Record<string, unknown>)?.level) === currentLevel,
+        );
+      const pagedAt = String((lastPagedAt?.payload as Record<string, unknown>)?.at ?? '');
+      outstanding = pagedAt ? isOutstandingPastTimeout('not-joined', pagedAt, config.timeoutMinutes, now) : false;
+    }
+    if (!outstanding) return; // nobody has gone silent past the CURRENT level's timeout yet
 
     const step = resolveNextEscalation(chain, roundEvents, resolution.lookupSeq);
     const at = new Date().toISOString();
