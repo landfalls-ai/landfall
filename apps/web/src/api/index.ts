@@ -43,3 +43,4 @@ export * from './admission';
 export * from './selfMonitoring';
 export * from './org-memory';
 export * from './audit';
+export * from './workflows';

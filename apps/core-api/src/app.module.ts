@@ -46,6 +46,7 @@ import { TenantIdpModule } from './tenant-idp/tenant-idp.module';
 import { ApiKeysModule } from './api-keys/api-keys.module';
 import { OrgMemoryModule } from './org-memory/org-memory.module';
 import { AnalyticsModule } from './analytics/analytics.module';
+import { WorkflowsModule } from './workflows/workflows.module';
 
 @Module({
   imports: [
@@ -118,6 +119,7 @@ import { AnalyticsModule } from './analytics/analytics.module';
     // closes the loop between incidents (extraction on close, downgrade
     // detection, admin view/correct/delete, Edge Bridge history + summary).
     OrgMemoryModule,
+    WorkflowsModule,
     // US8 realtime propagation (Socket.IO gateway + Redis cross-instance fan-out).
     RealtimeModule,
     // US9 tenant audit-log query (owner/admin-only GET /o/:slug/audit).

@@ -114,6 +114,33 @@ export class RemediationService {
     return { remediationId, version: String(ev.payload.version), status: 'proposed' as const, track: input.track };
   }
 
+  /**
+   * Feature 20260818 (incident-lifecycle-workflows), senior-review finding M7:
+   * `propose()` unconditionally stamps `humanActorId` into the payload AND
+   * appends via `appendEvent`, which records `actorType: 'human'` — neither
+   * is correct for a proposal a configured workflow step creates automatically.
+   * This mirrors `propose()` exactly except: (1) it does NOT force a
+   * `humanActorId` onto the payload (a workflow-originated proposal was not
+   * proposed by any human), and (2) it appends via `appendSystemEvent`
+   * (`actorType: 'system'`), the same human/system split
+   * `IncidentsService.appendEvent`/`appendSystemEvent` already draws for
+   * every other system-originated timeline entry in this codebase. The
+   * caller is expected to pass `origin: 'workflow'` on `input` — this method
+   * does not hardcode that, so it stays reusable for any future non-human
+   * proposer, not workflow-specific by name.
+   */
+  async proposeAsSystem(
+    slug: string,
+    incidentId: string,
+    systemActorId: string,
+    input: ProposalInput,
+  ) {
+    const remediationId = `rem-${randomUUID()}`;
+    const ev = proposedEvent(remediationId, input, new Date().toISOString());
+    await this.appendAsSystem(slug, incidentId, ev.type, ev.payload, systemActorId);
+    return { remediationId, version: String(ev.payload.version), status: 'proposed' as const };
+  }
+
   /** feature 027: the two-track projection (fast-stabilization + production-mitigation),
    * read-only; frozen once the incident is closed (FR-011). */
   async tracks(slug: string, incidentId: string) {
@@ -312,6 +339,25 @@ export class RemediationService {
       const expectedSeq = tl.length ? Math.max(...tl.map((e) => e.seq ?? 0)) + 1 : 0;
       try {
         await this.incidents.appendEvent(slug, incidentId, { type, expectedSeq, payload }, actor);
+        return;
+      } catch (e) {
+        if (e instanceof ConflictException) continue;
+        throw e;
+      }
+    }
+    throw new ConflictException('could not append remediation event after retries');
+  }
+
+  /** Feature 20260818 (incident-lifecycle-workflows) — same retry-on-conflict
+   * shape as {@link append}, the only difference being `appendSystemEvent`
+   * instead of `appendEvent`, so the resulting timeline entry is stamped
+   * `actorType: 'system'` rather than `'human'`. */
+  private async appendAsSystem(slug: string, incidentId: string, type: string, payload: Record<string, unknown>, systemActorId: string): Promise<void> {
+    for (let attempt = 0; attempt < 6; attempt++) {
+      const tl = await this.incidents.getTimeline(slug, incidentId);
+      const expectedSeq = tl.length ? Math.max(...tl.map((e) => e.seq ?? 0)) + 1 : 0;
+      try {
+        await this.incidents.appendSystemEvent(slug, incidentId, { type, expectedSeq, payload }, systemActorId);
         return;
       } catch (e) {
         if (e instanceof ConflictException) continue;

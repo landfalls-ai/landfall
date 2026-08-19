@@ -72,7 +72,14 @@ export function filterChatEvents(events: IncidentEvent[], subTab: string, admitt
     const isPin = e.type === 'widget.pinned' || e.type === 'widget.unpinned';
     // FR-009: resolution / reopen show in the feed as system lines.
     const isStatus = e.type === 'status.changed';
-    if (!isAgentChat && !isEdge && !isRemediation && !isChat && !isPin && !isStatus) return false;
+    // Feature 20260818 (incident-lifecycle-workflows, senior review M4): a
+    // stage advance and a workflow-configured query step's finding are
+    // otherwise silently dropped from the feed — this allowlist is opt-in,
+    // not opt-out. `remediation.proposed` from a workflow action step
+    // already passes via `isRemediation` above (same event type, just a new
+    // `origin`), so nothing extra is needed for that half.
+    const isWorkflow = e.type === 'stage.changed' || e.type === 'workflow.finding';
+    if (!isAgentChat && !isEdge && !isRemediation && !isChat && !isPin && !isStatus && !isWorkflow) return false;
     if (subTab !== 'all') {
       if (isEdge || isRemediation) {
         return String((e.payload as { humanActorId?: string }).humanActorId ?? '') === subTab;

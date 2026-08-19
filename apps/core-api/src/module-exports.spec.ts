@@ -45,6 +45,7 @@ const MODULES = [
   'auth/password-auth.module',
   'tenant-idp/tenant-idp.module',
   'onboarding/onboarding.module',
+  'workflows/workflows.module',
 ];
 
 function tokenName(t: unknown): string {

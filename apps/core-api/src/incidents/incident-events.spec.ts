@@ -205,6 +205,10 @@ describe('incident projection — incident.triggered fills title/status (T006a, 
       alertSource: null,
       alertContext: null,
       alertEntity: null,
+      // Feature 20260818 (incident-lifecycle-workflows). Same reasoning as the
+      // fields above: a stream with no `stage.changed` event projects `null`,
+      // so nothing that previously had a value has changed.
+      stage: null,
     });
   });
 
@@ -328,5 +332,38 @@ describe('incident projection — voice.recording_expired is inert (feature 051,
       { type: 'status.changed', payload: { status: 'investigating' } },
     ]);
     expect(withExpiry).toEqual(withoutExpiry);
+  });
+});
+
+// --- Feature 20260818 (incident-lifecycle-workflows) ------------------------
+
+describe('incident projection — stage.changed (incident-lifecycle-workflows)', () => {
+  it('projects stage null until the first stage.changed event', () => {
+    const state = projectState([{ type: 'incident.triggered', payload: { source: 'pagerduty' } }]);
+    expect(state.stage).toBeNull();
+  });
+
+  it('a stage.changed event sets stage by simple override, same shape as severity.changed', () => {
+    const state = projectState([
+      { type: 'incident.triggered', payload: { source: 'pagerduty' } },
+      { type: 'stage.changed', payload: { stage: 'converging' } },
+    ]);
+    expect(state.stage).toBe('converging');
+  });
+
+  it('a later stage.changed overrides an earlier one', () => {
+    const state = projectState([
+      { type: 'stage.changed', payload: { stage: 'converging' } },
+      { type: 'stage.changed', payload: { stage: 'mitigating' } },
+    ]);
+    expect(state.stage).toBe('mitigating');
+  });
+
+  it('a malformed/missing stage payload leaves the prior value rather than resetting to null', () => {
+    const state = projectState([
+      { type: 'stage.changed', payload: { stage: 'converging' } },
+      { type: 'stage.changed', payload: {} },
+    ]);
+    expect(state.stage).toBe('converging');
   });
 });

@@ -30,6 +30,11 @@ export const HUMAN_ONLY_EVENT_TYPES = [
   'widget.pinned',
   'widget.unpinned',
   'remediation.applied-externally',
+  // Feature 20260818 (incident-lifecycle-workflows): advancing an incident's
+  // lifecycle stage is a human decision, same class as resolving/reopening it —
+  // an edge/guest-scoped principal does not get to decide the room has
+  // converged or reached mitigation on its own.
+  'stage.changed',
 ] as const;
 export type HumanOnlyEventType = (typeof HUMAN_ONLY_EVENT_TYPES)[number];
 export function isHumanOnlyEventType(type: string): type is HumanOnlyEventType {
