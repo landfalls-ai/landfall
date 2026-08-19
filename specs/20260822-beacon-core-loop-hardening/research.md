@@ -1,161 +1,290 @@
 # Research: Beacon Core Investigation Loop Hardening
 
-Every decision below is grounded in a direct read of the live source this session, not
-re-guessed from feature 119/120's own summaries — those summaries flagged the symptoms;
-this pass traced each one to its exact mechanism before deciding how to fix it.
+Every decision below is grounded in a direct read of the live source, not re-guessed from
+feature 119/120's own summaries. **This file was substantially revised on 2026-08-20**
+after the mandatory senior design review (constitution v1.4.1) — run on a stronger model
+than this plan's author, independently re-deriving every claim below against live source
+rather than trusting the original citations — found 7 MUST-FIX errors in the first draft.
+Every correction below is marked inline; nothing from the original draft was left silently
+wrong. Full review transcript available on request; corrections are folded in below rather
+than kept as a separate errata file, so this stays the single source of truth.
 
-## R1 — Story 1: the real mechanism behind the resource-catalog defect
+## R1 — Story 1: real mechanism, fix DEFERRED (not implemented this pass)
 
-**Traced precisely, corrects the earlier "stale LIVE_RESOURCES catalog" framing.**
-`apps/core-api/src/diagnosis/live-data.ts`'s `LIVE_RESOURCES` map (6 keys) is NOT a general
-catalog bug — its own docstring (L96-115) is explicit that it exists only for the
-CloudFront-5xx canonical demo/eval scenario, and every other connected source already
-routes dynamically per-organization through `buildLiveScope`/`SignalsService.listPlugins`
-(confirmed real, no catalog drift there).
+**Traced precisely.** `apps/core-api/src/diagnosis/live-data.ts`'s `LIVE_RESOURCES` map has
+**5** keys actually reachable through `deriveLiveResources` (corrected from the original
+draft's "six" — `cloudfront/CacheHitRate` is present in `LIVE_RESOURCES` but never spliced
+into `SCENARIO.ctx.scope.resources`, confirmed at `libs/diagnosis-agent/src/scenario.mjs`
+L45 and `opening-context.spec.ts` L120). Its own docstring is explicit that it exists only
+for the CloudFront-5xx canonical demo/eval scenario; every other connected source already
+routes dynamically per-organization through `buildLiveScope`/`SignalsService.listPlugins`.
 
 The actual defect is one function upstream: `apps/core-api/src/diagnosis/opening-context.ts`'s
-`deriveLiveResources` (L149-158) splices ALL SIX canonical keys into `ctx.scope.resources`
-— the list rendered to the model as "Scope resources for provenance" (`runner.mjs`'s
-`renderScope`, L79-81) — **unconditionally, whenever CloudWatch is among the organization's
-connected sources at all**, not when the current incident is actually CloudFront-related.
-The function's own comment explains why: a prior feature (112-diagnosis-run-scope-fix)
-deliberately kept the six keys unconditional so `dashboard-live-demo.integration-spec.ts`
-and `eval.mjs`'s recorded CloudFront-5xx cassette kept passing. That fix solved its own
-problem correctly but left every OTHER scenario's scope carrying CloudFront-only resources
-too — confirmed live: a `db-pool-exhaustion` investigation's own `ctx.scope.resources`
-included `cloudfront/errorlogs`, which the agent then dutifully queried and got a real
-not-found/empty result from, 8 of 20 real tool calls in one observed run.
+`deriveLiveResources` splices those 5 canonical keys into `ctx.scope.resources` —
+unconditionally, whenever CloudWatch is among the organization's connected sources at all,
+regardless of whether the current incident is CloudFront-related. Confirmed live: a
+`db-pool-exhaustion` investigation's own scope included `cloudfront/errorlogs`, queried and
+correctly returned empty — 8 of 20 real tool calls in one observed run.
 
-**Decision**: `deriveLiveResources` gains a real per-incident relevance check — the six
-canonical keys are included only when the current incident's own entity hint or narrative
-indicates a CloudFront/web-edge-related service, not merely "CloudWatch is connected."
-The canonical demo/eval scenario's own incident already carries that entity hint (it names
-the CloudFront distribution/web-edge service), so `dashboard-live-demo.integration-spec.ts`
-and `eval.mjs` keep passing unchanged — the same "no existing caller's behavior changes"
-discipline `deriveLiveResources`'s own docstring already commits to.
-**Alternatives considered**: Removing the six canonical keys' unconditional inclusion
-entirely and requiring the demo/eval scenario to configure them explicitly — rejected as
-larger-blast-radius (touches the recorded eval cassette's own expected call sequence,
-outside this feature's stated scope) for the same benefit an entity-hint check achieves
-more surgically.
+**Originally proposed fix (WRONG, corrected 2026-08-20)**: gate the 5 keys' inclusion on the
+current incident's entity hint/narrative. **The senior review found this breaches a
+documented, unit-tested invariant**: `opening-context.ts`'s own header states "`ctx.scope`
+is built ONLY from `sources` (already 100% server-computed) … so no alert body or chat
+message can ever influence what ends up in scope"; the call site in `diagnosis.service.ts`
+repeats it verbatim ("Never derived from alert/chat text … no injected text can widen
+this"); it is asserted at `opening-context.spec.ts` L71-90 and structurally at L114-116.
+`entityHint`/`narrative` both derive from alert/webhook/chat text (`opening-context.ts`
+L71-99) — exactly the untrusted-text class the invariant forbids influencing scope.
+Additionally the review found `deriveLiveResources`'s own signature (`sources`,
+`canonicalResources`, `canonicalSource` — no incident context at all) would need
+restructuring, the call site would need reordering (`narrative` isn't computed yet at the
+point `deriveLiveResources` is called), and a second, undocumented production caller
+(`chat-reaction.service.ts` L324) plus two direct test callers
+(`signals-multi-connection.integration-spec.ts` L258, L323) were all missed by the
+original plan. The "existing tests keep passing" justification also protected the wrong
+tests: `dashboard-live-demo.integration-spec.ts`/`eval.mjs` never call the function at all
+(their scope comes from a literal or `SCENARIO.ctx`), while four real assertions in
+`opening-context.spec.ts` L136-160 (which DO call it, with no entity hint, asserting the
+canonical keys ARE present) would have inverted.
 
-## R2 — Story 2: `add_widget` has no feedback channel at all today
+**Decision (2026-08-20)**: DEFER. A correct fix needs a purely structural, non-text
+signal — e.g. gating the 5 keys on whether the CloudWatch connection being read is
+specifically the known demo/eval bootstrap connection (a server-known fact, never
+incident-specific text), with every other live organization reaching CloudFront resources
+(if genuinely relevant) through the same generic `${source}/query` route every other
+source already uses. This needs its own verification pass (confirming such a
+connection-identity signal actually exists and is trustworthy) before being designed in
+detail — explicitly out of this pass's scope, per operator decision. FR-001/002/SC-001 are
+marked deferred in spec.md; this research entry stays as the accurate starting point for
+that follow-up, corrected rather than left with its original error.
 
-**Traced precisely.** `libs/diagnosis-agent/src/tools.mjs`'s `add_widget` callback (L187-192)
-calls `ports.widget(spec)` and returns a hardcoded success string (`` `widget ${id} created…` ``)
-**without awaiting it**. `apps/core-api/src/diagnosis/diagnosis.service.ts`'s `widget:` port
-(L508) wraps the real work — `buildAndRenderWidget`'s multi-stage codegen → build → sign →
-sandbox-execute pipeline (L586-638) — in `enqueueTask(...)`, explicitly fire-and-forget.
-**The model is told "created" the instant it calls the tool, regardless of whether the
-build ever actually succeeds** — confirmed live: the real investigation that concluded a
-75%-confidence DB-connection-pool-exhaustion hypothesis never built a chart of that metric,
-and had no way to have known or reacted to a build failure even if one had occurred, because
-the tool call that "created" the widget never told it otherwise.
+## R2 — Story 2, part A: `add_widget` has no feedback channel at all today
 
-**Decision**: two changes, kept independent because they fix different halves of Story 2:
-1. **Retry (FR-004/005)**: `buildAndRenderWidget`'s real outcome (built vs. failed, and at
-   which stage) is threaded back through the port into a small per-run closure-scoped map
-   (`widgetId → status`) that `add_widget`'s own callback can consult on a SUBSEQUENT call
-   for the same resource — the existing async/non-blocking shape is kept (no latency
-   regression on the common case), but the agent gains a NEW read affordance,
-   `check_widget_status(widgetId)`, to learn a prior build's real outcome and decide whether
-   to retry with a different `transform`/approach. A bounded retry count (3 attempts,
-   matching this codebase's existing small-integer-cap convention, e.g.
-   `chatReaction.maxPerMin`-style config) is enforced in the SAME closure, not left to the
-   model's own judgment, so FR-005's "stop after a reasonable limit" is a real guarantee,
-   not a hope.
-2. **Hypothesis-matching chart (FR-003)**: `libs/diagnosis-agent/src/system-prompt.mjs`
-   gains an explicit instruction: before or immediately after `raise_hypothesis`, if the
-   hypothesis names a specific metric as evidence and no widget already visualizes that
-   resource, call `add_widget` for it. This is a prompt-level behavioral requirement, not a
-   structural guard (unlike Story 3's org-memory enforcement) — a widget that fails to
-   build despite retries (item 1) is a real, honestly-recorded `agent.widget.failed`, not a
-   silently-dropped requirement, consistent with `buildAndRenderWidget`'s own existing
-   "never a fabricated series" discipline (L583-584).
-**Alternatives considered**: Making `add_widget` synchronously await the real build —
-rejected: it would change every widget call's latency to the full codegen/sign/sandbox
-pipeline's duration, a real regression on the common (first-attempt-succeeds) case, for a
-benefit only the retry path needs.
+**Traced precisely, unchanged by the review.** `libs/diagnosis-agent/src/tools.mjs`'s
+`add_widget` callback calls `ports.widget(spec)` and returns a hardcoded success string
+**without awaiting it**. `apps/core-api/src/diagnosis/diagnosis.service.ts`'s `widget:`
+port wraps the real work — `buildAndRenderWidget`'s multi-stage codegen → build → sign →
+sandbox-execute pipeline — in `enqueueTask(...)`, explicitly fire-and-forget. The model is
+told "created" the instant it calls the tool, regardless of whether the build ever
+succeeds.
 
-## R3 — Story 3: enforcing org-memory consultation without a provider-specific API
+**Correction (2026-08-20, S4)**: `enqueueTask` (`diagnosis.service.ts` L236-238) is an
+arrow function with a braced body that reassigns the module's own `queue` promise chain —
+it returns `undefined`, not the chained promise. Threading a real outcome back to
+`add_widget`'s closure requires changing `enqueueTask`/the `widget:` port to actually
+return (or otherwise expose) the chained promise's eventual result, not just changing
+`add_widget`'s own callback — a real, separate edit the original draft glossed over.
 
-**Traced precisely.** The investigation runs as a single `agent.invoke()` call
-(`runner.mjs` L37) — the Strands SDK owns the entire multi-turn tool-use loop internally;
-the application has no per-turn hook between tool calls. Forcing a specific tool call via
-a provider's own `tool_choice`/forced-function-calling API would need to reach into that
-SDK-owned loop, AND would only work for providers that support it — this codebase already
-runs two model providers (`OpenAIModel` for the local Ollama-backed path, `BedrockModel` in
-production, `model.mjs` L3-4) with no confirmed shared forced-tool-choice contract between
-them, which plan.md's Constraints section already rules out relying on for this reason.
+## R2a — Story 2, part B: a SECOND, previously undocumented hardcoded catalog governs whether a widget can exist at all
 
-The codebase already has an established alternative for exactly this shape of problem — a
-tool's own callback rejecting an out-of-order/invalid call with a `REJECTED:`-prefixed
-string the model reads and can act on (`tools.mjs`'s `add_widget` L188 —
-`isScopedResource` check — and `post_finding` L135-141 both already do this). `buildTools`
-is called fresh once per investigation (`runner.mjs` L24), so a plain closure variable
-scoped to that one call already has exactly the right lifetime — no new plumbing, no
-cross-run state, no database column.
+**New finding (2026-08-20, from the senior review, M2) — this is the load-bearing
+correction to Story 2.** The widget data path resolves a resource through a catalog no
+prior document in this feature named: `apps/core-api/src/dashboards/live-resource-catalog.ts`.
+`buildLiveResourceResolver` maps exactly 8 metric keys and 4 log keys (the CloudFront-5xx
+and payments-degraded demo scenarios only) and **returns `null` for anything else** —
+`mapWidgetRequest` (`apps/core-api/src/dashboards/widget-request.ts` L69-98) carries no
+`params`, so nothing downstream can supply a namespace/metric/dimensions for a resource
+this catalog doesn't recognize.
 
-**Decision**: a closure-scoped `let orgMemoryConsulted = false` inside `buildTools`,
-flipped to `true` by `query_org_memory`'s own callback (tools.mjs L245-249) the moment it
-runs — regardless of whether it finds anything (an empty result still counts as
-"consulted," matching this feature's own Acceptance Scenario 3 and the pre-existing
-"absence must look identical to nothing on record" discipline, tools.mjs L232-236,
-unchanged). `raise_hypothesis`'s callback (L160-163) checks the flag first and returns
-`'REJECTED: call query_org_memory before raising your hypothesis.'` if it hasn't been set
-— the same rejection contract shape every other guarded tool in this file already uses, so
-the model's own existing training/in-context experience handling a `REJECTED:` response
-(it already has to handle this for scope violations) carries over directly, no new
-protocol to teach it.
-**Alternatives considered**: A provider-level `tool_choice: 'required'`/forced first call —
-rejected per the constraint above (inconsistent provider support). A separate orchestration
-layer wrapping `agent.invoke()` in two calls (one forced to call `query_org_memory`, a
-second free-form) — rejected as a bigger structural change than the in-process guard for
-the same outcome, and it would double the LLM round-trip cost for every run, not just the
-runs that need the nudge.
+For `db-pool-exhaustion`, the real seeded telemetry is `Landfall/CoreApi` /
+`DbPoolConnectionsInUse` with `Service=core-api`
+(`libs/simulation/src/scenarios/db-pool-exhaustion.ts` L25-37). The agent CAN query it
+(the generic `cloudwatch/query` scope slot, with explicit `params`, already reaches it —
+confirmed live, this is exactly how the concluding hypothesis got its evidence) but CANNOT
+build a widget of it: `buildWidgetSpec` (`libs/diagnosis-agent/src/codegen.mjs` L44-58)
+emits `{source, operation, resource}` with no params, and the resolver has no handle for a
+generic `cloudwatch/query` resource.
 
-## R4 — Story 4: a client-side-only signal, reusing the existing pure function
+**This means the live observation that originally motivated Story 2** (a 75%-confidence
+DB-pool-exhaustion conclusion with no chart of that metric) **was likely never caused by
+the fire-and-forget gap (R2) at all** — the chart was structurally unbuildable regardless
+of retry logic, because no code path could ever resolve that resource into a renderable
+widget. R2's fire-and-forget fix is still real and worth doing (a widget that silently
+"succeeds" from the model's point of view when it hasn't is a genuine defect independent of
+this), but it does not by itself deliver FR-003.
 
-**Traced precisely.** `apps/core-api/src/diagnosis/reaction-policy.ts`'s `isDirectedAddress`
-(L47-52) is a pure, dependency-free, already-exported function — no side effects, no I/O.
-The frontend's chat rendering already has the exact insertion point: `messageRenderers.tsx`'s
-`renderMessage` (`case 'chat.message'`, L303-315) builds a `HumanBubble` per message, and
-`HumanBubble` (L121-162) already has precedent for a small supplementary line below a
-human's own bubble (the existing `answers`/`answered by` mechanism, L143-158, feature
-20260817-095429). `RenderContext` (L243-258) already carries several optional,
-additively-introduced fields the same way (`answers`, `appliedExternally`) — a new
-`incidentOpen?: boolean` field follows that exact precedent.
+**Decision**: widen Story 2 to make `live-resource-catalog.ts`'s resolution general —
+able to resolve any resource the investigation's own scope already permits (mirroring
+`live-data.ts`'s query port, which already has exactly this generic fallback for every
+OTHER connected source, L288-296) — rather than only the 12 pre-registered demo keys. This
+makes the demo/eval scenarios' own 12 entries a special case of the general path (or keeps
+them as a fast/explicit path alongside it, whichever the implementation phase finds
+cleaner), not a competing catalog. **This is independent of R1's deferred fix** — it does
+not require Story 1's scope-narrowing to be done first, and it resolves the M3 conflict the
+review flagged (Story 1 narrowing scope while Story 2 could only build from the
+narrowed-away resources): since Story 1 is deferred, that specific conflict does not arise
+this pass, but the general widget-resolution path is what will let a future Story 1 land
+without reopening it.
 
-**Decision**: move `isDirectedAddress`'s ~4-line regex logic into `libs/contracts` —
-confirmed a real, already-shared package: both `apps/web` (`orgSignin.ts`, `slo.ts`) and
-`apps/core-api` (`organizations.controller.ts` and others) already import from
-`@landfall/contracts` via `tsconfig.base.json`'s path mapping. `reaction-policy.ts` re-
-exports it from there (or imports and re-exports) so its own call sites are unchanged, and
-`messageRenderers.tsx` imports the same single implementation directly — zero drift risk
-between a frontend copy and a backend copy, because there is only ever one copy.
-`renderMessage`'s `chat.message` case
-computes `isDirectedAddress(text) === false && ctx.incidentOpen` and, when true, renders a
-small inline hint under the `HumanBubble` (mirroring the existing `wr-answered-by` visual
-pattern) reading roughly "not addressed to Beacon — start with 'Beacon,' to ask directly."
-No new event, no new API call, no backend change at all beyond threading `incidentOpen`
-into `RenderContext` from data the page already has (the incident's own status, already
-loaded for the page header's status badge).
-**Alternatives considered**: A backend-emitted ephemeral (non-persisted) realtime signal —
-rejected as unnecessary complexity; the frontend already receives the message's full text
-and the incident's status, which is 100% of what `isDirectedAddress`/`isIncidentOpen` need,
-so no round-trip is required to compute the same answer the backend gate already computes.
+**Retry mechanism, corrected (S9/S10)**: `buildWidgetSpec`'s `widgetId` is a **deterministic
+function of the resource** (`'w-' + resource.replace(/[^a-z0-9]+/gi,'-')`,
+`codegen.mjs` L45) — a retry against the same resource produces the SAME `widgetId`, not a
+new one (data-model.md's original claim that a retry gets a new id was wrong, corrected
+there). What the model can actually vary on retry is `widgetType`/`transform`/`title`/
+`rationale` — `check_widget_status`'s consumer must be told which of those varied, and
+FR-004's "genuinely different approach" means one of those parameters actually changes
+between attempts, not just a repeated identical call. A failure whose stage is `'scope'`
+(the resource was never resolvable at all, e.g. still unmapped even after R2a's widening)
+cannot be fixed by varying `widgetType`/`transform` — the bounded-retry logic must
+recognize that stage as terminal-on-first-failure, not retry it 3 times pointlessly.
+
+**`check_widget_status`'s contract, corrected (S4)**: because `buildAndRenderWidget`'s
+pipeline is genuinely slow (7 sequential timeline appends + codegen/self-debug + sandbox
+execute, all serialized on the same `queue` promise chain every timeline append already
+uses), a `pending` status is the COMMON case immediately after `add_widget`, not an edge
+case. The tool's description and the system-prompt instruction around it must tell the
+model explicitly: a `pending` result means "do something else now, do not immediately
+re-check" — otherwise this tool reintroduces exactly the wasted-round-trip pathology R1/R2a
+exist to remove. A cap on `check_widget_status` calls per resource (not just on
+`add_widget` retries) is needed for the same reason.
+
+## R3 — Story 3: enforcing org-memory consultation, corrected design
+
+**Traced precisely, core mechanism unchanged, failure-mode handling corrected.** The
+investigation runs as a single `agent.invoke()` call (`runner.mjs` L37) — the Strands SDK
+owns the entire multi-turn tool-use loop internally; the application has no per-turn hook
+between tool calls. `buildTools` is confirmed called fresh once per investigation
+(`runner.mjs` L24, verified: no caching/reuse across runs), so a closure-scoped guard
+variable has exactly the right lifetime.
+
+**Corrected design (2026-08-20, S1/S2)**: the original draft proposed `raise_hypothesis`
+rejecting with a `REJECTED:`-string and relying on the model to retry with
+`query_org_memory` first. Two problems the review found: (S2) there is no in-repo evidence
+a model actually retries-with-a-different-approach after a `REJECTED:` string — every
+existing test only asserts the string is returned, never that a retry follows, and feature
+120's own recorded evidence points the other way (repeat-loop behavior on rejection-shaped
+situations). (S1) The deployed production model is Amazon Nova Lite
+(`libs/diagnosis-agent/src/model.mjs` L15 — corrected from this spec's original "Bedrock/
+Claude" framing, N6), smaller than the local `qwen3-coder:30b` — a real risk that a
+rejection loop ends in `agent.run.gaveup` (zero hypothesis) rather than a cited one,
+which is a worse outcome than today's "uncited but present" hypothesis.
+
+**Revised mechanism**: `raise_hypothesis`'s callback, on its FIRST call in a run where
+`orgMemoryConsulted` is still `false`, does not merely reject — it performs the
+consultation itself (`ports.orgMemory.query(ctx, i.statement)`, using the hypothesis's own
+statement as the topic, the same call `query_org_memory`'s callback already makes), marks
+`orgMemoryConsulted = true`, folds any match into the citation path exactly as an
+explicit `query_org_memory` call would, and THEN proceeds to `ports.hypothesis(i)` — no
+rejection, no dependency on the model retrying anything. If the model DID call
+`query_org_memory` itself earlier in the run (the common, preferred case — it lets the
+model choose a more deliberate topic before it has settled on final wording), that flag is
+already `true` and `raise_hypothesis` proceeds exactly as it does today, unchanged. This
+makes FR-006 a hard guarantee with zero new stall/give-up risk (closing S1), and removes
+the untested "REJECTED causes a retry" premise entirely (closing S2) — there is no
+rejection-and-hope step in the revised design at all.
+
+**Observability, corrected (M7)**: `query_org_memory`'s callback never calls
+`ports.narrate` today — no timeline event records that it ran, at all, whether called by
+the model or (per the revision above) by the guard itself. This is a real gap: without a
+narrated event, nothing in the incident's own record — or the local harness's timeline-based
+checks — can distinguish "consulted, found nothing" from "never consulted." The revised
+design adds a narration call (mirroring `query_metric`'s existing `ports.narrate({kind:
+'query', ...})` pattern) whichever path satisfies the guard, so `agent.query`-shaped events
+(or a small dedicated `kind`) make the consultation genuinely observable — this is also
+what makes quickstart.md's verification plan implementable at all (corrected there).
+
+**SC-004, corrected (M7)**: "org memory is actually consulted before concluding in 100%"
+now reads precisely as "no run reaches a concluded hypothesis without a consultation having
+happened" — it does NOT mean every run reaches a hypothesis (a run can still legitimately
+give up via the existing `DIAGNOSIS_RUN_TIMEOUT_MS`/`withDeadline` mechanism, unrelated to
+this guard). spec.md corrected accordingly.
+
+**Noted, not adopted this pass (S3)**: `@strands-agents/sdk`'s `Agent` supports
+per-invocation budget caps (`options.limits = { turns, outputTokens, totalTokens }`,
+returning a `stopReason` like `'limitTurns'`) that `runner.mjs` does not currently use
+(only `cancelSignal` is passed). This is a real, already-installed affordance relevant to
+Story 5's round-trip measurement and to bounding non-convergence generally by turn count
+rather than only wall-clock deadline — worth a future task, not required for Story 3's own
+fix (the closure guard doesn't need it), recorded here so it isn't lost.
+
+## R4 — Story 4: client-side-only signal, corrected sharing mechanism
+
+**Traced precisely, one premise inverted (M1).** `apps/core-api/src/diagnosis/reaction-policy.ts`'s
+`isDirectedAddress` is a pure, dependency-free, already-exported function.
+`messageRenderers.tsx`'s `renderMessage` (`case 'chat.message'`) builds a `HumanBubble` per
+message, which already has precedent for a small supplementary line below a human's own
+bubble (the existing `answers`/`answered by` mechanism, feature 20260817-095429).
+`RenderContext` already carries several optional, additively-introduced fields the same
+way (`answers`, `appliedExternally`).
+
+**Original draft's premise (WRONG, corrected 2026-08-20)**: "both `apps/web` and
+`apps/core-api` already import from `@landfall/contracts`". The review found the exact
+opposite in both cited files: `apps/web/src/api/slo.ts` L7-9 and `apps/web/src/api/orgSignin.ts`
+L10-13 both explicitly document that **`apps/web` never imports server-side `@landfall/*`
+packages** — "the web app has no path alias for it and every other module here does the
+same." A repo-wide search confirms zero real imports. Mechanically: `apps/web/vite.config.ts`
+has no `resolve.alias` and no tsconfig-paths plugin, so even though `tsconfig.base.json`
+declares the path (letting typecheck pass), the Vite dev server and production bundle would
+fail to resolve the import at runtime — a defect that would only surface at build/run time,
+not typecheck, making it a genuinely dangerous premise to have shipped on. Also,
+`libs/contracts/src/index.ts` re-exports the generated API client and every zod DTO —
+importing it into the browser bundle would pull all of that in regardless.
+
+(The narrower, correct half of the original premise: `libs/contracts` DOES already hold
+plain runtime predicate functions, not only types — `isHumanOnlyEventType`
+(`libs/contracts/src/dto/incidents.ts` L40), `subjectForEvent` (`src/events.ts` L46) — so a
+predicate function is not a category error for that package in principle. Only the
+"apps/web already imports it" claim was wrong.)
+
+**Decision (2026-08-20)**: do NOT move `isDirectedAddress` into `libs/contracts`. Instead,
+duplicate its ~4-line regex logic directly in `apps/web/src/features/warroom/` as a small,
+local pure function, with a comment pointing at `reaction-policy.ts` as the canonical
+source of truth and instructing future edits to keep both in sync (mirrored by a matching
+unit-test case set in each location, so a future edit to one that isn't mirrored in the
+other fails a test rather than silently drifting). Given how small and stable this
+predicate already is (unit-tested, feature-complete, not expected to change independent of
+a deliberate directedness-convention change), duplication with a sync discipline is lower
+risk than adding a Vite alias that pulls the whole `@landfall/contracts` surface
+(generated API client included) into the browser bundle for one 4-line function.
+
+**Frontend integration points, named precisely (N7)**: `messageRenderers.tsx`'s
+`renderMessage` `chat.message` case is where the indicator renders; `RenderContext` gains
+an additive `incidentOpen?: boolean` field; `ChatStream.tsx` (where `RenderContext` is
+actually constructed) and `RoomPanel.tsx`/`WarRoomPage.tsx` (which already have the
+incident's status in scope for the page's own status badge, confirmed —
+`WarRoomPage.tsx` L269's `archived` check) are the real call sites needing the new field
+threaded through, not the placeholder path the original plan.md left unresolved. An
+existing test file, `messageRenderers.test.tsx`, is the right place for new coverage.
+
+**Corrected scoping (M4-parallel findings S5/S6/S7, folded into spec.md's own 2026-08-20
+Clarification)**:
+- **Sender-only is not achievable**: `apps/web/src/app/useCurrentUser.ts` deliberately never
+  exposes a raw actor id (an existing, unrelated identity guardrail, feature 024); `MeProfile`
+  carries only `displayName`/`email`/`kind`/`analyticsId`/`sessionOrganization`. Scoping the
+  indicator to "only the sender sees it" would require adding an id-exposure path this
+  feature has no reason to open. Relaxed to "visible to anyone viewing the room" — spec.md
+  corrected.
+- **`isIncidentOpen` vs. the frontend's own status check**: `reaction-policy.ts`'s
+  `isIncidentOpen` only excludes `closed`/`resolved`; a third, independent list,
+  `TERMINAL_INCIDENT_STATUSES = ['resolved','closed']`
+  (`apps/core-api/src/incidents/incident-events.ts` L331), already exists and agrees.
+  `WarRoomPage.tsx`'s own `archived` check is a further, third status this feature's
+  `incidentOpen` field must also exclude, matching FR-008's "open incident" framing —
+  implementation should treat `incidentOpen` as "not any of resolved/closed/archived,"
+  consolidating rather than adding a fourth definition.
+- **Human-only**: `chat.message` events are not always human-authored — agent/edge
+  contributions can share the same event type (`opening-context.ts` L87 filters
+  `actorType === 'human'` for exactly this reason). `renderMessage`'s `chat.message` case
+  has no such filter today; the new indicator logic must add one, matching
+  `shouldReact`'s own `actorType === 'human'` gate (`reaction-policy.ts` L78).
 
 ## R5 — Story 5: measurement only, no mechanism decision needed
 
-No source change required to conduct the measurement itself — it reuses the existing
-`OLLAMA_MODEL`-style local harness runs (feature 119/120) with one tool's params (e.g.
-`query_metric`'s `limit`/window size) doubled or widened for one comparison run, holding
-the scenario and model fixed. Recorded as a task (tasks.md), not a design decision here.
+Unchanged by the review. No source change required to conduct the measurement — reuses the
+existing local-harness runs with one tool's params (e.g. `query_metric`'s `limit`/window
+size) widened for one comparison run, holding scenario and model fixed. R3's noted (not
+adopted) SDK turn-limit affordance (`options.limits`) may be a useful instrument for this
+measurement specifically (bounding by turn count makes a "round-trips saved" comparison
+cleaner than wall-clock alone) — worth considering at the task-writing stage.
 
 ## R6 — Buy/Adopt over build
 
-No new external dependency anywhere in this feature — every mechanism (R1's entity-hint
-check, R2's closure-scoped retry map + new read-only tool, R3's closure-scoped guard flag,
-R4's pure-function reuse) is additive to a pattern already established somewhere in this
-exact codebase. Constitution Principle I is satisfied by construction, not by evaluation
-of external options (none were relevant).
+No new external dependency. Every mechanism (R2a's generalized widget resolver mirroring
+`live-data.ts`'s existing generic-route pattern, R3's closure-scoped self-satisfying guard,
+R4's duplicated pure function with a sync-test discipline) is additive to, or a direct
+mirror of, a pattern already established somewhere in this exact codebase. **Correction
+(S3)**: the original draft's "no external option was relevant" was incomplete — the
+already-installed `@strands-agents/sdk`'s own turn/token budget affordance (R3's noted item)
+IS relevant and unused; noted as a real candidate for Story 5 rather than treated as
+nonexistent. Principle I remains PASS: using more of an already-adopted dependency is the
+buy/adopt-over-build outcome, not a violation of it.
