@@ -239,3 +239,46 @@ export interface OnCallEvent {
 
 /** Re-export the presence shape so consumers of this lib have one import surface. */
 export type { PresenceEntry } from '@landfall/edge-consolidation';
+
+// ---------------------------------------------------------------------------
+// Feature 056 / story #211 — standing pre-approval + per-org escalation config
+// (2026-08-19). See escalation-outstanding.ts / escalation-approval.ts for the
+// pure functions that consume these shapes.
+// ---------------------------------------------------------------------------
+
+/** Admin-entered fallback responder — the minimal shape an admin can type. The
+ * reading service widens each entry to a full `OnCallResponder`
+ * (slackReachable/slackHandle/role/provenance) before it reaches
+ * `buildEscalationChain`, the same widening `OnCallService.mapResponders()`
+ * already does for PagerDuty-sourced responders. */
+export interface FallbackResponder {
+  responderId: string;
+  displayName: string;
+  email?: string;
+}
+
+/** Per-org escalation configuration, read from `organizations` columns (never a
+ * dedicated table). NULL columns resolve to these documented defaults in the
+ * reading code, never a DB-level default. */
+export interface EscalationConfig {
+  /** NULL column -> 5 (FR-001). */
+  timeoutMinutes: number;
+  /** NULL column -> [] (FR-005). */
+  fallbackResponders: FallbackResponder[];
+}
+
+/** The current validity of an org's standing escalation-policy approval, as the
+ * sweep reads it. `valid: false` always carries a NAMED reason — never a bare
+ * boolean — so a refusal recorded on the timeline is self-explanatory. */
+export type StandingApprovalStatus =
+  | {
+      valid: true;
+      version: string;
+      approvedByUserId: string;
+      approvedByName: string;
+      approvedAt: string;
+    }
+  | {
+      valid: false;
+      reason: 'no-approval' | 'approval-revoked' | 'approval-version-mismatch';
+    };

@@ -151,6 +151,19 @@ model Organization {
   /// Administrator-settable within [1, VOICE_RETENTION_DAYS_MAX]; clearing it
   /// restores the default. Deliberately NO "unlimited" sentinel exists (SC-008).
   voiceRetentionDays     Int?    @map("voice_retention_days")
+  /// Feature 056 (epic #191 P0-2): per-org escalation-timer timeout, in minutes.
+  /// NULL is the normal state and means "use the platform default" (5 minutes) —
+  /// deliberately NOT backfilled, same reasoning as onCallHandoffWarningMinutes
+  /// directly above. Tenant CONFIGURATION, not incident-timeline truth, so a
+  /// plain mutable column rather than a dedicated table (research.md R2 — two
+  /// migrations since this feature's original draft, 0033/0043, both chose this
+  /// shape for the identical kind of per-org setting).
+  escalationTimeoutMinutes Int? @map("escalation_timeout_minutes")
+  /// Feature 056: the org's admin-configured, ORDERED fallback responder list,
+  /// used when no PagerDuty escalation policy resolves for an incident's
+  /// service. `FallbackResponder[]` (libs/oncall/src/types.ts) — NULL/empty
+  /// both mean "no fallback list configured" (FR-005/FR-006).
+  escalationFallbackResponders Json? @map("escalation_fallback_responders")
   createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
   archivedAt    DateTime? @map("archived_at") @db.Timestamptz(6)
 
@@ -195,6 +208,9 @@ model Organization {
   orgMemoryCitations OrgMemoryCitation[]
   /// story #207: derived Opsgenie alert → incident index. Droppable/rebuildable.
   opsgenieAlertLinks OpsgenieAlertLink[]
+  /// Feature 056/story #211: the org's standing escalation-policy approval
+  /// history (append-only — one row per grant, one per revoke).
+  escalationApprovals OnCallEscalationApproval[]
 
   @@map("organizations")
 }
@@ -1089,6 +1105,41 @@ model OrgMemoryCitation {
   @@index([tenantId])
   @@index([tenantId, entryId])
   @@map("org_memory_citations")
+}
+
+/// Feature 056/story #211 (epic #191 P0-2): the audited, revocable, standing
+/// pre-approval that lets the escalation-timer sweep send an automated
+/// follow-up page without a human clicking approve each time, without
+/// violating Constitution Principle V (see plan.md's Constitution Check).
+/// APPEND-ONLY — one row per grant, one row per revoke, never an UPDATE — so
+/// "who approved / who revoked / which config version" stays a pure fold over
+/// immutable rows (Principle IV), and the CURRENT status is derived by reading
+/// the latest row for a tenant, never mutated in place.
+model OnCallEscalationApproval {
+  id       String @id @default(uuid(7)) @db.Uuid
+  tenantId String @map("tenant_id") @db.Uuid
+
+  /// 'granted' | 'revoked'.
+  action String
+  /// escalationPolicyVersionOf()'s output (libs/oncall/src/escalation-approval.ts)
+  /// for the org's OWN stored escalation config (organizations.escalation_*)
+  /// at the moment of this action — NEVER the PagerDuty-side policy content,
+  /// which Landfall does not store or own (2026-08-19 spec clarification).
+  policyVersion String @map("policy_version")
+  /// The admin who took this action.
+  actorUserId String @map("actor_user_id") @db.Uuid
+  /// Resolved server-side against `User.displayName ?? User.email` at action
+  /// time (never a raw email fallback silently assumed correct, and never
+  /// trusted from the client) — mirrors IncidentsService.appendEvent's
+  /// existing resolution.
+  actorName String @map("actor_name")
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  organization Organization @relation(fields: [tenantId], references: [id])
+
+  @@index([tenantId, createdAt])
+  @@map("oncall_escalation_approvals")
 }
 
 // ---------------------------------------------------------------------------

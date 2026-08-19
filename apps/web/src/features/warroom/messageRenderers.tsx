@@ -670,6 +670,51 @@ export function renderMessage(
         </SystemLine>
       );
 
+    // Feature 056 (epic #191 "P0-2", FR-011b/research.md R13): the escalation
+    // loop's own events. Before this, every `oncall.*` type fell all the way
+    // through to `return null` below — User Story 3's "loud, never silent"
+    // was true of the raw timeline but invisible to a human reading the room.
+    case 'oncall.escalation.paged': {
+      const level = typeof p.level === 'number' ? p.level : null;
+      const responderIds = Array.isArray(p.responderIds) ? (p.responderIds as string[]) : [];
+      if (level == null || responderIds.length === 0) return null;
+      return (
+        <SystemLine key={key} tone="warning">
+          ↗ Escalated to Level {level} ({responderIds.join(', ')}) — no answer at the prior level
+          {time ? ` · ${time}` : ''}
+        </SystemLine>
+      );
+    }
+
+    case 'oncall.escalation.exhausted': {
+      const levelsTried = Array.isArray(p.levelsTried) ? (p.levelsTried as unknown as number[]) : [];
+      return (
+        <SystemLine key={key} tone="danger">
+          ⚠ Escalation chain exhausted — every level tried ({levelsTried.join(', ') || '—'}), still no answer.
+          A human needs to step in.
+          {time ? ` · ${time}` : ''}
+        </SystemLine>
+      );
+    }
+
+    case 'oncall.escalation.refused': {
+      const reason = String(p.reason ?? '');
+      const label =
+        reason === 'no-approval'
+          ? 'no standing approval is granted for automatic escalation'
+          : reason === 'approval-revoked'
+            ? 'the standing approval for automatic escalation was revoked'
+            : reason === 'approval-version-mismatch'
+              ? 'the escalation configuration changed since it was last approved'
+              : reason || 'no valid standing approval';
+      return (
+        <SystemLine key={key} tone="danger">
+          ⚠ Escalation refused — {label}. An admin can grant approval in on-call settings.
+          {time ? ` · ${time}` : ''}
+        </SystemLine>
+      );
+    }
+
     default:
       break;
   }
