@@ -464,16 +464,25 @@ export function App(): React.ReactElement {
             <div className="lf-memory-grid">
               <div>
                 <div className="lf-eyebrow">Institutional memory</div>
-                <h2 className="lf-h2">Meet Grandbo.</h2>
+                <h2 className="lf-h2">
+                  Meet Gran<span className="lf-name-mark">DBO</span>.
+                </h2>
                 <p className="lf-intro">
                   Grandbo is your organization&apos;s second brain: the crew member who has seen
                   this before and will tell you so. Every incident that closes leaves her
                   something, and the next crew through the same waters doesn&apos;t hit the reef
                   blind.
                 </p>
-                <p className="lf-intro" style={{ marginBottom: 0 }}>
+                <p className="lf-intro">
                   What broke before, what actually fixed it, and what turned out to be a wrong
                   guess. Corroborated, never raw chatter, and on hand for every incident after it.
+                </p>
+                <p className="lf-intro" style={{ marginBottom: 0 }}>
+                  Grandma and Rambo are only two thirds of the name. The grandma advises from
+                  every incident your org has closed, the way someone who was there for all of
+                  them can. Rambo threads you past the hazard while it is live, exact, not loud.
+                  The rest is <span className="lf-name-mark">DBO</span>, the database owner, and
+                  it owns the lake they both read from.
                 </p>
               </div>
               <div className="lf-memory-portrait">
@@ -511,6 +520,32 @@ export function App(): React.ReactElement {
                 chart.
               </figcaption>
             </figure>
+          </div>
+        </section>
+
+        {/* ---- Grandbo over MCP: admin/manager/stakeholder access ---- */}
+        <section className="lf-section lf-section--sea">
+          <div className="lf-container">
+            <div className="lf-eyebrow lf-eyebrow--onDark">A direct line</div>
+            <h2 className="lf-h2 lf-h2--onDark">No war room required.</h2>
+            <p className="lf-lead lf-lead--onDark">
+              Grandbo is an MCP endpoint, not just a crew member. Admins and stakeholders can
+              point their own agent, mobile included, straight at her and query the
+              organization&apos;s incident record on demand.
+            </p>
+            <div className="lf-transcript">
+              <span className="lf-data lf-muted">You · via mobile agent</span>
+              <p className="lf-data">
+                Last month&apos;s incidents: count, recovery times, main issues.
+              </p>
+            </div>
+            <div className="lf-transcript">
+              <span className="lf-data lf-muted">Grandbo · 17:20</span>
+              <p className="lf-data">
+                9 incidents in July, average recovery 47 min, two ran past 2h. Root causes: 4
+                bad deploys, 2 database saturation, 2 upstream provider, 1 config drift.
+              </p>
+            </div>
           </div>
         </section>
 
