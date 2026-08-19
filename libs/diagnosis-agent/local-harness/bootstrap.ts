@@ -7,6 +7,7 @@
 // ingest token, and the runtime-config preflight (research.md R9).
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
+import { acquireLock } from './lock';
 
 // Note: libs/diagnosis-agent/package.json declares "type": "module" (its
 // existing .mjs scripts), but this local-harness/ subtree carries its own
@@ -220,6 +221,9 @@ async function mintIngestToken(accessToken: string, orgSlug: string): Promise<st
  * session don't re-register/re-configure every time.
  */
 export async function bootstrap(): Promise<Session> {
+  // Feature 120, FR-001: refuse immediately if another invocation is already running,
+  // before touching anything else — the earliest possible point to fail loudly.
+  acquireLock();
   checkLocalEnvConfig();
   await checkCoreApiHealth();
   await checkOllamaReachable();

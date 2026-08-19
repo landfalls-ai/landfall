@@ -10,6 +10,7 @@ import { TelemetrySimulator, ScenarioRunner, HttpTriggerGateway, SCENARIOS, scen
 import type { Scenario } from '@landfall/simulation';
 
 import { bootstrap, CORE_API_BASE_URL, type Session } from './bootstrap';
+import { releaseLock } from './lock';
 import { runInvestigationCheck } from './checks/investigation';
 import { runDashboardWidgetsCheck, runDashboardLiveUpdateCheck } from './checks/dashboard';
 import { runChatReplyCheck } from './checks/chat';
@@ -180,6 +181,10 @@ async function main(): Promise<void> {
 
   if (!allPassed(run)) process.exitCode = 1;
 }
+
+// Feature 120, FR-001/002: release the lock on every exit path — success, a thrown
+// error, or an unhandled signal — so a crashed/killed run never blocks the next one.
+process.on('exit', releaseLock);
 
 main().catch((error: unknown) => {
   process.stderr.write(`local-harness failed: ${String(error instanceof Error ? error.stack ?? error.message : error)}\n`);
