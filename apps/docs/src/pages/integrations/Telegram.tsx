@@ -42,10 +42,10 @@ export function TelegramDoc(): React.ReactElement {
                 <div className="dot3" />
                 <div className="url">t.me/BotFather</div>
               </div>
-              <img
-                src="/images/telegram/botfather-todo.jpg"
-                alt="Placeholder: a Telegram chat with @BotFather creating a new bot. Real screenshot pending."
-              />
+              <div className="screenshot-pending">
+                <span className="icon">🖼</span>
+                <span className="label">a Telegram chat with @BotFather creating a new bot.</span>
+              </div>
             </div>
             <figcaption>Screenshot pending — see this guide's tracked follow-up.</figcaption>
           </figure>

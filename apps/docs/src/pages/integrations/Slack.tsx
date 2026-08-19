@@ -48,10 +48,10 @@ export function SlackDoc(): React.ReactElement {
                 <div className="dot3" />
                 <div className="url">api.slack.com/apps · OAuth &amp; Permissions</div>
               </div>
-              <img
-                src="/images/slack/oauth-scopes-todo.jpg"
-                alt="Placeholder: Slack app OAuth & Permissions page with bot token scopes. Real screenshot pending."
-              />
+              <div className="screenshot-pending">
+                <span className="icon">🖼</span>
+                <span className="label">Slack app OAuth & Permissions page with bot token scopes.</span>
+              </div>
             </div>
             <figcaption>Screenshot pending — see this guide's tracked follow-up.</figcaption>
           </figure>

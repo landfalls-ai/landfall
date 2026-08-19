@@ -54,10 +54,10 @@ export function SentryDoc(): React.ReactElement {
                 <div className="dot3" />
                 <div className="url">sentry.io/settings/&lt;org-slug&gt;/developer-settings/new-internal/</div>
               </div>
-              <img
-                src="/images/sentry/new-internal-integration-todo.jpg"
-                alt="Placeholder: Sentry's New Internal Integration form, named and with Issue &amp; Event / Organization permissions set to Read. Real screenshot pending."
-              />
+              <div className="screenshot-pending">
+                <span className="icon">🖼</span>
+                <span className="label">Sentry's New Internal Integration form, named and with Issue &amp; Event / Organization permissions set to Read.</span>
+              </div>
             </div>
             <figcaption>Screenshot pending — see this guide's tracked follow-up.</figcaption>
           </figure>
@@ -84,10 +84,10 @@ export function SentryDoc(): React.ReactElement {
                 <div className="dot3" />
                 <div className="url">sentry.io/settings/&lt;org-slug&gt;/developer-settings/landfall-integration/</div>
               </div>
-              <img
-                src="/images/sentry/token-reveal-todo.jpg"
-                alt="Placeholder: Sentry showing a newly created Internal Integration's token value, with a copy-to-clipboard control. Real screenshot pending."
-              />
+              <div className="screenshot-pending">
+                <span className="icon">🖼</span>
+                <span className="label">Sentry showing a newly created Internal Integration's token value, with a copy-to-clipboard control.</span>
+              </div>
             </div>
             <figcaption>Screenshot pending — see this guide's tracked follow-up.</figcaption>
           </figure>
@@ -117,10 +117,10 @@ export function SentryDoc(): React.ReactElement {
                 <div className="dot3" />
                 <div className="url">Settings → Integrations → Sentry</div>
               </div>
-              <img
-                src="/images/sentry/test-connection-ok-todo.jpg"
-                alt="Placeholder: Landfall's Sentry integration panel showing a green connected status and the message Sentry organization verified. Real screenshot pending."
-              />
+              <div className="screenshot-pending">
+                <span className="icon">🖼</span>
+                <span className="label">Landfall's Sentry integration panel showing a green connected status and the message Sentry organization verified.</span>
+              </div>
             </div>
             <figcaption>Screenshot pending — see this guide's tracked follow-up.</figcaption>
           </figure>
