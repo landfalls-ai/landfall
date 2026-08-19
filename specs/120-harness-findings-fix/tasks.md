@@ -11,21 +11,21 @@
 
 ## Phase 1: User Story 1 - Concurrency guard (Priority: P1)
 
-- [ ] T001 [US1] Implement `libs/diagnosis-agent/local-harness/lock.ts`:
+- [X] T001 [US1] Implement `libs/diagnosis-agent/local-harness/lock.ts`:
   `acquireLock()` writes `.runs/.lock` containing `{ pid, startedAt }`; if the file
   already exists, read it and check liveness via `process.kill(pid, 0)` (throws ESRCH if
   dead) — a live PID refuses immediately with a clear error naming the PID and its
   `startedAt`; a dead PID's stale lock is removed and acquisition proceeds (FR-002).
   `releaseLock()` removes the file if it contains this process's own PID.
-- [ ] T002 [US1] Wire `acquireLock()` into `bootstrap()`'s start (before any network
+- [X] T002 [US1] Wire `acquireLock()` into `bootstrap()`'s start (before any network
   call) and `releaseLock()` into `index.ts`'s top-level `main().catch()`/success path via
   a `finally` block, so the lock is released on every exit path (success, thrown error,
   `process.exit`).
-- [ ] T003 [P] [US1] `node:test` coverage in
+- [X] T003 [P] [US1] `node:test` coverage in
   `libs/diagnosis-agent/test/local-harness/lock.test.ts`: acquire when no lock exists
   (succeeds); acquire when a live PID holds it (refuses, names the PID); acquire when a
   dead PID holds it (stale, succeeds); release only removes a lock this process owns.
-- [ ] T004 [US1] Manual verification: start one harness run in the background, attempt a
+- [X] T004 [US1] Manual verification: start one harness run in the background, attempt a
   second concurrently, confirm the second refuses within seconds citing the first's PID,
   and the first completes unaffected. Kill a run mid-flight, confirm a subsequent run is
   not blocked by the stale lock.
