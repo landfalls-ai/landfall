@@ -7,6 +7,7 @@ import {
   AgentFindingPayloadSchema,
   CodeFindingWidgetPayloadSchema,
   CodeRefSchema,
+  CodeSnippetSchema,
   DiscoverMetricsInputSchema,
   PostFindingInputSchema,
   RaiseHypothesisInputSchema,
@@ -74,6 +75,22 @@ describe('agent contracts (feature 014)', () => {
     expect(PostFindingInputSchema.safeParse({ text: 'x', resource: 'r' }).success).toBe(true); // still optional
     expect(PostFindingInputSchema.safeParse({ text: 'x', resource: 'r', codeRef: validRef }).success).toBe(true);
     expect(AgentFindingPayloadSchema.safeParse({ text: 'x', resource: 'r', codeRef: validRef }).success).toBe(true);
+  });
+
+  // Feature 20260819 follow-up: post_finding's own `snippet` field — closes
+  // research.md D4's documented gap by letting the live diagnosis-agent's
+  // own tool call (not just the edge-consolidation contribution path) carry
+  // enough to render a codeFinding widget.
+  it('post_finding and its timeline payload accept an optional snippet alongside codeRef, reusing CodeSnippetSchema', () => {
+    const validRef = { provider: 'github', owner: 'acme', repo: 'checkout', ref: 'a1b2c3d', permalink: 'https://github.com/acme/checkout/blob/a1b2c3d' };
+    const snippet = { lines: ['const x = 1;', 'const y = 2;'], startLine: 41 };
+    expect(CodeSnippetSchema.safeParse(snippet).success).toBe(true);
+    expect(PostFindingInputSchema.safeParse({ text: 'x', resource: 'r', codeRef: validRef, snippet }).success).toBe(true);
+    expect(AgentFindingPayloadSchema.safeParse({ text: 'x', resource: 'r', codeRef: validRef, snippet }).success).toBe(true);
+    // still optional — a text-only finding needs neither field
+    expect(PostFindingInputSchema.safeParse({ text: 'x', resource: 'r' }).success).toBe(true);
+    // a malformed snippet (missing startLine) is rejected
+    expect(PostFindingInputSchema.safeParse({ text: 'x', resource: 'r', codeRef: validRef, snippet: { lines: ['a'] } }).success).toBe(false);
   });
 
   it('codeRef rejects a non-github provider and a non-URL permalink', () => {

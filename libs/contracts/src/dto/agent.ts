@@ -53,6 +53,21 @@ export const CodeRefSchema = z.object({
 export type CodeRefDto = z.infer<typeof CodeRefSchema>;
 
 /**
+ * Feature 20260818-202035 (US4, T023): a code snippet captured AT FINDING
+ * TIME, never re-fetched on render (spec Clarification Q3). Factored out so
+ * both `CodeFindingWidgetPayloadSchema` and `PostFindingInputSchema` share
+ * one definition (feature 20260819 follow-up: closes research.md D4's
+ * documented gap — until now this shape only ever arrived via the edge-
+ * consolidation contribution path, never from the live diagnosis-agent's
+ * own `post_finding` tool call).
+ */
+export const CodeSnippetSchema = z.object({
+  lines: z.array(z.string()),
+  startLine: z.number().int().positive(),
+});
+export type CodeSnippetDto = z.infer<typeof CodeSnippetSchema>;
+
+/**
  * Feature 20260818-202035 (US4, T023): the `codeFinding` widget's payload —
  * the `agent.widget.executed` event's `data` field for this widget type.
  * Reuses `CodeRefSchema` verbatim (not duplicated). `snippet` is captured at
@@ -61,10 +76,7 @@ export type CodeRefDto = z.infer<typeof CodeRefSchema>;
  */
 export const CodeFindingWidgetPayloadSchema = z.object({
   codeRef: CodeRefSchema,
-  snippet: z.object({
-    lines: z.array(z.string()),
-    startLine: z.number().int().positive(),
-  }),
+  snippet: CodeSnippetSchema,
   findingSeq: z.number().int(),
 });
 export type CodeFindingWidgetPayloadDto = z.infer<typeof CodeFindingWidgetPayloadSchema>;
@@ -73,6 +85,12 @@ export const PostFindingInputSchema = z.object({
   text: z.string().min(1),
   resource: z.string().min(1), // must cite a scoped resource (provenance, enforced by the guard)
   codeRef: CodeRefSchema.optional(),
+  // Feature 20260819 follow-up: present alongside codeRef when the finding is
+  // about specific code the agent itself read via a github tool call — lets
+  // the SAME post_finding call the live agent already makes produce a
+  // dedicated codeFinding canvas widget (permalink back to GitHub, exact
+  // lines) instead of that content only ever appearing as chat prose.
+  snippet: CodeSnippetSchema.optional(),
 });
 
 export const AddWidgetInputSchema = z.object({
@@ -111,6 +129,7 @@ export const AgentFindingPayloadSchema = z.object({
   text: z.string(),
   resource: z.string(),
   codeRef: CodeRefSchema.optional(), // feature 20260818 — see PostFindingInputSchema's own comment
+  snippet: CodeSnippetSchema.optional(), // feature 20260819 follow-up — see PostFindingInputSchema's own comment
 });
 export const AgentHypothesisPayloadSchema = z.object({
   statement: z.string(), confidence: z.number().min(0).max(1), evidence: z.array(z.string()).default([]),
