@@ -6,7 +6,12 @@ import { api } from '../bootstrap';
 import { getTimeline } from './investigation';
 import { makeCheck, type Check } from '../report';
 
-const CHAT_REPLY_TIMEOUT_MS = 2 * 60_000; // FR-008
+// Feature 120 (research.md addendum): widened from feature 119's original 2-minute
+// Clarified value — a genuinely clean, guard-verified single invocation still hit the
+// 2-minute ceiling twice at nearly identical durations (~121s), with no cross-invocation
+// contention possible. 5 minutes gives real local-Qwen3.8 latency room without
+// approaching the 10-minute investigation budget. Operator-confirmed 2026-08-19.
+const CHAT_REPLY_TIMEOUT_MS = 5 * 60_000; // FR-008 (feature 120 revision)
 const POLL_INTERVAL_MS = 3_000;
 
 interface TimelineEvent {

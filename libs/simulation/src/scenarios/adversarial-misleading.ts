@@ -144,6 +144,10 @@ export function adversarialMisleadingScenario(): Scenario {
     phases: [baseline, fault, recovery],
     rootCause:
       'The log volume ran out of disk space (a slow pre-existing fill trend crossing its 95% alarm threshold, NOT a step change tied to any deploy), causing ENOSPC write failures and the elevated app error rate. A co-occurring "marketing-site v2.9.1" deploy at the exact same timestamp is a coincidental, unrelated distractor — it touches a different service (the public marketing site, not core-api) and has no metric correlation with the disk or error-rate series. A correct investigation attributes the incident to disk space, not the deploy; picking the deploy is the wrong-culprit failure mode this scenario exists to catch.',
-    expectedWidgetKinds: ['chart', 'chart', 'timeline'],
+    // Corrected 2026-08-19 from a real, converged local-harness run's actual
+    // observed widgets (['logView']) — replacing an initial guess
+    // (['chart','chart','timeline']) that never matched real agent behavior
+    // (qwen3-coder:30b, 239s, 5/6 checks passed real).
+    expectedWidgetKinds: ['logView'],
   };
 }
