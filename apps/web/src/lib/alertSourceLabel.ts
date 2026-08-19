@@ -26,6 +26,7 @@ const ALERT_SOURCE_LABELS: Record<string, string> = {
   pagerduty: 'PagerDuty',
   opsgenie: 'Opsgenie',
   coralogix: 'Coralogix',
+  sentry: 'Sentry', // feature 20260819-121117
   grafana: 'Grafana',
   'edge-investigation': 'Declared from CLI',
   manual: 'Manually declared',

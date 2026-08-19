@@ -208,6 +208,21 @@ export function DocsIndex(): React.ReactElement {
             deduplicated.
           </div>
         </a>
+        <a className="doc-card" href="/integrations/sentry">
+          <div className="dc-cap">Integrations · Telemetry</div>
+          <div className="dc-title">Sentry</div>
+          <div className="dc-desc">
+            Connect a single scoped auth token so Beacon can read your Sentry issues and events
+            during an investigation.
+          </div>
+        </a>
+        <a className="doc-card" href="/triggering/sentry">
+          <div className="dc-cap">Triggering integrations</div>
+          <div className="dc-title">Sentry opens a war room</div>
+          <div className="dc-desc">
+            Open a Landfall incident automatically the moment a Sentry issue-alert fires.
+          </div>
+        </a>
         <a className="doc-card" href="/architecture/integrations">
           <div className="dc-cap">Architecture</div>
           <div className="dc-title">Integrations architecture</div>

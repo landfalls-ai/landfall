@@ -41,6 +41,10 @@ import {
   GithubPlugin,
   type GithubPluginConfig,
 } from '../plugins/github/github.plugin';
+import {
+  SentryPlugin,
+  type SentryPluginConfig,
+} from '../plugins/sentry/sentry.plugin';
 
 /**
  * Source credentials the proxy resolves from config (never exposed to callers).
@@ -56,6 +60,8 @@ export interface SignalsProxyConfig {
   // (@landfall/integrations); this plugin never receives credential
   // material directly, only the ability to mint a token on demand.
   github?: GithubPluginConfig;
+  // Feature 20260819-121117: Sentry — error-telemetry read plugin.
+  sentry?: SentryPluginConfig;
 }
 
 /**
@@ -69,5 +75,6 @@ export function createPluginRegistry(config: SignalsProxyConfig): PluginRegistry
   if (config.datadog) registry.register(new DatadogPlugin(config.datadog));
   if (config.coralogix) registry.register(new CoralogixPlugin(config.coralogix));
   if (config.github) registry.register(new GithubPlugin(config.github));
+  if (config.sentry) registry.register(new SentryPlugin(config.sentry));
   return registry;
 }

@@ -6,5 +6,6 @@ export * from './types';
 export * from './normalize';
 export * from './pagerduty';
 export * from './github';
+export * from './sentry';
 export * from './similarity';
 export * from './page';

@@ -84,6 +84,13 @@ export const TriggerSourceSchema = z.enum([
   // `apps/core-api/src/triggers/triggers.types.ts`. Additive, same as
   // `coralogix` above — no existing payload is invalidated.
   'github',
+  // Feature 20260819-121117 (Sentry integration). A Sentry issue-alert webhook
+  // reaches the SAME shared, ingest-token-authenticated `POST /triggers` surface
+  // Datadog/CloudWatch/Coralogix already use — a fourth structural shape on one
+  // endpoint, not a new credential or a new route (research.md Decision 3/4).
+  // Additive, same as `coralogix`/`github` above — no existing payload is
+  // invalidated by widening this enum.
+  'sentry',
 ]);
 export type TriggerSource = z.infer<typeof TriggerSourceSchema>;
 
