@@ -66,4 +66,21 @@ export class OnCallController {
   ensureChannel(@Param('slug') slug: string, @Param('incidentId') incidentId: string) {
     return this.oncall.ensureChannel(slug, incidentId);
   }
+
+  /**
+   * Run a PagerDuty SCHEDULE read + append `oncall.schedule.resolved` (story
+   * #212/#213, epic #193 P0-3). Body is optional — an empty body falls back to
+   * the org's default `escalationPolicyIds` (FR-012).
+   */
+  @Post('schedule-resolution')
+  @HttpCode(200)
+  resolveSchedule(@Param('slug') slug: string, @Param('incidentId') incidentId: string, @Body() body: { escalationPolicyIds?: string[] } | undefined) {
+    return this.oncall.resolveSchedule(slug, incidentId, body ?? {});
+  }
+
+  /** The current schedule resolution + live handoff warning (read-only projection). */
+  @Get('schedule-resolution')
+  scheduleResolution(@Param('slug') slug: string, @Param('incidentId') incidentId: string) {
+    return this.oncall.getScheduleResolution(slug, incidentId);
+  }
 }

@@ -331,3 +331,46 @@ describe('feature 081 — outcome-first for non-ongoing incidents', () => {
     expect(a).toBe(b);
   });
 });
+
+describe('onCallSchedule (story #212/#213, epic #193 P0-3, FR-009/FR-010)', () => {
+  it('absent input → no onCallSchedule key at all, byte-identical to before this feature', () => {
+    const view = buildManagerBrief(briefInput());
+    expect(view).not.toHaveProperty('onCallSchedule');
+  });
+
+  it('present input → a recorded fact, never a claim classification', () => {
+    const view = buildManagerBrief(
+      briefInput({
+        onCallSchedule: {
+          current: [{ displayName: 'Dana Ops', role: 'primary' }],
+          next: [{ displayName: 'Ravi On', role: 'primary', startsAt: '2026-07-31T16:00:00.000Z' }],
+          handoffWarning: { outgoingDisplayName: 'Dana Ops', incomingDisplayName: 'Ravi On', minutesUntil: 15 },
+        },
+      }),
+    );
+    expect(view).toHaveProperty('onCallSchedule');
+    expect(view.onCallSchedule).toMatchObject({
+      confidence: 'established',
+      basis: 'recorded-fact',
+      value: {
+        current: [{ displayName: 'Dana Ops', role: 'primary' }],
+        next: [{ displayName: 'Ravi On', role: 'primary', startsAt: '2026-07-31T16:00:00.000Z' }],
+        handoffWarning: { outgoingDisplayName: 'Dana Ops', incomingDisplayName: 'Ravi On', minutesUntil: 15 },
+      },
+    });
+  });
+
+  it('present but no handoff warning applies → the field omits handoffWarning, never a fabricated one', () => {
+    const view = buildManagerBrief(
+      briefInput({
+        onCallSchedule: { current: [{ displayName: 'Dana Ops', role: 'primary' }], next: [] },
+      }),
+    );
+    expect(view.onCallSchedule?.value.handoffWarning).toBeUndefined();
+  });
+
+  it('null input is treated the same as absent — no key at all', () => {
+    const view = buildManagerBrief(briefInput({ onCallSchedule: null }));
+    expect(view).not.toHaveProperty('onCallSchedule');
+  });
+});

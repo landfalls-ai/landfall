@@ -19,6 +19,8 @@ import {
   acknowledgedEvent,
   buildPagingNotification,
   channelBoundEvent,
+  dueHandoffWarning,
+  handoffOccurredEvent,
   escalationIdempotencyKey,
   escalationPagedEvent,
   joinStates,
@@ -26,23 +28,35 @@ import {
   pagingIdempotencyKey,
   projectChannelMirror,
   projectRoster,
+  projectScheduleResolution,
   resolveAckState,
   resolvedEvent,
   rosterHistory,
+  scheduleResolvedEvent,
   type AckChannel,
   type AckEventRef,
+  type HandoffRecord,
+  type HandoffWarning,
   type EscalationChainSource,
   type JoinState,
   type OnCallResolution,
   type OnCallResponder,
+  type ScheduleResolution,
 } from '@landfall/oncall';
+import type { PdScheduleResult, PdScheduleShift } from '@landfall/integrations';
 import { COMMS_EVENT_TYPES, draftedEvent } from '@landfall/comms';
+import { PrismaService, orgByTenantId, resolveTenantIdBySlug } from '@landfall/persistence';
 import { IncidentsService } from '../incidents/incidents.service';
 import { IntegrationsService } from '../integrations/integrations.service';
 import { CommsService } from '../comms/comms.service';
 import { EdgeShareService } from '../edge/edge-share.service';
 import { AckTicketService } from './ack-ticket.service';
 import { presenceFromTimeline } from './oncall-presence';
+
+/** Handoff-warning window when the org hasn't set one (spec.md Clarification —
+ * no admin settings UI in this feature; `onCallHandoffWarningMinutes` was added
+ * with deliberately no SQL DEFAULT so this resolution lives in reading code). */
+const DEFAULT_HANDOFF_WARNING_MINUTES = 30;
 
 const ONCALL_ACTOR = 'oncall-service';
 
@@ -72,6 +86,11 @@ export class OnCallService {
     private readonly comms: CommsService,
     private readonly edgeShare: EdgeShareService,
     private readonly ackTickets: AckTicketService,
+    // Epic #193 P0-3: reads `Organization.onCallHandoffWarningMinutes` directly
+    // against PrismaService (PersistenceModule is @Global()) rather than adding an
+    // OrganizationsModule import edge — the same shape `agent-definition.service.ts`
+    // already established for reading org-level tenant configuration.
+    private readonly prisma: PrismaService,
   ) {}
 
   /** Timeline as the projection input shape used by the libs/oncall folds.
@@ -191,6 +210,217 @@ export class OnCallService {
   /** The current roster projection (read-only). */
   async getRoster(slug: string, incidentId: string): Promise<OnCallResolution> {
     return projectRoster(await this.timeline(slug, incidentId));
+  }
+
+  // ---- story #212/#213 (epic #193 P0-3): schedules + handoff awareness ----
+
+  /**
+   * Resolve the current on-call SCHEDULE from PagerDuty and append an honest
+   * `oncall.schedule.resolved` event (Principle IV / FR-001/FR-003). Uses
+   * `args.escalationPolicyIds` if supplied, else the org's default (FR-012 — the
+   * reachability closure this feature added, since there is no
+   * incident→service→escalation-policy mapping in the platform). Records an
+   * honest `no-coverage`/`lookup-failed` — NEVER a fabricated shift — when no
+   * policy is configured, PagerDuty isn't configured, or the configured policy
+   * has no schedule-backed level (a pure user-list policy has no shift timing to
+   * report; a recorded, honest scope boundary, not a silent gap).
+   */
+  async resolveSchedule(slug: string, incidentId: string, args?: { escalationPolicyIds?: string[] }): Promise<ScheduleResolution> {
+    const at = new Date().toISOString();
+    let resolution: Omit<ScheduleResolution, 'lookupSeq'>;
+    // Everything that can throw — including resolving the org's DEFAULT
+    // escalation policy ids, which reads through `configWithSecrets` and is
+    // deliberately allowed to throw on a genuine secrets-backend outage — lives
+    // inside this ONE try, so any such failure lands in the catch below as an
+    // honest `lookup-failed` rather than being swallowed into a false
+    // "not configured" `no-coverage` (PR review finding: a bare
+    // `.catch(() => undefined)` on the default-lookup used to sit OUTSIDE this
+    // protection and mislabel a real outage as "no default configured").
+    let query = '';
+    try {
+      const policyIds = args?.escalationPolicyIds?.length ? args.escalationPolicyIds : await this.integrations.pagerDutyDefaultEscalationPolicyIds(slug);
+
+      if (!policyIds || policyIds.length === 0) {
+        resolution = {
+          outcome: 'no-coverage',
+          scheduleRef: '',
+          current: null,
+          next: null,
+          query: '',
+          at,
+          detail: 'no default escalation policy configured for this organization',
+        };
+      } else {
+        query = `GET /escalation_policies?${policyIds.map((id) => `ids[]=${id}`).join('&')}`;
+        const policies = await this.integrations.readEscalationPolicy(slug, { policyIds });
+        if (!policies) {
+          resolution = { outcome: 'lookup-failed', scheduleRef: '', current: null, next: null, query, at, detail: 'pagerduty not configured for tenant' };
+        } else {
+          // Every schedule id feeding the earliest escalation LEVEL that has at
+          // least one (spec.md Clarification: one merged picture per level — the
+          // single most time-urgent boundary across whichever schedules feed
+          // that level, not an exhaustive per-schedule breakdown, and not a
+          // level with no schedule coverage at all skipped in favor of a
+          // lower-priority one that happens to resolve to a single schedule).
+          let scheduleIds: string[] = [];
+          for (const policy of policies) {
+            const levelScheduleIds = policy.levels.find((l) => l.scheduleIds?.length)?.scheduleIds;
+            if (levelScheduleIds?.length) {
+              scheduleIds = levelScheduleIds;
+              break;
+            }
+          }
+          if (scheduleIds.length === 0) {
+            resolution = { outcome: 'no-coverage', scheduleRef: '', current: null, next: null, query, at, detail: 'configured escalation policy has no schedule-backed level' };
+          } else {
+            const scheduleResults = await this.integrations.readSchedules(slug, { scheduleIds });
+            resolution = await this.mergeScheduleResults(slug, scheduleIds, scheduleResults, query, at);
+          }
+        }
+      }
+    } catch (e) {
+      resolution = { outcome: 'lookup-failed', scheduleRef: '', current: null, next: null, query, at, detail: (e as Error).message };
+    }
+
+    const lookupSeq = await this.appendScheduleResolvedEvent(slug, incidentId, resolution);
+    return { ...resolution, lookupSeq };
+  }
+
+  /**
+   * Merge every schedule feeding one escalation level into a single
+   * `ScheduleResolution` (spec.md Clarification — "one merged picture", the
+   * same de-dupe-by-responder posture `readOnCall` already has for a
+   * multi-level policy, applied here across a level's multiple schedules
+   * instead). `current` is the union of every schedule's current responders;
+   * `next` is the schedule whose next shift starts SOONEST — the single most
+   * time-urgent boundary, since that's what a handoff warning needs.
+   */
+  private async mergeScheduleResults(
+    slug: string,
+    scheduleIds: string[],
+    scheduleResults: PdScheduleResult[] | undefined,
+    query: string,
+    at: string,
+  ): Promise<Omit<ScheduleResolution, 'lookupSeq'>> {
+    const scheduleRef = scheduleIds.join(',');
+    if (!scheduleResults) {
+      return { outcome: 'lookup-failed', scheduleRef, current: null, next: null, query, at, detail: 'pagerduty not configured for tenant' };
+    }
+
+    // "current" is the DE-DUPED responder set across every schedule feeding this
+    // level (spec.md Clarification) — who is on call right now, full stop.
+    const seenIds = new Set<string>();
+    const mergedCurrentRaw: PdScheduleShift['responders'] = [];
+    for (const result of scheduleResults) {
+      for (const r of result.current?.responders ?? []) {
+        if (seenIds.has(r.id)) continue;
+        seenIds.add(r.id);
+        mergedCurrentRaw.push(r);
+      }
+    }
+
+    // The handoff boundary (and who it hands off TO) has to come from ONE
+    // schedule, not a blend — pairing an endsAt from one schedule with a
+    // responder from another would report a fabricated handoff. Pick the
+    // schedule whose CURRENT shift ends soonest: the single most time-urgent
+    // boundary across whichever schedules feed this level (spec.md
+    // Clarification), and use THAT schedule's own next shift, which is the one
+    // actually starting at that boundary.
+    let urgent: PdScheduleResult | undefined;
+    for (const result of scheduleResults) {
+      if (!result.current) continue;
+      if (!urgent?.current || Date.parse(result.current.endsAt) < Date.parse(urgent.current.endsAt)) {
+        urgent = result;
+      }
+    }
+
+    const anyResolved = scheduleResults.some((r) => r.outcome === 'resolved');
+    const current = urgent?.current && mergedCurrentRaw.length
+      ? { responders: await this.mapResponders(slug, mergedCurrentRaw, query), startsAt: urgent.current.startsAt, endsAt: urgent.current.endsAt }
+      : null;
+    const next = urgent?.next
+      ? { responders: await this.mapResponders(slug, urgent.next.responders, query), startsAt: urgent.next.startsAt, endsAt: urgent.next.endsAt }
+      : null;
+
+    return {
+      outcome: anyResolved ? 'resolved' : 'no-coverage',
+      scheduleRef,
+      current,
+      next,
+      query,
+      at,
+    };
+  }
+
+  /** OCC append of `oncall.schedule.resolved`; lookupSeq is set to the landing seq
+   * (mirrors `appendResolvedEvent`). */
+  private async appendScheduleResolvedEvent(slug: string, incidentId: string, resolution: Omit<ScheduleResolution, 'lookupSeq'>): Promise<number> {
+    for (let attempt = 0; attempt < 6; attempt++) {
+      const tl = await this.incidents.getTimeline(slug, incidentId);
+      const expectedSeq = tl.length ? Math.max(...tl.map((e) => e.seq ?? 0)) + 1 : 0;
+      const full: ScheduleResolution = { ...resolution, lookupSeq: expectedSeq };
+      const ev = scheduleResolvedEvent(full);
+      try {
+        await this.incidents.appendSystemEvent(slug, incidentId, { type: ev.type, expectedSeq, payload: ev.payload }, ONCALL_ACTOR);
+        return expectedSeq;
+      } catch (e) {
+        if (e instanceof ConflictException) continue;
+        throw e;
+      }
+    }
+    throw new ConflictException('could not append oncall.schedule.resolved after retries');
+  }
+
+  /**
+   * The current schedule-resolution projection (read-only), plus the live
+   * handoff warning (if any) computed from it — never persisted, always derived
+   * at read time from the org's configured window (FR-005). The client never
+   * receives the raw org config value, only this already-derived warning.
+   */
+  async getScheduleResolution(slug: string, incidentId: string): Promise<{ resolution: ScheduleResolution; handoffWarning: HandoffWarning | null }> {
+    const tl = await this.timeline(slug, incidentId);
+    const resolution = projectScheduleResolution(tl);
+    const warningMinutes = await this.handoffWarningMinutes(slug);
+    const handoffWarning = dueHandoffWarning(resolution, warningMinutes, new Date().toISOString());
+    return { resolution, handoffWarning };
+  }
+
+  /** `Organization.onCallHandoffWarningMinutes ?? 30` (research.md R7) — never a
+   * bare `organization.findUnique`, since RLS is enforced on `dev`. */
+  private async handoffWarningMinutes(slug: string): Promise<number> {
+    const tenantId = await resolveTenantIdBySlug(this.prisma, slug);
+    if (!tenantId) return DEFAULT_HANDOFF_WARNING_MINUTES;
+    const org = await orgByTenantId(this.prisma, tenantId, { onCallHandoffWarningMinutes: true });
+    return org?.onCallHandoffWarningMinutes ?? DEFAULT_HANDOFF_WARNING_MINUTES;
+  }
+
+  /**
+   * Append `oncall.handoff.occurred` for this idempotency key unless the timeline
+   * already has one (story #213, FR-006/FR-007). Mirrors `appendAckIfAbsent`'s
+   * re-check-inside-the-OCC-retry-loop shape (research.md R5): two sweep ticks
+   * racing across replicas collide on `expectedSeq`, and the loser re-reads,
+   * finds the winner's event, and returns without appending a duplicate.
+   * PUBLIC so `OnCallHandoffSweepService` (story #213, a separate provider) can
+   * call it directly rather than duplicating the OCC-retry shape.
+   */
+  async appendHandoffIfAbsent(slug: string, incidentId: string, record: Omit<HandoffRecord, 'seq'>): Promise<{ recorded: boolean }> {
+    for (let attempt = 0; attempt < 6; attempt++) {
+      const tl = await this.timeline(slug, incidentId);
+      const alreadyRecorded = tl.some(
+        (e) => e.type === ONCALL_EVENT_TYPES.handoffOccurred && (e.payload as Record<string, unknown>)?.idempotencyKey === record.idempotencyKey,
+      );
+      if (alreadyRecorded) return { recorded: false };
+      const ev = handoffOccurredEvent(record);
+      const expectedSeq = tl.length ? Math.max(...tl.map((e) => e.seq ?? 0)) + 1 : 0;
+      try {
+        await this.incidents.appendSystemEvent(slug, incidentId, { type: ev.type, expectedSeq, payload: ev.payload }, ONCALL_ACTOR);
+        return { recorded: true };
+      } catch (e) {
+        if (e instanceof ConflictException) continue; // concurrent writer — re-read + re-check
+        throw e;
+      }
+    }
+    throw new ConflictException('could not record handoff after retries');
   }
 
   /**

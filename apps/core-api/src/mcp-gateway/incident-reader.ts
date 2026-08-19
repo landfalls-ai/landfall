@@ -27,7 +27,7 @@
 // filter is the ONLY isolation there is (research D16.4, specs/OPEN-WORK.md).
 
 import { Injectable } from '@nestjs/common';
-import { PrismaService, withTenant } from '@landfall/persistence';
+import { PrismaService, orgByTenantId, withTenant } from '@landfall/persistence';
 import {
   projectActivitySummary,
   projectPresence,
@@ -35,13 +35,14 @@ import {
 } from '@landfall/edge-consolidation';
 import { projectAttention, projectVetting, projectClaims, type VettingEvent } from '@landfall/vetting';
 import { projectTracks } from '@landfall/dual-track';
-import { joinStates, projectRoster } from '@landfall/oncall';
+import { dueHandoffWarning, joinStates, projectRoster, projectScheduleResolution, type OnCallResponder } from '@landfall/oncall';
 import type { TimelineEvent as TimelineEventDto } from '@landfall/contracts';
 import {
   buildManagerBrief,
   pendingDecisionsNote,
   type AcknowledgementView,
   type BriefCoverage,
+  type BriefOnCallSchedule,
   type ClaimLike,
   type ClosedCandidateRow,
   type ClosedIncidentListView,
@@ -437,7 +438,43 @@ export class McpIncidentReader implements IncidentReader {
       attention,
       coverage: tl.coverage,
       orgHistory: (await this.getOrgHistory(scope, incident)).entries,
+      onCallSchedule: await this.onCallScheduleOf(tl.events, scope.tenantId),
     });
+  }
+
+  /**
+   * Story #212/#213 (epic #193 P0-3): fold the SAME already-read `tl.events`
+   * array (via `projectScheduleResolution`, `@landfall/oncall` — already
+   * imported by this file, per the header's "ONE BOUNDED TIMELINE READ PER
+   * REQUEST" design property) rather than calling `OnCallService`, which would
+   * add a second timeline read AND a `McpGatewayModule -> OnCallModule` edge
+   * (senior design review finding, research.md R8 — the same class of mistake
+   * the Grandbo feature's module cycle came from). `null` when there is no
+   * resolved schedule data for this incident — the caller (`buildManagerBrief`)
+   * treats that identically to `undefined` (FR-010).
+   */
+  private async onCallScheduleOf(events: TimelineEventDto[], tenantId: string): Promise<BriefOnCallSchedule | null> {
+    const resolution = projectScheduleResolution(events as never);
+    if (resolution.outcome !== 'resolved' || !resolution.current) return null;
+
+    const toResponder = (r: OnCallResponder) => ({ displayName: r.displayName, role: r.role });
+    const org = await orgByTenantId(this.prisma, tenantId, { onCallHandoffWarningMinutes: true }).catch(() => null);
+    const warningMinutes = org?.onCallHandoffWarningMinutes ?? 30;
+    const warning = dueHandoffWarning(resolution, warningMinutes, new Date().toISOString());
+
+    return {
+      current: resolution.current.responders.map(toResponder),
+      next: resolution.next ? resolution.next.responders.map((r) => ({ ...toResponder(r), startsAt: resolution.next!.startsAt })) : [],
+      ...(warning
+        ? {
+            handoffWarning: {
+              outgoingDisplayName: warning.outgoing.displayName,
+              incomingDisplayName: warning.incoming.displayName,
+              minutesUntil: warning.minutesUntil,
+            },
+          }
+        : {}),
+    };
   }
 
   /** Feature 054 (Story 4): relevant org memory, read-only, `active` entries

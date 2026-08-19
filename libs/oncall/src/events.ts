@@ -4,7 +4,7 @@
 // `comms.message.*` events (with extra fields), so paging stays inside the existing
 // approval gate rather than inventing a parallel egress path.
 
-import type { EgressMode, EscalationChainSource, OnCallResolution } from './types';
+import type { EgressMode, EscalationChainSource, HandoffRecord, OnCallResolution, ScheduleResolution } from './types';
 
 export const ONCALL_EVENT_TYPES = {
   resolved: 'oncall.resolved',
@@ -30,6 +30,19 @@ export const ONCALL_EVENT_TYPES = {
    * at all — so the chain ending is recorded, never merely inferred from the
    * absence of a further `oncall.escalation.paged`. */
   escalationExhausted: 'oncall.escalation.exhausted',
+  /** One PagerDuty SCHEDULE lookup (story #212/#213, epic #193 P0-3) — current +
+   * next shift, or an honest no-coverage/lookup-failed. Deliberately its own type
+   * rather than widening `oncall.resolved`: that event's payload is folded by
+   * `roster.ts` AND `incident-reader.ts`, both of which would read a schedule
+   * payload as a roster with no responders (research.md R4). */
+  scheduleResolved: 'oncall.schedule.resolved',
+  /** A shift boundary from a resolved schedule actually occurred while its
+   * incident was still open (story #213). The durable half of handoff awareness —
+   * `HandoffWarning` (the live "hands off in NN minutes") is a derived view and is
+   * never persisted; only a handoff that actually happened is. `idempotencyKey`
+   * (carried in the payload, mirroring `HandoffRecord`) is what keeps a repeated
+   * sweep tick from appending a duplicate. */
+  handoffOccurred: 'oncall.handoff.occurred',
   /** An escalation would have fired but was refused because no valid standing
    * approval existed for the org's escalation policy (feature 056/story #211,
    * 2026-08-19). Never conflated with `escalationExhausted` — a missing approval
@@ -173,6 +186,44 @@ export function escalationExhaustedEvent(
   };
 }
 
+/** `oncall.schedule.resolved` — a schedule lookup: current/next shift, or an
+ * honest no-coverage/lookup-failed outcome (Principle IV, never a fabricated
+ * shift). Mirrors `resolvedEvent`'s conditional-optional `detail` idiom. */
+export function scheduleResolvedEvent(r: ScheduleResolution): BuiltEvent {
+  return {
+    type: ONCALL_EVENT_TYPES.scheduleResolved,
+    payload: {
+      lookupSeq: r.lookupSeq,
+      outcome: r.outcome,
+      scheduleRef: r.scheduleRef,
+      current: r.current,
+      next: r.next,
+      query: r.query,
+      ...(r.detail ? { detail: r.detail } : {}),
+      at: r.at,
+    },
+  };
+}
+
+/** `oncall.handoff.occurred` — a shift boundary that actually happened while its
+ * incident was open. `seq` is stamped by the caller on append (matches
+ * `HandoffRecord`'s own shape, `Omit<HandoffRecord, 'seq'>` as the builder input). */
+export function handoffOccurredEvent(r: Omit<HandoffRecord, 'seq'>): BuiltEvent {
+  return {
+    type: ONCALL_EVENT_TYPES.handoffOccurred,
+    payload: {
+      scheduleRef: r.scheduleRef,
+      outgoingResponderId: r.outgoingResponderId,
+      outgoingDisplayName: r.outgoingDisplayName,
+      incomingResponderId: r.incomingResponderId,
+      incomingDisplayName: r.incomingDisplayName,
+      handoffAt: r.handoffAt,
+      sourceLookupSeq: r.sourceLookupSeq,
+      idempotencyKey: r.idempotencyKey,
+    },
+  };
+}
+
 /** Reason an escalation was refused rather than sent (feature 056/story #211,
  * 2026-08-19) — always named, never a bare boolean, so a human reading the
  * timeline knows exactly why (Principle IV). */
@@ -194,7 +245,9 @@ export function escalationRefusedEvent(
   };
 }
 
-/** Type guard: is this an `oncall.*` event this lib owns? */
+/** Type guard: is this an `oncall.*` event this lib owns? NOT automatic — every
+ * new type must be added to this chain by hand (research.md R4/senior design
+ * review correction to 059's data-model.md, which claimed otherwise). */
 export function isOnCallEvent(type: string): type is OnCallEventType {
   return (
     type === ONCALL_EVENT_TYPES.resolved ||
@@ -203,6 +256,8 @@ export function isOnCallEvent(type: string): type is OnCallEventType {
     type === ONCALL_EVENT_TYPES.escalationPaged ||
     type === ONCALL_EVENT_TYPES.pageAcknowledged ||
     type === ONCALL_EVENT_TYPES.escalationExhausted ||
+    type === ONCALL_EVENT_TYPES.scheduleResolved ||
+    type === ONCALL_EVENT_TYPES.handoffOccurred ||
     type === ONCALL_EVENT_TYPES.escalationRefused
   );
 }
