@@ -17,6 +17,14 @@ implemented and independently tested. All file paths are TypeScript, executed vi
 - **[P]**: Can run in parallel (different files, no dependencies)
 - **[Story]**: Which user story this task belongs to (US1-US5)
 
+## Non-Goals (Constitution Principle V)
+
+**Added by `/speckit-analyze` (finding C1)**: the harness never calls a
+remediation-approval endpoint. A propose-only remediation being visible on the timeline
+and correctly gated as needing approval (spec.md FR — implicit in every check reading the
+timeline) is sufficient evidence; the harness must not click approve or execute, per
+plan.md's Constitution Check row V.
+
 ---
 
 ## Phase 1: Setup
@@ -89,9 +97,15 @@ phase should start before this is done.
   available-keys list on an unknown key — spec.md Edge Cases), default rotate-through-all
   behavior.
 - [ ] T014 Implement the top-level preflight sequence in `index.ts`: local `core-api`
-  health check, local Ollama reachability check, then T009-T012's bootstrap, each with a
-  specific fail-fast error message (FR-016) — this is the entry point every user story's
-  checks are invoked from.
+  health check; local Ollama reachability **and** an explicit assertion that `core-api`'s
+  effective `LANDFALL_AGENT_PROVIDER` is unset/`ollama` (not just that Ollama itself is
+  reachable — a misconfigured provider with an unused-but-reachable Ollama must fail
+  preflight, not pass vacuously, per FR-004 — `/speckit-analyze` finding U1); then
+  T009-T012's bootstrap, each with a specific fail-fast error message (FR-016). This is
+  also the entry point every user story's checks are invoked from — **each check
+  invocation MUST be wrapped in try/catch**: on an uncaught exception, record a `fail`
+  Check with the exception message as `shortfall` and proceed to the next check rather
+  than aborting the run (FR-015 — `/speckit-analyze` finding E1).
 
 **Checkpoint**: `pnpm nx run diagnosis-agent:local-harness -- --list-scenarios` runs,
 bootstraps a throwaway org, and lists the (still just 2 pre-existing) scenarios. No
@@ -158,11 +172,14 @@ investigation pass produces new ones.
   events (research.md R2a — **not** `GET .../dashboard`, which 404s for an agent-only
   incident), compare the widget kinds present against `Scenario.expectedWidgetKinds`
   (T005), and resolve each widget's data via `GET .../widgets/:widgetId/data` to confirm
-  it doesn't error (FR-006).
+  it doesn't error (FR-006). Set `genuineEvidence: true` only if the resolved data
+  actually contains scenario-specific values, not an empty/placeholder payload (FR-018,
+  `/speckit-analyze` finding E2).
 - [ ] T024 [US2] Extend `dashboard.ts` with the live-update Check: trigger a second
   `POST .../:id/diagnose` pass on the same incident (already-investigated), poll the
   timeline for at least one additional/changed `agent.widget.*` event within 2 minutes
-  (FR-007), record its `evidence.seq`.
+  (FR-007), record its `evidence.seq`. `genuineEvidence: true` only if the observed
+  event's `seq` is strictly greater than the last one T023 saw (FR-018).
 - [ ] T025 [US2] Wire `checks/dashboard.ts` into `index.ts`'s run loop after the
   investigation check (T022) — depends on T020-T022 having produced a concluded
   investigation to check.
@@ -185,6 +202,8 @@ Check as a real pass/fail, not a vacuous one.
   `expectedSeq` (research.md R2's concurrency note).
 - [ ] T027 [US3] Extend `chat.ts` to poll the timeline for a reply event attributed to the
   agent within 2 minutes, producing the `chat-reply` Check with `evidence.seq`.
+  `genuineEvidence: true` only if the reply's text is non-empty and distinct from a
+  canned/template string (FR-018).
 - [ ] T028 [US3] Wire `checks/chat.ts` into `index.ts`'s run loop; assert (via a
   precondition check, not a silent skip) that the incident is not `resolved`/`closed`
   before posting, per FR-008/`reaction-policy.ts`'s `isIncidentOpen` gate.
@@ -209,11 +228,15 @@ its own contribution becomes visible on the shared timeline.
   research.md R4) — `join_war_room`, then `.stop()` on completion.
 - [ ] T030 [US4] Implement `checks/collaboration.ts`'s first Check: after joining, call
   `get_updates`/`get_brief` via the spawned process and assert Beacon's Story-1 findings
-  are present in the response (`investigator-reads-findings`, FR-010).
+  are present in the response (`investigator-reads-findings`, FR-010). `genuineEvidence:
+  true` only if a specific, scenario-derived finding string is present, not just a
+  non-empty response (FR-018).
 - [ ] T031 [US4] Extend `checks/collaboration.ts` with the second Check: call
   `post_finding` (or `note`) via the spawned process, then read the incident's timeline
   via the real API and assert that contribution is visible there
   (`investigator-contribution-visible`, FR-011), with `evidence.seq` pointing at it.
+  `genuineEvidence: true` only if the timeline event's content matches what was actually
+  posted (not merely that a new event of the right type appeared, FR-018).
 - [ ] T032 [US4] Wire `checks/collaboration.ts` into `index.ts`'s run loop, ensuring
   `mcp-investigator.ts`'s spawned process is always stopped (even on a failed Check) so a
   harness run never leaves an orphaned `landfall serve` process behind.
@@ -241,8 +264,12 @@ with real verdicts.
   scenario key, in the **same** organization (data-model.md's `Run.orgSlug` reuse) but a
   **fresh** incident (`Run.incidentId`), then read `GET /o/:slug/memory/:entryId/citations`
   and assert a citation row exists linking the second incident back to the first entry
-  (`org-memory-cited`/`org-memory-citation-visible`, FR-012/013).
-- [ ] T035 [US5] Wire `checks/org-memory.ts` as its own two-run sequence in `index.ts`
+  (`org-memory-cited`/`org-memory-citation-visible`, FR-012/013). `genuineEvidence: true`
+  only if the citation's `entryId` matches T033's actual created entry (not merely that
+  some citation row exists for the tenant, FR-018).
+- [ ] T035 [US5] Wire `checks/org-memory.ts` as its own two-run sequence **within the same
+  harness invocation** (not a separate command — SC-001 still requires all five areas from
+  one invocation; `/speckit-analyze` finding I1) in `index.ts`
   (distinct from the single-scenario rotation T013/T014 drive — this story needs two
   full Phase-3-style runs of its own, sharing bootstrap state).
 
