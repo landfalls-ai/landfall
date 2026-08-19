@@ -14,11 +14,13 @@ phase, per the operator decision recorded in spec.md's Clarifications (2026-08-2
 
 ## Phase 1: Setup
 
-- [ ] T001 Confirm the local verification environment is ready (feature 119/120's own
+- [X] T001 Confirm the local verification environment is ready (feature 119/120's own
   setup, unchanged by this feature): `pnpm dev:up`, `ollama serve` with `qwen3-coder:30b`
   pulled, `pnpm nx serve core-api` and `pnpm nx serve web` both up,
   `DIAGNOSIS_DATA_SOURCE=live` in `.env`. No new setup this feature requires — this task is
-  a verification checkpoint, not new provisioning.
+  a verification checkpoint, not new provisioning. **Done** — LocalStack + Postgres up,
+  both Ollama models pulled (`qwen3-coder:30b` default), core-api on :3001, web on :5173,
+  `DIAGNOSIS_DATA_SOURCE=live` confirmed.
 
 ---
 
@@ -42,22 +44,26 @@ silent, invisible "success."
 **Independent Test** (spec.md): run `db-pool-exhaustion`; confirm a `chart` widget exists
 for the DB-connection-pool metric named in the concluded hypothesis's evidence.
 
-- [ ] T002 [P] [US2] Unit tests for the generalized resolver fallback in
-  `apps/core-api/src/dashboards/live-resource-catalog.spec.ts` (or the nearest existing
-  spec file for that module): the existing 12 demo-scenario entries (`cloudfront-5xx` +
-  `payments-degraded`) still resolve unchanged; a generic `cloudwatch/query`-shaped
-  resource carrying explicit `params` (matching `db-pool-exhaustion`'s real
-  `Landfall/CoreApi`/`DbPoolConnectionsInUse` metric, `libs/simulation/src/scenarios/db-pool-exhaustion.ts`)
-  resolves via the new fallback; a resource with no possible mapping still returns a
-  `stage: 'scope'` failure, not a silent wrong answer.
-- [ ] T003 [US2] Implement the generalized fallback in `live-resource-catalog.ts`'s
-  `buildLiveResourceResolver`: for any resource not in the existing 12-key map, resolve it
-  via the same source+operation+params pass-through `live-data.ts`'s query port already
-  uses for every other connected source (research.md R2a) — the 12 demo entries remain a
-  fast/explicit path alongside the general one, not replaced.
-- [ ] T004 [US2] Update `apps/core-api/src/dashboards/widget-request.ts`'s
-  `mapWidgetRequest` to carry `params` through from the widget spec to the generalized
-  resolver (currently dropped — research.md R2a).
+- [ ] T002 [P] [US2] Unit tests in `libs/diagnosis-agent/test/tools.test.mjs` and
+  `apps/core-api/src/dashboards/widget-request.spec.ts` for the corrected params-threading
+  design (research.md R2a, refined during implementation): `add_widget` called with
+  optional `operation`/`params` (mirroring `query_metric`'s own shape) carries them through
+  `buildWidgetSpec` into `AgentWidgetSpec.request.query`; `mapWidgetRequest` passes them
+  through into `MappedWidget`; omitted, behavior is byte-identical to today (`OP_FOR`
+  default applies). Also confirm the existing 12 demo-scenario entries in
+  `live-resource-catalog.ts` are UNCHANGED (that file is not edited by this story — the
+  fix lives entirely in the tool schema + mapping layer, not the resolver).
+- [ ] T003 [US2] Widen `add_widget`'s `inputSchema` in `libs/diagnosis-agent/src/tools.mjs`
+  with two OPTIONAL fields, `operation`/`params`, in `query_metric`'s exact existing shape
+  — a concept the model already knows. Wire them through the callback into
+  `buildWidgetSpec`'s request object.
+- [ ] T004 [US2] Update `codegen.mjs`'s `buildWidgetSpec` and
+  `apps/core-api/src/dashboards/widget-request.ts`'s `AgentWidgetSpec`/`mapWidgetRequest`
+  to carry `operation`/`params` through end to end when supplied, falling back to today's
+  `OP_FOR`-derived operation and no-params behavior when omitted (research.md R2a's
+  implementation-time correction — `live-resource-catalog.ts` itself is NOT edited;
+  `SignalsDataProxy.fetch`'s existing null-resolver fallback already uses
+  `invocation.operation`/`invocation.params` directly once they're populated).
 - [ ] T005 [US2] Fix `enqueueTask`/the `widget:` port in `apps/core-api/src/diagnosis/diagnosis.service.ts`
   to actually return/expose the chained promise's eventual result (currently returns
   `undefined` — research.md R2's S4 correction), so a real build/render outcome can reach
@@ -88,7 +94,10 @@ for the DB-connection-pool metric named in the concluded hypothesis's evidence.
   behavior and `check_widget_status`'s output shape.
 - [ ] T010 [US2] Update `libs/diagnosis-agent/src/system-prompt.mjs`: instruct the agent
   to build a widget for the metric backing its own hypothesis (before or immediately after
-  `raise_hypothesis`, if no widget already visualizes that resource), and to treat
+  `raise_hypothesis`, if no widget already visualizes that resource) — explicitly telling
+  it to pass the SAME `operation`/`params` it already used in the `query_metric` call that
+  produced that evidence, using `add_widget`'s new optional fields (T003), so a
+  non-canonical metric actually renders instead of silently failing — and to treat
   `check_widget_status`'s `pending` result as "do something else now."
 - [ ] T011 [US2] Local-harness live verification (quickstart.md Story 2): run
   `db-pool-exhaustion` clean via `pnpm nx run diagnosis-agent:local-harness --

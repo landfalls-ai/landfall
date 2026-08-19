@@ -103,18 +103,50 @@ widget. R2's fire-and-forget fix is still real and worth doing (a widget that si
 "succeeds" from the model's point of view when it hasn't is a genuine defect independent of
 this), but it does not by itself deliver FR-003.
 
-**Decision**: widen Story 2 to make `live-resource-catalog.ts`'s resolution general —
-able to resolve any resource the investigation's own scope already permits (mirroring
-`live-data.ts`'s query port, which already has exactly this generic fallback for every
-OTHER connected source, L288-296) — rather than only the 12 pre-registered demo keys. This
-makes the demo/eval scenarios' own 12 entries a special case of the general path (or keeps
-them as a fast/explicit path alongside it, whichever the implementation phase finds
-cleaner), not a competing catalog. **This is independent of R1's deferred fix** — it does
-not require Story 1's scope-narrowing to be done first, and it resolves the M3 conflict the
-review flagged (Story 1 narrowing scope while Story 2 could only build from the
-narrowed-away resources): since Story 1 is deferred, that specific conflict does not arise
-this pass, but the general widget-resolution path is what will let a future Story 1 land
-without reopening it.
+**Decision, refined during implementation (2026-08-20, a second real gap found by direct
+source read of `signals-data-proxy.ts`/`cloudwatch.plugin.ts`, not caught by the senior
+review since it required tracing one level deeper than the review went)**: widening
+`live-resource-catalog.ts`'s resolver alone is NOT sufficient. Two further, concrete facts
+change the design:
+
+1. `SignalsDataProxy.fetch` (`libs/dashboard-engine/src/proxy/signals-data-proxy.ts`
+   L37-39) ALREADY falls back to `invocation.operation`/`invocation.params` whenever the
+   resolver returns `null` — so a generic resolver widening mirroring `live-data.ts`'s
+   pass-through would be REDUNDANT with a mechanism that already exists at the proxy layer.
+2. The real blocker is one layer further back: `codegen.mjs`'s `buildWidgetSpec` hardcodes
+   `operation: OP_FOR[widgetType]` — `'getMetricData'` for chart/stat/table — and
+   `mapWidgetRequest`/`AgentWidgetSpec` carry NO `params` field at all. `getMetricData` is a
+   genuinely different CloudWatch API shape (`MetricDataQueries: [{Id, MetricStat|
+   Expression, ...}]`, confirmed at `cloudwatch.plugin.ts` L148-155) than
+   `getMetricStatistics` (flat `Namespace/MetricName/Dimensions/Period/Statistics`,
+   L135-146) — the SAME shape the agent's own `query_metric` calls already use. The
+   existing 12-key resolver works ONLY because it hardcodes `operation:
+   'getMetricStatistics'` in its own return, overriding `codegen.mjs`'s default — for any
+   other resource, the widget module would call `getMetricData` with essentially no usable
+   params, which cannot succeed regardless of any resolver change.
+
+**Corrected decision**: widen `add_widget`'s own tool input schema (`tools.mjs`) with two
+new OPTIONAL fields, `operation` and `params`, in the exact same shape `query_metric`
+already uses — a concept the model already knows, not a new one. When supplied (the
+expected case: the agent already queried this exact resource via `query_metric` earlier in
+the same investigation, and has the real params in hand), they thread through
+`buildWidgetSpec` → `AgentWidgetSpec.request.query.{operation,params}` →
+`mapWidgetRequest`'s `MappedWidget` → the widget module's own `Invocation` — at which point
+`live-resource-catalog.ts`'s resolver returning `null` for an unrecognized resource is
+already sufficient (per fact 1 above): `SignalsDataProxy.fetch`'s existing fallback uses
+the agent-supplied `operation`/`params` directly, no further resolver change needed.
+`live-resource-catalog.ts` itself is UNCHANGED by this decision — the 12-key map remains
+exactly as a fast/explicit path for the demo scenarios; genuinely dynamic resources are
+handled by threading the agent's own already-known params through, not by teaching the
+resolver every possible metric shape in advance. When the agent does NOT supply
+`operation`/`params` (an older-style call, or a resource it never explicitly queried),
+`buildWidgetSpec` falls back to today's `OP_FOR` default exactly as before — byte-identical
+behavior for every existing caller, real capability added only for the new, optional path.
+
+**This is independent of R1's deferred fix** — it does not require Story 1's
+scope-narrowing to be done first, and it resolves the M3 conflict the review flagged: since
+Story 1 is deferred, that specific conflict does not arise this pass, and this
+params-threading path is what will let a future Story 1 land without reopening it.
 
 **Retry mechanism, corrected (S9/S10)**: `buildWidgetSpec`'s `widgetId` is a **deterministic
 function of the resource** (`'w-' + resource.replace(/[^a-z0-9]+/gi,'-')`,

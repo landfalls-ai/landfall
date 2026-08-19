@@ -74,6 +74,20 @@ on an existing in-memory type.
     — it is read-only and must read that way in its own description too.
   - No new event — purely reads the per-run `widgetAttempts` map above.
 
+## Existing tool contracts, schema change
+
+- **`add_widget`** (Story 2, corrected 2026-08-20 — see research.md R2a's implementation-
+  time refinement): `inputSchema` gains two OPTIONAL fields, `operation` and `params`, in
+  the exact shape `query_metric` already uses. When supplied, they thread through
+  `buildWidgetSpec` → `AgentWidgetSpec.request.query` → `mapWidgetRequest` → the widget
+  module's `Invocation`, letting a genuinely dynamic resource (anything outside
+  `live-resource-catalog.ts`'s 12-key map) render with the SAME real params the agent
+  already used to query it via `query_metric`. Omitted, behavior is byte-identical to
+  today (`codegen.mjs`'s existing `OP_FOR` default applies). `live-resource-catalog.ts`
+  itself is unchanged — its 12-key map remains a fast/explicit path; genuinely dynamic
+  resources are handled by the agent's own supplied params, not by widening the resolver
+  to guess them.
+
 ## Existing tool contracts, behavior change only (no schema change)
 
 - **`raise_hypothesis`** (Story 3): unchanged `inputSchema`. Callback, on its first call
@@ -82,8 +96,9 @@ on an existing in-memory type.
   on the model retrying anything (research.md R3's corrected design). If
   `orgMemoryConsulted` is already `true` (the model called `query_org_memory` itself
   earlier), behavior is byte-identical to today.
-- **`add_widget`** (Story 2): unchanged `inputSchema`. Callback consults `widgetAttempts`
-  before delegating to `ports.widget(spec)`; if a prior attempt at the same resource failed
+- **`add_widget`** (Story 2, retry behavior — schema change covered above). Callback
+  consults `widgetAttempts` before delegating to `ports.widget(spec)`; if a prior attempt
+  at the same resource failed
   at `stage: 'scope'`, returns `REJECTED: this resource has no possible widget rendering —
   do not retry it.` immediately (no attempt is spent). Otherwise, once the bound (3
   attempts, a config value mirroring the existing `chatReaction.maxPerMin`-style
