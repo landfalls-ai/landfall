@@ -219,14 +219,25 @@ in theory. Lower priority than Stories 1-2 because it's a reliability/consistenc
 on an already-real, already-working mechanism, not a case where the underlying capability
 is broken or missing.
 
-**Additional real fix, beyond this story's original scope (Clarifications, 2026-08-20
-continued)**: even when the consultation reliably happens (this story's own fix), the
-citation could still fail to match for an unrelated reason — `libs/org-memory/src/
-relevance.ts`'s tag-matching never split a hyphenated slug into words, so a model-chosen
-topic like `'core-api-db-pool-exhausted'` could never overlap with an entry's own
-naturally-tokenized tags. Reproduced directly against real data and fixed (dual-emitting
-both the whole compound and its parts) — closing the SECOND half of why citation carry-
-forward kept failing live, not just the consultation-reliability half this story targets.
+**Additional real fix, beyond this story's original scope, WITH a real remaining
+limitation (Clarifications, 2026-08-20 continued, corrected)**: even when the consultation
+reliably happens (this story's own fix), the citation could still fail to match for an
+unrelated reason — `libs/org-memory/src/relevance.ts`'s tag-matching never split a
+hyphenated slug into words, so a model-chosen topic like `'core-api-db-pool-exhausted'`
+could never overlap with an entry's own naturally-tokenized tags. Fixed by dual-emitting
+both the whole compound and its parts.
+
+**Operator-caught correction**: a live run's resulting PASS was initially reported as
+proof this works end-to-end — it does not, fully. Both queries in that run used the
+identical topic `'core-api-db-pool-exhausted'`, literally the incident's own title (all
+incidents in that harness sequence share it, being the same scenario run twice), so the
+match succeeding on one generic shared word (`'pool'`) is largely an artifact of
+near-identical incidents by construction. Tested directly: a genuinely different, plausible
+title (`'checkout-api-slow-queries'`) produces zero overlap with the same entry. The
+hyphen-splitting fix is real and correctly closes the specific bug it targets; it does
+NOT make org-memory's pure keyword-overlap matching (a pre-existing, documented design
+limitation, feature 054) relate two incidents that don't already share surface vocabulary
+— that broader question remains open, not resolved this pass.
 
 **Independent Test**: Run a related pair of investigations (the second sharing a subject
 with an org-memory entry from the first) multiple times; confirm every run that reaches a

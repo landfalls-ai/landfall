@@ -283,15 +283,29 @@ authentication question (rather than deferring it a second time) settled it defi
   FAIL (`missing: [timeline]`, `observed: [logView, chart]`) — closer than any prior run,
   and a real model-behavior artifact, not something this pass's fixes were meant to
   guarantee.
-  **The decisive result**: `org-memory-cited` and `org-memory-citation-visible` — the two
-  checks that had FAILED on every single real clean attempt across this entire feature
-  line (0 of 4, feature 120 through this feature) — both **PASSED** (61849ms), for the
-  first time ever. Direct confirmation that T030/T031's tag-matching fix works live, not
-  only in unit tests.
+  `org-memory-cited`/`org-memory-citation-visible` — the two checks that had FAILED on
+  every single real clean attempt across this entire feature line (0 of 4) — both PASSED
+  (61849ms) for the first time. **Corrected (operator caught this, 2026-08-20): this
+  result is real but materially weaker evidence than first reported.** Direct DB check
+  shows BOTH `query_org_memory` calls in this run used the identical topic string
+  `'core-api-db-pool-exhausted'` — which is literally the incident's own `title` (all
+  three incidents in this harness run share that exact title, since it's the same
+  scenario re-run twice, by the harness's own design). The match succeeded on ONE shared
+  word (`'pool'`) between that title's split parts and the entry's own pre-fix tags — a
+  thin, largely-coincidental overlap, not evidence of meaningful semantic relatedness.
+  **Tested directly and confirmed the limitation**: `computeTags('checkout-api-slow-
+  queries')` (a genuinely different, plausible incident title) produces ZERO overlap with
+  the same stored entry. The hyphen-splitting fix (T030/T031) is still real and correctly
+  fixes the specific bug it targets (a slug topic no longer collapses into one
+  unsplittable token) — but it does NOT make org-memory matching work for two incidents
+  that don't already share substantial surface vocabulary. See the Real limitation note
+  below T031 for the honest, corrected assessment.
 
 **Checkpoint**: FR-001/002/SC-001 are RESOLVED, not deferred — un-deferred in spec.md.
-The org-memory citation carry-forward story (feature 119's own US5, never once passed
-live before this pass) now has a real, recorded, evidenced PASS.
+The org-memory citation carry-forward story has a real, recorded PASS for the SAME-TITLE
+case this harness exercises — genuine relevance matching across differently-titled
+incidents remains unverified and, per direct testing, likely does not work today (see
+below).
 
 ---
 
@@ -307,9 +321,43 @@ live before this pass) now has a real, recorded, evidenced PASS.
   identifier matching for real service/subject names) and its hyphen-split parts. New
   test reproduces the EXACT real entry text and real query topic from a live run and
   confirms the match now succeeds. 42/42 org-memory tests pass (38 original + 4 new),
-  zero regressions. **Confirmed live in T029's own harness run**: `org-memory-cited`/
-  `org-memory-citation-visible` both PASSED — the first real, live pass this whole
+  zero regressions. **Confirmed live in T029's own harness run, then corrected** (operator
+  caught this): `org-memory-cited`/`org-memory-citation-visible` both PASSED — the first real, live pass this whole
   feature line has ever recorded for this check.
+
+### Real limitation, NOT fixed — flagged by the operator, confirmed by direct testing
+
+The live PASS above is real but proves less than it first appeared to. Both
+`query_org_memory` calls in that run used topic `'core-api-db-pool-exhausted'` — the
+incident's own `title` field, verbatim, not a topic synthesized from the model's own
+investigation content. All three incidents the harness's org-memory sequence creates
+share that exact title (it re-runs the same scenario), so the match succeeding on one
+shared word (`'pool'`) is largely an artifact of the two incidents being near-identical by
+construction — not evidence the mechanism relates genuinely different incidents.
+
+**Tested directly**: `computeTags('checkout-api-slow-queries')` — a different, plausible
+real incident title — against the same stored entry's tags produces **zero overlap**.
+Pure keyword/tag matching (this module's own documented design, feature 054: "deliberately
+NOT semantic/embedding-based") cannot relate two incidents that don't already share
+surface vocabulary, and nothing in this pass changes that. Two real, un-addressed gaps
+this surfaces, neither fixed this pass:
+
+1. **The model tends to pass the incident's own title/entity as the topic**, rather than a
+   topic reflecting its actual findings/hypothesis — `system-prompt.mjs`'s current
+   instruction ("call query_org_memory to check whether this organization's own memory has
+   relevant prior history") doesn't guide what makes a good topic string. A better
+   instruction (e.g. "describe the SYMPTOM or pattern, not just the service name") might
+   help, unverified.
+2. **Pure tag-overlap matching is fundamentally limited** for anything beyond
+   near-identical vocabulary — a real product limitation predating this feature (feature
+   054's own explicit scope choice), not something this pass's bug fix was ever positioned
+   to solve. Whether to invest in semantic/embedding-based matching (the `vector` Postgres
+   extension has been enabled since migration `0007` and unused by any shipped feature,
+   per `relevance.ts`'s own header comment) is a real, separate, larger design question.
+
+Recorded honestly as still-open rather than smoothed over — the hyphen-splitting fix
+(T030/T031) is real and correctly scoped to the bug it targets; it does not close the
+broader org-memory relevance-matching question.
 
 ---
 

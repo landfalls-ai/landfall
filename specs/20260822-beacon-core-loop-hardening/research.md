@@ -95,11 +95,26 @@ this whole feature line), direct tracing found `libs/org-memory/src/relevance.ts
 which could never overlap with the target entry's own naturally-tokenized tags (`'pool'`,
 etc., computed from ordinary hypothesis-sentence text). Fixed by dual-emitting both the
 whole compound token (preserving exact-identifier matching for real service/subject names
-like `checkout-api`, unaffected) and its hyphen-split parts. Reproduced and confirmed fixed
-against the EXACT real entry text and real query topic from a live run — 42/42 org-memory
-tests pass, including this new one. This closes the "0/4" finding's SECOND real cause (tag
-matching) alongside Story 3's own fix (consultation reliability) — both were real,
-independent, now both fixed.
+like `checkout-api`, unaffected) and its hyphen-split parts. 42/42 org-memory tests pass.
+
+**Corrected, 2026-08-20 (operator caught this)**: a follow-up live harness run showed
+`org-memory-cited`/`org-memory-citation-visible` PASSING for the first time — initially
+reported as a decisive result. It is real but materially weaker than first framed. Direct
+DB inspection showed BOTH `query_org_memory` calls used the identical topic
+`'core-api-db-pool-exhausted'` — literally the incident's own `title`, not a topic derived
+from the model's actual findings. All incidents this harness sequence creates share that
+exact title (same scenario, run twice), so the one-word (`'pool'`) match succeeding is
+largely an artifact of near-identical incidents by construction. Tested directly:
+`computeTags('checkout-api-slow-queries')` (a different, plausible real title) against the
+same entry produces ZERO overlap. **The hyphen-splitting fix remains real and correctly
+scoped to the bug it targets** — it does not, and was never going to, make pure keyword
+matching relate two incidents that don't already share surface vocabulary. That is a
+separate, larger, pre-existing limitation (this module's own header: "deliberately NOT
+semantic/embedding-based... a later enhancement", feature 054) — not resolved this pass,
+recorded honestly rather than implied fixed. Two real follow-up candidates, neither
+attempted: (a) instruct the model to choose a topic reflecting symptoms/findings rather
+than echoing the incident title/entity; (b) semantic/embedding-based matching (the
+`vector` Postgres extension has sat enabled, unused, since migration `0007`).
 
 ## R2 — Story 2, part A: `add_widget` has no feedback channel at all today
 
