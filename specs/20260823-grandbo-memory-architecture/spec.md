@@ -5,6 +5,22 @@
 **Status**: Draft
 **Input**: User description: "Replace org-memory's current pure keyword/tag-overlap matching with hybrid lexical+vector retrieval, matching the 2026 production RAG consensus. Directly evidenced need: a live test showed the current mechanism can only match two incidents that already share near-identical wording — a differently-worded but plausibly-related title produced zero overlap against an otherwise-relevant entry. Proposed architecture: add a vector embedding column to the existing org_memory_entries table using the Postgres vector extension already enabled and unused; embed entries at write time and query topics at read time; fuse the existing lexical search with a new vector search via Reciprocal Rank Fusion; local embedding via Ollama, production via Bedrock; also fix the system prompt so the model passes a real descriptive topic instead of echoing the incident title. Evaluated and rejected: adopting an external context-lake/vector platform — wrong scale for Grandbo's actual working set."
 
+## Clarifications
+
+### Session 2026-08-20 (post senior design review)
+
+A mandatory senior design review (constitution v1.4.1) found 8 MUST-FIX mechanism errors
+in the original plan/research/data-model — including two that would have made this
+feature silently do nothing while appearing to ship, under this spec's own FR-007
+graceful-degradation rule (a wrong embedding dimension that would fail every local write;
+a wrong local API URL that 404s), and one that would have satisfied only 1 of the 4 real
+places the underlying matching function is actually called from in production. Full trace:
+`research.md`'s own per-section revision notes. Two requirements were tightened as a
+direct result — FR-003 (the new matching needs a real relevance threshold, not just "top
+N regardless of distance") and FR-007 (graceful degradation is now precise about what
+"gracefully" means on the write side vs. the read side, since the original wording was
+loose enough to accidentally permit losing an entry on a slow embed).
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Two differently-worded incidents about the same real problem get matched (Priority: P1)
@@ -79,11 +95,11 @@ Whoever ships this should be able to point to a real, recorded improvement, not 
 
 - **FR-001**: Org memory MUST be able to surface an entry as relevant to a query even when the entry's and the query's text share no significant keywords, when their underlying subject matter is genuinely related.
 - **FR-002**: Org memory MUST continue to reliably surface an entry when the entry and the query share an exact identifier (a service name, a specific error code) — the existing matching strength must not regress.
-- **FR-003**: A query with no real relationship to anything on record MUST continue to surface nothing, rather than a false positive manufactured by the broader search.
+- **FR-003**: A query with no real relationship to anything on record MUST continue to surface nothing, rather than a false positive manufactured by the broader search — the new similarity-based matching MUST have its own real relevance threshold, not merely return its top few candidates regardless of how distant they actually are (corrected 2026-08-20, senior design review: an unbounded "nearest N" search would violate this requirement by construction).
 - **FR-004**: Every entry created through the existing automatic extraction path MUST become eligible for the new matching capability with no additional step.
 - **FR-005**: Every entry created through the existing manual contribution path MUST become eligible for the new matching capability with no additional step.
 - **FR-006**: Entries that existed before this feature shipped MUST become eligible for the new matching capability (via a one-time backfill), not only entries created afterward.
-- **FR-007**: A failure or unavailability in the new matching step MUST degrade to the existing "nothing on record" behavior — it must never surface as an error or stall an investigation.
+- **FR-007**: A failure or unavailability in the new matching step MUST degrade gracefully — it must never surface as an error or stall an investigation, and never (corrected 2026-08-20, senior design review) at the cost of losing an entry that was otherwise successfully being created or updated. Specifically: on the write side, an embedding failure MUST leave the entry itself created/updated normally, only without an embedding yet (eligible for later backfill); on the read side, an embedding failure MUST fall back to the existing lexical-only results, not to an empty result — "nothing on record" remains correct only for a query that genuinely matches nothing on either signal.
 - **FR-008**: The query topic Beacon passes to org memory SHOULD reflect the investigation's actual findings at the time of the query, not merely the incident's own title or entity name.
 - **FR-009**: A real, recorded before/after comparison MUST exist for the exact scenario that originally exposed this gap (a differently-worded, related incident producing zero match).
 

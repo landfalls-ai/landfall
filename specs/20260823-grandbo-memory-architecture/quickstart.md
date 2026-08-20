@@ -1,16 +1,36 @@
 # Quickstart: Grandbo Memory Architecture — Hybrid Lexical + Vector Retrieval
 
+**Revised 2026-08-20** — the senior design review caught two real setup bugs: the wrong
+local embedding model (would silently fail on every write, research.md R4) and a setup
+step that never actually applies the migration (research.md/review M8). Both corrected
+below.
+
 ## New local prerequisite (unlike every prior feature in this harness line)
 
 Every previous local-harness feature only needed models already pulled. This one needs one
-more: `ollama pull nomic-embed-text` (~274MB) — the local embedding model (research.md R4).
-Without it, embedding calls degrade gracefully (FR-007: nothing on record, not an error) —
-but the whole point of this feature (SC-001) can't be demonstrated locally until it's
-pulled.
+more: `ollama pull mxbai-embed-large` (**not** `nomic-embed-text` — that model's native
+output is 768 dimensions, which would silently fail every write against this feature's
+`vector(1024)` column; `mxbai-embed-large` is natively 1024-dimension, matching production's
+Titan Embed v2 default exactly — research.md R4). Without it pulled, embedding calls
+degrade gracefully (FR-007: falls back to lexical-only, not an error) — but the whole
+point of this feature (SC-001) can't be demonstrated locally until it's pulled.
+
+## Applying the new migration (the step the original draft got wrong)
+
+`pnpm nx run persistence:db:generate` only regenerates the Prisma client — it does NOT
+apply any migration. The real command (this repo's own documented convention, e.g.
+`specs/052-opsgenie-webhook-ingest/quickstart.md`):
+
+```
+cd libs/persistence && pnpm exec prisma migrate deploy
+```
+
+(or `db push` for a throwaway local schema sync — see `README.md`). Confirm the column
+really exists before relying on anything else in this feature: `\d org_memory_entries`
+should show `embedding | vector(1024)`.
 
 Everything else is unchanged from `specs/119-local-investigation-harness/quickstart.md`:
-`pnpm dev:up`, `ollama serve`, `pnpm nx run persistence:db:generate` (to pick up the new
-Prisma migration), `pnpm nx serve core-api`.
+`pnpm dev:up`, `ollama serve`, `pnpm nx serve core-api`.
 
 ## Per-story verification
 
