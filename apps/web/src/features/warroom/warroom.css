@@ -1344,6 +1344,16 @@
   color: var(--t3);
 }
 
+/* 20260822-beacon-core-loop-hardening (Story 4, FR-008): room-visible cue that
+   a plain message wasn't addressed to Beacon by name — client-side only, no
+   timeline event, no change to whether Beacon actually replies. */
+.wr-not-directed {
+  margin-top: 4px;
+  font-size: 11px;
+  color: var(--t3);
+  text-align: right;
+}
+
 /* FR-022: "answered by" links under a human question */
 .wr-answered-by {
   display: flex;

@@ -58,15 +58,15 @@ that it retries with a genuinely different approach before giving up — or, for
 'scope'` failure (the expected outcome for most non-demo resources, given the deferral
 above), that it does NOT retry pointlessly.
 
-- [ ] T005 [US2] Fix `enqueueTask`/the `widget:` port in `apps/core-api/src/diagnosis/diagnosis.service.ts`
+- [X] T005 [US2] Fix `enqueueTask`/the `widget:` port in `apps/core-api/src/diagnosis/diagnosis.service.ts`
   to actually return/expose the chained promise's eventual result (currently returns
   `undefined` — research.md R2's S4 correction), so a real build/render outcome can reach
   back to the tool layer.
-- [ ] T006 [US2] Add the per-run `widgetAttempts` closure-scoped map (data-model.md) inside
+- [X] T006 [US2] Add the per-run `widgetAttempts` closure-scoped map (data-model.md) inside
   `buildTools(ctx, ports)` in `libs/diagnosis-agent/src/tools.mjs`; wire
   `buildAndRenderWidget`'s real outcome (via T005's fixed port) into it, keyed by resource,
   recording `count`/`lastError`/`stage`/`lastParams`.
-- [ ] T007 [US2] Change `add_widget`'s callback in `tools.mjs`: consult `widgetAttempts`
+- [X] T007 [US2] Change `add_widget`'s callback in `tools.mjs`: consult `widgetAttempts`
   before delegating to `ports.widget(spec)`; a prior `stage: 'scope'` failure at this
   resource is rejected immediately without spending a retry attempt (`REJECTED: this
   resource has no possible widget rendering — do not retry it.`); once the configured
@@ -74,7 +74,7 @@ above), that it does NOT retry pointlessly.
   configured-not-hardcoded convention — research.md N8) is reached, reject with
   `REJECTED: already attempted this resource N times; check_widget_status for the last
   error.` instead of the unconditional "created" string returned today.
-- [ ] T008 [P] [US2] Implement the new `check_widget_status` read-only tool in `tools.mjs`:
+- [X] T008 [P] [US2] Implement the new `check_widget_status` read-only tool in `tools.mjs`:
   input `{ resource: string }`, output `{ status, attempts, lastError?, stage? }`
   (data-model.md); description states plainly that `pending` is the common immediate
   result and means "move on, don't immediately re-check" (research.md R2a); description
@@ -82,11 +82,11 @@ above), that it does NOT retry pointlessly.
   — research.md S8, no "create"/"created" etc. in the description). Append it to the tool
   array in the same position discipline as `query_org_memory` (after the existing read
   tools); update `TOOL_NAMES`.
-- [ ] T009 [US2] Update `libs/diagnosis-agent/test/tools.test.mjs`: the hardcoded
+- [X] T009 [US2] Update `libs/diagnosis-agent/test/tools.test.mjs`: the hardcoded
   sorted-name list (now includes `check_widget_status`), the positional-destructuring
   indices if shifted, and new test cases for `add_widget`'s bounded-retry/REJECTED
   behavior and `check_widget_status`'s output shape.
-- [ ] T010 [US2] Update `libs/diagnosis-agent/src/system-prompt.mjs`: instruct the agent to
+- [X] T010 [US2] Update `libs/diagnosis-agent/src/system-prompt.mjs`: instruct the agent to
   treat `check_widget_status`'s `pending` result as "move on, don't immediately re-check"
   (the "build a chart for your hypothesis" instruction is NOT added this pass — that half
   is deferred).
@@ -114,23 +114,23 @@ give-up run — and the consultation becomes observable on the timeline for the 
 **Independent Test** (spec.md): run the org-memory sequence 5 times clean; confirm the
 consultation happened before every concluded hypothesis, in all 5 runs.
 
-- [ ] T012 [P] [US3] Unit tests in `test/tools.test.mjs` for the self-satisfying guard:
+- [X] T012 [P] [US3] Unit tests in `test/tools.test.mjs` for the self-satisfying guard:
   `raise_hypothesis` called with `orgMemoryConsulted` false triggers a consultation
   (`ports.orgMemory.query` called with the hypothesis statement as topic) and then
   proceeds to `ports.hypothesis(i)`, no rejection; called with it already `true` (the
   model called `query_org_memory` itself first) behaves byte-identically to today; both
   paths leave `orgMemoryConsulted` `true` afterward.
-- [ ] T013 [US3] Add `orgMemoryConsulted` closure state (data-model.md) inside
+- [X] T013 [US3] Add `orgMemoryConsulted` closure state (data-model.md) inside
   `buildTools(ctx, ports)` in `tools.mjs`; wire `query_org_memory`'s existing callback to
   set it `true` the moment it runs (regardless of whether it finds anything — an empty
   result still counts as consulted).
-- [ ] T014 [US3] Change `raise_hypothesis`'s callback in `tools.mjs`: on first call in a
+- [X] T014 [US3] Change `raise_hypothesis`'s callback in `tools.mjs`: on first call in a
   run where `orgMemoryConsulted` is `false`, perform the consultation itself
   (`ports.orgMemory.query(ctx, i.statement)`), fold any match into the citation path the
   same way an explicit `query_org_memory` call already does, set the flag `true`, THEN
   proceed to `ports.hypothesis(i)` — no rejection-and-hope-for-retry (research.md R3's
   corrected design, replacing the original draft's mechanism).
-- [ ] T015 [US3] Add narration for the org-memory consultation — a `ports.narrate` call
+- [X] T015 [US3] Add narration for the org-memory consultation — a `ports.narrate` call
   (new `kind`, or folded into the existing `query`/`query-failed` shape `query_metric`
   already uses) — wherever the consultation actually happens (either the direct
   `query_org_memory` call or T014's fallback), so it becomes a real, observable timeline
@@ -156,22 +156,22 @@ change to when Beacon actually replies.
 **Independent Test** (spec.md): post a plain, undirected human message during an open
 incident; confirm the indicator renders for any viewer.
 
-- [ ] T017 [P] [US4] Create `apps/web/src/features/warroom/isDirectedAddress.ts`: the
+- [X] T017 [P] [US4] Create `apps/web/src/features/warroom/isDirectedAddress.ts`: the
   duplicated ~4-line predicate (NOT a `libs/contracts` import — research.md R4's
   corrected decision, since `apps/web` cannot resolve that package), with a comment
   pointing at `apps/core-api/src/diagnosis/reaction-policy.ts` as the source of truth and
   a note to keep both in sync.
-- [ ] T018 [P] [US4] Unit tests in `apps/web/src/features/warroom/messageRenderers.test.tsx`
+- [X] T018 [P] [US4] Unit tests in `apps/web/src/features/warroom/messageRenderers.test.tsx`
   mirroring `reaction-policy.spec.ts`'s existing test cases for `isDirectedAddress`, so a
   future drift between the two copies fails a test in both places.
-- [ ] T019 [US4] Add `RenderContext.incidentOpen?: boolean` in `messageRenderers.tsx`
+- [X] T019 [US4] Add `RenderContext.incidentOpen?: boolean` in `messageRenderers.tsx`
   (additive, same pattern as the existing `answers`/`appliedExternally` fields).
-- [ ] T020 [US4] Update `renderMessage`'s `chat.message` case in `messageRenderers.tsx`:
+- [X] T020 [US4] Update `renderMessage`'s `chat.message` case in `messageRenderers.tsx`:
   render a room-visible inline indicator (mirroring the existing `wr-answered-by` visual
   pattern) when `isDirectedAddress(text) === false`, the event's `actorType === 'human'`
   (excluding agent/edge-authored `chat.message` rows — research.md R4/S7), and
   `ctx.incidentOpen` is true.
-- [ ] T021 [US4] Thread `incidentOpen` through `ChatStream.tsx`'s `RenderContext`
+- [X] T021 [US4] Thread `incidentOpen` through `ChatStream.tsx`'s `RenderContext`
   construction, sourced from `RoomPanel.tsx`/`apps/web/src/pages/WarRoomPage.tsx`'s
   existing status data — "open" means not resolved/closed/archived, consolidating the
   three independent terminality checks the senior review found

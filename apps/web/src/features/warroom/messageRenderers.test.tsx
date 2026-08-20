@@ -107,3 +107,105 @@ describe('renderMessage — oncall.escalation.* (feature 056)', () => {
     expect(html).toContain('was revoked');
   });
 });
+
+// ---------------------------------------------------------------------------
+// 20260822-beacon-core-loop-hardening (Story 4, FR-008/009): the room-visible
+// "not directed at Beacon" indicator. isDirectedAddress.ts is a DELIBERATE
+// duplicate of reaction-policy.ts's own predicate (research.md R4 — apps/web
+// cannot import @landfall/contracts) — the cases below mirror
+// reaction-policy.spec.ts's own so a future edit to one that isn't mirrored
+// in the other fails a test here, not just silently drifts.
+// ---------------------------------------------------------------------------
+import { isDirectedAddress, isIncidentOpen } from './isDirectedAddress';
+
+function renderWithCtx(e: IncidentEvent, ctxOverrides: Record<string, unknown>): string {
+  const el = renderMessage(e, 0, { ...CTX, ...ctxOverrides });
+  return el ? renderToStaticMarkup(el) : '';
+}
+
+const HUMAN_MSG = (text: string): IncidentEvent => ({
+  type: 'chat.message',
+  actorType: 'human',
+  actorId: 'u-1',
+  payload: { text },
+});
+
+describe('isDirectedAddress (mirrors reaction-policy.spec.ts)', () => {
+  it('matches a leading "Beacon," address', () => {
+    expect(isDirectedAddress('Beacon, check the deploy log')).toBe(true);
+  });
+  it('matches a leading "Beacon:" address', () => {
+    expect(isDirectedAddress('Beacon: do Y')).toBe(true);
+  });
+  it('matches bare "Beacon"', () => {
+    expect(isDirectedAddress('Beacon')).toBe(true);
+  });
+  it('matches an explicit @agent mention anywhere', () => {
+    expect(isDirectedAddress('can @agent take a look?')).toBe(true);
+  });
+  it('does NOT match a mid-sentence "Beacon"', () => {
+    expect(isDirectedAddress('I think Beacon already covers this')).toBe(false);
+  });
+  it('does NOT match a plain bare question', () => {
+    expect(isDirectedAddress('is this still failing?')).toBe(false);
+  });
+  it('does NOT match ordinary undirected chatter', () => {
+    expect(isDirectedAddress('you didnt create a widget')).toBe(false);
+  });
+  it('handles empty/whitespace text', () => {
+    expect(isDirectedAddress('')).toBe(false);
+    expect(isDirectedAddress('   ')).toBe(false);
+  });
+});
+
+describe('isIncidentOpen (mirrors reaction-policy.spec.ts, plus archived)', () => {
+  it('treats an unset status as open', () => {
+    expect(isIncidentOpen(undefined)).toBe(true);
+    expect(isIncidentOpen(null)).toBe(true);
+  });
+  it('treats resolved/closed/archived as not open', () => {
+    expect(isIncidentOpen('resolved')).toBe(false);
+    expect(isIncidentOpen('closed')).toBe(false);
+    expect(isIncidentOpen('archived')).toBe(false);
+  });
+  it('treats any other status as open', () => {
+    expect(isIncidentOpen('triggered')).toBe(true);
+    expect(isIncidentOpen('converging')).toBe(true);
+  });
+});
+
+describe('renderMessage — chat.message "not directed at Beacon" indicator (Story 4)', () => {
+  it('shows the indicator for a plain undirected human message in an open incident', () => {
+    const html = renderWithCtx(HUMAN_MSG('you didnt create a widget'), { incidentOpen: true });
+    expect(html).toContain('not addressed to Beacon');
+  });
+
+  it('does NOT show the indicator for a message explicitly addressed to Beacon', () => {
+    const html = renderWithCtx(HUMAN_MSG('Beacon, what changed in the last hour?'), { incidentOpen: true });
+    expect(html).not.toContain('not addressed to Beacon');
+  });
+
+  it('does NOT show the indicator when the incident is not open (resolved/closed/archived)', () => {
+    const html = renderWithCtx(HUMAN_MSG('you didnt create a widget'), { incidentOpen: false });
+    expect(html).not.toContain('not addressed to Beacon');
+  });
+
+  it('does NOT show the indicator when incidentOpen is simply omitted (safe default)', () => {
+    const html = renderWithCtx(HUMAN_MSG('you didnt create a widget'), {});
+    expect(html).not.toContain('not addressed to Beacon');
+  });
+
+  it('does NOT show the indicator under an agent/edge-authored chat.message, even if undirected', () => {
+    const html = renderWithCtx(
+      { type: 'chat.message', actorType: 'system', actorId: 'agent', payload: { text: 'a system note' } },
+      { incidentOpen: true },
+    );
+    expect(html).not.toContain('not addressed to Beacon');
+  });
+
+  it('never adds a new event to the timeline — this is purely a render-time decision (no side effects to assert; the absence of any mutation to CTX/ports is the point)', () => {
+    // No ports/append mechanism is even passed into renderMessage — structurally
+    // incapable of writing a new event, unlike a durable timeline entry would be.
+    expect(() => renderWithCtx(HUMAN_MSG('anything'), { incidentOpen: true })).not.toThrow();
+  });
+});

@@ -11,6 +11,14 @@ import { IncidentsService } from '../incidents/incidents.service';
 import { DashboardsEngine } from '../dashboards/dashboards.engine';
 import { SignalsService } from '../signals/signals.service';
 import { mapWidgetRequest, type AgentWidgetSpec } from '../dashboards/widget-request';
+// 20260822-beacon-core-loop-hardening (Story 2): the real outcome buildAndRenderWidget
+// now returns, threaded back through the widget: port so add_widget/check_widget_status
+// can report the truth instead of an unconditional "created" (research.md R2/S4).
+export interface WidgetBuildOutcome {
+  ok: boolean;
+  stage?: 'scope' | 'build' | 'execute';
+  error?: string;
+}
 import { buildLiveDataPorts, buildLiveScope, capabilitySources } from './live-data';
 import { loadDiagnosisEngine } from './esm-loader';
 import { STATUS_WIDGET_ID, STATUS_WIDGET_TITLE, STATUS_WIDGET_TYPE, statusWidgetLines, statusWidgetSourceSeqs, type InvestigationStatus } from './status-widget';
@@ -233,8 +241,21 @@ export class DiagnosisService {
           .catch((e) => this.logger.warn(`append ${type}: ${(e as Error).message}`)),
       );
     };
-    const enqueueTask = (fn: () => Promise<void>) => {
-      queue = queue.then(() => fn().catch((e) => this.logger.warn(`widget task: ${(e as Error).message}`)));
+    // 20260822-beacon-core-loop-hardening (Story 2, research.md R2's S4 correction):
+    // widened from `() => void` to return the task's own real result — `queue` itself
+    // still only carries `Promise<void>` (the ordering/serialization chain every
+    // caller, including this one, waits on), but each individual `enqueueTask` call
+    // now ALSO exposes its own outcome to whichever caller wants it (the widget:
+    // port does; emitRemediation below still doesn't, and ignoring the return value
+    // is exactly as valid as before — this is additive, not a behavior change for
+    // existing callers).
+    const enqueueTask = <T>(fn: () => Promise<T>): Promise<T | undefined> => {
+      const result = queue.then(() => fn()).catch((e) => {
+        this.logger.warn(`widget task: ${(e as Error).message}`);
+        return undefined;
+      });
+      queue = result.then(() => undefined);
+      return result;
     };
 
     // feature 024 (req 3): a single always-latest "Investigation status" widget,
@@ -582,6 +603,13 @@ export class DiagnosisService {
    * pipeline, with self-debug), executes it once through the credential wall, and
    * event-sources every lifecycle transition with actor + provenance. On failure it
    * appends an honest `agent.widget.failed`/`no-data` — never a fabricated series.
+   *
+   * 20260822-beacon-core-loop-hardening (Story 2, research.md R2/S4): returns the
+   * REAL outcome instead of `void` — previously the model was told "created" by
+   * `add_widget`'s own tool callback the instant it called the tool, regardless of
+   * what happens here (this whole method runs async, fire-and-forget, behind
+   * `enqueueTask`). The outcome now threads back through the `widget:` port (see
+   * `enqueueTask`'s own fix below) so `check_widget_status` can report the truth.
    */
   private async buildAndRenderWidget(
     slug: string,
@@ -589,7 +617,7 @@ export class DiagnosisService {
     tenantId: string,
     runScope: { resources?: string[] } | undefined,
     spec: AgentWidgetSpec,
-  ): Promise<void> {
+  ): Promise<WidgetBuildOutcome> {
     const q = spec.request?.query ?? { source: '', operation: '', resource: '' };
     await this.append(slug, incidentId, 'agent.widget.requested', {
       // #1045: source carried from the build's own request, not fabricated —
@@ -601,14 +629,15 @@ export class DiagnosisService {
     const mapping = mapWidgetRequest(spec, tenantId, runScope);
     if (!mapping.ok) {
       await this.append(slug, incidentId, 'agent.widget.failed', { widgetId: spec.widgetId, stage: mapping.stage, error: mapping.error });
-      return;
+      return { ok: false, stage: mapping.stage, error: mapping.error };
     }
     await this.append(slug, incidentId, 'agent.widget.codegen', { widgetId: mapping.widgetId, transform: mapping.transform, type: mapping.type });
 
     const built = await this.engine.buildAgentWidget(tenantId, { intent: mapping.intent, scope: mapping.scope, transform: mapping.transform });
     if (!built.ok || !built.moduleId) {
-      await this.append(slug, incidentId, 'agent.widget.failed', { widgetId: mapping.widgetId, stage: 'build', error: built.error ?? 'build failed' });
-      return;
+      const error = built.error ?? 'build failed';
+      await this.append(slug, incidentId, 'agent.widget.failed', { widgetId: mapping.widgetId, stage: 'build', error });
+      return { ok: false, stage: 'build', error };
     }
     // record the trusted descriptor so the live endpoint can re-render this widget
     // per viewer on demand (US3) without trusting any client-supplied indices.
@@ -627,7 +656,7 @@ export class DiagnosisService {
         });
       } else {
         await this.append(slug, incidentId, 'agent.widget.failed', { widgetId: mapping.widgetId, stage: 'execute', error: rendered.error.message });
-        return;
+        return { ok: false, stage: 'execute', error: rendered.error.message };
       }
     } else {
       await this.append(slug, incidentId, 'agent.widget.executed', {
@@ -635,6 +664,7 @@ export class DiagnosisService {
       });
     }
     await this.append(slug, incidentId, 'agent.widget.rendered', { widgetId: mapping.widgetId, moduleId: built.moduleId, type: mapping.type });
+    return { ok: true };
   }
 
   /**

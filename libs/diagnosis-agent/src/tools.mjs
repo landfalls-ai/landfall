@@ -6,8 +6,43 @@ import { buildWidgetSpec } from './codegen.mjs';
 import { inScope as inScopeGuard, isScopedResource, canDiscover } from './guards.mjs';
 import { buildGithubPermalink } from './github-permalink.mjs';
 
+// 20260822-beacon-core-loop-hardening (Story 2, research.md R2/data-model.md): a widget
+// build that fails is retried with a genuinely different approach; one that can never
+// succeed (stage:'scope') is never retried. 3 matches this codebase's small-integer-cap
+// convention (e.g. chatReaction.maxPerMin) — not hardcoded arbitrarily, just not yet
+// threaded through a config surface (research.md N8 notes this as a real, deferred nit).
+const MAX_WIDGET_ATTEMPTS = 3;
+
 export function buildTools(ctx, ports) {
   const inScope = (s, o, r) => inScopeGuard(ctx, s, o, r);
+
+  // 20260822-beacon-core-loop-hardening (Story 2): per-run, closure-scoped — same
+  // lifetime as buildTools itself (called fresh once per investigation, runner.mjs).
+  // Keyed by resource (not widgetId — buildWidgetSpec's id is a deterministic function
+  // of the resource, so they're 1:1; research.md R2a's S10 correction).
+  const widgetAttempts = new Map();
+
+  // 20260822-beacon-core-loop-hardening (Story 3, research.md R3): whether org
+  // memory has been consulted at least once THIS run — set by query_org_memory's own
+  // callback when the model calls it directly, or by raise_hypothesis's own
+  // self-satisfying fallback when it hasn't. Same per-run closure lifetime as above.
+  let orgMemoryConsulted = false;
+
+  // Shared by both paths below — a single real consultation, narrated as a normal
+  // agent.query event (source:'org-memory') so it becomes visible on the timeline for
+  // the first time (research.md R3/M7 — previously this act was invisible even when
+  // it happened). Citation recording is an existing, automatic side effect of
+  // ports.orgMemory.query itself (diagnosis.service.ts) — not duplicated here.
+  const consultOrgMemory = async (topic) => {
+    if (!ports.orgMemory) {
+      orgMemoryConsulted = true;
+      return { entries: [] };
+    }
+    const raw = await ports.orgMemory.query(ctx, topic);
+    ports.narrate?.({ kind: 'query', source: 'org-memory', operation: 'query_org_memory', resource: topic });
+    orgMemoryConsulted = true;
+    return raw;
+  };
 
   // feature 013 — discovery: map what telemetry exists, then query the one you
   // want. Returns the provider's RAW response (never normalized). Uses ports.discover
@@ -151,13 +186,24 @@ export function buildTools(ctx, ports) {
 
   const raise_hypothesis = tool({
     name: 'raise_hypothesis',
-    description: 'State the single most likely root cause, confidence 0-1, and evidence resources.',
+    description:
+      'State the single most likely root cause, confidence 0-1, and evidence resources. Before you call this, ' +
+      "call query_org_memory for this incident's topic — if you haven't, this will do it for you automatically " +
+      'using your own statement as the topic, which is less precise than a topic you chose deliberately.',
     inputSchema: z.object({
       statement: z.string(),
       confidence: z.number().min(0).max(1),
       evidence: z.array(z.string()),
     }),
-    callback: (i) => {
+    // 20260822-beacon-core-loop-hardening (Story 3, research.md R3's corrected
+    // design): SELF-SATISFIES the org-memory guard on first call rather than
+    // rejecting and hoping the model retries — a real, deterministic guarantee
+    // (FR-006), not a probabilistic nudge, and no new give-up risk (a rejection
+    // loop was a real concern on the weaker production model, Nova Lite).
+    callback: async (i) => {
+      if (!orgMemoryConsulted) {
+        await consultOrgMemory(i.statement);
+      }
       ports.hypothesis(i);
       return 'ok';
     },
@@ -165,7 +211,12 @@ export function buildTools(ctx, ports) {
 
   const add_widget = tool({
     name: 'add_widget',
-    description: 'Add a dashboard widget that visualizes a finding. The dashboard engine compiles + sandboxes it.',
+    description:
+      'Add a dashboard widget that visualizes a finding. The dashboard engine compiles + sandboxes it — this ' +
+      'REQUESTS the build; it does not confirm success. The build happens in the background: call ' +
+      'check_widget_status(resource) afterward to learn the real outcome before relying on it, especially before ' +
+      'telling anyone the widget exists. A resource that fails will be retried automatically (a different ' +
+      'widgetType/transform) up to a few times unless it has no possible rendering path at all.',
     inputSchema: z.object({
       // Feature 20260818-202035 (US4): deliberately NOT widened to include
       // 'codeFinding' — corrected mid-implementation from the original T024
@@ -184,11 +235,73 @@ export function buildTools(ctx, ports) {
       transform: z.enum(['passthrough', 'clamp-negative', 'last-value', 'rate']).default('passthrough'),
       rationale: z.string(),
     }),
+    // 20260822-beacon-core-loop-hardening (Story 2, research.md R2/R2a/S9/S10): the
+    // real fix — this tool used to report "created" unconditionally, before the real
+    // (async, fire-and-forget) build had even run. It now reports honestly (a request
+    // was made, not a confirmed success), tracks real outcomes as they land, and
+    // refuses to keep retrying a resource that structurally cannot ever resolve.
     callback: (i) => {
       if (!isScopedResource(ctx, i.resource)) return 'REJECTED: widget must visualize a scoped resource.';
+
+      const prior = widgetAttempts.get(i.resource);
+      if (prior?.stage === 'scope') {
+        return 'REJECTED: this resource has no possible widget rendering — do not retry it.';
+      }
+      if (prior && prior.count >= MAX_WIDGET_ATTEMPTS) {
+        return `REJECTED: already attempted this resource ${prior.count} times; check_widget_status for the last error.`;
+      }
+      if (prior && prior.lastParams && prior.lastParams.widgetType === i.widgetType && prior.lastParams.transform === i.transform) {
+        return 'REJECTED: identical retry — vary widgetType or transform, or check_widget_status if you believe it already succeeded.';
+      }
+
       const spec = buildWidgetSpec(ctx, i);
-      ports.widget(spec);
-      return `widget ${spec.widgetId} created (${i.widgetType}) and added to the canvas`;
+      const count = (prior?.count ?? 0) + 1;
+      widgetAttempts.set(i.resource, { count, stage: 'pending', lastParams: { widgetType: i.widgetType, transform: i.transform } });
+
+      // Fire-and-forget from the model's own turn (unchanged latency characteristic —
+      // research.md R2a: awaiting the full build here would block every widget call on
+      // the slowest possible pipeline). The real outcome, once it lands, updates the
+      // SAME closure-scoped map check_widget_status reads — Promise.resolve() handles
+      // both this (async) port implementation and the fixture/eval path's synchronous one.
+      Promise.resolve(ports.widget(spec)).then(
+        (outcome) => {
+          if (!outcome) return; // fixture path, or a logged-and-swallowed error upstream
+          widgetAttempts.set(i.resource, {
+            count,
+            stage: outcome.ok ? 'ok' : (outcome.stage ?? 'build'),
+            lastError: outcome.ok ? undefined : outcome.error,
+            lastParams: { widgetType: i.widgetType, transform: i.transform },
+          });
+        },
+        () => {
+          // already logged by the port itself; record SOMETHING so check_widget_status
+          // doesn't report 'pending' forever for a request that actually errored.
+          widgetAttempts.set(i.resource, { count, stage: 'build', lastError: 'widget task failed', lastParams: { widgetType: i.widgetType, transform: i.transform } });
+        },
+      );
+
+      return `widget ${spec.widgetId} (${i.widgetType}) requested — call check_widget_status("${i.resource}") to confirm it actually rendered before relying on it`;
+    },
+  });
+
+  const check_widget_status = tool({
+    name: 'check_widget_status',
+    description:
+      'Check the REAL outcome of a widget you previously requested with add_widget, for a given resource. A ' +
+      '"pending" result is the common, expected result immediately after add_widget — the build pipeline is ' +
+      'genuinely slow (several sequential steps). Do something else now and check again later; do not immediately ' +
+      're-call this in a tight loop.',
+    inputSchema: z.object({ resource: z.string().describe('the same resource you passed to add_widget') }),
+    callback: (i) => {
+      const attempt = widgetAttempts.get(i.resource);
+      if (!attempt) return JSON.stringify({ status: 'never-attempted', attempts: 0 });
+      const status = attempt.stage === 'pending' ? 'pending' : attempt.stage === 'ok' ? 'ok' : 'failed';
+      return JSON.stringify({
+        status,
+        attempts: attempt.count,
+        ...(attempt.lastError ? { lastError: attempt.lastError } : {}),
+        ...(status === 'failed' && attempt.stage !== 'ok' ? { stage: attempt.stage } : {}),
+      });
     },
   });
 
@@ -243,8 +356,7 @@ export function buildTools(ctx, ports) {
       'a returned entry into your findings or hypothesis, you are citing it: that is recorded automatically.',
     inputSchema: z.object({ topic: z.string() }),
     callback: async (i) => {
-      if (!ports.orgMemory) return JSON.stringify({ entries: [] });
-      const raw = await ports.orgMemory.query(ctx, i.topic);
+      const raw = await consultOrgMemory(i.topic);
       return JSON.stringify(raw);
     },
   });
@@ -252,7 +364,9 @@ export function buildTools(ctx, ports) {
   // query_org_memory is APPENDED last, not inserted alongside the other read
   // tools above — `test/tools.test.mjs` destructures this array
   // POSITIONALLY in nine places; inserting earlier would silently shift
-  // every later index (research.md R16/S7).
+  // every later index (research.md R16/S7). check_widget_status (Story 2,
+  // 20260822-beacon-core-loop-hardening) is appended AFTER it for the same
+  // reason — index 9, not inserted alongside add_widget at index 5.
   return [
     discover_metrics,
     discover_log_groups,
@@ -263,6 +377,7 @@ export function buildTools(ctx, ports) {
     raise_hypothesis,
     propose_remediation,
     query_org_memory,
+    check_widget_status,
   ];
 }
 
@@ -279,4 +394,5 @@ export const TOOL_NAMES = Object.freeze([
   'raise_hypothesis',    // narrate (timeline)
   'propose_remediation', // PROPOSE-ONLY — a human approves; the agent cannot execute
   'query_org_memory',    // read (organizational memory — Grandbo epic, research.md R4)
+  'check_widget_status', // read (own per-run state — 20260822-beacon-core-loop-hardening)
 ]);

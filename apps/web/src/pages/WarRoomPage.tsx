@@ -341,6 +341,11 @@ export function WarRoomPage({
               summary={summary}
               investigation={investigation}
               archived={archived}
+              // 20260822-beacon-core-loop-hardening (Story 4): reuses `closedLike`
+              // (already computed above for the header's own elapsed-clock freeze,
+              // incidentEnd.ts's isEndedStatus) — no new status derivation, no new
+              // API call. "Open" = not resolved/closed/mitigated/recovered/done/archived.
+              incidentOpen={!closedLike}
               onApprove={approve}
               onExecute={execute}
               approvePendingId={pendingId}
