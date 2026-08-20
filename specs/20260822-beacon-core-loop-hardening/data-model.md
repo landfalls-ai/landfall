@@ -1,12 +1,13 @@
 # Data Model: Beacon Core Investigation Loop Hardening
 
-**Revised 2026-08-20** per senior design review corrections (S10: `widgetId` is a
-deterministic function of the resource, not regenerated per retry — the original draft's
-stated rationale for keying by resource was wrong even though the key choice itself was
-right; the `check_widget_status` input/output shape is now consistent between research.md
-and here). No new Prisma entities, migrations, or event types. Every addition below is
-either in-process/per-run state (gone the moment the run ends) or a small additive field
-on an existing in-memory type.
+**Revised 2026-08-20**, twice: first for senior design review corrections (S10: `widgetId`
+is a deterministic function of the resource, not regenerated per retry), then again after
+implementation-time tracing found the widget-resolver widening this document originally
+described doesn't work (research.md R2a's three-dead-ends trace) — that half of Story 2 is
+deferred alongside Story 1; only the fire-and-forget/retry fix ships this pass. No new
+Prisma entities, migrations, or event types. Every addition below is either in-process/
+per-run state (gone the moment the run ends) or a small additive field on an existing
+in-memory type.
 
 ## Per-run state (closure-scoped, `libs/diagnosis-agent/src/tools.mjs`)
 
@@ -27,13 +28,16 @@ on an existing in-memory type.
   claim). `lastParams` records what varied on the most recent attempt, so a subsequent
   retry can be checked for genuinely varying `widgetType`/`transform` rather than repeating
   the identical call (FR-004's "different approach" requirement). A `stage: 'scope'`
-  failure (the resource has no possible rendering path at all, even after Story 2's
-  widget-resolver widening) is treated as terminal on first occurrence — no further retry
-  attempts are counted against it, since no `widgetType`/`transform` variation can change a
-  resource that fundamentally cannot resolve. Incremented by `buildAndRenderWidget`'s real
-  outcome, threaded back through the `widget:` port (which must be changed to actually
-  return/expose its chained promise's result — `enqueueTask` currently returns `undefined`,
-  research.md R2's S4 correction). Same per-run lifetime as `orgMemoryConsulted`.
+  failure (the resource has no possible rendering path at all — `live-resource-catalog.ts`'s
+  unwidened 12-key map, since Story 2's own resolver-widening attempt was found insufficient
+  and reverted, research.md R2a's final decision) is treated as terminal on first
+  occurrence — no further retry attempts are counted against it, since no `widgetType`/
+  `transform` variation can change a resource that fundamentally cannot resolve, and this
+  is now the EXPECTED outcome for most non-demo resources, not a rare edge case. Incremented
+  by `buildAndRenderWidget`'s real outcome, threaded back through the `widget:` port (which
+  must be changed to actually return/expose its chained promise's result — `enqueueTask`
+  currently returns `undefined`, research.md R2's S4 correction). Same per-run lifetime as
+  `orgMemoryConsulted`.
 
 ## Existing event types, reused unchanged
 
@@ -74,20 +78,6 @@ on an existing in-memory type.
     — it is read-only and must read that way in its own description too.
   - No new event — purely reads the per-run `widgetAttempts` map above.
 
-## Existing tool contracts, schema change
-
-- **`add_widget`** (Story 2, corrected 2026-08-20 — see research.md R2a's implementation-
-  time refinement): `inputSchema` gains two OPTIONAL fields, `operation` and `params`, in
-  the exact shape `query_metric` already uses. When supplied, they thread through
-  `buildWidgetSpec` → `AgentWidgetSpec.request.query` → `mapWidgetRequest` → the widget
-  module's `Invocation`, letting a genuinely dynamic resource (anything outside
-  `live-resource-catalog.ts`'s 12-key map) render with the SAME real params the agent
-  already used to query it via `query_metric`. Omitted, behavior is byte-identical to
-  today (`codegen.mjs`'s existing `OP_FOR` default applies). `live-resource-catalog.ts`
-  itself is unchanged — its 12-key map remains a fast/explicit path; genuinely dynamic
-  resources are handled by the agent's own supplied params, not by widening the resolver
-  to guess them.
-
 ## Existing tool contracts, behavior change only (no schema change)
 
 - **`raise_hypothesis`** (Story 3): unchanged `inputSchema`. Callback, on its first call
@@ -96,22 +86,31 @@ on an existing in-memory type.
   on the model retrying anything (research.md R3's corrected design). If
   `orgMemoryConsulted` is already `true` (the model called `query_org_memory` itself
   earlier), behavior is byte-identical to today.
-- **`add_widget`** (Story 2, retry behavior — schema change covered above). Callback
-  consults `widgetAttempts` before delegating to `ports.widget(spec)`; if a prior attempt
-  at the same resource failed
-  at `stage: 'scope'`, returns `REJECTED: this resource has no possible widget rendering —
-  do not retry it.` immediately (no attempt is spent). Otherwise, once the bound (3
-  attempts, a config value mirroring the existing `chatReaction.maxPerMin`-style
-  configured-not-hardcoded convention, research.md N8 correction) is hit, returns
-  `REJECTED: already attempted this resource N times; check_widget_status for the last
-  error.` instead of the unconditional "created" string it returns today.
+- **`add_widget`** (Story 2): unchanged `inputSchema` (schema-widening was attempted, found
+  dead code — research.md R2a's final decision — and reverted). Callback consults
+  `widgetAttempts` before delegating to `ports.widget(spec)`; if a prior attempt at the
+  same resource failed at `stage: 'scope'`, returns `REJECTED: this resource has no
+  possible widget rendering — do not retry it.` immediately (no attempt is spent).
+  Otherwise, once the bound (3 attempts, a config value mirroring the existing
+  `chatReaction.maxPerMin`-style configured-not-hardcoded convention, research.md N8
+  correction) is hit, returns `REJECTED: already attempted this resource N times;
+  check_widget_status for the last error.` instead of the unconditional "created" string
+  it returns today, regardless of the real build outcome — this is the real, in-scope fix
+  (FR-004/005), independent of which resources can ever become charts.
 
-## Deferred (Story 1 — not implemented this pass, recorded for the follow-up)
+## Deferred (Story 1, and Story 2's chart-for-hypothesis-metric half — not implemented
+this pass, recorded for a shared follow-up)
 
 - **Resource catalog relevance signal**: whatever purely-structural, non-text signal ends
   up deciding when the canonical demo-bootstrap resource keys apply (research.md R1's
   corrected decision) — no entity defined here, since the mechanism itself needs its own
-  design pass before an entity shape can be committed to.
+  design pass (including verifying the trigger-ingest webhook pipeline's authentication of
+  `entity` fields, research.md R2a's final decision) before an entity shape can be
+  committed to.
+- **Widget-resolvable resource**: whatever mechanism eventually lets a widget render a
+  resource outside `live-resource-catalog.ts`'s current 12-key map — confirmed entangled
+  with the resource catalog relevance signal above (research.md R2a's three-dead-ends
+  trace), not a separate follow-up.
 
 ## Frontend, additive only (`apps/web/src/features/warroom`)
 

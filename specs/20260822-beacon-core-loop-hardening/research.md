@@ -103,50 +103,69 @@ widget. R2's fire-and-forget fix is still real and worth doing (a widget that si
 "succeeds" from the model's point of view when it hasn't is a genuine defect independent of
 this), but it does not by itself deliver FR-003.
 
-**Decision, refined during implementation (2026-08-20, a second real gap found by direct
-source read of `signals-data-proxy.ts`/`cloudwatch.plugin.ts`, not caught by the senior
-review since it required tracing one level deeper than the review went)**: widening
-`live-resource-catalog.ts`'s resolver alone is NOT sufficient. Two further, concrete facts
-change the design:
+**Attempted fix #1, reverted (2026-08-20, implementation-time, not caught by the senior
+review since it required tracing one level deeper)**: widening `add_widget`'s tool schema
+with optional `operation`/`params` (mirroring `query_metric`'s shape), threaded through
+`buildWidgetSpec` → `mapWidgetRequest` → the widget module's `Invocation`, on the theory
+that `SignalsDataProxy.fetch`'s existing null-resolver fallback (L37-39, using
+`invocation.operation`/`invocation.params` when the resolver returns `null`) would pick
+them up. **Traced one level further and found this doesn't work**: the widget module never
+constructs a rich `Invocation` at all — `libs/dashboard-engine/src/host/host.ts` L176 is
+the SINGLE, exact call site that builds every widget's data request, and it hardcodes
+`params: { resource }` unconditionally. There is no channel, at any layer, for a widget's
+own fetch to carry anything beyond the bare resource key — unlike the agent's `query_metric`
+tool calls, which DO carry real params directly in the tool call itself. This edit was
+implemented, found to be dead code (the params could never reach `host.ts`'s hardcoded
+construction), and reverted in full.
 
-1. `SignalsDataProxy.fetch` (`libs/dashboard-engine/src/proxy/signals-data-proxy.ts`
-   L37-39) ALREADY falls back to `invocation.operation`/`invocation.params` whenever the
-   resolver returns `null` — so a generic resolver widening mirroring `live-data.ts`'s
-   pass-through would be REDUNDANT with a mechanism that already exists at the proxy layer.
-2. The real blocker is one layer further back: `codegen.mjs`'s `buildWidgetSpec` hardcodes
-   `operation: OP_FOR[widgetType]` — `'getMetricData'` for chart/stat/table — and
-   `mapWidgetRequest`/`AgentWidgetSpec` carry NO `params` field at all. `getMetricData` is a
-   genuinely different CloudWatch API shape (`MetricDataQueries: [{Id, MetricStat|
-   Expression, ...}]`, confirmed at `cloudwatch.plugin.ts` L148-155) than
-   `getMetricStatistics` (flat `Namespace/MetricName/Dimensions/Period/Statistics`,
-   L135-146) — the SAME shape the agent's own `query_metric` calls already use. The
-   existing 12-key resolver works ONLY because it hardcodes `operation:
-   'getMetricStatistics'` in its own return, overriding `codegen.mjs`'s default — for any
-   other resource, the widget module would call `getMetricData` with essentially no usable
-   params, which cannot succeed regardless of any resolver change.
+**Attempted fix #2, also found insufficient**: since the only real channel is a
+resolver-table entry (the existing 12-key pattern), extend `live-resource-catalog.ts` with
+named entries for `db-pool-exhaustion`'s real metrics (`Landfall/CoreApi`/
+`DbPoolConnectionsInUse` etc., `libs/simulation/src/scenarios/db-pool-exhaustion.ts`
+L25-37). This fails for a different reason: the scope-resource KEY the agent actually uses
+for these metrics is the single, shared, generic `cloudwatch/query` slot
+(`widenResourcesForConfiguredSources`) — the SAME key every non-demo scenario's metrics
+use. A resolver-table entry keyed on that literal string cannot distinguish "the DB-pool
+metric" from any other metric sharing the same generic slot; it would resolve to one fixed
+metric regardless of which one a given widget request was actually about.
 
-**Corrected decision**: widen `add_widget`'s own tool input schema (`tools.mjs`) with two
-new OPTIONAL fields, `operation` and `params`, in the exact same shape `query_metric`
-already uses — a concept the model already knows, not a new one. When supplied (the
-expected case: the agent already queried this exact resource via `query_metric` earlier in
-the same investigation, and has the real params in hand), they thread through
-`buildWidgetSpec` → `AgentWidgetSpec.request.query.{operation,params}` →
-`mapWidgetRequest`'s `MappedWidget` → the widget module's own `Invocation` — at which point
-`live-resource-catalog.ts`'s resolver returning `null` for an unrecognized resource is
-already sufficient (per fact 1 above): `SignalsDataProxy.fetch`'s existing fallback uses
-the agent-supplied `operation`/`params` directly, no further resolver change needed.
-`live-resource-catalog.ts` itself is UNCHANGED by this decision — the 12-key map remains
-exactly as a fast/explicit path for the demo scenarios; genuinely dynamic resources are
-handled by threading the agent's own already-known params through, not by teaching the
-resolver every possible metric shape in advance. When the agent does NOT supply
-`operation`/`params` (an older-style call, or a resource it never explicitly queried),
-`buildWidgetSpec` falls back to today's `OP_FOR` default exactly as before — byte-identical
-behavior for every existing caller, real capability added only for the new, optional path.
+**Attempted fix #3, confirmed entangled with R1's deferral**: give `db-pool-exhaustion` its
+own NAMED resource key (mirroring the 6 CloudFront keys), splicing it into
+`ctx.scope.resources`. This requires editing `opening-context.ts`'s `deriveLiveResources` —
+the exact function R1's fix was deferred from touching. Worse than merely re-touching a
+deferred file: `deriveLiveResources`'s `canonicalResources` argument
+(`diagnosis.service.ts` L351, `chat-reaction.service.ts` L324) is not scenario-specific —
+it is `engine.SCENARIO.ctx.scope.resources`, a single fixed list (the eval fixture's own,
+currently the CloudFront-5xx demo) spliced UNCONDITIONALLY into every incident's scope
+regardless of what's actually running. Adding DB-pool's keys there would not just touch
+the deferred file, it would make the exact problem R1 documents WORSE — DB-pool keys would
+now leak into CloudFront incidents too, not only the reverse.
 
-**This is independent of R1's deferred fix** — it does not require Story 1's
-scope-narrowing to be done first, and it resolves the M3 conflict the review flagged: since
-Story 1 is deferred, that specific conflict does not arise this pass, and this
-params-threading path is what will let a future Story 1 land without reopening it.
+**A genuinely structured (non-free-text) signal does exist** — `opening-context.ts`'s own
+`deriveOpeningNarrative` (L48-56, L71-84) distinguishes `entity.kind`/`entity.id` (from
+`incident.triggered`'s platform-normalized payload, set only when `origin === 'trigger'`)
+from the free-text `title`/`rawSummary`/`narrative` fields the senior review correctly
+flagged — a materially different trust class in principle. But whether `entity.kind`/
+`entity.id` are genuinely attacker-proof depends on a real, separate subsystem this pass
+has not examined at all: whether the trigger-ingest webhook pipeline authenticates that an
+incoming alert's `entity` fields actually came from the organization's own connected,
+authenticated integration, or simply copies whatever the incoming webhook body claims. If
+the latter, `entity.kind`/`entity.id` are no more trustworthy than `title` — just via a
+structured-field injection vector instead of a prose one. Verifying this needs reading
+`apps/core-api/src/triggers/*`'s webhook signature/auth validation, not yet done.
+
+**Final decision (operator-confirmed, 2026-08-20)**: defer FR-003 alongside R1/FR-001/002
+rather than continue investigating the trigger-auth question under time pressure — three
+independently-reasoned dead ends on the same requirement, discovered by tracing
+progressively deeper each time, is a strong signal this needs its own dedicated design
+pass (verifying trigger-webhook authentication first) rather than a mechanism decided
+inside an already-long implementation session. `live-resource-catalog.ts`,
+`opening-context.ts`, `widget-request.ts`'s `AgentWidgetSpec`/`mapWidgetRequest`, and
+`codegen.mjs` are all UNCHANGED by this feature — every attempted edit to them was
+reverted. What ships this pass instead: R2's fire-and-forget fix (below) stands
+independently — `add_widget` no longer reports success unconditionally regardless of real
+outcome, a genuine, separable defect worth fixing on its own regardless of which resources
+can ever become charts.
 
 **Retry mechanism, corrected (S9/S10)**: `buildWidgetSpec`'s `widgetId` is a **deterministic
 function of the resource** (`'w-' + resource.replace(/[^a-z0-9]+/gi,'-')`,
@@ -156,7 +175,8 @@ there). What the model can actually vary on retry is `widgetType`/`transform`/`t
 `rationale` — `check_widget_status`'s consumer must be told which of those varied, and
 FR-004's "genuinely different approach" means one of those parameters actually changes
 between attempts, not just a repeated identical call. A failure whose stage is `'scope'`
-(the resource was never resolvable at all, e.g. still unmapped even after R2a's widening)
+(the resource was never resolvable at all — expected for the many resources
+`live-resource-catalog.ts`'s unwidened 12-key map doesn't cover, per R2a's final decision)
 cannot be fixed by varying `widgetType`/`transform` — the bounded-retry logic must
 recognize that stage as terminal-on-first-failure, not retry it 3 times pointlessly.
 

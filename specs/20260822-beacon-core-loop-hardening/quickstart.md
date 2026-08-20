@@ -1,8 +1,11 @@
 # Quickstart: Beacon Core Investigation Loop Hardening
 
-**Revised 2026-08-20** per senior design review corrections: Story 1 has no verification
-step this pass (deferred); event-type/tool-name errors fixed (N3/N4); Story 3's
-verification now uses the new narration event rather than an event that never existed.
+**Revised 2026-08-20, twice**: first per senior design review corrections (Story 1 has no
+verification step this pass, deferred; event-type/tool-name errors fixed; Story 3's
+verification uses the new narration event rather than one that never existed); then again
+after implementation-time tracing found Story 2's "chart matches hypothesis" half doesn't
+work as designed and is deferred alongside Story 1 (research.md R2a) — Story 2's
+verification below now covers only its real, retry/feedback half.
 
 Verification reuses the feature 119/120 local investigation harness — real local
 Ollama-backed runs (`qwen3-coder:30b`, the confirmed local default, `CLAUDE.md`), not
@@ -17,18 +20,25 @@ time (`libs/diagnosis-agent/local-harness/lock.ts`).
 **Story 1**: deferred this pass — no verification step. Its problem remains real and
 observable (query `cloudfront/*` resources appearing in a non-CloudFront scenario's
 timeline) but fixing it is out of this pass's scope; see spec.md's Clarifications
-(2026-08-20).
+(2026-08-20). Story 2's "render the hypothesis's own metric" requirement is deferred
+alongside it (confirmed entangled — research.md R2a) — do NOT expect a chart matching the
+concluded hypothesis's metric on `db-pool-exhaustion` or any other non-demo scenario;
+`stage: 'scope'` widget failures for those resources are the correct, expected outcome.
 
-**Story 2 (widget resolution + retry)**: `pnpm nx run diagnosis-agent:local-harness --
---scenario=db-pool-exhaustion`. Pull the resulting incident's real timeline and confirm
-(a) a `chart` widget exists whose `resource` matches the metric named in the concluded
-`agent.hypothesis.raised` event's `evidence` — this is the real regression test for the
-scenario that originally motivated this story, since before the widget-resolver widening
-(research.md R2a) this metric had no possible rendering path at all; (b) if any
-`agent.widget.failed` event exists with `stage` other than `'scope'`, it is followed by a
+**Story 2 (widget feedback + retry — NOT chart rendering, deferred)**: `pnpm nx run
+diagnosis-agent:local-harness -- --scenario=db-pool-exhaustion`. Pull the resulting
+incident's real timeline and confirm: (a) `add_widget` never silently reports success when
+the real build actually failed — every `agent.widget.requested` either reaches
+`agent.widget.rendered`/`.executed` or has a matching `agent.widget.failed`, and a
+subsequent `check_widget_status` call (if the agent makes one) reports the real outcome,
+not an unconditional "created"; (b) if any `agent.widget.failed` event exists with `stage`
+other than `'scope'` (a genuinely retryable failure — expected to be rare, since most
+non-demo resources fail at `stage: 'scope'`, which is NOT retried), it is followed by a
 subsequent `agent.widget.requested` for the same resource with a genuinely different
-`widgetType`/`transform` (a real retry, not a repeat), up to the 3-attempt bound; (c) a
-`stage: 'scope'` failure is NOT retried (research.md R2a/data-model.md).
+`widgetType`/`transform`, up to the 3-attempt bound; (c) `stage: 'scope'` failures (the
+expected outcome for `db-pool-exhaustion`'s own metric and most other non-demo resources
+this pass) are NOT retried — confirming FR-005's terminal-on-first-failure handling, not a
+regression.
 
 **Story 3 (org-memory enforcement)**: run the harness's own org-memory sequence
 (`libs/diagnosis-agent/local-harness/checks/org-memory.ts`'s two-investigation flow) 5

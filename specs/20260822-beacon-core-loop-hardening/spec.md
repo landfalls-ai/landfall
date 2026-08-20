@@ -34,13 +34,52 @@ entirely to a dedicated follow-up with more design time, shipping Stories 2-5 no
 The same review also found: Story 2's "build the chart backing the hypothesis" (FR-003)
 depends on a SECOND, previously undocumented resource catalog
 (`apps/core-api/src/dashboards/live-resource-catalog.ts`) that has no entry for the
-DB-connection-pool metric (or most other non-demo metrics) and no dynamic fallback — the
-real reason the observed live run never got its chart, independent of the fire-and-forget
-gap this spec originally attributed it to. Story 2 is widened below to include making that
-catalog dynamic, mirroring the pattern `live-data.ts`'s query port already uses for every
-other connected source — without this, FR-003 cannot be satisfied for any metric outside
-the original 8-entry demo list, which would make the story's own central acceptance
-scenario untestable for the exact scenario (`db-pool-exhaustion`) that motivated it.
+DB-connection-pool metric (or most other non-demo metrics) — the real reason the observed
+live run never got its chart, independent of the fire-and-forget gap this spec originally
+attributed it to.
+
+### Session 2026-08-20 (continued — implementation-time findings, deeper than the review reached)
+
+Direct source tracing during implementation (not caught by the senior review, which did
+not trace this deep) found FR-003 cannot be cleanly separated from Story 1 after all:
+
+1. A widget's real data request is built at exactly one call site
+   (`libs/dashboard-engine/src/host/host.ts`), which hardcodes `params: { resource }` —
+   there is no channel for an agent to pass richer provider params (Namespace/MetricName/
+   Dimensions) through to a widget's own fetch, unlike its `query_metric` tool calls,
+   which do carry such params. This rules out a "thread the agent's own params through"
+   fix (briefly attempted, then reverted).
+2. The only real fix is therefore a resolver-table entry, the same shape as the existing
+   12 — but the scope-resource KEY the agent actually uses for `db-pool-exhaustion`'s
+   metric is the generic, shared `cloudwatch/query` slot, the SAME key every non-demo
+   scenario's metrics share. A table entry keyed on that shared string cannot distinguish
+   "the DB-pool metric" from any other metric using the same generic slot.
+3. Giving `db-pool-exhaustion` its own NAMED resource key (mirroring how the 6 CloudFront
+   keys work) requires splicing it into `ctx.scope.resources` — which is `opening-
+   context.ts`'s `deriveLiveResources`, the exact function Story 1's fix was deferred
+   from touching. Worse: its `canonicalResources` argument is not scenario-specific — a
+   single fixed list spliced unconditionally into EVERY incident's scope. Adding
+   DB-pool's keys there would not just touch the deferred file, it would make the
+   deferred problem worse (DB-pool keys would now leak into CloudFront incidents too).
+4. A structured (non-free-text) scope-relevance signal DOES exist —
+   `incident.triggered`'s normalized `entity.kind`/`entity.id` fields, distinct from the
+   free-text `title`/`narrative`/`rawSummary` fields the original review correctly flagged
+   — but whether those fields are genuinely attacker-proof depends on a real, separate
+   subsystem this pass has not examined at all: whether the trigger-ingest webhook
+   pipeline authenticates that an incoming alert's `entity` fields actually came from the
+   organization's own connected integration, or merely copies whatever the webhook body
+   claims. Verifying that (and, if needed, hardening it) is real, additional, and
+   security-sensitive work — reopening it briefly, then deliberately closing it again
+   rather than guessing under time pressure a second time.
+
+- Q: Given this, how should Story 2 proceed? → A: **Defer FR-003's "chart for the
+  hypothesis's own metric" requirement alongside Story 1** — same root cause, same
+  follow-up. Story 2 ships this pass with everything that IS clean and independently
+  verified: `add_widget` gets real pass/fail feedback (replacing today's unconditional
+  "created" response, regardless of what the build pipeline actually does), a bounded
+  retry that varies its approach, and a new `check_widget_status` tool. Story 2's own
+  Acceptance Scenario 1 (chart rendering) and FR-003/SC-002 are marked deferred below,
+  alongside FR-001/002/SC-001.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -79,48 +118,43 @@ going to exist for this incident.
 
 ---
 
-### User Story 2 - Widgets keep trying until they work, and cover what the agent actually concluded (Priority: P1)
+### User Story 2 - A widget failure is never silently reported as a success, and keeps trying until it works (Priority: P1; chart-for-hypothesis-metric DEFERRED — see Clarifications, 2026-08-20)
 
-A person reading the incident's dashboard wants to see the specific evidence behind
-Beacon's stated conclusion — if Beacon says "database connection pool exhaustion caused
-this," the dashboard should show a chart of that metric, not just a text summary card, and
-a widget that failed to render the first time shouldn't just silently stay broken.
+A person reading the incident's dashboard wants a widget that failed to render to actually
+say so and get retried — not silently report "created" while the real build fails in the
+background — and, when possible, to see the specific evidence behind Beacon's stated
+conclusion.
 
-**Why this priority**: This is the direct, human-visible payoff of an investigation — a
-real live run reached a specific, correctly-reasoned conclusion (75% confidence) and still
-left the dashboard without the one chart that would have let a human verify that
-conclusion at a glance. An investigation that concludes correctly but shows the wrong
-picture undermines trust in the correct conclusion.
+**Status**: the "render the hypothesis's own metric as a chart" half of this story
+(originally its central motivation) is DEFERRED alongside Story 1 — implementation-time
+tracing found it requires the same scope-resource mechanism Story 1's fix was deferred
+from touching (Clarifications, 2026-08-20 continued session). What remains fully in scope
+and independently valuable: `add_widget` currently reports success unconditionally,
+regardless of whether the real build ever succeeds (a genuine defect on its own, unrelated
+to which resources are chartable) — this story fixes that, with real bounded retry.
 
-**Independent Test**: Run an investigation to a concluded hypothesis referencing a specific
-metric; confirm a widget rendering that metric exists on the dashboard by the time the
-investigation concludes. Separately, force one widget-build attempt to fail and confirm the
-agent retries rather than leaving it as a permanent failure.
+**Why this priority**: Even without the deferred chart-rendering half, a tool that always
+claims success regardless of outcome is a real, independently-worth-fixing defect — an
+agent (or a human reading its trace) cannot trust ANY of its widget-building claims today.
 
-**Widened scope (Clarifications, 2026-08-20)**: the senior design review found that today,
-a widget can only ever render one of a small, hardcoded set of pre-registered metrics —
-anything else (including the DB-connection-pool metric from the live run that motivated
-this story) has no path to becoming a widget at all, retries or not. This story now
-includes making that resolution path general — able to render any metric/log resource the
-investigation is actually allowed to query, not only a pre-registered handful — since
-FR-003 is not achievable otherwise for most real incidents.
+**Independent Test**: Force a widget-build attempt to fail; confirm the agent's next tool
+call learns the real outcome (not an unconditional "created"), and that it retries with a
+genuinely different approach before giving up.
 
 **Acceptance Scenarios**:
 
-1. **Given** Beacon concludes a hypothesis that names a specific metric as evidence, and
-   that metric is one the investigation is allowed to query, **When** the investigation
-   concludes, **Then** the dashboard includes a widget rendering that metric, not only a
-   text-based summary of the conclusion — regardless of whether that metric was one of a
-   small pre-registered set or any other resource the investigation could query.
-2. **Given** a widget build attempt fails for a reason that could plausibly succeed on
+1. **Given** a widget build attempt fails for a reason that could plausibly succeed on
    retry (e.g. a transient error, or a build approach that could be varied — a different
    widget type or transform), **When** the agent has budget remaining, **Then** it retries
    with a genuinely different approach rather than repeating the identical attempt or
    leaving the failure as the widget's final state.
-3. **Given** a widget build has failed repeatedly against a resource that genuinely cannot
-   supply what's needed (including a resource with no possible rendering path at all),
-   **When** the agent has exhausted a reasonable number of attempts, **Then** it stops
-   retrying and the failure is visibly recorded, rather than looping forever.
+2. **Given** a widget build has failed repeatedly against a resource that genuinely cannot
+   supply what's needed, **When** the agent has exhausted a reasonable number of attempts,
+   **Then** it stops retrying and the failure is visibly recorded, rather than looping
+   forever.
+3. **Given** a widget build attempt succeeds, **When** the agent (or a human reading the
+   trace) checks its status, **Then** it correctly reports success — this story's fix does
+   not merely add pessimism, it makes the reported outcome real either way.
 
 ---
 
@@ -275,14 +309,20 @@ else constant.
 - **FR-002** *(DEFERRED — same as FR-001)*: The agent SHOULD eventually be able to
   determine, before attempting a query, whether a candidate resource is real for the
   current incident's services.
-- **FR-003**: When Beacon's concluded hypothesis names a specific metric as evidence, and
-  that metric is a resource the investigation is allowed to query, the dashboard MUST
-  include a widget rendering that metric by the time the investigation concludes — via a
-  widget-resolution path general enough to render any resource the investigation can
-  query, not only a small pre-registered set.
+- **FR-003** *(DEFERRED — Clarifications, 2026-08-20 continued session, alongside FR-001/
+  002, not implemented this pass)*: When Beacon's concluded hypothesis names a specific
+  metric as evidence, the dashboard SHOULD eventually include a widget rendering that
+  metric — via a widget-resolution path general enough to render any resource the
+  investigation can query, not only a small pre-registered set. Blocked on the same
+  scope-resource mechanism as FR-001/002; needs its own dedicated design pass (including
+  verifying the trigger-ingest webhook pipeline's authentication of `entity` fields)
+  before this can move from SHOULD to MUST.
 - **FR-004**: A widget build that fails for a plausibly-retryable reason MUST be retried by
   the agent with a genuinely different approach (not a repeat of the identical attempt)
-  while retry budget remains.
+  while retry budget remains. A widget build that SUCCEEDS MUST be reported accurately —
+  this pass's real, in-scope fix is that `add_widget` no longer reports success
+  unconditionally regardless of actual outcome (today's defect, independent of which
+  resources are chartable).
 - **FR-005**: Widget-build retries MUST be bounded — the agent MUST stop and visibly record
   the failure once a reasonable attempt limit is reached, rather than retrying indefinitely
   against a resource that cannot supply what's needed.
@@ -311,9 +351,10 @@ else constant.
 
 - **Resource catalog** *(deferred, see FR-001/002)*: The set of metrics/log groups offered
   to the agent as discoverable for a given incident; currently shared indiscriminately.
-- **Widget resolution path**: What decides whether a scope resource can become a rendered
-  widget at all; currently a small, hardcoded, non-extensible set — needs to become general
-  enough to cover any resource the investigation can query (FR-003).
+- **Widget resolution path** *(deferred, see FR-003)*: What decides whether a scope
+  resource can become a rendered widget at all; currently a small, hardcoded,
+  non-extensible set — becoming general enough to cover any resource is out of this pass's
+  scope, entangled with FR-001/002's own deferred mechanism.
 - **Widget build attempt**: A single try at rendering a widget from a resource; needs a
   retry/backoff relationship to prior attempts and a bounded limit.
 - **Org-memory consultation**: The act of an investigation querying org memory before
@@ -329,11 +370,13 @@ else constant.
 - **SC-001** *(DEFERRED — see FR-001/002)*: Not pursued this pass. Once FR-001/002's
   mechanism is designed in a follow-up, the target remains: zero tool calls in a real run
   target a resource that was never associated with the incident's services.
-- **SC-002**: In a real investigation run that concludes a hypothesis naming a queryable
-  metric, the dashboard includes a widget rendering that metric by the time the
-  investigation concludes, in every such run.
+- **SC-002** *(DEFERRED — see FR-003)*: Not pursued this pass, same reason as SC-001. Once
+  designed, the target remains: a concluded hypothesis naming a queryable metric gets a
+  dashboard widget rendering it, in every such run.
 - **SC-003**: A widget build failure that could plausibly succeed with a different approach
-  is retried at least once before being recorded as a final failure.
+  is retried at least once before being recorded as a final failure. A widget build that
+  succeeds is reported as succeeding, not silently indistinguishable from one that failed
+  (today's defect — this is the real, in-scope, independently-valuable half of this story).
 - **SC-004**: Across at least 5 real clean investigation runs, no run reaches a concluded
   hypothesis without an org-memory consultation having happened first — a structural
   guarantee verified across every run, not a sampled rate. (This does not require every run
@@ -358,11 +401,16 @@ else constant.
   being read, a structured server-known fact) needs its own dedicated design pass before
   implementation, tracked as a follow-up to this feature rather than solved under this
   pass's time budget.
-- Story 2's widget-resolution widening (FR-003) is a real, in-scope addition to this
-  feature, not a deferred item — found necessary because the existing resolver
-  (`apps/core-api/src/dashboards/live-resource-catalog.ts`) only covers a small,
-  hardcoded, non-extensible set of metrics/logs, which would make FR-003 unsatisfiable for
-  most real incidents (including the exact one that motivated this story) without it.
+- Story 2's widget-resolution widening (FR-003) is DEFERRED alongside FR-001/002
+  (Clarifications, 2026-08-20 continued session) — implementation-time tracing (deeper
+  than the senior review reached) found the real blocker is not the resolver table alone
+  (widening it was briefly attempted, then found insufficient: a widget's real data
+  request is built at a single call site that hardcodes `params: { resource }`, with no
+  channel for richer provider params; and the shared, generic `cloudwatch/query` resource
+  key every non-demo scenario uses cannot be disambiguated by a resolver-table entry
+  alone) but the same scope-resource mechanism FR-001/002 already defers. What DOES ship
+  this pass: `add_widget` no longer reports success unconditionally regardless of actual
+  build outcome (FR-004/005), a real, independently-valuable fix on its own.
 - Story 3's fix (FR-006/SC-004) is a deterministic enforcement, not a prompt-tuning nudge
   (Clarifications, 2026-08-19) — the mechanism must guarantee the consultation step
   happens (e.g. by structurally requiring it before a conclusion can be reached), not just

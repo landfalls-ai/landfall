@@ -2,11 +2,13 @@
 
 **Input**: Design documents from `/specs/20260822-beacon-core-loop-hardening/`
 **Prerequisites**: plan.md, spec.md, research.md, data-model.md, quickstart.md (all revised
-2026-08-20 per the senior design review)
+2026-08-20, twice — senior design review, then implementation-time findings)
 
-**Organization**: Grouped by user story (spec.md P1/P1[deferred]/P2/P2/P3). Story 1 (P1) has
-no implementation tasks this pass — see "Deferred" section at the end, not a numbered
-phase, per the operator decision recorded in spec.md's Clarifications (2026-08-20).
+**Organization**: Grouped by user story (spec.md P1/P1[chart half deferred]/P2/P2/P3).
+Story 1 has no implementation tasks this pass; Story 2's chart-rendering requirement
+(FR-003) is ALSO deferred, confirmed entangled with Story 1 through implementation-time
+tracing — see "Deferred" section at the end, not a numbered phase. Story 2's OWN phase
+below covers only its independently-clean retry/feedback half.
 
 ## Format: `[ID] [P?] [Story] Description`
 
@@ -34,36 +36,28 @@ edits to the same file, per Dependencies below.
 
 ---
 
-## Phase 3: User Story 2 - Widget resolution is general, and retries genuinely (Priority: P1)
+## Phase 3: User Story 2 - A widget failure is never silently reported as a success (Priority: P1; chart rendering DEFERRED)
 
-**Goal**: A concluded hypothesis naming a queryable metric gets a real chart on the
-dashboard, for any resource the investigation can query — not only a small hardcoded set —
-and a retryable widget failure gets a genuinely different second attempt instead of a
-silent, invisible "success."
+**Goal**: `add_widget` stops reporting "created" unconditionally regardless of what the
+real build pipeline does; a retryable failure gets a genuinely different second attempt
+instead of silently staying broken forever, or looping forever against something that can
+never work.
 
-**Independent Test** (spec.md): run `db-pool-exhaustion`; confirm a `chart` widget exists
-for the DB-connection-pool metric named in the concluded hypothesis's evidence.
+**Status**: this phase's original goal ALSO included "the dashboard renders a chart for
+the metric backing Beacon's own hypothesis" — attempted three times during implementation
+(schema-widening for richer params, resolver-table widening, named-key scope splicing),
+each found insufficient by direct source tracing, and all reverted (research.md R2a). That
+half is DEFERRED alongside Story 1, confirmed structurally entangled with it. T002-T004
+(the params-threading tasks) are REMOVED — not merely unimplemented, the code was written,
+found dead, and reverted; there is nothing left to do here without Story 1's own deferred
+mechanism landing first.
 
-- [ ] T002 [P] [US2] Unit tests in `libs/diagnosis-agent/test/tools.test.mjs` and
-  `apps/core-api/src/dashboards/widget-request.spec.ts` for the corrected params-threading
-  design (research.md R2a, refined during implementation): `add_widget` called with
-  optional `operation`/`params` (mirroring `query_metric`'s own shape) carries them through
-  `buildWidgetSpec` into `AgentWidgetSpec.request.query`; `mapWidgetRequest` passes them
-  through into `MappedWidget`; omitted, behavior is byte-identical to today (`OP_FOR`
-  default applies). Also confirm the existing 12 demo-scenario entries in
-  `live-resource-catalog.ts` are UNCHANGED (that file is not edited by this story — the
-  fix lives entirely in the tool schema + mapping layer, not the resolver).
-- [ ] T003 [US2] Widen `add_widget`'s `inputSchema` in `libs/diagnosis-agent/src/tools.mjs`
-  with two OPTIONAL fields, `operation`/`params`, in `query_metric`'s exact existing shape
-  — a concept the model already knows. Wire them through the callback into
-  `buildWidgetSpec`'s request object.
-- [ ] T004 [US2] Update `codegen.mjs`'s `buildWidgetSpec` and
-  `apps/core-api/src/dashboards/widget-request.ts`'s `AgentWidgetSpec`/`mapWidgetRequest`
-  to carry `operation`/`params` through end to end when supplied, falling back to today's
-  `OP_FOR`-derived operation and no-params behavior when omitted (research.md R2a's
-  implementation-time correction — `live-resource-catalog.ts` itself is NOT edited;
-  `SignalsDataProxy.fetch`'s existing null-resolver fallback already uses
-  `invocation.operation`/`invocation.params` directly once they're populated).
+**Independent Test** (spec.md, corrected): force a widget-build attempt to fail; confirm
+the agent's next tool call learns the real outcome (not an unconditional "created"), and
+that it retries with a genuinely different approach before giving up — or, for a `stage:
+'scope'` failure (the expected outcome for most non-demo resources, given the deferral
+above), that it does NOT retry pointlessly.
+
 - [ ] T005 [US2] Fix `enqueueTask`/the `widget:` port in `apps/core-api/src/diagnosis/diagnosis.service.ts`
   to actually return/expose the chained promise's eventual result (currently returns
   `undefined` — research.md R2's S4 correction), so a real build/render outcome can reach
@@ -92,22 +86,22 @@ for the DB-connection-pool metric named in the concluded hypothesis's evidence.
   sorted-name list (now includes `check_widget_status`), the positional-destructuring
   indices if shifted, and new test cases for `add_widget`'s bounded-retry/REJECTED
   behavior and `check_widget_status`'s output shape.
-- [ ] T010 [US2] Update `libs/diagnosis-agent/src/system-prompt.mjs`: instruct the agent
-  to build a widget for the metric backing its own hypothesis (before or immediately after
-  `raise_hypothesis`, if no widget already visualizes that resource) — explicitly telling
-  it to pass the SAME `operation`/`params` it already used in the `query_metric` call that
-  produced that evidence, using `add_widget`'s new optional fields (T003), so a
-  non-canonical metric actually renders instead of silently failing — and to treat
-  `check_widget_status`'s `pending` result as "do something else now."
-- [ ] T011 [US2] Local-harness live verification (quickstart.md Story 2): run
+- [ ] T010 [US2] Update `libs/diagnosis-agent/src/system-prompt.mjs`: instruct the agent to
+  treat `check_widget_status`'s `pending` result as "move on, don't immediately re-check"
+  (the "build a chart for your hypothesis" instruction is NOT added this pass — that half
+  is deferred).
+- [ ] T011 [US2] Local-harness live verification (quickstart.md Story 2, corrected): run
   `db-pool-exhaustion` clean via `pnpm nx run diagnosis-agent:local-harness --
-  --scenario=db-pool-exhaustion`; pull the real timeline; confirm a `chart` widget exists
-  for the DB-connection-pool metric, and that any non-`scope`-stage `agent.widget.failed`
-  is followed by a genuinely-varied retry. Record the real result (pass/fail, with
-  evidence) in this file's own outcome notes once run.
+  --scenario=db-pool-exhaustion`; pull the real timeline; confirm no widget is ever left
+  reporting a false "created" when the real build actually failed; confirm any
+  non-`scope`-stage `agent.widget.failed` is followed by a genuinely-varied retry, and that
+  `stage: 'scope'` failures (expected for this scenario's own metric) are NOT retried.
+  Record the real result (pass/fail, with evidence) in this file's own outcome notes once
+  run.
 
-**Checkpoint**: A concluded hypothesis's own evidence metric is genuinely renderable, for
-any resource the investigation can query — not contingent on Story 1's deferred fix.
+**Checkpoint**: `add_widget`'s reported outcome is always real — never an unconditional
+"created" regardless of what the build pipeline actually does — with bounded, genuinely-
+varying retry. Chart rendering for arbitrary resources remains deferred alongside Story 1.
 
 ---
 
@@ -213,25 +207,34 @@ change to the underlying reply gate.
 
 ---
 
-## Deferred (Story 1 — not implemented this pass)
+## Deferred (Story 1, and Story 2's chart-rendering half — one shared follow-up)
 
 Story 1 (resource-catalog scoping) is NOT implemented in this pass — an operator decision
 (spec.md Clarifications, 2026-08-20) made after the senior design review found the
 originally-planned mechanism (inferring relevance from incident/alert text) would have
 breached a documented invariant that investigation scope must never depend on untrusted
-text. The finding remains real, evidenced, and recorded (research.md R1); a correct,
-text-free fix (gating on which account/connection is being read — a structured,
-server-known fact) needs its own dedicated design pass before implementation. No tasks are
-generated for it this round; FR-001/002/SC-001 are marked deferred in spec.md.
+text. The finding remains real, evidenced, and recorded (research.md R1).
+
+**Confirmed entangled with Story 2's own FR-003 (chart for the hypothesis's own metric)**,
+discovered only through implementation-time tracing (research.md R2a): three successive
+fix attempts (params-threading through the tool schema, resolver-table widening,
+named-key scope splicing) were each implemented, found insufficient by direct source
+verification, and reverted. The remaining open question — whether the trigger-ingest
+webhook pipeline authenticates `entity.kind`/`entity.id` (a structured, non-free-text
+signal that could gate BOTH Story 1's resource scoping AND Story 2's chart-rendering,
+possibly in one combined fix) — needs its own dedicated design pass reading
+`apps/core-api/src/triggers/*`'s webhook auth validation, not attempted this pass. No
+tasks are generated for either half this round; FR-001/002/003/SC-001/002 are marked
+deferred in spec.md.
 
 ## Phase 7: Polish
 
 - [ ] T024 Update `specs/119-local-investigation-harness/quickstart.md` or
   `specs/120-harness-findings-fix/`'s own notes with a cross-reference to this feature's
-  real Story 2/3/4 outcomes, if the harness's own scenario-outcome expectations
-  (`expectedWidgetKinds`) need correcting given Story 2's widget-resolver widening
-  (e.g. `db-pool-exhaustion` may now produce an additional `chart` widget kind beyond what
-  feature 120 recorded).
+  real Story 2/3/4 outcomes. Story 2's real outcome is the retry/feedback fix only —
+  `expectedWidgetKinds` for `db-pool-exhaustion` and the other non-demo scenarios do NOT
+  change (chart rendering for those resources remains deferred, unlike originally
+  planned).
 - [ ] T025 Update `CLAUDE.md`'s Active plan entry with this feature's final real outcomes
   — ONLY once implementation is genuinely complete (not during planning — per operator
   correction, 2026-08-19: CLAUDE.md's Active-plan pointer is updated at ship time, not at
@@ -241,12 +244,11 @@ generated for it this round; FR-001/002/SC-001 are marked deferred in spec.md.
 
 - Phase 1 (Setup) blocks everything.
 - Phase 2 (Foundational): none — no blocking cross-story prerequisite.
-- Within Phase 3 (US2): T002 before T003 (test-first for the resolver change); T003→T004
-  sequential (same widget-mapping path); T005 independent of T003/T004, can run in
-  parallel; T006 depends on T005 (needs the fixed port); T007 depends on T006; T008 is
-  parallel to T006/T007 (different tool, same file — sequence commits, not necessarily
-  authorship order); T009 depends on T007+T008 (updates tests for both); T010 depends on
-  T007 (references the real retry/status contract); T011 depends on all of the above.
+- Within Phase 3 (US2, renumbered after T002-T004's removal): T005 first (fixes the port);
+  T006 depends on T005 (needs the fixed port); T007 depends on T006; T008 is parallel to
+  T006/T007 (different tool, same file — sequence commits, not necessarily authorship
+  order); T009 depends on T007+T008 (updates tests for both); T010 depends on T008
+  (references `check_widget_status`'s real contract); T011 depends on all of the above.
 - Within Phase 4 (US3): T012 before T013/T014 (test-first); T013 before T014 (T014 reads
   the flag T013 introduces); T015 depends on T014 (narrates the consultation T014
   performs, or the direct-call path T013 already covers); T016 depends on all of the above.
