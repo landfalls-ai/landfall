@@ -118,41 +118,76 @@ export function widenResourcesForConfiguredSources(sources: readonly string[], c
 }
 
 /**
- * The full dynamic `ctx.scope.resources` for a live run: the canonical
- * bootstrap resource keys ONLY when the canonical source is actually among
- * this organization's connected sources (previously spliced in
- * unconditionally, regardless of whether the org had it — a pre-existing
- * spec-053 quirk, fixed here), plus a generic query slot for every other
- * connected source. Extracted as its own pure function so this — the actual
- * per-organization dynamism — is unit-testable without standing up
- * diagnosis.service.ts's Nest DI graph.
+ * The full dynamic `ctx.scope.resources` for a live run: a generic query
+ * slot for every connected source, CloudWatch included — no unconditional
+ * demo-scenario shortcut spliced in for anyone.
  *
  * 112-diagnosis-run-scope-fix (R3): the canonical keys ALONE used to be the
  * only thing CloudWatch ever offered — every other configured source already
  * got a generic `${source}/query` catch-all via `widenResourcesForConfiguredSources`
- * above, which explicitly excludes `canonicalSource` from its own output.
- * CloudWatch was the sole exception with no such catch-all, which meant a
+ * above. CloudWatch was the sole exception with no such catch-all, which meant a
  * real organization's real CloudWatch resource (e.g. an actual log group
  * named in a real alert) could never be reached — only the six literal demo
  * keys were ever in scope, no matter what the connected account actually
- * contained (observed live on incident 019fffb7-4c34-…: a correct
- * `filterLogEvents` guess against the real log group named in the triggering
- * alert was denied purely for not being one of those six). Adding
- * `${canonicalSource}/query` here — ADDITIVELY, alongside the untouched
- * `canonicalResources` — closes that gap the same principled way every other
- * source already works, without touching the demo/eval scenario at all: the
- * six canonical keys remain unconditionally present whenever the canonical
- * source is connected, so `dashboard-live-demo.integration-spec.ts` and
- * `eval.mjs`'s recorded CloudFront-5xx scenario see exactly the same
- * resources as before this change.
+ * contained (observed live on incident 019fffb7-4c34-…). 112 added
+ * `${canonicalSource}/query` to fix that, additively alongside the (then
+ * still-unconditional) canonical keys.
+ *
+ * 20260822-beacon-core-loop-hardening (Story 1, research.md R1/R2a):
+ * `canonicalResources` is now IGNORED — the parameter stays, unused, purely so
+ * every existing call site's signature doesn't need to change; a future
+ * cleanup may remove it outright. The unconditional splice this parameter
+ * used to drive was found live to leak the six CloudFront-only demo keys into
+ * every CloudWatch-connected organization's scope, for EVERY incident type,
+ * not just CloudFront ones — confirmed live: a `db-pool-exhaustion`
+ * investigation queried `cloudfront/errorlogs`, a resource with nothing to do
+ * with that incident, purely because it was always unconditionally offered.
+ *
+ * The original plan to gate the splice on the incident's own `entity`/
+ * `narrative` was found, and independently re-confirmed by direct reads of
+ * EVERY trigger normalizer in `triggers/normalize.ts`, to be unsound: every
+ * single trigger source (CloudWatch, Datadog, PagerDuty, GitHub, Opsgenie,
+ * Coralogix, Sentry) builds its `entityHints` directly from the incoming
+ * webhook payload's own content — Opsgenie's own normalizer docstring states
+ * plainly that this content "is fully attacker-controlled" even after webhook
+ * signature verification, since a valid signature proves who sent the
+ * webhook, not that its content is trustworthy. There is no text-free field
+ * derived from incident/alert content anywhere in this codebase that could
+ * safely gate scope membership — the ONLY genuinely trustworthy, non-payload
+ * signal available at all is which INTEGRATIONS/CONNECTIONS an organization
+ * has configured (`sources`, already used below), which is exactly what
+ * `widenResourcesForConfiguredSources` already keys on for every other
+ * source. Making CloudWatch use the SAME mechanism — rather than inventing a
+ * new, narrower, single-purpose signal (e.g. a connection `label` string) —
+ * is the safest fix: not a new mechanism to get wrong a second time, just
+ * removing CloudWatch's special-cased exception to the pattern every other
+ * source already follows correctly.
+ *
+ * Verified safe to remove: neither `dashboard-live-demo.integration-spec.ts`
+ * nor `libs/diagnosis-agent/src/scenario.mjs`'s fixture/eval path (the two
+ * callers this splice was originally preserved for) actually calls this
+ * function at all — both build their own scope from a literal array or
+ * `SCENARIO.ctx` directly. The only real callers
+ * (`diagnosis.service.ts`, `chat-reaction.service.ts`) and the only tests
+ * that assert canonical-key presence (`opening-context.spec.ts`'s own,
+ * corrected alongside this change) are unaffected in behavior beyond this
+ * fix's own intent. A real CloudFront customer still reaches their own
+ * CloudFront resources via the generic `cloudwatch/query` slot below, exactly
+ * like every other connected source already does — no capability is lost,
+ * only the incorrect unconditional leak.
  */
 export function deriveLiveResources(
   sources: readonly string[],
-  canonicalResources: readonly string[],
+  _canonicalResources: readonly string[],
   canonicalSource = 'cloudwatch',
 ): string[] {
   return [
-    ...(sources.includes(canonicalSource) ? [...canonicalResources, `${canonicalSource}/query`] : []),
+    // 112's own real fix, kept: a generic slot for the canonical source too,
+    // exactly like every other connected source gets from the call below.
+    // Only the canonical DEMO KEYS (the removed `..._canonicalResources`
+    // splice) are gone — this generic slot is what actually lets a real
+    // CloudWatch customer reach their real resources, unrelated to that leak.
+    ...(sources.includes(canonicalSource) ? [`${canonicalSource}/query`] : []),
     ...widenResourcesForConfiguredSources(sources, canonicalSource),
   ];
 }
