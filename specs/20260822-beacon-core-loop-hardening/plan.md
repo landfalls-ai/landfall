@@ -35,7 +35,7 @@ per-tool-call data reduces round-trip counts.
 ## Technical Context
 
 **Language/Version**: JavaScript ESM (`libs/diagnosis-agent`'s `.mjs` — the Strands Agents SDK integration layer), TypeScript (NestJS `apps/core-api`), TypeScript/React (`apps/web`). Unchanged from the existing modules this feature edits.
-**Primary Dependencies**: `@strands-agents/sdk` (the agent/tool-loop runtime already in use — `Agent`, `tool()`; its unused `options.limits` turn/token-budget affordance is noted in research.md R3 as a candidate for Story 5, not required for Stories 2-4), `zod` (existing tool input schemas). No new package anywhere in this feature — Story 4 duplicates a small existing pure function (`isDirectedAddress`) into `apps/web` rather than sharing a package, per research.md R4's correction. Story 2's `apps/core-api/src/dashboards/*` (`live-resource-catalog.ts`, `widget-request.ts`) and `libs/diagnosis-agent/src/codegen.mjs` are all confirmed UNCHANGED this pass (research.md R2a) — every widget-resolver edit attempted was reverted.
+**Primary Dependencies**: `@strands-agents/sdk` (the agent/tool-loop runtime already in use — `Agent`, `tool()`; its unused `options.limits` turn/token-budget affordance is noted in research.md R3 as a candidate for Story 5, not required for Stories 2-4), `zod` (existing tool input schemas). No new package anywhere in this feature — Story 4 duplicates a small existing pure function (`isDirectedAddress`) into `apps/web` rather than sharing a package, per research.md R4's correction. Story 2's `apps/core-api/src/dashboards/*` (`live-resource-catalog.ts`, `widget-request.ts`) and `libs/diagnosis-agent/src/codegen.mjs` are all confirmed UNCHANGED this pass (research.md R2a) — every widget-resolver edit attempted was reverted. Story 1 (2026-08-20 continued, RESOLVED not deferred) DOES edit `apps/core-api/src/diagnosis/opening-context.ts` — removing the unconditional CloudFront-key splice, verified against every trigger normalizer in `apps/core-api/src/triggers/normalize.ts` (research.md R1). A distinct real bug also fixed this pass: `libs/org-memory/src/relevance.ts`'s `computeTags` now splits hyphenated slugs into component words, fixing a reproduced citation-matching failure.
 **Storage**: No new storage. `org_memory_entries`/`org_memory_citations` (Prisma, existing feature 054 schema) are read, not changed by Story 3 — only the calling discipline around `query_org_memory` changes, plus a new narration call so the consultation becomes observable on the timeline (research.md R3, closing the M7 gap).
 **Testing**: `apps/core-api`'s existing Jest unit/integration suites (`reaction-policy.spec.ts`, `diagnosis.service` specs — `dashboards`/`opening-context.spec.ts` left entirely untouched, both Story 1 and Story 2's chart half being deferred) extended with new cases; `libs/diagnosis-agent`'s existing `test/tools.test.mjs` extended for the new `raise_hypothesis`/`add_widget`/`check_widget_status` behavior (mind research.md's note on the tool array's positional-destructuring convention AND the `FORBIDDEN` description-wording test that would reject a tool description containing "create"/"created"). `apps/web`'s `messageRenderers.test.tsx` extended for Story 4. The local investigation harness (feature 119/120) remains the live-verification tool for every story's real-world outcome.
 **Target Platform**: Unchanged — `core-api` (Fly.io/AWS-deployed NestJS service, production model Amazon Nova Lite — corrected from this plan's original "Bedrock/Claude" framing, research.md R3/N6) and the local-dev/Ollama path (`qwen3-coder:30b`) this whole investigation-loop lineage has been verified against. `apps/web` (Vite/React) for Story 4.
@@ -51,7 +51,7 @@ per-tool-call data reduces round-trip counts.
 | Principle | Status | Notes |
 |---|---|---|
 | I. Buy/Adopt Over Build | **PASS** | Story 2's retry/feedback fix reuses the existing `agent.widget.*` event lifecycle and the existing REJECTED-string tool-guard convention — no new mechanism. Story 3 reuses the existing per-run closure-scoped state pattern (`buildTools` is already called fresh per run) rather than a provider-specific `tool_choice` API. Story 4 duplicates a tiny, stable, already-unit-tested predicate rather than adding a shared-package dependency the frontend can't actually resolve (research.md R4 correction). Story 5 may use `@strands-agents/sdk`'s own already-installed turn/token-budget affordance rather than building bespoke measurement plumbing (research.md R3/R6 correction — noted, not yet committed). Story 2's chart-rendering half was found to need genuinely new engine-level plumbing (a signed `Scope` contract widening) to do properly — exactly the kind of new architectural layer this principle and this pass's own stated scope ("additive to an existing pattern") argue against attempting under time pressure; correctly deferred rather than forced through. |
-| II. Security & Multi-Tenant Isolation | **PASS** | No change to auth/tenancy/scope-denial semantics. Story 1/FR-003 (deferred) are explicitly constrained to a future text-free mechanism specifically BECAUSE the original text-dependent design would have weakened this principle's scope-injection protection — the deferral itself is this principle functioning as intended, not a gap in it. Every attempted edit to `opening-context.ts`/`live-resource-catalog.ts` was reverted rather than landed in a half-verified state. |
+| II. Security & Multi-Tenant Isolation | **PASS** | No change to auth/tenancy/scope-denial semantics. Story 1's SHIPPED fix (2026-08-20 continued) strictly NARROWS scope (removes a resource-key splice, adds nothing) and depends on zero incident/alert content — verified against every trigger normalizer that no text-free content-derived signal exists at all, so the fix removes CloudWatch's special case rather than inventing a new, narrower one. FR-003 (still deferred, a distinct requirement) remains constrained the same way for whenever it is designed. Every attempted edit to `live-resource-catalog.ts`/`widget-request.ts`/`codegen.mjs` for FR-003 was reverted rather than landed in a half-verified state. |
 | III. Built for Scale & Statelessness | **PASS** | Story 2/3 are in-process, per-run logic (closure-scoped state, same lifetime as the existing tool set built per-run in `buildTools(ctx, ports)`) — no new cross-instance state. Story 4 is a pure client-side render decision. |
 | IV. Event-Sourced Truth & Auditability | **PASS** | Story 3 ADDS a narration call for org-memory consultations (closing a real gap — the act was previously invisible on the timeline, research.md R3/M7) rather than leaving it unobservable. Story 2's retries reuse the existing `agent.widget.*` event shapes, no new type. Story 4 remains the one place this feature deliberately does not event-source anything (spec.md Clarifications) — a client-side render decision, not an incident-state fact, so it is outside this principle's scope entirely rather than an exception to it. |
 | V. Human-in-the-Loop | **PASS** | No change to the remediation approval gate — `propose_remediation` remains propose-only; nothing in this feature grants the agent a new write/execute capability. |
@@ -110,9 +110,12 @@ apps/core-api/src/diagnosis/
 │                                    #   fixed to actually resolve, research.md R2 S4) into a
 │                                    #   per-run status map; Story 3: query_org_memory-consulted
 │                                    #   guard state, plus a new narration call for the consultation
-├── live-data.ts                     # UNCHANGED this pass — Story 1's own fix is deferred
-├── opening-context.ts               # UNCHANGED this pass — same reason (also attempted and
-│                                    #   reverted during Story 2's investigation — see research.md R2a)
+├── live-data.ts                     # UNCHANGED — the LIVE_RESOURCES map itself is untouched
+├── opening-context.ts               # EDITED — Story 1 (2026-08-20 continued, RESOLVED):
+│                                    #   deriveLiveResources no longer splices the 6
+│                                    #   CloudFront-only demo keys into any org's scope —
+│                                    #   every source gets only its own generic query slot
+│                                    #   (research.md R1)
 ├── reaction-policy.ts               # UNCHANGED (Story 4 stays entirely client-side —
 │                                    #   isDirectedAddress is read as reference, not modified,
 │                                    #   and NOT imported cross-app — see libs/diagnosis-agent below)
@@ -150,13 +153,21 @@ apps/web/src/features/warroom/
     # EDITED — Story 4: incidentOpen derived from data already loaded for the page's own status
     #   badge (WarRoomPage.tsx's existing `archived` check et al.), no new API call
 
+libs/org-memory/src/
+└── relevance.ts                     # EDITED — real bug found+fixed while investigating
+                                    #   Story 3's own citation checks: computeTags now
+                                    #   splits hyphenated slugs into component words,
+                                    #   fixing a reproduced tag-matching failure
+                                    #   (research.md R1's closing note)
+
 libs/diagnosis-agent/local-harness/
 └── checks/                          # EXTENDED — new/adapted checks verifying each story's
                                     #   real outcome (Story 2's retry/feedback assertions —
                                     #   NOT a chart-matches-hypothesis assertion, that's
-                                    #   deferred; Story 3's enforcement + narration-visible
-                                    #   assertion; Story 5's round-trip-count comparison).
-                                    #   Story 1 has no new check this pass (deferred).
+                                    #   still deferred; Story 3's enforcement + narration-
+                                    #   visible assertion; Story 5's round-trip comparison).
+                                    #   Story 1 (RESOLVED) verified via unit tests + a live
+                                    #   harness run, no new check file needed.
 ```
 
 **Structure Decision**: No new app or library — every change lands inside the existing

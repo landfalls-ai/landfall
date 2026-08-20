@@ -9,7 +9,7 @@ Every correction below is marked inline; nothing from the original draft was lef
 wrong. Full review transcript available on request; corrections are folded in below rather
 than kept as a separate errata file, so this stays the single source of truth.
 
-## R1 — Story 1: real mechanism, fix DEFERRED (not implemented this pass)
+## R1 — Story 1: real mechanism, RESOLVED (implemented and verified, 2026-08-20 continued)
 
 **Traced precisely.** `apps/core-api/src/diagnosis/live-data.ts`'s `LIVE_RESOURCES` map has
 **5** keys actually reachable through `deriveLiveResources` (corrected from the original
@@ -47,16 +47,59 @@ tests: `dashboard-live-demo.integration-spec.ts`/`eval.mjs` never call the funct
 `opening-context.spec.ts` L136-160 (which DO call it, with no entity hint, asserting the
 canonical keys ARE present) would have inverted.
 
-**Decision (2026-08-20)**: DEFER. A correct fix needs a purely structural, non-text
-signal — e.g. gating the 5 keys on whether the CloudWatch connection being read is
-specifically the known demo/eval bootstrap connection (a server-known fact, never
-incident-specific text), with every other live organization reaching CloudFront resources
-(if genuinely relevant) through the same generic `${source}/query` route every other
-source already uses. This needs its own verification pass (confirming such a
-connection-identity signal actually exists and is trustworthy) before being designed in
-detail — explicitly out of this pass's scope, per operator decision. FR-001/002/SC-001 are
-marked deferred in spec.md; this research entry stays as the accurate starting point for
-that follow-up, corrected rather than left with its original error.
+**Reopened and resolved (2026-08-20 continued)**: the deferral above was based on genuine
+uncertainty, not a confirmed dead end — the operator asked to continue rather than leave it
+open. Two candidate text-free signals were considered and checked directly:
+
+1. **Connection `label`/identity** (e.g. gating on whether the CloudWatch connection is
+   specifically the known demo/eval bootstrap): real and available (`ScopeCapability.label`,
+   confirmed via the local harness's own `bootstrap.ts` L198, `label: 'local-harness
+   (LocalStack)'`), but too narrow and brittle to be a real product mechanism — it would only
+   ever work for this one harness's own hardcoded label string, not a general "is this a demo
+   account" concept.
+2. **`incident.triggered`'s `entity.kind`/`entity.id`** (structured fields, distinct from
+   free-text `title`/`narrative`): DEFINITIVELY RULED OUT by direct reads of every trigger
+   normalizer in `apps/core-api/src/triggers/normalize.ts` — `entityHints` is built directly
+   from each provider's own incoming webhook payload content, for EVERY source: CloudWatch's
+   `Namespace`/`Dimensions` come from `body['Trigger']` (the alarm-owner's own configured
+   values); Datadog's `entityHints: tags` is the raw, unfiltered webhook `tags` array;
+   PagerDuty/GitHub/Coralogix/Sentry all pull from their own payload's service/project/
+   application fields; Opsgenie's `firstTag(alert)` reads the alert's own free-form tags, and
+   that normalizer's own docstring states explicitly: "this sits behind a PUBLIC endpoint, so
+   its input is fully attacker-controlled" — true even for the AUTHENTICATED path (the
+   comment continues: "the Opsgenie controller calls it directly, having already
+   authenticated the delivery" — authentication of WHO sent it says nothing about whether
+   WHAT they sent is trustworthy). There is no field anywhere in this codebase, derived from
+   incident/alert content, that is genuinely text-free in the sense the invariant requires.
+
+**Decision, implemented**: neither candidate signal was used. Instead, the unconditional
+splice is REMOVED entirely — `deriveLiveResources` no longer adds the six CloudFront-only
+demo keys for anyone. CloudWatch becomes exactly the same as every other connected source
+(a generic `${source}/query` slot only), which is 112-diagnosis-run-scope-fix's own
+already-established pattern for every OTHER integration — not a new mechanism to get wrong
+a second time, just removing CloudWatch's special case. Verified safe: neither
+`dashboard-live-demo.integration-spec.ts` nor `libs/diagnosis-agent/src/scenario.mjs`'s
+fixture/eval path calls `deriveLiveResources` at all (both build scope independently); the
+only tests asserting canonical-key presence were `opening-context.spec.ts`'s own, corrected
+alongside this fix to assert the new, safer behavior. 1311/1311 core-api tests pass.
+`_canonicalResources` stays as an ignored, underscore-prefixed parameter (not removed
+outright) purely so no call site's signature needs to change — a real, deliberate,
+documented no-op, not a silent regression. FR-001/002/SC-001 are un-deferred in spec.md.
+
+**Real bug found and fixed in the same investigation, unrelated to the above**: while
+verifying why org-memory citations kept failing to match (0 of 4 real live attempts across
+this whole feature line), direct tracing found `libs/org-memory/src/relevance.ts`'s
+`computeTags` never splits a hyphenated slug into component words. A real live run's
+`query_org_memory` call used topic `'core-api-db-pool-exhausted'` — reproduced directly:
+`computeTags('core-api-db-pool-exhausted')` returned exactly one token, the whole string,
+which could never overlap with the target entry's own naturally-tokenized tags (`'pool'`,
+etc., computed from ordinary hypothesis-sentence text). Fixed by dual-emitting both the
+whole compound token (preserving exact-identifier matching for real service/subject names
+like `checkout-api`, unaffected) and its hyphen-split parts. Reproduced and confirmed fixed
+against the EXACT real entry text and real query topic from a live run — 42/42 org-memory
+tests pass, including this new one. This closes the "0/4" finding's SECOND real cause (tag
+matching) alongside Story 3's own fix (consultation reliability) — both were real,
+independent, now both fixed.
 
 ## R2 — Story 2, part A: `add_widget` has no feedback channel at all today
 

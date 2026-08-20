@@ -243,25 +243,86 @@ change to the underlying reply gate.
 
 ---
 
-## Deferred (Story 1, and Story 2's chart-rendering half — one shared follow-up)
+## Phase 3.5: User Story 1 - Resource-catalog scope leak (Priority: P1, RESOLVED 2026-08-20 continued)
 
-Story 1 (resource-catalog scoping) is NOT implemented in this pass — an operator decision
-(spec.md Clarifications, 2026-08-20) made after the senior design review found the
-originally-planned mechanism (inferring relevance from incident/alert text) would have
-breached a documented invariant that investigation scope must never depend on untrusted
-text. The finding remains real, evidenced, and recorded (research.md R1).
+**Reopened after being deferred, and actually fixed.** The operator asked to continue
+fixing found bugs rather than leave Story 1 open. Reopening the trigger-webhook
+authentication question (rather than deferring it a second time) settled it definitively.
 
-**Confirmed entangled with Story 2's own FR-003 (chart for the hypothesis's own metric)**,
-discovered only through implementation-time tracing (research.md R2a): three successive
-fix attempts (params-threading through the tool schema, resolver-table widening,
-named-key scope splicing) were each implemented, found insufficient by direct source
-verification, and reverted. The remaining open question — whether the trigger-ingest
-webhook pipeline authenticates `entity.kind`/`entity.id` (a structured, non-free-text
-signal that could gate BOTH Story 1's resource scoping AND Story 2's chart-rendering,
-possibly in one combined fix) — needs its own dedicated design pass reading
-`apps/core-api/src/triggers/*`'s webhook auth validation, not attempted this pass. No
-tasks are generated for either half this round; FR-001/002/003/SC-001/002 are marked
-deferred in spec.md.
+- [X] T026 [US1] Direct-read every trigger normalizer in
+  `apps/core-api/src/triggers/normalize.ts` (CloudWatch, Datadog, PagerDuty, GitHub,
+  Opsgenie, Coralogix, Sentry) to determine whether `entity.kind`/`entity.id` are
+  genuinely text-free/trustworthy. **Result: no.** Every source builds `entityHints`
+  directly from its own incoming webhook payload content; Opsgenie's own normalizer
+  docstring states this plainly ("fully attacker-controlled"). Confirms — rather than
+  merely suspects — that no text-free, content-derived scope-gating signal exists
+  anywhere in this codebase.
+- [X] T027 [US1] Remove the unconditional six-key CloudFront splice from
+  `apps/core-api/src/diagnosis/opening-context.ts`'s `deriveLiveResources` — CloudWatch
+  now gets only its own generic `${source}/query` slot, exactly like every other
+  connected source already does via `widenResourcesForConfiguredSources`. 112's own real
+  fix (the generic slot itself) is preserved — only the demo-key splice is removed.
+  `_canonicalResources` kept as a documented, ignored parameter (no call-site signature
+  changes needed).
+- [X] T028 [US1] Update `opening-context.spec.ts`'s `deriveLiveResources` tests to assert
+  the new, safer behavior (no canonical keys, ever) instead of the old, leaky one. Found
+  and fixed a real regression in T027's own first draft during this step (accidentally
+  dropped 112's own `cloudwatch/query` generic-slot addition along with the demo-key
+  removal — caught immediately by the test suite, fixed before commit).
+- [X] T029 [US1] **Full verification, real live run, decisive result.** 1311/1311 core-api
+  tests pass, typecheck clean. core-api restarted with both this fix AND T030/T031's
+  org-memory fix; fresh clean `db-pool-exhaustion` harness run:
+  `investigation-concluded` PASS (133s), `dashboard-live-update` PASS, `chat-reply` PASS,
+  `investigator-reads-findings` PASS, `investigator-contribution-visible` PASS. Timeline
+  confirmed via direct DB query: the model called `add_widget` for `cloudwatch/query`
+  (widgetType `chart`) — a REAL, new behavior (no scenario run this whole feature line
+  had exercised `add_widget` for a non-system widget before). It rendered with `status:
+  'no-data'` (honest graceful degradation, no fabricated series) since that generic
+  resource still has no resolver entry — exactly FR-003's own still-deferred gap,
+  confirmed consistent, not a new problem. `dashboard-widgets-match-scenario` still shows
+  FAIL (`missing: [timeline]`, `observed: [logView, chart]`) — closer than any prior run,
+  and a real model-behavior artifact, not something this pass's fixes were meant to
+  guarantee.
+  **The decisive result**: `org-memory-cited` and `org-memory-citation-visible` — the two
+  checks that had FAILED on every single real clean attempt across this entire feature
+  line (0 of 4, feature 120 through this feature) — both **PASSED** (61849ms), for the
+  first time ever. Direct confirmation that T030/T031's tag-matching fix works live, not
+  only in unit tests.
+
+**Checkpoint**: FR-001/002/SC-001 are RESOLVED, not deferred — un-deferred in spec.md.
+The org-memory citation carry-forward story (feature 119's own US5, never once passed
+live before this pass) now has a real, recorded, evidenced PASS.
+
+---
+
+## Real bug found+fixed alongside Story 1 (not originally scoped, org-memory tag matching)
+
+- [X] T030 Root-caused why org-memory citations kept failing to match across every real
+  clean run this whole feature line ever attempted (0 of 4). `libs/org-memory/src/
+  relevance.ts`'s `computeTags` never split a hyphenated slug into words — a live run's
+  own `query_org_memory` call used topic `'core-api-db-pool-exhausted'`, which collapsed
+  into ONE unsplittable tag. Reproduced directly: `computeTags('core-api-db-pool-
+  exhausted')` returned exactly `['core-api-db-pool-exhausted']` before the fix.
+- [X] T031 Fixed by dual-emitting both the whole compound token (preserving exact-
+  identifier matching for real service/subject names) and its hyphen-split parts. New
+  test reproduces the EXACT real entry text and real query topic from a live run and
+  confirms the match now succeeds. 42/42 org-memory tests pass (38 original + 4 new),
+  zero regressions. **Confirmed live in T029's own harness run**: `org-memory-cited`/
+  `org-memory-citation-visible` both PASSED — the first real, live pass this whole
+  feature line has ever recorded for this check.
+
+---
+
+## Deferred (Story 2's FR-003 chart-rendering half only — NOT entangled with Story 1 anymore)
+
+Story 1's resolution (above) removes the scope LEAK; it does not add a resolver entry for
+`db-pool-exhaustion`'s own (or any other non-demo) metric, so FR-003 ("chart for the
+hypothesis's own metric") remains a real, separate, still-open finding — implementation-
+time tracing (research.md R2a) found the real blocker is `apps/core-api/src/dashboards/
+live-resource-catalog.ts`'s hardcoded 12-key resolver having no entry for most real
+metrics, compounded by the shared generic `cloudwatch/query` resource key being
+impossible to disambiguate between different metrics. This needs a genuinely new,
+named-resource-key mechanism — real, scoped, future work, not attempted this pass.
 
 ## Phase 7: Polish
 

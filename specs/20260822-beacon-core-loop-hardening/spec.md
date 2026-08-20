@@ -81,20 +81,69 @@ not trace this deep) found FR-003 cannot be cleanly separated from Story 1 after
   Acceptance Scenario 1 (chart rendering) and FR-003/SC-002 are marked deferred below,
   alongside FR-001/002/SC-001.
 
+### Session 2026-08-20 (continued — Story 1 RESOLVED, not deferred after all)
+
+The operator asked to continue fixing the deferred findings. Reopening the trigger-webhook
+authentication question this time (rather than deferring it again) settled it
+conclusively: direct reads of every trigger normalizer in `apps/core-api/src/triggers/
+normalize.ts` (CloudWatch, Datadog, PagerDuty, GitHub, Opsgenie, Coralogix, Sentry) confirm
+`entity.kind`/`entity.id` are built directly from each provider's own incoming webhook
+payload content — Opsgenie's own normalizer docstring states plainly that this content "is
+fully attacker-controlled" even after webhook signature verification (a valid signature
+proves who sent the webhook, not that its content is trustworthy). **There is no text-free
+signal derived from incident/alert content anywhere in this codebase that could safely gate
+scope membership** — confirming, not just theorizing, that the original text-dependent
+design (and the `entity`-field variant considered as an alternative) were both genuinely
+unsafe, not merely under-verified.
+
+This resolves the question definitively rather than leaving it open: the ONLY genuinely
+trustworthy, non-payload-derived signal available anywhere is which INTEGRATIONS/
+CONNECTIONS an organization has configured — already exactly what `deriveLiveResources`
+uses for every OTHER connected source via `widenResourcesForConfiguredSources`. CloudWatch
+was the one source special-cased to ALSO receive six hardcoded demo-scenario resource keys
+unconditionally. Removing that special case — not inventing a new, narrower, comparably
+risky signal — closes the finding completely: verified live that neither
+`dashboard-live-demo.integration-spec.ts` nor the fixture/eval scenario path actually
+depends on this splice (both build their own scope independently), so nothing that
+mattered broke.
+
+- Q: How should Story 1 ship? → A: **Implemented and verified, not deferred.**
+  `deriveLiveResources` no longer splices the six CloudFront-only demo keys into any
+  organization's scope; every source, CloudWatch included, now gets only its own generic
+  `${source}/query` slot. 1311/1311 core-api tests pass. FR-001/002/SC-001 below are
+  UN-deferred — implemented, real, and evidenced.
+- Story 2's FR-003 (chart for the hypothesis's own metric) remains separately deferred —
+  this fix removes the leak, it does not add a new resolver entry for
+  `db-pool-exhaustion`'s own metric, so that specific gap (a different, still-open
+  finding) is unaffected by this resolution.
+
+Also fixed this same session, a distinct real bug found while investigating why the
+org-memory citation checks kept failing (0 of 4 real live attempts across this whole
+feature line): `libs/org-memory/src/relevance.ts`'s `computeTags` never split a
+hyphen-joined slug into its component words. A live run's own `query_org_memory` call used
+topic `'core-api-db-pool-exhausted'` — a single unsplittable token that could never overlap
+with the naturally-tokenized tags (`'pool'`, etc.) on the entry it should have matched.
+Reproduced directly against the real entry text and the real query topic from a live run;
+fixed by dual-emitting both the whole compound token (preserving exact-identifier matching
+for real service/subject names like `checkout-api`) and its hyphen-split parts. 42/42
+org-memory tests pass, including a new one reproducing the exact real failure.
+
 ## User Scenarios & Testing *(mandatory)*
 
-### User Story 1 - The agent only pursues resources that actually exist for this incident (Priority: P1, fix DEFERRED — see Clarifications, 2026-08-20)
+### User Story 1 - The agent only pursues resources that actually exist for this incident (Priority: P1, RESOLVED — see Clarifications, 2026-08-20 continued)
 
 An investigator (human or agent) watching Beacon work wants every tool call it makes to be
 aimed at something that could plausibly answer the question — not repeatedly hitting a log
 group or metric that was never wired up for this incident's services, burning through its
 own budget on calls that were always going to fail.
 
-**Status**: this story's problem is real and evidenced (below), and it remains the
-highest-priority finding in this whole feature — but its concrete fix was found, during
-the mandatory senior design review, to require care beyond this pass's scope (it must not
-make investigation scope depend on incident/alert text, a documented invariant). This
-pass's FR-001/002 and SC-001 are recorded as deferred, not implemented — see Assumptions.
+**Status**: implemented and verified. The unconditional splice of six CloudFront-only demo
+resource keys into every CloudWatch-connected organization's scope is removed —
+`deriveLiveResources` now treats CloudWatch the same as every other connected source (a
+generic `${source}/query` slot, nothing more). The originally-considered text-dependent fix
+mechanisms (incident narrative, then `entity` fields) were both confirmed genuinely unsafe
+by direct source verification, not merely deferred on suspicion — removing the special case
+rather than inventing a new gate is what actually shipped.
 
 **Why this priority**: Directly measured at up to 40% of a real run's tool calls wasted this
 way, and the leading suspected contributor to the non-convergence loops that made some
@@ -169,6 +218,15 @@ carried forward automatically) and it currently doesn't reliably happen in pract
 in theory. Lower priority than Stories 1-2 because it's a reliability/consistency problem
 on an already-real, already-working mechanism, not a case where the underlying capability
 is broken or missing.
+
+**Additional real fix, beyond this story's original scope (Clarifications, 2026-08-20
+continued)**: even when the consultation reliably happens (this story's own fix), the
+citation could still fail to match for an unrelated reason — `libs/org-memory/src/
+relevance.ts`'s tag-matching never split a hyphenated slug into words, so a model-chosen
+topic like `'core-api-db-pool-exhausted'` could never overlap with an entry's own
+naturally-tokenized tags. Reproduced directly against real data and fixed (dual-emitting
+both the whole compound and its parts) — closing the SECOND half of why citation carry-
+forward kept failing live, not just the consultation-reliability half this story targets.
 
 **Independent Test**: Run a related pair of investigations (the second sharing a subject
 with an org-memory entry from the first) multiple times; confirm every run that reaches a
@@ -300,23 +358,24 @@ else constant.
 
 ### Functional Requirements
 
-- **FR-001** *(DEFERRED — Clarifications, 2026-08-20, not implemented this pass)*: The set
-  of resources (metrics, log groups) the agent is offered as discoverable for an incident
-  SHOULD eventually reflect what actually exists for that incident's implicated services,
-  not a catalog shared indiscriminately across every incident type — the concrete
-  mechanism needs dedicated design work (it must not depend on incident/alert text) before
-  this can move from SHOULD to MUST.
-- **FR-002** *(DEFERRED — same as FR-001)*: The agent SHOULD eventually be able to
-  determine, before attempting a query, whether a candidate resource is real for the
-  current incident's services.
-- **FR-003** *(DEFERRED — Clarifications, 2026-08-20 continued session, alongside FR-001/
-  002, not implemented this pass)*: When Beacon's concluded hypothesis names a specific
-  metric as evidence, the dashboard SHOULD eventually include a widget rendering that
-  metric — via a widget-resolution path general enough to render any resource the
-  investigation can query, not only a small pre-registered set. Blocked on the same
-  scope-resource mechanism as FR-001/002; needs its own dedicated design pass (including
-  verifying the trigger-ingest webhook pipeline's authentication of `entity` fields)
-  before this can move from SHOULD to MUST.
+- **FR-001** *(RESOLVED — Clarifications, 2026-08-20 continued)*: The set of resources
+  (metrics, log groups) the agent is offered as discoverable for an incident MUST NOT be a
+  catalog shared indiscriminately across every incident type — implemented by removing the
+  unconditional six-key CloudFront splice from `deriveLiveResources`; every connected
+  source (CloudWatch included) now offers only its own generic query slot.
+- **FR-002** *(Superseded by the FR-001 fix)*: Originally "the agent can tell in advance
+  whether a candidate resource is real" — the actual shipped fix takes a different, safer
+  path: rather than teaching the agent to distinguish real from fake resources within an
+  over-broad catalog, the catalog itself no longer offers the fake ones. The user-facing
+  outcome FR-002 wanted (no wasted calls on resources that were never real) is achieved by
+  FR-001's fix directly.
+- **FR-003** *(Still DEFERRED — distinct from FR-001/002, NOT resolved by their fix)*: When
+  Beacon's concluded hypothesis names a specific metric as evidence, the dashboard SHOULD
+  eventually include a widget rendering that metric — via a widget-resolution path general
+  enough to render any resource the investigation can query, not only a small pre-registered
+  set. FR-001's resolution removes the scope LEAK; it does not add a resolver entry for any
+  new metric (including `db-pool-exhaustion`'s own), so this requirement remains open,
+  tracked as its own follow-up.
 - **FR-004**: A widget build that fails for a plausibly-retryable reason MUST be retried by
   the agent with a genuinely different approach (not a repeat of the identical attempt)
   while retry budget remains. A widget build that SUCCEEDS MUST be reported accurately —
@@ -349,8 +408,9 @@ else constant.
 
 ### Key Entities
 
-- **Resource catalog** *(deferred, see FR-001/002)*: The set of metrics/log groups offered
-  to the agent as discoverable for a given incident; currently shared indiscriminately.
+- **Resource catalog** *(resolved, see FR-001)*: The set of metrics/log groups offered to
+  the agent as discoverable for a given incident; no longer shares a fixed demo-scenario
+  set across every incident type.
 - **Widget resolution path** *(deferred, see FR-003)*: What decides whether a scope
   resource can become a rendered widget at all; currently a small, hardcoded,
   non-extensible set — becoming general enough to cover any resource is out of this pass's
@@ -367,9 +427,10 @@ else constant.
 
 ### Measurable Outcomes
 
-- **SC-001** *(DEFERRED — see FR-001/002)*: Not pursued this pass. Once FR-001/002's
-  mechanism is designed in a follow-up, the target remains: zero tool calls in a real run
-  target a resource that was never associated with the incident's services.
+- **SC-001** *(RESOLVED)*: In a real investigation run against an incident with a known,
+  narrow set of real resources, zero tool calls target a resource that was never associated
+  with that incident's services — achieved structurally: the resource never appears in
+  scope at all once `deriveLiveResources` stops offering it.
 - **SC-002** *(DEFERRED — see FR-003)*: Not pursued this pass, same reason as SC-001. Once
   designed, the target remains: a concluded hypothesis naming a queryable metric gets a
   dashboard widget rendering it, in every such run.
@@ -393,22 +454,25 @@ else constant.
 - This feature reuses the existing local investigation harness (feature 119/120) as its
   primary verification tool — real local runs, not simulated ones, remain the standard of
   evidence, consistent with this whole line of work.
-- Story 1's fix (FR-001/002/SC-001) is DEFERRED beyond this pass (Clarifications,
-  2026-08-20) — a senior design review found the originally-planned mechanism (inferring
-  relevance from incident/alert text) would have breached a documented, unit-tested
-  invariant that investigation scope must never depend on untrusted text. The problem
-  remains real and recorded; a text-free fix (e.g. gating on which account/connection is
-  being read, a structured server-known fact) needs its own dedicated design pass before
-  implementation, tracked as a follow-up to this feature rather than solved under this
-  pass's time budget.
-- Story 2's widget-resolution widening (FR-003) is DEFERRED alongside FR-001/002
-  (Clarifications, 2026-08-20 continued session) — implementation-time tracing (deeper
-  than the senior review reached) found the real blocker is not the resolver table alone
-  (widening it was briefly attempted, then found insufficient: a widget's real data
-  request is built at a single call site that hardcodes `params: { resource }`, with no
-  channel for richer provider params; and the shared, generic `cloudwatch/query` resource
-  key every non-demo scenario uses cannot be disambiguated by a resolver-table entry
-  alone) but the same scope-resource mechanism FR-001/002 already defers. What DOES ship
+- Story 1's fix (FR-001/002/SC-001) is RESOLVED, not deferred (Clarifications, 2026-08-20
+  continued) — the senior design review correctly found the originally-planned mechanism
+  (inferring relevance from incident/alert text) would have breached a documented,
+  unit-tested invariant. Reopening the question rather than leaving it deferred settled it:
+  direct reads of every trigger normalizer confirmed NO text-free signal derived from
+  incident content exists anywhere in this codebase, definitively ruling out that whole
+  approach rather than leaving it merely suspected-unsafe. The actual fix removes
+  CloudWatch's special-cased unconditional demo-key splice entirely — every source,
+  including CloudWatch, now uses the same safe, already-existing, connection-based generic
+  slot mechanism every other integration already relies on. No new signal was invented.
+- Story 2's widget-resolution widening (FR-003) remains DEFERRED, and is NOT resolved by
+  Story 1's fix above (Clarifications, 2026-08-20 continued session) — implementation-time
+  tracing (deeper than the senior review reached) found the real blocker is not the
+  resolver table alone (widening it was briefly attempted, then found insufficient: a
+  widget's real data request is built at a single call site that hardcodes
+  `params: { resource }`, with no channel for richer provider params; and the shared,
+  generic `cloudwatch/query` resource key every non-demo scenario uses cannot be
+  disambiguated by a resolver-table entry alone) — it needs a genuinely new, named
+  resource-key mechanism, which is separate work from Story 1's scope-leak fix. What DOES ship
   this pass: `add_widget` no longer reports success unconditionally regardless of actual
   build outcome (FR-004/005), a real, independently-valuable fix on its own.
 - Story 3's fix (FR-006/SC-004) is a deterministic enforcement, not a prompt-tuning nudge
