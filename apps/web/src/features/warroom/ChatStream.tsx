@@ -126,6 +126,9 @@ interface ChatStreamProps {
   investigation: 'idle' | 'running' | 'concluded' | 'gaveup';
   /** #1132: archived room — the empty feed must not say "Press Start investigation". */
   archived?: boolean;
+  /** 20260822-beacon-core-loop-hardening (Story 4): threaded into renderMessage's
+   * RenderContext — gates the "not directed at Beacon" chat indicator. */
+  incidentOpen?: boolean;
   /** #1034: two distinct steps, not one combined action. */
   onApprove: (remediationId: string, version: string) => void;
   onExecute: (remediationId: string) => void;
@@ -149,6 +152,7 @@ export function ChatStream({
   events,
   investigation,
   archived = false,
+  incidentOpen,
   onApprove,
   onExecute,
   approvePendingId,
@@ -221,6 +225,7 @@ export function ChatStream({
           onMarkApplied,
           answers,
           onJumpTo: jumpTo,
+          incidentOpen,
         });
         // #253 shadow mode: the row is HERE, and stays here — the badge says
         // what an enabled gate would have done, in the subjunctive, so an

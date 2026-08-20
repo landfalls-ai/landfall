@@ -16,6 +16,9 @@ interface RoomPanelProps {
   investigation: 'idle' | 'running' | 'concluded' | 'gaveup';
   /** #1132: archived room — passed through to the chat empty state. */
   archived?: boolean;
+  /** 20260822-beacon-core-loop-hardening (Story 4): not resolved/closed/
+   * archived — gates the "not directed at Beacon" chat indicator. */
+  incidentOpen?: boolean;
   /** #1034: two distinct steps, not one combined action. */
   onApprove: (remediationId: string, version: string) => void;
   onExecute: (remediationId: string) => void;
@@ -40,6 +43,7 @@ export function RoomPanel({
   summary,
   investigation,
   archived = false,
+  incidentOpen,
   onApprove,
   onExecute,
   approvePendingId,
@@ -119,6 +123,7 @@ export function RoomPanel({
         events={events}
         investigation={investigation}
         archived={archived}
+        incidentOpen={incidentOpen}
         onApprove={onApprove}
         onExecute={onExecute}
         approvePendingId={approvePendingId}

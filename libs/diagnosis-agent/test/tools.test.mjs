@@ -43,7 +43,7 @@ function actualTools() {
 test('T026 zero-write: the tool set has NO write/execute tool (agents propose, never execute)', () => {
   // exactly the known capability-scoped set
   assert.deepEqual([...TOOL_NAMES].sort(), [
-    'add_widget', 'discover_log_groups', 'discover_metrics', 'post_finding',
+    'add_widget', 'check_widget_status', 'discover_log_groups', 'discover_metrics', 'post_finding',
     'propose_remediation', 'query_metric', 'query_org_memory', 'raise_hypothesis', 'read_room_activity',
   ]);
   // no tool name implies a state-changing / external write
@@ -368,10 +368,21 @@ test('Grandbo/R4: query_org_memory degrades to an empty result, never a thrown e
   assert.deepEqual(JSON.parse(result), { entries: [] });
 });
 
-test('Grandbo/R4: query_org_memory is appended last — every existing positional destructure (index 2 = query_metric) is unaffected', () => {
+test('Grandbo/R4: query_org_memory is appended after the original 8 — every existing positional destructure (index 2 = query_metric) is unaffected', () => {
   const names = actualTools().map((t) => t.name);
   assert.equal(names[2], 'query_metric');
-  assert.equal(names[names.length - 1], 'query_org_memory');
+  assert.equal(names[8], 'query_org_memory');
+});
+
+// 20260822-beacon-core-loop-hardening (Story 2/S8): check_widget_status is appended
+// AFTER query_org_memory (index 9) for the same positional-stability reason — it does
+// not shift any existing index, including query_org_memory's own (still 8).
+test('20260822-beacon-core-loop-hardening: check_widget_status is appended last, after query_org_memory, without shifting any existing index', () => {
+  const names = actualTools().map((t) => t.name);
+  assert.equal(names[2], 'query_metric');
+  assert.equal(names[8], 'query_org_memory');
+  assert.equal(names[names.length - 1], 'check_widget_status');
+  assert.equal(names.length, 10);
 });
 
 // ---------------------------------------------------------------------------
@@ -447,4 +458,167 @@ test('post_finding still enforces the pre-existing scoped-resource guard for a c
 
   assert.match(result, /^REJECTED:/);
   assert.equal(called, false);
+});
+
+// ---------------------------------------------------------------------------
+// 20260822-beacon-core-loop-hardening — Story 2 (research.md R2/R2a): add_widget
+// no longer reports "created" unconditionally; check_widget_status reports the
+// real, tracked outcome; bounded retry varies its approach and stops on a
+// structurally-unresolvable (stage:'scope') failure.
+// ---------------------------------------------------------------------------
+
+const WIDGET_INPUT = { widgetType: 'chart', title: 't', resource: 'cloudfront/5xxErrorRate', transform: 'passthrough', rationale: 'r' };
+
+function widgetPorts(widgetImpl) {
+  return {
+    data: { query: async () => ({}) },
+    narrate: () => {}, finding: () => {}, hypothesis: () => {}, proposal: () => {},
+    widget: widgetImpl,
+  };
+}
+
+test('add_widget: reports an honest "requested" message, never the old unconditional "created", and never blocks on the real build', async () => {
+  let resolveWidget;
+  const widget = () => new Promise((resolve) => { resolveWidget = resolve; }); // never resolves during this test
+  const addWidget = buildTools(ctxWithScope('cloudfront/5xxErrorRate'), widgetPorts(widget)).find((t) => t.name === 'add_widget');
+
+  const result = await addWidget.invoke(WIDGET_INPUT);
+
+  assert.doesNotMatch(result, /created/i);
+  assert.match(result, /requested/i);
+  assert.match(result, /check_widget_status/);
+  void resolveWidget; // never called — proves the tool call itself didn't await it
+});
+
+test('check_widget_status: never-attempted, then pending, then the real recorded outcome once the build settles', async () => {
+  let settle;
+  const widget = () => new Promise((resolve) => { settle = resolve; });
+  const tools = buildTools(ctxWithScope('cloudfront/5xxErrorRate'), widgetPorts(widget));
+  const addWidget = tools.find((t) => t.name === 'add_widget');
+  const checkStatus = tools.find((t) => t.name === 'check_widget_status');
+
+  const never = JSON.parse(await checkStatus.invoke({ resource: 'cloudfront/5xxErrorRate' }));
+  assert.equal(never.status, 'never-attempted');
+
+  await addWidget.invoke(WIDGET_INPUT);
+  const pending = JSON.parse(await checkStatus.invoke({ resource: 'cloudfront/5xxErrorRate' }));
+  assert.equal(pending.status, 'pending');
+
+  settle({ ok: true });
+  await Promise.resolve().then(() => Promise.resolve()); // let the .then() microtask land
+  const ok = JSON.parse(await checkStatus.invoke({ resource: 'cloudfront/5xxErrorRate' }));
+  assert.equal(ok.status, 'ok');
+});
+
+test('add_widget: a stage:"scope" failure is never retried — rejected immediately on the next attempt, no attempt spent', async () => {
+  const widget = async () => ({ ok: false, stage: 'scope', error: 'no such resource' });
+  const tools = buildTools(ctxWithScope('cloudfront/5xxErrorRate'), widgetPorts(widget));
+  const addWidget = tools.find((t) => t.name === 'add_widget');
+  const checkStatus = tools.find((t) => t.name === 'check_widget_status');
+
+  await addWidget.invoke(WIDGET_INPUT);
+  await Promise.resolve().then(() => Promise.resolve());
+  const afterFirst = JSON.parse(await checkStatus.invoke({ resource: 'cloudfront/5xxErrorRate' }));
+  assert.equal(afterFirst.status, 'failed');
+  assert.equal(afterFirst.stage, 'scope');
+
+  const second = await addWidget.invoke({ ...WIDGET_INPUT, widgetType: 'stat', transform: 'last-value' });
+  assert.match(second, /^REJECTED:/);
+  assert.match(second, /no possible widget rendering/);
+
+  const afterSecond = JSON.parse(await checkStatus.invoke({ resource: 'cloudfront/5xxErrorRate' }));
+  assert.equal(afterSecond.attempts, 1, 'the rejected second call must not have spent another attempt');
+});
+
+test('add_widget: a build-stage failure IS retried with a genuinely different approach, up to the bound, then rejected', async () => {
+  let calls = 0;
+  const widget = async () => {
+    calls += 1;
+    return { ok: false, stage: 'build', error: `attempt ${calls}` };
+  };
+  const tools = buildTools(ctxWithScope('cloudfront/5xxErrorRate'), widgetPorts(widget));
+  const addWidget = tools.find((t) => t.name === 'add_widget');
+
+  const first = await addWidget.invoke(WIDGET_INPUT);
+  assert.match(first, /requested/i);
+  await Promise.resolve().then(() => Promise.resolve());
+
+  const identicalRetry = await addWidget.invoke(WIDGET_INPUT); // same widgetType/transform
+  assert.match(identicalRetry, /^REJECTED:.*identical retry/i);
+
+  const secondVaried = await addWidget.invoke({ ...WIDGET_INPUT, widgetType: 'stat', transform: 'last-value' });
+  assert.match(secondVaried, /requested/i);
+  await Promise.resolve().then(() => Promise.resolve());
+
+  const thirdVaried = await addWidget.invoke({ ...WIDGET_INPUT, widgetType: 'table', transform: 'rate' });
+  assert.match(thirdVaried, /requested/i);
+  await Promise.resolve().then(() => Promise.resolve());
+
+  const fourth = await addWidget.invoke({ ...WIDGET_INPUT, widgetType: 'logView', transform: 'clamp-negative' });
+  assert.match(fourth, /^REJECTED:.*already attempted this resource 3 times/i);
+  assert.equal(calls, 3, 'the 4th call must not have reached the port at all');
+});
+
+// ---------------------------------------------------------------------------
+// 20260822-beacon-core-loop-hardening — Story 3 (research.md R3): org-memory
+// consultation is enforced (self-satisfying, not reject-and-hope) and narrated.
+// ---------------------------------------------------------------------------
+
+test('raise_hypothesis: self-satisfies the org-memory guard on first call when the model never called query_org_memory itself', async () => {
+  const orgMemoryCalls = [];
+  const narrated = [];
+  let hypothesisPosted = null;
+  const ports = {
+    data: { query: async () => ({}) },
+    narrate: (e) => narrated.push(e),
+    finding: () => {}, widget: () => {}, proposal: () => {},
+    hypothesis: (h) => { hypothesisPosted = h; },
+    orgMemory: { query: async (_c, topic) => { orgMemoryCalls.push(topic); return { entries: [] }; } },
+  };
+  const raiseHypothesis = buildTools(ctxWithScope('cloudfront/5xxErrorRate'), ports).find((t) => t.name === 'raise_hypothesis');
+
+  const result = await raiseHypothesis.invoke({ statement: 'a leaked connection pool', confidence: 0.8, evidence: ['cloudfront/5xxErrorRate'] });
+
+  assert.equal(result, 'ok');
+  assert.deepEqual(orgMemoryCalls, ['a leaked connection pool'], 'the guard must consult org memory itself, using the statement as topic, when the model skipped it');
+  assert.ok(hypothesisPosted, 'the hypothesis must still be posted — no rejection, no stall');
+  assert.equal(narrated.length, 1);
+  assert.equal(narrated[0].kind, 'query');
+  assert.equal(narrated[0].source, 'org-memory', 'the consultation must become a real, observable timeline event');
+});
+
+test('raise_hypothesis: does NOT re-consult when the model already called query_org_memory itself this run', async () => {
+  const orgMemoryCalls = [];
+  let hypothesisPosted = null;
+  const ports = {
+    data: { query: async () => ({}) },
+    narrate: () => {}, finding: () => {}, widget: () => {}, proposal: () => {},
+    hypothesis: (h) => { hypothesisPosted = h; },
+    orgMemory: { query: async (_c, topic) => { orgMemoryCalls.push(topic); return { entries: [] }; } },
+  };
+  const tools = buildTools(ctxWithScope('cloudfront/5xxErrorRate'), ports);
+  const queryOrgMemory = tools.find((t) => t.name === 'query_org_memory');
+  const raiseHypothesis = tools.find((t) => t.name === 'raise_hypothesis');
+
+  await queryOrgMemory.invoke({ topic: 'a deliberately chosen topic' });
+  await raiseHypothesis.invoke({ statement: 'a leaked connection pool', confidence: 0.8, evidence: [] });
+
+  assert.deepEqual(orgMemoryCalls, ['a deliberately chosen topic'], 'only the model\'s own deliberate call — the guard must not call it a second time');
+  assert.ok(hypothesisPosted);
+});
+
+test('raise_hypothesis: the self-satisfying fallback still works when ports.orgMemory is entirely absent (fixture/eval path)', async () => {
+  let hypothesisPosted = null;
+  const ports = {
+    data: { query: async () => ({}) },
+    narrate: () => {}, finding: () => {}, widget: () => {}, proposal: () => {},
+    hypothesis: (h) => { hypothesisPosted = h; },
+    // no orgMemory key at all
+  };
+  const raiseHypothesis = buildTools(ctxWithScope('cloudfront/5xxErrorRate'), ports).find((t) => t.name === 'raise_hypothesis');
+
+  const result = await raiseHypothesis.invoke({ statement: 'x', confidence: 0.5, evidence: [] });
+
+  assert.equal(result, 'ok');
+  assert.ok(hypothesisPosted, 'must never stall just because org memory is unavailable');
 });

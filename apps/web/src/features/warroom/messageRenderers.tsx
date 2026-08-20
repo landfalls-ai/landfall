@@ -13,6 +13,7 @@ import { attributionFromPayload, attributionLabel } from '../../lib/attribution'
 import { isNote } from '../../lib/findings';
 import type { AnswerRef } from './answers';
 import type { QueryGroup } from './coalesceQueries';
+import { isDirectedAddress } from './isDirectedAddress';
 
 /**
  * Feature 20260818 (T026): a compact, human-readable label for a finding's
@@ -117,18 +118,25 @@ function JoinLine({ who, color, time }: { who: string; color: string; time?: str
 
 /** A human chat message — right-aligned, accent-tinted. Feature
  * 20260817-095429 (FR-022): when a later edge contribution answers this
- * asker by name, "answered by {name}" links to it. */
+ * asker by name, "answered by {name}" links to it.
+ * 20260822-beacon-core-loop-hardening (Story 4, FR-008/009): `notDirected`
+ * renders a small, room-visible (not sender-only — spec.md Clarifications,
+ * 2026-08-20) inline cue when this message wasn't addressed to Beacon by
+ * name — a client-side-only signal, no new timeline event, no change to
+ * whether Beacon actually replies (that gate is untouched). */
 function HumanBubble({
   who,
   time,
   answers,
   onJumpTo,
+  notDirected,
   children,
 }: {
   who: string;
   time?: string;
   answers?: AnswerRef[];
   onJumpTo?: (seq: number) => void;
+  notDirected?: boolean;
   children: React.ReactNode;
 }): React.ReactElement {
   return (
@@ -140,6 +148,11 @@ function HumanBubble({
           {time ? ` · ${time}` : ''}
         </div>
         <div className="wr-bubble wr-bubble--human">{children}</div>
+        {notDirected && (
+          <div className="wr-not-directed" title="Beacon only replies to a message that starts with &quot;Beacon,&quot; or contains @agent">
+            not addressed to Beacon — start with &quot;Beacon,&quot; to ask directly
+          </div>
+        )}
         {answers && answers.length > 0 && (
           <div className="wr-answered-by">
             {answers.map((a) => (
@@ -255,6 +268,12 @@ interface RenderContext {
   /** questionSeq → answers addressed to the asker by name (FR-022). */
   answers?: Map<number, AnswerRef[]>;
   onJumpTo?: (seq: number) => void;
+  /** 20260822-beacon-core-loop-hardening (Story 4): whether the incident's
+   * lifecycle status is open (not resolved/closed/archived) — sourced from
+   * data the page already loads for its own status badge, no new API call.
+   * Gates the "not directed at Beacon" indicator: shown only where a reply
+   * was ever actually possible in the first place. */
+  incidentOpen?: boolean;
 }
 
 /** "Mark applied externally" control + the resulting label, shared by the three
@@ -307,9 +326,18 @@ export function renderMessage(
       const stamped = typeof p.displayName === 'string' && p.displayName.trim() ? p.displayName.trim() : null;
       const actor = String(e.actorId ?? 'you');
       const who = friendlyName(stamped ?? (/^[0-9a-f-]{20,}$/i.test(actor) ? `member ${actor.slice(0, 8)}` : actor));
+      const text = String(p.text ?? '');
+      // 20260822-beacon-core-loop-hardening (Story 4, FR-008/009): a plain,
+      // undirected HUMAN message in an OPEN incident gets a room-visible
+      // client-side cue. Agent/edge-authored chat.message rows (a real,
+      // distinct case — opening-context.ts's own actorType==='human' filter
+      // exists for exactly this reason) and closed/resolved/archived
+      // incidents show no indicator — mirrors shouldReact's own gates
+      // exactly, without touching that gate at all.
+      const notDirected = e.actorType === 'human' && ctx.incidentOpen === true && !isDirectedAddress(text);
       return (
-        <HumanBubble key={key} who={who} time={time} answers={ctx.answers?.get(e.seq ?? -1)} onJumpTo={ctx.onJumpTo}>
-          {String(p.text ?? '')}
+        <HumanBubble key={key} who={who} time={time} answers={ctx.answers?.get(e.seq ?? -1)} onJumpTo={ctx.onJumpTo} notDirected={notDirected}>
+          {text}
         </HumanBubble>
       );
     }
