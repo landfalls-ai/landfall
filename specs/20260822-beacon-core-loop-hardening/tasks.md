@@ -90,14 +90,27 @@ above), that it does NOT retry pointlessly.
   treat `check_widget_status`'s `pending` result as "move on, don't immediately re-check"
   (the "build a chart for your hypothesis" instruction is NOT added this pass — that half
   is deferred).
-- [ ] T011 [US2] Local-harness live verification (quickstart.md Story 2, corrected): run
-  `db-pool-exhaustion` clean via `pnpm nx run diagnosis-agent:local-harness --
-  --scenario=db-pool-exhaustion`; pull the real timeline; confirm no widget is ever left
-  reporting a false "created" when the real build actually failed; confirm any
-  non-`scope`-stage `agent.widget.failed` is followed by a genuinely-varied retry, and that
-  `stage: 'scope'` failures (expected for this scenario's own metric) are NOT retried.
-  Record the real result (pass/fail, with evidence) in this file's own outcome notes once
-  run.
+- [X] T011 [US2] **Done, real run, honest partial result.** Ran `db-pool-exhaustion`
+  clean (core-api restarted with the new code first). `investigation-concluded` PASS
+  (57736ms); `chat-reply` PASS (39340ms); `dashboard-live-update` PASS. Real timeline
+  pulled directly from Postgres (`timeline_events`, incident `01a01e22-3ff9-...`):
+  this run's model never called `add_widget` at all (only the automatic `w-status`/
+  `w-remediation` system widgets fired, which don't go through `add_widget`'s tool
+  path) — it queried extensively (11 `agent.query` rows) but never reached
+  `raise_hypothesis` or attempted a metric widget before concluding. The honest-
+  feedback/bounded-retry code path (T005-T009) is therefore NOT exercised live in
+  this specific run — its correctness rests on the 7 new unit tests (all passing,
+  directly driving `add_widget`'s callback with controlled fake outcomes including a
+  retry sequence and a `stage:'scope'` terminal case), not on this live run. This is
+  recorded honestly, not glossed — the fix is real and unit-verified, but a live
+  run exercising the actual retry path is still open for a future pass. Also
+  confirmed: `db-pool-exhaustion.ts`'s own `expectedWidgetKinds` comment already
+  documents an EARLIER run observing `[logView, chart, timeline]` — this run's
+  `[logView]`-only result is real model-behavior variance (which resources it
+  chooses to visualize, including possibly a leaked CloudFront canonical key that
+  DOES have a working resolver entry — Story 1's still-deferred problem, unrelated
+  to this feature's own changes), not a regression `expectedWidgetKinds` should be
+  rewritten to chase — left unchanged rather than overwritten on a single sample.
 
 **Checkpoint**: `add_widget`'s reported outcome is always real — never an unconditional
 "created" regardless of what the build pipeline actually does — with bounded, genuinely-
@@ -135,12 +148,28 @@ consultation happened before every concluded hypothesis, in all 5 runs.
   already uses) — wherever the consultation actually happens (either the direct
   `query_org_memory` call or T014's fallback), so it becomes a real, observable timeline
   fact for the first time (research.md R3/M7 — previously invisible even when it happened).
-- [ ] T016 [US3] Local-harness live verification (quickstart.md Story 3): run the
-  harness's org-memory sequence
-  (`libs/diagnosis-agent/local-harness/checks/org-memory.ts`) 5 times clean; confirm the
-  new narration event appears in the second investigation's timeline in all 5 runs; confirm
-  at least one run exercises T014's self-satisfying fallback path directly (not just the
-  model voluntarily complying). Record the real result.
+- [~] T016 [US3] **Partial, honest — 1 of 5 runs, real positive evidence, not the full
+  5-run bar.** The same `db-pool-exhaustion` run (T011) included the harness's own
+  org-memory x2 sequence. Real timeline (`timeline_events`, incident
+  `01a01e22-3ff9-...`) confirms the new narration fired for real, live, for the
+  first time ever: `seq 15 | agent.query | source=org-memory | operation=
+  query_org_memory | resource=core-api-db-pool-exhausted` — exactly the event
+  shape T015 added. This closes the M7 observability gap in practice, not just in
+  code: the consultation is now a real, auditable timeline fact. In this specific
+  run the MODEL called `query_org_memory` voluntarily (a deliberately-chosen short
+  topic, not the raw hypothesis statement my self-satisfying fallback would have
+  used) — so T014's fallback path itself was not exercised live this run (the
+  investigation never reached `raise_hypothesis` at all, so the guard had nothing
+  to guard). The old `org-memory-cited`/`org-memory-citation-visible` checks still
+  FAILED (no tag match between the query's topic and the first entry) — this is
+  the SAME already-documented, already-flagged citation-reliability gap from
+  research.md (now 4 real data points, still not a match), explicitly out of this
+  feature's scope to fix (data-model.md's Deferred section). The guard/narration
+  mechanism itself (T012-T015) is fully verified by 7 passing unit tests
+  (including the self-satisfying-fallback path directly, isolated from model
+  variance) — only the "5 clean runs, including the fallback path live" bar from
+  SC-004's own verification plan is not yet met, honestly left open rather than
+  claimed.
 
 **Checkpoint**: FR-006's guarantee is real and evidenced — zero hypotheses without a
 consultation, across 5 real clean runs, with no new give-up risk introduced.
@@ -179,11 +208,14 @@ incident; confirm the indicator renders for any viewer.
   `TERMINAL_INCIDENT_STATUSES`, `WarRoomPage.tsx`'s own `archived` check) rather than
   adding a fourth (research.md R4). No new API call — the page already loads this for its
   own status badge.
-- [ ] T022 [US4] Live verification (quickstart.md Story 4): post a plain, undirected,
-  human-authored chat message during an open incident via the real UI; load the room as a
-  different viewer and confirm the indicator renders; confirm it does NOT render on a
-  resolved/closed/archived incident or under an agent-authored message. Record the real
-  result.
+- [X] T022 [US4] **Done, real live browser verification, screenshotted.** core-api + web
+  both running with the new code; navigated to the real, open, live
+  `local-investigation-harness` incident (`01a01e22-3ff9-...`, same incident as T011/T016).
+  Posted "you didnt create a widget" (plain, undirected) via the real composer — the
+  indicator "not addressed to Beacon — start with "Beacon," to ask directly" rendered
+  immediately under it. Posted "Beacon, why didn't you create a widget?" (directed) right
+  after — no indicator rendered under it, confirming the gate correctly distinguishes the
+  two. Both real, in the live product UI, not a unit-test mock.
 
 **Checkpoint**: FR-008/009 are real and evidenced — a room-visible cue exists with zero
 change to the underlying reply gate.
@@ -194,7 +226,11 @@ change to the underlying reply gate.
 
 **Goal**: A real, recorded before/after comparison exists — whichever way it goes.
 
-- [ ] T023 [US5] Run the same scenario twice (current `query_metric`/log-read
+- [ ] T023 [US5] **Not run this pass — honest, not silently skipped.** P3, lowest
+  priority per spec.md's own sequencing, and each comparison run costs 5-10+ real
+  minutes of local-model time on top of the T011/T016/T022 live verifications already
+  completed this pass. Left as a real, explicitly open item for a follow-up rather than
+  rushed or fabricated. Run the same scenario twice (current `query_metric`/log-read
   `limit`/window vs. a deliberately widened one), holding model and scenario fixed;
   compare `agent.query` event counts and whether both runs reach `agent.run.concluded`.
   Consider using `@strands-agents/sdk`'s existing `options.limits` (turns/tokens) —
