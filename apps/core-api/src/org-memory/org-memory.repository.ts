@@ -96,6 +96,20 @@ export class OrgMemoryRepository {
    * mirrors `diagnosis.service.ts`'s own existing citation-recording
    * fire-and-forget pattern (`void promise.catch(() => undefined)`) exactly.
    *
+   * Post-merge review fix (2026-08-21, real finding, confirmed against
+   * migrations 0006/0030 before fixing): the UPDATE MUST run through
+   * `withTenant` — a bare `this.prisma.$executeRaw` never sets the
+   * `app.tenant_id` GUC that `org_memory_entries`'s `FORCE ROW LEVEL
+   * SECURITY` policy checks. In any environment connecting as the
+   * non-superuser `landfall_app` role (AWS dev/prod, per migration 0006 —
+   * the ONLY role production ever uses), that UPDATE silently matches ZERO
+   * rows: `$executeRaw` doesn't throw on a no-op, so `embedding` just stays
+   * NULL forever, indistinguishable from FR-007's intended graceful-
+   * degradation path. Only the local/Testcontainers bootstrap superuser
+   * (which bypasses RLS entirely) ever let this appear to work. This is its
+   * own separate `withTenant` transaction, not the entry's own — still
+   * strictly AFTER the entry's own write commits, per the design above.
+   *
    * A failure here (FR-007's write-side guarantee) leaves `embedding` NULL —
    * the entry itself is already durably created/updated by the time this
    * runs, and NULL is eligible for the backfill script (T019) later. Callers
@@ -106,9 +120,11 @@ export class OrgMemoryRepository {
       .embed(`${title}\n${summary}`)
       .then((vec) => {
         if (!vec) return; // provider degraded gracefully — leave embedding NULL
-        return this.prisma.$executeRaw`
-          UPDATE org_memory_entries SET embedding = ${JSON.stringify(vec)}::vector
-          WHERE id = ${entryId}::uuid AND tenant_id = ${tenantId}::uuid`;
+        return withTenant(this.prisma, tenantId, (tx) =>
+          tx.$executeRaw`
+            UPDATE org_memory_entries SET embedding = ${JSON.stringify(vec)}::vector
+            WHERE id = ${entryId}::uuid AND tenant_id = ${tenantId}::uuid`,
+        );
       })
       .catch((e: unknown) => {
         this.logger.warn(`embedAndStore failed for entry ${entryId}, embedding left NULL: ${e instanceof Error ? e.message : String(e)}`);
