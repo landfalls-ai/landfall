@@ -21,6 +21,8 @@ import { GithubDoc } from './pages/integrations/Github';
 import { GithubTriggeringDoc } from './pages/triggering/Github';
 import { SentryDoc } from './pages/integrations/Sentry';
 import { SentryTriggeringDoc } from './pages/triggering/Sentry';
+import { OtelPrometheusDoc } from './pages/integrations/OtelPrometheus';
+import { AlertmanagerTriggeringDoc } from './pages/triggering/Alertmanager';
 import { IntegrationsArchitectureDoc } from './pages/architecture/Integrations';
 import { OrgMemoryArchitectureDoc } from './pages/architecture/OrgMemory';
 import { Privacy } from './pages/Privacy';
@@ -55,6 +57,8 @@ const ROUTES: Record<string, () => React.ReactElement> = {
   '/triggering/github': () => <GithubTriggeringDoc />,
   '/integrations/sentry': () => <SentryDoc />,
   '/triggering/sentry': () => <SentryTriggeringDoc />,
+  '/integrations/otel-prometheus': () => <OtelPrometheusDoc />,
+  '/triggering/alertmanager': () => <AlertmanagerTriggeringDoc />,
   '/architecture/integrations': () => <IntegrationsArchitectureDoc />,
   '/architecture/org-memory': () => <OrgMemoryArchitectureDoc />,
   '/privacy': () => <Privacy />,

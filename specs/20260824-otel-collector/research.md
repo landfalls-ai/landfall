@@ -361,3 +361,33 @@ also wants to be reachable from `discover_metrics`, it must advertise an operati
 `listMetrics` — a naming choice worth making deliberately (e.g. a `listMetrics` operation backed by
 Prometheus's `/api/v1/label/__name__/values`) rather than discovering later that the discovery tool
 never applied to it.
+
+## T062: the local `observability` profile-gate decision (resolved 2026-08-24)
+
+**Decision**: leave `otel-collector`/`prometheus`/`alertmanager`/`tempo`/`grafana` behind the
+existing `observability` compose profile. `pnpm dev:up` continues to start none of them; a
+developer who wants this feature's local stack running runs
+`docker compose -f deploy/docker/docker-compose.yml --profile observability up -d` explicitly, per
+quickstart.md's own step 1.
+
+**Rationale**: plan.md's "Deferred, with reason" framed this as a genuine fork with no obvious
+default, and asked for it to be weighed rather than picked silently. Weighed:
+
+- Un-gating adds **five** containers (not three — Tempo and Grafana already ride the same
+  profile) to every `pnpm dev:up` on every developer's machine, most of whom are not working on
+  this feature and get no benefit from the extra RAM/CPU/startup-time cost on every single `dev:up`
+  from now on.
+- The local-runnability requirement this decision serves (constitution v1.4.0 / FR-016) is already
+  satisfied by the profile existing and being documented — it does not require the profile to be
+  the *default*, only that a local developer CAN run the full stack without AWS. quickstart.md's
+  step 1 already makes the explicit command the first documented step, so it is not "one forgotten
+  flag away from unused" in practice — it is the FIRST thing quickstart.md says to run.
+- Nothing about this feature's own local verification path depends on the profile being
+  ungated: T010/T055's local config changes work identically whether the profile is opt-in or
+  default-on, since compose profiles only gate *whether a service starts*, not how it is configured.
+
+**Alternative considered**: un-gate the profile so `pnpm dev:up` alone starts everything —
+rejected as the wrong default cost/benefit trade for a repo-wide script every contributor runs,
+for a stack most feature work never touches. Revisit if local observability tooling becomes a
+routine part of most contributors' daily workflow rather than this one feature's own verification
+path.
