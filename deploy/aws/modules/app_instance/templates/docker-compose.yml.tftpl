@@ -192,6 +192,49 @@ services:
         awslogs-group: ${log_group_prefix}/redis
 %{ endif ~}
 
+  # 20260824-otel-collector (FR-001/T007) — self-hosted observability, internal-only by
+  # construction: neither block below declares `ports:` (only `caddy` does today) and neither gets
+  # a Caddyfile route. That absence IS the isolation boundary on this instance (the app instance's
+  # own security group already allows 80/443 from 0.0.0.0/0 — see this feature's spec.md FR-001 for
+  # why "no public IP"/"its own security group" would be describing a mechanism this box doesn't
+  # have). Config files are fetched to /opt/landfall/ alongside this compose file via their own SSM
+  # parameters (main.tf's aws_ssm_parameter.otel_collector_config et al — research.md R8), not
+  # baked into this one, which is already close to the 8192-char SSM Advanced-tier ceiling.
+  otel-collector:
+    image: otel/opentelemetry-collector-contrib:0.115.1
+    command: ["--config=/etc/otelcol-contrib/config.yaml"]
+    volumes:
+      - ./otel-collector-config.yaml:/etc/otelcol-contrib/config.yaml:ro
+    restart: unless-stopped
+    logging:
+      driver: awslogs
+      options:
+        <<: *logopts
+        awslogs-group: ${log_group_prefix}/otel-collector
+
+  # Durable, queryable metrics store (FR-005) — the Collector itself has none. Local TSDB on a
+  # docker named volume on the instance's root disk: ephemeral, matching this environment's existing
+  # Postgres-before-RDS/Redis-before-ElastiCache posture (research.md's Constitution Check,
+  # Principle III), bounded by the `--storage.tsdb.retention.time` flag below (FR-014 — a short,
+  # disposable-environment-appropriate window per spec.md's Assumptions, not indefinite retention).
+  prometheus:
+    image: prom/prometheus:v3.0.1
+    command:
+      - "--config.file=/etc/prometheus/prometheus.yml"
+      - "--storage.tsdb.retention.time=3d"
+    volumes:
+      - ./prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./prometheus-rules.yml:/etc/prometheus/rules.yml:ro
+      - prometheus-data:/prometheus
+    restart: unless-stopped
+    depends_on:
+      - otel-collector
+    logging:
+      driver: awslogs
+      options:
+        <<: *logopts
+        awslogs-group: ${log_group_prefix}/prometheus
+
 %{ if deploy_sandbox ~}
   # Feature 036 — the shared, publicly-reachable LocalStack instance the first-run
   # guided demo seeds (plantCtfFlags()) and points core-api's AWS_ENDPOINT_URL at.
@@ -279,6 +322,7 @@ services:
 
 volumes:
   nats-data:
+  prometheus-data:
 %{ if !use_managed_cache ~}
   valkey-data:
 %{ endif ~}

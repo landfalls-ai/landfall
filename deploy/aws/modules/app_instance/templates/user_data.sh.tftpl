@@ -96,6 +96,20 @@ aws ssm get-parameter --name "/landfall-compose/${environment}/docker-compose-ym
 aws ssm get-parameter --name "/landfall-compose/${environment}/caddyfile" \
   --with-decryption --query Parameter.Value --output text --region "${aws_region}" > Caddyfile
 
+# 20260824-otel-collector — the redeploy provisioner (main.tf's null_resource.redeploy_compose)
+# covers steady state only; first boot needs the same four fetches here (research.md R8).
+aws ssm get-parameter --name "/landfall-compose/${environment}/otel-collector-config-yaml" \
+  --with-decryption --query Parameter.Value --output text --region "${aws_region}" > otel-collector-config.yaml
+
+aws ssm get-parameter --name "/landfall-compose/${environment}/prometheus-yml" \
+  --with-decryption --query Parameter.Value --output text --region "${aws_region}" > prometheus.yml
+
+aws ssm get-parameter --name "/landfall-compose/${environment}/prometheus-rules-yml" \
+  --with-decryption --query Parameter.Value --output text --region "${aws_region}" > prometheus-rules.yml
+
+aws ssm get-parameter --name "/landfall-compose/${environment}/alertmanager-yml" \
+  --with-decryption --query Parameter.Value --output text --region "${aws_region}" > alertmanager.yml
+
 # ---- ECR login for the custom Caddy image (T011) ----
 aws ecr get-login-password --region "${aws_region}" \
   | docker login --username AWS --password-stdin "${ecr_registry}"

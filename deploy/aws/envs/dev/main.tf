@@ -424,11 +424,22 @@ module "logging" {
   services = [
     "core-api", "sandbox-worker", "openfga",
     "caddy", "nats",
+    # 20260824-otel-collector (T008): the awslogs driver's `awslogs-create-group: "false"`
+    # (docker-compose.yml.tftpl's own `x-logopts` anchor) means these MUST already exist as
+    # Terraform-managed groups before the containers can start at all — an omission here is not
+    # cosmetic, it is a container that never comes up. "alertmanager" joins in US3 (T051/T052).
+    "otel-collector", "prometheus", "alertmanager",
   ]
   retention_days = {
     default = 7 # application tier — 035 Decision 5 already treats dev as disposable
     caddy   = 3 # edge/infra tier — volume, not value (mostly bot-scan noise)
     nats    = 3
+    # Observability's own telemetry-about-telemetry is the same "volume, not value" tier as
+    # caddy/nats above — the Collector's/Prometheus's/Alertmanager's own operational logs are
+    # useful for a few days of debugging, not a durable record.
+    "otel-collector" = 3
+    prometheus       = 3
+    alertmanager     = 3
   }
   daily_ingest_alarm_bytes = 35651584 # 34 MB/day — 1 GB/month allocation (research.md Decision 6)
   sns_topic_arn            = data.terraform_remote_state.shared.outputs.sns_topic_arn
