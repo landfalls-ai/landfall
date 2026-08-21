@@ -54,6 +54,28 @@ variable "use_managed_cache" {
   default     = false
 }
 
+variable "rotate_rds_app_role" {
+  description = <<-EOT
+    true when this environment keeps the least-privilege landfall_app/landfall role split
+    (0022) AND Postgres is RDS, not a container — dev's case as of the 2026-08-21 RDS cutover.
+    Prod does NOT set this: it connects as the master user directly (no role split at all), so
+    it has nothing to rotate.
+
+    Why this needs its own step, distinct from redeploy_postgres_bootstrap above: that helper
+    ALTERs the role on the LOCAL container it just started (`docker exec $PGC psql ...`) — there
+    is no equivalent for a role that lives on RDS instead. Migration 0006 creates landfall_app
+    with a hardcoded literal password ('landfall_app', committed to git); on RDS the ONLY thing
+    that ever rotates it to the real generated APP_DB_PASSWORD is this step, run every redeploy
+    (idempotent — an ALTER ROLE to the same password is a no-op). Skipping this would leave
+    DATABASE_URL in SSM holding a password the role itself was never actually given, and
+    core-api would crash-loop on "Authentication failed... for landfall_app" the moment it tried
+    to connect — the exact failure mode this module's own ami_id comment already documents from
+    a different root cause.
+  EOT
+  type        = bool
+  default     = false
+}
+
 variable "subnet_id" {
   type = string
 }

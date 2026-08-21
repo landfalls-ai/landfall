@@ -33,7 +33,10 @@ resource "aws_elasticache_replication_group" "this" {
   count = var.use_managed_cache ? 1 : 0
 
   replication_group_id = "landfall-${var.environment}"
-  description          = "Landfall ${var.environment} — single-node Valkey (rate limiter / cache)"
+  # Plain ASCII only: the em dash this originally used tripped ElastiCache's description
+  # validation ("must not contain non-printable control characters" — a misleading message for
+  # what's actually a non-ASCII-character rejection), found live on the first real apply attempt.
+  description = "Landfall ${var.environment} - single-node Valkey (rate limiter / cache)"
 
   engine         = "valkey" # matches the valkey/valkey:8-alpine container it replaces
   engine_version = var.engine_version

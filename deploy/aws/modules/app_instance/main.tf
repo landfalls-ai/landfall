@@ -260,6 +260,18 @@ resource "aws_volume_attachment" "caddy_data" {
 locals {
   redeploy_postgres_bootstrap = "docker compose up -d postgres; PGC=$(docker compose ps -q postgres); until docker exec $PGC pg_isready -U landfall >/dev/null 2>&1; do sleep 2; done; APPPW=$(aws ssm get-parameter --name /landfall/${var.environment}/APP_DB_PASSWORD --with-decryption --query Parameter.Value --output text --region ${var.aws_region}); echo \"ALTER ROLE landfall_app LOGIN PASSWORD '$APPPW';\" | docker exec -i $PGC psql -U landfall -d landfall -v ON_ERROR_STOP=1 -q"
 
+  # RDS equivalent of the bootstrap above — see rotate_rds_app_role's own doc comment for why
+  # this exists as a separate step rather than extending that one. Runs a throwaway postgres:16
+  # container (there is no local Postgres to `docker exec` into) against MIGRATION_DATABASE_URL,
+  # which by this point in redeploy_commands is already the freshly-rendered .env's real value —
+  # the master-user URL, so the ALTER ROLE isn't blocked by landfall_app's own (possibly stale or
+  # not-yet-rotated) privileges. Requires the target role to already exist (created by whichever
+  # migration first ran against this database) — on a BRAND NEW RDS instance with no schema yet,
+  # this step must be preceded by a manual one-off `prisma migrate deploy`, documented in
+  # README.md's "Cutover" runbook; it is not something this provisioner can do for you, since a
+  # normal redeploy never bootstraps schema from nothing.
+  redeploy_rds_role_rotation = "APPPW=$(aws ssm get-parameter --name /landfall/${var.environment}/APP_DB_PASSWORD --with-decryption --query Parameter.Value --output text --region ${var.aws_region}); MIGURL=$(grep -m1 '^MIGRATION_DATABASE_URL=' .env | cut -d= -f2-); docker run --rm postgres:16 psql \"$MIGURL\" -v ON_ERROR_STOP=1 -q -c \"ALTER ROLE landfall_app LOGIN PASSWORD '$APPPW';\""
+
   redeploy_commands = concat(
     [
       "set -e",
@@ -272,6 +284,7 @@ locals {
       "docker compose pull",
     ],
     var.containerized_db ? [local.redeploy_postgres_bootstrap] : [],
+    var.rotate_rds_app_role ? [local.redeploy_rds_role_rotation] : [],
     [
       "docker compose up -d --remove-orphans",
       "docker compose run --rm openfga migrate || true",

@@ -140,6 +140,13 @@ module "database" {
   private_subnet_ids         = module.network.private_subnet_ids
   database_security_group_id = module.network.database_security_group_id
   master_password            = random_password.postgres.result
+  # Found live on the first real apply attempt: this AWS account is still Free-Tier-restricted,
+  # and RDS rejected the module's own 7-day default with FreeTierRestrictionError ("backup
+  # retention period exceeds the maximum available to free tier customers"). 1 day is the
+  # smallest value that still gets a real automated backup rather than none at all; raise this
+  # once the account's Free Tier restriction is lifted (this is an account-wide constraint, not
+  # something specific to dev — envs/prod will need the same override until then).
+  backup_retention_days = 1
 }
 
 # ---- Cache: ElastiCache (Valkey) — mirrors the database swap above, same reasoning ----
@@ -542,8 +549,14 @@ module "app_instance" {
   # is untouched by this change.
   containerized_db  = false
   use_managed_cache = true
-  subnet_id         = module.network.public_subnet_id
-  security_group_id = module.network.app_instance_security_group_id
+  # Dev keeps the landfall_app/landfall least-privilege role split even on RDS (RLS enforcement
+  # — see the "Two roles, deliberately" comment above; prod does NOT set this, since prod
+  # connects as the master user directly and has nothing to rotate). See
+  # rotate_rds_app_role's own doc comment in modules/app_instance/variables.tf for why RDS needs
+  # its own rotation step distinct from the containerized case's redeploy_postgres_bootstrap.
+  rotate_rds_app_role = true
+  subnet_id           = module.network.public_subnet_id
+  security_group_id   = module.network.app_instance_security_group_id
 
   # Feature 044. `deploy_keycloak` stays FALSE — dev's app instance is a t4g.small with roughly
   # 426 MB free across ten containers, which is why Keycloak got its own box in the first place.
