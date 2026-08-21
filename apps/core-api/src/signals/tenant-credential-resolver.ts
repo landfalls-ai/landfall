@@ -57,6 +57,11 @@ export const SOURCE_TO_INTEGRATION: Readonly<Record<string, string>> = {
   // Feature 20260819-121117: Sentry — a plain per-tenant bearer token, same
   // shape as datadog/coralogix.
   sentry: 'sentry',
+  // 20260824-otel-collector: Prometheus — the queryable store this feature's own Collector
+  // feeds. For this deployment the connection's baseUrl is the compose-internal
+  // http://prometheus:9090 (spec.md's Assumptions record this as a dogfooding limitation, not a
+  // customer-ready one).
+  prometheus: 'prometheus',
 };
 
 /** The reverse of {@link SOURCE_TO_INTEGRATION}. */
@@ -452,6 +457,23 @@ export class TenantCredentialResolver {
             authToken,
             orgSlug,
             ...(projectSlug ? { defaultProjectSlug: projectSlug } : {}),
+          },
+        }),
+      };
+    }
+
+    if (source === 'prometheus') {
+      const baseUrl = typeof config.baseUrl === 'string' ? config.baseUrl.trim() : '';
+      if (!baseUrl) return { reason: 'invalid-config: prometheus connection has no baseUrl' };
+      const bearerToken = typeof config.bearerToken === 'string' ? config.bearerToken.trim() : '';
+      const basicUser = typeof config.basicAuthUsername === 'string' ? config.basicAuthUsername.trim() : '';
+      const basicPass = typeof config.basicAuthPassword === 'string' ? config.basicAuthPassword.trim() : '';
+      return {
+        registry: createPluginRegistry({
+          prometheus: {
+            baseUrl,
+            ...(bearerToken ? { bearerToken } : {}),
+            ...(basicUser && basicPass ? { basicAuth: { username: basicUser, password: basicPass } } : {}),
           },
         }),
       };

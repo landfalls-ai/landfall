@@ -45,6 +45,11 @@ import {
   SentryPlugin,
   type SentryPluginConfig,
 } from '../plugins/sentry/sentry.plugin';
+// 20260824-otel-collector: Prometheus — the queryable store this feature's own Collector feeds.
+import {
+  PrometheusPlugin,
+  type PrometheusPluginConfig,
+} from '../plugins/prometheus/prometheus.plugin';
 
 /**
  * Source credentials the proxy resolves from config (never exposed to callers).
@@ -62,6 +67,8 @@ export interface SignalsProxyConfig {
   github?: GithubPluginConfig;
   // Feature 20260819-121117: Sentry — error-telemetry read plugin.
   sentry?: SentryPluginConfig;
+  // 20260824-otel-collector: Prometheus — the queryable store this feature's own Collector feeds.
+  prometheus?: PrometheusPluginConfig;
 }
 
 /**
@@ -76,5 +83,6 @@ export function createPluginRegistry(config: SignalsProxyConfig): PluginRegistry
   if (config.coralogix) registry.register(new CoralogixPlugin(config.coralogix));
   if (config.github) registry.register(new GithubPlugin(config.github));
   if (config.sentry) registry.register(new SentryPlugin(config.sentry));
+  if (config.prometheus) registry.register(new PrometheusPlugin(config.prometheus));
   return registry;
 }
