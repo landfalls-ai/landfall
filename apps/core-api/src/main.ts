@@ -22,6 +22,10 @@ import {
   GITHUB_WEBHOOK_BODY_LIMIT,
   isGithubWebhookRequest,
 } from './triggers/github-body-limit';
+import {
+  AM_WEBHOOK_BODY_LIMIT,
+  isAlertmanagerWebhookRequest,
+} from './triggers/alertmanager-body-limit';
 
 async function bootstrap() {
   initTelemetry('core-api');
@@ -65,6 +69,14 @@ async function bootstrap() {
   app.useBodyParser('json', {
     limit: GITHUB_WEBHOOK_BODY_LIMIT,
     type: isGithubWebhookRequest,
+  });
+
+  // The public, unauthenticated Alertmanager webhook route (20260824-otel-collector, US3) — same
+  // treatment as PagerDuty/Opsgenie/GitHub above and for the same reason; see
+  // `triggers/alertmanager-body-limit.ts`.
+  app.useBodyParser('json', {
+    limit: AM_WEBHOOK_BODY_LIMIT,
+    type: isAlertmanagerWebhookRequest,
   });
 
   // Every other route: raise the JSON body limit so a shared artifact near the

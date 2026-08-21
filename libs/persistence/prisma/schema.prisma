@@ -104,6 +104,14 @@ model Organization {
   /// (re)issues one. A NULL value must reject every request the same way a
   /// non-matching hash does (fail closed, no distinguishing oracle).
   opsgenieWebhookSecretHash String? @map("opsgenie_webhook_secret_hash")
+  /// 20260824-otel-collector (FR-008b, US3): SHA-256 hash of the shared secret Alertmanager's
+  /// `webhook_configs` receiver presents on every call to POST /triggers/alertmanager (a custom
+  /// header — Alertmanager cannot compute an HMAC, so this mirrors `opsgenieWebhookSecretHash`'s
+  /// shape exactly, not `triggerIngestTokenHash`'s or PagerDuty's per-connection secret). NULL
+  /// until an admin (re)issues one via `TriggersService.issueAlertmanagerWebhookSecret`; a NULL
+  /// value must reject every request the same way a non-matching hash does (fail closed, no
+  /// distinguishing oracle).
+  alertmanagerWebhookSecretHash String? @map("alertmanager_webhook_secret_hash")
   // feature 031: per-org monotonic allocator for the human-readable incident
   // number. Atomically incremented (row-locked) inside the create transaction;
   // the last-issued value. Tenant-isolated by RLS (the org row IS the tenant).

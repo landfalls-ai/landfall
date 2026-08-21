@@ -27,6 +27,7 @@ const ALERT_SOURCE_LABELS: Record<string, string> = {
   opsgenie: 'Opsgenie',
   coralogix: 'Coralogix',
   sentry: 'Sentry', // feature 20260819-121117
+  alertmanager: 'Alertmanager', // 20260824-otel-collector
   grafana: 'Grafana',
   'edge-investigation': 'Declared from CLI',
   manual: 'Manually declared',

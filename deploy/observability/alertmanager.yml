@@ -1,0 +1,34 @@
+# Alertmanager config — local dev (20260824-otel-collector, T055, US3).
+#
+# Local parity with alertmanager.yml.tftpl, with one deliberate simplification: FR-008a's
+# "target the real public API domain" requirement is specifically about the AWS deployment
+# dogfooding the same integration surface a real external customer would use — it has no local-
+# dev analogue, since there is no public domain in front of a developer's own `pnpm nx serve
+# core-api`. This file posts directly to the host's core-api instead.
+#
+# core-api runs on the HOST locally (`pnpm nx serve core-api`), not as a compose service, so the
+# target is `host.docker.internal` (this compose file's `alertmanager` service declares the same
+# `extra_hosts` entry `prometheus`'s service does) rather than a compose service name.
+#
+# ⚠️ REPLACE THE SECRET BELOW. `PLACEHOLDER-REPLACE-ME` will never match any organization's stored
+# hash (fails closed, per data-model.md) — every delivery gets the ordinary uniform 401 until you
+# issue a real one: `POST /o/<your-org>/triggers/alertmanager-secret` with your session, then
+# paste the returned value here and restart the `alertmanager` container.
+
+route:
+  receiver: landfall
+  group_by: ['alertname']
+  group_wait: 30s
+  group_interval: 5m
+  repeat_interval: 4h
+
+receivers:
+  - name: landfall
+    webhook_configs:
+      - url: http://host.docker.internal:3001/triggers/alertmanager
+        send_resolved: true
+        http_config:
+          headers:
+            X-Landfall-Alertmanager-Secret:
+              secrets:
+                - PLACEHOLDER-REPLACE-ME

@@ -1,0 +1,54 @@
+# Alertmanager config — AWS dev/prod (20260824-otel-collector, T050, US3).
+#
+# ONE receiver, `landfall`, wired to Prometheus's `alerting:` section (prometheus.yml.tftpl, T027)
+# for every alert group prometheus-rules.yml.tftpl defines. Posts to the environment's REAL PUBLIC
+# API domain (FR-008a) — never an internal-VPC shortcut — because this deployment is dogfooding
+# the same integration surface a real external customer's own Prometheus/Alertmanager would use.
+# Alertmanager itself stays internal (FR-001 — no `ports:`, no Caddy route); this is only about
+# its OUTBOUND call.
+#
+# Authenticated by a per-organization shared secret in a custom header (FR-008b, research.md R4 —
+# Opsgenie's model: Alertmanager's `http_config` can set a static header but cannot compute an
+# HMAC, so PagerDuty's signature model is structurally unavailable to it). The header VALUE is
+# `alertmanager_webhook_secret` (a Terraform variable with NO default/auto-generated fallback —
+# see that variable's own comment in variables.tf for why this is a genuine two-step bootstrap:
+# issue the secret via `POST /o/<slug>/triggers/alertmanager-secret` first, then thread the
+# returned raw value in here).
+#
+# ⚠️ THE FR-008a HAIRPIN GATE (quickstart.md AWS step 0) MUST PASS BEFORE THIS CONFIG IS EVER
+# ROLLED OUT WITH A REAL SECRET SET. If it fails, the documented fallback is a compose
+# `extra_hosts` entry pinning `$${api_domain}` to the instance's own private address — NOT
+# rewriting this file's `url` to an internal shortcut, which would defeat the entire point of
+# FR-008a (validating the same integration surface a real external customer's monitoring stack
+# would use).
+
+route:
+  receiver: landfall
+  group_by: ['alertname']
+  group_wait: 30s
+  group_interval: 5m
+  repeat_interval: 4h
+
+receivers:
+  - name: landfall
+    webhook_configs:
+      - url: https://${api_domain}/triggers/alertmanager
+        send_resolved: true
+        http_config:
+          # A static custom header — the one shape Alertmanager's http_config can actually
+          # produce (research.md R4). NOT `authorization:` — that field only ever sets the
+          # `Authorization` header's scheme/credentials, and this guard reads a differently-named
+          # header (`x-landfall-alertmanager-secret`, matching Opsgenie's own header-based model).
+          # `secrets:` (not `values:`) so Alertmanager redacts this in its own web UI/status API,
+          # the same way it already redacts `basic_auth`/`bearer_token`. `headers:` on a
+          # `webhook_configs`' `http_config` comes from prometheus/common's HTTPClientConfig,
+          # vendored into Alertmanager well before v0.27.0 — NOT independently verified against
+          # the real pinned image in this pass (this sandbox has no network access to pull
+          # `prom/alertmanager:v0.27.0`; a `docker pull` of even `hello-world` hung). Run
+          # `amtool check-config alertmanager.yml` (or `--config.check` at container start)
+          # against a real pull of the pinned image before this file is ever applied for real —
+          # flagged explicitly for the live-AWS execution pass.
+          headers:
+            X-Landfall-Alertmanager-Secret:
+              secrets:
+                - ${alertmanager_webhook_secret}

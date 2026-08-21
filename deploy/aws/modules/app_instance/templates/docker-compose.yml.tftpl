@@ -239,11 +239,29 @@ services:
     restart: unless-stopped
     depends_on:
       - otel-collector
+      - alertmanager
     logging:
       driver: awslogs
       options:
         <<: *logopts
         awslogs-group: ${log_group_prefix}/prometheus
+
+  # Prometheus's own alerting companion (T051, US3, FR-008). No `ports:`, no Caddy route — same
+  # internal-only posture as the two services above. Its OUTBOUND webhook call (alertmanager.yml,
+  # T050) is the only part of this that ever reaches the public internet (FR-008a).
+  alertmanager:
+    image: prom/alertmanager:v0.27.0
+    command:
+      - "--config.file=/etc/alertmanager/alertmanager.yml"
+    volumes:
+      - ./alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+      - alertmanager-data:/alertmanager
+    restart: unless-stopped
+    logging:
+      driver: awslogs
+      options:
+        <<: *logopts
+        awslogs-group: ${log_group_prefix}/alertmanager
 
 %{ if deploy_sandbox ~}
   # Feature 036 — the shared, publicly-reachable LocalStack instance the first-run
@@ -333,6 +351,7 @@ services:
 volumes:
   nats-data:
   prometheus-data:
+  alertmanager-data:
 %{ if !use_managed_cache ~}
   valkey-data:
 %{ endif ~}
