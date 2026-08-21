@@ -59,6 +59,39 @@ variable "stripe_webhook_secret" {
   sensitive = true
 }
 
+# GitHub App credentials (specs/20260818-github-repo-integration). Real values
+# were provisioned directly in SSM when the App was registered (a real GitHub
+# App has to exist before Terraform can know its id/slug/webhook secret — a
+# chicken-and-egg the other secrets above don't have), and this declaration
+# was never backfilled — 2026-08-21, found because it left `terraform plan`
+# wanting to DESTROY all four live parameters as "not in desired state" on an
+# unrelated change. Declared now so Terraform's own state matches reality;
+# values sourced from the real SSM parameters via `aws ssm get-parameter
+# --with-decryption`, not rotated.
+variable "github_app_id" {
+  type      = string
+  sensitive = true
+  default   = ""
+}
+
+variable "github_app_private_key" {
+  description = "PEM-encoded GitHub App private key."
+  type        = string
+  sensitive   = true
+  default     = ""
+}
+
+variable "github_app_webhook_secret" {
+  type      = string
+  sensitive = true
+  default   = ""
+}
+
+variable "github_app_slug" {
+  type    = string
+  default = ""
+}
+
 variable "sandbox_worker_aws_access_key_id" {
   description = "Sandbox-worker's own scoped AWS credentials — deliberately NOT the instance role (least privilege, data-model.md's Managed Secret table)."
   type        = string

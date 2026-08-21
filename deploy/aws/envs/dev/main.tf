@@ -211,6 +211,11 @@ module "secrets" {
     # silently CORS-rejected on login, because WEB_BASE_URL alone can only ever
     # express one allowed web origin. Additive, never a replacement for it.
     ADDITIONAL_CORS_ORIGINS = "https://app.landfalls.ai"
+    # Backfilled 2026-08-21 — see variables.tf's own comment on these four.
+    GITHUB_APP_ID             = var.github_app_id
+    GITHUB_APP_PRIVATE_KEY    = var.github_app_private_key
+    GITHUB_APP_WEBHOOK_SECRET = var.github_app_webhook_secret
+    GITHUB_APP_SLUG           = var.github_app_slug
     # Dev is externally reachable (US1) but not yet open to reviewers generally —
     # gate magic-link sign-in to the operator's own address for now. Prod
     # deliberately has no equivalent (its whole purpose is real user signup).
