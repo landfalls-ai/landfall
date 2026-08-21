@@ -68,28 +68,36 @@ variable "stripe_webhook_secret" {
 # unrelated change. Declared now so Terraform's own state matches reality;
 # values sourced from the real SSM parameters via `aws ssm get-parameter
 # --with-decryption`, not rotated.
+#
+# Deliberately NO `default = ""` (review catch, 2026-08-21): unlike
+# analytics_id_salt/product_analytics_key below — which are meant to stay
+# Terraform-blind, an empty default there is the intended steady state, not a
+# gap to fill — these four ARE meant to be Terraform-managed like every other
+# secret in this file. A default of "" would make a missing tfvars entry
+# silently strip them from `local.all_secrets` (see
+# `modules/secrets/main.tf`'s `non_empty_provided_secrets` filter) and
+# reintroduce the exact "wants to DESTROY the live parameter" bug this
+# declaration exists to fix — matching `stripe_webhook_secret`'s pattern
+# above (no default = a loud plan-time error instead of a silent regression),
+# not `mcp_token_secret`'s.
 variable "github_app_id" {
   type      = string
   sensitive = true
-  default   = ""
 }
 
 variable "github_app_private_key" {
   description = "PEM-encoded GitHub App private key."
   type        = string
   sensitive   = true
-  default     = ""
 }
 
 variable "github_app_webhook_secret" {
   type      = string
   sensitive = true
-  default   = ""
 }
 
 variable "github_app_slug" {
-  type    = string
-  default = ""
+  type = string
 }
 
 variable "sandbox_worker_aws_access_key_id" {
