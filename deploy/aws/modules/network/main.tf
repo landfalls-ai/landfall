@@ -160,6 +160,33 @@ resource "aws_security_group" "database" {
   }
 }
 
+# Cache: inbound only from the app instance's security group, on the Redis/Valkey port. No
+# outbound rule at all, same reasoning as `aws_security_group.database` above — ElastiCache never
+# initiates outbound connections in normal operation, and security groups are stateful.
+#
+# Unconditional (not gated behind a variable), matching `aws_security_group.database`: this is a
+# free-to-create SG that only matters once something references it — `modules/cache`'s own
+# `use_managed_cache` flag is what actually decides whether an ElastiCache cluster exists.
+resource "aws_security_group" "cache" {
+  name        = "landfall-${var.environment}-cache"
+  description = "Landfall ElastiCache - reachable only from the app instance"
+  vpc_id      = aws_vpc.main.id
+
+  ingress {
+    description     = "Redis/Valkey from the app instance only"
+    from_port       = 6379
+    to_port         = 6379
+    protocol        = "tcp"
+    security_groups = [aws_security_group.app_instance.id]
+  }
+
+  tags = {
+    Name        = "landfall-${var.environment}-cache-sg"
+    environment = var.environment
+    project     = "landfall"
+  }
+}
+
 # ---- Feature 044: the dedicated Keycloak instance's security groups ----
 #
 # Emitted only when var.enable_keycloak_instance is true (default false), so an
