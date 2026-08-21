@@ -569,6 +569,10 @@ module "app_instance" {
   subnet_id           = module.network.public_subnet_id
   security_group_id   = module.network.app_instance_security_group_id
 
+  # 20260824-otel-collector (US3, FR-008b) — see envs/dev/variables.tf's own comment on this
+  # variable for the two-step bootstrap (issue the secret via the API, then set this and re-apply).
+  alertmanager_webhook_secret = var.alertmanager_webhook_secret
+
   # Feature 044. `deploy_keycloak` stays FALSE — dev's app instance is a t4g.small with roughly
   # 426 MB free across ten containers, which is why Keycloak got its own box in the first place.
   # `keycloak_upstream` is the separate instance's fixed private address; the two are mutually

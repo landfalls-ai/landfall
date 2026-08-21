@@ -250,7 +250,7 @@ services:
   # internal-only posture as the two services above. Its OUTBOUND webhook call (alertmanager.yml,
   # T050) is the only part of this that ever reaches the public internet (FR-008a).
   alertmanager:
-    image: prom/alertmanager:v0.27.0
+    image: prom/alertmanager:v0.28.1
     command:
       - "--config.file=/etc/alertmanager/alertmanager.yml"
     volumes:

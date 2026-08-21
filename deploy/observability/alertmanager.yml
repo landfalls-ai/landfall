@@ -14,6 +14,10 @@
 # hash (fails closed, per data-model.md) — every delivery gets the ordinary uniform 401 until you
 # issue a real one: `POST /o/<your-org>/triggers/alertmanager-secret` with your session, then
 # paste the returned value here and restart the `alertmanager` container.
+#
+# VERIFIED LIVE (live-AWS execution pass, real `amtool check-config`): the field is
+# `http_headers`, not `headers`, and requires Alertmanager >= v0.28.0 (docker-compose.yml pins
+# v0.28.1) — see alertmanager.yml.tftpl's identical note for the full finding.
 
 route:
   receiver: landfall
@@ -28,7 +32,7 @@ receivers:
       - url: http://host.docker.internal:3001/triggers/alertmanager
         send_resolved: true
         http_config:
-          headers:
+          http_headers:
             X-Landfall-Alertmanager-Secret:
               secrets:
                 - PLACEHOLDER-REPLACE-ME

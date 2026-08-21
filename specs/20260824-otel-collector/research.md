@@ -46,14 +46,18 @@ use the same pinned tags rather than picking new ones or floating on `latest`, s
 environments cannot silently diverge in Collector component availability. Alertmanager is the one
 image with no existing pin; pick and pin one.
 
-**T001 decision (2026-08-24): `prom/alertmanager:v0.27.0`.** Contemporaneous with the two pins
-above (Prometheus v3.0.1 and the 0.115.1 Collector build are both late-2024 releases; Alertmanager
-0.27.0 is the stable release from that same window), publishes a `linux/arm64` manifest (same
-verification basis as R2's other images), and needs no feature this deployment doesn't use — later
-0.28.x lines are not required for a `webhook_configs` receiver with a static shared-secret header.
-Pinned explicitly (never `latest`) for the same reason every other image in this repo's compose
-files is: a floating tag means the two environments (and a developer's local box) can silently
-diverge in behavior on a day nobody touched this feature.
+**T001 decision (2026-08-24): `prom/alertmanager:v0.27.0`. CORRECTED to `v0.28.1` (live-AWS
+execution pass, real `amtool check-config` against a real pull of each image).** The original
+reasoning — "later 0.28.x lines are not required for a `webhook_configs` receiver with a static
+shared-secret header" — was wrong: that receiver's custom-header support (`http_config`'s
+`http_headers` field, alertmanager.yml.tftpl/data-model.md's FR-008b credential mechanism) was not
+yet vendored into Alertmanager v0.27.0's build of prometheus/common's HTTPClientConfig at all —
+`amtool check-config` against a real `v0.27.0` pull fails outright ("field http_headers not found
+in type config.plain"), and the SAME config passes cleanly (`check-config SUCCESS`) against a real
+`v0.28.1` pull. Confirmed `v0.28.1` also publishes a `linux/arm64` manifest (same verification
+basis as R2's other images). Pinned explicitly (never `latest`) for the same reason every other
+image in this repo's compose files is: a floating tag means the two environments (and a
+developer's local box) can silently diverge in behavior on a day nobody touched this feature.
 
 **Alternatives considered**: AWS Distro for OpenTelemetry (ADOT)'s own collector image — evaluated
 as the originally-proposed choice, but it is itself a downstream rebuild of

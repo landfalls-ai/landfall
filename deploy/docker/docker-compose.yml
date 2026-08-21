@@ -224,7 +224,7 @@ services:
   # `/triggers/alertmanager` shared-secret webhook the AWS deployment uses, pointed at whatever
   # `PUBLIC_BASE_URL` core-api is running with locally (see deploy/observability/alertmanager.yml).
   alertmanager:
-    image: prom/alertmanager:v0.27.0
+    image: prom/alertmanager:v0.28.1
     profiles: ["observability"]
     command:
       - "--config.file=/etc/alertmanager/alertmanager.yml"
