@@ -27,6 +27,17 @@ on:
     # path filter enforcing it. Mirrors ci.yml's pull_request paths-ignore, plus deploy/aws/**
     # itself — this workflow never runs Terraform, so a Terraform-only diff has nothing here to
     # trigger legitimately.
+    #
+    # SECOND instance of the same gap, found live the same day: a push touching only
+    # deploy/observability/otel-collector-config.yaml (local-dev-only config — AWS renders its own
+    # separate copy from deploy/aws/modules/app_instance/templates/*.tftpl, this path has zero
+    # effect on what ships) still triggered a full redeploy. Worse than wasted minutes this time —
+    # the redeploy's own `docker compose up -d` silently undid a live incident-triggering test in
+    # progress (a container deliberately stopped to trip an alerting rule came back up mid-test,
+    # from an entirely different automated process the test had no way to know about). Added
+    # deploy/observability/** alongside deploy/aws/**, plus the LOCAL-only docker-compose.yml
+    # specifically (not all of deploy/docker/**, which also holds the real Dockerfiles the AWS
+    # build genuinely depends on and must keep triggering on).
     paths-ignore:
       - '**/*.md'
       - 'specs/**'
@@ -34,6 +45,8 @@ on:
       - 'demos/**'
       - 'Landfall demo build and fixes/**'
       - 'deploy/aws/**'
+      - 'deploy/observability/**'
+      - 'deploy/docker/docker-compose.yml'
       # A workflow-file-only edit never needs an app rebuild either — unlike ci.yml's verify job
       # (which deliberately does NOT ignore .github/**, since a workflow change needs validating),
       # this workflow's actual job is building/deploying app code, and a YAML-only diff has none.
