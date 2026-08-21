@@ -19,6 +19,14 @@ for exactly what that took, including nine real bugs found and fixed along the w
 `terraform validate`s cleanly and was separately exercised against a local LocalStack
 instance before the real deploy.
 
+**`dev` moved onto managed RDS + ElastiCache 2026-08-21** (the operator's own words: "our
+dev env serves as our prod env"), matching what feature 092 already did for the public
+hostnames — the environment customers actually depend on no longer runs its database/cache
+as disposable containers on the app instance's own disk. This Terraform is written and
+`validate`s cleanly but has **not yet been applied** — see "Cutover: dev to managed RDS +
+ElastiCache" under "Operational runbook" below for the required order of operations
+(existing container data must be migrated across, not just pointed at empty new resources).
+
 ---
 
 ## Architecture at a glance
@@ -29,8 +37,9 @@ instance before the real deploy.
 | Reachable at | `dev.landfalls.ai` / `api-dev.landfalls.ai` | `landfalls.ai` (+`www`) → `app.landfalls.ai` / `api.landfalls.ai` |
 | Compute | 1× EC2 `t4g.small` | 1× EC2 `t4g.medium` |
 | Auth | Native magic-link only (no Keycloak) | Native magic-link **+ Keycloak** (SSO/SCIM/CLI-OAuth) |
-| Postgres | Containerized on the instance | RDS `db.t4g.micro`, encrypted, automated backups |
-| Est. fixed cost | ~$9/mo | ~$27/mo |
+| Postgres | RDS `db.t4g.micro`, encrypted, automated backups (moved off-container 2026-08-21 — see "Cutover" runbook) | RDS `db.t4g.micro`, encrypted, automated backups |
+| Redis/Valkey | ElastiCache (Valkey) `cache.t4g.micro`, single node (moved off-container 2026-08-21) | Containerized on the instance |
+| Est. fixed cost | ~$35/mo once applied (was ~$9/mo containerized — see "Cost" below) | ~$27/mo |
 
 Both environments share one Route 53 zone, one AWS Budgets guardrail ($200,
 combined), and one CloudTrail trail — all instantiated once from `envs/shared/`, not
@@ -313,6 +322,102 @@ CloudWatch is where the `awslogs` driver's delivery is guaranteed, so it is the 
 both durable and confirmed. Use CloudWatch for anything that matters: an incident, a support
 question, or any query spanning more than "is it up right now".
 
+### Cutover: dev to managed RDS + ElastiCache (2026-08-21)
+
+**Written but NOT YET APPLIED.** This is the one-time migration `module.database`/`module.cache`
+in `envs/dev/main.tf` require — flipping `use_managed_db`/`use_managed_cache` alone only
+provisions two EMPTY managed resources; the existing containers' real rows have to be moved
+across in the right order, or the cutover step silently starts core-api against a blank
+database. Follow this in order; every step is either read-only, additive, or reversible until
+the explicit cutover step says otherwise.
+
+Redis/Valkey needs no data-migration step — it holds only rate-limiter counters and ephemeral
+session cache, nothing worth preserving across the swap (same reasoning `modules/cache`'s header
+comment gives for skipping HA/encryption). Everything below is about Postgres.
+
+1. **Check for drift first** — `git fetch && git log --oneline HEAD..origin/dev`. If local is
+   behind, `app_source_revision` will look stale and an untargeted apply below would trigger a
+   full local Docker build/push for an unrelated reason (see this file's own AWS-apply warning /
+   `CLAUDE.md`). If behind, either update the checkout or keep every apply below `-target`ed.
+
+2. **Provision the new, empty resources — nothing live is touched yet:**
+   ```bash
+   cd deploy/aws/envs/dev
+   terraform plan -target=module.database -target=module.cache   # confirm ONLY these two
+   terraform apply -target=module.database -target=module.cache
+   ```
+   `-target` matters here beyond drift-safety: `module.database`/`module.cache` have no
+   dependents in the graph yet at this step (nothing else references their outputs until step 5's
+   apply), so this creates the RDS instance and ElastiCache replication group and stops — the
+   running containers, `module.secrets`, and the compose file are all untouched. Note
+   `module.database.instance_id` from the output; it's needed to fetch the master password below.
+
+3. **Stand up the new database's schema, without touching the live app.** Run this from the app
+   instance over SSM (it has network access to the new RDS's security group; your own machine
+   does not, by design — `modules/network`'s database SG only admits the app instance):
+   ```bash
+   # fetch the master password terraform generated (random_password.postgres) and the RDS
+   # endpoint (module.database.endpoint) from `terraform show`/`terraform output` locally first,
+   # then, via send-command on the app instance:
+   'commands=[
+     "docker run --rm postgres:16 sh -c \"PGPASSWORD=<master-password> psql -h <rds-endpoint-host> -p 5432 -U landfall -d landfall -c \\\"select 1\\\"\""
+   ]'
+   ```
+   Confirms connectivity before anything schema-shaped happens. Then apply migrations against
+   the FRESH database manually (not via the entrypoint, which only runs at container boot) —
+   easiest is a one-off `core-api` image invocation via send-command with
+   `MIGRATION_DATABASE_URL` overridden to point at the new RDS host instead of `postgres:5432`.
+   This creates the schema AND the `landfall_app` role (migration 0006) on the new instance,
+   exactly as the entrypoint would on first boot — verify with `\dt` / `\du` over the same tunnel
+   as "Tunnel to the database" above.
+
+4. **Dump the OLD container's data and restore it into the NEW, now-schema'd RDS** — from the app
+   instance (same box, so no transfer needed), via send-command:
+   ```bash
+   'commands=[
+     "docker exec landfall-postgres-1 pg_dump -U landfall -Fc -d landfall --data-only > /tmp/landfall-data.dump",
+     "docker run --rm --network host -v /tmp:/tmp postgres:16 sh -c \"PGPASSWORD=<master-password> pg_restore -h <rds-endpoint-host> -U landfall -d landfall --data-only --disable-triggers /tmp/landfall-data.dump\""
+   ]'
+   ```
+   `--data-only` on both ends (dump AND restore) — the schema/roles already exist from step 3, so
+   this only copies rows. Restoring **as the `landfall` master user, not `landfall_app`**, is
+   load-bearing: `landfall` is a superuser and Postgres exempts superusers from RLS
+   unconditionally (see the "Two roles, deliberately" comment in `envs/dev/main.tf`), so the
+   restore isn't blocked by every table's own `tenant_isolation` policy the way a `landfall_app`
+   connection would be. `--disable-triggers` avoids FK-order restore failures without needing to
+   compute a dependency order by hand.
+
+5. **Spot-check row counts before cutting over** — over the "Tunnel to the database" path against
+   BOTH the old container and the new RDS, compare `select count(*) from organizations`,
+   `incidents`, `users` (or whatever tables matter most) on each. They should match exactly.
+
+6. **The actual cutover — this is the step that redirects live traffic:**
+   ```bash
+   terraform plan    # confirm this now shows module.secrets + the app instance's redeploy
+                      # provisioner, and does NOT show null_resource.build_push_app (step 1)
+   terraform apply
+   ```
+   This updates `DATABASE_URL`/`MIGRATION_DATABASE_URL`/`REDIS_URL` in SSM and runs
+   `null_resource.redeploy_compose`, which re-renders `docker-compose.yml` (now omitting the
+   `postgres`/`redis` service blocks entirely — see `docker-compose.yml.tftpl`'s
+   `use_managed_cache`/`containerized_db` conditionals) and restarts the stack **in place** — this
+   is confirmed to NOT replace the EC2 instance (neither flag feeds `user_data_replace_on_change`,
+   see the comment on `module.app_instance` in `main.tf`). Expect a brief core-api restart while
+   containers cycle onto the new upstreams.
+
+7. **Verify live**, in this order: `docker compose ps` (via send-command) shows no `postgres`/
+   `redis` containers at all; CloudWatch `core-api` logs show clean startup, no connection
+   errors; the app itself — sign in, open an existing incident, confirm data from BEFORE the
+   migration is visible (proves the restore actually landed, not just that a fresh empty schema
+   boots cleanly).
+
+**Rollback, if step 6 or 7 surfaces a problem:** the OLD `postgres-data`/`valkey-data` docker
+named volumes are never touched or deleted by any step above — flipping `use_managed_db`/
+`use_managed_cache` back to `false` and re-applying restores the exact pre-migration containers
+against their still-intact local volumes. Nothing is destructive until you deliberately prune
+those volumes (not part of this runbook — do that only once the new setup has run stable for a
+while).
+
 ### Adding a new platform secret to an already-running environment (issue #943's pattern, worked example)
 
 Follow this whenever a feature needs a new SSM-backed value read by `render-env.sh.tftpl` (a new
@@ -485,17 +590,18 @@ cent, but this is a **usage-driven** charge: never poll Logs Insights from a scr
 ranges — use `FilterLogEvents`/`GetLogEvents` for anything automated, and narrow the console's
 time range for interactive use. Full arithmetic in research.md's "Estimated cost" section.
 
-**Tunnel to the database** (dev: containerized Postgres, not on the host's network directly;
-prod: RDS, in a private subnet):
+**Tunnel to the database** (both dev and prod: RDS, in a private subnet, as of dev's 2026-08-21
+cutover — see "Cutover" runbook below for the environment that is still mid-migration):
 ```bash
-# dev — find the postgres container's docker-network IP first (send-command):
-'commands=["docker inspect landfall-postgres-1 --format \"{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}\""]'
-
 aws ssm start-session --target <instance-id> \
   --document-name AWS-StartPortForwardingSessionToRemoteHost \
-  --parameters '{"host":["<postgres-container-ip-or-rds-endpoint>"],"portNumber":["5432"],"localPortNumber":["15432"]}'
+  --parameters '{"host":["<rds-endpoint, from module.database.endpoint>"],"portNumber":["5432"],"localPortNumber":["15432"]}'
 # then, in another terminal, point any Postgres client at postgresql://...@127.0.0.1:15432/...
 ```
+(Pre-2026-08-21 dev, or any future environment still on `use_managed_db = false`: find the
+containerized Postgres's docker-network IP first — `'commands=["docker inspect
+landfall-postgres-1 --format \"{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}\""]'`
+via `send-command` — and use that IP as `host` instead of the RDS endpoint above.)
 
 **Refresh secrets/env vars after changing an SSM parameter** (e.g. after `terraform apply` adds
 or changes a value in `generated_values`/`secrets` — `user_data` only fetches these once, at first
@@ -783,6 +889,17 @@ breakdown. Summary: **~$9/mo (dev) + ~$27/mo (prod) ≈ $36/mo fixed**, plus usa
 Bedrock token cost — roughly a 5+ month runway on the $200 credit even at full
 on-demand pricing. These are estimates pending confirmation in Cost Explorer once both
 environments have actually run for a few days; treat them as directional.
+
+**Updated 2026-08-21 (dev's RDS + ElastiCache cutover):** dev's fixed cost rises from
+~$9/mo to roughly **~$35/mo** once applied — the EC2 instance itself is unchanged
+(~$9/mo, it still runs core-api/sandbox-worker/nats/openfga/caddy), plus `db.t4g.micro`
+RDS (~$12/mo on-demand + ~$2.30/mo for 20 GB gp3 storage, single-AZ — the same line item
+prod already carries) plus `cache.t4g.micro` ElastiCache single-node (~$12/mo). This is
+additive cost, not a swap-in-place, because it now pays for two managed services that
+used to be free containers on the same box. Directional, pending Cost Explorer
+confirmation once this has actually run for a few days — see the "Cutover" runbook
+below for the applied-vs-written distinction (this Terraform is written, not yet
+applied).
 
 **Centralized log collection (feature 039) adds < $0.01/month recurring.** Ingest (~2.8 GB/month
 combined, estimated) and storage (~0.90 GB, estimated) both sit comfortably inside CloudWatch

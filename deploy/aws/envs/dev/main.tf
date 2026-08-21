@@ -1,5 +1,7 @@
-# Dev root — externally reachable, no landing page, no Keycloak, t4g.small, containerized
-# Postgres (research.md Decisions 0/1/5; spec.md User Story 1).
+# Dev root — externally reachable, no landing page, no Keycloak, t4g.small (research.md
+# Decisions 0/1/5; spec.md User Story 1). Postgres/Redis moved off-container onto RDS/
+# ElastiCache 2026-08-21 — see the "Database"/"Cache" sections below and README.md's "Cutover"
+# runbook.
 
 provider "aws" {
   region = var.aws_region
@@ -109,7 +111,22 @@ module "keycloak" {
   admin_password          = random_password.keycloak_admin[0].result
 }
 
-# ---- Database: containerized (use_managed_db = false emits zero RDS resources) ----
+# ---- Database: RDS (encrypted, automated backups — mirrors envs/prod/main.tf) ----
+#
+# CHANGED 2026-08-21: dev was containerized Postgres (035 Decision 5, saved ~$12/mo) — the
+# operator has since confirmed dev now IS the environment customers use ("dev env serves as our
+# prod env"), same reasoning feature 092 already recorded for the public hostnames. A disposable,
+# non-durable database under real user data is the wrong tradeoff once that's true, same as
+# feature 092's MANUAL budget-action switch below did for the "stop compute automatically" one.
+# See deploy/aws/README.md's "Cutover: dev to managed RDS + ElastiCache" runbook (under
+# "Operational runbook") for the one-time data-migration this flag flip requires — flipping it
+# alone only creates an EMPTY RDS instance; the existing container's real rows still need
+# dumping/restoring across, in that runbook's order.
+#
+# `random_password.postgres` is now doing double duty: it was always the containerized
+# Postgres's POSTGRES_PASSWORD (the `landfall` superuser), which is exactly the master user/
+# password an RDS instance also needs — so this is the same credential moving to a new host,
+# not a new one to generate and thread through.
 
 resource "random_password" "postgres" {
   length  = 32
@@ -119,9 +136,25 @@ resource "random_password" "postgres" {
 module "database" {
   source                     = "../../modules/database"
   environment                = "dev"
-  use_managed_db             = false
+  use_managed_db             = true
   private_subnet_ids         = module.network.private_subnet_ids
   database_security_group_id = module.network.database_security_group_id
+  master_password            = random_password.postgres.result
+}
+
+# ---- Cache: ElastiCache (Valkey) — mirrors the database swap above, same reasoning ----
+#
+# Added alongside the RDS cutover rather than separately: both are "the container this box runs
+# has real consequences now, so it moves off a single 426-MB-free t4g.small onto its own managed
+# resource" — modules/cache's own header comment covers why this is a like-for-like swap (no
+# HA/encryption upgrade bundled in) rather than a hardening pass.
+
+module "cache" {
+  source                  = "../../modules/cache"
+  environment             = "dev"
+  use_managed_cache       = true
+  private_subnet_ids      = module.network.private_subnet_ids
+  cache_security_group_id = module.network.cache_security_group_id
 }
 
 # The runtime role's password. Migration 0006 creates `landfall_app` with the literal
@@ -183,8 +216,16 @@ locals {
   # Migrations keep the privileged role — DDL needs an owner, and CREATE EXTENSION
   # genuinely requires superuser for untrusted extensions like pgvector. The entrypoint
   # uses MIGRATION_DATABASE_URL for `prisma migrate deploy` and nothing else.
-  database_url           = "postgresql://landfall_app:${random_password.app_db.result}@postgres:5432/landfall"
-  migration_database_url = "postgresql://landfall:${random_password.postgres.result}@postgres:5432/landfall"
+  #
+  # CHANGED 2026-08-21 (RDS cutover): host is now module.database.endpoint (RDS's own
+  # "host:port" address) instead of the compose-network alias "postgres:5432". Deliberately
+  # NOT switched to module.database.database_url (what envs/prod uses) — that output
+  # constructs a URL for the MASTER `landfall` user only, and this environment's app tier
+  # must keep connecting as the least-privilege `landfall_app` role (see the comment above)
+  # for the same reason prod doesn't have this split: RLS only actually binds when the
+  # connecting role is NOSUPERUSER — see the "Two roles, deliberately" comment above.
+  database_url           = "postgresql://landfall_app:${random_password.app_db.result}@${module.database.endpoint}/landfall"
+  migration_database_url = "postgresql://landfall:${random_password.postgres.result}@${module.database.endpoint}/landfall"
 }
 
 # ---- Secrets ----
@@ -353,15 +394,21 @@ module "secrets" {
     # Issue #306 / PR #352's dev-only service-login token — see random_password.dev_service_login_token
     # above for why this is generated rather than a plain tfvar.
     DEV_SERVICE_LOGIN_TOKEN = var.dev_service_login_token != "" ? var.dev_service_login_token : random_password.dev_service_login_token.result
-    REDIS_URL               = "redis://redis:6379"
-    NATS_URL                = "nats://nats:4222"
-    OPENFGA_API_URL         = "http://openfga:8080"
+    # CHANGED 2026-08-21: was the literal "redis://redis:6379" compose-network address — now
+    # ElastiCache's own address (modules/cache). No credentials in this URL; see that module's
+    # redis_url output comment for why (parity with the container it replaces, not a new gap).
+    REDIS_URL       = module.cache.redis_url
+    NATS_URL        = "nats://nats:4222"
+    OPENFGA_API_URL = "http://openfga:8080"
   }
 }
 
 # ---- Centralized log collection (feature 039 — research.md Decisions 2, 3/4, 6) ----
-# postgres YES (containerized DB — 035 Decision 5), keycloak NO (035 Decision 0), localstack
-# NEVER (FR-001 — the module's own validation block rejects it if ever added by mistake).
+# keycloak NO (035 Decision 0), localstack NEVER (FR-001 — the module's own validation block
+# rejects it if ever added by mistake). postgres/redis DROPPED 2026-08-21 (RDS/ElastiCache
+# cutover, see module.database/module.cache above) — CloudWatch collection only ever applied to
+# the CONTAINERS; RDS/ElastiCache ship no logs into these groups regardless, so keeping them
+# listed would just retain two permanently-empty log groups.
 
 module "logging" {
   source = "../../modules/logging"
@@ -369,13 +416,12 @@ module "logging" {
   environment = "dev"
   services = [
     "core-api", "sandbox-worker", "openfga",
-    "postgres", "caddy", "nats", "redis",
+    "caddy", "nats",
   ]
   retention_days = {
     default = 7 # application tier — 035 Decision 5 already treats dev as disposable
     caddy   = 3 # edge/infra tier — volume, not value (mostly bot-scan noise)
     nats    = 3
-    redis   = 3
   }
   daily_ingest_alarm_bytes = 35651584 # 34 MB/day — 1 GB/month allocation (research.md Decision 6)
   sns_topic_arn            = data.terraform_remote_state.shared.outputs.sns_topic_arn
@@ -487,8 +533,15 @@ module "app_instance" {
   # on "Authentication failed... for landfall_app" — its DATABASE_URL held the real generated
   # password while the role itself still had whatever the migration set at creation. Re-pinned to
   # the STANDARD variant (name matches `al2023-ami-2023*-arm64`, no `-minimal-` segment).
-  ami_id            = "ami-09317ccfac89b432d"
-  containerized_db  = true
+  ami_id = "ami-09317ccfac89b432d"
+  # CHANGED 2026-08-21: both flipped false/true for the RDS/ElastiCache cutover (module.database
+  # / module.cache above) — this instance no longer runs either container. Confirmed this is an
+  # IN-PLACE redeploy via null_resource.redeploy_compose, not an instance replace: neither flag
+  # feeds user_data_replace_on_change (main.tf's docker_compose_full templatefile() call is the
+  # only place either variable is consumed), so the AMI/EBS root disk this instance already has
+  # is untouched by this change.
+  containerized_db  = false
+  use_managed_cache = true
   subnet_id         = module.network.public_subnet_id
   security_group_id = module.network.app_instance_security_group_id
 
@@ -664,7 +717,13 @@ module "budget_action" {
   budget_name     = data.terraform_remote_state.shared.outputs.budget_name
   sns_topic_arn   = data.terraform_remote_state.shared.outputs.sns_topic_arn
   ec2_instance_id = module.app_instance.instance_id
-  rds_instance_id = null # dev has no RDS
+  # CHANGED 2026-08-21: dev now has an RDS instance (module.database above) — mirrors
+  # envs/prod/main.tf's identical two lines exactly. NOTE this budget action has no
+  # ElastiCache equivalent: unlike EC2/RDS, ElastiCache clusters have no stop/start operation at
+  # all (AWS_SSM has no STOP_ELASTICACHE_INSTANCES action_sub_type) — only delete, which is not
+  # an analogous "pause spend, resume later" safety action, so it is deliberately not wired here.
+  rds_instance_id = module.database.instance_id
+  manage_rds      = true
 
   # Feature 092, FR-016. This instance now serves customers at api.landfalls.ai,
   # and the operator promoted this environment to production (spec Q2). An

@@ -50,6 +50,7 @@ locals {
     deploy_keycloak      = var.deploy_keycloak
     expose_postgres_port = var.expose_postgres_port # feature 044
     containerized_db     = var.containerized_db
+    use_managed_cache    = var.use_managed_cache
     bedrock_model_id     = var.bedrock_model_id
     # 20260823-grandbo-memory-architecture (research.md R11).
     bedrock_embedding_model_id = var.bedrock_embedding_model_id

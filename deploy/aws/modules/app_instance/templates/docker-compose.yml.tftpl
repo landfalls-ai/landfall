@@ -8,6 +8,8 @@
 #                         dedicated Keycloak instance can use it as its database
 #   containerized_db   - bool — true when this environment has no RDS (dev), false when it does
 #                         (prod) — research.md Decision 5
+#   use_managed_cache  - bool — true when this environment has an ElastiCache cluster and Redis/
+#                         Valkey does NOT run as a container here (modules/cache)
 #   caddy_image        - the custom image built by app_instance/caddy/Dockerfile (T011)
 #   deploy_sandbox     - bool (feature 036 research.md Decision 1) — true when var.sandbox_domain
 #                         is set; adds the hosted, publicly-reachable LocalStack container this
@@ -104,7 +106,9 @@ services:
     depends_on:
       - nats
       - openfga
+%{ if !use_managed_cache ~}
       - redis
+%{ endif ~}
     logging:
       driver: awslogs
       options:
@@ -175,6 +179,7 @@ services:
         <<: *logopts
         awslogs-group: ${log_group_prefix}/openfga
 
+%{ if !use_managed_cache ~}
   redis:
     image: valkey/valkey:8-alpine
     volumes:
@@ -185,6 +190,7 @@ services:
       options:
         <<: *logopts
         awslogs-group: ${log_group_prefix}/redis
+%{ endif ~}
 
 %{ if deploy_sandbox ~}
   # Feature 036 — the shared, publicly-reachable LocalStack instance the first-run
@@ -273,7 +279,9 @@ services:
 
 volumes:
   nats-data:
+%{ if !use_managed_cache ~}
   valkey-data:
+%{ endif ~}
 %{ if containerized_db ~}
   postgres-data:
 %{ endif ~}
