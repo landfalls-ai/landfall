@@ -149,16 +149,11 @@ pnpm nx serve core-api  # with OTEL_TRACES_EXPORTER=otlp, OTEL_METRICS_EXPORTER=
                   <div className="dot3" />
                   <div className="url">Settings → Integrations → Prometheus</div>
                 </div>
-                <div className="screenshot-pending">
-                  <span className="icon">🖼</span>
-                  <span className="label">
-                    Landfall's Prometheus integration panel: a Base URL field, optional Bearer
-                    token field, optional basic-auth username/password fields, and a Test
-                    connection button.
-                  </span>
-                </div>
+                <img
+                  src="/images/prometheus/connect-panel.jpg"
+                  alt="Landfall's Prometheus integration panel: a Base URL field, optional Bearer token field, optional basic-auth username/password fields, and a Test connection button."
+                />
               </div>
-              <figcaption>Screenshot pending: see this guide's tracked follow-up.</figcaption>
             </figure>
           </li>
           <li>
@@ -178,15 +173,11 @@ pnpm nx serve core-api  # with OTEL_TRACES_EXPORTER=otlp, OTEL_METRICS_EXPORTER=
                   <div className="dot3" />
                   <div className="url">Settings → Integrations → Prometheus</div>
                 </div>
-                <div className="screenshot-pending">
-                  <span className="icon">🖼</span>
-                  <span className="label">
-                    Landfall's Prometheus integration panel showing a green connected status and
-                    the message "Prometheus reachable at &lt;base URL&gt;".
-                  </span>
-                </div>
+                <img
+                  src="/images/prometheus/test-connection-ok.jpg"
+                  alt="Landfall's Prometheus integration panel showing a green connected status and the message Prometheus reachable at http://prometheus:9090."
+                />
               </div>
-              <figcaption>Screenshot pending: see this guide's tracked follow-up.</figcaption>
             </figure>
           </li>
           <li>
@@ -200,12 +191,11 @@ pnpm nx serve core-api  # with OTEL_TRACES_EXPORTER=otlp, OTEL_METRICS_EXPORTER=
                   <div className="dot3" />
                   <div className="url">Settings → Integrations</div>
                 </div>
-                <div className="screenshot-pending">
-                  <span className="icon">🖼</span>
-                  <span className="label">Landfall's Integrations list showing the Prometheus tile with a green Configured status.</span>
-                </div>
+                <img
+                  src="/images/prometheus/integrations-list-configured.jpg"
+                  alt="Landfall's Integrations list showing the Prometheus tile with a green Configured status alongside Datadog, Coralogix, and AWS."
+                />
               </div>
-              <figcaption>Screenshot pending: see this guide's tracked follow-up.</figcaption>
             </figure>
           </li>
         </ol>
