@@ -66,6 +66,10 @@ aws ssm get-parameters-by-path \
   # this used to be hand-duplicated and drifted — this file said Haiku while
   # docker-compose.yml.tftpl silently kept overriding it back to Nova Lite).
   echo "BEDROCK_MODEL_ID=${bedrock_model_id}"
+  # 20260823-grandbo-memory-architecture (research.md R11) — same cosmetic-only
+  # caveat as BEDROCK_MODEL_ID above; docker-compose.yml.tftpl's explicit
+  # `environment:` block is what actually wins at container runtime.
+  echo "BEDROCK_EMBEDDING_MODEL_ID=${bedrock_embedding_model_id}"
   # Feature 20260812-010632 (US3, T037): previously never set anywhere,
   # confirmed live — libs/config's AppConfigService.artifacts.bucket has
   # been resolving to an empty string on every real AWS deployment.

@@ -11,6 +11,7 @@
 // getProfile()` already does, directly against `PrismaService` (already
 // injected here) — same correctness (R12), zero new module edge.
 import { Module } from '@nestjs/common';
+import { AppConfigService } from '@landfall/config';
 import { IncidentsModule } from '../incidents/incidents.module';
 import { VettingModule } from '../vetting/vetting.module';
 import { SessionAuthGuard } from '../onboarding/session-auth.guard';
@@ -20,6 +21,8 @@ import { OrgMemoryExtractionService } from './org-memory-extraction.service';
 import { OrgMemoryDowngradeService } from './org-memory-downgrade.service';
 import { OrgMemoryAdminController } from './org-memory-admin.controller';
 import { OrgMemoryIncidentHistoryController, OrgMemorySummaryController } from './org-memory-summary.controller';
+import { EMBEDDING_PROVIDER } from './embedding-provider.token';
+import { embeddingProviderFactory } from './org-memory-embedding.provider';
 
 @Module({
   imports: [IncidentsModule, VettingModule],
@@ -30,6 +33,9 @@ import { OrgMemoryIncidentHistoryController, OrgMemorySummaryController } from '
     OrgMemoryExtractionService,
     OrgMemoryDowngradeService,
     SessionAuthGuard,
+    // 20260823-grandbo-memory-architecture (research.md R8/R9): selected per
+    // LANDFALL_AGENT_PROVIDER, mirroring model.mjs's own chat-model branch.
+    { provide: EMBEDDING_PROVIDER, useFactory: embeddingProviderFactory, inject: [AppConfigService] },
   ],
   // OrgMemoryReadService is the one read seam diagnosis.service.ts and
   // chat-reaction.service.ts plug into (ports.orgMemory / chat lookup), and

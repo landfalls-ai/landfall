@@ -13,11 +13,11 @@ export function DatadogDoc(): React.ReactElement {
       </p>
       <ul>
         <li>
-          <strong>As a source</strong> — Beacon, Landfall's diagnosis agent, queries your Datadog metrics and
+          <strong>As a source</strong>: Beacon, Landfall's diagnosis agent, queries your Datadog metrics and
           logs while it works an incident. Two keys and your site.
         </li>
         <li>
-          <strong>As a trigger</strong> — a Datadog monitor opens a Landfall incident the moment
+          <strong>As a trigger</strong>: a Datadog monitor opens a Landfall incident the moment
           it alerts. One webhook.
         </li>
       </ul>
@@ -48,7 +48,7 @@ export function DatadogDoc(): React.ReactElement {
       <ul>
         <li>
           Your Datadog <strong>site</strong>. It is fixed when the account is created and cannot
-          be changed afterwards — it is shown in Datadog's URL bar and under Organization
+          be changed afterwards; it is shown in Datadog's URL bar and under Organization
           Settings.
         </li>
         <li>Enough access in Datadog to create keys, and to add a webhook and a monitor.</li>
@@ -69,7 +69,7 @@ export function DatadogDoc(): React.ReactElement {
           Datadog has an <strong>API key</strong> (identifies your organization) and an{' '}
           <strong>application key</strong> (identifies a user, and is what actually authorizes
           reads). They look similar and are not interchangeable. The API key alone passes
-          Landfall's connection test and then every metric and log query fails — the integration
+          Landfall's connection test and then every metric and log query fails: the integration
           shows <strong>Configured</strong> while the agent gets nothing back.
         </p>
       </div>
@@ -79,7 +79,7 @@ export function DatadogDoc(): React.ReactElement {
           <h3>Organization Settings → API Keys</h3>
           <p>
             Click <span className="mono">New Key</span> and name it something you'll recognise
-            later, e.g. <span className="mono">landfall</span>. Copy the value — the list only
+            later, e.g. <span className="mono">landfall</span>. Copy the value: the list only
             ever shows the last four characters again.
           </p>
           <figure>
@@ -115,7 +115,7 @@ export function DatadogDoc(): React.ReactElement {
               </div>
               <img
                 src="/images/datadog/application-keys.jpg"
-                alt="Datadog's Application Keys page. Each key lists its name, key id, masked value and owning user — the owner is what makes a personal key fragile."
+                alt="Datadog's Application Keys page. Each key lists its name, key id, masked value and owning user; the owner is what makes a personal key fragile."
               />
             </div>
           </figure>
@@ -196,7 +196,7 @@ export function DatadogDoc(): React.ReactElement {
           <h3>Mint a trigger ingest token in Landfall</h3>
           <p>
             An owner or admin issues it from your organization's settings. The raw value is shown{' '}
-            <strong>once</strong> — re-issuing replaces the old one immediately, which is also how
+            <strong>once</strong>: re-issuing replaces the old one immediately, which is also how
             you revoke it.
           </p>
         </li>
@@ -221,7 +221,7 @@ export function DatadogDoc(): React.ReactElement {
                 </tr>
                 <tr>
                   <th>Encode as form</th>
-                  <td>Leave unchecked — Landfall expects a JSON body</td>
+                  <td>Leave unchecked: Landfall expects a JSON body</td>
                 </tr>
               </tbody>
             </table>
@@ -238,7 +238,7 @@ export function DatadogDoc(): React.ReactElement {
           <div className="callout warn">
             <span className="callout-label">Why the tags line looks like that</span>
             <p style={{ margin: 0 }}>
-              The obvious version — <span className="mono">"tags": "$TAGS"</span> — does not work,
+              The obvious version, <span className="mono">"tags": "$TAGS"</span>, does not work,
               and it fails <em>quietly</em>. Datadog renders <span className="mono">$TAGS</span>{' '}
               as a <strong>comma-separated string</strong>, not a JSON array, and Landfall only
               reads <span className="mono">tags</span> when it is genuinely an array. Your
@@ -334,7 +334,7 @@ export function DatadogDoc(): React.ReactElement {
       <h2 id="result">What it looks like when both are connected</h2>
       <p className="lead">
         The monitor alerts, the incident opens on its own, and Beacon starts
-        working — querying back into the same telemetry the alert came from.
+        working: querying back into the same telemetry the alert came from.
       </p>
       <figure>
         <div className="browser-frame">
@@ -372,7 +372,7 @@ export function DatadogDoc(): React.ReactElement {
         </li>
         <li>
           <strong>Per organization.</strong> Your keys belong to your Landfall organization alone
-          and are resolved per request — never shared, never a platform-wide credential.
+          and are resolved per request; never shared, never a platform-wide credential.
         </li>
         <li>
           <strong>Revocable from your side.</strong> Delete either key in Datadog, or re-issue the

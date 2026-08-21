@@ -6,8 +6,8 @@ export function IntegrationsArchitectureDoc(): React.ReactElement {
       <div className="eyebrow">Architecture</div>
       <h1>Integrations architecture</h1>
       <p className="lead">
-        Every integration Landfall ships — AWS, Datadog, Coralogix, PagerDuty, GitHub, Sentry, and
-        whatever comes after — is built on one shared model, not a parallel one-off per provider.
+        Every integration Landfall ships (AWS, Datadog, Coralogix, PagerDuty, GitHub, Sentry, and
+        whatever comes after) is built on one shared model, not a parallel one-off per provider.
         This page describes that model once; each integration's own setup guide links back here
         for the shared parts, using <strong>GitHub</strong> as the worked example throughout.
       </p>
@@ -15,26 +15,26 @@ export function IntegrationsArchitectureDoc(): React.ReactElement {
       <h2 id="why-one-page">Why this is one page, not one per integration</h2>
       <p>
         A connected system the investigator agent can't dynamically see, or that can't itself
-        raise an incident, is a second-class integration — it undermines both the "agent crew
+        raise an incident, is a second-class integration: it undermines both the "agent crew
         investigates in the conversation" premise and the "any signal can start a war room"
         premise the platform is built on. So every integration is held to the same four
         requirements: a documented setup guide with real screenshots, automatic agent access with
-        no per-provider code, the ability to open an incident, and — this page — one current,
-        shared description of how all of that actually works, updated as integrations are added
-        rather than forked into a new document each time.
+        no per-provider code, the ability to open an incident, and (this page) one current, shared
+        description of how all of that actually works, updated as integrations are added rather
+        than forked into a new document each time.
       </p>
 
       <h2 id="connector-framework">The connector framework</h2>
       <p>
-        Every provider — a telemetry source, a cloud account, a comms/paging provider, a
-        source-control provider — implements the same small contract:
+        Every provider (a telemetry source, a cloud account, a comms/paging provider, a
+        source-control provider) implements the same small contract:
       </p>
       <ul>
         <li>
           <strong>
             <span className="mono">IntegrationAdapter</span>
-          </strong>{' '}
-          — declares the provider's id, its config schema (which fields are secret, which
+          </strong>
+          : declares the provider's id, its config schema (which fields are secret, which
           aren't), and a <span className="mono">verify()</span> that checks a set of credentials
           actually authenticate before anything is saved. A credential that can't authenticate is
           refused, not silently stored as "configured."
@@ -42,16 +42,16 @@ export function IntegrationsArchitectureDoc(): React.ReactElement {
         <li>
           <strong>
             <span className="mono">ConfigStore</span>
-          </strong>{' '}
-          — the durable, per-tenant, RLS-protected record of what's connected: non-secret fields
+          </strong>
+          : the durable, per-tenant, RLS-protected record of what's connected. Non-secret fields
           (org login, installation id, account id) live in Postgres; secret values live in a
           separate secrets backend and are never returned to any client, ever.
         </li>
         <li>
           <strong>
             <span className="mono">SecretsBackend</span>
-          </strong>{' '}
-          — AWS Secrets Manager in every real environment (LocalStack locally/in CI). Most
+          </strong>
+          : AWS Secrets Manager in every real environment (LocalStack locally/in CI). Most
           providers store a per-tenant secret here. GitHub is the one structural exception: see{' '}
           <a href="#one-platform-app">below</a>.
         </li>
@@ -64,28 +64,28 @@ export function IntegrationsArchitectureDoc(): React.ReactElement {
 
       <h2 id="one-platform-app">GitHub's shape: one platform App, not a per-tenant secret</h2>
       <p>
-        Most providers ask each tenant for their own API key or role — an independent secret per
+        Most providers ask each tenant for their own API key or role, an independent secret per
         organization. A GitHub App works differently by GitHub's own design: Landfall registers{' '}
         <strong>one</strong> App at the platform level (an App id and a private key), and each
         organization <em>installs</em> that App, choosing which repositories it can see.
         Landfall's <span className="mono">ConfigStore</span> row for a GitHub connection holds only
-        two non-secret, tenant-identifying fields — the org login and the installation id — never
+        two non-secret, tenant-identifying fields, the org login and the installation id, never
         a credential. At call time, a platform-level component signs a JWT with the App's private
         key, exchanges it for a short-lived (about one hour) access token scoped to that one
         installation, and caches it in memory until shortly before it expires. No installation
         token is ever persisted; a process restart just means the next call re-mints one.
       </p>
       <p>
-        This is why GitHub's setup guide has no "paste your API key here" step — see{' '}
+        This is why GitHub's setup guide has no "paste your API key here" step: see{' '}
         <a href="/integrations/github">Connecting GitHub</a>.
       </p>
 
-      <h2 id="agent-access">Dynamic agent access — no per-provider agent code</h2>
+      <h2 id="agent-access">Dynamic agent access: no per-provider agent code</h2>
       <p>
         The investigator agent doesn't have a hardcoded list of "sources it knows about." It reads
         one thing: <span className="mono">ctx.scope.capabilities</span>, built fresh for every
         investigation from the tenant's actually-configured connections. The moment a connection
-        exists — GitHub or otherwise — three things happen automatically, with zero source-specific
+        exists, GitHub or otherwise, three things happen automatically, with zero source-specific
         agent code:
       </p>
       <ol>
@@ -95,54 +95,54 @@ export function IntegrationsArchitectureDoc(): React.ReactElement {
         </li>
         <li>
           It's folded into <span className="mono">ctx.scope.capabilities</span>, carrying its
-          real operation descriptors — for GitHub, that's search/read-file/list-commits/diff/
+          real operation descriptors, for GitHub that's search/read-file/list-commits/diff/
           blame/correlate-deploy, each with its own parameter shape.
         </li>
         <li>
           It's given a generic <span className="mono">{'{source}'}/query</span> scope-resource key
-          by the same widening step every connected, non-canonical source goes through — GitHub
+          by the same widening step every connected, non-canonical source goes through; GitHub
           gets no special case here at all.
         </li>
       </ol>
       <p>
         In plain terms: connecting GitHub doesn't require shipping a new agent tool or a new
         prompt. The agent's existing generic query mechanism just gains a new source to query,
-        exactly the way it gained AWS, Datadog, or Coralogix — a genuinely new integration widens
+        exactly the way it gained AWS, Datadog, or Coralogix: a genuinely new integration widens
         what the agent can reach without widening the agent's own code.
       </p>
       <p>
         Each capability entry can also carry a short, trusted <span className="mono">contextHint</span>{' '}
-        — plain text, assembled server-side from the tenant's own connection config, never from
-        alert or chat text — folded into the agent's opening framing alongside the operation list.
+        (plain text, assembled server-side from the tenant's own connection config, never from
+        alert or chat text) folded into the agent's opening framing alongside the operation list.
         GitHub is the first source to use this slot: it carries the organization's own
-        service→repository mapping, so the agent starts an investigation already knowing which
+        service-to-repository mapping, so the agent starts an investigation already knowing which
         repository a service lives in instead of guessing from the service's name. Like every
-        other field here, it only ever shapes the prompt's framing — it cannot widen{' '}
+        other field here, it only ever shapes the prompt's framing; it cannot widen{' '}
         <span className="mono">ctx.scope</span> itself, so a hostile or malformed hint can change
         what the agent is told, never what it's allowed to query.
       </p>
 
       <h2 id="incident-triggering">The incident-triggering model</h2>
       <p>
-        A source that can only be <em>queried</em> during an investigation is half an integration
-        — the platform's other premise is that any signal can open the investigation in the first
+        A source that can only be <em>queried</em> during an investigation is half an integration:
+        the platform's other premise is that any signal can open the investigation in the first
         place. Every trigger source, GitHub included, goes through the same pipeline
         (<span className="mono">libs/triggers</span>):
       </p>
       <ol>
         <li>
           <strong>Signature verification first.</strong> A dedicated guard checks the delivery's
-          signature before anything else runs — an unverified delivery never reaches parsing, let
+          signature before anything else runs; an unverified delivery never reaches parsing, let
           alone incident creation.
         </li>
         <li>
           <strong>Uniform rejection.</strong> A bad signature and a signature that's valid but
           names a tenant that isn't actually connected get the <em>identical</em> refusal from the
-          outside. The distinct reason is recorded only in an internal audit trail — never in the
-          response — so the endpoint can't be used to enumerate which organizations are connected.
+          outside. The distinct reason is recorded only in an internal audit trail, never in the
+          response, so the endpoint can't be used to enumerate which organizations are connected.
         </li>
         <li>
-          <strong>Normalize → resolve entity/severity.</strong> The provider-specific payload
+          <strong>Normalize, then resolve entity/severity.</strong> The provider-specific payload
           becomes the same shared trigger shape every source produces, with severity derived from
           that provider's own native severity field where one exists.
         </li>
@@ -152,33 +152,33 @@ export function IntegrationsArchitectureDoc(): React.ReactElement {
           </strong>{' '}
           Before creating an incident, the delivery's own identifier (a GitHub delivery id and
           alert/run id, a PagerDuty incident id, …) is checked against existing incidents. A
-          match means "already handled" — accepted and ignored, never a second incident. This is
+          match means "already handled," accepted and ignored, never a second incident. This is
           the same mechanism PagerDuty and Opsgenie already use, not a new one built for GitHub.
         </li>
       </ol>
       <p>
-        See <a href="/triggering/github">Triggering Integrations → GitHub</a> for the event types
+        See <a href="/triggering/github">Triggering Integrations: GitHub</a> for the event types
         GitHub routes through this pipeline, and how the deploy-critical-workflow opt-in keeps a
         flaky CI run from opening a war room on its own.
       </p>
       <p>
         The steps above describe the signature-verified family (PagerDuty, Opsgenie, GitHub), each
-        with its own dedicated webhook route and signing secret. A second family — Datadog,
-        Coralogix, CloudWatch, and Sentry — shares one route instead
+        with its own dedicated webhook route and signing secret. A second family, Datadog,
+        Coralogix, CloudWatch, and Sentry, shares one route instead
         (<span className="mono">POST /triggers</span>), authenticated by a per-tenant bearer
         ingest token rather than a per-delivery signature, with the provider identified from the
-        body's own shape. It skips step 4 (no <span className="mono">externalRef</span> dedup — a
+        body's own shape. It skips step 4 (no <span className="mono">externalRef</span> dedup, so a
         redelivery opens a second incident), and steps 1-2 are the ingest token's uniform-401
-        refusal rather than a signature check; steps 3 (normalize → resolve) are identical. See{' '}
+        refusal rather than a signature check; step 3 (normalize, then resolve) is identical. See{' '}
         <a href="/integrations/alert-webhooks">Datadog &amp; Coralogix alerts</a> or{' '}
-        <a href="/triggering/sentry">Triggering Integrations → Sentry</a> for that family's own
+        <a href="/triggering/sentry">Triggering Integrations: Sentry</a> for that family's own
         setup.
       </p>
 
       <h2 id="read-only">Read-only is enforced at the credential, not by convention</h2>
       <p>
-        For every integration on this platform, "the agent only reads" is not a prompt instruction
-        — it's a property of the credential itself. GitHub's App has no write scope at all in its
+        For every integration on this platform, "the agent only reads" is not a prompt instruction,
+        it's a property of the credential itself. GitHub's App has no write scope at all in its
         registration; there is no code path capable of issuing a write call, because the token
         GitHub issues literally cannot perform one. The same bar applies across every provider:
         the credential can't write, so there's nothing relying on application-layer discipline
@@ -192,7 +192,7 @@ export function IntegrationsArchitectureDoc(): React.ReactElement {
             above — not true even for PagerDuty here. The Agent-readable column makes that honest
             for every row, not only the six added below. */}
         "Agent-readable" means the investigator agent can query this source today, through the
-        dynamic discovery mechanism described above — not every configurable integration is wired
+        dynamic discovery mechanism described above; not every configurable integration is wired
         into it yet.
       </p>
       <div className="table-wrap">
@@ -210,7 +210,7 @@ export function IntegrationsArchitectureDoc(): React.ReactElement {
               <td>AWS</td>
               <td>Per-tenant IAM role (no keys)</td>
               <td>Yes</td>
-              <td>Yes — CloudWatch alarm → SNS → webhook</td>
+              <td>Yes: CloudWatch alarm → SNS → webhook</td>
             </tr>
             <tr>
               <td>Azure</td>
@@ -228,55 +228,55 @@ export function IntegrationsArchitectureDoc(): React.ReactElement {
               <td>Datadog</td>
               <td>Per-tenant API + application key</td>
               <td>Yes</td>
-              <td>Yes — monitor alert webhook</td>
+              <td>Yes: monitor alert webhook</td>
             </tr>
             <tr>
               <td>Coralogix</td>
               <td>Per-tenant API key</td>
               <td>Yes</td>
-              <td>Yes — alert webhook</td>
+              <td>Yes: alert webhook</td>
             </tr>
             <tr>
               <td>PagerDuty</td>
               <td>Per-tenant read-only API key + webhook</td>
               <td>No</td>
-              <td>Yes — incident.triggered/escalated/resolved</td>
+              <td>Yes: incident.triggered/escalated/resolved</td>
             </tr>
             <tr>
               <td>Opsgenie</td>
               <td>Per-tenant API key + webhook shared secret</td>
               <td>No</td>
-              <td>Yes — POST /triggers/opsgenie (Create/Acknowledge/Close)</td>
+              <td>Yes: POST /triggers/opsgenie (Create/Acknowledge/Close)</td>
             </tr>
             <tr>
               <td>Slack</td>
               <td>Per-tenant bot OAuth token</td>
-              <td>No — outbound notification channel only</td>
+              <td>No: outbound notification channel only</td>
               <td>No</td>
             </tr>
             <tr>
               <td>Microsoft Teams</td>
               <td>Per-tenant incoming webhook URL</td>
-              <td>No — outbound notification channel only</td>
+              <td>No: outbound notification channel only</td>
               <td>No</td>
             </tr>
             <tr>
               <td>Telegram</td>
               <td>Per-tenant bot token</td>
-              <td>No — outbound notification channel only</td>
+              <td>No: outbound notification channel only</td>
               <td>No</td>
             </tr>
             <tr>
               <td>GitHub</td>
               <td>One platform App; per-tenant installation id only</td>
               <td>Yes</td>
-              <td>Yes — security alerts + deploy-critical workflow failures</td>
+              <td>Yes: security alerts + deploy-critical workflow failures</td>
             </tr>
             <tr>
               <td>Sentry</td>
               <td>Per-tenant auth token (org + optional project slug)</td>
               <td>Yes</td>
-              <td>Yes — issue-alert webhook</td>
+              <td>Yes: issue-alert webhook</td>
             </tr>
           </tbody>
         </table>

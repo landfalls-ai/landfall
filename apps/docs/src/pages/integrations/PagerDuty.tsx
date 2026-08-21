@@ -12,11 +12,11 @@ export function PagerDutyDoc(): React.ReactElement {
       </p>
       <ul>
         <li>
-          <strong>On-call</strong> — Landfall reads who is on shift right now, so the war room
+          <strong>On-call</strong>: Landfall reads who is on shift right now, so the war room
           knows who to involve. One read-only API token.
         </li>
         <li>
-          <strong>Trigger</strong> — a PagerDuty incident opens a Landfall war room the moment it
+          <strong>Trigger</strong>: a PagerDuty incident opens a Landfall war room the moment it
           fires. One webhook subscription.
         </li>
       </ul>
@@ -41,7 +41,7 @@ export function PagerDutyDoc(): React.ReactElement {
       <h2 id="what-youll-need">What you'll need</h2>
       <ul>
         <li>A PagerDuty account with permission to create API keys and webhook subscriptions.</li>
-        <li>Your Landfall organization's slug — it appears in your Landfall URL, e.g. <span className="mono">/o/acme/…</span>.</li>
+        <li>Your Landfall organization's slug: it appears in your Landfall URL, e.g. <span className="mono">/o/acme/…</span>.</li>
         <li>An admin on your Landfall organization.</li>
       </ul>
       <p>
@@ -68,7 +68,7 @@ export function PagerDutyDoc(): React.ReactElement {
       </figure>
 
       {/* ---------------------------------------------------------------- */}
-      <h2 id="oncall">1. On-call — who is on shift</h2>
+      <h2 id="oncall">1. On-call: who is on shift</h2>
       <p className="lead">
         Landfall calls exactly one PagerDuty endpoint for this: <span className="mono">GET /oncalls</span>.
         It never creates, modifies, or resolves anything in PagerDuty. Give it a token scoped to
@@ -101,7 +101,7 @@ export function PagerDutyDoc(): React.ReactElement {
           </figure>
         </li>
         <li>
-          <h3>Copy the key — it is shown once</h3>
+          <h3>Copy the key: it is shown once</h3>
           <p>
             PagerDuty displays the value a single time. If you lose it, delete the key and create
             another; there is no way to reveal it again.
@@ -126,7 +126,7 @@ export function PagerDutyDoc(): React.ReactElement {
           <p>
             <span className="mono">Settings → Integrations → PagerDuty</span>, into{' '}
             <strong>REST API token</strong>. Save, and Landfall verifies it against PagerDuty's{' '}
-            <span className="mono">/abilities</span> endpoint before storing anything — a token
+            <span className="mono">/abilities</span> endpoint before storing anything: a token
             that cannot authenticate is refused rather than saved.
           </p>
         </li>
@@ -134,13 +134,13 @@ export function PagerDutyDoc(): React.ReactElement {
           <h3>Optional: set a default escalation policy for schedule &amp; handoff context</h3>
           <p>
             Landfall's war room can show <strong>who is on call now, who is next, and a
-            heads-up before a shift changes mid-incident</strong> — but only once it knows
+            heads-up before a shift changes mid-incident</strong>, but only once it knows
             which escalation policy to read (the platform has no automatic way to map an
             incident to a PagerDuty service). In the same{' '}
             <span className="mono">Settings → Integrations → PagerDuty</span> form, paste one or
             more escalation policy ids into <strong>Default escalation policy IDs</strong>{' '}
             (comma-separated for more than one). You'll find a policy's id in its own PagerDuty
-            URL — <span className="mono">app.pagerduty.com/escalation_policies/&lt;id&gt;</span>.
+            URL: <span className="mono">app.pagerduty.com/escalation_policies/&lt;id&gt;</span>.
             Leaving this unset simply means the on-call/handoff section of the room stays absent,
             the same as before this setting existed.
           </p>
@@ -152,14 +152,14 @@ export function PagerDutyDoc(): React.ReactElement {
         <p style={{ margin: 0 }}>
           Connecting the token lets Landfall <em>resolve</em> the current roster and{' '}
           <em>draft</em> a page. It does not send anything. Real outbound paging is off by
-          default — the shipped adapter is a dry run that records what it would have sent — and
+          default: the shipped adapter is a dry run that records what it would have sent, and
           turning it on is a separate, admin-only, per-organization decision. Every page is also
           approval-gated: an agent drafts, a human approves, and only then does it send.
         </p>
       </div>
 
       {/* ---------------------------------------------------------------- */}
-      <h2 id="trigger">2. Trigger — PagerDuty opens a war room</h2>
+      <h2 id="trigger">2. Trigger: PagerDuty opens a war room</h2>
       <p className="lead">
         A PagerDuty <strong>webhook v3 subscription</strong> posts to Landfall, and every delivery
         is verified against a signing secret PagerDuty issues when you create the subscription.
@@ -238,7 +238,7 @@ export function PagerDutyDoc(): React.ReactElement {
           </div>
         </li>
         <li>
-          <h3>Copy the signing secret — also shown once</h3>
+          <h3>Copy the signing secret: also shown once</h3>
           <p>
             On save, PagerDuty shows a signing secret. Paste it into{' '}
             <span className="mono">Settings → Integrations → PagerDuty → Webhook v3 signing
@@ -286,7 +286,7 @@ export function PagerDutyDoc(): React.ReactElement {
             <tr>
               <td className="mono">incident.triggered</td>
               <td>
-                Opens a war room — or, if that PagerDuty incident already has one, attaches to it
+                Opens a war room, or, if that PagerDuty incident already has one, attaches to it
                 rather than opening a second.
               </td>
             </tr>
@@ -312,7 +312,7 @@ export function PagerDutyDoc(): React.ReactElement {
         <span className="callout-label">Resolving in PagerDuty does not resolve in Landfall</span>
         <p style={{ margin: 0 }}>
           PagerDuty resolving its own incident is a fact about PagerDuty, not a decision about
-          yours. Landfall records it on the timeline and leaves the room open — a human still
+          yours. Landfall records it on the timeline and leaves the room open; a human still
           closes it, after the investigation and postmortem are actually done. If closing the page
           also closed the room, the record would end at the moment the alarm stopped rather than
           the moment you understood it.
@@ -341,7 +341,7 @@ export function PagerDutyDoc(): React.ReactElement {
               <td>Deliveries refused</td>
               <td>
                 The secret in Landfall doesn't match the subscription's. Secrets are issued per
-                subscription — recreating the webhook issues a new one.
+                subscription; recreating the webhook issues a new one.
               </td>
             </tr>
             <tr>

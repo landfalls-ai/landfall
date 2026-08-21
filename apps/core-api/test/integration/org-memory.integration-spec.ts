@@ -24,6 +24,7 @@
 //     post-close quarantine vote downgrades (never deletes) the entry.
 //   US7 — the Edge-Bridge-reachable, member-gated incident-history and
 //     org-wide-summary routes.
+import { randomUUID } from 'node:crypto';
 import request from 'supertest';
 import { startStack, type IntegrationStack } from './bootstrap';
 import { onboardUser } from './flows';
@@ -707,6 +708,94 @@ describe('Org Memory (feature 054)', () => {
         .expect(200);
       const serialized = JSON.stringify(history.body);
       expect(serialized).not.toContain('createdByUserId');
+    }, 30_000);
+  });
+
+  // 20260823-grandbo-memory-architecture (research.md R3/R6, tasks.md T010,
+  // review S7): a real Testcontainers pgvector suite, not a mocked-Prisma
+  // unit test — this method is raw SQL with a `<=>` operator and a `::vector`
+  // cast that a mock proves nothing about. Entries get their embedding set
+  // directly via raw SQL rather than through the write path (T016/T017's own
+  // fire-and-forget wiring is exercised separately) — this describe block is
+  // scoped to `findRelevantByEmbedding` itself, not the write side.
+  describe('Grandbo — findRelevantByEmbedding (research.md R3/R6, tasks.md T010)', () => {
+    const DIMS = 1024;
+    // A deterministic pseudo-embedding: `seed` shifts every component by a
+    // fixed offset, so two vectors built from nearby seeds are genuinely
+    // close in cosine distance and two built from far-apart seeds are not —
+    // real geometric behavior, not a fixture that merely LOOKS like a vector.
+    function vec(seed: number): number[] {
+      return Array.from({ length: DIMS }, (_, i) => Math.sin(i * 0.017 + seed) * 0.01);
+    }
+    async function setEmbedding(entryId: string, embedding: number[] | null): Promise<void> {
+      if (embedding === null) return; // column is already NULL on insert
+      await stack.prisma.$executeRaw`UPDATE org_memory_entries SET embedding = ${JSON.stringify(embedding)}::vector WHERE id = ${entryId}::uuid`;
+    }
+    async function createEntry(subjectKey: string): Promise<string> {
+      const repo = stack.app.get(OrgMemoryRepository);
+      // createdByUserId is a real @db.Uuid column — a non-UUID actor id fails
+      // the insert outright, unlike sourceIncidentId elsewhere in this repo.
+      const created = await repo.createManual(
+        tenantId,
+        { subjectType: 'service', subjectKey, title: subjectKey, summary: `${subjectKey} summary`, tags: [subjectKey] },
+        randomUUID(),
+        'Test Actor',
+      );
+      return created.id;
+    }
+
+    it('the explicit tenant_id predicate genuinely isolates tenants — an org-B entry with a close embedding never leaks into org A\'s results', async () => {
+      const repo = stack.app.get(OrgMemoryRepository);
+      const otherOrg = await stack.prisma.organization.findUnique({ where: { slug: otherSlug } });
+      const otherEntryId = await createEntry('cross-tenant-vector-check');
+      // createManual above ran under `tenantId` (org A) — re-point this one
+      // row's tenant_id to org B directly, the simplest way to get a
+      // genuinely-org-B row with a known-close embedding without duplicating
+      // createManual's whole call shape for a second tenant.
+      await stack.prisma.$executeRaw`UPDATE org_memory_entries SET tenant_id = ${otherOrg!.id}::uuid WHERE id = ${otherEntryId}::uuid`;
+      await setEmbedding(otherEntryId, vec(1));
+
+      const results = await repo.findRelevantByEmbedding(tenantId, vec(1), 25);
+      expect(results).not.toContain(otherEntryId);
+    }, 30_000);
+
+    it('the explicit distance cutoff genuinely excludes unrelated entries (SC-003\'s own real test) and orders by cosine distance correctly', async () => {
+      const repo = stack.app.get(OrgMemoryRepository);
+      const near = await createEntry('vector-near-match');
+      const nearer = await createEntry('vector-nearer-match');
+      const far = await createEntry('vector-far-nonmatch');
+      await setEmbedding(near, vec(0.05));
+      await setEmbedding(nearer, vec(0.01));
+      await setEmbedding(far, vec(500)); // far outside any real relatedness
+
+      const results = await repo.findRelevantByEmbedding(tenantId, vec(0), 25);
+      expect(results).not.toContain(far); // cutoff genuinely excludes it
+      expect(results).toContain(near);
+      expect(results).toContain(nearer);
+      // nearer's seed (0.01) is closer to the query's (0) than near's (0.05) —
+      // ordering must reflect that, not insertion order.
+      expect(results.indexOf(nearer)).toBeLessThan(results.indexOf(near));
+    }, 30_000);
+
+    it('an entry with a NULL embedding (not yet embedded) is never returned, even if it would otherwise be relevant', async () => {
+      const repo = stack.app.get(OrgMemoryRepository);
+      const unembedded = await createEntry('vector-null-embedding-check');
+      // Deliberately no setEmbedding() call — column stays NULL, as it does
+      // for every real entry before this feature's write-side wiring embeds it.
+
+      const results = await repo.findRelevantByEmbedding(tenantId, vec(0), 25);
+      expect(results).not.toContain(unembedded);
+    }, 30_000);
+
+    it('respects candidatePool as a real LIMIT', async () => {
+      const repo = stack.app.get(OrgMemoryRepository);
+      const ids = await Promise.all(
+        Array.from({ length: 5 }, (_, i) => createEntry(`vector-pool-limit-${i}`)),
+      );
+      await Promise.all(ids.map((id, i) => setEmbedding(id, vec(i * 0.01))));
+
+      const results = await repo.findRelevantByEmbedding(tenantId, vec(0), 3);
+      expect(results.length).toBeLessThanOrEqual(3);
     }, 30_000);
   });
 });

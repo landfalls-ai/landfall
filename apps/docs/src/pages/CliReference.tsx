@@ -33,21 +33,21 @@ export function CliReference(): React.ReactElement {
       <h2 id="authenticating">Authenticating</h2>
       <p>
         <span className="mono">landfall login</span> opens your browser and signs this machine in
-        the same way you already sign in to Landfall on the web — password, or your
+        the same way you already sign in to Landfall on the web: password, or your
         organization&apos;s own identity provider if it has one connected. The CLI never needs to
         know which: your browser resolves that, and hands a working, org-pinned session back to
         the terminal that asked for it. There is nothing different to configure for an
-        organization with SSO — the same command works either way.
+        organization with SSO; the same command works either way.
       </p>
       <p>
-        That session renews itself silently in the background from then on — no re-prompt, no
+        That session renews itself silently in the background from then on: no re-prompt, no
         flag to turn on. You only see the browser again if you explicitly{' '}
         <span className="mono">landfall logout</span>, or an organization admin revokes all
         sessions.
       </p>
       <p>
-        For anywhere <span className="mono">login</span>&apos;s browser handoff can&apos;t reach —
-        a CI job, a cron job, a headless machine with no browser to open — create a personal API
+        For anywhere <span className="mono">login</span>&apos;s browser handoff can&apos;t reach,
+        a CI job, a cron job, a headless machine with no browser to open, create a personal API
         key instead. In the web app, go to <span className="mono">Settings &rarr; Security</span>{' '}
         for any organization you belong to and use the <strong>API keys</strong> panel to mint one.
         The full key is shown exactly once, at creation; store it wherever your script or CI
@@ -59,7 +59,7 @@ export function CliReference(): React.ReactElement {
       </CodeBlock>
       <p>
         A key is scoped to the one organization it was created for and to your own account&apos;s
-        access within it — never more. Revoke it any time from the same panel; revocation takes
+        access within it, never more. Revoke it any time from the same panel; revocation takes
         effect on the very next request. Up to 10 active keys per organization, so keys for
         different machines or jobs can be told apart and rotated independently.
       </p>

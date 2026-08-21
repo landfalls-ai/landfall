@@ -9,19 +9,34 @@
 // one, and rely on the DB's `UNIQUE(entry_id, seq)` constraint to catch a
 // concurrent writer — retrying with a freshly-read seq rather than losing or
 // corrupting either update (the concurrent-writer Edge Case, tasks.md T017/G1).
-import { ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { ConflictException, Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import { Prisma, PrismaService, withTenant } from '@landfall/persistence';
 import {
   nextStatus,
+  type EmbeddingProvider,
   type MemoryEntry,
   type MemoryEntryStatus,
   type MemoryEventType,
   type MemoryWrite,
   type ExistingEntryForExtraction,
 } from '@landfall/org-memory';
+import { EMBEDDING_PROVIDER } from './embedding-provider.token';
 
 const MAX_APPEND_ATTEMPTS = 6;
+
+/**
+ * Cosine-distance cutoff for `findRelevantByEmbedding` (data-model.md, FR-003 —
+ * corrected by the senior design review: an unbounded "nearest N" search would
+ * violate FR-003 by construction, always returning something regardless of how
+ * distant it actually is). pgvector's `<=>` operator returns cosine distance in
+ * `[0, 2]` (0 = identical direction, 1 = orthogonal/unrelated, 2 = opposite).
+ * 0.5 is a deliberately permissive threshold for two SHORT free-text strings
+ * (a title+summary, a query topic) rather than long documents — short text
+ * embeddings cluster less tightly, so a stricter cutoff tuned for long-document
+ * retrieval would reject genuinely related short incident descriptions.
+ */
+export const MAX_VECTOR_DISTANCE = 0.5;
 
 function toMemoryEntry(row: {
   id: string;
@@ -65,7 +80,40 @@ function toMemoryEntry(row: {
 export class OrgMemoryRepository {
   private readonly logger = new Logger(OrgMemoryRepository.name);
 
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    @Inject(EMBEDDING_PROVIDER) private readonly embeddingProvider: EmbeddingProvider,
+  ) {}
+
+  /**
+   * 20260823-grandbo-memory-architecture (research.md R1/R2, data-model.md):
+   * fire-and-forget embed-then-UPDATE, called AFTER each write site's own
+   * `applyWrite`/`createManual`/`correct` transaction has already committed —
+   * NEVER from inside one. Embedding is a real network call (Bedrock or
+   * Ollama) that can be slow; running it inside the same transaction risked
+   * exceeding Prisma's default 5000ms transaction timeout, which would roll
+   * back the WHOLE write (losing the entry itself, not just its embedding) —
+   * mirrors `diagnosis.service.ts`'s own existing citation-recording
+   * fire-and-forget pattern (`void promise.catch(() => undefined)`) exactly.
+   *
+   * A failure here (FR-007's write-side guarantee) leaves `embedding` NULL —
+   * the entry itself is already durably created/updated by the time this
+   * runs, and NULL is eligible for the backfill script (T019) later. Callers
+   * do not and must not `await` this.
+   */
+  private embedAndStore(tenantId: string, entryId: string, title: string, summary: string): void {
+    void this.embeddingProvider
+      .embed(`${title}\n${summary}`)
+      .then((vec) => {
+        if (!vec) return; // provider degraded gracefully — leave embedding NULL
+        return this.prisma.$executeRaw`
+          UPDATE org_memory_entries SET embedding = ${JSON.stringify(vec)}::vector
+          WHERE id = ${entryId}::uuid AND tenant_id = ${tenantId}::uuid`;
+      })
+      .catch((e: unknown) => {
+        this.logger.warn(`embedAndStore failed for entry ${entryId}, embedding left NULL: ${e instanceof Error ? e.message : String(e)}`);
+      });
+  }
 
   /** Every entry the extraction fold needs to see, in the narrow shape it wants. */
   async listExistingForExtraction(tenantId: string): Promise<ExistingEntryForExtraction[]> {
@@ -115,6 +163,48 @@ export class OrgMemoryRepository {
       tx.orgMemoryEntry.findMany({ where: { tenantId, status: 'active' } }),
     );
     return rows.map(toMemoryEntry);
+  }
+
+  /**
+   * 20260823-grandbo-memory-architecture (research.md R3/R6): the vector-
+   * similarity half of hybrid retrieval — ids only, ordered nearest-first, so
+   * `findRelevant` (org-memory-read.service.ts) can fuse them with the
+   * existing lexical ranking via `fuseRankings` and re-hydrate from its own
+   * already-fetched `listActive` map. Two explicit safety predicates, NEITHER
+   * of which RLS alone provides here (RLS is DEFENSE IN DEPTH in this
+   * codebase, never the sole isolation mechanism — this raw SQL still runs
+   * inside `withTenant`'s RLS-scoped transaction, but also states its own
+   * `tenant_id` predicate directly, matching every other raw-SQL site in this
+   * repo, research.md R3): `tenant_id = $1` (tenant isolation) and
+   * `embedding <=> $2::vector < MAX_VECTOR_DISTANCE` (FR-003's relevance
+   * floor — an unbounded nearest-N search would always return something
+   * regardless of how unrelated it actually is).
+   *
+   * The embedding is bound as a JSON-stringified array (`${JSON.stringify(
+   * queryEmbedding)}::vector`), NOT the raw `number[]` — verified live: a raw
+   * array fails Prisma's own parameter serialization for a Rust-side `Value`
+   * conversion before it ever reaches Postgres, while pgvector's own text
+   * input format (`[0.1,0.2,...]`) is byte-identical to `JSON.stringify`'s
+   * output for a plain number array, which is why the cast succeeds.
+   */
+  async findRelevantByEmbedding(
+    tenantId: string,
+    queryEmbedding: readonly number[],
+    candidatePool: number,
+  ): Promise<string[]> {
+    const vec = JSON.stringify(queryEmbedding);
+    const rows = await withTenant(this.prisma, tenantId, (tx) =>
+      tx.$queryRaw<{ id: string }[]>`
+        SELECT id FROM org_memory_entries
+        WHERE tenant_id = ${tenantId}::uuid
+          AND status = 'active'
+          AND embedding IS NOT NULL
+          AND embedding <=> ${vec}::vector < ${MAX_VECTOR_DISTANCE}
+        ORDER BY embedding <=> ${vec}::vector
+        LIMIT ${candidatePool}
+      `,
+    );
+    return rows.map((r) => r.id);
   }
 
   async getById(tenantId: string, entryId: string): Promise<MemoryEntry | null> {
@@ -195,6 +285,7 @@ export class OrgMemoryRepository {
           },
         }),
       );
+      this.embedAndStore(tenantId, entryId, write.title, write.summary); // research.md R1/R2 — AFTER commit, fire-and-forget
       return;
     }
 
@@ -223,6 +314,7 @@ export class OrgMemoryRepository {
           },
         }),
       );
+      this.embedAndStore(tenantId, write.entryId, write.title, write.summary); // research.md R1/R2
       return;
     }
 
@@ -289,6 +381,12 @@ export class OrgMemoryRepository {
         data: { ...(patch.title ? { title: patch.title } : {}), ...(patch.summary ? { summary: patch.summary } : {}), status, revision: seq },
       }),
     );
+    // research.md R1/R2 — the 4th write site. Re-embeds unconditionally from
+    // the resulting row (not just when title/summary were in the patch): a
+    // correction that only resolves status still leaves the existing
+    // embedding valid for the UNCHANGED title/summary, so re-running embed on
+    // the same text is a harmless no-op in that case, not a correctness risk.
+    this.embedAndStore(tenantId, entryId, row.title, row.summary);
     return toMemoryEntry(row);
   }
 
@@ -348,6 +446,7 @@ export class OrgMemoryRepository {
         },
       }),
     );
+    this.embedAndStore(tenantId, entryId, input.title, input.summary); // research.md R1/R2
     return toMemoryEntry(row);
   }
 

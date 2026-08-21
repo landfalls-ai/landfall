@@ -47,7 +47,7 @@ export function TelegramDoc(): React.ReactElement {
                 <span className="label">a Telegram chat with @BotFather creating a new bot.</span>
               </div>
             </div>
-            <figcaption>Screenshot pending — see this guide's tracked follow-up.</figcaption>
+            <figcaption>Screenshot pending: see this guide's tracked follow-up.</figcaption>
           </figure>
         </li>
         <li>
@@ -63,7 +63,7 @@ export function TelegramDoc(): React.ReactElement {
       <p className="lead">
         In Landfall, open <span className="mono">Settings → Integrations → Telegram</span>, paste
         the bot token, optionally set a default chat id, and run <span className="mono">Test connection</span>{' '}
-        (a read-only <span className="mono">getMe</span> call — no message is sent).
+        (a read-only <span className="mono">getMe</span> call; no message is sent).
       </p>
 
       <h2>Reference</h2>

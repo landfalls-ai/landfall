@@ -47,19 +47,19 @@ export function TeamsDoc(): React.ReactElement {
                 <span className="label">Teams channel's Incoming Webhook connector setup.</span>
               </div>
             </div>
-            <figcaption>Screenshot pending — see this guide's tracked follow-up.</figcaption>
+            <figcaption>Screenshot pending: see this guide's tracked follow-up.</figcaption>
           </figure>
         </li>
         <li>
           <h3>Copy the webhook URL</h3>
-          <p>Teams shows it once, on creation — the URL itself is the credential.</p>
+          <p>Teams shows it once, on creation: the URL itself is the credential.</p>
         </li>
       </ol>
 
       <h2>2. Add it to Landfall</h2>
       <p className="lead">
         In Landfall, open <span className="mono">Settings → Integrations → Microsoft Teams</span>,
-        paste the webhook URL, and run <span className="mono">Test connection</span> — Teams has no
+        paste the webhook URL, and run <span className="mono">Test connection</span>. Teams has no
         read/ping API for a webhook, so the test posts a real, visible message to the channel.
       </p>
 
@@ -75,7 +75,7 @@ export function TeamsDoc(): React.ReactElement {
           <tbody>
             <tr>
               <td>Incoming webhook URL</td>
-              <td>The Teams channel's incoming-webhook URL — the credential itself</td>
+              <td>The Teams channel's incoming-webhook URL, the credential itself</td>
             </tr>
           </tbody>
         </table>

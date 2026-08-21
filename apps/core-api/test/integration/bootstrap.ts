@@ -54,12 +54,20 @@ export interface IntegrationStack {
 
 /**
  * Apply the Prisma schema to the freshly-started database. The `citext`
- * extension is created first (the schema uses `@db.Citext`), then
- * `prisma db push` materialises every table. Push (not migrate) is used because
- * integration DBs are disposable and we only need the current shape.
+ * extension is created first (the schema uses `@db.Citext`), then `vector`
+ * (20260823-grandbo-memory-architecture: `OrgMemoryEntry.embedding` is
+ * `Unsupported("vector(1024)")` — without this, `prisma db push` fails on
+ * every integration spec, not just org-memory's, since it materialises the
+ * whole schema in one pass). `POSTGRES_IMAGE` (`libs/testing/src/
+ * containers.ts`) is already `pgvector/pgvector:pg16`, so the extension's
+ * binaries are present in the image — it was just never `CREATE EXTENSION`'d
+ * for these disposable databases before this feature needed it. Then
+ * `prisma db push` materialises every table. Push (not migrate) is used
+ * because integration DBs are disposable and we only need the current shape.
  */
 export async function applySchema(pg: StartedPostgres): Promise<void> {
   await pg.execSql('CREATE EXTENSION IF NOT EXISTS citext;');
+  await pg.execSql('CREATE EXTENSION IF NOT EXISTS vector;');
 
   execSync(
     'pnpm exec prisma db push --schema prisma/schema.prisma --skip-generate --accept-data-loss',

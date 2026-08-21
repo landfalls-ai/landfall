@@ -1,0 +1,27 @@
+-- ===========================================================================
+-- Migration 0046: org_memory_entries gains a semantic-similarity embedding
+-- ---------------------------------------------------------------------------
+-- 20260823-grandbo-memory-architecture: hybrid lexical+vector retrieval for
+-- Grandbo/org memory. This is the "dedicated, hand-authored migration" migration
+-- 0007's own comment already anticipated ("when the similar-incident feature
+-- lands"). 1024 dimensions — matches Titan Embed v2's production default and
+-- mxbai-embed-large's native local output exactly (research.md R4; the
+-- alternative, nomic-embed-text, is 768-dim and was rejected specifically to
+-- avoid a dimension mismatch).
+--
+-- Deliberately no index (research.md R10): a live measurement against a real
+-- 10k-row/50-tenant dataset found the query planner does not choose an HNSW
+-- index at this feature's actual scale (a few thousand entries per
+-- organization) — the tenant_id predicate is too selective for it to win, and
+-- a plain sequential scan doing exact KNN is both faster and more correct
+-- there (filtered ANN search has a real small-tenant recall gap an exact scan
+-- doesn't). Revisit only if real production volume ever demonstrates
+-- otherwise.
+--
+-- Nullable, additive: existing rows get NULL until embedded (write-time for
+-- new entries going forward, a one-off backfill script for pre-existing
+-- ones — FR-006). A NULL embedding does not exclude an entry from the
+-- existing, UNCHANGED lexical/tag matching path.
+-- ===========================================================================
+
+ALTER TABLE org_memory_entries ADD COLUMN embedding vector(1024);

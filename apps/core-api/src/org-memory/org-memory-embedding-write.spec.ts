@@ -1,0 +1,199 @@
+// org-memory-embedding-write.spec.ts — 20260823-grandbo-memory-architecture,
+// tasks.md T018. Unit tests (mocked `EmbeddingProvider`, no real DB — the raw
+// SQL itself is already covered live by T010/T011's Testcontainers suite,
+// review S7) confirming all FOUR real write sites (research.md R1) trigger
+// `embedAndStore` with the right `(title, summary)`, and that a provider
+// failure leaves the entry created/updated normally with `embedding` still
+// NULL (FR-007's write-side guarantee) rather than failing the write itself.
+//
+// `OrgMemoryRepository` talks to Prisma exclusively through `withTenant`
+// (`@landfall/persistence`), which itself calls `prisma.$transaction(fn)`.
+// Rather than mock Prisma's generated client surface directly (brittle,
+// couples this test to Prisma's own internal shape), this file provides a
+// small, honest in-memory fake implementing exactly the operations this
+// repository issues — `orgMemoryEvent`/`orgMemoryEntry` create/update/
+// findFirst, plus `$executeRaw` for both `withTenant`'s own `set_config` call
+// and `embedAndStore`'s vector UPDATE.
+import { OrgMemoryRepository } from './org-memory.repository';
+import type { EmbeddingProvider } from '@landfall/org-memory';
+
+const TENANT = '11111111-1111-1111-1111-111111111111';
+
+interface FakeEntryRow {
+  id: string;
+  tenantId: string;
+  title: string;
+  summary: string;
+  status: string;
+  revision: number;
+  sourceIncidentIds: string[];
+  subjectType: string;
+  subjectKey: string;
+  tags: string[];
+  confidence: string;
+  createdByUserId?: string | null;
+  createdByName?: string | null;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+/** A minimal, honest in-memory fake for exactly the Prisma surface
+ * `OrgMemoryRepository` uses — see file header. */
+function makeFakePrisma() {
+  const entries = new Map<string, FakeEntryRow>();
+  const eventSeqs = new Map<string, number>();
+  const vectorUpdates: Array<{ id: string; vec: string }> = [];
+
+  const tx = {
+    orgMemoryEvent: {
+      findFirst: async ({ where }: { where: { entryId: string } }) => {
+        const seq = eventSeqs.get(where.entryId);
+        return seq ? { seq } : null;
+      },
+      create: async ({ data }: { data: { entryId: string; seq: number } }) => {
+        eventSeqs.set(data.entryId, data.seq);
+        return data;
+      },
+    },
+    orgMemoryEntry: {
+      create: async ({ data }: { data: FakeEntryRow }) => {
+        const row = { ...data, createdAt: new Date(), updatedAt: new Date() };
+        entries.set(data.id, row);
+        return row;
+      },
+      update: async ({ where, data }: { where: { id: string }; data: Partial<FakeEntryRow> }) => {
+        const current = entries.get(where.id)!;
+        const updated = { ...current, ...data, updatedAt: new Date() };
+        entries.set(where.id, updated);
+        return updated;
+      },
+      findFirst: async ({ where }: { where: { id: string } }) => entries.get(where.id) ?? null,
+    },
+    $executeRaw: async (strings: TemplateStringsArray, ...values: unknown[]) => {
+      // `withTenant`'s own `set_config` call also lands here — only capture
+      // ones that look like the embedding UPDATE this test cares about.
+      const sql = strings.join('?');
+      if (sql.includes('SET embedding')) {
+        vectorUpdates.push({ id: String(values[1]), vec: String(values[0]) });
+      }
+      return undefined;
+    },
+  };
+
+  const prisma = {
+    $transaction: async (fn: (tx: unknown) => unknown) => fn(tx),
+    // `embedAndStore` deliberately runs AFTER (not inside) `withTenant`'s
+    // transaction (research.md R2) — it calls `this.prisma.$executeRaw`
+    // directly on the top-level client, not `tx.$executeRaw`. Reuse the same
+    // capture logic so both call sites land in one `vectorUpdates` array.
+    $executeRaw: tx.$executeRaw,
+  };
+
+  return { prisma: prisma as never, entries, vectorUpdates };
+}
+
+function mockProvider(impl: EmbeddingProvider['embed']): { provider: EmbeddingProvider; embed: jest.Mock } {
+  const embed = jest.fn(impl);
+  return { provider: { embed }, embed };
+}
+
+describe('OrgMemoryRepository — embedAndStore wiring across all four write sites (T018)', () => {
+  it('applyWrite create: triggers embed with title+summary, and a real vector UPDATE follows a successful embed', async () => {
+    const { prisma, vectorUpdates } = makeFakePrisma();
+    const { provider, embed } = mockProvider(async () => [0.1, 0.2, 0.3]);
+    const repo = new OrgMemoryRepository(prisma, provider);
+
+    await repo.applyWrite(
+      TENANT,
+      { kind: 'create', title: 'db pool exhausted', summary: 'core-api ran out of connections', confidence: 'established', subjectType: 'service', subjectKey: 'core-api', tags: ['core-api'], sourceIncidentId: 'inc-1', sourceClaimRef: { incidentId: 'inc-1', seq: 1 } },
+      'system:test',
+    );
+    await new Promise((r) => setImmediate(r)); // flush the fire-and-forget .then()
+
+    expect(embed).toHaveBeenCalledWith('db pool exhausted\ncore-api ran out of connections');
+    expect(vectorUpdates).toHaveLength(1);
+  });
+
+  it('applyWrite revise: triggers embed with the REVISED title+summary, not the original', async () => {
+    const { prisma, entries, vectorUpdates } = makeFakePrisma();
+    const { provider, embed } = mockProvider(async () => [0.1]);
+    const repo = new OrgMemoryRepository(prisma, provider);
+
+    await repo.applyWrite(TENANT, { kind: 'create', title: 'original', summary: 'original summary', confidence: 'established', subjectType: 'service', subjectKey: 'x', tags: [], sourceIncidentId: 'inc-1', sourceClaimRef: { incidentId: 'inc-1', seq: 1 } }, 'system:test');
+    await new Promise((r) => setImmediate(r));
+    // applyWrite's own return type is void — the entry id isn't handed back,
+    // so read it from the fake's own in-memory store (exactly one entry
+    // exists at this point).
+    const entryId = [...entries.keys()][0];
+    embed.mockClear();
+    vectorUpdates.length = 0;
+
+    await repo.applyWrite(TENANT, { kind: 'revise', entryId, title: 'revised title', summary: 'revised summary', confidence: 'established', sourceIncidentId: 'inc-2', sourceClaimRef: { incidentId: 'inc-1', seq: 1 } }, 'system:test');
+    await new Promise((r) => setImmediate(r));
+
+    expect(embed).toHaveBeenCalledWith('revised title\nrevised summary');
+    expect(vectorUpdates).toHaveLength(1);
+  });
+
+  it('createManual: triggers embed with the manual entry\'s title+summary', async () => {
+    const { prisma, vectorUpdates } = makeFakePrisma();
+    const { provider, embed } = mockProvider(async () => [0.5, 0.5]);
+    const repo = new OrgMemoryRepository(prisma, provider);
+
+    await repo.createManual(TENANT, { subjectType: 'service', subjectKey: 'checkout-api', title: 'manual title', summary: 'manual summary', tags: ['checkout-api'] }, 'user-1', 'Test User');
+    await new Promise((r) => setImmediate(r));
+
+    expect(embed).toHaveBeenCalledWith('manual title\nmanual summary');
+    expect(vectorUpdates).toHaveLength(1);
+  });
+
+  it('correct(): triggers embed with the CORRECTED title+summary after an admin patch', async () => {
+    const { prisma, vectorUpdates } = makeFakePrisma();
+    const { provider, embed } = mockProvider(async () => [0.9]);
+    const repo = new OrgMemoryRepository(prisma, provider);
+
+    const created = await repo.createManual(TENANT, { subjectType: 'service', subjectKey: 'checkout-api', title: 'before', summary: 'before summary', tags: [] }, 'user-1', 'Test User');
+    await new Promise((r) => setImmediate(r));
+    embed.mockClear();
+    vectorUpdates.length = 0;
+
+    // createManual leaves the entry 'active', and nextStatus('active',
+    // 'memory.entry.corrected') is a defined no-op transition (an admin can
+    // correct an already-active entry's wording without it having been
+    // conflicted first) — so this drives correct() through its real,
+    // supported path.
+    await repo.correct(TENANT, created.id, 'user-1', { title: 'after', summary: 'after summary' });
+    await new Promise((r) => setImmediate(r));
+
+    expect(embed).toHaveBeenCalledWith('after\nafter summary');
+    expect(vectorUpdates).toHaveLength(1);
+  });
+
+  it('FR-007 write-side guarantee: a provider that REJECTS still leaves the entry created, embedding left NULL, and the caller\'s own promise resolves (never rejects)', async () => {
+    const { prisma, entries, vectorUpdates } = makeFakePrisma();
+    const { provider } = mockProvider(async () => {
+      throw new Error('simulated provider outage');
+    });
+    const repo = new OrgMemoryRepository(prisma, provider);
+
+    await expect(
+      repo.applyWrite(TENANT, { kind: 'create', title: 'title', summary: 'summary', confidence: 'established', subjectType: 'service', subjectKey: 'x', tags: [], sourceIncidentId: 'inc-1', sourceClaimRef: { incidentId: 'inc-1', seq: 1 } }, 'system:test'),
+    ).resolves.toBeUndefined();
+    await new Promise((r) => setImmediate(r));
+
+    expect(entries.size).toBe(1); // the entry itself was created successfully
+    expect(vectorUpdates).toHaveLength(0); // no UPDATE ever ran — embedding stays NULL
+  });
+
+  it('FR-007 write-side guarantee: a provider that degrades gracefully (returns null) also leaves embedding NULL without any UPDATE', async () => {
+    const { prisma, entries, vectorUpdates } = makeFakePrisma();
+    const { provider } = mockProvider(async () => null);
+    const repo = new OrgMemoryRepository(prisma, provider);
+
+    const created = await repo.createManual(TENANT, { subjectType: 'service', subjectKey: 'x', title: 't', summary: 's', tags: [] }, 'user-1', 'Test User');
+    await new Promise((r) => setImmediate(r));
+
+    expect(entries.has(created.id)).toBe(true);
+    expect(vectorUpdates).toHaveLength(0);
+  });
+});

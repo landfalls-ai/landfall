@@ -97,7 +97,7 @@ export function Privacy(): React.ReactElement {
             On the marketing site only, a <strong>random identifier for that visit only</strong>,
             held in memory and gone when you close the tab. It lets us tell "one person looked at
             three sections" from "three people looked at one each".{' '}
-            <strong>This documentation site issues no identifier at all</strong> — page views here
+            <strong>This documentation site issues no identifier at all</strong>: page views here
             are counted and never linked to each other or to you.
           </li>
           <li>

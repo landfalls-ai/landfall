@@ -6,10 +6,10 @@ export function SentryDoc(): React.ReactElement {
       <div className="eyebrow">Integrations · Telemetry</div>
       <h1>Connecting Sentry to Landfall</h1>
       <p className="lead">
-        Sentry is usually the first system to know an incident exists — most real incidents start
+        Sentry is usually the first system to know an incident exists: most real incidents start
         life as an application exception, not an infrastructure alarm. This guide covers three
         things: creating a scoped auth token and pasting it in, what the investigator agent can
-        read once connected, and — under its own section below — wiring Sentry's issue-alert
+        read once connected, and, under its own section below, wiring Sentry's issue-alert
         webhook so it opens a Landfall war room automatically.
       </p>
 
@@ -29,14 +29,14 @@ export function SentryDoc(): React.ReactElement {
       <ul>
         <li>A Sentry account, and to know your organization's slug (shown in the URL after sign-in, e.g. <span className="mono">sentry.io/organizations/&lt;org-slug&gt;/</span>).</li>
         <li>An admin on your Landfall organization, to save the connection under <span className="mono">Settings → Integrations</span>.</li>
-        <li>If you self-host Sentry: your instance's base URL — Landfall calls the same <span className="mono">/api/0/…</span> surface on any origin.</li>
+        <li>If you self-host Sentry: your instance's base URL. Landfall calls the same <span className="mono">/api/0/…</span> surface on any origin.</li>
       </ul>
 
       <h2>1. Create a Sentry auth token</h2>
       <p className="lead">
         Landfall only ever <em>reads</em> from Sentry: it verifies the token is alive and then
         reads issues/events when an incident is being investigated. An{' '}
-        <strong>Internal Integration</strong>'s own token is the narrowest option — scoped to one
+        <strong>Internal Integration</strong>'s own token is the narrowest option: scoped to one
         internal integration you create and name, rather than a broad personal auth token. Give it{' '}
         <span className="mono">Read</span> access to <strong>Issue &amp; Event</strong> and{' '}
         <span className="mono">Read</span> access to <strong>Organization</strong>; nothing else is
@@ -59,14 +59,14 @@ export function SentryDoc(): React.ReactElement {
                 <span className="label">Sentry's New Internal Integration form, named and with Issue &amp; Event / Organization permissions set to Read.</span>
               </div>
             </div>
-            <figcaption>Screenshot pending — see this guide's tracked follow-up.</figcaption>
+            <figcaption>Screenshot pending: see this guide's tracked follow-up.</figcaption>
           </figure>
         </li>
         <li>
           <h3>Permissions: Issue &amp; Event → Read, Organization → Read</h3>
           <p>
             Both are read-level, nothing more. Landfall never resolves, assigns, or otherwise
-            mutates a Sentry issue through this token — the read plugin's operations are
+            mutates a Sentry issue through this token; the read plugin's operations are
             structurally read-only regardless of what a broader token could do.
           </p>
         </li>
@@ -89,7 +89,7 @@ export function SentryDoc(): React.ReactElement {
                 <span className="label">Sentry showing a newly created Internal Integration's token value, with a copy-to-clipboard control.</span>
               </div>
             </div>
-            <figcaption>Screenshot pending — see this guide's tracked follow-up.</figcaption>
+            <figcaption>Screenshot pending: see this guide's tracked follow-up.</figcaption>
           </figure>
         </li>
       </ol>
@@ -106,7 +106,7 @@ export function SentryDoc(): React.ReactElement {
           <h3>Paste the token and organization slug, then Test connection</h3>
           <p>
             Landfall calls Sentry's own organization-details API with the token before saving
-            anything — a token that can't authenticate, or an organization slug Sentry doesn't
+            anything: a token that can't authenticate, or an organization slug Sentry doesn't
             recognize, is refused outright rather than stored as "configured but unverified."
           </p>
           <figure>
@@ -122,7 +122,7 @@ export function SentryDoc(): React.ReactElement {
                 <span className="label">Landfall's Sentry integration panel showing a green connected status and the message Sentry organization verified.</span>
               </div>
             </div>
-            <figcaption>Screenshot pending — see this guide's tracked follow-up.</figcaption>
+            <figcaption>Screenshot pending: see this guide's tracked follow-up.</figcaption>
           </figure>
         </li>
         <li>
@@ -135,7 +135,7 @@ export function SentryDoc(): React.ReactElement {
       <p>
         Connecting Sentry (above) lets the investigator agent read your issues and events during
         an investigation. It's a separate step to have a Sentry issue-alert{' '}
-        <em>open</em> that investigation in the first place — see{' '}
+        <em>open</em> that investigation in the first place; see{' '}
         <a href="/triggering/sentry">Triggering Integrations → Sentry</a> for the webhook setup,
         the exact body Sentry sends, and worked examples. The two are independent; most teams
         eventually set up both.
@@ -146,7 +146,7 @@ export function SentryDoc(): React.ReactElement {
         <ul style={{ margin: 0, paddingLeft: 18 }}>
           <li>Double check the organization slug matches exactly what's in your Sentry URL; a typo is the most common cause.</li>
           <li>Confirm the Internal Integration hasn't been disabled or the token regenerated since you copied it.</li>
-          <li>The token needs <span className="mono">Read</span> access to <strong>Organization</strong> at minimum — a token scoped to only Issue &amp; Event will be rejected by the verify call.</li>
+          <li>The token needs <span className="mono">Read</span> access to <strong>Organization</strong> at minimum; a token scoped to only Issue &amp; Event will be rejected by the verify call.</li>
           <li>Self-hosted Sentry: confirm the API base URL override has no trailing path beyond the origin (Landfall appends <span className="mono">/api/0/…</span> itself).</li>
         </ul>
       </div>
@@ -161,12 +161,12 @@ export function SentryDoc(): React.ReactElement {
             <strong>Configured</strong>.
           </li>
           <li>
-            Edit the Internal Integration in Sentry and add the missing permission — no need to
+            Edit the Internal Integration in Sentry and add the missing permission; no need to
             create a new token or reconnect in Landfall, the existing token keeps working.
           </li>
           <li>
             Confirm a default project slug is set (or that the agent is being asked about a
-            specific one) — <span className="mono">listIssues</span> needs a project.
+            specific one): <span className="mono">listIssues</span> needs a project.
           </li>
         </ul>
       </div>
@@ -191,7 +191,7 @@ export function SentryDoc(): React.ReactElement {
             </tr>
             <tr>
               <td>Organization slug</td>
-              <td>Your Sentry org's slug — shown in the URL after sign-in</td>
+              <td>Your Sentry org's slug, shown in the URL after sign-in</td>
             </tr>
             <tr>
               <td>Default project slug</td>
@@ -205,7 +205,7 @@ export function SentryDoc(): React.ReactElement {
               <td>Read operations</td>
               <td>
                 Project issues (<span className="mono">listIssues</span>) and an issue's error
-                events (<span className="mono">listIssueEvents</span>) — stack traces, tags,
+                events (<span className="mono">listIssueEvents</span>): stack traces, tags,
                 breadcrumbs, not performance/tracing data. <span className="mono">full=true</span>{' '}
                 on <span className="mono">listIssueEvents</span> returns the complete event
                 payload, which can include request/user context; it is returned exactly as Sentry
