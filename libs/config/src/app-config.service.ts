@@ -111,6 +111,17 @@ export class AppConfigService {
     return this.get('WEB_BASE_URL');
   }
 
+  /** Extra web origins CORS must also allow, beyond `webBaseUrl`/`publicBaseUrl`
+   *  (e.g. a second CloudFront alias for the same deployed SPA) — see
+   *  `ADDITIONAL_CORS_ORIGINS`'s own schema comment. Comma-separated; blank
+   *  entries (from a trailing comma or an unset/empty value) are dropped. */
+  get additionalCorsOrigins(): string[] {
+    return this.get('ADDITIONAL_CORS_ORIGINS')
+      .split(',')
+      .map((o) => o.trim())
+      .filter((o) => o.length > 0);
+  }
+
   /** Whether a newly triggered incident auto-starts the Diagnosis Agent (feature 014/015). */
   get diagnosisAutostart(): boolean {
     return this.get('DIAGNOSIS_AUTOSTART') === 'true';

@@ -8,7 +8,7 @@ import { AppConfigService } from '@landfall/config';
 import { AppModule } from './app.module';
 import { setupOpenApi } from './openapi';
 import { RedisIoAdapter } from './realtime/redis-io.adapter';
-import { buildCorsOriginCheck, toOrigin } from './cors/cors-allow-list';
+import { buildAllowedOrigins, buildCorsOriginCheck } from './cors/cors-allow-list';
 import { mcpOAuthCors } from './cors/mcp-oauth-cors';
 import {
   PD_WEBHOOK_BODY_LIMIT,
@@ -94,13 +94,16 @@ async function bootstrap() {
 
   // Hardening pass (issue #171): replaces `origin: true` (reflect-any-origin)
   // with an explicit allow-list built from WEB_BASE_URL (the SPA's own
-  // origin) and PUBLIC_BASE_URL (the API's own public origin — covers the
-  // API-hosted OpenAPI UI, not a second front-end origin). Any
+  // origin), PUBLIC_BASE_URL (the API's own public origin — covers the
+  // API-hosted OpenAPI UI, not a second front-end origin), and any
+  // ADDITIONAL_CORS_ORIGINS (a real 2026-08-21 production bug: a second
+  // CloudFront alias for the same deployed SPA was silently CORS-rejected —
+  // see `buildAllowedOrigins`'s own comment). Any
   // http://localhost:*/http://127.0.0.1:* origin is additionally allowed
   // outside production, so a Vite dev server that landed on a non-default
   // port (Vite increments past 5173 when it's taken) is not locked out.
   const appConfig = app.get(AppConfigService);
-  const corsAllowedOrigins = [toOrigin(appConfig.webBaseUrl), toOrigin(appConfig.publicBaseUrl)];
+  const corsAllowedOrigins = buildAllowedOrigins(appConfig);
   app.enableCors({
     origin: buildCorsOriginCheck(corsAllowedOrigins, {
       allowLocalhostInDev: process.env.NODE_ENV !== 'production',

@@ -4,7 +4,7 @@ import { createAdapter } from '@socket.io/redis-adapter';
 import { AppConfigService } from '@landfall/config';
 import { Redis } from 'ioredis';
 import type { Server, ServerOptions } from 'socket.io';
-import { buildCorsOriginCheck, toOrigin } from '../cors/cors-allow-list';
+import { buildAllowedOrigins, buildCorsOriginCheck } from '../cors/cors-allow-list';
 
 /**
  * Socket.IO adapter backed by the Redis (Valkey) pub/sub adapter (US8, T076).
@@ -64,7 +64,7 @@ export class RedisIoAdapter extends IoAdapter {
    */
   override createIOServer(port: number, options?: ServerOptions): Server {
     const config = this.app.get(AppConfigService);
-    const allowedOrigins = [toOrigin(config.webBaseUrl), toOrigin(config.publicBaseUrl)];
+    const allowedOrigins = buildAllowedOrigins(config);
     // `options` is optional (Nest supplies it once the decorator's own config
     // is merged in; `path` and the rest of `ServerOptions`' required-looking
     // fields are actually filled with defaults by the underlying Socket.IO
