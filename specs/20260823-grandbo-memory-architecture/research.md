@@ -128,7 +128,11 @@ feature explicitly forbids, and it would break an existing passing integration a
 **Decision**: add an explicit cosine-distance cutoff to the vector query (`WHERE embedding
 <=> $1 < 0.4` — a threshold to be tuned against real data during implementation, not
 treated as exact; recorded as an explicit `MAX_VECTOR_DISTANCE` constant, not a magic
-number inline) and an empty-result path exactly like the existing lexical path already
+number inline. **Shipped value: 0.5**, not 0.4 — deliberately widened during implementation
+for short free-text strings, see `MAX_VECTOR_DISTANCE`'s own comment in
+`org-memory.repository.ts` for the reasoning; this section's `0.4` is left as the original
+design-time estimate, not corrected retroactively, since it was never treated as exact) and
+an empty-result path exactly like the existing lexical path already
 has. A vector search with nothing genuinely close returns nothing, same as
 `matchRelevantEntries` already does today for zero tag overlap.
 

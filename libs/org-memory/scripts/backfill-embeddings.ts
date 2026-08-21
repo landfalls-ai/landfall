@@ -19,6 +19,20 @@
  *
  * Run: DATABASE_URL=... LANDFALL_AGENT_PROVIDER=ollama|bedrock \
  *      pnpm exec ts-node libs/org-memory/scripts/backfill-embeddings.ts
+ *
+ * Post-merge review fix (2026-08-21, real finding): `DATABASE_URL` here MUST
+ * be a role that bypasses Row-Level Security (the bootstrap/migration
+ * superuser — migration 0006's own precedent: "Migrations are still applied
+ * by the owner/superuser"), NEVER the app's own constrained connection
+ * string (`landfall_app` in every AWS environment, per that same migration).
+ * This is a cross-tenant maintenance sweep by design — it has to see every
+ * tenant's NULL-embedding rows in one pass, which only an RLS-bypassing role
+ * can do. Under `landfall_app`, `org_memory_entries`'s `FORCE ROW LEVEL
+ * SECURITY` policy denies every row (no `app.tenant_id` GUC is ever set
+ * here), and the SELECT below would silently return zero rows — printing
+ * "Found 0 entries" and exiting 0, looking exactly like a completed backfill
+ * when nothing actually ran. `main()` checks this for real at startup and
+ * refuses to proceed rather than risk that silent no-op.
  */
 import { PrismaClient } from '@prisma/client';
 import { BedrockRuntimeClient, InvokeModelCommand } from '@aws-sdk/client-bedrock-runtime';
@@ -64,9 +78,27 @@ async function embed(text: string): Promise<number[] | null> {
   }
 }
 
+async function assertBypassesRls(prisma: PrismaClient): Promise<void> {
+  const [row] = await prisma.$queryRaw<{ current_user: string; can_bypass: boolean }[]>`
+    SELECT current_user, (rolsuper OR rolbypassrls) AS can_bypass
+    FROM pg_roles WHERE rolname = current_user
+  `;
+  if (!row?.can_bypass) {
+    console.error(
+      `Refusing to run: connected as '${row?.current_user ?? 'unknown'}', which does NOT bypass ` +
+        `Row-Level Security. This is a cross-tenant maintenance sweep — it must run with a role that ` +
+        `bypasses RLS (the bootstrap/migration superuser), never the app's own constrained ` +
+        `DATABASE_URL ('landfall_app' in every AWS environment). Under RLS this script would silently ` +
+        `see zero rows and exit looking like a completed backfill, per the review that caught this.`,
+    );
+    process.exit(1);
+  }
+}
+
 async function main(): Promise<void> {
   const prisma = new PrismaClient();
   await prisma.$connect();
+  await assertBypassesRls(prisma);
 
   const rows = await prisma.$queryRaw<{ id: string; tenant_id: string; title: string; summary: string }[]>`
     SELECT id, tenant_id, title, summary FROM org_memory_entries WHERE embedding IS NULL
@@ -82,9 +114,15 @@ async function main(): Promise<void> {
       console.warn(`  skipped ${row.id} — embed provider degraded, will retry on next run`);
       continue;
     }
+    // `AND embedding IS NULL` (review nit, fixed while touching this file):
+    // guards against reverting a concurrent live `correct()` that re-embedded
+    // this same row between this script's SELECT and this UPDATE — without
+    // it, a stale vector could silently overwrite a fresher one and, since
+    // the column would no longer be NULL, no future backfill run would ever
+    // re-pick the row up to fix it.
     await prisma.$executeRaw`
       UPDATE org_memory_entries SET embedding = ${JSON.stringify(vec)}::vector
-      WHERE id = ${row.id}::uuid AND tenant_id = ${row.tenant_id}::uuid`;
+      WHERE id = ${row.id}::uuid AND tenant_id = ${row.tenant_id}::uuid AND embedding IS NULL`;
     embedded++;
   }
 

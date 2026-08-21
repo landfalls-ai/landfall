@@ -436,6 +436,39 @@ passed."
   research, review N5). Done 2026-08-20: recorded as `research.md`'s own N5 section
   (previously only in this task's own text) — durable, findable record for whoever picks
   it up.
+- [X] T026 **Post-merge fix (2026-08-21), real finding from an automated code review run
+  against PR #1970 after it had already merged to `dev` and deployed.** Blocking finding,
+  confirmed correct against the actual migration SQL before fixing: `embedAndStore`'s
+  vector UPDATE (`org-memory.repository.ts`) and the backfill script's SELECT/UPDATE
+  (`backfill-embeddings.ts`) both ran through a bare Prisma call that never set the
+  `app.tenant_id` GUC `org_memory_entries`'s `FORCE ROW LEVEL SECURITY` policy
+  (migration `0030_org_memory`) checks. In any environment connecting as the non-superuser
+  `landfall_app` role — every AWS environment, per migration `0006_app_role`'s own header
+  comment — both operations would silently match/return ZERO rows: no error, no log, just
+  `embedding` staying `NULL` forever, indistinguishable from FR-007's intended graceful-
+  degradation path. Only local/Testcontainers (which connect as the bootstrap superuser,
+  bypassing RLS entirely) ever let this appear to work — confirmed live: `landfall_app`
+  doesn't even exist in this session's local dev DB (provisioned via `prisma db push`,
+  which — unlike `migrate deploy` — never runs migration-only raw SQL like `CREATE ROLE`/
+  `CREATE POLICY`), a separate, pre-existing environment gap this task does NOT attempt to
+  fix, but which explains why neither the unit tests nor the Testcontainers integration
+  suite could have caught this on their own. **Fix**: `embedAndStore`'s UPDATE now runs
+  through its own `withTenant(this.prisma, tenantId, tx => tx.$executeRaw\`...\`)` call — a
+  separate transaction from the entry's own write, still strictly AFTER it commits, per
+  research.md R2's original design. The backfill script now asserts
+  `rolsuper OR rolbypassrls` for its connected role at startup (`SELECT ... FROM pg_roles
+  WHERE rolname = current_user`) and refuses to run rather than silently no-op under RLS —
+  live-verified against the real local Postgres: passes for the local bootstrap superuser
+  (finds the 0 already-backfilled entries from T019's earlier run), confirmed by direct SQL
+  inspection of migration `0006`/`0030` to actually block a non-bypassing role rather than
+  live-tested against one (no `landfall_app` connection available in this local DB, per the
+  gap above). Also fixed the review's non-blocking nit (an `AND embedding IS NULL` guard on
+  the backfill UPDATE, preventing a concurrent live `correct()` from being silently
+  reverted) and its stale-doc nit (`research.md` R6 said `< 0.4`; the shipped
+  `MAX_VECTOR_DISTANCE` is `0.5` — noted inline rather than silently rewritten, since R6's
+  own text already flagged 0.4 as a to-be-tuned estimate, not a promise). All 6
+  `org-memory-embedding-write.spec.ts` unit tests re-verified green after the fix; `core-api`
+  typecheck clean.
 
 ## Dependencies
 

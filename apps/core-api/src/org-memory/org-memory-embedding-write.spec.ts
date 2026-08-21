@@ -82,10 +82,15 @@ function makeFakePrisma() {
 
   const prisma = {
     $transaction: async (fn: (tx: unknown) => unknown) => fn(tx),
-    // `embedAndStore` deliberately runs AFTER (not inside) `withTenant`'s
-    // transaction (research.md R2) — it calls `this.prisma.$executeRaw`
-    // directly on the top-level client, not `tx.$executeRaw`. Reuse the same
-    // capture logic so both call sites land in one `vectorUpdates` array.
+    // Post-merge review fix (2026-08-21): `embedAndStore` now runs its
+    // UPDATE through its own `withTenant` call (a separate transaction from
+    // the entry's own write, but still AFTER it commits, per research.md
+    // R2) rather than a bare `this.prisma.$executeRaw` — the bare call never
+    // set the `app.tenant_id` GUC RLS checks, so it silently matched zero
+    // rows under `landfall_app` (see the repository's own comment on this).
+    // `$transaction` above already routes to `tx`, so no separate top-level
+    // `$executeRaw` is exercised by this code path any more; kept for the
+    // rare case a future call site adds one outside `withTenant`.
     $executeRaw: tx.$executeRaw,
   };
 
