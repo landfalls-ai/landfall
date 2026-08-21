@@ -213,6 +213,27 @@ receivers:
           <strong>attaches</strong> to the same incident rather than opening a second one — the
           same <span className="mono">groupKey</span> is the attach identity.
         </p>
+        <p>
+          This is the real result from Landfall's own dev environment — this exact rule fired for
+          real (the Collector was deliberately stopped to test the path end to end), and Alertmanager
+          delivered the notification above. The incidents list shows it with an{' '}
+          <span className="mono">Alertmanager</span> provenance badge, the <span className="mono">otel-collector</span>{' '}
+          entity, and the rule's own summary text — nothing here is a mock-up:
+        </p>
+        <figure>
+          <div className="browser-frame">
+            <div className="browser-chrome">
+              <div className="dot3" />
+              <div className="dot3" />
+              <div className="dot3" />
+              <div className="url">Incidents</div>
+            </div>
+            <img
+              src="/images/alertmanager/incidents-list-triggered.jpg"
+              alt="Landfall's Incidents list showing an OtelCollectorDown incident with an Alertmanager provenance badge, the otel-collector entity tag, and the summary 'OpenTelemetry Collector is not being scraped successfully' — opened automatically from the real Alertmanager webhook."
+            />
+          </div>
+        </figure>
 
         <h2 id="mapping">What Alertmanager's fields become</h2>
         <div className="table-wrap">
