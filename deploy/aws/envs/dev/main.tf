@@ -205,6 +205,12 @@ module "secrets" {
     AWS_SECRET_ACCESS_KEY = var.sandbox_worker_aws_secret_access_key
     PUBLIC_BASE_URL       = "https://api-dev.landfalls.ai"
     WEB_BASE_URL          = "https://dev.landfalls.ai"
+    # Real production bug (2026-08-21): app.landfalls.ai is the web CloudFront
+    # distribution's OTHER alias (see `additional_aliases` below) for this SAME
+    # deployed app — a user landing there (the friendlier-looking domain) got
+    # silently CORS-rejected on login, because WEB_BASE_URL alone can only ever
+    # express one allowed web origin. Additive, never a replacement for it.
+    ADDITIONAL_CORS_ORIGINS = "https://app.landfalls.ai"
     # Dev is externally reachable (US1) but not yet open to reviewers generally —
     # gate magic-link sign-in to the operator's own address for now. Prod
     # deliberately has no equivalent (its whole purpose is real user signup).

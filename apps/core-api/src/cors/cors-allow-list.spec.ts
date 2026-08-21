@@ -1,4 +1,4 @@
-import { buildCorsOriginCheck, toOrigin } from './cors-allow-list';
+import { buildAllowedOrigins, buildCorsOriginCheck, toOrigin } from './cors-allow-list';
 
 function runCheck(
   allowedOrigins: readonly string[],
@@ -54,6 +54,45 @@ describe('buildCorsOriginCheck — hardening pass (issue #171)', () => {
   it('does not allow a non-localhost, non-allow-listed origin even in dev mode', async () => {
     const { allow } = await runCheck(allowed, { allowLocalhostInDev: true }, 'https://evil.example.com');
     expect(allow).toBe(false);
+  });
+});
+
+describe('buildAllowedOrigins — real 2026-08-21 production bug (a second CloudFront alias for the same SPA was silently CORS-rejected)', () => {
+  it('includes webBaseUrl and publicBaseUrl when no additional origins are configured', () => {
+    const origins = buildAllowedOrigins({
+      webBaseUrl: 'https://dev.landfalls.ai',
+      publicBaseUrl: 'https://api-dev.landfalls.ai',
+      additionalCorsOrigins: [],
+    });
+    expect(origins).toEqual(['https://dev.landfalls.ai', 'https://api-dev.landfalls.ai']);
+  });
+
+  it('also includes every configured additional origin, normalized to a bare origin', () => {
+    const origins = buildAllowedOrigins({
+      webBaseUrl: 'https://dev.landfalls.ai',
+      publicBaseUrl: 'https://api-dev.landfalls.ai',
+      additionalCorsOrigins: ['https://app.landfalls.ai/'],
+    });
+    expect(origins).toEqual(['https://dev.landfalls.ai', 'https://api-dev.landfalls.ai', 'https://app.landfalls.ai']);
+  });
+
+  it('deduplicates when an additional origin repeats webBaseUrl/publicBaseUrl', () => {
+    const origins = buildAllowedOrigins({
+      webBaseUrl: 'https://dev.landfalls.ai',
+      publicBaseUrl: 'https://api-dev.landfalls.ai',
+      additionalCorsOrigins: ['https://dev.landfalls.ai'],
+    });
+    expect(origins).toEqual(['https://dev.landfalls.ai', 'https://api-dev.landfalls.ai']);
+  });
+
+  it('the resulting list actually allows a request from an additional origin (the real bug this fixes)', async () => {
+    const origins = buildAllowedOrigins({
+      webBaseUrl: 'https://dev.landfalls.ai',
+      publicBaseUrl: 'https://api-dev.landfalls.ai',
+      additionalCorsOrigins: ['https://app.landfalls.ai'],
+    });
+    const { allow } = await runCheck(origins, { allowLocalhostInDev: false }, 'https://app.landfalls.ai');
+    expect(allow).toBe(true);
   });
 });
 
