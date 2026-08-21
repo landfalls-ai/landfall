@@ -67,12 +67,37 @@ services:
         condition: service_healthy
     restart: unless-stopped
 
-  # OpenFGA — fine-grained authorization. In-memory datastore for local dev.
+  # OpenFGA — fine-grained authorization. Postgres-backed, matching production
+  # (deploy/aws/modules/app_instance/templates/docker-compose.yml.tftpl) — this
+  # used to be `OPENFGA_DATASTORE_ENGINE: memory`, which loses every
+  # authorization tuple on any restart while Postgres's own data survives.
+  # That mismatch broke a real local session (2026-08-21, landfalls-ai/landfall#1973):
+  # an org/membership row that predated the last restart existed in Postgres
+  # with zero matching OpenFGA tuple, and every permission-guarded route 403'd
+  # with no hint why. `openfga-migrate` creates OpenFGA's own tables in the
+  # SAME Postgres database (its own schema, no RLS/tenant policies involved —
+  # tenancy in the authz store is expressed in the tuples themselves) and must
+  # complete before `openfga` starts; it's a one-shot job, safe to re-run.
+  openfga-migrate:
+    image: openfga/openfga:latest
+    command: ["migrate"]
+    environment:
+      OPENFGA_DATASTORE_ENGINE: postgres
+      OPENFGA_DATASTORE_URI: postgresql://landfall:landfall@postgres:5432/landfall?sslmode=disable
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+
   openfga:
     image: openfga/openfga:latest
     command: ["run"]
     environment:
-      OPENFGA_DATASTORE_ENGINE: memory
+      OPENFGA_DATASTORE_ENGINE: postgres
+      OPENFGA_DATASTORE_URI: postgresql://landfall:landfall@postgres:5432/landfall?sslmode=disable
+    depends_on:
+      openfga-migrate:
+        condition: service_completed_successfully
     ports:
       - "8081:8080"   # host 8081 = OpenFGA HTTP API (matches OPENFGA_API_URL)
       - "8082:8081"   # gRPC API (optional)
