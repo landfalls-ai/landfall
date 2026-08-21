@@ -20,6 +20,22 @@ name: deploy-aws-dev
 on:
   push:
     branches: ['dev']
+    # Found live 2026-08-21: a Terraform-only push (deploy/aws/**, zero apps/libs changes) still
+    # rebuilt+pushed BOTH app images and ran a full redeploy — ~8 minutes for a change this
+    # workflow's own header above says it deliberately does NOT act on ("Infrastructure changes
+    # stay a human-run terraform apply"). That was always the intent; there was just never a
+    # path filter enforcing it. Mirrors ci.yml's pull_request paths-ignore, plus deploy/aws/**
+    # itself — this workflow never runs Terraform, so a Terraform-only diff has nothing here to
+    # trigger legitimately.
+    paths-ignore:
+      - '**/*.md'
+      - 'specs/**'
+      - 'docs/**'
+      - 'demos/**'
+      - 'Landfall demo build and fixes/**'
+      - 'deploy/aws/**'
+      - LICENSE
+      - .gitignore
 
 permissions:
   id-token: write
