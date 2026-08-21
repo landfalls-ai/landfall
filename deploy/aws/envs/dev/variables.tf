@@ -28,6 +28,20 @@ variable "mcp_token_secret" {
   default     = ""
 }
 
+# 20260824-otel-collector (US3, FR-008b) — the two-step bootstrap this variable's own comment on
+# modules/app_instance/variables.tf describes: issue the secret via `POST
+# /o/<slug>/triggers/alertmanager-secret` first (an operator/admin action, not something Terraform
+# can do), THEN thread the raw value returned here, in a gitignored terraform.tfvars, for a second
+# apply. Empty (the default) renders Alertmanager's webhook header with no value, which is safe —
+# every organization's stored hash is NULL until issued, and a NULL hash never matches an empty
+# string either, so deliveries are refused with the ordinary uniform 401 rather than accepted
+# unauthenticated.
+variable "alertmanager_webhook_secret" {
+  type      = string
+  sensitive = true
+  default   = ""
+}
+
 variable "smtp_host" {
   type = string
 }

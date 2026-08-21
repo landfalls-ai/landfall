@@ -90,22 +90,32 @@ services:
       # 20260823-grandbo-memory-architecture (research.md R11) — same lockstep
       # requirement as BEDROCK_MODEL_ID above, against Titan Embed's own ARN.
       BEDROCK_EMBEDDING_MODEL_ID: "${bedrock_embedding_model_id}"
-      # No OTLP collector runs in this environment, so the SDK was retrying a dead
-      # localhost:4318 every ~30s and writing a full stack trace each time — ~5 MB/day,
-      # roughly 15% of the 34 MB/day log-ingest alarm budget, spent on an error nobody
-      # reads. `none` stops the export while leaving the SDK running, so spans still
-      # record and `traceId`/`spanId` still land on every log line (feature 039 relies
-      # on that correlation). Do NOT "fix" this with OTEL_SDK_DISABLED — that skips SDK
-      # startup entirely and silently strips trace ids from the logs.
-      # Point these at a real collector if one is ever deployed here; note that
-      # exporting OTel metrics to CloudWatch bills per custom metric (~$0.30/metric/mo,
-      # 50-200 streams), which is the one path that would actually threaten the budget.
-      OTEL_TRACES_EXPORTER: "none"
-      OTEL_METRICS_EXPORTER: "none"
+      # 20260824-otel-collector (T016, FR-002/FR-003): a real Collector now runs on THIS instance
+      # (the `otel-collector` service below), so the export-retry log-spam problem the comment
+      # this replaced was working around no longer applies — the endpoint is real and reachable
+      # over the compose bridge network. `otlp` resumes exporting spans there; `otlp,prometheus`
+      # additionally starts core-api's own direct Prometheus-format metrics endpoint (its own HTTP
+      # server on :9464, NOT a route on this container's :3001 — see
+      # libs/observability/src/telemetry.ts). Do NOT "fix" a future export problem with
+      # OTEL_SDK_DISABLED — that skips SDK startup entirely and silently strips trace ids from
+      # every log line (feature 039 relies on that correlation).
+      #
+      # Exporting OTel metrics to CloudWatch (a DIFFERENT path from this one) bills per custom
+      # metric (~$0.30/metric/mo, 50-200 streams) — irrelevant here, since this Collector exports
+      # to the self-hosted Prometheus below, not to CloudWatch (research.md R1's cost rationale
+      # for self-hosting in the first place).
+      OTEL_TRACES_EXPORTER: "otlp"
+      OTEL_METRICS_EXPORTER: "otlp,prometheus"
+      OTEL_EXPORTER_OTLP_ENDPOINT: "http://otel-collector:4318"
     restart: unless-stopped
     depends_on:
       - nats
       - openfga
+      # 20260824-otel-collector — export target, added alongside OTEL_EXPORTER_OTLP_ENDPOINT
+      # above. Compose `depends_on` only orders container start, not readiness; core-api's OTel
+      # SDK already tolerates an unreachable collector (batched, background export — spec.md's
+      # edge case on the container-recreate window), so this is ordering hygiene, not a hard gate.
+      - otel-collector
 %{ if !use_managed_cache ~}
       - redis
 %{ endif ~}
@@ -191,6 +201,67 @@ services:
         <<: *logopts
         awslogs-group: ${log_group_prefix}/redis
 %{ endif ~}
+
+  # 20260824-otel-collector (FR-001/T007) — self-hosted observability, internal-only by
+  # construction: neither block below declares `ports:` (only `caddy` does today) and neither gets
+  # a Caddyfile route. That absence IS the isolation boundary on this instance (the app instance's
+  # own security group already allows 80/443 from 0.0.0.0/0 — see this feature's spec.md FR-001 for
+  # why "no public IP"/"its own security group" would be describing a mechanism this box doesn't
+  # have). Config files are fetched to /opt/landfall/ alongside this compose file via their own SSM
+  # parameters (main.tf's aws_ssm_parameter.otel_collector_config et al — research.md R8), not
+  # baked into this one, which is already close to the 8192-char SSM Advanced-tier ceiling.
+  otel-collector:
+    image: otel/opentelemetry-collector-contrib:0.115.1
+    command: ["--config=/etc/otelcol-contrib/config.yaml"]
+    volumes:
+      - ./otel-collector-config.yaml:/etc/otelcol-contrib/config.yaml:ro
+    restart: unless-stopped
+    logging:
+      driver: awslogs
+      options:
+        <<: *logopts
+        awslogs-group: ${log_group_prefix}/otel-collector
+
+  # Durable, queryable metrics store (FR-005) — the Collector itself has none. Local TSDB on a
+  # docker named volume on the instance's root disk: ephemeral, matching this environment's existing
+  # Postgres-before-RDS/Redis-before-ElastiCache posture (research.md's Constitution Check,
+  # Principle III), bounded by the `--storage.tsdb.retention.time` flag below (FR-014 — a short,
+  # disposable-environment-appropriate window per spec.md's Assumptions, not indefinite retention).
+  prometheus:
+    image: prom/prometheus:v3.0.1
+    command:
+      - "--config.file=/etc/prometheus/prometheus.yml"
+      - "--storage.tsdb.retention.time=3d"
+    volumes:
+      - ./prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./prometheus-rules.yml:/etc/prometheus/rules.yml:ro
+      - prometheus-data:/prometheus
+    restart: unless-stopped
+    depends_on:
+      - otel-collector
+      - alertmanager
+    logging:
+      driver: awslogs
+      options:
+        <<: *logopts
+        awslogs-group: ${log_group_prefix}/prometheus
+
+  # Prometheus's own alerting companion (T051, US3, FR-008). No `ports:`, no Caddy route — same
+  # internal-only posture as the two services above. Its OUTBOUND webhook call (alertmanager.yml,
+  # T050) is the only part of this that ever reaches the public internet (FR-008a).
+  alertmanager:
+    image: prom/alertmanager:v0.28.1
+    command:
+      - "--config.file=/etc/alertmanager/alertmanager.yml"
+    volumes:
+      - ./alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+      - alertmanager-data:/alertmanager
+    restart: unless-stopped
+    logging:
+      driver: awslogs
+      options:
+        <<: *logopts
+        awslogs-group: ${log_group_prefix}/alertmanager
 
 %{ if deploy_sandbox ~}
   # Feature 036 — the shared, publicly-reachable LocalStack instance the first-run
@@ -279,6 +350,8 @@ services:
 
 volumes:
   nats-data:
+  prometheus-data:
+  alertmanager-data:
 %{ if !use_managed_cache ~}
   valkey-data:
 %{ endif ~}

@@ -96,3 +96,30 @@ export async function resolveOrgByOpsgenieSecretHash(
     return org ?? undefined;
   }
 }
+
+/**
+ * Resolves an Alertmanager webhook shared secret's sha256 hash to its owning organization, from
+ * OUTSIDE any tenant scope (20260824-otel-collector, FR-008b — mirrors
+ * {@link resolveOrgByOpsgenieSecretHash} exactly, migration 0047). Returns `undefined` for an
+ * unknown hash, so the caller keeps answering its uniform refusal — byte-identical to a missing
+ * header's, and must stay so.
+ */
+export async function resolveOrgByAlertmanagerSecretHash(
+  prisma: PrismaClient,
+  secretHash: string,
+): Promise<ResolvedIngestOrg | undefined> {
+  try {
+    const rows = await prisma.$queryRaw<Array<{ id: string; slug: string }>>`
+      SELECT id, slug FROM landfall_resolve_org_by_alertmanager_secret(${secretHash})
+    `;
+    const row = rows[0];
+    return row ? { id: row.id, slug: row.slug } : undefined;
+  } catch (error) {
+    if (!isUndefinedFunction(error)) throw error;
+    const org = await prisma.organization.findFirst({
+      where: { alertmanagerWebhookSecretHash: secretHash },
+      select: { id: true, slug: true },
+    });
+    return org ?? undefined;
+  }
+}

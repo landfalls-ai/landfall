@@ -9,3 +9,5 @@ export * from './github';
 export * from './sentry';
 export * from './similarity';
 export * from './page';
+// 20260824-otel-collector (US3): Alertmanager's own severity-label mapper.
+export * from './alertmanager';

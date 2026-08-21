@@ -26,6 +26,8 @@ export * from './aws-adapter';
 // `GithubIntegrationAdapter` is the ordinary IntegrationAdapter port on top.
 export * from './github-app-auth';
 export * from './github-adapter';
+// 20260824-otel-collector: Prometheus — self-hosted per organization, no fixed API host.
+export * from './prometheus-adapter';
 export * from './config-store';
 // Feature 046 (FR-023): deterministic, fail-closed connection resolution.
 export * from './connection-resolver';

@@ -421,6 +421,77 @@ export function normalizeManual(body: ManualTrigger): NormalizedTrigger {
   };
 }
 
+// --- Alertmanager (20260824-otel-collector, US3) -----------------------------
+
+/**
+ * An Alertmanager `webhook_configs` delivery → {@link NormalizedTrigger} (data-model.md's
+ * `AlertmanagerWebhookPayload`, schema version `4`).
+ *
+ * "MAP, NEVER INTERPRET" — the same convention `normalizeOpsgenie` documents above, and for the
+ * same reason: this sits directly behind a public endpoint, authenticated by a per-organization
+ * shared secret but otherwise fully attacker-controlled once someone holds a valid secret for
+ * THEIR OWN organization. Every field is read defensively and NOTHING THROWS — a throw here
+ * would turn a malformed-but-authenticated body into a 5xx, which both provokes Alertmanager's own
+ * retry-with-backoff and would tell an attacker they found an edge case, rather than degrading to
+ * the accepted no-op the controller's `IGNORED` response already covers for an unusable body.
+ *
+ * `firing`/`resolved` dispatch and the `groupKey` presence check happen in the CONTROLLER, not
+ * here — this function only ever produces the trigger shape for a delivery already decided to be
+ * worth opening/attaching an incident for.
+ */
+export function normalizeAlertmanager(body: Record<string, unknown>): NormalizedTrigger {
+  const commonLabels = asRecord(body['commonLabels']);
+  const groupLabels = asRecord(body['groupLabels']);
+  const commonAnnotations = asRecord(body['commonAnnotations']);
+  const alerts = Array.isArray(body['alerts']) ? (body['alerts'] as unknown[]) : [];
+  const firstAlert = asRecord(alerts[0]);
+  const firstAlertLabels = asRecord(firstAlert['labels']);
+  const firstAlertAnnotations = asRecord(firstAlert['annotations']);
+
+  const alertname =
+    str(commonLabels, 'alertname') ??
+    str(groupLabels, 'alertname') ??
+    str(firstAlertLabels, 'alertname') ??
+    'Alertmanager alert';
+
+  // `service:` is exactly what `resolveEntity` already looks for (the same convention every
+  // other normalizer in this file uses) — a Prometheus rule's own `service` label, if the rule
+  // author set one, else the `job` label every scrape target carries (e.g. `otel-collector`,
+  // `core-api`, matching this feature's own prometheus.yml.tftpl job names).
+  const service =
+    str(commonLabels, 'service') ??
+    str(groupLabels, 'service') ??
+    str(commonLabels, 'job') ??
+    str(groupLabels, 'job') ??
+    str(firstAlertLabels, 'job');
+
+  // RAW provider string under `priority` — the same `severityHints` vocabulary every sibling
+  // normalizer uses. Bucketing it is `resolveSeverity`'s job (via `alertmanagerSeverity()`), not
+  // this function's.
+  const severity = str(commonLabels, 'severity') ?? str(groupLabels, 'severity') ?? str(firstAlertLabels, 'severity');
+
+  const summary =
+    str(commonAnnotations, 'summary') ??
+    str(firstAlertAnnotations, 'summary') ??
+    str(commonAnnotations, 'description') ??
+    str(firstAlertAnnotations, 'description');
+
+  // The first alert's own `startsAt` is the closest thing to "when the underlying condition
+  // occurred" this payload carries; receipt time is the honest fallback when it is absent or
+  // unparseable, matching `normalizeDatadog`'s posture.
+  const startsAt = toIsoInstant(firstAlert['startsAt']);
+
+  return {
+    source: 'alertmanager',
+    title: alertname,
+    occurredAt: startsAt ?? new Date().toISOString(),
+    entityHints: service ? [`service:${service}`] : [],
+    severityHints: severity ? { priority: severity } : {},
+    rawSummary: summary ?? alertname,
+    rawPayload: body,
+  };
+}
+
 // --- CloudWatch -------------------------------------------------------------
 
 /** A CloudWatch alarm (SNS) is recognized by its `AlarmName`/`NewStateValue`. */

@@ -1,0 +1,98 @@
+# Prometheus alerting rules — AWS dev/prod (20260824-otel-collector, T017/T053).
+#
+# FR-007's minimum set. ONE file, not one per rule (research.md R8 — SSM parameter budget: each
+# new config file is its own 8192-char-capped parameter, and one rules file is well inside that
+# even with every group below).
+#
+# This file has NO consumer until US3 (T027 wires prometheus.yml.tftpl's `alerting:` section at
+# an Alertmanager that doesn't exist until T051) — `rule_files:` (T018) loads and EVALUATES these
+# unconditionally regardless of whether anything is listening for the result, so the rules
+# themselves are real and correct from the moment this phase ships; only the notification path
+# is still inert.
+#
+# No `$${...}` interpolation — every expression here is a fixed metric/label name.
+
+groups:
+  # --- Observability-pipeline health (T017) ---------------------------------------------------
+  - name: landfall-observability-pipeline
+    rules:
+      - alert: OtelCollectorDown
+        # `up` is Prometheus's own scrape-health metric — 0 means the last scrape of this target
+        # failed outright (the Collector container is down, unreachable, or refusing connections).
+        expr: up{job="otel-collector"} == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: 'OpenTelemetry Collector is not being scraped successfully'
+          description: 'Prometheus has not been able to scrape otel-collector:8889 for 2+ minutes. core-api spans/metrics are not reaching the Collector, and this Collector''s own spanmetrics-derived RED metrics have stopped updating.'
+
+      - alert: OtelCollectorInternalDown
+        expr: up{job="otel-collector-internal"} == 0
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: 'OpenTelemetry Collector internal telemetry endpoint (:8888) is not being scraped'
+          description: 'Distinct from OtelCollectorDown: this is the Collector''s OWN health/throughput metrics, not the app-metrics exporter. Its absence alone does not mean core-api telemetry is lost, but it does mean pipeline drops/backpressure are no longer visible.'
+
+      - alert: CoreApiDirectMetricsDown
+        expr: up{job="core-api"} == 0
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: 'core-api''s direct Prometheus exporter (:9464) is not being scraped'
+          description: 'FR-003''s direct export path is down. The OTLP-fed path (via otel-collector) may still be healthy — check OtelCollectorDown separately before assuming metrics are lost entirely.'
+
+      - alert: OtelCollectorRefusingData
+        # spec.md's backpressure edge case: the collector applying backpressure/drop under load
+        # (e.g. a burst of trace volume during a real incident) rather than silently blocking
+        # core-api's own request path. This is the visible half of that guard actually firing.
+        expr: rate(otelcol_receiver_refused_spans[5m]) > 0 or rate(otelcol_receiver_refused_metric_points[5m]) > 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: 'OpenTelemetry Collector is refusing incoming spans/metric points'
+          description: 'The memory_limiter processor is shedding load rather than letting the Collector''s own memory grow unbounded. Telemetry is being dropped — exactly the edge case spec.md calls out for a burst during a real incident, the moment the data matters most.'
+
+      - alert: OtelCollectorExportFailing
+        expr: rate(otelcol_exporter_send_failed_metric_points[5m]) > 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: 'OpenTelemetry Collector is failing to export metrics to its Prometheus endpoint'
+          description: 'The prometheus exporter itself is erroring on export, independent of whether Prometheus can still scrape :8889 (a different failure mode from OtelCollectorDown).'
+
+  # --- Application-level (T053, US3) -----------------------------------------------------------
+  - name: landfall-application
+    rules:
+      - alert: CoreApiElevatedErrorRate
+        # RED metrics derived by the Collector's spanmetrics connector from core-api's own spans
+        # (research.md R6/data-model.md) — this is the concrete proof that instrumenting spans
+        # rather than hand-rolled counters (spec.md's whole premise) pays off downstream: this
+        # rule exists because spanmetrics exists, with zero new instrumentation in core-api itself.
+        expr: |
+          (
+            sum(rate(traces_spanmetrics_calls_total{http_response_status_code=~"5.."}[5m]))
+            /
+            sum(rate(traces_spanmetrics_calls_total[5m]))
+          ) > 0.05
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: 'core-api 5xx rate exceeds 5% over 5 minutes'
+          description: 'Derived from the spanmetrics connector''s traces_spanmetrics_calls_total, keyed by http.response.status_code — the representative application-level condition FR-007 requires alongside pipeline health.'
+
+      - alert: CoreApiElevatedLatency
+        expr: |
+          histogram_quantile(0.95, sum(rate(traces_spanmetrics_duration_milliseconds_bucket[5m])) by (le)) > 2000
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: 'core-api p95 latency exceeds 2s over 5 minutes'
+          description: 'Derived from the spanmetrics connector''s traces_spanmetrics_duration_milliseconds_bucket histogram.'

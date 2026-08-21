@@ -146,6 +146,19 @@ export function initTelemetry(serviceName: string): void {
       instrumentations: [getNodeAutoInstrumentations()],
     });
 
+    // 20260824-otel-collector (T015, research.md R7): metric readers are deliberately NOT
+    // constructed here. `NodeSDK` above passes no `metricReaders`/`metricReader` option, which
+    // means `@opentelemetry/sdk-node` falls back to its OWN `getMetricReadersFromEnv()` and reads
+    // `OTEL_METRICS_EXPORTER` (a comma-separated list — `otlp`, `console`, `prometheus`, `none`)
+    // straight from `process.env` itself, the same way it already reads `OTEL_TRACES_EXPORTER`
+    // via the SDK's global env-driven config. `otlp,prometheus` therefore starts BOTH a metric
+    // reader that pushes to the Collector over OTLP AND an `@opentelemetry/exporter-prometheus`
+    // reader — already a transitive dependency of `@opentelemetry/sdk-node`, so no import of ours
+    // is needed. The Prometheus reader runs its OWN HTTP server (default `0.0.0.0:9464/metrics`,
+    // overridable only via `OTEL_EXPORTER_PROMETHEUS_PORT`/`_HOST`) — it is NOT a route on this
+    // service's own Nest app (port 3001) and is therefore never proxied by Caddy. `libs/config`'s
+    // schema (`config.schema.ts`) is what actually gates which values are accepted; this function
+    // never touches OTEL_METRICS_EXPORTER's value beyond reading it for the debug line below.
     sdk.start();
     sdkRef = sdk;
     const tracesOff = telemetryConfig.OTEL_TRACES_EXPORTER === 'none';
@@ -153,7 +166,7 @@ export function initTelemetry(serviceName: string): void {
     diag.debug(
       `[telemetry] OpenTelemetry SDK started for ${serviceName} → ` +
         `traces=${tracesOff ? 'none (recording, not exported)' : `${endpoint}/v1/traces`}, ` +
-        `metrics=${metricsOff ? 'none' : 'otlp'}`,
+        `metrics=${metricsOff ? 'none' : telemetryConfig.OTEL_METRICS_EXPORTER}`,
     );
 
     registerShutdownHooks();

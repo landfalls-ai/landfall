@@ -162,9 +162,19 @@ export function IntegrationsArchitectureDoc(): React.ReactElement {
         flaky CI run from opening a war room on its own.
       </p>
       <p>
-        The steps above describe the signature-verified family (PagerDuty, Opsgenie, GitHub), each
-        with its own dedicated webhook route and signing secret. A second family, Datadog,
-        Coralogix, CloudWatch, and Sentry, shares one route instead
+        {/* 20260824-otel-collector: Opsgenie's own credential is a static per-organization shared
+            secret header, not a signature — grouped with the signature-verified family below
+            because both share the "own dedicated webhook route" shape (as opposed to the shared
+            /triggers route the paragraph after this one describes), not because both compute a
+            signature. Alertmanager joins Opsgenie specifically: it is the other source whose
+            receiver can set a static header but cannot compute an HMAC. */}
+        The steps above describe the family with its own dedicated webhook route and its own
+        per-organization credential (PagerDuty and GitHub verify a signature; Opsgenie and
+        Alertmanager — Prometheus's own alerting companion, see{' '}
+        <a href="/triggering/alertmanager">Triggering Integrations: Alertmanager</a> — present a
+        static per-organization shared-secret header instead, since neither's own webhook receiver
+        can compute an HMAC). A second family, Datadog, Coralogix, CloudWatch, and Sentry, shares
+        one route instead
         (<span className="mono">POST /triggers</span>), authenticated by a per-tenant bearer
         ingest token rather than a per-delivery signature, with the provider identified from the
         body's own shape. It skips step 4 (no <span className="mono">externalRef</span> dedup, so a
@@ -277,6 +287,18 @@ export function IntegrationsArchitectureDoc(): React.ReactElement {
               <td>Per-tenant auth token (org + optional project slug)</td>
               <td>Yes</td>
               <td>Yes: issue-alert webhook</td>
+            </tr>
+            <tr>
+              <td>Prometheus</td>
+              <td>Per-tenant base URL + optional bearer/basic auth</td>
+              <td>Yes</td>
+              <td>No — see Alertmanager below</td>
+            </tr>
+            <tr>
+              <td>Alertmanager</td>
+              <td>Per-organization shared-secret webhook header (own dedicated route, Opsgenie's model)</td>
+              <td>No — reads go through the Prometheus connection above, not this route</td>
+              <td>Yes: firing/resolved notifications, deduplicated by groupKey</td>
             </tr>
           </tbody>
         </table>

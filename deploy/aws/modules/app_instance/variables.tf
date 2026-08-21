@@ -318,6 +318,24 @@ variable "env_config_version" {
   default     = ""
 }
 
+# 20260824-otel-collector (FR-008b, US3). The per-organization shared secret Alertmanager's
+# `webhook_configs` receiver presents on every delivery to `POST /triggers/alertmanager` — the
+# SAME raw value whose SHA-256 hash `TriggersService.issueAlertmanagerWebhookSecret` stores on the
+# organization row. There is NO way for Terraform to generate this itself (unlike
+# `mcp_token_secret`/`dev_service_login_token`'s `random_password` fallback): the value must
+# equal what that endpoint returned when an operator issued it for this environment's
+# organization, which happens at runtime, not at plan time. Empty string (the default) renders
+# `alertmanager.yml.tftpl`'s header with no value — Alertmanager will send it, every organization's
+# stored hash will fail to match (NULL hashes fail closed, per data-model.md), and deliveries are
+# refused with the ordinary uniform 401 until an operator issues a real secret and re-applies with
+# this variable set. See quickstart.md's AWS section for the two-step bootstrap this implies:
+# issue the secret via the API first, THEN thread its raw value in here.
+variable "alertmanager_webhook_secret" {
+  type      = string
+  default   = ""
+  sensitive = true
+}
+
 # Name prefix for per-tenant integration secrets (feature 041,
 # `INTEGRATION_SECRETS_PREFIX`). The instance role's Secrets Manager grant is
 # scoped to it, so this MUST match what core-api is configured with — a

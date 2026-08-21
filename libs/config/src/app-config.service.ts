@@ -86,9 +86,10 @@ export class AppConfigService {
     return this.get('OTEL_TRACES_EXPORTER');
   }
 
-  /** Hardening pass (issue #166). No functional effect in `telemetry.ts` today —
-   *  schema'd for discoverability, not because it changes behavior. */
-  get otelMetricsExporter(): 'otlp' | 'none' {
+  /** 20260824-otel-collector (FR-003a): CORRECTED — `'otlp,prometheus'` now has a real
+   *  functional effect in `telemetry.ts` (research.md R7). See `config.schema.ts`'s own comment
+   *  on `OTEL_METRICS_EXPORTER` for the mechanism. */
+  get otelMetricsExporter(): 'otlp' | 'none' | 'otlp,prometheus' {
     return this.get('OTEL_METRICS_EXPORTER');
   }
 

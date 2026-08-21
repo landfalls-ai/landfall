@@ -1,0 +1,49 @@
+# Prometheus scrape + alerting config — AWS dev/prod (20260824-otel-collector, T006).
+#
+# DERIVED from deploy/observability/prometheus.yml (research.md R6), plus a `core-api` scrape job
+# for FR-003's direct Prometheus-format endpoint (research.md R7 — core-api's own
+# `PrometheusExporter` runs its OWN http server on :9464, not on the Nest app's :3001/behind Caddy).
+#
+# `rule_files:` loads T017's FR-007 rules. `alerting:` (T027, US3) points at the `alertmanager`
+# service (T051) added to docker-compose.yml.tftpl alongside this file.
+#
+# No `$${...}` interpolation needed — every target here is a fixed compose-network service name.
+
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+rule_files:
+  - /etc/prometheus/rules.yml
+
+alerting:
+  alertmanagers:
+    - static_configs:
+        - targets: ['alertmanager:9093']
+
+scrape_configs:
+  # core-api's own direct Prometheus exporter (FR-003) — the OpenTelemetry SDK's own
+  # PrometheusExporter, NOT a route on the Nest app. See libs/observability/src/telemetry.ts.
+  - job_name: core-api
+    static_configs:
+      - targets: ['core-api:9464']
+        labels:
+          source: landfall-services
+
+  # Application/service metrics, republished by the OTel Collector (OTLP-fed, includes the
+  # spanmetrics-derived RED metrics — FR-004).
+  - job_name: otel-collector
+    static_configs:
+      - targets: ['otel-collector:8889']
+        labels:
+          source: landfall-services
+
+  # The collector's own internal telemetry (pipeline throughput, drops — FR-005).
+  - job_name: otel-collector-internal
+    static_configs:
+      - targets: ['otel-collector:8888']
+
+  # Prometheus scraping itself.
+  - job_name: prometheus
+    static_configs:
+      - targets: ['localhost:9090']

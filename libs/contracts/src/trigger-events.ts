@@ -91,6 +91,13 @@ export const TriggerSourceSchema = z.enum([
   // Additive, same as `coralogix`/`github` above — no existing payload is
   // invalidated by widening this enum.
   'sentry',
+  // 20260824-otel-collector (US3, FR-008). Alertmanager firing on a Prometheus rule reaches its
+  // own dedicated webhook (`POST /triggers/alertmanager`), authenticated by a per-organization
+  // shared secret header (Opsgenie's model — a static header, since Alertmanager cannot compute
+  // an HMAC) rather than the shared token-authenticated `POST /triggers` surface. Additive, same
+  // as every member above — no existing payload is invalidated by widening this enum.
+  // `libs/triggers/src/types.ts`'s separate `TriggerSource` union is NOT touched (research.md R5).
+  'alertmanager',
 ]);
 export type TriggerSource = z.infer<typeof TriggerSourceSchema>;
 
@@ -145,7 +152,10 @@ export const IncidentTriggeredPayloadSchema = z.object({
   // Feature 20260818 (US6): 'github' added alongside the others — the same
   // additive z.enum widening as TriggerSourceSchema above; every existing
   // `incident.triggered` payload still validates unchanged.
-  ingest: z.enum(['token', 'session', 'sns', 'pagerduty', 'opsgenie', 'github']),
+  // 20260824-otel-collector (US3): 'alertmanager' added the same way — a distinct credential
+  // (a per-organization shared secret on `POST /triggers/alertmanager`) with a distinct blast
+  // radius, which is the same reason `opsgenie` is its own member rather than reusing `token`.
+  ingest: z.enum(['token', 'session', 'sns', 'pagerduty', 'opsgenie', 'github', 'alertmanager']),
   /**
    * Story #206 / task #238 — WHICH external record this incident mirrors.
    *

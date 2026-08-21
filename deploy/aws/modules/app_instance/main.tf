@@ -91,6 +91,35 @@ locals {
     acme_email        = var.acme_email
   })
 
+  # 20260824-otel-collector (T005/T006/T008 — research.md R8). Each of these four config files
+  # gets its OWN SSM parameter, comment-stripped exactly like the compose file/Caddyfile above and
+  # independently under the 8192-char Advanced-tier ceiling — none of the four is anywhere close
+  # (the Collector config and the Prometheus scrape config are both well under 2KB even fully
+  # commented; the rules and Alertmanager files are smaller still). None has any templatefile()
+  # variable EXCEPT alertmanager.yml.tftpl (the public API domain + the webhook shared secret).
+  otel_collector_config_rendered = replace(
+    templatefile("${path.module}/templates/otel-collector-config.yaml.tftpl", {}),
+    "/(?m)^[ \\t]*#.*\\n/", "",
+  )
+  prometheus_config_rendered = replace(
+    templatefile("${path.module}/templates/prometheus.yml.tftpl", {}),
+    "/(?m)^[ \\t]*#.*\\n/", "",
+  )
+  prometheus_rules_rendered = replace(
+    templatefile("${path.module}/templates/prometheus-rules.yml.tftpl", {}),
+    "/(?m)^[ \\t]*#.*\\n/", "",
+  )
+  alertmanager_config_rendered = replace(
+    templatefile("${path.module}/templates/alertmanager.yml.tftpl", {
+      # FR-008a: the environment's own PUBLIC API domain — never an internal-VPC shortcut. Reuses
+      # the same var.api_domain the Caddyfile already serves, so this can never silently diverge
+      # from the address a real external customer's own Prometheus/Alertmanager would call.
+      api_domain                  = var.api_domain
+      alertmanager_webhook_secret = var.alertmanager_webhook_secret
+    }),
+    "/(?m)^[ \\t]*#.*\\n/", "",
+  )
+
   # user_data no longer embeds the compose/Caddyfile bodies (it fetches them from SSM at boot,
   # below) — so changing a container's config no longer changes user_data's hash and no longer
   # forces user_data_replace_on_change to replace the whole instance. Only a change that
@@ -150,6 +179,67 @@ resource "aws_ssm_parameter" "caddyfile" {
   type  = "String"
   tier  = "Advanced"
   value = local.caddyfile_rendered
+
+  tags = {
+    environment = var.environment
+    project     = "landfall"
+  }
+}
+
+# 20260824-otel-collector — one parameter per config file (research.md R8), same
+# `/landfall-compose/*` namespace and Advanced tier as the two above, for the same reason: these
+# are multi-line config blobs, not KEY=VALUE secrets, so they do not belong under
+# `/landfall/${environment}/*` (user_data's recursive fetch there builds .env and would choke on a
+# non-KEY=VALUE blob).
+resource "aws_ssm_parameter" "otel_collector_config" {
+  name  = "/landfall-compose/${var.environment}/otel-collector-config-yaml"
+  type  = "String"
+  tier  = "Advanced"
+  value = local.otel_collector_config_rendered
+
+  tags = {
+    environment = var.environment
+    project     = "landfall"
+  }
+}
+
+resource "aws_ssm_parameter" "prometheus_config" {
+  name  = "/landfall-compose/${var.environment}/prometheus-yml"
+  type  = "String"
+  tier  = "Advanced"
+  value = local.prometheus_config_rendered
+
+  tags = {
+    environment = var.environment
+    project     = "landfall"
+  }
+}
+
+resource "aws_ssm_parameter" "prometheus_rules" {
+  name  = "/landfall-compose/${var.environment}/prometheus-rules-yml"
+  type  = "String"
+  tier  = "Advanced"
+  value = local.prometheus_rules_rendered
+
+  tags = {
+    environment = var.environment
+    project     = "landfall"
+  }
+}
+
+# Carries the plaintext webhook shared secret (FR-008b) when var.alertmanager_webhook_secret is
+# set — the same posture as the compose file's own occasional non-secret plaintext (this repo's
+# established SSM-parameter-for-config-files pattern is "String" + Advanced tier, not
+# "SecureString", because the whole point is that null_resource.redeploy_compose/user_data.sh can
+# fetch it with a plain `get-parameter` alongside the other three; a SecureString would still work
+# with `--with-decryption`, which both already pass, but splitting this ONE file onto a different
+# parameter type from its three siblings would be inconsistency for no real gain in a value that
+# is, structurally, "config for a container Alertmanager reads on disk" either way).
+resource "aws_ssm_parameter" "alertmanager_config" {
+  name  = "/landfall-compose/${var.environment}/alertmanager-yml"
+  type  = "String"
+  tier  = "Advanced"
+  value = local.alertmanager_config_rendered
 
   tags = {
     environment = var.environment
@@ -280,6 +370,11 @@ locals {
       "echo ${local.render_env_b64} | base64 -d > render-env.sh && sh render-env.sh",
       "aws ssm get-parameter --name /landfall-compose/${var.environment}/docker-compose-yml --with-decryption --query Parameter.Value --output text --region ${var.aws_region} > docker-compose.yml",
       "aws ssm get-parameter --name /landfall-compose/${var.environment}/caddyfile --with-decryption --query Parameter.Value --output text --region ${var.aws_region} > Caddyfile",
+      # 20260824-otel-collector — same fetch shape, one line per config file (research.md R8).
+      "aws ssm get-parameter --name /landfall-compose/${var.environment}/otel-collector-config-yaml --with-decryption --query Parameter.Value --output text --region ${var.aws_region} > otel-collector-config.yaml",
+      "aws ssm get-parameter --name /landfall-compose/${var.environment}/prometheus-yml --with-decryption --query Parameter.Value --output text --region ${var.aws_region} > prometheus.yml",
+      "aws ssm get-parameter --name /landfall-compose/${var.environment}/prometheus-rules-yml --with-decryption --query Parameter.Value --output text --region ${var.aws_region} > prometheus-rules.yml",
+      "aws ssm get-parameter --name /landfall-compose/${var.environment}/alertmanager-yml --with-decryption --query Parameter.Value --output text --region ${var.aws_region} > alertmanager.yml",
       "aws ecr get-login-password --region ${var.aws_region} | docker login --username AWS --password-stdin ${split("/", aws_ecr_repository.caddy.repository_url)[0]}",
       "docker compose pull",
     ],
@@ -333,11 +428,23 @@ resource "null_resource" "redeploy_compose" {
     # and the containers keep running on whatever .env was written at first boot.
     render_env_hash    = sha256(local.render_env_script)
     env_config_version = var.env_config_version
+    # 20260824-otel-collector — a change to any of these four must redeploy the same way a
+    # compose/Caddyfile change does; without its own trigger a config-only edit would update the
+    # SSM parameter, report success, and leave the running container reading the stale value until
+    # something UNRELATED next changed the compose body.
+    otel_collector_config_hash = sha256(local.otel_collector_config_rendered)
+    prometheus_config_hash     = sha256(local.prometheus_config_rendered)
+    prometheus_rules_hash      = sha256(local.prometheus_rules_rendered)
+    alertmanager_config_hash   = sha256(local.alertmanager_config_rendered)
   }
 
   depends_on = [
     aws_ssm_parameter.docker_compose,
     aws_ssm_parameter.caddyfile,
+    aws_ssm_parameter.otel_collector_config,
+    aws_ssm_parameter.prometheus_config,
+    aws_ssm_parameter.prometheus_rules,
+    aws_ssm_parameter.alertmanager_config,
     aws_instance.app,
   ]
 

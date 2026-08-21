@@ -1,0 +1,82 @@
+# Prometheus alerting rules — local dev (20260824-otel-collector, T017/T053/T055).
+#
+# Local mirror of deploy/aws/modules/app_instance/templates/prometheus-rules.yml.tftpl — same
+# groups/expressions verbatim, since the job names (otel-collector, otel-collector-internal,
+# core-api) are identical in both environments. Not a .tftpl (no Terraform templating involved
+# for local dev), so it is edited directly rather than derived at render time.
+
+groups:
+  # --- Observability-pipeline health ------------------------------------------------------------
+  - name: landfall-observability-pipeline
+    rules:
+      - alert: OtelCollectorDown
+        expr: up{job="otel-collector"} == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: 'OpenTelemetry Collector is not being scraped successfully'
+          description: 'Prometheus has not been able to scrape otel-collector:8889 for 2+ minutes. core-api spans/metrics are not reaching the Collector, and this Collector''s own spanmetrics-derived RED metrics have stopped updating.'
+
+      - alert: OtelCollectorInternalDown
+        expr: up{job="otel-collector-internal"} == 0
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: 'OpenTelemetry Collector internal telemetry endpoint (:8888) is not being scraped'
+          description: 'Distinct from OtelCollectorDown: this is the Collector''s OWN health/throughput metrics, not the app-metrics exporter.'
+
+      - alert: CoreApiDirectMetricsDown
+        expr: up{job="core-api"} == 0
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: 'core-api''s direct Prometheus exporter (:9464) is not being scraped'
+          description: 'FR-003''s direct export path is down. The OTLP-fed path (via otel-collector) may still be healthy — check OtelCollectorDown separately before assuming metrics are lost entirely.'
+
+      - alert: OtelCollectorRefusingData
+        expr: rate(otelcol_receiver_refused_spans[5m]) > 0 or rate(otelcol_receiver_refused_metric_points[5m]) > 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: 'OpenTelemetry Collector is refusing incoming spans/metric points'
+          description: 'The memory_limiter processor is shedding load rather than letting the Collector''s own memory grow unbounded.'
+
+      - alert: OtelCollectorExportFailing
+        expr: rate(otelcol_exporter_send_failed_metric_points[5m]) > 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: 'OpenTelemetry Collector is failing to export metrics to its Prometheus endpoint'
+          description: 'The prometheus exporter itself is erroring on export, independent of whether Prometheus can still scrape :8889.'
+
+  # --- Application-level -------------------------------------------------------------------------
+  - name: landfall-application
+    rules:
+      - alert: CoreApiElevatedErrorRate
+        expr: |
+          (
+            sum(rate(traces_spanmetrics_calls_total{http_response_status_code=~"5.."}[5m]))
+            /
+            sum(rate(traces_spanmetrics_calls_total[5m]))
+          ) > 0.05
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: 'core-api 5xx rate exceeds 5% over 5 minutes'
+          description: 'Derived from the spanmetrics connector''s traces_spanmetrics_calls_total, keyed by http.response.status_code.'
+
+      - alert: CoreApiElevatedLatency
+        expr: |
+          histogram_quantile(0.95, sum(rate(traces_spanmetrics_duration_milliseconds_bucket[5m])) by (le)) > 2000
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: 'core-api p95 latency exceeds 2s over 5 minutes'
+          description: 'Derived from the spanmetrics connector''s traces_spanmetrics_duration_milliseconds_bucket histogram.'
