@@ -71,11 +71,17 @@ export const configSchema = z.object({
    *  to export, so validating it must not stop `telemetry.ts` from leaving it set
    *  in `process.env`). `'none'` is the value every AWS environment sets today. */
   OTEL_TRACES_EXPORTER: z.enum(['otlp', 'none']).default('otlp'),
-  /** Read only to compose a debug log line — `telemetry.ts` never constructs a
-   *  metric reader, so this has NO functional effect today. Schema'd for
-   *  discoverability/consistency with OTEL_TRACES_EXPORTER, not because it does
-   *  anything yet. */
-  OTEL_METRICS_EXPORTER: z.enum(['otlp', 'none']).default('none'),
+  /** 20260824-otel-collector (FR-003a): CORRECTED — this variable now has a real functional
+   *  effect. `telemetry.ts`'s `NodeSDK` is constructed with no explicit `metricReaders`, so
+   *  `@opentelemetry/sdk-node` builds them itself from THIS var via its own
+   *  `getMetricReadersFromEnv()` (a comma-separated list); `'otlp,prometheus'` is what makes
+   *  core-api export metrics over OTLP to the Collector AND serve its own direct
+   *  Prometheus-format endpoint (on its own HTTP server, :9464 by default — see telemetry.ts),
+   *  simultaneously, satisfying FR-002+FR-003 with no new dependency and no new NestJS route.
+   *  `validate()` throws on a schema miss, and `initTelemetry` calls it OUTSIDE its own
+   *  try/catch — so widening this enum is not optional polish, it is what stops the env change
+   *  from crashing core-api's boot. */
+  OTEL_METRICS_EXPORTER: z.enum(['otlp', 'none', 'otlp,prometheus']).default('none'),
 
   /** Hardening pass (issue #166): each of the four services' own `main.ts` reads
    *  this raw, each with its own historical default (core-api 3001, sandbox-worker

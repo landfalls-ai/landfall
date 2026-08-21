@@ -4,16 +4,19 @@
 # for FR-003's direct Prometheus-format endpoint (research.md R7 — core-api's own
 # `PrometheusExporter` runs its OWN http server on :9464, not on the Nest app's :3001/behind Caddy).
 #
-# `rule_files:`/`alerting:` are populated by later tasks in this same feature (T018 adds
-# `rule_files:` once the FR-007 rules exist; T027 adds `alerting:` once Alertmanager exists) rather
-# than here, since an unconsumed alerting target has no observable effect and this phase (US1) has
-# no Alertmanager yet to point at.
+# `rule_files:` loads T017's FR-007 rules (evaluated from this phase on, even before anything
+# consumes a firing alert). `alerting:` is added by T027 once Alertmanager exists (US3) — an
+# unconsumed alerting target would have no observable effect, and this phase (US1) has no
+# Alertmanager yet to point at.
 #
 # No `$${...}` interpolation needed — every target here is a fixed compose-network service name.
 
 global:
   scrape_interval: 15s
   evaluation_interval: 15s
+
+rule_files:
+  - /etc/prometheus/rules.yml
 
 scrape_configs:
   # core-api's own direct Prometheus exporter (FR-003) — the OpenTelemetry SDK's own

@@ -90,22 +90,32 @@ services:
       # 20260823-grandbo-memory-architecture (research.md R11) — same lockstep
       # requirement as BEDROCK_MODEL_ID above, against Titan Embed's own ARN.
       BEDROCK_EMBEDDING_MODEL_ID: "${bedrock_embedding_model_id}"
-      # No OTLP collector runs in this environment, so the SDK was retrying a dead
-      # localhost:4318 every ~30s and writing a full stack trace each time — ~5 MB/day,
-      # roughly 15% of the 34 MB/day log-ingest alarm budget, spent on an error nobody
-      # reads. `none` stops the export while leaving the SDK running, so spans still
-      # record and `traceId`/`spanId` still land on every log line (feature 039 relies
-      # on that correlation). Do NOT "fix" this with OTEL_SDK_DISABLED — that skips SDK
-      # startup entirely and silently strips trace ids from the logs.
-      # Point these at a real collector if one is ever deployed here; note that
-      # exporting OTel metrics to CloudWatch bills per custom metric (~$0.30/metric/mo,
-      # 50-200 streams), which is the one path that would actually threaten the budget.
-      OTEL_TRACES_EXPORTER: "none"
-      OTEL_METRICS_EXPORTER: "none"
+      # 20260824-otel-collector (T016, FR-002/FR-003): a real Collector now runs on THIS instance
+      # (the `otel-collector` service below), so the export-retry log-spam problem the comment
+      # this replaced was working around no longer applies — the endpoint is real and reachable
+      # over the compose bridge network. `otlp` resumes exporting spans there; `otlp,prometheus`
+      # additionally starts core-api's own direct Prometheus-format metrics endpoint (its own HTTP
+      # server on :9464, NOT a route on this container's :3001 — see
+      # libs/observability/src/telemetry.ts). Do NOT "fix" a future export problem with
+      # OTEL_SDK_DISABLED — that skips SDK startup entirely and silently strips trace ids from
+      # every log line (feature 039 relies on that correlation).
+      #
+      # Exporting OTel metrics to CloudWatch (a DIFFERENT path from this one) bills per custom
+      # metric (~$0.30/metric/mo, 50-200 streams) — irrelevant here, since this Collector exports
+      # to the self-hosted Prometheus below, not to CloudWatch (research.md R1's cost rationale
+      # for self-hosting in the first place).
+      OTEL_TRACES_EXPORTER: "otlp"
+      OTEL_METRICS_EXPORTER: "otlp,prometheus"
+      OTEL_EXPORTER_OTLP_ENDPOINT: "http://otel-collector:4318"
     restart: unless-stopped
     depends_on:
       - nats
       - openfga
+      # 20260824-otel-collector — export target, added alongside OTEL_EXPORTER_OTLP_ENDPOINT
+      # above. Compose `depends_on` only orders container start, not readiness; core-api's OTel
+      # SDK already tolerates an unreachable collector (batched, background export — spec.md's
+      # edge case on the container-recreate window), so this is ordering hygiene, not a hard gate.
+      - otel-collector
 %{ if !use_managed_cache ~}
       - redis
 %{ endif ~}
