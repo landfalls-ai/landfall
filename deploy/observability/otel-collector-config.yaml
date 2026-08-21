@@ -72,3 +72,9 @@ service:
   telemetry:
     logs:
       level: info
+    # Found live during 20260824-otel-collector's live-AWS execution pass, and it applies equally
+    # here: this block's own metrics.address defaults to localhost:8888, unreachable from
+    # Prometheus (a different container) — prometheus.yml's otel-collector:8888 scrape target
+    # fails with "connection refused" without this override.
+    metrics:
+      address: 0.0.0.0:8888
