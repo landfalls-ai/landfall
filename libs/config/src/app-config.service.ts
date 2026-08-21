@@ -612,7 +612,18 @@ export class AppConfigService {
     appSlug: string;
   } {
     const appId = this.get('GITHUB_APP_ID').trim();
-    const privateKey = this.get('GITHUB_APP_PRIVATE_KEY');
+    // Real bug, found 2026-08-21: `render-env.sh.tftpl` regenerates .env with
+    // `aws ssm get-parameters-by-path --output text | awk -F'\t' ...`, which
+    // splits on real newline bytes — a PEM's own actual line breaks would
+    // corrupt that per-line NAME=VALUE parsing (and everything after it in
+    // the same output stream). So a multi-line PEM MUST be stored as a
+    // single line with literal `\n` (two characters) standing in for real
+    // line breaks — the standard convention for a PEM in a one-line env var
+    // — and unescaped back into a real PEM exactly here, the one place this
+    // value is read. `.replace()` on a value that already has real newlines
+    // and no literal `\n` sequences is a harmless no-op, so this is safe
+    // regardless of which form the stored value takes.
+    const privateKey = this.get('GITHUB_APP_PRIVATE_KEY').replace(/\\n/g, '\n');
     const webhookSecret = this.get('GITHUB_APP_WEBHOOK_SECRET');
     return {
       enabled: appId.length > 0 && privateKey.trim().length > 0 && webhookSecret.trim().length > 0,
