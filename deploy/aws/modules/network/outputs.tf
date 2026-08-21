@@ -18,6 +18,10 @@ output "database_security_group_id" {
   value = aws_security_group.database.id
 }
 
+output "cache_security_group_id" {
+  value = aws_security_group.cache.id
+}
+
 # ---- Feature 044 (null / empty when enable_keycloak_instance is false) ----
 
 output "keycloak_security_group_id" {

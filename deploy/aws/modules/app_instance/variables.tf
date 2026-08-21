@@ -48,6 +48,12 @@ variable "containerized_db" {
   type        = bool
 }
 
+variable "use_managed_cache" {
+  description = "true when this environment has an ElastiCache cluster and Redis/Valkey does NOT run as a container here — mirrors containerized_db's shape, one flag per swapped-out container."
+  type        = bool
+  default     = false
+}
+
 variable "subnet_id" {
   type = string
 }
