@@ -34,6 +34,10 @@ on:
       - 'demos/**'
       - 'Landfall demo build and fixes/**'
       - 'deploy/aws/**'
+      # A workflow-file-only edit never needs an app rebuild either — unlike ci.yml's verify job
+      # (which deliberately does NOT ignore .github/**, since a workflow change needs validating),
+      # this workflow's actual job is building/deploying app code, and a YAML-only diff has none.
+      - '.github/workflows/**'
       - LICENSE
       - .gitignore
 
