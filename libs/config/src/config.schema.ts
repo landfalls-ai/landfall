@@ -88,6 +88,14 @@ export const configSchema = z.object({
   // App
   PUBLIC_BASE_URL: z.string().default('http://localhost:3000'),
   WEB_BASE_URL: z.string().default('http://localhost:5173'),
+  // Real incident, 2026-08-21: the web app's CloudFront distribution can carry
+  // more than one alias (`WEB_BASE_URL` plus e.g. an `additional_aliases` entry
+  // in Terraform), and a user landing on any of them is a legitimate origin —
+  // but CORS is a single-origin allow-list by construction, so WEB_BASE_URL
+  // alone silently locked out every alias but the primary one (a real
+  // production login failure, not a hypothetical). Comma-separated, optional,
+  // additive to WEB_BASE_URL/PUBLIC_BASE_URL — never a replacement for either.
+  ADDITIONAL_CORS_ORIGINS: z.string().default(''),
 
   // Native onboarding session JWT (app-level magic-link path). Signs the
   // short-lived Landfall session token; distinct from Keycloak enterprise SSO.

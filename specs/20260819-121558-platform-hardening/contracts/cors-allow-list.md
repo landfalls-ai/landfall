@@ -31,11 +31,16 @@ function buildCorsOriginCheck(
 ): (origin: string | undefined, callback: CorsOriginCallback) => void;
 ```
 
-`allowedOrigins` is built by each call site from `AppConfigService.webBaseUrl` (primary — the
-SPA's own origin) and `AppConfigService.publicBaseUrl` (included because it covers the API's own
-OpenAPI UI, not because it is a second front-end origin — see spec.md Story 4's correction and
-research.md R17), each normalized to a bare origin (scheme + host + port, no path). `opts
-.allowLocalhostInDev` is `process.env.NODE_ENV !== 'production'`.
+`allowedOrigins` is built by each call site via the shared `buildAllowedOrigins` helper
+(`cors-allow-list.ts`), from `AppConfigService.webBaseUrl` (primary — the SPA's own origin),
+`AppConfigService.publicBaseUrl` (included because it covers the API's own OpenAPI UI, not because
+it is a second front-end origin — see spec.md Story 4's correction and research.md R17), and
+`AppConfigService.additionalCorsOrigins` (added 2026-08-21, a real production bug: a second
+CloudFront alias for the same deployed SPA — `app.landfalls.ai` alongside the primary
+`dev.landfalls.ai` — was silently CORS-rejected on login, because `webBaseUrl`/`publicBaseUrl`
+alone can only ever express one web origin as "allowed"). Every entry is normalized to a bare
+origin (scheme + host + port, no path) and deduplicated. `opts.allowLocalhostInDev` is
+`process.env.NODE_ENV !== 'production'`.
 
 ## Behavioral contract
 
