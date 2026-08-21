@@ -23,3 +23,8 @@ export {
   SentryPlugin,
   type SentryPluginConfig,
 } from './sentry/sentry.plugin';
+// 20260824-otel-collector: Prometheus — the queryable store this feature's own Collector feeds.
+export {
+  PrometheusPlugin,
+  type PrometheusPluginConfig,
+} from './prometheus/prometheus.plugin';

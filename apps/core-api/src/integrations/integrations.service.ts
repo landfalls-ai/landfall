@@ -24,6 +24,8 @@ import {
   SlackIntegrationAdapter,
   GithubIntegrationAdapter,
   GithubAppAuth,
+  // 20260824-otel-collector: Prometheus — the queryable store this feature's own Collector feeds.
+  PrometheusIntegrationAdapter,
   partitionSecrets,
   validateConfig,
   type ConfigStore,
@@ -70,7 +72,9 @@ const EGRESS_FLAG_ID = 'oncall-egress';
  * be a larger blast radius than the requirement asked for. Recorded as a
  * deliberate narrowing in research.md D7.
  */
-const VERIFY_BEFORE_SAVE = new Set(['aws', 'datadog', 'coralogix', 'sentry', 'azure', 'gcp', 'github']);
+// 20260824-otel-collector: 'prometheus' joins this set — its verify() is one cheap
+// /api/v1/status/buildinfo call, the same shape as coralogix's/sentry's own pre-save checks.
+const VERIFY_BEFORE_SAVE = new Set(['aws', 'datadog', 'coralogix', 'sentry', 'azure', 'gcp', 'github', 'prometheus']);
 
 /**
  * FR-009, resolved by the operator: "for now let's start with one integration of
@@ -127,7 +131,10 @@ export class IntegrationsService {
     .register(new CoralogixIntegrationAdapter())
     .register(new SentryIntegrationAdapter())
     .register(new AzureIntegrationAdapter())
-    .register(new GcpIntegrationAdapter());
+    .register(new GcpIntegrationAdapter())
+    // 20260824-otel-collector: no DI dependency needed (unlike aws/github below) — Prometheus
+    // has no platform-level credential to share with another call site.
+    .register(new PrometheusIntegrationAdapter());
 
   constructor(
     private readonly prisma: PrismaService,

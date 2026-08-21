@@ -15,6 +15,7 @@ export { resolveInvitationByTokenHash } from './tenant/resolve-invitation';
 export {
   resolveOrgByIngestTokenHash,
   resolveOrgByOpsgenieSecretHash,
+  resolveOrgByAlertmanagerSecretHash,
   type ResolvedIngestOrg,
 } from './tenant/resolve-ingest-secret';
 export {

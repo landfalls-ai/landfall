@@ -79,5 +79,28 @@ describe('config.schema — hardening pass (issue #166)', () => {
         /OTEL_METRICS_EXPORTER/,
       );
     });
+
+    // 20260824-otel-collector (T013, FR-003a). This is the schema-crash-prevention test the
+    // whole feature hinges on: `initTelemetry` calls `validate()` OUTSIDE its own try/catch, so
+    // an unwidened enum here turns FR-002/FR-003's env change into a core-api boot crash rather
+    // than a no-op — this must pass BEFORE the env var is ever set in a real environment.
+    it("accepts 'otlp,prometheus' — the value this feature's docker-compose.yml.tftpl sets", () => {
+      const cfg = validate({ ...BASE_ENV, OTEL_METRICS_EXPORTER: 'otlp,prometheus' });
+      expect(cfg.OTEL_METRICS_EXPORTER).toBe('otlp,prometheus');
+    });
+
+    it('still accepts otlp alone', () => {
+      const cfg = validate({ ...BASE_ENV, OTEL_METRICS_EXPORTER: 'otlp' });
+      expect(cfg.OTEL_METRICS_EXPORTER).toBe('otlp');
+    });
+
+    it('rejects a value this feature does not need, even one OTel itself would accept (console)', () => {
+      // `getMetricReadersFromEnv()` (research.md R7) also accepts `console` — deliberately not
+      // admitted here, since nothing in this codebase asks for it and widening the schema is a
+      // decision to make on demand, not preemptively.
+      expect(() => validate({ ...BASE_ENV, OTEL_METRICS_EXPORTER: 'console' })).toThrow(
+        /OTEL_METRICS_EXPORTER/,
+      );
+    });
   });
 });

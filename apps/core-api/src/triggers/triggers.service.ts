@@ -43,7 +43,12 @@ export type IngestPath =
   // body, verified against the GitHub App's own webhook secret — a fourth
   // kind of proof, distinct from `pagerduty`'s per-tenant HMAC because the
   // tenant is resolved AFTER verification here (research D8(a)).
-  | 'github';
+  | 'github'
+  // 20260824-otel-collector (US3). A per-organization shared secret presented by that org's own
+  // Alertmanager `webhook_configs` receiver — Opsgenie's exact shape (a static header, since
+  // Alertmanager cannot compute an HMAC), and a DIFFERENT credential from `opsgenie`'s: it admits
+  // Alertmanager payloads only, never the general ingest surface or Opsgenie's own webhook.
+  | 'alertmanager';
 
 /**
  * The trigger gateway (feature 002, US1).
@@ -150,6 +155,51 @@ export class TriggersService {
     // The ONLY time the raw secret exists outside the caller's response. Note
     // what is absent: it is never logged, never audited (the audit entry above
     // records that a secret was issued, never which one), and never read back.
+    return { secret: rawSecret };
+  }
+
+  /**
+   * (Re)issue the per-organization Alertmanager webhook shared secret (20260824-otel-collector,
+   * FR-008b). Audited as `trigger.alertmanager_webhook_secret.issued`.
+   *
+   * Mirrors {@link issueOpsgenieWebhookSecret} EXACTLY — same 32 random bytes, same SHA-256-hash-
+   * only-persisted shape, same one-time raw return, same overwrite-with-no-dual-valid-window
+   * re-issue semantics — because the credential model is Opsgenie's (research.md R4):
+   * Alertmanager's `http_config` can present a static header but cannot compute an HMAC, so
+   * PagerDuty's per-connection-secret-plus-signature shape is structurally unavailable to it.
+   *
+   * A DIFFERENT credential from Opsgenie's own, deliberately: rotating one must never silently
+   * revoke the other, and this one admits Alertmanager payloads only, never the general ingest
+   * surface or Opsgenie's own webhook.
+   */
+  async issueAlertmanagerWebhookSecret(
+    actorUserId: string,
+    slug: string,
+  ): Promise<{ secret: string }> {
+    const org = await this.resolveOrgBySlug(slug);
+    const rawSecret = randomBytes(32).toString('hex');
+    const secretHash = createHash('sha256').update(rawSecret).digest('hex');
+
+    await withTenant(this.prisma, org.id, (tx) =>
+      tx.organization.update({
+        where: { id: org.id },
+        data: { alertmanagerWebhookSecretHash: secretHash },
+      }),
+    );
+
+    await this.audit.record({
+      tenantId: org.id,
+      actorType: 'human',
+      actorId: actorUserId,
+      action: 'trigger.alertmanager_webhook_secret.issued',
+      targetType: 'organization',
+      targetId: org.id,
+      outcome: 'allowed',
+    });
+
+    // The ONLY time the raw secret exists outside the caller's response — never logged, never
+    // audited by value (the audit entry above records that a secret was issued, never which
+    // one), and never read back.
     return { secret: rawSecret };
   }
 
@@ -288,6 +338,91 @@ export class TriggersService {
               tx,
             ),
     );
+  }
+
+  /**
+   * Seed an incident from an authenticated Alertmanager `firing` delivery, or attach to the
+   * already-open incident for the same alert group (20260824-otel-collector, US3, FR-008).
+   *
+   * `groupKey` is Alertmanager's own grouping key — stable across every repeat notification for
+   * the same still-firing group (Alertmanager's `repeat_interval`), which is what makes it the
+   * ATTACH identity in the {@link ExternalTriggerRef} data-model.md settled on: `externalRef.id`,
+   * looked up in `incident.triggered.externalRef` the same way `PagerDutyWebhookService.decide`
+   * looks up a PagerDuty incident id (`payload->'externalRef'->>'id'` on `timeline_events`). This
+   * is the LIGHTER of the two dedup shapes in this codebase (PagerDuty/GitHub's `externalRef`
+   * versus Opsgenie's own link table) — chosen because Alertmanager already supplies both
+   * identities `externalRef` wants, with no extra table needed.
+   *
+   * Every attach WRITES NOTHING — a second `incident.triggered` on one timeline would give the
+   * projection two seq-0-shaped events to fold, and the whole point of finding the existing room
+   * is to append nothing to it.
+   *
+   * Deliberately NOT time-bounded (matching PagerDuty's own attach lookup, and unlike its
+   * SEPARATE replay-window check): a Prometheus alert can stay firing for hours, and a repeat
+   * notification must still find its room regardless of how long ago it opened. There is no
+   * companion "replay" check the way `PagerDutyWebhookService` has one — this route only ever
+   * opens or attaches (never appends a follow-up event the way PagerDuty's
+   * escalated/resolved handling does), so a replayed `firing` delivery is already indistinguishable
+   * from a genuine repeat notification, and both correctly attach rather than duplicate.
+   *
+   * KNOWN RESIDUAL RACE, recorded rather than papered over (same posture
+   * `PagerDutyWebhookService.decide`'s own header documents for its class of problem): two
+   * `firing` deliveries for a brand-new group arriving within milliseconds of each other on two
+   * replicas can both find no existing incident and both open one. Alertmanager's own grouping
+   * and `group_wait` make this exceptionally unlikely in practice (it groups alerts before
+   * sending, rather than firing one webhook per alert), and closing it fully would need the same
+   * advisory-lock-around-the-decision PagerDuty's guard takes — deferred rather than speculatively
+   * added, since nothing in this feature's spec/tasks calls for it and there is no evidence yet
+   * that it is a real problem at this deployment's scale.
+   */
+  async ingestAlertmanager(
+    normalized: NormalizedTrigger,
+    org: TriggerOrg,
+    groupKey: string,
+    externalRef: ExternalTriggerRef,
+  ): Promise<{ outcome: 'opened' | 'attached'; incidentId: string; workspaceUrl: string }> {
+    const existingIncidentId = await this.findAlertmanagerIncidentByGroupKey(org.id, groupKey);
+    if (existingIncidentId !== null) {
+      return {
+        outcome: 'attached',
+        incidentId: existingIncidentId,
+        workspaceUrl: `${this.config.webBaseUrl}/o/${org.slug}/incidents/${existingIncidentId}`,
+      };
+    }
+
+    const result = await this.ingest(normalized, org, 'alertmanager', 'alertmanager', true, externalRef);
+    return { outcome: 'opened', incidentId: result.incidentId, workspaceUrl: result.workspaceUrl };
+  }
+
+  /**
+   * The attach lookup {@link ingestAlertmanager} uses — the same `payload->'externalRef'`
+   * JSONB-path query `PagerDutyWebhookService.decide` performs against `timeline_events`, scoped
+   * to `system: 'alertmanager'`.
+   *
+   * The explicit `tenant_id` predicate is NOT redundant with RLS (same note
+   * `pagerduty.service.ts`'s own `decide()` carries): dev's `DATABASE_URL` connects as a
+   * least-privilege, RLS-bound role in real environments, but this filter is what makes the query
+   * correct even where that is not true, and is cheap insurance either way.
+   */
+  private async findAlertmanagerIncidentByGroupKey(
+    tenantId: string,
+    groupKey: string,
+  ): Promise<string | null> {
+    const rows = await withTenant(this.prisma, tenantId, (tx) =>
+      tx.$queryRaw<Array<{ incident_id: string }>>(
+        Prisma.sql`
+          SELECT e.incident_id
+          FROM timeline_events e
+          WHERE e.tenant_id = ${tenantId}::uuid
+            AND e.type = 'incident.triggered'
+            AND e.payload->'externalRef'->>'system' = 'alertmanager'
+            AND e.payload->'externalRef'->>'id' = ${groupKey}
+          ORDER BY e.occurred_at DESC
+          LIMIT 1
+        `,
+      ),
+    );
+    return rows.length > 0 ? rows[0].incident_id : null;
   }
 
   /** Ingest a manual (session) trigger and seed an incident. */

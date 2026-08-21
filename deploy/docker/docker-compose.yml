@@ -195,7 +195,8 @@ services:
       - "3200:3200"   # Tempo HTTP query API
     restart: unless-stopped
 
-  # Prometheus — scrapes the collector's Prometheus endpoint (RED metrics).
+  # Prometheus — scrapes the collector's Prometheus endpoint (RED metrics) and (20260824-otel-
+  # collector, T010) core-api's own direct exporter + Alertmanager's alerting rules.
   prometheus:
     image: prom/prometheus:v3.0.1
     profiles: ["observability"]
@@ -203,9 +204,37 @@ services:
       - "--config.file=/etc/prometheus/prometheus.yml"
     volumes:
       - ../observability/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ../observability/prometheus-rules.yml:/etc/prometheus/rules.yml:ro
       - prometheus-data:/prometheus
     ports:
       - "9090:9090"
+    # core-api runs on the HOST (`pnpm nx serve core-api`), not as a compose service — unlike
+    # otel-collector/tempo/grafana above, which are all reached by their compose service name.
+    # `host.docker.internal` needs this explicit mapping on Linux (Docker Desktop on macOS/Windows
+    # already provides it); harmless everywhere else. See deploy/observability/prometheus.yml's
+    # `core-api` job, which targets `host.docker.internal:9464`.
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    depends_on:
+      - alertmanager
+    restart: unless-stopped
+
+  # 20260824-otel-collector (T055) — Prometheus's own alerting companion; local-dev parity with
+  # the AWS deployment (spec.md FR-016). Fires the rules mounted above and posts to the SAME
+  # `/triggers/alertmanager` shared-secret webhook the AWS deployment uses, pointed at whatever
+  # `PUBLIC_BASE_URL` core-api is running with locally (see deploy/observability/alertmanager.yml).
+  alertmanager:
+    image: prom/alertmanager:v0.28.1
+    profiles: ["observability"]
+    command:
+      - "--config.file=/etc/alertmanager/alertmanager.yml"
+    volumes:
+      - ../observability/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+      - alertmanager-data:/alertmanager
+    ports:
+      - "9093:9093"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     restart: unless-stopped
 
   # Grafana — dashboards (request rate/latency) + trace exploration (Tempo).
@@ -236,3 +265,4 @@ volumes:
   tempo-data:
   prometheus-data:
   grafana-data:
+  alertmanager-data:

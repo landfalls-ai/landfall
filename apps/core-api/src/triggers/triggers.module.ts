@@ -26,6 +26,8 @@ import { OpsgenieLinkService } from './opsgenie-link.service';
 import { GithubWebhookController } from './github-webhook.controller';
 import { GithubWebhookSignatureGuard } from './github-webhook-signature.guard';
 import { GithubTriggerService } from './github.service';
+import { AlertmanagerWebhookController } from './alertmanager-webhook.controller';
+import { AlertmanagerWebhookGuard } from './alertmanager-webhook.guard';
 
 /**
  * Trigger gateway module (feature 002, US1). Turns automated (ingest-token) and
@@ -71,6 +73,12 @@ import { GithubTriggerService } from './github.service';
     // all — `GithubAppAuth.enabled` — since the webhook secret it verifies
     // against is `AppConfigService.githubApp`, not a per-tenant secret.
     GithubWebhookController,
+    // 20260824-otel-collector (US3). Registering the controller is what makes
+    // `POST /triggers/alertmanager` exist. Like Opsgenie's route (and unlike GitHub/PagerDuty
+    // above), this route is inert until an organization issues itself a webhook secret — the
+    // guard's only way to resolve a tenant is a stored secret hash, and no organization has one
+    // by default.
+    AlertmanagerWebhookController,
   ],
   providers: [
     TriggersService,
@@ -85,6 +93,7 @@ import { GithubTriggerService } from './github.service';
     OpsgenieLinkService,
     GithubWebhookSignatureGuard,
     GithubTriggerService,
+    AlertmanagerWebhookGuard,
   ],
   // Exported for EdgeModule's join-before-create resolver (story #192, task
   // #235), which opens a provisional incident through the SAME ingest path

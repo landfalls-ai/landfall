@@ -1,0 +1,80 @@
+# OpenTelemetry Collector config — AWS dev/prod (20260824-otel-collector, T005).
+#
+# DERIVED from deploy/observability/otel-collector-config.yaml (research.md R6), not re-authored.
+# Two deltas from that local-dev version, both because there is no Tempo (or any trace store) on
+# AWS (spec.md's "What is deliberately NOT delivered here"):
+#   1. The `otlp/tempo` trace exporter is DROPPED. Left in, the traces pipeline would retry a
+#      nonexistent `tempo:4317` forever — reintroducing the exact export-retry log-spam loop that
+#      made someone set OTEL_TRACES_EXPORTER=none on core-api in the first place (the very problem
+#      this feature exists to fix, reappearing one hop downstream).
+#   2. The `debug` exporter is DROPPED too — local-only verbosity; on a budget-capped instance its
+#      output would just be more stdout Docker has to buffer for nothing anyone reads.
+#
+# What survives unchanged: the OTLP receiver (:4317 grpc, :4318 http — core-api's SDK talks HTTP),
+# the memory_limiter/batch processors (backpressure guard, spec.md's edge case on a burst of trace
+# volume), and the spanmetrics connector — on AWS this is the ONLY way trace data survives at all:
+# spans are consumed here and re-emitted as `traces_spanmetrics_calls_total` /
+# `traces_spanmetrics_duration_milliseconds_*`, individual span lookup is out of scope (spec.md
+# User Story 1). The `prometheus` exporter on :8889 is what Prometheus's own scrape job (T006)
+# reads from.
+#
+# No `$${...}` interpolation — this file renders identically to its local-dev source, so a `terraform
+# apply` of an unrelated variable can never change what the Collector actually does. Delivered to
+# the instance via its own SSM parameter (T008/T009 — research.md R8), NOT baked into
+# docker-compose.yml.tftpl, since the compose file already runs close to the 8192-char ceiling.
+
+receivers:
+  otlp:
+    protocols:
+      grpc:
+        endpoint: 0.0.0.0:4317
+      http:
+        endpoint: 0.0.0.0:4318
+
+processors:
+  batch:
+    timeout: 5s
+    send_batch_size: 1024
+  memory_limiter:
+    check_interval: 2s
+    limit_percentage: 80
+    spike_limit_percentage: 25
+
+connectors:
+  # Derives RED metrics from incoming spans — the only way trace data survives on AWS (no Tempo
+  # here). Same shape as deploy/observability/otel-collector-config.yaml's copy.
+  spanmetrics:
+    namespace: traces_spanmetrics
+    histogram:
+      explicit:
+        buckets: [5ms, 10ms, 25ms, 50ms, 100ms, 250ms, 500ms, 1s, 2s, 5s]
+    dimensions:
+      - name: http.request.method
+      - name: http.route
+      - name: http.response.status_code
+    metrics_flush_interval: 15s
+
+exporters:
+  # Metrics -> Prometheus scrape endpoint exposed by the collector on :8889 (research.md R6/FR-004).
+  prometheus:
+    endpoint: 0.0.0.0:8889
+    send_timestamps: true
+    resource_to_telemetry_conversion:
+      enabled: true
+
+service:
+  pipelines:
+    traces:
+      receivers: [otlp]
+      processors: [memory_limiter, batch]
+      # No otlp/tempo and no debug here (see header) — spans are consumed ONLY by spanmetrics.
+      exporters: [spanmetrics]
+    metrics:
+      # Metrics arrive both directly over OTLP (core-api's own metric readers, once FR-003 lands)
+      # and from the spanmetrics connector.
+      receivers: [otlp, spanmetrics]
+      processors: [memory_limiter, batch]
+      exporters: [prometheus]
+  telemetry:
+    logs:
+      level: info

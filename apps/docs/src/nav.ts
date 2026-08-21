@@ -156,6 +156,15 @@ export const PAGES: DocPage[] = [
       'Connect Sentry with a single scoped auth token so Beacon, the diagnosis agent, can read your error issues and events during an investigation, and open a war room automatically from an issue-alert webhook.',
   },
   {
+    // 20260824-otel-collector (FR-009).
+    path: '/integrations/otel-prometheus',
+    label: 'OpenTelemetry Collector & Prometheus',
+    section: 'Integrations',
+    title: 'OpenTelemetry Collector & Prometheus · Landfall Docs',
+    description:
+      'How Landfall’s own self-hosted OpenTelemetry Collector and Prometheus pipeline works, and how to connect your own Prometheus as a source Beacon, the diagnosis agent, can query during an investigation.',
+  },
+  {
     // Feature 20260818 (US2): moved here from 'Integrations' — this page has
     // always described a trigger mechanism, it just predates the
     // 'Triggering integrations' section (added by the concurrent GitHub
@@ -193,6 +202,16 @@ export const PAGES: DocPage[] = [
     title: 'Sentry opens a war room · Landfall Docs',
     description:
       'Open a Landfall incident automatically the moment a Sentry issue-alert fires, using the same shared trigger endpoint and ingest token as Datadog and Coralogix.',
+  },
+  {
+    // 20260824-otel-collector (FR-009a, constitution v1.2.0 item 3 — its own subsection, not
+    // folded into the setup page).
+    path: '/triggering/alertmanager',
+    label: 'Alertmanager',
+    section: 'Triggering integrations',
+    title: 'Alertmanager opens a war room · Landfall Docs',
+    description:
+      'Open a Landfall incident automatically the moment Prometheus’s Alertmanager fires, using a per-organization webhook secret, with repeat notifications for the same alert group attaching rather than duplicating.',
   },
   {
     path: '/architecture/integrations',
