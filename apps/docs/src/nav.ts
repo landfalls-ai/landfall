@@ -65,7 +65,7 @@ export const PAGES: DocPage[] = [
     section: 'Integrations',
     title: 'Connect Azure to Landfall · Landfall Docs',
     description:
-      'Let Landfall read your Azure resource state through a single app registration (service principal) you create and scope yourself — a tenant ID, client ID, and client secret, nothing else.',
+      'Let Landfall read your Azure resource state through a single app registration (service principal) you create and scope yourself: a tenant ID, client ID, and client secret, nothing else.',
   },
   {
     path: '/integrations/gcp',
@@ -113,7 +113,7 @@ export const PAGES: DocPage[] = [
     section: 'Integrations',
     title: 'Connect Slack to Landfall · Landfall Docs',
     description:
-      'Post incident updates into a dedicated Slack channel per incident, with responders mentioned directly when their email matches a Slack account — Landfall never reads your workspace’s message history.',
+      'Post incident updates into a dedicated Slack channel per incident, with responders mentioned directly when their email matches a Slack account. Landfall never reads your workspace’s message history.',
   },
   {
     path: '/integrations/teams',
@@ -121,7 +121,7 @@ export const PAGES: DocPage[] = [
     section: 'Integrations',
     title: 'Connect Microsoft Teams to Landfall · Landfall Docs',
     description:
-      'Post incident updates into a Microsoft Teams channel through a simple Incoming Webhook — Landfall never reads your workspace’s message history.',
+      'Post incident updates into a Microsoft Teams channel through a simple Incoming Webhook. Landfall never reads your workspace’s message history.',
   },
   {
     path: '/integrations/telegram',
@@ -129,7 +129,7 @@ export const PAGES: DocPage[] = [
     section: 'Integrations',
     title: 'Connect Telegram to Landfall · Landfall Docs',
     description:
-      'Post incident updates to a Telegram chat through a bot you create with @BotFather — Landfall never reads your message history.',
+      'Post incident updates to a Telegram chat through a bot you create with @BotFather. Landfall never reads your message history.',
   },
   {
     path: '/integrations/manager-connector',
@@ -184,7 +184,7 @@ export const PAGES: DocPage[] = [
     section: 'Triggering integrations',
     title: 'GitHub opens a war room · Landfall Docs',
     description:
-      'Which GitHub events — code scanning, Dependabot, secret scanning, and deploy-critical workflow failures — open a Landfall incident automatically, and how redeliveries are deduplicated.',
+      'Which GitHub events (code scanning, Dependabot, secret scanning, and deploy-critical workflow failures) open a Landfall incident automatically, and how redeliveries are deduplicated.',
   },
   {
     path: '/triggering/sentry',
@@ -201,6 +201,14 @@ export const PAGES: DocPage[] = [
     title: 'Integrations architecture · Landfall Docs',
     description:
       'The one shared model behind every Landfall integration: the connector framework, dynamic agent access with no per-provider code, and the incident-triggering pipeline, with GitHub as the worked example.',
+  },
+  {
+    path: '/architecture/org-memory',
+    label: 'Grandbo (org memory) architecture',
+    section: 'Architecture',
+    title: 'Grandbo: org memory architecture · Landfall Docs',
+    description:
+      'How Grandbo, Landfall’s institutional memory, decides which past incidents are relevant to a new one: hybrid lexical + vector retrieval fused with Reciprocal Rank Fusion.',
   },
   {
     path: '/cli',

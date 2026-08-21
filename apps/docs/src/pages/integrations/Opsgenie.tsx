@@ -9,8 +9,8 @@ export function OpsgenieDoc(): React.ReactElement {
       <h1>Connecting Opsgenie to Landfall</h1>
       <p className="lead">
         Opsgenie connects to Landfall in two independent directions, like Datadog and PagerDuty:{' '}
-        <strong>Read</strong> — an API key so Landfall knows what's paging — and{' '}
-        <strong>Trigger</strong> — an action webhook that opens a Landfall war room the moment an
+        <strong>Read</strong>: an API key so Landfall knows what's paging, and{' '}
+        <strong>Trigger</strong>: an action webhook that opens a Landfall war room the moment an
         alert fires. You can set up either one alone, or both.
       </p>
 
@@ -32,13 +32,13 @@ export function OpsgenieDoc(): React.ReactElement {
         <li>An admin (owner/admin role) on your Landfall organization for both halves below.</li>
       </ul>
 
-      <h2 id="read">1. Read — an API key</h2>
+      <h2 id="read">1. Read: an API key</h2>
       <ol className="steps">
         <li>
           <h3>Opsgenie → Settings → Integrations → Add integration → API</h3>
           <p>
             Generate a <span className="mono">GenieKey</span> (API integration key). Note your
-            account's region too — EU accounts use <span className="mono">api.eu.opsgenie.com</span>.
+            account's region too: EU accounts use <span className="mono">api.eu.opsgenie.com</span>.
           </p>
           <figure>
             <div className="browser-frame">
@@ -53,7 +53,7 @@ export function OpsgenieDoc(): React.ReactElement {
                 <span className="label">Opsgenie's Add API Integration page.</span>
               </div>
             </div>
-            <figcaption>Screenshot pending — see this guide's tracked follow-up.</figcaption>
+            <figcaption>Screenshot pending: see this guide's tracked follow-up.</figcaption>
           </figure>
         </li>
         <li>
@@ -65,19 +65,19 @@ export function OpsgenieDoc(): React.ReactElement {
         </li>
       </ol>
 
-      <h2 id="trigger">2. Trigger — Opsgenie opens a war room</h2>
+      <h2 id="trigger">2. Trigger: Opsgenie opens a war room</h2>
       <p className="lead">
         Opsgenie's action webhook posts to Landfall's <span className="mono">POST /triggers/opsgenie</span>{' '}
         endpoint on <strong>Create</strong>, and can also <strong>Acknowledge</strong>/
         <strong>Close</strong> an already-open war room raised from the same alert. Every delivery
         is authenticated by a per-organization shared secret, checked against a header Opsgenie
-        sends on every request — never trusted from the request body.
+        sends on every request; never trusted from the request body.
       </p>
       <ol className="steps">
         <li>
           <h3>Issue a webhook secret</h3>
           <p>
-            This step doesn't have a button in the app yet — an owner/admin issues it via the API:
+            This step doesn't have a button in the app yet: an owner/admin issues it via the API:
           </p>
           <div className="table-wrap">
             <table>
@@ -97,7 +97,7 @@ export function OpsgenieDoc(): React.ReactElement {
               </tbody>
             </table>
           </div>
-          <p>The secret is shown once — store it, you'll paste it into Opsgenie next.</p>
+          <p>The secret is shown once: store it, you'll paste it into Opsgenie next.</p>
         </li>
         <li>
           <h3>Opsgenie → Settings → Integrations → Add integration → Webhook</h3>
@@ -128,7 +128,7 @@ export function OpsgenieDoc(): React.ReactElement {
         <p style={{ margin: 0 }}>
           Opsgenie retries a non-2xx delivery with backoff and eventually disables the webhook
           outright. Landfall answers <span className="mono">202</span> to every authenticated
-          delivery — including an action it doesn't act on — so an odd-but-authenticated payload
+          delivery, including an action it doesn't act on, so an odd-but-authenticated payload
           doesn't turn into an infinite retry loop.
         </p>
       </div>

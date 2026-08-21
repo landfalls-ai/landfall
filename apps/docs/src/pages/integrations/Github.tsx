@@ -8,7 +8,7 @@ export function GithubDoc(): React.ReactElement {
       <p className="lead">
         Connect a GitHub organization so Beacon, the investigator agent, can search code, read
         commits and pull requests, and trace an incident back to the specific change that caused
-        it — not just the infrastructure it broke. GitHub can also open a Landfall war room
+        it, not just the infrastructure it broke. GitHub can also open a Landfall war room
         directly, from a security or deploy-failure signal; see{' '}
         <a href="/triggering/github">Triggering Integrations → GitHub</a>.
       </p>
@@ -34,14 +34,14 @@ export function GithubDoc(): React.ReactElement {
       <p>
         Every other Landfall integration asks you to create your own API key or webhook. GitHub
         works differently: Landfall registers <strong>one GitHub App</strong>, and your
-        organization <em>installs</em> it — the same way you&apos;d install any other GitHub App,
+        organization <em>installs</em> it, the same way you&apos;d install any other GitHub App,
         choosing exactly which repositories it can see. There is no secret to generate, copy, or
         rotate on your side; GitHub itself issues short-lived, revocable tokens to Landfall behind
         the scenes, scoped only to the repositories you selected.
       </p>
       <p>
         You stay in control the whole time: uninstalling the App, or narrowing its repository
-        access, from your GitHub organization&apos;s settings takes effect immediately — Landfall
+        access, from your GitHub organization&apos;s settings takes effect immediately. Landfall
         never holds a credential that outlives that decision.
       </p>
 
@@ -49,7 +49,7 @@ export function GithubDoc(): React.ReactElement {
       <ul>
         <li>Owner or admin access on the GitHub organization you want to connect.</li>
         <li>
-          Your Landfall organization&apos;s slug — it appears in your Landfall URL, e.g.{' '}
+          Your Landfall organization&apos;s slug: it appears in your Landfall URL, e.g.{' '}
           <span className="mono">/o/acme/…</span>.
         </li>
         <li>An admin on your Landfall organization.</li>
@@ -69,7 +69,7 @@ export function GithubDoc(): React.ReactElement {
         <li>
           <h3>Choose repository access</h3>
           <p>
-            GitHub asks which repositories the App can see — <strong>all repositories</strong>{' '}
+            GitHub asks which repositories the App can see: <strong>all repositories</strong>{' '}
             (current and future) or a hand-picked subset. This choice is entirely GitHub&apos;s own
             native install UI; Landfall never sees anything you didn&apos;t select.
           </p>
@@ -87,7 +87,7 @@ export function GithubDoc(): React.ReactElement {
               />
             </div>
             <figcaption>
-              One click installs — or, as shown here, confirms — the App on your organization.
+              One click installs, or, as shown here, confirms, the App on your organization.
             </figcaption>
           </figure>
         </li>
@@ -96,7 +96,7 @@ export function GithubDoc(): React.ReactElement {
           <p>
             GitHub shows the permission set before you approve anything. Landfall requests only
             what the investigator agent and the incident-trigger webhook actually use, all{' '}
-            <strong>read-only</strong> — there is no write scope in the App at all, so there is no
+            <strong>read-only</strong>: there is no write scope in the App at all, so there is no
             code path that could push, merge, or comment even by accident.
           </p>
           <figure>
@@ -113,9 +113,9 @@ export function GithubDoc(): React.ReactElement {
               />
             </div>
             <figcaption>
-              This exact summary — <span className="mono">Read access to Dependabot alerts,
+              This exact summary, <span className="mono">Read access to Dependabot alerts,
               actions, code, metadata, pull requests, secret scanning alerts, and security
-              events</span> — is what your organization approves. Nothing more.
+              events</span>, is what your organization approves. Nothing more.
             </figcaption>
           </figure>
         </li>
@@ -123,8 +123,8 @@ export function GithubDoc(): React.ReactElement {
           <h3>Redirected back, connected</h3>
           <p>
             GitHub sends your browser back to Landfall with the installation confirmed. Landfall
-            verifies it live against GitHub&apos;s API before marking the connection as configured
-            — an installation that can&apos;t actually be reached is refused rather than saved.
+            verifies it live against GitHub&apos;s API before marking the connection as configured.
+            An installation that can&apos;t actually be reached is refused rather than saved.
           </p>
         </li>
       </ol>
@@ -132,7 +132,7 @@ export function GithubDoc(): React.ReactElement {
       <h2 id="permissions-detail">The permission set, in detail</h2>
       <p>
         Every permission below is <span className="mono">Read-only</span>, set once when the App
-        was registered — an installing organization cannot grant more than this even if it wanted
+        was registered: an installing organization cannot grant more than this even if it wanted
         to.
       </p>
       <figure>
@@ -162,7 +162,7 @@ export function GithubDoc(): React.ReactElement {
               <td className="mono">Contents: read</td>
               <td>
                 Search code, read file contents, list commits, diff a commit or PR, blame a
-                line/file — the investigator agent's core code-browsing tools.
+                line/file: the investigator agent's core code-browsing tools.
               </td>
             </tr>
             <tr>
@@ -172,22 +172,22 @@ export function GithubDoc(): React.ReactElement {
             <tr>
               <td className="mono">Actions: read</td>
               <td>
-                Read workflow runs — correlating a deploy SHA to the commits it shipped, and
+                Read workflow runs, for correlating a deploy SHA to the commits it shipped, and
                 (optionally) triggering an incident on a deploy-critical workflow failure.
               </td>
             </tr>
             <tr>
               <td className="mono">Code scanning alerts: read</td>
-              <td>Optional trigger source — open an incident from a critical code-scanning alert.</td>
+              <td>Optional trigger source: open an incident from a critical code-scanning alert.</td>
             </tr>
             <tr>
               <td className="mono">Dependabot alerts: read</td>
-              <td>Optional trigger source — open an incident from a critical dependency vulnerability.</td>
+              <td>Optional trigger source: open an incident from a critical dependency vulnerability.</td>
             </tr>
             <tr>
               <td className="mono">Secret scanning alerts: read</td>
               <td>
-                Optional trigger source — open an incident when a leaked secret is detected. The
+                Optional trigger source: open an incident when a leaked secret is detected. The
                 alert's location/matched-secret fragment is stripped before it ever reaches an
                 incident timeline; see{' '}
                 <a href="/triggering/github#secret-scanning">Triggering Integrations → GitHub</a>.
@@ -200,7 +200,7 @@ export function GithubDoc(): React.ReactElement {
         <span className="callout-label">Security-alert reads are independent of code browsing</span>
         <p style={{ margin: 0 }}>
           Enabling code search/browsing does not require enabling security-alert triggering, and
-          vice versa — both ride the same connection, but each is a separate opt-in event type
+          vice versa; both ride the same connection, but each is a separate opt-in event type
           (see triggering docs). A tenant that only wants deploy-correlation without exposing
           secret-scanning alert data can decline that scope's use entirely by leaving it out of
           the connection's enabled event types.
@@ -213,7 +213,7 @@ export function GithubDoc(): React.ReactElement {
         telemetry source) to a GitHub repository by name. In{' '}
         <span className="mono">Settings → Integrations → GitHub</span>, map each service name your
         telemetry uses to the <span className="mono">owner/repo</span> it lives in. An unmapped
-        service falls back to the repository search the agent already has access to — mapping
+        service falls back to the repository search the agent already has access to; mapping
         just makes the very first correlation immediate instead of a search.
       </p>
       <p>
@@ -222,16 +222,16 @@ export function GithubDoc(): React.ReactElement {
         checks each one against the repositories this installation can see. A confident, exact
         name match is applied immediately; anything less certain is shown with a{' '}
         <strong>needs confirmation</strong> badge and a one-click <strong>Confirm</strong> action
-        in the same settings page — it is never silently treated as authoritative, and it never
+        in the same settings page; it is never silently treated as authoritative, and it never
         overwrites a mapping you entered by hand. If nothing in your incident history matches yet,
-        or the connection has no accessible repositories, nothing is written — enter mappings
+        or the connection has no accessible repositories, nothing is written; enter mappings
         manually in the meantime.
       </p>
 
       <h2 id="what-the-agent-can-do">What the investigator agent can do once connected</h2>
       <p>
         The moment a <span className="mono">github</span> connection exists, the agent
-        automatically gains it as a new capability — no separate switch, no agent-side code
+        automatically gains it as a new capability, with no separate switch and no agent-side code
         change, the same dynamic discovery every other source uses (see{' '}
         <a href="/architecture/integrations">Integrations Architecture</a>):
       </p>
@@ -245,7 +245,7 @@ export function GithubDoc(): React.ReactElement {
       </ul>
       <p>
         Every result the agent surfaces carries a permalink back to the exact commit, PR, file,
-        and line — a finding is never "somewhere in the repo," it's a link you can open.
+        and line; a finding is never "somewhere in the repo," it's a link you can open.
       </p>
 
       <h2 id="troubleshooting">Troubleshooting</h2>
@@ -262,8 +262,8 @@ export function GithubDoc(): React.ReactElement {
               <td>Agent can't find a repository</td>
               <td>
                 It wasn't included in the installation's repository selection. Add it from{' '}
-                <span className="mono">github.com/organizations/your-org/settings/installations</span>{' '}
-                — access updates immediately, no reconnection needed in Landfall.
+                <span className="mono">github.com/organizations/your-org/settings/installations</span>
+                . Access updates immediately, no reconnection needed in Landfall.
               </td>
             </tr>
             <tr>
@@ -278,7 +278,7 @@ export function GithubDoc(): React.ReactElement {
               <td>A finding's code link 404s</td>
               <td>
                 The branch was force-pushed or the file was deleted after the finding was
-                recorded — the permalink is pinned to the commit SHA at the time, which is
+                recorded. The permalink is pinned to the commit SHA at the time, which is
                 intentional (it documents what the agent actually saw), but that commit may no
                 longer be reachable if history was rewritten.
               </td>
@@ -290,7 +290,7 @@ export function GithubDoc(): React.ReactElement {
       <h2 id="security">What Landfall does with the connection</h2>
       <ul>
         <li>
-          <strong>Reads only.</strong> The App has no write scope at all — not a convention, a
+          <strong>Reads only.</strong> The App has no write scope at all: not a convention, but a
           hard limit enforced by GitHub itself on every token it issues.
         </li>
         <li>
@@ -301,7 +301,7 @@ export function GithubDoc(): React.ReactElement {
         </li>
         <li>
           <strong>Scoped to what you selected.</strong> Repository access is enforced by GitHub,
-          not by Landfall's own bookkeeping — the same install-time choice that limits a human
+          not by Landfall's own bookkeeping; the same install-time choice that limits a human
           collaborator's access limits the agent's.
         </li>
         <li>

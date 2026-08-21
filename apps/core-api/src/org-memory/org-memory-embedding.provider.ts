@@ -1,0 +1,116 @@
+// org-memory-embedding.provider.ts — 20260823-grandbo-memory-architecture
+// (research.md R5/R8/R9). Two `EmbeddingProvider` (`@landfall/org-memory`)
+// implementations, selected per `LANDFALL_AGENT_PROVIDER` — the SAME raw
+// `process.env` read `libs/diagnosis-agent/src/model.mjs`'s `buildModel()`
+// already does for the chat model, deliberately duplicated rather than
+// shared (research.md R8: that library has no NestJS DI to plug into, and
+// this codebase's established answer to needing the same branch logic in two
+// places without a shared dependency is tested duplication — e.g.
+// `diagnosis.service.ts`'s own `agentModelLabel()` + its drift-guard test).
+import { Injectable, Logger } from '@nestjs/common';
+import { BedrockRuntimeClient, InvokeModelCommand } from '@aws-sdk/client-bedrock-runtime';
+import { AppConfigService } from '@landfall/config';
+import type { EmbeddingProvider } from '@landfall/org-memory';
+
+/**
+ * Production: Amazon Bedrock Titan Embed v2 (`BEDROCK_EMBEDDING_MODEL_ID`,
+ * default `amazon.titan-embed-text-v2:0` — config.schema.ts). Titan Embed v2's
+ * `InvokeModel` request/response shape is `{ inputText }` in, `{ embedding }`
+ * out — distinct from the Converse API `model.mjs`'s chat model uses, since
+ * embedding models are invoked directly rather than through Strands.
+ *
+ * research.md R9 (a real bug this codebase already root-caused once for the
+ * CHAT model, `model.mjs`'s own header comment): the client is constructed
+ * with `{ region }` ONLY, NEVER `config.awsClientConfig` — that getter also
+ * carries `AWS_ENDPOINT_URL`/`AWS_ACCESS_KEY_ID`/`AWS_SECRET_ACCESS_KEY`,
+ * which feature 002's SSM secrets populate with LocalStack's values in every
+ * deployed container (for the CloudWatch/S3/Secrets Manager adapters that DO
+ * want LocalStack in dev). A Bedrock client silently inheriting those would
+ * target LocalStack instead of real Bedrock, exactly like the chat-model bug.
+ *
+ * Note (T007, completed 2026-08-21, operator-confirmed): an ARN in
+ * `bedrock_model_arns` alone would not have been sufficient proof — verified
+ * separately with a real `aws bedrock-runtime invoke-model` call against
+ * `amazon.titan-embed-text-v2:0` in the dev account's actual deployed region
+ * (`us-east-1`), which returned a genuine 1024-float embedding vector for
+ * this exact request/response shape. Titan Embed v2 also needs no separate
+ * EULA/access-request step (confirmed via `list-foundation-model-agreement-
+ * offers`), unlike third-party Bedrock models.
+ */
+@Injectable()
+export class BedrockEmbeddingProvider implements EmbeddingProvider {
+  private readonly logger = new Logger(BedrockEmbeddingProvider.name);
+  private readonly client: BedrockRuntimeClient;
+
+  constructor(private readonly config: AppConfigService) {
+    this.client = new BedrockRuntimeClient({ region: this.config.aws.region });
+  }
+
+  async embed(text: string): Promise<number[] | null> {
+    try {
+      const res = await this.client.send(
+        new InvokeModelCommand({
+          modelId: this.config.bedrockEmbeddingModelId,
+          contentType: 'application/json',
+          accept: 'application/json',
+          body: JSON.stringify({ inputText: text }),
+        }),
+      );
+      const parsed = JSON.parse(new TextDecoder().decode(res.body)) as { embedding?: number[] };
+      return Array.isArray(parsed.embedding) ? parsed.embedding : null;
+    } catch (e) {
+      // FR-007: never throw — the caller's own contract is "null means
+      // degrade gracefully", exactly like a timeout.
+      this.logger.warn(`Bedrock embed failed, degrading to no embedding: ${e instanceof Error ? e.message : String(e)}`);
+      return null;
+    }
+  }
+}
+
+/**
+ * Local dev: Ollama's OpenAI-compatible embeddings endpoint (research.md R5 —
+ * verified live against the actual running local Ollama: `POST
+ * ${OLLAMA_BASE_URL}/embeddings`, NOT `/api/embeddings`, which 404s; the
+ * `/v1`-suffixed base URL and the OpenAI request shape `{model, input}` are
+ * shared with `model.mjs`'s own `OpenAIModel` branch for the chat model).
+ * `OLLAMA_MODEL` is deliberately NOT reused here — the chat model
+ * (`qwen3-coder:30b`) and the embedding model (`mxbai-embed-large`) are
+ * different models serving different purposes; quickstart.md documents the
+ * local prerequisite to pull it.
+ */
+@Injectable()
+export class OllamaEmbeddingProvider implements EmbeddingProvider {
+  private readonly logger = new Logger(OllamaEmbeddingProvider.name);
+
+  async embed(text: string): Promise<number[] | null> {
+    const baseUrl = process.env.OLLAMA_BASE_URL ?? 'http://localhost:11434/v1';
+    const model = process.env.OLLAMA_EMBEDDING_MODEL ?? 'mxbai-embed-large';
+    try {
+      const res = await fetch(`${baseUrl}/embeddings`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ model, input: text }),
+      });
+      if (!res.ok) {
+        this.logger.warn(`Ollama embed failed (${res.status}), degrading to no embedding`);
+        return null;
+      }
+      const parsed = (await res.json()) as { data?: Array<{ embedding?: number[] }> };
+      const embedding = parsed.data?.[0]?.embedding;
+      return Array.isArray(embedding) ? embedding : null;
+    } catch (e) {
+      this.logger.warn(`Ollama embed failed, degrading to no embedding: ${e instanceof Error ? e.message : String(e)}`);
+      return null;
+    }
+  }
+}
+
+/** Selected per `LANDFALL_AGENT_PROVIDER` — mirrors `model.mjs`'s own branch
+ * (research.md R8). An unrecognized/unset provider falls back to Ollama
+ * (local dev's own default), matching `model.mjs`'s `?? 'ollama'` default
+ * exactly, rather than throwing — an embedding failure must degrade
+ * gracefully (FR-007), not crash the DI graph at boot. */
+export function embeddingProviderFactory(config: AppConfigService): EmbeddingProvider {
+  const provider = process.env.LANDFALL_AGENT_PROVIDER ?? 'ollama';
+  return provider === 'bedrock' ? new BedrockEmbeddingProvider(config) : new OllamaEmbeddingProvider();
+}

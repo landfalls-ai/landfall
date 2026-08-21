@@ -12,7 +12,7 @@ export function AlertWebhooksDoc(): React.ReactElement {
         <h1>Firing Datadog and Coralogix alerts into Landfall</h1>
         <p className="lead">
           This page is about opening incidents automatically the moment a Datadog monitor or a
-          Coralogix alert fires. It is not about reading telemetry — if you want the investigation
+          Coralogix alert fires. It is not about reading telemetry; if you want the investigation
           agent to query your data once an incident already exists, see{' '}
           <a href="/integrations/coralogix">Connecting Coralogix</a> or{' '}
           <a href="/integrations/aws">Connecting AWS</a> instead. The two are independent, and
@@ -46,8 +46,8 @@ export function AlertWebhooksDoc(): React.ReactElement {
           <span className="mono">422</span> with no incident created.
         </p>
         <p>
-          Both platforms post to the same endpoint —{' '}
-          <span className="mono">POST /triggers</span> — authenticated by a per-tenant bearer
+          Both platforms post to the same endpoint,{' '}
+          <span className="mono">POST /triggers</span>, authenticated by a per-tenant bearer
           token. Landfall works out which platform sent the alert from the{' '}
           <em>shape</em> of the body, not from a URL path, a query parameter or a header, so there
           is one URL and one token for every source. The same endpoint also accepts CloudWatch
@@ -62,7 +62,7 @@ export function AlertWebhooksDoc(): React.ReactElement {
             <span className="mono">Integrations → Webhooks</span>) or Coralogix (
             <span className="mono">Integrations → Outbound Webhooks</span>).
           </li>
-          <li>At least one monitor or alert already configured — this guide doesn't create one.</li>
+          <li>At least one monitor or alert already configured; this guide doesn't create one.</li>
         </ul>
 
         <h2 id="ingest-token">1. Mint a trigger ingest token</h2>
@@ -93,7 +93,7 @@ curl -X POST ${API_URL}/o/<your-org>/triggers/ingest-token \\
             long-lived credential from the session token above, scoped to opening incidents in
             this one organization and nothing else. Landfall stores only its hash, so a lost token
             means minting a new one, which immediately invalidates the old one; there is no
-            dual-valid window. The same token works for Datadog, Coralogix and CloudWatch — you do
+            dual-valid window. The same token works for Datadog, Coralogix and CloudWatch; you do
             not need one per platform.
           </p>
         </div>
@@ -123,7 +123,7 @@ curl -X POST ${API_URL}/o/<your-org>/triggers/ingest-token \\
               </tr>
               <tr>
                 <th>Encode as form</th>
-                <td>Leave unchecked — Landfall expects a JSON body</td>
+                <td>Leave unchecked: Landfall expects a JSON body</td>
               </tr>
             </tbody>
           </table>
@@ -141,7 +141,7 @@ curl -X POST ${API_URL}/o/<your-org>/triggers/ingest-token \\
         <div className="callout warn">
           <span className="callout-label">Why the tags line looks like that</span>
           <p style={{ margin: 0 }}>
-            The obvious version — <span className="mono">"tags": "$TAGS"</span> — does not work
+            The obvious version, <span className="mono">"tags": "$TAGS"</span>, does not work
             for entity resolution, and it fails <em>quietly</em>. Datadog renders{' '}
             <span className="mono">$TAGS</span> as a <strong>comma-separated string</strong>, not
             a JSON array, and Landfall only reads <span className="mono">tags</span> when it is
@@ -149,7 +149,7 @@ curl -X POST ${API_URL}/o/<your-org>/triggers/ingest-token \\
             it. The per-key form <span className="mono">$TAGS[service]</span> pulls one tag's
             value, and wrapping it in a literal array gives Landfall the shape it reads. If the
             monitor has no <span className="mono">service</span> tag the entry renders empty and
-            is skipped — harmless. Add more entries (
+            is skipped, harmless. Add more entries (
             <span className="mono">"env:$TAGS[env]"</span>) if you want them carried as context.
           </p>
         </div>
@@ -303,7 +303,7 @@ curl -X POST ${API_URL}/o/<your-org>/triggers/ingest-token \\
           <span className="callout-label">Metric alerts</span>
           <p style={{ margin: 0 }}>
             <span className="mono">$QUERY_TEXT</span> is empty for some metric alerts. Add{' '}
-            <span className="mono">"metricName": "$METRIC_KEY"</span> to the body — Landfall falls
+            <span className="mono">"metricName": "$METRIC_KEY"</span> to the body: Landfall falls
             back to it when there is no query, and it also feeds severity heuristics.
           </p>
         </div>
@@ -312,7 +312,7 @@ curl -X POST ${API_URL}/o/<your-org>/triggers/ingest-token \\
           <span className="mono">applicationName</span> or{' '}
           <span className="mono">subsystemName</span> to be present and non-empty. A body carrying
           only generic fields like <span className="mono">severity</span> or{' '}
-          <span className="mono">query</span> is deliberately <em>not</em> accepted as Coralogix —
+          <span className="mono">query</span> is deliberately <em>not</em> accepted as Coralogix:
           those names are too common to prove where the alert came from, and guessing would mean
           filing someone else's payload as a Coralogix incident.
         </p>
@@ -321,7 +321,7 @@ curl -X POST ${API_URL}/o/<your-org>/triggers/ingest-token \\
         <p>
           Both platforms have a "test" button that sends the template with placeholder values,
           which is worth clicking. To check the mapping itself, post a realistic filled-in body
-          yourself — this is exactly what your platform will send once the placeholders render:
+          yourself: this is exactly what your platform will send once the placeholders render:
         </p>
         <CodeBlock title="Terminal · Datadog worked example">
           {`curl -i -X POST ${API_URL}/triggers \\
@@ -372,14 +372,14 @@ curl -X POST ${API_URL}/o/<your-org>/triggers/ingest-token \\
                 <td className="mono">401</td>
                 <td>
                   The token is missing, malformed or no longer current. Minting a new ingest token
-                  invalidates the previous one — check you pasted the latest.
+                  invalidates the previous one; check you pasted the latest.
                 </td>
               </tr>
               <tr>
                 <td className="mono">422</td>
                 <td>
                   The body matched none of the three known shapes, and no incident was created.
-                  Almost always a template that lost its identifying fields — keep{' '}
+                  Almost always a template that lost its identifying fields; keep{' '}
                   <span className="mono">alert_type</span> for Datadog, and one of{' '}
                   <span className="mono">alertName</span>/
                   <span className="mono">applicationName</span>/
@@ -390,7 +390,7 @@ curl -X POST ${API_URL}/o/<your-org>/triggers/ingest-token \\
                 <td>An incident opens, but with no service on it</td>
                 <td>
                   For Datadog, the <span className="mono">"tags": "$TAGS"</span> mistake above. For
-                  Coralogix, an empty <span className="mono">$APPLICATION_NAME</span> — check the
+                  Coralogix, an empty <span className="mono">$APPLICATION_NAME</span>: check the
                   alert actually filters on an application.
                 </td>
               </tr>
@@ -436,7 +436,7 @@ curl -X POST ${API_URL}/o/<your-org>/triggers/ingest-token \\
               </tr>
               <tr>
                 <th>Accepted shapes</th>
-                <td>Datadog webhook, Coralogix alert, CloudWatch alarm — one endpoint, one token</td>
+                <td>Datadog webhook, Coralogix alert, CloudWatch alarm: one endpoint, one token</td>
               </tr>
               <tr>
                 <th>Each delivery</th>

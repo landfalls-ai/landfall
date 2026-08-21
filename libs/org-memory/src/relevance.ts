@@ -1,9 +1,13 @@
 // relevance.ts — structured tag/keyword matching for org-memory retrieval
-// (feature 054, R7). Deliberately NOT semantic/embedding-based: this mirrors
-// `libs/triggers/src/similarity.ts`'s existing "keyword overlap only, semantic
-// similarity is a later enhancement" precedent, so this feature is not the
-// first consumer of the `vector` Postgres extension (enabled since migration
-// `0007` but unused by any shipped feature).
+// (feature 054, R7), PLUS (20260823-grandbo-memory-architecture) the pure
+// fusion function that combines it with a separate semantic/vector-similarity
+// ranking computed elsewhere (apps/core-api's org-memory.repository.ts —
+// research.md R8: this library stays framework-free, so the embedding call
+// and the raw-SQL vector query both live in core-api's own NestJS DI graph,
+// not here). `computeTags`/`matchRelevantEntries` below are UNCHANGED by that
+// feature (research.md R3) — a live test this session proved pure keyword
+// overlap alone cannot relate two differently-worded incidents about the same
+// real problem, which is exactly the gap `fuseRankings` exists to close.
 import type { MemoryEntry } from './types';
 
 const STOPWORDS = new Set([
@@ -97,4 +101,50 @@ export function matchRelevantEntries(
     .sort((a, b) => b.score - a.score || a.entry.id.localeCompare(b.entry.id))
     .slice(0, limit)
     .map((r) => r.entry);
+}
+
+/**
+ * How wide each individual ranked list (lexical, vector) is built BEFORE
+ * fusion — data-model.md/research.md R7: fusing two already-truncated top-5
+ * lists throws away exactly the candidates Reciprocal Rank Fusion exists to
+ * rescue (an entry ranked 8th lexically but 2nd semantically would never get
+ * a chance to combine). The caller fuses at this width, then slices to its
+ * own real, smaller `limit` only after fusion.
+ */
+export const CANDIDATE_POOL = 25;
+
+/**
+ * Reciprocal Rank Fusion (Cormack et al., k=60 — the standard smoothing
+ * constant used across production hybrid-search systems) over two
+ * independently-ranked id lists (data-model.md). Each list contributes
+ * `1 / (k + rank)` per id it contains (`rank` is 1-indexed: the first result
+ * contributes the most); an id absent from a list simply contributes nothing
+ * from it. The result is sorted by combined score, descending, with a stable
+ * ascending-id tiebreak so a repeated call with identical inputs is always
+ * byte-identical — no snapshot of "whichever list happened to list it first"
+ * silently varies across runs.
+ *
+ * Deliberately ID-only: the caller (`findRelevant`) re-hydrates entries from
+ * its own already-fetched map, so this function needs no DB access and no
+ * knowledge of `MemoryEntry`'s shape — keeping it a pure, trivially unit-
+ * testable function (research.md R8).
+ */
+export function fuseRankings(
+  lexicalIds: readonly string[],
+  vectorIds: readonly string[],
+  k = 60,
+): string[] {
+  const scores = new Map<string, number>();
+  const add = (ids: readonly string[]): void => {
+    ids.forEach((id, index) => {
+      const rank = index + 1;
+      scores.set(id, (scores.get(id) ?? 0) + 1 / (k + rank));
+    });
+  };
+  add(lexicalIds);
+  add(vectorIds);
+
+  return [...scores.entries()]
+    .sort(([idA, scoreA], [idB, scoreB]) => scoreB - scoreA || idA.localeCompare(idB))
+    .map(([id]) => id);
 }

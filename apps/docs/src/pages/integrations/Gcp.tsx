@@ -31,7 +31,7 @@ export function GcpDoc(): React.ReactElement {
       <h2>1. Create a service account and key</h2>
       <p className="lead">
         Give the service account a read-only role scoped to what an investigation needs (e.g.{' '}
-        <span className="mono">roles/viewer</span> at the project level) — not
+        <span className="mono">roles/viewer</span> at the project level), not
         <span className="mono">Editor</span>/<span className="mono">Owner</span>.
       </p>
       <ol className="steps">
@@ -51,7 +51,7 @@ export function GcpDoc(): React.ReactElement {
                 <span className="label">GCP's Service Accounts page.</span>
               </div>
             </div>
-            <figcaption>Screenshot pending — see this guide's tracked follow-up.</figcaption>
+            <figcaption>Screenshot pending: see this guide's tracked follow-up.</figcaption>
           </figure>
         </li>
         <li>
@@ -63,7 +63,7 @@ export function GcpDoc(): React.ReactElement {
         </li>
         <li>
           <h3>Keys → Add key → Create new key → JSON</h3>
-          <p>GCP downloads the key file once — you'll paste its full contents into Landfall next.</p>
+          <p>GCP downloads the key file once: you'll paste its full contents into Landfall next.</p>
         </li>
       </ol>
 
@@ -92,7 +92,7 @@ export function GcpDoc(): React.ReactElement {
       </div>
 
       <p className="lead">
-        This connection is read-only — the agent queries resource state, it never writes. See{' '}
+        This connection is read-only: the agent queries resource state, it never writes. See{' '}
         <a href="/architecture/integrations">Integrations architecture</a> for how every Landfall
         integration shares this same connector shape, and today's actual agent-access and
         incident-triggering status per integration (GCP is configuration/read-only on both fronts
