@@ -89,24 +89,16 @@ export function OrgMemoryArchitectureDoc(): React.ReactElement {
         incidents describing the same problem rarely share the same slug at all.
       </p>
 
-      <h2 id="why-hybrid">Why hybrid: what pure keyword matching misses</h2>
+      <h2 id="why-hybrid">Why hybrid retrieval</h2>
       <p>
-        Grandbo's original mechanism matched entries by tag overlap alone: tokenize the query
-        topic, tokenize each entry's title and subject, count shared words. That works when two
-        incidents already use the same vocabulary, but it structurally cannot relate two incidents
-        that describe the same real problem in different words, because there is no shared token
-        to overlap on in the first place. A query topic of{' '}
-        <span className="mono">"checkout-api-slow-queries"</span> against an entry about database
-        connection pool exhaustion produces zero matches on tags alone, even though the two are
-        plausibly the same root cause: nothing in either string overlaps with the other.
-      </p>
-      <p>
-        A pure keyword mechanism cannot close that gap by construction, no matter how the
-        tokenizer is tuned. Grandbo closes it by adding a second, independent ranking signal
-        (semantic similarity over an embedding of the same text) and combining it with the
-        existing lexical ranking rather than replacing it. Exact-identifier matches (the case
-        lexical search already handles well) keep working unchanged; genuinely related but
-        differently-worded entries now also surface.
+        Matching purely on shared vocabulary can't relate two incidents that describe the same
+        real problem in different language: a query about{' '}
+        <span className="mono">"checkout-api-slow-queries"</span> and an entry about database
+        connection pool exhaustion share no tokens, even though they're plausibly the same root
+        cause. No amount of tokenizer tuning closes that gap on its own. Grandbo closes it by
+        combining lexical matching with a second, independent signal: semantic similarity over an
+        embedding of the same text. Exact-identifier matches keep working exactly as before;
+        genuinely related but differently-worded entries now also surface.
       </p>
 
       <h2 id="read-path">The read path: two rankings, fused</h2>
@@ -182,76 +174,32 @@ export function OrgMemoryArchitectureDoc(): React.ReactElement {
         reserved for a query that genuinely matches nothing on either signal.
       </div>
 
-      <h2 id="models">The embedding layer: one interface, two providers</h2>
+      <h2 id="models">The embedding layer</h2>
       <p>
-        The repository delegates the actual embedding computation to an{' '}
-        <span className="mono">EmbeddingProvider</span> interface rather than calling any one
-        model directly. Which concrete provider answers is chosen once, by configuration, not by
-        any caller:
+        The repository delegates the actual embedding computation to a provider interface rather
+        than calling any one model directly, so the retrieval mechanism itself has no dependency
+        on which model answers. In production, that's <strong>Amazon Bedrock's Titan Embed
+        v2</strong> (<span className="mono">amazon.titan-embed-text-v2:0</span>), called through
+        the same per-instance Bedrock credential path already used for Beacon's own diagnosis
+        model, so connecting Grandbo requires no separate vendor or credential.
       </p>
       <div className="flow">
         <div className="flow-node accent">
           <div className="fl">Interface</div>
-          <div className="fn">EmbeddingProvider</div>
+          <div className="fn">Embedding provider</div>
         </div>
         <div className="flow-arrow">→</div>
-        <div className="flow-node">
-          <div className="fl">Local dev</div>
-          <div className="fn">Ollama · mxbai-embed-large</div>
-        </div>
-      </div>
-      <div className="flow" style={{ marginTop: -8 }}>
-        <div className="flow-node" style={{ visibility: 'hidden' }} aria-hidden="true">
-          <div className="fl">spacer</div>
-          <div className="fn">spacer</div>
-        </div>
-        <div className="flow-arrow" style={{ visibility: 'hidden' }} aria-hidden="true">
-          →
-        </div>
         <div className="flow-node">
           <div className="fl">Production</div>
           <div className="fn">AWS Bedrock · Titan Embed v2</div>
         </div>
       </div>
-      <div className="table-wrap">
-        <table>
-          <thead>
-            <tr>
-              <th>Environment</th>
-              <th>Model</th>
-              <th>Dimensions</th>
-              <th>Call shape</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr>
-              <td>Local dev</td>
-              <td className="mono">mxbai-embed-large</td>
-              <td>1024</td>
-              <td>
-                Ollama's OpenAI-compatible <span className="mono">/embeddings</span> endpoint: the
-                same locally-hosted model server Beacon's own chat model already runs against, no
-                new infrastructure.
-              </td>
-            </tr>
-            <tr>
-              <td>Production (AWS)</td>
-              <td className="mono">amazon.titan-embed-text-v2:0</td>
-              <td>1024</td>
-              <td>
-                Amazon Bedrock's <span className="mono">InvokeModel</span>, reusing the same
-                per-instance Bedrock credential path already used for the diagnosis model itself,
-                so no new vendor.
-              </td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
       <p>
-        Both models were chosen to produce the same 1024-dimensional vector deliberately. The
-        stored column and the retrieval query are model-agnostic, but a dimension mismatch between
-        what's written and what's queried would fail every comparison silently, in a way that's
-        easy to miss in review and only shows up as "nothing ever matches" later.
+        Every embedding, whatever produced it, is a fixed 1024-dimensional vector. The stored
+        column and the retrieval query are both built against that one contract, not against a
+        specific model, so a dimension mismatch between what's written and what's queried would
+        fail every comparison silently, in a way that's easy to miss in review and only shows up
+        as "nothing ever matches" later.
       </p>
 
       <h2 id="data-model">The memory lake: data model and isolation</h2>
