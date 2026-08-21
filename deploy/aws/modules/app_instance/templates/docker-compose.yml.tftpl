@@ -85,6 +85,9 @@ services:
       # AccessDenied — switching models is now just editing that variable's default (or
       # passing an override from envs/<env>/main.tf), nothing in this file needs to change.
       BEDROCK_MODEL_ID: "${bedrock_model_id}"
+      # 20260823-grandbo-memory-architecture (research.md R11) — same lockstep
+      # requirement as BEDROCK_MODEL_ID above, against Titan Embed's own ARN.
+      BEDROCK_EMBEDDING_MODEL_ID: "${bedrock_embedding_model_id}"
       # No OTLP collector runs in this environment, so the SDK was retrying a dead
       # localhost:4318 every ~30s and writing a full stack trace each time — ~5 MB/day,
       # roughly 15% of the 34 MB/day log-ingest alarm budget, spent on an error nobody

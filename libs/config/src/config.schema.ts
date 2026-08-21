@@ -164,6 +164,23 @@ export const configSchema = z.object({
   // is what makes that enforceable rather than aspirational.
   ORG_MEMORY_QUERY_TIMEOUT_MS: z.coerce.number().int().default(1500),
 
+  // 20260823-grandbo-memory-architecture (research.md R11): the Bedrock model
+  // used to embed org-memory entries/query topics in production — a distinct
+  // variable from BEDROCK_MODEL_ID (the chat model), threaded through
+  // Terraform's own new `bedrock_embedding_model_id` the same way. Read raw by
+  // model.mjs's chat-model branch does NOT apply here: this value is consumed
+  // by a real NestJS provider (org-memory-embedding.provider.ts), so it goes
+  // through this schema like every other DI-reachable config value, rather
+  // than process.env directly. Titan Embed v2's own model id is the default.
+  BEDROCK_EMBEDDING_MODEL_ID: z.string().default('amazon.titan-embed-text-v2:0'),
+  // research.md R8: findRelevant's own embed call needs a SHORT timeout
+  // independent of any caller's budget (review S6 — chat-reaction.service.ts's
+  // existing 1500ms wrapper must not be starved by a slow embed on top of its
+  // own lexical lookup). Deliberately smaller than ORG_MEMORY_QUERY_TIMEOUT_MS
+  // above, not reusing it — an embed call is one extra network hop the
+  // existing lexical timeout was never budgeted for.
+  ORG_MEMORY_EMBED_TIMEOUT_MS: z.coerce.number().int().default(800),
+
   // #1035: without a bound, a diagnosis run that never converges (the engine
   // keeps repeating the same handful of queries without ever calling
   // hypothesis()) left the incident stuck in "investigating" indefinitely —

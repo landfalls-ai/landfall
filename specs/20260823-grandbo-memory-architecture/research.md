@@ -235,3 +235,15 @@ production use. `mxbai-embed-large` (R4's corrected local model choice) is, like
 `nomic-embed-text` before it, a standard, widely-used open embedding model served by the
 same already-running local Ollama instance. External context/vector platforms remain
 rejected, on record in this session's own published artifact — not re-litigated.
+
+## N5 — recorded follow-up, NOT fixed as part of this feature (out of scope)
+
+`libs/diagnosis-agent/src/model.mjs`'s `DEFAULT_BEDROCK_MODEL_ID` constant and its
+surrounding comment describe Amazon Nova Lite — the real deployed production model has
+been Claude Haiku 4.5 since 2026-08-18 (`deploy/aws/modules/app_instance/variables.tf`'s
+`bedrock_model_id`, operator request). Functionally harmless: the real `BEDROCK_MODEL_ID`
+env var already overrides this default at runtime in every deployed environment. Purely a
+stale doc/comment, misleading to a future reader — unrelated to org memory or this
+feature's own Bedrock embedding work, found incidentally while reading `model.mjs` for
+its provider-branch pattern (research.md R8/R9). Recorded here as a recommended follow-up
+(tasks.md T025), deliberately not fixed in this pass.

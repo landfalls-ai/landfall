@@ -438,6 +438,16 @@ export class AppConfigService {
     return this.get('ORG_MEMORY_QUERY_TIMEOUT_MS');
   }
 
+  /** 20260823-grandbo-memory-architecture (research.md R11) — see config.schema.ts. */
+  get bedrockEmbeddingModelId(): string {
+    return this.get('BEDROCK_EMBEDDING_MODEL_ID');
+  }
+
+  /** 20260823-grandbo-memory-architecture (research.md R8/review S6) — see config.schema.ts. */
+  get orgMemoryEmbedTimeoutMs(): number {
+    return this.get('ORG_MEMORY_EMBED_TIMEOUT_MS');
+  }
+
   /** #1035 — see config.schema.ts. */
   get diagnosisRunTimeoutMs(): number {
     return this.get('DIAGNOSIS_RUN_TIMEOUT_MS');

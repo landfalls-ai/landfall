@@ -22,6 +22,7 @@ import { GithubTriggeringDoc } from './pages/triggering/Github';
 import { SentryDoc } from './pages/integrations/Sentry';
 import { SentryTriggeringDoc } from './pages/triggering/Sentry';
 import { IntegrationsArchitectureDoc } from './pages/architecture/Integrations';
+import { OrgMemoryArchitectureDoc } from './pages/architecture/OrgMemory';
 import { Privacy } from './pages/Privacy';
 import { track } from './analytics/client';
 import { PAGES } from './nav';
@@ -55,6 +56,7 @@ const ROUTES: Record<string, () => React.ReactElement> = {
   '/integrations/sentry': () => <SentryDoc />,
   '/triggering/sentry': () => <SentryTriggeringDoc />,
   '/architecture/integrations': () => <IntegrationsArchitectureDoc />,
+  '/architecture/org-memory': () => <OrgMemoryArchitectureDoc />,
   '/privacy': () => <Privacy />,
 };
 

@@ -231,6 +231,14 @@ export function DocsIndex(): React.ReactElement {
             integration.
           </div>
         </a>
+        <a className="doc-card" href="/architecture/org-memory">
+          <div className="dc-cap">Architecture</div>
+          <div className="dc-title">Grandbo (org memory) architecture</div>
+          <div className="dc-desc">
+            How Grandbo relates a new incident to past ones: hybrid lexical + vector retrieval
+            fused with Reciprocal Rank Fusion.
+          </div>
+        </a>
         <a className="doc-card" href={CLI_REPO_URL} rel="noreferrer">
           <div className="dc-cap">Open source</div>
           <div className="dc-title">GitHub ↗</div>

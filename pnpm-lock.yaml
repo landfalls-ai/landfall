@@ -77,6 +77,9 @@ importers:
 
   apps/core-api:
     dependencies:
+      '@aws-sdk/client-bedrock-runtime':
+        specifier: ^3.700.0
+        version: 3.1093.0
       '@aws-sdk/client-cloudfront':
         specifier: ^3.700.0
         version: 3.1092.0
@@ -608,6 +611,13 @@ importers:
       '@landfall/mcp-gateway':
         specifier: workspace:*
         version: link:../mcp-gateway
+    devDependencies:
+      '@aws-sdk/client-bedrock-runtime':
+        specifier: ^3.700.0
+        version: 3.1093.0
+      '@prisma/client':
+        specifier: ^6.2.0
+        version: 6.19.3(prisma@6.19.3(typescript@5.9.3))(typescript@5.9.3)
 
   libs/org-metrics: {}
 
@@ -9068,7 +9078,7 @@ snapshots:
   '@aws-sdk/token-providers@3.1093.0':
     dependencies:
       '@aws-sdk/core': 3.977.4
-      '@aws-sdk/nested-clients': 3.997.34
+      '@aws-sdk/nested-clients': 3.997.39
       '@aws-sdk/types': 3.974.2
       '@smithy/core': 3.31.1
       '@smithy/types': 4.16.1

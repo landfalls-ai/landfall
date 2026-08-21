@@ -93,6 +93,15 @@ variable "bedrock_model_arns" {
     "arn:aws:bedrock:us-east-1::foundation-model/anthropic.claude-haiku-4-5-20251001-v1:0",
     "arn:aws:bedrock:us-east-2::foundation-model/anthropic.claude-haiku-4-5-20251001-v1:0",
     "arn:aws:bedrock:us-west-2::foundation-model/anthropic.claude-haiku-4-5-20251001-v1:0",
+    # 20260823-grandbo-memory-architecture (research.md R11): Titan Embed v2, for
+    # org-memory embeddings. Amazon's own Titan models are ON_DEMAND directly off
+    # the regional foundation-model ARN — unlike the Claude Haiku entries above,
+    # no cross-region inference profile is needed (Titan isn't cross-region-only
+    # the way Anthropic's Bedrock offering is in this account/region). This ARN
+    # is a standard-convention placeholder pending T007's live verification (a
+    # real `aws bedrock-runtime invoke-model` call) — an ARN in this list alone
+    # does not grant model access; T007 requests that separately in the console.
+    "arn:aws:bedrock:us-east-1::foundation-model/amazon.titan-embed-text-v2:0",
   ]
 }
 
@@ -118,6 +127,22 @@ variable "bedrock_model_id" {
   EOT
   type        = string
   default     = "us.anthropic.claude-haiku-4-5-20251001-v1:0"
+}
+
+variable "bedrock_embedding_model_id" {
+  description = <<-EOT
+    The Bedrock model id used to embed org-memory entries/query topics
+    (BEDROCK_EMBEDDING_MODEL_ID) — 20260823-grandbo-memory-architecture,
+    research.md R11. Threaded the exact same way as `bedrock_model_id` above
+    (docker-compose.yml.tftpl for the value that wins at runtime,
+    render-env.sh.tftpl cosmetically, NOT user_data.sh.tftpl for the same
+    instance-replace reason). A distinct variable rather than reusing
+    `bedrock_model_id` — the chat model and the embedding model are
+    independently swappable, and a 1024-dimension embedding column (this
+    feature's own migration) breaks if the model behind it silently changes.
+  EOT
+  type        = string
+  default     = "amazon.titan-embed-text-v2:0"
 }
 
 variable "aws_region" {

@@ -121,6 +121,14 @@ Whoever ships this should be able to point to a real, recorded improvement, not 
 - **SC-006**: A real investigation's own query topic (observed on a live run) reflects the investigation's findings rather than only the incident's title.
 - **SC-007**: The original failing scenario (SC-001) has a real, recorded before/after result — not merely a design document asserting it should work.
 
+### SC-007's real, recorded result (2026-08-20, implementation, T023)
+
+**Before this feature** (documented earlier this session, `specs/20260822-beacon-core-loop-hardening/spec.md`'s own operator-caught correction): the query `'checkout-api-slow-queries'` against a real, live db-pool-exhaustion entry — sharing no distinctive keywords with it — returned zero overlap. Pure keyword/tag matching could not relate the two.
+
+**After** (T015's own live run, this feature's implementation, same query against the same kind of entry): **MATCHED ✓**. The identical differently-worded query now surfaces the relevant entry via the new vector-similarity signal, while the pre-existing exact-identifier case (SC-002) and the genuinely-unrelated case (SC-003) both still behave correctly (matched / not matched respectively) — no regression, real capability gained. Full evidence, including the exact real entry text and all three query results, recorded in `tasks.md` T015.
+
+A second, independent real confirmation came from T022's own local-harness run: the same `db-pool-exhaustion` scenario's real `org-memory-cited` check passed end to end through the actual investigating agent (not a direct API call), and the query topics it generated moved from a bare incident slug (an earlier, pre-fix session's run) to genuine descriptive phrases (this feature's own Story 3 fix) — the same underlying gap, closed from two independent angles.
+
 ## Assumptions
 
 - This feature reuses the existing local investigation harness and direct-database verification methods this whole line of work has relied on — real runs and real data, not simulated ones, remain the standard of evidence.

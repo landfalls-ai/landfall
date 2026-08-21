@@ -11,7 +11,8 @@
 export * from './types';
 
 export { buildMemoryWrites, contentDiffers } from './extraction';
-export { computeTags, matchRelevantEntries } from './relevance';
+export { computeTags, matchRelevantEntries, fuseRankings, CANDIDATE_POOL } from './relevance';
+export type { EmbeddingProvider } from './embedding';
 export { isSourceClaimStillAdmitted } from './downgrade';
 export { computeOrgMemorySummary } from './summary';
 export { nextStatus } from './state-machine';

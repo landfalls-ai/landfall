@@ -7,7 +7,7 @@ export function SlackDoc(): React.ReactElement {
       <h1>Connecting Slack to Landfall</h1>
       <p className="lead">
         Slack is a notification channel, not a context source: connect it and Landfall posts
-        incident updates into it — a dedicated channel per incident, and (when a responder's email
+        incident updates into it: a dedicated channel per incident, and (when a responder's email
         matches a Slack account) a direct mention of the person actually on the hook. Landfall
         never reads your Slack workspace's message history.
       </p>
@@ -37,7 +37,7 @@ export function SlackDoc(): React.ReactElement {
           <p>
             Under <span className="mono">OAuth &amp; Permissions</span>, add the bot token scopes{' '}
             <span className="mono">chat:write</span>, <span className="mono">users:read.email</span>,
-            and <span className="mono">channels:manage</span> — enough to post, match a responder by
+            and <span className="mono">channels:manage</span>, enough to post, match a responder by
             email, and create the per-incident channel.
           </p>
           <figure>
@@ -53,7 +53,7 @@ export function SlackDoc(): React.ReactElement {
                 <span className="label">Slack app OAuth & Permissions page with bot token scopes.</span>
               </div>
             </div>
-            <figcaption>Screenshot pending — see this guide's tracked follow-up.</figcaption>
+            <figcaption>Screenshot pending: see this guide's tracked follow-up.</figcaption>
           </figure>
         </li>
         <li>
@@ -65,8 +65,8 @@ export function SlackDoc(): React.ReactElement {
       <h2>2. Add it to Landfall</h2>
       <p className="lead">
         In Landfall, open <span className="mono">Settings → Integrations → Slack</span>, paste the
-        bot token, optionally set a default channel, and run <span className="mono">Test connection</span>{' '}
-        — it posts a real, visible test message.
+        bot token, optionally set a default channel, and run{' '}
+        <span className="mono">Test connection</span>, which posts a real, visible test message.
       </p>
 
       <h2>Reference</h2>

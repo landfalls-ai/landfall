@@ -7,8 +7,8 @@ export function AzureDoc(): React.ReactElement {
       <h1>Connecting Azure to Landfall</h1>
       <p className="lead">
         Landfall reads your Azure resource state through a single app registration (service
-        principal) you create and scope yourself. Three values — a tenant ID, a client ID, and a
-        client secret — are all it needs; nothing else is stored.
+        principal) you create and scope yourself. Three values (a tenant ID, a client ID, and a
+        client secret) are all it needs; nothing else is stored.
       </p>
 
       <div className="flow">
@@ -32,7 +32,7 @@ export function AzureDoc(): React.ReactElement {
       <h2>1. Register an app in Entra ID</h2>
       <p className="lead">
         Give the app registration read-only access scoped to what an investigation actually needs
-        (e.g. <span className="mono">Reader</span> at the subscription or resource-group level) —
+        (e.g. <span className="mono">Reader</span> at the subscription or resource-group level),
         not a broad Owner/Contributor role.
       </p>
       <ol className="steps">
@@ -52,7 +52,7 @@ export function AzureDoc(): React.ReactElement {
                 <span className="label">Entra ID's App registrations page.</span>
               </div>
             </div>
-            <figcaption>Screenshot pending — see this guide's tracked follow-up.</figcaption>
+            <figcaption>Screenshot pending: see this guide's tracked follow-up.</figcaption>
           </figure>
         </li>
         <li>
@@ -62,14 +62,14 @@ export function AzureDoc(): React.ReactElement {
         <li>
           <h3>Certificates &amp; secrets → New client secret</h3>
           <p>
-            Copy the secret's <strong>value</strong> (not its ID) immediately — Azure shows it once.
+            Copy the secret's <strong>value</strong> (not its ID) immediately: Azure shows it once.
           </p>
         </li>
         <li>
           <h3>Grant a read-only role</h3>
           <p>
             Under the subscription or resource group Landfall should see, add a role assignment for
-            the app registration — <span className="mono">Reader</span> is enough for the
+            the app registration; <span className="mono">Reader</span> is enough for the
             investigator agent's read-only queries.
           </p>
         </li>
@@ -108,7 +108,7 @@ export function AzureDoc(): React.ReactElement {
       </div>
 
       <p className="lead">
-        This connection is read-only — the agent queries resource state, it never writes. See{' '}
+        This connection is read-only: the agent queries resource state, it never writes. See{' '}
         <a href="/architecture/integrations">Integrations architecture</a> for how every Landfall
         integration shares this same connector shape, and today's actual agent-access and
         incident-triggering status per integration (Azure is configuration/read-only on both
