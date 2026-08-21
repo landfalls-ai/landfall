@@ -14,6 +14,18 @@ stripe_webhook_secret = "whsec_REPLACE"
 sandbox_worker_aws_access_key_id     = "REPLACE"
 sandbox_worker_aws_secret_access_key = "REPLACE"
 
+# GitHub App (specs/20260818-github-repo-integration). Register the App first
+# (github.com organization settings), then fetch these from the live SSM
+# parameters rather than re-registering: `aws ssm get-parameter --name
+# /landfall/dev/GITHUB_APP_ID --with-decryption` etc. github_app_private_key
+# is stored as ONE line with literal `\n` standing in for real line breaks
+# (AppConfigService.githubApp unescapes it back to a real PEM on read) —
+# copy it in that same single-line form, not as a real multi-line PEM.
+github_app_id             = "REPLACE"
+github_app_private_key    = "REPLACE_single_line_pem_with_literal_backslash_n"
+github_app_webhook_secret = "REPLACE"
+github_app_slug           = "REPLACE"
+
 # Feature 038 — usage analytics. Generate with: openssl rand -hex 32
 # Leave empty to launch with analytics off (GET /me omits analyticsId).
 analytics_id_salt = ""
