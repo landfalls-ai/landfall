@@ -1,5 +1,4 @@
 import React from 'react';
-import { CodeBlock } from '../../components/CodeBlock';
 import { OnThisPage } from '../../components/OnThisPage';
 
 export function LokiDoc(): React.ReactElement {
@@ -9,85 +8,25 @@ export function LokiDoc(): React.ReactElement {
         <div className="eyebrow">Integrations · Telemetry</div>
         <h1>Loki</h1>
         <p className="lead">
-          Like <a href="/integrations/otel-prometheus">OpenTelemetry Collector &amp; Prometheus</a>
-          , this page is two things at once. Landfall's own dev environment runs a self-hosted
-          Grafana Loki to make core-api's own log lines queryable — that pipeline is described
-          below. Separately, <strong>your own</strong> Loki (self-hosted or otherwise) can be
-          connected as a source the investigator agent reads from during an incident, the same way
-          it reads Datadog, Coralogix, or Prometheus. The two are independent: you do not need to
-          run anything like Landfall's own pipeline to connect your Loki.
+          Connect your own Grafana Loki (self-hosted or otherwise) as a source the investigator
+          agent reads from during an incident, the same way it reads Datadog, Coralogix, or
+          Prometheus.
         </p>
 
         <h2 id="why">Why logs, not just metrics</h2>
         <p>
           A metric can show <em>that</em> something broke; the log line is frequently what shows{' '}
-          <em>why</em> — a stack trace, a specific error message, a request id. core-api's
-          structured logs previously reached only CloudWatch, which the investigator agent could
-          not reach the same way it reaches every other connected source. Loki closes that gap.
-        </p>
-
-        <h2 id="architecture">How Landfall's own pipeline works</h2>
-        <p>
-          core-api's logging is completely unchanged by this — it still writes to CloudWatch via
-          the <span className="mono">awslogs</span> Docker logging driver, exactly as before.
-          <strong> Promtail</strong> ships a copy into Loki using Docker's own "dual logging" local
-          cache (the same mechanism <span className="mono">docker logs</span> uses), reading via
-          Docker Engine API service discovery rather than tailing a log file — there is no log file
-          to tail under the <span className="mono">awslogs</span> driver.
-        </p>
-        <div className="flow">
-          <div className="flow-node accent">
-            <div className="fl">core-api</div>
-            <div className="fn">awslogs driver → CloudWatch</div>
-          </div>
-          <div className="flow-arrow">→</div>
-          <div className="flow-node">
-            <div className="fl">Promtail</div>
-            <div className="fn">Docker Engine API discovery</div>
-          </div>
-          <div className="flow-arrow">→</div>
-          <div className="flow-node">
-            <div className="fl">Loki</div>
-            <div className="fn">24h retention, queryable by label + LogQL</div>
-          </div>
-        </div>
-        <p>
-          Both Loki and Promtail are reachable only from other containers on the same host —
-          neither publishes a port, and neither has a Caddy route, the identical isolation posture
-          already described on the OpenTelemetry Collector &amp; Prometheus page.
-        </p>
-
-        <h2 id="local-dev">Running it locally</h2>
-        <p>
-          Loki and Promtail join the same <span className="mono">observability</span> compose
-          profile the Collector/Prometheus/Alertmanager/Tempo/Grafana already run behind:
-        </p>
-        <CodeBlock title="Terminal">
-          {`docker compose -f deploy/docker/docker-compose.yml --profile observability up -d`}
-        </CodeBlock>
-        <p>
-          One real local-dev limitation worth stating plainly rather than discovering later:
-          core-api runs on the <strong>host</strong> locally (<span className="mono">pnpm nx serve core-api</span>),
-          not as a compose service — Docker service discovery only ever sees containers, and there
-          is no logs-equivalent of the <span className="mono">host.docker.internal</span> mapping
-          Prometheus's own local scrape job uses for metrics. Promtail will discover every other
-          local container's logs, but not core-api's own, locally. This is a real, understood gap:
-          the AWS deployment (where core-api <em>is</em> a container) is where this mechanism's
-          actual value lives; local dev proves the mechanism runs and ingests real container logs,
-          just not core-api's own.
-        </p>
-        <p>
-          Confirm Promtail discovered a container:{' '}
-          <span className="mono">curl 'http://localhost:3100/loki/api/v1/label/container/values'</span>.
+          <em>why</em> — a stack trace, a specific error message, a request id. Connecting Loki
+          gives the investigator agent that evidence directly, alongside whatever metrics sources
+          you've already connected.
         </p>
 
         <h2 id="connect">Connecting a Loki as a queryable source</h2>
         <p className="lead">
-          Whether it's Landfall's own dev-environment Loki or your own separately-run instance, an
-          organization connects it the same way every other telemetry source is connected: through
-          the integrations wizard. Once connected, the investigator agent can query it during an
-          incident with <strong>zero source-specific agent code</strong> — the same dynamic-
-          discovery mechanism every other source uses (see{' '}
+          An organization connects Loki the same way every other telemetry source is connected:
+          through the integrations wizard. Once connected, the investigator agent can query it
+          during an incident with <strong>zero source-specific agent code</strong> — the same
+          dynamic-discovery mechanism every other source uses (see{' '}
           <a href="/architecture/integrations">Integrations architecture</a>).
         </p>
         <div className="flow">
@@ -106,15 +45,13 @@ export function LokiDoc(): React.ReactElement {
         <ul>
           <li>
             A Loki server reachable FROM Landfall — the same genuine limitation already documented
-            for Prometheus. For this deployment's own dogfooding, that is the compose-internal{' '}
-            <span className="mono">http://loki:3100</span>, reachable only because core-api runs on
-            the same host.
+            for Prometheus: a Loki running inside your own private network is typically not
+            reachable from a hosted Landfall the way a public SaaS API is.
           </li>
           <li>
             If your Loki runs multi-tenant (the common case for a customer-run or Grafana Cloud
             Loki — Loki's own default), its <strong>tenant id</strong>, sent as{' '}
-            <span className="mono">X-Scope-OrgID</span> on every request. Landfall's own instance
-            runs with <span className="mono">auth_enabled: false</span> and needs none.
+            <span className="mono">X-Scope-OrgID</span> on every request.
           </li>
           <li>An admin on your Landfall organization, to save the connection under <span className="mono">Settings → Integrations</span>.</li>
         </ul>
@@ -214,7 +151,7 @@ export function LokiDoc(): React.ReactElement {
           Connecting Loki (above) lets the investigator agent read your logs during an
           investigation. Opening an incident automatically the moment a log-pattern condition fires
           is a separate, independent capability, built on Loki's own bundled <strong>ruler</strong>{' '}
-          — which notifies through the exact same, already-running Alertmanager a Prometheus rule
+          — which notifies through the exact same Alertmanager webhook a Prometheus alerting rule
           uses. See{' '}
           <a href="/triggering/alertmanager">Triggering Integrations → Alertmanager</a> for that
           setup, including Loki's own addition to it. The two are independent; most teams
@@ -258,10 +195,6 @@ export function LokiDoc(): React.ReactElement {
                   <span className="mono">queryInstant</span> (<span className="mono">/loki/api/v1/query</span>),{' '}
                   <span className="mono">listLabels</span> (<span className="mono">/loki/api/v1/labels</span>)
                 </td>
-              </tr>
-              <tr>
-                <td>Retention</td>
-                <td>24 hours on this deployment's own instance (a self-hosted default, not a Landfall constraint) — a customer's own Loki keeps whatever retention they've configured.</td>
               </tr>
             </tbody>
           </table>
