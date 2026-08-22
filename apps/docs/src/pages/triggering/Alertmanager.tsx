@@ -9,13 +9,14 @@ export function AlertmanagerTriggeringDoc(): React.ReactElement {
     <div className="content-row">
       <div className="content-narrow">
         <div className="eyebrow">Triggering integrations · Alertmanager</div>
-        <h1>Opening a war room from a Prometheus alert</h1>
+        <h1>Opening a war room from an Alertmanager alert</h1>
         <p className="lead">
-          This page is about opening incidents automatically the moment a Prometheus alerting
-          rule fires and Alertmanager notifies. It is not about reading telemetry; if you want the
-          investigator agent to query Prometheus metrics once an incident already exists, see{' '}
-          <a href="/integrations/otel-prometheus">OpenTelemetry Collector &amp; Prometheus</a>{' '}
-          instead. The two are independent, and most teams eventually set up both.
+          This page is about opening incidents automatically the moment an alerting rule fires and
+          Alertmanager notifies — the shared webhook configuration every alerting rule engine that
+          delivers through Alertmanager uses, Prometheus's own rules included. It is not about
+          reading telemetry; if you want the investigator agent to query Prometheus metrics once an
+          incident already exists, see <a href="/integrations/prometheus">Prometheus</a> instead.
+          The two are independent, and most teams eventually set up both.
         </p>
 
         <div className="flow">
