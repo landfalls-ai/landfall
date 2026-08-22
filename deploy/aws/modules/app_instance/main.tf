@@ -33,6 +33,24 @@ locals {
     # Terraform-computed, so it lands in this file's small explicit-echo
     # block alongside DEPLOY_ENV/AWS_REGION rather than round-tripping
     # through SSM for a value Terraform already knows deterministically.
+    #
+    # ⚠️ REGRESSED ANYWAY (incident 01a024ac, 2026-08-21/22): this line has
+    # been correct in code the whole time, but the dev instance's live .env
+    # still had no ARTIFACTS_BUCKET — confirmed via SSM exec, container env
+    # unset — because `aws_s3_bucket.artifacts` + `aws_iam_role_policy.
+    # artifacts_s3` were applied (both existed live) WITHOUT also including
+    # `null_resource.redeploy_compose` below in the same apply, e.g. a
+    # `-target` scoped to just the bucket/IAM resources. Terraform has no way
+    # to force a downstream resource into a `-target` apply automatically, so
+    # this is a process trap, not a logic bug: correct code + a real, applied
+    # bucket + a real, applied IAM policy can still silently leave the
+    # RUNNING container's `.env` stale, and every artifact upload 503s
+    # ("artifact storage unavailable", s3-object-store.ts's ensureBucket())
+    # until someone notices. If you ever `-target` an apply touching this
+    # file's non-null_resource dependencies, also `-target
+    # module.app_instance.null_resource.redeploy_compose` in the SAME apply
+    # — or just run a full `terraform apply` (see CLAUDE.md's guidance on
+    # confirming `app_source_revision` isn't stale first).
     artifacts_bucket = aws_s3_bucket.artifacts.bucket
   })
   render_env_b64 = base64encode(local.render_env_script)
