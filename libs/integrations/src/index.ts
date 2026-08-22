@@ -31,6 +31,9 @@ export * from './prometheus-adapter';
 // 20260821-160438-loki: Loki — self-hosted per organization, same shape as Prometheus, plus an
 // optional tenantId (research.md R11).
 export * from './loki-adapter';
+// 20260822-124217-grafana: Grafana — self-hosted per organization, same shape as Prometheus/Loki,
+// authenticated with a Grafana service account token (research.md R1/R3).
+export * from './grafana-adapter';
 export * from './config-store';
 // Feature 046 (FR-023): deterministic, fail-closed connection resolution.
 export * from './connection-resolver';
