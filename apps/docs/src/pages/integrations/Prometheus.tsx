@@ -13,6 +13,53 @@ export function PrometheusDoc(): React.ReactElement {
           Coralogix.
         </p>
 
+        <h2 id="prometheus-side">On Prometheus's own side</h2>
+        <p>
+          Before touching Landfall at all, confirm your Prometheus is actually scraping the
+          things you want the investigator agent to be able to ask about — Prometheus's own UI
+          (<span className="mono">Status → Target health</span>) is the place to check, not
+          Landfall's. This is the same self-hosted Prometheus this deployment dogfoods, mid-run:
+        </p>
+        <figure>
+          <div className="browser-frame">
+            <div className="browser-chrome">
+              <div className="dot3" />
+              <div className="dot3" />
+              <div className="dot3" />
+              <div className="url">Prometheus · Status → Target health</div>
+            </div>
+            <img
+              src="/images/prometheus/prometheus-targets.jpg"
+              alt="Prometheus's own Targets page showing four real scrape jobs (core-api, otel-collector, otel-collector-internal, prometheus) all reporting state UP, with their endpoints and last-scrape timing."
+            />
+          </div>
+        </figure>
+        <p>
+          Prometheus's own <span className="mono">Alerts</span> page is the second thing worth
+          checking before connecting — it's where your <span className="mono">rule_files:</span>{' '}
+          actually load, independent of anything Landfall does:
+        </p>
+        <figure>
+          <div className="browser-frame">
+            <div className="browser-chrome">
+              <div className="dot3" />
+              <div className="dot3" />
+              <div className="dot3" />
+              <div className="url">Prometheus · Alerts</div>
+            </div>
+            <img
+              src="/images/prometheus/prometheus-alerting-rules.jpg"
+              alt="Prometheus's own Alerts page listing real loaded alerting rule groups (landfall-application, landfall-observability-pipeline) with several rules each, all currently inactive."
+            />
+          </div>
+        </figure>
+        <p>
+          Nothing in either screenshot is Landfall-specific — this is what you'd see running
+          Prometheus on its own, with or without ever connecting it here. There is no API key or
+          account to create on Prometheus's side: it's a self-hosted server you already run, not
+          a SaaS console.
+        </p>
+
         <h2 id="connect">Connecting a Prometheus as a queryable source</h2>
         <p className="lead">
           An organization connects Prometheus the same way every other telemetry source is
