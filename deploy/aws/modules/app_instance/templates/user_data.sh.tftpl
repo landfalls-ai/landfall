@@ -137,6 +137,20 @@ aws ssm get-parameter --name "/landfall-compose/${environment}/loki-rules-yml" \
 aws ssm get-parameter --name "/landfall-compose/${environment}/alertmanager-yml" \
   --with-decryption --query Parameter.Value --output text --region "${aws_region}" > alertmanager.yml
 
+# 20260822-124217-grafana — same two-fetch shape, first boot needs it too (research.md R9,
+# corrected by the senior design review — the plan originally claimed this file needed no change).
+# NOTE: this addition sits inside aws_instance.app's user_data_replace_on_change = true, so this
+# specific change forces a full dev app instance replacement, not a targeted redeploy_compose
+# (research.md R9, quickstart.md's rewritten AWS section). Omitting either line here would leave a
+# silent first-boot gap AND a compounding hard failure: Docker auto-creates a directory at the
+# missing bind-mount path, so a LATER redeploy_compose's `> grafana-datasources.yaml` file-write
+# then fails against a directory, aborting the whole `set -e` script.
+aws ssm get-parameter --name "/landfall-compose/${environment}/grafana-datasources-yaml" \
+  --with-decryption --query Parameter.Value --output text --region "${aws_region}" > grafana-datasources.yaml
+
+aws ssm get-parameter --name "/landfall-compose/${environment}/grafana-alerting-yaml" \
+  --with-decryption --query Parameter.Value --output text --region "${aws_region}" > grafana-alerting.yaml
+
 # ---- ECR login for the custom Caddy image (T011) ----
 aws ecr get-login-password --region "${aws_region}" \
   | docker login --username AWS --password-stdin "${ecr_registry}"
