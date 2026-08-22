@@ -56,26 +56,55 @@ Same six wiring points as Prometheus's/Loki's own contracts, same mechanism
 4. `apps/core-api/src/signals/tenant-credential-resolver.ts` — a `grafana: 'grafana'` entry in
    `SOURCE_TO_INTEGRATION` plus a `buildRegistry()` arm (baseUrl + serviceAccountToken).
 5. `libs/integrations/src/grafana-adapter.ts` + its export from `libs/integrations/src/index.ts` —
-   an `IntegrationAdapter` with a `configSchema` (`baseUrl` required, `serviceAccountToken` required
-   secret) and a `verify()` calling `GET /api/datasources` (research.md R2 — **not** `/api/health`,
-   which cannot detect a bad token).
+   an `IntegrationAdapter` with `id = 'grafana'`, `name = 'Grafana'`,
+   `capabilities = ['telemetry'] as const`, `docsPath = 'integrations/grafana'`, a `configSchema`
+   (`baseUrl` `type: 'url'` required, `serviceAccountToken` `type: 'secret'` required) and a
+   `verify(config, ctx)` calling `GET /api/datasources` through `ctx.fetchImpl ?? globalThis.fetch`
+   (research.md R2 — **not** `/api/health`, which cannot detect a bad token). Every one of those
+   field types is real: `libs/integrations/src/types.ts:13` defines
+   `type: 'text' | 'secret' | 'url' | 'select'`, and `IntegrationAdapter` (line 44) requires exactly
+   `id`/`name`/`capabilities`/`configSchema`/`verify`, with `docsPath` optional.
 6. `apps/core-api/src/integrations/integrations.service.ts` — `.register(new GrafanaIntegrationAdapter())`
-   on the `IntegrationRegistry`, with `VERIFY_BEFORE_SAVE` (the `/api/datasources` call is cheap).
+   appended to the chained `IntegrationRegistry` initializer (line 127-142, alongside
+   `PrometheusIntegrationAdapter`/`LokiIntegrationAdapter` — no DI dependency needed, since Grafana
+   has no platform-level credential to share), **plus** adding `'grafana'` to the
+   `VERIFY_BEFORE_SAVE` `Set` (line 81 — the `/api/datasources` call is cheap). The two are separate
+   edits in the same file; registering without the `VERIFY_BEFORE_SAVE` entry would silently make
+   spec.md US2 acceptance scenario 2 unmet.
+
+A **seventh, optional** wiring point exists and is genuinely optional: `apps/web/src/lib/sourceMeta.ts`
+has a real graceful fallback for an unknown id (line 42 returns `{ id, label: id, glyph:
+id.slice(0,2).toUpperCase() }`), so Grafana renders without it — just plainer, exactly as
+`coralogix` does today.
 
 ## Reaching the agent (constitution v1.2.0 item 2)
 
 Zero agent-side special-casing, structurally — no file under `libs/diagnosis-agent/` or
-`apps/core-api/src/diagnosis/` should appear in this feature's diff, matching
-`apps/core-api/src/signals/sc010-no-bespoke-wiring.spec.ts`'s existing structural check:
+`apps/core-api/src/diagnosis/` should appear in this feature's diff. Each link below was checked
+against the live source during the senior design review:
 
 - `TenantPluginRegistry.listFor(tenantId)` enumerates the org's configured connections and their
   operations — Grafana becomes one more entry once wired, no special case.
-- `opening-context.ts`'s `deriveLiveResources`/`widenResourcesForConfiguredSources` grants a
-  generic `grafana/query` scope slot the moment an organization has Grafana configured.
-- The agent reaches both operations through the fully generic `query_metric` tool (neither is
-  reachable through a shortcut tool — research.md R5).
+- `opening-context.ts`'s `widenResourcesForConfiguredSources` (line 116) is literally
+  `sources.filter(...).map((s) => \`${s}/query\`)` — it enumerates no provider by name, so a
+  `grafana/query` scope slot appears the moment an organization has Grafana configured, with zero
+  edits here. `deriveLiveResources` (line 179) composes it.
+- `live-data.ts`'s generic route (lines 288-295) forwards `(source, operation, params)` straight to
+  `signals.invoke` for **any** configured source, with no per-source resource map — the branch its
+  own comment describes as "a provider added later … is queryable with no change here."
+- The agent reaches both operations through the fully generic `query_metric` tool, whose
+  `operation` field is `z.string()` (`tools.mjs:100`). Neither is reachable through a shortcut
+  tool, which hardcode `'listMetrics'` (`tools.mjs:75`) and `'describeLogGroups'`
+  (`tools.mjs:87`) — research.md R5.
 - `libs/diagnosis-agent/src/guards.mjs` gates it the same way it gates every other source:
-  `pairedCapability` + `inScope`.
+  `pairedCapability` + `inScope` (both source-agnostic, lines 24-34).
+
+`apps/core-api/src/signals/sc010-no-bespoke-wiring.spec.ts` is a related, but **weaker**, guarantee
+than a first draft of this contract implied: it asserts that the diagnosis path resolves registries
+only through `SignalsService`/`TenantPluginRegistry` and never constructs one itself. It does not —
+and cannot — assert anything about which files a given feature's diff touches. The "no diagnosis
+file in the diff" expectation is a review check on this feature, backed by the five structural
+properties above; it is not something CI enforces.
 
 ## Connection configuration
 

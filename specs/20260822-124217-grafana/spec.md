@@ -80,8 +80,10 @@ a datasource Landfall itself cannot reach) should be able to open a Landfall inc
 operator has wired into Grafana's own alerting, not just Prometheus/Loki. Ranked below User
 Stories 1-2 because those deliver the primary value (broadened read access) independent of this,
 and because — per the established pattern from the Loki feature — this should reuse the existing
-Alertmanager pipeline rather than add new trigger code, which needs confirming during planning
-research before being taken for granted.
+Alertmanager pipeline rather than add new trigger code, which needed confirming during planning
+research before being taken for granted. **That confirmation happened** (research.md R4, live, then
+re-verified file by file in the senior design review): this story ships unconditionally, with zero
+new Landfall-facing trigger code.
 
 **Independent Test**: A Grafana alert rule fires against a real condition, and a Landfall incident
 opens automatically, with no duplicate incident on a repeat firing of the same rule.
@@ -128,8 +130,10 @@ opens automatically, with no duplicate incident on a repeat firing of the same r
   special-casing in the agent itself, the same contract every other source already satisfies.
 - **FR-003**: System MUST let an organization admin connect their own separately-run Grafana
   instance as a data source under Settings → Integrations, authenticated with a Grafana service
-  account token (or classic API key, whichever this deployment's own Grafana version supports),
-  with a real test-connection check before the configuration is saved.
+  account token (`Viewer` role — the mechanism was left open by this spec and resolved to this by
+  research.md R1/R3), with a real test-connection check before the configuration is saved. That
+  check MUST exercise the supplied token: `GET /api/datasources`, never `/api/health`, which
+  answers `200` for a garbage token (research.md R2).
 - **FR-004**: The connection MUST only ever call read-only Grafana endpoints (datasource listing,
   query proxying) — never an endpoint capable of creating, modifying, or deleting anything in the
   customer's Grafana, regardless of what the supplied token is technically permitted to do.
@@ -140,15 +144,22 @@ opens automatically, with no duplicate incident on a repeat firing of the same r
   of the page that ships.
 - **FR-006**: System MUST update the docs site's single shared "Integrations Architecture" page to
   describe Grafana's place in the pipeline, rather than forking a second architecture description.
-- **FR-007**: System SHOULD reuse the existing multi-source trigger pipeline to open an incident
-  from a Grafana alert rule (User Story 3), gated on that mechanism being a genuine fit for
-  Grafana's own Unified Alerting — confirmed during planning research, following the same
-  deferral-allowance precedent the Loki feature used if it is not a clean fit.
+- **FR-007**: System MUST reuse the existing multi-source trigger pipeline to open an incident
+  from a Grafana alert rule (User Story 3). *(Originally `SHOULD`, gated on that mechanism being a
+  genuine fit for Grafana's own Unified Alerting. **The gate is resolved**: research.md R4
+  confirmed it live against a real `prom/alertmanager:v0.28.1`, and the senior design review
+  re-verified the Landfall-side chain file by file. User Story 3 ships unconditionally, with zero
+  new Landfall-facing trigger code — the deferral allowance is not exercised.)*
 - **FR-007a**: Any outbound alerting call this feature adds MUST target Landfall's real,
   externally resolvable public API domain — never an internal VPC IP, EC2-internal hostname, or
   localhost/compose-network shortcut. This integration is customer-facing, and the dev
   environment's own configuration must reflect exactly what an external customer's setup would
   look like.
+- **FR-007b**: A Grafana alert rule's title MUST NOT duplicate any existing Prometheus or Loki
+  rule name. Alertmanager groups notifications by alert name, and Landfall attaches a repeat
+  notification for the same group to the incident that group first opened — with no time bound — so
+  a duplicated name would permanently file Grafana-sourced alerts onto another engine's incident
+  instead of opening their own (research.md R4, added by the senior design review).
 - **FR-008**: System MUST NOT regress the existing OTel Collector, Prometheus, Alertmanager, Loki,
   or Promtail containers already running on the same instance — Grafana is additive.
 - **FR-009**: System MUST document, in this feature's own research, the actual RAM/disk footprint
@@ -157,6 +168,14 @@ opens automatically, with no duplicate incident on a repeat firing of the same r
 - **FR-010**: System MUST NOT expose or persist the raw service-account token anywhere a customer
   or Landfall operator can read it back after initial entry — the same secret-handling discipline
   already applied to Prometheus/Loki's bearer tokens and Alertmanager's webhook secret.
+- **FR-011** *(added by the senior design review — constitution v1.4.0 integration requirement
+  item 5, which the constitution requires be carried as an explicit FR rather than left implicit)*:
+  Every user story in this spec MUST be exercisable **locally, offline, with no third-party
+  credential**. Grafana already runs behind the `observability` compose profile with local
+  `admin`/`admin`, so this is a real local instance rather than a mock or replay fixture — but the
+  local compose service currently mounts only Grafana's `datasources` and `dashboards` provisioning
+  directories, so a local `alerting` provisioning mount MUST be added or User Story 3 is not
+  locally exercisable at all (research.md R10).
 
 ### Key Entities
 
@@ -172,10 +191,12 @@ opens automatically, with no duplicate incident on a repeat firing of the same r
 - **Proxied datasource query**: A read operation that reaches, through Grafana, whichever
   underlying datasource (Prometheus, Loki, Tempo, or otherwise) a given UID identifies — Grafana's
   own query-proxy mechanism, not a new query language Landfall itself has to understand.
-- **Grafana-triggered incident** *(if User Story 3 ships)*: An incident opened from a Grafana
-  Unified Alerting notification — provenance and mechanism to be confirmed during planning
-  research, following the same investigate-before-assuming discipline the Loki feature used
-  (which found its own incident's provenance reads "Alertmanager", not "Loki").
+- **Grafana-triggered incident**: An incident opened from a Grafana Unified Alerting notification.
+  *(The original "if User Story 3 ships" hedge is resolved — it ships.)* Provenance was confirmed
+  during planning research rather than assumed: it reads **"Alertmanager"**, not "Grafana", for the
+  same reason a Loki-rule-sourced incident already reads "Alertmanager" — Alertmanager is the
+  actual authenticated caller of Landfall's webhook in every case. What distinguishes a
+  Grafana-authored rule is its own `service`/`summary`/title, not a separate provenance value.
 
 ## Success Criteria *(mandatory)*
 
@@ -190,8 +211,11 @@ opens automatically, with no duplicate incident on a repeat firing of the same r
 - **SC-003**: Landfall's own dev-environment Grafana deployment adds no more than a small,
   documented increment to the existing self-hosted observability stack's monthly cost (target: low
   single-digit dollars/month, consistent with the rest of this sequence).
-- **SC-004**: If User Story 3 ships, a real Grafana alert rule can be demonstrated live to open
-  exactly one incident, with no duplicate on a repeat firing of the same condition.
+- **SC-004**: A real Grafana alert rule can be demonstrated live to open exactly one **new**
+  incident (outcome `opened`, not `attached`), with no duplicate on a repeat firing of the same
+  condition. *(The "if User Story 3 ships" condition is resolved — it ships. The `opened`-not-
+  `attached` distinction was added by the senior design review: an `attached` first firing means an
+  FR-007b title collision, not a working dedup.)*
 - **SC-005**: The docs site's Grafana setup page and the shared Integrations Architecture page are
   both live and accurate at the time this feature is marked done, with real (non-placeholder)
   screenshots — including the token-creation step, token value masked.
@@ -202,13 +226,18 @@ opens automatically, with no duplicate incident on a repeat firing of the same r
   existing OTel Collector/Prometheus/Alertmanager/Loki/Promtail containers, behind the same
   `observability` compose profile, unless live measurement during planning shows it doesn't fit —
   consistent with every prior feature in this sequence.
-- The exact Grafana authentication mechanism (service account token vs. legacy API key) is a
-  research question for planning, not decided by this spec — whichever this deployment's pinned
-  Grafana version actually supports and recommends.
-- Whether Grafana's own Unified Alerting is used for incident-triggering (User Story 3) is
-  resolved during planning research, consistent with FR-007's deferral allowance — the Loki
-  feature's precedent (reuse the existing Alertmanager rather than build new trigger code) is the
-  expected outcome but is confirmed, not assumed.
+- ~~The exact Grafana authentication mechanism (service account token vs. legacy API key) is a
+  research question for planning~~ — **resolved**: a **service account token** with the `Viewer`
+  role, sent as `Authorization: Bearer <token>`. Verified live on `grafana/grafana:11.4.0`
+  (research.md R1/R3), including that Grafana itself rejects writes at that role with a real 403 —
+  so FR-004's read-only guarantee is defense-in-depth, not Landfall's self-restraint alone.
+- ~~Whether Grafana's own Unified Alerting is used for incident-triggering (User Story 3) is
+  resolved during planning research~~ — **resolved**: it is, via Grafana's own
+  `prometheus-alertmanager` contact point pointed at the already-running Alertmanager. The Loki
+  feature's precedent held; it was confirmed live (research.md R4), not assumed.
+- **Grafana provisioning config is delivered on both the redeploy path and the first-boot path**,
+  like every other config file in this stack — which means this feature replaces the dev app
+  instance (research.md R9). Recorded here because the plan originally assumed the opposite.
 - "Reachable only inside the VPC" is achieved the same way as every other container on this
   instance: no `ports:` mapping and no Caddy route, not a dedicated security group.
 - This deployment's own local Grafana container (already provisioned with Prometheus/Tempo/Loki

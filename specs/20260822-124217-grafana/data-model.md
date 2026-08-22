@@ -33,10 +33,20 @@ persisted by the plugin itself.
 Stored the same way every other integration's config is stored — no new table, keyed by the
 `grafana` integration id.
 
+Field `type` values below are the real `ConfigField['type']` vocabulary
+(`libs/integrations/src/types.ts:13` — `'text' | 'secret' | 'url' | 'select'`), verified during the
+senior design review.
+
 | Field | Type | Required | Notes |
 |---|---|---|---|
-| `baseUrl` | url | yes | e.g. `http://grafana:3000` for this deployment's own dogfooding; a customer's own Grafana has the same reachability caveat already documented for Prometheus/Loki (spec.md Assumptions). |
-| `serviceAccountToken` | secret | yes | A Grafana service account token, `Viewer` role recommended (research.md R3 — Grafana itself enforces read-only at this role, independent of what Landfall calls). |
+| `baseUrl` | `url` | yes | e.g. `http://grafana:3000` for this deployment's own dogfooding; a customer's own Grafana has the same reachability caveat already documented for Prometheus/Loki (spec.md Assumptions). |
+| `serviceAccountToken` | `secret` | yes | A Grafana service account token, `Viewer` role recommended (research.md R3 — Grafana itself enforces read-only at this role, independent of what Landfall calls). |
+
+The stored config is read back by `TenantCredentialResolver.buildRegistry()`'s new `grafana` arm as
+`config.baseUrl` / `config.serviceAccountToken` (the resolver merges `entry.nonSecrets` and
+`entry.secrets` into one flat record before dispatching — `tenant-credential-resolver.ts:342`), so
+the wizard's field keys and the plugin config's field names are the same strings by construction,
+exactly as they are for `prometheus`/`loki`.
 
 `verify()` MUST call `GET /api/datasources` — **not** `/api/health`, which answers before Grafana
 checks the token at all (research.md R2, the identical trap Loki's `verify()` avoided by not using
@@ -69,10 +79,21 @@ Grafana's alert-rule definitions, only the resulting ingestion call Alertmanager
 | Delivery mechanism | Grafana pushes the raw fired-alert array directly into Alertmanager's own `/api/v2/alerts` ingestion endpoint (confirmed live — research.md R4) — **not** a webhook call to a URL Landfall controls, despite Grafana's UI grouping this contact point type alongside webhook-shaped integrations. |
 | Resulting incident provenance | **Alertmanager** — not a new "Grafana" provenance value, for the same reason a Loki-rule-sourced incident already reads "Alertmanager": Alertmanager is the actual, authenticated caller of Landfall's webhook in every case. |
 
-**Two label requirements the alert rule itself must satisfy** (mirrors Loki's rule's own
-requirements, research.md R4):
-- The rule MUST set a `service:` label explicitly — Grafana attaches its own `grafana_folder`/
-  `__alert_rule_uid__` labels automatically, but nothing resembling `service`, so
-  `normalizeAlertmanager`'s entity-hint derivation would otherwise see nothing.
+**Three requirements the alert rule itself must satisfy** (research.md R4, corrected and extended
+by the senior design review):
+- The rule MUST set a `service:` label explicitly. Grafana's own reserved labels are `alertname`
+  (the rule title) and `grafana_folder`; it adds no `service`. But `normalizeAlertmanager`
+  (`normalize.ts:461-466`) falls back through `commonLabels.service` → `groupLabels.service` →
+  `commonLabels.job` → `groupLabels.job` → `firstAlertLabels.job`, and a Grafana rule querying a
+  Prometheus-type datasource propagates that series' labels — including `job` — onto its alert
+  instances. So an unset `service` does not reliably produce *no* hint; it produces a
+  series-shape-dependent one the rule author never chose. Setting it explicitly is what makes the
+  entity hint deterministic.
 - The rule MUST set a `severity:` label from the same `critical`/`warning` vocabulary the existing
-  Prometheus/Loki rules use, or `alertmanagerSeverity` floors it to `sev3`.
+  Prometheus/Loki rules use. This one genuinely has no fallback — `alertmanagerSeverity('')` returns
+  `SEV-3` with basis `alertmanager severity=unknown` (`libs/triggers/src/alertmanager.ts:33-36`).
+- The rule's **title** MUST be distinct from every existing Prometheus/Loki rule name. Alertmanager
+  groups on `alertname`, and `findAlertmanagerIncidentByGroupKey` (`triggers.service.ts:407-426`)
+  matches `groupKey` with no open/closed predicate — so a shared name permanently attaches the
+  Grafana-sourced alert to the other engine's incident instead of opening its own
+  (contracts/grafana-alertmanager-triggering.md).

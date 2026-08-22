@@ -31,11 +31,18 @@
 
 ## Notes
 
-- User Story 3 (Grafana-triggered incidents) is deliberately gated on a planning-phase research
-  finding rather than guaranteed (FR-007's deferral allowance) — mirrors the same scope decision
-  the Loki feature made, which resolved cleanly (zero new trigger code, reusing Alertmanager).
-- The exact authentication mechanism (service account token vs. legacy API key) and the exact
+- ~~User Story 3 (Grafana-triggered incidents) is deliberately gated on a planning-phase research
+  finding rather than guaranteed (FR-007's deferral allowance)~~ — **the gate resolved and the
+  story ships** (research.md R4). FR-007 is now a `MUST`, mirroring the Loki feature's own outcome
+  (zero new trigger code, reusing Alertmanager).
+- ~~The exact authentication mechanism (service account token vs. legacy API key) and the exact
   proxy-query API shape (`/api/ds/query` vs. legacy `/api/datasources/proxy/:id/...`) are left to
-  research rather than specified here, since which one this deployment's pinned Grafana version
-  actually supports is a factual question, not a product decision.
-- All items pass on first validation pass; no spec revisions were needed.
+  research~~ — **both resolved**: a `Viewer`-role **service account token**, and **`POST
+  /api/ds/query`** (research.md R1/R3), each verified live against `grafana/grafana:11.4.0`.
+- ~~All items pass on first validation pass; no spec revisions were needed.~~ — superseded. The
+  mandatory senior design review (constitution v1.3.0, 2026-08-22) revised spec.md: FR-007 `SHOULD`
+  → `MUST`, new **FR-007b** (alert-rule titles must not collide with existing Prometheus/Loki rule
+  names — a collision permanently attaches instead of opening), new **FR-011** (explicit local
+  runnability, constitution v1.4.0 item 5), a tightened FR-003 (`verify()` must call
+  `/api/datasources`, never `/api/health`), a sharpened SC-004 (`opened`, not `attached`), and three
+  resolved Assumptions. See plan.md's and research.md's revision notes.
