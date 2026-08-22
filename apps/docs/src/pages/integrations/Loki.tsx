@@ -72,16 +72,11 @@ export function LokiDoc(): React.ReactElement {
                   <div className="dot3" />
                   <div className="url">Settings → Integrations → Loki</div>
                 </div>
-                <div className="screenshot-pending">
-                  <span className="icon">🖼</span>
-                  <span className="label">
-                    Landfall's Loki integration panel: a Base URL field, optional Tenant ID field,
-                    optional Bearer token field, optional basic-auth username/password fields, and
-                    a Test connection button.
-                  </span>
-                </div>
+                <img
+                  src="/images/loki/connect-panel.jpg"
+                  alt="Landfall's Loki integration panel: a Base URL field, optional Tenant ID field, optional Bearer token field, optional basic-auth username/password fields, and a Test connection button."
+                />
               </div>
-              <figcaption>Screenshot pending: captured during the live-AWS execution pass.</figcaption>
             </figure>
           </li>
           <li>
@@ -101,15 +96,11 @@ export function LokiDoc(): React.ReactElement {
                   <div className="dot3" />
                   <div className="url">Settings → Integrations → Loki</div>
                 </div>
-                <div className="screenshot-pending">
-                  <span className="icon">🖼</span>
-                  <span className="label">
-                    Landfall's Loki integration panel showing a green connected status and the
-                    message Loki reachable at http://loki:3100.
-                  </span>
-                </div>
+                <img
+                  src="/images/loki/test-connection-ok.jpg"
+                  alt="Landfall's Loki integration panel showing a green connected status and the message Loki reachable at http://loki:3100."
+                />
               </div>
-              <figcaption>Screenshot pending: captured during the live-AWS execution pass.</figcaption>
             </figure>
           </li>
           <li>
@@ -123,15 +114,11 @@ export function LokiDoc(): React.ReactElement {
                   <div className="dot3" />
                   <div className="url">Settings → Integrations</div>
                 </div>
-                <div className="screenshot-pending">
-                  <span className="icon">🖼</span>
-                  <span className="label">
-                    Landfall's Integrations list showing the Loki tile with a green Configured
-                    status alongside Prometheus, Datadog, and Coralogix.
-                  </span>
-                </div>
+                <img
+                  src="/images/loki/integrations-list-configured.jpg"
+                  alt="Landfall's Integrations list showing the Loki tile with a green Configured status alongside Prometheus, Datadog, and Coralogix."
+                />
               </div>
-              <figcaption>Screenshot pending: captured during the live-AWS execution pass.</figcaption>
             </figure>
           </li>
         </ol>
