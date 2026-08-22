@@ -28,3 +28,8 @@ export {
   PrometheusPlugin,
   type PrometheusPluginConfig,
 } from './prometheus/prometheus.plugin';
+// 20260821-160438-loki: Loki — self-hosted log aggregation, shipped by Promtail.
+export {
+  LokiPlugin,
+  type LokiPluginConfig,
+} from './loki/loki.plugin';

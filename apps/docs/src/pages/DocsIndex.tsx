@@ -231,6 +231,14 @@ export function DocsIndex(): React.ReactElement {
             investigation.
           </div>
         </a>
+        <a className="doc-card" href="/integrations/loki">
+          <div className="dc-cap">Integrations · Telemetry</div>
+          <div className="dc-title">Loki</div>
+          <div className="dc-desc">
+            How Landfall's own self-hosted Loki makes core-api's logs queryable, and how to connect
+            your own Loki as a source.
+          </div>
+        </a>
         <a className="doc-card" href="/triggering/alertmanager">
           <div className="dc-cap">Triggering integrations</div>
           <div className="dc-title">Alertmanager opens a war room</div>

@@ -184,6 +184,16 @@ export function IntegrationsArchitectureDoc(): React.ReactElement {
         <a href="/triggering/sentry">Triggering Integrations: Sentry</a> for that family's own
         setup.
       </p>
+      <p>
+        {/* 20260821-160438-loki: no new code-level family here at all — Loki's own bundled ruler
+            is a second CALLER into the already-existing Alertmanager route above, not a new
+            route. Recorded here rather than adding a third family, per this page's own "update,
+            don't fork" charter. */}
+        <a href="/integrations/loki">Loki</a>'s own bundled ruler adds no new family here either —
+        it is a second caller into the Alertmanager route already described above, using the same
+        Prometheus-compatible alerting API. See{' '}
+        <a href="/triggering/alertmanager">Triggering Integrations: Alertmanager</a> for the detail.
+      </p>
 
       <h2 id="read-only">Read-only is enforced at the credential, not by convention</h2>
       <p>
@@ -299,6 +309,12 @@ export function IntegrationsArchitectureDoc(): React.ReactElement {
               <td>Per-organization shared-secret webhook header (own dedicated route, Opsgenie's model)</td>
               <td>No — reads go through the Prometheus connection above, not this route</td>
               <td>Yes: firing/resolved notifications, deduplicated by groupKey</td>
+            </tr>
+            <tr>
+              <td>Loki</td>
+              <td>Per-tenant base URL + optional tenant id (X-Scope-OrgID) + optional bearer/basic auth</td>
+              <td>Yes</td>
+              <td>No — its own ruler notifies through the Alertmanager route above, not a new one</td>
             </tr>
           </tbody>
         </table>

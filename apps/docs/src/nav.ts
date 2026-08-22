@@ -168,6 +168,15 @@ export const PAGES: DocPage[] = [
       'Connect your own Prometheus as a source Beacon, the diagnosis agent, can query during an investigation.',
   },
   {
+    // 20260821-160438-loki (FR-006).
+    path: '/integrations/loki',
+    label: 'Loki',
+    section: 'Integrations',
+    title: 'Connect Loki to Landfall · Landfall Docs',
+    description:
+      'How Landfall’s own self-hosted Loki makes core-api’s logs queryable, and how to connect your own Loki as a source Beacon, the diagnosis agent, can query during an investigation.',
+  },
+  {
     // Feature 20260818 (US2): moved here from 'Integrations' — this page has
     // always described a trigger mechanism, it just predates the
     // 'Triggering integrations' section (added by the concurrent GitHub

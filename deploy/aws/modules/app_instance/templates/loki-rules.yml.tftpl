@@ -1,0 +1,36 @@
+# Loki ruler alerting rules — AWS dev/prod (20260821-160438-loki, T031, US3).
+#
+# Mounted at the TENANT-SCOPED path /etc/loki/rules/fake/rules.yml, not the directory root
+# (research.md R10 — with `auth_enabled: false` (loki-config.yaml.tftpl), "fake" is the literal
+# tenant id Loki's local ruler storage expects on disk; a file at the root loads ZERO rule
+# groups, silently, with no error).
+#
+# Evaluated entirely inside Loki, notifying the already-running Alertmanager via the same
+# Prometheus-compatible alerting API Prometheus itself uses (research.md R6) — zero new
+# Landfall-facing endpoint. Resulting incident provenance reads "Alertmanager", identical to a
+# Prometheus-rule-sourced incident today (contracts/loki-ruler-triggering.md).
+#
+# Both labels below are load-bearing for Landfall's existing (unchanged) normalizer, not merely
+# descriptive (research.md R6's verification table):
+#   - `service:` — normalizeAlertmanager derives the incident's entity hint from `service`,
+#     falling back to `job`. Prometheus attaches `job` automatically from its scrape target; a
+#     LogQL aggregation with no `by()` clause carries no result labels at all, so omitting this
+#     ships an incident with empty entityHints.
+#   - `severity:` — alertmanagerSeverity buckets the raw `severity` label, flooring to sev3 when
+#     absent. Uses the same critical/warning vocabulary prometheus-rules.yml.tftpl already uses.
+#
+# No `$${...}` interpolation — every expression here is a fixed label/stream selector.
+
+groups:
+  - name: landfall-log-alerts
+    rules:
+      - alert: CoreApiElevatedErrorLogRate
+        expr: |
+          sum(rate({container="landfall-core-api-1"} | json | level="error" [5m])) > 0.5
+        for: 5m
+        labels:
+          severity: critical
+          service: core-api
+        annotations:
+          summary: 'core-api error-level log rate exceeds 0.5/s over 5 minutes'
+          description: 'Derived from Loki''s own LogQL rule over core-api''s log stream (container="landfall-core-api-1") — a log-pattern condition distinct from any Prometheus metric threshold, notified through the same already-running Alertmanager (research.md R6).'

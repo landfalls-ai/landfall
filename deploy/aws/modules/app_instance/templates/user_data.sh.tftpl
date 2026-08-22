@@ -107,6 +107,19 @@ aws ssm get-parameter --name "/landfall-compose/${environment}/prometheus-yml" \
 aws ssm get-parameter --name "/landfall-compose/${environment}/prometheus-rules-yml" \
   --with-decryption --query Parameter.Value --output text --region "${aws_region}" > prometheus-rules.yml
 
+# 20260821-160438-loki — same three-fetch shape, first boot needs it too (research.md R8/R9).
+# NOTE: this addition sits inside aws_instance.app's user_data_replace_on_change = true
+# (main.tf:277), so this specific change forces a full dev app instance replacement, not a
+# targeted redeploy_compose (research.md R9, quickstart.md's rewritten AWS section).
+aws ssm get-parameter --name "/landfall-compose/${environment}/loki-config-yaml" \
+  --with-decryption --query Parameter.Value --output text --region "${aws_region}" > loki-config.yaml
+
+aws ssm get-parameter --name "/landfall-compose/${environment}/promtail-config-yaml" \
+  --with-decryption --query Parameter.Value --output text --region "${aws_region}" > promtail-config.yaml
+
+aws ssm get-parameter --name "/landfall-compose/${environment}/loki-rules-yml" \
+  --with-decryption --query Parameter.Value --output text --region "${aws_region}" > loki-rules.yml
+
 aws ssm get-parameter --name "/landfall-compose/${environment}/alertmanager-yml" \
   --with-decryption --query Parameter.Value --output text --region "${aws_region}" > alertmanager.yml
 
