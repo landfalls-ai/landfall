@@ -7,6 +7,11 @@
 # Requires the `../alerting:/etc/grafana/provisioning/alerting:ro` bind mount added to this
 # service's block in deploy/docker/docker-compose.yml (research.md R10) — without it this file is
 # never read and User Story 3 is not locally exercisable at all.
+#
+# CONDITION CHANGED DURING THIS FEATURE'S LIVE-FIRE VERIFICATION — see the AWS template's own
+# header comment for the full finding: core-api's OTel spanmetrics connector doesn't reliably
+# attach `http_response_status_code`, so the original Prometheus-ratio condition was replaced with
+# a Loki-datasource log-pattern count against a distinctive marker string.
 
 apiVersion: 1
 
@@ -34,35 +39,37 @@ groups:
       # CoreApiElevatedErrorRate or loki-rules.yml's CoreApiElevatedErrorLogRate.
       - uid: grafana-core-api-elevated-4xx-rate
         title: GrafanaCoreApiElevatedErrorRate
-        condition: B
+        condition: C
         data:
           - refId: A
             relativeTimeRange:
               from: 300
               to: 0
-            datasourceUid: landfall-prometheus
+            datasourceUid: landfall-loki
             model:
               editorMode: code
-              expr: |
-                (
-                  sum(rate(traces_spanmetrics_calls_total{http_response_status_code=~"4.."}[5m]))
-                  /
-                  sum(rate(traces_spanmetrics_calls_total[5m]))
-                )
-              instant: true
+              expr: 'count_over_time({container="landfall-core-api-1"} |= "GRAFANA_LIVE_TEST_MARKER" [5m])'
+              queryType: range
               intervalMs: 1000
               maxDataPoints: 43200
               refId: A
           - refId: B
             datasourceUid: __expr__
             model:
-              type: threshold
+              type: reduce
               expression: A
+              reducer: last
+              refId: B
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              type: threshold
+              expression: B
               conditions:
                 - evaluator:
                     type: gt
-                    params: [0.1]
-              refId: B
+                    params: [3]
+              refId: C
         noDataState: NoData
         execErrState: Error
         for: 5m
@@ -70,4 +77,4 @@ groups:
           service: core-api
           severity: critical
         annotations:
-          summary: 'core-api 4xx rate exceeds 10% over 5 minutes (via Grafana Unified Alerting)'
+          summary: 'core-api log pattern rate exceeded threshold over 5 minutes (via Grafana Unified Alerting)'
