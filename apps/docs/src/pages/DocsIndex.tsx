@@ -238,12 +238,20 @@ export function DocsIndex(): React.ReactElement {
             Connect your own Loki as a queryable source Beacon can read during an investigation.
           </div>
         </a>
+        <a className="doc-card" href="/integrations/grafana">
+          <div className="dc-cap">Integrations · Telemetry</div>
+          <div className="dc-title">Grafana</div>
+          <div className="dc-desc">
+            Connect your own Grafana as a queryable source Beacon can read during an
+            investigation — reaching every datasource Grafana already has configured.
+          </div>
+        </a>
         <a className="doc-card" href="/triggering/alertmanager">
           <div className="dc-cap">Triggering integrations</div>
           <div className="dc-title">Alertmanager opens a war room</div>
           <div className="dc-desc">
             Open a Landfall incident automatically the moment Alertmanager fires — from a
-            Prometheus rule or a Loki rule.
+            Prometheus rule, a Loki rule, or a Grafana Unified Alerting rule.
           </div>
         </a>
         <a className="doc-card" href="/architecture/integrations">
