@@ -177,6 +177,16 @@ export const PAGES: DocPage[] = [
       'Connect your own Loki as a source Beacon, the diagnosis agent, can query during an investigation.',
   },
   {
+    // 20260822-124217-grafana (FR-005). Fourth and final feature in the self-hosted observability
+    // sequence — reaches not just Grafana itself but every datasource it already has configured.
+    path: '/integrations/grafana',
+    label: 'Grafana',
+    section: 'Integrations',
+    title: 'Connect Grafana to Landfall · Landfall Docs',
+    description:
+      "Connect your own Grafana as a source Beacon, the diagnosis agent, can query during an investigation — reaching every datasource Grafana already has configured, not just Grafana itself.",
+  },
+  {
     // Feature 20260818 (US2): moved here from 'Integrations' — this page has
     // always described a trigger mechanism, it just predates the
     // 'Triggering integrations' section (added by the concurrent GitHub
@@ -223,7 +233,7 @@ export const PAGES: DocPage[] = [
     section: 'Triggering integrations',
     title: 'Alertmanager opens a war room · Landfall Docs',
     description:
-      'Open a Landfall incident automatically the moment Alertmanager fires — from a Prometheus alerting rule or a Loki ruler rule — using a per-organization webhook secret, with repeat notifications for the same alert group attaching rather than duplicating.',
+      'Open a Landfall incident automatically the moment Alertmanager fires — from a Prometheus alerting rule, a Loki ruler rule, or a Grafana Unified Alerting rule — using a per-organization webhook secret, with repeat notifications for the same alert group attaching rather than duplicating.',
   },
   {
     path: '/architecture/integrations',
