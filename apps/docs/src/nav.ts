@@ -174,7 +174,7 @@ export const PAGES: DocPage[] = [
     section: 'Integrations',
     title: 'Connect Loki to Landfall · Landfall Docs',
     description:
-      'How Landfall’s own self-hosted Loki makes core-api’s logs queryable, and how to connect your own Loki as a source Beacon, the diagnosis agent, can query during an investigation.',
+      'Connect your own Loki as a source Beacon, the diagnosis agent, can query during an investigation.',
   },
   {
     // Feature 20260818 (US2): moved here from 'Integrations' — this page has
@@ -223,7 +223,7 @@ export const PAGES: DocPage[] = [
     section: 'Triggering integrations',
     title: 'Alertmanager opens a war room · Landfall Docs',
     description:
-      'Open a Landfall incident automatically the moment Prometheus’s Alertmanager fires, using a per-organization webhook secret, with repeat notifications for the same alert group attaching rather than duplicating.',
+      'Open a Landfall incident automatically the moment Alertmanager fires — from a Prometheus alerting rule or a Loki ruler rule — using a per-organization webhook secret, with repeat notifications for the same alert group attaching rather than duplicating.',
   },
   {
     path: '/architecture/integrations',
