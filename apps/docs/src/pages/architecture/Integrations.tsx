@@ -194,6 +194,19 @@ export function IntegrationsArchitectureDoc(): React.ReactElement {
         Prometheus-compatible alerting API. See{' '}
         <a href="/triggering/alertmanager">Triggering Integrations: Alertmanager</a> for the detail.
       </p>
+      <p>
+        {/* 20260822-124217-grafana: same reasoning as Loki above — Grafana's own Unified Alerting
+            "Alertmanager" contact point is a THIRD caller into the same route, not a new one.
+            Despite the name, it pushes directly into Alertmanager's own ingestion API rather than
+            calling a Landfall-controlled URL. */}
+        <a href="/integrations/grafana">Grafana</a>'s own Unified Alerting adds no new family
+        either — its "Alertmanager" contact point pushes fired alerts directly into the same
+        already-running Alertmanager's ingestion API, the identical entry point Prometheus and
+        Loki's ruler already use. This is also the mechanism behind Grafana's read side: a
+        connected Grafana lets the investigator agent query through it to any datasource Grafana
+        itself has configured, not only Prometheus or Loki. See{' '}
+        <a href="/triggering/alertmanager">Triggering Integrations: Alertmanager</a> for the detail.
+      </p>
 
       <h2 id="read-only">Read-only is enforced at the credential, not by convention</h2>
       <p>
@@ -315,6 +328,12 @@ export function IntegrationsArchitectureDoc(): React.ReactElement {
               <td>Per-tenant base URL + optional tenant id (X-Scope-OrgID) + optional bearer/basic auth</td>
               <td>Yes</td>
               <td>No — its own ruler notifies through the Alertmanager route above, not a new one</td>
+            </tr>
+            <tr>
+              <td>Grafana</td>
+              <td>Per-tenant base URL + service account token (Viewer role)</td>
+              <td>Yes — reaches any datasource Grafana itself has configured, not just Prometheus/Loki</td>
+              <td>No — its own Unified Alerting notifies through the Alertmanager route above, not a new one</td>
             </tr>
           </tbody>
         </table>

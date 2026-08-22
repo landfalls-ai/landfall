@@ -84,6 +84,40 @@ export function AlertmanagerTriggeringDoc(): React.ReactElement {
           </div>
         </figure>
         <p>
+          <strong><a href="/integrations/grafana">Grafana</a>'s own Unified Alerting is a third
+          caller into this exact same webhook</strong> — again, not a new trigger path. Despite
+          Grafana's UI grouping its "Alertmanager" contact point alongside webhook-shaped
+          integrations, the real wire behavior is that Grafana pushes fired alerts{' '}
+          <em>directly into Alertmanager's own alert-ingestion API</em> — the identical entry point
+          Prometheus and Loki's ruler already use. This means a Grafana alert rule can watch{' '}
+          <em>any</em> datasource Grafana has configured (not just Prometheus or Loki) and still
+          open a Landfall incident through this same unchanged pipeline, with the same{' '}
+          <span className="mono">Alertmanager</span> provenance badge. Because Alertmanager groups
+          notifications by alert name, give a Grafana rule a title distinct from any existing
+          Prometheus or Loki rule — a shared name attaches to whichever incident opened first for
+          that name, exactly like the repeat-notification behavior described below, rather than
+          opening its own.
+        </p>
+        <p>
+          This is the real result from Landfall's own dev environment — a Grafana Unified Alerting
+          rule watching a Loki-datasource log-pattern condition fired for real, and Alertmanager
+          delivered the notification exactly as it does for the other two engines:
+        </p>
+        <figure>
+          <div className="browser-frame">
+            <div className="browser-chrome">
+              <div className="dot3" />
+              <div className="dot3" />
+              <div className="dot3" />
+              <div className="url">Incidents</div>
+            </div>
+            <img
+              src="/images/alertmanager/incidents-list-grafana-sourced.jpg"
+              alt="Landfall's Incidents list showing a GrafanaCoreApiElevatedErrorRate incident with an Alertmanager provenance badge, the core-api entity tag, and a summary referencing Grafana Unified Alerting — opened automatically from a real Grafana alert delivered through the same Alertmanager webhook as the Prometheus- and Loki-sourced incidents above it."
+            />
+          </div>
+        </figure>
+        <p>
           <strong>Every notification group gets its own attach identity.</strong> Alertmanager's own{' '}
           <span className="mono">groupKey</span> — stable across every repeat notification for a
           still-firing group (Alertmanager's <span className="mono">repeat_interval</span>) — is
