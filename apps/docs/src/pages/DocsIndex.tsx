@@ -223,12 +223,12 @@ export function DocsIndex(): React.ReactElement {
             Open a Landfall incident automatically the moment a Sentry issue-alert fires.
           </div>
         </a>
-        <a className="doc-card" href="/integrations/otel-prometheus">
+        <a className="doc-card" href="/integrations/prometheus">
           <div className="dc-cap">Integrations · Telemetry</div>
-          <div className="dc-title">OpenTelemetry Collector &amp; Prometheus</div>
+          <div className="dc-title">Prometheus</div>
           <div className="dc-desc">
-            How Landfall's own self-hosted pipeline works, and how to connect your own Prometheus
-            as a queryable source.
+            Connect your own Prometheus as a queryable source Beacon can read during an
+            investigation.
           </div>
         </a>
         <a className="doc-card" href="/triggering/alertmanager">

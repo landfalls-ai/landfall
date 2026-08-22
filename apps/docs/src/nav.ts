@@ -156,13 +156,16 @@ export const PAGES: DocPage[] = [
       'Connect Sentry with a single scoped auth token so Beacon, the diagnosis agent, can read your error issues and events during an investigation, and open a war room automatically from an issue-alert webhook.',
   },
   {
-    // 20260824-otel-collector (FR-009).
-    path: '/integrations/otel-prometheus',
-    label: 'OpenTelemetry Collector & Prometheus',
+    // 20260824-otel-collector (FR-009). Retitled/rescoped by fix/split-otel-prometheus-docs:
+    // this page previously bundled Landfall's own internal OTel Collector pipeline together with
+    // the customer-facing Prometheus connection — split apart since there is no customer-facing
+    // action for the Collector itself (VPC-internal only, no public ingest endpoint).
+    path: '/integrations/prometheus',
+    label: 'Prometheus',
     section: 'Integrations',
-    title: 'OpenTelemetry Collector & Prometheus · Landfall Docs',
+    title: 'Connect Prometheus to Landfall · Landfall Docs',
     description:
-      'How Landfall’s own self-hosted OpenTelemetry Collector and Prometheus pipeline works, and how to connect your own Prometheus as a source Beacon, the diagnosis agent, can query during an investigation.',
+      'Connect your own Prometheus as a source Beacon, the diagnosis agent, can query during an investigation.',
   },
   {
     // Feature 20260818 (US2): moved here from 'Integrations' — this page has
