@@ -47,16 +47,30 @@ mkdir -p "$CADDY_MOUNT/data" "$CADDY_MOUNT/config"
 # ---- Pull this environment's secrets from SSM (research.md Decision 6) into .env ----
 # Least-privilege: the instance role can only read /landfall/${environment}/* (secrets module's
 # read_only_policy_json), nothing else.
+#
+# NOT `--output text | awk` -- mirrors render-env.sh.tftpl's own fix (incident 01a024ac): a
+# multi-line SSM value (GITHUB_APP_PRIVATE_KEY, a PEM block) comes back from `--output text`
+# with its own embedded newlines intact, so awk's line-based splitting only prefixes the FIRST
+# physical line with `name=`, and a later line starting with a `+` breaks docker compose's env
+# parser. python3 (always present) reads the real JSON structure and JSON-escapes any embedded
+# newline into a literal `\n` instead -- `app-config.service.ts` already un-escapes exactly that
+# shape for GITHUB_APP_PRIVATE_KEY. Keep this in sync with render-env.sh.tftpl's copy per this
+# file's own "MIRRORS" convention.
 aws ssm get-parameters-by-path \
   --path "/landfall/${environment}" \
   --with-decryption \
   --recursive \
   --region "${aws_region}" \
-  --query "Parameters[*].{Name:Name,Value:Value}" \
-  --output text \
-| awk -F'\t' -v prefix="/landfall/${environment}/" '{
-    name = $1; sub(prefix, "", name); print name "=" $2
-  }' > .env
+  --output json \
+| python3 -c '
+import json, sys
+prefix = "/landfall/${environment}/"
+params = json.load(sys.stdin)["Parameters"]
+for p in params:
+    name = p["Name"][len(prefix):] if p["Name"].startswith(prefix) else p["Name"]
+    value = p["Value"].replace("\r\n", "\n").replace("\n", "\\n")
+    print(f"{name}={value}")
+' > .env
 
 # Environment-identifying values that don't need to be secret, appended directly (not fetched
 # from SSM — no reason to pay/manage-secret for values that aren't sensitive). DATABASE_URL,
