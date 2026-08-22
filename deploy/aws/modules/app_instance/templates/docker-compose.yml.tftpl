@@ -306,6 +306,33 @@ services:
         <<: *logopts
         awslogs-group: ${log_group_prefix}/promtail
 
+  # 20260822-124217-grafana (FR-001/T007) — same internal-only posture as every service above: no
+  # `ports:` mapping, no Caddy route (local dev's own 3300:3000 mapping and
+  # GF_AUTH_ANONYMOUS_ENABLED/GF_AUTH_ANONYMOUS_ORG_ROLE pair are contributor conveniences that
+  # deliberately do NOT carry over here — research.md R10). Admin credential via compose
+  # interpolation from .env, matching postgres's own $${POSTGRES_PASSWORD} shape above —
+  # deliberately NOT env_file, which would hand every Landfall secret in .env to a third-party
+  # container (research.md R11).
+  grafana:
+    image: grafana/grafana:11.4.0
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: $${GRAFANA_ADMIN_PASSWORD}
+    volumes:
+      - ./grafana-datasources.yaml:/etc/grafana/provisioning/datasources/datasources.yaml:ro
+      - ./grafana-alerting.yaml:/etc/grafana/provisioning/alerting/alerting.yaml:ro
+      - grafana-data:/var/lib/grafana
+    restart: unless-stopped
+    depends_on:
+      - prometheus
+      - loki
+      - alertmanager
+    logging:
+      driver: awslogs
+      options:
+        <<: *logopts
+        awslogs-group: ${log_group_prefix}/grafana
+
 %{ if deploy_sandbox ~}
   # Feature 036 — the shared, publicly-reachable LocalStack instance the first-run
   # guided demo seeds (plantCtfFlags()) and points core-api's AWS_ENDPOINT_URL at.
@@ -396,6 +423,7 @@ volumes:
   prometheus-data:
   alertmanager-data:
   loki-data:
+  grafana-data:
 %{ if !use_managed_cache ~}
   valkey-data:
 %{ endif ~}

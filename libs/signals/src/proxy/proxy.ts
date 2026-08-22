@@ -55,6 +55,12 @@ import {
   LokiPlugin,
   type LokiPluginConfig,
 } from '../plugins/loki/loki.plugin';
+// 20260822-124217-grafana: Grafana — datasource-proxy reach to anything the org's own Grafana has
+// configured.
+import {
+  GrafanaPlugin,
+  type GrafanaPluginConfig,
+} from '../plugins/grafana/grafana.plugin';
 
 /**
  * Source credentials the proxy resolves from config (never exposed to callers).
@@ -76,6 +82,9 @@ export interface SignalsProxyConfig {
   prometheus?: PrometheusPluginConfig;
   // 20260821-160438-loki: Loki — self-hosted log aggregation, shipped by Promtail.
   loki?: LokiPluginConfig;
+  // 20260822-124217-grafana: Grafana — datasource-proxy reach to anything the org's own Grafana
+  // has configured (Prometheus, Loki, Tempo, or a provider Landfall has no native plugin for).
+  grafana?: GrafanaPluginConfig;
 }
 
 /**
@@ -92,5 +101,6 @@ export function createPluginRegistry(config: SignalsProxyConfig): PluginRegistry
   if (config.sentry) registry.register(new SentryPlugin(config.sentry));
   if (config.prometheus) registry.register(new PrometheusPlugin(config.prometheus));
   if (config.loki) registry.register(new LokiPlugin(config.loki));
+  if (config.grafana) registry.register(new GrafanaPlugin(config.grafana));
   return registry;
 }

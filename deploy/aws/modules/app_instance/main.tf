@@ -157,6 +157,18 @@ locals {
     "/(?m)^[ \\t]*#.*\\n/", "",
   )
 
+  # 20260822-124217-grafana — same per-file SSM parameter pattern as the seven resources above.
+  # Neither file has a templatefile() variable — both are fixed compose-network service names or
+  # deliberately-chosen constants, the same "no variables" shape every sibling config file has.
+  grafana_datasources_rendered = replace(
+    templatefile("${path.module}/templates/grafana-datasources.yaml.tftpl", {}),
+    "/(?m)^[ \\t]*#.*\\n/", "",
+  )
+  grafana_alerting_rendered = replace(
+    templatefile("${path.module}/templates/grafana-alerting.yaml.tftpl", {}),
+    "/(?m)^[ \\t]*#.*\\n/", "",
+  )
+
   # user_data no longer embeds the compose/Caddyfile bodies (it fetches them from SSM at boot,
   # below) — so changing a container's config no longer changes user_data's hash and no longer
   # forces user_data_replace_on_change to replace the whole instance. Only a change that
@@ -321,6 +333,31 @@ resource "aws_ssm_parameter" "loki_rules" {
   }
 }
 
+# 20260822-124217-grafana — same per-file SSM parameter pattern as the seven resources above.
+resource "aws_ssm_parameter" "grafana_datasources" {
+  name  = "/landfall-compose/${var.environment}/grafana-datasources-yaml"
+  type  = "String"
+  tier  = "Advanced"
+  value = local.grafana_datasources_rendered
+
+  tags = {
+    environment = var.environment
+    project     = "landfall"
+  }
+}
+
+resource "aws_ssm_parameter" "grafana_alerting" {
+  name  = "/landfall-compose/${var.environment}/grafana-alerting-yaml"
+  type  = "String"
+  tier  = "Advanced"
+  value = local.grafana_alerting_rendered
+
+  tags = {
+    environment = var.environment
+    project     = "landfall"
+  }
+}
+
 resource "aws_instance" "app" {
   ami           = var.ami_id
   instance_type = var.instance_type
@@ -453,6 +490,9 @@ locals {
       "aws ssm get-parameter --name /landfall-compose/${var.environment}/loki-config-yaml --with-decryption --query Parameter.Value --output text --region ${var.aws_region} > loki-config.yaml",
       "aws ssm get-parameter --name /landfall-compose/${var.environment}/promtail-config-yaml --with-decryption --query Parameter.Value --output text --region ${var.aws_region} > promtail-config.yaml",
       "aws ssm get-parameter --name /landfall-compose/${var.environment}/loki-rules-yml --with-decryption --query Parameter.Value --output text --region ${var.aws_region} > loki-rules.yml",
+      # 20260822-124217-grafana — same two-fetch shape, steady-state redeploy needs it too.
+      "aws ssm get-parameter --name /landfall-compose/${var.environment}/grafana-datasources-yaml --with-decryption --query Parameter.Value --output text --region ${var.aws_region} > grafana-datasources.yaml",
+      "aws ssm get-parameter --name /landfall-compose/${var.environment}/grafana-alerting-yaml --with-decryption --query Parameter.Value --output text --region ${var.aws_region} > grafana-alerting.yaml",
       "aws ecr get-login-password --region ${var.aws_region} | docker login --username AWS --password-stdin ${split("/", aws_ecr_repository.caddy.repository_url)[0]}",
       "docker compose pull",
     ],
@@ -518,6 +558,9 @@ resource "null_resource" "redeploy_compose" {
     loki_config_hash     = sha256(local.loki_config_rendered)
     promtail_config_hash = sha256(local.promtail_config_rendered)
     loki_rules_hash      = sha256(local.loki_rules_rendered)
+    # 20260822-124217-grafana — same reasoning as the seven triggers above.
+    grafana_datasources_hash = sha256(local.grafana_datasources_rendered)
+    grafana_alerting_hash    = sha256(local.grafana_alerting_rendered)
   }
 
   depends_on = [
@@ -530,6 +573,8 @@ resource "null_resource" "redeploy_compose" {
     aws_ssm_parameter.loki_config,
     aws_ssm_parameter.promtail_config,
     aws_ssm_parameter.loki_rules,
+    aws_ssm_parameter.grafana_datasources,
+    aws_ssm_parameter.grafana_alerting,
     aws_instance.app,
   ]
 
