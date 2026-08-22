@@ -1,5 +1,50 @@
 # Research: Self-Hosted Loki Log Aggregation
 
+> **Revision note (2026-08-21, mandatory senior design review, constitution v1.3.0).** Every
+> reuse/mechanism claim was re-checked against the live source in this repo. The Landfall-side
+> claims held up well — R6's central "zero new trigger-pipeline code" finding is **CONFIRMED**
+> against `alertmanager-webhook.controller.ts`/`.guard.ts`/`normalize.ts`/`triggers.service.ts`
+> (none of them reads a single Prometheus-specific field) — but **eight** claims were wrong or
+> incomplete and are corrected in place, with R9–R14 added. The corrections that change *work*,
+> not just wording:
+> 1. **`deploy/aws/envs/dev/main.tf` DOES need a change** (R9). `module "logging"`'s `services`
+>    list must gain `loki` and `promtail`, because the compose file's `awslogs-create-group:
+>    "false"` means a container whose log group does not already exist as a Terraform-managed
+>    group **never starts at all**. The plan's "No new variables expected" was wrong in the one
+>    way that produces a dead deployment rather than a cosmetic gap.
+> 2. **Loki's ruler as configured would silently deliver nothing** (R10). `enable_alertmanager_v2`
+>    defaults to `false` (Loki posts to Alertmanager's **v1** API), and Alertmanager removed the
+>    v1 API in v0.27.0 — this deployment pins `prom/alertmanager:v0.28.1`. Also, local ruler
+>    storage requires rules under `<directory>/<tenant>/`, i.e. `/etc/loki/rules/fake/` when
+>    `auth_enabled: false`; a rule file at the directory root loads zero rules, silently.
+> 3. **`auth_enabled` / `X-Scope-OrgID` was never considered** (R11). Loki's own default is
+>    multi-tenant; Landfall's own instance must set `auth_enabled: false` explicitly, and a
+>    *customer's* Loki (spec.md FR-005/US2) usually will not have — so the plugin and the wizard
+>    config schema both need an optional tenant-id field. Without it FR-005 is unshippable for
+>    most real Loki deployments.
+> 4. **`verify()` calling `/ready` cannot detect the failure FR-005 exists to prevent** (R11).
+>    `/ready` answers before any tenant/auth check, so a Loki that 401s every real query verifies
+>    as "connected" — precisely the "configured but unverified" outcome spec.md US2 acceptance
+>    scenario 2 forbids. Use `/loki/api/v1/labels` instead (Prometheus's own `verify()` likewise
+>    calls a real API endpoint, not `/-/ready`).
+> 5. **R4's retention decision does not actually bound anything** (R4, corrected).
+>    `limits_config.retention_period` is inert unless `compactor.retention_enabled: true` — the
+>    compactor runs by default doing index compaction only. FR-003 would have shipped unmet.
+> 6. **R2's "harmless log noise" is not harmless here** (R12). Every container on this instance
+>    ships to CloudWatch, and this environment has a live 34 MB/day ingest alarm that OpenFGA's
+>    verbosity already tripped once (issue #1099). Promtail also discovers *itself and Loki*,
+>    which turns Loki's own push-rejection logging into a feedback loop.
+> 7. **The Docker-socket mount is the most privileged thing on this box and the Constitution
+>    Check did not mention it** (R13). `:ro` on the bind does not make the Docker API read-only.
+> 8. **`describeLogGroups`'s param name is wrong in the contract** (R5, corrected). The
+>    `discover_log_groups` shortcut sends `{ logGroupNamePrefix }`, not `{ label }`.
+>
+> Two claims were checked and **confirmed with a measurement** rather than left as assertions: the
+> compose file's remaining SSM headroom (R8, ~3.6 KB of the 8192-char ceiling free after
+> comment-stripping — two more service blocks fit comfortably) and the Collector's independence
+> from Loki (R14 — the Collector config has no `logs:` pipeline at all, so nothing needs wiring
+> into it).
+
 All findings below marked **[LIVE]** were verified against the real dev instance
 (`i-0041cd4435a2889c0`, `landfall-dev-app`) via SSM Run Command on 2026-08-21, not guessed or
 inferred from documentation — consistent with the constitution v1.3.0 senior-review requirement
@@ -80,12 +125,31 @@ satisfying spec.md's "without requiring any change to how core-api itself logs t
    surprise later: Promtail's Docker target initially attempts to backfill from whatever history
    Docker's local dual-logging cache retains (in this run: several days back), and Loki correctly
    rejected the too-old entries with `400 entry ... has timestamp too old` (Loki's own default
-   `reject_old_samples_max_age: 168h`, i.e. 7 days) — expected, harmless log noise on first
-   rollout, not a defect. `limits_config.reject_old_samples_max_age` is left at its default; no
-   reason to widen it for a dev-scale, short-retention deployment.
+   `reject_old_samples_max_age: 168h`, i.e. 7 days). `limits_config.reject_old_samples_max_age` is
+   left at its default; no reason to widen it for a dev-scale, short-retention deployment.
 
-**Decision**: Promtail + `docker_sd_configs` targeting `/var/run/docker.sock` (read-only mount) is
+   **CORRECTED by the senior design review**: the original text called this "expected, harmless
+   log noise." It is expected; it is **not** harmless on *this* instance, for two compounding
+   reasons that R12 develops in full — (a) every container here ships its own stdout to a metered
+   CloudWatch log group behind a live 34 MB/day alarm, and (b) Promtail's Docker SD discovers
+   **all** containers, itself and Loki included, so Loki's per-rejection log line is itself
+   shipped back into Loki, whose rejection is logged again. The mitigations in R12 (drop
+   `loki`/`promtail` from Promtail's own discovery via a relabel rule; `log_level: warn` on both)
+   are not optional polish.
+
+**Decision**: Promtail + `docker_sd_configs` targeting `/var/run/docker.sock` (bind-mounted) is
 the shipping mechanism, confirmed against the real target container, not a synthetic stand-in.
+Note the mount is written `:ro`, but that flag constrains only the socket **file**, not the Docker
+API reachable through it — see R13 for the security posture this actually implies, which the
+original draft's Constitution Check did not account for.
+
+**Not recorded, and it should have been**: this live test ran Loki with `-config.file=<path>`, but
+the research never captured *what that config contained*. That matters, because R11 shows the
+run's success is only explicable if the config set `auth_enabled: false` — the single setting that
+decides whether every query in this feature needs an `X-Scope-OrgID` header. The config committed
+by this feature (`loki-config.yaml.tftpl` / `deploy/observability/loki-config.yaml`) must set it
+explicitly rather than inherit it, and the first implementation task should re-run this exact
+query against **that** file, not a remembered throwaway one.
 
 ## R3: Real memory footprint of Loki + Promtail on this instance, and does it fit alongside the existing Collector/Prometheus/Alertmanager containers?
 
@@ -135,9 +199,31 @@ this host's headroom budget in general.
 
 ## R4: Retention — what bounds Loki's disk usage (spec.md FR-003)?
 
-**Decision**: `limits_config.retention_period: 24h` plus the `compactor` (bundled in Loki's
-single-binary mode, confirmed running in the live test — `"this instance has been chosen to run
-the compactor"`) to actually enforce it. 24h — shorter than Prometheus's own retention window in
+**Decision (CORRECTED by the senior design review)**: `limits_config.retention_period: 24h` **plus
+an explicitly retention-enabled compactor**:
+
+```yaml
+compactor:
+  working_directory: /loki/compactor
+  retention_enabled: true          # ← WITHOUT THIS, NOTHING IS EVER DELETED
+  delete_request_store: filesystem
+limits_config:
+  retention_period: 24h
+```
+
+The original draft said "plus the `compactor` (bundled in Loki's single-binary mode, confirmed
+running in the live test — `"this instance has been chosen to run the compactor"`) to actually
+enforce it." **That inference does not hold.** The compactor runs by default performing *index
+compaction only*; retention enforcement is a separate opt-in (`retention_enabled`), and
+`delete_request_store` must be set or the compactor refuses to start with retention enabled. A
+config carrying only `limits_config.retention_period` produces a Loki that reports a retention
+period, logs the compactor line quoted above, and **never deletes a chunk** — i.e. spec.md FR-003
+("MUST bound Loki's on-disk retention ... so log volume cannot silently exhaust the instance's
+storage") would have shipped unmet, in exactly the silent way FR-003 exists to prevent. The
+quickstart's AWS pass must verify a real deletion cycle or, at minimum, that the compactor logs
+retention as enabled — not merely that the setting is present in the file.
+
+24h — shorter than Prometheus's own retention window in
 the prior feature — is deliberately conservative for a first rollout: log volume per unit time is
 inherently far higher than metric-sample volume (an audit-log line per request vs. one Prometheus
 sample per scrape interval), and this instance's root volume has 22G free of 30G (`df -h /`,
@@ -181,9 +267,28 @@ requiring the agent to already know Loki's specific operation vocabulary up fron
 
 Beyond that hardcoded name, `query_metric`'s `operation` parameter is fully generic — any name a
 plugin's own `operations()` descriptor advertises works, the same way Prometheus's non-hardcoded
-`instantQuery`/`rangeQuery`/`listAlerts` already do. Loki's plugin additionally exposes
-`queryRange` (LogQL range query — the main read path, mirrors Prometheus's `rangeQuery` naming)
-and `queryInstant` (LogQL instant query).
+`instantQuery`/`rangeQuery`/`listAlerts` already do (verified against `tools.mjs`'s `query_metric`
+input schema: `operation: z.string()`, gated only by `guards.mjs`'s `pairedCapability`, which
+checks the name against the *plugin's own* advertised list — there is no fixed allow-list anywhere).
+
+**CORRECTED by the senior design review — the shortcut tool's parameter name.** The original
+contract gave `describeLogGroups` a `{ label?: string }` parameter. `discover_log_groups` does not
+send that. Its callback is literally:
+
+```js
+callback: (i) => discover(i.source, 'describeLogGroups', { logGroupNamePrefix: i.prefix }),
+```
+
+so the only param that ever arrives via the shortcut tool is **`logGroupNamePrefix`**. Two
+consequences the plugin must honor:
+- `describeLogGroups` MUST read `logGroupNamePrefix` and use it to filter the returned label
+  values by prefix. Otherwise the agent's prefix filter is silently ignored — the same latent
+  defect `PrometheusPlugin.listMetrics` already carries (it reads `params['match']` while
+  `discover_metrics` sends `{ Namespace }`), which is a precedent for the *shape* but not a reason
+  to reproduce the bug.
+- A `label` param may still be accepted (defaulting to `container`) for callers coming in through
+  the generic `query_metric` tool, but it is not the shortcut path's vocabulary and must not be
+  the only one.
 
 ## R6: Incident-triggering (spec.md User Story 3 / FR-008) — does Loki's ruler fit the existing trigger pipeline, or does it need new endpoint code the way Alertmanager did?
 
@@ -233,6 +338,35 @@ badge, at real ongoing maintenance cost. Not a case FR-008's deferral allowance 
 invoked for — the existing pipeline is a genuine, clean fit once the ruler's own architecture is
 understood, not a bad one being forced.
 
+### R6 verification (senior design review) — the Landfall side is CONFIRMED
+
+This is the plan's highest-leverage claim, so it was checked line by line rather than by analogy.
+Every file on Landfall's side of that webhook was read for a Prometheus-specific assumption that
+would not hold for a Loki-originated alert. **There is none.**
+
+| File | What it actually reads | Prometheus-specific? |
+|---|---|---|
+| `alertmanager-webhook.guard.ts` | the `X-Landfall-Alertmanager-Secret` header → SHA-256 → migration 0047's `SECURITY DEFINER` org resolver | No. Sees only the header; the body is never inspected. |
+| `alertmanager-webhook.controller.ts` | `version` (`'4'`), `status` (`'firing'`), `groupKey`, `externalURL`, `alerts[].fingerprint` | No. All are Alertmanager's own envelope fields, emitted by Alertmanager regardless of which ruler fed it. |
+| `normalize.ts` → `normalizeAlertmanager` | `commonLabels`/`groupLabels`/`commonAnnotations`, `alerts[0].labels`/`.annotations`/`.startsAt`; picks `alertname`, then `service` → `job`, `severity`, `summary`/`description` | No. Reads only labels/annotations, which come from the *rule*, not from the rule engine. |
+| `triggers.service.ts` → `findAlertmanagerIncidentByGroupKey` | `payload->'externalRef'->>'system' = 'alertmanager'` AND `->>'id' = groupKey` | No. Dedup keys purely on `groupKey`. |
+| `resolve.ts` + `libs/triggers/src/alertmanager.ts` | the raw `severity` label string → SEV bucket | No, but see the caveat below. |
+| `alertmanager.yml(.tftpl)` route | `receiver: landfall`, `group_by: ['alertname']`, **no matchers** | No. It is a catch-all — a Loki-originated alert reaches the Landfall receiver with no config change, and gets its own group because its `alertname` differs. |
+
+**Two label caveats that are load-bearing for the Loki rule, not for Landfall's code:**
+1. `normalizeAlertmanager` derives the incident's entity hint from `service`, falling back to
+   `job`. Prometheus attaches `job` to every alert automatically (it comes from the scrape
+   target); **a Loki ruler alert has no `job` label unless the rule puts one there**, and a LogQL
+   `sum(rate(...))` with no `by()` clause carries *no* result labels at all. The rule MUST set
+   `service:` explicitly (the contract's example does) or the incident opens with an empty
+   `entityHints`.
+2. `alertmanagerSeverity` buckets the raw `severity` label; absent, it floors to SEV-3. The rule
+   MUST set `severity:` from the same `critical`/`warning` vocabulary
+   `prometheus-rules.yml.tftpl` uses (the contract's example does).
+
+**What is NOT confirmed is the Loki side of the same path** — see R10. "Zero new Landfall code" is
+true; "therefore nothing can go wrong" is not, and the two must not be collapsed.
+
 ## R7: Docs-site screenshot plan (constitution v1.2.0 item 1, spec.md FR-006)
 
 Unlike the prior feature (which shipped placeholders and only retroactively added real
@@ -242,8 +376,8 @@ is committed at any point. Same pattern as `OtelPrometheus.tsx`: Settings → In
 connect-panel, test-connection-ok, integrations-list-configured. The triggering side reuses the
 existing `Alertmanager.tsx` triggering doc (R6 — no new triggering page needed, since the caller
 is unchanged) with a short addition noting Loki's ruler as a second thing that can call the same
-webhook, plus (if User Story 3 ships) a real incidents-list screenshot showing a Loki-rule-sourced
-incident, following the exact pattern already used there for the Prometheus-sourced one.
+webhook, plus a real incidents-list screenshot showing a Loki-rule-sourced incident (User Story 3
+ships — R6/R10), following the exact pattern already used there for the Prometheus-sourced one.
 
 ## R8: SSM parameter delivery for Loki/Promtail's config files
 
@@ -253,3 +387,235 @@ rendered into a dedicated SSM `Advanced`-tier parameter per file, fetched by bot
 state), each under the existing 8192-character ceiling. Loki's own config is small (well under the
 limit even with the ruler's `alertmanager_url` and one rule group); Promtail's is smaller still.
 No new delivery mechanism needed, only new parameters following the established shape.
+
+**Verified against the live template, not assumed (senior design review).** The mechanism is
+exactly as described — `main.tf`'s `docker_compose_rendered` strips whole-line comments with
+`replace(..., "/(?m)^[ \\t]*#.*\\n/", "")`, each config file gets its own `aws_ssm_parameter` with
+`tier = "Advanced"`, `null_resource.redeploy_compose` carries a `sha256(...)` trigger and a
+`depends_on` entry per parameter plus one `aws ssm get-parameter ... > <file>` line in
+`redeploy_commands`, and `user_data.sh.tftpl` carries the matching first-boot fetch. Two things the
+original draft did not quantify or notice:
+
+- **Headroom is real but finite.** Rendering the compose template with dev's actual flags
+  (`containerized_db=false`, `use_managed_cache=true`, `deploy_keycloak=false`,
+  `deploy_sandbox=true`) and applying the same comment-stripping regex gives ≈4.5 KB against the
+  8192-char ceiling — **≈3.6 KB free**. Two ~400-char service blocks plus a `loki-data:` volume
+  entry fit comfortably. Recorded as a measurement so a future feature has a number to budget
+  against rather than the template's own now-stale "already close to the ceiling" comment.
+- **`user_data.sh.tftpl` is inside the instance replace hash.** `aws_instance.app` sets
+  `user_data_replace_on_change = true` (main.tf:277). Adding the two first-boot fetch lines
+  therefore **destroys and recreates the dev app instance** — this is not avoidable while the
+  fetch list is per-parameter-name, and it directly contradicts the quickstart's original step-1
+  instruction to "confirm the plan does not touch `aws_instance.app`". See R9 for the sequencing
+  this forces.
+
+---
+
+*R9–R14 were added by the mandatory senior design review (constitution v1.3.0, 2026-08-21). Each
+records something the original Phase 0 pass either got wrong or never asked.*
+
+## R9: What `deploy/aws/envs/dev/main.tf` actually needs — the plan's "no new variables" claim is wrong
+
+**The original claim**: "`deploy/aws/envs/dev/main.tf` — No new variables expected — this feature
+adds no new secret."
+
+**Finding [LIVE — source read directly]**: The premise is right (no new secret) and the conclusion
+is wrong. `envs/dev/main.tf` needs two changes, one of which is the difference between a working
+deployment and a dead one.
+
+1. **`module "logging"`'s `services` list MUST gain `"loki"` and `"promtail"` (blocking).** The
+   compose template's shared `x-logopts` anchor sets `awslogs-create-group: "false"`, and the
+   logging module's own comment states the consequence explicitly:
+
+   > "the awslogs driver's `awslogs-create-group: "false"` means these MUST already exist as
+   > Terraform-managed groups before the containers can start at all — an omission here is not
+   > cosmetic, it is a container that never comes up."
+
+   That comment exists precisely *because* the prior feature had to add `otel-collector`,
+   `prometheus`, `alertmanager` there. Loki and Promtail are in exactly the same position. Without
+   this, the two containers crash-loop on startup and the whole feature is inert — and it will
+   look like a Loki configuration problem, not a Terraform one.
+
+2. **`retention_days` SHOULD gain `loki = 3` and `promtail = 3`**, matching the "volume, not value"
+   tier `caddy`/`nats`/`otel-collector`/`prometheus`/`alertmanager` already sit in. Omitting them
+   is not fatal (they fall through to `default = 7`) but it doubles their CloudWatch retention
+   cost for logs that are, by definition, telemetry about telemetry. R12 explains why these two in
+   particular should not be given the benefit of the doubt.
+
+**Sequencing consequence (from R8's `user_data_replace_on_change` finding).** Because
+`user_data.sh.tftpl` must also change, the AWS rollout is **not** the targeted, no-replacement
+`terraform apply -target=...redeploy_compose` the quickstart originally described. It is a real
+instance replacement. What that costs, explicitly:
+
+- **Lost**: every docker *named volume* on the root disk — `prometheus-data`, `alertmanager-data`,
+  `nats-data`, and the new `loki-data`. Prometheus's 3d of metrics and Alertmanager's silence
+  state go with it. Acceptable (this environment's whole storage posture is already declared
+  ephemeral), but it must be a decision, not a surprise.
+- **Survives**: the dev database (RDS — `containerized_db = false` for dev), the cache
+  (ElastiCache — `use_managed_cache = true`), and Caddy's ACME material (bind-mounted from the
+  separate `aws_ebs_volume.caddy_data`, which is why that volume exists).
+- **Guardrail still applies**: CLAUDE.md's rule about `app_source_revision` drift triggering a
+  local `docker build` + ECR push is *more* relevant here, not less. `git fetch && git log
+  --oneline HEAD..origin/dev` before the apply, and read the plan output before confirming.
+
+**Alternative considered and deferred, not rejected**: replacing `user_data.sh.tftpl`'s
+per-parameter-name fetch list with a single `aws ssm get-parameters-by-path
+/landfall-compose/${environment}/` loop that writes one file per parameter. That would make every
+*future* config-file addition replacement-free — a genuinely better design, and this is the second
+feature in a row to pay the replacement toll. It is deferred because it is a change to the boot
+path of the only dev instance, and bundling a boot-path refactor into a feature that already
+forces one replacement doubles the blast radius of a bad apply. Recorded in plan.md's "Deferred,
+with reason" so the third feature to hit this has the argument already written.
+
+## R10: Does Loki's ruler actually deliver to `prom/alertmanager:v0.28.1` as configured?
+
+**Question the original draft never asked.** R6 established that Loki's ruler speaks "the exact
+same Prometheus-compatible alerting API." True — but *which version* of that API, and does the
+pinned Alertmanager still serve it?
+
+**Finding**: The ruler config in `contracts/loki-ruler-triggering.md` as originally written would
+have delivered **nothing**, silently, for two independent reasons.
+
+1. **`enable_alertmanager_v2` defaults to `false`.** Loki's ruler (inherited from Cortex) posts to
+   Alertmanager's **v1** endpoint `/api/v1/alerts` unless this is set. Alertmanager **removed the
+   v1 API in v0.27.0**; this deployment pins `prom/alertmanager:v0.28.1` in both
+   `docker-compose.yml.tftpl` and `deploy/docker/docker-compose.yml` — a pin the *prior* feature
+   was forced to raise from v0.27.0 to v0.28.1 for the `http_headers` field, so there is no
+   version of this stack where the v1 API is available. The failure mode is the worst kind: the
+   rule evaluates, the ruler reports it firing, and the notification 404s into a log line nobody
+   reads. **`ruler.enable_alertmanager_v2: true` is mandatory**, not optional hardening.
+2. **Local rule storage is tenant-scoped on disk.** With `ruler.storage.type: local`, Loki expects
+   rules at `<local.directory>/<tenant id>/<file>.yml`. With `auth_enabled: false` (R11) the
+   tenant id is the literal `fake`, so the rule group must be mounted at
+   **`/etc/loki/rules/fake/rules.yml`**, not `/etc/loki/rules/rules.yml`. A file at the directory
+   root loads **zero** rule groups and logs nothing alarming.
+
+**Decision**: R6's architectural conclusion stands unchanged and is confirmed — Loki's ruler →
+the existing Alertmanager → the existing, unchanged `/triggers/alertmanager` webhook, with zero
+new Landfall code. But the ruler block must carry `enable_alertmanager_v2: true` and the rule file
+must land under the `fake/` tenant directory. Both are verified as part of the quickstart's US3
+step by checking Loki's `/loki/api/v1/rules` (which must list the group) and Alertmanager's own
+`/api/v2/alerts` (which must show the alert arriving) **before** looking for a Landfall incident —
+three checkpoints, so a failure localizes instead of presenting as "triggering doesn't work."
+
+## R11: `auth_enabled`, `X-Scope-OrgID`, and why `verify()` must not call `/ready`
+
+**Question the original draft never asked.** Loki is multi-tenant by default. Which tenancy mode
+does this run in, and what does a *customer's* Loki (spec.md FR-005 / User Story 2) run in?
+
+**Finding**: Three connected consequences.
+
+1. **Landfall's own instance must set `auth_enabled: false` explicitly.** Loki's own default is
+   the multi-tenant mode, in which every `/loki/api/v1/*` request without an `X-Scope-OrgID`
+   header is rejected. R2's live test succeeded, which means its throwaway config set this — but
+   the research never recorded the config (see R2's correction), so it must be set deliberately in
+   the committed file rather than inherited by luck.
+2. **A customer's Loki frequently will NOT have it false**, and Grafana Cloud's Loki requires a
+   tenant id outright. So `LokiPluginConfig` and `LokiIntegrationConfig` both need an optional
+   **`tenantId`** field, sent as the `X-Scope-OrgID` header on every request when present. Without
+   it, FR-005 ("an organization admin MUST be able to connect their own Loki") is unshippable for
+   most real-world Loki deployments — and it fails at *query* time, long after the wizard said
+   "Configured." This is a one-field addition now and a schema migration later.
+3. **`verify()` must call `/loki/api/v1/labels`, not `/ready`.** `/ready` is answered by Loki's
+   server before any tenancy or auth handling, so a multi-tenant Loki with no tenant id configured
+   returns a healthy `/ready` and then rejects every real query. That is precisely the outcome
+   spec.md US2 acceptance scenario 2 forbids ("the save is refused with a clear reason rather than
+   silently stored as 'configured but unverified'"). `/loki/api/v1/labels` is equally cheap and
+   read-only, and it exercises the same code path — base URL + auth headers + tenant header — that
+   the plugin's real queries will. It also matches the precedent properly: `PrometheusIntegration
+   Adapter.verify()` calls `/api/v1/status/buildinfo`, a real API endpoint, **not** `/-/ready`.
+   The original draft's "`/ready` (cheap, unauthenticated-by-Loki-itself, read-only)" read the
+   "unauthenticated" property as a feature; it is the defect.
+
+## R12: Log-volume blowback — Promtail on an instance whose every container ships to CloudWatch
+
+**Question the original draft never asked.** What happens to this environment's *existing*
+CloudWatch bill and alarm when two new containers join, one of which tails every other container?
+
+**Finding [LIVE — source read directly]**: `deploy/aws/envs/dev/main.tf` sets
+`daily_ingest_alarm_bytes = 35651584` (34 MB/day, a 1 GB/month allocation) on
+`landfall-dev-log-ingest-daily`, which sums `AWS/Logs IncomingBytes` across every group in this
+environment. That alarm has already been tripped for real once — issue #1099, where OpenFGA's
+per-gRPC-call INFO logging was ~85% of dev's entire daily ingest (29.5 MB of ~35 MB on 2026-08-09)
+and had to be turned down to `warn`. Adding Loki and Promtail introduces three new sources of
+exactly that failure mode:
+
+1. **Loki logs a line per rejected push.** R2 already observed `400 entry ... has timestamp too
+   old` at volume on first start, and that recurs on every container restart that replays the
+   dual-logging backfill.
+2. **Promtail discovers itself and Loki.** `docker_sd_configs` enumerated *all 10* running
+   containers in R2's test with zero per-container configuration — which necessarily includes
+   `promtail` and `loki`. So Loki's rejection line is shipped to Loki, and Promtail's own report
+   of shipping it is shipped too. This is a feedback loop, bounded only by rate limits.
+3. **Both containers' own stdout goes to CloudWatch** via the `x-logopts` anchor, like every other
+   service on the box.
+
+**Decision** — three mitigations, all cheap, none optional:
+- Promtail's `relabel_configs` **drop** targets whose container name matches `loki` or `promtail`.
+  Landfall's own log aggregation has no need to aggregate its own log aggregator, and this breaks
+  the loop at its source.
+- `server.log_level: warn` on **both** Loki and Promtail, the same lever and the same reasoning
+  applied to OpenFGA in #1099. Loki's default `info` narrates every push and query.
+- `retention_days` of 3 for both groups (R9), the tier the rest of the observability stack uses.
+
+The quickstart's AWS pass must check `landfall-dev-log-ingest-daily`'s state after 24h of real
+running — not only the RAM figure. RAM was the constraint spec.md FR-010 named; log ingest is the
+constraint this environment has actually breached before.
+
+## R13: The Docker socket is the most privileged thing on this instance
+
+**Question the original draft under-asked.** The plan's Project Structure noted Promtail is "the
+ONLY container on this instance needing that access; scope it narrowly," but the Constitution
+Check called this feature a "net simplification" on Principle II (Security & Multi-Tenant
+Isolation) without mentioning the socket at all.
+
+**Finding**: Mounting `/var/run/docker.sock` grants the container full control of the Docker
+daemon — creating privileged containers, mounting the host filesystem, reading every other
+container's environment (which on this box includes the whole `.env`). **The `:ro` flag does not
+mitigate this.** It marks the socket *file* read-only; the Docker API reached through it is a
+request/response protocol, and every write operation is a `POST` the daemon serves regardless. A
+`:ro` Docker socket mount is functionally root on the host. Writing `:ro` and treating the risk as
+addressed is the specific error worth naming here.
+
+**Decision**: Accept the mount, with the reasoning recorded rather than implied:
+- There is no alternative that satisfies FR-002 + FR-009 together. The `filelog` receiver needs a
+  file the `awslogs` driver never writes (R1); switching to `json-file` is the CloudWatch
+  regression FR-009 forbids; running both drivers is not something Docker supports.
+- The blast radius is bounded by what Promtail *is*: a stock upstream image, no `ports:`, no
+  inbound network path, no user-supplied configuration, on an instance that already runs
+  `docker compose` as root via SSM Run Command. It adds no *new* trust boundary — it extends an
+  existing one to a new upstream image.
+- **The mitigation that exists and is deferred**: a `tecnativa/docker-socket-proxy` sidecar
+  restricted to `CONTAINERS=1`/`GET`-only, with Promtail pointed at the proxy instead of the
+  socket. That genuinely does make the access read-only. It is a third container (~10 MB) and a
+  fourth config file, and it is deferred rather than dismissed — recorded in plan.md's "Deferred,
+  with reason" as the thing to do if a second socket consumer ever appears, or if this instance
+  ever stops being a single-tenant dev box.
+
+Principle II's honest verdict is therefore **PASS with a recorded, bounded exception** — not the
+unqualified "net simplification" the original Constitution Check claimed.
+
+## R14: Loki does NOT need to be wired into the OTel Collector's pipeline
+
+**Question (spec.md floated "the OTel Collector's own filelog/loki exporter" as an alternative, and
+someone reading that could reasonably assume Loki must appear in the Collector's config).**
+
+**Finding [LIVE — source read directly]**: `deploy/observability/otel-collector-config.yaml`
+declares exactly two pipelines, `traces` and `metrics`. There is **no `logs:` pipeline**, no
+`filelog` receiver, and no log-shaped exporter. Loki is entirely independent of the Collector:
+Promtail writes to Loki's own push API directly, and nothing in the Collector's config needs to
+change. Confirmed — the original plan's implicit assumption is correct, and it is now explicit.
+
+Two adjacent notes so they are not rediscovered later:
+- The Collector image *is* `otel/opentelemetry-collector-contrib`, which does ship a `filelog`
+  receiver, so the alternative was technically available — R1's rejection stands on the missing
+  file, not on a missing component.
+- One alternative R1 did not list: core-api emitting OTLP **logs** from its own SDK to the
+  Collector, with the Collector exporting to Loki's native OTLP endpoint (`/otlp/v1/logs`, present
+  in Loki 3.x). This is a real and arguably cleaner architecture, and it is rejected for a
+  specific reason rather than overlooked: it requires changing how core-api logs, which spec.md
+  FR-002 explicitly forbids ("without requiring any change to how core-api itself logs today").
+  Worth revisiting only if that constraint is ever relaxed.
+- Prometheus has no scrape job for Loki's own `/metrics`. Not required by any FR, and deliberately
+  not added here — Loki's operational metrics are a separate, small follow-up, and adding a scrape
+  target is not free against R12's ingest budget.

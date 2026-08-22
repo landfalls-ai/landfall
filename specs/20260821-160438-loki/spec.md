@@ -70,22 +70,26 @@ recurring exception) should be able to open a Landfall incident on its own, the 
 Prometheus/Alertmanager rule already does — without a human having to notice the log spike
 first.
 
-**Why this priority**: Genuinely valuable, but only if Loki's own alerting (the ruler
-component) turns out to fit the same VPC-internal, cost-light deployment as everything else in
-this sequence; unlike Prometheus (where Alertmanager's webhook delivery already exists and is
-proven end-to-end), Loki's ruler is new territory here and needs its own research pass before
-committing to shipping it in this feature. Lowest priority because User Stories 1 and 2 deliver
-the primary value (queryable logs) independent of this.
+**Why this priority**: Genuinely valuable, and — per planning-phase research (see the feature's
+`research.md` R6/R10) — Loki's own ruler talks to the already-running Alertmanager using the same
+alerting API Prometheus uses, so this ships as part of this feature rather than being deferred:
+no new Landfall-facing endpoint is needed, only Loki-side ruler configuration. Still ranked P3
+because User Stories 1 and 2 deliver the primary value (queryable logs) independent of this, and
+because it is additive on top of the existing, already-proven Alertmanager trigger path rather
+than a new one.
 
 **Independent Test**: A log-based alerting rule fires against real log volume, and a Landfall
-incident opens automatically, attributed to Loki, with no duplicate incident on a repeat
-firing of the same rule.
+incident opens automatically, with no duplicate incident on a repeat firing of the same rule.
 
 **Acceptance Scenarios**:
 
 1. **Given** a Loki alerting rule configured to fire on a log-volume or log-pattern condition,
-   **When** the condition is met, **Then** a Landfall incident opens automatically with a
-   provenance badge identifying Loki as the source.
+   **When** the condition is met, **Then** a Landfall incident opens automatically. Its provenance
+   badge reads **Alertmanager** — the same delivering system already shown for a Prometheus-rule-
+   sourced incident today, since Loki's ruler notifies through that same, unchanged Alertmanager
+   rather than calling Landfall directly (research.md R6). The rule's own `service`/`job` label and
+   summary — not a separate provenance value — are what distinguish "this came from a log pattern"
+   from "this came from a metric threshold."
 2. **Given** an already-open incident from a still-firing rule, **When** the rule re-notifies,
    **Then** it attaches to the existing incident rather than opening a duplicate.
 3. **Given** the outbound alert delivery is Loki's own ruler component, **When** it calls
@@ -104,9 +108,10 @@ firing of the same rule.
   before Loki was stood up)? Should return an empty, clearly-labeled result, not an error.
 - What happens when the same log line would match multiple stream labels/queries — does
   de-duplication in the agent's result set need to be considered?
-- If User Story 3's ruler-based triggering does not fit cleanly (per the Priority 3 rationale
-  above), what is delivered instead? At minimum, User Stories 1 and 2 must ship independent of
-  that outcome.
+- Promtail's own ingestion lag or backlog is not currently surfaced to the investigator agent or
+  a human — a query against a time window Promtail hasn't caught up to yet looks identical to a
+  window with genuinely no logs (recorded as a deliberate deferral in plan.md, not resolved by
+  this feature).
 
 ## Requirements *(mandatory)*
 
@@ -134,16 +139,16 @@ firing of the same rule.
 - **FR-007**: System MUST update the docs site's single shared "Integrations Architecture" page
   to describe Loki's place in the pipeline, rather than forking a second architecture
   description.
-- **FR-008**: System SHOULD reuse the existing multi-source trigger pipeline to open an incident
-  from a Loki-surfaced alerting condition (User Story 3), gated on that mechanism being a
-  genuine fit for Loki's own alerting/ruler component discovered during planning — if it is not
-  a clean fit, the plan MUST record that as a deliberate deferral with its reasoning, the same
-  way the OTel Collector feature recorded its own deferred items, rather than forcing a bad fit.
-- **FR-008a**: Any outbound alerting call this feature adds (Loki ruler → Landfall, if User
-  Story 3 ships) MUST target Landfall's real, externally resolvable public API domain — never
-  an internal VPC IP, EC2-internal hostname, or localhost/compose-network shortcut. This
-  integration is customer-facing, and the dev environment's own configuration must reflect
-  exactly what an external customer's setup would look like.
+- **FR-008**: System MUST reuse the existing multi-source trigger pipeline to open an incident
+  from a Loki-surfaced alerting condition (User Story 3) — confirmed during planning (research.md
+  R6/R10) to be a genuine, clean fit: Loki's own ruler notifies through the already-running
+  Alertmanager using the same alerting API Prometheus uses, requiring zero new Landfall-facing
+  trigger code.
+- **FR-008a**: Any outbound alerting call this feature adds MUST target Landfall's real,
+  externally resolvable public API domain — never an internal VPC IP, EC2-internal hostname, or
+  localhost/compose-network shortcut. Inherited automatically here rather than newly verified: the
+  only outbound call is Alertmanager's own, already-verified call, unchanged by this feature
+  (research.md R6) — Loki's ruler talks only to the already-running Alertmanager container.
 - **FR-009**: System MUST NOT regress the existing OTel Collector, Prometheus, or Alertmanager
   containers already running on the same instance — Loki is additive.
 - **FR-010**: System MUST document, in this feature's own research, the actual RAM/disk
@@ -155,16 +160,20 @@ firing of the same rule.
 
 - **Loki instance**: The self-hosted log-aggregation server; holds ingested log streams,
   queryable by label and full-text/LogQL search, with a bounded retention window.
-- **Log-shipping pipeline**: Whatever carries core-api's structured log output into Loki
-  (Promtail, or the OTel Collector's own filelog/loki exporter — the choice is a research
-  question, not a foregone conclusion, to be resolved against the Collector pipeline already
-  running for this exact instance).
+- **Log-shipping pipeline**: Promtail, using Docker Engine API service discovery — confirmed live
+  (research.md R1/R2) to be the mechanism that works against core-api's `awslogs`-driven
+  container without any change to its logging driver; the OTel Collector's own filelog exporter
+  was considered and rejected (no log file exists to tail under that driver).
 - **Loki source connection**: A per-organization configured connection (base URL + optional
-  auth) letting the investigator agent query a Loki instance — Landfall's own dev instance or a
-  customer's separately-run one — the same shape as the existing Prometheus source connection.
-- **Loki-triggered incident** *(if User Story 3 ships)*: An incident opened from a Loki
-  alerting/ruler notification, carrying Loki as its provenance, following the same
-  attach/dedup contract as the existing Alertmanager-triggered incidents.
+  tenant id + optional auth) letting the investigator agent query a Loki instance — Landfall's
+  own dev instance or a customer's separately-run one — the same shape as the existing Prometheus
+  source connection, plus an optional tenant id most real-world Loki deployments require
+  (research.md R11).
+- **Loki-triggered incident**: An incident opened from a Loki alerting/ruler notification via the
+  already-running Alertmanager — its provenance reads **Alertmanager**, identical to a
+  Prometheus-rule-sourced incident today, since Alertmanager is the actual delivering system in
+  both cases (research.md R6). Follows the same attach/dedup contract as the existing
+  Alertmanager-triggered incidents, because it IS one.
 
 ## Success Criteria *(mandatory)*
 
@@ -179,9 +188,8 @@ firing of the same rule.
   documented increment to the existing self-hosted observability stack's monthly cost (target:
   low single-digit dollars/month, consistent with the rest of this sequence), confirmed against
   the remaining annual AWS budget before implementation.
-- **SC-004**: If User Story 3 ships, a real log-pattern condition can be demonstrated live to
-  open exactly one incident, attributed to Loki, with no duplicate on a repeat firing of the
-  same condition — mirroring the live-verified Alertmanager path.
+- **SC-004**: A real log-pattern condition can be demonstrated live to open exactly one incident
+  via the existing Alertmanager path, with no duplicate on a repeat firing of the same condition.
 - **SC-005**: The docs site's Loki setup page and the shared Integrations Architecture page are
   both live and accurate at the time this feature is marked done, with real (non-placeholder)
   screenshots.
@@ -190,13 +198,16 @@ firing of the same rule.
 
 - Loki runs as an additional Docker Compose service on the same dev app instance as the
   existing OTel Collector/Prometheus/Alertmanager containers, behind the same `observability`
-  compose profile, unless live measurement during planning shows it doesn't fit — consistent
-  with the constraint stated in the input and the prior feature's precedent.
-- The log-shipping mechanism (Promtail vs. the Collector's own filelog/loki exporter) is an
-  open implementation question for the planning phase's research, not decided by this spec.
-- Whether Loki's ruler component is used for incident-triggering (User Story 3) is not
-  guaranteed by this spec — it is explicitly gated on a research finding, consistent with
-  FR-008's deferral allowance.
+  compose profile — confirmed live during planning to fit (research.md R3), so the
+  second-EC2-instance escape hatch (FR-010) is not exercised.
+- The log-shipping mechanism is Promtail (research.md R1/R2, live-confirmed), not the OTel
+  Collector's own filelog/loki exporter.
+- User Story 3 ships as part of this feature (research.md R6/R10 resolved the fit question during
+  planning) — not gated on a later decision.
+- Rolling out this feature's AWS changes forces a dev app instance replacement (`user_data.sh.tftpl`
+  is inside `user_data_replace_on_change = true`), not a targeted, zero-downtime redeploy —
+  recorded in plan.md's Project Structure and quickstart.md, with the volumes lost/kept enumerated
+  there (research.md R9).
 - "Reachable only inside the VPC" is achieved the same way as the existing Collector/Prometheus
   containers: no `ports:` mapping and no Caddy route, not a dedicated security group, since all
   containers on this instance already share one host security group.

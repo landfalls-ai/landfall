@@ -31,10 +31,11 @@
 
 ## Notes
 
-- User Story 3 (Loki-triggered incidents) is deliberately gated on a planning-phase research
-  finding rather than guaranteed — this is a scope decision recorded in Assumptions and FR-008,
-  not an incompleteness in the spec. If research finds the ruler doesn't fit cleanly, the plan
-  is expected to record that as a deliberate deferral (per constitution precedent from the
-  prior OTel Collector feature), and User Stories 1-2 still ship as a complete, valuable
-  increment on their own.
-- All items pass on first validation pass; no spec revisions were needed.
+- User Story 3 (Loki-triggered incidents) was initially gated on a planning-phase research
+  finding; the mandatory senior design review's research (R6/R10) confirmed the fit is clean —
+  Loki's ruler reuses the existing Alertmanager path with zero new Landfall trigger code — so it
+  now ships unconditionally, not deferred. spec.md was updated accordingly.
+- All items pass on first validation pass; no spec revisions were needed at spec-authoring time.
+  Several spec.md sections (US3 wording, FR-008/FR-008a, Key Entities, SC-004, Assumptions) were
+  subsequently corrected during the mandatory senior design review to match research findings —
+  see plan.md's revision note and research.md R6/R9-R14.
