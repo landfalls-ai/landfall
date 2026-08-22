@@ -37,16 +37,36 @@ cd /opt/landfall
 
 # Every /landfall/<env>/* parameter becomes one KEY=VALUE line. The instance role can read
 # only this path, so the blast radius of the wildcard is the environment's own secrets.
+#
+# NOT `--output text | awk`: found live (incident 01a024ac) that a multi-line SSM value (e.g.
+# GITHUB_APP_PRIVATE_KEY, a PEM block) comes back from `--output text` with its own embedded
+# newlines intact, so awk's line-based field splitting only prefixes the FIRST physical line
+# with `name=` — every subsequent line of the PEM lands in .env as its own bare line, and
+# `docker compose` chokes on one that contains a `+` before any `=` ("unexpected character in
+# variable name"). python3 (always present — cloud-init itself is written in it) reads the
+# real JSON structure instead, so a value is never split across lines to begin with, and
+# JSON-escapes any embedded newline into a literal two-character `\n` — `app-config.service.ts`
+# already un-escapes exactly that shape for GITHUB_APP_PRIVATE_KEY, so this is round-trip-safe,
+# not a new convention invented here.
 aws ssm get-parameters-by-path \
   --path "/landfall/${environment}" \
   --with-decryption \
   --recursive \
   --region "${aws_region}" \
-  --query "Parameters[*].{Name:Name,Value:Value}" \
-  --output text \
-| awk -F'\t' -v prefix="/landfall/${environment}/" '{
-    name = $1; sub(prefix, "", name); print name "=" $2
-  }' > .env
+  --output json \
+| python3 -c '
+import json, sys
+prefix = "/landfall/${environment}/"
+params = json.load(sys.stdin)["Parameters"]
+for p in params:
+    name = p["Name"][len(prefix):] if p["Name"].startswith(prefix) else p["Name"]
+    # Only newline/carriage-return are escaped -- NOT pre-existing backslashes. A single-line
+    # value (the overwhelming majority) is byte-identical to what the old awk pipeline wrote;
+    # only a genuinely multi-line value (GITHUB_APP_PRIVATE_KEY today) gets new `\n` sequences,
+    # matching the one existing consumer that already un-escapes exactly that shape.
+    value = p["Value"].replace("\r\n", "\n").replace("\n", "\\n")
+    print(f"{name}={value}")
+' > .env
 
 # Non-secret, environment-identifying values — no reason to pay for or manage a secret for
 # something that isn't one.

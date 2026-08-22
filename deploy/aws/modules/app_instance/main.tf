@@ -138,6 +138,25 @@ locals {
     "/(?m)^[ \\t]*#.*\\n/", "",
   )
 
+  # 20260821-160438-loki (T005/T006/T031 — research.md R8). Same per-file SSM parameter pattern as
+  # the four config files above; none of the three is anywhere close to the 8192-char ceiling
+  # (~3.6KB free after comment-stripping, confirmed live during the senior design review). None
+  # has any templatefile() variable — every value in all three is a fixed compose-network service
+  # name or a deliberately-chosen constant, the same "no variables" shape prometheus.yml.tftpl and
+  # prometheus-rules.yml.tftpl already have.
+  loki_config_rendered = replace(
+    templatefile("${path.module}/templates/loki-config.yaml.tftpl", {}),
+    "/(?m)^[ \\t]*#.*\\n/", "",
+  )
+  promtail_config_rendered = replace(
+    templatefile("${path.module}/templates/promtail-config.yaml.tftpl", {}),
+    "/(?m)^[ \\t]*#.*\\n/", "",
+  )
+  loki_rules_rendered = replace(
+    templatefile("${path.module}/templates/loki-rules.yml.tftpl", {}),
+    "/(?m)^[ \\t]*#.*\\n/", "",
+  )
+
   # user_data no longer embeds the compose/Caddyfile bodies (it fetches them from SSM at boot,
   # below) — so changing a container's config no longer changes user_data's hash and no longer
   # forces user_data_replace_on_change to replace the whole instance. Only a change that
@@ -258,6 +277,43 @@ resource "aws_ssm_parameter" "alertmanager_config" {
   type  = "String"
   tier  = "Advanced"
   value = local.alertmanager_config_rendered
+
+  tags = {
+    environment = var.environment
+    project     = "landfall"
+  }
+}
+
+# 20260821-160438-loki — same per-file SSM parameter pattern as the four resources above.
+resource "aws_ssm_parameter" "loki_config" {
+  name  = "/landfall-compose/${var.environment}/loki-config-yaml"
+  type  = "String"
+  tier  = "Advanced"
+  value = local.loki_config_rendered
+
+  tags = {
+    environment = var.environment
+    project     = "landfall"
+  }
+}
+
+resource "aws_ssm_parameter" "promtail_config" {
+  name  = "/landfall-compose/${var.environment}/promtail-config-yaml"
+  type  = "String"
+  tier  = "Advanced"
+  value = local.promtail_config_rendered
+
+  tags = {
+    environment = var.environment
+    project     = "landfall"
+  }
+}
+
+resource "aws_ssm_parameter" "loki_rules" {
+  name  = "/landfall-compose/${var.environment}/loki-rules-yml"
+  type  = "String"
+  tier  = "Advanced"
+  value = local.loki_rules_rendered
 
   tags = {
     environment = var.environment
@@ -393,6 +449,10 @@ locals {
       "aws ssm get-parameter --name /landfall-compose/${var.environment}/prometheus-yml --with-decryption --query Parameter.Value --output text --region ${var.aws_region} > prometheus.yml",
       "aws ssm get-parameter --name /landfall-compose/${var.environment}/prometheus-rules-yml --with-decryption --query Parameter.Value --output text --region ${var.aws_region} > prometheus-rules.yml",
       "aws ssm get-parameter --name /landfall-compose/${var.environment}/alertmanager-yml --with-decryption --query Parameter.Value --output text --region ${var.aws_region} > alertmanager.yml",
+      # 20260821-160438-loki — same three-fetch shape, steady-state redeploy needs it too.
+      "aws ssm get-parameter --name /landfall-compose/${var.environment}/loki-config-yaml --with-decryption --query Parameter.Value --output text --region ${var.aws_region} > loki-config.yaml",
+      "aws ssm get-parameter --name /landfall-compose/${var.environment}/promtail-config-yaml --with-decryption --query Parameter.Value --output text --region ${var.aws_region} > promtail-config.yaml",
+      "aws ssm get-parameter --name /landfall-compose/${var.environment}/loki-rules-yml --with-decryption --query Parameter.Value --output text --region ${var.aws_region} > loki-rules.yml",
       "aws ecr get-login-password --region ${var.aws_region} | docker login --username AWS --password-stdin ${split("/", aws_ecr_repository.caddy.repository_url)[0]}",
       "docker compose pull",
     ],
@@ -454,6 +514,10 @@ resource "null_resource" "redeploy_compose" {
     prometheus_config_hash     = sha256(local.prometheus_config_rendered)
     prometheus_rules_hash      = sha256(local.prometheus_rules_rendered)
     alertmanager_config_hash   = sha256(local.alertmanager_config_rendered)
+    # 20260821-160438-loki — same reasoning as the four triggers above.
+    loki_config_hash     = sha256(local.loki_config_rendered)
+    promtail_config_hash = sha256(local.promtail_config_rendered)
+    loki_rules_hash      = sha256(local.loki_rules_rendered)
   }
 
   depends_on = [
@@ -463,6 +527,9 @@ resource "null_resource" "redeploy_compose" {
     aws_ssm_parameter.prometheus_config,
     aws_ssm_parameter.prometheus_rules,
     aws_ssm_parameter.alertmanager_config,
+    aws_ssm_parameter.loki_config,
+    aws_ssm_parameter.promtail_config,
+    aws_ssm_parameter.loki_rules,
     aws_instance.app,
   ]
 
