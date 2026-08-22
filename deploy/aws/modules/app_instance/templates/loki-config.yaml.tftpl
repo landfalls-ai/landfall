@@ -1,0 +1,89 @@
+# Loki config — AWS dev/prod (20260821-160438-loki, T005).
+#
+# Single-binary mode, filesystem storage — same minimal-footprint posture as Prometheus/
+# Alertmanager already run in on this instance (research.md R2/R3, live-measured ~40-75MB).
+# Every setting below is set EXPLICITLY rather than inherited from Loki's own default, because
+# research.md found the default wrong or silently inert for each one:
+#
+#   - auth_enabled: false            — Loki defaults to multi-tenant; this is the setting that
+#                                       decided research.md R2's live test succeeded, and it was
+#                                       never itself recorded until the senior design review (R11).
+#   - server.log_level: warn         — Loki's default `info` narrates every push/query, which on
+#                                       this instance becomes a CloudWatch-ingest AND a
+#                                       self-discovery feedback-loop problem (R12) once Promtail
+#                                       ships every container's stdout, itself and Loki included.
+#   - compactor.retention_enabled    — WITHOUT THIS, `limits_config.retention_period` deletes
+#                                       nothing (R4): the compactor runs by default doing index
+#                                       compaction only; retention enforcement is a separate opt-in.
+#   - ruler.enable_alertmanager_v2   — Defaults to false, which posts to Alertmanager's REMOVED v1
+#                                       API (v0.27.0+); this stack pins v0.28.1 (R10). Left at the
+#                                       default, every ruler notification silently 404s.
+#
+# No `$${...}` interpolation needed — every value here is a fixed compose-network service name or
+# a deliberately-chosen constant, matching prometheus.yml.tftpl's own "no variables" precedent.
+
+auth_enabled: false
+
+server:
+  http_listen_port: 3100
+  grpc_listen_port: 9096
+  log_level: warn
+
+common:
+  path_prefix: /loki
+  storage:
+    filesystem:
+      chunks_directory: /loki/chunks
+      rules_directory: /loki/rules-cache
+  replication_factor: 1
+  ring:
+    kvstore:
+      store: inmemory
+
+schema_config:
+  configs:
+    - from: 2024-01-01
+      store: tsdb
+      object_store: filesystem
+      schema: v13
+      index:
+        prefix: index_
+        period: 24h
+
+limits_config:
+  # 24h — shorter than Prometheus's own retention window: log volume per unit time is inherently
+  # far higher than metric-sample volume, and this is a conservative first rollout (research.md
+  # R4). Widening this later is a one-line change once real day-over-day volume is observed.
+  retention_period: 24h
+  reject_old_samples: true
+  # Left at Loki's own default (168h) — research.md R2 observed Promtail's Docker-SD backfill
+  # rejected as "too old" on first start, which is expected and does not need a wider window for a
+  # dev-scale, short-retention deployment.
+  reject_old_samples_max_age: 168h
+
+compactor:
+  working_directory: /loki/compactor
+  # WITHOUT THIS, NOTHING IS EVER DELETED (research.md R4) — retention_period alone is inert.
+  retention_enabled: true
+  delete_request_store: filesystem
+
+# Loki's bundled ruler (single-binary mode) — reuses the already-running Alertmanager rather than
+# any new Landfall-facing endpoint (research.md R6/R10, contracts/loki-ruler-triggering.md).
+ruler:
+  alertmanager_url: http://alertmanager:9093
+  # MANDATORY, not optional (research.md R10) — defaults to false, which posts to Alertmanager's
+  # v1 API. Alertmanager removed the v1 API in v0.27.0; this stack pins v0.28.1. Left at the
+  # default, the rule evaluates, the ruler reports it firing, and the notification silently 404s.
+  enable_alertmanager_v2: true
+  storage:
+    type: local
+    local:
+      # Rule group file MUST live at <directory>/fake/rules.yml, not this directory's own root
+      # (research.md R10) — with auth_enabled: false, "fake" is the literal tenant id, and Loki's
+      # local ruler storage is tenant-scoped on disk. See docker-compose.yml.tftpl's bind mount.
+      directory: /etc/loki/rules
+  rule_path: /tmp/loki-rules-wal
+  ring:
+    kvstore:
+      store: inmemory
+  enable_api: true

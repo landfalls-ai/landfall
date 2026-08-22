@@ -237,6 +237,39 @@ services:
       - "host.docker.internal:host-gateway"
     restart: unless-stopped
 
+  # 20260821-160438-loki (T011) — self-hosted log aggregation, local-dev parity with the AWS
+  # deployment (research.md R2/R3). Rule file mounts at the tenant-scoped fake/rules.yml path, not
+  # the directory root (research.md R10 — auth_enabled: false makes "fake" the literal tenant id).
+  loki:
+    image: grafana/loki:3.2.1
+    profiles: ["observability"]
+    command: ["-config.file=/etc/loki/loki-config.yaml"]
+    volumes:
+      - ../observability/loki-config.yaml:/etc/loki/loki-config.yaml:ro
+      - ../observability/loki-rules.yml:/etc/loki/rules/fake/rules.yml:ro
+      - loki-data:/loki
+    ports:
+      - "3100:3100"
+    depends_on:
+      - alertmanager
+    restart: unless-stopped
+
+  # Ships local container logs into Loki via Docker Engine API service discovery (research.md
+  # R1/R2) — NOT core-api's own logs locally, since core-api runs on the HOST here, not as a
+  # compose service (see promtail-config.yaml's own header note). Read-only bind mount of the
+  # host's Docker socket — a real, bounded privilege exception (research.md R13), the same
+  # reasoning as the AWS deployment's identical mount.
+  promtail:
+    image: grafana/promtail:3.2.1
+    profiles: ["observability"]
+    command: ["-config.file=/etc/promtail/promtail-config.yaml"]
+    volumes:
+      - ../observability/promtail-config.yaml:/etc/promtail/promtail-config.yaml:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    depends_on:
+      - loki
+    restart: unless-stopped
+
   # Grafana — dashboards (request rate/latency) + trace exploration (Tempo).
   grafana:
     image: grafana/grafana:11.4.0
@@ -266,3 +299,4 @@ volumes:
   prometheus-data:
   grafana-data:
   alertmanager-data:
+  loki-data:

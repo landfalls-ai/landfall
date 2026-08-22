@@ -1,0 +1,25 @@
+# Loki ruler alerting rules — local dev (20260821-160438-loki, T032, US3).
+#
+# Mirrors loki-rules.yml.tftpl exactly — same tenant-path mount requirement applies to the local
+# bind mount (deploy/docker/docker-compose.yml's `loki` service mounts this at
+# /etc/loki/rules/fake/rules.yml, not the directory root — research.md R10).
+#
+# NOTE: the `container="landfall-core-api-1"` selector below matches the AWS deployment's real
+# container name. Locally, core-api is not containerized (promtail-config.yaml's own header note),
+# so this rule has no local data to evaluate against — it exists here for local-dev config parity
+# and to exercise the ruler→Alertmanager delivery mechanism itself (contracts/loki-ruler-
+# triggering.md's three verification checkpoints), not to fire against real local log volume.
+
+groups:
+  - name: landfall-log-alerts
+    rules:
+      - alert: CoreApiElevatedErrorLogRate
+        expr: |
+          sum(rate({container="landfall-core-api-1"} | json | level="error" [5m])) > 0.5
+        for: 5m
+        labels:
+          severity: critical
+          service: core-api
+        annotations:
+          summary: 'core-api error-level log rate exceeds 0.5/s over 5 minutes'
+          description: 'Derived from Loki''s own LogQL rule over core-api''s log stream — a log-pattern condition distinct from any Prometheus metric threshold, notified through the same already-running Alertmanager (research.md R6).'

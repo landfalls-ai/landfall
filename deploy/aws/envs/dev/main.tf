@@ -429,6 +429,10 @@ module "logging" {
     # Terraform-managed groups before the containers can start at all — an omission here is not
     # cosmetic, it is a container that never comes up. "alertmanager" joins in US3 (T051/T052).
     "otel-collector", "prometheus", "alertmanager",
+    # 20260821-160438-loki (T010, research.md R9 — corrected from the plan's original "no new
+    # variables expected"): same non-negotiable requirement. Omitting these means loki/promtail
+    # crash-loop on startup and the whole feature is inert.
+    "loki", "promtail",
   ]
   retention_days = {
     default = 7 # application tier — 035 Decision 5 already treats dev as disposable
@@ -440,6 +444,10 @@ module "logging" {
     "otel-collector" = 3
     prometheus       = 3
     alertmanager     = 3
+    # 20260821-160438-loki (T010, research.md R9/R12) — same "volume, not value" tier; doubles
+    # CloudWatch cost for telemetry-about-telemetry if left at the 7-day default.
+    loki     = 3
+    promtail = 3
   }
   daily_ingest_alarm_bytes = 35651584 # 34 MB/day — 1 GB/month allocation (research.md Decision 6)
   sns_topic_arn            = data.terraform_remote_state.shared.outputs.sns_topic_arn

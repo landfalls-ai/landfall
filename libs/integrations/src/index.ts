@@ -28,6 +28,9 @@ export * from './github-app-auth';
 export * from './github-adapter';
 // 20260824-otel-collector: Prometheus — self-hosted per organization, no fixed API host.
 export * from './prometheus-adapter';
+// 20260821-160438-loki: Loki — self-hosted per organization, same shape as Prometheus, plus an
+// optional tenantId (research.md R11).
+export * from './loki-adapter';
 export * from './config-store';
 // Feature 046 (FR-023): deterministic, fail-closed connection resolution.
 export * from './connection-resolver';

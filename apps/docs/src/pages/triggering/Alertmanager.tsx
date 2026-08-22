@@ -49,6 +49,19 @@ export function AlertmanagerTriggeringDoc(): React.ReactElement {
           signature).
         </p>
         <p>
+          <strong><a href="/integrations/loki">Loki</a>'s own bundled ruler is a second caller into
+          this exact same webhook</strong> — not a new trigger path. Loki's ruler evaluates LogQL-
+          based alerting rules (a log-volume or log-pattern condition, e.g. an elevated rate of
+          <span className="mono"> level="error"</span> lines) and notifies Alertmanager using the
+          identical Prometheus-compatible alerting API Prometheus itself uses. Everything below —
+          the endpoint, the secret, the groupKey attach/dedup behavior — is unchanged and shared: a
+          log-pattern-sourced incident still shows an <span className="mono">Alertmanager</span>{' '}
+          provenance badge, exactly like a Prometheus-rule-sourced one, because Alertmanager is the
+          actual delivering system in both cases. The rule's own <span className="mono">service</span>/
+          <span className="mono">summary</span> labels are what distinguish "this came from a log
+          pattern" from "this came from a metric threshold" — not a separate provenance value.
+        </p>
+        <p>
           <strong>Every notification group gets its own attach identity.</strong> Alertmanager's own{' '}
           <span className="mono">groupKey</span> — stable across every repeat notification for a
           still-firing group (Alertmanager's <span className="mono">repeat_interval</span>) — is

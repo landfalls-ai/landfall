@@ -1,0 +1,40 @@
+# Promtail config — local dev (20260821-160438-loki, T011).
+#
+# Mirrors promtail-config.yaml.tftpl's docker_sd_configs mechanism and self-discovery drop rule
+# (research.md R1/R2/R12). One real local-dev gap worth stating plainly rather than discovering
+# later: core-api runs on the HOST here (`pnpm nx serve core-api`), not as a compose service (the
+# same reason prometheus.yml's own `core-api` scrape job needs `host.docker.internal` instead of a
+# service name) — Docker service discovery only ever sees CONTAINERS, and there is no equivalent
+# "reach a host process's stdout" mechanism for logs the way there is for an HTTP scrape target.
+# Promtail therefore discovers every other local container (postgres, valkey, openfga, nats, ...)
+# but NOT core-api's own log lines locally. This is a real, understood gap, not a bug to chase —
+# the AWS deployment (where core-api IS a container) is where this mechanism's actual value lives;
+# local dev proves the mechanism runs and ingests real container logs, just not core-api's own.
+
+server:
+  http_listen_port: 9080
+  grpc_listen_port: 9096
+  log_level: warn
+
+positions:
+  filename: /tmp/positions.yaml
+
+clients:
+  - url: http://loki:3100/loki/api/v1/push
+
+scrape_configs:
+  - job_name: docker
+    docker_sd_configs:
+      - host: unix:///var/run/docker.sock
+        refresh_interval: 5s
+    relabel_configs:
+      - source_labels: ['__meta_docker_container_name']
+        regex: '/(.*)'
+        target_label: container
+      - source_labels: ['__meta_docker_container_name']
+        regex: '/(.*)'
+        target_label: job
+      # research.md R12 — drop Promtail/Loki's own containers from self-discovery.
+      - source_labels: ['container']
+        regex: '.*-(loki|promtail)-.*|loki|promtail'
+        action: drop

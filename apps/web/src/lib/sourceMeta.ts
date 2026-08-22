@@ -27,6 +27,7 @@ const KNOWN_SOURCES: Record<string, { label: string; glyph: string }> = {
   github: { label: 'GitHub', glyph: 'GH' }, // feature 20260818
   sentry: { label: 'Sentry', glyph: 'SEN' }, // feature 20260819-121117
   prometheus: { label: 'Prometheus', glyph: 'PROM' }, // 20260824-otel-collector
+  loki: { label: 'Loki', glyph: 'LOKI' }, // 20260821-160438-loki
 };
 
 /** `undefined`/empty ⇒ no source is known at all — the caller renders nothing

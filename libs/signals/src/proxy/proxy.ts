@@ -50,6 +50,11 @@ import {
   PrometheusPlugin,
   type PrometheusPluginConfig,
 } from '../plugins/prometheus/prometheus.plugin';
+// 20260821-160438-loki: Loki — self-hosted log aggregation, shipped by Promtail.
+import {
+  LokiPlugin,
+  type LokiPluginConfig,
+} from '../plugins/loki/loki.plugin';
 
 /**
  * Source credentials the proxy resolves from config (never exposed to callers).
@@ -69,6 +74,8 @@ export interface SignalsProxyConfig {
   sentry?: SentryPluginConfig;
   // 20260824-otel-collector: Prometheus — the queryable store this feature's own Collector feeds.
   prometheus?: PrometheusPluginConfig;
+  // 20260821-160438-loki: Loki — self-hosted log aggregation, shipped by Promtail.
+  loki?: LokiPluginConfig;
 }
 
 /**
@@ -84,5 +91,6 @@ export function createPluginRegistry(config: SignalsProxyConfig): PluginRegistry
   if (config.github) registry.register(new GithubPlugin(config.github));
   if (config.sentry) registry.register(new SentryPlugin(config.sentry));
   if (config.prometheus) registry.register(new PrometheusPlugin(config.prometheus));
+  if (config.loki) registry.register(new LokiPlugin(config.loki));
   return registry;
 }
