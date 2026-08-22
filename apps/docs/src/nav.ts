@@ -168,6 +168,15 @@ export const PAGES: DocPage[] = [
       'Connect your own Prometheus as a source Beacon, the diagnosis agent, can query during an investigation.',
   },
   {
+    // 20260821-160438-loki (FR-006).
+    path: '/integrations/loki',
+    label: 'Loki',
+    section: 'Integrations',
+    title: 'Connect Loki to Landfall · Landfall Docs',
+    description:
+      'Connect your own Loki as a source Beacon, the diagnosis agent, can query during an investigation.',
+  },
+  {
     // Feature 20260818 (US2): moved here from 'Integrations' — this page has
     // always described a trigger mechanism, it just predates the
     // 'Triggering integrations' section (added by the concurrent GitHub
@@ -214,7 +223,7 @@ export const PAGES: DocPage[] = [
     section: 'Triggering integrations',
     title: 'Alertmanager opens a war room · Landfall Docs',
     description:
-      'Open a Landfall incident automatically the moment Prometheus’s Alertmanager fires, using a per-organization webhook secret, with repeat notifications for the same alert group attaching rather than duplicating.',
+      'Open a Landfall incident automatically the moment Alertmanager fires — from a Prometheus alerting rule or a Loki ruler rule — using a per-organization webhook secret, with repeat notifications for the same alert group attaching rather than duplicating.',
   },
   {
     path: '/architecture/integrations',

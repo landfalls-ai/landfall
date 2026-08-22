@@ -231,11 +231,19 @@ export function DocsIndex(): React.ReactElement {
             investigation.
           </div>
         </a>
+        <a className="doc-card" href="/integrations/loki">
+          <div className="dc-cap">Integrations · Telemetry</div>
+          <div className="dc-title">Loki</div>
+          <div className="dc-desc">
+            Connect your own Loki as a queryable source Beacon can read during an investigation.
+          </div>
+        </a>
         <a className="doc-card" href="/triggering/alertmanager">
           <div className="dc-cap">Triggering integrations</div>
           <div className="dc-title">Alertmanager opens a war room</div>
           <div className="dc-desc">
-            Open a Landfall incident automatically the moment Prometheus's Alertmanager fires.
+            Open a Landfall incident automatically the moment Alertmanager fires — from a
+            Prometheus rule or a Loki rule.
           </div>
         </a>
         <a className="doc-card" href="/architecture/integrations">

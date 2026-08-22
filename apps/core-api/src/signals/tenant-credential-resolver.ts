@@ -62,6 +62,10 @@ export const SOURCE_TO_INTEGRATION: Readonly<Record<string, string>> = {
   // http://prometheus:9090 (spec.md's Assumptions record this as a dogfooding limitation, not a
   // customer-ready one).
   prometheus: 'prometheus',
+  // 20260821-160438-loki: Loki — self-hosted log aggregation, shipped by Promtail. For this
+  // deployment the connection's baseUrl is the compose-internal http://loki:3100, same dogfooding
+  // limitation as Prometheus's own entry above.
+  loki: 'loki',
 };
 
 /** The reverse of {@link SOURCE_TO_INTEGRATION}. */
@@ -472,6 +476,25 @@ export class TenantCredentialResolver {
         registry: createPluginRegistry({
           prometheus: {
             baseUrl,
+            ...(bearerToken ? { bearerToken } : {}),
+            ...(basicUser && basicPass ? { basicAuth: { username: basicUser, password: basicPass } } : {}),
+          },
+        }),
+      };
+    }
+
+    if (source === 'loki') {
+      const baseUrl = typeof config.baseUrl === 'string' ? config.baseUrl.trim() : '';
+      if (!baseUrl) return { reason: 'invalid-config: loki connection has no baseUrl' };
+      const tenantId = typeof config.tenantId === 'string' ? config.tenantId.trim() : '';
+      const bearerToken = typeof config.bearerToken === 'string' ? config.bearerToken.trim() : '';
+      const basicUser = typeof config.basicAuthUsername === 'string' ? config.basicAuthUsername.trim() : '';
+      const basicPass = typeof config.basicAuthPassword === 'string' ? config.basicAuthPassword.trim() : '';
+      return {
+        registry: createPluginRegistry({
+          loki: {
+            baseUrl,
+            ...(tenantId ? { tenantId } : {}),
             ...(bearerToken ? { bearerToken } : {}),
             ...(basicUser && basicPass ? { basicAuth: { username: basicUser, password: basicPass } } : {}),
           },

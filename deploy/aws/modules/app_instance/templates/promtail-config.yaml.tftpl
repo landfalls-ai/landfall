@@ -1,0 +1,45 @@
+# Promtail config — AWS dev/prod (20260821-160438-loki, T006).
+#
+# `docker_sd_configs` against the host's Docker Engine API (research.md R1/R2's proven
+# mechanism) — NOT file-tailing: core-api's `awslogs` logging driver writes to CloudWatch's API
+# directly, so there is no log file on disk for a `filelog`-shaped receiver to tail. Docker's own
+# "dual logging" cache is what lets the Engine API's container-logs endpoint return real, current
+# lines regardless of the configured driver (research.md R1, live-verified against the real
+# `landfall-core-api-1` container).
+#
+# No `$${...}` interpolation needed — the socket path and relabel rules are fixed.
+
+server:
+  http_listen_port: 9080
+  grpc_listen_port: 9096
+  # Loki's own default `info` narrates every push — same lever, same reasoning as loki-
+  # config.yaml.tftpl (research.md R12).
+  log_level: warn
+
+positions:
+  filename: /tmp/positions.yaml
+
+clients:
+  - url: http://loki:3100/loki/api/v1/push
+
+scrape_configs:
+  - job_name: docker
+    docker_sd_configs:
+      - host: unix:///var/run/docker.sock
+        refresh_interval: 5s
+    relabel_configs:
+      # Docker's API prepends a leading `/` to every container name.
+      - source_labels: ['__meta_docker_container_name']
+        regex: '/(.*)'
+        target_label: container
+      - source_labels: ['__meta_docker_container_name']
+        regex: '/(.*)'
+        target_label: job
+      # research.md R12 — Promtail's Docker SD discovers ALL containers, itself and Loki
+      # included. Without this drop, Loki's own push-rejection log line is shipped back into
+      # Loki, whose rejection is logged again by Promtail — a feedback loop, not hypothetical
+      # (R2 already observed the underlying rejection pattern live). Landfall's own log
+      # aggregation has no need to aggregate its own log aggregator.
+      - source_labels: ['container']
+        regex: 'landfall-(loki|promtail)-.*|loki|promtail'
+        action: drop
