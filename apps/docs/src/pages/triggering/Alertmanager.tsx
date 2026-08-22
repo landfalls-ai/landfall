@@ -62,6 +62,28 @@ export function AlertmanagerTriggeringDoc(): React.ReactElement {
           pattern" from "this came from a metric threshold" — not a separate provenance value.
         </p>
         <p>
+          This is the real result from Landfall's own dev environment — a LogQL rule
+          (<span className="mono">core-api error-level log rate exceeds 0.5/s over 5 minutes</span>)
+          fired for real, and Alertmanager delivered the notification. Note the incident carries
+          the exact same <span className="mono">Alertmanager</span> badge as the Prometheus-sourced
+          incident above it — the <span className="mono">core-api</span> entity tag and summary text
+          are what actually say "this came from a log rule", not the badge:
+        </p>
+        <figure>
+          <div className="browser-frame">
+            <div className="browser-chrome">
+              <div className="dot3" />
+              <div className="dot3" />
+              <div className="dot3" />
+              <div className="url">Incidents</div>
+            </div>
+            <img
+              src="/images/alertmanager/incidents-list-loki-sourced.jpg"
+              alt="Landfall's Incidents list showing a CoreApiElevatedErrorLogRate incident with an Alertmanager provenance badge, the core-api entity tag, and the summary 'core-api error-level log rate exceeds 0.5/s over 5 minutes' — opened automatically from a real Loki ruler alert delivered through the same Alertmanager webhook as the Prometheus-sourced incident shown earlier on this page."
+            />
+          </div>
+        </figure>
+        <p>
           <strong>Every notification group gets its own attach identity.</strong> Alertmanager's own{' '}
           <span className="mono">groupKey</span> — stable across every repeat notification for a
           still-firing group (Alertmanager's <span className="mono">repeat_interval</span>) — is
