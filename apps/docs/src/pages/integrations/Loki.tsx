@@ -1,4 +1,5 @@
 import React from 'react';
+import { CodeBlock } from '../../components/CodeBlock';
 import { OnThisPage } from '../../components/OnThisPage';
 
 export function LokiDoc(): React.ReactElement {
@@ -19,6 +20,23 @@ export function LokiDoc(): React.ReactElement {
           <em>why</em> — a stack trace, a specific error message, a request id. Connecting Loki
           gives the investigator agent that evidence directly, alongside whatever metrics sources
           you've already connected.
+        </p>
+
+        <h2 id="loki-side">On Loki's own side</h2>
+        <p>
+          Unlike Prometheus or Alertmanager, Loki has no web UI of its own to check before
+          connecting — confirmed directly against a real Loki server: its root path returns a
+          plain <span className="mono">404</span>, by design. There's nothing to screenshot and
+          no API key or account to create — Loki's own "is it working" check is its API:
+        </p>
+        <CodeBlock title="Terminal">
+          {`curl -s http://<your-loki>:3100/loki/api/v1/labels`}
+        </CodeBlock>
+        <p>
+          A working Loki returns <span className="mono">{'{"status":"success","data":[...]}'}</span>{' '}
+          listing whatever label names it's actually ingested — if you get a connection error or
+          an empty <span className="mono">data</span> array, nothing has reached it yet to
+          discover, and that's worth fixing before connecting Landfall to it.
         </p>
 
         <h2 id="connect">Connecting a Loki as a queryable source</h2>
