@@ -1,105 +1,21 @@
 import React from 'react';
-import { CodeBlock } from '../../components/CodeBlock';
 import { OnThisPage } from '../../components/OnThisPage';
 
-export function OtelPrometheusDoc(): React.ReactElement {
+export function PrometheusDoc(): React.ReactElement {
   return (
     <div className="content-row">
       <div className="content-narrow">
         <div className="eyebrow">Integrations · Telemetry</div>
-        <h1>OpenTelemetry Collector &amp; Prometheus</h1>
+        <h1>Prometheus</h1>
         <p className="lead">
-          This page is two things at once, and it says up front which is which. Landfall's own
-          dev environment runs a self-hosted OpenTelemetry Collector and Prometheus to observe{' '}
-          <em>itself</em> — that pipeline is described below so an operator can reason about where
-          the platform's own metrics come from. Separately, <strong>your own</strong> Prometheus
-          (self-hosted or otherwise) can be connected as a queryable source the investigator agent
-          reads from during an incident, the same way it reads Datadog or Coralogix. The two are
-          independent: you do not need to run anything like Landfall's own pipeline to connect
-          your Prometheus, and Landfall's own pipeline is not itself "an integration" you configure.
-        </p>
-
-        <h2 id="architecture">How Landfall's own pipeline works</h2>
-        <p>
-          core-api already builds a full OpenTelemetry span tree on every request via the
-          OpenTelemetry SDK. Two independent paths turn that (and new metrics) into something
-          queryable:
-        </p>
-        <div className="flow">
-          <div className="flow-node accent">
-            <div className="fl">core-api</div>
-            <div className="fn">OTel SDK</div>
-          </div>
-          <div className="flow-arrow">→</div>
-          <div className="flow-node">
-            <div className="fl">OTel Collector</div>
-            <div className="fn">OTLP :4318, spanmetrics</div>
-          </div>
-          <div className="flow-arrow">→</div>
-          <div className="flow-node">
-            <div className="fl">Prometheus</div>
-            <div className="fn">scrapes :8889</div>
-          </div>
-        </div>
-        <p>
-          The second, independent path: core-api's OpenTelemetry SDK also runs its own{' '}
-          <span className="mono">PrometheusExporter</span> directly, on its <strong>own</strong>{' '}
-          HTTP server (<span className="mono">:9464</span> by default) — not a route on core-api's
-          normal <span className="mono">:3001</span> port, and not behind Caddy. Prometheus scrapes
-          this endpoint too, as a second, independent job.
-        </p>
-        <ul>
-          <li>
-            <strong>Traces</strong> reach the Collector over OTLP and are consumed by its{' '}
-            <span className="mono">spanmetrics</span> connector, which derives RED (Rate/Errors/
-            Duration) metrics — <span className="mono">traces_spanmetrics_calls_total</span> and{' '}
-            <span className="mono">traces_spanmetrics_duration_milliseconds_*</span>, keyed by
-            HTTP method, route, and status code. On this deployment, <strong>that is the only way
-            trace data survives</strong>: no trace store (Tempo or otherwise) runs in AWS, so an
-            individual span is not queryable there — only the metrics derived from it.
-          </li>
-          <li>
-            <strong>Metrics</strong> reach Prometheus two ways: via the Collector (OTLP push, then
-            the Collector's own Prometheus exporter on <span className="mono">:8889</span>), and
-            directly from core-api's own exporter on <span className="mono">:9464</span>. Both are
-            real, independent scrape jobs — losing one does not mean losing the other.
-          </li>
-        </ul>
-        <p>
-          Both the Collector and Prometheus are reachable only from other containers on the same
-          host — neither publishes a port, and neither has a Caddy route. The instance's own
-          security group happens to allow inbound 80/443 from anywhere, so the ONLY thing standing
-          between these two services and the public internet is that absence: no port mapping, no
-          reverse-proxy route. Two small, easy-to-miss lines, which is exactly why this page says so
-          explicitly.
-        </p>
-
-        <h2 id="local-dev">Running it locally</h2>
-        <p>
-          The whole stack (Collector, Prometheus, Alertmanager, plus Tempo and Grafana for local-
-          only trace/dashboard exploration) already exists in{' '}
-          <span className="mono">deploy/docker/docker-compose.yml</span>, behind the{' '}
-          <span className="mono">observability</span> compose profile. <span className="mono">pnpm dev:up</span>{' '}
-          does not start it — five extra containers on every contributor's machine for a stack most
-          feature work never touches was not worth making the default. Start it explicitly:
-        </p>
-        <CodeBlock title="Terminal">
-          {`docker compose -f deploy/docker/docker-compose.yml --profile observability up -d
-pnpm nx serve core-api  # with OTEL_TRACES_EXPORTER=otlp, OTEL_METRICS_EXPORTER=otlp,prometheus`}
-        </CodeBlock>
-        <p>
-          Confirm the direct exporter with <span className="mono">curl localhost:9464/metrics</span>{' '}
-          — not <span className="mono">:3001/metrics</span>. Prometheus's own UI is at{' '}
-          <span className="mono">http://localhost:9090</span>; every scrape target (
-          <span className="mono">core-api</span>, <span className="mono">otel-collector</span>,{' '}
-          <span className="mono">otel-collector-internal</span>, <span className="mono">prometheus</span>
-          ) should show <span className="mono">up == 1</span>.
+          Connect your own Prometheus (self-hosted or otherwise) as a queryable source the
+          investigator agent reads from during an incident, the same way it reads Datadog or
+          Coralogix.
         </p>
 
         <h2 id="connect">Connecting a Prometheus as a queryable source</h2>
         <p className="lead">
-          Whether it's Landfall's own dev-environment Prometheus or your own separately-run
-          instance, an organization connects it the same way every other telemetry source is
+          An organization connects Prometheus the same way every other telemetry source is
           connected: through the integrations wizard. Once connected, the investigator agent can
           query it during an incident with <strong>zero source-specific agent code</strong> — the
           same dynamic-discovery mechanism every other source uses (see{' '}
@@ -121,13 +37,9 @@ pnpm nx serve core-api  # with OTEL_TRACES_EXPORTER=otlp, OTEL_METRICS_EXPORTER=
         <ul>
           <li>
             A Prometheus server reachable FROM Landfall — a real constraint worth stating plainly.
-            For this deployment's own dogfooding, that is the compose-internal{' '}
-            <span className="mono">http://prometheus:9090</span>, reachable only because core-api
-            runs on the same host. A customer's own Prometheus, running inside their own network,
-            is typically <em>not</em> reachable from a hosted Landfall the way a public SaaS API
-            (Datadog, Coralogix, Sentry) is — this is a genuine limitation of Prometheus as a
-            customer-facing source, not an oversight, and it's why this integration is documented
-            here rather than promised as turnkey for every deployment topology.
+            A Prometheus running inside your own private network is typically <em>not</em>{' '}
+            reachable from a hosted Landfall the way a public SaaS API (Datadog, Coralogix,
+            Sentry) is — this is a genuine limitation of Prometheus as a source, not an oversight.
           </li>
           <li>An admin on your Landfall organization, to save the connection under <span className="mono">Settings → Integrations</span>.</li>
         </ul>
@@ -251,14 +163,6 @@ pnpm nx serve core-api  # with OTEL_TRACES_EXPORTER=otlp, OTEL_METRICS_EXPORTER=
                   for correlating a metric against an incident's time window),{' '}
                   <span className="mono">listAlerts</span> (<span className="mono">/api/v1/alerts</span>)
                 </td>
-              </tr>
-              <tr>
-                <td>core-api's own direct metrics endpoint</td>
-                <td className="mono">&lt;core-api host&gt;:9464/metrics (not :3001)</td>
-              </tr>
-              <tr>
-                <td>Collector's republished endpoint</td>
-                <td className="mono">otel-collector:8889/metrics</td>
               </tr>
             </tbody>
           </table>
