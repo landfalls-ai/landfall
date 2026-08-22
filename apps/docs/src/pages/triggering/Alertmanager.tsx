@@ -152,6 +152,29 @@ receivers:
               secrets:
                 - <the secret from step 1>`}
         </CodeBlock>
+        <p>
+          Confirm it actually loaded on Alertmanager's own{' '}
+          <span className="mono">Status</span> page — this is the real config Alertmanager itself
+          reports back, from this deployment's own instance. Alertmanager marks anything under a{' '}
+          <span className="mono">secrets:</span> field, and the receiver's own{' '}
+          <span className="mono">url</span>, as <span className="mono">&lt;secret&gt;</span> in
+          its own status output — it never echoes them back, to you or to anyone else who can
+          reach this page:
+        </p>
+        <figure>
+          <div className="browser-frame">
+            <div className="browser-chrome">
+              <div className="dot3" />
+              <div className="dot3" />
+              <div className="dot3" />
+              <div className="url">Alertmanager · Status</div>
+            </div>
+            <img
+              src="/images/alertmanager/alertmanager-status-config.jpg"
+              alt="Alertmanager's own Status page showing its real loaded config: the landfall receiver's webhook_configs block with the X-Landfall-Alertmanager-Secret header and the receiver URL both correctly masked as <secret> by Alertmanager itself, never displaying the real values."
+            />
+          </div>
+        </figure>
         <div className="table-wrap">
           <table>
             <tbody>
