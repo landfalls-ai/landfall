@@ -18,9 +18,21 @@
 # TriggersService.findAlertmanagerIncidentByGroupKey (triggers.service.ts:407-426) has no
 # open/closed predicate and no time bound, so a colliding title would permanently attach this
 # rule's alerts to the OTHER engine's incident instead of opening its own (research.md R4,
-# spec.md FR-007b). Hence `GrafanaCoreApiElevatedErrorRate` below, and a condition (per-route 4xx
-# rate) the existing Prometheus rule_file does not already express — two rules alerting on one
-# identical signal from two engines would be redundancy, not a demonstration.
+# spec.md FR-007b). Hence `GrafanaCoreApiElevatedErrorRate` below.
+#
+# CONDITION CHANGED DURING THIS FEATURE'S OWN LIVE-FIRE VERIFICATION — a real defect, not a plan
+# revision: the original worked example used a Prometheus-datasource 4xx-rate ratio
+# (`traces_spanmetrics_calls_total{http_response_status_code=~"4.."}`). Live testing found
+# core-api's own OTel spanmetrics connector does not reliably attach `http_response_status_code`
+# for guard-rejected requests (a real synthetic 401 burst against the public API showed up under
+# `http_route` with NO status-code label at all) — the metric this rule depended on is
+# structurally unreliable to trigger, independent of anything this feature's own Terraform/Grafana
+# config controls. Switched to a Loki-datasource log-pattern condition instead — exactly the
+# alternative contracts/grafana-alertmanager-triggering.md already named as preferable ("a
+# per-route error rate, or a Loki-datasource log-pattern condition"), and the same class of
+# condition loki-rules.yml.tftpl's own CoreApiElevatedErrorLogRate rule already uses successfully.
+# Counts a distinctive marker string rather than `level="error"`, so this rule's own live-fire test
+# cannot also retrigger the existing Loki rule.
 #
 # No $${...} interpolation needed — the Alertmanager URL is a fixed compose-network service name,
 # matching every other *.tftpl config file in this stack.
@@ -52,38 +64,44 @@ groups:
     interval: 1m
     rules:
       # THE TITLE IS LOAD-BEARING — see this file's header comment. It must NOT collide with any
-      # existing Prometheus/Loki rule name.
+      # existing Prometheus/Loki rule name. Condition: a Loki-datasource log-pattern count against
+      # a distinctive marker string, not the `level="error"` condition loki-rules.yml.tftpl's own
+      # rule already uses — two rules alerting on one identical signal from two engines would be
+      # redundancy, not a demonstration (and would make this rule's own live-fire test ambiguous
+      # with the Loki ruler's).
       - uid: grafana-core-api-elevated-4xx-rate
         title: GrafanaCoreApiElevatedErrorRate
-        condition: B
+        condition: C
         data:
           - refId: A
             relativeTimeRange:
               from: 300
               to: 0
-            datasourceUid: landfall-prometheus
+            datasourceUid: landfall-loki
             model:
               editorMode: code
-              expr: |
-                (
-                  sum(rate(traces_spanmetrics_calls_total{http_response_status_code=~"4.."}[5m]))
-                  /
-                  sum(rate(traces_spanmetrics_calls_total[5m]))
-                )
-              instant: true
+              expr: 'count_over_time({container="landfall-core-api-1"} |= "GRAFANA_LIVE_TEST_MARKER" [5m])'
+              queryType: range
               intervalMs: 1000
               maxDataPoints: 43200
               refId: A
           - refId: B
             datasourceUid: __expr__
             model:
-              type: threshold
+              type: reduce
               expression: A
+              reducer: last
+              refId: B
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              type: threshold
+              expression: B
               conditions:
                 - evaluator:
                     type: gt
-                    params: [0.1]
-              refId: B
+                    params: [3]
+              refId: C
         noDataState: NoData
         execErrState: Error
         for: 5m
@@ -91,4 +109,4 @@ groups:
           service: core-api
           severity: critical
         annotations:
-          summary: 'core-api 4xx rate exceeds 10% over 5 minutes (via Grafana Unified Alerting)'
+          summary: 'core-api log pattern rate exceeded threshold over 5 minutes (via Grafana Unified Alerting)'
