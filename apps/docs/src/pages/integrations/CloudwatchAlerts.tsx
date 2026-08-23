@@ -223,8 +223,8 @@ aws sns subscribe --topic-arn <the topic arn from step 2> \\
                 <td>
                   A Datadog or Coralogix alert payload on the same endpoint with the same token;
                   this isn't a CloudWatch-only surface. See{' '}
-                  <a href="/integrations/alert-webhooks">Datadog &amp; Coralogix alerts</a> for
-                  those templates.
+                  <a href="/integrations/datadog">Datadog</a> or{' '}
+                  <a href="/integrations/coralogix">Coralogix</a> for those templates.
                 </td>
               </tr>
             </tbody>

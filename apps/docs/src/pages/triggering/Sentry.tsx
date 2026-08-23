@@ -45,12 +45,12 @@ export function SentryTriggeringDoc(): React.ReactElement {
         </p>
         <p>
           Sentry posts to the <strong>same endpoint</strong> every other automated source uses,{' '}
-          <span className="mono">POST /triggers</span>, authenticated by the same
-          per-tenant bearer ingest token as Datadog/Coralogix/CloudWatch. Landfall works out which
+          <span className="mono">POST /triggers</span>, authenticated by the same per-tenant
+          bearer ingest token as Datadog, Coralogix, and CloudWatch. Landfall works out which
           platform sent the alert from the <em>shape</em> of the body, not from a URL path or a
-          header naming the provider, so there is one URL and one token for every source (see{' '}
-          <a href="/integrations/alert-webhooks">Datadog &amp; Coralogix alerts</a> for how the
-          same endpoint handles those).
+          header naming the provider, so there is one URL and one token for every source. See{' '}
+          <a href="/integrations/datadog">Datadog</a> or <a href="/integrations/coralogix">Coralogix</a>{' '}
+          for how the same endpoint handles those.
         </p>
 
         <h2 id="what-youll-need">What you'll need</h2>

@@ -15,7 +15,6 @@ import { SlackDoc } from './pages/integrations/Slack';
 import { TeamsDoc } from './pages/integrations/Teams';
 import { TelegramDoc } from './pages/integrations/Telegram';
 import { CloudwatchAlertsDoc } from './pages/integrations/CloudwatchAlerts';
-import { AlertWebhooksDoc } from './pages/integrations/AlertWebhooks';
 import { ManagerConnectorDoc } from './pages/integrations/ManagerConnector';
 import { GithubDoc } from './pages/integrations/Github';
 import { GithubTriggeringDoc } from './pages/triggering/Github';
@@ -56,7 +55,6 @@ const ROUTES: Record<string, () => React.ReactElement> = {
   '/integrations/teams': () => <TeamsDoc />,
   '/integrations/telegram': () => <TelegramDoc />,
   '/integrations/cloudwatch-alerts': () => <CloudwatchAlertsDoc />,
-  '/integrations/alert-webhooks': () => <AlertWebhooksDoc />,
   '/integrations/manager-connector': () => <ManagerConnectorDoc />,
   '/integrations/github': () => <GithubDoc />,
   '/triggering/github': () => <GithubTriggeringDoc />,

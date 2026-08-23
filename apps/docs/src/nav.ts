@@ -81,7 +81,7 @@ export const PAGES: DocPage[] = [
     section: 'Integrations',
     title: 'Connect Coralogix to Landfall · Landfall Docs',
     description:
-      'Connect Landfall to Coralogix in two steps, creating one API key scoped for the job and pasting it in, so Beacon, the Landfall diagnosis agent, can read your telemetry during an incident.',
+      'Connect Coralogix in two independent directions: as a source Beacon, the diagnosis agent, queries for logs, and as a trigger that opens a Landfall incident the moment an alert fires.',
   },
   {
     path: '/integrations/datadog',
@@ -198,16 +198,6 @@ export const PAGES: DocPage[] = [
     title: 'CloudWatch alerts into Landfall incidents · Landfall Docs',
     description:
       'Open Landfall incidents automatically the moment a CloudWatch alarm fires, by forwarding the alarm’s SNS notification through a small Lambda to Landfall’s trigger webhook.',
-  },
-  {
-    // Feature 20260818 (US2): moved here from 'Integrations', same reason as
-    // CloudWatch alerts above.
-    path: '/integrations/alert-webhooks',
-    label: 'Datadog & Coralogix alerts',
-    section: 'Triggering integrations',
-    title: 'Datadog and Coralogix alert webhooks · Landfall Docs',
-    description:
-      'Open Landfall incidents automatically the moment a Datadog monitor or a Coralogix alert fires, independent of whether the agent can also query that tool’s telemetry.',
   },
   {
     path: '/triggering/github',
