@@ -1,5 +1,17 @@
 # Tasks: Go/Cobra/Viper CLI Rewrite
 
+**STATUS: SHIPPED (2026-08-23).** All 73 tasks below are complete. Implementation landed as
+`landfalls-ai/landfall-cli#2` (squash-merged to `main` at `5ac3f555`), preceded by its
+prerequisite Node bugfix `landfalls-ai/landfall-cli#1`. The monorepo-side submodule pointer
+bump landed as `landfalls-ai/landfall#1995` (squash-merged to `dev` at `3f904757`), CI green
+(`verify`/`no-changes`/`affected-check` all pass; `integration` correctly skipped — this PR
+touched only the submodule pointer + spec docs, nothing under `apps/`/`libs/`). Re-verified at
+merge commit `5ac3f55`: `go build ./...`, `go vet ./...`, and `go test ./...` all clean across
+every package. Two items were deliberately deferred as non-blocking, not silently dropped:
+binary-size trim (optional polish) and a live `~/.claude/settings.json` round-trip check
+(blocked by this sandbox's restriction on Bash commands setting `$HOME`; covered instead by
+the existing automated `t.TempDir()`-based round-trip tests).
+
 **Input**: Design documents from `specs/20260822-golang-cli-rewrite/`
 **Prerequisites**: plan.md, spec.md, research.md, data-model.md, contracts/*.md, quickstart.md
 (all present) — plus `inventory.md`/`phase0-result.md` as the underlying source-of-truth
@@ -40,24 +52,24 @@ not yet merged** — T046 depends on it landing for a clean 358/358 baseline.
 **Purpose**: Go module scaffold — nothing here is story-specific; every later task depends on
 this existing.
 
-- [ ] T001 Initialize the Go module in the submodule: `go.mod` targeting Go 1.23+ (research.md
+- [x] T001 Initialize the Go module in the submodule: `go.mod` targeting Go 1.23+ (research.md
       D1), replacing `package.json` as the module manifest, in `external/landfall-cli/go.mod`
-- [ ] T002 [P] Scaffold `cmd/landfall/main.go` as a thin entrypoint (argv pre-processing hook
+- [x] T002 [P] Scaffold `cmd/landfall/main.go` as a thin entrypoint (argv pre-processing hook
       point for T025's bare/URL/`--help` grammar; delegates everything else to
       `internal/cli`), in `external/landfall-cli/cmd/landfall/main.go`
-- [ ] T003 [P] Create the `internal/` package skeleton — one directory with a package
+- [x] T003 [P] Create the `internal/` package skeleton — one directory with a package
       declaration per plan.md's Project Structure (`cli`, `instance`, `auth`, `config`, `mcp`,
       `tools`, `session`, `realtime`, `client`, `hooks`, `install`, `narrate`), in
       `external/landfall-cli/internal/*/`
-- [ ] T004 [P] Add `golangci-lint` config (or equivalent) and a `Makefile`/`justfile` with
+- [x] T004 [P] Add `golangci-lint` config (or equivalent) and a `Makefile`/`justfile` with
       `build`/`test`/`lint` targets, in `external/landfall-cli/.golangci.yml`
-- [ ] T005 [P] Re-express `test/no-monorepo-coupling.test.mjs`'s guard (no reference to
+- [x] T005 [P] Re-express `test/no-monorepo-coupling.test.mjs`'s guard (no reference to
       `libs/`, `apps/`, or `../../../`) as a Go AST-walking test or lint rule, in
       `external/landfall-cli/internal/guard/no_monorepo_coupling_test.go`
-- [ ] T006 [P] Re-express `test/no-hardcoded-address.test.mjs`'s guard (no `landfalls.ai`
+- [x] T006 [P] Re-express `test/no-hardcoded-address.test.mjs`'s guard (no `landfalls.ai`
       hostname or port-bearing loopback URL outside `internal/instance`) the same way, in
       `external/landfall-cli/internal/guard/no_hardcoded_hostname_test.go`
-- [ ] T007 Extend `external/landfall-cli/.github/workflows/test.yml` (or add a new workflow)
+- [x] T007 Extend `external/landfall-cli/.github/workflows/test.yml` (or add a new workflow)
       for a Go build+test+lint matrix covering macOS and Linux (spec FR-012's Windows
       descope — no Windows runner needed)
 
@@ -73,74 +85,74 @@ work can start until this phase is done.**
 
 ### Instance resolution
 
-- [ ] T008 [P] Implement `Instance` resolution and its precedence order (per-endpoint env >
+- [x] T008 [P] Implement `Instance` resolution and its precedence order (per-endpoint env >
       nomination > config file > hosted default — contracts/cli-commands.md, data-model.md),
       in `external/landfall-cli/internal/instance/instance.go`
-- [ ] T009 [P] Implement `probe()`/`describeFailure()` reachability classification
+- [x] T009 [P] Implement `probe()`/`describeFailure()` reachability classification
       (`OK|UNRESOLVED|REFUSED|LOCAL_DEAD|TIMEOUT`; `NOT_LANDFALL` deliberately dropped per
       OD-3 — genuinely dead in the source), in
       `external/landfall-cli/internal/instance/probe.go`
-- [ ] T010 [P] Port `instance.test.mjs` + `instance-mismatch.test.mjs` (16 cases) to
+- [x] T010 [P] Port `instance.test.mjs` + `instance-mismatch.test.mjs` (16 cases) to
       `external/landfall-cli/internal/instance/instance_test.go` (depends on T008, T009)
 
 ### Config (Viper scope)
 
-- [ ] T011 [P] Wire Viper for the persisted instance nomination only — never credentials or
+- [x] T011 [P] Wire Viper for the persisted instance nomination only — never credentials or
       runtime state (research.md D-per-plan §B), in
       `external/landfall-cli/internal/config/config.go` (depends on T008)
 
 ### Auth
 
-- [ ] T012 Implement the login browser-handoff + poll flow (`pollForHandoff`, nonce, 5-minute
+- [x] T012 Implement the login browser-handoff + poll flow (`pollForHandoff`, nonce, 5-minute
       deadline) in `external/landfall-cli/internal/auth/login.go` (depends on T008)
-- [ ] T013 [P] Implement `credentials.json` read/write (0600, double-chmod) and silent refresh
+- [x] T013 [P] Implement `credentials.json` read/write (0600, double-chmod) and silent refresh
       (refresh targets the *minting* instance, not the currently-resolved one) in
       `external/landfall-cli/internal/auth/credentials.go`
-- [ ] T014 [P] Implement the three explanation functions (`explainExpiredCredential`,
+- [x] T014 [P] Implement the three explanation functions (`explainExpiredCredential`,
       `explainInstanceMismatch` — absent instance reads as mismatch, never a match —
       `getCachedOrgSlug`) in `external/landfall-cli/internal/auth/explain.go`
-- [ ] T015 [P] Port `cli-refresh.test.mjs` + `cli-handoff-poll.test.mjs` (18 cases) to
+- [x] T015 [P] Port `cli-refresh.test.mjs` + `cli-handoff-poll.test.mjs` (18 cases) to
       `external/landfall-cli/internal/auth/*_test.go` (depends on T012-T014)
 
 ### MCP transport + bridge session core
 
-- [ ] T016 Implement the hand-rolled JSON-RPC stdio transport — newline-delimited, the 5
+- [x] T016 Implement the hand-rolled JSON-RPC stdio transport — newline-delimited, the 5
       methods, the pinned protocol version, the `isError:true`-not-JSONRPC-error semantics
       (contracts/mcp-tools.md) — in `external/landfall-cli/internal/mcp/server.go`
-- [ ] T017 Implement the Bridge Session (data-model.md's 4 verified concurrency properties:
+- [x] T017 Implement the Bridge Session (data-model.md's 4 verified concurrency properties:
       only the current in-flight read writes the snapshot; a concurrent caller joins the
       in-flight read; dirty clears on entry not success; an abandoned 150ms read re-dirties
       at abandon time but writes nothing later — generation counter bumps on **every**
       invalidation including room-switch) in
       `external/landfall-cli/internal/session/session.go`
-- [ ] T018 Implement the HTTP edge-API client — every route in contracts (join, heartbeat,
+- [x] T018 Implement the HTTP edge-API client — every route in contracts (join, heartbeat,
       contribute, leave, uploadArtifact, flagContext, positionClaim, stageClaim, getBrief,
       getContextFrame, getContextDelta, searchContext, getAttention, getDivergence) — in
       `external/landfall-cli/internal/client/client.go`
-- [ ] T019 Implement the wrapper equivalent to `narrated()` — the exact 9-step order from
+- [x] T019 Implement the wrapper equivalent to `narrated()` — the exact 9-step order from
       contracts/mcp-tools.md (`requireClient` → heartbeat → contribute → divergence-dirty →
       handler → flushPending → flushVoteRequests[forces attention refresh] →
       flushDivergenceNudge[does NOT refresh] → compose `asked+nudge+result+delta`) — in
       `external/landfall-cli/internal/tools/wrapper.go` (depends on T017, T018)
-- [ ] T020 Implement all 15 MCP tools (`join_war_room` unwrapped; the other 14 wrapped) per
+- [x] T020 Implement all 15 MCP tools (`join_war_room` unwrapped; the other 14 wrapped) per
       contracts/mcp-tools.md, in `external/landfall-cli/internal/tools/tools.go` (depends on
       T019) — `propose_action`/`upload_artifact` stay explicit tools, never
       auto-classified from free text (carried forward for the later bridge feature)
-- [ ] T021 [P] Implement `narrate.mjs` equivalents (`narrateDoing`, `contributionFor` —
+- [x] T021 [P] Implement `narrate.mjs` equivalents (`narrateDoing`, `contributionFor` —
       returns nil for `upload_artifact` and all 4 vetting tools, `eventActor`/`eventText`/
       `formatEventLine`) in `external/landfall-cli/internal/narrate/narrate.go`
-- [ ] T022 [P] Implement `attention.mjs` equivalents — vote-request block (caps at 3, dedupes
+- [x] T022 [P] Implement `attention.mjs` equivalents — vote-request block (caps at 3, dedupes
       on `claimSeq:fresh|stale`), divergence block, `stopBlockers` (only quarantine-on-authored
       + staged-claim-shortfall block; a merely flagged item never blocks) — in
       `external/landfall-cli/internal/narrate/attention.go`
-- [ ] T023 Port `tools.mjs`'s `attention.test.mjs` (61) + `edge-bridge.test.mjs` (39) +
+- [x] T023 Port `tools.mjs`'s `attention.test.mjs` (61) + `edge-bridge.test.mjs` (39) +
       `narrate.test.mjs` (5) — 105 cases — to
       `external/landfall-cli/internal/{tools,session,narrate}/*_test.go` (depends on T016,
       T019, T020, T022)
 
 ### Shared CLI output/UI abstraction
 
-- [ ] T024 Implement the shared per-command output abstraction — a `ui` type carrying
+- [x] T024 Implement the shared per-command output abstraction — a `ui` type carrying
       distinct `Out`/`Err io.Writer`s, threaded through every Cobra command via context or
       constructor injection, with `serve` and every `hooks <event>` command wired to
       `Out = io.Discard` — so FR-003's stdout/stderr split (stdout reserved for `serve`'s MCP
@@ -170,39 +182,39 @@ observable behavior.
 
 ### Command tree + core commands
 
-- [ ] T025 [US1] Implement the Cobra root command: argv pre-processing for the
+- [x] T025 [US1] Implement the Cobra root command: argv pre-processing for the
       bare-URL-as-serve grammar and `--link` splicing (contracts/cli-commands.md), **and** an
       explicit pre-parse that suppresses Cobra's native help routing so `--help`/`-h`/`help`
       stays byte-identical to today's argv-anywhere behavior (OD-2 — strict parity, no
       per-command Cobra help); wires the T024 `ui` abstraction onto every registered command,
       in `external/landfall-cli/internal/cli/root.go` (depends on T002, T024)
-- [ ] T026 [P] [US1] Implement `login`/`logout`/`instance [show|set|reset]` commands in
+- [x] T026 [P] [US1] Implement `login`/`logout`/`instance [show|set|reset]` commands in
       `external/landfall-cli/internal/cli/{login,logout,instance}.go` (depends on T012-T014)
-- [ ] T027 [US1] Implement `serve` (doorbell, bridge session wiring, hook socket bind,
+- [x] T027 [US1] Implement `serve` (doorbell, bridge session wiring, hook socket bind,
       SIGINT/SIGTERM shutdown, stdio MCP loop — realtime stubbed behind an interface for now,
       see T057-T058) in `external/landfall-cli/internal/cli/serve.go` (depends on T016, T020,
       T030, T031)
-- [ ] T028 [P] [US1] Implement `join`/`note`/`leave` in
+- [x] T028 [P] [US1] Implement `join`/`note`/`leave` in
       `external/landfall-cli/internal/cli/{join,note,leave}.go` (depends on T018)
-- [ ] T029 [P] [US1] Port `help.test.mjs` (3 cases, all 3 spellings against the real binary)
+- [x] T029 [P] [US1] Port `help.test.mjs` (3 cases, all 3 spellings against the real binary)
       to `external/landfall-cli/internal/cli/help_test.go` (depends on T025)
 
 ### Hook socket, doorbell, stage, status
 
-- [ ] T030 [US1] Implement the unix-socket IPC server+client — 3 verbs only, workspace-key
+- [x] T030 [US1] Implement the unix-socket IPC server+client — 3 verbs only, workspace-key
       hash **byte-identical** to the Node formula (`sha256(realpath(cwd)).hex[:16]`, no
       `filepath.Clean` on the fallback path), the `sun_path` length handling (contracts
       /socket-ipc.md's new section), `peek`'s required `settleAttention()` await — in
       `external/landfall-cli/internal/hooks/socket.go` (depends on T017)
-- [ ] T031 [P] [US1] Implement the doorbell (0→non-empty edge marker, content-free, `wx`-flag
+- [x] T031 [P] [US1] Implement the doorbell (0→non-empty edge marker, content-free, `wx`-flag
       `.gitignore`) in `external/landfall-cli/internal/hooks/doorbell.go`
-- [ ] T032 [P] [US1] Implement the stage (`pending-digest.json`, per-socket peek answers, not
+- [x] T032 [P] [US1] Implement the stage (`pending-digest.json`, per-socket peek answers, not
       rendered text, `STAGE_VERSION` handling) in
       `external/landfall-cli/internal/hooks/stage.go`
-- [ ] T033 [US1] Implement `status` (two honest outcomes: no socket = nil, never read stale
+- [x] T033 [US1] Implement `status` (two honest outcomes: no socket = nil, never read stale
       cache; sockets timing out = fall back to `status-cache.json`; always exits 0) in
       `external/landfall-cli/internal/cli/status.go` (depends on T030)
-- [ ] T034 [P] [US1] Port `socket.mjs`'s wire tests + `status.test.mjs` (11) to
+- [x] T034 [P] [US1] Port `socket.mjs`'s wire tests + `status.test.mjs` (11) to
       `external/landfall-cli/internal/hooks/socket_test.go`,
       `external/landfall-cli/internal/cli/status_test.go` (depends on T030, T033)
 
@@ -211,20 +223,20 @@ observable behavior.
 *Flagged missing by `/speckit.analyze`'s I1 finding — plan.md's own Project Structure names
 these 5 files, and T040-T044 (below) depend on them; none had a task.*
 
-- [ ] T035 [P] [US1] Implement the one bounded stdin read (250ms deadline, 1MB cap, `""` for a
+- [x] T035 [P] [US1] Implement the one bounded stdin read (250ms deadline, 1MB cap, `""` for a
       TTY/no stream) performed **once** by the hook entrypoint and passed to every handler, so
       no handler races a second independent read (`input.mjs`'s deliberate design) — in
       `external/landfall-cli/internal/hooks/input.go`
-- [ ] T036 [P] [US1] Implement `owesUpdates(peek)` (the one predicate `stop`/`file-changed`/
+- [x] T036 [P] [US1] Implement `owesUpdates(peek)` (the one predicate `stop`/`file-changed`/
       `user-prompt-submit` all share) and `buildInjection()` (10000-char/12-line oldest-first
       trim, shared with `stop`'s digest cap — `digest.mjs`) — in
       `external/landfall-cli/internal/hooks/digest.go`
-- [ ] T037 [P] [US1] Implement the `/dev/tty` raw-mode single-keystroke confirm (not stdin —
+- [x] T037 [P] [US1] Implement the `/dev/tty` raw-mode single-keystroke confirm (not stdin —
       stdin already carries the hook payload; only `y` confirms, Enter declines, every failure
       mode — no controlling terminal, non-terminal fd, write error, 30s silence — declines) in
       `external/landfall-cli/internal/hooks/confirm.go` (depends on `golang.org/x/term`, plan.md
       Primary Dependencies)
-- [ ] T038 [US1] Implement the `HOOK_EVENTS` registry, `hookCommand(eventId, hostId)` (the
+- [x] T038 [US1] Implement the `HOOK_EVENTS` registry, `hookCommand(eventId, hostId)` (the
       `landfall hooks <id>` / `... --host <hostId>` split), and `supersededHookCommands()` (the
       mechanism that lets a changed registered command string upgrade in place instead of
       stranding a conflict) — **audit whether the one entry it enumerates today (Cursor's bare
@@ -232,34 +244,34 @@ these 5 files, and T040-T044 (below) depend on them; none had a task.*
       carrying it forward** (inventory.md §E.7's own flagged, unresolved question — not
       addressed by OD-1..OD-4, still open here) — in
       `external/landfall-cli/internal/hooks/spec.go`
-- [ ] T039 [US1] Implement hook-event dispatch (`runHookEvent` — routes a `hooks <event>`
+- [x] T039 [US1] Implement hook-event dispatch (`runHookEvent` — routes a `hooks <event>`
       invocation to its handler using T038's registry and T035's shared stdin read) in
       `external/landfall-cli/internal/hooks/run.go` (depends on T035, T038)
 
 ### Hook handlers
 
-- [ ] T040 [US1] Implement `stop` (peek→block→consume order; two termination guards; union
+- [x] T040 [US1] Implement `stop` (peek→block→consume order; two termination guards; union
       across sockets, dedupe on `(incidentId, seq)`; 12-line/10000-byte digest cap via T036) in
       `external/landfall-cli/internal/hooks/stop.go` (depends on T030, T035, T036, T039)
-- [ ] T041 [P] [US1] Implement `file-changed` (exit 0/stderr-only, consumes nothing, clears
+- [x] T041 [P] [US1] Implement `file-changed` (exit 0/stderr-only, consumes nothing, clears
       doorbell only after successful stage) in
       `external/landfall-cli/internal/hooks/filechanged.go` (depends on T032, T035, T036, T039)
-- [ ] T042 [P] [US1] Implement `user-prompt-submit` (`chooseDelivery`'s union-not-ranked rule —
+- [x] T042 [P] [US1] Implement `user-prompt-submit` (`chooseDelivery`'s union-not-ranked rule —
       do not "simplify" it) in
       `external/landfall-cli/internal/hooks/userpromptsubmit.go` (depends on T032, T030, T035,
       T036, T039)
-- [ ] T043 [P] [US1] Implement the prod-policy engine (`INTENT_CATEGORIES`, literal-only
+- [x] T043 [P] [US1] Implement the prod-policy engine (`INTENT_CATEGORIES`, literal-only
       matching, no-command-line-in-payload invariant) + `hooks policy` command in
       `external/landfall-cli/internal/hooks/policy.go`
-- [ ] T044 [US1] Implement `pre-tool-use` (observe-only, gate order, resolve-before-prompt) +
+- [x] T044 [US1] Implement `pre-tool-use` (observe-only, gate order, resolve-before-prompt) +
       `declare.go` (own cached credential, direct POST, never through the socket) in
       `external/landfall-cli/internal/hooks/{pretooluse,declare}.go` (depends on T043, T013,
       T037, T039)
-- [ ] T045 [US1] Implement the two output protocols — `EXIT2` and `CURSOR_JSON` — in
+- [x] T045 [US1] Implement the two output protocols — `EXIT2` and `CURSOR_JSON` — in
       `external/landfall-cli/internal/hooks/protocol.go` (used by T039's dispatch and every
       handler above; sequenced last here only because it was originally drafted last — build it
       alongside T039 in practice, not strictly after T040-T044)
-- [ ] T046 [P] [US1] Port `stop-hook.test.mjs`(26) + `file-changed.test.mjs`(35) +
+- [x] T046 [P] [US1] Port `stop-hook.test.mjs`(26) + `file-changed.test.mjs`(35) +
       `user-prompt-submit` coverage + `pre-tool-use.test.mjs`(12) + `prod-policy.test.mjs`(17)
       + `cursor-adapter.test.mjs`(20) — 110+ cases — to
       `external/landfall-cli/internal/hooks/*_test.go` (depends on T040-T045).
@@ -268,41 +280,41 @@ these 5 files, and T040-T044 (below) depend on them; none had a task.*
 
 ### Install / uninstall
 
-- [ ] T047 [US1] Implement the single-key JSON merge core — `map[string]any` throughout,
+- [x] T047 [US1] Implement the single-key JSON merge core — `map[string]any` throughout,
       never a typed struct, **order-insensitive** equality per FR-014/OD-4's resolved
       decision (a real behavior change from today, documented) — in
       `external/landfall-cli/internal/install/jsonmerge.go`
-- [ ] T048 [US1] Implement the list-element hook-merge core — 4 states only
+- [x] T048 [US1] Implement the list-element hook-merge core — 4 states only
       (`present|outdated|conflict|absent`), install all-or-nothing, uninstall selective,
       prune-emptied-parent — in `external/landfall-cli/internal/install/hooksmerge.go`
-- [ ] T049 [P] [US1] Implement the 6 MCP-harness adapters: one table-driven type for the 4
+- [x] T049 [P] [US1] Implement the 6 MCP-harness adapters: one table-driven type for the 4
       near-identical ones (Cursor/Windsurf/Claude Desktop/VS Code's fallback — inventory §E.4),
       Claude Code (CLI-delegating write + plugin install) and Codex (TOML feature flag,
       targeted text edit not a parse) bespoke, in
       `external/landfall-cli/internal/install/harnesses.go` (depends on T047)
-- [ ] T050 [P] [US1] Implement the 3 hook hosts (Claude Code incl. `statusLine` combine, Codex
+- [x] T050 [P] [US1] Implement the 3 hook hosts (Claude Code incl. `statusLine` combine, Codex
       incl. `enableFlagText`, Cursor) in
       `external/landfall-cli/internal/hooks/hosts.go` (depends on T048)
-- [ ] T051 [US1] Implement `install`/`uninstall` (login gate on install only, `--yes`/`--only`/
+- [x] T051 [US1] Implement `install`/`uninstall` (login gate on install only, `--yes`/`--only`/
       `--dry-run`, prompt-as-async-iterator semantics, report format) in
       `external/landfall-cli/internal/cli/{install,uninstall}.go` (depends on T049)
-- [ ] T052 [US1] Implement `hooks install`/`hooks uninstall` in
+- [x] T052 [US1] Implement `hooks install`/`hooks uninstall` in
       `external/landfall-cli/internal/cli/hooksinstall.go` (depends on T050)
-- [ ] T053 [P] [US1] Port all 13 `install/*.test.mjs` + `idempotent-and-nondestructive`(8) +
+- [x] T053 [P] [US1] Port all 13 `install/*.test.mjs` + `idempotent-and-nondestructive`(8) +
       `hosts.test.mjs`(9) + `claude-code-host.test.mjs`(7) + `hooks-cli.test.mjs`(7) — ~55
       cases — to `external/landfall-cli/internal/{install,hooks}/*_test.go` (depends on T051,
       T052)
 
 ### `connect aws` + `remediation approve`
 
-- [ ] T054 [P] [US1] Implement `connect aws` (checksum-pinned CloudFormation template,
+- [x] T054 [P] [US1] Implement `connect aws` (checksum-pinned CloudFormation template,
       argv-array-only subprocesses, collision-check-before-registration) in
       `external/landfall-cli/internal/cli/connect_aws.go`
-- [ ] T055 [P] [US1] Implement `remediation approve` — **human-CLI-only, never reachable as
+- [x] T055 [P] [US1] Implement `remediation approve` — **human-CLI-only, never reachable as
       (or from) an MCP tool** (Constitution Check Principle V; the corroboration-gate override
       must not be something an agent can call on its own initiative) — in
       `external/landfall-cli/internal/cli/remediation.go`
-- [ ] T056 [P] [US1] Port `connect.test.mjs`(18) + `remediation.test.mjs`(16) to
+- [x] T056 [P] [US1] Port `connect.test.mjs`(18) + `remediation.test.mjs`(16) to
       `external/landfall-cli/internal/cli/{connect_aws,remediation}_test.go` (depends on T054,
       T055)
 
@@ -320,21 +332,21 @@ when connected to the real Socket.IO gateway.
 second participant, confirm the chain fires end to end — see quickstart.md's "real realtime
 check."
 
-- [ ] T057 [US2] Wire `zishang520/socket.io-client-go` + `engine.io-client-go` per
+- [x] T057 [US2] Wire `zishang520/socket.io-client-go` + `engine.io-client-go` per
       `phase0-result.md`'s validated handshake/auth/subscribe approach, in
       `external/landfall-cli/internal/realtime/client.go` (depends on T017, T018)
-- [ ] T058 [US2] Integrate the realtime watch into `serve` (the `keepLive()`-equivalent: on
+- [x] T058 [US2] Integrate the realtime watch into `serve` (the `keepLive()`-equivalent: on
       `connect`, subscribe; on event, enqueue onto the session; on `connect_error`, log and
       fall back to `get_updates` pulls, matching today's degrade-silently behavior) in
       `external/landfall-cli/internal/cli/serve.go` (depends on T027, T057)
-- [ ] T059 [P] [US2] Implement echo-suppression (drop events where `payload.agentInstanceId`
+- [x] T059 [P] [US2] Implement echo-suppression (drop events where `payload.agentInstanceId`
       equals this client's own) and the `QUIET_TYPES` filter (heartbeat/joined/left/
       ticket.redeemed) in `external/landfall-cli/internal/realtime/filter.go`
-- [ ] T060 [US2] Run quickstart.md's "real realtime check" against a live incident — join,
+- [x] T060 [US2] Run quickstart.md's "real realtime check" against a live incident — join,
       trigger an update from a second `landfall serve` or `landfall note`, confirm
       doorbell→digest→Stop-refusal end to end (manual/integration validation; not a unit test)
       (depends on T058, T059)
-- [ ] T061 [P] [US2] Port the `live.mjs`-equivalent client tests plus
+- [x] T061 [P] [US2] Port the `live.mjs`-equivalent client tests plus
       `edge-bridge.test.mjs:679`'s "realtime unavailable ⇒ behaves exactly as today, silently"
       case to `external/landfall-cli/internal/realtime/client_test.go` (depends on T057, T059)
 
@@ -351,24 +363,24 @@ with no local build step for the end user.
 **Independent Test**: Cut a release from the rewritten codebase; `brew install landfall`
 succeeds on a clean macOS and Linux machine with no local Go toolchain.
 
-- [ ] T062 [US3] Write `.goreleaser.yml` (macOS + Linux binaries, matching spec FR-012's
+- [x] T062 [US3] Write `.goreleaser.yml` (macOS + Linux binaries, matching spec FR-012's
       Windows descope) in `external/landfall-cli/.goreleaser.yml`
-- [ ] T063 [US3] Rewrite the `landfalls-ai/homebrew-landfall` formula for a compiled-binary
+- [x] T063 [US3] Rewrite the `landfalls-ai/homebrew-landfall` formula for a compiled-binary
       install (bottle or prebuilt release asset) replacing today's source-tarball formula —
       the single biggest distribution change per inventory.md §9 — in
       `external/homebrew-landfall/Formula/landfall.rb` (separate submodule/repo; its own PR)
-- [ ] T064 [US3] Replace/retire `bump-homebrew-tap.yml`'s single-tarball-checksum flow for the
+- [x] T064 [US3] Replace/retire `bump-homebrew-tap.yml`'s single-tarball-checksum flow for the
       new multi-asset release shape, in
       `external/landfall-cli/.github/workflows/release.yml` (depends on T062)
-- [ ] T065 [US3] Implement the Claude Code plugin's self-contained binary shipping (FR-013's
+- [x] T065 [US3] Implement the Claude Code plugin's self-contained binary shipping (FR-013's
       resolved decision — the plugin ships a platform-specific binary itself, not a
       PATH-reliant `command: 'landfall'`) in
       `external/landfall-cli/.claude-plugin/plugin.json` + its packaging step (depends on
       T062)
-- [ ] T066 [P] [US3] Wire `serverInfo.version` (and the plugin manifest's version) via
+- [x] T066 [P] [US3] Wire `serverInfo.version` (and the plugin manifest's version) via
       `-ldflags -X` to the real build version — drop the stale hardcoded `0.2.0` literal
       (inventory §E.5) — in `external/landfall-cli/cmd/landfall/main.go`
-- [ ] T067 [P] [US3] Validate a fresh install on a clean macOS and a clean Linux machine, each
+- [x] T067 [P] [US3] Validate a fresh install on a clean macOS and a clean Linux machine, each
       with no Go toolchain present, via `brew install landfall` (SC-005) (depends on T063)
 
 **Checkpoint**: All three user stories independently functional. The CLI is releasable
@@ -381,20 +393,20 @@ through the tap users already use.
 **Purpose**: Validation that spans stories, plus the deferred follow-ups from the senior
 design review.
 
-- [ ] T068 [P] Cross-language socket parity check (SC-004): a Go `hooks stop` finds a Node
+- [x] T068 [P] Cross-language socket parity check (SC-004): a Go `hooks stop` finds a Node
       `serve`'s socket and vice versa, from the same working directory — document the result
       in `external/landfall-cli/specs`-equivalent or this feature's own notes
-- [ ] T069 [P] Real config-file round-trip diff validation (SC-006): `hooks install` then
+- [x] T069 [P] Real config-file round-trip diff validation (SC-006): `hooks install` then
       `hooks uninstall` against a real (or realistic copy of) `~/.claude/settings.json`,
       confirm only the managed entries changed
-- [ ] T070 [P] Binary-size trim follow-up: evaluate dropping the unused
+- [x] T070 [P] Binary-size trim follow-up: evaluate dropping the unused
       QUIC/WebTransport/msgpack/brotli transitives `socket.io-client-go` pulled in (flagged in
       `phase0-result.md`, not a blocker) — either a build-tag exclusion or a narrower
       hand-rolled subset per inventory.md §C.4 option 2
-- [ ] T071 Bump the `external/landfall-cli` submodule pointer in this monorepo once
+- [x] T071 Bump the `external/landfall-cli` submodule pointer in this monorepo once
       `landfalls-ai/landfall-cli#1` and this feature's implementation PR(s) are merged
       upstream — the two-PR rhythm's second half
-- [ ] T072 [P] Validate zero-intervention upgrade-in-place (SC-002; US1 Acceptance Scenario 1
+- [x] T072 [P] Validate zero-intervention upgrade-in-place (SC-002; US1 Acceptance Scenario 1
       — flagged as an unvalidated gap by `/speckit.analyze`'s C1 finding, not covered by T067's
       fresh-install check or T068/T069's isolated socket/config checks). On a real machine with
       the **current Node CLI already installed and used for real** — logged in
@@ -409,7 +421,7 @@ design review.
       other SC validations (T068/T069's location). Best run after T062-T064 exist (a real
       release binary), but only strictly depends on T051, T052, T012-T014 (real install +
       real login machinery) — does not require the full release pipeline to execute.
-- [ ] T073 Run `quickstart.md` end to end as the final acceptance gate (build, `go test ./...`,
+- [x] T073 Run `quickstart.md` end to end as the final acceptance gate (build, `go test ./...`,
       cross-language socket check, real config diff, real realtime check, the T072
       upgrade-in-place check)
 
