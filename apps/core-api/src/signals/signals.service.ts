@@ -125,6 +125,51 @@ export class SignalsService {
   }
 
   /**
+   * FR-008 (User Story 3, task T024): a denied proxied call must be visible
+   * in the war room's OWN timeline, not only in the audit log the previous
+   * method writes to. Appended as a `system`-actor event (the same
+   * attribution class already used for machine-originated entries like a
+   * `cloudwatch`/`datadog` trigger, per `IncidentsService.appendSystemEvent`'s
+   * own doc comment) — `edge.signals.denied`, on denial only, never on an
+   * allowed call, so ordinary investigation traffic doesn't flood the room.
+   * Best-effort: a handful of optimistic-concurrency retries (mirrors the
+   * exact `expectedSeq` derivation the integration test harness's own
+   * `postEvent` helper uses), then gives up quietly — a missed timeline
+   * entry never blocks or reverts the 403 the caller already received, and
+   * the audit record from `recordDenied` above is the durable copy of record.
+   */
+  async appendDeniedTimelineEvent(
+    slug: string,
+    incidentId: string,
+    payload: Record<string, unknown>,
+  ): Promise<void> {
+    const SYSTEM_ACTOR = 'signals-proxy';
+    for (let attempt = 0; attempt < 5; attempt++) {
+      try {
+        const timeline = await this.incidents.getTimeline(slug, incidentId);
+        const expectedSeq = timeline.length
+          ? Math.max(...timeline.map((e) => e.seq ?? 0)) + 1
+          : 0;
+        await this.incidents.appendSystemEvent(
+          slug,
+          incidentId,
+          { type: 'edge.signals.denied', expectedSeq, payload },
+          SYSTEM_ACTOR,
+        );
+        return;
+      } catch (error) {
+        if (attempt === 4) {
+          this.logger.warn(
+            `Failed to append edge.signals.denied timeline event: ${
+              error instanceof Error ? error.message : String(error)
+            }`,
+          );
+        }
+      }
+    }
+  }
+
+  /**
    * Resolve the tenant + the entity the incident is about, for the invoke
    * endpoint. The entity is taken from the incident's first timeline event
    * (`incident.triggered`), which carries the resolved `{ kind, id }`. The entity

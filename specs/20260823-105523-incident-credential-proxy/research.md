@@ -226,6 +226,30 @@ this as a known, separately-tracked gap rather than something this feature resol
 consistent with how the constitution already handles known gaps elsewhere (v1.2.0/v1.4.0's
 "known gap, recorded not silently ignored" pattern) rather than papering over it.
 
+## D5-addendum (implementation, 2026-08-23): closing a reopen race the design missed
+
+**Found by the US3 integration test itself, not a review**: a resolve→reopen sequence with
+no delay between the two (T020's own test) exposed that `isIncidentOpen` alone doesn't
+guarantee FR-011 — if the NATS listener hasn't processed the resolve event yet by the time
+the incident reopens, the old grant's `revokedAt` is still `null`, and `isIncidentOpen`
+flips back to `true`, so the stale grant is live again. Waiting for/depending on listener
+timing to close this would reintroduce exactly the coupling D5 argued against.
+
+**Fix**: `SignalsController.invoke`'s incident-not-open branch now calls
+`SignalsProxyGrantService.revokeAllForIncident` **synchronously, inline**, the first time
+any call discovers the incident is resolved — not only via the NATS listener. This makes
+revocation self-healing on the request path that already exists rather than adding new
+timing dependencies: the first denied call after resolution durably closes every grant for
+that incident, so a subsequent reopen has nothing stale left to revive, regardless of
+whether the async listener has run yet.
+
+**Residual, accepted limitation**: an incident that resolves and reopens with **zero**
+proxied-call attempts in between still depends on the NATS listener's timing alone (there is
+no call to hook the synchronous revoke off). Not covered by any test or explicit FR wording
+beyond "no revival" — recorded here rather than silently glossed over. In practice a human
+reopening an incident takes at minimum several seconds of UI interaction, comfortably longer
+than NATS delivery, so this is a real but narrow gap, not a live risk.
+
 ## D9: Buy-vs-build (unchanged)
 
 No new external OSS component. Composes existing pieces: the existing NATS bus

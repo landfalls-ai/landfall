@@ -6,6 +6,7 @@ import { SignalsController } from './signals.controller';
 import { SignalsService } from './signals.service';
 import { TenantSignalsModule } from './tenant-signals.module';
 import { SignalsProxyGrantModule } from './signals-proxy-grant.module';
+import { IncidentResolveRevocationListener } from './incident-resolve-revocation.listener';
 
 /**
  * Read-only telemetry module (feature 002, US2 — RAW-data plugins). Exposes the
@@ -27,7 +28,7 @@ import { SignalsProxyGrantModule } from './signals-proxy-grant.module';
 @Module({
   imports: [IncidentsModule, AuditModule, TenantSignalsModule, SignalsProxyGrantModule],
   controllers: [SignalsController],
-  providers: [SignalsService, SessionAuthGuard],
+  providers: [SignalsService, SessionAuthGuard, IncidentResolveRevocationListener],
   // Consumers still get `PluginRegistry` (feature 032 — SloModule's evaluator and
   // DashboardsModule reuse the one per-tenant binding rather than constructing a
   // second registry from config), but they get it by re-exporting the MODULE that

@@ -109,17 +109,17 @@ the room), confirm a further call is rejected.
 
 ### Tests for User Story 3
 
-- [ ] T018 [P] [US3] Integration test: `leave` for a given `agentInstanceId`, then a repeat `invoke` call with that same id is denied. `apps/core-api/test/integration/signals-proxy-lifecycle.integration-spec.ts` (new file).
-- [ ] T019 [P] [US3] Integration test: resolve the incident, then a repeat `invoke` call is denied within the request itself (i.e. via the per-request incident-open check, not dependent on the NATS listener having run) — matches SC-003's 60s bound and `research.md` D5's "per-request check is primary enforcement" design. Same new file.
-- [ ] T020 [P] [US3] Integration test: resolve then reopen the incident, `join` again, confirm a *new* grant is minted and no denied call from the resolved period becomes allowed again (FR-011). Same new file.
-- [ ] T021 [P] [US3] Integration test: a denied call (guest, post-leave, or post-resolve) produces one `edge.signals.denied` timeline event visible via the incident's existing timeline read path (FR-008). `apps/core-api/test/integration/signals-proxy-timeline.integration-spec.ts` (new file).
+- [X] T018 [P] [US3] Integration test: `leave` for a given `agentInstanceId`, then a repeat `invoke` call with that same id is denied. `apps/core-api/test/integration/signals-proxy-lifecycle.integration-spec.ts` (new file).
+- [X] T019 [P] [US3] Integration test: resolve the incident, then a repeat `invoke` call is denied within the request itself (i.e. via the per-request incident-open check, not dependent on the NATS listener having run) — matches SC-003's 60s bound and `research.md` D5's "per-request check is primary enforcement" design. Same new file.
+- [X] T020 [P] [US3] Integration test: resolve then reopen the incident, `join` again, confirm a *new* grant is minted and no denied call from the resolved period becomes allowed again (FR-011). Same new file.
+- [X] T021 [P] [US3] Integration test: a denied call (guest, post-leave, or post-resolve) produces one `edge.signals.denied` timeline event visible via the incident's existing timeline read path (FR-008). `apps/core-api/test/integration/signals-proxy-timeline.integration-spec.ts` (new file).
 
 ### Implementation for User Story 3
 
-- [ ] T022 [US3] Wire `EdgeController`'s existing `leave` route to call `SignalsProxyGrantService.revoke(tenantId, incidentId, humanActorId, agentInstanceId)` for the matching instance.
-- [ ] T023 [US3] Add an incident-resolve NATS listener in `apps/core-api/src/signals/incident-resolve-revocation.listener.ts`: subscribe `landfall.events.*.incident.*` (same subject `org-memory-extraction.service.ts` already uses), filter `event.type === 'status.changed'` into the resolved-status set from `incident-open.util` (T004), call `SignalsProxyGrantService.revokeAllForIncident(...)`. Log-and-continue on subscribe failure in `onModuleInit`, matching the existing precedent — this is explicitly defense-in-depth (`research.md` D5), not the primary enforcement (T010 already is).
-- [ ] T024 [US3] Add the `edge.signals.denied` timeline event type and append it (via `@landfall/edge-consolidation`'s existing event-append mechanism, the same one `edge.participant.joined`/`.left` already use) from `SignalsController.invoke`'s new denial branch (T010), carrying `{ humanActorId, agentInstanceId, source, operation, reason }` — **on denial only**, not on every allowed call.
-- [ ] T025 [US3] Depends on T022-T024: run T018-T021 and confirm all pass.
+- [X] T022 [US3] Wire `EdgeController`'s existing `leave` route to call `SignalsProxyGrantService.revoke(tenantId, incidentId, humanActorId, agentInstanceId)` for the matching instance.
+- [X] T023 [US3] Add an incident-resolve NATS listener in `apps/core-api/src/signals/incident-resolve-revocation.listener.ts`: subscribe `landfall.events.*.incident.*` (same subject `org-memory-extraction.service.ts` already uses), filter `event.type === 'status.changed'` into the resolved-status set from `incident-open.util` (T004), call `SignalsProxyGrantService.revokeAllForIncident(...)`. Log-and-continue on subscribe failure in `onModuleInit`, matching the existing precedent — this is explicitly defense-in-depth (`research.md` D5), not the primary enforcement (T010 already is).
+- [X] T024 [US3] Add the `edge.signals.denied` timeline event type and append it (via `@landfall/edge-consolidation`'s existing event-append mechanism, the same one `edge.participant.joined`/`.left` already use) from `SignalsController.invoke`'s new denial branch (T010), carrying `{ humanActorId, agentInstanceId, source, operation, reason }` — **on denial only**, not on every allowed call.
+- [X] T025 [US3] Depends on T022-T024: run T018-T021 and confirm all pass.
 
 **Checkpoint**: All three user stories independently functional. Full feature scope (Edge
 Bridge surface) delivered.

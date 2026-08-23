@@ -126,6 +126,13 @@ export class SignalsController {
         (await this.signalsProxyGrants.isLive(ctx.tenantId, id, req.user!.sub, attribution.agentInstanceId));
       if (!live) {
         await this.signals.recordDenied(ctx, source, body.operation, body.params ?? {}, 'no-live-grant', id, attribution);
+        await this.signals.appendDeniedTimelineEvent(slug, id, {
+          humanActorId: ctx.actorId,
+          agentInstanceId: attribution?.agentInstanceId,
+          source,
+          operation: body.operation,
+          reason: 'no-live-grant',
+        });
         throw outOfScope();
       }
     }
@@ -135,7 +142,23 @@ export class SignalsController {
     // the edge-session branch above, since a resolved incident should refuse
     // proxied reads regardless of how the caller is authorized.
     if (!(await isIncidentOpen(this.prisma, ctx.tenantId, id))) {
+      // FR-011: a reopened incident must not revive a grant from the earlier
+      // period. The NATS incident-resolve listener (defense-in-depth) sets
+      // `revokedAt` too, but its timing is not guaranteed — a reopen that
+      // races ahead of it would otherwise find the OLD grant still `revokedAt:
+      // null` and let it through. Revoking synchronously, right here, the
+      // first time ANY call discovers the incident is resolved, closes that
+      // race: by the time this incident could possibly reopen, every grant
+      // for it is already durably revoked, independent of listener timing.
+      await this.signalsProxyGrants.revokeAllForIncident(ctx.tenantId, id);
       await this.signals.recordDenied(ctx, source, body.operation, body.params ?? {}, 'incident-not-open', id, attribution);
+      await this.signals.appendDeniedTimelineEvent(slug, id, {
+        humanActorId: ctx.actorId,
+        agentInstanceId: attribution?.agentInstanceId,
+        source,
+        operation: body.operation,
+        reason: 'incident-not-open',
+      });
       throw outOfScope();
     }
 
