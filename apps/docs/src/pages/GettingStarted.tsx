@@ -20,11 +20,12 @@ export function GettingStarted(): React.ReactElement {
         <h2 id="prerequisites">Prerequisites</h2>
         <ul>
           <li>
-            macOS or Linux with{' '}
+            macOS or Linux (amd64 or arm64) with{' '}
             <a href="https://brew.sh" rel="noreferrer">
               Homebrew
             </a>
-            , or Node.js 20+ if you prefer installing from a tagged release with npm.
+            , or no toolchain at all if you prefer downloading a prebuilt binary from a tagged
+            release. Windows isn&apos;t supported yet.
           </li>
           <li>
             A Landfall account and organization. Don&apos;t have one? Creating it takes a minute
@@ -50,22 +51,25 @@ export function GettingStarted(): React.ReactElement {
           {'brew install landfall'}
         </CodeBlock>
         <p>
-          Or, without Homebrew, straight from a tagged GitHub release. Replace{' '}
-          <span className="mono">&lt;tag&gt;</span> with the newest tag from{' '}
+          Or, without Homebrew, grab the binary directly from{' '}
           <a href={`${CLI_REPO_URL}/releases`} rel="noreferrer">
             the releases page
-          </a>
-          :
+          </a>{' '}
+          — download the archive matching your platform, extract it, and put{' '}
+          <span className="mono">landfall</span> on your <span className="mono">PATH</span>:
         </p>
-        {/* Deliberately a placeholder rather than a pinned version. This line
-            previously read `#v0.1.1` while the Homebrew tap shipped v0.2.0, so a
-            reader following the guide got an older CLI than the one documented
-            around it. A literal version here goes stale on every release and
-            nothing fails when it does; a placeholder plus a link cannot. */}
-        <CodeBlock>{'npm install -g "github:landfalls-ai/landfall-cli#<tag>"'}</CodeBlock>
+        {/* Deliberately generic rather than a pinned OS/arch/version. A literal
+            triple here goes stale on every release and nothing fails when it
+            does; a template plus a link to the releases page cannot. */}
+        <CodeBlock>
+          {'curl -LO https://github.com/landfalls-ai/landfall-cli/releases/latest/download/'}
+          {'landfall-cli_<os>_<arch>.tar.gz\n'}
+          {'tar xzf landfall-cli_<os>_<arch>.tar.gz\n'}
+          {'sudo mv landfall /usr/local/bin/'}
+        </CodeBlock>
         <div className="callout tip">
           <span className="callout-label">Staying current</span>
-          <span className="mono">brew upgrade landfall</span> picks up new releases; the formula
+          <span className="mono">brew upgrade landfall</span> picks up new releases; the tap
           tracks the repo&apos;s tagged versions.
         </div>
 
