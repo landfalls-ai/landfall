@@ -345,8 +345,24 @@ design review.
 - [ ] T065 Bump the `external/landfall-cli` submodule pointer in this monorepo once
       `landfalls-ai/landfall-cli#1` and this feature's implementation PR(s) are merged
       upstream — the two-PR rhythm's second half
-- [ ] T066 Run `quickstart.md` end to end as the final acceptance gate (build, `go test ./...`,
-      cross-language socket check, real config diff, real realtime check)
+- [ ] T066 [P] Validate zero-intervention upgrade-in-place (SC-002; US1 Acceptance Scenario 1
+      — flagged as an unvalidated gap by `/speckit.analyze`'s C1 finding, not covered by T061's
+      fresh-install check or T062/T063's isolated socket/config checks). On a real machine with
+      the **current Node CLI already installed and used for real** — logged in
+      (`landfall login`), at least one real MCP registration and one real hook registration
+      present (e.g. via `landfall install`/`landfall hooks install` against a real
+      `~/.claude.json`/`~/.claude/settings.json`) — replace only the `landfall` binary on PATH
+      with the Go build, touching no config or credential file. Confirm, without re-running
+      `login` or `install`: `landfall status`/`instance` read the existing cached session and
+      instance nomination correctly; the already-registered MCP entry and hook entries are
+      unchanged and still work (a coding agent using them notices nothing); `credentials.json`
+      is read, and silent refresh still succeeds against it. Document the result alongside the
+      other SC validations (T062/T063's location). Best run after T056-T058 exist (a real
+      release binary), but only strictly depends on T045, T046, T012-T014 (real install +
+      real login machinery) — does not require the full release pipeline to execute.
+- [ ] T067 Run `quickstart.md` end to end as the final acceptance gate (build, `go test ./...`,
+      cross-language socket check, real config diff, real realtime check, the T066
+      upgrade-in-place check)
 
 ---
 
@@ -364,8 +380,8 @@ design review.
 - **US3 (Phase 5)**: Depends on Foundational + Setup only (distribution is orthogonal to
   runtime behavior) — independently sequenceable, though releasing anything meaningful
   obviously wants US1 (and ideally US2) done first.
-- **Polish (Phase 6)**: Depends on whichever of US1/US2/US3 it validates (T062/T063 → US1,
-  T066 → all three).
+- **Polish (Phase 6)**: Depends on whichever of US1/US2/US3 it validates (T062/T063/T066 → US1,
+  T067 → all three).
 
 ### Parallel Opportunities
 
