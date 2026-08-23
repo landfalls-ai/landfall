@@ -6,21 +6,39 @@ export function CoralogixDoc(): React.ReactElement {
       <div className="eyebrow">Integrations · Telemetry</div>
       <h1>Connecting Coralogix to Landfall</h1>
       <p className="lead">
-        Landfall reads your telemetry through a single Coralogix API key, nothing more. How you
-        get logs and events into Coralogix in the first place (CloudWatch, CloudTrail, an agent,
-        whatever) is entirely between you and Coralogix; this guide covers the two steps on
-        Landfall's side: creating a key scoped for the job, and pasting it in.
+        Coralogix plugs into Landfall in two independent directions, and you can do either one
+        first:
+      </p>
+      <ul>
+        <li>
+          <strong>As a source</strong>: Beacon, Landfall's diagnosis agent, queries your Coralogix
+          logs while it works an incident. One API key.
+        </li>
+        <li>
+          <strong>As a trigger</strong>: a Coralogix alert opens a Landfall incident the moment it
+          fires. One webhook.
+        </li>
+      </ul>
+      <p>
+        They are worth doing together. An alert that opens an incident but no source connection
+        gives the agent an alert it cannot investigate; a source connection with no trigger means
+        somebody still has to notice the alert and open the room by hand.
       </p>
 
       <div className="flow">
         <div className="flow-node accent">
           <div className="fl">Coralogix</div>
-          <div className="fn">API key</div>
+          <div className="fn">alert fires</div>
         </div>
         <div className="flow-arrow">→</div>
         <div className="flow-node">
           <div className="fl">Landfall</div>
-          <div className="fn">Settings → Integrations</div>
+          <div className="fn">incident opens</div>
+        </div>
+        <div className="flow-arrow">→</div>
+        <div className="flow-node accent">
+          <div className="fl">Coralogix</div>
+          <div className="fn">agent queries back</div>
         </div>
       </div>
 
@@ -30,7 +48,7 @@ export function CoralogixDoc(): React.ReactElement {
         <li>An admin on your Landfall organization, to save the connection under <span className="mono">Settings → Integrations</span>.</li>
       </ul>
 
-      <h2>1. Create a Coralogix API key</h2>
+      <h2>1. Coralogix as a source</h2>
       <p className="lead">
         Landfall only ever <em>reads</em> from Coralogix: it verifies the key is alive and then
         queries your logs when an incident is being investigated. Give it a key scoped to match: a{' '}
@@ -178,6 +196,128 @@ export function CoralogixDoc(): React.ReactElement {
         </ul>
       </div>
 
+      <h2 id="trigger">3. Coralogix as a trigger</h2>
+      <p className="lead">
+        A Coralogix outbound webhook posts to Landfall's ingest endpoint, authenticated by a
+        per-organization bearer token. The token is what selects your organization, so the URL
+        carries no organization name and cannot be used to guess one.
+      </p>
+      <ol className="steps">
+        <li>
+          <h3>Mint a trigger ingest token in Landfall</h3>
+          <p>
+            An owner or admin issues it from your organization's settings. The raw value is shown{' '}
+            <strong>once</strong>: re-issuing replaces the old one immediately, which is also how
+            you revoke it. This is the same token type Datadog and CloudWatch use; you do not need
+            a separate one per platform.
+          </p>
+        </li>
+        <li>
+          <h3>Coralogix → Integrations → Outbound Webhooks → Generic Webhook</h3>
+          <div className="table-wrap">
+            <table>
+              <tbody>
+                <tr>
+                  <th>Name</th>
+                  <td className="mono">landfall</td>
+                </tr>
+                <tr>
+                  <th>URL</th>
+                  <td className="mono">https://api.landfalls.ai/triggers</td>
+                </tr>
+                <tr>
+                  <th>Method</th>
+                  <td className="mono">POST</td>
+                </tr>
+                <tr>
+                  <th>Headers</th>
+                  <td className="mono">
+                    {'{ "Authorization": "Bearer <your ingest token>", "Content-Type": "application/json" }'}
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <p>Paste this into the webhook body, then attach the webhook to the alerts you want to open incidents:</p>
+          <pre className="mono">{`{
+  "alertName": "$ALERT_NAME",
+  "severity": "$EVENT_SEVERITY",
+  "applicationName": "$APPLICATION_NAME",
+  "subsystemName": "$SUBSYSTEM_NAME",
+  "query": "$QUERY_TEXT"
+}`}</pre>
+          <div className="callout tip">
+            <span className="callout-label">Metric alerts</span>
+            <p style={{ margin: 0 }}>
+              <span className="mono">$QUERY_TEXT</span> is empty for some metric alerts. Add{' '}
+              <span className="mono">"metricName": "$METRIC_KEY"</span> to the body. Landfall falls
+              back to it when there is no query, and it also feeds severity heuristics.
+            </p>
+          </div>
+        </li>
+      </ol>
+
+      <h3 id="mapping">What Coralogix's fields become</h3>
+      <div className="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Template field</th>
+              <th>Becomes</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td className="mono">alertName</td>
+              <td>The incident title. Defaults to "Coralogix alert" if absent.</td>
+            </tr>
+            <tr>
+              <td className="mono">severity</td>
+              <td>
+                <span className="mono">Critical</span> maps to sev1,{' '}
+                <span className="mono">Error</span> to sev2, everything else (
+                <span className="mono">Warning</span>, <span className="mono">Info</span>) to sev3.
+                Case doesn't matter.
+              </td>
+            </tr>
+            <tr>
+              <td className="mono">applicationName</td>
+              <td>The service the incident is about.</td>
+            </tr>
+            <tr>
+              <td className="mono">subsystemName</td>
+              <td>
+                Carried as context; used as the service if{' '}
+                <span className="mono">applicationName</span> is empty.
+              </td>
+            </tr>
+            <tr>
+              <td className="mono">query</td>
+              <td>The signal, shown in the incident's summary line.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <p>
+        Recognition needs at least one of <span className="mono">alertName</span>,{' '}
+        <span className="mono">applicationName</span>, or{' '}
+        <span className="mono">subsystemName</span> to be present and non-empty. A body carrying
+        only generic fields like <span className="mono">severity</span> or{' '}
+        <span className="mono">query</span> is deliberately <em>not</em> accepted as Coralogix:
+        those names are too common to prove where the alert came from, and guessing would mean
+        filing someone else's payload as a Coralogix incident.
+      </p>
+
+      <div className="callout warn">
+        <span className="callout-label">Seeing "denied" lines in the agent's activity?</span>
+        <p style={{ margin: 0 }}>
+          That is the two halves being out of step: the trigger is connected but the source is
+          not. The agent receives a Coralogix-shaped alert, tries to query the Coralogix resource
+          it names, and is refused because your organization has no Coralogix connection saved.
+          Finish section 1 above and the same incident becomes investigable.
+        </p>
+      </div>
+
       <h2>Reference</h2>
       <div className="table-wrap">
         <table>
@@ -199,6 +339,21 @@ export function CoralogixDoc(): React.ReactElement {
             <tr>
               <td>Region domain</td>
               <td className="mono">coralogix.com · eu2.coralogix.com · coralogix.us · cx498.coralogix.com · coralogix.in · coralogixsg.com · ap3.coralogix.com</td>
+            </tr>
+            <tr>
+              <td>Trigger endpoint</td>
+              <td className="mono">POST https://api.landfalls.ai/triggers</td>
+            </tr>
+            <tr>
+              <td>Trigger auth</td>
+              <td>
+                <span className="mono">Authorization: Bearer &lt;ingest token&gt;</span>, the same
+                endpoint and token type Datadog and CloudWatch alarms also use
+              </td>
+            </tr>
+            <tr>
+              <td>Each trigger delivery</td>
+              <td>Opens one new incident: no dedup, no auto-close on recovery</td>
             </tr>
           </tbody>
         </table>
