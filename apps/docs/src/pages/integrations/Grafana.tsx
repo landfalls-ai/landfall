@@ -9,7 +9,7 @@ export function GrafanaDoc(): React.ReactElement {
         <h1>Grafana</h1>
         <p className="lead">
           Connect your own Grafana (self-hosted, or Grafana Cloud) as a source the investigator
-          agent reads from during an incident — reaching not just Grafana itself, but{' '}
+          agent reads from during an incident, reaching not just Grafana itself, but{' '}
           <strong>every datasource Grafana already has configured</strong> (Prometheus, Loki,
           Tempo, or anything else Landfall has no dedicated adapter for), proxied through Grafana's
           own query API.
@@ -19,7 +19,7 @@ export function GrafanaDoc(): React.ReactElement {
         <p>
           If you already run Grafana, it very likely aggregates more than Landfall has native
           plugins for. Connecting it directly to the same Prometheus and Loki you might also
-          connect separately adds no new reach — the real value is querying through Grafana to
+          connect separately adds no new reach. The real value is querying through Grafana to
           whatever <em>else</em> it has configured that Landfall doesn't have a dedicated adapter
           for. The investigator agent discovers your Grafana's datasource list first, then queries
           through whichever one is relevant to the incident, exactly as a human would in Grafana's
@@ -30,9 +30,9 @@ export function GrafanaDoc(): React.ReactElement {
         <p className="lead">
           An organization connects Grafana the same way every other telemetry source is connected:
           through the integrations wizard, authenticated with a Grafana{' '}
-          <strong>service account token</strong> — Grafana's own modern replacement for legacy API
+          <strong>service account token</strong>, Grafana's own modern replacement for legacy API
           keys. Once connected, the investigator agent can query it during an incident with{' '}
-          <strong>zero source-specific agent code</strong> — the same dynamic-discovery mechanism
+          <strong>zero source-specific agent code</strong>, the same dynamic-discovery mechanism
           every other source uses (see{' '}
           <a href="/architecture/integrations">Integrations architecture</a>).
         </p>
@@ -51,12 +51,12 @@ export function GrafanaDoc(): React.ReactElement {
         <h3>What you'll need</h3>
         <ul>
           <li>
-            A Grafana instance reachable FROM Landfall — the same genuine limitation already
+            A Grafana instance reachable FROM Landfall, the same genuine limitation already
             documented for Prometheus and Loki: a Grafana running inside your own private network
             is typically not reachable from a hosted Landfall the way a public SaaS API is.
           </li>
           <li>
-            A Grafana <strong>service account</strong> with the <strong>Viewer</strong> role —
+            A Grafana <strong>service account</strong> with the <strong>Viewer</strong> role.
             Grafana itself enforces read-only at that role, independent of anything Landfall
             chooses to call. A broader role works too, but Landfall never calls a write endpoint
             regardless of what the token could technically do.
@@ -71,7 +71,7 @@ export function GrafanaDoc(): React.ReactElement {
         <p className="lead">
           Landfall only ever <em>reads</em> through Grafana: it verifies the token is alive and
           then proxies queries when an incident is being investigated. Give it a service account
-          scoped to match — <strong>Viewer</strong>, not Admin or Editor.
+          scoped to match, <strong>Viewer</strong>, not Admin or Editor.
         </p>
         <ol className="steps">
           <li>
@@ -104,7 +104,7 @@ export function GrafanaDoc(): React.ReactElement {
                 />
               </div>
               <figcaption>
-                The token is shown exactly once, so this screenshot's value is redacted — copy the
+                The token is shown exactly once, so this screenshot's value is redacted. Copy the
                 real one from your own screen before closing the dialog, since Grafana itself never
                 shows it again either.
               </figcaption>
@@ -140,7 +140,7 @@ export function GrafanaDoc(): React.ReactElement {
             <h3>Test connection</h3>
             <p>
               Landfall calls your Grafana's own{' '}
-              <span className="mono">/api/datasources</span> endpoint before saving anything —
+              <span className="mono">/api/datasources</span> endpoint before saving anything,
               deliberately <strong>not</strong> <span className="mono">/api/health</span>, which
               answers <span className="mono">200</span> even for a garbage or missing token. A
               Grafana that can't be reached, or that rejects the supplied token, is refused outright
@@ -190,12 +190,12 @@ export function GrafanaDoc(): React.ReactElement {
           <ul style={{ margin: 0, paddingLeft: 18 }}>
             <li>
               Confirm the base URL is reachable FROM wherever core-api runs, not just from your own
-              browser/laptop — the two are frequently on different networks.
+              browser/laptop. The two are frequently on different networks.
             </li>
             <li>A 401/403 usually means the token was revoked, expired, or mistyped.</li>
             <li>
               The base URL should be the origin only (e.g.{' '}
-              <span className="mono">http://grafana.internal:3000</span>) — Landfall appends{' '}
+              <span className="mono">http://grafana.internal:3000</span>). Landfall appends{' '}
               <span className="mono">/api/…</span> itself.
             </li>
           </ul>
@@ -205,12 +205,9 @@ export function GrafanaDoc(): React.ReactElement {
         <p>
           Connecting Grafana (above) lets the investigator agent query through it during an
           investigation. Opening an incident automatically the moment a Grafana Unified Alerting
-          rule fires is a separate, independent capability — configured with a contact point
-          pointing at the exact same Alertmanager a Prometheus or Loki alerting rule already
-          notifies. See{' '}
-          <a href="/triggering/alertmanager">Triggering Integrations → Alertmanager</a> for that
-          setup, including Grafana's own addition to it. The two are independent; most teams
-          eventually set up both.
+          rule fires is a separate, independent capability, with its own dedicated setup guide: see{' '}
+          <a href="/triggering/grafana">Triggering Integrations → Grafana</a>. The two are
+          independent; most teams eventually set up both.
         </p>
 
         <h2>Reference</h2>
@@ -225,22 +222,22 @@ export function GrafanaDoc(): React.ReactElement {
             <tbody>
               <tr>
                 <td>Base URL</td>
-                <td>Your Grafana server's origin, reachable from Landfall — required</td>
+                <td>Your Grafana server's origin, reachable from Landfall, required</td>
               </tr>
               <tr>
                 <td>Service account token</td>
                 <td>
                   A Grafana service account token, <span className="mono">Viewer</span> role
-                  recommended — required
+                  recommended, required
                 </td>
               </tr>
               <tr>
                 <td>Read operations</td>
                 <td>
-                  <span className="mono">listDatasources</span> (discover what datasources exist —{' '}
+                  <span className="mono">listDatasources</span> (discover what datasources exist,{' '}
                   <span className="mono">/api/datasources</span>),{' '}
                   <span className="mono">queryDatasource</span> (proxy a query through Grafana to a
-                  named datasource UID — <span className="mono">/api/ds/query</span>). The response
+                  named datasource UID, <span className="mono">/api/ds/query</span>). The response
                   is Grafana's own Data Frame JSON shape, not the underlying datasource's native
                   format.
                 </td>

@@ -169,12 +169,12 @@ export function IntegrationsArchitectureDoc(): React.ReactElement {
             signature. Alertmanager joins Opsgenie specifically: it is the other source whose
             receiver can set a static header but cannot compute an HMAC. */}
         The steps above describe the family with its own dedicated webhook route and its own
-        per-organization credential (PagerDuty and GitHub verify a signature; Opsgenie and
-        Alertmanager — Prometheus's own alerting companion, see{' '}
-        <a href="/triggering/alertmanager">Triggering Integrations: Alertmanager</a> — present a
-        static per-organization shared-secret header instead, since neither's own webhook receiver
-        can compute an HMAC). A second family, Datadog, Coralogix, CloudWatch, and Sentry, shares
-        one route instead
+        per-organization credential. PagerDuty and GitHub verify a signature; Opsgenie and
+        Alertmanager (Prometheus's own alerting companion, see{' '}
+        <a href="/triggering/prometheus">Triggering Integrations: Prometheus</a>) present a static
+        per-organization shared-secret header instead, since neither's own webhook receiver can
+        compute an HMAC. A second family, Datadog, Coralogix, CloudWatch, and Sentry, shares one
+        route instead
         (<span className="mono">POST /triggers</span>), authenticated by a per-tenant bearer
         ingest token rather than a per-delivery signature, with the provider identified from the
         body's own shape. It skips step 4 (no <span className="mono">externalRef</span> dedup, so a
@@ -185,27 +185,31 @@ export function IntegrationsArchitectureDoc(): React.ReactElement {
         setup.
       </p>
       <p>
-        {/* 20260821-160438-loki: no new code-level family here at all — Loki's own bundled ruler
+        {/* 20260821-160438-loki: no new code-level family here at all, Loki's own bundled ruler
             is a second CALLER into the already-existing Alertmanager route above, not a new
             route. Recorded here rather than adding a third family, per this page's own "update,
-            don't fork" charter. */}
-        <a href="/integrations/loki">Loki</a>'s own bundled ruler adds no new family here either —
-        it is a second caller into the Alertmanager route already described above, using the same
+            don't fork" charter. 20260822-124217-grafana / 2026-08-23 operator directive: Loki and
+            Grafana each now get their OWN dedicated triggering doc (not shared with Prometheus),
+            even though the underlying delivery mechanism is the same Alertmanager route. */}
+        <a href="/integrations/loki">Loki</a>'s own bundled ruler adds no new family here either.
+        It is a second caller into the Alertmanager route already described above, using the same
         Prometheus-compatible alerting API. See{' '}
-        <a href="/triggering/alertmanager">Triggering Integrations: Alertmanager</a> for the detail.
+        <a href="/triggering/loki">Triggering Integrations: Loki</a> for its own setup and worked
+        example.
       </p>
       <p>
-        {/* 20260822-124217-grafana: same reasoning as Loki above — Grafana's own Unified Alerting
+        {/* 20260822-124217-grafana: same reasoning as Loki above, Grafana's own Unified Alerting
             "Alertmanager" contact point is a THIRD caller into the same route, not a new one.
             Despite the name, it pushes directly into Alertmanager's own ingestion API rather than
             calling a Landfall-controlled URL. */}
         <a href="/integrations/grafana">Grafana</a>'s own Unified Alerting adds no new family
-        either — its "Alertmanager" contact point pushes fired alerts directly into the same
+        either. Its "Alertmanager" contact point pushes fired alerts directly into the same
         already-running Alertmanager's ingestion API, the identical entry point Prometheus and
         Loki's ruler already use. This is also the mechanism behind Grafana's read side: a
         connected Grafana lets the investigator agent query through it to any datasource Grafana
         itself has configured, not only Prometheus or Loki. See{' '}
-        <a href="/triggering/alertmanager">Triggering Integrations: Alertmanager</a> for the detail.
+        <a href="/triggering/grafana">Triggering Integrations: Grafana</a> for its own setup and
+        worked example.
       </p>
 
       <h2 id="read-only">Read-only is enforced at the credential, not by convention</h2>
@@ -315,25 +319,25 @@ export function IntegrationsArchitectureDoc(): React.ReactElement {
               <td>Prometheus</td>
               <td>Per-tenant base URL + optional bearer/basic auth</td>
               <td>Yes</td>
-              <td>No — see Alertmanager below</td>
+              <td>Yes: alerting rule fires, delivered through Alertmanager (see below)</td>
             </tr>
             <tr>
               <td>Alertmanager</td>
               <td>Per-organization shared-secret webhook header (own dedicated route, Opsgenie's model)</td>
-              <td>No — reads go through the Prometheus connection above, not this route</td>
+              <td>No; reads go through the Prometheus connection above, not this route</td>
               <td>Yes: firing/resolved notifications, deduplicated by groupKey</td>
             </tr>
             <tr>
               <td>Loki</td>
               <td>Per-tenant base URL + optional tenant id (X-Scope-OrgID) + optional bearer/basic auth</td>
               <td>Yes</td>
-              <td>No — its own ruler notifies through the Alertmanager route above, not a new one</td>
+              <td>Yes: its own ruler notifies through the Alertmanager route above, not a new one</td>
             </tr>
             <tr>
               <td>Grafana</td>
               <td>Per-tenant base URL + service account token (Viewer role)</td>
-              <td>Yes — reaches any datasource Grafana itself has configured, not just Prometheus/Loki</td>
-              <td>No — its own Unified Alerting notifies through the Alertmanager route above, not a new one</td>
+              <td>Yes; reaches any datasource Grafana itself has configured, not just Prometheus/Loki</td>
+              <td>Yes: its own Unified Alerting notifies through the Alertmanager route above, not a new one</td>
             </tr>
           </tbody>
         </table>
