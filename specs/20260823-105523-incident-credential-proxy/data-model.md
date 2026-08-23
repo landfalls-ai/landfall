@@ -1,91 +1,121 @@
 # Data Model: Per-Incident Credential Proxy for War-Room Investigators
 
-Every entity below is either an **existing** model extended with new columns/behavior, or
-new but composed entirely from existing tables/enums (per `research.md` D1-D6). No new
-credential-storage table is introduced anywhere in this model.
+**Revision note (2026-08-23)**: rewritten after senior design review found the original
+`EdgeAgentSession` foreign key pointed at a table that does not exist in this schema. See
+`research.md` D3 for the correction. This version has one genuinely new table
+(`SignalsProxyGrant`) and otherwise only extends existing rows/columns.
 
-## Proxy Grant
+## Proxy Grant → `SignalsProxyGrant` (new table, standalone)
 
-Realized as **two existing rows, extended**, not one new table — because the spec's single
-"Proxy Grant" concept has two real call sites (`research.md` D3 correction).
+Not foreign-keyed to any presence table — edge presence is event-sourced, not a durable
+row (`research.md` D3). This table *is* the durable record; nothing else backs it.
 
-### Edge Bridge investigator (`EdgeAgentSession` — existing table backing `join`/`heartbeat`/`leave`)
-
-| Field | Status | Notes |
+| Field | Type | Notes |
 |---|---|---|
-| `incidentId` | existing | Already the path scope (`/o/:slug/incidents/:incidentId/edge`). |
-| `humanActorId` | existing | Verified session subject (never client-supplied). |
-| `agentInstanceId` | existing | Already distinct per agent process/tool. |
-| `joinedAt` / `leftAt` | existing | Presence lifecycle. |
-| `proxyGrantId` *(new)* | **new** | FK to a new lightweight `EdgeProxyGrant` row minted on `join`, revoked on `leave` **or** on the incident resolving, whichever comes first. |
+| `id` | uuid | PK. |
+| `tenantId` | uuid | RLS-scoped, same discipline as every other tenant-owned table. |
+| `incidentId` | uuid | The war room this grant is scoped to. |
+| `humanActorId` | uuid | The authorizing human (verified session subject at `join`, never client-supplied). |
+| `agentInstanceId` | uuid | Server-issued at `join` via `randomUUID()` (matches how `EdgeService` already issues it for presence — this table adds a durable partner record, it doesn't change how the id is minted). |
+| `createdAt` | timestamptz | When `join` minted this grant. |
+| `revokedAt` | timestamptz? | Null while live. Set by: (a) matching `leave` call for this exact `agentInstanceId`, (b) the incident-resolve listener (`research.md` D5, defense-in-depth), (c) the per-request "incident still open" check failing (D5's *primary* enforcement — see below). |
 
-### Connector investigator (`McpGrant` — existing table, `libs/persistence/prisma/schema.prisma:1297`)
+Index: `(tenantId, incidentId)` for the revocation sweep; `(tenantId, incidentId,
+humanActorId, agentInstanceId)` unique, so `join` is idempotent for the same investigator
+re-joining with the same instance.
 
-| Field | Status | Notes |
-|---|---|---|
-| `incidentId` | existing | Already nullable-optional incident scoping (FR-033, prior feature). |
-| `userId` | existing | The authorizing human. |
-| `scopes` | existing | Gains one new value: `signals:read` (alongside `mcp:read`/`mcp:ack`, `libs/mcp-gateway/src/types.ts:234`). |
-| `revokedAt` | existing | Already the revocation column; **new writer**: an incident-resolution listener sets it for every grant matching `incidentId`, alongside the existing manual-revoke and reuse-detected-replay writers. |
+**Enforcement is fresh-per-request, not solely row-state.** Even a not-yet-`revokedAt` row
+is denied if a live read of the incident's own status shows it resolved — the revocation
+listener (D5) keeps the row's state honest for reporting/audit, but a request never trusts
+`revokedAt = null` alone as proof the incident is still open; it re-checks status directly
+the same request, which is what makes the 60-second bound in SC-003 achievable even if the
+listener is delayed or down.
 
-Both rows converge on the same enforcement shape: **live grant + incident still open +
-investigator still present** must all hold, checked fresh on every proxied call (never
-cached from token claims alone — same discipline `mcp-gateway.service.ts`'s `resolveScope`
-already applies to grant liveness and org membership).
+## Existing route, extended: `SignalsController` / `SignalsService`
 
-## Proxied Access Token
+No new route. `apps/core-api/src/signals/signals.controller.ts`'s existing
+`POST /o/:slug/incidents/:id/plugins/:source/invoke` gains, ahead of its existing call into
+`SignalsService.invoke`:
 
-Not a new token *type*. Reuses whichever bearer credential the calling surface already
-verifies per request:
+1. A `SignalsProxyGrant` lookup for `(tenantId, incidentId=:id, humanActorId=req.user.sub,
+   agentInstanceId=<from request>)` — must be live.
+2. The incident-still-open check (`research.md` D5/D6).
+3. On failure: `{ status: 403, error: 'out-of-scope' }` (matching
+   `WidgetDataController`'s existing shape) **and** the new denial-visibility write (below)
+   — instead of, not in addition to, silently falling through to the existing
+   `PoliciesGuard` edge-session short-circuit that made this route over-reachable in the
+   first place (`research.md` D2). Closing that gap is this change's own job, not a
+   side effect.
 
-- Edge Bridge: the existing session cookie/bearer (`SessionAuthGuard`) plus the request's
-  own `agentInstanceId` — no new token to mint.
-- Connector: the existing 30-minute HS256 `McpAccessToken` (`mcp-token.service.ts`), whose
-  `scope` claim now can carry `signals:read`.
+`connectionId`/`accountId` continue to flow through exactly as `InvokeBody` already
+supports — the first draft's proposed request shape dropped these; corrected here to keep
+parity with the route it's extending, not regress management-account/multi-connection
+support.
 
-The "short-lived, task-scoped" property FR-003 asks for comes from a narrower place than a
-new token: the **query itself** is scoped per-call by the new route handler (source +
-operation + params, validated the same way `WidgetDataController` validates
-`withinScope(claims, source, operation)` today), not by minting a bespoke token per query.
-This mirrors D2's decision not to add a second token scheme.
+## Access Event → extend the existing `SignalsService.recordInvoke` audit write
 
-## Access Event
+No new audit action string. `SignalsService.recordInvoke` already writes `action:
+'signal.invoke'` with `metadata: { source, operation, params, incidentId, connectionId,
+partial, error }` (`AuditEntryInput`, `libs/observability/src/audit/audit.service.ts`).
+Extend the same call:
 
-An `AuditEntryInput` (`libs/observability/src/audit/audit.service.ts`) — no new table.
-
-| `AuditEntryInput` field | Value for a proxied signals call |
+| `AuditEntryInput` field | New/changed value |
 |---|---|
-| `tenantId` | The org. |
-| `actorType` | `'agent'` — the existing enum value (`schema.prisma`: `enum ActorType { human system agent }`), unused by any call site today; this feature is its first real use. |
-| `actorId` | The **agent instance id** (Edge Bridge) or **grant id** (connector) — the acting entity, not the authorizing human. |
-| `action` | `'signals.proxy.query'` (new action string, same family as the existing `'mcp.tool.call'`/`'mcp.session.established'`). |
-| `targetType` / `targetId` | `'integration'` / the source name (`cloudwatch`, `grafana`, …). |
-| `outcome` | `AuditOutcome.allowed` \| `.denied` — the existing enum, reused as-is. |
-| `metadata` | `{ humanActorId, incidentId, source, operation, connectionId, agentClientName?, agentClientVersion?, denialReason? }` — the blended identity (human + agent) lives here since `AuditEntryInput` has one `actorId` slot, matching how `mcp-gateway.service.ts:281` already puts `{ tool: name, slug, grantId }` in `metadata` rather than trying to fit two identities into `actorId`. |
+| `actorType` | `'agent'` — genuinely unused by any audit-log call site today (44 `human`, 21 `system`, 0 `agent` across the codebase), first real use. |
+| `actorId` | The acting `agentInstanceId` (previously the human subject; the human moves into `metadata` alongside the agent so both survive in one record, matching how `mcp-gateway.service.ts` already puts `{tool, grantId}` in `metadata` rather than splitting `actorId`). |
+| `metadata` | Existing fields unchanged, **plus** `humanActorId`, `agentInstanceId`, `agentClientName?`, `agentClientVersion?`. |
+| `outcome` | Existing `allowed`/`denied` — `denied` now also covers the new grant/incident-open checks, not only provider failures. |
 
-Appended to the same hash chain feature 001 already computes (`computeEntryHash`) — no
-second chain, per D4.
+Appended to the same hash chain feature 001 already computes — confirmed no schema change
+needed beyond populating fields that already exist on `AuditEntryInput`.
 
-## Connected Integration *(existing, unchanged)*
+## Audit read surface — small, bounded extension (new; makes SC-002 achievable)
 
-`TenantCredentialResolver` / `SOURCE_TO_INTEGRATION` (`apps/core-api/src/signals/
-tenant-credential-resolver.ts`) — the org-level, credential-holding connection. This
-feature adds callers, never a new representation of the integration itself.
+Verified: `GET /o/:slug/audit` → `AuditQueryService.query` → `toContract()` currently
+projects `{id, actorType, actorId, action, targetType, targetId, outcome, occurredAt}` —
+**no `metadata`**, no `incidentId`/`actorType` filter. Without this, a reviewer cannot see
+which human, which incident, or the denial reason for any Access Event — User Story 2 as
+specified is not achievable through the only existing read path.
 
-## War Room Membership *(existing, unchanged)*
+- `AuditLogEntrySchema` (`libs/contracts/src/dto/audit.ts`) gains an optional `metadata`
+  field.
+- `AuditQueryService.query` gains optional `incidentId` and `actorType` filter params.
 
-Org `membership` (already re-checked per-request by the connector gateway, D5's precision
-correction) plus the Edge Bridge's own join/leave presence state — this feature's new
-revocation listeners key off state that already exists; they add no new membership model.
+Scoped narrowly to what SC-002's acceptance scenarios need (filter to
+agent-initiated calls, see the incident/human/reason) — not a general-purpose audit UI
+redesign.
+
+## Timeline visibility on denial (new; FR-008)
+
+One new event type, appended through the same mechanism `EdgeService` already uses for
+`edge.participant.joined`/`.left` (`@landfall/edge-consolidation`): `edge.signals.denied`,
+carrying `{ humanActorId, agentInstanceId, source, operation, reason }`. Written **only on
+denial**, not on every allowed read — an allowed read is unremarkable investigation
+activity; a denial is the thing FR-008 says the room needs to see without opening a
+separate audit log.
+
+## Deferred (not part of this data model): connector `McpGrant` changes
+
+`research.md` D4 defers the hosted-connector surface. No changes to `McpGrant`,
+`McpScopeName`, `libs/auth/src/mcp-token.ts`, `registration-policy.ts`, or the consent
+screen in this feature. `McpGrant.incidentId` remains as-is (already real, already
+enforced for the connector's existing read tools) — a future feature picks this surface
+back up once the redaction-pipeline question (D4) has its own design.
+
+## Explicitly out of scope: write/remediation credentials
+
+`remediation.service.ts`'s `AwsRemediationAdapter` continues to be built from process-wide
+`AppConfigService.aws` config, unchanged by this feature (`research.md` D8). Recorded as a
+known, separately-tracked gap — not silently assumed solved.
 
 ## Entity relationships
 
 ```text
-Organization ──< Connected Integration (existing)
-Organization ──< Membership (existing; org-level, already re-checked per request)
-Incident ──< EdgeAgentSession (existing; join/heartbeat/leave)
-Incident ──< McpGrant (existing; optional incidentId)
-EdgeAgentSession ──1:1── EdgeProxyGrant (NEW — minted on join, revoked on leave/incident-resolve)
-McpGrant ── revoked on incident-resolve (NEW listener; grant row itself is existing)
-(EdgeProxyGrant | McpGrant) ──< Access Event (AuditLogEntry, existing table, new action string)
+Organization ──< Connected Integration (existing, unchanged)
+Organization ──< Membership (existing; org-level)
+Incident ──< SignalsProxyGrant (NEW; standalone, keyed by incident+human+agent-instance)
+Incident ── NATS 'landfall.events.*.incident.*' resolve → revokes matching SignalsProxyGrant rows (defense-in-depth; primary enforcement is per-request)
+SignalsProxyGrant ──< Access Event (AuditLogEntry, existing table, existing 'signal.invoke' action, extended metadata)
+SignalsProxyGrant, denied ──< Timeline Event ('edge.signals.denied', NEW event type, existing append mechanism)
+Incident ──< McpGrant (existing; connector surface; UNCHANGED — deferred, D4)
 ```

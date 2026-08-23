@@ -1,40 +1,52 @@
-# Quickstart: Per-Incident Credential Proxy
+# Quickstart: Per-Incident Credential Proxy (Edge Bridge surface)
 
-Manual/local verification once implemented — mirrors the existing `pnpm dev:up` +
-`pnpm nx serve core-api` local loop (`CLAUDE.md`), no new local infra required since this
-feature adds no new datastore.
+**Revision note (2026-08-23)**: rewritten to match the corrected design — one existing
+route hardened, not a new one; connector surface deferred (`research.md` D4). No new local
+infra required.
 
 ## 1. Connect an integration and open an incident
 
-Standard onboarding flow already in place (e.g. connect the local Grafana/Loki compose
-services per their own docs pages). Declare an incident so a war room exists.
+Standard onboarding flow (e.g. the local Grafana/Loki compose services already documented
+by their own setup guides). Declare an incident so a war room exists.
 
-## 2. Edge Bridge path
+## 2. Edge Bridge path (this feature's scope)
 
-1. `landfall serve` (or the `join_war_room` MCP tool already used interactively) to join
-   the incident as an investigator.
-2. Call the new `signals/query` route (or its MCP tool wrapper) for a connected source,
-   e.g. `{ source: 'loki', operation: 'queryRange', params: { query: '{app="core-api"}' } }`.
-3. Confirm the response is the plugin's raw envelope, and that no credential material
-   appears anywhere in the request/response the investigator's own client can see.
-4. Call `leave`. Confirm a repeat query is denied (`out-of-scope`).
+1. Join the incident as a non-guest edge investigator (`EdgeController`'s existing `join`
+   route) — confirm a `SignalsProxyGrant` row is minted.
+2. Call `POST /o/:slug/incidents/:id/plugins/:source/invoke` with a real
+   `agentInstanceId`, e.g. `{ source: 'loki', operation: 'queryRange', params: { query:
+   '{app="core-api"}' }, agentInstanceId: '<from join>' }`.
+3. Confirm the response is the plugin's raw envelope and that no credential material
+   appears in the request/response.
+4. **Guest regression check** (the gap this feature closes, `research.md` D2): join as a
+   guest (no org membership); confirm the same route now denies with `out-of-scope` —
+   before this feature, a guest could call it successfully.
+5. Call `leave`. Confirm a repeat query with the same `agentInstanceId` is denied.
+6. Resolve the incident. Confirm a repeat query is denied within ~60s (SC-003), via the
+   per-request incident-open check — this should hold even if the NATS revocation listener
+   is deliberately stopped, since that listener is defense-in-depth, not the primary
+   enforcement (`research.md` D5).
 
-## 3. Connector path
+## 3. Audit verification
 
-1. Complete the OAuth connector flow for the org, incident-scoped (`incidentId` set on the
-   resulting `McpGrant`, per existing feature 042/030 behavior).
-2. Call `query_signals`. Confirm it succeeds and produces an Access Event.
-3. Resolve the incident. Confirm the grant's `revokedAt` gets set within ~60s (SC-003) and
-   a repeat `query_signals` call is refused.
+Query `GET /o/:slug/audit?incidentId=...&actorType=agent` (the new filters) and confirm
+each entry's `metadata` names both the human and the agent instance, per `data-model.md`'s
+extended `signal.invoke` shape — independently testable per `spec.md` User Story 2.
 
-## 4. Audit verification
+## 4. Timeline verification (FR-008)
 
-Query `audit_log_entries` for `action = 'signals.proxy.query'` and confirm every row's
-`metadata` names both the human and the agent/tool, per `data-model.md`'s Access Event
-shape — independent of any other feature, per `spec.md` User Story 2's own independent test.
+Confirm the guest-denial and post-leave-denial calls above each produced one
+`edge.signals.denied` event visible in the incident's own timeline, not only in the audit
+log.
+
+## Not covered by this pass (see `research.md` D4)
+
+The hosted connector's `query_signals` tool and a `landfall-cli` MCP wrapper for the Edge
+Bridge route are both out of scope here — the connector is deferred to a follow-up feature,
+and the CLI-side wrapper is a separately sequenced PR in `landfalls-ai/landfall-cli` per
+the established two-PR rhythm. This quickstart verifies the REST route directly.
 
 ## 5. Regression coverage
 
-`pnpm nx run-many -t test:integration` — this feature's own contract tests
-(`contracts/incident-signals-proxy.md`) join the existing Testcontainers suite (Postgres +
-Redis + NATS + OpenFGA + MailHog) rather than requiring new infrastructure.
+`pnpm nx run-many -t test:integration` — new spec files join the existing Testcontainers
+suite (Postgres, Redis, NATS, OpenFGA, MailHog); no new infrastructure required.

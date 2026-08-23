@@ -68,7 +68,7 @@ An incident commander resolves an incident. Every proxy-issued scope tied to tha
 
 - **FR-001**: System MUST NOT expose any connected integration's underlying credential (API key, cloud role, database password, or equivalent) to any investigator, human or agent, joined to a war room.
 - **FR-002**: System MUST route every read and write call an investigator or their agent makes against a connected integration, during an incident, through Landfall's own proxy.
-- **FR-003**: Proxy MUST issue a short-lived, task-scoped access token for each proxied call rather than forwarding the full scope of the underlying JIT, break-glass, or static grant behind the integration.
+- **FR-003**: Proxy MUST enforce access that is scoped to the specific task and short-lived relative to the underlying JIT, break-glass, or static grant behind the integration — never simply forwarding that grant's full scope or duration unchanged. (This does not mandate minting a distinct token per call: a per-request re-check against a shorter-lived grant satisfies the same property, and is the mechanism `plan.md` actually uses.)
 - **FR-004**: System MUST record, for every proxied call, the acting human investigator, the acting agent or tool (if any), the target resource, the action taken, the incident it was made under, and whether it was allowed or denied.
 - **FR-005**: Proxy-issued access MUST be scoped to the war room's own lifecycle: available once the incident is declared and the war room opens, and automatically revoked when the incident resolves.
 - **FR-006**: System MUST revoke an individual investigator's (and their agent's) proxied access when that investigator leaves the war room, independent of whether the incident itself is still open.
@@ -78,6 +78,7 @@ An incident commander resolves an incident. Every proxy-issued scope tied to tha
 - **FR-010**: System MUST support proxying access for every category of already-connected integration through one common mechanism, without per-provider special-casing of the proxy itself.
 - **FR-011**: When a resolved incident reopens, System MUST treat it as a new access window: no token or grant from the earlier open period is reactivated.
 - **FR-012**: When multiple investigators are active in the same war room, System MUST issue each of them independently scoped, independently revocable access rather than a single access grant shared across the room.
+- **FR-013**: The docs site's single "Integrations Architecture" page MUST be updated to describe the incident-scoped, per-investigator access model this feature adds, rather than a parallel or forked description of it (Constitution v1.2.0 item 4).
 
 ### Key Entities *(include if feature involves data)*
 
@@ -101,6 +102,6 @@ An incident commander resolves an incident. Every proxy-issued scope tied to tha
 
 - This feature governs access mediated through Landfall's own platform (agent tool calls and UI-triggered integration queries). It does not, and cannot, control an investigator's personal or local infrastructure credentials held outside the product.
 - "Agent" means any AI agent or automated tool acting inside a war room on behalf of, or alongside, a specific human investigator. Every proxied call resolves to exactly one authorizing human membership; there is no agent access independent of a human's presence in the room.
-- Remediation and write actions continue to go through the existing propose-then-human-approve pipeline. This feature scopes the credential used to execute an already-approved action; it does not change the approval gate itself.
+- Remediation and write actions continue to go through the existing propose-then-human-approve pipeline; this feature does not change the approval gate itself. **Correction (senior design review, 2026-08-23)**: the credential used to *execute* an approved remediation is a pre-existing, separately-tracked gap (it is currently a single process-wide credential, not resolved per tenant) — this feature does not scope or otherwise touch it, and does not claim to. This feature covers proxied *reads* end to end; the write-execution credential is out of scope for this pass.
 - The underlying connected integration's own credential, however it was obtained (static key, JIT grant, break-glass role), remains the outer bound of what the proxy can ever grant. The proxy can only narrow that access further, never exceed it.
 - Revocation on incident-resolve or investigator-leave targets near-real-time (within about a minute), consistent with how the platform's other realtime state already propagates, not literal same-millisecond cutover.

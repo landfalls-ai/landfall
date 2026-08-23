@@ -2,194 +2,246 @@
 
 **Feature**: `specs/20260823-105523-incident-credential-proxy`
 **Purpose**: Resolve every open question from `spec.md` against the *actual* source in this
-repo before design, per Constitution v1.3.0's mandatory senior review — a plan whose reuse
-claims aren't source-verified is exactly what that gate exists to catch.
+repo before design, per Constitution v1.3.0's mandatory senior review.
 
-## Headline finding
+**Revision note (2026-08-23)**: this document was rewritten after a senior design review
+(run per the constitution's mandatory gate) found the first draft's headline premise false
+and one design decision built on a table that doesn't exist. Both are corrected below, along
+with a **live security gap the review surfaced that predates this feature and that closing
+is now this feature's own job**, not a hypothetical this feature was invented to prevent.
 
-This is **not** a green-field credential proxy. Landfall already has one (feature 002/046),
-already read-only, already tenant-isolated, already never exposes raw credentials to a
-caller. What it does **not** yet do is reach the *edge/MCP* investigator surface at all — an
-external investigator (a human's own coding agent, joined via `mcp__landfall__*` tools) today
-has **zero** platform-mediated path to a connected integration. If they want live infra data
-mid-incident, they have no choice but to reach for their own separately-held local
-credentials — which is exactly the risk the spec exists to close. The actual gap is narrower
-and more concrete than "build a proxy": **extend the edge/MCP surface into the existing
-proxy, and add incident-lifecycle-triggered revocation, which doesn't exist yet either.**
+## Headline finding (corrected)
 
-## D1: Credential resolution — reuse, don't rebuild
+This is **not** a green-field credential proxy, and it is **not** true that external
+investigators have zero platform-mediated path to a connected integration. Both were wrong.
+What's actually true, verified directly against source:
 
-**Decision**: Route every new proxied call through the existing
-`TenantCredentialResolver` (`apps/core-api/src/signals/tenant-credential-resolver.ts`) →
-`TenantPluginRegistry`/`PluginRegistry` (`libs/signals/src/proxy/proxy.ts`,
-`libs/signals/src/registry/registry.ts`) chain. This is already: per-`(tenantId,
-integrationId, connectionId)`, RLS-scoped (`ConfigStore` reads inside `withTenant`),
-cached with a 60s TTL (`CREDENTIAL_CACHE_TTL_MS`), fails closed on an unconfigured/ambiguous/
-removed connection, and structurally never returns the credential to a caller — the plugins
-hold it in a private field (`libs/signals/src/proxy/proxy.ts`'s own header comment: "the
-credentials are held inside the plugins' private fields and are NEVER returned to a caller").
+1. Landfall already has a working, tenant-isolated, credential-never-exposed-to-caller
+   proxy (feature 002/046: `TenantCredentialResolver` → `TenantPluginRegistry`). D1 stands
+   unchanged from the first draft.
+2. **An incident-scoped, guarded, audited route onto that proxy already exists**:
+   `SignalsController` (`apps/core-api/src/signals/signals.controller.ts`),
+   `POST /o/:slug/incidents/:id/plugins/:source/invoke`, backed by `SignalsService`.
+3. **That route is already reachable by an Edge Bridge investigator today — including a
+   war-room guest with no organization membership at all** (D2 below). This is a real,
+   currently-live gap, not a risk this feature is preventing pre-emptively — it's a risk
+   this feature now has to close.
 
-**Rationale**: FR-001/FR-003/FR-007/FR-010 of `spec.md` describe properties this registry
-already has. Building a second credential-holding layer would violate Principle I
-(Buy/Adopt — here, adopt Landfall's *own* prior work) and create two places raw credentials
-are read instead of one.
+The genuinely new work this feature does is narrower than the first draft claimed:
+harden an existing route so it actually enforces war-room participation (not just
+edge-token/incident-id string equality), add incident-lifecycle-triggered revocation
+(confirmed still fully new, D5), add blended human+agent attribution to its existing audit
+write, and surface a denial in the war room's own timeline (FR-008, previously
+undesigned).
 
-**Alternatives considered**: A parallel proxy scoped specifically to war rooms — rejected,
-duplicates FR-003/FR-010's "no per-provider special-casing" guarantee the existing registry
-already provides across 8 plugins (cloudwatch, datadog, coralogix, github, sentry,
-prometheus, loki, grafana).
+## D1: Credential resolution — reuse, don't rebuild (unchanged)
 
-## D2: The capability-token shape already exists — extend it, don't invent a second one
+**Decision**: Route every proxied call through the existing `TenantCredentialResolver` →
+`TenantPluginRegistry`/`PluginRegistry` chain (`libs/signals/src/proxy/proxy.ts`,
+`libs/signals/src/registry/registry.ts`, `apps/core-api/src/signals/
+tenant-credential-resolver.ts`). Confirmed correct on review: 60s cache TTL
+(`CREDENTIAL_CACHE_TTL_MS`), RLS via `withTenant`, fails closed, credentials held in the
+plugins' private fields and never returned to a caller. `TenantContext` is `{ tenantId,
+actorId, connectionId?, accountId? }` — all four fields, not three.
 
-**Decision**: Model the new war-room-scoped proxied call on the existing
-`WidgetDataController`/`WidgetTokenService` pattern (`apps/core-api/src/widget-data/`,
-feature 046 FR-030/036/041): a short-TTL, signed, scope-limited token whose claims —
-never the request body — are the only source of `tenantId`/`connectionId`/scope
-(`widget-data.controller.ts`: "There is no assignment from request to scope to get
-wrong"). But rather than minting a *second, parallel* token type, reuse the MCP access
-token that already exists for edge/MCP callers (`apps/core-api/src/mcp-gateway/
-mcp-token.service.ts`): a self-contained HS256 JWT, 30-minute TTL, carrying
-`{tid, gid, scope, resource}`, already bound to one `McpGrant` row.
+## D2: The route to harden already exists — and it currently has a real authorization gap
 
-**Load-bearing existing fact**: `McpGrant` (`libs/persistence/prisma/schema.prisma:1297`)
-**already has an `incidentId` column** — "Non-null ⇒ this connection may read that ONE
-incident only (FR-033)" — from an earlier feature (the remote/edge gateway work). War-room
-scoping of the *grant* is not new to build; it already exists for MCP callers. What's new is
-(a) a `scopes` value that actually reaches the signals registry, since none currently does,
-and (b) revocation triggered by the incident's own lifecycle rather than only by manual
-`/revoke` (`assistants.controller.ts`) or passive expiry.
+**Decision**: Extend `SignalsController.invoke`/`SignalsService` **in place**, rather than
+adding a parallel route, per the review's finding that a second route would leave the
+weaker original one callable with the same token — defeating every new check this feature
+adds.
 
-**Rationale**: One token scheme, one verification path, one revocation model — adding a
-second JWT type for signals-proxy calls would mean two places to get token verification
-right, which Principle VI (framework/pattern discipline) argues against.
+**The gap, verified directly**: `SignalsController` is guarded by `@RequirePermission
+('member', { objectType: 'organization', param: 'slug' })`, enforced by
+`PoliciesGuard.canActivate` (`libs/auth/src/policies.guard.ts`). But that guard has an
+edge-session short-circuit (feature 024):
 
-**Alternatives considered**: A dedicated `WarRoomSignalsTokenService` mirroring
-`WidgetTokenService` exactly — rejected once `McpGrant.incidentId` was found; it would
-duplicate scoping data the grant already carries.
+```ts
+const edge = request.user?.edge;
+if (edge) {
+  const incidentId = params['incidentId'] ?? params['id'];
+  if (slug === edge.slug && incidentId === edge.incidentId) {
+    return true; // — skips the OpenFGA `member` check entirely
+  }
+}
+```
 
-## D3: The proxy surface must be added to `edge.controller.ts` — this is the real gap
+`SignalsController.invoke`'s route param is literally named `id` (`@Post('incidents/:id/
+plugins/:source/invoke')`), which is exactly the `params['id']` fallback this short-circuit
+matches. And `edge-share.service.ts` mints edge sessions for **guests**
+(`Organization.guestJoinEnabled`, `sub = guest:<uuid>`, no org membership row at all) with
+an 8-hour TTL. Net effect, confirmed by reading both files: **a war-room guest can call this
+route today and read anything the org has connected** — CloudWatch, Datadog, Grafana, Loki,
+GitHub, Sentry — with zero membership check. This was true before this feature and is
+independent of it; this feature is what finally closes it, by adding an explicit
+investigator/participation check inside the route handler itself rather than relying on the
+controller-level guard.
 
-**Decision**: Add a new proxied-read route family alongside the existing edge routes
-(`apps/core-api/src/edge/edge.controller.ts`: `join`, `heartbeat`, `leave`, `contributions`,
-`presence`, `summary`, `context/frame`, `context/delta`, `context/search`). Verified by
-reading every route on that controller: **none of them touch `@landfall/signals` or the
-plugin registry today.** The edge/MCP surface is entirely about the war room's *own* state
-(timeline, findings, context bundles) — never a connected integration. This is the concrete
-mechanism gap FR-002 and FR-010 close.
+**Rationale**: `spec.md`'s own edge case already requires this ("a call from an agent that
+isn't tied to any active human war-room membership… is denied") — the existing route simply
+doesn't deliver that promise yet. Fixing it here, on the route this feature already touches,
+is the natural place; leaving it while adding new checks alongside it would be adding a
+second, better-guarded door next to an unlocked one.
 
-**Rationale**: `CLAUDE.md`'s binding integration Definition-of-Done item 2 requires an
-integration's read surface to reach the agent through "the existing dynamic discovery
-mechanism" — for an *edge*-joined agent, no mechanism currently reaches it at all, dynamic
-or otherwise. This feature is what makes that true for the first time for external
-investigators, not merely a hardening pass on an existing path.
+## D3: Proxy Grant — a new standalone row, not a phantom foreign key
 
-**Correction — there are two distinct investigator surfaces, not one, and they favor
-different pieces of this feature**:
+**Correction**: the first draft described a `1:1` FK from an `EdgeAgentSession` table.
+**That table does not exist anywhere in this repo** — grepped the full schema and both
+`apps/` and `libs/`, zero matches. Edge presence is event-sourced
+(`edge.participant.joined`/`.left` events via `@landfall/edge-consolidation`,
+`edge.service.ts`), with live presence held ephemerally in `RoomStateService`, not a durable
+row (feature 116 deliberately removed the durable heartbeat table). `EdgeService.grant()`,
+the existing per-call edge authorization check, reads only the `joined` event and **never
+checks for a matching `left` event** — a departed agent still passes it today, which is a
+second, independent reason FR-006 ("leaves the war room ⇒ access revokes") is genuinely new
+and cannot lean on `grant()` as-is.
 
-- **Edge Bridge** (`edge.controller.ts`, `/o/:slug/incidents/:incidentId/edge`,
-  `SessionAuthGuard` + `PoliciesGuard`, feature 006/012/021/025 — a human's own local
-  coding agent, `landfall serve`). Already **path-scoped to one incident**, already tracks
-  a per-call `agentInstanceId` distinct from the human's own session (`join`/`heartbeat`/
-  `leave`/`contributions` bodies all carry it; the file's own header comment: "humanActorId
-  is ALWAYS the verified session subject, never the body"), and **already has a `leave`
-  endpoint** the war room's departure event runs through today. This is the natural home
-  for the war-room-lifecycle grant/revoke in FR-005/FR-006: `join` is where a per-investigator
-  proxy grant should start, `leave` is where it should already end (today it only ends the
-  presence/heartbeat state, not any credential access, because there is none yet to end).
-- **Connector gateway** (`mcp-gateway.service.ts`, feature 042/030 — the hosted,
-  OAuth-granted, ChatGPT-compatible remote MCP surface). Has `McpGrant.incidentId` (D2) but
-  no per-agent-instance identity, no `join`/`leave` semantics, and no code path today that
-  revokes on incident resolution (D5).
+**Decision**: A new, standalone `SignalsProxyGrant` table, **not** foreign-keyed to
+anything presence-related, keyed on `(tenantId, incidentId, humanActorId,
+agentInstanceId)`. Minted on `join` (`agentInstanceId` is server-issued there via
+`randomUUID()`, per `edge.service.ts` — not client-supplied, correcting the first draft's
+claim that `join`'s body already carries it). Revoked on `leave` for that exact
+`agentInstanceId`, or on the incident resolving (D5), whichever comes first — checked fresh
+per call, the same discipline `resolveScope` already applies to `McpGrant` liveness.
 
-Both are real "investigator" entry points per `PRODUCT_PLAN.md` §6's two-way-MCP
-architecture, so FR-002/FR-010 apply to both; the mechanism differs by surface (Edge
-Bridge's `join`/`leave` vs. the connector's incident-resolve listener on `McpGrant`), and
-Phase 1 design (`data-model.md`) treats them as two call sites onto the *same* underlying
-Proxy Grant concept, not two independent features.
+The connector surface's `McpGrant.incidentId` (real, populated, enforced — reconfirmed on
+review) remains a second, separate grant kind for the hosted-connector caller. See D4 for
+why that surface is deferred rather than wired up in this pass.
 
-## D4: Attribution — extend an existing audit call, don't add a parallel log
+## D4: Connector surface (`query_signals` MCP tool) — deferred, with reason
 
-**Decision**: Every proxied edge call already funnels through
-`McpGatewayService`'s `CallToolRequestSchema` handler (`mcp-gateway.service.ts:262-283`),
-which **already** writes an audit entry per tool call: `action: 'mcp.tool.call'`,
-`actorId: scope.sub` (the authorizing human), `metadata: { tool: name, slug, grantId:
-scope.grantId }`. Extend this exact call site (or its new signals-route sibling) to add
-`agentClientName`/`agentClientVersion` (from the MCP `initialize` handshake's
-`clientInfo`, not currently captured anywhere) plus `source`/`operation`/`connectionId`/
-`incidentId` to `metadata`, and set `outcome: 'denied'` on a scope/incident/expiry failure
-using the `AuditOutcome` enum value that already exists
-(`libs/persistence/prisma/schema.prisma`: `AuditOutcome { allowed denied }`). `ActorType`
-already has an `agent` value alongside `human`/`system`
-(`schema.prisma`: `enum ActorType { human system agent }`) — unused by this call site today
-because it currently records the authorizing human, not the agent; this feature is what
-finally has a reason to set it.
+**Correction, must-fix from review**: the first draft's Surface B could not actually work
+as designed. Every connector tool result passes through `serializeToolResult` →
+`redact()` → `assertNoRawIdentifiers()` (`libs/mcp-gateway/src/mapping.ts`,
+`redact.ts`), which **throws** if the serialized payload contains anything matching a UUID,
+JWT, or opaque-token shape anywhere, and **silently drops** any key named `token`,
+`secret`, `userId`, `clientId`, `incidentId`, etc. Real provider payloads routinely contain
+UUID-shaped ids (Grafana datasource uids, AWS request ids, trace ids) and keys like
+`userId` — a raw `RawResult` would either 500 on ordinary data or come back with fields
+silently stripped. Wiring `query_signals` up also touches three more closed lists beyond
+`McpScopeName` (`libs/auth/src/mcp-token.ts`'s scope-stripping verifier, `libs/mcp-gateway/
+src/registration-policy.ts`'s DCR policy, the consent-screen scope filter in
+`mcp-gateway.controller.ts`) plus an existing integration test that asserts
+`scopes_supported` equals exactly `['mcp:read', 'mcp:ack']`.
 
-**Rationale**: `AuditService.record` (`libs/observability/src/audit/audit.service.ts`)
-already appends to the tamper-evident, hash-chained log (feature 001) via
-`computeEntryHash`. FR-009 requires reusing this chain, not a second one — confirmed
-buildable with zero schema change beyond populating fields that already exist.
+**Decision**: **Defer the connector/hosted-MCP surface to a follow-up feature.** This is an
+explicit, recorded deferral per the constitution's mandatory-review rule ("every finding
+MUST be fixed, or explicitly and visibly deferred with a recorded reason"), not a silent
+scope cut. The reason: making raw provider telemetry survive the connector's redaction
+pipeline is its own design problem (an exemption path, or an opaque/pre-redacted envelope
+scheme) that deserves its own spec rather than being solved as a side effect of this one.
+This pass covers the **Edge Bridge** surface only (D2/D3), which has no such redaction
+layer in its path (`edge.controller.ts` routes return data as-is, same as
+`SignalsController` does today).
 
-**Alternatives considered**: A dedicated `access_events` table — rejected; `AuditLogEntry`
-already carries every field User Story 2 needs (`actorType`, `actorId`, `action`,
-`targetType`/`targetId`, `outcome`, `metadata`, hash chain), and a second table would be a
-second, weaker audit trail exactly where FR-009 says not to have one.
+**Consequence for `spec.md`**: User Stories 1-3 and their acceptance scenarios are written
+generically as "human or agent" and hold for the Edge Bridge surface as designed. Nothing
+in the spec names the connector specifically, so no spec text needs to change — the
+deferral is a plan/implementation-scope decision, recorded here.
 
-## D5: Incident-lifecycle revocation is genuinely new work
+## D5: Incident-lifecycle revocation — genuinely new, and here's the real mechanism
 
-**Decision**: Add a listener on incident resolution (and on war-room membership
-leave) that revokes every `McpGrant` with a matching `incidentId` (`revokedAt = now()`,
-the same column `mcp-token.service.ts` already writes on manual revoke and reuse-detected
-replay) — and, symmetrically, a matching `userId` filter for the leave case. Verified: no
-existing code path sets `revokedAt` from an incident-lifecycle event today (only manual
-`/revoke`, token-rotation-replay detection, and passive `expiresAt`). This is the one piece
-of this feature with no existing analog to reuse — everything else in D1-D4 is extension of
-working code.
+**Decision**: Subscribe to the incident-status NATS subject, the same way
+`OrgMemoryExtractionService`/`ChatReactionService` already do
+(`apps/core-api/src/org-memory/org-memory-extraction.service.ts`:
+`NatsEventBus.subscribe('landfall.events.*.incident.*', …)`, filtering
+`event.type === 'status.changed'` against a `RESOLVED_STATUSES` set). On a resolved
+transition, revoke every live `SignalsProxyGrant` for that incident (and, symmetrically, a
+matching `humanActorId` filter for the leave case, D3).
 
-**Precision correction (read the actual check, not just its doc comment)**:
-`McpGatewayService.resolveScope`'s step 5 ("ACTIVE MEMBERSHIP... departed member loses
-access immediately", `mcp-gateway.service.ts:138-181`) reads `tx.membership.findFirst({
-tenantId, userId: grant.userId })` — that is **organization** membership, not war-room
-participation. A user removed from the org already loses connector access immediately, for
-free. A user who is still an org member but has simply left *this specific* war room while
-remaining in the org is not covered by step 5 at all today. FR-006's "leaves the war room"
-case is therefore still fully new work, layered on top of (not replacing) the existing
-org-membership check.
+**Correction**: the first draft called this "an in-process event" — it's a NATS bus
+subscription, and the existing precedent's own `onModuleInit` logs a warning and continues
+if the subscribe fails, i.e. **this listener is defense-in-depth, not the primary
+enforcement** — if it's ever down, a resolved incident's grants would still exist in the
+table. The primary enforcement is the **per-request "incident still open" check** (D2/D6),
+read fresh on every proxied call regardless of whether the listener ever fired. This
+distinction is stated explicitly so the design isn't accidentally relied on as
+single-layer.
 
-**Rationale**: FR-005/FR-006/FR-011/SC-003/SC-005 all depend on this trigger existing.
-SC-012 (an unrelated existing success criterion on the MCP gateway feature) already accepts
-a 5-minute revocation propagation window for the *manual*-revoke path — this feature's own
-SC-003 (60 seconds) is a tighter bound for the *incident-resolve* path specifically, since
-it can key off the same in-process event the incident-resolution code path already emits
-rather than a poll.
+**Also new**: `SignalsProxyGrant` needs its own index on `(tenantId, incidentId)` for the
+revocation `updateMany` — `McpGrant`'s existing indexes (`tenantId`, `userId`,
+`refreshTokenHash`) don't cover this access pattern and the new table doesn't inherit them.
 
-## D6: Deny, never silently narrow, on a scope mismatch
+**FR-011 (reopen ⇒ fresh window) consequence, previously undesigned**: for
+`SignalsProxyGrant` this is simple — a new row on the next `join`. Note for the record
+(not applicable to this pass since D4 defers the connector): had the connector surface
+been in scope, "reopen" would necessarily mean the customer redoing OAuth consent, since
+`McpGrant.revokedAt` is monotonic — a real user-visible consequence worth flagging if/when
+that follow-up feature picks this up.
 
-**Decision**: Reuse `PluginRegistry.invoke`'s existing graceful-degradation contract
-(`registry.ts`: never throws; catches into `{ partial: true, error }`) for genuine
-provider-side failures, but add a **hard deny before `invoke` is ever called** — same
-shape as `WidgetDataController`'s existing `{ status: 403, error: 'out-of-scope' }` — for
-every proxy-specific check (grant revoked/expired, incident mismatch, scope missing,
-source mismatch). These are structurally different failures and the existing widget path
-already keeps them structurally separate; this feature follows the same split rather than
-inventing a third response shape.
+## D6: Deny before invoke; new failure mode this feature adds (FR-008)
 
-**Rationale**: FR-007/FR-008 require a real, visible reason on denial, never a partial
-success. `WidgetDataController`'s `INVALID_TOKEN`/`out-of-scope`/`409` pattern is the
-precedent already in the codebase for exactly this distinction.
+**Decision** (unchanged from D1 in shape, corrected in scope): a hard deny — same
+`{ status: 403, error: 'out-of-scope' }` shape `WidgetDataController` already uses — for a
+missing/expired/revoked grant, incident-not-open, or investigator-not-present, all checked
+*before* `SignalsService.invoke` is called. A genuine provider-side failure still uses the
+registry's own existing `{ partial: true, error }` envelope, unchanged.
 
-## D7: Buy-vs-build
+**New, previously undesigned**: FR-008 requires a denial to be **visible in the war room's
+own timeline**, not only in the audit log. `SignalsService` doesn't append timeline events
+today (only `SignalsService.recordInvoke` writes to the audit log, `action:
+'signal.invoke'`). Reuse the same event-append mechanism `EdgeService` already uses for
+`edge.participant.joined`/`.left` (via `@landfall/edge-consolidation`) to append one new
+timeline event type — `edge.signals.denied` — **on denial only**, not on every allowed
+call, to avoid flooding the timeline with routine reads.
 
-No new external OSS component is introduced. This composes four already-adopted pieces:
-JWT capability tokens (`jose`, already a dependency via `mcp-token.service.ts`), the
-Prisma-backed grant model, the existing hash-chained audit log, and the existing plugin
-registry. Per Principle I, this is exactly the "adopt what's proven, build only the
-differentiator" shape — here, the differentiator is the war-room-lifecycle scoping and
-blended attribution, not a new credential-handling mechanism.
+## D7: Attribution — extend the existing audit write, don't invent a new action string
 
-## Open items carried into Phase 1 design (not spec-level clarifications — implementation choices)
+**Correction**: `SignalsService.recordInvoke` **already** writes exactly the audit shape
+the first draft proposed reinventing as `'signals.proxy.query'` — `action: 'signal.invoke'`,
+`metadata: { source, operation, params, incidentId, connectionId, partial, error }`. Extend
+this existing call site rather than adding a parallel action string, which D7 of the first
+draft argued against creating and then created anyway.
 
-- Exact new edge route shape (`POST /edge/signals/query` vs. folding into an existing
-  route) — resolved in `contracts/`.
-- Whether `scopes` on `McpGrant` needs a new value (e.g. `signals:read`) or whether the
-  existing per-tool catalog gating (`catalogFor(scope.scopes, ...)`) is sufficient by
-  adding new tool entries — resolved in `data-model.md`.
+**Decision**: Add `agentInstanceId`, `agentClientName`/`agentClientVersion` (captured at
+`join`, if the connecting client sends them — not currently captured anywhere; new field),
+and `humanActorId` to the existing `metadata` object; set `actorType: 'agent'` (confirmed
+on review: genuinely unused by any audit-log call site today — 44 `'human'`, 21
+`'system'`, 0 `'agent'` — but **is** already used elsewhere on `TimelineEvent`, so "unused"
+means unused *in the audit log specifically*, not unused platform-wide) with `actorId` set
+to the acting `agentInstanceId`; keep `outcome: allowed | denied` (both existing
+`AuditOutcome` values).
+
+**New, previously undesigned — the audit read surface**: `GET /o/:slug/audit` →
+`AuditQueryService.query` → `toContract()` projects only `{id, actorType, actorId, action,
+targetType, targetId, outcome, occurredAt}` — **`metadata` is dropped**, and there is no
+`incidentId` or `actorType` filter. As designed in the first draft, User Story 2 (a
+reviewer sees the blended identity) was **unsatisfiable through the only read surface that
+exists** — the human, the incident, the source, and the denial reason all live in the
+dropped `metadata`. This feature brings a small, bounded extension of that existing
+read surface into scope: add `metadata` to `AuditLogEntrySchema`/`toContract()`'s
+projection, and add optional `incidentId`/`actorType` query filters to
+`AuditQueryService.query`. This is minimal, additive, and the honest way to make SC-002
+true rather than leaving it aspirational.
+
+## D8: Write/remediation credentials — explicitly out of scope, not silently assumed covered
+
+**Correction**: the first draft's spec Assumption claimed this feature "scopes the
+credential used to execute an already-approved action." Verified false:
+`remediation.service.ts` builds `new AwsRemediationAdapter({ ...this.config.aws, allowProd
+})` from **process-wide `AppConfigService.aws` config** — not `TenantCredentialResolver`,
+not tenant-scoped at all, pre-dating feature 046's per-tenant resolution. This feature does
+not touch it. `spec.md`'s Assumptions section is corrected (see the spec diff) to state
+this as a known, separately-tracked gap rather than something this feature resolves —
+consistent with how the constitution already handles known gaps elsewhere (v1.2.0/v1.4.0's
+"known gap, recorded not silently ignored" pattern) rather than papering over it.
+
+## D9: Buy-vs-build (unchanged)
+
+No new external OSS component. Composes existing pieces: the existing NATS bus
+subscription pattern (D5), the existing audit log (D7), the existing plugin registry (D1),
+one new narrowly-scoped table (D3). Per Principle I.
+
+## Constitution Check corrections (integration requirements gate)
+
+Per review: keep items 1 and 3 (per-provider setup guide, incident-triggering) **N/A** —
+this adds no new provider. Item 2 (dynamic agent discovery) is satisfied **by
+construction**, not N/A — stated explicitly now in `plan.md` rather than left implicit: both
+call sites route through the same `@landfall/signals` catalog with zero per-provider
+special-casing. Item 4 (the shared "Integrations Architecture" page) genuinely applies and
+is promoted from plan-only prose to an explicit `spec.md` FR (FR-013) rather than
+"polish work," since the constitution's own wording ties it to an FR, not a good intention.
+v1.4.0 item 5 (local runnability without real credentials) is satisfied for free — the
+Edge Bridge route already reaches the same locally-composed Grafana/Loki/Prometheus
+services every other signals-based feature already documents; noted explicitly rather than
+left unmentioned.

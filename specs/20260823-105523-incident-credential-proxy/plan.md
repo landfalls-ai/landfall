@@ -3,72 +3,91 @@
 **Branch**: `20260823-105523-incident-credential-proxy` | **Date**: 2026-08-23 | **Spec**: [spec.md](./spec.md)
 **Input**: Feature specification from `specs/20260823-105523-incident-credential-proxy/spec.md`
 
+**Revision note (2026-08-23)**: this plan was rewritten after the constitution's mandatory
+senior design review (`research.md`'s revision note has the full findings). The original
+draft's headline premise was wrong (an incident-scoped signals route already exists) and
+one design decision was built on a table that doesn't exist. Both are corrected below. The
+review also surfaced a real, currently-live authorization gap — independent of this
+feature's own idea, but now this feature's job to close.
+
 ## Summary
 
 No investigator, human or AI agent, joined to a Landfall war room should ever hold a
-direct credential to a connected integration; every proxied call should be short-lived,
-task-scoped, attributed to both the human and the agent/tool that placed it, and scoped to
-the war room's own lifecycle. **Verified against source** (`research.md`): Landfall already
-has a working, tenant-isolated credential proxy (feature 002/046) that neither of the two
-real investigator-facing surfaces — the Edge Bridge (`edge.controller.ts`) or the hosted
-connector (`mcp-gateway.service.ts`) — currently reaches at all. This plan extends both
-surfaces into the existing proxy, adds the one piece of machinery that's genuinely new
-(incident-lifecycle-triggered grant revocation), and reuses the existing hash-chained audit
-trail for blended human+agent attribution. No new credential-storage mechanism, no new
-token scheme, no new datastore.
+direct credential to a connected integration, and access should be scoped to the war
+room's own lifecycle. **Verified against source**: Landfall already has a working,
+tenant-isolated credential proxy (feature 002/046) *and* an incident-scoped route onto it
+(`SignalsController`, feature 002 US2) — but that route is reachable today by any Edge
+Bridge session, **including a war-room guest with no organization membership**, because
+`PoliciesGuard`'s edge short-circuit matches this route's `:id` param and skips the
+OpenFGA membership check entirely. This plan hardens that existing route (adds a real
+per-investigator grant check, an incident-open check, blended attribution, and
+timeline-visible denials) rather than adding a duplicate one, and adds the one piece of
+machinery that's genuinely new: incident-lifecycle-triggered grant revocation. The hosted
+connector surface (`query_signals` MCP tool) is explicitly deferred — its tool-result
+redaction pipeline would reject or mangle real provider payloads, which is its own design
+problem, not solvable as a side effect of this plan. See `research.md` for the full,
+source-verified reasoning.
 
 ## Technical Context
 
-**Language/Version**: TypeScript, NestJS (monorepo `apps/core-api`), matching the rest of the platform.
-**Primary Dependencies**: `@landfall/signals` (plugin registry), `@landfall/persistence` (Prisma), `@landfall/observability` (`AuditService`), `@landfall/auth` (`verifyMcpAccessToken`), `@landfall/mcp-gateway` (tool catalog/dispatch), `jose` (existing JWT dependency) — no new package.
-**Storage**: PostgreSQL via Prisma, RLS-enforced (`withTenant`) — one new lightweight table (`EdgeProxyGrant`) plus new columns/writers on the existing `McpGrant`/`AuditLogEntry` rows; no new datastore technology.
-**Testing**: `pnpm test` (unit) + `pnpm nx run-many -t test:integration` (Testcontainers: Postgres, Redis, NATS, OpenFGA, MailHog) — same suite, new spec files, per repo convention.
-**Target Platform**: Existing `core-api` NestJS service (Linux container, K8s-ready).
+**Language/Version**: TypeScript, NestJS (`apps/core-api`).
+**Primary Dependencies**: `@landfall/signals` (unchanged, reused), `@landfall/persistence` (Prisma — one new table), `@landfall/observability` (`AuditService`, extended call site), `@landfall/auth` (`PoliciesGuard`, extended), `@landfall/edge-consolidation` (existing event-append mechanism, reused for the new denial timeline event) — no new package.
+**Storage**: PostgreSQL via Prisma/RLS — one new table (`SignalsProxyGrant`); no schema change to `McpGrant`/`AuditLogEntry` beyond populating existing optional fields; `AuditLogEntrySchema` (contracts package) gains one optional field.
+**Testing**: `pnpm test` + `pnpm nx run-many -t test:integration` (existing Testcontainers suite — Postgres, Redis, NATS, OpenFGA, MailHog).
+**Target Platform**: Existing `core-api` NestJS service.
 **Project Type**: Web service (monorepo backend feature — no new deployable app).
-**Performance Goals**: Revocation observable within 60s of incident resolution (SC-003); proxied query latency bounded by the underlying provider call plus the registry's existing overhead (no new hop beyond one new route handler).
-**Constraints**: Must not exceed the underlying connected integration's own grant (D6); must never expose credential material to a caller at any layer (FR-001, structurally guaranteed by the existing plugin registry).
-**Scale/Scope**: Two new route/tool call sites, one new grant table, new audit action string, one new revocation listener — no new service, no new plugin.
+**Performance Goals**: Grant-liveness + incident-open checks add one indexed lookup + one status read per proxied call; revocation observable within 60s of resolution via the per-request check (SC-003), independent of whether the NATS defense-in-depth listener has run.
+**Constraints**: Must not regress the existing route's multi-connection/management-account support (`connectionId`/`accountId`); must close the guest-bypass gap without breaking the existing edge short-circuit for the routes that legitimately rely on it (war-room chat/timeline contribution).
+**Scale/Scope**: One route hardened (not duplicated), one new table, one extended audit call site + two new optional audit-read filters, one new timeline event type, one new NATS listener. No new service, no new plugin, no connector-surface change.
 
 ## Constitution Check
 
 *GATE: Must pass before Phase 0 research. Re-checked after Phase 1 design below.*
 
-- **I. Buy/Adopt Over Build** — PASS. No infrastructure plumbing is being built; this
-  composes four already-adopted/already-built pieces (`research.md` D7). No OSS evaluation
-  needed because nothing new is being adopted.
-- **II. Security & Multi-Tenant Isolation First** — PASS. Every new check defaults to deny
-  (D6); tenant isolation is inherited unchanged from `TenantCredentialResolver`/RLS; secrets
-  never leave the plugins' private fields (unchanged, D1).
-- **III. Built for Scale & Statelessness** — PASS. No new stateful process; the one new
-  table is a normal Prisma/Postgres row, and revocation is checked fresh per request
-  (matching the existing `resolveScope` pattern), not cached in a way that would break
-  multi-instance correctness.
-- **IV. Event-Sourced Truth & Immutable Auditability** — PASS. Access Events append to the
-  existing hash-chained audit log (D4); every proxied action carries actor + target +
-  outcome, satisfying the provenance requirement directly.
-- **V. Human-in-the-Loop for State-Changing Actions** — PASS, and this feature is a direct
-  implementation of this principle's own "access to external systems MUST be proxied,
-  least-privilege, and auditable" clause. This feature covers reads; write/remediation
-  stays behind the existing `propose_action` approval gate (`spec.md` Assumptions) —
-  unchanged, not weakened.
-- **VI. Monorepo & Framework Discipline** — PASS. New code lands in existing NestJS modules
-  (`EdgeController`, the connector's tool catalog) using existing Guards/Interceptors; no
-  new service, no new framework pattern.
-- **VII. Spec-Driven, Test-Backed Delivery** — PASS. This plan itself follows the SDD flow;
-  `contracts/incident-signals-proxy.md` is the authoritative interface, kept in sync with
-  implementation per Principle VII.
-- **Integration requirements (Constitution v1.2.0/v1.4.0)** — **N/A, not a new
-  integration.** This feature adds no new externally-facing provider; it changes *who* can
-  reach already-connected integrations and *how* that access is scoped/audited. The four
-  Integration DoD items (docs page, dynamic agent access, incident-triggering, architecture
-  page) apply to `cloudwatch`/`datadog`/`grafana`/etc. themselves, not to this
-  cross-cutting access-control feature. The existing "Integrations Architecture" docs page
-  gets a documentation update describing the new proxy-scoping model as part of this
-  feature's own polish work, but that is not the same requirement as adding a new
-  integration.
+- **I. Buy/Adopt Over Build** — PASS. Nothing new is built beyond one narrow table and one
+  route hardening; the NATS subscription pattern, the audit log, and the plugin registry
+  are all reused as-is.
+- **II. Security & Multi-Tenant Isolation First** — PASS, and this plan is itself a
+  security fix: it closes a live default-allow gap (edge sessions bypassing OpenFGA
+  membership on the signals-invoke route) rather than introducing one. Every new check
+  defaults to deny.
+- **III. Built for Scale & Statelessness** — PASS. New table is ordinary RLS-scoped Postgres;
+  liveness is re-checked per request (no cross-instance cache-coherency assumption); the
+  NATS listener follows the exact pattern two existing services already use.
+- **IV. Event-Sourced Truth & Immutable Auditability** — PASS. Access Events extend the
+  existing hash-chained log via the existing `signal.invoke` action (no parallel log); a
+  denial additionally becomes a first-class timeline event (FR-008), which the incident's
+  event-sourced timeline already supports as its append mechanism.
+- **V. Human-in-the-Loop for State-Changing Actions** — PASS for the surface this plan
+  touches (reads only). Write/remediation credentialing is explicitly **out of scope** and
+  recorded as a known, pre-existing gap (`research.md` D8) — not silently assumed solved,
+  and not weakened by this plan either way.
+- **VI. Monorepo & Framework Discipline** — PASS. Extends an existing controller/service
+  pair using existing Guards; no new service, no new framework pattern.
+- **VII. Spec-Driven, Test-Backed Delivery** — PASS. `contracts/incident-signals-proxy.md`
+  is the authoritative interface for the hardened route, kept in sync with implementation.
+- **Integration requirements (Constitution v1.2.0/v1.4.0)** — items 1 and 3 (per-provider
+  setup guide, incident-triggering) are **N/A**: no new provider is added. Item 2 (dynamic
+  agent discovery) is satisfied **by construction**, not N/A: both the existing route this
+  plan hardens and any future connector work route through the same `@landfall/signals`
+  catalog with zero per-provider special-casing — stated explicitly here per review
+  feedback rather than left implicit. Item 4 (the shared "Integrations Architecture" page)
+  applies and is now `spec.md` FR-013, not left as unstructured "polish." Item 5 (v1.4.0,
+  local runnability without real credentials) is satisfied for free: the hardened route
+  reaches the same locally-composed Grafana/Loki/Prometheus services every other
+  signals-based feature already documents.
 
-No violations. **Complexity Tracking is empty** — nothing here requires justification
-against a simpler alternative; the simpler alternative (extend what exists) *is* the design.
+**Known, explicitly deferred (not violations — recorded per the constitution's own
+"known gap" pattern)**:
+- The hosted connector's `query_signals` tool (`research.md` D4) — needs its own design
+  for surviving the connector's redaction pipeline.
+- Write/remediation credential scoping (`research.md` D8) — pre-existing gap, unrelated to
+  this feature's own mechanism.
+- The `landfalls-ai/landfall-cli` MCP tool wrapper for the hardened route — a sequenced
+  follow-up PR in that repo, per the established two-PR rhythm (`CLAUDE.md`), tracked as a
+  task in this feature but not delivered by this repo's PR alone.
+
+No unjustified violations. **Complexity Tracking is empty.**
 
 ## Project Structure
 
@@ -76,41 +95,42 @@ against a simpler alternative; the simpler alternative (extend what exists) *is*
 
 ```text
 specs/20260823-105523-incident-credential-proxy/
-├── plan.md              # This file
-├── research.md          # Phase 0 output — source-verified reuse/gap analysis
-├── data-model.md         # Phase 1 output
-├── quickstart.md         # Phase 1 output
+├── plan.md
+├── research.md
+├── data-model.md
+├── quickstart.md
 ├── contracts/
 │   └── incident-signals-proxy.md
-└── tasks.md              # Phase 2 output (/speckit-tasks — not created here)
+└── tasks.md              # Phase 2 output (/speckit-tasks)
 ```
 
 ### Source Code (repository root)
 
 ```text
 apps/core-api/src/
-├── edge/
-│   ├── edge.controller.ts        # + new POST .../edge/signals/query route
-│   └── edge-proxy-grant.service.ts   # NEW — mint on join, revoke on leave/incident-resolve
-├── mcp-gateway/
-│   ├── mcp-gateway.service.ts    # resolveScope gains an "incident still open" check
-│   └── incident-resolve-revocation.listener.ts  # NEW — revokes McpGrant rows on incident resolve
 ├── signals/
-│   └── tenant-credential-resolver.ts   # UNCHANGED — new callers only
+│   ├── signals.controller.ts     # + grant/incident-open checks ahead of existing invoke
+│   ├── signals.service.ts        # recordInvoke gains agent/human blended metadata
+│   └── signals-proxy-grant.service.ts   # NEW — mint on join, revoke on leave/incident-resolve
+├── edge/
+│   └── edge.controller.ts        # join/leave call into signals-proxy-grant.service.ts
 libs/
-├── mcp-gateway/src/
-│   ├── types.ts                  # McpScopeName gains 'signals:read'
-│   └── tools.ts                  # + query_signals tool descriptor
-├── signals/                      # UNCHANGED — registry/plugins untouched
+├── auth/src/
+│   └── policies.guard.ts         # UNCHANGED — the edge short-circuit stays; the new grant
+│                                  #   check lives in the route handler, not the guard, so
+│                                  #   routes that legitimately rely on the short-circuit
+│                                  #   (chat/timeline contribution) are unaffected
 ├── observability/                # UNCHANGED — AuditService reused as-is
+├── contracts/src/dto/
+│   └── audit.ts                  # AuditLogEntrySchema + metadata (optional)
 libs/persistence/prisma/
-└── schema.prisma                 # + EdgeProxyGrant model; McpGrant/AuditLogEntry unchanged in shape
+└── schema.prisma                 # + SignalsProxyGrant model; McpGrant/AuditLogEntry shape unchanged
 ```
 
-**Structure Decision**: Extends two existing modules (`apps/core-api/src/edge`,
-`apps/core-api/src/mcp-gateway`) plus the shared `libs/mcp-gateway` tool catalog. No new
-app, no new library. This mirrors how the last several integration features (Loki, Grafana,
-Prometheus) landed — new plugin/route code inside existing modules, not new services.
+**Structure Decision**: Extends the existing `apps/core-api/src/signals` module (the
+correct owner — this is where `SignalsController`/`SignalsService` already live) plus a
+small `edge` module touchpoint for grant mint/revoke on join/leave. No new app, no new
+library, no connector-surface change.
 
 ## Complexity Tracking
 
