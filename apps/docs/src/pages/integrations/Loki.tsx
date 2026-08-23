@@ -17,7 +17,7 @@ export function LokiDoc(): React.ReactElement {
         <h2 id="why">Why logs, not just metrics</h2>
         <p>
           A metric can show <em>that</em> something broke; the log line is frequently what shows{' '}
-          <em>why</em> — a stack trace, a specific error message, a request id. Connecting Loki
+          <em>why</em>, a stack trace, a specific error message, a request id. Connecting Loki
           gives the investigator agent that evidence directly, alongside whatever metrics sources
           you've already connected.
         </p>
@@ -25,25 +25,25 @@ export function LokiDoc(): React.ReactElement {
         <h2 id="loki-side">On Loki's own side</h2>
         <p>
           Unlike Prometheus or Alertmanager, Loki has no web UI of its own to check before
-          connecting — confirmed directly against a real Loki server: its root path returns a
-          plain <span className="mono">404</span>, by design. There's nothing to screenshot and
-          no API key or account to create — Loki's own "is it working" check is its API:
+          connecting, confirmed directly against a real Loki server: its root path returns a plain{' '}
+          <span className="mono">404</span>, by design. There's nothing to screenshot and no API key
+          or account to create. Loki's own "is it working" check is its API:
         </p>
         <CodeBlock title="Terminal">
           {`curl -s http://<your-loki>:3100/loki/api/v1/labels`}
         </CodeBlock>
         <p>
           A working Loki returns <span className="mono">{'{"status":"success","data":[...]}'}</span>{' '}
-          listing whatever label names it's actually ingested — if you get a connection error or
-          an empty <span className="mono">data</span> array, nothing has reached it yet to
-          discover, and that's worth fixing before connecting Landfall to it.
+          listing whatever label names it's actually ingested. If you get a connection error or an
+          empty <span className="mono">data</span> array, nothing has reached it yet to discover,
+          and that's worth fixing before connecting Landfall to it.
         </p>
 
         <h2 id="connect">Connecting a Loki as a queryable source</h2>
         <p className="lead">
           An organization connects Loki the same way every other telemetry source is connected:
           through the integrations wizard. Once connected, the investigator agent can query it
-          during an incident with <strong>zero source-specific agent code</strong> — the same
+          during an incident with <strong>zero source-specific agent code</strong>, the same
           dynamic-discovery mechanism every other source uses (see{' '}
           <a href="/architecture/integrations">Integrations architecture</a>).
         </p>
@@ -62,13 +62,13 @@ export function LokiDoc(): React.ReactElement {
         <h3>What you'll need</h3>
         <ul>
           <li>
-            A Loki server reachable FROM Landfall — the same genuine limitation already documented
+            A Loki server reachable FROM Landfall, the same genuine limitation already documented
             for Prometheus: a Loki running inside your own private network is typically not
             reachable from a hosted Landfall the way a public SaaS API is.
           </li>
           <li>
             If your Loki runs multi-tenant (the common case for a customer-run or Grafana Cloud
-            Loki — Loki's own default), its <strong>tenant id</strong>, sent as{' '}
+            Loki, Loki's own default), its <strong>tenant id</strong>, sent as{' '}
             <span className="mono">X-Scope-OrgID</span> on every request.
           </li>
           <li>An admin on your Landfall organization, to save the connection under <span className="mono">Settings → Integrations</span>.</li>
@@ -79,7 +79,7 @@ export function LokiDoc(): React.ReactElement {
             <h3>Settings → Integrations → Loki</h3>
             <p>
               Enter your Loki server's base URL. If it's multi-tenant, add the tenant id. If it
-              sits behind auth, add either a bearer token or a basic-auth username/password — leave
+              sits behind auth, add either a bearer token or a basic-auth username/password. Leave
               all three blank for an unauthenticated, single-tenant instance.
             </p>
             <figure>
@@ -101,7 +101,7 @@ export function LokiDoc(): React.ReactElement {
             <h3>Test connection</h3>
             <p>
               Landfall calls your Loki's own <span className="mono">/loki/api/v1/labels</span>{' '}
-              endpoint before saving anything — deliberately <strong>not</strong>{' '}
+              endpoint before saving anything, deliberately <strong>not</strong>{' '}
               <span className="mono">/ready</span>, which answers before Loki checks tenancy or
               auth at all. A Loki that can't be reached, or that rejects the supplied tenant id or
               credentials, is refused outright rather than stored as "configured but unverified."
@@ -144,10 +144,10 @@ export function LokiDoc(): React.ReactElement {
         <div className="callout warn">
           <span className="callout-label">Test connection failed?</span>
           <ul style={{ margin: 0, paddingLeft: 18 }}>
-            <li>Confirm the base URL is reachable FROM wherever core-api runs, not just from your own browser/laptop — the two are frequently on different networks.</li>
-            <li>A 401/403 usually means a missing or wrong tenant id — most self-hosted and every Grafana Cloud Loki run multi-tenant by default.</li>
-            <li>If your Loki requires auth, confirm you've set exactly one of bearer token OR basic auth; a bearer token takes precedence when both are present.</li>
-            <li>The base URL should be the origin only (e.g. <span className="mono">http://loki.internal:3100</span>) — Landfall appends <span className="mono">/loki/api/v1/…</span> itself.</li>
+            <li>Confirm the base URL is reachable FROM wherever core-api runs, not just from your own browser/laptop. The two are frequently on different networks.</li>
+            <li>A 401/403 usually means a missing or wrong tenant id. Most self-hosted and every Grafana Cloud Loki run multi-tenant by default.</li>
+            <li>If your Loki requires auth, confirm you've set exactly one of bearer token OR basic auth. A bearer token takes precedence when both are present.</li>
+            <li>The base URL should be the origin only (e.g. <span className="mono">http://loki.internal:3100</span>). Landfall appends <span className="mono">/loki/api/v1/…</span> itself.</li>
           </ul>
         </div>
 
@@ -155,12 +155,9 @@ export function LokiDoc(): React.ReactElement {
         <p>
           Connecting Loki (above) lets the investigator agent read your logs during an
           investigation. Opening an incident automatically the moment a log-pattern condition fires
-          is a separate, independent capability, built on Loki's own bundled <strong>ruler</strong>{' '}
-          — which notifies through the exact same Alertmanager webhook a Prometheus alerting rule
-          uses. See{' '}
-          <a href="/triggering/alertmanager">Triggering Integrations → Alertmanager</a> for that
-          setup, including Loki's own addition to it. The two are independent; most teams
-          eventually set up both.
+          is a separate, independent capability, with its own dedicated setup guide: see{' '}
+          <a href="/triggering/loki">Triggering Integrations → Loki</a>. The two are independent;
+          most teams eventually set up both.
         </p>
 
         <h2>Reference</h2>
@@ -175,7 +172,7 @@ export function LokiDoc(): React.ReactElement {
             <tbody>
               <tr>
                 <td>Base URL</td>
-                <td>Your Loki server's origin, reachable from Landfall — required</td>
+                <td>Your Loki server's origin, reachable from Landfall, required</td>
               </tr>
               <tr>
                 <td>Tenant ID</td>
@@ -192,7 +189,7 @@ export function LokiDoc(): React.ReactElement {
               <tr>
                 <td>Read operations</td>
                 <td>
-                  <span className="mono">describeLogGroups</span> (discover what log streams exist —{' '}
+                  <span className="mono">describeLogGroups</span> (discover what log streams exist,{' '}
                   <span className="mono">/loki/api/v1/label/&lt;label&gt;/values</span>, defaults to the{' '}
                   <span className="mono">container</span> label),{' '}
                   <span className="mono">queryRange</span> (<span className="mono">/loki/api/v1/query_range</span>,
