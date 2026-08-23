@@ -45,14 +45,37 @@ Cached OAuth-derived access, kept deliberately separate from Instance/config.
 | `expires_at` | int64 (ms epoch) | **not seconds** — a real parity trap if ported carelessly |
 | `instance` | Instance | the instance that *issued* this session — absence reads as a mismatch, never a match |
 | `org_slug` | string \| null | valid even after token expiry (not itself a credential) |
-| `iss` | string | distinguishes a legacy unrefreshable credential (`/realms/` substring) from an ordinary expired one |
+| `iss` | string | distinguishes a legacy unrefreshable credential (`/realms/` substring) from an ordinary expired one. **Always written as the literal `"landfall-core"`** — never derived from the token. The `/realms/` branch can only ever match a file written by a pre-Keycloak-migration CLI |
 
-**File**: `credentials.json`, mode 0600, at the XDG config path. Written on login and on every
-silent refresh. **Never** Viper-owned (research.md/inventory.md §B).
+**File**: `credentials.json`, mode 0600, at `~/.config/landfall/` (the XDG config path).
+Written on login and on every silent refresh. **Never** Viper-owned (research.md/inventory.md §B).
 
 **State transitions**: `absent → active` (login) → `active → refreshed` (silent refresh,
-`REFRESH_SKEW_MS` before expiry) → `active|refreshed → absent` (logout, revokes server-side
-first, best-effort, before deleting locally).
+`REFRESH_SKEW_MS = 60_000` before expiry) → `active|refreshed → absent` (logout, revokes
+server-side first, best-effort, before deleting locally).
+
+**Five parity details verified against `src/auth.mjs` during senior design review** — each is
+a silent-divergence risk in Go:
+
+1. **Write is 0600 twice**: `writeFile(path, body, {mode: 0o600})` *and* an explicit
+   `chmod(path, 0o600)` after. The mode argument only applies when the file is created, so a
+   pre-existing file with looser permissions would otherwise keep them. Go's
+   `os.WriteFile(path, b, 0o600)` has the identical gap — it needs the same explicit
+   `os.Chmod` follow-up. Same belt-and-braces pattern as the 0700 socket directory.
+2. **Refresh targets `cache.instance.api`**, the Landfall that *minted* the chain — never
+   whichever instance is currently resolved. Endpoint: `POST {instance.api}/auth/cli-refresh`
+   with `{refreshToken}`.
+3. **Refresh eligibility requires BOTH `refresh_token` and `instance.api`.** A credential
+   predating instance tracking has nothing to target and is treated as unrefreshable, not
+   retried against a guess.
+4. **Default expiry when the server returns no `expiresAt`**: `Date.now() + 3_540_000` (59
+   minutes, i.e. one hour minus the refresh skew). `expiresAt` arrives as a **string** and is
+   parsed with `Date.parse` → ms.
+5. **Logout is best-effort and conditional**: `POST {instance.api}/auth/cli-logout` only when
+   both `refresh_token` and `instance.api` are present; the local file is deleted regardless.
+
+`explainExpiredCredential` speaks only for an *actually expired* credential (`expires_at <=
+now`); a valid-but-near-expiry one is handled by the silent-refresh path, not an explanation.
 
 ## Hook Registration
 
@@ -93,11 +116,55 @@ lifetime only.
 | `divergence` | snapshot + dirty flag + in-flight marker | same shape as attention |
 
 **Parity risk (inventory.md §D.1 — the hardest concurrency behavior to port)**: coalescing
-reads on `attention`/`divergence` must preserve two properties no naive `singleflight` usage
-gives you for free: (1) only the current in-flight read may write the snapshot, and (2) a
-150ms-budgeted read can be *abandoned* without re-dirtying the snapshot its successor now
-owns. **Design decision for Phase 2**: an explicit `generation uint64` counter, incremented on
-every read start, with every write guarded on `gen == current` — not a bare `singleflight.Group`.
+reads on `attention`/`divergence` must preserve properties no naive `singleflight` usage gives
+you for free. Re-verified against `src/tools.mjs`'s actual `refreshAttention` (lines 219–246),
+`settleAttention` (263–292) and `joinWarRoom`'s reset (lines 344–366) at commit `a5f8399`.
+
+Today's mechanism is a **promise-identity guard**: `refreshAttention` captures the promise it
+created into `session.attentionInFlight`, and every one of its three writes (the success
+assign, the failure re-dirty, and the `finally` clear) is gated on
+`session.attentionInFlight === inFlight`. Invalidating the read is therefore done by
+*clearing the pointer*, not by starting a new read.
+
+The four properties the Go port must reproduce:
+
+1. **Only the current in-flight read may write the snapshot.** A superseded read discards its
+   own answer and touches nothing — including on failure, where its re-dirty is also
+   suppressed (its failure says nothing about the snapshot the current read owns).
+2. **Coalescing**: a second caller arriving while a read is in flight *joins that read* rather
+   than issuing another (`if attentionInFlight != nil { return attentionInFlight }`).
+3. **`attentionDirty` is cleared on entry, not on success** — so an event arriving *during* a
+   read re-dirties it, and the next caller reads again rather than trusting an answer computed
+   before that event landed.
+4. **A 150ms-budgeted read that misses its budget is abandoned.** `settleAttention` sets
+   `attentionInFlight = nil` **and** `attentionDirty = true` at abandon time (so the next
+   caller starts fresh instead of joining a wedged read). The abandoned read is still free to
+   land later; when it does, property 1 makes it discard its answer and skip its own re-dirty.
+
+**Design decision for Phase 2**: a `generation uint64` counter **plus** a shared future
+(`chan struct{}` / `sync.Once` / `singleflight`) — the counter alone cannot provide property 2,
+and the future alone cannot provide property 1. Every write guarded on `gen == current`.
+
+**Two corrections to an earlier draft of this entity, both load-bearing:**
+
+- The generation counter MUST be incremented on **every invalidation**, not merely "on every
+  read start." Two invalidation points are not read starts:
+  (a) `settleAttention`'s timeout abandon, and
+  (b) **`joinWarRoom`'s room-switch reset**, which clears `attentionInFlight`/
+  `divergenceInFlight` and nulls both snapshots because a different room asks different
+  questions of a different participant. Bump-on-read-start alone would leave the old room's
+  still-in-flight read satisfying `gen == current`, so it would write incident A's claims into
+  incident B's snapshot — and `claimSeq` is a *per-incident* counter, so acting on the
+  resulting "vote requested: claim #N" would record a position on an unrelated claim. This is
+  exactly the failure `tools.mjs:344–357`'s comment exists to prevent.
+- Property 4 is **not** "abandoned without re-dirtying". `settleAttention` deliberately *does*
+  re-dirty at abandon time. What the guard prevents is the *later-landing* abandoned read
+  writing or re-dirtying. Porting the earlier phrasing literally would drop the abandon-time
+  `dirty = true` and silently disable every subsequent refresh.
+
+**Divergence twin**: same fields and same guard, with one asymmetry — there is no
+`settleDivergence`, so divergence has no timeout-abandon path. Its only invalidation points
+are the room-switch reset and ordinary completion.
 
 **Owner**: `internal/session`.
 
@@ -120,10 +187,12 @@ Local, ephemeral, never Viper-owned:
 - **Stage**: `<runtime-dir>/pending-digest.json`, 0600 in a 0700 directory — per-socket peek
   answers, not rendered text (a stage can outlive several sessions whose delivery timing
   diverges).
-- **Socket**: not persisted at all — `net.Listen("unix", …)` per `serve` process, named by
-  `sha256(realpath(cwd))[:16]` + pid. This hash **must stay byte-identical** to today's
-  (spec FR-007) or a Go and Node install cannot find each other's sockets during the
-  transition.
+- **Socket**: not persisted at all — `net.Listen("unix", …)` per `serve` process, named by the
+  first **16 hex characters** of `sha256(realpath(cwd))` (8 bytes rendered as hex, not 16 raw
+  bytes) + pid. This hash **must stay byte-identical** to today's (spec FR-007) or a Go and
+  Node install cannot find each other's sockets during the transition. See
+  `contracts/socket-ipc.md` for the exact derivation, the unmodified-input fallback, and the
+  `sun_path` length limit that constrains where these can live.
 
 ## Release Artifact
 

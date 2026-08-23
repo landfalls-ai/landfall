@@ -73,9 +73,17 @@ this protocol at all" — answered yes.
 
 **Decision**: Treat the current 358-test Node suite as the acceptance bar (spec FR-010),
 translating pure-function tests mechanically and keeping the real-binary-spawning subset
-(`help`, `hooks-cli`, `prod-policy-cli`, `install-cli` — inventory.md §F's closing note)
 runnable against either implementation via a small retained Node harness pointed at
 `$LANDFALL_BIN`, for the duration of the mixed-fleet transition window (spec FR-007/SC-004).
+
+**Corrected during senior design review** (re-derived by grepping the suite for
+`bin/landfall.mjs` at `a5f8399`, not taken from inventory.md §F's closing note): the spawning
+subset is `test/help.test.mjs`, `test/hooks/pre-tool-use.test.mjs`,
+`test/instance-mismatch.test.mjs`, and **all 13 `test/install/*.test.mjs`** (via
+`test/install/helpers.mjs`). `hooks-cli` and `prod-policy-cli` — named in the earlier draft —
+run in process and spawn nothing. See plan.md's Testing section for the full correction and for
+the separate finding that the 358-case bar is **not green on macOS today** (15 failures: 14 from
+the `sun_path` limit, 1 a real pre-existing test bug).
 **Rationale**: inventory.md §8 already establishes this suite's shape (626 `assert.equal`,
 249 `assert.match` on exact user-facing prose, etc.) as a real, exacting parity bar — writing
 a fresh Go-native test suite "from intent" would silently drop the prose-parity and

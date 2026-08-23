@@ -38,11 +38,52 @@ runtime-dir sockets/stage/doorbell files under 0700 directories; no database, no
 storage owned by the CLI itself).
 **Testing**: `go test` (stdlib, table-driven), translating the current suite's 358 cases —
 mechanically for the ~90% that are pure-function tests, and via a small retained Node-based
-harness for the subset that spawns the real binary (`help`, `hooks-cli`, `prod-policy-cli`,
-`install-cli`), kept runnable against either implementation for the transition window per
-inventory.md §F's sequencing notes. Both structural guard tests (no monorepo coupling; no
-hardcoded hostname outside the instance-resolution module) re-expressed as Go tests or a
-`golangci-lint` custom rule.
+harness for the subset that spawns the real binary, kept runnable against either implementation
+for the transition window per inventory.md §F's sequencing notes. Both structural guard tests
+(no monorepo coupling; no hardcoded hostname outside the instance-resolution module)
+re-expressed as Go tests or a `golangci-lint` custom rule.
+
+**The real-binary-spawning subset (corrected during senior review).** Re-derived by grepping
+the suite for `bin/landfall.mjs` at commit `a5f8399`, rather than taken from the earlier draft's
+list. The actual set is:
+
+- `test/help.test.mjs`
+- `test/hooks/pre-tool-use.test.mjs`
+- `test/instance-mismatch.test.mjs`
+- **all 13 `test/install/*.test.mjs`**, which spawn via the shared `test/install/helpers.mjs`
+
+An earlier draft named `help`, `hooks-cli`, `prod-policy-cli`, `install-cli`. That was wrong in
+both directions: `test/hooks/hooks-cli.test.mjs` and `test/hooks/prod-policy-cli.test.mjs` call
+`runHooksInstall`/`runHooksPolicy` **in process** and spawn nothing, while `pre-tool-use`,
+`instance-mismatch` and the *entire* `install/` directory (not just `install-cli`) do spawn.
+This materially changes the retained-harness scope — task sizing must use the corrected list.
+
+### The 358-case bar is not green today — read before treating it as pass/fail
+
+Verified by actually running `npm test` against a clean checkout of the submodule at
+`a5f8399` (v0.5.0 + 1 commit) on macOS. **358 cases confirmed** (the count in FR-010/SC-003 is
+correct). But with the default macOS `$TMPDIR`, **15 fail**, and neither inventory.md nor any
+prior artifact records this. Both causes must be understood before "make the suite pass" is a
+usable acceptance criterion:
+
+1. **14 failures are environmental** — macOS's 104-byte `sun_path` limit. The default
+   `$TMPDIR` (`/var/folders/<30-char id>/T/`) makes the tests' runtime-dir socket paths ~112
+   bytes, so `listen()` fails, `startHookSocket` correctly returns `null` (non-fatal by
+   design), and the tests then `stat` a socket that was never created. Running
+   `TMPDIR=/tmp npm test` takes the suite to **357 pass / 1 fail**. See
+   `contracts/socket-ipc.md`'s new `sun_path` section — Go has the identical limit, so this is
+   a port constraint, not just a test-harness quirk.
+2. **1 failure is a genuine pre-existing test bug**, macOS-only:
+   `test/hooks/stop-hook.test.mjs:266` asserts
+   `notEqual(workspaceKey('/tmp'), workspaceKey(os.tmpdir() === '/tmp' ? '/usr' : '/tmp'))`.
+   On Linux `os.tmpdir()` is `/tmp`, so it compares `/tmp` vs `/usr` and passes. On macOS
+   `os.tmpdir()` is `/var/folders/…`, so the ternary yields `/tmp` and the assertion compares
+   the key against itself. The *production* code is correct; only the test is wrong.
+
+**Implication for tasks**: the parity baseline must be captured as
+`TMPDIR=/tmp npm test` → 357/358, with `stop-hook.test.mjs:266` explicitly listed as a known
+pre-existing failure to fix (not port) during the translation. A task list that says "all 358
+must pass" without this will send an implementer hunting 15 phantom regressions on a Mac.
 **Target Platform**: macOS and Linux. Windows is explicitly out of scope for this rewrite
 (spec FR-012) — no current CI or test coverage exists for the win32 hook-IPC branch to port
 against.
@@ -75,7 +116,7 @@ sequenced across the 9 phases below.
 | III. Built for Scale & Statelessness | **N/A** | The CLI is a local, single-user client process, not a backend service — this principle targets `apps/*` services behind a load balancer. Not applicable to a developer's local tool. |
 | IV. Event-Sourced Truth & Auditability | **N/A at this layer** | The CLI never owns the event log or projections — it's a client of `apps/core-api`'s edge API, which remains the source of truth and audit owner. The rewrite must not change what gets attributed to whom server-side (FR-006's MCP contract preservation covers this). |
 | V. Human-in-the-Loop for State-Changing Actions | **PASS, with an explicit must-preserve** | `remediation approve`'s corroboration-gate override MUST remain reachable only as a human-typed CLI command, never exposed as (or reachable from) an MCP tool — inventory.md §7 records the current code's own explicit rationale for this (an MCP tool is, by construction, something an agent can call on its own initiative, which would let an agent talk itself past a human approval gate). FR-001 requires this command's behavior to port unchanged; this row makes the *reason* explicit as a constitution-level constraint, not just a feature-parity detail. |
-| VI. Monorepo & Framework Discipline (NestJS) / Go restricted to hot-path services | **FLAGGED — see Complexity Tracking** | The Platform Constraints section permits Go "only for a narrow, profiled hot-path service." A full CLI rewrite is neither narrow nor a service in that sense. However: (a) `landfall-cli` was already extracted out of the monorepo's NestJS-service world entirely in feature 050, specifically because a `brew install`-able artifact cannot live there and isn't a backend service to begin with — Principle VI's literal "deployable service" framing was never a clean fit for it even in its current Node/TypeScript form (hand-rolled, no NestJS, no framework); (b) the actual, operator-directed rationale for Go here — a single static binary with no runtime dependency for the end user installing via Homebrew — is a real, industry-standard reason to choose Go for a CLI, just not the "hot-path performance" framing the constitution's text currently names. This is recorded as a justified deviation below, with a recommendation to close the documentation gap via a small constitution amendment rather than leave every future CLI-touching plan re-litigating the same tension. |
+| VI. Monorepo & Framework Discipline (NestJS) / Go restricted to hot-path services | **FLAGGED — see Complexity Tracking** | The Platform Constraints section permits Go "only for a narrow, profiled hot-path service" (constitution v1.4.1, quoted verbatim). A full CLI rewrite is neither narrow nor a service in that sense. Two supporting points, both re-checked against source during senior review: (a) **feature 050 is a precedent for an accepted Principle VI deviation on this exact artifact, not evidence that VI never applied to it** — `specs/050-extract-cli-homebrew/plan.md` records VI as "**Violated, deliberately and explicitly**" with its own Complexity Tracking entry, and its stated reason is repo *visibility* (Homebrew needs unauthenticated read; the monorepo is and must stay private), not "it isn't a backend service." What 050 *does* support directly is the narrower framework half: "NestJS framework discipline was never applicable to a plain Node CLI in the first place" (050 plan.md:71). So the precedent is that this artifact has already been granted a recorded, justified VI deviation once — which strengthens, rather than sidesteps, the case for granting a second one here; (b) the actual, operator-directed rationale for Go — a single static binary with no runtime dependency for the end user installing via Homebrew — is a real, industry-standard reason to choose Go for a CLI, just not the "hot-path performance" framing the constitution's text currently names. Recorded as a justified deviation below, with a recommendation to close the documentation gap via a small constitution amendment rather than leave every future CLI-touching plan re-litigating the same tension. |
 | VII. Spec-Driven, Test-Backed Delivery | **PASS** | This plan follows specify → plan → (mandatory senior review) → tasks → implement. FR-010 and this plan's Testing section make the existing 358-test suite the explicit, measurable parity bar rather than a fresh test suite written from intent — directly satisfying "requirements and success criteria MUST be testable and measurable." |
 | Integration requirements (4-part + local-runnability DoD) | **N/A** | This feature re-implements the *client* for Landfall's own existing MCP/Edge Bridge integration — it does not add or materially change an externally-facing third-party integration (telemetry source, cloud account type, comms provider, auth provider, source-control provider). Same reasoning specs/119-local-investigation-harness's Constitution Check used to mark this gate N/A. |
 
@@ -137,14 +178,31 @@ external/landfall-cli/            # git submodule → landfalls-ai/landfall-cli
 │   ├── tools/                    # the 15-tool bridge surface + narrated()-equivalent wrapper
 │   ├── session/                  # bridge session state incl. the D.1 generation-counter
 │   │                              # coalescing fix for attention/divergence
-│   ├── realtime/                 # Socket.IO client wiring, validated by the Phase 0 spike
-│   ├── client/                   # HTTP edge-API client
+│   ├── realtime/                 # Socket.IO client wiring (live.mjs: watchIncident,
+│   │                              # describeEvent), validated by the Phase 0 spike
+│   ├── client/                   # HTTP edge-API client (client.mjs) + share-link
+│   │                              # redemption (link.mjs: redeemShareLink)
 │   ├── hooks/                    # socket IPC (net.Listen("unix", …)), doorbell, stage,
-│   │                              # policy, declare, the four hook handlers, protocol.go
-│   │                              # (EXIT2 / CURSOR_JSON output shaping)
-│   ├── install/                  # harness registry + json-merge / hooks-merge cores
+│   │                              # policy, declare, digest, confirm (tty), spec,
+│   │                              # input.go (the ONE bounded stdin read), run.go (event
+│   │                              # dispatch), the four hook handlers, protocol.go
+│   │                              # (EXIT2 / CURSOR_JSON output shaping), the hook-list
+│   │                              # merge core (merge.mjs — NOT the install json-merge
+│   │                              # core; see data-model.md, they are separate on purpose)
+│   │   └── hosts/                # the hook-HOST registry: claude-code, codex, cursor.
+│   │                              # Deliberately a shorter, different list than
+│   │                              # install/harnesses — a host needs a lifecycle-hook
+│   │                              # surface, which Claude Desktop / VS Code / Windsurf
+│   │                              # lack. Drives --host and EXIT2-vs-CURSOR_JSON.
+│   ├── install/                  # harness registry (6 adapters: claude-code,
+│   │                              # claude-desktop, codex, cursor, vscode, windsurf),
+│   │                              # the json-merge core ONLY, platform detection,
+│   │                              # interactive prompt, report/outcome formatting
 │   │                              # (map[string]any throughout — see data-model.md D.3)
 │   └── narrate/                  # pure narration + attention/divergence formatting
+│                                  # (narrate.mjs, attention.mjs) + context-render.mjs
+│                                  # (feature 116's war-room context frame/delta/search
+│                                  # renderers — pure, no I/O, no clock)
 ├── test/                         # go test, ported 1:1 from the Node suite's structure where
 │                                  # practical, so a reviewer can diff old-vs-new coverage
 ├── go.mod / go.sum
@@ -156,11 +214,55 @@ submodule. No monorepo `apps/`/`libs/` placement — this is deliberately outsid
 convention, consistent with why the CLI was extracted to its own repo in feature 050 in the
 first place (see Constitution Check, Principle VI row).
 
+**Coverage check (added during senior design review)**: the tree above was re-checked against
+all 48 real source files at `a5f8399`; every one now has a named home. An earlier draft was
+missing homes for `hooks/hosts.mjs` + its three host adapters, `context-render.mjs`,
+`link.mjs`, `hooks/{digest,confirm,spec,input,run}.mjs`, and
+`install/{platform,prompt,report}.mjs`, and placed **both** merge cores in `internal/install`,
+contradicting data-model.md (which correctly splits them: `install/json-merge.mjs` →
+`internal/install`, `hooks/merge.mjs` → `internal/hooks`). The real source layout confirms
+data-model.md; the tree above is corrected to match.
+
 ## Complexity Tracking
 
 | Violation | Why Needed | Simpler Alternative Rejected Because |
 |---|---|---|
-| Go used for a full CLI rewrite, not "a narrow, profiled hot-path service" (Platform Constraints & Standards' stated Go carve-out) | The CLI is a `brew install`-able single-binary developer tool. It was already extracted out of the monorepo's NestJS-service world in feature 050 specifically because it isn't a backend service — Principle VI's "deployable service" framing was never a clean fit even for its current Node form. The operator-directed motivation for Go here is real and industry-standard for CLIs: one static binary, no runtime dependency for the end user, removing today's implicit Node-must-be-present requirement — just not the "hot-path performance" framing the constitution's text currently names. | Keeping the rewrite in Node/TypeScript would nominally avoid touching the Go carve-out, but was rejected by explicit, repeated operator direction — the language/toolchain choice **is** this feature, not an implementation detail available for this plan to substitute away. **Recommendation**: a small constitution amendment (v1.5.0) broadening the stated Go rationale to explicitly cover "a distributed single-binary CLI" alongside "narrow profiled hot-path service" would close this documentation gap for good, rather than leaving every future CLI-touching plan re-justify the same tension from scratch. Flagged here for the operator to accept as a per-feature deviation, amend the constitution, or both. |
+| Go used for a full CLI rewrite, not "a narrow, profiled hot-path service" (Platform Constraints & Standards' stated Go carve-out) | The CLI is a `brew install`-able single-binary developer tool. Feature 050 already moved it out of the monorepo under an explicitly recorded, justified Principle VI deviation (050's own Constitution Check reads "Violated, deliberately and explicitly"), and established on the record that "NestJS framework discipline was never applicable to a plain Node CLI in the first place" — so this artifact already sits outside VI's framework half by accepted precedent, and outside its monorepo half by accepted deviation. The operator-directed motivation for Go here is real and industry-standard for CLIs: one static binary, no runtime dependency for the end user, removing today's implicit Node-must-be-present requirement — just not the "hot-path performance" framing the constitution's text currently names. | Keeping the rewrite in Node/TypeScript would nominally avoid touching the Go carve-out, but was rejected by explicit, repeated operator direction — the language/toolchain choice **is** this feature, not an implementation detail available for this plan to substitute away. **Recommendation**: a small constitution amendment (v1.5.0) broadening the stated Go rationale to explicitly cover "a distributed single-binary CLI" alongside "narrow profiled hot-path service" would close this documentation gap for good, rather than leaving every future CLI-touching plan re-justify the same tension from scratch. Flagged here for the operator to accept as a per-feature deviation, amend the constitution, or both. |
+
+## Open decisions raised by the senior design review (operator input needed)
+
+These surfaced while verifying the plan's claims against the live source at `a5f8399`. Each
+is a genuine fork the review deliberately did **not** default on its own. None blocks
+`/speckit.tasks`, but each should be answered before the task it governs is executed.
+
+**OD-1 — Fix `test/hooks/stop-hook.test.mjs:266` in the Node repo first, or only in the Go
+port?** The assertion is macOS-broken today (see Testing above). Fixing it upstream in
+`landfalls-ai/landfall-cli` before the port starts makes the parity baseline a clean 358/358
+and is a ~2-line PR; fixing it only on the Go side leaves the Node suite red on every Mac for
+the whole transition window, during which it is still the authoritative bar for the retained
+harness. **Review's lean**: fix upstream first, as a standalone pre-port PR (it follows the
+established two-PR rhythm CLAUDE.md describes). Not actioned here — this feature's branch
+cannot commit into the submodule's own history.
+
+**OD-2 — Does the Go CLI keep today's argv-anywhere `--help` semantics, or adopt Cobra's
+per-command help?** See `contracts/cli-commands.md`'s trap 1. Strict parity means an explicit
+pre-parse that suppresses Cobra's native help routing; the alternative is a small, arguably
+strictly-better behavior change (`landfall connect aws --help` finally prints *aws* help)
+that nonetheless breaks the letter of FR-001/SC-001. **Review's lean**: keep the top-level
+path byte-identical (what `test/help.test.mjs` pins), allow Cobra's per-command help as an
+additive improvement, and record it in tasks.md as a knowing deviation rather than letting it
+land unremarked.
+
+**OD-3 — Is `NOT_LANDFALL` dropped or implemented?** data-model.md defaults to "drop."
+Verified against `src/instance.mjs`: the constant is defined (line 236) and handled in
+`describeFailure` (line 314), but `probe()` never produces it — genuinely dead, so dropping it
+loses no behavior. Flagged only because dropping it is a (tiny) deliberate surface reduction
+rather than a pure port, and FR-001 says "every command … with equivalent behavior."
+
+**OD-4 — Constitution amendment for the Go carve-out?** See Complexity Tracking. Options:
+accept as a per-feature deviation (as feature 050 did for the same artifact), amend the
+constitution to v1.5.0 broadening the Go rationale to cover a distributed single-binary CLI,
+or both. Current constitution is v1.4.1, so v1.5.0 is the correct next bump.
 
 ## Post-Design Constitution Re-Check
 
