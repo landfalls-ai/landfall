@@ -180,7 +180,9 @@ export function IntegrationsArchitectureDoc(): React.ReactElement {
         body's own shape. It skips step 4 (no <span className="mono">externalRef</span> dedup, so a
         redelivery opens a second incident), and steps 1-2 are the ingest token's uniform-401
         refusal rather than a signature check; step 3 (normalize, then resolve) is identical. See{' '}
-        <a href="/integrations/alert-webhooks">Datadog &amp; Coralogix alerts</a> or{' '}
+        <a href="/integrations/datadog">Datadog</a>,{' '}
+        <a href="/integrations/coralogix">Coralogix</a>,{' '}
+        <a href="/integrations/cloudwatch-alerts">CloudWatch alerts</a>, or{' '}
         <a href="/triggering/sentry">Triggering Integrations: Sentry</a> for that family's own
         setup.
       </p>

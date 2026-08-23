@@ -177,13 +177,6 @@ export function DocsIndex(): React.ReactElement {
             Point a CloudWatch alarm at Landfall so it opens an incident the moment it fires.
           </div>
         </a>
-        <a className="doc-card" href="/integrations/alert-webhooks">
-          <div className="dc-cap">Integrations · Alerting</div>
-          <div className="dc-title">Datadog &amp; Coralogix alerts</div>
-          <div className="dc-desc">
-            The exact webhook template to paste into each platform so an alert opens an incident.
-          </div>
-        </a>
         <a className="doc-card" href="/integrations/manager-connector">
           <div className="dc-cap">Integrations · AI assistants</div>
           <div className="dc-title">Manager connector</div>
