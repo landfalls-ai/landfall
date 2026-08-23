@@ -224,6 +224,53 @@ export function IntegrationsArchitectureDoc(): React.ReactElement {
         alone to keep it that way.
       </p>
 
+      <h2 id="investigator-access">Who can actually reach a connection during an incident</h2>
+      <p>
+        {/* 20260823-105523: FR-013. Everything above this section describes how an org connects a
+            provider; this describes who, once connected, is actually allowed to query it — a
+            separate axis the earlier sections didn't cover. */}
+        Everything above describes how an organization <em>connects</em> a provider. Separately,
+        every read the investigator agent (or a human, through the app) makes against a connected
+        provider passes through one proxy: the caller never receives the underlying credential,
+        only the result. That was already true for a signed-in member using the app directly. It
+        is now equally true for an <strong>Edge Bridge</strong> investigator, a human's own local
+        coding agent joined to a specific war room (see{' '}
+        <a href="/claude-code">Using Claude Code</a>) — closing a real gap: an edge-session token
+        used to carry enough implicit trust to reach a connected
+        provider's data without Landfall separately checking that the specific investigator behind
+        it was still an authorized participant in that specific war room.
+      </p>
+      <p>
+        The fix is a <span className="mono">SignalsProxyGrant</span>: minted the moment an
+        investigator (not a guest — see below) joins a war room, checked fresh on every proxied
+        call, and revoked the moment they leave or the incident resolves. Two properties fall out
+        of that shape directly:
+      </p>
+      <ul>
+        <li>
+          <strong>Scoped to the war room, not the organization.</strong> Joining one incident's
+          room grants proxied read access to that incident's context only, for exactly as long as
+          the investigator is present in it — narrower and shorter-lived than the organization
+          membership a signed-in member already has.
+        </li>
+        <li>
+          <strong>A guest gets the room, not the data.</strong> A war room can admit an
+          unauthenticated guest (a named, view-and-contribute participant with no organization
+          membership at all) so people outside the org can help investigate. A guest's session
+          never gets a <span className="mono">SignalsProxyGrant</span> — they can see and
+          contribute to the room's own conversation and timeline, but cannot pull fresh data from
+          a connected provider through it.
+        </li>
+      </ul>
+      <p>
+        Every proxied call, allowed or denied, is attributed to both the human who authorized it
+        and the specific agent instance that placed it, appended to the same audit trail every
+        other security-relevant action in the platform already uses — not a parallel log. A denied
+        call also appears as a visible event on the war room's own timeline, so "why didn't that
+        query return anything" is answerable without leaving the conversation to go read an audit
+        log.
+      </p>
+
       <h2 id="summary">In one sentence, per integration</h2>
       <p>
         {/* Feature 20260818 (US4, FR-015): this table used to imply every listed integration gets

@@ -17,8 +17,13 @@ export class AuditController {
 
   /**
    * `GET /o/:slug/audit` — the tenant's audit entries, optionally filtered by
-   * `actorId` and an `occurredAt` window (`from`/`to`, ISO-8601). Owner/admin
-   * only; never returns another tenant's entries.
+   * `actorId`, `actorType`, `incidentId` and an `occurredAt` window
+   * (`from`/`to`, ISO-8601). Owner/admin only; never returns another
+   * tenant's entries.
+   *
+   * `actorType`/`incidentId` (feature 20260823-105523, SC-002) exist so a
+   * reviewer can find "every agent-initiated proxied call for this
+   * incident" without downloading the whole log and filtering client-side.
    */
   @Get('o/:slug/audit')
   @UseGuards(SessionAuthGuard)
@@ -26,11 +31,15 @@ export class AuditController {
     @Param('slug') slug: string,
     @Req() req: SessionRequest,
     @Query('actorId') actorId?: string,
+    @Query('actorType') actorType?: string,
+    @Query('incidentId') incidentId?: string,
     @Query('from') from?: string,
     @Query('to') to?: string,
   ): Promise<AuditLogEntry[]> {
     return this.audit.query(req.user!.sub, slug, {
       actorId: actorId || undefined,
+      actorType: actorType || undefined,
+      incidentId: incidentId || undefined,
       from: this.audit.parseDate(from, 'from'),
       to: this.audit.parseDate(to, 'to'),
     });

@@ -7,6 +7,7 @@ import { AuditModule } from '@landfall/observability';
 import { AppConfigService } from '@landfall/config';
 import { IncidentsModule } from '../incidents/incidents.module';
 import { TriggersModule } from '../triggers/triggers.module';
+import { SignalsProxyGrantModule } from '../signals/signals-proxy-grant.module';
 import { SessionAuthGuard } from '../onboarding/session-auth.guard';
 import { EdgeController } from './edge.controller';
 import { EdgeJoinController } from './edge-join.controller';
@@ -39,6 +40,7 @@ import { CONTEXT_DRIVER } from './context-driver.token';
     forwardRef(() => TriggersModule),
     AuditModule,
     ScheduleModule.forRoot(),
+    SignalsProxyGrantModule,
   ],
   controllers: [
     EdgeController,
