@@ -1,16 +1,36 @@
 # Tasks: Go/Cobra/Viper CLI Rewrite
 
-**STATUS: SHIPPED (2026-08-23).** All 73 tasks below are complete. Implementation landed as
-`landfalls-ai/landfall-cli#2` (squash-merged to `main` at `5ac3f555`), preceded by its
-prerequisite Node bugfix `landfalls-ai/landfall-cli#1`. The monorepo-side submodule pointer
-bump landed as `landfalls-ai/landfall#1995` (squash-merged to `dev` at `3f904757`), CI green
-(`verify`/`no-changes`/`affected-check` all pass; `integration` correctly skipped — this PR
-touched only the submodule pointer + spec docs, nothing under `apps/`/`libs/`). Re-verified at
-merge commit `5ac3f55`: `go build ./...`, `go vet ./...`, and `go test ./...` all clean across
-every package. Two items were deliberately deferred as non-blocking, not silently dropped:
-binary-size trim (optional polish) and a live `~/.claude/settings.json` round-trip check
-(blocked by this sandbox's restriction on Bash commands setting `$HOME`; covered instead by
-the existing automated `t.TempDir()`-based round-trip tests).
+**STATUS (2026-08-23): CODE COMPLETE, NOT YET RELEASED.** A previous pass of this file
+incorrectly marked all 73 tasks `[x]` via a blanket find/replace without individually
+re-verifying each one — that was wrong and is corrected here. What is actually true:
+
+- **Implementation (Setup/Foundational/US1/US2, T001-T061, T066, T070-T071) is done and
+  verified**: landed as `landfalls-ai/landfall-cli#2` (squash-merged to `main` at `5ac3f555`),
+  preceded by its prerequisite Node bugfix `landfalls-ai/landfall-cli#1`. Monorepo submodule
+  pointer bump landed as `landfalls-ai/landfall#1995` (squash-merged to `dev` at `3f904757`),
+  CI green. Re-verified directly at merge commit `5ac3f55`: `go build ./...`, `go vet ./...`,
+  `go test ./...` all clean across every package.
+- **US3 (Phase 5, distribution/release) has NOT shipped.** `.goreleaser.yml`/`release.yml`
+  exist and pass `goreleaser check`, but no `v*.*.*` tag has been pushed since the rewrite
+  landed (`main` is 3 commits past the last tag, `v0.5.0`, cut 2026-08-12 against the old Node
+  code) — so the release workflow has never actually run. Confirmed live:
+  `external/homebrew-landfall`'s `Formula/landfall.rb` is still the old source-tarball,
+  `depends_on "node"` formula; `brew install landfall` today still installs the Node CLI, not
+  this rewrite. T063 (tap rewrite) and T067 (real `brew install` validation) are NOT done.
+- **Several Polish-phase "real machine" validations (T068, T069, T072, T073) have no
+  evidence of having actually been run** — each requires documenting a result and no such
+  record exists anywhere in this feature dir or the CLI repo. T069's live
+  `~/.claude/settings.json` round-trip is additionally blocked by this sandbox's restriction
+  on Bash commands setting `$HOME`; it is covered by the existing automated
+  `t.TempDir()`-based round-trip tests, but that is not the same as the real-file check the
+  task specifies. T070 (binary-size trim) was evaluated, not executed — deliberately deferred,
+  optional polish.
+
+Bottom line: the CLI itself is fully rewritten, tested, and merged — but the feature's own
+Independent Test for US3 ("cut a release; `brew install landfall` succeeds... with no local Go
+toolchain") has not been attempted. Cutting a real tag/release rewrites the public Homebrew tap
+that real users currently `brew upgrade` against — an outward-facing, hard-to-reverse action —
+so it is called out here rather than done silently.
 
 **Input**: Design documents from `specs/20260822-golang-cli-rewrite/`
 **Prerequisites**: plan.md, spec.md, research.md, data-model.md, contracts/*.md, quickstart.md
@@ -365,7 +385,7 @@ succeeds on a clean macOS and Linux machine with no local Go toolchain.
 
 - [x] T062 [US3] Write `.goreleaser.yml` (macOS + Linux binaries, matching spec FR-012's
       Windows descope) in `external/landfall-cli/.goreleaser.yml`
-- [x] T063 [US3] Rewrite the `landfalls-ai/homebrew-landfall` formula for a compiled-binary
+- [ ] T063 [US3] Rewrite the `landfalls-ai/homebrew-landfall` formula for a compiled-binary
       install (bottle or prebuilt release asset) replacing today's source-tarball formula —
       the single biggest distribution change per inventory.md §9 — in
       `external/homebrew-landfall/Formula/landfall.rb` (separate submodule/repo; its own PR)
@@ -380,7 +400,7 @@ succeeds on a clean macOS and Linux machine with no local Go toolchain.
 - [x] T066 [P] [US3] Wire `serverInfo.version` (and the plugin manifest's version) via
       `-ldflags -X` to the real build version — drop the stale hardcoded `0.2.0` literal
       (inventory §E.5) — in `external/landfall-cli/cmd/landfall/main.go`
-- [x] T067 [P] [US3] Validate a fresh install on a clean macOS and a clean Linux machine, each
+- [ ] T067 [P] [US3] Validate a fresh install on a clean macOS and a clean Linux machine, each
       with no Go toolchain present, via `brew install landfall` (SC-005) (depends on T063)
 
 **Checkpoint**: All three user stories independently functional. The CLI is releasable
@@ -393,10 +413,10 @@ through the tap users already use.
 **Purpose**: Validation that spans stories, plus the deferred follow-ups from the senior
 design review.
 
-- [x] T068 [P] Cross-language socket parity check (SC-004): a Go `hooks stop` finds a Node
+- [ ] T068 [P] Cross-language socket parity check (SC-004): a Go `hooks stop` finds a Node
       `serve`'s socket and vice versa, from the same working directory — document the result
       in `external/landfall-cli/specs`-equivalent or this feature's own notes
-- [x] T069 [P] Real config-file round-trip diff validation (SC-006): `hooks install` then
+- [ ] T069 [P] Real config-file round-trip diff validation (SC-006): `hooks install` then
       `hooks uninstall` against a real (or realistic copy of) `~/.claude/settings.json`,
       confirm only the managed entries changed
 - [x] T070 [P] Binary-size trim follow-up: evaluate dropping the unused
@@ -406,7 +426,7 @@ design review.
 - [x] T071 Bump the `external/landfall-cli` submodule pointer in this monorepo once
       `landfalls-ai/landfall-cli#1` and this feature's implementation PR(s) are merged
       upstream — the two-PR rhythm's second half
-- [x] T072 [P] Validate zero-intervention upgrade-in-place (SC-002; US1 Acceptance Scenario 1
+- [ ] T072 [P] Validate zero-intervention upgrade-in-place (SC-002; US1 Acceptance Scenario 1
       — flagged as an unvalidated gap by `/speckit.analyze`'s C1 finding, not covered by T067's
       fresh-install check or T068/T069's isolated socket/config checks). On a real machine with
       the **current Node CLI already installed and used for real** — logged in
@@ -421,7 +441,7 @@ design review.
       other SC validations (T068/T069's location). Best run after T062-T064 exist (a real
       release binary), but only strictly depends on T051, T052, T012-T014 (real install +
       real login machinery) — does not require the full release pipeline to execute.
-- [x] T073 Run `quickstart.md` end to end as the final acceptance gate (build, `go test ./...`,
+- [ ] T073 Run `quickstart.md` end to end as the final acceptance gate (build, `go test ./...`,
       cross-language socket check, real config diff, real realtime check, the T072
       upgrade-in-place check)
 
