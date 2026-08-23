@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  ForbiddenException,
   Get,
   Param,
   Post,
@@ -14,6 +15,9 @@ import {
   type SessionRequest,
 } from '../onboarding/session-auth.guard';
 import { SignalsService } from './signals.service';
+import { SignalsProxyGrantService } from './signals-proxy-grant.service';
+import { isIncidentOpen } from './incident-open.util';
+import { PrismaService } from '@landfall/persistence';
 
 /** Request body for a plugin invocation: a provider operation + provider-shaped params. */
 interface InvokeBody {
@@ -28,6 +32,21 @@ interface InvokeBody {
    * connection to read. An undeclared account is refused (`unknown-account`),
    * never served from the management account instead. */
   accountId?: string;
+  /** Feature 20260823-105523: required when the caller is an edge/guest
+   * session — the server-issued instance id from `join`, checked against a
+   * live `SignalsProxyGrant` before this call reaches the provider. */
+  agentInstanceId?: string;
+}
+
+/** The one refusal every proxy-scope check below throws — a real, visible
+ * reason (FR-007/FR-008), never a silent narrow/degrade, and never conflated
+ * with a provider-side failure (which still produces a `partial: true`
+ * `RawResult`, unchanged). Unlike `WidgetDataController`'s deliberately
+ * reason-free refusal (that endpoint is reachable with only a short-lived
+ * bearer token, no session), this route already requires a verified session
+ * — a real 403 here is not a new enumeration oracle. */
+function outOfScope(): ForbiddenException {
+  return new ForbiddenException('out-of-scope');
 }
 
 /**
@@ -42,12 +61,26 @@ interface InvokeBody {
  * from `:slug`). The invoke only *reads* from the provider — the POST verb is
  * transport, not a mutation of provider state (FR-007/FR-022). The response is
  * the `RawResult` envelope as-is; the platform does not reshape the payload.
+ *
+ * Feature 20260823-105523: `PoliciesGuard` has an edge-session short-circuit
+ * (feature 024) that matches THIS route's `:id` param and grants access
+ * without an OpenFGA `member` check — which a war-room GUEST (no
+ * organization membership at all) could reach and, before this feature, use
+ * to read anything the org has connected. `invoke` below adds an explicit
+ * `SignalsProxyGrant` check for any edge-session caller, ahead of the
+ * existing call into `SignalsService.invoke` — closing that gap without
+ * touching the guard itself (which other edge routes, e.g. chat/timeline
+ * contribution, legitimately still rely on).
  */
 @Controller('o/:slug')
 @UseGuards(SessionAuthGuard, PoliciesGuard)
 @RequirePermission('member', { objectType: 'organization', param: 'slug' })
 export class SignalsController {
-  constructor(private readonly signals: SignalsService) {}
+  constructor(
+    private readonly signals: SignalsService,
+    private readonly signalsProxyGrants: SignalsProxyGrantService,
+    private readonly prisma: PrismaService,
+  ) {}
 
   @Get('plugins')
   async listPlugins(
@@ -70,6 +103,31 @@ export class SignalsController {
     @Req() req: SessionRequest,
   ): Promise<RawResult> {
     const { ctx } = await this.signals.resolveContext(slug, id, req.user!.sub);
+
+    // Feature 20260823-105523 (FR-001/FR-002/FR-005/FR-006, spec.md Edge Case
+    // "a call from an agent that isn't tied to any active human war-room
+    // membership"): an edge-session caller (member OR guest) must carry a
+    // live proxied-signals grant for THIS exact (tenant, incident, human,
+    // agent instance) tuple. An ordinary logged-in member calling this route
+    // directly (not through an edge session) is unaffected — they continue
+    // to rely on the existing OpenFGA `member` check `PoliciesGuard` already
+    // performs for non-edge callers.
+    if (req.user!.edge) {
+      const agentInstanceId = body.agentInstanceId;
+      const live =
+        !!agentInstanceId &&
+        (await this.signalsProxyGrants.isLive(ctx.tenantId, id, req.user!.sub, agentInstanceId));
+      if (!live) throw outOfScope();
+    }
+
+    // FR-005/SC-003: the primary, per-request enforcement for incident-
+    // lifecycle revocation — checked for EVERY caller (edge or not), not only
+    // the edge-session branch above, since a resolved incident should refuse
+    // proxied reads regardless of how the caller is authorized.
+    if (!(await isIncidentOpen(this.prisma, ctx.tenantId, id))) {
+      throw outOfScope();
+    }
+
     return this.signals.invoke(
       source,
       body.operation,

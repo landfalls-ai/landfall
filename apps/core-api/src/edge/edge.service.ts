@@ -34,6 +34,7 @@ import { RealtimePublisher } from '../realtime/realtime.publisher';
 import { RoomStateService } from './room-state.port';
 import { CONTEXT_DRIVER } from './context-driver.token';
 import { buildCodeFindingWidgetEvents } from '../diagnosis/code-finding-widget-events';
+import { SignalsProxyGrantService } from '../signals/signals-proxy-grant.service';
 
 // Feature 20260817-095429: the set now comes from the lib (adds `note`).
 const CONTRIBUTION_KINDS: ReadonlySet<string> = new Set(EDGE_CONTRIBUTION_KINDS);
@@ -49,6 +50,7 @@ export class EdgeService {
     @Inject(CONTEXT_DRIVER) private readonly contextDriver: ContextDriver,
     // Circular by construction — see room-state.port.ts's matching comment.
     @Inject(forwardRef(() => RoomStateService)) private readonly roomState: RoomStateService,
+    private readonly signalsProxyGrants: SignalsProxyGrantService,
   ) {}
 
   /**
@@ -88,6 +90,15 @@ export class EdgeService {
     const tenantId = await this.incidents.resolveTenantId(slug); // resolved ONCE (research.md R9)
     const ev = joinedEvent(actor, new Date().toISOString());
     await this.append(tenantId, incidentId, ev.type, ev.payload, humanActorId);
+    // Feature 20260823-105523: mint the proxied-signals grant this investigator's
+    // agent will need to call SignalsController.invoke. Guests are deliberately
+    // skipped — a guest gets war-room presence/chat, never a connected
+    // integration's data, which is the fix for the gap the senior design review
+    // found (PoliciesGuard's edge short-circuit previously let a guest reach
+    // that route with no grant check at all).
+    if (kind !== 'guest') {
+      await this.signalsProxyGrants.mint(tenantId, incidentId, humanActorId, agentInstanceId);
+    }
     // Feature 116: a fresh join is itself "activity" for presence purposes —
     // `projectPresence`'s own pre-116 fold set `status:'present'` on the join
     // event alone, with no heartbeat required; this preserves that so a
@@ -130,6 +141,11 @@ export class EdgeService {
     const actor = await this.grant(tenantId, incidentId, humanActorId, agentInstanceId);
     const ev = leftEvent(actor, new Date().toISOString());
     await this.append(tenantId, incidentId, ev.type, ev.payload, humanActorId);
+    // Feature 20260823-105523 (FR-006): revoke this exact investigator's
+    // proxied-signals access on leave, independent of whether the incident
+    // itself is still open. No-op (updateMany matches zero rows) for a guest,
+    // who never had a grant minted at join.
+    await this.signalsProxyGrants.revoke(tenantId, incidentId, humanActorId, agentInstanceId);
     return { ok: true };
   }
 

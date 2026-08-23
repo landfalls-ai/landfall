@@ -26,7 +26,7 @@ Monorepo, single web-service target: `apps/core-api/src/`, `libs/*/src/`, matchi
 
 ## Phase 1: Setup
 
-- [ ] T001 Confirm local stack is current: `pnpm install && pnpm dev:up && pnpm nx run persistence:db:generate` per `README.md`/`CLAUDE.md` — no new infra, just baseline.
+- [X] T001 Confirm local stack is current: `pnpm install && pnpm dev:up && pnpm nx run persistence:db:generate` per `README.md`/`CLAUDE.md` — no new infra, just baseline.
 
 ---
 
@@ -37,10 +37,10 @@ grant existing to check against.
 
 **⚠️ CRITICAL**: No user story task can complete meaningfully until this phase is done.
 
-- [ ] T002 Add `SignalsProxyGrant` model to `libs/persistence/prisma/schema.prisma` per `data-model.md` (`tenantId`, `incidentId`, `humanActorId`, `agentInstanceId`, `createdAt`, `revokedAt`; unique on `(tenantId, incidentId, humanActorId, agentInstanceId)`; index on `(tenantId, incidentId)`), then generate a migration.
-- [ ] T003 [P] Create `SignalsProxyGrantService` in `apps/core-api/src/signals/signals-proxy-grant.service.ts`: `mint(tenantId, incidentId, humanActorId, agentInstanceId)`, `isLive(tenantId, incidentId, humanActorId, agentInstanceId)`, `revoke(tenantId, incidentId, humanActorId, agentInstanceId)`, `revokeAllForIncident(tenantId, incidentId)` — RLS-scoped via `withTenant`, matching the existing `TenantCredentialResolver` pattern for tenant discipline.
-- [ ] T004 [P] Add an incident-open helper in `apps/core-api/src/signals/incident-open.util.ts`: reads the incident's projected `status` and returns whether it's in an open (non-resolved-family) state, using the same `RESOLVED_STATUSES` vocabulary `org-memory-extraction.service.ts` already defines — reused by both T006 (US1) and T016 (US3) so the vocabulary can't drift between the per-request check and the revocation listener.
-- [ ] T005 Wire `EdgeController`'s existing `join` route (`apps/core-api/src/edge/edge.controller.ts` → `edge.service.ts`) to call `SignalsProxyGrantService.mint(...)` for the resulting `(tenantId, incidentId, humanActorId, agentInstanceId)` — **skip minting for guest sessions** (`edge.kind === 'guest'` per `research.md` D2's own fix: a guest gets room presence but no signals-proxy grant, which is what makes the hardened check in T006 actually deny them).
+- [X] T002 Add `SignalsProxyGrant` model to `libs/persistence/prisma/schema.prisma` per `data-model.md` (`tenantId`, `incidentId`, `humanActorId`, `agentInstanceId`, `createdAt`, `revokedAt`; unique on `(tenantId, incidentId, humanActorId, agentInstanceId)`; index on `(tenantId, incidentId)`), then generate a migration.
+- [X] T003 [P] Create `SignalsProxyGrantService` in `apps/core-api/src/signals/signals-proxy-grant.service.ts`: `mint(tenantId, incidentId, humanActorId, agentInstanceId)`, `isLive(tenantId, incidentId, humanActorId, agentInstanceId)`, `revoke(tenantId, incidentId, humanActorId, agentInstanceId)`, `revokeAllForIncident(tenantId, incidentId)` — RLS-scoped via `withTenant`, matching the existing `TenantCredentialResolver` pattern for tenant discipline.
+- [X] T004 [P] Add an incident-open helper in `apps/core-api/src/signals/incident-open.util.ts`: reads the incident's projected `status` and returns whether it's in an open (non-resolved-family) state, using the same `RESOLVED_STATUSES` vocabulary `org-memory-extraction.service.ts` already defines — reused by both T006 (US1) and T016 (US3) so the vocabulary can't drift between the per-request check and the revocation listener.
+- [X] T005 Wire `EdgeController`'s existing `join` route (`apps/core-api/src/edge/edge.controller.ts` → `edge.service.ts`) to call `SignalsProxyGrantService.mint(...)` for the resulting `(tenantId, incidentId, humanActorId, agentInstanceId)` — **skip minting for guest sessions** (`edge.kind === 'guest'` per `research.md` D2's own fix: a guest gets room presence but no signals-proxy grant, which is what makes the hardened check in T006 actually deny them).
 
 **Checkpoint**: A grant is minted on join (non-guests only) and can be checked. No story is
 independently valuable yet — T006 is what makes the grant load-bearing.
@@ -59,15 +59,15 @@ comes back and no credential material reaches the client; **and** confirm a gues
 
 ### Tests for User Story 1
 
-- [ ] T006 [P] [US1] Integration test: a guest edge session (no org membership, no `SignalsProxyGrant`) calling `POST /o/:slug/incidents/:id/plugins/:source/invoke` gets `403 out-of-scope` — the regression test for the gap `research.md` D2 found. `apps/core-api/test/integration/signals-proxy-guest.integration-spec.ts` (new file).
-- [ ] T007 [P] [US1] Integration test: a non-guest edge investigator with a live grant calling the same route succeeds and returns the plugin's `RawResult`. Same new spec file as T006.
-- [ ] T008 [P] [US1] Integration test: an ordinary logged-in org member (non-edge session) calling the same route is unaffected — still authorized by the existing OpenFGA `member` check, not by the new grant check. Same new spec file.
+- [X] T006 [P] [US1] Integration test: a guest edge session (no org membership, no `SignalsProxyGrant`) calling `POST /o/:slug/incidents/:id/plugins/:source/invoke` gets `403 out-of-scope` — the regression test for the gap `research.md` D2 found. `apps/core-api/test/integration/signals-proxy-guest.integration-spec.ts` (new file).
+- [X] T007 [P] [US1] Integration test: a non-guest edge investigator with a live grant calling the same route succeeds and returns the plugin's `RawResult`. Same new spec file as T006.
+- [X] T008 [P] [US1] Integration test: an ordinary logged-in org member (non-edge session) calling the same route is unaffected — still authorized by the existing OpenFGA `member` check, not by the new grant check. Same new spec file.
 
 ### Implementation for User Story 1
 
-- [ ] T009 [US1] Add `agentInstanceId?: string` to `InvokeBody` in `apps/core-api/src/signals/signals.controller.ts`.
-- [ ] T010 [US1] In `SignalsController.invoke`, ahead of the existing call into `SignalsService.invoke`: if the resolved principal is an edge session, require `SignalsProxyGrantService.isLive(tenantId, id, edge.sub, body.agentInstanceId)` and `incident-open.util`'s check to both hold; on either failing, return `{ status: 403, error: 'out-of-scope' }` (matching `WidgetDataController`'s existing shape) without calling `SignalsService.invoke`. Non-edge (ordinary member) callers are unaffected — this check only applies on the edge branch, per `contracts/incident-signals-proxy.md`.
-- [ ] T011 [US1] Depends on T009/T010: run T006-T008 and confirm all three pass.
+- [X] T009 [US1] Add `agentInstanceId?: string` to `InvokeBody` in `apps/core-api/src/signals/signals.controller.ts`.
+- [X] T010 [US1] In `SignalsController.invoke`, ahead of the existing call into `SignalsService.invoke`: if the resolved principal is an edge session, require `SignalsProxyGrantService.isLive(tenantId, id, req.user.sub, body.agentInstanceId)`; separately, for every caller, require `incident-open.util`'s check to hold. Either failing throws `ForbiddenException('out-of-scope')` (a real 403 — this route already requires a verified session, so throwing is more idiomatic here than `WidgetDataController`'s reason-embedded-in-200-body shape, per the contract's revision note) without calling `SignalsService.invoke`. Non-edge (ordinary member) callers skip the grant check but still get the incident-open check.
+- [X] T011 [US1] Depends on T009/T010: run T006-T008 and confirm all three pass.
 
 **Checkpoint**: MVP. The guest-bypass gap is closed; every other existing caller of this
 route is unaffected. Safe to ship on its own.

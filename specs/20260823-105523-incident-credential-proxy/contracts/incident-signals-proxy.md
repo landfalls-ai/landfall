@@ -45,10 +45,13 @@ interface InvokeBody {
    same call, same `RawResult` response, same graceful-degradation envelope for a genuine
    provider failure.
 
-A failure at step 2 or 4 is `{ status: 403, error: 'out-of-scope' }` (matching
-`WidgetDataController`'s existing refusal shape) **and** triggers the denial-visibility
-write (`data-model.md`: extended `signal.invoke` audit entry + new `edge.signals.denied`
-timeline event) — never a silent fall-through and never a partial/degraded success.
+A failure at step 2 or 4 throws a real `ForbiddenException('out-of-scope')` (HTTP 403) —
+not `WidgetDataController`'s reason-embedded-in-200-body shape, since that pattern exists
+specifically for a bearer-token-only public endpoint with no session; this route already
+requires a verified session, so a real 403 is not a new enumeration oracle here. It **also**
+triggers the denial-visibility write (`data-model.md`: extended `signal.invoke` audit entry
++ new `edge.signals.denied` timeline event) — never a silent fall-through and never a
+partial/degraded success.
 
 ## Grant lifecycle (new)
 

@@ -5,6 +5,7 @@ import { SessionAuthGuard } from '../onboarding/session-auth.guard';
 import { SignalsController } from './signals.controller';
 import { SignalsService } from './signals.service';
 import { TenantSignalsModule } from './tenant-signals.module';
+import { SignalsProxyGrantModule } from './signals-proxy-grant.module';
 
 /**
  * Read-only telemetry module (feature 002, US2 — RAW-data plugins). Exposes the
@@ -24,7 +25,7 @@ import { TenantSignalsModule } from './tenant-signals.module';
  * PersistenceModule (Prisma) and AuthModule (PoliciesGuard).
  */
 @Module({
-  imports: [IncidentsModule, AuditModule, TenantSignalsModule],
+  imports: [IncidentsModule, AuditModule, TenantSignalsModule, SignalsProxyGrantModule],
   controllers: [SignalsController],
   providers: [SignalsService, SessionAuthGuard],
   // Consumers still get `PluginRegistry` (feature 032 — SloModule's evaluator and
