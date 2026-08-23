@@ -116,12 +116,13 @@ sequenced across the 9 phases below.
 | III. Built for Scale & Statelessness | **N/A** | The CLI is a local, single-user client process, not a backend service — this principle targets `apps/*` services behind a load balancer. Not applicable to a developer's local tool. |
 | IV. Event-Sourced Truth & Auditability | **N/A at this layer** | The CLI never owns the event log or projections — it's a client of `apps/core-api`'s edge API, which remains the source of truth and audit owner. The rewrite must not change what gets attributed to whom server-side (FR-006's MCP contract preservation covers this). |
 | V. Human-in-the-Loop for State-Changing Actions | **PASS, with an explicit must-preserve** | `remediation approve`'s corroboration-gate override MUST remain reachable only as a human-typed CLI command, never exposed as (or reachable from) an MCP tool — inventory.md §7 records the current code's own explicit rationale for this (an MCP tool is, by construction, something an agent can call on its own initiative, which would let an agent talk itself past a human approval gate). FR-001 requires this command's behavior to port unchanged; this row makes the *reason* explicit as a constitution-level constraint, not just a feature-parity detail. |
-| VI. Monorepo & Framework Discipline (NestJS) / Go restricted to hot-path services | **FLAGGED — see Complexity Tracking** | The Platform Constraints section permits Go "only for a narrow, profiled hot-path service" (constitution v1.4.1, quoted verbatim). A full CLI rewrite is neither narrow nor a service in that sense. Two supporting points, both re-checked against source during senior review: (a) **feature 050 is a precedent for an accepted Principle VI deviation on this exact artifact, not evidence that VI never applied to it** — `specs/050-extract-cli-homebrew/plan.md` records VI as "**Violated, deliberately and explicitly**" with its own Complexity Tracking entry, and its stated reason is repo *visibility* (Homebrew needs unauthenticated read; the monorepo is and must stay private), not "it isn't a backend service." What 050 *does* support directly is the narrower framework half: "NestJS framework discipline was never applicable to a plain Node CLI in the first place" (050 plan.md:71). So the precedent is that this artifact has already been granted a recorded, justified VI deviation once — which strengthens, rather than sidesteps, the case for granting a second one here; (b) the actual, operator-directed rationale for Go — a single static binary with no runtime dependency for the end user installing via Homebrew — is a real, industry-standard reason to choose Go for a CLI, just not the "hot-path performance" framing the constitution's text currently names. Recorded as a justified deviation below, with a recommendation to close the documentation gap via a small constitution amendment rather than leave every future CLI-touching plan re-litigating the same tension. |
+| VI. Monorepo & Framework Discipline (NestJS) / Go restricted to hot-path services | **PASS — constitution amended (v1.5.0) + deviation recorded (OD-4)** | The Platform Constraints section permitted Go "only for a narrow, profiled hot-path service" as of v1.4.1, quoted verbatim below. A full CLI rewrite is neither narrow nor a service in that sense. Two supporting points, both re-checked against source during senior review: (a) **feature 050 is a precedent for an accepted Principle VI deviation on this exact artifact, not evidence that VI never applied to it** — `specs/050-extract-cli-homebrew/plan.md` records VI as "**Violated, deliberately and explicitly**" with its own Complexity Tracking entry, and its stated reason is repo *visibility* (Homebrew needs unauthenticated read; the monorepo is and must stay private), not "it isn't a backend service." What 050 *does* support directly is the narrower framework half: "NestJS framework discipline was never applicable to a plain Node CLI in the first place" (050 plan.md:71). So the precedent is that this artifact has already been granted a recorded, justified VI deviation once — which strengthens, rather than sidesteps, the case for granting a second one here; (b) the actual, operator-directed rationale for Go — a single static binary with no runtime dependency for the end user installing via Homebrew — is a real, industry-standard reason to choose Go for a CLI, just not the "hot-path performance" framing the constitution's text currently names. Recorded as a justified deviation below, with a recommendation to close the documentation gap via a small constitution amendment rather than leave every future CLI-touching plan re-litigating the same tension. |
 | VII. Spec-Driven, Test-Backed Delivery | **PASS** | This plan follows specify → plan → (mandatory senior review) → tasks → implement. FR-010 and this plan's Testing section make the existing 358-test suite the explicit, measurable parity bar rather than a fresh test suite written from intent — directly satisfying "requirements and success criteria MUST be testable and measurable." |
 | Integration requirements (4-part + local-runnability DoD) | **N/A** | This feature re-implements the *client* for Landfall's own existing MCP/Edge Bridge integration — it does not add or materially change an externally-facing third-party integration (telemetry source, cloud account type, comms provider, auth provider, source-control provider). Same reasoning specs/119-local-investigation-harness's Constitution Check used to mark this gate N/A. |
 
-**Result**: One flagged deviation (Principle VI / Go restriction), justified and recorded in
-Complexity Tracking below. No other gate blocks Phase 0.
+**Result**: One deviation (Principle VI / Go restriction), justified, recorded in Complexity
+Tracking below, and resolved via constitution amendment (v1.5.0, OD-4). No other gate blocks
+Phase 0.
 
 ## Project Structure
 
@@ -235,34 +236,39 @@ These surfaced while verifying the plan's claims against the live source at `a5f
 is a genuine fork the review deliberately did **not** default on its own. None blocks
 `/speckit.tasks`, but each should be answered before the task it governs is executed.
 
-**OD-1 — Fix `test/hooks/stop-hook.test.mjs:266` in the Node repo first, or only in the Go
-port?** The assertion is macOS-broken today (see Testing above). Fixing it upstream in
-`landfalls-ai/landfall-cli` before the port starts makes the parity baseline a clean 358/358
-and is a ~2-line PR; fixing it only on the Go side leaves the Node suite red on every Mac for
-the whole transition window, during which it is still the authoritative bar for the retained
-harness. **Review's lean**: fix upstream first, as a standalone pre-port PR (it follows the
-established two-PR rhythm CLAUDE.md describes). Not actioned here — this feature's branch
-cannot commit into the submodule's own history.
+**OD-1 — RESOLVED: fixed upstream, `landfalls-ai/landfall-cli#1`.** Operator confirmed the
+review's lean. While fixing it, a **second, previously unreported bug** was found in the same
+family: `test/hooks/file-changed.test.mjs:338`'s fake client fixture predates #30 (feature
+116's context-frame/context-delta migration) — `get_brief` now calls `client.getContextFrame`
+and the wrapper's `flushPending` requires `client.getContextDelta` to exist at all
+(`tools.mjs:425` no-ops silently otherwise), so this test's actual "in-band flush" assertion
+never ran for real. Both stubs added, matching the shape every other test in the suite already
+uses for `getContextDelta` mocks. **Verified locally, twice, before and after**: default macOS
+`$TMPDIR` was 344/358 (not the review's reported 357/358 — the second bug was still failing at
+review time and went unreported), `TMPDIR=/tmp` is now a clean **358/358**, confirmed stable
+across three consecutive runs. The senior review's own reported baseline was itself incomplete;
+recorded here rather than silently trusting it, in the same spirit the review applied to the
+prior research docs. PR: `landfalls-ai/landfall-cli#1`, not yet merged — the parity baseline
+this plan cites (358/358 under `TMPDIR=/tmp`) holds only once it lands.
 
-**OD-2 — Does the Go CLI keep today's argv-anywhere `--help` semantics, or adopt Cobra's
-per-command help?** See `contracts/cli-commands.md`'s trap 1. Strict parity means an explicit
-pre-parse that suppresses Cobra's native help routing; the alternative is a small, arguably
-strictly-better behavior change (`landfall connect aws --help` finally prints *aws* help)
-that nonetheless breaks the letter of FR-001/SC-001. **Review's lean**: keep the top-level
-path byte-identical (what `test/help.test.mjs` pins), allow Cobra's per-command help as an
-additive improvement, and record it in tasks.md as a knowing deviation rather than letting it
-land unremarked.
+**OD-2 — RESOLVED: strict parity only.** Operator overrode the review's lean. The Go CLI MUST
+suppress Cobra's native help routing entirely (an explicit pre-parse ahead of `Execute()`,
+per `contracts/cli-commands.md`'s trap 1) so `--help`/`-h`/`help` behavior — including its
+argv-anywhere matching, pinned by `test/help.test.mjs` — is byte-identical to today, with no
+incidental new capability from Cobra's per-command help. `landfall connect aws --help`
+producing today's top-level help text (not *aws*-specific help) is the correct, intended
+behavior for this port, not a gap to fix.
 
-**OD-3 — Is `NOT_LANDFALL` dropped or implemented?** data-model.md defaults to "drop."
-Verified against `src/instance.mjs`: the constant is defined (line 236) and handled in
-`describeFailure` (line 314), but `probe()` never produces it — genuinely dead, so dropping it
-loses no behavior. Flagged only because dropping it is a (tiny) deliberate surface reduction
-rather than a pure port, and FR-001 says "every command … with equivalent behavior."
+**OD-3 — RESOLVED: drop `NOT_LANDFALL`.** Confirmed genuinely dead against `src/instance.mjs`
+(defined, handled in `describeFailure`, never produced by `probe()`) — dropping it loses no
+real behavior. `data-model.md`'s existing default stands; no change needed.
 
-**OD-4 — Constitution amendment for the Go carve-out?** See Complexity Tracking. Options:
-accept as a per-feature deviation (as feature 050 did for the same artifact), amend the
-constitution to v1.5.0 broadening the Go rationale to cover a distributed single-binary CLI,
-or both. Current constitution is v1.4.1, so v1.5.0 is the correct next bump.
+**OD-4 — RESOLVED: both.** This plan's Complexity Tracking deviation record stands as-is, AND
+the constitution is amended to v1.5.0 in the same commit as this resolution — see
+`.specify/memory/constitution.md`'s v1.5.0 Sync Impact Report. The Go carve-out now explicitly
+names "a distributed single-binary CLI" alongside "a narrow, profiled hot-path service," so
+this plan's deviation is fully on-constitution rather than merely justified against an
+unamended one, and future CLI-touching plans don't re-litigate the same tension from scratch.
 
 ## Post-Design Constitution Re-Check
 
