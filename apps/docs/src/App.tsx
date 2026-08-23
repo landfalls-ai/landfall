@@ -25,6 +25,9 @@ import { PrometheusDoc } from './pages/integrations/Prometheus';
 import { LokiDoc } from './pages/integrations/Loki';
 import { GrafanaDoc } from './pages/integrations/Grafana';
 import { AlertmanagerTriggeringDoc } from './pages/triggering/Alertmanager';
+import { PrometheusTriggeringDoc } from './pages/triggering/Prometheus';
+import { LokiTriggeringDoc } from './pages/triggering/Loki';
+import { GrafanaTriggeringDoc } from './pages/triggering/Grafana';
 import { IntegrationsArchitectureDoc } from './pages/architecture/Integrations';
 import { OrgMemoryArchitectureDoc } from './pages/architecture/OrgMemory';
 import { Privacy } from './pages/Privacy';
@@ -63,6 +66,9 @@ const ROUTES: Record<string, () => React.ReactElement> = {
   '/integrations/loki': () => <LokiDoc />,
   '/integrations/grafana': () => <GrafanaDoc />,
   '/triggering/alertmanager': () => <AlertmanagerTriggeringDoc />,
+  '/triggering/prometheus': () => <PrometheusTriggeringDoc />,
+  '/triggering/loki': () => <LokiTriggeringDoc />,
+  '/triggering/grafana': () => <GrafanaTriggeringDoc />,
   '/architecture/integrations': () => <IntegrationsArchitectureDoc />,
   '/architecture/org-memory': () => <OrgMemoryArchitectureDoc />,
   '/privacy': () => <Privacy />,

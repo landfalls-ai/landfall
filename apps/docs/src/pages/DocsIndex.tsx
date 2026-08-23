@@ -243,15 +243,38 @@ export function DocsIndex(): React.ReactElement {
           <div className="dc-title">Grafana</div>
           <div className="dc-desc">
             Connect your own Grafana as a queryable source Beacon can read during an
-            investigation — reaching every datasource Grafana already has configured.
+            investigation, reaching every datasource Grafana already has configured.
           </div>
         </a>
         <a className="doc-card" href="/triggering/alertmanager">
           <div className="dc-cap">Triggering integrations</div>
-          <div className="dc-title">Alertmanager opens a war room</div>
+          <div className="dc-title">The shared Alertmanager webhook</div>
           <div className="dc-desc">
-            Open a Landfall incident automatically the moment Alertmanager fires — from a
-            Prometheus rule, a Loki rule, or a Grafana Unified Alerting rule.
+            Issue a webhook secret and point Alertmanager at Landfall once. Every rule engine that
+            delivers through Alertmanager reuses this setup.
+          </div>
+        </a>
+        <a className="doc-card" href="/triggering/prometheus">
+          <div className="dc-cap">Triggering integrations</div>
+          <div className="dc-title">Prometheus opens a war room</div>
+          <div className="dc-desc">
+            Open a Landfall incident automatically the moment a Prometheus alerting rule fires.
+          </div>
+        </a>
+        <a className="doc-card" href="/triggering/loki">
+          <div className="dc-cap">Triggering integrations</div>
+          <div className="dc-title">Loki opens a war room</div>
+          <div className="dc-desc">
+            Open a Landfall incident automatically the moment a log-pattern condition fires in
+            Loki's own bundled ruler.
+          </div>
+        </a>
+        <a className="doc-card" href="/triggering/grafana">
+          <div className="dc-cap">Triggering integrations</div>
+          <div className="dc-title">Grafana opens a war room</div>
+          <div className="dc-desc">
+            Open a Landfall incident automatically the moment a Grafana Unified Alerting rule
+            fires.
           </div>
         </a>
         <a className="doc-card" href="/architecture/integrations">
