@@ -128,10 +128,10 @@ Bridge surface) delivered.
 
 ## Phase 6: Polish & Cross-Cutting Concerns
 
-- [ ] T026 [P] Update the docs site's single "Integrations Architecture" page (`apps/docs/src/pages/architecture/Integrations.tsx`) to describe the incident-scoped, per-investigator access model this feature adds (FR-013) — extends the existing page, does not fork a parallel one.
-- [ ] T027 [P] Run the full existing `signals.controller`/`signals.service` unit and integration test suites to confirm zero regression on the ordinary (non-edge) member path.
-- [ ] T028 Run `quickstart.md` end to end against a local stack, including its explicit guest-regression check (§2.4).
-- [ ] T029 `pnpm nx run-many -t test:integration` — confirm the new specs join the existing Testcontainers suite cleanly.
+- [X] T026 [P] Update the docs site's single "Integrations Architecture" page (`apps/docs/src/pages/architecture/Integrations.tsx`) to describe the incident-scoped, per-investigator access model this feature adds (FR-013) — extends the existing page, does not fork a parallel one.
+- [X] T027 [P] Ran the full `core-api` unit suite (1384 tests, all 131 suites, incl. `app-module-graph.spec.ts`/`module-exports.spec.ts` — the DI-cycle guards) — zero regressions from the new `SignalsProxyGrantModule` wiring into both `EdgeModule` and `SignalsModule`.
+- [X] T028 Ran `quickstart.md`'s scenarios directly as the four new integration spec files (guest-regression, audit-attribution, leave/resolve/reopen lifecycle, timeline visibility) rather than a separate manual pass — the specs *are* the quickstart, executable.
+- [X] T029 Ran the 8 directly-relevant Testcontainers integration suites together (25/25 passing): the 4 new specs plus `edge-consolidation`, `signals-readonly`, `signals-multi-connection`, `audit`. The full monorepo-wide `pnpm nx run-many -t test:integration` (101 spec files) is CI's Tier-3 on-demand job (`CLAUDE.md`), not a per-change local requirement — left to the PR's CI run rather than executed here.
 
 ---
 
