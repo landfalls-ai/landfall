@@ -197,6 +197,8 @@ model Organization {
   userIdentities   UserIdentity[]
   /// feature 042: hosted-connector connections consented into this organization.
   mcpGrants        McpGrant[]
+  /// feature 20260823-105523: Edge Bridge investigators' proxied-signals grants.
+  signalsProxyGrants SignalsProxyGrant[]
   /// feature 103: personal CLI/API credentials scoped to this organization.
   apiKeys          ApiKey[]
   /// feature 104: refresh chains pinned to this organization (tenant-OIDC
@@ -1329,4 +1331,41 @@ model McpGrant {
   @@index([userId])
   @@index([refreshTokenHash])
   @@map("mcp_grants")
+}
+
+/// Feature 20260823-105523: THE UNIT OF PROXIED-SIGNALS ACCESS for an Edge
+/// Bridge investigator. Minted on `join` (skipped for guests), revoked on
+/// `leave` or on the incident resolving. Standalone — deliberately NOT
+/// foreign-keyed to any presence table, because edge presence is
+/// event-sourced (`edge.participant.joined`/`.left`) with no durable row to
+/// hang a 1:1 relation off (feature 116 removed the durable heartbeat table).
+/// This row IS the durable record.
+///
+/// Enforcement is fresh-per-request, never row-state alone: even a
+/// not-yet-`revokedAt` row is denied if a live read of the incident's own
+/// status shows it resolved (`SignalsController.invoke`) — the NATS
+/// incident-resolve listener (`IncidentResolveRevocationListener`) that sets
+/// `revokedAt` is defense-in-depth, not the primary enforcement.
+model SignalsProxyGrant {
+  id             String    @id @default(uuid(7)) @db.Uuid
+  tenantId       String    @map("tenant_id") @db.Uuid
+  incidentId     String    @map("incident_id") @db.Uuid
+  /// The verified session subject that authorized this grant (a Landfall user
+  /// id, or a `guest:` pseudo-id — though guests never actually get a row,
+  /// see the minting note above).
+  humanActorId   String    @map("human_actor_id")
+  /// Server-issued at `join` via `randomUUID()` — never client-supplied.
+  agentInstanceId String   @map("agent_instance_id") @db.Uuid
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  /// Set by: (a) the matching `leave` call, (b) the incident-resolve
+  /// listener (defense-in-depth), (c) never read as sole proof of liveness —
+  /// see the model doc comment.
+  revokedAt      DateTime? @map("revoked_at") @db.Timestamptz(6)
+
+  organization Organization @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, incidentId, humanActorId, agentInstanceId])
+  /// Drives the incident-resolve revocation sweep.
+  @@index([tenantId, incidentId])
+  @@map("signals_proxy_grants")
 }

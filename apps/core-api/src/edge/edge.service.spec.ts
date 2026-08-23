@@ -41,8 +41,22 @@ function makeService() {
     setPresence: jest.fn().mockResolvedValue(undefined),
     listPresence: jest.fn().mockResolvedValue([]),
   };
-  const svc = new EdgeService(incidents as never, prisma as never, realtime as never, contextDriver, roomState as never);
-  return { svc, incidents, realtime, roomState, contextDriver, TENANT_ID };
+  // Feature 20260823-105523: mint/revoke the proxied-signals grant on join/leave.
+  const signalsProxyGrants = {
+    mint: jest.fn().mockResolvedValue(undefined),
+    isLive: jest.fn().mockResolvedValue(true),
+    revoke: jest.fn().mockResolvedValue(undefined),
+    revokeAllForIncident: jest.fn().mockResolvedValue(undefined),
+  };
+  const svc = new EdgeService(
+    incidents as never,
+    prisma as never,
+    realtime as never,
+    contextDriver,
+    roomState as never,
+    signalsProxyGrants as never,
+  );
+  return { svc, incidents, realtime, roomState, contextDriver, signalsProxyGrants, TENANT_ID };
 }
 
 describe('EdgeService.heartbeat — presence is ephemeral (US3, FR-001)', () => {

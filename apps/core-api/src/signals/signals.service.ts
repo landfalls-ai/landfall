@@ -19,6 +19,20 @@ export interface SignalContext {
 }
 
 /**
+ * Feature 20260823-105523 (FR-004, User Story 2): who ACTUALLY placed a
+ * proxied call, when it wasn't the human directly. Absent means the call came
+ * from a human driving the UI/session directly — `ctx.actorId` alone is the
+ * full story. Present means an edge investigator's agent placed it; the
+ * human who authorized it (via their war-room presence) is still `ctx.actorId`,
+ * carried into the audit metadata alongside the agent so both survive in one
+ * record (mirrors how `mcp-gateway.service.ts` already puts `{tool, grantId}`
+ * in `metadata` rather than splitting one entry's single `actorId` slot).
+ */
+export interface CallAttribution {
+  agentInstanceId: string;
+}
+
+/**
  * Tenant-scoped, audited façade over the `@landfall/signals` credential-proxy /
  * plugin registry (feature 002, US2 — RAW-data plugins). `invoke()` routes a
  * provider operation to the requested plugin and returns the RAW provider
@@ -81,10 +95,78 @@ export class SignalsService {
     params: Record<string, unknown>,
     ctx: TenantContext,
     incidentId?: string,
+    attribution?: CallAttribution,
   ): Promise<RawResult> {
     const result = await this.registry.invoke(source, operation, params, ctx);
-    await this.recordInvoke(ctx, source, operation, params, result, incidentId);
+    await this.recordInvoke(ctx, source, operation, params, result, incidentId, attribution);
     return result;
+  }
+
+  /**
+   * Feature 20260823-105523 (FR-004/FR-008): the audit-visible counterpart of
+   * a proxied call the proxy REFUSED before ever reaching the provider (a
+   * missing/expired grant, a resolved incident, ...). Recorded with the same
+   * shape `recordInvoke` writes for an allowed call, `outcome: 'denied'` and
+   * a `reason`, so a reviewer sees denials in the same place as successes
+   * (FR-004) — never only as a thrown HTTP exception nobody queried for.
+   */
+  async recordDenied(
+    ctx: TenantContext,
+    source: string,
+    operation: string,
+    params: Record<string, unknown>,
+    reason: string,
+    incidentId: string,
+    attribution?: CallAttribution,
+  ): Promise<void> {
+    await this.writeAuditEntry(ctx, source, operation, params, 'denied', incidentId, attribution, {
+      reason,
+    });
+  }
+
+  /**
+   * FR-008 (User Story 3, task T024): a denied proxied call must be visible
+   * in the war room's OWN timeline, not only in the audit log the previous
+   * method writes to. Appended as a `system`-actor event (the same
+   * attribution class already used for machine-originated entries like a
+   * `cloudwatch`/`datadog` trigger, per `IncidentsService.appendSystemEvent`'s
+   * own doc comment) — `edge.signals.denied`, on denial only, never on an
+   * allowed call, so ordinary investigation traffic doesn't flood the room.
+   * Best-effort: a handful of optimistic-concurrency retries (mirrors the
+   * exact `expectedSeq` derivation the integration test harness's own
+   * `postEvent` helper uses), then gives up quietly — a missed timeline
+   * entry never blocks or reverts the 403 the caller already received, and
+   * the audit record from `recordDenied` above is the durable copy of record.
+   */
+  async appendDeniedTimelineEvent(
+    slug: string,
+    incidentId: string,
+    payload: Record<string, unknown>,
+  ): Promise<void> {
+    const SYSTEM_ACTOR = 'signals-proxy';
+    for (let attempt = 0; attempt < 5; attempt++) {
+      try {
+        const timeline = await this.incidents.getTimeline(slug, incidentId);
+        const expectedSeq = timeline.length
+          ? Math.max(...timeline.map((e) => e.seq ?? 0)) + 1
+          : 0;
+        await this.incidents.appendSystemEvent(
+          slug,
+          incidentId,
+          { type: 'edge.signals.denied', expectedSeq, payload },
+          SYSTEM_ACTOR,
+        );
+        return;
+      } catch (error) {
+        if (attempt === 4) {
+          this.logger.warn(
+            `Failed to append edge.signals.denied timeline event: ${
+              error instanceof Error ? error.message : String(error)
+            }`,
+          );
+        }
+      }
+    }
   }
 
   /**
@@ -129,16 +211,43 @@ export class SignalsService {
     params: Record<string, unknown>,
     result: RawResult,
     incidentId?: string,
+    attribution?: CallAttribution,
+  ): Promise<void> {
+    await this.writeAuditEntry(ctx, source, operation, params, 'allowed', incidentId, attribution, {
+      partial: result.partial ?? false,
+      ...(result.error ? { error: result.error } : {}),
+    });
+  }
+
+  /**
+   * Shared by `recordInvoke` (allowed) and `recordDenied` (denied) — one
+   * write path, one place the audit shape is defined, per FR-009 (append to
+   * the existing hash-chained log, never a parallel one).
+   */
+  private async writeAuditEntry(
+    ctx: TenantContext,
+    source: string,
+    operation: string,
+    params: Record<string, unknown>,
+    outcome: 'allowed' | 'denied',
+    incidentId: string | undefined,
+    attribution: CallAttribution | undefined,
+    extraMetadata: Record<string, unknown>,
   ): Promise<void> {
     try {
       await this.audit.record({
         tenantId: ctx.tenantId,
-        actorType: 'human',
-        actorId: ctx.actorId,
+        // Feature 20260823-105523 (FR-004): when an agent placed the call
+        // (edge investigator), the ACTING entity is the agent, not the human
+        // who authorized it — the human survives in metadata below. A
+        // human-driven UI call keeps the pre-existing 'human'/ctx.actorId
+        // shape unchanged.
+        actorType: attribution ? 'agent' : 'human',
+        actorId: attribution ? attribution.agentInstanceId : ctx.actorId,
         action: 'signal.invoke',
         targetType: 'signal',
         targetId: `${source}:${operation}`,
-        outcome: 'allowed',
+        outcome,
         metadata: {
           source,
           operation,
@@ -150,8 +259,10 @@ export class SignalsService {
           // connections the read went through. Absent means the read did not name
           // one — which is only valid when the organization has exactly one.
           ...(ctx.connectionId ? { connectionId: ctx.connectionId } : {}),
-          partial: result.partial ?? false,
-          ...(result.error ? { error: result.error } : {}),
+          ...(attribution
+            ? { humanActorId: ctx.actorId, agentInstanceId: attribution.agentInstanceId }
+            : {}),
+          ...extraMetadata,
         },
       });
     } catch (error) {
