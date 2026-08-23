@@ -18,6 +18,14 @@ export interface AuditQueryFilter {
   from?: Date;
   /** Inclusive upper bound on `occurredAt`. */
   to?: Date;
+  /** Feature 20260823-105523 (SC-002): an exact-match column filter — was
+   * already on every row, just never queryable before this feature. */
+  actorType?: string;
+  /** Feature 20260823-105523 (SC-002): matches entries whose `metadata.
+   * incidentId` equals this value (JSON-path filter — `metadata` carries no
+   * dedicated column, per the existing `selfmon-reconcile.service.ts`
+   * precedent for this exact filtering shape). */
+  incidentId?: string;
 }
 
 /**
@@ -50,6 +58,12 @@ export class AuditQueryService {
       const where: Prisma.AuditLogEntryWhereInput = { tenantId };
       if (filter.actorId) {
         where.actorId = filter.actorId;
+      }
+      if (filter.actorType) {
+        where.actorType = filter.actorType as Prisma.AuditLogEntryWhereInput['actorType'];
+      }
+      if (filter.incidentId) {
+        where.metadata = { path: ['incidentId'], equals: filter.incidentId };
       }
       if (filter.from || filter.to) {
         const occurredAt: Prisma.DateTimeFilter = {};
@@ -134,6 +148,7 @@ export class AuditQueryService {
     targetId: string | null;
     outcome: string;
     occurredAt: Date;
+    metadata: Prisma.JsonValue | null;
   }): AuditLogEntry {
     return {
       id: row.id,
@@ -144,6 +159,14 @@ export class AuditQueryService {
       targetId: row.targetId ?? undefined,
       outcome: row.outcome as AuditLogEntry['outcome'],
       occurredAt: row.occurredAt.toISOString(),
+      // Feature 20260823-105523 (SC-002): only an object survives the
+      // contract's `z.record(z.unknown())` shape — a scalar/array metadata
+      // value (none exist today) would fail validation, so it's dropped
+      // rather than shipped malformed.
+      metadata:
+        row.metadata && typeof row.metadata === 'object' && !Array.isArray(row.metadata)
+          ? (row.metadata as Record<string, unknown>)
+          : undefined,
     };
   }
 }

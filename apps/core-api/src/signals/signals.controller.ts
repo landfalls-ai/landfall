@@ -14,7 +14,7 @@ import {
   SessionAuthGuard,
   type SessionRequest,
 } from '../onboarding/session-auth.guard';
-import { SignalsService } from './signals.service';
+import { SignalsService, type CallAttribution } from './signals.service';
 import { SignalsProxyGrantService } from './signals-proxy-grant.service';
 import { isIncidentOpen } from './incident-open.util';
 import { PrismaService } from '@landfall/persistence';
@@ -104,6 +104,14 @@ export class SignalsController {
   ): Promise<RawResult> {
     const { ctx } = await this.signals.resolveContext(slug, id, req.user!.sub);
 
+    // Feature 20260823-105523 (FR-004, User Story 2): present iff an edge
+    // investigator's agent — not the human directly — is placing this call.
+    // Threaded into both the eventual audit write (allowed or denied) and,
+    // when present, the grant check below.
+    const attribution: CallAttribution | undefined = req.user!.edge && body.agentInstanceId
+      ? { agentInstanceId: body.agentInstanceId }
+      : undefined;
+
     // Feature 20260823-105523 (FR-001/FR-002/FR-005/FR-006, spec.md Edge Case
     // "a call from an agent that isn't tied to any active human war-room
     // membership"): an edge-session caller (member OR guest) must carry a
@@ -113,11 +121,13 @@ export class SignalsController {
     // to rely on the existing OpenFGA `member` check `PoliciesGuard` already
     // performs for non-edge callers.
     if (req.user!.edge) {
-      const agentInstanceId = body.agentInstanceId;
       const live =
-        !!agentInstanceId &&
-        (await this.signalsProxyGrants.isLive(ctx.tenantId, id, req.user!.sub, agentInstanceId));
-      if (!live) throw outOfScope();
+        !!attribution &&
+        (await this.signalsProxyGrants.isLive(ctx.tenantId, id, req.user!.sub, attribution.agentInstanceId));
+      if (!live) {
+        await this.signals.recordDenied(ctx, source, body.operation, body.params ?? {}, 'no-live-grant', id, attribution);
+        throw outOfScope();
+      }
     }
 
     // FR-005/SC-003: the primary, per-request enforcement for incident-
@@ -125,6 +135,7 @@ export class SignalsController {
     // the edge-session branch above, since a resolved incident should refuse
     // proxied reads regardless of how the caller is authorized.
     if (!(await isIncidentOpen(this.prisma, ctx.tenantId, id))) {
+      await this.signals.recordDenied(ctx, source, body.operation, body.params ?? {}, 'incident-not-open', id, attribution);
       throw outOfScope();
     }
 
@@ -141,6 +152,7 @@ export class SignalsController {
         ...(body.accountId ? { accountId: body.accountId } : {}),
       },
       id,
+      attribution,
     );
   }
 }

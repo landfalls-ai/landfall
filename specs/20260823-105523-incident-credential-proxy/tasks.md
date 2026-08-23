@@ -84,15 +84,15 @@ the incident's access log independently, confirm every entry names both identiti
 
 ### Tests for User Story 2
 
-- [ ] T012 [P] [US2] Integration test: after a mix of human-UI and edge-agent proxied calls, `GET /o/:slug/audit?incidentId=...` returns entries whose `metadata` names the human and the agent instance, and `GET /o/:slug/audit?incidentId=...&actorType=agent` returns only the agent-initiated ones. `apps/core-api/test/integration/signals-audit-attribution.integration-spec.ts` (new file).
+- [X] T012 [P] [US2] Integration test: after a mix of human-UI and edge-agent proxied calls, `GET /o/:slug/audit?incidentId=...` returns entries whose `metadata` names the human and the agent instance, and `GET /o/:slug/audit?incidentId=...&actorType=agent` returns only the agent-initiated ones. `apps/core-api/test/integration/signals-audit-attribution.integration-spec.ts` (new file).
 
 ### Implementation for User Story 2
 
-- [ ] T013 [P] [US2] Extend `SignalsService.recordInvoke` (`apps/core-api/src/signals/signals.service.ts`) to accept and write `humanActorId`, `agentInstanceId`, `agentClientName?`, `agentClientVersion?` into the existing `metadata` object of its `AuditEntryInput` write, and set `actorType: 'agent'` / `actorId: agentInstanceId` when the call came through an edge session (otherwise keep the existing `actorType: 'human'` behavior for ordinary member calls) — extends the existing `action: 'signal.invoke'` write, no new action string.
-- [ ] T014 [P] [US2] Add optional `metadata` to `AuditLogEntrySchema` in `libs/contracts/src/dto/audit.ts`.
-- [ ] T015 [US2] Depends on T014: add optional `incidentId`/`actorType` filter params to `AuditQueryService.query` (`apps/core-api/src/audit/audit-query.service.ts` or equivalent), and thread them through `toContract()`'s projection so `metadata` and the new filters actually reach the response.
-- [ ] T016 [US2] Depends on T015: wire the new filters into the `GET /o/:slug/audit` controller route.
-- [ ] T017 [US2] Depends on T013-T016: run T012 and confirm it passes.
+- [X] T013 [P] [US2] Extend `SignalsService.recordInvoke` (`apps/core-api/src/signals/signals.service.ts`) to accept and write `humanActorId`, `agentInstanceId`, `agentClientName?`, `agentClientVersion?` into the existing `metadata` object of its `AuditEntryInput` write, and set `actorType: 'agent'` / `actorId: agentInstanceId` when the call came through an edge session (otherwise keep the existing `actorType: 'human'` behavior for ordinary member calls) — extends the existing `action: 'signal.invoke'` write, no new action string.
+- [X] T014 [P] [US2] Add optional `metadata` to `AuditLogEntrySchema` in `libs/contracts/src/dto/audit.ts`.
+- [X] T015 [US2] Depends on T014: add optional `incidentId`/`actorType` filter params to `AuditQueryService.query` (`apps/core-api/src/audit/audit-query.service.ts` or equivalent), and thread them through `toContract()`'s projection so `metadata` and the new filters actually reach the response.
+- [X] T016 [US2] Depends on T015: wire the new filters into the `GET /o/:slug/audit` controller route.
+- [X] T017 [US2] Depends on T013-T016: run T012 and confirm it passes.
 
 **Checkpoint**: US1 + US2 both independently functional. A reviewer can now actually see
 the blended identity that US1's calls already produce.
