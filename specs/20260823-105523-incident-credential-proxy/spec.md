@@ -67,10 +67,10 @@ An incident commander resolves an incident. Every proxy-issued scope tied to tha
 ### Functional Requirements
 
 - **FR-001**: System MUST NOT expose any connected integration's underlying credential (API key, cloud role, database password, or equivalent) to any investigator, human or agent, joined to a war room.
-- **FR-002**: System MUST route every read and write call an investigator or their agent makes against a connected integration, during an incident, through Landfall's own proxy.
+- **FR-002**: System MUST route every read call an investigator or their agent makes against a connected integration, during an incident, through Landfall's own proxy. (Write/remediation-execution credentials are a separate, pre-existing gap — see Assumptions — and are not delivered by this feature.)
 - **FR-003**: Proxy MUST enforce access that is scoped to the specific task and short-lived relative to the underlying JIT, break-glass, or static grant behind the integration — never simply forwarding that grant's full scope or duration unchanged. (This does not mandate minting a distinct token per call: a per-request re-check against a shorter-lived grant satisfies the same property, and is the mechanism `plan.md` actually uses.)
 - **FR-004**: System MUST record, for every proxied call, the acting human investigator, the acting agent or tool (if any), the target resource, the action taken, the incident it was made under, and whether it was allowed or denied.
-- **FR-005**: Proxy-issued access MUST be scoped to the war room's own lifecycle: available once the incident is declared and the war room opens, and automatically revoked when the incident resolves.
+- **FR-005**: Proxy-issued access MUST be scoped to the war room's own lifecycle: available once an investigator joins the war room, and automatically revoked when the incident resolves.
 - **FR-006**: System MUST revoke an individual investigator's (and their agent's) proxied access when that investigator leaves the war room, independent of whether the incident itself is still open.
 - **FR-007**: System MUST deny, rather than silently narrow or approximate, a proxied call that requests more access than the underlying connected integration's own grant allows.
 - **FR-008**: System MUST surface a denied or out-of-scope proxied call as a visible event in the war room's own timeline, not only as an entry in a separate audit log.
@@ -86,7 +86,7 @@ An incident commander resolves an incident. Every proxy-issued scope tied to tha
 - **Proxied Access Token**: The short-lived, single-purpose credential the proxy issues for one call or a short call window. Scoped below the underlying connected integration's own grant; never leaves Landfall's boundary to reach the investigator's client directly.
 - **Access Event**: The audit entry created for each proxied call — acting human, acting agent/tool, integration, resource/action, incident, timestamp, and allow/deny outcome.
 - **Connected Integration** *(existing entity)*: The org-level, credential-holding connection to an external system that the proxy mediates access to.
-- **War Room Membership** *(existing entity)*: Governs who currently counts as "in" the war room; this feature keys per-investigator revocation off membership changes.
+- **War Room Participation** *(existing entity, join/leave presence — distinct from organization membership)*: Governs who currently counts as "in" the war room; this feature keys per-investigator grant/revocation off join/leave, not off organization-membership status (which is a separate, already-enforced check this feature does not alter).
 
 ## Success Criteria *(mandatory)*
 
