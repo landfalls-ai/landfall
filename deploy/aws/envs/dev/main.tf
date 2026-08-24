@@ -80,7 +80,15 @@ locals {
   # KEYCLOAK_URL (`https://api-dev.landfalls.ai/auth`) — a silent mismatch in which Keycloak works
   # perfectly, tokens are issued fine, and every single one is refused by verification.
   # Observed on the first real boot, 2026-08-01.
-  keycloak_origin = "https://api-dev.landfalls.ai/auth"
+  #
+  # `api.` not `api-dev.` (2026-08-24, re-enablement): both names alias the same Caddy site
+  # block, but Keycloak treats THIS one as its only hostname — its consoles hard-fail when
+  # visited via any other alias, and the issuer this value derives is pinned into
+  # `user_identities.issuer` for every personnel link. The operator's standard is the stable
+  # `api.landfalls.ai` (feature 092), so the canonical Keycloak origin follows it. Changing
+  # this later means updating KC_HOSTNAME + KEYCLOAK_URL (both flow from here) AND every
+  # personnel identity row's issuer, in one coordinated pass — do not drift it casually.
+  keycloak_origin = "https://api.landfalls.ai/auth"
 }
 
 resource "random_password" "keycloak_db" {
