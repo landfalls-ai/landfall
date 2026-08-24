@@ -13,6 +13,7 @@
 // event — subscribe to `landfall.events.*.incident.*`, react to a
 // `status.changed` transition into a resolved-like status.
 import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
+import { AppConfigService } from '@landfall/config';
 import { NatsEventBus, type DomainEvent } from '@landfall/events';
 import { DEFAULT_RESOLVED_STATUSES } from '@landfall/org-metrics';
 import { SignalsProxyGrantService } from './signals-proxy-grant.service';
@@ -25,11 +26,24 @@ export class IncidentResolveRevocationListener implements OnModuleInit {
   private readonly logger = new Logger(IncidentResolveRevocationListener.name);
 
   constructor(
+    private readonly config: AppConfigService,
     private readonly bus: NatsEventBus,
     private readonly signalsProxyGrants: SignalsProxyGrantService,
   ) {}
 
   async onModuleInit(): Promise<void> {
+    // 20260825-service-extraction-roadmap (design-review F17, the rebase-time
+    // sibling of F14): this is a NATS live reactor on an ephemeral
+    // deliver-new consumer, and the background worker's module graph imports
+    // EdgeModule → SignalsProxyGrantModule — so without this gate every
+    // worker process would run a second copy. Same three-way semantics as
+    // the other four gated reactors: unset BACKGROUND_ROLES = legacy (run
+    // here as before), 'none' = the worker owns it. Revocation is
+    // idempotent, so this is ownership hygiene, not corruption protection.
+    if (!this.config.runsBackgroundRole('reactors')) {
+      this.logger.log('incident-resolve revocation left to the background-worker (BACKGROUND_ROLES)');
+      return;
+    }
     // Matches OrgMemoryExtractionService's own onModuleInit exactly: a
     // subscribe failure is logged and swallowed, never thrown — this
     // listener existing at all is a bonus on top of the per-request check,

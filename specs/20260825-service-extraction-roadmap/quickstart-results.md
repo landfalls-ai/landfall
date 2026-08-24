@@ -26,3 +26,11 @@ Every switch defaults OFF and the legacy suite passing IS the drill's other half
 - The full interactive UI tour (`pnpm dev:up` + browser + Ollama investigation) — the container-level specs above cover every extracted seam the tour would; the Ollama single-invocation constraint makes it a poor fit for this automated pass.
 - AWS dev deploy + cutover: post-merge step per the repo's deploy flow. Checklist for the operator: merge → `deploy-aws-dev.yml` builds/starts the three new compose services (log groups already declared) → verify `/health/ready` on 3011/3012/3013 via SSM → flip switches one story at a time (SSM + `redeploy_compose`; Caddy uncomment for US2/US3) → run one signed webhook per provider and one live WS round-trip (FR-009).
 - Fly/K8s: three best-effort Fly tomls added (non-gating per Clarifications); the Helm chart is single-service-shaped and was left untouched (recorded, non-gating).
+
+## Fresh-base rebuild (2026-08-25, second pass)
+
+`origin/dev` moved 14 commits (Keycloak enablement, request-storm fixes, the signals credential-proxy, Go-CLI ship records, `apps/landing` deletion). Per operator direction the implementation was re-applied from scratch on a branch cut from current `origin/dev`:
+
+- Ten commits re-applied; one conflict (`.specify/feature.json`), four textual overlaps merged clean (Caddyfile, dev `main.tf`, lockfile).
+- One semantic drift found and fixed (design-review F17): dev's new `IncidentResolveRevocationListener` live reactor, inside the worker's module graph via `EdgeModule → SignalsProxyGrantModule`, now carries the `reactors` role gate like its four siblings.
+- Re-verified on the new base: full workspace gate green (lint+typecheck+test, 39 projects — `apps/landing` no longer exists); `core-api:build` emits all four entrypoint bundles; integration battery 28/28 — diagnosis-queue-mode 2/2, background-roles 3/3, trigger-ingest-app 4/4, realtime-split 3/3, artifact-grants 5/5, legacy realtime 3/3, diagnosis-autostart 1/1, base64 artifacts 7/7.
