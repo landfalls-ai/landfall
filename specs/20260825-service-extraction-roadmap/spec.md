@@ -11,6 +11,14 @@ Landfall's platform API is one process whose load sources are correlated: inboun
 
 This feature decomposes the identified hot spots into independently deployable, independently scalable services, in priority order, without adding new infrastructure components (the existing message bus and cache/pub-sub layers are the seams).
 
+## Clarifications
+
+### Session 2026-08-25
+
+- Q: How much of the roadmap does this feature branch implement? → A: Everything non-deferred (US1 through US5) in this one branch; US6 remains deferred behind its recorded activation trigger.
+- Q: Which deploy paths gate Done for the new services? → A: The AWS dev stack and local development are gating (full wiring plus live verification); Fly.io and K8s/Helm manifests are updated best-effort and are not gating.
+- Q: How many new deployable apps? → A: Three. One background worker app hosting diagnosis run consumption, the event relay, and the scheduled sweeps behind role flags (so diagnosis-only replicas remain possible later), plus trigger-ingest and realtime-gateway as separate public-facing apps.
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Investigations survive restarts and scale with incident volume (Priority: P1)
@@ -132,12 +140,12 @@ The hosted remote-connector surface (for mobile/desktop AI clients) is a public,
 - **FR-006**: The ingest surface MUST preserve every existing fail-closed behavior: signature verification, exact-match pinning, byte caps, and refusal of malformed payloads, with nothing queued on refusal.
 - **FR-007**: Realtime war-room connections MUST terminate on a service that deploys independently of the platform API; API deploys MUST NOT drop realtime connections.
 - **FR-008**: The realtime service MUST enforce the same session authentication and tenant isolation as today, and MUST deliver events published by any platform instance (cross-instance fan-out preserved).
-- **FR-009**: The realtime extraction MUST ship with verified edge routing and health checks in every deployed environment within the same story (no unrouted service may exist).
+- **FR-009**: The realtime extraction MUST ship with verified edge routing and health checks in every gating environment (the AWS dev stack and local development, per Clarifications) within the same story (no unrouted service may exist).
 - **FR-010**: Scheduled sweeps and the event relay MUST execute in a dedicated background worker with a single cluster-wide execution-dedup policy: exactly one execution per tick under normal operation, failing toward late execution rather than no execution.
 - **FR-011**: Platform API replicas MUST NOT execute background sweeps or relay ticks once the background worker owns them; scaling API replicas MUST NOT change background workload.
 - **FR-012**: Artifact and voice-audio bytes MUST be uploadable directly to object storage via short-lived, single-object, single-use upload grants, with all existing size, type, tenancy, retention, and audit policies enforced with no weakening.
 - **FR-013**: Each extraction MUST be independently reversible during rollout via its own default-off switch, with the in-process path remaining functional until the extracted path is verified in production.
-- **FR-014**: Every extracted service MUST expose liveness/readiness probes, participate in the existing observability (tracing, logging, audit) exactly as the monolith does, and be included in deploy automation for every environment in the same story that creates it.
+- **FR-014**: Every extracted service MUST expose liveness/readiness probes, participate in the existing observability (tracing, logging, audit) exactly as the monolith does, and be included in deploy automation for every gating environment (AWS dev + local) in the same story that creates it; Fly.io and K8s manifests are updated best-effort without gating Done.
 - **FR-015**: No extraction may alter the authentication/tenancy/persistence kernel, the incident event-store write path and its concurrency invariants, or anything billing-related; these are out of scope by directive.
 - **FR-016**: The remote-connector surface MUST NOT be extracted in this feature; the roadmap MUST record its activation trigger (sustained real production traffic on the enabled surface) and keep its module boundary extraction-clean.
 
@@ -159,14 +167,15 @@ The hosted remote-connector surface (for mobile/desktop AI clients) is a public,
 - **SC-004**: Routine platform API deploys cause zero realtime disconnections (measured over a week of normal deploy cadence), versus 100% of open connections dropped per deploy today.
 - **SC-005**: Doubling API replica count produces no increase in background job executions per tick (relay passes and sweep bodies each execute once cluster-wide).
 - **SC-006**: A maximum-size artifact upload causes no measurable change in API process memory or in concurrent request latency.
-- **SC-007**: Every newly created service is deployed, routed, health-checked, and observable in every environment on the day its story completes (no service exists without a verified route).
+- **SC-007**: Every newly created service is deployed, routed, health-checked, and observable in both gating environments (AWS dev + local) on the day its story completes (no service exists without a verified route).
 - **SC-008**: Each extraction can be disabled by a single configuration change, restoring today's in-process behavior, verified by rollback drill.
 
 ## Assumptions
 
 - The existing durable message bus (already part of the platform's event backbone) and the existing cache/pub-sub layer are available in every deployment environment and are the only queueing/fan-out mechanisms used; this roadmap adds no new infrastructure component classes (constitution: buy/adopt over build).
 - The existing separate worker app is the accepted precedent for the "queue-consuming worker" service shape, and the deploy paths (compose-on-VM and the Fly/Vercel path) can each host additional service processes.
-- Each user story is an independently shippable slice; at planning time, tier-1 stories may be split into their own follow-on feature branches if their plans grow large, with this spec remaining the umbrella record of scope and priority order.
+- Each user story is an independently shippable slice, and per Clarifications this branch implements US1 through US5 itself (US6 deferred); story order remains the delivery order within the branch, so a partial merge still lands the highest-priority slices intact.
+- Per Clarifications, exactly three new deployable apps are created: a background worker (diagnosis jobs, event relay, and sweeps behind role flags), trigger-ingest, and realtime-gateway. US5 adds no app.
 - Rollout kill switches follow the house convention: default-off, absence-is-off, and "route does not exist" is preferred over runtime refusal for public surfaces.
 - The investigation engine itself (models, tools, timeout semantics) is unchanged; only where it executes changes.
 - Client behavior for realtime reconnect and upload flows may need updates, and those updates ship within the same story as their server-side change.
