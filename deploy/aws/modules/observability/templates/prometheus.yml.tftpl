@@ -26,7 +26,17 @@ scrape_configs:
   # PrometheusExporter, NOT a route on the Nest app. See libs/observability/src/telemetry.ts.
   - job_name: core-api
     static_configs:
-      - targets: ['core-api:9464']
+      # 20260825 US7: the scrape crosses instances now — the app instance publishes each
+      # service's direct exporter on its own host port, SG-gated to this box only.
+      - targets: ['${app_private_ip}:9464']
+
+  # The three extracted-service entrypoints (same direct exporter, host ports 9465-9467).
+  - job_name: landfall-extracted
+    static_configs:
+      - targets:
+          - '${app_private_ip}:9465'
+          - '${app_private_ip}:9466'
+          - '${app_private_ip}:9467'
         labels:
           source: landfall-services
 

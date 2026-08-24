@@ -46,6 +46,8 @@ module "network" {
   source                   = "../../modules/network"
   environment              = "dev"
   enable_keycloak_instance = var.deploy_keycloak_instance # feature 044
+  # 20260825-service-extraction-roadmap US7: the dedicated observability instance's SG pairing.
+  enable_observability_instance = true
   # dev is on managed RDS (cutover 2026-08-21), so Keycloak's 5432 path is the
   # database SG, not an app-instance-attached group. Unconditionally true here:
   # inert while deploy_keycloak_instance is false.
@@ -72,6 +74,9 @@ module "network" {
 # See modules/keycloak/variables.tf's `private_ip`.
 locals {
   keycloak_private_ip = "10.0.1.50"
+  # 20260825 US7: fixed on purpose (the keycloak cycle-breaking pattern) — the app instance
+  # names this address (OTLP endpoint, promtail's Loki push) without a module dependency.
+  observability_private_ip = "10.0.1.60"
 
   # MUST include the /auth path. Keycloak 26 treats a full-URL KC_HOSTNAME as authoritative and
   # derives the issuer from it, OVERRIDING the KC_HTTP_RELATIVE_PATH=/auth baked into the image.
@@ -628,7 +633,13 @@ module "app_instance" {
 
   # 20260824-otel-collector (US3, FR-008b) — see envs/dev/variables.tf's own comment on this
   # variable for the two-step bootstrap (issue the secret via the API, then set this and re-apply).
-  alertmanager_webhook_secret = var.alertmanager_webhook_secret
+  # 20260825 US7: alertmanager (and its webhook secret) live on the observability
+  # instance now — see module "observability" below. These two literals are the
+  # app side of that split, built from local.observability_private_ip so no
+  # module cycle forms (the observability module depends on THIS module's
+  # computed private_ip for its scrape targets).
+  otel_collector_endpoint = "http://${local.observability_private_ip}:4318"
+  loki_push_url           = "http://${local.observability_private_ip}:3100"
 
   # Feature 044. `deploy_keycloak` stays FALSE — dev's app instance is a t4g.small with roughly
   # 426 MB free across ten containers, which is why Keycloak got its own box in the first place.
@@ -828,4 +839,36 @@ module "budget_action" {
   # than removing it, and FR-016 requires that the breaker not be ABLE to stop
   # production silently, not merely that it be less likely to.
   approval_model = "MANUAL"
+}
+
+
+# ---- 20260825-service-extraction-roadmap US7: the dedicated observability instance ----
+# The otel-collector/prometheus/alertmanager/loki/grafana stack, moved off the app instance
+# (operator directive; modules/observability's header carries the full rationale). promtail
+# stays on the app instance and pushes here. The five services keep their module.logging
+# groups — only the writing instance changed.
+module "observability" {
+  source = "../../modules/observability"
+
+  environment       = "dev"
+  subnet_id         = module.network.public_subnet_id
+  private_ip        = local.observability_private_ip
+  security_group_id = module.network.observability_security_group_id
+  aws_region        = var.aws_region
+
+  # One dependency direction only: this module consumes the app instance's
+  # computed private IP (Prometheus scrape targets); the app instance names
+  # OUR address via local.observability_private_ip, never via this module.
+  app_private_ip = module.app_instance.private_ip
+
+  # Operator directive 2026-08-25: `api.`, never `api-dev.` — both alias the
+  # same Caddy site (feature 092's api_domain_aliases), api. is canonical
+  # (same reasoning as local.keycloak_origin above).
+  api_origin                  = "https://api.landfalls.ai"
+  alertmanager_webhook_secret = var.alertmanager_webhook_secret
+
+  grafana_admin_password = random_password.grafana_admin.result
+
+  log_group_prefix       = module.logging.log_group_prefix
+  logs_write_policy_json = module.logging.write_policy_json
 }

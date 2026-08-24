@@ -90,6 +90,13 @@
 - [x] T035 [P] Best-effort (non-gating, per Clarifications) Fly/K8s manifest updates for the three services where those trees already describe core-api
 - [x] T036 Full gate: `pnpm nx run-many -t lint,typecheck,test` green; fix fallout
 
+## Phase 9: US7 — observability offload (operator-directed, 2026-08-25)
+
+- [x] T037 [US7] Create `deploy/aws/modules/observability` (main/iam/outputs/variables/versions + user_data + compose template) on the keycloak-module pattern; move the eight observability config templates there; rewire prometheus targets to the app's published exporter ports and alertmanager to the canonical `api.landfalls.ai` origin
+- [x] T038 [US7] Strip the five stanzas + volumes + config params/fetches from `modules/app_instance`; keep promtail with `loki_push_url`; core-api + extracted entrypoints publish :9464-:9467 and export OTLP to `otel_collector_endpoint`
+- [x] T039 [US7] `modules/network`: `observability` + `observability_scrape` SG pairing (gated by `enable_observability_instance`), scrape SG folded into `app_extra_security_group_ids`
+- [x] T040 [US7] Wire `envs/dev` (fixed 10.0.1.60, module instantiation, app-side endpoint literals) and `envs/prod` (explicit placeholders, no module); both `terraform validate` green; all rendered templates YAML-parse
+
 ## Dependencies & execution notes
 
 - Phase 1 → Phase 2 → US1 → US4 (worker exists) → US2 → US3 → US5; US2/US3/US5 are mutually independent after Phase 2 and could reorder if needed.

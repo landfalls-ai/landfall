@@ -77,6 +77,10 @@ services:
 
   core-api:
     image: ${core_api_image}
+    # 20260825 US7: the Prometheus scraper lives on the observability instance now — the
+    # direct-exporter port must cross the host boundary. SG-gated (obs SG only), never public.
+    ports:
+      - "9464:9464"
     env_file: [.env]
     environment:
       PORT: "3001"
@@ -106,7 +110,7 @@ services:
       # for self-hosting in the first place).
       OTEL_TRACES_EXPORTER: "otlp"
       OTEL_METRICS_EXPORTER: "otlp,prometheus"
-      OTEL_EXPORTER_OTLP_ENDPOINT: "http://otel-collector:4318"
+      OTEL_EXPORTER_OTLP_ENDPOINT: "${otel_collector_endpoint}"
     restart: unless-stopped
     depends_on:
       - nats
@@ -115,7 +119,6 @@ services:
       # above. Compose `depends_on` only orders container start, not readiness; core-api's OTel
       # SDK already tolerates an unreachable collector (batched, background export — spec.md's
       # edge case on the container-recreate window), so this is ordering hygiene, not a hard gate.
-      - otel-collector
 %{ if !use_managed_cache ~}
       - redis
 %{ endif ~}
@@ -136,9 +139,12 @@ services:
 
   background-worker:
     image: ${core_api_image}
+    ports:
+      - "9465:9464"
     env_file: [.env]
     environment:
       APP_ENTRY: "worker.main.js"
+      OTEL_EXPORTER_OTLP_ENDPOINT: "${otel_collector_endpoint}"
       PORT: "3011"
       BACKGROUND_ROLES: "diagnosis,relay,sweeps,reactors"
     restart: unless-stopped
@@ -161,9 +167,12 @@ services:
 
   trigger-ingest:
     image: ${core_api_image}
+    ports:
+      - "9466:9464"
     env_file: [.env]
     environment:
       APP_ENTRY: "trigger-ingest.main.js"
+      OTEL_EXPORTER_OTLP_ENDPOINT: "${otel_collector_endpoint}"
       PORT: "3012"
     restart: unless-stopped
     depends_on:
@@ -185,9 +194,12 @@ services:
 
   realtime-gateway:
     image: ${core_api_image}
+    ports:
+      - "9467:9464"
     env_file: [.env]
     environment:
       APP_ENTRY: "realtime-gateway.main.js"
+      OTEL_EXPORTER_OTLP_ENDPOINT: "${otel_collector_endpoint}"
       PORT: "3013"
       REALTIME_MODE: "remote"
     restart: unless-stopped
@@ -293,87 +305,6 @@ services:
   # have). Config files are fetched to /opt/landfall/ alongside this compose file via their own SSM
   # parameters (main.tf's aws_ssm_parameter.otel_collector_config et al — research.md R8), not
   # baked into this one, which is already close to the 8192-char SSM Advanced-tier ceiling.
-  otel-collector:
-    image: otel/opentelemetry-collector-contrib:0.115.1
-    command: ["--config=/etc/otelcol-contrib/config.yaml"]
-    volumes:
-      - ./otel-collector-config.yaml:/etc/otelcol-contrib/config.yaml:ro
-    restart: unless-stopped
-    logging:
-      driver: awslogs
-      options:
-        <<: *logopts
-        awslogs-group: ${log_group_prefix}/otel-collector
-
-  # Durable, queryable metrics store (FR-005) — the Collector itself has none. Local TSDB on a
-  # docker named volume on the instance's root disk: ephemeral, matching this environment's existing
-  # Postgres-before-RDS/Redis-before-ElastiCache posture (research.md's Constitution Check,
-  # Principle III), bounded by the `--storage.tsdb.retention.time` flag below (FR-014 — a short,
-  # disposable-environment-appropriate window per spec.md's Assumptions, not indefinite retention).
-  prometheus:
-    image: prom/prometheus:v3.0.1
-    command:
-      - "--config.file=/etc/prometheus/prometheus.yml"
-      - "--storage.tsdb.retention.time=3d"
-    volumes:
-      - ./prometheus.yml:/etc/prometheus/prometheus.yml:ro
-      - ./prometheus-rules.yml:/etc/prometheus/rules.yml:ro
-      - prometheus-data:/prometheus
-    restart: unless-stopped
-    depends_on:
-      - otel-collector
-      - alertmanager
-    logging:
-      driver: awslogs
-      options:
-        <<: *logopts
-        awslogs-group: ${log_group_prefix}/prometheus
-
-  # Prometheus's own alerting companion (T051, US3, FR-008). No `ports:`, no Caddy route — same
-  # internal-only posture as the two services above. Its OUTBOUND webhook call (alertmanager.yml,
-  # T050) is the only part of this that ever reaches the public internet (FR-008a).
-  alertmanager:
-    image: prom/alertmanager:v0.28.1
-    command:
-      - "--config.file=/etc/alertmanager/alertmanager.yml"
-    volumes:
-      - ./alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
-      - alertmanager-data:/alertmanager
-    restart: unless-stopped
-    logging:
-      driver: awslogs
-      options:
-        <<: *logopts
-        awslogs-group: ${log_group_prefix}/alertmanager
-
-  # 20260821-160438-loki (FR-001/T007) — self-hosted log aggregation, same internal-only posture
-  # as the three services above: no `ports:`, no Caddy route. Loki's rule file mounts at the
-  # TENANT-SCOPED path fake/rules.yml, not the directory root (research.md R10 — with
-  # auth_enabled: false, "fake" is the literal tenant id; a file at the root loads zero rule
-  # groups, silently).
-  loki:
-    image: grafana/loki:3.2.1
-    command: ["-config.file=/etc/loki/loki-config.yaml"]
-    volumes:
-      - ./loki-config.yaml:/etc/loki/loki-config.yaml:ro
-      - ./loki-rules.yml:/etc/loki/rules/fake/rules.yml:ro
-      - loki-data:/loki
-    restart: unless-stopped
-    depends_on:
-      - alertmanager
-    logging:
-      driver: awslogs
-      options:
-        <<: *logopts
-        awslogs-group: ${log_group_prefix}/loki
-
-  # Ships core-api's logs into Loki via Docker Engine API service discovery (research.md R1/R2) —
-  # NOT file-tailing, since core-api's `awslogs` driver writes no local file. The read-only bind
-  # mount of the host's Docker socket is a real, bounded privilege exception (research.md R13):
-  # `:ro` constrains only the socket FILE, not the Docker API reachable through it — this is
-  # functionally root on the host, notwithstanding the flag. Accepted because no alternative
-  # satisfies FR-002 (no core-api logging change) + FR-009 (no CloudWatch regression) together;
-  # this is the ONLY container on this instance needing that access.
   promtail:
     image: grafana/promtail:3.2.1
     command: ["-config.file=/etc/promtail/promtail-config.yaml"]
@@ -381,8 +312,6 @@ services:
       - ./promtail-config.yaml:/etc/promtail/promtail-config.yaml:ro
       - /var/run/docker.sock:/var/run/docker.sock:ro
     restart: unless-stopped
-    depends_on:
-      - loki
     logging:
       driver: awslogs
       options:
@@ -396,26 +325,6 @@ services:
   # interpolation from .env, matching postgres's own $${POSTGRES_PASSWORD} shape above —
   # deliberately NOT env_file, which would hand every Landfall secret in .env to a third-party
   # container (research.md R11).
-  grafana:
-    image: grafana/grafana:11.4.0
-    environment:
-      GF_SECURITY_ADMIN_USER: admin
-      GF_SECURITY_ADMIN_PASSWORD: $${GRAFANA_ADMIN_PASSWORD}
-    volumes:
-      - ./grafana-datasources.yaml:/etc/grafana/provisioning/datasources/datasources.yaml:ro
-      - ./grafana-alerting.yaml:/etc/grafana/provisioning/alerting/alerting.yaml:ro
-      - grafana-data:/var/lib/grafana
-    restart: unless-stopped
-    depends_on:
-      - prometheus
-      - loki
-      - alertmanager
-    logging:
-      driver: awslogs
-      options:
-        <<: *logopts
-        awslogs-group: ${log_group_prefix}/grafana
-
 %{ if deploy_sandbox ~}
   # Feature 036 — the shared, publicly-reachable LocalStack instance the first-run
   # guided demo seeds (plantCtfFlags()) and points core-api's AWS_ENDPOINT_URL at.
@@ -503,10 +412,6 @@ services:
 
 volumes:
   nats-data:
-  prometheus-data:
-  alertmanager-data:
-  loki-data:
-  grafana-data:
 %{ if !use_managed_cache ~}
   valkey-data:
 %{ endif ~}

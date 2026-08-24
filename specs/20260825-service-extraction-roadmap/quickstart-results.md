@@ -47,3 +47,10 @@ Every switch defaults OFF and the legacy suite passing IS the drill's other half
 ## Observability-offload cross-check (2026-08-25, pre-PR, operator question)
 
 Asked whether the observability stack (otel-collector, prometheus, alertmanager, loki, promtail, grafana) was already offloaded to a dedicated EC2 by the keycloak-on-rds session: **no trace of it exists in git anywhere** — not on `origin/dev`, not on `origin/keycloak-on-rds` (its only delta is the already-merged #2004 Keycloak enablement), and the local keycloak-on-rds worktree is clean with no relevant stash. The observability containers are still services of the app-instance compose template on every branch. If that session changed live AWS without committing, the next `redeploy_compose` would REVERT it (the SSM-rendered compose is authoritative); verifying live AWS state needs the operator-gated AWS CLI. An actual offload would also relieve the compose-size ceiling permanently — it composes well with this feature but is its own spec.
+
+
+## US7 addendum to the operator checklist (2026-08-25)
+
+The cutover apply now ALSO creates the observability instance. Amended step 2, still never untargeted:
+`terraform apply -target=module.network -target=module.logging -target=module.observability -target='module.app_instance.aws_ssm_parameter.docker_compose' -target='module.app_instance.aws_ssm_parameter.promtail_config' -target='module.app_instance.null_resource.redeploy_compose'`
+READ THE PLAN before approving: anything that pulls `aws_instance.app` into the graph replaces the app instance (its user_data changed twice this feature — gzip decode + removed fetches — and the scrape SG attaches via `extra_security_group_ids`). The SG attachment and the instance replacement can be taken deliberately as their own step. Then verify: the five containers healthy on the obs instance (SSM), `/health/ready` on 3011/3012/3013, one signed webhook per provider, one live WS round-trip, and every URL check against `https://api.landfalls.ai` (canonical; never `api-dev.`).

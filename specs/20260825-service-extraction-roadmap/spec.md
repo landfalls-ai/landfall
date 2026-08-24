@@ -118,6 +118,16 @@ The hosted remote-connector surface (for mobile/desktop AI clients) is a public,
 
 ---
 
+### User Story 7 - Observability stack on its own instance (added 2026-08-25, operator directive)
+
+The operator directed mid-feature that the observability stack (collector, metrics store, alerting, log aggregation, dashboards) leave the platform's app instance for a dedicated instance, so telemetry storage and incident response can never take each other down and the app instance regains its headroom. The log shipper stays with the app containers it ships for and pushes across the private network. Nothing becomes internet-reachable that was not already; every address the platform publishes uses the canonical `api.` origin, never `api-dev.`.
+
+**Why now**: the operator recalled this from another session; the cross-check (quickstart-results.md) proved it existed nowhere in git, so it lands here, with this feature's deploy work, rather than as unwritten institutional memory.
+
+**Acceptance**: the five services run on the dedicated instance with their existing log groups, retention, and alarms; the app instance's services export telemetry to it and logs reach it; the alerting webhook targets the canonical public API origin; no observability port is publicly reachable; the whole change is Terraform-applied, no hand-provisioning.
+
+---
+
 ### Edge Cases
 
 - Queue/bus unavailability: if the durable queue is down, US1 falls back to today's behavior (synchronous, in-process start) rather than silently dropping runs, and US2's ingest surface fails closed with a retryable error so providers keep retrying; neither path may acknowledge work it has not durably accepted.
@@ -147,6 +157,8 @@ The hosted remote-connector surface (for mobile/desktop AI clients) is a public,
 - **FR-013**: Each extraction MUST be independently reversible during rollout via its own default-off switch, with the in-process path remaining functional until the extracted path is verified in production.
 - **FR-014**: Every extracted service MUST expose liveness/readiness probes, participate in the existing observability (tracing, logging, audit) exactly as the monolith does, and be included in deploy automation for every gating environment (AWS dev + local) in the same story that creates it; Fly.io and K8s manifests are updated best-effort without gating Done.
 - **FR-015**: No extraction may alter the authentication/tenancy/persistence kernel, the incident event-store write path and its concurrency invariants, or anything billing-related; these are out of scope by directive.
+- **FR-017** (US7): The observability services MUST run on a dedicated instance provisioned entirely by Terraform, keeping their existing log groups and internal-only posture (ingress only from the app instance's security group; administrative access via SSM only).
+- **FR-018** (US7): The app instance MUST keep only the log shipper, pushing over the private network; its services' telemetry export and the alerting webhook MUST use, respectively, the dedicated instance's private address and the canonical public `api.` origin.
 - **FR-016**: The remote-connector surface MUST NOT be extracted in this feature; the roadmap MUST record its activation trigger (sustained real production traffic on the enabled surface) and keep its module boundary extraction-clean.
 
 ### Key Entities

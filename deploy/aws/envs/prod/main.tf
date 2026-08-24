@@ -180,6 +180,14 @@ module "app_instance" {
   extra_security_group_ids = module.network.app_extra_security_group_ids
   aws_region               = var.aws_region
   log_group_prefix         = module.logging.log_group_prefix  # feature 039
+  # 20260825-service-extraction-roadmap US7: prod has NO observability instance yet
+  # (this environment has never been applied — deploy/DEPLOY.md). These point at the
+  # address a future module "observability" instantiation would pin (mirror dev's
+  # local.observability_private_ip pattern when that lands); until then promtail's
+  # push and OTLP export simply fail-and-retry, which is the pre-existing posture of
+  # every exporter here (OTEL_*_EXPORTER are 'none' on AWS anyway).
+  otel_collector_endpoint = "http://10.0.1.60:4318"
+  loki_push_url           = "http://10.0.1.60:3100"
   logs_write_policy_json   = module.logging.write_policy_json # feature 039
 }
 
