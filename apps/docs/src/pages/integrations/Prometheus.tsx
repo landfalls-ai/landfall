@@ -9,14 +9,14 @@ export function PrometheusDoc(): React.ReactElement {
         <h1>Prometheus</h1>
         <p className="lead">
           Connect your own Prometheus (self-hosted or otherwise) as a queryable source the
-          investigator agent reads from during an incident, the same way it reads Datadog or
+          diagnosis agent reads from during an incident, the same way it reads Datadog or
           Coralogix.
         </p>
 
         <h2 id="prometheus-side">On Prometheus's own side</h2>
         <p>
           Before touching Landfall at all, confirm your Prometheus is actually scraping the things
-          you want the investigator agent to be able to ask about. Prometheus's own UI (
+          you want the diagnosis agent to be able to ask about. Prometheus's own UI (
           <span className="mono">Status → Target health</span>) is the place to check, not
           Landfall's. This is the same self-hosted Prometheus this deployment dogfoods, mid-run:
         </p>
@@ -63,7 +63,7 @@ export function PrometheusDoc(): React.ReactElement {
         <h2 id="connect">Connecting a Prometheus as a queryable source</h2>
         <p className="lead">
           An organization connects Prometheus the same way every other telemetry source is
-          connected: through the integrations wizard. Once connected, the investigator agent can
+          connected: through the integrations wizard. Once connected, the diagnosis agent can
           query it during an incident with <strong>zero source-specific agent code</strong>, the
           same dynamic-discovery mechanism every other source uses (see{' '}
           <a href="/architecture/integrations">Integrations architecture</a>).
@@ -170,7 +170,7 @@ export function PrometheusDoc(): React.ReactElement {
 
         <h2 id="triggering-heading">Alerting → incidents</h2>
         <p>
-          Connecting Prometheus (above) lets the investigator agent read your metrics during an
+          Connecting Prometheus (above) lets the diagnosis agent read your metrics during an
           investigation. Opening an incident automatically the moment a Prometheus alerting rule
           fires is a separate, independent capability, with its own dedicated setup guide: see{' '}
           <a href="/triggering/prometheus">Triggering Integrations → Prometheus</a>. The two are

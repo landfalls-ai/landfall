@@ -162,7 +162,7 @@ export function OpsgenieDoc(): React.ReactElement {
       <p className="lead">
         See <a href="/architecture/integrations">Integrations architecture</a> for how every
         Landfall integration shares this same connector shape, and today's actual agent-access
-        status (Opsgenie's read connection isn't yet wired into the investigator agent's dynamic
+        status (Opsgenie's read connection isn't yet wired into the diagnosis agent's dynamic
         query surface, unlike AWS/Datadog/Coralogix/GitHub).
       </p>
     </div>

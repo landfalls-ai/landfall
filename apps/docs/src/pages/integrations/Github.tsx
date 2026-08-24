@@ -6,7 +6,7 @@ export function GithubDoc(): React.ReactElement {
       <div className="eyebrow">Integrations · Source control</div>
       <h1>Connecting GitHub to Landfall</h1>
       <p className="lead">
-        Connect a GitHub organization so Beacon, the investigator agent, can search code, read
+        Connect a GitHub organization so Beacon, the diagnosis agent, can search code, read
         commits and pull requests, and trace an incident back to the specific change that caused
         it, not just the infrastructure it broke. GitHub can also open a Landfall war room
         directly, from a security or deploy-failure signal; see{' '}
@@ -95,7 +95,7 @@ export function GithubDoc(): React.ReactElement {
           <h3>Exactly what access is requested</h3>
           <p>
             GitHub shows the permission set before you approve anything. Landfall requests only
-            what the investigator agent and the incident-trigger webhook actually use, all{' '}
+            what the diagnosis agent and the incident-trigger webhook actually use, all{' '}
             <strong>read-only</strong>: there is no write scope in the App at all, so there is no
             code path that could push, merge, or comment even by accident.
           </p>
@@ -162,7 +162,7 @@ export function GithubDoc(): React.ReactElement {
               <td className="mono">Contents: read</td>
               <td>
                 Search code, read file contents, list commits, diff a commit or PR, blame a
-                line/file: the investigator agent's core code-browsing tools.
+                line/file: the diagnosis agent's core code-browsing tools.
               </td>
             </tr>
             <tr>
@@ -228,7 +228,7 @@ export function GithubDoc(): React.ReactElement {
         manually in the meantime.
       </p>
 
-      <h2 id="what-the-agent-can-do">What the investigator agent can do once connected</h2>
+      <h2 id="what-the-agent-can-do">What the diagnosis agent can do once connected</h2>
       <p>
         The moment a <span className="mono">github</span> connection exists, the agent
         automatically gains it as a new capability, with no separate switch and no agent-side code

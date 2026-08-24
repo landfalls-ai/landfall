@@ -8,7 +8,7 @@ export function GrafanaDoc(): React.ReactElement {
         <div className="eyebrow">Integrations · Telemetry</div>
         <h1>Grafana</h1>
         <p className="lead">
-          Connect your own Grafana (self-hosted, or Grafana Cloud) as a source the investigator
+          Connect your own Grafana (self-hosted, or Grafana Cloud) as a source the diagnosis
           agent reads from during an incident, reaching not just Grafana itself, but{' '}
           <strong>every datasource Grafana already has configured</strong> (Prometheus, Loki,
           Tempo, or anything else Landfall has no dedicated adapter for), proxied through Grafana's
@@ -21,7 +21,7 @@ export function GrafanaDoc(): React.ReactElement {
           plugins for. Connecting it directly to the same Prometheus and Loki you might also
           connect separately adds no new reach. The real value is querying through Grafana to
           whatever <em>else</em> it has configured that Landfall doesn't have a dedicated adapter
-          for. The investigator agent discovers your Grafana's datasource list first, then queries
+          for. The diagnosis agent discovers your Grafana's datasource list first, then queries
           through whichever one is relevant to the incident, exactly as a human would in Grafana's
           own Explore view.
         </p>
@@ -31,7 +31,7 @@ export function GrafanaDoc(): React.ReactElement {
           An organization connects Grafana the same way every other telemetry source is connected:
           through the integrations wizard, authenticated with a Grafana{' '}
           <strong>service account token</strong>, Grafana's own modern replacement for legacy API
-          keys. Once connected, the investigator agent can query it during an incident with{' '}
+          keys. Once connected, the diagnosis agent can query it during an incident with{' '}
           <strong>zero source-specific agent code</strong>, the same dynamic-discovery mechanism
           every other source uses (see{' '}
           <a href="/architecture/integrations">Integrations architecture</a>).
@@ -203,7 +203,7 @@ export function GrafanaDoc(): React.ReactElement {
 
         <h2 id="triggering-heading">Alerting → incidents</h2>
         <p>
-          Connecting Grafana (above) lets the investigator agent query through it during an
+          Connecting Grafana (above) lets the diagnosis agent query through it during an
           investigation. Opening an incident automatically the moment a Grafana Unified Alerting
           rule fires is a separate, independent capability, with its own dedicated setup guide: see{' '}
           <a href="/triggering/grafana">Triggering Integrations → Grafana</a>. The two are

@@ -9,7 +9,7 @@ export function LokiDoc(): React.ReactElement {
         <div className="eyebrow">Integrations · Telemetry</div>
         <h1>Loki</h1>
         <p className="lead">
-          Connect your own Grafana Loki (self-hosted or otherwise) as a source the investigator
+          Connect your own Grafana Loki (self-hosted or otherwise) as a source the diagnosis
           agent reads from during an incident, the same way it reads Datadog, Coralogix, or
           Prometheus.
         </p>
@@ -18,7 +18,7 @@ export function LokiDoc(): React.ReactElement {
         <p>
           A metric can show <em>that</em> something broke; the log line is frequently what shows{' '}
           <em>why</em>, a stack trace, a specific error message, a request id. Connecting Loki
-          gives the investigator agent that evidence directly, alongside whatever metrics sources
+          gives the diagnosis agent that evidence directly, alongside whatever metrics sources
           you've already connected.
         </p>
 
@@ -42,7 +42,7 @@ export function LokiDoc(): React.ReactElement {
         <h2 id="connect">Connecting a Loki as a queryable source</h2>
         <p className="lead">
           An organization connects Loki the same way every other telemetry source is connected:
-          through the integrations wizard. Once connected, the investigator agent can query it
+          through the integrations wizard. Once connected, the diagnosis agent can query it
           during an incident with <strong>zero source-specific agent code</strong>, the same
           dynamic-discovery mechanism every other source uses (see{' '}
           <a href="/architecture/integrations">Integrations architecture</a>).
@@ -153,7 +153,7 @@ export function LokiDoc(): React.ReactElement {
 
         <h2 id="triggering-heading">Alerting → incidents</h2>
         <p>
-          Connecting Loki (above) lets the investigator agent read your logs during an
+          Connecting Loki (above) lets the diagnosis agent read your logs during an
           investigation. Opening an incident automatically the moment a log-pattern condition fires
           is a separate, independent capability, with its own dedicated setup guide: see{' '}
           <a href="/triggering/loki">Triggering Integrations → Loki</a>. The two are independent;

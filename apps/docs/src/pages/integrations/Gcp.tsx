@@ -58,7 +58,7 @@ export function GcpDoc(): React.ReactElement {
           <h3>Grant it a read-only role</h3>
           <p>
             <span className="mono">roles/viewer</span> at the project (or narrower resource) level
-            is enough for the investigator agent's read-only queries.
+            is enough for the diagnosis agent's read-only queries.
           </p>
         </li>
         <li>

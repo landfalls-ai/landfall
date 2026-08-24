@@ -70,7 +70,7 @@ export function AzureDoc(): React.ReactElement {
           <p>
             Under the subscription or resource group Landfall should see, add a role assignment for
             the app registration; <span className="mono">Reader</span> is enough for the
-            investigator agent's read-only queries.
+            diagnosis agent's read-only queries.
           </p>
         </li>
       </ol>
