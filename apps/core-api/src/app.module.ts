@@ -170,7 +170,11 @@ import { WorkflowsModule } from './workflows/workflows.module';
     OrgMemoryModule,
     WorkflowsModule,
     // US8 realtime propagation (Socket.IO gateway + Redis cross-instance fan-out).
-    RealtimeModule,
+    // 20260825-service-extraction-roadmap US3: register() decides at boot
+    // whether the gateway lives here (REALTIME_MODE=local, default) or only
+    // the publisher does (remote — the realtime-gateway entrypoint serves the
+    // namespace and main.ts binds the Redis emitter instead).
+    RealtimeModule.register(),
     // US9 tenant audit-log query (owner/admin-only GET /o/:slug/audit).
     AuditQueryModule,
     // Feature 030 — hosted, remote READ-ONLY MCP gateway for mobile clients

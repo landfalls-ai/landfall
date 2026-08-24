@@ -1,0 +1,59 @@
+// gateway-app.module.ts — 20260825-service-extraction-roadmap US3: root
+// module of the realtime-gateway ENTRYPOINT (realtime-gateway.main.ts; plan
+// F13). Hosts RealtimeGateway + its own in-process publisher binding; wire
+// contract to the SPA is unchanged (contracts/realtime-emitter.md).
+//
+// The DI graph is heavier than "gateway + adapter" on purpose (design-review
+// F8): the gateway's handshake does org-pin/membership checks and its
+// subscribe/resync paths build snapshots and replay from the timeline, so
+// IncidentsModule (and therefore Postgres, the events lib, analytics) is a
+// real dependency, and readiness gates the full set via CoreApiHealthModule.
+import { Module, type ExecutionContext } from '@nestjs/common';
+import { APP_GUARD } from '@nestjs/core';
+import { ThrottlerModule } from '@nestjs/throttler';
+import { AppConfigModule, AppConfigService } from '@landfall/config';
+import { AuthModule } from '@landfall/auth';
+import { EventsModule } from '@landfall/events';
+import { PersistenceModule } from '@landfall/persistence';
+import { AnalyticsModule } from '../analytics/analytics.module';
+import { AppThrottlerGuard } from '../app-throttler.guard';
+import { CoreApiHealthModule } from '../health/core-api-health.module';
+import { IncidentsModule } from '../incidents/incidents.module';
+import { RedisThrottlerStorage } from '../rate-limit/redis-throttler-storage';
+import { WorkerRealtimeModule } from '../worker/worker-realtime.module';
+import { RealtimeGateway } from './realtime.gateway';
+
+@Module({
+  imports: [
+    AppConfigModule.forRoot(),
+    PersistenceModule,
+    AuthModule.forRoot(),
+    EventsModule,
+    AnalyticsModule,
+    // Parity with core-api's posture on the same WS handlers: the global
+    // guard is WS-aware (AppThrottlerGuard) and the storage is the shared
+    // Redis so budgets stay consistent across processes.
+    ThrottlerModule.forRootAsync({
+      inject: [AppConfigService],
+      useFactory: (config: AppConfigService) => ({
+        throttlers: [{ name: 'default', ttl: 60000, limit: 300 }],
+        storage: new RedisThrottlerStorage(config),
+        skipIf: (context: ExecutionContext) => {
+          if (context.getType() !== 'http') return false;
+          const req = context.switchToHttp().getRequest();
+          return req?.path === '/health/live' || req?.path === '/health/ready';
+        },
+      }),
+    }),
+    CoreApiHealthModule,
+    // Global publisher-only module (shared with the worker + ingest
+    // entrypoints): IncidentsService injects RealtimePublisher without a
+    // module import, so it must be @Global in THIS app too. The gateway binds
+    // its live namespace server into it on init, exactly as core-api's local
+    // mode does, so appends made by this process broadcast in-process.
+    WorkerRealtimeModule,
+    IncidentsModule,
+  ],
+  providers: [RealtimeGateway, { provide: APP_GUARD, useClass: AppThrottlerGuard }],
+})
+export class GatewayAppModule {}
