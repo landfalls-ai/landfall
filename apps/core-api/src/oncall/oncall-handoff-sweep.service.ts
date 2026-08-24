@@ -15,6 +15,7 @@
 // replicas ticking on the same boundary produce exactly one record — the same
 // documented posture `provisional-sweep.service.ts`/`selfmon-reconcile.service.ts`/
 // `slo-evaluator.service.ts` already take.
+import { AppConfigService } from '@landfall/config';
 import { Injectable, Logger } from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { PrismaService, withTenant } from '@landfall/persistence';
@@ -31,6 +32,7 @@ export class OnCallHandoffSweepService {
   private readonly logger = new Logger(OnCallHandoffSweepService.name);
 
   constructor(
+    private readonly config: AppConfigService,
     private readonly prisma: PrismaService,
     private readonly integrations: IntegrationsService,
     private readonly oncall: OnCallService,
@@ -38,6 +40,10 @@ export class OnCallHandoffSweepService {
 
   @Cron(CronExpression.EVERY_10_MINUTES)
   async sweep(now: Date = new Date()): Promise<void> {
+    // 20260825-service-extraction-roadmap US4: role-gated — an unset
+    // BACKGROUND_ROLES means legacy (tick here exactly as before); 'none'
+    // means the background-worker owns this sweep (spec FR-010/FR-011).
+    if (!this.config.runsBackgroundRole('sweeps')) return;
     let orgs: Array<{ id: string; slug: string }>;
     try {
       // Org-first discovery, same reasoning as `provisional-sweep.service.ts`:

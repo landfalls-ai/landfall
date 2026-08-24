@@ -72,6 +72,13 @@ export class ChannelMirrorService implements OnModuleInit {
   ) {}
 
   async onModuleInit(): Promise<void> {
+    // 20260825-service-extraction-roadmap (design-review F14): role-gated like
+    // every other NATS live reactor the background worker's module graph
+    // duplicates — unset = legacy (run here), 'none' = the worker owns it.
+    if (!this.config.runsBackgroundRole('reactors')) {
+      this.logger.log('on-call channel mirror left to the background-worker (BACKGROUND_ROLES)');
+      return;
+    }
     if (!this.config.oncallMirrorEnabled) {
       this.logger.log('on-call channel mirror disabled (ONCALL_MIRROR_ENABLED=false)');
       return;

@@ -69,3 +69,15 @@ variable "private_subnet_cidrs" {
   type        = list(string)
   default     = ["10.0.10.0/24", "10.0.11.0/24"]
 }
+
+
+variable "enable_observability_instance" {
+  description = <<-EOT
+    20260825-service-extraction-roadmap US7: emit the observability instance's
+    SG pairing (observability + observability_scrape). Default false, so an
+    environment without the dedicated instance has no diff — the same gating
+    convention enable_keycloak_instance established.
+  EOT
+  type        = bool
+  default     = false
+}

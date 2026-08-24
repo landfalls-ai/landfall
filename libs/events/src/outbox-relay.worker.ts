@@ -7,6 +7,7 @@
 // consumers are idempotent. Dependency-free (setInterval, unref'd so it never
 // keeps the process alive on its own).
 import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
+import { AppConfigService } from '@landfall/config';
 import { OutboxService } from './outbox.service';
 
 const RELAY_INTERVAL_MS = 1000;
@@ -17,9 +18,19 @@ export class OutboxRelayWorker implements OnModuleInit, OnModuleDestroy {
   private timer?: ReturnType<typeof setInterval>;
   private running = false;
 
-  constructor(private readonly outbox: OutboxService) {}
+  constructor(
+    private readonly config: AppConfigService,
+    private readonly outbox: OutboxService,
+  ) {}
 
   onModuleInit(): void {
+    // 20260825-service-extraction-roadmap US4: role-gated — unset
+    // BACKGROUND_ROLES = legacy (every importing process ticks, as before);
+    // 'none' = the background-worker owns the relay (spec FR-010/FR-011).
+    if (!this.config.runsBackgroundRole('relay')) {
+      this.logger.log('outbox relay left to the background-worker (BACKGROUND_ROLES)');
+      return;
+    }
     this.timer = setInterval(() => void this.tick(), RELAY_INTERVAL_MS);
     this.timer.unref?.();
     this.logger.log(`outbox relay running every ${RELAY_INTERVAL_MS}ms`);

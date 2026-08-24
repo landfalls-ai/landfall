@@ -6,6 +6,7 @@
 // first, a malformed deadline — and none of that is observable over HTTP. It is
 // observable here, so it is tested here; the integration suite proves the
 // end-to-end path instead.
+import type { AppConfigService } from '@landfall/config';
 import { ConflictException } from '@nestjs/common';
 import { ProvisionalSweepService } from './provisional-sweep.service';
 import {
@@ -57,7 +58,7 @@ function harness(opts: {
   };
 
   const svc = new ProvisionalSweepService(
-    prisma as never,
+      { runsBackgroundRole: () => true } as unknown as AppConfigService,     prisma as never,
     incidents as never,
   );
   return { svc, prisma, incidents, appended, append };
@@ -260,7 +261,7 @@ describe('ProvisionalSweepService', () => {
         ]),
       },
     };
-    const svc = new ProvisionalSweepService(prisma as never, incidents as never);
+    const svc = new ProvisionalSweepService({ runsBackgroundRole: () => true } as unknown as AppConfigService, prisma as never, incidents as never);
 
     await svc.sweep(NOW);
 
@@ -344,7 +345,7 @@ describe('ProvisionalSweepService', () => {
         ]),
       },
     };
-    const svc = new ProvisionalSweepService(prisma as never, incidents as never);
+    const svc = new ProvisionalSweepService({ runsBackgroundRole: () => true } as unknown as AppConfigService, prisma as never, incidents as never);
 
     await expect(svc.sweep(NOW)).resolves.toBeUndefined();
     expect(incidents.appendEvent).toHaveBeenCalledTimes(1); // inc-good still archived
@@ -373,7 +374,7 @@ describe('ProvisionalSweepService', () => {
           .mockResolvedValueOnce([{ incidentId: 'inc-2', seq: 2, payload: { provisionalUntil: EXPIRED } }]),
       },
     };
-    const svc = new ProvisionalSweepService(prisma as never, incidents as never);
+    const svc = new ProvisionalSweepService({ runsBackgroundRole: () => true } as unknown as AppConfigService, prisma as never, incidents as never);
 
     await expect(svc.sweep(NOW)).resolves.toBeUndefined();
     expect(incidents.appendEvent).toHaveBeenCalledTimes(1); // org two still swept

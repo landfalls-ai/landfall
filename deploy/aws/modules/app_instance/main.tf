@@ -73,6 +73,8 @@ locals {
     # 20260823-grandbo-memory-architecture (research.md R11).
     bedrock_embedding_model_id = var.bedrock_embedding_model_id
     core_api_image             = "${aws_ecr_repository.app["core-api"].repository_url}:latest"
+    # 20260825 US7: OTLP now crosses to the observability instance.
+    otel_collector_endpoint    = var.otel_collector_endpoint
     sandbox_worker_image       = "${aws_ecr_repository.app["sandbox-worker"].repository_url}:latest"
     keycloak_image             = var.deploy_keycloak ? "${aws_ecr_repository.keycloak[0].repository_url}:latest" : ""
     caddy_image                = "${aws_ecr_repository.caddy.repository_url}:latest"
@@ -109,34 +111,11 @@ locals {
     acme_email        = var.acme_email
   })
 
-  # 20260824-otel-collector (T005/T006/T008 — research.md R8). Each of these four config files
-  # gets its OWN SSM parameter, comment-stripped exactly like the compose file/Caddyfile above and
-  # independently under the 8192-char Advanced-tier ceiling — none of the four is anywhere close
-  # (the Collector config and the Prometheus scrape config are both well under 2KB even fully
-  # commented; the rules and Alertmanager files are smaller still). None has any templatefile()
-  # variable EXCEPT alertmanager.yml.tftpl (the public API domain + the webhook shared secret).
-  otel_collector_config_rendered = replace(
-    templatefile("${path.module}/templates/otel-collector-config.yaml.tftpl", {}),
-    "/(?m)^[ \\t]*#.*\\n/", "",
-  )
-  prometheus_config_rendered = replace(
-    templatefile("${path.module}/templates/prometheus.yml.tftpl", {}),
-    "/(?m)^[ \\t]*#.*\\n/", "",
-  )
-  prometheus_rules_rendered = replace(
-    templatefile("${path.module}/templates/prometheus-rules.yml.tftpl", {}),
-    "/(?m)^[ \\t]*#.*\\n/", "",
-  )
-  alertmanager_config_rendered = replace(
-    templatefile("${path.module}/templates/alertmanager.yml.tftpl", {
-      # FR-008a: the environment's own PUBLIC API domain — never an internal-VPC shortcut. Reuses
-      # the same var.api_domain the Caddyfile already serves, so this can never silently diverge
-      # from the address a real external customer's own Prometheus/Alertmanager would call.
-      api_domain                  = var.api_domain
-      alertmanager_webhook_secret = var.alertmanager_webhook_secret
-    }),
-    "/(?m)^[ \\t]*#.*\\n/", "",
-  )
+  # 20260825-service-extraction-roadmap US7: the otel-collector/prometheus/alertmanager/loki/
+  # grafana config files (and their SSM parameters, stanzas, fetches) moved to
+  # modules/observability — the dedicated observability instance. Only promtail remains here:
+  # it reads THIS host's Docker socket for discovery and pushes to Loki on the observability
+  # instance over the VPC (var.loki_push_url).
 
   # 20260821-160438-loki (T005/T006/T031 — research.md R8). Same per-file SSM parameter pattern as
   # the four config files above; none of the three is anywhere close to the 8192-char ceiling
@@ -144,30 +123,16 @@ locals {
   # has any templatefile() variable — every value in all three is a fixed compose-network service
   # name or a deliberately-chosen constant, the same "no variables" shape prometheus.yml.tftpl and
   # prometheus-rules.yml.tftpl already have.
-  loki_config_rendered = replace(
-    templatefile("${path.module}/templates/loki-config.yaml.tftpl", {}),
-    "/(?m)^[ \\t]*#.*\\n/", "",
-  )
   promtail_config_rendered = replace(
-    templatefile("${path.module}/templates/promtail-config.yaml.tftpl", {}),
-    "/(?m)^[ \\t]*#.*\\n/", "",
-  )
-  loki_rules_rendered = replace(
-    templatefile("${path.module}/templates/loki-rules.yml.tftpl", {}),
+    templatefile("${path.module}/templates/promtail-config.yaml.tftpl", {
+      loki_push_url = var.loki_push_url
+    }),
     "/(?m)^[ \\t]*#.*\\n/", "",
   )
 
   # 20260822-124217-grafana — same per-file SSM parameter pattern as the seven resources above.
   # Neither file has a templatefile() variable — both are fixed compose-network service names or
   # deliberately-chosen constants, the same "no variables" shape every sibling config file has.
-  grafana_datasources_rendered = replace(
-    templatefile("${path.module}/templates/grafana-datasources.yaml.tftpl", {}),
-    "/(?m)^[ \\t]*#.*\\n/", "",
-  )
-  grafana_alerting_rendered = replace(
-    templatefile("${path.module}/templates/grafana-alerting.yaml.tftpl", {}),
-    "/(?m)^[ \\t]*#.*\\n/", "",
-  )
 
   # user_data no longer embeds the compose/Caddyfile bodies (it fetches them from SSM at boot,
   # below) — so changing a container's config no longer changes user_data's hash and no longer
@@ -215,7 +180,17 @@ resource "aws_ssm_parameter" "docker_compose" {
   name  = "/landfall-compose/${var.environment}/docker-compose-yml"
   type  = "String"
   tier  = "Advanced"
-  value = local.docker_compose_rendered
+  # 20260825-service-extraction-roadmap: gzip+base64, because comment-stripping
+  # alone stopped being enough — the three extracted services pushed the
+  # stripped template to ~9.2KB against Advanced tier's HARD 8192-char ceiling
+  # (there is no larger tier). ~9KB of YAML gzips to ~2KB, which also restores
+  # permanent headroom for the next service instead of re-fighting this
+  # ceiling per feature. BOTH consumers decode symmetrically (the
+  # redeploy_compose provisioner below and user_data's first-boot fetch);
+  # user_data.sh.tftpl's hash change means the NEXT UNTARGETED apply replaces
+  # the dev instance — deliberate and called out in the feature's rollout
+  # notes; the cutover's own targeted applies never touch the instance.
+  value = base64gzip(local.docker_compose_rendered)
 
   tags = {
     environment = var.environment
@@ -240,43 +215,9 @@ resource "aws_ssm_parameter" "caddyfile" {
 # are multi-line config blobs, not KEY=VALUE secrets, so they do not belong under
 # `/landfall/${environment}/*` (user_data's recursive fetch there builds .env and would choke on a
 # non-KEY=VALUE blob).
-resource "aws_ssm_parameter" "otel_collector_config" {
-  name  = "/landfall-compose/${var.environment}/otel-collector-config-yaml"
-  type  = "String"
-  tier  = "Advanced"
-  value = local.otel_collector_config_rendered
 
-  tags = {
-    environment = var.environment
-    project     = "landfall"
-  }
-}
 
-resource "aws_ssm_parameter" "prometheus_config" {
-  name  = "/landfall-compose/${var.environment}/prometheus-yml"
-  type  = "String"
-  tier  = "Advanced"
-  value = local.prometheus_config_rendered
 
-  tags = {
-    environment = var.environment
-    project     = "landfall"
-  }
-}
-
-resource "aws_ssm_parameter" "prometheus_rules" {
-  name  = "/landfall-compose/${var.environment}/prometheus-rules-yml"
-  type  = "String"
-  tier  = "Advanced"
-  value = local.prometheus_rules_rendered
-
-  tags = {
-    environment = var.environment
-    project     = "landfall"
-  }
-}
-
-# Carries the plaintext webhook shared secret (FR-008b) when var.alertmanager_webhook_secret is
 # set — the same posture as the compose file's own occasional non-secret plaintext (this repo's
 # established SSM-parameter-for-config-files pattern is "String" + Advanced tier, not
 # "SecureString", because the whole point is that null_resource.redeploy_compose/user_data.sh can
@@ -284,30 +225,8 @@ resource "aws_ssm_parameter" "prometheus_rules" {
 # with `--with-decryption`, which both already pass, but splitting this ONE file onto a different
 # parameter type from its three siblings would be inconsistency for no real gain in a value that
 # is, structurally, "config for a container Alertmanager reads on disk" either way).
-resource "aws_ssm_parameter" "alertmanager_config" {
-  name  = "/landfall-compose/${var.environment}/alertmanager-yml"
-  type  = "String"
-  tier  = "Advanced"
-  value = local.alertmanager_config_rendered
-
-  tags = {
-    environment = var.environment
-    project     = "landfall"
-  }
-}
 
 # 20260821-160438-loki — same per-file SSM parameter pattern as the four resources above.
-resource "aws_ssm_parameter" "loki_config" {
-  name  = "/landfall-compose/${var.environment}/loki-config-yaml"
-  type  = "String"
-  tier  = "Advanced"
-  value = local.loki_config_rendered
-
-  tags = {
-    environment = var.environment
-    project     = "landfall"
-  }
-}
 
 resource "aws_ssm_parameter" "promtail_config" {
   name  = "/landfall-compose/${var.environment}/promtail-config-yaml"
@@ -321,42 +240,9 @@ resource "aws_ssm_parameter" "promtail_config" {
   }
 }
 
-resource "aws_ssm_parameter" "loki_rules" {
-  name  = "/landfall-compose/${var.environment}/loki-rules-yml"
-  type  = "String"
-  tier  = "Advanced"
-  value = local.loki_rules_rendered
-
-  tags = {
-    environment = var.environment
-    project     = "landfall"
-  }
-}
 
 # 20260822-124217-grafana — same per-file SSM parameter pattern as the seven resources above.
-resource "aws_ssm_parameter" "grafana_datasources" {
-  name  = "/landfall-compose/${var.environment}/grafana-datasources-yaml"
-  type  = "String"
-  tier  = "Advanced"
-  value = local.grafana_datasources_rendered
 
-  tags = {
-    environment = var.environment
-    project     = "landfall"
-  }
-}
-
-resource "aws_ssm_parameter" "grafana_alerting" {
-  name  = "/landfall-compose/${var.environment}/grafana-alerting-yaml"
-  type  = "String"
-  tier  = "Advanced"
-  value = local.grafana_alerting_rendered
-
-  tags = {
-    environment = var.environment
-    project     = "landfall"
-  }
-}
 
 resource "aws_instance" "app" {
   ami           = var.ami_id
@@ -479,7 +365,7 @@ locals {
       "cloud-init status --wait >/dev/null 2>&1 || true",
       "mkdir -p /opt/landfall && cd /opt/landfall",
       "echo ${local.render_env_b64} | base64 -d > render-env.sh && sh render-env.sh",
-      "aws ssm get-parameter --name /landfall-compose/${var.environment}/docker-compose-yml --with-decryption --query Parameter.Value --output text --region ${var.aws_region} > docker-compose.yml",
+      "aws ssm get-parameter --name /landfall-compose/${var.environment}/docker-compose-yml --with-decryption --query Parameter.Value --output text --region ${var.aws_region} | base64 -d | gunzip > docker-compose.yml",
       # Hash the Caddyfile BEFORE the fetch so the restart below only fires when it actually
       # changed. `compose up -d` does not recreate a container whose definition is unchanged, a
       # bind-mounted file edit does not reload Caddy on its own, and this Caddyfile runs
@@ -489,17 +375,9 @@ locals {
       "CADDY_BEFORE=$(sha256sum Caddyfile 2>/dev/null | cut -d' ' -f1 || true)",
       "aws ssm get-parameter --name /landfall-compose/${var.environment}/caddyfile --with-decryption --query Parameter.Value --output text --region ${var.aws_region} > Caddyfile",
       # 20260824-otel-collector — same fetch shape, one line per config file (research.md R8).
-      "aws ssm get-parameter --name /landfall-compose/${var.environment}/otel-collector-config-yaml --with-decryption --query Parameter.Value --output text --region ${var.aws_region} > otel-collector-config.yaml",
-      "aws ssm get-parameter --name /landfall-compose/${var.environment}/prometheus-yml --with-decryption --query Parameter.Value --output text --region ${var.aws_region} > prometheus.yml",
-      "aws ssm get-parameter --name /landfall-compose/${var.environment}/prometheus-rules-yml --with-decryption --query Parameter.Value --output text --region ${var.aws_region} > prometheus-rules.yml",
-      "aws ssm get-parameter --name /landfall-compose/${var.environment}/alertmanager-yml --with-decryption --query Parameter.Value --output text --region ${var.aws_region} > alertmanager.yml",
       # 20260821-160438-loki — same three-fetch shape, steady-state redeploy needs it too.
-      "aws ssm get-parameter --name /landfall-compose/${var.environment}/loki-config-yaml --with-decryption --query Parameter.Value --output text --region ${var.aws_region} > loki-config.yaml",
       "aws ssm get-parameter --name /landfall-compose/${var.environment}/promtail-config-yaml --with-decryption --query Parameter.Value --output text --region ${var.aws_region} > promtail-config.yaml",
-      "aws ssm get-parameter --name /landfall-compose/${var.environment}/loki-rules-yml --with-decryption --query Parameter.Value --output text --region ${var.aws_region} > loki-rules.yml",
       # 20260822-124217-grafana — same two-fetch shape, steady-state redeploy needs it too.
-      "aws ssm get-parameter --name /landfall-compose/${var.environment}/grafana-datasources-yaml --with-decryption --query Parameter.Value --output text --region ${var.aws_region} > grafana-datasources.yaml",
-      "aws ssm get-parameter --name /landfall-compose/${var.environment}/grafana-alerting-yaml --with-decryption --query Parameter.Value --output text --region ${var.aws_region} > grafana-alerting.yaml",
       "aws ecr get-login-password --region ${var.aws_region} | docker login --username AWS --password-stdin ${split("/", aws_ecr_repository.caddy.repository_url)[0]}",
       "docker compose pull",
     ],
@@ -560,31 +438,17 @@ resource "null_resource" "redeploy_compose" {
     # compose/Caddyfile change does; without its own trigger a config-only edit would update the
     # SSM parameter, report success, and leave the running container reading the stale value until
     # something UNRELATED next changed the compose body.
-    otel_collector_config_hash = sha256(local.otel_collector_config_rendered)
-    prometheus_config_hash     = sha256(local.prometheus_config_rendered)
-    prometheus_rules_hash      = sha256(local.prometheus_rules_rendered)
-    alertmanager_config_hash   = sha256(local.alertmanager_config_rendered)
     # 20260821-160438-loki — same reasoning as the four triggers above.
-    loki_config_hash     = sha256(local.loki_config_rendered)
     promtail_config_hash = sha256(local.promtail_config_rendered)
-    loki_rules_hash      = sha256(local.loki_rules_rendered)
     # 20260822-124217-grafana — same reasoning as the seven triggers above.
-    grafana_datasources_hash = sha256(local.grafana_datasources_rendered)
-    grafana_alerting_hash    = sha256(local.grafana_alerting_rendered)
   }
 
   depends_on = [
     aws_ssm_parameter.docker_compose,
     aws_ssm_parameter.caddyfile,
-    aws_ssm_parameter.otel_collector_config,
-    aws_ssm_parameter.prometheus_config,
-    aws_ssm_parameter.prometheus_rules,
-    aws_ssm_parameter.alertmanager_config,
-    aws_ssm_parameter.loki_config,
+    # 20260825 US7: the observability config parameters moved to
+    # modules/observability with their stack; only promtail remains here.
     aws_ssm_parameter.promtail_config,
-    aws_ssm_parameter.loki_rules,
-    aws_ssm_parameter.grafana_datasources,
-    aws_ssm_parameter.grafana_alerting,
     aws_instance.app,
   ]
 

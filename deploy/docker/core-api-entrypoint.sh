@@ -29,5 +29,13 @@ DATABASE_URL="${MIGRATION_DATABASE_URL:-$DATABASE_URL}" \
 # variable is gone from the process that actually serves traffic.
 unset MIGRATION_DATABASE_URL
 
-echo "Starting core-api..."
-exec node main.js
+# 20260825-service-extraction-roadmap: this image now carries FOUR entrypoint
+# bundles (main.js plus worker.main.js / trigger-ingest.main.js /
+# realtime-gateway.main.js — webpack additionalEntryPoints, plan F13). Each
+# compose service picks its own via APP_ENTRY; unset keeps core-api's
+# historical behavior byte-identical. Migrations above stay unconditional in
+# every service: `migrate deploy` is a no-op when current and advisory-locked
+# against concurrent boots (the comment at the top of this file).
+APP_ENTRY="${APP_ENTRY:-main.js}"
+echo "Starting ${APP_ENTRY}..."
+exec node "${APP_ENTRY}"

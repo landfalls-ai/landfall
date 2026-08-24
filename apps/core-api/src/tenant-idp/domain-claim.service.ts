@@ -6,6 +6,7 @@
 // which is why the proof is a DNS TXT record the organization must publish and
 // not a checkbox.
 
+import { AppConfigService } from '@landfall/config';
 import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { randomBytes } from 'node:crypto';
@@ -25,6 +26,7 @@ export class DomainClaimService {
   private readonly logger = new Logger(DomainClaimService.name);
 
   constructor(
+    private readonly config: AppConfigService,
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
   ) {}
@@ -178,6 +180,10 @@ export class DomainClaimService {
    */
   @Cron(CronExpression.EVERY_DAY_AT_4AM)
   async reverifyAll(): Promise<void> {
+    // 20260825-service-extraction-roadmap US4: role-gated — an unset
+    // BACKGROUND_ROLES means legacy (tick here exactly as before); 'none'
+    // means the background-worker owns this sweep (spec FR-010/FR-011).
+    if (!this.config.runsBackgroundRole('sweeps')) return;
     await new Promise((resolve) => setTimeout(resolve, Math.floor(Math.random() * 300_000)));
 
     const claims = await this.prisma.tenantDomainClaim.findMany({

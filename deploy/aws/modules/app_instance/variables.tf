@@ -330,10 +330,27 @@ variable "env_config_version" {
 # refused with the ordinary uniform 401 until an operator issues a real secret and re-applies with
 # this variable set. See quickstart.md's AWS section for the two-step bootstrap this implies:
 # issue the secret via the API first, THEN thread its raw value in here.
-variable "alertmanager_webhook_secret" {
-  type      = string
-  default   = ""
-  sensitive = true
+# 20260825-service-extraction-roadmap US7: alertmanager (and its webhook shared
+# secret) moved to modules/observability with the rest of the observability
+# stack. What remains HERE are the two cross-instance links this instance needs:
+
+variable "otel_collector_endpoint" {
+  description = <<-EOT
+    OTLP/HTTP base endpoint core-api (and the three extracted-service
+    entrypoints) export telemetry to — the observability instance's private
+    address, e.g. "http://10.0.1.60:4318". Required: with the collector no
+    longer on this instance's compose network there is no meaningful default.
+  EOT
+  type        = string
+}
+
+variable "loki_push_url" {
+  description = <<-EOT
+    Loki base URL promtail (which stays on THIS instance — it reads the local
+    Docker socket) pushes logs to, e.g. "http://10.0.1.60:3100". Required, same
+    reasoning as otel_collector_endpoint.
+  EOT
+  type        = string
 }
 
 # Name prefix for per-tenant integration secrets (feature 041,

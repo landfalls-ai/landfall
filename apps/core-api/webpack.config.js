@@ -34,6 +34,15 @@ module.exports = {
       optimization: false,
       outputHashing: 'none',
       generatePackageJson: true,
+      // 20260825-service-extraction-roadmap: the three extracted services are
+      // additional ENTRYPOINTS of this same project (the cxi-grpc-server
+      // precedent), compiled into the same dist/ so one image serves all four
+      // deployables with a per-service command override — see plan.md F13.
+      additionalEntryPoints: [
+        { entryName: 'worker.main', entryPath: './src/worker.main.ts' },
+        { entryName: 'trigger-ingest.main', entryPath: './src/trigger-ingest.main.ts' },
+        { entryName: 'realtime-gateway.main', entryPath: './src/realtime-gateway.main.ts' },
+      ],
     }),
     new ExternalizeThirdPartyDeps(),
   ],

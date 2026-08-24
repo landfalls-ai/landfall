@@ -9,6 +9,7 @@
 // not every event — a downgrade check has a real cost (recomputing
 // quarantine/admission for that incident) and most events are irrelevant to it.
 import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
+import { AppConfigService } from '@landfall/config';
 import { NatsEventBus, type DomainEvent } from '@landfall/events';
 import { projectVetting, projectClaims, VETTING_EVENT_TYPES, CLAIM_EVENT_TYPES, type VettingEvent } from '@landfall/vetting';
 import { isSourceClaimStillAdmitted, type SourceClaimRef } from '@landfall/org-memory';
@@ -38,6 +39,7 @@ export class OrgMemoryDowngradeService implements OnModuleInit {
   private readonly logger = new Logger(OrgMemoryDowngradeService.name);
 
   constructor(
+    private readonly config: AppConfigService,
     private readonly bus: NatsEventBus,
     private readonly incidents: IncidentsService,
     private readonly prisma: PrismaService,
@@ -46,6 +48,13 @@ export class OrgMemoryDowngradeService implements OnModuleInit {
   ) {}
 
   async onModuleInit(): Promise<void> {
+    // 20260825-service-extraction-roadmap (design-review F14): role-gated like
+    // every other NATS live reactor the background worker's module graph
+    // duplicates — unset = legacy (run here), 'none' = the worker owns it.
+    if (!this.config.runsBackgroundRole('reactors')) {
+      this.logger.log('org-memory downgrade detector left to the background-worker (BACKGROUND_ROLES)');
+      return;
+    }
     try {
       await this.bus.subscribe(INCIDENT_SUBJECT, (e) => this.onEvent(e));
       this.logger.log(`org-memory downgrade detector listening on ${INCIDENT_SUBJECT}`);

@@ -210,6 +210,63 @@ export class DiagnosisService {
 
   /** Start an agent run for an incident (fire-and-forget; events land on the timeline). */
   async startRun(slug: string, incidentId: string, _actor: string): Promise<{ status: string; incidentId: string }> {
+    await this.claimRunStart(slug, incidentId);
+    // Detached on purpose — this is the pre-extraction contract every HTTP
+    // caller relies on (returns in milliseconds; the body runs for up to
+    // DIAGNOSIS_RUN_TIMEOUT_MS). The body never rejects (its own catch turns
+    // failure into `agent.run.gaveup`), so `void` discards nothing.
+    void this.runInvestigationBody(slug, incidentId);
+    return { status: 'started', incidentId };
+  }
+
+  /**
+   * 20260825-service-extraction-roadmap US1 (design-review F6): the AWAITABLE
+   * variant, for the background worker's durable queue consumer — which must
+   * ack a delivery only once the run has reached a terminal state, something
+   * `startRun`'s fire-and-forget shape cannot express. Identical body,
+   * identical run-claim atomicity (a ConflictException from the claim
+   * propagates to the caller, exactly like startRun). Resolves after the
+   * terminal event (`agent.run.concluded`/`agent.run.gaveup`) has been
+   * appended and the ordered append queue has drained; never rejects for a
+   * run failure, only for a failed CLAIM.
+   */
+  async executeRun(slug: string, incidentId: string, _actor: string): Promise<{ status: string; incidentId: string }> {
+    await this.claimRunStart(slug, incidentId);
+    await this.runInvestigationBody(slug, incidentId);
+    return { status: 'finished', incidentId };
+  }
+
+  /**
+   * 20260825-service-extraction-roadmap US1 (PR #2008 review, blocking finding
+   * 1): recover an ABANDONED run — a most-recent `agent.run.started` with no
+   * later terminal event, older than `staleAfterMs`. This is the queue path's
+   * crash-window recovery: a worker that dies mid-run leaves the incident
+   * started-but-never-concluded, `isRunActive()` then refuses every later
+   * claim, and nothing else in the codebase can unwedge it. Runs under the
+   * SAME advisory lock as the claim, so recovery and a concurrent claim can
+   * never interleave; the staleness bound means a run still inside its own
+   * deadline is never recovered out from under a live worker — callers pass
+   * `DIAGNOSIS_RUN_TIMEOUT_MS` plus margin. Returns true when a `gaveup`
+   * terminal was appended.
+   */
+  async recoverAbandonedRun(slug: string, incidentId: string, staleAfterMs: number): Promise<boolean> {
+    return this.withRunStartLock(incidentId, async () => {
+      const timeline = await this.incidents.getTimeline(slug, incidentId);
+      if (!isRunActive(timeline)) return false;
+      const lastStarted = [...timeline].reverse().find((e) => e.type === 'agent.run.started');
+      const startedAt = lastStarted?.occurredAt ? Date.parse(String(lastStarted.occurredAt)) : NaN;
+      if (!Number.isFinite(startedAt) || Date.now() - startedAt < staleAfterMs) return false;
+      await this.append(slug, incidentId, 'agent.run.gaveup', {
+        error: 'abandoned: no terminal event within the run deadline (worker crash recovery)',
+      });
+      this.logger.warn(
+        `recovered abandoned run on incident ${incidentId} (started ${String(lastStarted?.occurredAt)})`,
+      );
+      return true;
+    });
+  }
+
+  private async claimRunStart(slug: string, incidentId: string): Promise<void> {
     // 112-diagnosis-run-scope-fix — review-caught race (PR #1928, US3): a
     // controller-level "read the timeline, decide, THEN call startRun()"
     // guard is a check-then-act race — two concurrent callers can both read
@@ -231,7 +288,16 @@ export class DiagnosisService {
       // and re-read the timeline before this write is visible.
       await this.append(slug, incidentId, 'agent.run.started', { model: agentModelLabel() });
     });
+  }
 
+  /**
+   * The investigation body shared by `startRun` (detached) and `executeRun`
+   * (awaited). Assumes the run claim has already been made — callers go
+   * through {@link claimRunStart} first. Resolves once the terminal event has
+   * landed and the append queue has drained; its own catch converts any
+   * failure into `agent.run.gaveup`, so it never rejects.
+   */
+  private async runInvestigationBody(slug: string, incidentId: string): Promise<void> {
     // serialized, ordered timeline-append queue (tool callbacks enqueue; never block the model)
     let queue: Promise<void> = Promise.resolve();
     const enqueue = (type: string, payload: Record<string, unknown>) => {
@@ -308,7 +374,7 @@ export class DiagnosisService {
     // `withSpan`'s own error-recording only fires when the wrapped function
     // itself rejects — it never would here, so without this explicit call the
     // span would be long but always marked OK.
-    void withSpan(
+    await withSpan(
       'diagnosis.run',
       async () => {
       try {
@@ -592,8 +658,6 @@ export class DiagnosisService {
       },
       { 'incident.id': incidentId },
     );
-
-    return { status: 'started', incidentId };
   }
 
   /**

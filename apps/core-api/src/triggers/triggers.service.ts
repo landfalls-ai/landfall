@@ -11,7 +11,7 @@ import {
 } from '@landfall/contracts';
 import { createHash, randomBytes } from 'node:crypto';
 import { IncidentsService } from '../incidents/incidents.service';
-import { DiagnosisService } from '../diagnosis/diagnosis.service';
+import { DiagnosisLauncher } from '../diagnosis/diagnosis-launcher';
 import { normalizeManual } from './normalize';
 import { resolveTrigger } from './resolve';
 import type {
@@ -70,7 +70,7 @@ export class TriggersService {
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
     private readonly config: AppConfigService,
-    private readonly diagnosis: DiagnosisService,
+    private readonly diagnosis: DiagnosisLauncher,
     private readonly opsgenieLinks: OpsgenieLinkService,
   ) {}
 
@@ -529,7 +529,7 @@ export class TriggersService {
     // streams onto the timeline and must never block or fail the trigger response.
     if (startDiagnosis && this.config.diagnosisAutostart) {
       void this.diagnosis
-        .startRun(org.slug, incident.id, actorId)
+        .launch(org.slug, incident.id, actorId, org.id)
         .catch((e) => this.logger.warn(`auto-start diagnosis failed: ${(e as Error).message}`));
     }
 

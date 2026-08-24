@@ -11,6 +11,7 @@
 // `organizations`/`oncall_escalation_approvals`, both read fresh) on every
 // tick, so a restart or a different replica recomputes the identical answer
 // (Principle III, research.md R1).
+import { AppConfigService } from '@landfall/config';
 import { ConflictException, Injectable, Logger } from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { PrismaService, orgByTenantId, withTenant } from '@landfall/persistence';
@@ -40,6 +41,7 @@ export class EscalationSweepService {
   private readonly logger = new Logger(EscalationSweepService.name);
 
   constructor(
+    private readonly appConfig: AppConfigService,
     private readonly prisma: PrismaService,
     private readonly incidents: IncidentsService,
     private readonly oncall: OnCallService,
@@ -59,6 +61,10 @@ export class EscalationSweepService {
    */
   @Cron(CronExpression.EVERY_MINUTE)
   async sweep(): Promise<void> {
+    // 20260825-service-extraction-roadmap US4: role-gated — an unset
+    // BACKGROUND_ROLES means legacy (tick here exactly as before); 'none'
+    // means the background-worker owns this sweep (spec FR-010/FR-011).
+    if (!this.appConfig.runsBackgroundRole('sweeps')) return;
     const tenantIds = await this.prisma.$queryRaw<Array<{ tenant_id: string }>>`
       SELECT * FROM landfall_list_open_incident_tenant_ids()
     `;

@@ -70,6 +70,16 @@ export class ChatReactionService implements OnModuleInit {
   ) {}
 
   async onModuleInit(): Promise<void> {
+    // 20260825-service-extraction-roadmap (design-review F14): this is a NATS
+    // live reactor on an EPHEMERAL deliver-new consumer — every process that
+    // subscribes reacts to every event, so the background worker importing
+    // DiagnosisModule would produce DUPLICATE chat reactions without this
+    // role gate. Unset BACKGROUND_ROLES = legacy (subscribe, exactly as
+    // before); 'none' = this process leaves reactors to the worker.
+    if (!this.config.runsBackgroundRole('reactors')) {
+      this.logger.log('chat-reactive agent left to the background-worker (BACKGROUND_ROLES)');
+      return;
+    }
     if (!this.config.chatReaction.enabled) {
       this.logger.log('chat-reactive agent disabled (CHAT_REACTION_ENABLED=false)');
       return;

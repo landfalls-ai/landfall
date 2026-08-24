@@ -26,6 +26,7 @@
 // `incident-reader.ts`'s `managerBrief()` already uses to build `ClaimLike[]`
 // and `ConfidenceInputs` — no second, competing admission judgment.
 import { ConflictException, Injectable, Logger, OnModuleInit } from '@nestjs/common';
+import { AppConfigService } from '@landfall/config';
 import { NatsEventBus, type DomainEvent } from '@landfall/events';
 import { classifyClaims, type ConfidenceInputs } from '@landfall/mcp-gateway';
 import { projectClaims, projectVetting, type VettingEvent } from '@landfall/vetting';
@@ -58,6 +59,7 @@ export class OrgMemoryExtractionService implements OnModuleInit {
   private readonly inFlight = new Set<string>();
 
   constructor(
+    private readonly config: AppConfigService,
     private readonly bus: NatsEventBus,
     private readonly incidents: IncidentsService,
     private readonly prisma: PrismaService,
@@ -66,6 +68,14 @@ export class OrgMemoryExtractionService implements OnModuleInit {
   ) {}
 
   async onModuleInit(): Promise<void> {
+    // 20260825-service-extraction-roadmap (design-review F14): ephemeral
+    // deliver-new subscriber — a second subscribing process would EXTRACT
+    // ORG MEMORY TWICE per incident close. Role-gated like the sweeps:
+    // unset = legacy (run here), 'none' = the worker owns reactors.
+    if (!this.config.runsBackgroundRole('reactors')) {
+      this.logger.log('org-memory extraction left to the background-worker (BACKGROUND_ROLES)');
+      return;
+    }
     try {
       await this.bus.subscribe(INCIDENT_SUBJECT, (e) => this.onEvent(e));
       this.logger.log(`org-memory extraction listening on ${INCIDENT_SUBJECT}`);

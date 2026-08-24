@@ -23,10 +23,13 @@ resource "aws_s3_bucket" "artifacts" {
   }
 }
 
-# Private by default — artifact bytes are proxied through the authenticated
-# member-gated API (feature 025's own design: "bytes are proxied, never
-# signed... no presigned URL, no public object, no bucket name in any
-# response"), never served directly from the bucket.
+# Private by default. Feature 025's original posture ("no presigned URL, no
+# public object") was amended by 20260825-service-extraction-roadmap US5 for
+# the UPLOAD direction only: member-gated, single-use presigned PUTs land
+# under the `pending/` prefix and become visible only after server-side
+# verification copies them to a canonical key. Reads are still always proxied
+# through the API; nothing is ever public (the access block below is
+# unchanged — presigned requests are authenticated, not public).
 resource "aws_s3_bucket_public_access_block" "artifacts" {
   bucket = aws_s3_bucket.artifacts.id
 
@@ -68,4 +71,31 @@ resource "aws_iam_role_policy" "artifacts_s3" {
   name   = "artifacts-s3-scoped"
   role   = aws_iam_role.instance.id
   policy = data.aws_iam_policy_document.artifacts_s3.json
+}
+
+
+# 20260825-service-extraction-roadmap US5 (PR #2008 review, blocking finding 3):
+# a grant whose upload is never finalized leaves bytes under `pending/` with no
+# other cleanup path — this rule is the reaper. One day is generous against the
+# grant's own 5-minute TTL; finalized artifacts live at canonical keys and are
+# untouched by this filter.
+resource "aws_s3_bucket_lifecycle_configuration" "artifacts" {
+  bucket = aws_s3_bucket.artifacts.id
+
+  rule {
+    id     = "expire-abandoned-pending-uploads"
+    status = "Enabled"
+
+    filter {
+      prefix = "pending/"
+    }
+
+    expiration {
+      days = 1
+    }
+
+    abort_incomplete_multipart_upload {
+      days_after_initiation = 1
+    }
+  }
 }

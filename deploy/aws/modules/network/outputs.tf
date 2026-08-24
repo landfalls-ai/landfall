@@ -36,7 +36,18 @@ output "app_extra_security_group_ids" {
     standalone Keycloak is disabled, so the app instance's group set is
     unchanged.
   EOT
-  value       = aws_security_group.keycloak_db_access[*].id
+  value = concat(
+    aws_security_group.keycloak_db_access[*].id,
+    # 20260825 US7: the scrape-access group rides the same attachment path.
+    aws_security_group.observability_scrape[*].id,
+  )
+}
+
+# ---- 20260825-service-extraction-roadmap US7 (null when disabled) ----
+
+output "observability_security_group_id" {
+  description = "Attach to the standalone observability instance. Null when disabled."
+  value       = one(aws_security_group.observability[*].id)
 }
 
 output "public_subnet_cidr" {
