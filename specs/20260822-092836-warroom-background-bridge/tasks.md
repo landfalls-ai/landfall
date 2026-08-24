@@ -155,7 +155,7 @@ consecutive tool calls, confirm none carries unrequested room content.
       lane, and removing it first ships a live-but-mute participant (§4.5 review finding).
       Under D8 this task no longer touches `wrapper.go` at all, in
       `external/landfall-cli/internal/tools/tools.go` (depends on T015)
-- [ ] T018 [US1] Rewrite `EdgeAgentInstructions` (`internal/tools/tools.go:45-80`) to stop
+- [x] T018 [US1] Rewrite `EdgeAgentInstructions` (`internal/tools/tools.go:45-80`) to stop
       asking the agent for a `get_updates` cadence, publish-verb choice, vetting participation
       and data minimization — all four move to the worker. **Keep** the "never mid-turn,
       unprompted" paragraph (`:72-76`), which becomes strictly more true (depends on T017)
@@ -224,7 +224,7 @@ consecutive tool calls, confirm none carries unrequested room content.
       and abandonment is surfaced, in `external/landfall-cli/internal/bridge/worker_test.go`
       (depends on T023)
 
-- [ ] T030a [US2] Worker owns the **descriptive** activity lane — narrate hand-offs and its own
+- [x] T030a [US2] Worker owns the **descriptive** activity lane — narrate hand-offs and its own
       publishes. **Moved here from Phase 6** (§4.5 review finding): T017 takes `record_activity`
       off the main agent, and the declared MVP is Phase 3+4, so leaving this in Phase 6 would
       ship a live-but-mute participant. `beat()` (`internal/cli/serve.go:180-193`) covers bare
@@ -258,7 +258,7 @@ here, the room sees a participant that both acts and narrates, not a mute one.
       `libs/edge-consolidation/src/` + `libs/vetting/src/` (§4.5 review finding, depends on T034)
 - [ ] T035 [US3] Show provenance in the room UI (SC-003), in
       `apps/web/src/features/warroom/` (depends on T034)
-- [ ] T036 [US3] **SC-005 test** — a responder's direct action and their bridge's action count
+- [x] T036 [US3] **SC-005 test** — a responder's direct action and their bridge's action count
       as exactly ONE participant in quorum. The failure mode (self-corroboration) is silent, so
       this must be a test, not a review comment
       (`libs/vetting/src/quorum.ts:113-114` counts distinct participants), in
@@ -268,10 +268,10 @@ here, the room sees a participant that both acts and narrates, not a mute one.
 
 ## Phase 6: Worker vetting + trigger tier
 
-- [ ] T037 [US3] Worker participates in vetting for content **it** published — stage /
+- [x] T037 [US3] Worker participates in vetting for content **it** published — stage /
       corroborate / contest / flag — without routing through the main agent (FR-006), in
       `external/landfall-cli/internal/bridge/vetting.go`
-- [ ] T038 [US3] Worker answers divergence nudges (the third piggyback tier), in
+- [x] T038 [US3] Worker answers divergence nudges (the third piggyback tier), in
       `external/landfall-cli/internal/bridge/vetting.go` (depends on T037)
 - [x] T039 *(moved to Phase 4 as T030a — see there. Kept as a pointer so the numbering in
       dependency notes stays readable.)*
@@ -282,22 +282,22 @@ here, the room sees a participant that both acts and narrates, not a mute one.
 
 ## Phase 7: Polish
 
-- [ ] T041 [P] FR-009 — inferred content may only be **staged as a proposal**, never published
+- [x] T041 [P] FR-009 — inferred content may only be **staged as a proposal**, never published
       directly, in `external/landfall-cli/internal/bridge/publish.go`
 - [x] T041a [P] **FR-007 test** — the bridge activates on join with **no extra setup step**: a
       fresh `serve` + `join_war_room`, with no flag, env var or config, yields a running worker
       (added by `/speckit.analyze`: FR-007 had implementation via T022 but no verification, and
       "works only if you configure it" is exactly the regression this catches), in
       `external/landfall-cli/internal/cli/serve_test.go`
-- [ ] T041b [P] **SC-002 test** — every accepted hand-off is published within a bounded window
+- [x] T041b [P] **SC-002 test** — every accepted hand-off is published within a bounded window
       under normal connectivity; assert an explicit upper bound rather than "eventually", in
       `external/landfall-cli/internal/bridge/worker_test.go` (added by `/speckit.analyze`:
       SC-002 had no task at all)
-- [ ] T041c [P] **SC-001 measurement** — main-agent turn latency with the room busy vs. idle
+- [x] T041c [P] **SC-001 measurement** — main-agent turn latency with the room busy vs. idle
       shows no added room-sync cost. T020 proves `share_with_room` makes no network call;
       this proves the *whole* main-agent path gained nothing, which is the actual criterion, in
       `external/landfall-cli/internal/tools/tools_test.go` (added by `/speckit.analyze`)
-- [ ] T042 [P] FR-010 — resolve and redact `refs` **locally at accept time**, not at publish
+- [x] T042 [P] FR-010 — resolve and redact `refs` **locally at accept time**, not at publish
       time (redaction must not depend on the machine still being in the same state later), in
       `external/landfall-cli/internal/spool/spool.go`
 - [x] T043 [P] Full `go test -race ./...` green across the CLI — verified 2026-08-24, 16 packages

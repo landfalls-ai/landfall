@@ -235,6 +235,32 @@ does not re-litigate them. Each records the reasoning, because several are non-o
   **no model anywhere in the CLI** (verified repo-wide) and D5 keeps it that way. A local
   reasoning step would be its own decision, not a fold-in here.
 
+- **D10 — The worker NEVER casts a vote.** (Implementation finding, 2026-08-24. Narrows FR-006.)
+
+  FR-006 originally said the worker should "participate in vetting (stage / corroborate /
+  contest / flag) … for content it published". Implemented literally that is either a no-op or
+  unsafe, and the source says so in two places:
+
+  1. **Self-corroboration is already excluded server-side.** `corroborate_claim`'s own tool
+     description states admission "never counts the claim author corroborating themselves". So a
+     worker voting on *content it published* changes nothing except the appearance of support.
+  2. **Voting on anyone else's claim requires weighing evidence.** This worker has no model and
+     D5 keeps it that way. A vote it cast would be a position recorded under the responder's
+     identity, in a room where outcomes are computed from **distinct participants**, based on no
+     judgement at all — manufactured consensus attributed to a human who never formed the view.
+
+  The room's own standing instructions already say it: *"vote from evidence and then move on
+  rather than arguing for your own claim."* A model-free background process has no evidence to weigh.
+
+  **The split:** staging YES (transcription of what the responder wrote, not evaluation of it);
+  surfacing YES (the request is `addressed` class, so D8 delivers it to the main agent in band
+  where a human decides); voting NO — deliberately absent, not unimplemented, and pinned by a
+  test that fails if a vote is ever cast.
+
+  Autonomous voting would need its own operator decision and safety argument, not a quiet
+  extension of `internal/bridge/vetting.go`.
+
+
 ---
 
 ## Requirements *(mandatory)*
@@ -267,8 +293,10 @@ does not re-litigate them. Each records the reasoning, because several are non-o
   direct-published, under a **single** room identity (D1).
 - **FR-005**: The worker MUST consume the live push watch when available and MUST fall back to its
   own poll when it is not, with no behavioural difference visible to the main agent (D7).
-- **FR-006**: The worker MUST be able to participate in vetting (stage / corroborate / contest /
-  flag) and divergence for content **it** published, without routing any of it through the main agent.
+- **FR-006** *(narrowed during implementation — see D10)*: The worker MUST handle the
+  **mechanical** half of vetting without routing it through the main agent: staging claims the
+  responder explicitly framed as claims, and surfacing vote requests and flags. It MUST NOT cast
+  votes.
 - **FR-007**: This behaviour MUST activate by default on join — no extra setup step.
 - **FR-008**: Queued hand-offs MUST be durable: no accepted item is lost if the process restarts
   before publishing, and none is published twice (idempotency key per item).
