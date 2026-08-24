@@ -480,6 +480,13 @@ locals {
       "mkdir -p /opt/landfall && cd /opt/landfall",
       "echo ${local.render_env_b64} | base64 -d > render-env.sh && sh render-env.sh",
       "aws ssm get-parameter --name /landfall-compose/${var.environment}/docker-compose-yml --with-decryption --query Parameter.Value --output text --region ${var.aws_region} > docker-compose.yml",
+      # Hash the Caddyfile BEFORE the fetch so the restart below only fires when it actually
+      # changed. `compose up -d` does not recreate a container whose definition is unchanged, a
+      # bind-mounted file edit does not reload Caddy on its own, and this Caddyfile runs
+      # `admin off` so `caddy reload` has no API to talk to — found live 2026-08-24, when a
+      # freshly-applied Keycloak route sat unloaded until a manual `docker compose restart
+      # caddy`. Restart-on-change (a few seconds of listener downtime) is the only lever.
+      "CADDY_BEFORE=$(sha256sum Caddyfile 2>/dev/null | cut -d' ' -f1 || true)",
       "aws ssm get-parameter --name /landfall-compose/${var.environment}/caddyfile --with-decryption --query Parameter.Value --output text --region ${var.aws_region} > Caddyfile",
       # 20260824-otel-collector — same fetch shape, one line per config file (research.md R8).
       "aws ssm get-parameter --name /landfall-compose/${var.environment}/otel-collector-config-yaml --with-decryption --query Parameter.Value --output text --region ${var.aws_region} > otel-collector-config.yaml",
@@ -500,6 +507,9 @@ locals {
     var.rotate_rds_app_role ? [local.redeploy_rds_role_rotation] : [],
     [
       "docker compose up -d --remove-orphans",
+      # Second half of the restart-on-change pair above: fires only when the fetched Caddyfile
+      # differs from what was on disk before this redeploy.
+      "test \"$CADDY_BEFORE\" = \"$(sha256sum Caddyfile | cut -d' ' -f1)\" || docker compose restart caddy",
       "docker compose run --rm openfga migrate || true",
       # Every redeploy pulls a new image without removing the old one — dangling layers pile up on
       # the instance's own disk (not ECR, which the lifecycle policy in images.tf already covers)

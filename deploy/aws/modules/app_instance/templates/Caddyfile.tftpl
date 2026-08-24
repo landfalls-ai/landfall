@@ -40,7 +40,17 @@ ${api_domains} {
 	# Baseline bot/traffic-abuse mitigation (research.md Decision 12, Tier A): per-IP rate limit.
 	# 60 requests / 10s per client IP is generous for real usage, tight enough to blunt a single
 	# abusive script/bot before it drives up data-transfer cost or degrades the instance.
-	rate_limit {
+	#
+	# Keycloak's STATIC assets are exempt (2026-08-24): the admin/account consoles are SPAs that
+	# load several dozen JS/CSS/i18n resources in their first seconds, and counting those against
+	# this zone (or the old blanket Keycloak zone below) made the consoles 429 themselves to death
+	# on first paint — reproduced live as Keycloak's untranslated "somethingWentWrong" screen,
+	# with 10 of a 30-request burst 429'd. Static assets are not an abuse surface worth metering:
+	# the credential-guessing endpoints keep their own strict zone below.
+	@rate_limited {
+		not path /auth/resources/* /auth/js/*
+	}
+	rate_limit @rate_limited {
 		zone dynamic_api {
 			key {remote_host}
 			events 60
@@ -141,8 +151,16 @@ ${api_domains} {
 	#
 	# If a future Keycloak feature adds a top-level path, add it HERE. Do not widen this back
 	# to /auth/*.
-	@keycloak path /auth/realms/* /auth/admin/* /auth/resources/* /auth/js/*
-	handle @keycloak {
+	#
+	# ⚠️ THE STRICT ZONE IS SCOPED TO THE CREDENTIAL ENDPOINTS ONLY (2026-08-24). The original
+	# shape metered ALL Keycloak paths at 20/10s, which broke the admin/account consoles on
+	# first paint (they load dozens of resources — see the dynamic_api comment above for the
+	# live repro). Sign-in IS a credential-guessing surface, but that surface is exactly the
+	# token/login-actions/auth endpoints — everything else under Keycloak is either static
+	# (exempted above) or an authenticated console/API call that the site-wide 60/10s zone
+	# already covers. Two handle blocks, first match wins, both proxy identically.
+	@keycloak_credentials path /auth/realms/*/protocol/openid-connect/token /auth/realms/*/login-actions/* /auth/realms/*/protocol/openid-connect/auth
+	handle @keycloak_credentials {
 		rate_limit {
 			zone keycloak {
 				key {remote_host}
@@ -154,6 +172,16 @@ ${api_domains} {
 			# Keycloak runs with KC_PROXY_HEADERS=xforwarded and builds absolute URLs from these.
 			# Without them it would issue http:// URLs on its private address — which is exactly
 			# how a proxied Keycloak usually breaks.
+			header_up X-Forwarded-Proto {scheme}
+			header_up X-Forwarded-Host {host}
+			header_up X-Forwarded-For {remote_host}
+		}
+	}
+
+	@keycloak path /auth/realms/* /auth/admin/* /auth/resources/* /auth/js/*
+	handle @keycloak {
+		reverse_proxy ${keycloak_upstream} {
+			# Same three headers as the credentials handle above, for the same reason.
 			header_up X-Forwarded-Proto {scheme}
 			header_up X-Forwarded-Host {host}
 			header_up X-Forwarded-For {remote_host}
