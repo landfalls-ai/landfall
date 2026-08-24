@@ -39,7 +39,6 @@ import React, { useState } from 'react';
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   getOrgMetrics,
-  getIncidentState,
   getSelfMonitoringCoverage,
   listIncidents,
   getDemoStatus,
@@ -157,14 +156,13 @@ function Breakdown({
 
 /**
  * Feature 040 (FR-015) + the incident tile feature: a single incident tile.
- * The list endpoint stays a cheap denormalized read (`title`/`status`/
- * `severity` only — see `IncidentsService.listIncidents`'s doc comment), so
- * neither `selfMonitoring` nor the alert fields are on it; this reuses the
- * same per-incident projected-state read the war-room header uses
- * (`GET .../incidents/:id/state`) for all of it. Self-monitoring badges and
- * alert tiles are both rare/small per row, so one extra request per visible
- * row is a reasonable trade for not adding a timeline replay to every list
- * load.
+ * The tile fields (`selfMonitoring` + the alert source/context/entity line)
+ * now RIDE ON the list response itself — `IncidentsService.listIncidents`
+ * folds them server-side from each page's creation-time marker events in one
+ * batched query. This row deliberately makes NO request of its own: the
+ * previous per-row `GET .../incidents/:id/state` fired ~50 concurrent
+ * requests per page load, which alone tripped the deployed per-IP edge rate
+ * limit (60 req/10s) and surfaced as spurious CORS/429 console failures.
  *
  * The second line — integration badge + entity + context summary — only
  * renders for a TRIGGER-created incident (one with an `incident.triggered`
@@ -173,15 +171,10 @@ function Breakdown({
  * feature.
  */
 function IncidentRow({ slug, incident }: { slug: string; incident: Incident }): React.ReactElement {
-  const stateQuery = useQuery({
-    queryKey: ['incident-state', slug, incident.id],
-    queryFn: () => getIncidentState(slug, incident.id),
-  });
-  const state = stateQuery.data?.state;
-  const selfMonitoring = state?.selfMonitoring === true;
-  const alertSource = state?.alertSource ?? null;
-  const alertContext = state?.alertContext ?? null;
-  const alertEntity = state?.alertEntity ?? null;
+  const selfMonitoring = incident.selfMonitoring === true;
+  const alertSource = incident.alertSource ?? null;
+  const alertContext = incident.alertContext ?? null;
+  const alertEntity = incident.alertEntity ?? null;
   const warroomHref = href.warroom(slug, incident.id);
   return (
     <a className="od-row" href={warroomHref} onClick={(e) => handleLinkClick(e, warroomHref)}>

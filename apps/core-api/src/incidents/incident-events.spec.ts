@@ -2,7 +2,13 @@
 // is distinguishable from a real one by an automated check over the event
 // stream alone") and the synthetic tag's projection (FR-002, feature 036
 // data-model.md Decision 6). Pure — no Nest, no DB.
-import { applyEvent, emptyState, projectState } from './incident-events';
+import {
+  applyEvent,
+  emptyState,
+  foldTileFields,
+  projectState,
+  TILE_MARKER_EVENT_TYPES,
+} from './incident-events';
 
 describe('incident projection — synthetic tag (SC-003 / FR-002)', () => {
   it('a real incident (no demo.marked event) projects synthetic=false', () => {
@@ -365,5 +371,56 @@ describe('incident projection — stage.changed (incident-lifecycle-workflows)',
       { type: 'stage.changed', payload: {} },
     ]);
     expect(state.stage).toBe('converging');
+  });
+});
+
+// --- Incident-tile list denormalization (dashboard 429-storm fix) -----------
+
+describe('foldTileFields — the list-response tile fold', () => {
+  it('folds all four tile fields from the two marker event types', () => {
+    const tile = foldTileFields([
+      {
+        type: 'incident.triggered',
+        payload: {
+          source: 'opsgenie',
+          rawSummary: 'Opsgenie alert (latency_p99): checkout-service p99 above 800ms',
+          entity: { kind: 'service', id: 'checkout-service' },
+        },
+      },
+      { type: 'selfmon.marked', payload: { selfMonitoring: true, alarmKey: 'arn:alarm' } },
+    ]);
+    expect(tile).toEqual({
+      selfMonitoring: true,
+      alertSource: 'opsgenie',
+      alertContext: 'Opsgenie alert (latency_p99): checkout-service p99 above 800ms',
+      alertEntity: { kind: 'service', id: 'checkout-service' },
+    });
+  });
+
+  it('a hand-declared incident (no marker events) folds to the empty tile', () => {
+    expect(foldTileFields([])).toEqual({
+      selfMonitoring: false,
+      alertSource: null,
+      alertContext: null,
+      alertEntity: null,
+    });
+  });
+
+  it('agrees with the full state projection for the same events', () => {
+    const events = [
+      { type: 'incident.triggered', payload: { source: 'cloudwatch', rawSummary: 'sum' } },
+      { type: 'status.changed', payload: { status: 'resolved' } },
+    ];
+    const full = projectState(events);
+    expect(foldTileFields(events)).toEqual({
+      selfMonitoring: full.selfMonitoring,
+      alertSource: full.alertSource,
+      alertContext: full.alertContext,
+      alertEntity: full.alertEntity,
+    });
+  });
+
+  it('TILE_MARKER_EVENT_TYPES names exactly the types that can set a tile field', () => {
+    expect(TILE_MARKER_EVENT_TYPES).toEqual(['incident.triggered', 'selfmon.marked']);
   });
 });
