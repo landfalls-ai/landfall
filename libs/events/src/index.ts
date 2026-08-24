@@ -7,7 +7,11 @@ export {
   type ActorType,
   type DomainEvent,
 } from './domain-event';
-export { NatsEventBus, type EventHandler } from './nats-event-bus';
+export {
+  NatsEventBus,
+  type DurableEventHandler,
+  type EventHandler,
+} from './nats-event-bus';
 export { OutboxService } from './outbox.service';
 export { ProjectionBase } from './projection-base';
 export { EventsModule } from './events.module';

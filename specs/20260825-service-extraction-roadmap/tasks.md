@@ -6,27 +6,28 @@
 
 ## Phase 1: Setup
 
-- [ ] T001 Add the four config keys (`BACKGROUND_ROLES`, `DIAGNOSIS_EXECUTION`, `REALTIME_MODE`, `ARTIFACT_DIRECT_UPLOAD_ENABLED`) to `libs/config/src/config.schema.ts` per data-model.md, with typed accessors + `runsBackgroundRole(role)` helper (unset = legacy semantics) in `libs/config/src/app-config.service.ts`, and mirror them in `.env.example`
-- [ ] T002 Add the three entrypoint serve targets (`serve-background-worker`, `serve-trigger-ingest`, `serve-realtime-gateway`, ts-node pattern copied from `serve-cxi-grpc-server`) and webpack `additionalEntryPoints` for the three mains to `apps/core-api/project.json`
+- [x] T001 Add the four config keys (`BACKGROUND_ROLES`, `DIAGNOSIS_EXECUTION`, `REALTIME_MODE`, `ARTIFACT_DIRECT_UPLOAD_ENABLED`) to `libs/config/src/config.schema.ts` per data-model.md, with typed accessors + `runsBackgroundRole(role)` helper (unset = legacy semantics) in `libs/config/src/app-config.service.ts`, and mirror them in `.env.example`
+- [x] T002 Add the three entrypoint serve targets (`serve-background-worker`, `serve-trigger-ingest`, `serve-realtime-gateway`, ts-node pattern copied from `serve-cxi-grpc-server`) and webpack `additionalEntryPoints` for the three mains to `apps/core-api/project.json`
 
 ## Phase 2: Foundational (blocking US1 and US4)
 
-- [ ] T003 Add `subscribeDurable(filterSubject, { durableName, ackWaitMs, handler })` (durable pull consumer, explicit ack passed to handler, deliver-all resume) to `libs/events/src/nats-event-bus.ts` and export it from `libs/events/src/index.ts`, per contracts/diagnosis-job.md; existing `subscribe()` untouched
-- [ ] T004 [P] Unit-test `subscribeDurable` semantics (durable resume, explicit ack, ackWait redelivery) in `libs/events/src/nats-event-bus.spec.ts`
-- [ ] T005 Create the worker entrypoint skeleton: `apps/core-api/src/worker.main.ts` (binds realtime Redis emitter via `new Emitter(redis).of('/realtime')` per the `cxi-grpc-server.main.ts:81-103` precedent, enables shutdown hooks, listens on `PORT` fallback 3011) plus `apps/core-api/src/worker/worker-app.module.ts` (AppConfigModule first) and `apps/core-api/src/worker/worker-health.controller.ts` (Terminus live/ready gating Postgres+Redis+NATS)
+- [x] T003 Add `subscribeDurable(filterSubject, { durableName, ackWaitMs, handler })` (durable pull consumer, explicit ack passed to handler, deliver-all resume) to `libs/events/src/nats-event-bus.ts` and export it from `libs/events/src/index.ts`, per contracts/diagnosis-job.md; existing `subscribe()` untouched
+- [x] T004 [P] Unit-test `subscribeDurable` semantics (durable resume, explicit ack, ackWait redelivery) in `libs/events/src/nats-event-bus.spec.ts`
+- [x] T005 Create the worker entrypoint skeleton: `apps/core-api/src/worker.main.ts` (binds realtime Redis emitter via `new Emitter(redis).of('/realtime')` per the `cxi-grpc-server.main.ts:81-103` precedent, enables shutdown hooks, listens on `PORT` fallback 3011) plus `apps/core-api/src/worker/worker-app.module.ts` (AppConfigModule first) and `apps/core-api/src/worker/worker-health.controller.ts` (Terminus live/ready gating Postgres+Redis+NATS)
 
 ## Phase 3: US1 — Investigations survive restarts and scale (P1) 🎯 MVP
 
 **Goal**: diagnosis runs execute in the worker via the outbox → JetStream path; API restarts no longer kill runs.
 **Independent test**: quickstart steps 2-3 (start investigation, restart core-api mid-run, run concludes; timeline complete).
 
-- [ ] T006 [US1] Add awaitable `executeRun` to `apps/core-api/src/diagnosis/diagnosis.service.ts` (same body as today's detached run, promise resolves at terminal state); reimplement `startRun` as fire-and-forget wrapper over it (design-review F6)
-- [ ] T007 [US1] Create `apps/core-api/src/diagnosis/diagnosis-launcher.ts`: `DIAGNOSIS_EXECUTION=inline` → `startRun`; `queue` → enqueue DomainEvent `streamKey 'diagnosis-run:{incidentId}'` via `OutboxService.enqueue` in the caller's transaction, payload per data-model.md; enqueue failure falls back inline with a warning; register in `apps/core-api/src/diagnosis/diagnosis.module.ts`
-- [ ] T008 [P] [US1] Route `apps/core-api/src/diagnosis/diagnosis.controller.ts` (`POST .../diagnose`, design-review F3) through `DiagnosisLauncher`
-- [ ] T009 [P] [US1] Route `apps/core-api/src/triggers/triggers.service.ts` autostart through `DiagnosisLauncher`
-- [ ] T010 [P] [US1] Route `apps/core-api/src/demo/demo-connection.service.ts` through `DiagnosisLauncher`
-- [ ] T011 [US1] Create `apps/core-api/src/worker/diagnosis-consumer.service.ts`: `subscribeDurable` on filter `landfall.events.*.diagnosis-run.>`, durable `background-worker-diagnosis`, ackWait 180s, gated on role `diagnosis`; idempotency check against the incident timeline's run lifecycle before `executeRun`; ack after terminal state; wire into `worker-app.module.ts` with `DiagnosisModule`
-- [ ] T012 [P] [US1] Guard spec `apps/core-api/src/diagnosis/diagnosis-launcher-only.spec.ts`: no importer besides the launcher and the worker consumer calls `startRun`/`executeRun` (three replaced call sites asserted)
+- [x] T006 [US1] Add awaitable `executeRun` to `apps/core-api/src/diagnosis/diagnosis.service.ts` (same body as today's detached run, promise resolves at terminal state); reimplement `startRun` as fire-and-forget wrapper over it (design-review F6)
+- [x] T007 [US1] Create `apps/core-api/src/diagnosis/diagnosis-launcher.ts`: `DIAGNOSIS_EXECUTION=inline` → `startRun`; `queue` → enqueue DomainEvent `streamKey 'diagnosis-run:{incidentId}'` via `OutboxService.enqueue` in the caller's transaction, payload per data-model.md; enqueue failure falls back inline with a warning; register in `apps/core-api/src/diagnosis/diagnosis.module.ts`
+- [x] T008 [P] [US1] Route `apps/core-api/src/diagnosis/diagnosis.controller.ts` (`POST .../diagnose`, design-review F3) through `DiagnosisLauncher`
+- [x] T009 [P] [US1] Route `apps/core-api/src/triggers/triggers.service.ts` autostart through `DiagnosisLauncher`
+- [x] T010 [P] [US1] Route `apps/core-api/src/demo/demo-connection.service.ts` through `DiagnosisLauncher`
+- [x] T011a [US1] (added during implementation, design-review F14) Extend BACKGROUND_ROLES with a `reactors` role and gate the four NATS live reactors the worker graph duplicates (`chat-reaction`, `org-memory-extraction`, `org-memory-downgrade`, `channel-mirror`) with first-line role guards
+- [x] T011 [US1] Create `apps/core-api/src/worker/diagnosis-consumer.service.ts`: `subscribeDurable` on filter `landfall.events.*.diagnosis-run.>`, durable `background-worker-diagnosis`, ackWait 180s, gated on role `diagnosis`; idempotency check against the incident timeline's run lifecycle before `executeRun`; ack after terminal state; wire into `worker-app.module.ts` with `DiagnosisModule`
+- [x] T012 [P] [US1] Guard spec `apps/core-api/src/diagnosis/diagnosis-launcher-only.spec.ts`: no importer besides the launcher and the worker consumer calls `startRun`/`executeRun` (three replaced call sites asserted)
 - [ ] T013 [US1] Integration spec `apps/core-api/test/integration/diagnosis-queue-mode.integration-spec.ts` (Testcontainers PG+Redis+NATS): queue-mode enqueue → worker consumer runs → timeline complete and ordered; redelivered job for a concluded run is acked and dropped; inline mode byte-identical when flag unset
 - [ ] T014 [US1] Add the `background-worker` compose service to `deploy/aws/modules/app_instance/templates/docker-compose.yml.tftpl` (core-api image, `command` runs the worker entrypoint, `BACKGROUND_ROLES=diagnosis,relay,sweeps` env, awslogs group, explicit `healthcheck:` per design-review F12; core-api's stanza gains `BACKGROUND_ROLES=none` + `DIAGNOSIS_EXECUTION=queue` only at cutover, documented OFF by default)
 

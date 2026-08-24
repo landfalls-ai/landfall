@@ -14,7 +14,7 @@ BACKGROUND_ROLES=none REALTIME_MODE=remote DIAGNOSIS_EXECUTION=queue \
 ARTIFACT_DIRECT_UPLOAD_ENABLED=true pnpm nx serve core-api
 
 # terminal 2 — worker owning diagnosis + relay + sweeps (core-api entrypoint, F13)
-BACKGROUND_ROLES=diagnosis,relay,sweeps pnpm nx run core-api:serve-background-worker
+BACKGROUND_ROLES=diagnosis,relay,sweeps,reactors pnpm nx run core-api:serve-background-worker
 
 # terminal 3 — public webhook surface
 pnpm nx run core-api:serve-trigger-ingest

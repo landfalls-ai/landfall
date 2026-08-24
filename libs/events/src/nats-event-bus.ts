@@ -6,9 +6,11 @@ import {
 } from '@nestjs/common';
 import { AppConfigService } from '@landfall/config';
 import {
+  AckPolicy,
   connect,
   consumerOpts,
   createInbox,
+  DeliverPolicy,
   JSONCodec,
   RetentionPolicy,
   StorageType,
@@ -22,6 +24,18 @@ import { type DomainEvent } from './domain-event';
 
 /** Handler invoked for every event delivered to a durable subscription. */
 export type EventHandler = (event: DomainEvent) => Promise<void> | void;
+
+/**
+ * Handler for {@link NatsEventBus.subscribeDurable}. Unlike {@link EventHandler},
+ * the ACK IS THE HANDLER'S JOB: call `ack()` only once the work has reached a
+ * state that must not be redelivered (for a diagnosis run, its terminal state —
+ * contracts/diagnosis-job.md). Returning without acking, or throwing, leaves
+ * the delivery outstanding for redelivery after the consumer's ackWait.
+ */
+export type DurableEventHandler = (
+  event: DomainEvent,
+  ack: () => void,
+) => Promise<void> | void;
 
 /** Name of the JetStream stream that retains all internal domain events. */
 const STREAM_NAME = 'LANDFALL_EVENTS';
@@ -95,6 +109,98 @@ export class NatsEventBus implements OnModuleInit, OnModuleDestroy {
 
     await js.subscribe(subject, opts);
     this.logger.log(`Subscribed durable consumer to ${subject}`);
+  }
+
+  /**
+   * Creates (or binds to) a DURABLE PULL consumer and invokes `handler` for
+   * every delivery, handing it the explicit ack (20260825-service-extraction-
+   * roadmap, US1; contracts/diagnosis-job.md).
+   *
+   * This is deliberately a separate API from {@link subscribe}, whose consumer
+   * is an EPHEMERAL deliver-new push consumer that auto-acks on handler
+   * resolve — the right shape for a live reactor and the wrong one on every
+   * axis for a work queue (design-review.md F1): no catch-up for messages
+   * published while the consumer's process is down, every process receives
+   * every message, and the server-default ackWait sits far below a long job.
+   *
+   * Semantics here instead:
+   *  - `durableName` pins server-side consumer state, so a restarted worker
+   *    resumes from its last ack (DeliverPolicy.All on first creation).
+   *  - Deliveries are load-balanced across processes sharing the durable —
+   *    adding workers adds throughput.
+   *  - `ackWaitMs` bounds one attempt; the caller sizes it above its job's own
+   *    deadline (diagnosis: 180s over the 120s run cap).
+   *  - The handler owns the ack (see {@link DurableEventHandler}); a crash
+   *    leaves the delivery unacked for redelivery, so handlers MUST be
+   *    idempotent.
+   */
+  async subscribeDurable(
+    filterSubject: string,
+    options: {
+      durableName: string;
+      ackWaitMs: number;
+      handler: DurableEventHandler;
+    },
+  ): Promise<void> {
+    const { durableName, ackWaitMs, handler } = options;
+    const jsm: JetStreamManager =
+      await this.requireConnection().jetstreamManager();
+    try {
+      await jsm.consumers.add(STREAM_NAME, {
+        durable_name: durableName,
+        ack_policy: AckPolicy.Explicit,
+        deliver_policy: DeliverPolicy.All,
+        // JetStream takes nanoseconds; the public API of this method stays in
+        // ms like every other timeout in this codebase.
+        ack_wait: ackWaitMs * 1_000_000,
+        filter_subject: filterSubject,
+      });
+    } catch (error) {
+      // Same posture as ensureStream: creation is idempotent for an identical
+      // config, and a pre-existing durable surfaces as an error on some
+      // servers. Binding below still works either way; a genuinely
+      // misconfigured durable fails loudly there instead.
+      this.logger.warn(
+        `consumers.add(${durableName}) — assuming durable already exists: ${
+          (error as Error).message
+        }`,
+      );
+    }
+
+    const js = this.requireJetStream();
+    const consumer = await js.consumers.get(STREAM_NAME, durableName);
+    await consumer.consume({
+      callback: (msg: JsMsg) => {
+        void this.dispatchDurable(handler, filterSubject, msg);
+      },
+    });
+    this.logger.log(
+      `Durable pull consumer ${durableName} consuming ${filterSubject} (ackWait ${ackWaitMs}ms)`,
+    );
+  }
+
+  private async dispatchDurable(
+    handler: DurableEventHandler,
+    filterSubject: string,
+    msg: JsMsg,
+  ): Promise<void> {
+    try {
+      let acked = false;
+      await handler(this.codec.decode(msg.data), () => {
+        // Idempotent from the handler's side: JetStream tolerates double-ack,
+        // but guarding keeps the log honest if a handler acks then throws.
+        if (!acked) {
+          acked = true;
+          msg.ack();
+        }
+      });
+    } catch (handlerError) {
+      // No ack on error → redelivery after ackWait (at-least-once).
+      this.logger.error(
+        `Durable handler failed for ${filterSubject} (seq ${msg.seq}); will be redelivered`,
+        handlerError as Error,
+      );
+    }
   }
 
   /**

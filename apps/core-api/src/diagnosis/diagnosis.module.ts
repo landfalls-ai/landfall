@@ -12,6 +12,7 @@ import { VettingModule } from '../vetting/vetting.module';
 // OrgMemoryReadService — the one read seam every consumer shares (R14).
 import { OrgMemoryModule } from '../org-memory/org-memory.module';
 import { DiagnosisController } from './diagnosis.controller';
+import { DiagnosisLauncher } from './diagnosis-launcher';
 import { DiagnosisService } from './diagnosis.service';
 import { ChatReactionService } from './chat-reaction.service';
 import { SharedRateWindow } from './shared-rate-window';
@@ -27,7 +28,11 @@ import { AgentDefinitionService } from './agent-definition.service';
   // ChatReactionService (feature 026) subscribes to incident events on the global
   // NATS bus at init and reacts to human chat questions. SharedRateWindow
   // (feature 20260818-202035, T002) is its cross-instance-safe rate limiter.
-  providers: [DiagnosisService, ChatReactionService, AgentDefinitionService, SessionAuthGuard, SharedRateWindow],
-  exports: [DiagnosisService],
+  // 20260825-service-extraction-roadmap US1: DiagnosisLauncher is the ONLY
+  // sanctioned run starter (inline vs queue per DIAGNOSIS_EXECUTION); it is
+  // what call sites import, while DiagnosisService.startRun/executeRun stay
+  // reachable for the launcher and the background worker's consumer alone.
+  providers: [DiagnosisService, DiagnosisLauncher, ChatReactionService, AgentDefinitionService, SessionAuthGuard, SharedRateWindow],
+  exports: [DiagnosisService, DiagnosisLauncher],
 })
 export class DiagnosisModule {}

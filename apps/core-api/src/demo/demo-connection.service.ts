@@ -13,7 +13,7 @@
 import { ConflictException, Injectable, Logger } from '@nestjs/common';
 import { presenceFromTimeline } from '../oncall/oncall-presence';
 import { IncidentsService } from '../incidents/incidents.service';
-import { DiagnosisService } from '../diagnosis/diagnosis.service';
+import { DiagnosisLauncher } from '../diagnosis/diagnosis-launcher';
 
 export const LOCALSTACK_CONFIRMED_EVENT = 'demo.localstack.confirmed';
 export const INVESTIGATION_STARTED_EVENT = 'demo.investigation.started';
@@ -30,7 +30,7 @@ export class DemoConnectionService {
 
   constructor(
     private readonly incidents: IncidentsService,
-    private readonly diagnosis: DiagnosisService,
+    private readonly diagnosis: DiagnosisLauncher,
   ) {}
 
   private statusFromTimeline(
@@ -96,7 +96,7 @@ export class DemoConnectionService {
       const appended = await this.appendOnceReportingWinner(slug, incidentId, actorUserId, INVESTIGATION_STARTED_EVENT, {});
       if (appended) {
         void this.diagnosis
-          .startRun(slug, incidentId, actorUserId)
+          .launch(slug, incidentId, actorUserId)
           .catch((e) => this.logger.warn(`demo investigator autostart failed for ${incidentId}: ${(e as Error).message}`));
         return { ...status, investigationStarted: true };
       }

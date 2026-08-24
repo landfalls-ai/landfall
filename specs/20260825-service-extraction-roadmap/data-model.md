@@ -52,7 +52,7 @@ Lifecycle: `issued → finalized` or `issued → expired` (a sweep is NOT added 
 
 | Key | Type/Values | Default | Consumer |
 |-----|-------------|---------|----------|
-| BACKGROUND_ROLES | '' (unset=legacy) \| 'none' \| csv of diagnosis,relay,sweeps | unset | core-api + background-worker |
+| BACKGROUND_ROLES | '' (unset=legacy) \| 'none' \| csv of diagnosis,relay,sweeps,reactors | unset | core-api + background-worker |
 | DIAGNOSIS_EXECUTION | 'inline' \| 'queue' | inline | DiagnosisLauncher |
 | REALTIME_MODE | 'local' \| 'remote' | local | RealtimeModule + publisher |
 | ARTIFACT_DIRECT_UPLOAD_ENABLED | flag string | 'false' | artifacts grant endpoints (mounted only when on, house posture) |

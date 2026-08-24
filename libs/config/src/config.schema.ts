@@ -427,6 +427,41 @@ export const configSchema = z.object({
   /** Public slug GitHub redirects to after an App install
    *  (`https://github.com/apps/<slug>/installations/new`). */
   GITHUB_APP_SLUG: z.string().default(''),
+
+  // ── 20260825-service-extraction-roadmap: per-story kill switches ──────────
+  // Every switch defaults to TODAY'S behavior; the extracted topology is an
+  // explicit opt-in per environment (spec FR-013, research R6). Rollback is a
+  // config change + restart, never an image rebuild (SC-008).
+
+  /** Which background roles THIS process runs (research R2). Three-valued on
+   *  purpose: UNSET (undefined) = legacy — relay and sweeps run in-process
+   *  wherever their modules load, exactly as before this feature existed;
+   *  'none' = run no background roles (core-api after cutover); a comma list
+   *  of `diagnosis`/`relay`/`sweeps` = run exactly those (the worker
+   *  entrypoint). `.optional()` rather than a default: an empty-string default
+   *  would erase the load-bearing unset-vs-'none' distinction. */
+  BACKGROUND_ROLES: z.string().optional(),
+
+  /** US1: where a diagnosis run executes. 'inline' (default) is byte-identical
+   *  to today — DiagnosisLauncher calls startRun in-process. 'queue' enqueues
+   *  a `diagnosis-run:` DomainEvent for the worker's durable JetStream
+   *  consumer (contracts/diagnosis-job.md). Enqueue failure falls back inline
+   *  rather than dropping a run (spec edge case). */
+  DIAGNOSIS_EXECUTION: z.enum(['inline', 'queue']).default('inline'),
+
+  /** US3: where the Socket.IO gateway lives. 'local' (default) mounts
+   *  RealtimeGateway in core-api exactly as today. 'remote' mounts NO gateway
+   *  in core-api — RealtimePublisher publishes through the Socket.IO Redis
+   *  emitter instead, and the realtime-gateway entrypoint serves the
+   *  namespace (contracts/realtime-emitter.md). The SPA wire contract is
+   *  identical either way. */
+  REALTIME_MODE: z.enum(['local', 'remote']).default('local'),
+
+  /** US5: mounts the artifact grant/finalize routes (presigned direct upload,
+   *  contracts/artifact-grants.md). Default OFF and the routes do not exist at
+   *  all when off — the SELFMON_ENABLED posture. The CLI/edge base64 path is
+   *  unaffected by this flag in either state. */
+  ARTIFACT_DIRECT_UPLOAD_ENABLED: z.string().default('false'),
 });
 
 /** Fully parsed + validated configuration shape. */

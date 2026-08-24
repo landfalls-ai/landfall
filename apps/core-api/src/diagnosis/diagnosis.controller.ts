@@ -2,7 +2,7 @@ import { ConflictException, Controller, HttpCode, Param, Post, Req, UseGuards } 
 import { PoliciesGuard, RequirePermission } from '@landfall/auth';
 import { SessionAuthGuard, type SessionRequest } from '../onboarding/session-auth.guard';
 import { presenceFromTimeline } from '../oncall/oncall-presence';
-import { DiagnosisService } from './diagnosis.service';
+import { DiagnosisLauncher } from './diagnosis-launcher';
 import { IncidentsService } from '../incidents/incidents.service';
 
 @Controller('o/:slug/incidents/:incidentId')
@@ -10,7 +10,7 @@ import { IncidentsService } from '../incidents/incidents.service';
 @RequirePermission('member', { objectType: 'organization', param: 'slug' })
 export class DiagnosisController {
   constructor(
-    private readonly diagnosis: DiagnosisService,
+    private readonly launcher: DiagnosisLauncher,
     private readonly incidents: IncidentsService,
   ) {}
 
@@ -29,7 +29,13 @@ export class DiagnosisController {
     // (`withRunStartLock`) — a controller-level pre-check cannot be made
     // atomic with a write that happens inside a different service's
     // transaction, so it isn't attempted here at all.
-    return this.diagnosis.startRun(slug, incidentId, req.user!.sub);
+    //
+    // 20260825-service-extraction-roadmap US1 (design-review F3 — this human
+    // endpoint was the missed third starter): routed through the launcher so
+    // DIAGNOSIS_EXECUTION=queue sends the run to the background worker. In
+    // queue mode the atomic claim happens at execution time in the worker;
+    // inline mode keeps the 409-on-active behavior byte-identical.
+    return this.launcher.launch(slug, incidentId, req.user!.sub);
   }
 
   /**
