@@ -473,6 +473,11 @@ module "logging" {
     "loki", "promtail",
     # 20260822-124217-grafana (T010, research.md R9) — same non-negotiable requirement.
     "grafana",
+    # 20260825-service-extraction-roadmap (T014/T023/T028): the three extracted
+    # services. Same non-negotiable requirement as the entries above —
+    # `awslogs-create-group: "false"` means a missing group is a container that
+    # never starts, not a cosmetic gap.
+    "background-worker", "trigger-ingest", "realtime-gateway",
   ]
   retention_days = {
     default = 7 # application tier — 035 Decision 5 already treats dev as disposable

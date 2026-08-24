@@ -1,4 +1,5 @@
 // cli-handoff-sweep.service.spec.ts — feature 105 follow-up.
+import type { AppConfigService } from '@landfall/config';
 import { CliHandoffSweepService } from './cli-handoff-sweep.service';
 
 function fakePrisma() {
@@ -12,7 +13,7 @@ function fakePrisma() {
 describe('CliHandoffSweepService', () => {
   it('deletes grants that are EITHER expired OR already consumed', async () => {
     const prisma = fakePrisma();
-    const service = new CliHandoffSweepService(prisma);
+    const service = new CliHandoffSweepService({ runsBackgroundRole: () => true } as unknown as AppConfigService, prisma);
 
     await service.sweep();
 
@@ -28,7 +29,7 @@ describe('CliHandoffSweepService', () => {
     const prisma = {
       cliHandoffGrant: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
     } as any;
-    const service = new CliHandoffSweepService(prisma);
+    const service = new CliHandoffSweepService({ runsBackgroundRole: () => true } as unknown as AppConfigService, prisma);
 
     await expect(service.sweep()).resolves.toBeUndefined();
   });

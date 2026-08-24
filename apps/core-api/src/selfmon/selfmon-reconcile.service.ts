@@ -100,6 +100,10 @@ export class SelfMonReconcileService {
    */
   @Cron(CronExpression.EVERY_10_MINUTES)
   async sweep(): Promise<void> {
+    // 20260825-service-extraction-roadmap US4: role-gated — an unset
+    // BACKGROUND_ROLES means legacy (tick here exactly as before); 'none'
+    // means the background-worker owns this sweep (spec FR-010/FR-011).
+    if (!this.config.runsBackgroundRole('sweeps')) return;
     const selfmon = this.config.selfMonitoring;
     if (!selfmon.reconcileEnabled || selfmon.orgSlug === '') {
       return;

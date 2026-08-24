@@ -12,6 +12,7 @@ export {
   type DurableEventHandler,
   type EventHandler,
 } from './nats-event-bus';
+export { OutboxRelayWorker } from './outbox-relay.worker';
 export { OutboxService } from './outbox.service';
 export { ProjectionBase } from './projection-base';
 export { EventsModule } from './events.module';

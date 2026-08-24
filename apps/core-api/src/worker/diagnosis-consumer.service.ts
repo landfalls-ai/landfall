@@ -6,6 +6,7 @@ import { AppConfigService } from '@landfall/config';
 import { NatsEventBus, type DomainEvent } from '@landfall/events';
 import { DIAGNOSIS_RUN_REQUESTED, type DiagnosisRunRequested } from '../diagnosis/diagnosis-launcher';
 import { DiagnosisService } from '../diagnosis/diagnosis.service';
+import { IncidentsService } from '../incidents/incidents.service';
 
 /** Matches every job the launcher enqueues, across all tenants. */
 const FILTER_SUBJECT = 'landfall.events.*.diagnosis-run.>';
@@ -29,6 +30,7 @@ export class DiagnosisConsumerService implements OnModuleInit {
     private readonly config: AppConfigService,
     private readonly bus: NatsEventBus,
     private readonly diagnosis: DiagnosisService,
+    private readonly incidents: IncidentsService,
   ) {}
 
   async onModuleInit(): Promise<void> {
@@ -63,6 +65,27 @@ export class DiagnosisConsumerService implements OnModuleInit {
     }
     const job = event.payload as unknown as DiagnosisRunRequested;
     try {
+      // Redelivery idempotency, the ALREADY-TERMINAL half (the claim inside
+      // executeRun only refuses a run that is still ACTIVE): a run that
+      // STARTED at or after this job was requested means this request has
+      // been satisfied — a crash-after-terminal-before-ack redelivery, or a
+      // duplicate enqueue — and must be dropped, not re-run. Compared on
+      // occurredAt >= requestedAt so a genuinely new later request (which
+      // carries a later requestedAt than every prior start) still executes.
+      const timeline = await this.incidents.getTimeline(job.slug, job.incidentId);
+      const satisfied = timeline.some(
+        (e) =>
+          e.type === 'agent.run.started' &&
+          typeof e.occurredAt === 'string' &&
+          e.occurredAt >= job.requestedAt,
+      );
+      if (satisfied) {
+        ack();
+        this.logger.debug?.(
+          `job for incident ${job.incidentId} already satisfied by a run started after ${job.requestedAt} — dropped`,
+        );
+        return;
+      }
       await this.diagnosis.executeRun(job.slug, job.incidentId, job.requestedBy);
       ack();
       this.logger.log(`run finished for incident ${job.incidentId} (org ${job.slug})`);

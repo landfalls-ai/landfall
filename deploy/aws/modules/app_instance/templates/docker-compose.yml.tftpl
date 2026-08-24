@@ -125,6 +125,89 @@ services:
         <<: *logopts
         awslogs-group: ${log_group_prefix}/core-api
 
+  # ── 20260825-service-extraction-roadmap: the three extracted services ─────
+  # Same core-api image, different APP_ENTRY (plan F13 — additional webpack
+  # entrypoints, no new ECR repos). Explicit healthchecks (design-review F12).
+  # Interim topology is deliberately safe: until core-api's own env sets
+  # BACKGROUND_ROLES=none / DIAGNOSIS_EXECUTION=queue / REALTIME_MODE=remote
+  # (the per-story cutovers, spec FR-013 — flip via SSM + redeploy_compose),
+  # duplicated background work is tolerated by design: sweeps hold their own
+  # locks, reactors OCC-claim, the relay is at-least-once.
+
+  background-worker:
+    image: ${core_api_image}
+    env_file: [.env]
+    environment:
+      APP_ENTRY: "worker.main.js"
+      PORT: "3011"
+      BACKGROUND_ROLES: "diagnosis,relay,sweeps,reactors"
+    restart: unless-stopped
+    depends_on:
+      - nats
+%{ if !use_managed_cache ~}
+      - redis
+%{ endif ~}
+    healthcheck:
+      test: ["CMD-SHELL", "node -e \"require('http').get('http://127.0.0.1:3011/health/live',r=>process.exit(r.statusCode===200?0:1)).on('error',()=>process.exit(1))\""]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    logging:
+      driver: awslogs
+      options:
+        <<: *logopts
+        awslogs-group: ${log_group_prefix}/background-worker
+
+  trigger-ingest:
+    image: ${core_api_image}
+    env_file: [.env]
+    environment:
+      APP_ENTRY: "trigger-ingest.main.js"
+      PORT: "3012"
+    restart: unless-stopped
+    depends_on:
+      - nats
+%{ if !use_managed_cache ~}
+      - redis
+%{ endif ~}
+    healthcheck:
+      test: ["CMD-SHELL", "node -e \"require('http').get('http://127.0.0.1:3012/health/live',r=>process.exit(r.statusCode===200?0:1)).on('error',()=>process.exit(1))\""]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    logging:
+      driver: awslogs
+      options:
+        <<: *logopts
+        awslogs-group: ${log_group_prefix}/trigger-ingest
+
+  realtime-gateway:
+    image: ${core_api_image}
+    env_file: [.env]
+    environment:
+      APP_ENTRY: "realtime-gateway.main.js"
+      PORT: "3013"
+      REALTIME_MODE: "remote"
+    restart: unless-stopped
+    depends_on:
+%{ if !use_managed_cache ~}
+      - redis
+%{ endif ~}
+      - nats
+    healthcheck:
+      test: ["CMD-SHELL", "node -e \"require('http').get('http://127.0.0.1:3013/health/live',r=>process.exit(r.statusCode===200?0:1)).on('error',()=>process.exit(1))\""]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    logging:
+      driver: awslogs
+      options:
+        <<: *logopts
+        awslogs-group: ${log_group_prefix}/realtime-gateway
+
   sandbox-worker:
     image: ${sandbox_worker_image}
     env_file: [.env]

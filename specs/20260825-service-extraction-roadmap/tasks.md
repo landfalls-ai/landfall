@@ -28,8 +28,8 @@
 - [x] T011a [US1] (added during implementation, design-review F14) Extend BACKGROUND_ROLES with a `reactors` role and gate the four NATS live reactors the worker graph duplicates (`chat-reaction`, `org-memory-extraction`, `org-memory-downgrade`, `channel-mirror`) with first-line role guards
 - [x] T011 [US1] Create `apps/core-api/src/worker/diagnosis-consumer.service.ts`: `subscribeDurable` on filter `landfall.events.*.diagnosis-run.>`, durable `background-worker-diagnosis`, ackWait 180s, gated on role `diagnosis`; idempotency check against the incident timeline's run lifecycle before `executeRun`; ack after terminal state; wire into `worker-app.module.ts` with `DiagnosisModule`
 - [x] T012 [P] [US1] Guard spec `apps/core-api/src/diagnosis/diagnosis-launcher-only.spec.ts`: no importer besides the launcher and the worker consumer calls `startRun`/`executeRun` (three replaced call sites asserted)
-- [ ] T013 [US1] Integration spec `apps/core-api/test/integration/diagnosis-queue-mode.integration-spec.ts` (Testcontainers PG+Redis+NATS): queue-mode enqueue → worker consumer runs → timeline complete and ordered; redelivered job for a concluded run is acked and dropped; inline mode byte-identical when flag unset
-- [ ] T014 [US1] Add the `background-worker` compose service to `deploy/aws/modules/app_instance/templates/docker-compose.yml.tftpl` (core-api image, `command` runs the worker entrypoint, `BACKGROUND_ROLES=diagnosis,relay,sweeps` env, awslogs group, explicit `healthcheck:` per design-review F12; core-api's stanza gains `BACKGROUND_ROLES=none` + `DIAGNOSIS_EXECUTION=queue` only at cutover, documented OFF by default)
+- [x] T013 [US1] Integration spec `apps/core-api/test/integration/diagnosis-queue-mode.integration-spec.ts` (Testcontainers PG+Redis+NATS): queue-mode enqueue → worker consumer runs → timeline complete and ordered; redelivered job for a concluded run is acked and dropped; inline mode byte-identical when flag unset
+- [x] T014 [US1] Add the `background-worker` compose service to `deploy/aws/modules/app_instance/templates/docker-compose.yml.tftpl` (core-api image, `command` runs the worker entrypoint, `BACKGROUND_ROLES=diagnosis,relay,sweeps` env, awslogs group, explicit `healthcheck:` per design-review F12; core-api's stanza gains `BACKGROUND_ROLES=none` + `DIAGNOSIS_EXECUTION=queue` only at cutover, documented OFF by default)
 
 **Checkpoint**: US1 independently testable via quickstart; `pnpm nx run-many -t lint,test,typecheck` green.
 
@@ -38,12 +38,12 @@
 **Goal**: relay + nine sweeps owned by the worker under `BACKGROUND_ROLES`; unset preserves today's behavior everywhere.
 **Independent test**: `BACKGROUND_ROLES=none` API process runs no sweeps/relay; worker with roles runs each exactly once.
 
-- [ ] T015 [US4] Gate `libs/events/src/outbox-relay.worker.ts` `onModuleInit` on background role `relay` (unset = legacy: keep ticking)
-- [ ] T016 [P] [US4] Add the first-line role guard (`runsBackgroundRole('sweeps')`, unset = legacy) to the three platform sweeps: `apps/core-api/src/slo/slo-evaluator.service.ts`, `apps/core-api/src/voice/voice-retention.service.ts`, `apps/core-api/src/edge/provisional-sweep.service.ts`
-- [ ] T017 [P] [US4] Same guard for the oncall pair: `apps/core-api/src/oncall/escalation-sweep.service.ts`, `apps/core-api/src/oncall/oncall-handoff-sweep.service.ts`
-- [ ] T018 [P] [US4] Same guard for the gated/idp set: `apps/core-api/src/selfmon/selfmon-reconcile.service.ts`, `apps/core-api/src/mcp-gateway/mcp-sweep.service.ts`, `apps/core-api/src/tenant-idp/cli-handoff-sweep.service.ts`, `apps/core-api/src/tenant-idp/domain-claim.service.ts`
-- [ ] T019 [US4] Import the sweep-owning modules into `apps/core-api/src/worker/worker-app.module.ts` (Voice, Slo, OnCall, Edge, TenantIdp.register(), SelfMonitoring.register(), McpGateway.register() — gated modules track the shared `.env` flags per design-review F7/Complexity Tracking)
-- [ ] T020 [US4] Integration spec `apps/core-api/test/integration/background-roles.integration-spec.ts`: `BACKGROUND_ROLES=none` process registers no relay tick and sweeps return without work; role-bearing process executes them; unset behaves exactly as today
+- [x] T015 [US4] Gate `libs/events/src/outbox-relay.worker.ts` `onModuleInit` on background role `relay` (unset = legacy: keep ticking)
+- [x] T016 [P] [US4] Add the first-line role guard (`runsBackgroundRole('sweeps')`, unset = legacy) to the three platform sweeps: `apps/core-api/src/slo/slo-evaluator.service.ts`, `apps/core-api/src/voice/voice-retention.service.ts`, `apps/core-api/src/edge/provisional-sweep.service.ts`
+- [x] T017 [P] [US4] Same guard for the oncall pair: `apps/core-api/src/oncall/escalation-sweep.service.ts`, `apps/core-api/src/oncall/oncall-handoff-sweep.service.ts`
+- [x] T018 [P] [US4] Same guard for the gated/idp set: `apps/core-api/src/selfmon/selfmon-reconcile.service.ts`, `apps/core-api/src/mcp-gateway/mcp-sweep.service.ts`, `apps/core-api/src/tenant-idp/cli-handoff-sweep.service.ts`, `apps/core-api/src/tenant-idp/domain-claim.service.ts`
+- [x] T019 [US4] Import the sweep-owning modules into `apps/core-api/src/worker/worker-app.module.ts` (Voice, Slo, OnCall, Edge, TenantIdp.register(), SelfMonitoring.register(), McpGateway.register() — gated modules track the shared `.env` flags per design-review F7/Complexity Tracking)
+- [x] T020 [US4] Integration spec `apps/core-api/test/integration/background-roles.integration-spec.ts`: `BACKGROUND_ROLES=none` process registers no relay tick and sweeps return without work; role-bearing process executes them; unset behaves exactly as today
 
 **Checkpoint**: US1+US4 shippable together; verify green.
 

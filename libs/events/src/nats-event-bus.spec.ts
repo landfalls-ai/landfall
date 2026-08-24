@@ -8,10 +8,13 @@ import { AckPolicy, DeliverPolicy } from 'nats';
 import { NatsEventBus } from './nats-event-bus';
 import type { DomainEvent } from './domain-event';
 
-type AnyBus = NatsEventBus & {
+// Standalone view type (NOT an intersection with the class — intersecting a
+// class's PRIVATE members with a same-named property collapses to `never`).
+type AnyBus = {
   connection?: unknown;
   js?: unknown;
   codec: { decode: (d: Uint8Array) => DomainEvent; encode: (e: DomainEvent) => Uint8Array };
+  subscribeDurable: NatsEventBus['subscribeDurable'];
   dispatchDurable: (
     handler: (event: DomainEvent, ack: () => void) => Promise<void> | void,
     filterSubject: string,
@@ -32,7 +35,7 @@ const EVENT: DomainEvent = {
 };
 
 function makeBus() {
-  const bus = new NatsEventBus({ natsUrl: 'nats://unused' } as never) as AnyBus;
+  const bus = new NatsEventBus({ natsUrl: 'nats://unused' } as unknown as ConstructorParameters<typeof NatsEventBus>[0]) as unknown as AnyBus;
   const added: unknown[] = [];
   const consume = jest.fn().mockResolvedValue(undefined);
   bus.connection = {
